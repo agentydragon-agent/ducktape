@@ -135,6 +135,39 @@ for (const args of [
   assert.equal(checked.status, 0, checked.stdout + checked.stderr);
   assert.equal(JSON.parse(checked.stdout).every_ending_matches, true);
 }
+
+// A same-valued replacement cell can reproduce the immediate result, but it
+// is not the captured live cell. Add a test-only update so the distinction is
+// observable, then require the existing artifact verifier to reject it.
+const captureResultFile = path.join(captureOutput, "result.mjs");
+const captureResultText = readFileSync(captureResultFile, "utf8");
+const sameValuedWrongCell = captureResultText
+  .replace("function makeResult() {", "let replacement = a;\nfunction makeResult() {")
+  .replace("label: a", "label: replacement")
+  .replace("export { makeResult };", 'export { makeResult };\nexport function updateReplacement() { replacement = "changed"; }');
+writeFileSync(captureResultFile, sameValuedWrongCell);
+const immediate = run(process.execPath, [captureSource]);
+assert.equal(immediate.status, 0, immediate.stdout + immediate.stderr);
+assert.match(immediate.stdout, /foo/);
+const changed = run(process.execPath, [
+  "--input-type=module",
+  "-e",
+  `const result = await import(${JSON.stringify(pathToFileURL(captureResultFile).href)}); console.log(result.makeResult().label); result.updateReplacement(); console.log(result.makeResult().label);`,
+]);
+assert.equal(changed.status, 0, changed.stdout + changed.stderr);
+assert.equal(changed.stdout, "foo\nchanged\n");
+const mutatedResultBytes = readFileSync(captureResultFile);
+const wrongCaptureReadback = run(process.env.LOWERSPLIT, [
+  captureManifest,
+  captureOutput,
+  "--require",
+  "all-outcomes",
+  "--check-output",
+]);
+assert.equal(wrongCaptureReadback.status, 1, wrongCaptureReadback.stdout + wrongCaptureReadback.stderr);
+assert.equal(JSON.parse(wrongCaptureReadback.stdout).status, "rejected");
+assert.deepEqual(readFileSync(captureResultFile), mutatedResultBytes);
+
 const publicResult = run(process.execPath, [
   runner,
   "--certify",
