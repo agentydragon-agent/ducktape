@@ -82,13 +82,13 @@ structure Checked (decoded : IndexedSource) (B : EsmSplit.Bundle) (S : EsmSplit.
   footprints : IndexedInputChecks.FootprintChecks decoded.source.body B
   definitions : IndexedInputChecks.DefinitionChecks decoded.source.body B
 
-/-- Check the decoded inline exports against the supplied plan. The
+/-- Check the decoded inline exports against a recipe. The
 source schedule supplies complete raw ordinals, the executable projection,
 and the order-kept check consumed by the common indexed constructor. -/
-def checkWithPlan (decoded : IndexedSource) (B : EsmSplit.Bundle) (S : EsmSplit.Spec)
-    (candidate : EsmSplit.Plan) : Except String (Checked decoded B S candidate) := do
+def checkWithRecipe (decoded : IndexedSource) (B : EsmSplit.Bundle) (S : EsmSplit.Spec)
+    (recipe : EsmSplit.Recipe) : Except String (Checked decoded B S recipe.plan) := do
   let source ← checkSource decoded
-  let schedule ← IndexedSourceSchedule.checkWithPlan decoded B S candidate
+  let schedule ← IndexedSourceSchedule.checkWithRecipe decoded B S recipe
   have scheduleSource : schedule.sequence.source = decoded.source := schedule.sequence.sourceEq
   let .isTrue footprints :=
     (inferInstance :
@@ -119,6 +119,10 @@ def checkWithPlan (decoded : IndexedSource) (B : EsmSplit.Bundle) (S : EsmSplit.
             decoded.source.exports)) | throw "planned inline exports differ from the original public table"
     return ⟨source, schedule, scheduleSource, entry, planEntry, noGlue, owned, table, footprints,
         definitions⟩
+
+def checkWithPlan (decoded : IndexedSource) (B : EsmSplit.Bundle) (S : EsmSplit.Spec)
+    (candidate : EsmSplit.Plan) : Except String (Checked decoded B S candidate) :=
+  checkWithRecipe decoded B S ⟨candidate⟩
 
 def check (decoded : IndexedSource) (B : EsmSplit.Bundle) (S : EsmSplit.Spec) :
     Except String (Checked decoded B S) :=

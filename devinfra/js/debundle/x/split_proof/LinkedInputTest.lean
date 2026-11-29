@@ -320,11 +320,12 @@ private def suppliedInlinePlan (input : Json) : Except String Json := do
   let decoded ← CoreJS.AuthenticatedSource.decodeIndexedSource ast text request.entry
   let bundle := CoreJS.CheckedSplit.summarize decoded.program
   let localName ← input.getObjValAs? String "exportLocal"
-  let candidate : EsmSplit.Plan :=
-    { entry := "entry.mjs",
-      mods := [⟨"entry.mjs", [2], [("worker.mjs", ["seed"])], []⟩,
-               ⟨"worker.mjs", [0, 1], [], [("bridge", localName)]⟩] }
-  let constructed ← CoreJS.IndexedInlineConstructor.constructWithPlan decoded bundle request candidate
+  let recipe : EsmSplit.Recipe :=
+    { plan :=
+        { entry := "entry.mjs",
+          mods := [⟨"entry.mjs", [2], [("worker.mjs", ["seed"])], []⟩,
+                   ⟨"worker.mjs", [0, 1], [], [("bridge", localName)]⟩] } }
+  let constructed ← CoreJS.IndexedInlineConstructor.constructWithRecipe decoded bundle request recipe
   let some entry := constructed.program.find "entry.mjs" | throw "missing entry"
   return toJson (entry.imports.flatMap (·.names))
 

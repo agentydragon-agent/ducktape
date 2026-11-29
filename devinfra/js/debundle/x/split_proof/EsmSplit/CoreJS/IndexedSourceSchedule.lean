@@ -2,6 +2,7 @@ import EsmSplit.CoreJS.AuthenticatedSource
 import EsmSplit.CoreJS.LinkedInput
 import EsmSplit.CoreJS.PlanPlacement
 import EsmSplit.CoreJS.SparseProjectedOrder
+import EsmSplit.Recipe
 import EsmSplit.Split
 
 /-! A checked schedule for source units whose original ordinals include
@@ -215,14 +216,13 @@ structure Evidence (decoded : AuthenticatedSource.IndexedSource) (bundle : Bundl
   executableOrder : SparseProjectedOrder.OrderKept sequence.source.body plan
   safePaths : ∀ module ∈ plan.mods, EsmSplit.safeModulePath module.name = true
 
-/-- Validate the supplied plan against the authored request and the decoded source
+/-- Validate a recipe against the authored request and the decoded source
 ordinals. No candidate execution is needed. -/
-def checkWithPlan (decoded : AuthenticatedSource.IndexedSource) (bundle : Bundle) (request : Spec)
-    (plan : Plan) : Except String (Evidence decoded bundle request plan) := do
+def checkWithRecipe (decoded : AuthenticatedSource.IndexedSource) (bundle : Bundle) (request : Spec)
+    (recipe : EsmSplit.Recipe) : Except String (Evidence decoded bundle request recipe.plan) := do
   let sequence ← checkSequence decoded bundle
-  let .isTrue valid :=
-    (inferInstance :
-      Decidable (EsmSplit.Valid bundle request plan)) | throw "authored source-unit plan is invalid"
+  let certificate ← EsmSplit.checkRecipe bundle request recipe
+  let plan := recipe.plan
   let .isTrue fullOrder :=
     (inferInstance :
       Decidable
@@ -240,7 +240,11 @@ def checkWithPlan (decoded : AuthenticatedSource.IndexedSource) (bundle : Bundle
         (∀ module ∈ plan.mods,
           EsmSplit.safeModulePath module.name =
             true)) | throw "authored plan contains an unsafe module path"
-  return ⟨sequence, plan, rfl, valid, fullOrder, executableOrder, safePaths⟩
+  return ⟨sequence, plan, rfl, certificate.valid, fullOrder, executableOrder, safePaths⟩
+
+def checkWithPlan (decoded : AuthenticatedSource.IndexedSource) (bundle : Bundle) (request : Spec)
+    (plan : Plan) : Except String (Evidence decoded bundle request plan) :=
+  checkWithRecipe decoded bundle request ⟨plan⟩
 
 def check (decoded : AuthenticatedSource.IndexedSource) (bundle : Bundle) (request : Spec) :
     Except String (Evidence decoded bundle request) :=

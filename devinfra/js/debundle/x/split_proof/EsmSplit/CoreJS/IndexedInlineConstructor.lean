@@ -68,11 +68,11 @@ structure Construction (decoded : AuthenticatedSource.IndexedSource) (B : EsmSpl
   sameExports : SameExports decoded.program program
   allOutcomes : ∀ w fuel, runProgram w fuel decoded.program = runProgram w fuel program
 
-/-- Construct from a supplied plan. The authored request still fixes owners and
+/-- Construct from a recipe. The authored request still fixes owners and
 the full evaluation order; the plan supplies the imports and glue exports. -/
-def constructWithPlan (decoded : AuthenticatedSource.IndexedSource) (B : EsmSplit.Bundle)
-    (S : EsmSplit.Spec) (candidate : EsmSplit.Plan) :
-    Except String (Construction decoded B S candidate) := do
+def constructWithRecipe (decoded : AuthenticatedSource.IndexedSource) (B : EsmSplit.Bundle)
+    (S : EsmSplit.Spec) (recipe : EsmSplit.Recipe) :
+    Except String (Construction decoded B S recipe.plan) := do
   let .isTrue publicEntry :=
     (inferInstance :
       Decidable (S.privateEntryBody = false)) | throw "checked split requires no private entry body"
@@ -84,7 +84,7 @@ def constructWithPlan (decoded : AuthenticatedSource.IndexedSource) (B : EsmSpli
       Decidable
         (SelectorsOnce decoded.source.body B
           S)) | throw "each executable row must be selected exactly once"
-  let checked ← IndexedInlinePlan.checkWithPlan decoded B S candidate
+  let checked ← IndexedInlinePlan.checkWithRecipe decoded B S recipe
   let P := checked.schedule.plan
   let .isTrue schedule :=
     (inferInstance :
@@ -110,6 +110,11 @@ def constructWithPlan (decoded : AuthenticatedSource.IndexedSource) (B : EsmSpli
   return ⟨checked, publicEntry, sequential, selectorsOnce, schedule, labels, rfl,
       splitProgramIndexed decoded.source.body B P, rfl, placed, ownerProof,
       IndexedInlinePlan.sameExports checked, IndexedInlinePlan.allOutcomes checked⟩
+
+def constructWithPlan (decoded : AuthenticatedSource.IndexedSource) (B : EsmSplit.Bundle)
+    (S : EsmSplit.Spec) (candidate : EsmSplit.Plan) :
+    Except String (Construction decoded B S candidate) :=
+  constructWithRecipe decoded B S ⟨candidate⟩
 
 def construct (decoded : AuthenticatedSource.IndexedSource) (B : EsmSplit.Bundle)
     (S : EsmSplit.Spec) : Except String (Construction decoded B S) :=
