@@ -53,8 +53,10 @@ def construct (nodes : Array Json) (request : Spec) : Except String (Constructio
       | .stmt id => some id
       | .name _ => none)).Perm ((List.range nodes.size).map some))) |
     throw "expected exactly one authored owner per original ordinal"
-  let hoisted := nodes[0]?.any (fun node => Lower.typ node == "FunctionDeclaration")
-  let prefixLength := if hoisted then 1 else
+  let varPrefix := (nodes.toList.takeWhile fun node =>
+    Lower.typ node == "VariableDeclaration" && Lower.str (Lower.fld node "kind") == "var").length
+  let hoisted := nodes[varPrefix]?.any (fun node => Lower.typ node == "FunctionDeclaration")
+  let prefixLength := if hoisted then varPrefix + 1 else
     (nodes.toList.takeWhile fun node => Lower.typ node == "VariableDeclaration").length
   unless prefixLength > 0 && nodes.size == prefixLength + 2 &&
       nodes[prefixLength]?.any (fun node => Lower.typ node == "ExpressionStatement") &&
@@ -70,13 +72,15 @@ def construct (nodes : Array Json) (request : Spec) : Except String (Constructio
   unless code == prefixLength do throw "retained operation must keep its original code identity"
   let prefixBody := source.body.take prefixLength
   if hoisted then
-    let [(0, .opaque 0 [] [(name, _, .ordinary true)] [] (.closures []))] := prefixBody |
-      throw "expected one ordinary public function without module captures"
-    unless (source.exports.map Prod.snd) == [name] && tailFree == [name] && hasDirectCall name nodes[1]! do
+    let some (_, .opaque code [] [(name, _, .ordinary true)] _ (.closures [])) := prefixBody.getLast? |
+      throw "expected one ordinary public function"
+    unless code == varPrefix do throw "the public function must keep its original code identity"
+    unless (source.exports.map Prod.snd) == [name] && tailFree == [name] &&
+        hasDirectCall name nodes[prefixLength]! do
       throw "the retained expression must directly call the function the entry exports"
     -- Writes through an ESM import do not behave like writes to the original
     -- local declaration, even when both references resolve to the same cell.
-    let footprint := Lower.analyzeTop nodes[1]!
+    let footprint := Lower.analyzeTop nodes[prefixLength]!
     unless footprint.fallback.isEmpty && !(footprint.assignedEager ++ footprint.assignedLazy).contains name do
       throw "the retained expression must not assign to the moved function"
   else unless (OrderedConstSyntax.checkBody prefixBody).isSome &&
@@ -84,6 +88,8 @@ def construct (nodes : Array Json) (request : Spec) : Except String (Constructio
     throw "expected unique primitive consts with source-defined earlier reads"
   let bundle := LowerSplit.sourceBundle nodes
   let plan := mkPlan bundle request
+  if hoisted && !(decide (AssignsHome bundle plan)) then
+    throw "assignments to captured bindings must stay with their declaration"
   let .isTrue owners := (inferInstance : Decidable
       (∀ m ∈ plan.mods, ∀ id ∈ m.stmts, request.claimants bundle id = [m.name])) |
     throw "the constructed plan does not use the authored owners"
@@ -92,7 +98,7 @@ def construct (nodes : Array Json) (request : Spec) : Except String (Constructio
   let some entry := plan.find plan.entry | throw "the constructed plan has no entry"
   unless entry.stmts.contains (prefixLength + 1) && entry.exports.isEmpty do
     throw "the authored entry must keep export metadata without extra public glue"
-  if hoisted && (!entry.stmts.contains 1 || entry.stmts.contains 0) then
+  if hoisted && (!entry.stmts.contains prefixLength || entry.stmts.contains varPrefix) then
     throw "only the retained function may move out of the entry"
   let before : Program := ⟨request.entry, [source]⟩
   let after := splitProgramIndexed source.body bundle plan
@@ -102,10 +108,9 @@ def construct (nodes : Array Json) (request : Spec) : Except String (Constructio
   let assignment := plan.mods.flatMap fun m =>
     (m.stmts.filter fun id => id < nodes.size - 1).map (·, m.name)
   let ⟨places⟩ ← checkPlaces assignment before after
-  let certificate ← (checkStructuralSchedule [] before after (Std.HashSet.ofList pivots)
-    (exactProjectedSwap := !hoisted)).mapError StructuralRefusal.reason
-  if hoisted && certificate.1 != .allOutcomes then
-    throw "the public function and retained expression must keep the exact linked schedule"
+  let certificate ← (if hoisted then checkOrderedCaptures before after else
+    checkStructuralSchedule [] before after (Std.HashSet.ofList pivots)
+      (exactProjectedSwap := true)).mapError StructuralRefusal.reason
   return ⟨before, after, plan, rfl, pivots, selected, owners, places, certificate⟩
 
 /-- Independently parsed files must reconstruct the very same programs that

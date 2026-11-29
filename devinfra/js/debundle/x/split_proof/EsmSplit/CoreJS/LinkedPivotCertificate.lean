@@ -459,4 +459,14 @@ def checkStructuralSchedule (intrinsics : List StableIntrinsic) (source candidat
   let after ← (checkLink candidate).mapError fun why => .unclassified ("candidate linker: " ++ why)
   checkLinkedSchedules intrinsics before after recordPivots exactProjectedSwap
 
+/-- Check an ordered retained split using the actual linked states, public
+exports, and captured unit environments. The returned certificate covers every
+modeled outcome; no candidate execution is used as evidence. -/
+def checkOrderedCaptures (source candidate : Program) :
+    Except StructuralRefusal (ScheduleResult [] source candidate) := do
+  let certificate ← checkStructuralSchedule [] source candidate ∅
+  unless certificate.1 == .allOutcomes do
+    throw (.unclassified "captured split does not preserve all outcomes")
+  return certificate
+
 end CoreJS.LinkedBehavior

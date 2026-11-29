@@ -113,6 +113,28 @@ assert.equal(wrongOwner.status, 1, wrongOwner.stdout + wrongOwner.stderr);
 assert.equal(existsSync(absent), false);
 
 const publicCase = "emission/return_object_global/spec";
+const captureCase = "emission/return_object_binding/sibling";
+const captureResult = run(process.execPath, [runner, "--certify", "--filter", captureCase, "--out", report, "--keep", keep]);
+assert.equal(captureResult.status, 0, captureResult.stdout + captureResult.stderr);
+const captureRow = JSON.parse(readFileSync(report, "utf8"));
+assert.equal(captureRow.id, captureCase);
+assert.equal(captureRow.outcome, "certified", JSON.stringify(captureRow));
+assert.deepEqual(captureRow.emission, { scope: "retained-public-function", guarantee: "all-outcomes" });
+assert.deepEqual(captureRow.disk, captureRow.emission);
+assert.equal(captureRow.behavior, "pass");
+const captureStage = path.join(keep, captureCase);
+const captureSource = path.join(captureStage, "main.js");
+const captureSpec = path.join(captureStage, "certificate-spec.json");
+const captureOutput = path.join(captureStage, "all-outcomes");
+const captureManifest = writeDeployment(captureSource, captureSpec, captureOutput);
+for (const args of [
+  [captureManifest, captureOutput, "--require", "all-outcomes"],
+  [captureManifest, captureOutput, "--require", "all-outcomes", "--check-output"],
+]) {
+  const checked = run(process.env.LOWERSPLIT, args);
+  assert.equal(checked.status, 0, checked.stdout + checked.stderr);
+  assert.equal(JSON.parse(checked.stdout).every_ending_matches, true);
+}
 const publicResult = run(process.execPath, [
   runner,
   "--certify",
