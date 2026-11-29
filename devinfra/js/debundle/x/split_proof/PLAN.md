@@ -20,6 +20,10 @@ The deployment also defines which public entry URLs clients may use, how their i
 
 The certificate can name the relevant source facts and the reusable rule to apply. The verifier checks the rule’s premises against the graph. This lets many extractions share one Lean proof.
 
+### Current certificate boundary
+
+The current `ordered-plan` certificate is a whole-deployment witness checked by one proof mode. It is not yet a general proof-term language: its `plan` enumerates the complete proposed modules, and its `proof` field currently only selects `ordered-plan`. Reusable local rules and explicit composition of their obligations are future work. A future planner may search for and emit such certificates, but the Lean checker remains the authority that validates them.
+
 For example, suppose a main chunk registers a factory that calls `makeStore()`, and a lazy settings chunk first requests it when the user opens Settings. Extracting the factory body into a named function in `settings/store.js` could leave the original loader in charge of calling and caching it. The certificate would identify the registration, the captured bindings, and the call and cache used by subsequent requests. The check must establish that initialization still happens on the first request and that later callers still share the result. Moving `makeStore()` to the top level of a statically imported module would run it during startup and needs to be rejected when that timing is observable.
 
 ## Acceptance contract
