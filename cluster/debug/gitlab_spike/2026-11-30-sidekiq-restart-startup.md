@@ -11,6 +11,11 @@ shutdown, not evidence that the RSS limit had been exceeded.
 The second container attempt completed startup. The replacement Pods are now
 Ready on `ovh-ns102453` and `ovh-ns103711`.
 
+The current decision is to keep this deployment as-is. Both replicas are running
+on HDD-tier `hil-ovh` nodes, so a cold restart can remain slower and more fragile
+than ideal, but steady-state Sidekiq is healthy and the existing acceptance
+workflows do not justify a feature reduction or storage migration yet.
+
 ## Observed rollout
 
 The restart was requested by updating the `kubectl.kubernetes.io/restartedAt`
@@ -128,3 +133,19 @@ filesystem is the more direct infrastructure experiment.
 - A separate startup probe or a longer liveness budget would prevent cold starts
   from being killed while Rails is still initializing; it would not reduce startup
   cost.
+
+## Current state and decision
+
+After the restart, both current Sidekiq Pods are `1/1 Running`:
+
+```text
+gitlab-spike-sidekiq-all-in-1-v2-75454d865b-k7nbv  ovh-ns102453  Ready  0 restarts
+gitlab-spike-sidekiq-all-in-1-v2-75454d865b-ppqq6  ovh-ns103711  Ready  1 restart
+```
+
+The first failed replacement Pod was removed after its replacement became healthy.
+There is no current Pod for the earlier VM workload that contributed disk reads in
+the controlled HDD experiment. The deployment remains on HDD-tier nodes and may
+therefore have suboptimal cold-start behavior, but steady-state operation is
+healthy. Keep the current configuration unless a future restart failure or a
+measured startup requirement makes the probe/storage work worthwhile.
