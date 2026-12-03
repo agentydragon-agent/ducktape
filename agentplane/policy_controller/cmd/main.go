@@ -46,7 +46,15 @@ func main() {
 	slog.SetDefault(slog.New(slog.NewJSONHandler(os.Stderr, nil)))
 	ctrl.SetLogger(logr.FromSlogHandler(slog.Default().Handler()))
 	log := ctrl.Log.WithName("policy-controller")
-	handled, err := migrateOnly()
+	handled, err := runHandoffFixtureCommand(os.Args[1:])
+	if err != nil {
+		log.Error(err, "fixture handoff failed")
+		os.Exit(1)
+	}
+	if handled {
+		return
+	}
+	handled, err = migrateOnly()
 	if err != nil {
 		log.Error(err, "migration failed")
 		os.Exit(1)
@@ -154,6 +162,7 @@ func run(c config) error {
 	if err != nil {
 		return err
 	}
+	enableHandoffFixture(api)
 	if err := api.ConfigureWorkloadWriters(c.WorkloadWriterNamespaces); err != nil {
 		return err
 	}

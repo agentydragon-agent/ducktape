@@ -27,6 +27,25 @@ oci_load(
     repo_tags = ["agentplane-policy-controller:latest"],
 )
 
+pkg_tar(
+    name = "workload_handoff_fixture_layer",
+    testonly = True,
+    srcs = ["//agentplane/policy_controller/cmd:workload_handoff_fixture"],
+    package_dir = "/usr/local/bin",
+    remap_paths = {"workload_handoff_fixture": "policy-controller"},
+)
+
+oci_image(
+    name = "workload_handoff_fixture_image",
+    testonly = True,
+    base = "@distroless_static_debian13_linux_amd64",
+    entrypoint = ["/usr/local/bin/policy-controller"],
+    tars = [":workload_handoff_fixture_layer"],
+    user = "1000:1000",
+    visibility = ["//agentplane/system_tests/suites:__pkg__"],
+    workdir = "/",
+)
+
 py_library(
     name = "settings",
     srcs = ["settings.py"],
