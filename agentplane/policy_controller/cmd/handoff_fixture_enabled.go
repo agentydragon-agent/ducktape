@@ -20,7 +20,8 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
-const fixtureFenceMessage = "Native workload registrations are frozen for the authority handoff."
+const fixtureFenceDenial = "ValidatingAdmissionPolicy 'agentplane-workload-registration-fence' with binding " +
+	"'agentplane-workload-registration-fence' denied request: Native workload registrations are frozen for the authority handoff."
 
 // This binary is available only to the disposable k3s test. The normal production image links
 // neither the import command nor this authority selector.
@@ -72,7 +73,9 @@ func importFixtureRegistrations(cfg config, namespace, name string) error {
 	}
 	desired.Annotations["agentplane.allegedly.works/handoff-fence-probe"] = "dry-run"
 	err = objects.Patch(ctx, desired, client.MergeFrom(&probe), client.DryRunAll)
-	if !apierrors.IsForbidden(err) || !strings.Contains(err.Error(), fixtureFenceMessage) {
+	// A validation with no explicit reason defaults to Invalid. Authorization failures
+	// can also be Forbidden, so require the exact policy and binding denial in both cases.
+	if (!apierrors.IsForbidden(err) && !apierrors.IsInvalid(err)) || !strings.Contains(err.Error(), fixtureFenceDenial) {
 		return fmt.Errorf("fixture handoff did not observe its admission fence: %v", err)
 	}
 	var snapshot workloadapi.WorkloadCredentialList
