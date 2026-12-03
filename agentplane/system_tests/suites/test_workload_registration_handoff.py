@@ -159,7 +159,9 @@ async def _secret_certificate(cluster: Cluster, secret_name: str) -> tuple[str, 
 
 async def _renew_in_place(cluster: Cluster, pod_name: str, secret_name: str) -> bytes:
     async def read_certificate() -> dict[str, Any]:
-        return json.loads(await cluster.kubectl("get", "certificate.cert-manager.io", secret_name, "-o", "json"))
+        certificate = json.loads(await cluster.kubectl("get", "certificate.cert-manager.io", secret_name, "-o", "json"))
+        assert isinstance(certificate, dict)
+        return certificate
 
     secret_uid, old_leaf = await _secret_certificate(cluster, secret_name)
     original = await read_certificate()
