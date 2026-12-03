@@ -1160,6 +1160,19 @@ func TestPostgresIssuerMintsAndCollectsWithoutNativeRegistration(t *testing.T) {
 	const namespace = "fake-workloads"
 	subject := &identitySeed{Name: "agent"}
 	server, _, kube := newTestService(t, nil, nil, subject)
+	server.EnableWorkloadAuthoritySelection()
+	if err := server.ConfigureWorkloadWriters(WorkloadWriterNamespaces{Actions: []string{namespace}}); err != nil {
+		t.Fatal(err)
+	}
+	rules, err := server.Methods()
+	if err != nil {
+		t.Fatal(err)
+	}
+	conn := grpcmethods.ServeTLSWithTimeout(t, time.Second, peertls.PolicyControllerURI, rules, func(grpcServer *grpc.Server) {
+		policypb.RegisterPolicyServiceServer(grpcServer, server)
+	}, peertls.ActionsURI, peertls.EgressProxyURI)
+	actions := policypb.NewPolicyServiceClient(grpcmethods.AsCaller(conn, peertls.ActionsURI))
+	proxy := policypb.NewPolicyServiceClient(grpcmethods.AsCaller(conn, peertls.EgressProxyURI))
 	ctx := testContext(t)
 	if _, err := server.issuerRecords(ctx); !errors.Is(err, identitystore.ErrRegistrationFenced) {
 		t.Fatalf("issuer must be fenced before the import: %v", err)
@@ -1173,9 +1186,13 @@ func TestPostgresIssuerMintsAndCollectsWithoutNativeRegistration(t *testing.T) {
 		t.Fatal(err)
 	}
 	record := &workloadapi.WorkloadCredential{
-		ObjectMeta: metav1.ObjectMeta{Namespace: key.Namespace, Name: key.Name},
+		ObjectMeta: metav1.ObjectMeta{Namespace: key.Namespace, Name: key.Name, Labels: map[string]string{
+			"agentplane.allegedly.works/unowned-workload-credential":         "true",
+			"sandbox-actions.agentplane.allegedly.works/caller-identity":     subject.Name,
+			"sandbox-actions.agentplane.allegedly.works/caller-identity-uid": subject.UID,
+		}},
 		Spec: workloadapi.WorkloadCredentialSpec{
-			Subject: workloadapi.Subject{Identity: &workloadapi.IdentitySubject{Name: subject.Name}},
+			Subject: workloadapi.Subject{Identity: &workloadapi.IdentitySubject{Name: subject.Name, UID: types.UID(subject.UID)}},
 		},
 	}
 	if err := records.Create(ctx, record); err != nil {
@@ -1193,6 +1210,22 @@ func TestPostgresIssuerMintsAndCollectsWithoutNativeRegistration(t *testing.T) {
 	if err := kube.Get(ctx, key, &workloadapi.WorkloadCredential{}); !apierrors.IsNotFound(err) {
 		t.Fatalf("database issuer created a native registration: %v", err)
 	}
+	inspect := &policypb.InspectWorkloadRegistrationRequest{
+		Owner: &policypb.WorkloadRegistrationOwner{Namespace: namespace, Name: key.Name, Subject: &identitypb.Identity{
+			Name: subject.Name, Uid: subject.UID,
+		}},
+		ExpectedRecordUid: string(record.UID),
+	}
+	view, err := actions.InspectWorkloadRegistration(ctx, inspect)
+	if err != nil || view.GetRecordUid() != string(record.UID) || view.GetCredentialId() != issued.Status.CredentialID {
+		t.Fatalf("owner did not see issued database registration: %v, %v", view, err)
+	}
+	_, err = proxy.InspectWorkloadRegistration(ctx, inspect)
+	wantCode(t, "receiver cannot inspect lifecycle state", err, codes.PermissionDenied)
+	inspect.Owner.Subject.Uid = "00000000-0000-0000-0000-000000000025"
+	_, err = actions.InspectWorkloadRegistration(ctx, inspect)
+	wantCode(t, "different delegated Identity cannot inspect registration", err, codes.NotFound)
+	inspect.Owner.Subject.Uid = subject.UID
 	certKey := types.NamespacedName{Namespace: namespace, Name: issued.Status.SecretName}
 	certificate := issuer.NewCertificate()
 	if err := kube.Get(ctx, certKey, certificate); err != nil {
@@ -1204,6 +1237,8 @@ func TestPostgresIssuerMintsAndCollectsWithoutNativeRegistration(t *testing.T) {
 	if err := records.Delete(ctx, issued); err != nil {
 		t.Fatal(err)
 	}
+	_, err = actions.InspectWorkloadRegistration(ctx, inspect)
+	wantCode(t, "revoked database registration cannot be inspected", err, codes.NotFound)
 	if err := workloadprovisioner.ReconcileOnce(ctx, records, []string{namespace}, kube, kube, "test-issuer"); err != nil {
 		t.Fatal(err)
 	}
