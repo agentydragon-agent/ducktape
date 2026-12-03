@@ -158,6 +158,9 @@ func run(c config) error {
 		return err
 	}
 	sweepInterval := time.Duration(c.BindingSweepIntervalSeconds) * time.Second
+	if err := api.ConfigureWorkloadResolution(c.WorkloadReaderServices); err != nil {
+		return err
+	}
 	methods, err := api.Methods()
 	if err != nil {
 		return err
