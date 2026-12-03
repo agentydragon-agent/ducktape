@@ -40,11 +40,13 @@ func testLeaf(t *testing.T) *x509.Certificate {
 
 func TestReceiverChecksTheCertificateBeforeLookup(t *testing.T) {
 	for name, invalidate := range map[string]func(*x509.Certificate){
-		"expired":         func(leaf *x509.Certificate) { leaf.NotAfter = time.Now().Add(-time.Second) },
-		"server only":     func(leaf *x509.Certificate) { leaf.ExtKeyUsage = []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth} },
-		"other namespace": func(leaf *x509.Certificate) { leaf.URIs[0].Path = "/unserved/test-runner/credential" },
-		"service URI":     func(leaf *x509.Certificate) { leaf.URIs[0].Path = "/sessions" },
-		"foreign domain":  func(leaf *x509.Certificate) { leaf.URIs[0].Host = "another-domain" },
+		"expired":     func(leaf *x509.Certificate) { leaf.NotAfter = time.Now().Add(-time.Second) },
+		"server only": func(leaf *x509.Certificate) { leaf.ExtKeyUsage = []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth} },
+		"other namespace": func(leaf *x509.Certificate) {
+			leaf.URIs[0].Path = "/unserved/test-runner/00000000000000000000000000000001"
+		},
+		"service URI":    func(leaf *x509.Certificate) { leaf.URIs[0].Path = "/sessions" },
+		"foreign domain": func(leaf *x509.Certificate) { leaf.URIs[0].Host = "another-domain" },
 	} {
 		t.Run(name, func(t *testing.T) {
 			selected, err := Records(true, lookupFunc(func(context.Context, *policypb.ResolveWorkloadCredentialRequest, ...grpc.CallOption) (*policypb.ResolveWorkloadCredentialResponse, error) {
@@ -99,6 +101,7 @@ func TestPolicyServiceLookupKeepsProofAndFailsClosed(t *testing.T) {
 	}
 	for code, want := range map[codes.Code]error{
 		codes.NotFound: resolver.ErrRefused, codes.Unavailable: resolver.ErrUnavailable,
+		codes.InvalidArgument:  resolver.ErrRefused,
 		codes.PermissionDenied: resolver.ErrUnavailable, codes.Unimplemented: resolver.ErrUnavailable,
 	} {
 		lookupError = status.Error(code, "test lookup failure")
@@ -107,7 +110,37 @@ func TestPolicyServiceLookupKeepsProofAndFailsClosed(t *testing.T) {
 			t.Errorf("lookup %s resolved %+v, %v, want %v without proof", code, peer, err, want)
 		}
 	}
-	if requests != 5 {
-		t.Fatalf("lookup called %d times, want 5", requests)
+	if requests != 6 {
+		t.Fatalf("lookup called %d times, want 6", requests)
+	}
+}
+
+func TestIncompletePositiveLookupCannotAuthorizeAWorkload(t *testing.T) {
+	identity := &policypb.PolicyResourceIdentity{Namespace: "test-policy", Name: "test-identity", Uid: "identity-uid"}
+	for name, proof := range map[string]*policypb.ResolveWorkloadCredentialResponse{
+		"no proof":      nil,
+		"no Identity":   {},
+		"empty binding": {Identity: identity, AcceptedBinding: &policypb.ResolveWorkloadCredentialResponse_PodUid{}},
+		"owner without binding": {
+			Identity: identity,
+			Owner:    &kubernetespb.OwnerReference{ApiVersion: "example.test/v1", Kind: "Sandbox", Name: "test", Uid: "owner", Controller: true},
+		},
+		"mismatched Pod": {
+			Identity:        identity,
+			AcceptedBinding: &policypb.ResolveWorkloadCredentialResponse_PodUid{PodUid: "bound-pod"},
+			Pod:             &policypb.ResolvedWorkloadPod{Name: "test-pod", Uid: "different-pod"},
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			selected, err := Records(true, lookupFunc(func(context.Context, *policypb.ResolveWorkloadCredentialRequest, ...grpc.CallOption) (*policypb.ResolveWorkloadCredentialResponse, error) {
+				return proof, nil
+			}), nil, []string{"test-sandboxes"}, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if peer, err := selected.Resolve(t.Context(), testLeaf(t)); !errors.Is(err, resolver.ErrUnavailable) || !reflect.DeepEqual(peer, resolver.Peer{}) {
+				t.Fatalf("lookup returned malformed proof but resolved %+v, %v", peer, err)
+			}
+		})
 	}
 }
