@@ -35,7 +35,7 @@ from agentplane.net.peertls.config import (
     ServiceSPIFFEID,
 )
 from agentplane.policy.v1 import policy_service_pb2
-from agentplane.policy_controller.settings import IdentityStore, Settings
+from agentplane.policy_controller.settings import Settings
 from agentplane.policy_controller.testing.policy_client import PolicyClient
 from agentplane.testing.go_process import HttpReadiness, go_process
 from agentplane.testing.tls import CertificateAuthority, issue_workload_leaf, make_ca, write_ca
@@ -111,17 +111,8 @@ class PolicyControllers:
     The owning fixture creates it; launchers receive the `PolicyController` it serves, never the registry.
     """
 
-    def __init__(
-        self,
-        kubeconfig: Path,
-        directory: Path,
-        stack: AsyncExitStack,
-        *,
-        database_url: str,
-        identity_store: IdentityStore,
-    ) -> None:
+    def __init__(self, kubeconfig: Path, directory: Path, stack: AsyncExitStack, *, database_url: str) -> None:
         self._kubeconfig = kubeconfig
-        self._identity_store = identity_store
         self._database_url = database_url
         self._directory = directory
         self._stack = stack
@@ -137,7 +128,6 @@ class PolicyControllers:
                     directory=self._directory / f"policy-controller-{namespace}",
                     client_uris=LAUNCHED_SERVICE_URIS,
                     database_url=self._database_url,
-                    identity_store=self._identity_store,
                 )
             )
         return self._serving[namespace]
@@ -145,13 +135,7 @@ class PolicyControllers:
 
 @asynccontextmanager
 async def policy_controller(
-    kubeconfig: Path,
-    *,
-    policy_namespace: str,
-    directory: Path,
-    client_uris: Set[ServiceSPIFFEID],
-    database_url: str,
-    identity_store: IdentityStore,
+    kubeconfig: Path, *, policy_namespace: str, directory: Path, client_uris: Set[ServiceSPIFFEID], database_url: str
 ) -> AsyncIterator[PolicyController]:
     """The Policy Controller's mutual-TLS PolicyService, for the context's life.
 
@@ -183,7 +167,6 @@ async def policy_controller(
             reader_services=frozenset(client_uris | {POLICY_MANAGER_URI}),
             writer_services=frozenset({WRITER_URI}),
             policy_manager_services=frozenset({POLICY_MANAGER_URI}),
-            identity_store=identity_store,
             database_max_connections=4,
             binding_sweep_interval_seconds=60,
         )

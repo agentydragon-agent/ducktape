@@ -40,7 +40,6 @@ from agentplane.net.peertls.config import (
     LLM_INGRESS_URI,
     TLS,
 )
-from agentplane.policy_controller.settings import IdentityStore
 from agentplane.sampler.settings import (
     ActionsConfig,
     AnthropicBlockBindingConfig,
@@ -917,7 +916,6 @@ def chart(app: App, env: Environment = ENV) -> Chart:
         accounts_namespace=kubernetes_accounts_namespace(env.namespace),
         workload_namespaces=workload_namespaces,
         database_url=Database.POLICY.url(chart, namespace=env.namespace),
-        identity_store=IdentityStore.DATABASE,
         policy_manager_services={CROSSPLANE_PROVIDER_AGENTPLANE_URI},
         crossplane_provider_agentplane=crossplane_provider_agentplane.PODS,
         placement=node_scheduling.HIL_OVH,
