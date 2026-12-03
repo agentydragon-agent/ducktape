@@ -15,6 +15,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/policy_controller/internal/identitystore"
 	policyrpc "github.com/agentydragon/ducktape/agentplane/policy_controller/internal/rpc"
 	"github.com/agentydragon/ducktape/agentplane/policy_controller/internal/workloadprovisioner"
+	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/equality"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/meta"
@@ -80,8 +81,10 @@ func fixtureWorkloadClient(cfg config, namespace string) (client.Client, error) 
 		return nil, err
 	}
 	scheme := runtime.NewScheme()
-	if err := workloadapi.AddToScheme(scheme); err != nil {
-		return nil, err
+	for _, register := range []func(*runtime.Scheme) error{workloadapi.AddToScheme, corev1.AddToScheme} {
+		if err := register(scheme); err != nil {
+			return nil, err
+		}
 	}
 	return client.New(kube, client.Options{Scheme: scheme})
 }
