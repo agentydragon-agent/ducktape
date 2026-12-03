@@ -1,24 +1,87 @@
 """Roll the egress and inference readers with a running fixture Sandbox and Session."""
 
+import asyncio
 import json
+import logging
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
+from time import monotonic
 from uuid import uuid4
 
 import yaml
+from tenacity import AsyncRetrying, retry_if_exception, wait_fixed
 
+from agentplane.system_tests.driver.action_cli import CLI
 from agentplane.system_tests.driver.cleanup_diagnostics import cleanup_without_masking
 from agentplane.system_tests.driver.cluster import Cluster
 from agentplane.system_tests.driver.native_platform import NativePlatformClients
-from agentplane.system_tests.driver.sandbox import Sandboxes
+from agentplane.system_tests.driver.sandbox import ENVIRONMENT_RUNTIME_CONTAINER, Sandboxes
 from agentplane.system_tests.driver.scripted_upstream import ScriptedUpstream
 from agentplane.system_tests.scenarios.workload_session import live_workload_session
 
 _POLICY_CONTROLLER = "deployment/policy-controller"
+_LOG = logging.getLogger(__name__)
 
 
 async def _rolled(cluster: Cluster, deployment: str) -> None:
     await cluster.kubectl("rollout", "status", deployment, "--timeout=120s")
+
+
+async def _observe_egress_endpoint_recovery(cluster: Cluster, sandbox_name: str) -> None:
+    deployment = "deployment/egress"
+    pod = await cluster.kubectl("get", "workloadcredential", sandbox_name, "-o", "jsonpath={.spec.pod.name}")
+    proxy_pods = json.loads(await cluster.kubectl("get", "pods", "-l", "app.kubernetes.io/name=egress", "-o", "json"))[
+        "items"
+    ]
+    [proxy_pod] = proxy_pods  # This Pod suite owns a disposable, single-replica fixture stack.
+    proxy_name = proxy_pod["metadata"]["name"]
+
+    async def read_rules() -> str:
+        return await cluster.exec(
+            pod, CLI, "--timeout", "5", "--json", "egress", "rules", container=ENVIRONMENT_RUNTIME_CONTAINER
+        )
+
+    async def leaf_digest() -> str:
+        return await cluster.exec(
+            pod, "sha256sum", "/run/agentplane/environment-runtime-tls/tls.crt", container=ENVIRONMENT_RUNTIME_CONTAINER
+        )
+
+    def unavailable(error: BaseException) -> bool:
+        return isinstance(error, RuntimeError) and '"code":"UNAVAILABLE"' in str(error)
+
+    original_leaf = await leaf_digest()
+    original_rules = json.loads(await read_rules())
+    try:
+        await cluster.kubectl("scale", deployment, "--replicas=0")
+        await cluster.kubectl("wait", "--for=delete", f"pod/{proxy_name}", "--timeout=120s")
+        try:
+            await read_rules()
+        except RuntimeError as error:
+            if not unavailable(error):
+                raise
+            refused = monotonic()
+            _LOG.warning("The original Sandbox Rules request failed while the egress endpoint was absent: %s", error)
+        else:
+            raise AssertionError("Egress Rules unexpectedly succeeded without an egress endpoint")
+    finally:
+        restore_requested = monotonic()
+        await cluster.kubectl("scale", deployment, "--replicas=1")
+
+    await _rolled(cluster, deployment)
+    ready = monotonic()
+    async with asyncio.timeout(10):
+        restored_rules: str = await AsyncRetrying(
+            retry=retry_if_exception(unavailable), wait=wait_fixed(0.25), reraise=True
+        )(read_rules)
+    recovered = monotonic()
+    assert json.loads(restored_rules)["identity"] == original_rules["identity"]
+    assert await leaf_digest() == original_leaf
+    _LOG.warning(
+        "Same-Sandbox Rules recovered %.3fs after refusal, %.3fs after restore request, and %.3fs after rollout status",
+        recovered - refused,
+        recovered - restore_requested,
+        recovered - ready,
+    )
 
 
 async def _policy_pods(cluster: Cluster) -> set[str]:
@@ -153,6 +216,8 @@ async def live_session_continues_after_the_reader_roll(
             async with _roll_settings(cluster, "egress", "egress-go-settings", "settings.yaml", choose_policy):
                 assert await credential_id() == original_credential_id
                 await check_next_turn("after-egress-reader-roll", "Read the marker after the egress reader rollout.")
+                await _observe_egress_endpoint_recovery(cluster, sandbox_name)
+                await check_next_turn("after-egress-endpoint-recovery", "Read the marker after egress recovers.")
                 async with _roll_settings(
                     cluster, "llm-ingress", "llm-ingress-settings", "settings.yaml", choose_policy
                 ):
