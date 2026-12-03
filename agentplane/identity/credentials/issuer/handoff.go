@@ -69,3 +69,29 @@ func HandoffCertificateOwner(ctx context.Context, objects client.Client, record 
 	current.SetOwnerReferences(nil)
 	return objects.Patch(ctx, current, client.MergeFromWithOptions(previous, client.MergeFromWithOptimisticLock{}))
 }
+
+// ownsCertificate accepts a native owner or a detached Certificate that still describes this
+// registration. The detached mark alone is not enough, even when it has the expected UID.
+func (r *Reconciler) ownsCertificate(certificate *unstructured.Unstructured, record *workloadapi.WorkloadCredential) bool {
+	if metav1.IsControlledBy(certificate, record) {
+		return true
+	}
+	uid := string(record.UID)
+	if !r.AllowDetachedCertificates || uid == "" || len(certificate.GetOwnerReferences()) != 0 ||
+		certificate.GetNamespace() != record.Namespace || certificate.GetAnnotations()[RegistrationOwnerAnnotation] != uid ||
+		certificate.GetLabels()[RecordUIDLabel] != uid {
+		return false
+	}
+	id := certificate.GetLabels()[CredentialIDLabel]
+	uri, err := (workloadid.ID{Namespace: record.Namespace, Name: record.Name, CredentialID: id}).URI()
+	if err != nil || (certificate.GetName() != "svid-"+record.Name && certificate.GetName() != "svid-"+record.Name+"-"+id) {
+		return false
+	}
+	expected := certificateObject(record, r.Issuer, certificate.GetName(), uri, id)
+	actualSpec, _, err := unstructured.NestedMap(certificate.Object, "spec")
+	if err != nil {
+		return false
+	}
+	expectedSpec, _, _ := unstructured.NestedMap(expected.Object, "spec")
+	return certificateSpecMatches(actualSpec, expectedSpec)
+}

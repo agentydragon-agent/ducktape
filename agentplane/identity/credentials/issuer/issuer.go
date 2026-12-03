@@ -42,6 +42,9 @@ type Reconciler struct {
 	// Registrations defaults to the Kubernetes WorkloadCredential store. A non-native source
 	// needs its own event driver; SetupWithManager installs only the native watches.
 	Registrations Registrations
+	// AllowDetachedCertificates recognizes Certificates explicitly transferred from the native
+	// registration. Only enable it with a controller that also sweeps detached artifacts.
+	AllowDetachedCertificates bool
 	// Client reads Certificates from the cache and writes through the API server. It is also
 	// the default native registration client.
 	Client client.Client
@@ -187,7 +190,7 @@ func (r *Reconciler) ensureCertificate(ctx context.Context, record *workloadapi.
 	if !current.GetDeletionTimestamp().IsZero() {
 		return outcome{reason: "CertificatePending", message: fmt.Sprintf("Certificate %s is being deleted", name)}, nil
 	}
-	if !metav1.IsControlledBy(current, record) {
+	if !r.ownsCertificate(current, record) {
 		if controller := metav1.GetControllerOfNoCopy(current); controller != nil && controller.Kind == workloadapi.Kind &&
 			controller.APIVersion == workloadapi.SchemeGroupVersion.String() && controller.Name == record.Name {
 			// An earlier record of this name is gone, and the garbage collector has yet to remove
@@ -242,7 +245,7 @@ func (r *Reconciler) deleteSuperseded(ctx context.Context, record *workloadapi.W
 	remaining := map[string]bool{}
 	for i := range certificates.Items {
 		certificate := &certificates.Items[i]
-		if certificate.GetName() == keep || !metav1.IsControlledBy(certificate, record) {
+		if certificate.GetName() == keep || !r.ownsCertificate(certificate, record) {
 			continue
 		}
 		remaining[certificate.GetName()] = true

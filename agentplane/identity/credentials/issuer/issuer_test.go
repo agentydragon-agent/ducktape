@@ -724,8 +724,11 @@ func TestCertificateOwnerHandoffPreservesCertificateAndSecret(t *testing.T) {
 	}
 	secret := &corev1.Secret{
 		ObjectMeta: metav1.ObjectMeta{Namespace: record.Namespace, Name: record.Status.SecretName},
+		Type:       corev1.SecretTypeTLS,
 		Data:       map[string][]byte{corev1.TLSCertKey: []byte("cert"), corev1.TLSPrivateKeyKey: []byte("key")},
 	}
+	secret.Labels = map[string]string{RecordUIDLabel: uid, CredentialIDLabel: id}
+	secret.Annotations = map[string]string{certificateNameAnnotation: secret.Name}
 	objects := clientfake.NewClientBuilder().WithObjects(certificate, secret).Build()
 	key := client.ObjectKeyFromObject(certificate)
 	before := NewCertificate()
@@ -749,6 +752,21 @@ func TestCertificateOwnerHandoffPreservesCertificateAndSecret(t *testing.T) {
 	if after.GetUID() != before.GetUID() || len(after.GetOwnerReferences()) != 0 || after.GetAnnotations()[RegistrationOwnerAnnotation] != uid ||
 		!reflect.DeepEqual(before.Object["spec"], after.Object["spec"]) || !reflect.DeepEqual(before.Object["status"], after.Object["status"]) {
 		t.Fatal("handoff changed Certificate identity or provisioning data")
+	}
+	replacement := &Reconciler{Client: objects, APIReader: objects, Issuer: testIssuer, AllowDetachedCertificates: true}
+	issued, err := replacement.ensureCertificate(t.Context(), record, record.Status)
+	if err != nil || !issued.ready {
+		t.Fatalf("replacement issuer did not keep the ready Certificate: %+v, %v", issued, err)
+	}
+	if replacement.ownsCertificate(after, wrong) {
+		t.Fatal("replacement issuer accepted a different registration's certificate")
+	}
+	tampered := after.DeepCopy()
+	if err := unstructured.SetNestedStringSlice(tampered.Object, []string{"spiffe://agentplane/other"}, "spec", "uris"); err != nil {
+		t.Fatal(err)
+	}
+	if replacement.ownsCertificate(tampered, record) {
+		t.Fatal("replacement issuer trusted a provenance mark without matching the URI")
 	}
 	var got corev1.Secret
 	if err := objects.Get(t.Context(), client.ObjectKeyFromObject(secret), &got); err != nil || !reflect.DeepEqual(got.Data, secret.Data) {
