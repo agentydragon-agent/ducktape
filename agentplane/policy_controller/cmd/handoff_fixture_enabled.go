@@ -17,6 +17,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/policy_controller/internal/workloadprovisioner"
 	"k8s.io/apimachinery/pkg/api/equality"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/apimachinery/pkg/api/meta"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/rest"
@@ -183,6 +184,15 @@ func fixturePostgresCertificates(cfg config, namespace, name string, transfer bo
 	}
 	if err := workloadprovisioner.ReconcileOnce(ctx, records, []string{namespace}, objects, objects, cfg.WorkloadIssuer); err != nil {
 		return err
+	}
+	reconciled, err := records.Get(ctx, key)
+	if err != nil {
+		return err
+	}
+	if reconciled.UID != record.UID || reconciled.Status.CredentialID != record.Status.CredentialID ||
+		reconciled.Status.SecretName != record.Status.SecretName || reconciled.Status.URI != record.Status.URI ||
+		!meta.IsStatusConditionTrue(reconciled.Status.Conditions, "Ready") {
+		return errors.New("replacement issuer did not reconcile the same Certificate as ready")
 	}
 	if transfer {
 		if err := issuer.HandoffCertificateOwner(ctx, objects, record, cfg.WorkloadIssuer); err != nil {
