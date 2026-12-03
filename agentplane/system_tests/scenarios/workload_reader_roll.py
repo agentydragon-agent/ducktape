@@ -204,7 +204,7 @@ async def live_session_continues_after_the_reader_roll(
         # direct readers. Then enable the first pair of clients using the same credential.
         previous_policy_pods = await _policy_pods(cluster)
         assert len(previous_policy_pods) == 2
-        choose_policy = {"resolve_workloads_via_policy_service": True}
+        choose_policy: dict[str, object] = {"resolve_workloads_via_policy_service": True}
         async with _roll_settings(
             cluster,
             "policy-controller",
