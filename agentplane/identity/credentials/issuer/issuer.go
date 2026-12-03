@@ -179,6 +179,10 @@ func (r *Reconciler) ensureCertificate(ctx context.Context, record *workloadapi.
 	current := NewCertificate()
 	err := r.Client.Get(ctx, types.NamespacedName{Namespace: record.Namespace, Name: name}, current)
 	if apierrors.IsNotFound(err) {
+		if r.AllowDetachedCertificates {
+			desired.SetOwnerReferences(nil)
+			desired.SetAnnotations(map[string]string{RegistrationOwnerAnnotation: string(record.UID)})
+		}
 		if err := r.Client.Create(ctx, desired); err != nil && !apierrors.IsAlreadyExists(err) {
 			return outcome{}, fmt.Errorf("create Certificate %s/%s: %w", record.Namespace, name, err)
 		}

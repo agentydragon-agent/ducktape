@@ -14,11 +14,13 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	workloadapi "github.com/agentydragon/ducktape/agentplane/identity/credentials/api/v1alpha1"
+	"github.com/agentydragon/ducktape/agentplane/identity/credentials/issuer"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	transporttesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
 	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
 	"github.com/agentydragon/ducktape/agentplane/policy_controller/internal/identitystore"
+	"github.com/agentydragon/ducktape/agentplane/policy_controller/internal/workloadprovisioner"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcmethods"
@@ -1152,4 +1154,60 @@ func TestWorkloadAPIAuthoritySwitchDoesNotFallBackToNativeRecords(t *testing.T) 
 	}
 	_, err = reader.ResolveWorkloadCredential(ctx, resolve)
 	wantCode(t, "resume did not revive the revoked certificate", err, codes.NotFound)
+}
+
+func TestPostgresIssuerMintsAndCollectsWithoutNativeRegistration(t *testing.T) {
+	const namespace = "fake-workloads"
+	subject := &identitySeed{Name: "agent"}
+	server, _, kube := newTestService(t, nil, nil, subject)
+	ctx := testContext(t)
+	if _, err := server.issuerRecords(ctx); !errors.Is(err, identitystore.ErrRegistrationFenced) {
+		t.Fatalf("issuer must be fenced before the import: %v", err)
+	}
+	if err := server.policies.ImportFrozenWorkloadRegistrations(ctx, 1, "test-only-fence", nil); err != nil {
+		t.Fatal(err)
+	}
+	key := types.NamespacedName{Namespace: namespace, Name: "new-from-database"}
+	records, err := server.issuerRecords(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	record := &workloadapi.WorkloadCredential{
+		ObjectMeta: metav1.ObjectMeta{Namespace: key.Namespace, Name: key.Name},
+		Spec: workloadapi.WorkloadCredentialSpec{
+			Subject: workloadapi.Subject{Identity: &workloadapi.IdentitySubject{Name: subject.Name}},
+		},
+	}
+	if err := records.Create(ctx, record); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 { // The first pass commits the ID before the second pass requests its Certificate.
+		if err := workloadprovisioner.ReconcileOnce(ctx, records, []string{namespace}, kube, kube, "test-issuer"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	issued, err := records.Get(ctx, key)
+	if err != nil || issued.Status.CredentialID == "" || issued.Status.URI == "" || issued.Status.SecretName == "" {
+		t.Fatalf("database registration has no credential: %v, %v", issued, err)
+	}
+	if err := kube.Get(ctx, key, &workloadapi.WorkloadCredential{}); !apierrors.IsNotFound(err) {
+		t.Fatalf("database issuer created a native registration: %v", err)
+	}
+	certKey := types.NamespacedName{Namespace: namespace, Name: issued.Status.SecretName}
+	certificate := issuer.NewCertificate()
+	if err := kube.Get(ctx, certKey, certificate); err != nil {
+		t.Fatal(err)
+	}
+	if len(certificate.GetOwnerReferences()) != 0 || certificate.GetAnnotations()[issuer.RegistrationOwnerAnnotation] != string(issued.UID) {
+		t.Fatal("Certificate depends on a native owner or lost registration provenance")
+	}
+	if err := records.Delete(ctx, issued); err != nil {
+		t.Fatal(err)
+	}
+	if err := workloadprovisioner.ReconcileOnce(ctx, records, []string{namespace}, kube, kube, "test-issuer"); err != nil {
+		t.Fatal(err)
+	}
+	if err := kube.Get(ctx, certKey, issuer.NewCertificate()); !apierrors.IsNotFound(err) {
+		t.Fatalf("revoked registration's Certificate remains: %v", err)
+	}
 }
