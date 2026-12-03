@@ -47,8 +47,13 @@ def stack_inputs(runfiles: Runfiles, k3s_binary: Path) -> StackInputs:
         ("llm-ingress-settings", "settings.yaml", {"resolve_workloads_via_policy_service": True}),
     ]
     if _TRANSFER_CERTIFICATE:
+        # The detached variant removes the native record. Both workload routes exercised
+        # by the retained Session must already use PolicyService when that happens.
+        readers.extend(["spiffe://agentplane/actions", "spiffe://agentplane/sessions"])
         settings_patches.extend(
             [
+                ("actions-settings", "settings.yaml", {"resolve_workloads_via_policy_service": True}),
+                ("sessions-settings", "settings.yaml", {"resolve_workloads_via_policy_service": True}),
                 ("environments-settings", "config.yaml", {"policy_service_workload_writer": True}),
                 (
                     "policy-controller-settings",
