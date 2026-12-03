@@ -6,7 +6,6 @@ import json
 from collections.abc import AsyncIterator
 from contextlib import AsyncExitStack, asynccontextmanager
 from pathlib import Path
-from textwrap import dedent
 from typing import Any
 
 import pytest
@@ -248,48 +247,56 @@ async def _renew_in_place(cluster: Cluster, pod_name: str, secret_name: str) -> 
 
 
 async def _fresh_egress_connect(cluster: Cluster, pod_name: str, leaf: bytes) -> None:
-    # Open a fresh TLS connection from the original Pod with the renewed leaf. Reading the file
-    # alone would let a pooled connection authenticated with the old leaf satisfy the test.
+    certificate = f"{_TLS_MOUNT}/tls.crt"
+    mounted = await cluster.exec(pod_name, "sha256sum", certificate, container=ENVIRONMENT_RUNTIME_CONTAINER)
+    assert mounted.split()[0] == hashlib.sha256(leaf).hexdigest()
+    proxy_ip = await cluster.kubectl("get", "service", "egress", "-o", "jsonpath={.spec.clusterIP}")
+    proxy_name = f"egress-admin.{cluster.namespace}.svc.cluster.local"
+    destination = f"llm-ingress.{cluster.namespace}.svc.cluster.local:8080"
+    # The fixture proxy certificate names egress-admin. Dial the forward listener on the
+    # proxy Service with that DNS name and the original Pod's mounted workload certificate.
     status = await cluster.exec(
         pod_name,
-        "python3",
-        "-c",
-        dedent(
-            r"""
-            import hashlib
-            import pathlib
-            import socket
-            import ssl
-            import sys
-
-            namespace, tls_mount, expected_digest = sys.argv[1:]
-            proxy = f"egress.{namespace}.svc.cluster.local"
-            proxy_name = f"egress-admin.{namespace}.svc.cluster.local"
-            destination = f"llm-ingress.{namespace}.svc.cluster.local:8080"
-            cert = pathlib.Path(tls_mount) / "tls.crt"
-            assert hashlib.sha256(cert.read_bytes()).hexdigest() == expected_digest
-            tls = ssl.create_default_context(cafile=f"{tls_mount}/workload-ca.crt")
-            tls.load_cert_chain(cert, f"{tls_mount}/tls.key")
-            with socket.create_connection((proxy, 8888), timeout=10) as connection:
-                with tls.wrap_socket(connection, server_hostname=proxy_name) as tunnel:
-                    tunnel.sendall(f"CONNECT {destination} HTTP/1.1\r\nHost: {destination}\r\n\r\n".encode())
-                    with tunnel.makefile("rb") as response:
-                        print(response.readline().decode().strip())
-            """
-        ),
-        cluster.namespace,
-        _TLS_MOUNT,
-        hashlib.sha256(leaf).hexdigest(),
+        "curl",
+        "--silent",
+        "--show-error",
+        "--max-time",
+        "10",
+        "--http1.1",
+        "--noproxy",
+        proxy_name,
+        "--resolve",
+        f"{proxy_name}:8888:{proxy_ip}",
+        "--cacert",
+        f"{_TLS_MOUNT}/workload-ca.crt",
+        "--cert",
+        certificate,
+        "--key",
+        f"{_TLS_MOUNT}/tls.key",
+        "--head",
+        "--request",
+        "CONNECT",
+        "--request-target",
+        destination,
+        "--header",
+        f"Host: {destination}",
+        "--output",
+        "/dev/null",
+        "--write-out",
+        "%{http_code}",
+        f"https://{proxy_name}:8888/",
         container=ENVIRONMENT_RUNTIME_CONTAINER,
     )
-    assert status.startswith("HTTP/1.1 200 "), status
+    assert status == "200"
 
 
 @pytest.mark.scripted_model
 async def test_completed_turns_across_registration_handoff(cluster: Cluster, scripted: ScriptedUpstream) -> None:
+    # The native Sandbox writer cleans up the Pod. The copied registration still references
+    # its Identity in PostgreSQL, so the cold fixture disposes of both at stack teardown.
     async with (
         native_platform_clients(cluster) as platform,
-        native_sandbox_scope(cluster, platform) as create,
+        native_sandbox_scope(cluster, platform, retain_identities=True) as create,
         AsyncExitStack() as fence_scope,
         live_workload_session(cluster, platform, create, scripted, sandbox_prefix="systest-registration") as (
             sandbox_name,
