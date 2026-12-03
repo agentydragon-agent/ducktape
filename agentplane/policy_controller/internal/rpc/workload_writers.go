@@ -10,6 +10,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/requester"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
+	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
 	"github.com/google/uuid"
 	"google.golang.org/grpc/codes"
@@ -103,6 +104,38 @@ func workloadOwner(caller string, owner *policypb.WorkloadRegistrationOwner, exp
 		return result, status.Error(codes.PermissionDenied, "workload provisioner service required")
 	}
 	return result, nil
+}
+
+func (s *Service) InspectWorkloadRegistration(ctx context.Context, request *policypb.InspectWorkloadRegistrationRequest) (*policypb.InspectWorkloadRegistrationResponse, error) {
+	owner := request.GetOwner()
+	caller, err := s.workloadWriter(ctx, owner)
+	if err != nil {
+		return nil, err
+	}
+	resolved, err := workloadOwner(caller, owner, request.GetExpectedRecordUid())
+	if err != nil {
+		return nil, err
+	}
+	records, err := s.workloadRecords(ctx)
+	if err != nil {
+		return nil, unavailable(ctx, err)
+	}
+	record, err := records.Get(ctx, types.NamespacedName{Namespace: resolved.Namespace, Name: resolved.Name})
+	if err != nil && !apierrors.IsNotFound(err) {
+		return nil, unavailable(ctx, err)
+	}
+	view := requester.InspectRecord(record, resolved)
+	if apierrors.IsNotFound(err) || view == nil {
+		return nil, status.Error(codes.NotFound, "owned workload registration not found")
+	}
+	response := &policypb.InspectWorkloadRegistrationResponse{
+		RecordUid: string(view.UID), CredentialId: view.CredentialID,
+		RequestedPodUid: string(view.RequestedPodUID), Deleting: view.Deleting,
+	}
+	if view.Subject.Name != "" {
+		response.Subject = &identitypb.Identity{Name: view.Subject.Name, Uid: string(view.Subject.UID)}
+	}
+	return response, nil
 }
 
 func (s *Service) EnsureWorkloadRegistration(ctx context.Context, request *policypb.EnsureWorkloadRegistrationRequest) (*policypb.EnsureWorkloadRegistrationResponse, error) {

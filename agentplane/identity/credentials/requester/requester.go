@@ -32,6 +32,46 @@ type Requester interface {
 	Revoke(ctx context.Context, owner Owner) error
 }
 
+// Snapshot is the owner-visible lifecycle state, not evidence that a peer was authenticated.
+type Snapshot struct {
+	UID             types.UID
+	Subject         Identity
+	CredentialID    string
+	RequestedPodUID types.UID
+	Deleting        bool
+}
+
+// Inspector returns nil for an absent, replaced or foreign record. Availability errors propagate.
+type Inspector interface {
+	Inspect(context.Context, Owner) (*Snapshot, error)
+}
+
+type Lifecycle interface {
+	Requester
+	Inspector
+}
+
+// InspectRecord projects a native or imported record only for its exact owner.
+func InspectRecord(record *workloadapi.WorkloadCredential, owner Owner) *Snapshot {
+	if record == nil || (owner.ExpectedUID != "" && record.UID != owner.ExpectedUID) || !holds(record, owner.Holder) {
+		return nil
+	}
+	if holder, ok := owner.Holder.(Controller); ok {
+		controller := metav1.GetControllerOfNoCopy(record)
+		if controller.APIVersion != holder.Reference.APIVersion || controller.Kind != holder.Reference.Kind || controller.Name != holder.Reference.Name {
+			return nil
+		}
+	}
+	result := &Snapshot{UID: record.UID, CredentialID: record.Status.CredentialID, Deleting: !record.DeletionTimestamp.IsZero()}
+	if subject := record.Spec.Subject.Identity; subject != nil {
+		result.Subject = Identity{Name: subject.Name, UID: subject.UID}
+	}
+	if binding := record.Spec.Binding; binding != nil {
+		result.RequestedPodUID = binding.PodUID
+	}
+	return result
+}
+
 // Identity names an Identity in the policy namespace by name and UID.
 type Identity struct {
 	Name string

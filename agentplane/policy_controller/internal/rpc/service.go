@@ -250,6 +250,7 @@ func (s *Service) Methods() (auth.Methods, error) {
 		policypb.PolicyService_GetStandingWorkloadRegistration_FullMethodName:    standingWriter,
 		policypb.PolicyService_EnsureStandingWorkloadRegistration_FullMethodName: standingWriter,
 		policypb.PolicyService_RevokeStandingWorkloadRegistration_FullMethodName: standingWriter,
+		policypb.PolicyService_InspectWorkloadRegistration_FullMethodName:        workloadWriter,
 		policypb.PolicyService_EnsureWorkloadRegistration_FullMethodName:         workloadWriter,
 		policypb.PolicyService_RevokeWorkloadRegistration_FullMethodName:         workloadWriter,
 	}
