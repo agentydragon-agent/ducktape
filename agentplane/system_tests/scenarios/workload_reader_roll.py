@@ -118,10 +118,18 @@ async def live_session_continues_after_the_reader_roll(
     async with (
         _overlapping_policy_replicas(cluster) as restore_policy_replicas,
         live_workload_session(cluster, platform, create, scripted, sandbox_prefix="systest-workload-reader") as (
-            _,
+            sandbox_name,
             check_next_turn,
         ),
     ):
+
+        async def credential_id() -> str:
+            return await cluster.kubectl(
+                "get", "workloadcredential", sandbox_name, "-o", "jsonpath={.status.credentialID}"
+            )
+
+        original_credential_id = await credential_id()
+        assert original_credential_id
         # Roll the staged server with the Session already running and the clients still on their
         # direct readers. Then enable the first pair of clients using the same credential.
         previous_policy_pods = await _policy_pods(cluster)
@@ -137,6 +145,7 @@ async def live_session_continues_after_the_reader_roll(
             replacements = await _policy_pods(cluster)
             assert len(replacements) == 2
             assert previous_policy_pods.isdisjoint(replacements)
+            assert await credential_id() == original_credential_id
             await check_next_turn("after-policy-roll", "Read the marker after the PolicyService rollout.")
             # The RBE kernel lacks the iptables statistic extension k3s uses for multiple
             # Service endpoints. Restore the fixture replica count before the client roll to
@@ -146,4 +155,5 @@ async def live_session_continues_after_the_reader_roll(
                 _roll_settings(cluster, "egress", "egress-go-settings", "settings.yaml", choose_policy),
                 _roll_settings(cluster, "llm-ingress", "llm-ingress-settings", "settings.yaml", choose_policy),
             ):
+                assert await credential_id() == original_credential_id
                 await check_next_turn("after-reader-roll", "Read the marker after the reader rollout.")
