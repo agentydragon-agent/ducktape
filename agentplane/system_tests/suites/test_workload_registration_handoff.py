@@ -270,7 +270,7 @@ async def _transfer_owner_and_remove_native(
     # still denies native creates, changes, and deletion of any other UID.
     who = json.loads(await cluster.kubectl("auth", "whoami", "-o", "json"))["status"]["userInfo"]["username"]
     cleanup_match = (
-        f"!(request.operation == 'DELETE' && request.subResource == '' "
+        f"!(request.operation == 'DELETE' && (!has(request.subResource) || request.subResource == '') "
         f"&& request.name == {json.dumps(sandbox_name)} && request.userInfo.username == {json.dumps(who)} "
         f"&& oldObject.metadata.uid == {json.dumps(registration_uid)})"
     )
