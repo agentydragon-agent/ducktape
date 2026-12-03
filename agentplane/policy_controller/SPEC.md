@@ -104,8 +104,8 @@ a same-named successor. Policy mutations require the separate `policy_manager_se
 **Identity record store.** Identities live in the Policy Controller's PostgreSQL database for policy writes and
 transactional deletion. The `identity_store` setting no longer selects between backends. During staged retirement,
 the controller accepts the setting omitted or set to `database`, and rejects every other value. The chart, staging
-config, fixtures and authoring model now omit it. Remove the parser field only after the omitted config has reached
-every replica and all old config has been replaced. An Identity's
+config, fixtures and authoring model omit it. The parser field is removed only after that config has reached every
+replica and all old config has been replaced; strict known-field decoding rejects a stale `identity_store` key. An Identity's
 UID is a UUID assigned at creation. The record set has one `revision`, a counter bumped inside every
 transaction that changes it (so it follows commit order and survives a restart); each Identity carries the
 revision of its last change as `Identity.revision`, `CreateIdentityResponse`

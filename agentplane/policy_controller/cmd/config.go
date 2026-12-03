@@ -18,8 +18,6 @@ const (
 	// databaseURLEnv is the runtime Secret input holding the Policy Controller database's URL.
 	databaseURLEnv = "AGENTPLANE_POLICY_CONTROLLER_DATABASE_URL"
 
-	identityStoreDatabase = "database"
-
 	maxDatabaseConnections = 100
 
 	minBindingSweepIntervalSeconds = 1
@@ -41,8 +39,6 @@ type config struct {
 	ClaimOwners            map[string]policyrpc.ClaimOwnerKind `yaml:"claim_owners"`
 	WorkloadIssuer         string                              `yaml:"workload_issuer"`
 	WorkloadNamespaces     []string                            `yaml:"workload_namespaces"`
-	// IdentityStore accepts the old setting during its staged retirement; nil means omitted.
-	IdentityStore *string `yaml:"identity_store"`
 	// DatabaseMaxConnections bounds the Policy Controller's database pool. Required.
 	DatabaseMaxConnections int `yaml:"database_max_connections"`
 	// BindingSweepIntervalSeconds is the leader's retry interval for checking policy owners. Required.
@@ -77,9 +73,6 @@ func loadConfig() (config, error) {
 }
 
 func (c config) validate() error {
-	if c.IdentityStore != nil && *c.IdentityStore != identityStoreDatabase {
-		return errors.New("identity_store must be database when set")
-	}
 	if c.DatabaseURL == "" {
 		return fmt.Errorf("%s is required", databaseURLEnv)
 	}
