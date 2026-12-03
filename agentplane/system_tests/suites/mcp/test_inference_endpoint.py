@@ -17,7 +17,7 @@ from agentplane.net.peertls.config import EGRESS_PROXY_URI
 from agentplane.proto import event_pb2, session_pb2
 from agentplane.session_dispatcher.dispatcher.testing_client import SessionDispatcherClient
 from agentplane.system_tests.driver.agent import Agent
-from agentplane.system_tests.driver.central_sampler import MODEL, central_stack
+from agentplane.system_tests.driver.central_sampler import MODEL, CentralStack, central_stack
 from agentplane.system_tests.driver.cluster import Cluster
 from agentplane.system_tests.driver.sandbox import POD_TEMPLATE, Sandboxes
 from agentplane.system_tests.driver.scripted_upstream import ScriptedUpstream
@@ -42,6 +42,38 @@ async def _complete_turn(agent: Agent, model: CodexModel, prompt: str, answer: s
     await model.reply(request, Text(answer))
     result = await turn
     assert result.status == event_pb2.TURN_STATUS_COMPLETED
+
+
+async def _sampler_model_connection(cluster: Cluster) -> str:
+    config_map = json.loads(await cluster.kubectl("get", "configmap/central-sampler-settings", "-o", "json"))
+    settings = json.loads(config_map["data"]["settings.json"])
+    connection = settings["models"][MODEL]["connection"]
+    assert isinstance(connection, str)
+    return connection
+
+
+async def _set_sampler_model_connection(cluster: Cluster, connection: str) -> None:
+    assert connection in ("llm-ingress", "egress-inference")
+    config_map = json.loads(await cluster.kubectl("get", "configmap/central-sampler-settings", "-o", "json"))
+    settings = json.loads(config_map["data"]["settings.json"])
+    settings["models"][MODEL]["connection"] = connection
+    patch = json.dumps({"data": {"settings.json": json.dumps(settings, separators=(",", ":"))}})
+    await cluster.kubectl("patch", "configmap/central-sampler-settings", "--type=merge", "-p", patch)
+    await cluster.kubectl("rollout", "restart", "deployment/central-sampler")
+    await cluster.kubectl("rollout", "status", "deployment/central-sampler", "--timeout=180s", timeout_s=190)
+    assert await _sampler_model_connection(cluster) == connection
+
+
+async def _complete_sampler_turn(
+    cluster: Cluster, deployed: CentralStack, model: CodexModel, session_id: str, text: str
+) -> None:
+    command_id = str(uuid4())
+    submitted = await submit_exact_input(deployed, session_id, command_id=command_id, text=text)
+    assert submitted.dispatch.command_id == command_id
+    request = await asyncio.wait_for(model.request(), timeout=45)
+    assert request.native.client_metadata.session_id == session_id
+    await model.reply(request, Text("The sampler route completed this turn."))
+    await wait_for_turn_status(deployed, session_id, command_id, event_pb2.TURN_STATUS_COMPLETED)
 
 
 async def _health_probe(cluster: Cluster, service: str | None) -> bool:
@@ -209,16 +241,34 @@ async def test_hosted_codex_and_delegated_sampler_use_old_and_new_routes_during_
     assert outage_probe.kubernetes_diagnostics.HasField("pod")
     assert outage_probe.kubernetes_diagnostics.pod.uid != view.kubernetes_diagnostics.pod.uid
 
-    # Prepare a real delegated Session before the outage. Its next model request is routed through
-    # the new Service, with the same trusted sampler SVID and Session attribution.
+    # Start the fixture with the old sampler config while both endpoint Services are ready. The
+    # same delegated Session will move to the new Service and later roll back between turns.
     async with central_stack(cluster, template=POD_TEMPLATE) as deployed:
-        session_id, command_id = str(uuid4()), str(uuid4())
+        session_id = str(uuid4())
         direct_model = scripted.session_model(session_id, session_pb2.HARNESS_CODEX)
         assert isinstance(direct_model, CodexModel)
         await create_exact_codex_session(
             deployed, session_id, cwd="/state/workspaces/inference-endpoint", setup_script=":\n"
         )
         await wait_for_setup(deployed, session_id)
+
+        assert await _sampler_model_connection(cluster) == "llm-ingress"
+        # Roll only between completed turns; a provider request with an unknown outcome is never replayed.
+        await _complete_sampler_turn(
+            cluster,
+            deployed,
+            direct_model,
+            session_id,
+            "Complete a delegated sampler turn with the old connection while the new endpoint is ready.",
+        )
+        await _set_sampler_model_connection(cluster, "egress-inference")
+        await _complete_sampler_turn(
+            cluster,
+            deployed,
+            direct_model,
+            session_id,
+            "Continue the same Session through the embedded egress inference endpoint.",
+        )
 
         try:
             await cluster.kubectl("scale", "deployment/postgres-egress", "--replicas=0")
@@ -244,17 +294,13 @@ async def test_hosted_codex_and_delegated_sampler_use_old_and_new_routes_during_
             assert "curl-status: 502" in ordinary_egress, ordinary_egress
             assert "x-agentplane-egress: denied; reason=unavailable" in ordinary_egress.lower(), ordinary_egress
 
-            submitted = await submit_exact_input(
+            await _complete_sampler_turn(
+                cluster,
                 deployed,
+                direct_model,
                 session_id,
-                command_id=command_id,
-                text="Complete one delegated sampler stream while Egress history is unavailable.",
+                "Complete a delegated sampler stream while Egress history is unavailable.",
             )
-            assert submitted.dispatch.command_id == command_id
-            request = await asyncio.wait_for(direct_model.request(), timeout=30)
-            assert request.native.client_metadata.session_id == session_id
-            await direct_model.reply(request, Text("The direct sampler route stayed available."))
-            await wait_for_turn_status(deployed, session_id, command_id, event_pb2.TURN_STATUS_COMPLETED)
 
             # The old standalone endpoint remains addressable throughout the canary.
             assert await _endpoint_addresses(cluster, old_service) == old_addresses
@@ -272,6 +318,14 @@ async def test_hosted_codex_and_delegated_sampler_use_old_and_new_routes_during_
         await _wait_health(cluster, "inference", serving=True)
         assert await _endpoint_addresses(cluster, old_service) == old_addresses
         await _wait_endpoint_state(cluster, "egress-inference", available=True)
+        await _set_sampler_model_connection(cluster, "llm-ingress")
+        await _complete_sampler_turn(
+            cluster,
+            deployed,
+            direct_model,
+            session_id,
+            "Continue the same Session after rolling back to the standalone endpoint.",
+        )
 
     # An explicit next turn after recovery still uses the pre-migration hosted client's config.
     recovered_after = datetime.now(UTC)

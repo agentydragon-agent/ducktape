@@ -198,10 +198,14 @@ class CentralSampler(Construct):
             database.egress(namespace),
             environment_service.environments_service(namespace).egress(),
             history_service.service(namespace).egress(),
-            llm_ingress.service(namespace).egress(),
         ]
-        if "egress-inference" in props.connections:
-            egress.append(egress_workload.inference_service(namespace).egress())
+        # Expose both configured endpoints for isolated canaries, traffic handoff, and rollback.
+        for name, service in (
+            ("llm-ingress", llm_ingress.service(namespace)),
+            ("egress-inference", egress_workload.inference_service(namespace)),
+        ):
+            if name in props.connections:
+                egress.append(service.egress())
         if props.actions is not None:
             egress.append(actions.service(namespace).egress())
         anthropic_connection = props.connections.get("anthropic-api")

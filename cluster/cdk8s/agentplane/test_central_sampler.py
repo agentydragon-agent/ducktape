@@ -25,6 +25,7 @@ from agentplane.net.peertls.config import (
 from cluster.cdk8s.agentplane import (
     central_sampler,
     central_sampler_workload,
+    egress as egress_workload,
     history_service,
     llm_ingress,
     policy_controller,
@@ -50,6 +51,21 @@ def _admits(policy: dict[str, Any], *, source: str, port: int) -> bool:
             for allowed in port_group.get("ports", [])
         )
         for rule in policy.get("ingress", [])
+    )
+
+
+def _egresses_to(policy: dict[str, Any], *, destination_labels: dict[str, str], port: int) -> bool:
+    return any(
+        any(
+            all(peer.get("matchLabels", {}).get(key) == value for key, value in destination_labels.items())
+            for peer in rule.get("toEndpoints", [])
+        )
+        and any(
+            str(port) == allowed["port"]
+            for port_group in rule.get("toPorts", [])
+            for allowed in port_group.get("ports", [])
+        )
+        for rule in policy.get("egress", [])
     )
 
 
@@ -92,6 +108,10 @@ def test_central_sampler_workload_and_cross_service_grants(staging_manifests: li
     llm_service = llm_ingress.service(namespace)
     assert llm_connection["base_url"] == f"https://{llm_service.authority}"
     assert llm_connection["auth"] == {"type": "agentplane_ingress"}
+    inference_connection = config["connections"]["egress-inference"]
+    inference_service = egress_workload.inference_service(namespace)
+    assert inference_connection["base_url"] == f"https://{inference_service.authority}"
+    assert inference_connection["auth"] == {"type": "agentplane_ingress"}
     assert "history_token_file" not in config
     assert "gateway_token_file" not in config
     volumes = {volume["name"]: volume for volume in pod["volumes"]}
@@ -100,6 +120,7 @@ def test_central_sampler_workload_and_cross_service_grants(staging_manifests: li
         (config["history_tls"], HISTORY_SERVICE_URI),
         (config["gateway_tls"], SANDBOX_CONTROLLER_URI),
         (llm_connection["tls"], LLM_INGRESS_URI),
+        (inference_connection["tls"], LLM_INGRESS_URI),
     ):
         assert tls["server_uri"] == server_uri
         assert tls["client_uri"] == serving_certificate["spec"]["uris"][0]
@@ -184,6 +205,16 @@ def test_central_sampler_workload_and_cross_service_grants(staging_manifests: li
         find_resource(staging_manifests, "CiliumNetworkPolicy", "llm-ingress")["spec"],
         source=central_sampler.NAME,
         port=llm_ingress.service(namespace).pod_port,
+    )
+    assert _egresses_to(
+        sampler_policy,
+        destination_labels={"app.kubernetes.io/name": llm_ingress.service(namespace).name},
+        port=llm_ingress.service(namespace).pod_port,
+    )
+    assert _egresses_to(
+        sampler_policy,
+        destination_labels={"app.kubernetes.io/name": "egress", "agentplane.allegedly.works/inference": "enabled"},
+        port=inference_service.pod_port,
     )
     sampler_policy = find_resource(staging_manifests, "CiliumNetworkPolicy", central_sampler.NAME)["spec"]
     anthropic_egress = one(rule for rule in sampler_policy["egress"] if "toFQDNs" in rule)

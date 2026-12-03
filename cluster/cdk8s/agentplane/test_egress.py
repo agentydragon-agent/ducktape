@@ -39,6 +39,7 @@ from cluster.cdk8s.agentplane.egress import (
     PROXY_PORT,
     PUBLIC_INTERNET_POLICY,
     admin,
+    inference_service,
 )
 from cluster.cdk8s.testing.manifests import config_map_yaml, find_resource
 
@@ -182,16 +183,42 @@ def test_notifications_verify_svids_behind_an_opaque_tunnel(catalog_manifests: l
     assert notification_settings["rpc"]["listen_address"] == f"0.0.0.0:{endpoint.pod_port}"
 
 
-def test_llm_runner_traffic_uses_its_svid_listener(staging_manifests: list[dict[str, Any]]) -> None:
+def test_llm_and_embedded_inference_services_use_svid_listeners(staging_manifests: list[dict[str, Any]]) -> None:
     llm_service = find_resource(staging_manifests, "Service", "llm-ingress")
-    assert not any(
-        doc["kind"] == "Service" and doc["metadata"]["name"] == "egress-inference" for doc in staging_manifests
-    )
     llm_port = one(port["port"] for port in llm_service["spec"]["ports"])
+    inference = find_resource(staging_manifests, "Service", "egress-inference")
+    inference_ref = inference_service(staging.ENV.namespace)
+    assert inference["spec"]["selector"] == {
+        "app.kubernetes.io/name": "egress",
+        "agentplane.allegedly.works/inference": "enabled",
+    }
+    assert one(port["port"] for port in inference["spec"]["ports"]) == inference_ref.port.number
 
     settings = config_map_yaml(staging_manifests, "egress-go-settings", "settings.yaml")
     workload = llm_ingress.service(staging.ENV.namespace)
     assert workload.authority in settings["tls_passthrough_targets"]
+    assert inference_ref.authority in settings["tls_passthrough_targets"]
+
+    inference_settings = config_map_yaml(staging_manifests, "egress-inference-settings", "settings.yaml")
+    assert inference_settings["rpc"]["listen_address"] == f"0.0.0.0:{inference_ref.port.number}"
+    assert {mode["mode"] for mode in inference_settings["rpc"]["auth"]} == {"spiffe"}
+    assert inference_settings["central_sampler_services"] == [CENTRAL_SAMPLER_URI]
+    assert inference_settings["central_sampler_identity_callers"] is True
+    inference_certificate = find_resource(staging_manifests, "Certificate", "egress-inference-workload")
+    assert inference_certificate["spec"]["uris"] == [LLM_INGRESS_URI]
+    egress_policy = find_resource(staging_manifests, "CiliumNetworkPolicy", "egress")["spec"]
+    assert any(
+        any(
+            peer.get("matchLabels", {}).get("app.kubernetes.io/name") == "central-sampler"
+            for peer in rule.get("fromEndpoints", [])
+        )
+        and any(
+            port["port"] == str(inference_ref.port.number)
+            for port_group in rule.get("toPorts", [])
+            for port in port_group.get("ports", [])
+        )
+        for rule in egress_policy["ingress"]
+    )
 
     llm_settings = config_map_yaml(staging_manifests, "llm-ingress-settings", "settings.yaml")
     assert llm_settings["rpc"]["listen_address"] == f"0.0.0.0:{llm_port}"

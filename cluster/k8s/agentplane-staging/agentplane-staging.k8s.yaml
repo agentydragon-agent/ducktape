@@ -1967,6 +1967,7 @@ data:
       - sessions.agentplane-staging.svc.cluster.local:8080
       - environments.agentplane-staging.svc.cluster.local:8082
       - actions.agentplane-staging.svc.cluster.local:8080
+      - egress-inference.agentplane-staging.svc.cluster.local:8080
     forward:
       listen_address: 0.0.0.0:8888
       tls:
@@ -2033,6 +2034,7 @@ spec:
   template:
     metadata:
       labels:
+        agentplane.allegedly.works/inference: enabled
         agentplane.io/otel-class: service
         agentplane.io/otel-emitter: "true"
         app.kubernetes.io/name: egress
@@ -2059,6 +2061,11 @@ spec:
                   name: postgres-egress
             - name: SSL_CERT_FILE
               value: /var/run/public-web-pki/ca-certificates.crt
+            - name: AGENTPLANE_LLM_INGRESS_LITELLM_KEY
+              valueFrom:
+                secretKeyRef:
+                  key: api-key
+                  name: litellm-key-agentplane-staging
             - name: OTEL_SERVICE_NAME
               value: egress
             - name: OTEL_RESOURCE_ATTRIBUTES
@@ -2073,6 +2080,8 @@ spec:
               value: parentbased_always_on
             - name: AGENTPLANE_EGRESS_CONFIG_FILE
               value: /etc/agentplane-egress/settings/settings.yaml
+            - name: AGENTPLANE_LLM_INGRESS_CONFIG_FILE
+              value: /etc/agentplane-egress/inference/settings.yaml
           image: git.allegedly.works/ducktape-ci/agentplane-egress-proxy:unset
           imagePullPolicy: IfNotPresent
           livenessProbe:
@@ -2099,6 +2108,9 @@ spec:
             - containerPort: 8081
               name: admin
               protocol: TCP
+            - containerPort: 8080
+              name: rpc
+              protocol: TCP
           readinessProbe:
             exec:
               command:
@@ -2109,6 +2121,8 @@ spec:
                 - /etc/agentplane-egress/svid-ca/ca-certificates.crt
                 - --server-uri
                 - spiffe://agentplane/egress-proxy
+                - --service
+                - inference
             failureThreshold: 3
             initialDelaySeconds: 3
             periodSeconds: 10
@@ -2162,6 +2176,18 @@ spec:
             - mountPath: /etc/agentplane-egress/settings
               name: configmap-egress-go-settings
               readOnly: true
+            - mountPath: /run/agentplane/egress-inference-tls
+              name: workload-tls
+              readOnly: true
+            - mountPath: /run/agentplane/workload-trust
+              name: workload-trust
+              readOnly: true
+            - mountPath: /etc/agentplane-egress/inference
+              name: configmap-egress-inference-settings
+              readOnly: true
+            - mountPath: /etc/agentplane-llm-ingress-codex
+              name: inference-codex-models
+              readOnly: true
       dnsPolicy: ClusterFirst
       hostNetwork: false
       imagePullSecrets:
@@ -2212,6 +2238,18 @@ spec:
         - configMap:
             name: egress-go-settings
           name: configmap-egress-go-settings
+        - name: workload-tls
+          secret:
+            secretName: egress-inference-workload-tls
+        - configMap:
+            name: agentplane-workload-ca-bundle
+          name: workload-trust
+        - configMap:
+            name: egress-inference-settings
+          name: configmap-egress-inference-settings
+        - configMap:
+            name: llm-ingress-codex-models
+          name: inference-codex-models
 ---
 apiVersion: v1
 kind: Service
@@ -2242,6 +2280,110 @@ spec:
   selector:
     matchLabels:
       app.kubernetes.io/name: egress
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: egress-inference-workload
+  namespace: agentplane-staging
+spec:
+  duration: 24h
+  issuerRef:
+    kind: ClusterIssuer
+    name: agentplane-workload
+  privateKey:
+    algorithm: ECDSA
+    rotationPolicy: Always
+    size: 256
+  renewBefore: 8h
+  secretName: egress-inference-workload-tls
+  uris:
+    - spiffe://agentplane/llm-ingress
+  usages:
+    - digital signature
+    - client auth
+    - server auth
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: egress-inference-settings
+  namespace: agentplane-staging
+data:
+  settings.yaml: |
+    allowed_service_account_namespaces:
+      - agentplane-staging
+    policy_service:
+      target: policy-controller.agentplane-staging.svc.cluster.local:8083
+      tls:
+        ca_file: /run/agentplane/workload-trust/ca-certificates.crt
+        server_uri: spiffe://agentplane/policy-controller
+        cert_file: /run/agentplane/egress-inference-tls/tls.crt
+        key_file: /run/agentplane/egress-inference-tls/tls.key
+        client_uri: spiffe://agentplane/llm-ingress
+    central_sampler_services:
+      - spiffe://agentplane/central-sampler
+    central_sampler_identity_callers: true
+    log_llm_requests: false
+    models: []
+    attribution:
+      json_headers:
+        - name: x-litellm-spend-logs-metadata
+          fields:
+            - key: agentplane.namespace
+              source: namespace
+            - key: agentplane.service_account
+              source: service_account
+            - key: agentplane.pod_name
+              source: pod_name
+            - key: agentplane.pod_uid
+              source: pod_uid
+            - key: agentplane.identity
+              source: identity
+            - key: agentplane.identity_uid
+              source: identity_uid
+      baggage:
+        - key: litellm.metadata.spend_logs_metadata.agentplane.namespace
+          source: namespace
+        - key: litellm.metadata.spend_logs_metadata.agentplane.service_account
+          source: service_account
+        - key: litellm.metadata.spend_logs_metadata.agentplane.pod_name
+          source: pod_name
+        - key: litellm.metadata.spend_logs_metadata.agentplane.pod_uid
+          source: pod_uid
+        - key: litellm.metadata.spend_logs_metadata.agentplane.identity
+          source: identity
+        - key: litellm.metadata.spend_logs_metadata.agentplane.identity_uid
+          source: identity_uid
+    codex_model_catalog_file: /etc/agentplane-llm-ingress-codex/codex_models.json
+    litellm_url: http://litellm.litellm.svc.cluster.local:4000/
+    log_levels: {}
+    rpc:
+      listen_address: 0.0.0.0:8080
+      tls:
+        cert_file: /run/agentplane/egress-inference-tls/tls.crt
+        key_file: /run/agentplane/egress-inference-tls/tls.key
+      auth:
+        - mode: spiffe
+          ca_file: /run/agentplane/workload-trust/ca-certificates.crt
+immutable: false
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: egress-inference
+  namespace: agentplane-staging
+spec:
+  externalIPs: []
+  ports:
+    - name: inference
+      port: 8080
+      protocol: TCP
+      targetPort: 8080
+  selector:
+    agentplane.allegedly.works/inference: enabled
+    app.kubernetes.io/name: egress
+  type: ClusterIP
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
@@ -2778,6 +2920,15 @@ spec:
               protocol: TCP
     - toEndpoints:
         - matchLabels:
+            agentplane.allegedly.works/inference: enabled
+            app.kubernetes.io/name: egress
+            k8s:io.kubernetes.pod.namespace: agentplane-staging
+      toPorts:
+        - ports:
+            - port: "8080"
+              protocol: TCP
+    - toEndpoints:
+        - matchLabels:
             app.kubernetes.io/name: actions
             k8s:io.kubernetes.pod.namespace: agentplane-staging
       toPorts:
@@ -2899,6 +3050,22 @@ spec:
       toPorts:
         - ports:
             - port: "8081"
+              protocol: TCP
+    - fromEndpoints:
+        - matchLabels:
+            app.kubernetes.io/name: central-sampler
+            k8s:io.kubernetes.pod.namespace: agentplane-staging
+      toPorts:
+        - ports:
+            - port: "8080"
+              protocol: TCP
+    - fromEndpoints:
+        - matchLabels:
+            app.kubernetes.io/name: egress
+            k8s:io.kubernetes.pod.namespace: agentplane-staging
+      toPorts:
+        - ports:
+            - port: "8080"
               protocol: TCP
 ---
 apiVersion: v1
@@ -3410,6 +3577,19 @@ data:
             "client_uri": "spiffe://agentplane/central-sampler"
           },
           "base_url": "https://llm-ingress.agentplane-staging.svc.cluster.local:8080",
+          "auth": {
+            "type": "agentplane_ingress"
+          }
+        },
+        "egress-inference": {
+          "tls": {
+            "ca_file": "/run/agentplane/workload-trust/ca-certificates.crt",
+            "server_uri": "spiffe://agentplane/llm-ingress",
+            "cert_file": "/run/agentplane/workload-tls/tls.crt",
+            "key_file": "/run/agentplane/workload-tls/tls.key",
+            "client_uri": "spiffe://agentplane/central-sampler"
+          },
+          "base_url": "https://egress-inference.agentplane-staging.svc.cluster.local:8080",
           "auth": {
             "type": "agentplane_ingress"
           }
@@ -4058,6 +4238,15 @@ spec:
     - toEndpoints:
         - matchLabels:
             app.kubernetes.io/name: llm-ingress
+            k8s:io.kubernetes.pod.namespace: agentplane-staging
+      toPorts:
+        - ports:
+            - port: "8080"
+              protocol: TCP
+    - toEndpoints:
+        - matchLabels:
+            agentplane.allegedly.works/inference: enabled
+            app.kubernetes.io/name: egress
             k8s:io.kubernetes.pod.namespace: agentplane-staging
       toPorts:
         - ports:

@@ -355,7 +355,9 @@ def app_props(
 def central_sampler_props(
     models: Sequence[Route], *, executor_reconnect_timeout_seconds: int | None = None, inference_endpoint: bool = False
 ) -> CentralSamplerProps:
-    model_connection = "egress-inference" if inference_endpoint else "llm-ingress"
+    # The inference endpoint fixture starts with old client config while both Services are ready;
+    # its handoff scenario then rolls the same Session to the new connection and back.
+    model_connection = "llm-ingress"
     return CentralSamplerProps(
         admin_service_callers=(GATEWAY_SESSIONS_URI,),
         actions=ActionsConfig(

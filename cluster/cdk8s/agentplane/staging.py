@@ -73,6 +73,7 @@ from cluster.cdk8s.agentplane import (
     app as app_component,
     app_settings,
     command_sandbox,
+    egress as egress_workload,
     electric,
     environment_firecracker,
     environment_vm,
@@ -597,8 +598,15 @@ def environment(*, identity_catalog: bool) -> Environment:
                 for route in STAGING_APP_MODELS.central_sampler_chat
             },
             connections={
+                # Keep both endpoint configs available for canary checks and the staged handoff.
+                # The current model route stays on llm-ingress until the next stage.
                 "llm-ingress": ConnectionConfig(
                     base_url=f"https://{llm_ingress.service(STAGING_NAMESPACE).authority}",
+                    auth=AuthConfig(type="agentplane_ingress"),
+                    tls=workload_tls.service_client_tls(LLM_INGRESS_URI, client_uri=CENTRAL_SAMPLER_URI),
+                ),
+                "egress-inference": ConnectionConfig(
+                    base_url=f"https://{egress_workload.inference_service(STAGING_NAMESPACE).authority}",
                     auth=AuthConfig(type="agentplane_ingress"),
                     tls=workload_tls.service_client_tls(LLM_INGRESS_URI, client_uri=CENTRAL_SAMPLER_URI),
                 ),
