@@ -783,6 +783,7 @@ py_test(
         "//agentplane/system_tests/scenarios:egress_native",
         "//agentplane/system_tests/scenarios:workload_reader_roll",
         "//agentplane/system_tests/scenarios:workload_trust",
+        "//util:net",
         "@pypi//pytest",
         "@pypi//pytest_asyncio",
         "@pypi//pytest_bazel",
