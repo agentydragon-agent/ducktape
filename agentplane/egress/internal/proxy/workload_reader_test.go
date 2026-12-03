@@ -12,29 +12,15 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/decision"
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/identity"
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/policy"
-	workloadapi "github.com/agentydragon/ducktape/agentplane/identity/credentials/api/v1alpha1"
+	workloadauthtesting "github.com/agentydragon/ducktape/agentplane/identity/auth/testing"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
-	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
 	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
 	"github.com/agentydragon/ducktape/agentplane/policy/workloadclient"
-	"github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
-	"k8s.io/apimachinery/pkg/runtime"
-	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
 func TestWorkloadReaderRollReconnectsTheSameEgressClient(t *testing.T) {
-	scheme := runtime.NewScheme()
-	for _, add := range []func(*runtime.Scheme) error{policyapi.AddToScheme, workloadapi.AddToScheme} {
-		if err := add(scheme); err != nil {
-			t.Fatal(err)
-		}
-	}
-	objects, err := client.NewWithWatch(kube.Config, client.Options{Scheme: scheme})
-	if err != nil {
-		t.Fatal(err)
-	}
 	namespaces := []string{runner.Namespace}
-	policyFixture, peer := policyservice.NewWithWorkloadReader(t, objects, policyNamespace, peertls.SessionsURI, peertls.EgressProxyURI, namespaces)
+	policyFixture, peer := workloadauthtesting.PolicyWithWorkloadReader(t, kube, policyNamespace, peertls.SessionsURI, peertls.EgressProxyURI, namespaces)
 	l := newLabWithPolicy(t, policyFixture, 120*time.Second, 30*time.Second, nil)
 	upstream, _ := l.upstream(t, fixtureHost, true, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("x-api-key") != "real-secret" {
