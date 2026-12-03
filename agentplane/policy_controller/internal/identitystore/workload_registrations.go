@@ -456,3 +456,32 @@ func (s *Store) WithNativeWorkloadAuthority(ctx context.Context, epoch int64, op
 		return operation()
 	})
 }
+
+// WorkloadRegistrationInventory is an uncached view for issuance and cleanup in one namespace.
+// It uses the same authority epoch as the issuer's point reads and CAS writes.
+func (s *Store) WorkloadRegistrationInventory(ctx context.Context, epoch int64, namespace string) ([]Registration, error) {
+	var result []Registration
+	err := postgres.Transaction(ctx, s.db, sql.TxOptions{}, func(tx *sql.Tx) error {
+		if _, err := registrationAuthority(ctx, tx, "FOR SHARE", "postgres", epoch); err != nil {
+			return err
+		}
+		rows, err := tx.QueryContext(ctx, `SELECT uid, revision, object FROM workload_registration
+			WHERE namespace=$1 AND NOT revoked ORDER BY name`, namespace)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			row, err := scanRegistration(rows)
+			if err != nil {
+				return err
+			}
+			result = append(result, row)
+		}
+		return rows.Err()
+	})
+	if err != nil {
+		return nil, err
+	}
+	return result, nil
+}

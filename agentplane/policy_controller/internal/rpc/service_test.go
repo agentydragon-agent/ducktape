@@ -1103,6 +1103,23 @@ func TestWorkloadAPIAuthoritySwitchDoesNotFallBackToNativeRecords(t *testing.T) 
 		t.Fatal(err)
 	}
 	expectLive()
+	provisioner, err := server.issuerRecords(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	key := client.ObjectKeyFromObject(record)
+	observed, err := provisioner.Get(ctx, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	statusNow := *observed.Status.DeepCopy()
+	statusNow.ObservedGeneration = observed.Generation
+	if err := provisioner.UpdateStatus(ctx, observed, statusNow); err != nil {
+		t.Fatal(err)
+	}
+	if err := provisioner.UpdateStatus(ctx, observed, statusNow); !apierrors.IsConflict(err) {
+		t.Fatalf("stale issuer status crossed the version fence: %v", err)
+	}
 	if _, err := native.Get(ctx, client.ObjectKeyFromObject(record)); !errors.Is(err, identitystore.ErrRegistrationFenced) {
 		t.Fatalf("old PolicyService operation crossed the authority switch: %v", err)
 	}
