@@ -128,6 +128,8 @@ type lab struct {
 	address        string
 	roots          *x509.CertPool
 	proxyClientTLS *tls.Config
+	proxyServerTLS *tls.Config
+	authConfig     listener.Config
 	proxyCA        *transporttesting.CA
 	workload       workloadauthtesting.Workload
 	// policy owns the Identity view the proxy's SVID resolver reads; an Identity created after the lab starts goes through it.
@@ -157,10 +159,15 @@ func newLab(t *testing.T) *lab {
 
 func newLabWith(t *testing.T, idleTimeout, readHeaderTimeout time.Duration, wrap func(auth.IdentityUIDReader) auth.IdentityUIDReader) *lab {
 	t.Helper()
+	identityPolicy := policyservice.NewFromConfig(t, kube.Config, policyNamespace, peertls.SessionsURI)
+	return newLabWithPolicy(t, identityPolicy, idleTimeout, readHeaderTimeout, wrap)
+}
+
+func newLabWithPolicy(t *testing.T, identityPolicy *policyservice.Fixture, idleTimeout, readHeaderTimeout time.Duration, wrap func(auth.IdentityUIDReader) auth.IdentityUIDReader) *lab {
+	t.Helper()
 	intercept, interceptRoot := makeCA(t, "interception")
 	upstreamCA, upstreamRoot := makeCA(t, "upstream")
 	name := "runner-" + strings.ReplaceAll(uuid.NewString(), "-", "")[:12]
-	identityPolicy := policyservice.NewFromConfig(t, kube.Config, policyNamespace, peertls.SessionsURI)
 	workload := workloadauthtesting.NewIdentityWorkload(t, kube, identityPolicy, runner.Namespace, name).Workload
 	runner = workload.Principal.Account
 	runnerPod = &corev1.Pod{ObjectMeta: metav1.ObjectMeta{
@@ -196,25 +203,20 @@ func newLabWith(t *testing.T, idleTimeout, readHeaderTimeout time.Duration, wrap
 		records:        &records{},
 		roots:          interceptRoot,
 		proxyClientTLS: proxyClientTLS,
+		proxyServerTLS: proxyTLS,
 		proxyCA:        proxyCA,
 		workload:       workload,
 		policy:         identityPolicy,
 		upstreamCA:     upstreamCA,
 		lookup:         func(string) []netip.Addr { return []netip.Addr{netip.MustParseAddr("127.0.0.1")} },
 	}
-	l.index.Health.MarkSynced()
-	l.index.Rules.PutIdentity(workload.Identity)
-	l.index.PutCredential(keyCredential)
-	l.index.PutSecret(resources.NewSecret("keys", map[string]string{"key": "real-secret"}))
-	l.allow(policyapi.Rule{
-		Type: resources.EgressRuleType, Hosts: []string{fixtureHost}, CredentialRef: &policyapi.CredentialRef{Name: "key"},
-		Paths: []string{"/allowed", "/stream", "/sse", "/ws", "/cancel"},
-	})
-	authentication, err := identity.NewAuthenticator(listener.Config{
+	l.seedEgress()
+	l.authConfig = listener.Config{
 		ListenAddress: "127.0.0.1:8888",
 		TLS:           &listener.TLS{CertFile: proxyLeaf.CertFile, KeyFile: proxyLeaf.KeyFile},
 		Auth:          []*listener.SPIFFEAuth{{CAFile: proxyCA.RootFile}},
-	}, svids)
+	}
+	authentication, err := identity.NewAuthenticator(l.authConfig, svids)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -235,8 +237,19 @@ func newLabWith(t *testing.T, idleTimeout, readHeaderTimeout time.Duration, wrap
 			upstream.WithClock(func() time.Time { return time.Now().Add(time.Duration(l.skew.Load())) }),
 		),
 	}
-	l.start(t, proxyTLS)
+	l.start(t, "127.0.0.1:0")
 	return l
+}
+
+func (l *lab) seedEgress() {
+	l.index.Health.MarkSynced()
+	l.index.Rules.PutIdentity(l.workload.Identity)
+	l.index.PutCredential(keyCredential)
+	l.index.PutSecret(resources.NewSecret("keys", map[string]string{"key": "real-secret"}))
+	l.allow(policyapi.Rule{
+		Type: resources.EgressRuleType, Hosts: []string{fixtureHost}, CredentialRef: &policyapi.CredentialRef{Name: "key"},
+		Paths: []string{"/allowed", "/stream", "/sse", "/ws", "/cancel"},
+	})
 }
 
 func TestProxyTimeoutsApplyToForwardAndInterceptedServers(t *testing.T) {
@@ -279,18 +292,18 @@ func (l *lab) allow(rules ...policyapi.Rule) {
 	})
 }
 
-func (l *lab) start(t *testing.T, tlsConfig *tls.Config) {
+func (l *lab) start(t *testing.T, address string) {
 	t.Helper()
 	proxy, err := New(l.options)
 	if err != nil {
 		t.Fatal(err)
 	}
-	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	listener, err := net.Listen("tcp", address)
 	if err != nil {
 		t.Fatal(err)
 	}
 	l.proxy, l.address = proxy, listener.Addr().String()
-	go proxy.Serve(tls.NewListener(listener, tlsConfig))
+	go proxy.Serve(tls.NewListener(listener, l.proxyServerTLS))
 	t.Cleanup(func() { proxy.Drain(context.Background()) })
 }
 
