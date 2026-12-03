@@ -1068,7 +1068,7 @@ func TestWorkloadAPIAuthoritySwitchDoesNotFallBackToNativeRecords(t *testing.T) 
 		},
 		Status: workloadapi.WorkloadCredentialStatus{CredentialID: "0123456789abcdef0123456789abcdef", URI: uri, SecretName: "svid-standing"},
 	}
-	server, _, kube := newTestService(t, nil, nil, subject, record)
+	server, _, kube := newTestService(t, nil, []string{peertls.CrossplaneProviderAgentplaneURI}, subject, record)
 	server.EnableWorkloadAuthoritySelection()
 	if err := server.ConfigureWorkloadResolution([]string{peertls.EgressProxyURI}); err != nil {
 		t.Fatal(err)
@@ -1095,6 +1095,9 @@ func TestWorkloadAPIAuthoritySwitchDoesNotFallBackToNativeRecords(t *testing.T) 
 		}
 	}
 	expectLive()
+	deleteIdentity := &policypb.DeleteIdentityRequest{Namespace: server.namespace, Name: subject.Name, Uid: subject.UID, ValidateOnly: true}
+	_, err = writer.DeleteIdentity(ctx, deleteIdentity)
+	wantCode(t, "the native registration protects its Identity", err, codes.FailedPrecondition)
 	native, err := server.workloadRecords(ctx)
 	if err != nil {
 		t.Fatal(err)
@@ -1103,6 +1106,8 @@ func TestWorkloadAPIAuthoritySwitchDoesNotFallBackToNativeRecords(t *testing.T) 
 		t.Fatal(err)
 	}
 	expectLive()
+	_, err = writer.DeleteIdentity(ctx, deleteIdentity)
+	wantCode(t, "the database registration protects its Identity", err, codes.FailedPrecondition)
 	provisioner, err := server.issuerRecords(ctx)
 	if err != nil {
 		t.Fatal(err)
@@ -1133,6 +1138,9 @@ func TestWorkloadAPIAuthoritySwitchDoesNotFallBackToNativeRecords(t *testing.T) 
 	wantCode(t, "revoked DB registration is not found even though native record still exists", err, codes.NotFound)
 	if err := kube.Get(ctx, client.ObjectKeyFromObject(record), &workloadapi.WorkloadCredential{}); err != nil {
 		t.Fatalf("DB revoke changed the sealed native inventory: %v", err)
+	}
+	if _, err := writer.DeleteIdentity(ctx, deleteIdentity); err != nil {
+		t.Fatalf("stale native registration still blocks Identity deletion: %v", err)
 	}
 	if _, err := server.policies.FreezeWorkloadRegistrations(ctx, 2); err != nil {
 		t.Fatal(err)
