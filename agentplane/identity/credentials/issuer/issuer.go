@@ -301,7 +301,7 @@ func (r *Reconciler) sweep(ctx context.Context, namespace string) (ctrl.Result, 
 		}
 		certificate := NewCertificate()
 		err := r.APIReader.Get(ctx, client.ObjectKeyFromObject(secret), certificate)
-		if err == nil && certificate.GetDeletionTimestamp().IsZero() {
+		if err == nil && (r.AllowDetachedCertificates || certificate.GetDeletionTimestamp().IsZero()) {
 			// Its Certificate would reissue it: wait for the garbage collector.
 			pending = true
 			continue

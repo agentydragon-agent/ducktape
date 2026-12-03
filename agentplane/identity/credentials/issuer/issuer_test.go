@@ -729,7 +729,14 @@ func TestCertificateOwnerHandoffPreservesCertificateAndSecret(t *testing.T) {
 	}
 	secret.Labels = map[string]string{RecordUIDLabel: uid, CredentialIDLabel: id}
 	secret.Annotations = map[string]string{certificateNameAnnotation: secret.Name}
-	objects := clientfake.NewClientBuilder().WithObjects(certificate, secret).Build()
+	scheme := runtime.NewScheme()
+	if err := corev1.AddToScheme(scheme); err != nil {
+		t.Fatal(err)
+	}
+	if err := workloadapi.AddToScheme(scheme); err != nil {
+		t.Fatal(err)
+	}
+	objects := clientfake.NewClientBuilder().WithScheme(scheme).WithObjects(certificate, secret, record).Build()
 	key := client.ObjectKeyFromObject(certificate)
 	before := NewCertificate()
 	if err := objects.Get(t.Context(), key, before); err != nil {
@@ -753,7 +760,10 @@ func TestCertificateOwnerHandoffPreservesCertificateAndSecret(t *testing.T) {
 		!reflect.DeepEqual(before.Object["spec"], after.Object["spec"]) || !reflect.DeepEqual(before.Object["status"], after.Object["status"]) {
 		t.Fatal("handoff changed Certificate identity or provisioning data")
 	}
-	replacement := &Reconciler{Client: objects, APIReader: objects, Issuer: testIssuer, AllowDetachedCertificates: true}
+	replacement := &Reconciler{
+		Registrations: nativeRegistrations{objects}, Client: objects, APIReader: objects,
+		Issuer: testIssuer, AllowDetachedCertificates: true,
+	}
 	issued, err := replacement.ensureCertificate(t.Context(), record, record.Status)
 	if err != nil || !issued.ready {
 		t.Fatalf("replacement issuer did not keep the ready Certificate: %+v, %v", issued, err)
@@ -771,5 +781,23 @@ func TestCertificateOwnerHandoffPreservesCertificateAndSecret(t *testing.T) {
 	var got corev1.Secret
 	if err := objects.Get(t.Context(), client.ObjectKeyFromObject(secret), &got); err != nil || !reflect.DeepEqual(got.Data, secret.Data) {
 		t.Fatalf("handoff changed Secret data: %v", err)
+	}
+	if err := replacement.SweepDetachedCertificates(t.Context(), record.Namespace); err != nil {
+		t.Fatal(err)
+	}
+	if err := objects.Get(t.Context(), key, NewCertificate()); err != nil {
+		t.Fatalf("cleanup removed a live Certificate: %v", err)
+	}
+	if err := objects.Delete(t.Context(), record); err != nil {
+		t.Fatal(err)
+	}
+	if err := replacement.SweepDetachedCertificates(t.Context(), record.Namespace); err != nil {
+		t.Fatal(err)
+	}
+	if err := objects.Get(t.Context(), key, NewCertificate()); !apierrors.IsNotFound(err) {
+		t.Fatalf("orphaned Certificate remains: %v", err)
+	}
+	if err := objects.Get(t.Context(), key, &corev1.Secret{}); !apierrors.IsNotFound(err) {
+		t.Fatalf("orphaned Secret remains: %v", err)
 	}
 }
