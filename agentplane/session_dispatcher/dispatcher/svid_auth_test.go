@@ -74,7 +74,7 @@ func (p *svidAdmissionProbe) WatchDispatches(
 func TestMethodsResolveSandboxSVIDAndRevalidateStream(t *testing.T) {
 	api := kubeapiserver.StartForTest(t)
 	namespaces := []string{workloadTestNamespace}
-	policy, peer := workloadauthtesting.PolicyWithWorkloadReader(t, api, workloadTestNamespace, peertls.SessionDispatcherURI, peertls.SessionDispatcherURI, namespaces)
+	policy, peer := workloadauthtesting.PolicyWithWorkloadReader(t, api, workloadTestNamespace, peertls.SessionsURI, peertls.SessionsURI, namespaces)
 	workload := workloadauthtesting.NewIdentityWorkload(t, api, policy, workloadTestNamespace, "sandbox-a").Workload
 	policyConnection, err := peer.Dial()
 	if err != nil {
