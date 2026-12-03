@@ -32,6 +32,7 @@ pytest_plugins = ("agentplane.system_tests.deployment.pytest_plugin",)
 _TLS_MOUNT = "/run/agentplane/environment-runtime-tls"
 _FENCE = "agentplane-workload-registration-fence"
 _FENCE_MESSAGE = "Native workload registrations are frozen for the authority handoff."
+_FENCE_PROBE_ROLE = "registration-handoff-fence-probe"
 
 
 @pytest.fixture(scope="session")
@@ -61,6 +62,9 @@ async def _registration_write_fence(cluster: Cluster, sandbox_name: str) -> Asyn
     metadata = {"name": _FENCE}
 
     async def remove() -> None:
+        await cluster.kubectl(
+            "delete", f"rolebinding/{_FENCE_PROBE_ROLE}", f"role/{_FENCE_PROBE_ROLE}", "--ignore-not-found"
+        )
         await cluster.kubectl(
             "delete",
             f"validatingadmissionpolicybinding/{_FENCE}",
@@ -130,6 +134,33 @@ async def _registration_write_fence(cluster: Cluster, sandbox_name: str) -> Asyn
                         raise
                 else:
                     raise AssertionError("the native registration fence is not active")
+
+        # Kubernetes authorizes the import process's dry-run patch before evaluating the
+        # admission fence. Only this fixture's already-fenced probe record needs patch RBAC.
+        registration_resource = f"workloadcredentials.{GROUP}"
+        await cluster.kubectl(
+            "create",
+            "role",
+            _FENCE_PROBE_ROLE,
+            "--verb=patch",
+            f"--resource={registration_resource}",
+            f"--resource-name={sandbox_name}",
+        )
+        account = f"{cluster.namespace}:policy-controller"
+        await cluster.kubectl(
+            "create", "rolebinding", _FENCE_PROBE_ROLE, f"--role={_FENCE_PROBE_ROLE}", f"--serviceaccount={account}"
+        )
+        async for attempt in AsyncRetrying(
+            stop=stop_after_delay(20), wait=wait_fixed(1), retry=retry_if_exception_type(RuntimeError), reraise=True
+        ):
+            with attempt:
+                await cluster.kubectl(
+                    "auth",
+                    "can-i",
+                    "patch",
+                    f"{registration_resource}/{sandbox_name}",
+                    f"--as=system:serviceaccount:{account}",
+                )
         yield
     except BaseException as error:
         await cleanup_without_masking(error, remove)
