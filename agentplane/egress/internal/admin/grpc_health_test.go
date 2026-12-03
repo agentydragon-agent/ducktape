@@ -91,6 +91,25 @@ func TestProbesReportReadinessAndLivenessSeparately(t *testing.T) {
 	}
 }
 
+func TestInferenceReadinessDoesNotDependOnEgressHistoryAvailability(t *testing.T) {
+	ready := true
+	probes := NewProbes(healthyIndex(), fakeHistory{Available: proto.Bool(false)}, func() bool { return ready })
+	response, err := probes.Check(context.Background(), &healthpb.HealthCheckRequest{Service: InferenceReadinessService})
+	if err != nil || response.GetStatus() != healthpb.HealthCheckResponse_SERVING {
+		t.Fatalf("inference readiness = %v, %v; want SERVING while egress history is unavailable", response, err)
+	}
+	// The egress-specific signal stays visible and continues to reflect admission-write health.
+	response, err = probes.Check(context.Background(), &healthpb.HealthCheckRequest{})
+	if err != nil || response.GetStatus() != healthpb.HealthCheckResponse_NOT_SERVING {
+		t.Fatalf("egress readiness = %v, %v; want NOT_SERVING", response, err)
+	}
+	ready = false
+	response, err = probes.Check(context.Background(), &healthpb.HealthCheckRequest{Service: InferenceReadinessService})
+	if err != nil || response.GetStatus() != healthpb.HealthCheckResponse_NOT_SERVING {
+		t.Fatalf("inference readiness = %v, %v; want NOT_SERVING before the listener is ready", response, err)
+	}
+}
+
 func TestProbesRefuseAServiceTheyDoNotKnow(t *testing.T) {
 	_, err := NewProbes(healthyIndex(), fakeHistory{}).Check(context.Background(), &healthpb.HealthCheckRequest{Service: "test-unknown"})
 

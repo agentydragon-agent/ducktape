@@ -48,6 +48,7 @@ func newAdminServer(
 	options admin.ServiceOptions,
 	authentication *identity.Authenticator,
 	index *policy.Index,
+	inferenceReadiness ...func() bool,
 ) (*adminServer, error) {
 	if err := c.validateAdminGRPC(); err != nil {
 		return nil, err
@@ -86,7 +87,7 @@ func newAdminServer(
 	serverOptions = append(serverOptions, methods.ServerOptions(0)...)
 	serverOptions = append(serverOptions, observability.GRPCServerOption())
 	server := grpc.NewServer(serverOptions...)
-	healthpb.RegisterHealthServer(server, admin.NewProbes(options.Index, options.HistoryHealth))
+	healthpb.RegisterHealthServer(server, admin.NewProbes(options.Index, options.HistoryHealth, inferenceReadiness...))
 	egressrulespb.RegisterEgressRulesServer(server, rules.NewService(index))
 	if service != nil {
 		egressadminpb.RegisterEgressAdminServer(server, service)

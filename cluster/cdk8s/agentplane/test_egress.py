@@ -184,6 +184,9 @@ def test_notifications_verify_svids_behind_an_opaque_tunnel(catalog_manifests: l
 
 def test_llm_runner_traffic_uses_its_svid_listener(staging_manifests: list[dict[str, Any]]) -> None:
     llm_service = find_resource(staging_manifests, "Service", "llm-ingress")
+    assert not any(
+        doc["kind"] == "Service" and doc["metadata"]["name"] == "egress-inference" for doc in staging_manifests
+    )
     llm_port = one(port["port"] for port in llm_service["spec"]["ports"])
 
     settings = config_map_yaml(staging_manifests, "egress-go-settings", "settings.yaml")
