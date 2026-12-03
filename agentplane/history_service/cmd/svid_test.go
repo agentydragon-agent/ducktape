@@ -79,7 +79,7 @@ func startWithIdentities(t *testing.T, ca *peertlstesting.CA, workload workloada
 	}
 	ctx, cancel := context.WithCancel(t.Context())
 	served := make(chan error, 1)
-	go func() { served <- serve(ctx, c, rpcListener, identities) }()
+	go func() { served <- serve(ctx, c, rpcListener, nil, identities) }()
 	var stopped bool
 	stop := func() error {
 		if stopped {
