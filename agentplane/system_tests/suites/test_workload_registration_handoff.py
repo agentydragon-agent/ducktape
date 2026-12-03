@@ -47,13 +47,16 @@ def stack_inputs(runfiles: Runfiles, k3s_binary: Path) -> StackInputs:
         ("llm-ingress-settings", "settings.yaml", {"resolve_workloads_via_policy_service": True}),
     ]
     if _TRANSFER_CERTIFICATE:
-        # The detached variant removes the native record. Both workload routes exercised
-        # by the retained Session must already use PolicyService when that happens.
-        readers.extend(["spiffe://agentplane/actions", "spiffe://agentplane/sessions"])
+        # History ingress authenticates the Runtime independently of the Session and Actions RPCs.
+        # Each of these workload readers must resolve the database record after native removal.
+        readers.extend(
+            ["spiffe://agentplane/actions", "spiffe://agentplane/sessions", "spiffe://agentplane/history-ingress"]
+        )
         settings_patches.extend(
             [
                 ("actions-settings", "settings.yaml", {"resolve_workloads_via_policy_service": True}),
                 ("sessions-settings", "settings.yaml", {"resolve_workloads_via_policy_service": True}),
+                ("history-service-config", "config.yaml", {"resolve_workloads_via_policy_service": True}),
                 ("environments-settings", "config.yaml", {"policy_service_workload_writer": True}),
                 (
                     "policy-controller-settings",
@@ -481,7 +484,22 @@ async def test_completed_turns_across_registration_handoff(cluster: Cluster, scr
             assert detached["metadata"]["annotations"][_OWNER_MARK] == registration["metadata"]["uid"]
             assert await cluster.kubectl("get", "workloadcredential", sandbox_name, "--ignore-not-found") == ""
         await _fresh_egress_connect(cluster, pod_name, renewed)
-        await next_turn("after-certificate-renewal", "Read the marker after the workload certificate renews.")
+        try:
+            await next_turn("after-certificate-renewal", "Read the marker after the workload certificate renews.")
+        except Exception as error:
+            if _TRANSFER_CERTIFICATE:
+                targets = (
+                    (f"pod/{pod_name}", "-c", ENVIRONMENT_RUNTIME_CONTAINER),
+                    ("deployment/history-service",),
+                    ("deployment/environments",),
+                    ("deployment/sessions",),
+                )
+                for target in targets:
+                    try:
+                        print(await cluster.kubectl("logs", *target, "--tail=60", timeout_s=5))
+                    except (RuntimeError, TimeoutError) as log_error:
+                        error.add_note(f"Could not read {target[0]} logs: {log_error}")
+            raise
 
 
 if __name__ == "__main__":
