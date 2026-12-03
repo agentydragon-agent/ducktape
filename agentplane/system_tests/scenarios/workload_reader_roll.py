@@ -22,6 +22,51 @@ from agentplane.system_tests.driver.session_spec import environment_session_spec
 
 # gazelle:include_dep @pypi//protobuf
 
+_POLICY_CONTROLLER = "deployment/policy-controller"
+
+
+async def _rolled(cluster: Cluster, deployment: str) -> None:
+    await cluster.kubectl("rollout", "status", deployment, "--timeout=120s")
+
+
+async def _policy_pods(cluster: Cluster) -> set[str]:
+    pods = json.loads(
+        await cluster.kubectl("get", "pods", "-l", "app.kubernetes.io/name=policy-controller", "-o", "json")
+    )
+    return {pod["metadata"]["uid"] for pod in pods["items"] if not pod["metadata"].get("deletionTimestamp")}
+
+
+@asynccontextmanager
+async def _overlapping_policy_replicas(cluster: Cluster) -> AsyncIterator[None]:
+    original = json.loads(await cluster.kubectl("get", _POLICY_CONTROLLER, "-o", "json"))["spec"]
+
+    async def apply(replicas: int, strategy: dict[str, object]) -> None:
+        await cluster.kubectl(
+            "patch",
+            _POLICY_CONTROLLER,
+            "--type=json",
+            "-p",
+            json.dumps(
+                [
+                    {"op": "replace", "path": "/spec/replicas", "value": replicas},
+                    {"op": "replace", "path": "/spec/strategy", "value": strategy},
+                ]
+            ),
+        )
+        await _rolled(cluster, _POLICY_CONTROLLER)
+
+    async def restore() -> None:
+        await apply(original["replicas"], original["strategy"])
+
+    try:
+        await apply(2, {"type": "RollingUpdate", "rollingUpdate": {"maxUnavailable": 0, "maxSurge": 1}})
+        yield
+    except BaseException as error:
+        await cleanup_without_masking(error, restore)
+        raise
+    else:
+        await restore()
+
 
 @asynccontextmanager
 async def _roll_settings(
@@ -36,7 +81,7 @@ async def _roll_settings(
             "patch", "configmap", config_map, "--type=merge", "-p", json.dumps({"data": {filename: content}})
         )
         await cluster.kubectl("rollout", "restart", f"deployment/{deployment}")
-        await cluster.kubectl("rollout", "status", f"deployment/{deployment}", "--timeout=120s")
+        await _rolled(cluster, f"deployment/{deployment}")
 
     try:
         await apply(yaml.safe_dump(settings | updates))
@@ -51,14 +96,7 @@ async def _roll_settings(
 async def live_session_continues_after_the_reader_roll(
     cluster: Cluster, platform: NativePlatformClients, create: Sandboxes, scripted: ScriptedUpstream
 ) -> None:
-    # Stage the server and the exact reader roles before switching either client.
-    async with _roll_settings(
-        cluster,
-        "policy-controller",
-        "policy-controller-settings",
-        "config.yaml",
-        {"workload_reader_services": ["spiffe://agentplane/egress-proxy", "spiffe://agentplane/llm-ingress"]},
-    ):
+    async with _overlapping_policy_replicas(cluster):
         view = await create(f"systest-workload-reader-{uuid4().hex[:8]}")
         pod = view.kubernetes_diagnostics.pod
         assert pod.name
@@ -112,36 +150,56 @@ async def live_session_continues_after_the_reader_roll(
         )
         prefix = await platform.history.read_session_events(str(session.session_id), limit=1000)
 
-        choose_policy = {"resolve_workloads_via_policy_service": True}
-        async with (
-            _roll_settings(cluster, "egress", "egress-go-settings", "settings.yaml", choose_policy),
-            _roll_settings(cluster, "llm-ingress", "llm-ingress-settings", "settings.yaml", choose_policy),
-        ):
+        async def check_incarnation() -> None:
             current = await platform.environment.get_environment(view.target)
             assert current.kubernetes_diagnostics.pod.uid == pod.uid
             assert id_before == await cluster.kubectl(
                 "get", "workloadcredential", view.target.name, "-o", "jsonpath={.status.credentialID}"
             )
+
+        async def check_next_turn(command_id: str, prompt: str) -> None:
+            await check_incarnation()
             await probe_workload_routes()
             turn, _ = await drive_scripted_turn(
                 session,
-                command_id="after-reader-roll",
-                prompt="Read the marker after the rollout.",
+                command_id=command_id,
+                prompt=prompt,
                 model=model,
                 shell_command="test $(wc -l < reader-roll-marker) -eq 1 && cat reader-roll-marker",
-                shell_call_id="read-marker",
+                shell_call_id=f"read-marker-{command_id}",
                 response="Read the marker.",
             )
             assert turn.input_confirmed
-            assert turn.tool_outputs[-1].strip() == "once"
+            assert "once" in turn.tool_outputs[-1].splitlines()
             await session.assert_completed_summary()
 
-            retained = await platform.history.read_session_events(str(session.session_id), limit=1000)
-            assert list(retained.entries[: len(prefix.entries)]) == list(prefix.entries)
-            admitted = [
-                row.event.command_admitted.command.command_id
-                for row in retained.entries
-                if row.event.HasField("command_admitted")
-                and row.event.command_admitted.command.HasField("submit_input")
-            ]
-            assert admitted == ["before-reader-roll", "after-reader-roll"]
+        # Roll the staged server with the Session already running and the clients still on their
+        # direct readers. Then enable the first pair of clients using the same credential.
+        previous_policy_pods = await _policy_pods(cluster)
+        assert len(previous_policy_pods) == 2
+        choose_policy = {"resolve_workloads_via_policy_service": True}
+        async with _roll_settings(
+            cluster,
+            "policy-controller",
+            "policy-controller-settings",
+            "config.yaml",
+            {"workload_reader_services": ["spiffe://agentplane/egress-proxy", "spiffe://agentplane/llm-ingress"]},
+        ):
+            replacements = await _policy_pods(cluster)
+            assert len(replacements) == 2
+            assert previous_policy_pods.isdisjoint(replacements)
+            await check_next_turn("after-policy-roll", "Read the marker after the PolicyService rollout.")
+            async with (
+                _roll_settings(cluster, "egress", "egress-go-settings", "settings.yaml", choose_policy),
+                _roll_settings(cluster, "llm-ingress", "llm-ingress-settings", "settings.yaml", choose_policy),
+            ):
+                await check_next_turn("after-reader-roll", "Read the marker after the reader rollout.")
+
+        retained = await platform.history.read_session_events(str(session.session_id), limit=1000)
+        assert list(retained.entries[: len(prefix.entries)]) == list(prefix.entries)
+        admitted = [
+            row.event.command_admitted.command.command_id
+            for row in retained.entries
+            if row.event.HasField("command_admitted") and row.event.command_admitted.command.HasField("submit_input")
+        ]
+        assert admitted == ["before-reader-roll", "after-policy-roll", "after-reader-roll"]
