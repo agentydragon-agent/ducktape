@@ -154,10 +154,16 @@ func run(c config) error {
 	if err != nil {
 		return err
 	}
+	if err := api.ConfigureWorkloadWriters(c.WorkloadWriterNamespaces); err != nil {
+		return err
+	}
 	if err := mgr.Add(api); err != nil {
 		return err
 	}
 	sweepInterval := time.Duration(c.BindingSweepIntervalSeconds) * time.Second
+	if err := api.ConfigureWorkloadResolution(c.WorkloadReaderServices); err != nil {
+		return err
+	}
 	methods, err := api.Methods()
 	if err != nil {
 		return err
