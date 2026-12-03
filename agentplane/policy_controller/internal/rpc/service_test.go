@@ -1052,3 +1052,79 @@ func TestWorkloadWritersUseLiveOwnerAndFenceActionRevocation(t *testing.T) {
 		t.Fatalf("standing registration was pinned or missing provenance: %+v", newStanding)
 	}
 }
+
+func TestWorkloadAPIAuthoritySwitchDoesNotFallBackToNativeRecords(t *testing.T) {
+	const importedUID = "00000000-0000-0000-0000-000000000021"
+	const declarationUID = "00000000-0000-0000-0000-000000000022"
+	const uri = "spiffe://agentplane/fake-workloads/standing/0123456789abcdef0123456789abcdef"
+	subject := &identitySeed{Name: "agent", Description: "test"}
+	record := &workloadapi.WorkloadCredential{
+		ObjectMeta: metav1.ObjectMeta{
+			Namespace: "fake-workloads", Name: "standing", UID: importedUID, Generation: 1,
+			Labels: map[string]string{standingOwnerLabel: declarationUID, "agentplane.allegedly.works/unowned-workload-credential": "true"},
+		},
+		Spec: workloadapi.WorkloadCredentialSpec{
+			Subject: workloadapi.Subject{Identity: &workloadapi.IdentitySubject{Name: subject.Name}},
+		},
+		Status: workloadapi.WorkloadCredentialStatus{CredentialID: "0123456789abcdef0123456789abcdef", URI: uri, SecretName: "svid-standing"},
+	}
+	server, _, kube := newTestService(t, nil, nil, subject, record)
+	server.EnableWorkloadAuthoritySelection()
+	if err := server.ConfigureWorkloadResolution([]string{peertls.EgressProxyURI}); err != nil {
+		t.Fatal(err)
+	}
+	if err := server.ConfigureWorkloadWriters(WorkloadWriterNamespaces{Standing: []string{record.Namespace}}); err != nil {
+		t.Fatal(err)
+	}
+	rules, err := server.Methods()
+	if err != nil {
+		t.Fatal(err)
+	}
+	conn := grpcmethods.ServeTLSWithTimeout(t, time.Second, peertls.PolicyControllerURI, rules, func(s *grpc.Server) {
+		policypb.RegisterPolicyServiceServer(s, server)
+	}, peertls.EgressProxyURI, peertls.CrossplaneProviderAgentplaneURI)
+	reader := policypb.NewPolicyServiceClient(grpcmethods.AsCaller(conn, peertls.EgressProxyURI))
+	writer := policypb.NewPolicyServiceClient(grpcmethods.AsCaller(conn, peertls.CrossplaneProviderAgentplaneURI))
+	ctx := testContext(t)
+	resolve := &policypb.ResolveWorkloadCredentialRequest{Uri: uri}
+	expectLive := func() {
+		t.Helper()
+		peer, err := reader.ResolveWorkloadCredential(ctx, resolve)
+		if err != nil || peer.GetIdentity().GetUid() != subject.UID {
+			t.Fatalf("credential was not accepted: %v, %v", peer, err)
+		}
+	}
+	expectLive()
+	native, err := server.workloadRecords(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := server.policies.ImportFrozenWorkloadRegistrations(ctx, 1, "test-only-fence", []*workloadapi.WorkloadCredential{record}); err != nil {
+		t.Fatal(err)
+	}
+	expectLive()
+	if _, err := native.Get(ctx, client.ObjectKeyFromObject(record)); !errors.Is(err, identitystore.ErrRegistrationFenced) {
+		t.Fatalf("old PolicyService operation crossed the authority switch: %v", err)
+	}
+	owner := &policypb.StandingWorkloadRegistration{Namespace: record.Namespace, Name: record.Name, DeclarationUid: declarationUID}
+	if _, err := writer.RevokeStandingWorkloadRegistration(ctx, &policypb.RevokeStandingWorkloadRegistrationRequest{
+		Owner: owner, RecordUid: importedUID,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	_, err = reader.ResolveWorkloadCredential(ctx, resolve)
+	wantCode(t, "revoked DB registration is not found even though native record still exists", err, codes.NotFound)
+	if err := kube.Get(ctx, client.ObjectKeyFromObject(record), &workloadapi.WorkloadCredential{}); err != nil {
+		t.Fatalf("DB revoke changed the sealed native inventory: %v", err)
+	}
+	if _, err := server.policies.FreezeWorkloadRegistrations(ctx, 2); err != nil {
+		t.Fatal(err)
+	}
+	_, err = reader.ResolveWorkloadCredential(ctx, resolve)
+	wantCode(t, "frozen backend refuses instead of reading the old record", err, codes.Unavailable)
+	if err := server.policies.ResumeWorkloadRegistrations(ctx, 3); err != nil {
+		t.Fatal(err)
+	}
+	_, err = reader.ResolveWorkloadCredential(ctx, resolve)
+	wantCode(t, "resume did not revive the revoked certificate", err, codes.NotFound)
+}

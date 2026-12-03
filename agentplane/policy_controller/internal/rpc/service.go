@@ -33,11 +33,12 @@ type Service struct {
 	namespace string
 	// workloadNamespaces are where the workload-identity issuer serves WorkloadCredentials; none
 	// when it is off, since no record is issued then.
-	workloadNamespaces     []string
-	objects                client.WithWatch
-	workloadResolver       *resolver.Resolver
-	workloadReaderServices []string
-	workloadWriters        WorkloadWriterNamespaces
+	workloadNamespaces      []string
+	objects                 client.WithWatch
+	workloadResolver        *resolver.Resolver
+	workloadReaderServices  []string
+	selectWorkloadAuthority bool
+	workloadWriters         WorkloadWriterNamespaces
 	// identities serves the Policy Controller database.
 	identities            identityBackend
 	policies              *identitystore.Store

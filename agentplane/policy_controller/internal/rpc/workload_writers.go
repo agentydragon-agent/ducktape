@@ -144,11 +144,11 @@ func (s *Service) EnsureWorkloadRegistration(ctx context.Context, request *polic
 	if err != nil {
 		return nil, err
 	}
-	writer, err := requester.New(s.objects, s.objects)
+	records, err := s.workloadRecords(ctx)
 	if err != nil {
 		return nil, unavailable(ctx, err)
 	}
-	credential, err := writer.Ensure(ctx, requester.Request{
+	credential, err := requester.ForRecords(records).Ensure(ctx, requester.Request{
 		Owner: resolved, Subject: requester.Identity{Name: subject.GetName(), UID: types.UID(subject.GetUid())},
 		Binding: binding, ExpectedCredentialID: request.GetExpectedCredentialId(),
 		RequireExisting: binding != nil, WaitForGC: true,
@@ -226,11 +226,11 @@ func (s *Service) RevokeWorkloadRegistration(ctx context.Context, request *polic
 	if err != nil {
 		return nil, err
 	}
-	writer, err := requester.New(s.objects, s.objects)
+	records, err := s.workloadRecords(ctx)
 	if err != nil {
 		return nil, unavailable(ctx, err)
 	}
-	if err := writer.Revoke(ctx, resolved); err != nil {
+	if err := requester.ForRecords(records).Revoke(ctx, resolved); err != nil {
 		return nil, unavailable(ctx, err)
 	}
 	return &policypb.RevokeWorkloadRegistrationResponse{}, nil
