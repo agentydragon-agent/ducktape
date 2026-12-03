@@ -1,7 +1,7 @@
 """Roll the egress and inference readers with a running fixture Sandbox and Session."""
 
 import json
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 from uuid import uuid4
 
@@ -37,7 +37,7 @@ async def _policy_pods(cluster: Cluster) -> set[str]:
 
 
 @asynccontextmanager
-async def _overlapping_policy_replicas(cluster: Cluster) -> AsyncIterator[None]:
+async def _overlapping_policy_replicas(cluster: Cluster) -> AsyncIterator[Callable[[], Awaitable[None]]]:
     original = json.loads(await cluster.kubectl("get", _POLICY_CONTROLLER, "-o", "json"))["spec"]
 
     async def apply(replicas: int, strategy: dict[str, object]) -> None:
@@ -60,7 +60,7 @@ async def _overlapping_policy_replicas(cluster: Cluster) -> AsyncIterator[None]:
 
     try:
         await apply(2, {"type": "RollingUpdate", "rollingUpdate": {"maxUnavailable": 0, "maxSurge": 1}})
-        yield
+        yield restore
     except BaseException as error:
         await cleanup_without_masking(error, restore)
         raise
@@ -123,7 +123,7 @@ async def _roll_settings(
 async def live_session_continues_after_the_reader_roll(
     cluster: Cluster, platform: NativePlatformClients, create: Sandboxes, scripted: ScriptedUpstream
 ) -> None:
-    async with _overlapping_policy_replicas(cluster):
+    async with _overlapping_policy_replicas(cluster) as restore_policy_replicas:
         view = await create(f"systest-workload-reader-{uuid4().hex[:8]}")
         pod = view.kubernetes_diagnostics.pod
         assert pod.name
@@ -216,6 +216,10 @@ async def live_session_continues_after_the_reader_roll(
             assert len(replacements) == 2
             assert previous_policy_pods.isdisjoint(replacements)
             await check_next_turn("after-policy-roll", "Read the marker after the PolicyService rollout.")
+            # The RBE kernel lacks the iptables statistic extension k3s uses for multiple
+            # Service endpoints. Restore the fixture replica count before the client roll to
+            # exercise a fresh PolicyService connection through the stable Service address.
+            await restore_policy_replicas()
             async with (
                 _roll_settings(cluster, "egress", "egress-go-settings", "settings.yaml", choose_policy),
                 _roll_settings(cluster, "llm-ingress", "llm-ingress-settings", "settings.yaml", choose_policy),
