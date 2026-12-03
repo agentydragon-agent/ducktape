@@ -258,21 +258,23 @@ async def test_completed_turns_across_registration_handoff(cluster: Cluster, scr
         native_platform_clients(cluster) as platform,
         native_sandbox_scope(cluster, platform) as create,
         AsyncExitStack() as fence_scope,
+        live_workload_session(cluster, platform, create, scripted, sandbox_prefix="systest-registration") as (
+            sandbox_name,
+            next_turn,
+        ),
     ):
-        async with live_workload_session(
-            cluster, platform, create, scripted, sandbox_prefix="systest-registration"
-        ) as (sandbox_name, next_turn):
-            registration = json.loads(await cluster.kubectl("get", "workloadcredential", sandbox_name, "-o", "json"))
-            pod_name = registration["spec"]["pod"]["name"]
-            secret_name = registration["status"]["secretName"]
-            original_credential = await _secret_certificate(cluster, secret_name)
-            await fence_scope.enter_async_context(_registration_write_fence(cluster, sandbox_name))
-            await _handoff_workload_registration(cluster, sandbox_name)
-            assert await _secret_certificate(cluster, secret_name) == original_credential
-            await _fresh_egress_connect(cluster, pod_name, original_credential[1])
-            await next_turn("after-registration-handoff", "Read the marker after the registration database handoff.")
+        registration = json.loads(await cluster.kubectl("get", "workloadcredential", sandbox_name, "-o", "json"))
+        pod_name = registration["spec"]["pod"]["name"]
+        secret_name = registration["status"]["secretName"]
+        original_credential = await _secret_certificate(cluster, secret_name)
+        await fence_scope.enter_async_context(_registration_write_fence(cluster, sandbox_name))
+        await _handoff_workload_registration(cluster, sandbox_name)
+        assert await _secret_certificate(cluster, secret_name) == original_credential
+        await _fresh_egress_connect(cluster, pod_name, original_credential[1])
+        await next_turn("after-registration-handoff", "Read the marker after the registration database handoff.")
         renewed = await _renew_in_place(cluster, pod_name, secret_name)
         await _fresh_egress_connect(cluster, pod_name, renewed)
+        await next_turn("after-certificate-renewal", "Read the marker after the workload certificate renews.")
 
 
 if __name__ == "__main__":
