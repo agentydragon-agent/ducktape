@@ -72,25 +72,52 @@ async def _overlapping_policy_replicas(cluster: Cluster) -> AsyncIterator[None]:
 async def _roll_settings(
     cluster: Cluster, deployment: str, config_map: str, filename: str, updates: dict[str, object]
 ) -> AsyncIterator[None]:
-    original = json.loads(await cluster.kubectl("get", "configmap", config_map, "-o", "json"))["data"][filename]
-    settings = yaml.safe_load(original)
+    resource = f"deployment/{deployment}"
+    original = json.loads(await cluster.kubectl("get", "configmap", config_map, "-o", "json"))
+    settings = yaml.safe_load(original["data"][filename])
     assert updates.keys().isdisjoint(settings), "this test needs the initial direct reader configuration"
+    volumes = json.loads(await cluster.kubectl("get", resource, "-o", "json"))["spec"]["template"]["spec"]["volumes"]
+    (slot,) = [i for i, volume in enumerate(volumes) if volume.get("configMap", {}).get("name") == config_map]
+    # Each replacement must start with these settings. An in-place ConfigMap edit could leave the
+    # kubelet serving its cached version while a replacement starts.
+    replacement = f"{config_map}-roll-{uuid4().hex[:8]}"
+    await cluster.kubectl(
+        "create",
+        "-f",
+        "-",
+        body={
+            "apiVersion": "v1",
+            "kind": "ConfigMap",
+            "metadata": {"name": replacement},
+            "immutable": True,
+            "data": {**original["data"], filename: yaml.safe_dump(settings | updates)},
+        },
+    )
 
-    async def apply(content: str) -> None:
+    async def apply(name: str) -> None:
         await cluster.kubectl(
-            "patch", "configmap", config_map, "--type=merge", "-p", json.dumps({"data": {filename: content}})
+            "patch",
+            resource,
+            "--type=json",
+            "-p",
+            json.dumps(
+                [{"op": "replace", "path": f"/spec/template/spec/volumes/{slot}/configMap/name", "value": name}]
+            ),
         )
-        await cluster.kubectl("rollout", "restart", f"deployment/{deployment}")
-        await _rolled(cluster, f"deployment/{deployment}")
+        await _rolled(cluster, resource)
+
+    async def restore() -> None:
+        await apply(config_map)
+        await cluster.kubectl("delete", "configmap", replacement)
 
     try:
-        await apply(yaml.safe_dump(settings | updates))
+        await apply(replacement)
         yield
     except BaseException as error:
-        await cleanup_without_masking(error, lambda: apply(original))
+        await cleanup_without_masking(error, restore)
         raise
     else:
-        await apply(original)
+        await restore()
 
 
 async def live_session_continues_after_the_reader_roll(
