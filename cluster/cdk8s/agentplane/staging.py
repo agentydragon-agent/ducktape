@@ -550,7 +550,7 @@ def environment(*, identity_catalog: bool) -> Environment:
                     )
                     if route.upstream.provider == Provider.ANTHROPIC_API
                     else ModelConfig(
-                        connection="llm-ingress",
+                        connection="egress-inference",
                         provider_model=route.id,
                         response_header_timeout_seconds=360 if route == TABBYAPI_QWEN_STOCK else None,
                         api="responses",
@@ -566,7 +566,7 @@ def environment(*, identity_catalog: bool) -> Environment:
             }
             | {
                 chat_completions_id(route, STAGING_APP_MODELS.central_sampler): ModelConfig(
-                    connection="llm-ingress",
+                    connection="egress-inference",
                     provider_model=route.id,
                     response_header_timeout_seconds=360
                     if route in (TABBYAPI_QWEN_STOCK, TABBYAPI_QWEN_ABLITERATED)

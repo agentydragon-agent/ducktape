@@ -268,7 +268,7 @@ def test_staging_sampler_routes_use_the_provider_protocol() -> None:
     models = staging.ENV.central_sampler.models
     for route in STAGING_APP_MODELS.central_sampler_chat:
         model = models[chat_completions_id(route, STAGING_APP_MODELS.central_sampler)]
-        assert (model.api, model.provider_model, model.connection) == ("chat_completions", route.id, "llm-ingress")
+        assert (model.api, model.provider_model, model.connection) == ("chat_completions", route.id, "egress-inference")
     for route in STAGING_APP_MODELS.central_sampler:
         model = models[route.id]
         if route.upstream.provider == Provider.ANTHROPIC_API:
@@ -281,7 +281,7 @@ def test_staging_sampler_routes_use_the_provider_protocol() -> None:
             assert isinstance(limits, TokenLimits)
             assert model.auto_compact_tokens == limits.max_input_tokens * 9 // 10
         else:
-            assert (model.api, model.provider_model, model.connection) == ("responses", route.id, "llm-ingress")
+            assert (model.api, model.provider_model, model.connection) == ("responses", route.id, "egress-inference")
             assert model.responses is not None
             if route.upstream.provider == Provider.CHATGPT:
                 assert (model.responses.dialect, model.exec_encoding) == ("lite", "freeform")
