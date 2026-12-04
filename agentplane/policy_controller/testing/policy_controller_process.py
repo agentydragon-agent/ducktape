@@ -146,10 +146,12 @@ class PolicyControllers:
     ) -> PolicyController:
         """The controller of `namespace`, started on first request, admitting `LAUNCHED_SERVICE_URIS`."""
         reader_namespaces = {reader: frozenset({namespace}) for reader in self._workload_readers | workload_readers}
-        for reader, namespaces in self._workload_reader_namespaces.items():
-            reader_namespaces[reader] = reader_namespaces.get(reader, frozenset()) | namespaces
-        for reader, namespaces in (workload_reader_namespaces or {}).items():
-            reader_namespaces[reader] = reader_namespaces.get(reader, frozenset()) | frozenset(namespaces)
+        for reader_uri, base_namespaces in self._workload_reader_namespaces.items():
+            reader_namespaces[reader_uri] = reader_namespaces.get(reader_uri, frozenset()) | base_namespaces
+        for reader_uri, requested_namespaces in (workload_reader_namespaces or {}).items():
+            reader_namespaces[reader_uri] = reader_namespaces.get(reader_uri, frozenset()) | frozenset(
+                requested_namespaces
+            )
         if namespace not in self._serving:
             workload_namespaces = frozenset().union(*reader_namespaces.values())
             self._serving[namespace] = await self._stack.enter_async_context(
