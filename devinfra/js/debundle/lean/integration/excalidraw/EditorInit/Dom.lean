@@ -10,8 +10,8 @@ open CoreJS
 namespace EditorInit.Dom
 
 structure State where
-  /-- IDs of elements allocated by this page world. Their paired styles use the same IDs. -/
-  elements : List Nat := []
+  /-- Each div and its style share an allocation index. -/
+  divCount : Nat := 0
   canvasImage : CanvasImage.State := {}
   abortControllers : Nat := 0
 
@@ -47,7 +47,7 @@ def read (state : State) (ref : HostRef) : Option HostValue :=
     | .binding "TransitionEvent" | .property "window" "TransitionEvent" =>
       some (.identity "TransitionEvent")
     | .property owner "style" => do
-      let id ← state.elements.find? (fun id => owner == elementName id)
+      let id ← (List.range state.divCount).find? (fun id => owner == elementName id)
       some (.identity (styleName id))
     | _ => none
 
@@ -61,7 +61,7 @@ def inProperty (state : State) (owner key : String) : Option Bool :=
     if key == "oninput" then some true
     else if ["ontouchend", "documentMode"].contains key then some false
     else none
-  else if state.elements.any (fun id => owner == styleName id) then
+  else if (List.range state.divCount).any (fun id => owner == styleName id) then
     match key with
     | "animation" | "WebkitAnimation" | "transition" | "WebkitTransition" => some true
     | "MozAnimation" | "MozTransition" => some false
@@ -69,7 +69,7 @@ def inProperty (state : State) (owner key : String) : Option Bool :=
   else CanvasImage.inProperty state.canvasImage owner key
 
 /-- Classification can name an allocated style before its ID is known to CoreJS;
-`inProperty` still rejects identities absent from `State.elements`. -/
+`inProperty` still rejects unallocated identities. -/
 def canObserveIn (owner : String) : Bool :=
   owner == "window" || owner == "document" || owner.startsWith "dom.style." ||
     CanvasImage.canObserveIn owner
@@ -87,16 +87,11 @@ def talk (message : Told) (state : State) : Option (Request × State) :=
       {state with abortControllers := state.abortControllers + 1})
   | .host "Document.prototype.createElement" (.host "document") [.prim (.str tag)] false =>
     if tag == "div" then
-      let id := state.elements.length
-      some (.done (.host (elementName id)), { state with elements := id :: state.elements })
-    else
-      (CanvasImage.talk message state.canvasImage).map fun (request, canvasImage) =>
-        (request, {state with canvasImage})
-  | .host "HTMLCanvasElement.prototype.getContext" .. =>
-    (CanvasImage.talk message state.canvasImage).map fun (request, canvasImage) =>
-      (request, {state with canvasImage})
-  | .host "Document.prototype.createElement" _ _ _ =>
-    some (.unknown "document.createElement requires a supported tag on the document", state)
-  | _ => none
+      some (.done (.host (elementName state.divCount)), {state with divCount := state.divCount + 1})
+    else canvasImage
+  | _ => canvasImage
+where
+  canvasImage := (CanvasImage.talk message state.canvasImage).map fun (request, next) =>
+    (request, {state with canvasImage := next})
 
 end EditorInit.Dom
