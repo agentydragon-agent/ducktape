@@ -606,6 +606,7 @@ lean_library(
     name = "editor_init_dom",
     srcs = ["EditorInit/Dom.lean"],
     deps = [
+        ":editor_init_canvas_image",
         ":editor_init_deployment",
         "//devinfra/js/debundle/lean:corejs_value",
     ],

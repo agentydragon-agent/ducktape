@@ -412,7 +412,8 @@ def page (origin : String) (deployment : Deployment) : World where
   talk := fun msg s =>
     if let some (request, memory) := TypedArrays.talk msg s.memory then (request, {s with memory}) else
     if let some (request, dom) := Dom.talk msg s.dom then
-      let calls := if dom.contexts.size != s.dom.contexts.size then s.calls.push "getContext" else s.calls
+      let calls := if dom.canvasImage.contexts.size != s.dom.canvasImage.contexts.size then
+        s.calls.push "getContext" else s.calls
       (request, {s with dom, calls})
     else
     match msg with
