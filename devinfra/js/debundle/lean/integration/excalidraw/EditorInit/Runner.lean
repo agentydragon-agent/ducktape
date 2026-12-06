@@ -1,8 +1,8 @@
+import EditorInit.Certificate
 import EditorInit.Page
 import EditorInit.Trace
 import EsmSplit.CoreJS.MessageChannels
 import EsmSplit.CoreJS.Run
-import EsmSplit.CoreJS.SyntaxMatch
 import Operations.Discover
 import Operations.Main
 import Operations.Reference
@@ -25,19 +25,9 @@ private def normalEvidence {world : World} {candidate : Program} {display : Disp
 private def traceGraph (origin : String) (deployment : Deployment) (state : GraphState)
     (checkCertificate := false) : IO Json := do
   let world := page origin deployment
-  let admitted : Option (PLift (HostPromise.Worlds state.promises world)) ←
-    if checkCertificate then do
-      if state.parts.any (·.standIn) then
-        throw (IO.userError "certificate startup requires a fully lowered graph")
-      let installed ← IO.ofExcept (LinkedInput.installTemplates state.checked.program state.templates)
-      if (SyntaxMatch.programEq installed state.layout.installed).isNone then
-        throw (IO.userError "published layout differs from the checked installed program")
-      if same : state.promises = promises then
-        pure (some ⟨by
-          rw [same]
-          exact page_satisfies origin deployment⟩)
-      else throw (IO.userError "certificate startup requires the exact page host promises")
-    else pure none
+  let certificate ← if checkCertificate then do
+    some <$> IO.ofExcept (startupCertificate state promises (page_satisfies origin deployment))
+  else pure none
   let original ← IO.ofExcept state.originalLink
   let link := original.link.forWorld world []
   let units := unitsOf link.linked
@@ -54,8 +44,8 @@ private def traceGraph (origin : String) (deployment : Deployment) (state : Grap
       else if s.world.state.arraySortsConsumed != deployment.arraySorts.size then
         pure (count, s, [("end", Json.str "unknown"), ("reason", Json.str "unused Array.sort deployment inputs")])
       else if s.world.state.randomConsumed == deployment.random.size then
-        let evidence := admitted.toList.map fun ⟨hw⟩ =>
-          normalEvidence (certified_normal_of_trace state.layout.holds hw link traced)
+        let evidence := certificate.toList.map fun checked =>
+          normalEvidence (certified_normal_of_trace checked.holds checked.admitted link traced)
         pure (count, s, ("end", Json.str "normal") :: evidence)
       else
         pure (count, s, [("end", Json.str "unknown"), ("reason", Json.str "unused Math.random deployment inputs")])
