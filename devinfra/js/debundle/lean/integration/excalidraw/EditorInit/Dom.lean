@@ -1,4 +1,5 @@
 import EditorInit.Deployment
+import EditorInit.CanvasImage
 import EsmSplit.CoreJS.Value
 
 /-! The DOM observations used by the pinned editor's synchronous startup.
@@ -12,10 +13,8 @@ namespace EditorInit.Dom
 structure State where
   /-- IDs of elements allocated by this page world. Their paired styles use the same IDs. -/
   elements : List Nat := []
-  images : Array (Option String) := #[]
+  canvasImage : CanvasImage.State := {}
   abortControllers : Nat := 0
-  canvases : Nat := 0
-  contexts : Array Nat := #[]
   /-- The fiber object assigned to the root by React.createRoot. -/
   rootContainer : Option (Nat × Bool) := none
   /-- Plain data properties installed by React's event listener setup. -/
@@ -54,49 +53,41 @@ def setExpandoHandle (deployment : Deployment) (state : State) (owner key : Stri
   guard (owner == "root" && some key == reactContainerKey deployment)
   return (.ret .undef, {state with rootContainer := some (handle, callable)})
 
-def canvasName (id : Nat) : String := s!"dom.canvas.{id}"
-def contextName (id : Nat) : String := s!"dom.context2d.{id}"
-
-def imageName (id : Nat) : String := s!"dom.img.{id}"
-
-
 def elementName (id : Nat) : String := s!"dom.element.{id}"
 def styleName (id : Nat) : String := s!"dom.style.{id}"
 
 private def hostFunction (name : String) : Bool :=
-  ["Document.prototype.createElement", "HTMLCanvasElement.prototype.getContext", "Element", "Element.prototype.replaceChildren",
+  ["Element", "Element.prototype.replaceChildren",
     "AnimationEvent", "TransitionEvent"].contains name
 
 def hostObject (name : String) : Option HostObjectIdentity :=
-  if hostFunction name || name == "Element.prototype" || name.startsWith "dom.abortController." || name.startsWith "dom.canvas." || name.startsWith "dom.context2d." || name.startsWith "dom.img." || name.startsWith "dom.element." || name.startsWith "dom.style." then
+  if hostFunction name || name == "Element.prototype" || name.startsWith "dom.abortController." || name.startsWith "dom.element." || name.startsWith "dom.style." then
     some { identity := name }
-  else none
+  else CanvasImage.hostObject name
 
 def hostTypeof (name : String) : Option String :=
   if hostFunction name then some "function"
-  else if (hostObject name).isSome then some "object"
-  else none
+  else (CanvasImage.hostTypeof name).orElse fun _ =>
+    if (hostObject name).isSome then some "object" else none
 
 def globalTypeof (name : String) : Option String :=
   if ["Element", "AnimationEvent", "TransitionEvent"].contains name then some "function" else none
 
-def read (state : State) : HostRef → Option HostValue
-  | .binding "Element" | .property "window" "Element" => some (.identity "Element")
-  | .property "Element" "prototype" => some (.identity "Element.prototype")
-  | .property "Element.prototype" "replaceChildren" => some (.identity "Element.prototype.replaceChildren")
-  | .property "document" "createElement" => some (.identity "Document.prototype.createElement")
-  | .property "document" "documentMode" => some .undef
-  | .binding "AnimationEvent" | .property "window" "AnimationEvent" =>
-    some (.identity "AnimationEvent")
-  | .binding "TransitionEvent" | .property "window" "TransitionEvent" =>
-    some (.identity "TransitionEvent")
-  | .property owner "getContext" => do
-    guard ((List.range state.canvases).any (fun id => owner == canvasName id))
-    some (.identity "HTMLCanvasElement.prototype.getContext")
-  | .property owner "style" => do
-    let id ← state.elements.find? (fun id => owner == elementName id)
-    some (.identity (styleName id))
-  | _ => none
+def read (state : State) (ref : HostRef) : Option HostValue :=
+  (CanvasImage.read state.canvasImage ref).orElse fun _ =>
+    match ref with
+    | .binding "Element" | .property "window" "Element" => some (.identity "Element")
+    | .property "Element" "prototype" => some (.identity "Element.prototype")
+    | .property "Element.prototype" "replaceChildren" => some (.identity "Element.prototype.replaceChildren")
+    | .property "document" "documentMode" => some .undef
+    | .binding "AnimationEvent" | .property "window" "AnimationEvent" =>
+      some (.identity "AnimationEvent")
+    | .binding "TransitionEvent" | .property "window" "TransitionEvent" =>
+      some (.identity "TransitionEvent")
+    | .property owner "style" => do
+      let id ← state.elements.find? (fun id => owner == elementName id)
+      some (.identity (styleName id))
+    | _ => none
 
 /-- A `false` is an observed absence, not a fallback for an unrecognized key. -/
 def inProperty (state : State) (owner key : String) : Option Bool :=
@@ -108,28 +99,24 @@ def inProperty (state : State) (owner key : String) : Option Bool :=
     if key == "oninput" then some true
     else if ["ontouchend", "documentMode"].contains key then some false
     else none
-  else if key == "filter" && state.contexts.any (fun id => owner == contextName id) then some true
   else if state.elements.any (fun id => owner == styleName id) then
     match key with
     | "animation" | "WebkitAnimation" | "transition" | "WebkitTransition" => some true
     | "MozAnimation" | "MozTransition" => some false
     | _ => none
-  else none
+  else CanvasImage.inProperty state.canvasImage owner key
 
 /-- Classification can name an allocated style before its ID is known to CoreJS;
 `inProperty` still rejects identities absent from `State.elements`. -/
 def canObserveIn (owner : String) : Bool :=
-  owner == "window" || owner == "document" || owner.startsWith "dom.style." || owner.startsWith "dom.context2d."
+  owner == "window" || owner == "document" || owner.startsWith "dom.style." ||
+    CanvasImage.canObserveIn owner
 
 /-- The pinned detached images receive data URLs before returning from the entry.
 The stored string is the content attribute as observed by getAttribute. -/
-def write (state : State) (owner key : String) (value : Primitive) : Option (HostResult × State) := do
-  guard (key == "src")
-  let id ← (List.range state.images.size).find? (fun i => owner == imageName i)
-  let .str js := value | none
-  let text ← js.toString?
-  guard (text.startsWith "data:image/svg+xml,")
-  return (.ret .undef, {state with images := state.images.set! id (some text)})
+def write (state : State) (owner key : String) (value : Primitive) : Option (HostResult × State) :=
+  (CanvasImage.write state.canvasImage owner key value).map fun (result, canvasImage) =>
+    (result, {state with canvasImage})
 
 def talk (message : Told) (state : State) : Option (Request × State) :=
   match message with
@@ -140,15 +127,12 @@ def talk (message : Told) (state : State) : Option (Request × State) :=
     if tag == "div" then
       let id := state.elements.length
       some (.done (.host (elementName id)), { state with elements := id :: state.elements })
-    else if tag == "canvas" then
-      some (.done (.host (canvasName state.canvases)), {state with canvases := state.canvases + 1})
-    else if tag == "img" then
-      some (.done (.host (imageName state.images.size)), {state with images := state.images.push none})
-    else some (.unknown "document.createElement requests another tag", state)
-  | .host "HTMLCanvasElement.prototype.getContext" (.host owner) [.prim (.str kind)] false => do
-    guard (kind == "2d")
-    let id ← (List.range state.canvases).find? (fun id => owner == canvasName id)
-    some (.done (.host (contextName id)), {state with contexts := state.contexts.push id})
+    else
+      (CanvasImage.talk message state.canvasImage).map fun (request, canvasImage) =>
+        (request, {state with canvasImage})
+  | .host "HTMLCanvasElement.prototype.getContext" .. =>
+    (CanvasImage.talk message state.canvasImage).map fun (request, canvasImage) =>
+      (request, {state with canvasImage})
   | .host "Document.prototype.createElement" _ _ _ =>
     some (.unknown "document.createElement requires a supported tag on the document", state)
   | _ => none
