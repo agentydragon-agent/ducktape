@@ -109,7 +109,7 @@ is included in its verdict only once the independently read output has passed
 the CLI's existing identity check and been published. -/
 def withOperations (origin : String) (deployment : Deployment) (args : List String) : IO UInt32 :=
   EsmSplit.Approaches.Operations.main args fun state => do
-    return [("certificateStartup", ← traceGraph origin deployment state true)]
+    return some (← traceGraph origin deployment state true)
 
 end EditorInit
 

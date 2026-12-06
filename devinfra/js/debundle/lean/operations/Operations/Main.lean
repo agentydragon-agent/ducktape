@@ -167,7 +167,7 @@ private def GraphState.locate (state : GraphState) (id : Nat) : Option (String �
 private structure ReportSink where
   budgetMs : Nat
   report : IO.Ref (Option Report)
-  inspectGraph : GraphState → IO Unit := fun _ => pure ()
+  inspectResolved : GraphState → IO Unit := fun _ => pure ()
 
 /-- Record the guarantee report for `levels` checked against `state`'s original graph. -/
 private def GraphState.report (state : GraphState) (sink : ReportSink) (levels : List (Nat × Level)) :
@@ -410,7 +410,7 @@ private def applyResolved (promises : List CoreJS.HostPromise) (name : String)
   let existing ← (resolved.map (·.operation.target)).filterM fun (target : String) => (root / target).pathExists
   let init ← IO.ofExcept (GraphState.init promises name files)
   let publish (state : GraphState) := do
-    guarantees.inspectGraph state
+    guarantees.inspectResolved state
     publishGraph state.checked out work maxImportDepth
       (CoreJS.HostPromise.importMetaAbsentKeys promises) originalParse
   -- Every rename names a chunk's binding, so scan each chunk once.
@@ -657,11 +657,12 @@ private partial def flags (acc : Flags) : List String → Except String (Flags �
 published the accepted operations and refused others, 1 when nothing was
 published (a refused input, operation log or output, or every operation refused).
 
-The optional resolved-graph observer receives the final checked state before
-publication. Its diagnostics appear in a successful verdict after readback. -/
+For authored or resolved placements, a caller may evaluate startup on the final
+checked graph before publication. The verdict includes that observation under
+`certificateStartup` only after output readback and publication succeed. -/
 def main (args : List String)
-    (inspectGraph : GraphState → IO (List (String × Json)) := fun _ => pure []) : IO UInt32 := do
-  let inspection ← IO.mkRef ([] : List (String × Json))
+    (inspectStartup : GraphState → IO (Option Json) := fun _ => pure none) : IO UInt32 := do
+  let startup ← IO.mkRef (none : Option Json)
   let moves ← IO.mkRef ([] : List Resolved.Move)
   let renamed ← IO.mkRef ([] : List Resolved.Rename)
   let kept ← IO.mkRef ({} : KeepGoingReport)
@@ -678,9 +679,7 @@ def main (args : List String)
   let { standIns, keepGoing, host, .. } := flagged
   let guarantees : ReportSink :=
     { budgetMs := flagged.referenceBudgetMs, report := reported
-      inspectGraph := fun state => do
-        let fields ← inspectGraph state
-        inspection.set fields }
+      inspectResolved := fun state => do startup.set (← inspectStartup state) }
   let promises := host.given
   let report (fields : List (String × Json)) : IO (List (String × Json)) := do
     let fields := if host.entries.isEmpty then fields else fields ++ [("hostPromises", hostPromisesJson host)]
@@ -709,8 +708,8 @@ def main (args : List String)
       else fields
   let finish (fields : List (String × Json)) : IO UInt32 := do
     let refusedAny := !(← kept.get).refused.isEmpty
-    IO.println (verdict (if refusedAny then "partial" else "accepted")
-      (← report (fields ++ (← inspection.get)))).compress
+    let evidence := (← startup.get).toList.map fun result => ("certificateStartup", result)
+    IO.println (verdict (if refusedAny then "partial" else "accepted") (← report (fields ++ evidence))).compress
     return if refusedAny then 2 else 0
   try
     if args.head? == some "--placements" || args.head? == some "--spec-config" then
