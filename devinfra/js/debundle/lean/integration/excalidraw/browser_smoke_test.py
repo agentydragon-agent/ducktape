@@ -395,8 +395,10 @@ async def smoke(
                         const option = arguments.length < 3 ? 'omitted' : options === undefined ? 'undefined' :
                             options === null ? 'null' : typeof options === 'boolean' ? options : typeof options;
                         calls.push(operation);
-                        entries.push({target, type: typeof type === 'string' ? type : '<non-string>',
-                            listenerKind: typeof listener, option});
+                        const row = {target, type: typeof type === 'string' ? type : '<non-string>',
+                            listenerKind: typeof listener, option};
+                        if (entries === removals) row.registrationsBefore = rows.length;
+                        entries.push(row);
                     }
                     return apply(method, this, arguments);
                 };
@@ -821,10 +823,10 @@ async def test_operations_split_editor(
             "handlers": ["function"],
             "posts": 0,
         }
-        assert (
-            original_startup["removals"]
-            == [{"target": "window", "type": "test", "listenerKind": "object", "option": "object"}] * 2
-        )
+        assert original_startup["removals"] == [
+            {"target": "window", "type": "test", "listenerKind": "object", "option": "object", "registrationsBefore": n}
+            for n in (1, 2)
+        ]
         assert original_startup["microtasks"] == {"queued": 1, "delivered": 0}
         assert original_startup["rootChildrenAtReturn"] == 0
         assert original_startup["rootChildrenAfterReady"] > 0

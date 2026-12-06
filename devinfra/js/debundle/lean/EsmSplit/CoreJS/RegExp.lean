@@ -25,8 +25,8 @@ private def hexValue (c : Char) : Option Nat := do
   guard ('a' ≤ lower && lower ≤ 'f')
   return lower.toNat - 'a'.toNat + 10
 
-/-- Tokens for a restricted character class. A bare hyphen separates range endpoints.
-An escaped hyphen denotes a literal. Unicode escapes denote individual UTF-16 units. -/
+/-- Parse restricted classes. Bare hyphens separate ranges; Unicode escapes represent
+individual UTF-16 units. -/
 private def classTokens : List Char → Option (List (Option Nat))
   | [] => some []
   | '\\' :: 'u' :: a :: b :: c :: d :: rest => do
@@ -79,9 +79,8 @@ theorem reversedCombiningMarkRange_is_rejected :
 theorem asciiBMPRange_is_source_safe : isSourceSafeBMPClass "[a-z]" = true := by
   decide
 
-/-- Recognize flagless anchored patterns with a single leading character class
-followed by zero or more characters of a second class. Construction preserves the
-source verbatim. Matching this fragment is a separate operation. -/
+/-- Recognize flagless anchored patterns with a leading class followed by zero or more
+characters of a second class. Construction preserves the source verbatim. -/
 def isAnchoredClassSequence (source : String) : Bool := Id.run do
   let some body := source.dropPrefix? "^[" | return false
   let some body := body.toString.dropSuffix? "]*$" | return false
