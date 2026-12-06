@@ -1,4 +1,3 @@
-import EditorInit.Deployment
 import EditorInit.CanvasImage
 import EsmSplit.CoreJS.Value
 
@@ -15,43 +14,6 @@ structure State where
   elements : List Nat := []
   canvasImage : CanvasImage.State := {}
   abortControllers : Nat := 0
-  /-- The fiber object assigned to the root by React.createRoot. -/
-  rootContainer : Option (Nat × Bool) := none
-  /-- Plain data properties installed by React's event listener setup. -/
-  rootListening : Option Primitive := none
-  documentListening : Option Primitive := none
-
-/-- React derives these keys from its first two Math.random samples. The
-deployment supplies each sample's exact Number.toString(36) spelling. -/
-def reactContainerKey (deployment : Deployment) : Option String := do
-  let draw ← deployment.random[0]?
-  return "__reactContainer$" ++ (draw.radix36.drop 2).toString
-
-def reactListeningKey (deployment : Deployment) : Option String := do
-  let draw ← deployment.random[1]?
-  return "_reactListening" ++ (draw.radix36.drop 2).toString
-
-/-- Only the own data properties observed on the root and document at the
-synchronous return from the pinned main module are handled here. -/
-def getExpando (deployment : Deployment) (state : State) (owner key : String) : Option WVal := do
-  if owner == "root" && some key == reactContainerKey deployment then
-    return (state.rootContainer.map fun (handle, _) => WVal.handle handle).getD (.prim .undef)
-  if some key == reactListeningKey deployment then
-    if owner == "root" then return .prim ((state.rootListening).getD .undef)
-    if owner == "document" then return .prim ((state.documentListening).getD .undef)
-  none
-
-def setExpandoPrimitive (deployment : Deployment) (state : State) (owner key : String)
-    (value : Primitive) : Option (HostResult × State) := do
-  guard (some key == reactListeningKey deployment)
-  if owner == "root" then return (.ret .undef, {state with rootListening := some value})
-  if owner == "document" then return (.ret .undef, {state with documentListening := some value})
-  none
-
-def setExpandoHandle (deployment : Deployment) (state : State) (owner key : String)
-    (handle : Nat) (callable : Bool) : Option (HostResult × State) := do
-  guard (owner == "root" && some key == reactContainerKey deployment)
-  return (.ret .undef, {state with rootContainer := some (handle, callable)})
 
 def elementName (id : Nat) : String := s!"dom.element.{id}"
 def styleName (id : Nat) : String := s!"dom.style.{id}"

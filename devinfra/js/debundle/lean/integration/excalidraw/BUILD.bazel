@@ -44,6 +44,21 @@ executable_test(
 )
 
 lean_library(
+    name = "editor_init_react_root",
+    srcs = ["EditorInit/ReactRoot.lean"],
+    deps = [
+        ":editor_init_deployment",
+        "//devinfra/js/debundle/lean:corejs_value",
+    ],
+)
+
+executable_test(
+    name = "editor_init_react_root_test",
+    src = "EditorInit/ReactRootTest.lean",
+    deps = [":editor_init_react_root"],
+)
+
+lean_library(
     name = "editor_init_listeners",
     srcs = ["EditorInit/Listeners.lean"],
     deps = ["//devinfra/js/debundle/lean:corejs_value"],
@@ -613,7 +628,6 @@ lean_library(
     srcs = ["EditorInit/Dom.lean"],
     deps = [
         ":editor_init_canvas_image",
-        ":editor_init_deployment",
         "//devinfra/js/debundle/lean:corejs_value",
     ],
 )
@@ -631,6 +645,7 @@ lean_library(
         ":editor_init_deployment",
         ":editor_init_dom",
         ":editor_init_listeners",
+        ":editor_init_react_root",
         ":editor_init_text",
         "//devinfra/js/debundle/lean:corejs_array_methods",
         "//devinfra/js/debundle/lean:corejs_host_errors",

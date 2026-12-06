@@ -1,4 +1,5 @@
 import EditorInit.Deployment
+import EditorInit.ReactRoot
 import EditorInit.Dom
 import EditorInit.Listeners
 import EditorInit.Text
@@ -157,6 +158,7 @@ structure PageState where
   calls : Array String := #[]
   events : Events := {}
   dom : Dom.State := {}
+  reactRoot : ReactRoot.State := {}
   memory : TypedArrays.Memory := { littleEndian := true }
   channels : MessageChannels.State := {}
   errorMessages : Array JSString := #[]
@@ -373,13 +375,13 @@ def page (origin : String) (deployment : Deployment) : World where
       ((Dom.write s.dom owner key value).map fun (result, dom) => (result, {s with dom})).orElse fun _ =>
         match MessageChannels.setPrimitive s.channels owner key value with
         | some assignment => some (tracePortAssignment s assignment)
-        | none => (Dom.setExpandoPrimitive deployment s.dom owner key value).map fun (result, dom) =>
-          (result, {s with dom})
+        | none => (ReactRoot.setExpandoPrimitive deployment s.reactRoot owner key value).map fun (result, reactRoot) =>
+          (result, {s with reactRoot})
   hostSetHandle := fun owner key handle callable s =>
     match MessageChannels.setHandle s.channels owner key handle callable with
     | some assignment => some (tracePortAssignment s assignment)
-    | none => (Dom.setExpandoHandle deployment s.dom owner key handle callable).map fun (result, dom) =>
-        (result, {s with dom})
+    | none => (ReactRoot.setExpandoHandle deployment s.reactRoot owner key handle callable).map fun (result, reactRoot) =>
+        (result, {s with reactRoot})
   hostGetValue := fun owner key s =>
     let text : Option String := match owner, key with
       | "window", "EXCALIDRAW_ASSET_PATH" => some "/"
@@ -389,7 +391,7 @@ def page (origin : String) (deployment : Deployment) : World where
       | _, _ => none
     ((text.map fun value => WVal.prim (.str value)).orElse fun _ =>
       (boundFunctionProperty s owner key).orElse fun _ =>
-      ((MessageChannels.getHandler s.channels owner key).orElse fun _ => Dom.getExpando deployment s.dom owner key).orElse
+      ((MessageChannels.getHandler s.channels owner key).orElse fun _ => ReactRoot.getExpando deployment s.reactRoot owner key).orElse
         fun _ => HostErrors.read s.errorMessages owner key).map (·, s)
   globalTypeof := fun n s =>
     if n == "Worker" then deployment.workerType.map fun t => (.ret (.str t), s)

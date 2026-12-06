@@ -76,9 +76,9 @@ private def traceGraph (origin : String) (deployment : Deployment) (state : Grap
     evaluated := evaluated.insert name ((evaluated.getD name #[]).push ordinal)
   return Json.mkObj (ending ++ [("units", Lean.toJson count), ("output", Lean.toJson s.out),
     ("reactRoot", Json.mkObj [
-      ("containerObject", Lean.toJson (s.world.state.dom.rootContainer.any fun (_, callable) => !callable)),
-      ("rootListening", Lean.toJson (s.world.state.dom.rootListening == some (.bool true))),
-      ("documentListening", Lean.toJson (s.world.state.dom.documentListening == some (.bool true)))]),
+      ("containerObject", Lean.toJson (s.world.state.reactRoot.rootContainer.any fun (_, callable) => !callable)),
+      ("rootListening", Lean.toJson (s.world.state.reactRoot.rootListening == some (.bool true))),
+      ("documentListening", Lean.toJson (s.world.state.reactRoot.documentListening == some (.bool true)))]),
     ("queuedMicrotasks", Lean.toJson s.world.state.microtasks.size),
     ("canvas2d", Lean.toJson s.world.state.dom.canvasImage.contexts),
     ("imageSources", Lean.toJson s.world.state.dom.canvasImage.images),
