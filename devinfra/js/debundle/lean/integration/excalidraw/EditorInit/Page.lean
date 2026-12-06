@@ -1,10 +1,10 @@
 import EditorInit.PageReads
 import EditorInit.ReactRoot
 import EditorInit.Dom
+import EditorInit.HostErrors
 import EditorInit.Listeners
 import EditorInit.Numbers
 import EditorInit.Text
-import EsmSplit.CoreJS.HostErrors
 import EsmSplit.CoreJS.ArrayMethods
 import EsmSplit.CoreJS.ArrayIncludes
 import EsmSplit.CoreJS.MessageChannels

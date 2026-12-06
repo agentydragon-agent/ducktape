@@ -1,10 +1,13 @@
 import EsmSplit.CoreJS.Value
 
-/-! Partial host semantics for the intrinsic Error function. A string argument needs
-no coercion and creates a fresh error with an own message property. Stack traces,
-options and subclass construction require further observations from the host. -/
+/-! The editor startup replay models ordinary calls to the page's intrinsic
+Error with a single string. Each call supplies a fresh identity and an own
+message property. Reading a stack or inspecting another property requires
+additional host semantics. -/
 
-namespace CoreJS.HostErrors
+open CoreJS
+
+namespace EditorInit.HostErrors
 
 private def instancePrefix := "Error instance "
 
@@ -25,4 +28,4 @@ def read (messages : Array JSString) (owner key : String) : Option WVal := do
   guard (key == "message")
   return .prim (.str (← messages[(← index? owner)]?))
 
-end CoreJS.HostErrors
+end EditorInit.HostErrors
