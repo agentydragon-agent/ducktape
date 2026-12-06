@@ -54,13 +54,13 @@ private def checkHostComparisons : IO Unit := do
   for expr in [Expr.binary .strictEq window opaqueHandle, .binary .strictNe opaqueHandle opaqueHandle,
       .binary .eq opaqueHandle .null, .binary .ne .undef opaqueHandle] do
     match runProgram comparisonWorld [] 1000 (.single [.expr expr]) with
-    | .unknown "host value unclassified is inspected" _ => pure ()
+    | .unknown (.model "host value unclassified is inspected") _ => pure ()
     | _ => throw (IO.userError "comparison accepted an unclassified handle")
   match runProgram World.probe [] 1000 (.single [.expr (.binary .eq (.host "document.all") .null)]) with
-  | .unknown "host value document.all is inspected" _ => pure ()
+  | .unknown (.model "host value document.all is inspected") _ => pure ()
   | _ => throw (IO.userError "a handle's spelling supplied its HTMLDDA classification")
   match runProgram comparisonWorld [] 1000 (.single [.expr (.binary .eq document (.num 0))]) with
-  | .unknown "host value document is inspected" _ => pure ()
+  | .unknown (.model "host value document is inspected") _ => pure ()
   | _ => throw (IO.userError "object-to-primitive coercion bypassed the host boundary")
 
 private def checkHostObjects : IO Unit := do
@@ -84,11 +84,11 @@ private def checkHostObjects : IO Unit := do
   let unknown := Expr.host "unclassified"
   for expr in [Expr.unary .not unknown] do
     match runProgram comparisonWorld [] 1000 (.single [.expr expr]) with
-    | .unknown "host value unclassified is inspected" _ => pure ()
+    | .unknown (.model "host value unclassified is inspected") _ => pure ()
     | _ => throw (IO.userError "an unclassified identity was inspected")
   let wrongProto := { comparisonWorld with hostRef := fun _ state => some (.identity "another.object", state) }
   match runProgram wrongProto [] 1000 (.single [.expr objectProto]) with
-  | .unknown "ambient Object.prototype has an unsupported identity" _ => pure ()
+  | .unknown (.model "ambient Object.prototype has an unsupported identity") _ => pure ()
   | _ => throw (IO.userError "an unconfirmed prototype reached the modeled object")
 
 private def checkArrayPrototype : IO Unit := do
@@ -99,15 +99,15 @@ private def checkArrayPrototype : IO Unit := do
   for expr in [sameObject, sameMethod] do
     match runProgram comparisonWorld [] 1000 (.single [.ite expr (.block []) (.throw (.str "array prototype"))]) with
     | .ok .. => pure ()
-    | .unknown reason _ => throw (IO.userError reason)
+    | .unknown reason _ => throw (IO.userError reason.message)
     | _ => throw (IO.userError "the observed array prototype differs from the literal's prototype")
   let wrong := { comparisonWorld with hostRef := fun
     | .property "intrinsic.Array" "prototype", state => some (.identity "another.prototype", state)
     | _, _ => none }
-  for (world, expected) in [(World.probe, "unsupported host reference intrinsic.Array.prototype"),
-      (wrong, "ambient Array.prototype has an unsupported identity")] do
+  for (world, expected) in [(World.probe, UnknownReason.unansweredHostRef (.property "intrinsic.Array" "prototype")),
+      (wrong, .model "ambient Array.prototype has an unsupported identity")] do
     match runProgram world [] 1000 (.single [.expr prototype]) with
-    | .unknown reason _ => require (reason == expected) reason
+    | .unknown reason _ => require (reason == expected) reason.message
     | _ => throw (IO.userError "an unconfirmed Array.prototype reached the modeled object")
 
 private def checkArrayBrand : IO Unit := do
@@ -121,10 +121,10 @@ private def checkArrayBrand : IO Unit := do
   for expr in checks do
     match runProgram World.probe [] 1000 (.single [.ite expr (.block []) (.throw (.str "array brand"))]) with
     | .ok .. => pure ()
-    | .unknown reason _ => throw (IO.userError reason)
+    | .unknown reason _ => throw (IO.userError reason.message)
     | _ => throw (IO.userError "incorrect array brand")
   match runProgram World.probe [] 1000 (.single [.expr (.call isArray [.host "unknown proxy"])]) with
-  | .unknown "host function intrinsic.Array.isArray is called" _ => pure ()
+  | .unknown (.world "host function intrinsic.Array.isArray is called") _ => pure ()
   | _ => throw (IO.userError "the array brand of an opaque receiver needs its world")
 
 private def checkSplitGetter : IO Unit := do
@@ -143,7 +143,7 @@ private def checkSplitGetter : IO Unit := do
       (.block []) (.throw (.str "inherited split getter"))]
   match runProgram World.probe [] 1000 (.single body) with
   | .ok .. => pure ()
-  | .unknown reason _ => throw (IO.userError reason)
+  | .unknown reason _ => throw (IO.userError reason.message)
   | _ => throw (IO.userError "inherited split getter order or receiver")
 
 def main : IO Unit := do
@@ -152,6 +152,9 @@ def main : IO Unit := do
   checkArrayBrand
   checkSplitGetter
   checkHostComparisons
+  match readHostRef (.binding "console") (initialState World.probe 0 []) with
+  | .unknown (.unansweredHostRef (.binding "console")) _ => pure ()
+  | _ => throw (IO.userError "an unanswered global read lost its host reference")
   let some base := (({} : HostPromises).add .standardGlobals).toOption | throw (IO.userError "bundle refused")
   require (base.entries.map (fun (p, by_) => (p.id, by_)) ==
       [("standard-globals", none), (StableIntrinsic.standardMathPI.id, some "standard-globals"),
