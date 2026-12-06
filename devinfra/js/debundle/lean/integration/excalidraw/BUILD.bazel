@@ -1,5 +1,6 @@
 load("@aspect_rules_js//js:defs.bzl", "js_binary", "js_library", "js_test")
 load("@rules_lean//lean:defs.bzl", "lean_binary", "lean_library")
+load("//devinfra/js/debundle/lean:executable_test.bzl", "executable_test")
 load("//devinfra/lint:linters.bzl", "eslint_test")
 load("//devinfra/python:defs.bzl", "py_test")
 
@@ -620,6 +621,15 @@ lean_library(
         "//devinfra/js/debundle/lean:corejs_host_errors",
         "//devinfra/js/debundle/lean:corejs_host_promise",
         "//devinfra/js/debundle/lean:corejs_typed_arrays",
+    ],
+)
+
+executable_test(
+    name = "editor_init_function_bind_test",
+    src = "FunctionBindTest.lean",
+    deps = [
+        ":editor_init_page",
+        "//devinfra/js/debundle/lean:corejs_run",
     ],
 )
 

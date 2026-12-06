@@ -10,8 +10,13 @@ structure Registration where
   type : String
   deriving Lean.ToJson
 
+inductive CallbackIdentity where
+  | handle (id : Nat)
+  | bound (identity : String)
+  deriving DecidableEq, BEq
+
 structure Listener extends Registration where
-  callback : Option Nat
+  callback : Option CallbackIdentity
   capture : Bool := false
   once : Bool := false
   passive : Option Bool := none
@@ -83,14 +88,18 @@ def OptionsRead.resume (r : OptionsRead) (value : WVal) (events : Events) : Even
   | "passive" => return continue_ {r.listener with passive := some b}
   | _ => return fail "unknown listener option"
 
-def listenerCall (remove : Bool) (receiver : WVal) (args : List WVal) (events : Events) : EventStep × Events := Id.run do
+def listenerCall (boundIdentities : List String) (remove : Bool) (receiver : WVal)
+    (args : List WVal) (events : Events) : EventStep × Events := Id.run do
   let fail := fun reason => (EventStep.finish (.unknown reason), events)
   let .host target := receiver | return fail "unknown EventTarget receiver"
   unless ["window","document","root"].contains target do return fail "unknown EventTarget receiver"
   let .prim (.str name) :: cb :: rest := args | return fail "unsupported listener arguments"
   let some name := name.toString? | return fail "ill-formed event type"
   let callback ← match cb with
-    | .handle n => pure (some n)
+    | .handle n => pure (some (.handle n))
+    | .host identity =>
+      if boundIdentities.contains identity then pure (some (.bound identity))
+      else return fail "unsupported event listener callback"
     | .prim .null | .prim .undef => pure none
     | _ => return fail "unsupported event listener callback"
   let listener : Listener := {target, type := name, callback}

@@ -111,9 +111,21 @@ structure Enumeration where
   remaining : List String := []
   collected : List WVal := []
 
+structure BoundFunction where
+  identity : String
+  target : WVal
+  thisArg : WVal
+  prefixArgs : List WVal
+  name : JSString
+  length : Nat
+
 inductive Continuation where
   | enqueueMicrotask (handle : Nat)
   | listenerKind (receiver : WVal) (args : List WVal)
+  | bindType (target thisArg : WVal) (prefixArgs : List WVal)
+  | bindKeys (target thisArg : WVal) (prefixArgs : List WVal)
+  | bindLength (target thisArg : WVal) (prefixArgs : List WVal)
+  | bindName (target thisArg : WVal) (prefixArgs : List WVal) (length : Nat)
   | optionKind (receiver : WVal) (args : List WVal) (kind : String)
   | enumerateKeys (e : Enumeration)
   | enumerateDescriptor (e : Enumeration) (key : String)
@@ -149,12 +161,38 @@ structure PageState where
   randomConsumed : Nat := 0
   nowConsumed : Nat := 0
   imports : Array String := #[]
+  /-- The supported Function.prototype.bind instances retain their original call target and arguments. -/
+  boundFunctions : Array BoundFunction := #[]
+  nextBoundFunction : Nat := 0
   /-- Each allocated proxy is distinct and keeps its target and handler alive. -/
   proxies : Array (WVal × WVal) := #[]
   /-- Outstanding primitive requests, including reentry through getters. -/
   pending : List Continuation := []
 
 private def propertyName (key : String) : WVal := .prim (.str key)
+
+private def boundIdentity (id : Nat) : String := s!"CoreJS.boundFunction.{id}"
+
+private def boundLength (value : WVal) (prefixLength : Nat) : Option Nat := do
+  let .prim (.num n) := value | none
+  if n.isInf then none else
+  let limit := Float.ofNat 9007199254740991
+  if n < -limit || n > limit then none else
+  let remaining := max (0 : Int) (Num.truncInt n - Int.ofNat prefixLength)
+  some remaining.toNat
+
+private def boundDisplayName (value : WVal) : Option JSString := do
+  let .prim primitive := value | none
+  match CoreJS.toStr primitive.val with
+  | .ok name => some (JSString.text "bound " ++ name)
+  | .error _ => none
+
+private def boundFunctionProperty (state : PageState) (owner key : String) : Option WVal := do
+  let bound ← state.boundFunctions.toList.find? (·.identity == owner)
+  match key with
+  | "name" => return .prim (.str bound.name)
+  | "length" => return .prim (.num (Float.ofNat bound.length))
+  | _ => none
 
 /-- Object.assign snapshots each source's own keys, then rereads its descriptor,
 gets the value and sets the target in order. Accessors may reenter the host or
@@ -188,7 +226,7 @@ private def applyItems (items : ApplyItems) (s : PageState) : Request × PageSta
 
 private def addListener (s : PageState) (receiver : WVal) (args : List WVal) (kind : String)
     (option : Lean.Json) : Request × PageState :=
-  let (step, events) := listenerCall false receiver args s.events
+  let (step, events) := listenerCall (s.boundFunctions.toList.map (·.identity)) false receiver args s.events
   let events := if events.calls.size == s.events.calls.size then events
     else {events with arguments := events.arguments.push ⟨kind, option⟩}
   eventRequest s (step, events)
@@ -329,8 +367,9 @@ def page (origin : String) (deployment : Deployment) : World where
     | none => (Dom.setExpandoHandle deployment s.dom owner key handle callable).map fun (result, dom) =>
         (result, {s with dom})
   hostGetValue := fun owner key s =>
-    (((Channels.getHandler s.channels owner key).orElse fun _ => Dom.getExpando deployment s.dom owner key).orElse
-      fun _ => HostErrors.read s.errorMessages owner key).map (·, s)
+    ((boundFunctionProperty s owner key).orElse fun _ =>
+      ((Channels.getHandler s.channels owner key).orElse fun _ => Dom.getExpando deployment s.dom owner key).orElse
+        fun _ => HostErrors.read s.errorMessages owner key).map (·, s)
   globalTypeof := fun n s =>
     if n == "Worker" then deployment.workerType.map fun t => (.ret (.str t), s)
     else if ["window","self","globalThis","document","navigator","performance"].contains n then some (.ret (.str "object"), s)
@@ -341,12 +380,13 @@ def page (origin : String) (deployment : Deployment) : World where
         (TypedArrays.Kind.ofName? n).isSome then some (.ret (.str "function"), s)
     else (Dom.globalTypeof n).map fun value => (.ret (.str value), s)
   hostObject := fun name =>
-    if ["window", "document", "root", "location", "navigator", "performance", "Math.clz32", "intrinsic.Object", "intrinsic.Object.assign",
+    if name.startsWith "CoreJS.boundFunction." then some { identity := name }
+    else if ["window", "document", "root", "location", "navigator", "performance", "Math.clz32", "intrinsic.Object", "intrinsic.Object.assign",
         CollectionKind.set.identity, CollectionKind.map.identity].contains name then
       some { identity := name }
     else ((Channels.identity? name).orElse fun _ => Dom.hostObject name).orElse fun _ => HostErrors.identity? name
   hostTypeof := fun n =>
-    if n.startsWith "callable proxy " || ["Proxy", "reportError", "setTimeout", "clearTimeout", "queueMicrotask", "MessageChannel",
+    if n.startsWith "CoreJS.boundFunction." || n.startsWith "callable proxy " || ["Proxy", "reportError", "setTimeout", "clearTimeout", "queueMicrotask", "MessageChannel",
         "Math.clz32", "Performance.prototype.now", "intrinsic.Object.is", "intrinsic.Object.assign", "Error.captureStackTrace", "Error.isError", "Error.prototype.toString",
         "get DOMException.prototype.code", "get DOMException.prototype.name", "get DOMException.prototype.message"].contains n || (TypedArrays.Kind.ofName? n).isSome then some "function"
     else if ["window","document","root","navigator","performance"].contains n || n.startsWith "object proxy " ||
@@ -368,6 +408,13 @@ def page (origin : String) (deployment : Deployment) : World where
     | .host "%Error%" _ [.prim (.str message)] false =>
       let (request, messages) := HostErrors.call s.errorMessages message
       (request, {s with errorMessages := messages})
+    | .host "Function.prototype.bind" target args false =>
+      match target with
+      | .handle _ =>
+        let thisArg := args.headD (.prim .undef)
+        let prefixArgs := args.drop 1
+        (.prim .valueTypeof [target], {s with pending := .bindType target thisArg prefixArgs :: s.pending})
+      | _ => (.unknown "Function.prototype.bind requires an ordinary function handle", s)
     | .host "MessageChannel" (.host "MessageChannel") [] true =>
       let (request, channels) := Channels.create s.channels
       (request, {s with channels, calls := s.calls.push "MessageChannel"})
@@ -399,7 +446,8 @@ def page (origin : String) (deployment : Deployment) : World where
     | .host "EventTarget.prototype.addEventListener" self args false =>
       (.prim .valueTypeof [args.getD 1 (.prim .undef)], {s with calls := s.calls.push "addEventListener", pending := .listenerKind self args :: s.pending})
     | .host "EventTarget.prototype.removeEventListener" self args false =>
-      eventRequest {s with calls := s.calls.push "removeEventListener"} (listenerCall true self args s.events)
+      eventRequest {s with calls := s.calls.push "removeEventListener"}
+        (listenerCall (s.boundFunctions.toList.map (·.identity)) true self args s.events)
     | .host "Proxy" _ [target@(.handle _), handler@(.handle _)] true =>
       (.prim .valueTypeof [target], {s with pending := .proxyType target handler :: s.pending})
     | .host "intrinsic.Object.assign" _ (dst@(.handle _) :: sources) false => copySources dst s sources
@@ -427,7 +475,11 @@ def page (origin : String) (deployment : Deployment) : World where
     | .host "intrinsic.Object.getOwnPropertyNames" _ [v@(.handle _)] false =>
       (.keys v, {s with pending := .ownNames :: s.pending})
     | .host fn self args false =>
-      if let some result := ArrayMethods.start fn self args then arrayStep s result else
+      if let some bound := s.boundFunctions.toList.find? (·.identity == fn) then
+        (.call bound.target bound.thisArg (bound.prefixArgs ++ args), {s with pending := .forward :: s.pending})
+      else if fn.startsWith "CoreJS.boundFunction." then
+        (.unknown "unknown bound function identity", s)
+      else if let some result := ArrayMethods.start fn self args then arrayStep s result else
       match ([("intrinsic.Object.create", Prim.create),
               ("intrinsic.Object.defineProperty", Prim.defineProperty),
               ("intrinsic.Object.getOwnPropertyDescriptor", Prim.getOwnPropertyDescriptor),
@@ -436,6 +488,27 @@ def page (origin : String) (deployment : Deployment) : World where
       | none => (.unknown s!"unimplemented host function {fn}", s)
     | .value v =>
       match s.pending with
+      | .bindType target thisArg prefixArgs :: rest =>
+        match v with
+        | .prim (.str "function") =>
+          (.keys target, {s with pending := .bindKeys target thisArg prefixArgs :: rest})
+        | _ => (.unknown "Function.prototype.bind target is not a modeled ordinary function", s)
+      | .bindLength target thisArg prefixArgs :: rest =>
+        match boundLength v prefixArgs.length with
+        | some length =>
+          (.get target (propertyName "name"), {s with pending := .bindName target thisArg prefixArgs length :: rest})
+        | none => (.unknown "Function.prototype.bind target has unsupported length metadata", s)
+      | .bindName target thisArg prefixArgs length :: rest =>
+        match boundDisplayName v with
+        | some name =>
+          let identity := boundIdentity s.nextBoundFunction
+          let bound : BoundFunction := {identity, target, thisArg, prefixArgs, name, length}
+          let state := {s with
+            boundFunctions := s.boundFunctions.push bound,
+            nextBoundFunction := s.nextBoundFunction + 1,
+            pending := rest}
+          (.done (.host identity), state)
+        | none => (.unknown "Function.prototype.bind target has unsupported name metadata", s)
       | .enqueueMicrotask handle :: rest =>
         let callable := match v with
           | .prim (.str kind) => kind == "function"
@@ -526,6 +599,10 @@ def page (origin : String) (deployment : Deployment) : World where
       | _ => (.unknown "unexpected host response", s)
     | .keys keys =>
       match s.pending with
+      | .bindKeys target thisArg prefixArgs :: rest =>
+        if ["prototype", "name", "length"].all keys.contains then
+          (.get target (propertyName "length"), {s with pending := .bindLength target thisArg prefixArgs :: rest})
+        else (.unknown "Function.prototype.bind requires an ordinary function with own prototype, name, and length", s)
       | .enumerateKeys e :: rest => enumerate {s with pending := rest} {e with remaining := keys}
       | .hasOwn k :: rest => (.done (.prim (.bool (keys.contains k))), {s with pending := rest})
       | .copyKeys source copy :: rest =>
