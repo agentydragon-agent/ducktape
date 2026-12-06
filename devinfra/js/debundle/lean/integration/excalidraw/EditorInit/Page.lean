@@ -1,4 +1,4 @@
-import EditorInit.Deployment
+import EditorInit.PageReads
 import EditorInit.ReactRoot
 import EditorInit.Dom
 import EditorInit.Listeners
@@ -14,74 +14,6 @@ import EsmSplit.CoreJS.HostPromise
 open CoreJS
 
 namespace EditorInit
-
-def promises : List HostPromise := [.standardGlobals, .importMetaAbsent "env"]
-
-def memberReads : List (String × List String) :=
-  [("intrinsic.Object", ["assign", "create", "defineProperty", "is", "getOwnPropertyDescriptor",
-      "getOwnPropertyNames", "getPrototypeOf", "keys", "values", "prototype"]),
-   ("intrinsic.Array", ["isArray", "prototype"])]
-
-def pageBinding : String → Option String
-  | "window" | "self" | "globalThis" => some "window"
-  | "document" => some "document"
-  | "location" => some "location"
-  | "top" => some "window"
-  | "navigator" => some "navigator"
-  | "performance" => some "performance"
-  | "Date" => some "Date"
-  | "Math" => some "Math"
-  | "Symbol" => some "intrinsic.Symbol"
-  | "Object" => some "intrinsic.Object"
-  | "Array" => some "intrinsic.Array"
-  | "RegExp" => some "intrinsic.RegExp"
-  | "Error" => some "%Error%"
-  | "DOMException" => some "%DOMException%"
-  | "Promise" => some "%Promise%"
-  | "AbortController" => some "AbortController"
-  | "requestAnimationFrame" => some "requestAnimationFrame"
-  | name => if ["String", "Number", "Proxy", "reportError", "parseInt", "encodeURIComponent", "setTimeout", "clearTimeout", "queueMicrotask", "MessageChannel"].contains name ||
-      (TypedArrays.Kind.ofName? name).isSome then some name
-    else (CollectionKind.all.find? (fun k => k.global == name)).map CollectionKind.identity
-
-def pageRead (deployment : Deployment) (r : HostRef) : Option HostValue := do
-    match r with
-    | .importMeta "env" => return .undef
-    | .binding "devicePixelRatio" | .property "window" "devicePixelRatio" => return .number 0x3ff0000000000000
-    | .property "Symbol" "replace" => return .identity "Symbol.replace"
-    | .property "Symbol" "split" => return .identity "Symbol.split"
-    | .property "Symbol" "isConcatSpreadable" => return .identity "Symbol.isConcatSpreadable"
-    | .property "intrinsic.Symbol" "for" => return .identity "intrinsic.Symbol.for"
-    | .property "Date" "now" => return .identity "Date.now"
-    | .property "Math" "LN2" => return .number 0x3fe62e42fefa39ef
-    | .property "Math" "PI" => return .number 0x400921fb54442d18
-    | .property "Math" "clz32" => return .identity "Math.clz32"
-    | .property "document" "getElementById" => return .identity "Document.prototype.getElementById"
-    | .property "root" "nodeType" => return .number 0x3ff0000000000000
-    | .property "document" "nodeType" => return .number 0x4022000000000000
-    | .property "String.fromCharCode" "apply" | .property "intrinsic.Object.assign" "apply" =>
-      return .identity "Function.prototype.apply"
-    | .property "window" "event" => return .undef
-    | .property "window" "EXCALIDRAW_EXPORT_SOURCE" => return .undef
-    | .property "navigator" "clipboard" =>
-      guard (← deployment.clipboard).available
-      return .identity "clipboard"
-    | .binding "HTMLCanvasElement" => return .identity "HTMLCanvasElement"
-    | .property "HTMLCanvasElement" "prototype" => return .identity "HTMLCanvasElement.prototype"
-    | .property "performance" "now" => return .identity "Performance.prototype.now"
-    | .property "window" "top" => return .identity "window"
-    | .property "root" "ownerDocument" => return .identity "document"
-    | .binding n => return .identity (← pageBinding n)
-    | .property owner key =>
-      if owner == "window" && ["window","self","globalThis","document","location","navigator","Object","queueMicrotask","Promise","Error","DOMException","AbortController","requestAnimationFrame"].contains key then
-        return .identity (← pageBinding key)
-      if ["window","root","document"].contains owner && ["addEventListener","removeEventListener"].contains key then
-        return .identity s!"EventTarget.prototype.{key}"
-      if owner == "Object.prototype.hasOwnProperty" && key == "call" then
-        return .identity "Function.prototype.call"
-      guard (((memberReads.lookup owner).getD []).contains key)
-      return .identity s!"{owner}.{key}"
-    | .importMeta _ => none
 
 structure Copy where
   target : WVal
@@ -669,13 +601,7 @@ private theorem stable {origin deployment ref value} (read : pageRead deployment
 
 /-- The evaluated page is among the worlds admitted by the two CLI promises.
 In particular these host reads stay stable across every host continuation. -/
-theorem page_satisfies (origin : String) (deployment : Deployment) : HostPromise.Worlds promises (page origin deployment) := by
-  intro p hp
-  simp only [promises, List.mem_cons, List.not_mem_nil, or_false] at hp
-  rcases hp with rfl | rfl
-  · refine ⟨⟨stable (by rfl), fun _ => stable (by rfl)⟩, ⟨stable (by rfl), fun _ => stable (by rfl)⟩, ?_⟩
-    intro k _
-    cases k <;> exact stable (by rfl)
-  · exact stable (by rfl)
+theorem page_satisfies (origin : String) (deployment : Deployment) : HostPromise.Worlds promises (page origin deployment) :=
+  promises_of_pageReads (fun h => stable h)
 
 end EditorInit
