@@ -653,6 +653,7 @@ lean_library(
         ":editor_init_listeners",
         ":editor_init_react_root",
         ":editor_init_text",
+        "//devinfra/js/debundle/lean:corejs_array_includes",
         "//devinfra/js/debundle/lean:corejs_array_methods",
         "//devinfra/js/debundle/lean:corejs_host_errors",
         "//devinfra/js/debundle/lean:corejs_host_promise",
