@@ -483,7 +483,7 @@ for (const [name, source, reason] of [
   ["invalid-class-sequence", 'RegExp("^[a-z][Z-A]*$");', /unsupported or invalid RegExp constructor pattern/],
   ["descending-range", 'new RegExp("^[^Z-A]*[a-z]");', /unsupported or invalid RegExp constructor pattern/],
   ["unsupported-pattern", 'new RegExp("a|b");', /unsupported or invalid RegExp constructor pattern/],
-  ["unsupported-regexp-flags", 'new RegExp("^[^A-Z]*[a-z]", "i");', /one primitive source string/],
+  ["unsupported-regexp-flags", 'new RegExp("^[^A-Z]*[a-z]", "i");', /unsupported RegExp constructor flags/],
   ["locale-sensitive-case", '"i".toLocaleUpperCase();', /requires locale-independent ASCII/],
   ["non-ascii-case", '"ä".toLocaleUpperCase();', /requires locale-independent ASCII/],
   ["explicit-uppercase-locale", '"i".toLocaleUpperCase("tr");', /unsupported toLocaleUpperCase receiver or arguments/],
