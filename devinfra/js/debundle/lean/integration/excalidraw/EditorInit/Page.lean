@@ -9,6 +9,7 @@ import EsmSplit.CoreJS.ArrayMethods
 import EsmSplit.CoreJS.ArrayIncludes
 import EsmSplit.CoreJS.MessageChannels
 import EsmSplit.CoreJS.SetMethods
+import EsmSplit.CoreJS.StringCodeUnits
 import EsmSplit.CoreJS.TypedArrays
 import EsmSplit.CoreJS.HostPromise
 
@@ -216,24 +217,12 @@ private def objectIs : WVal → WVal → Option Bool
   | .handle _, .prim _ | .prim _, .handle _ => some false
   | _, _ => none
 
-private def sliceBound (length : Nat) (arg : Primitive) : Except Abort Nat := do
-  let n ← toNumber arg.val
-  if n.isInf then return if n < 0 then 0 else length
-  let index := Num.truncInt n
-  return if index < 0 then (Int.ofNat length + index).toNat else min length index.toNat
-
-/-- Slice the original code units, including boundaries inside surrogate pairs. -/
-private def stringSlice (text : JSString) (args : List Primitive) : Except Abort JSString := do
-  let units := text.units
-  let length := units.length
-  let first ← sliceBound length (args.headD .undef)
-  let last ← match args[1]?.getD .undef with
-    | .undef => pure length
-    | arg => sliceBound length arg
-  return JSString.ofUnits ((units.drop first).take (last - first))
-
 private def deploymentCall (deployment : Deployment) (fn : String) (self : Primitive)
     (args : List Primitive) (s : PageState) : HostResult × PageState :=
+  let stringResult (result : Except Abort JSString) : HostResult := match result with
+    | .ok value => .ret (.str value)
+    | .error (.error kind msg) => .error kind msg
+    | .error (.unknown why) => .unknown why
   match fn, self, args with
   | "import()", _, [.str specifier] =>
     match specifier.toString? with
@@ -243,22 +232,14 @@ private def deploymentCall (deployment : Deployment) (fn : String) (self : Primi
     match deployment.random[s.randomConsumed]? with
     | some draw => (.ret (.num (Float.ofBits draw.bits)), {s with randomConsumed := s.randomConsumed + 1, calls := s.calls.push "Math.random"})
     | none => (.unknown "Math.random exhausted the deployment input", s)
-  | "String.fromCharCode", _, args =>
-    match args.mapM (fun p => toNumber p.val) with
-    | .ok ns => (.ret (.str (JSString.ofUnits (ns.map (fun n => (Num.toUint32 n).toUInt16)))), s)
-    | .error (.error kind msg) => (.error kind msg, s)
-    | .error (.unknown why) => (.unknown why, s)
+  | "String.fromCharCode", _, args => (stringResult (stringFromCharCode args), s)
   | "Number.prototype.toString", .num n, [.num radix] =>
     if radix == 36 then
       match deployment.random.find? (fun draw => draw.bits == n.toBits) with
       | some draw => (.ret (.str draw.radix36), s)
       | none => (.unknown "no radix-36 observation for these Number bits", s)
     else (.unknown "unsupported Number.toString radix", s)
-  | "String.prototype.slice", .str text, args =>
-    match stringSlice text args with
-    | .ok value => (.ret (.str value), s)
-    | .error (.error kind msg) => (.error kind msg, s)
-    | .error (.unknown why) => (.unknown why, s)
+  | "String.prototype.slice", .str text, args => (stringResult (stringSlice text args), s)
   | _, _, _ =>
     let result := ((numericCall fn args).orElse fun _ => stringSearch fn self args).orElse fun _ => asciiCase fn self args
     (result.getD (.unknown s!"unimplemented host function {fn}"), s)
