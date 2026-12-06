@@ -27,7 +27,12 @@ private def program : Program :=
     .ite (.call (.var "bound") [.str "event"])
       (.block [])
       (.throw (.str "bound listener lost its null receiver or i.bind(null, t, a, e) arguments")),
+    .expr (.prim .defineProperty [
+      .var "listener", .str "name", .obj [.init (.str "value") (.num 42)]]),
     .decl .const "boundAgain" reactListenerBind,
+    .ite (.binary .strictEq (.get (.var "boundAgain") (.str "name")) (.str "bound "))
+      (.block [])
+      (.throw (.str "bind coerced a non-string target name")),
     .ite (.binary .strictNe (.var "bound") (.var "boundAgain"))
       (.block [])
       (.throw (.str "bind did not produce a fresh callable identity")),
