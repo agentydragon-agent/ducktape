@@ -175,6 +175,17 @@ assert.equal(reactEventPresence.modeled.end, "normal", JSON.stringify(reactEvent
 assert.deepEqual(reactEventPresence.modeled.registrations, [{ target: "window", type: "react event capabilities" }]);
 assert.equal(runModel("unmeasured-event", `"UnmeasuredEvent" in window;`).modeled.end, "unknown");
 
+assertNormalObservations(
+  run(
+    "react-event-case",
+    `const event = "input";
+    window.addEventListener("on" + event[0].toUpperCase() + event.slice(1), () => {});
+    window.addEventListener("KeyDown".toLowerCase(), () => {});`
+  ),
+  ["onInput", "keydown"]
+);
+assert.equal(runModel("unicode-event-case", `"ß".toUpperCase();`).modeled.end, "unknown");
+
 const split = run(
   "string-split",
   `

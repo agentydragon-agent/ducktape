@@ -305,7 +305,7 @@ private def deploymentCall (deployment : Deployment) (fn : String) (self : Primi
     | .error (.error kind msg) => (.error kind msg, s)
     | .error (.unknown why) => (.unknown why, s)
   | _, _, _ =>
-    (((stringSearch fn self args).orElse fun _ => asciiLower fn self args).getD (primitiveCall fn args), s)
+    (((stringSearch fn self args).orElse fun _ => asciiCase fn self args).getD (primitiveCall fn args), s)
 
 def page (origin : String) (deployment : Deployment) : World where
   σ := PageState

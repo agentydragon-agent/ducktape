@@ -21,15 +21,15 @@ def stringSearch (fn : String) (receiver : Primitive) (args : List Primitive) : 
     | none => return .ret (.num (-1))
   | _ => none
 
-/-- The pinned style probe lowercases ASCII event names. Other code units
-need Unicode case mapping and remain outside this page observation. -/
-def asciiLower (fn : String) (receiver : Primitive) (args : List Primitive) : Option HostResult := do
-  guard (fn == "String.prototype.toLowerCase" && args.isEmpty)
+/-- React derives DOM event names and their registration names using default Unicode
+case conversion. ASCII needs only the simple one-to-one mappings. -/
+def asciiCase (fn : String) (receiver : Primitive) (args : List Primitive) : Option HostResult := do
+  guard (args.isEmpty && (fn == "String.prototype.toLowerCase" || fn == "String.prototype.toUpperCase"))
   let .str input := receiver | none
   guard (input.units.all (fun unit => unit.toNat < 128))
-  let lower := input.units.map fun unit =>
-    if 65 ≤ unit.toNat && unit.toNat ≤ 90 then UInt16.ofNat (unit.toNat + 32) else unit
-  return .ret (.str (JSString.ofUnits lower))
+  let text ← input.toString?
+  let converted := if fn == "String.prototype.toUpperCase" then text.toUpper else text.toLower
+  return .ret (.str converted)
 
 private def word (c : Char) : Bool := c.isAlphanum || c == '_'
 
