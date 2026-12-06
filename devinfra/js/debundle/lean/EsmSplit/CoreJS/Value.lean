@@ -1054,15 +1054,23 @@ def constructArray (args : List Val) : M W Val :=
     else
       throwErr .range "invalid array length"
 
-/-- The supported flagless pattern fragments use ordinary RegExp instance slots.
-Neither contains delimiters or line terminators that `EscapeRegExpPattern` would
-need to escape. -/
+/-- The supported pattern fragments use ordinary RegExp instance slots. Their
+source strings contain no delimiters or line terminators that
+`EscapeRegExpPattern` would need to escape. -/
 def constructRegExp (args : List Val) : M W Val := do
-  let [.str input] := args | unknown "RegExp constructor requires one primitive source string"
+  let (input, flags) ← match args with
+    | [.str input] => pure (input, "")
+    | [.str input, .str rawFlags] => do
+      let some flags := rawFlags.toString? | unknown "ill-formed RegExp flags"
+      pure (input, flags)
+    | _ => unknown "RegExp constructor requires primitive source and flags strings"
   let some source := input.toString? | unknown "ill-formed RegExp source"
-  unless (AnchoredClassPattern.parse source).isSome || isAnchoredClassSequence source do
+  let supportedFlagless := flags.isEmpty &&
+    ((AnchoredClassPattern.parse source).isSome || isAnchoredClassSequence source)
+  let supportedCombiningMarks := flags == "g" && isCombiningMarksPattern source
+  unless supportedFlagless || supportedCombiningMarks do
     unknown "unsupported or invalid RegExp constructor pattern"
-  .obj <$> alloc (regexpObject ⟨source, ""⟩)
+  .obj <$> alloc (regexpObject ⟨source, flags⟩)
 
 /-- What `new` of the host value `name` gives: the object the world made, which is a program object it was handed or
 made, a host value, or an engine error. -/

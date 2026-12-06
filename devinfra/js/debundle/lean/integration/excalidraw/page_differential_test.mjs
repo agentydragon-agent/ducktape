@@ -206,6 +206,29 @@ for (const [name, source] of [
   assert.equal(runModel(name, source).modeled.end, "unknown");
 }
 
+const combiningMarkPattern = String.raw`[\u0300-\u036f\ufe20-\ufe2f\u20d0-\u20ff]`;
+const combiningMarkRegExp = run(
+  "regexp-combining-mark-constructor",
+  String.raw`
+  const source = "[\\u0300-\\u036f\\ufe20-\\ufe2f\\u20d0-\\u20ff]";
+  const regexp = RegExp(source, "g");
+  if (regexp.source === source && regexp.flags === "g" && regexp.global &&
+      !regexp.ignoreCase && !regexp.multiline && !regexp.unicode && regexp.lastIndex === 0) {
+    window.addEventListener("regexp:" + regexp.source + ":" + regexp.flags, () => {});
+  }`
+);
+assertNormalObservations(combiningMarkRegExp, [`regexp:${combiningMarkPattern}:g`]);
+for (const [name, source] of [
+  ["regexp-combining-mark-reversed-range", String.raw`RegExp("[\\u036f-\\u0300\\ufe20-\\ufe2f\\u20d0-\\u20ff]", "g");`],
+  [
+    "regexp-combining-mark-different-range",
+    String.raw`RegExp("[\\u0300-\\u036e\\ufe20-\\ufe2f\\u20d0-\\u20ff]", "g");`,
+  ],
+  ["regexp-combining-mark-extra-flag", String.raw`RegExp("[\\u0300-\\u036f\\ufe20-\\ufe2f\\u20d0-\\u20ff]", "gi");`],
+]) {
+  assert.equal(runModel(name, source).modeled.end, "unknown");
+}
+
 const split = run(
   "string-split",
   `
