@@ -465,7 +465,7 @@ theorem reachFrame_prim {r R cells A} (away : Away r R A) (call : Call W)
   | stringSplit =>
     exact reachFrame_stringSplit away call hf root arrayRoot objects _ _ _
       (safe_arg safe 0) (safe_arg safe 1) (safe_arg safe 2)
-  | unresolvedImport importer specifier => exact reachFrame_unknown r R cells A _ _
+  | unresolvedImport _ _ => exact reachFrame_unknown r R cells A _ _
   | dynamicImport target =>
     apply
       (reachFrame_alloc _ (by

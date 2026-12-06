@@ -85,9 +85,10 @@ def absentImportMetaKeys (keys : List String) (nodes : Array ESTree.TopLevel) : 
 def locationFree (absent : List String) (e : ESTree.Expr) : Bool :=
   ModuleInput.baseIndependentUrl e || absent.any (ModuleInput.isImportMetaKey · e)
 
-/-- Whether a parsed node contains `import()` or `import.meta`, including in nested function bodies. A
-`new URL("<origin-relative URL>", import.meta.url)` does not count: it is the same from every module of the
-deployment (`ModuleInput.baseIndependentUrl`), and neither does a read `import.meta.<key>` for a key in `absent`
+/-- Whether a parsed node contains `import()` or `import.meta`, including in nested function bodies by default.
+`includeFunctionBodies := false` ignores reads deferred until a function is called. A `new URL("<origin-relative
+URL>", import.meta.url)` does not count: it is the same from every module of the deployment
+(`ModuleInput.baseIndependentUrl`), and neither does a read `import.meta.<key>` for a key in `absent`
 (`FromESTree`'s `Lowering.absent`). -/
 partial def dependent (absent : List String) (n : ESTree.Node) (includeFunctionBodies := true) : Bool :=
   let below := fun c => dependent absent c includeFunctionBodies
@@ -95,12 +96,14 @@ partial def dependent (absent : List String) (n : ESTree.Node) (includeFunctionB
   | .expr (.function_ _) | .expr (.arrow _) | .stmt (.declaration (.function_ _)) =>
     includeFunctionBodies && n.children.any below
   | .expr (.importCall ..) => true
-  | .expr e => !locationFree absent e && (importMeta e || n.children.any below)
+  | .expr e =>
+    !locationFree absent e && (importMeta e || n.children.any below)
   | _ => n.children.any below
 
 /-- Whether a unit that stays at `importer` uses `import()` or `import.meta` in a way concrete lowering does not
 resolve there. It resolves each `import("<relative path>")` without options to the module path it requests, and
-each non-optional `import.meta.url` read to `importer`'s URL (`FromESTree`'s `location`). -/
+each non-optional `import.meta.url` read to `importer`'s URL (`FromESTree`'s `location`). With
+`stopAtUnresolvedLiterals := true`, unresolved literal requests are deferred to their `import()` call. -/
 partial def unresolved (absent : List String) (importer : String) (n : ESTree.Node)
     (stopAtUnresolvedLiterals := false) : Bool :=
   match n with

@@ -2622,12 +2622,13 @@ def prim (call : Call W) (p : Prim) (args : List Val) : M W Val := do
     .obj <$> alloc (sparseArrayObject holes args)
   | .regexpWordReplace => regexpWordReplace (arg 0) (arg 1) (arg 2)
   | .stringSplit => stringSplit call (arg 0) (arg 1) (arg 2)
-  | .unresolvedImport importer specifier => unknown s!"unresolved dynamic import {specifier} from {importer}"
   | .dynamicImport target => do
     -- EvaluateImportCall creates the Promise capability before HostLoadImportedModule.
     let promise ← alloc { proto := some promiseProto, props := [], promise := some .pending }
     let _ ← requestImport target
     pure (.obj promise)
+  | .unresolvedImport importer specifier =>
+    unknown s!"unresolved dynamic import {specifier} from {importer}"
   | .forInKeys =>
     forInKeys (arg 0)
   | .checkForInKeys =>

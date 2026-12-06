@@ -243,9 +243,10 @@ private inductive BodyFormat where
   /-- `path` is the module's path. A unit whose only location uses are literal relative `import()` requests
   (`ModuleLocation.relocatable`) lowers concretely with each request resolved against `path`
   (`FromESTree`'s `location`), so it can move. `pinned`: the module is an original one that keeps its path,
-  so other units using `import()` or `import.meta` may stay in it. A class containing only fixed-key methods can
-  lower its definition concretely with each supported location read resolved against `path`. Other units retain
-  their opaque unit fallback, or lower concretely at `path` when the fallback refuses their method context.
+  so other units using `import()` or `import.meta` may stay in it. A unit whose only location reads are in a
+  deferred function may lower concretely at `path`, with any unresolved literal import stopping the model only
+  if called. Other units retain their opaque unit fallback, or lower concretely at `path` when the fallback
+  refuses their method context.
   A relocatable unit that does not lower concretely is retained there the same way. `absent`: the `import.meta`
   keys a host promise makes absent in this module (`ModuleLocation.absentImportMetaKeys`); their reads are no
   location use (`FromESTree`'s `Lowering.absent`). -/

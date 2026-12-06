@@ -32,7 +32,7 @@ def resolve (importer request : String) : Except String String := do
       dir := part :: dir
   return "/".intercalate dir.reverse
 
-/-- The string supplied to a static import expression without import options. -/
+/-- The string supplied to a literal `import()` expression without import options. -/
 def literalImportSpecifier : ESTree.Expr → Option String
   | .importCall (.literal l) none => (ESTreeName.stringLiteral l).toOption
   | _ => none
