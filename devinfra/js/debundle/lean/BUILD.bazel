@@ -1643,9 +1643,18 @@ lean_library(
 )
 
 lean_library(
+    name = "corejs_array_callbacks",
+    srcs = ["EsmSplit/CoreJS/ArrayCallbacks.lean"],
+    deps = [":corejs_value"],
+)
+
+lean_library(
     name = "corejs_array_methods",
     srcs = ["EsmSplit/CoreJS/ArrayMethods.lean"],
-    deps = [":corejs_value"],
+    deps = [
+        ":corejs_array_callbacks",
+        ":corejs_value",
+    ],
 )
 
 lean_library(
