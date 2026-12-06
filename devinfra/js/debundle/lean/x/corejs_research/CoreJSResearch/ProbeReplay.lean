@@ -921,10 +921,9 @@ private theorem replay_literalArithmetic {source target : World} :
       intro leftValue
       apply replay_bind (ih env right rightLiteral)
       intro rightValue
-      have independent (observe : String → Option HostObjectIdentity) :
-          binop op leftValue rightValue observe = binop op leftValue rightValue := by
-        cases op <;> try rfl
-        all_goals simp [BinOp.numberArithmetic] at arithmetic
+      have independent (hostObject : String → Option HostObjectIdentity) :
+          binop op leftValue rightValue hostObject = binop op leftValue rightValue := by
+        cases op <;> first | rfl | simp [BinOp.numberArithmetic] at arithmetic
       rw [independent source.hostObject, independent target.hostObject]
       exact replay_lift (binop op leftValue rightValue)
     | _ => simp only [Expr.literalArithmetic, Bool.false_eq_true] at literal

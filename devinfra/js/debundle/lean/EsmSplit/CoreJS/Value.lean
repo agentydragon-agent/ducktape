@@ -342,9 +342,9 @@ def HostValue.val : HostValue → Val
   | .string value => .str value
   | .undef => .undef
 
-/-- An object owned by the host, distinct from objects represented in the CoreJS
-heap. Aliases for the same object use the same identity. An HTMLDDA object has
-false truthiness (HTML's `document.all`) despite being an object. -/
+/-- An object owned by the host, distinct from objects in the CoreJS heap.
+Handles for the same object share a canonical identity and the same HTMLDDA
+classification. HTML's `document.all` is the HTMLDDA object. -/
 structure HostObjectIdentity where
   identity : String
   htmlDda : Bool := false
@@ -364,7 +364,8 @@ structure World where
   hostRef : HostRef → σ → Option (HostValue × σ) := fun _ _ => none
   /-- Assign a primitive to a string property of a host-owned identity. -/
   hostSet : String → String → Primitive → σ → Option (HostResult × σ) := fun _ _ _ _ => none
-  /-- Classify an opaque identity without evaluating user code or changing state. -/
+  /-- Classify a host object handle without running JavaScript or changing state.
+  Return `none` when the handle's value is unknown or is not a host-owned object. -/
   hostObject : String → Option HostObjectIdentity := fun _ => none
   /-- **Stage two**: opaque code, a conversation. Told what to run, or how its last request ended, the world makes its
   next request. It sees the program's objects only through what it was handed, and its own state. -/
@@ -1244,12 +1245,14 @@ def typeOf (s : State W) : Val → Except Abort String
     | none => inspectsHost name
 
 /-- `===`. Whether two error objects of the engine are one object is not recorded. -/
-def strictEq (a b : Val) (hostObject : String → Option HostObjectIdentity := fun _ => none) : Except Abort Bool :=
+def strictEq (a b : Val) (hostObject : String → Option HostObjectIdentity := fun _ => none) :
+    Except Abort Bool :=
   match a, b with
   | .host a, .host b =>
     match hostObject a, hostObject b with
     | some left, some right => pure (left.identity == right.identity)
-    | _, _ => inspectsHost a
+    | none, _ => inspectsHost a
+    | _, none => inspectsHost b
   | .host name, _ | _, .host name =>
     if (hostObject name).isSome then pure false else inspectsHost name
   | .error .., .error .. => .error (.unknown "two engine errors are compared")
@@ -1364,12 +1367,9 @@ def binop (op : BinOp) (a b : Val) (hostObject : String → Option HostObjectIde
   | .gt => .bool <$> relational (fun x y => decide (x > y)) (· == .gt) a b
   | .ge => .bool <$> relational (fun x y => decide (x ≥ y)) (· != .lt) a b
 
-/-- Number operands do not consult opaque object identities, including for strict equality. -/
-theorem binop_onNumbers (op : BinOp) (a b : Float) (hostObject : String → Option HostObjectIdentity) :
-    binop op (.num a) (.num b) hostObject = binop op (.num a) (.num b) := by cases op <;> rfl
-
-/-- A numeric result cannot come from the host-aware comparison cases. -/
-theorem binop_numericResult (op : BinOp) (a b : Val) (n : Float)
+/-- Changing the classifier preserves a numeric result because only equality
+consults it, and equality produces booleans. -/
+theorem binop_numericResult {op : BinOp} {a b : Val} {n : Float}
     (result : binop op a b = .ok (.num n)) (hostObject : String → Option HostObjectIdentity) :
     binop op a b hostObject = .ok (.num n) := by
   cases op <;> try exact result
