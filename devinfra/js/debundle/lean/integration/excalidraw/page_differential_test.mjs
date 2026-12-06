@@ -99,7 +99,7 @@ function run(name, source, deployment) {
         `import {pathToFileURL} from 'node:url';
         import {readFileSync} from 'node:fs';
         const registrations = [];
-        globalThis.window = {addEventListener: (type) => registrations.push({target: 'window', type})};
+        globalThis.window = {Error, DOMException, addEventListener: (type) => registrations.push({target: 'window', type})};
         if (process.argv[2]) {
           const {random, now, platform, userAgent, clipboard, workerType} = JSON.parse(readFileSync(process.argv[2], 'utf8'));
           Object.defineProperty(globalThis, 'navigator', {value: {platform, userAgent}, configurable: true});
