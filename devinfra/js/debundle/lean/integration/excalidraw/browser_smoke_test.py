@@ -948,9 +948,14 @@ async def test_operations_split_editor(
             for n in (1, 2)
         ]
         assert original_startup["rootChildren"] > 0
+        features = original_startup["features"]
         deployment: BrowserDeployment = {
-            **original_startup["inputs"],
-            **original_startup["features"],
+            "random": original_startup["inputs"]["random"],
+            "now": original_startup["inputs"]["now"],
+            "clipboard": features["clipboard"],
+            "platform": features["platform"],
+            "userAgent": features["userAgent"],
+            "workerType": features["workerType"],
             "arraySorts": original_startup["arraySorts"],
         }
         # React DOM samples once for its internal property keys and once for the root listener marker.
