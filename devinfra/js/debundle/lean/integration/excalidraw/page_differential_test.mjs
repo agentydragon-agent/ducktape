@@ -804,6 +804,21 @@ const traversal = run(
 );
 assertNormalObservations(traversal, ["0:4,2:7,13:false"]);
 
+const filtered = run(
+  "array-filter",
+  `const source = [2,,4,5];
+  let visited = "";
+  const result = source.filter(function(value, i, array) {
+    visited += i;
+    if (i === 0) { array[2] = this.replacement; array[4] = 9; }
+    return i === 0 ? "" : i === 2 ? {} : 1;
+  }, {replacement: 7});
+  window.addEventListener(visited + ":" + result.length + ":" + result[0] + ":" + result[1], () => {});`
+);
+assertNormalObservations(filtered, ["023:2:7:5"]);
+const customFilter = runModel("filter-species", `const xs = [1]; xs.constructor = {}; xs.filter(() => true);`);
+assert.equal(customFilter.modeled.end, "unknown");
+
 const enumeration = run(
   "enumerable-values",
   `const o = {get first() { delete this.later; return 4; }, later: 5, tail: 7};

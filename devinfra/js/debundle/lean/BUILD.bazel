@@ -1623,6 +1623,12 @@ lean_library(
 )
 
 lean_library(
+    name = "corejs_array_methods",
+    srcs = ["EsmSplit/CoreJS/ArrayMethods.lean"],
+    deps = [":corejs_value"],
+)
+
+lean_library(
     name = "corejs_typed_arrays",
     srcs = ["EsmSplit/CoreJS/TypedArrays.lean"],
     deps = [":corejs_value"],

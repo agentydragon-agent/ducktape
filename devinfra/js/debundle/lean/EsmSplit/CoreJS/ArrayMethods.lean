@@ -1,11 +1,13 @@
 import EsmSplit.CoreJS.Value
 
-open CoreJS
+/-! Ordinary array methods for host worlds with the standard Array species.
+The conversation runs callbacks and property operations in the CoreJS evaluator. -/
 
-namespace EditorInit.ArrayMethods
+namespace CoreJS.ArrayMethods
 
 inductive Operation where
   | includes
+  | filter (thisArg : WVal)
   | map (thisArg : WVal)
   | reduce (accumulator : Option WVal)
   | forEach (thisArg : WVal)
@@ -53,6 +55,7 @@ inductive Pending where
   | constructor (t : Traversal)
   | present (t : Traversal)
   | item (t : Traversal)
+  | predicate (t : Traversal) (item : WVal)
   | returned (t : Traversal)
   | concat (c : Concat) (stage : ConcatStage)
   | push (p : Push) (stage : PushStage)
@@ -70,6 +73,7 @@ def start (fn : String) (array : WVal) (args : List WVal) : Option Next := do
   let argument :: rest := args | none
   let op : Operation ← match fn with
     | "Array.prototype.includes" => if rest.isEmpty then some .includes else none
+    | "Array.prototype.filter" => some (.filter (rest.headD (.prim .undef)))
     | "Array.prototype.map" => some (.map (rest.headD (.prim .undef)))
     | "Array.prototype.reduce" => some (.reduce rest.head?)
     | "Array.prototype.forEach" => some (.forEach (rest.headD (.prim .undef)))
@@ -89,7 +93,7 @@ private def next (t : Traversal) : Next :=
   | .reduce none => (.throw (.error .type "Reduce of empty array with no initial value"), none)
   | .forEach _ => (.done (.prim .undef), none)
   -- The unexposed result of intrinsic ArraySpeciesCreate is first observable on return.
-  | .map _ => (.prim (.sparseArray t.holes) t.values.reverse, some .result)
+  | .filter _ | .map _ => (.prim (.sparseArray t.holes) t.values.reverse, some .result)
 
 /-- SameValueZero for primitives and canonical CoreJS object handles. Host and
 error values whose JavaScript identity is unknown keep the comparison partial. -/
@@ -185,7 +189,7 @@ def resume (pending : Pending) (value : WVal) : Next :=
   | .callable t, .prim (.str kind) =>
     if kind != "function" then (.unknown "array callback is not callable", none)
     else match t.op with
-    | .map _ => (.get t.array (.prim (.str "constructor")), some (.constructor t))
+    | .filter _ | .map _ => (.get t.array (.prim (.str "constructor")), some (.constructor t))
     | _ => next t
   | .constructor t, .host "Array.prototype.constructor" | .constructor t, .host "intrinsic.Array"
   | .constructor t, .prim .undef => next t
@@ -204,17 +208,27 @@ def resume (pending : Pending) (value : WVal) : Next :=
       | none => (.unknown "unsupported identity in Array.includes", none)
     | .reduce none => next {t with index := t.index+1, op := .reduce (some v)}
     | .reduce (some acc) => (.call t.argument (.prim .undef) [acc, v, index, t.array], some (.returned t))
+    | .filter self => (.call t.argument self [v, index, t.array], some (.predicate t v))
     | .map self | .forEach self => (.call t.argument self [v, index, t.array], some (.returned t))
+  | .predicate t item, result =>
+    let keep := match result with
+      | .prim value => (toBoolean value.val).toOption
+      | .handle _ | .error .. => some true
+      | .host _ => none
+    match keep with
+    | some true => next {t with index := t.index + 1, values := item :: t.values}
+    | some false => next {t with index := t.index + 1}
+    | none => (.unknown "Array.filter predicate returned an unclassified host value", none)
   | .returned t, v =>
     let t := {t with index := t.index+1}
     match t.op with
     | .reduce _ => next {t with op := .reduce (some v)}
     | .map _ => next {t with values := v :: t.values}
     | .forEach _ => next t
-    | .includes => (.unknown "unexpected callback during Array.includes", none)
+    | .filter _ | .includes => (.unknown "unexpected array callback result", none)
   | .concat c stage, v => concatResume c stage v
   | .push p stage, v => pushResume p stage v
   | .result, v => (.done v, none)
   | _, _ => (.unknown "unsupported array receiver, callback or species constructor", none)
 
-end EditorInit.ArrayMethods
+end CoreJS.ArrayMethods

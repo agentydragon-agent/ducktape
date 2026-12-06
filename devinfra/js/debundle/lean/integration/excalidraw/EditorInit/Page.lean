@@ -1,9 +1,9 @@
-import EditorInit.ArrayMethods
 import EditorInit.Channels
 import EditorInit.Deployment
 import EditorInit.Dom
 import EditorInit.Listeners
 import EditorInit.Text
+import EsmSplit.CoreJS.ArrayMethods
 import EsmSplit.CoreJS.TypedArrays
 import EsmSplit.CoreJS.HostPromise
 
