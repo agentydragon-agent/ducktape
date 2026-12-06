@@ -213,7 +213,7 @@ async def smoke(
                     return element;
                 }});
                 const randomDescriptor = Object.getOwnPropertyDescriptor(Math, 'random');
-                const nativeRandom = randomDescriptor.value;
+                const nowDescriptor = Object.getOwnPropertyDescriptor(Date, 'now');
                 const numberToString = Number.prototype.toString;
                 const apply = Reflect.apply;
                 const bytes = new DataView(new ArrayBuffer(8));
@@ -272,6 +272,7 @@ async def smoke(
                             Object.defineProperty(owner, key, {...current, [member]: descriptor[member]});
                         }
                     });
+                    return proxy;
                 };
                 wrap(globalThis, 'MessageChannel', 'value', {construct(target, args, newTarget) {
                     const channel = Reflect.construct(target, args, newTarget);
@@ -308,45 +309,70 @@ async def smoke(
                     recordScheduler('queueMicrotask');
                     return result;
                 }});
-                const nowDescriptor = Object.getOwnPropertyDescriptor(Date, 'now');
-                Object.defineProperty(Date, 'now', {...nowDescriptor, value: function() {
-                    if (!recording) return apply(nowDescriptor.value, this, arguments);
-                    if (replay && now.length >= replay.now.length) {
-                        overran = true;
-                        throw new Error('Date.now exhausted the startup input');
-                    }
-                    const value = replay ? replay.now[now.length] : apply(nowDescriptor.value, this, arguments);
-                    calls.push('Date.now');
-                    now.push(value);
-                    return value;
-                }});
-                let overran = false;
-                const observedRandom = { random() {
-                    if (!recording) return apply(nativeRandom, this, arguments);
-                    if (replayValues && random.length >= replayValues.length) {
-                        overran = true;
+                let randomOverran = false;
+                let nowOverran = false;
+                const observedRandom = wrap(Math, 'random', 'value', {apply(target, receiver, args) {
+                    if (!recording) return apply(target, receiver, args);
+                    const sample = random.length;
+                    if (replayValues && sample >= replayValues.length) {
+                        randomOverran = true;
                         throw new Error('Math.random exhausted the startup input');
                     }
-                    const value = replayValues ? replayValues[random.length] : apply(nativeRandom, this, arguments);
+                    const value = replayValues ? replayValues[sample] : apply(target, receiver, args);
                     bytes.setFloat64(0, value);
                     calls.push('Math.random');
                     random.push({bits: bytes.getBigUint64(0).toString(16).padStart(16, '0'),
                         radix36: apply(numberToString, value, [36])});
                     return value;
-                } }.random;
-                Object.defineProperty(Math, 'random', {...randomDescriptor, value: observedRandom});
+                }});
+                const observedNow = wrap(Date, 'now', 'value', {apply(target, receiver, args) {
+                    if (!recording) return apply(target, receiver, args);
+                    const sample = now.length;
+                    if (replay && sample >= replay.now.length) {
+                        nowOverran = true;
+                        throw new Error('Date.now exhausted the startup input');
+                    }
+                    const value = replay ? replay.now[sample] : apply(target, receiver, args);
+                    if (!Number.isSafeInteger(value)) throw new Error('Date.now returned a non-integer startup input');
+                    calls.push('Date.now');
+                    now.push(value);
+                    return value;
+                }});
+                const observedRandomDescriptor = {...randomDescriptor, value: observedRandom};
+                const observedNowDescriptor = {...nowDescriptor, value: observedNow};
+                const sameDescriptor = (actual, expected) => actual &&
+                    actual.value === expected.value && actual.get === expected.get && actual.set === expected.set &&
+                    actual.writable === expected.writable && actual.enumerable === expected.enumerable &&
+                    actual.configurable === expected.configurable;
                 globalThis.__stopDebundleStartupTrace = () => {
                     recording = false;
                     eventTarget.addEventListener = add;
                     eventTarget.removeEventListener = remove;
                     globalThis.__debundleStartupScheduler = scheduler.slice();
                     globalThis.__debundleStartedPorts = startedPorts.size;
+                    const randomWasIntact = sameDescriptor(
+                        Object.getOwnPropertyDescriptor(Math, 'random'), observedRandomDescriptor
+                    );
+                    const nowWasIntact = sameDescriptor(
+                        Object.getOwnPropertyDescriptor(Date, 'now'), observedNowDescriptor
+                    );
                     for (const undo of restore) undo();
-                    if (Object.getOwnPropertyDescriptor(Math, 'random')?.value !== observedRandom) {
-                        throw new Error('The startup graph replaced Math.random');
-                    }
                     Object.defineProperty(Math, 'random', randomDescriptor);
                     Object.defineProperty(Date, 'now', nowDescriptor);
+                    if (!sameDescriptor(Object.getOwnPropertyDescriptor(Math, 'random'), randomDescriptor)) {
+                        throw new Error('Math.random descriptor was not restored');
+                    }
+                    if (!sameDescriptor(Object.getOwnPropertyDescriptor(Date, 'now'), nowDescriptor)) {
+                        throw new Error('Date.now descriptor was not restored');
+                    }
+                    if (!randomWasIntact) throw new Error('The startup graph replaced Math.random');
+                    if (!nowWasIntact) throw new Error('The startup graph replaced Date.now');
+                    if (randomOverran || (replayValues && random.length !== replayValues.length)) {
+                        throw new Error('Math.random did not consume the exact startup input');
+                    }
+                    if (nowOverran || (replay && now.length !== replay.now.length)) {
+                        throw new Error('Date.now did not consume the exact startup input');
+                    }
                     if (Object.getOwnPropertyDescriptor(Array.prototype, 'sort')?.value !== observedSort) {
                         throw new Error('The startup graph replaced Array.prototype.sort');
                     }
@@ -372,10 +398,6 @@ async def smoke(
                     };
                     globalThis.__debundleStartupImageSources = images.map(img => apply(getAttribute, img, ['src']));
                     globalThis.__debundleStartupDeployment = deployment;
-                    if (replay && now.length !== replay.now.length) throw new Error('unused Date.now startup inputs');
-                    if (overran || (replayValues && random.length !== replayValues.length)) {
-                        throw new Error('Math.random did not consume the exact startup input');
-                    }
                 };
                 const wrapListener = (operation, method, entries) => function(type, listener, options) {
                     if (recording) {
@@ -618,27 +640,48 @@ def run_placements(
     return emitted, Placement(moves=moves, renames=renames), verdict.get("certificateStartup")
 
 
+def materialized_operations(editor_source: Path, runfiles: Runfiles) -> tuple[dict[str, Path], Placement]:
+    """Load the Bazel-built Operations report and complete emitted tree."""
+    output = resolve(runfiles, os.environ["EXCALIDRAW_OPERATIONS_TREE"])
+    report = resolve(runfiles, os.environ["EXCALIDRAW_OPERATIONS_REPORT"])
+    verdict = json.loads(report.read_text())
+    (undeclared_outputs_dir() / "default-placement-verdict.json").write_text(report.read_text())
+    moves: list[ResolvedMove] = verdict["moves"]
+    actual = {(move["chunk"], move["owner"]): set(move["units"]) for move in moves}
+    assert len(actual) == len(moves), "duplicate accepted owner in the materialized report"
+    fixture = resolve(runfiles, os.environ["EXCALIDRAW_ACCEPTED_PLACEMENTS"])
+    for row in json.loads(fixture.read_text()):
+        owner = (row["chunk"], row["owner"])
+        missing = set(row["units"]) - actual.get(owner, set())
+        assert not missing, f"materialized report skipped previously accepted {owner}: {sorted(missing)}"
+
+    emitted = {file.relative_to(output).as_posix(): file for file in output.rglob("*") if file.is_file()}
+    assert {"main.js", editor_source.name} <= emitted.keys()
+    assert emitted[editor_source.name].read_bytes() != editor_source.read_bytes()
+    renames = {(row["module"], row["binding"]): row["to"] for row in verdict["renames"]}
+    return emitted, Placement(moves=moves, renames=renames)
+
+
 def build_operations_split(
     editor_source: Path, runfiles: Runfiles, tmp_path: Path, runner: Path, origin: str, deployment: Path
 ) -> tuple[dict[str, Path], Placement, object]:
-    """Check the default CLI's published bytes against the observed fully lowered invocation."""
-    operations = resolve(runfiles, os.environ["EXCALIDRAW_OPERATIONS"])
-    emitted, placement, _ = run_placements(editor_source, runfiles, tmp_path / "default", [operations], lower_all=False)
+    """Check the materialized tree against the runtime-specific full proof."""
+    materialized, materialized_placement = materialized_operations(editor_source, runfiles)
     full, full_placement, certificate = run_placements(
         editor_source, runfiles, tmp_path / "full", [runner, "--check-authored", origin, deployment], lower_all=True
     )
-    assert placement == full_placement
-    assert emitted.keys() == full.keys()
-    for name, published in emitted.items():
-        assert published.read_bytes() == full[name].read_bytes(), f"lowering mode changed emitted {name}"
+    assert materialized_placement == full_placement, "runtime deployment changed the materialized placement"
+    assert materialized.keys() == full.keys()
+    for name, published in materialized.items():
+        assert published.read_bytes() == full[name].read_bytes(), f"runtime deployment changed emitted {name}"
     bundle = editor_source.parent
-    assert {"main.js", editor_source.name} <= emitted.keys()
-    assert emitted[editor_source.name].read_bytes() != editor_source.read_bytes()
+    assert {"main.js", editor_source.name} <= materialized.keys()
+    assert materialized[editor_source.name].read_bytes() != editor_source.read_bytes()
     # The CLI publishes a complete graph; unchanged original providers can stay
     # on the original static routes. Every changed route is served from its output.
     overlay = {
         name: file
-        for name, file in emitted.items()
+        for name, file in materialized.items()
         if file.suffix in {".js", ".mjs"}
         and (not (bundle / name).exists() or file.read_bytes() != (bundle / name).read_bytes())
     }
@@ -646,7 +689,7 @@ def build_operations_split(
     for name in overlay:
         if name not in {"main.js", editor_source.name}:
             assert not (bundle / name).exists(), name
-    return overlay, placement, certificate
+    return overlay, materialized_placement, certificate
 
 
 def save_startup_observations(original: object, split: object) -> None:
@@ -823,6 +866,7 @@ async def test_operations_split_editor(
         deployment: BrowserDeployment = original_startup["deployment"]
         # React DOM samples once for its internal property keys and once for the root listener marker.
         assert len(deployment["random"]) == 2
+        assert deployment["now"], "the pinned input did not call Date.now during startup"
         assert deployment["arraySorts"]
         inputs = undeclared_outputs_dir() / "deployment.json"
         inputs.write_text(json.dumps(deployment, indent=2) + "\n")

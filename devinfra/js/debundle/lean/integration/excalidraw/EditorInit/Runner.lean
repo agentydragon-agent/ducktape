@@ -41,11 +41,11 @@ private def traceGraph (origin : String) (deployment : Deployment) (state : Grap
   let link := original.link.forWorld world []
   let units := unitsOf link.linked
   let location := fun (unit : LinkedUnit) => do
-    let some part := state.parts.toList.find? (fun p => p.base ≤ unit.id && unit.id < p.base + p.file.nodes.size)
+    let some (part, ordinal) := state.parts.toList.findSome? (fun p =>
+      ((GraphUnitId.ofNat unit.id).localOrdinal p.base p.file.nodes.size).map fun ordinal => (p, ordinal))
       | throw (IO.userError s!"no source for scheduled unit {unit.id}")
-    let ordinal := unit.id - part.base
-    let some node := part.file.nodes[ordinal]? | throw (IO.userError "invalid source ordinal")
-    return (part.file.name, ordinal, Lower.topDefs node.item)
+    let some node := part.file.nodes[ordinal.toNat]? | throw (IO.userError "invalid source ordinal")
+    return (part.file.name, ordinal.toNat, Lower.topDefs node.item)
   let (count, s, ending) ← match traced : traceUnits referenceFuel 0 units link.ready with
     | .normal count s =>
       if s.world.state.nowConsumed != deployment.now.size then
