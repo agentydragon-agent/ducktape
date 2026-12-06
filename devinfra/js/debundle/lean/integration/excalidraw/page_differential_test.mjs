@@ -619,6 +619,23 @@ const prototype = run(
 );
 assertNormalObservations(prototype, ["same prototype:true"]);
 
+const arrayPrototype = run(
+  "array-prototype",
+  `
+  const xs = [5];
+  const proto = Array.prototype;
+  const initial = proto === Object.getPrototypeOf(xs) && Array.isArray(proto)
+    && proto.at === xs.at;
+  const replacement = function(index) { return this[index] + 100; };
+  proto.at = replacement;
+  const replaced = Array.prototype.at === replacement && xs.at === replacement && xs.at(0) === 105;
+  const unchangedLength = proto.length === 0 && xs.length === 1;
+  delete proto.at;
+  window.addEventListener(initial + ":" + replaced + ":" + unchangedLength + ":" + typeof xs.at, () => {});
+`
+);
+assertNormalObservations(arrayPrototype, ["true:true:true:undefined"]);
+
 const apply = run(
   "apply-arraylike",
   `

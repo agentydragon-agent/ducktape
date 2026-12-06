@@ -1721,11 +1721,10 @@ def defineOwnProps (growth : Option Nat) (o : Obj) (k : PropertyKey) (p : Proper
   | some len => setOwn props (.str "length") (.data (.num (Float.ofNat len)) true false false)
   | none => props
 
-/-- Non-array definitions never update a length property. An array's existing
-length descriptor may be made non-writable without changing its value. -/
+/-- Only an array-index write can grow the length. Ordinary named and symbol
+properties use the same descriptor rules as other objects. -/
 def ownIndexWrite (o : Obj) (k : PropertyKey) : Option (Option Nat) :=
-  if o.array && !o.frozen && k == .str "length" then some none
-  else if o.array && !o.frozen && k.string?.isSome then arrayIndexWrite o k
+  if o.array && !o.frozen && (k.string?.bind arrayIndex?).isSome then arrayIndexWrite o k
   else some none
 
 /-- `DefinePropertyOrThrow` on the object at `a`. -/
@@ -1876,10 +1875,10 @@ def observeHostIn (name key : String) : M W Val := fun s =>
   else
     .unknown s!"unclassified host in {key} in {name}" s
 
-/-- Receivers whose property lookup can be answered by a host observation.
-The portable Object contract exposes only the saved method reference. -/
+/-- Properties whose observation returns a host value directly. Reads of
+modeled intrinsic prototypes validate the handle and return a heap object. -/
 def observedHostProperty (owner key : String) : Bool :=
-  owner == "window" || owner.startsWith "window." || owner == "intrinsic.Array" ||
+  owner == "window" || owner.startsWith "window." || (owner == "intrinsic.Array" && key != "prototype") ||
     (owner == "intrinsic.Object" && key == "defineProperty") ||
     (owner == "intrinsic.Symbol" && (key == "for" || key == "keyFor"))
 
@@ -1910,6 +1909,15 @@ def inheritedApplyIntact : M W Bool := do
   return ((s.objAt functionProto).bind (fun o => o.props.lookup (.str "apply"))
     matches some (.data (.host "Function.prototype.apply") ..))
 
+/-- Resolve a constructor's observed prototype to its heap object, which
+participates in ordinary prototype reads and writes. -/
+def readIntrinsicPrototype (constructor : String) (prototype : Addr) : M W Val := do
+  let owner := s!"intrinsic.{constructor}"
+  if (← readHostRef (.property owner "prototype")) == .host s!"{owner}.prototype" then
+    pure (.obj prototype)
+  else
+    unknown s!"ambient {constructor}.prototype has an unsupported identity"
+
 /-- A member of a global of the host: a function the world answers for, a well-known symbol,
 an ECMAScript constant of an intrinsic (`intrinsicConstant?`), or else what the world observes. -/
 def hostMember (name k : String) : M W Val :=
@@ -1925,12 +1933,10 @@ def hostMember (name k : String) : M W Val :=
         match intrinsicConstant? name k with
         | some value => pure value.val
         | none =>
-          if name == "intrinsic.Object" && k == "prototype" then do
-            -- This observed value participates in modeled prototype traversal and mutation.
-            if (← readHostRef (.property name k)) == .host "intrinsic.Object.prototype" then
-              pure (.obj objectProto)
-            else
-              unknown "ambient Object.prototype has an unsupported identity"
+          if name == "intrinsic.Object" && k == "prototype" then
+            readIntrinsicPrototype "Object" objectProto
+          else if name == "intrinsic.Array" && k == "prototype" then
+            readIntrinsicPrototype "Array" arrayProto
           else readHostRef (.property name k)
 
 /-- `base[key]` in the caller's effect. Only the actual accessor invocation
