@@ -4,8 +4,9 @@ import EsmSplit.CoreJS.Request.Allocation
 /-!
 # Reachability frames for host calls and global observations
 
-These operations take the world's actual next private state. The model passes no object handles to a host call,
-and host results and ambient references carry no heap pointers.
+These operations use the world's actual next private state. Ordinary ambient
+observations return host values. Represented host properties may return values
+through the existing table of handed objects.
 -/
 
 namespace CoreJS

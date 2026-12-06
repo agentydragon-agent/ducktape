@@ -1859,10 +1859,12 @@ def fromW : WVal → M W Val
   | .handle k => fun s =>
     match s.world.handed[k]? with
     | some a => .ok (.obj a) s
-    | none => unknown "the world names an object it was not handed" s
+    | none => .unknown (.model "the world names an object it was not handed") s
   | .error kind msg => pure (.error kind msg)
   | .host name => pure (.host name)
 
+/-- A direct observation takes precedence. Only a property read can fall
+back to a represented value from the world. -/
 def World.observeRef (w : World) (ref : HostRef) (state : w.σ) :
     Option ((HostValue ⊕ WVal) × w.σ) :=
   match w.hostRef ref state with
@@ -1874,8 +1876,8 @@ def World.observeRef (w : World) (ref : HostRef) (state : w.σ) :
 
 def readHostRef (ref : HostRef) : M W Val := fun s =>
   match W.observeRef ref s.world.state with
-  | some (.inl value, state) => .ok value.val {s with world := {s.world with state}}
-  | some (.inr value, state) => fromW value {s with world := {s.world with state}}
+  | some (.inl value, state) => .ok value.val { s with world := { s.world with state } }
+  | some (.inr value, state) => fromW value { s with world := { s.world with state } }
   | none => .unknown (.unansweredHostRef ref) s
 
 /-- Expose the canonical objects when the world identifies the page's
@@ -2097,7 +2099,7 @@ def writeHostProperty (owner key : String) (value : Primitive) : M W Val := fun 
 
 def writeHostHandle (owner key : String) (handle : Nat) (callable : Bool) : M W Val := fun s =>
   match W.hostSetHandle owner key handle callable s.world.state with
-  | some (result, state) => fromWorld {s with world := {s.world with state}} result
+  | some (result, state) => fromWorld { s with world := { s.world with state } } result
   | none => unknown s!"an object is written to a property of host value {owner}" s
 
 def setHostProperty (owner key : String) (value : Val) : M W Unit := do
