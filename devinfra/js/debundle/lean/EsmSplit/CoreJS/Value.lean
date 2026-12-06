@@ -2456,21 +2456,26 @@ def stringSplit (call : Call W) (receiver separator limit : Val) : M W Val := do
       call method separator [receiver, limit]
   | _, _ => unknown "String.prototype.split requires primitive string receiver and separator"
 
-/-- On a pristine regexp with its own writable +0 lastIndex, the native matcher cannot
-call user code. A global match resets lastIndex to +0 after the final failed search. -/
-def regexpWordReplace (receiver search replacement : Val) : M W Val := do
-  let (.str text, .obj a, .str literal) := (receiver, search, replacement)
-    | unknown "RegExp replacement needs primitive strings and a modeled RegExp"
-  let obj ← getObj a
-  let proto ← getObj regexpProto
-  let some rx := obj.regexp | unknown "expected a branded RegExp"
-  let [(PropertyKey.str "lastIndex", Property.data (.num index) true false false)] := obj.props
-    | unknown "RegExp replacement needs an ordinary lastIndex and no own overrides"
-  unless index.toBits == 0 && obj.proto == some regexpProto && proto.props == regexpPrototype.props do
-    unknown "RegExp replacement needs the intrinsic matcher and initial lastIndex"
-  let some result := rx.replaceWords text literal | unknown "unsupported RegExp replacement pattern, input or substitution"
-  if rx.flags.contains 'g' then writeObj a id
-  pure (.str result)
+/-- On an ordinary regexp with its own writable +0 lastIndex and the intrinsic prototype
+methods, matching cannot call user code. A global search finishes by storing +0. -/
+def guardedWordReplacement (obj proto : Obj) (text literal : JSString) : Option (Bool × JSString) := do
+  let rx ← obj.regexp
+  let [(PropertyKey.str "lastIndex", Property.data (.num index) true false false)] := obj.props | none
+  guard (index.toBits == 0 && obj.proto == some regexpProto && proto.props == regexpPrototype.props)
+  return (rx.flags.contains 'g', ← rx.replaceWords text literal)
+
+def regexpWordReplace (receiver search replacement : Val) : M W Val :=
+  match search, receiver, replacement with
+  | .obj a, .str text, .str literal => do
+    let obj ← getObj a
+    let proto ← getObj regexpProto
+    match guardedWordReplacement obj proto text literal with
+    | some (true, result) =>
+      writeObj a id
+      pure (.str result)
+    | some (false, result) => pure (.str result)
+    | none => unknown "unsupported RegExp replacement pattern, descriptor or substitution"
+  | _, _, _ => unknown "RegExp replacement needs primitive strings and a modeled RegExp"
 
 /-- IsConcatSpreadable reads the hook before falling back to the array brand.
 The heap models ordinary objects. Opaque objects may be Proxies or have unmodeled prototypes. -/
