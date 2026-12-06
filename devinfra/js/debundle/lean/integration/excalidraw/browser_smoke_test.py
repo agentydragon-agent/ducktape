@@ -28,8 +28,13 @@ SCROLL = "packages/excalidraw/scene/scroll.mjs"
 FILE_SYSTEM_FAMILIES = ("file-open-", "directory-open-", "file-save-")
 
 
+class RandomDraw(TypedDict):
+    bits: str
+    radix36: str
+
+
 class StartupInputs(TypedDict):
-    random: list[str]
+    random: list[RandomDraw]
     now: list[int]
 
 
@@ -124,6 +129,20 @@ async def smoke(
                 const registrations = globalThis.__debundleStartupRegistrations = [];
                 const removals = globalThis.__debundleStartupRemovals = [];
                 const apply = Reflect.apply;
+                const api = navigator.clipboard;
+                globalThis.__debundleStartupFeatures = {
+                    platform: navigator.platform,
+                    userAgent: navigator.userAgent,
+                    workerType: typeof Worker,
+                    clipboard: {
+                        available: 'clipboard' in navigator,
+                        readText: !!api && 'readText' in api,
+                        writeText: !!api && 'writeText' in api,
+                        write: !!api && 'write' in api,
+                        item: 'ClipboardItem' in window,
+                        toBlob: 'toBlob' in HTMLCanvasElement.prototype,
+                    },
+                };
                 const randomDescriptor = Object.getOwnPropertyDescriptor(Math, 'random');
                 const nowDescriptor = Object.getOwnPropertyDescriptor(Date, 'now');
                 const sortDescriptor = Object.getOwnPropertyDescriptor(Array.prototype, 'sort');
@@ -137,7 +156,7 @@ async def smoke(
                     randomBytes.setBigUint64(0, BigInt('0x' + bits));
                     return randomBytes.getFloat64(0);
                 };
-                const replayRandom = replay?.random.map(decodeRandom);
+                const replayRandom = replay?.random.map(draw => decodeRandom(draw.bits));
                 let randomOverran = false;
                 let nowOverran = false;
                 let recording = true;
@@ -257,7 +276,10 @@ async def smoke(
                     const value = replayRandom ? replayRandom[sample] : apply(target, receiver, args);
                     randomBytes.setFloat64(0, value);
                     calls.push('Math.random');
-                    randomValues.push(randomBytes.getBigUint64(0).toString(16).padStart(16, '0'));
+                    randomValues.push({
+                        bits: randomBytes.getBigUint64(0).toString(16).padStart(16, '0'),
+                        radix36: apply(numberToString, value, [36]),
+                    });
                     return value;
                 }});
                 const observedNow = wrap(Date, 'now', 'value', {apply(target, receiver, args) {
@@ -317,7 +339,7 @@ async def smoke(
                     const root = document.getElementById('root');
                     // React DOM derives these two property names from its first two random draws.
                     if (randomValues.length < 2) throw new Error('Missing random inputs for the React root markers');
-                    const suffix = index => apply(numberToString, decodeRandom(randomValues[index]), [36]).slice(2);
+                    const suffix = index => randomValues[index].radix36.slice(2);
                     const containerKey = '__reactContainer$' + suffix(0);
                     const listeningKey = '_reactListening' + suffix(1);
                     const marker = (owner, prefix, expected) => {
@@ -389,6 +411,7 @@ async def smoke(
                 contexts: globalThis.__debundleStartupContexts ?? null,
                 imageSources: globalThis.__debundleStartupImageSources ?? null,
                 inputs: globalThis.__debundleStartupInputs ?? null,
+                features: globalThis.__debundleStartupFeatures ?? null,
                 scheduler: globalThis.__debundleStartupScheduler ?? null,
                 reactRootAtReturn: globalThis.__debundleStartupRoot ?? null,
                 registrations: globalThis.__debundleStartupRegistrations ?? null,
@@ -590,7 +613,11 @@ async def test_operations_split_editor(
         startup_inputs = original_startup["inputs"]
         assert isinstance(startup_inputs, dict)
         assert isinstance(startup_inputs.get("random"), list)
-        assert all(isinstance(value, str) for value in startup_inputs["random"])
+        for draw in startup_inputs["random"]:
+            assert isinstance(draw, dict)
+            assert isinstance(draw.get("bits"), str)
+            assert len(draw["bits"]) == 16
+            assert isinstance(draw.get("radix36"), str)
         assert isinstance(startup_inputs.get("now"), list)
         assert all(isinstance(value, int) for value in startup_inputs["now"])
         startup_inputs = cast(StartupInputs, startup_inputs)
@@ -625,6 +652,11 @@ async def test_operations_split_editor(
     split_startup = split["startup"]
     assert isinstance(split_startup, dict)
     assert split_startup["inputs"] == startup_inputs
+    features = startup["features"]
+    assert isinstance(features, dict)
+    assert features["userAgent"]
+    assert features["workerType"] == "function"
+    assert features["clipboard"]["available"]
     assert startup["contexts"] == [{"canvas": 0, "kind": "2d", "filter": True}]
     sources = startup["imageSources"]
     assert len(sources) == 4
