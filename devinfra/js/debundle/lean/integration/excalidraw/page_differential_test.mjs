@@ -1147,6 +1147,10 @@ const channel = runModel(
 assert.equal(channel.end, "normal", JSON.stringify(channel));
 assert.deepEqual(channel.messageChannels, { created: 1, startedPorts: 1 });
 assert.deepEqual(
+  channel.calls.filter((call) => ["MessageChannel", "port1", "port2", "onmessage"].includes(call)),
+  ["MessageChannel", "port1", "port2", "port1", "onmessage", "onmessage"]
+);
+assert.deepEqual(
   channel.registrations,
   [
     "features:function:function:function:undefined",
@@ -1157,12 +1161,21 @@ assert.deepEqual(
   ].map((type) => ({ target: "window", type }))
 );
 
+const nullHandler = runModel(
+  "null-message-handler",
+  "const channel = new MessageChannel(); channel.port1.onmessage = null;"
+).modeled;
+assert.equal(nullHandler.end, "normal", JSON.stringify(nullHandler));
+assert.deepEqual(nullHandler.messageChannels, { created: 1, startedPorts: 1 });
+assert.deepEqual(nullHandler.calls, ["MessageChannel", "port1", "onmessage"]);
+
 const nonCallable = runModel(
   "not-callable",
   "const channel = new MessageChannel(); channel.port1.onmessage = {};"
 ).modeled;
 assert.equal(nonCallable.end, "unknown", JSON.stringify(nonCallable));
 assert.match(nonCallable.reason, /MessagePort.onmessage needs a callable/);
+assert.deepEqual(nonCallable.calls, ["MessageChannel", "port1"]);
 
 const listenerArguments = run(
   "listener-arguments",

@@ -1,5 +1,6 @@
 import EditorInit.Page
 import EditorInit.Trace
+import EsmSplit.CoreJS.MessageChannels
 import EsmSplit.CoreJS.Run
 import EsmSplit.CoreJS.SyntaxMatch
 import Operations.Discover
@@ -90,8 +91,8 @@ private def traceGraph (origin : String) (deployment : Deployment) (state : Grap
     ("randomConsumed", Lean.toJson s.world.state.randomConsumed),
     ("declarations", Json.mkObj (declarations.toList.map fun (name, entries) => (name, Json.mkObj entries))),
     ("messageChannels", Json.mkObj [
-      ("created", Lean.toJson (Channels.count s.world.state.channels)),
-      ("startedPorts", Lean.toJson (Channels.started s.world.state.channels))]),
+      ("created", Lean.toJson (MessageChannels.count s.world.state.channels)),
+      ("startedPorts", Lean.toJson (MessageChannels.started s.world.state.channels))]),
     ("evaluated", Json.mkObj (evaluated.toList.map fun (m, ords) => (m, Lean.toJson ords)))])
 
 def run (origin : String) (deployment : Deployment) (path : System.FilePath) : IO Json := IO.FS.withTempDir fun work => do

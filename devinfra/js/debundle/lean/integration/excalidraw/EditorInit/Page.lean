@@ -1,10 +1,10 @@
-import EditorInit.Channels
 import EditorInit.Deployment
 import EditorInit.Dom
 import EditorInit.Listeners
 import EditorInit.Text
 import EsmSplit.CoreJS.HostErrors
 import EsmSplit.CoreJS.ArrayMethods
+import EsmSplit.CoreJS.MessageChannels
 import EsmSplit.CoreJS.SetMethods
 import EsmSplit.CoreJS.TypedArrays
 import EsmSplit.CoreJS.HostPromise
@@ -162,7 +162,7 @@ structure PageState where
   events : Events := {}
   dom : Dom.State := {}
   memory : TypedArrays.Memory := { littleEndian := true }
-  channels : Channels.State := {}
+  channels : MessageChannels.State := {}
   errorMessages : Array JSString := #[]
   microtasks : Array Nat := #[]
   randomConsumed : Nat := 0
@@ -176,6 +176,14 @@ structure PageState where
   proxies : Array (WVal × WVal) := #[]
   /-- Outstanding primitive requests, including reentry through getters. -/
   pending : List Continuation := []
+
+private def tracePortAssignment (s : PageState) (assignment : HostResult × MessageChannels.State) :
+    HostResult × PageState :=
+  let (result, channels) := assignment
+  let calls := match result with
+    | .ret _ => s.calls.push "onmessage"
+    | _ => s.calls
+  (result, { s with channels, calls })
 
 private def propertyName (key : String) : WVal := .prim (.str key)
 
@@ -359,7 +367,7 @@ def page (origin : String) (deployment : Deployment) : World where
     ((pageRead origin deployment r).map (·, s)).orElse fun _ => do
       if let .property owner key := r then
         if let some value := TypedArrays.read s.memory owner key then return (value, s)
-        if let some value := Channels.portRef s.channels owner key then
+        if let some value := MessageChannels.portRef s.channels owner key then
           return (value, {s with calls := s.calls.push key})
       (Dom.read s.dom r).map (·, s)
   hostSet := fun owner key value s =>
@@ -367,20 +375,18 @@ def page (origin : String) (deployment : Deployment) : World where
     | some (result, memory) => some (result, {s with memory})
     | none =>
       ((Dom.write s.dom owner key value).map fun (result, dom) => (result, {s with dom})).orElse fun _ =>
-        match Channels.setHandler s.channels owner key none with
-        | some (result, channels) => some (result, {s with channels, calls := s.calls.push "onmessage"})
+        match MessageChannels.setPrimitive s.channels owner key value with
+        | some assignment => some (tracePortAssignment s assignment)
         | none => (Dom.setExpandoPrimitive deployment s.dom owner key value).map fun (result, dom) =>
           (result, {s with dom})
   hostSetHandle := fun owner key handle callable s =>
-    match Channels.setHandler s.channels owner key (some handle) with
-    | some (result, channels) =>
-      if callable then some (result, {s with channels, calls := s.calls.push "onmessage"})
-      else some (.unknown "MessagePort.onmessage needs a callable object", s)
+    match MessageChannels.setHandle s.channels owner key handle callable with
+    | some assignment => some (tracePortAssignment s assignment)
     | none => (Dom.setExpandoHandle deployment s.dom owner key handle callable).map fun (result, dom) =>
         (result, {s with dom})
   hostGetValue := fun owner key s =>
     ((boundFunctionProperty s owner key).orElse fun _ =>
-      ((Channels.getHandler s.channels owner key).orElse fun _ => Dom.getExpando deployment s.dom owner key).orElse
+      ((MessageChannels.getHandler s.channels owner key).orElse fun _ => Dom.getExpando deployment s.dom owner key).orElse
         fun _ => HostErrors.read s.errorMessages owner key).map (·, s)
   globalTypeof := fun n s =>
     if n == "Worker" then deployment.workerType.map fun t => (.ret (.str t), s)
@@ -397,13 +403,13 @@ def page (origin : String) (deployment : Deployment) : World where
         "%Promise%", "AbortController", "requestAnimationFrame", "Array.prototype.at"].contains name ||
         (CollectionKind.ofIdentity? name).isSome then
       some { identity := name }
-    else ((Channels.identity? name).orElse fun _ => Dom.hostObject name).orElse fun _ => HostErrors.identity? name
+    else ((MessageChannels.identity? name).orElse fun _ => Dom.hostObject name).orElse fun _ => HostErrors.identity? name
   hostTypeof := fun n =>
     if n.startsWith "CoreJS.boundFunction." || n.startsWith "callable proxy " || ["Proxy", "reportError", "setTimeout", "clearTimeout", "queueMicrotask", "MessageChannel",
         "%Promise%", "AbortController", "requestAnimationFrame", "Array.prototype.at", "Math.clz32", "Performance.prototype.now", "intrinsic.Object.is", "intrinsic.Object.assign", "Error.captureStackTrace", "Error.isError", "Error.prototype.toString",
         "get DOMException.prototype.code", "get DOMException.prototype.name", "get DOMException.prototype.message"].contains n || (TypedArrays.Kind.ofName? n).isSome || (CollectionKind.ofIdentity? n).isSome then some "function"
     else if ["window","document","root","navigator","performance"].contains n || n.startsWith "object proxy " ||
-        ((Channels.identity? n).isSome || (HostErrors.identity? n).isSome) then some "object"
+        ((MessageChannels.identity? n).isSome || (HostErrors.identity? n).isSome) then some "object"
     else Dom.hostTypeof n
   hostInObject := fun n => Dom.canObserveIn n || ["navigator", "clipboard", "HTMLCanvasElement.prototype"].contains n
   hostIn := fun owner key s =>
@@ -416,6 +422,8 @@ def page (origin : String) (deployment : Deployment) : World where
       let calls := if dom.canvasImage.contexts.size != s.dom.canvasImage.contexts.size then
         s.calls.push "getContext" else s.calls
       (request, {s with dom, calls})
+    else if let some (request, channels) := MessageChannels.talk msg s.channels then
+      (request, {s with channels, calls := s.calls.push "MessageChannel"})
     else
     match msg with
     | .numbers _ => (.unknown "unexpected typed-array snapshot", s)
@@ -433,9 +441,6 @@ def page (origin : String) (deployment : Deployment) : World where
         let prefixArgs := args.drop 1
         (.prim .valueTypeof [target], {s with pending := .bindType target thisArg prefixArgs :: s.pending})
       | _ => (.unknown "Function.prototype.bind requires an ordinary function handle", s)
-    | .host "MessageChannel" (.host "MessageChannel") [] true =>
-      let (request, channels) := Channels.create s.channels
-      (request, {s with channels, calls := s.calls.push "MessageChannel"})
     | .host "queueMicrotask" (.prim .undef) [.handle handle] false
     | .host "queueMicrotask" (.host "window") [.handle handle] false =>
       (.prim .valueTypeof [.handle handle], {s with pending := .enqueueMicrotask handle :: s.pending})
