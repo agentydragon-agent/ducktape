@@ -470,6 +470,23 @@ async def smoke(
             })"""
         )
 
+        imported_files: dict[str, Path] = {}
+        file_system_requests: list[str] = []
+        if trace_startup:
+            await page.wait_for_load_state("networkidle")
+            # The pinned bundle ships two implementations per operation. Capture the
+            # selected routes before the first interaction, in operation order.
+            for prefix in FILE_SYSTEM_FAMILIES:
+                candidates = list(source.parent.glob(f"{prefix}*.js"))
+                assert len(candidates) == 2, (prefix, candidates)
+                fetched = [file for file in candidates if f"{origin}/{file.name}" in responses]
+                assert len(fetched) == 1, (prefix, fetched)
+                (selected,) = fetched
+                imported_files[selected.name] = selected
+            startup["fileSystemFetches"] = list(imported_files)
+            file_system_requests = [name for name in requested_files if name in imported_files]
+            assert sorted(file_system_requests) == sorted(imported_files)
+
         # Exercise the editor through its normal entry, then call its scroll export.
         rectangle = page.get_by_test_id("toolbar-rectangle")
         await page.locator("label", has=rectangle).click()
@@ -499,18 +516,6 @@ async def smoke(
         assert errors == []
         assert [url for url, response in responses.items() if response.status >= 400] == []
         required_files = {name: source.parent / name for name in ["main.js", editor, *providers]}
-        imported_files: dict[str, Path] = {}
-        file_system_requests: list[str] = []
-        if trace_startup:
-            for prefix in FILE_SYSTEM_FAMILIES:
-                candidates = list(source.parent.glob(f"{prefix}*.js"))
-                assert len(candidates) == 2
-                (selected,) = (path for path in candidates if f"{origin}/{path.name}" in responses)
-                imported_files[selected.name] = selected
-            file_system_requests = [name for name in requested_files if name in imported_files]
-            # Network dispatch can reorder independent import() calls. Preserve the
-            # raw request order separately and compare fetched routes here.
-            startup["fileSystemFetches"] = sorted(file_system_requests)
         expected_files = required_files | imported_files | (served_files or {})
         for name in required_files:
             assert f"{origin}/{name}" in responses, name
@@ -910,7 +915,7 @@ async def test_operations_split_editor(
     selected = [name for name in source_model["imports"] if name.startswith(FILE_SYSTEM_FAMILIES)]
     # The model observes import() calls; Playwright observes later network dispatch.
     # Each pinned file-system route is imported once, so route multiplicity is comparable.
-    assert sorted(selected) == original_startup["fileSystemFetches"]
+    assert sorted(selected) == sorted(original_startup["fileSystemFetches"])
     for move in placement["moves"]:
         source, target = move["source"], move["target"]
         missing = set(move["units"]) - set(source_model["evaluated"].get(source, []))
