@@ -94,7 +94,7 @@ inductive LogOp where
   | nullish
   deriving DecidableEq, Repr
 
-/-- [[OriginalSource]] and [[OriginalFlags]] of a validated RegExp pattern. -/
+/-- [[OriginalSource]] and [[OriginalFlags]] of a parsed literal. -/
 structure RegExpData where
   pattern : String
   flags : String
@@ -123,8 +123,8 @@ inductive WellKnownSymbol where
   deriving DecidableEq, Hashable, Repr
 
 def WellKnownSymbol.all : List WellKnownSymbol :=
-  [.iterator, .asyncIterator, .replace, .toStringTag, .hasInstance, .toPrimitive, .split,
-    .isConcatSpreadable, .dispose, .asyncDispose]
+  [.iterator, .asyncIterator, .replace, .toStringTag, .hasInstance, .toPrimitive, .split, .isConcatSpreadable,
+    .dispose, .asyncDispose]
 
 def WellKnownSymbol.member : WellKnownSymbol → String
   | .hasInstance => "hasInstance"
@@ -165,12 +165,11 @@ inductive PrivateOp where
 
 /-- Primitive operations and opaque ambient references used by the interpreter. -/
 inductive Prim where
-  /-- The typeof of a value already passed to the host. A proxy inherits callability from its target. -/
-  | valueTypeof
-  /-- The array concat query, including an inherited spreadability hook. -/
-  | isConcatSpreadable
   | regExpGet (getter : RegExpGetter)
   | globalTypeof (binding : String)
+  | valueTypeof
+  /-- The IsConcatSpreadable abstract operation's primitive input. -/
+  | isConcatSpreadable
   | globalRef (binding : String)
   /-- `import.meta.<key>`, the same host read in every module (`HostRef.importMeta`). -/
   | importMeta (key : String)

@@ -273,11 +273,11 @@ def wval (j : Json) : Except String WVal :=
 
 def primName : String → Except String Prim
   | "log" => pure .log
+  | "valueTypeof" => pure .valueTypeof
+  | "isConcatSpreadable" => pure .isConcatSpreadable
   | "defineProperty" => pure .defineProperty
   | "getOwnPropertyDescriptor" => pure .getOwnPropertyDescriptor
   | "create" => pure .create
-  | "valueTypeof" => pure .valueTypeof
-  | "isConcatSpreadable" => pure .isConcatSpreadable
   | "getPrototypeOf" => pure .getPrototypeOf
   | "setPrototypeOf" => pure .setPrototypeOf
   | p => throw s!"not a standard function of the model: {p}"

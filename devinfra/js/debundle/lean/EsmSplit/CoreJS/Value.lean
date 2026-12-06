@@ -2608,10 +2608,10 @@ def concatSpreadable (call : Call W) : Val → M W Val
 def prim (call : Call W) (p : Prim) (args : List Val) : M W Val := do
   let arg (i : Nat) : Val := args.getD i .undef
   match p with
-  | .isConcatSpreadable => concatSpreadable call (arg 0)
   | .regExpGet getter =>
     readRegExp call getter (arg 0)
   | .valueTypeof => lift (unop (← getState) .typeof (arg 0))
+  | .isConcatSpreadable => concatSpreadable call (arg 0)
   | .globalTypeof name =>
     observeGlobalTypeof name
   | .globalRef name =>

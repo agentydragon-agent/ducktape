@@ -229,8 +229,8 @@ theorem prim_le {call call' : Call W} (h : Call.le call call') (p : Prim) (args 
   repeat'
     first
     | exact privateSlot_le h _ _ _ _ _
-    | exact instanceOf_le h _ _
     | exact stringSplit_le h _ _ _
+    | exact instanceOf_le h _ _
     | exact concatSpreadable_le h _
     | exact h _ _ _
     | exact toDesc_le h _

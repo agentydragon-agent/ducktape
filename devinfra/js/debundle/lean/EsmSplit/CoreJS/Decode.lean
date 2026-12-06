@@ -145,11 +145,11 @@ def logOp : String → D LogOp
 
 def primOf : String → D Prim
   | "log" => pure .log
+  | "valueTypeof" => pure .valueTypeof
+  | "isConcatSpreadable" => pure .isConcatSpreadable
   | "defineProperty" => pure .defineProperty
   | "getOwnPropertyDescriptor" => pure .getOwnPropertyDescriptor
   | "create" => pure .create
-  | "valueTypeof" => pure .valueTypeof
-  | "isConcatSpreadable" => pure .isConcatSpreadable
   | "getPrototypeOf" => pure .getPrototypeOf
   | "setPrototypeOf" => pure .setPrototypeOf
   | "instanceof" => pure .instanceOf
