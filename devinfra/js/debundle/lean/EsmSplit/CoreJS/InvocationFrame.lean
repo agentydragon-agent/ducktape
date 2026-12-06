@@ -186,21 +186,21 @@ private theorem reachFrame_hostInvoke {r R cells A n} (away : Away r R A)
     rw [answersPut s H C]
     by_cases h : hostAnswers s name this args = true
     · rw [ite_eq_left h]
-      exact (reachFrame_hostCall r R cells A name this args away outside arrayRoot regexpRoot ht ha).replace
+      exact (reachFrame_hostCall r R cells A name this args outside arrayRoot regexpRoot away ht ha).replace
         s H C hs hr
     · rw [ite_eq_right h]
       exact worldFrame.replace s H C hs hr
   · intro s hs hr
     by_cases h : hostAnswers s name this args = true
     · rw [ite_eq_left h]
-      exact (reachFrame_hostCall r R cells A name this args away outside arrayRoot regexpRoot ht ha).preserves
+      exact (reachFrame_hostCall r R cells A name this args outside arrayRoot regexpRoot away ht ha).preserves
         s hs hr
     · rw [ite_eq_right h]
       exact worldFrame.preserves s hs hr
   · intro s hs hr
     by_cases h : hostAnswers s name this args = true
     · rw [ite_eq_left h]
-      exact (reachFrame_hostCall r R cells A name this args away outside arrayRoot regexpRoot ht ha).accessible
+      exact (reachFrame_hostCall r R cells A name this args outside arrayRoot regexpRoot away ht ha).accessible
         s hs hr
     · rw [ite_eq_right h]
       exact worldFrame.accessible s hs hr
