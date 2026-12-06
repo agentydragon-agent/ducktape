@@ -62,14 +62,17 @@ def imageName (id : Nat) : String := s!"dom.img.{id}"
 def elementName (id : Nat) : String := s!"dom.element.{id}"
 def styleName (id : Nat) : String := s!"dom.style.{id}"
 
+private def hostFunction (name : String) : Bool :=
+  ["Document.prototype.createElement", "HTMLCanvasElement.prototype.getContext",
+    "AnimationEvent", "TransitionEvent"].contains name
+
 def hostObject (name : String) : Option HostObjectIdentity :=
-  if name.startsWith "dom.canvas." || name.startsWith "dom.context2d." || name.startsWith "dom.img." || name.startsWith "dom.element." || name.startsWith "dom.style." then
+  if hostFunction name || name.startsWith "dom.canvas." || name.startsWith "dom.context2d." || name.startsWith "dom.img." || name.startsWith "dom.element." || name.startsWith "dom.style." then
     some { identity := name }
   else none
 
 def hostTypeof (name : String) : Option String :=
-  if name == "HTMLCanvasElement.prototype.getContext" || name == "Document.prototype.createElement" ||
-      ["AnimationEvent", "TransitionEvent"].contains name then some "function"
+  if hostFunction name then some "function"
   else if (hostObject name).isSome then some "object"
   else none
 

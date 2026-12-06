@@ -712,6 +712,7 @@ def install_startup_wrapper(app: Starlette, runfiles: Runfiles, tmp_path: Path) 
         const root = document.getElementById("root");
         if (document.querySelectorAll("#root").length !== 1 || root.childNodes.length !== 0
             || root.ownerDocument !== document || root.nodeType !== 1
+            || typeof document.createElement !== "function" || document.createElement !== Document.prototype.createElement
             || globalThis !== self || self !== window || window.top !== window || window.EXCALIDRAW_ASSET_PATH !== "/"
             || window.EXCALIDRAW_EXPORT_SOURCE !== undefined
             || [typeof require, typeof DO_NOT_EXPORT_CRC, typeof Buffer, typeof define, typeof exports,
