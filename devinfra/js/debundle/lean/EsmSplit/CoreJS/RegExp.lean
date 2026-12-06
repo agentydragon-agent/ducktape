@@ -44,49 +44,39 @@ private def validClassRanges : List (Option Nat) → Bool
   | some _ :: rest => validClassRanges rest
   | _ => false
 
-private def escapedClassRanges : List (Option Nat) → Option (List (UInt16 × UInt16))
-  | some lo :: none :: some hi :: rest => do
-    guard (lo ≤ 0xffff && hi ≤ 0xffff && lo ≤ hi)
-    let lo := lo.toUInt16
-    let hi := hi.toUInt16
-    guard (classEndpoint lo && classEndpoint hi)
-    return (lo, hi) :: (← escapedClassRanges rest)
-  | some unit :: rest => do
-    guard (unit ≤ 0xffff)
-    let unit := unit.toUInt16
-    guard (classEndpoint unit)
-    return (unit, unit) :: (← escapedClassRanges rest)
-  | _ => none
+private def validBMPClassEndpoints : List (Option Nat) → Bool
+  | [] => true
+  | some lo :: none :: some hi :: rest =>
+    lo ≤ 0xffff && hi ≤ 0xffff && classEndpoint lo.toUInt16 && classEndpoint hi.toUInt16 &&
+      validBMPClassEndpoints rest
+  | some unit :: rest =>
+    unit ≤ 0xffff && classEndpoint unit.toUInt16 && validBMPClassEndpoints rest
+  | _ => false
 
-/-- Parse a single, non-negated BMP character class whose endpoints are valid
-Unicode scalar units and whose ranges are ordered. This intentionally does not
-implement general regular-expression syntax. -/
-def escapedBMPClassRanges (source : String) : Option (List (UInt16 × UInt16)) := do
-  let some body := source.dropPrefix? "[" | none
-  let some body := body.toString.dropSuffix? "]" | none
-  let tokens ← classTokens body.toString.toList
-  escapedClassRanges tokens
+/-- A nonempty, non-negated BMP character class with ordered ranges and source-safe
+endpoints. This intentionally does not implement general regular-expression syntax. -/
+def isSourceSafeBMPClass (source : String) : Bool := Id.run do
+  let body := match source.toList with
+    | '[' :: rest =>
+      match rest.reverse with
+      | ']' :: body => some body.reverse
+      | _ => none
+    | _ => none
+  let some body := body | return false
+  let some tokens := classTokens body | return false
+  return !tokens.isEmpty && validClassRanges tokens && validBMPClassEndpoints tokens
 
 def combiningMarksPattern : String := "[\\u0300-\\u036f\\ufe20-\\ufe2f\\u20d0-\\u20ff]"
 
-def combiningMarkRanges : List (UInt16 × UInt16) :=
-  [(0x0300, 0x036f), (0xfe20, 0xfe2f), (0x20d0, 0x20ff)]
-
-/-- The only escaped BMP range class accepted with the global flag in the
-current Excalidraw entry. -/
-def isCombiningMarksPattern (source : String) : Bool :=
-  escapedBMPClassRanges source == some combiningMarkRanges
-
-theorem combiningMarksPattern_parses_as_expected :
-    escapedBMPClassRanges combiningMarksPattern = some combiningMarkRanges := by
-  native_decide
+theorem combiningMarksPattern_is_source_safe_BMP_class :
+    isSourceSafeBMPClass combiningMarksPattern = true := by
+  decide
 
 theorem reversedCombiningMarkRange_is_rejected :
-    escapedBMPClassRanges "[\\u036f-\\u0300\\ufe20-\\ufe2f\\u20d0-\\u20ff]" = none := by
-  native_decide
+    isSourceSafeBMPClass "[\\u036f-\\u0300\\ufe20-\\ufe2f\\u20d0-\\u20ff]" = false := by
+  decide
 
-theorem combiningMarkRanges_are_ordered :
-    ∀ (range : UInt16 × UInt16), range ∈ combiningMarkRanges → range.1 ≤ range.2 := by
+theorem asciiBMPRange_is_source_safe : isSourceSafeBMPClass "[a-z]" = true := by
   decide
 
 /-- Recognize flagless anchored patterns with a single leading character class

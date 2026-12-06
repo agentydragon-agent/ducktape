@@ -1057,20 +1057,22 @@ def constructArray (args : List Val) : M W Val :=
 /-- The supported pattern fragments use ordinary RegExp instance slots. Their
 source strings contain no delimiters or line terminators that
 `EscapeRegExpPattern` would need to escape. -/
+def regexpConstructorData? : List Val → Option RegExpData
+  | [.str input] => do
+    let source ← input.toString?
+    guard ((AnchoredClassPattern.parse source).isSome || isAnchoredClassSequence source)
+    return ⟨source, ""⟩
+  | [.str input, .str rawFlags] => do
+    let source ← input.toString?
+    let flags ← rawFlags.toString?
+    guard (flags == "g" && isSourceSafeBMPClass source)
+    return ⟨source, flags⟩
+  | _ => none
+
+/-- Allocate a RegExp only after its supported constructor arguments pass validation. -/
 def constructRegExp (args : List Val) : M W Val := do
-  let (input, flags) ← match args with
-    | [.str input] => pure (input, "")
-    | [.str input, .str rawFlags] => do
-      let some flags := rawFlags.toString? | unknown "ill-formed RegExp flags"
-      pure (input, flags)
-    | _ => unknown "RegExp constructor requires primitive source and flags strings"
-  let some source := input.toString? | unknown "ill-formed RegExp source"
-  let supportedFlagless := flags.isEmpty &&
-    ((AnchoredClassPattern.parse source).isSome || isAnchoredClassSequence source)
-  let supportedCombiningMarks := flags == "g" && isCombiningMarksPattern source
-  unless supportedFlagless || supportedCombiningMarks do
-    unknown "unsupported or invalid RegExp constructor pattern"
-  .obj <$> alloc (regexpObject ⟨source, flags⟩)
+  let some data := regexpConstructorData? args | unknown "unsupported or invalid RegExp constructor arguments"
+  .obj <$> alloc (regexpObject data)
 
 /-- What `new` of the host value `name` gives: the object the world made, which is a program object it was handed or
 made, a host value, or an engine error. -/

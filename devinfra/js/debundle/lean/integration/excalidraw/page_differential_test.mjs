@@ -218,12 +218,18 @@ const combiningMarkRegExp = run(
   }`
 );
 assertNormalObservations(combiningMarkRegExp, [`regexp:${combiningMarkPattern}:g`]);
+const alternateBMPClassRegExp = run(
+  "regexp-alternate-BMP-class-constructor",
+  String.raw`
+  const regexp = RegExp("[a-z]", "g");
+  if (regexp.source === "[a-z]" && regexp.flags === "g" && regexp.global && regexp.lastIndex === 0) {
+    window.addEventListener("alternate regexp:" + regexp.source + ":" + regexp.flags, () => {});
+  }`
+);
+assertNormalObservations(alternateBMPClassRegExp, ["alternate regexp:[a-z]:g"]);
 for (const [name, source] of [
   ["regexp-combining-mark-reversed-range", String.raw`RegExp("[\\u036f-\\u0300\\ufe20-\\ufe2f\\u20d0-\\u20ff]", "g");`],
-  [
-    "regexp-combining-mark-different-range",
-    String.raw`RegExp("[\\u0300-\\u036e\\ufe20-\\ufe2f\\u20d0-\\u20ff]", "g");`,
-  ],
+  ["regexp-combining-mark-unterminated-class", String.raw`RegExp("[\\u0300-\\u036f", "g");`],
   ["regexp-combining-mark-extra-flag", String.raw`RegExp("[\\u0300-\\u036f\\ufe20-\\ufe2f\\u20d0-\\u20ff]", "gi");`],
 ]) {
   assert.equal(runModel(name, source).modeled.end, "unknown");

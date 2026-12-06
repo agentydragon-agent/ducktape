@@ -285,8 +285,6 @@ private theorem reachFrame_constructRegExp {r R cells A} (regexpRoot : A (.obj r
     ReachFrame G r R cells A (SafeVal A) (constructRegExp args : M W Val) := by
   unfold constructRegExp
   split <;> try exact reachFrame_unknown r R cells A _ _
-  split <;> try exact reachFrame_unknown r R cells A _ _
-  split <;> try exact reachFrame_unknown r R cells A _ _
   apply (allocate _ ?_).bind
   · exact fun a ha => reachFrame_pure r R cells A (Val.obj a) (safeVal_obj.2 ha)
   · simpa [regexpObject, Obj.nodes, Property.nodes, Val.nodes] using regexpRoot
