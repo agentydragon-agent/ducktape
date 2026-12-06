@@ -16,6 +16,7 @@ private def newView (memory : TypedArrays.Memory) (name : String) (args : List W
 
 private def showHostValue : HostValue → String
   | .identity name => name
+  | .string value => value
   | .number bits => Num.toString (Float.ofBits bits)
   | .undef => "undefined"
 
