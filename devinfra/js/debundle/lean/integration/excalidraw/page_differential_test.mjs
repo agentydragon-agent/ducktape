@@ -618,6 +618,20 @@ const maps = run(
 );
 assertNormalObservations(maps, ["primitive map", "map brand"]);
 
+const mapWrites = run(
+  "react-event-map",
+  `
+  const m = new Map(), alias = m;
+  if (m.set("keydown", "onKeyDown") === m && alias.get("keydown") === "onKeyDown" &&
+      m.set(-0, "first").set(0, "last").get(-0) === "last" && m.set(NaN, true).get(NaN)) {
+    window.addEventListener("primitive map writes", () => {});
+  }
+  try { Object.create(Object.getPrototypeOf(m)).set("x", true); }
+  catch { window.addEventListener("map write brand", () => {}); }`
+);
+assertNormalObservations(mapWrites, ["primitive map writes", "map write brand"]);
+assert.equal(runModel("map-set-object", `new Map().set("key", {});`).modeled.end, "unknown");
+
 const customMap = run(
   "custom-map-set",
   `

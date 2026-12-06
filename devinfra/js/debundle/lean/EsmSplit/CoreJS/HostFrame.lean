@@ -226,6 +226,14 @@ theorem reachFrame_hostCall (r R cells A) (name : String) (this : Val) (args : L
       · simp [SafeVal, Val.nodes]
     · exact reachFrame_unknown r R cells A _ _
   split
+  · unfold mapSet
+    apply (reachFrame_readPrimitiveMap away this safeThis).bind
+    intro entries _
+    split <;> try exact reachFrame_unknown r R cells A _ _
+    split <;> try exact reachFrame_unknown r R cells A _ _
+    apply (reachFrame_writeObj away _ (safeVal_obj.1 safeThis) _ (fun _ _ h => Or.inl h)).bind
+    exact fun _ _ => reachFrame_pure r R cells A _ safeThis
+  split
   · exact reachFrame_constructRegExpCall regexpRoot (fun o hs => reachFrame_alloc o hs outside) args
   split
   · exact reachFrame_unknown r R cells A _ _

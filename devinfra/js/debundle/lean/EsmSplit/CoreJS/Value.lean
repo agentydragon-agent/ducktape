@@ -1194,6 +1194,26 @@ def mapGet (receiver key : Val) : M W Val := do
     | some (_, value) => value.val
     | none => .undef
 
+def canonicalCollectionKey : Primitive → Primitive
+  | .num n => .num (if n == 0 then 0 else n)
+  | key => key
+
+/-- Map insertion replaces the value of an existing SameValueZero key in place. -/
+def insertMapEntry (key value : Primitive) : List (Primitive × Primitive) → List (Primitive × Primitive)
+  | [] => [(canonicalCollectionKey key, value)]
+  | (oldKey, oldValue) :: rest =>
+    if key.sameValueZero oldKey then (oldKey, value) :: rest
+    else (oldKey, oldValue) :: insertMapEntry key value rest
+
+def mapSet (receiver key value : Val) : M W Val := do
+  let entries ← readPrimitiveMap receiver
+  let .obj address := receiver | unknown "expected a modeled Map"
+  match key.primitive?, value.primitive? with
+  | some k, some v =>
+    writeObj address fun o => {o with mapData := some (insertMapEntry k v entries)}
+    pure receiver
+  | _, _ => unknown "Map.set requires represented primitive keys and values"
+
 /-- A call of the host function `name`: CoreJS handles the modeled intrinsics and dispatches other supported
 functions to the world's step. -/
 def hostCall (name : String) (this : Val) (args : List Val) : M W Val :=
@@ -1206,6 +1226,7 @@ def hostCall (name : String) (this : Val) (args : List Val) : M W Val :=
   else if name == "Set.prototype.has" then setHas this (args.headD .undef)
   else if name == "get Set.prototype.size" then setSize this
   else if name == "Map.prototype.get" then mapGet this (args.headD .undef)
+  else if name == "Map.prototype.set" then mapSet this (args.headD .undef) (args[1]?.getD .undef)
   else if name == "intrinsic.RegExp" then constructRegExp args
   else
     match worldArgs name this args with
@@ -1221,7 +1242,7 @@ def hostAnswers (name : String) (this : Val) (args : List Val) : Bool :=
     name == "intrinsic.Symbol.for" || name == "intrinsic.Symbol.keyFor" ||
     name == "intrinsic.Array" ||
     (name == "intrinsic.Array.isArray" && !(args.headD .undef matches .host _)) ||
-    (["Set.prototype.has", "get Set.prototype.size", "Map.prototype.get"].contains name &&
+    (["Set.prototype.has", "get Set.prototype.size", "Map.prototype.get", "Map.prototype.set"].contains name &&
       !(this matches .host _)) ||
     name == "intrinsic.RegExp" ||
     (worldArgs name this args).isSome
@@ -1468,10 +1489,6 @@ def readDenseArray (convert : Val → Option α) (bound : Nat) (why : String)
     | some value => pure value
     | none => unknown why) bound why v
 
-def canonicalCollectionKey : Primitive → Primitive
-  | .num n => .num (if n == 0 then 0 else n)
-  | key => key
-
 /-- With a non-nullish iterable, the intrinsic Set constructor checks
 `add` before acquiring the iterator. The snapshot is valid only when each
 insertion uses the native implementation. -/
@@ -1504,11 +1521,7 @@ def primitiveMapEntries (iterable : Val) : M W (List (Primitive × Primitive)) :
     let prototype ← getObj (collectionProto .map)
     if prototype.props.lookup (.str "set") matches some (.data (.host "Map.prototype.set") ..) then
       let entries ← readDenseArrayWith readPrimitiveMapPair 4096 "Map requires a small dense array of pair entries" iterable
-      pure (entries.foldl (init := []) fun (reversed : List (Primitive × Primitive)) (key, value) =>
-        if reversed.any (fun entry => key.sameValueZero entry.1) then
-          reversed.map fun old => if key.sameValueZero old.1 then (key, value) else old
-        else
-          (key, value) :: reversed).reverse
+      pure (entries.foldl (init := []) fun map (key, value) => insertMapEntry key value map)
     else
       unknown "Map constructor requires the intrinsic Map.prototype.set"
 
