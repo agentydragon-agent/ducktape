@@ -5,6 +5,7 @@ import EditorInit.Listeners
 import EditorInit.Text
 import EsmSplit.CoreJS.HostErrors
 import EsmSplit.CoreJS.ArrayMethods
+import EsmSplit.CoreJS.SetMethods
 import EsmSplit.CoreJS.TypedArrays
 import EsmSplit.CoreJS.HostPromise
 
@@ -125,6 +126,7 @@ inductive Continuation where
   | enumerateEnumerable (e : Enumeration) (key : String)
   | enumerateValue (e : Enumeration)
   | traversal (p : ArrayMethods.Pending)
+  | setIteration (p : SetMethods.Pending)
   | regexExec (read : RegexRead)
   | regexIndex (read : RegexRead)
   | regexSource (read : RegexRead)
@@ -203,6 +205,11 @@ private def arrayStep (s : PageState) (result : ArrayMethods.Next) : Request × 
   match result.2 with
   | none => (result.1, s)
   | some p => (result.1, {s with pending := .traversal p :: s.pending})
+
+private def setStep (s : PageState) (result : SetMethods.Next) : Request × PageState :=
+  match result.2 with
+  | none => (result.1, s)
+  | some p => (result.1, {s with pending := .setIteration p :: s.pending})
 
 private def enumerate (s : PageState) (e : Enumeration) : Request × PageState :=
   match e.remaining with
@@ -372,6 +379,10 @@ def page (origin : String) (deployment : Deployment) : World where
     else
     match msg with
     | .numbers _ => (.unknown "unexpected typed-array snapshot", s)
+    | .setEntry entry =>
+      match s.pending with
+      | .setIteration p :: rest => setStep {s with pending := rest} (SetMethods.resume p (.setEntry entry))
+      | _ => (.unknown "unexpected Set iteration entry", s)
     | .host "%Error%" _ [.prim (.str message)] false =>
       let (request, messages) := HostErrors.call s.errorMessages message
       (request, {s with errorMessages := messages})
@@ -417,6 +428,7 @@ def page (origin : String) (deployment : Deployment) : World where
     | .host "String.prototype.split" receiver args false =>
       (.prim .stringSplit [receiver, args.headD (.prim .undef), args[1]?.getD (.prim .undef)],
         {s with pending := .forward :: s.pending})
+    | .host "Set.prototype.forEach" receiver args false => setStep s (SetMethods.start receiver args)
     | .host "Array.prototype.sort" receiver (compareFn :: _) false =>
       match deployment.arraySorts[s.arraySortsConsumed]? with
       | some observation =>
@@ -487,6 +499,7 @@ def page (origin : String) (deployment : Deployment) : World where
         | _ => (.unknown "invalid enumerable flag", s)
       | .enumerateValue e :: rest => enumerate {s with pending := rest} {e with collected := v :: e.collected}
       | .traversal p :: rest => arrayStep {s with pending := rest} (ArrayMethods.resume p v)
+      | .setIteration p :: rest => setStep {s with pending := rest} (SetMethods.resume p (.value v))
       | .regexExec r :: rest =>
         if v matches .host "RegExp.prototype.exec" then
           (.get r.receiver (propertyName "lastIndex"), {s with pending := .regexIndex r :: rest})
