@@ -110,7 +110,6 @@ def AnchoredClassPattern.test (pattern : AnchoredClassPattern) (input : JSString
     | unit :: rest => contains pattern.required unit || (!contains pattern.excluded unit && scan rest)
   scan input.units
 
-/-- Parse the restricted whole-word patterns used by `String.prototype.replace`. -/
 private def wordPatternAlternatives? (source : String) : Option (List String) := do
   let body ← source.dropPrefix? "\\b"
   let body ← body.toString.dropSuffix? "\\b"
@@ -132,9 +131,9 @@ def RegExpData.replaceWords (rx : RegExpData) (text replacement : JSString) : Op
   guard (!literal.contains '$' && input.toList.all (·.toNat < 128))
   guard (["", "i", "g", "gi"].contains rx.flags)
   let alternatives ← wordPatternAlternatives? rx.pattern
-  let word := fun (c : Char) => c.isAlphanum || c == '_'
   let foldCase := fun (s : String) => if rx.flags.contains 'i' then s.toLower else s
   let needles := alternatives.map foldCase
+  let word := fun (c : Char) => c.isAlphanum || c == '_'
   let flush := fun (part : List Char) (used : Bool) =>
     let token := String.ofList part.reverse
     if (!used || rx.flags.contains 'g') && needles.contains (foldCase token) then (literal, true)
