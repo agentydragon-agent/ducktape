@@ -621,17 +621,22 @@ async def test_original_editor(
         await smoke(playwright_driver, origin, editor_source, editor_providers)
 
 
-def run_placements(
-    editor_source: Path, runfiles: Runfiles, output: Path, command: list[str | Path], *, lower_all: bool
+def build_operations_split(
+    editor_source: Path, runfiles: Runfiles, tmp_path: Path, runner: Path, origin: str, deployment: Path
 ) -> tuple[dict[str, Path], Placement, object]:
+    """Compare the stock CLI's published files with the graph checked for this deployment."""
     bundle = editor_source.parent
+    output = tmp_path / "full"
     config = bundled_file(runfiles, "EXCALIDRAW_INPUTS", "config.yaml")
     spec = bundled_file(runfiles, "EXCALIDRAW_SPEC_FILES", "spec/config_template.yaml").parent
     result = subprocess.run(
         [
-            *command,
+            runner,
+            "--check-authored",
+            origin,
+            deployment,
             "--keep-going",
-            *(["--lower-all"] if lower_all else []),
+            "--lower-all",
             "--host-promise",
             "standard-globals",
             "--host-promise",
@@ -652,11 +657,19 @@ def run_placements(
         timeout=180,
         check=False,
     )
-    (undeclared_outputs_dir() / f"{output.name}-placement-verdict.json").write_text(result.stdout)
+    (undeclared_outputs_dir() / "full-placement-verdict.json").write_text(result.stdout)
     assert result.returncode in (0, 2), result.stderr + result.stdout[-4000:]
     verdict = json.loads(result.stdout)
     assert (result.returncode, verdict["status"]) in {(0, "accepted"), (2, "partial")}
-    moves: list[ResolvedMove] = verdict["moves"]
+
+    report = resolve(runfiles, os.environ["EXCALIDRAW_OPERATIONS_REPORT"])
+    stock_report = report.read_text()
+    (undeclared_outputs_dir() / "default-placement-verdict.json").write_text(stock_report)
+    stock = json.loads(stock_report)
+    moves: list[ResolvedMove] = stock["moves"]
+    assert moves == verdict["moves"], "runtime deployment changed the materialized placement"
+    renames = {(row["module"], row["binding"]): row["to"] for row in stock["renames"]}
+    assert renames == {(row["module"], row["binding"]): row["to"] for row in verdict["renames"]}
     actual = {(move["chunk"], move["owner"]): set(move["units"]) for move in moves}
     assert len(actual) == len(moves), "duplicate accepted owner"
     fixture = resolve(runfiles, os.environ["EXCALIDRAW_ACCEPTED_PLACEMENTS"])
@@ -665,46 +678,14 @@ def run_placements(
         missing = set(row["units"]) - actual.get(owner, set())
         assert not missing, f"CLI skipped previously accepted {owner}: {sorted(missing)}"
 
-    emitted = {file.relative_to(output).as_posix(): file for file in output.rglob("*") if file.is_file()}
-    renames = {(row["module"], row["binding"]): row["to"] for row in verdict["renames"]}
-    return emitted, Placement(moves=moves, renames=renames), verdict.get("certificateStartup")
+    def output_files(tree: Path) -> dict[str, Path]:
+        return {file.relative_to(tree).as_posix(): file for file in tree.rglob("*") if file.is_file()}
 
-
-def materialized_operations(editor_source: Path, runfiles: Runfiles) -> tuple[dict[str, Path], Placement]:
-    """Load the Bazel-built Operations report and complete emitted tree."""
-    output = resolve(runfiles, os.environ["EXCALIDRAW_OPERATIONS_TREE"])
-    report = resolve(runfiles, os.environ["EXCALIDRAW_OPERATIONS_REPORT"])
-    verdict = json.loads(report.read_text())
-    (undeclared_outputs_dir() / "default-placement-verdict.json").write_text(report.read_text())
-    moves: list[ResolvedMove] = verdict["moves"]
-    actual = {(move["chunk"], move["owner"]): set(move["units"]) for move in moves}
-    assert len(actual) == len(moves), "duplicate accepted owner in the materialized report"
-    fixture = resolve(runfiles, os.environ["EXCALIDRAW_ACCEPTED_PLACEMENTS"])
-    for row in json.loads(fixture.read_text()):
-        owner = (row["chunk"], row["owner"])
-        missing = set(row["units"]) - actual.get(owner, set())
-        assert not missing, f"materialized report skipped previously accepted {owner}: {sorted(missing)}"
-
-    emitted = {file.relative_to(output).as_posix(): file for file in output.rglob("*") if file.is_file()}
-    assert {"main.js", editor_source.name} <= emitted.keys()
-    assert emitted[editor_source.name].read_bytes() != editor_source.read_bytes()
-    renames = {(row["module"], row["binding"]): row["to"] for row in verdict["renames"]}
-    return emitted, Placement(moves=moves, renames=renames)
-
-
-def build_operations_split(
-    editor_source: Path, runfiles: Runfiles, tmp_path: Path, runner: Path, origin: str, deployment: Path
-) -> tuple[dict[str, Path], Placement, object]:
-    """Check the materialized tree against the runtime-specific full proof."""
-    materialized, materialized_placement = materialized_operations(editor_source, runfiles)
-    full, full_placement, certificate = run_placements(
-        editor_source, runfiles, tmp_path / "full", [runner, "--check-authored", origin, deployment], lower_all=True
-    )
-    assert materialized_placement == full_placement, "runtime deployment changed the materialized placement"
+    materialized = output_files(resolve(runfiles, os.environ["EXCALIDRAW_OPERATIONS_TREE"]))
+    full = output_files(output)
     assert materialized.keys() == full.keys()
     for name, published in materialized.items():
         assert published.read_bytes() == full[name].read_bytes(), f"runtime deployment changed emitted {name}"
-    bundle = editor_source.parent
     assert {"main.js", editor_source.name} <= materialized.keys()
     assert materialized[editor_source.name].read_bytes() != editor_source.read_bytes()
     # The CLI publishes a complete graph; unchanged original providers can stay
@@ -719,7 +700,7 @@ def build_operations_split(
     for name in overlay:
         if name not in {"main.js", editor_source.name}:
             assert not (bundle / name).exists(), name
-    return overlay, materialized_placement, certificate
+    return overlay, Placement(moves=moves, renames=renames), verdict["certificateStartup"]
 
 
 def save_startup_observations(original: object, split: object) -> None:
