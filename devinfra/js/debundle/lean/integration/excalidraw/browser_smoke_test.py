@@ -777,6 +777,7 @@ def install_startup_wrapper(app: Starlette, runfiles: Runfiles, tmp_path: Path) 
                 typeof Object.getOwnPropertyDescriptor(window, key)?.value === "function")
             || window.event !== undefined
             || typeof performance !== "object" || typeof performance.now !== "function"
+            || typeof Object.getOwnPropertyDescriptor(RegExp.prototype, Symbol.replace)?.value !== "function"
             || Object.getOwnPropertyDescriptor(String.prototype, Symbol.split) !== undefined
             || new Uint8Array(new Uint32Array([1]).buffer)[0] !== 1) {
             throw new Error("CoreJS deployment assumptions differ before editor initialization");

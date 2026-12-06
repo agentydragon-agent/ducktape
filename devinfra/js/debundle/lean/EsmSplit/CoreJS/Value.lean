@@ -805,7 +805,8 @@ def regexpPrototype : Obj :=
   { proto := some objectProto,
     props :=
       hostMembers "RegExp.prototype" ["constructor", "exec"] ++ getters ++
-        hostMembers "RegExp.prototype" ["compile", "toString", "test"] }
+        hostMembers "RegExp.prototype" ["compile", "toString", "test"] ++
+        [(.wellKnownSymbol .replace, .data (.host "RegExp.prototype[Symbol.replace]") true false true)] }
 
 def regexpGetterObject (name : String) (getter : RegExpGetter) : Obj :=
   let label := "get " ++ name
@@ -2448,6 +2449,22 @@ def stringSplit (call : Call W) (receiver separator limit : Val) : M W Val := do
       call method separator [receiver, limit]
   | _, _ => unknown "String.prototype.split requires primitive string receiver and separator"
 
+/-- On a pristine regexp with its own writable +0 lastIndex, the native matcher cannot
+call user code. A global match resets lastIndex to +0 after the final failed search. -/
+def regexpWordReplace (receiver search replacement : Val) : M W Val := do
+  let (.str text, .obj a, .str literal) := (receiver, search, replacement)
+    | unknown "RegExp replacement needs primitive strings and a modeled RegExp"
+  let obj ← getObj a
+  let proto ← getObj regexpProto
+  let some rx := obj.regexp | unknown "expected a branded RegExp"
+  let [(PropertyKey.str "lastIndex", Property.data (.num index) true false false)] := obj.props
+    | unknown "RegExp replacement needs an ordinary lastIndex and no own overrides"
+  unless index.toBits == 0 && obj.proto == some regexpProto && proto.props == regexpPrototype.props do
+    unknown "RegExp replacement needs the intrinsic matcher and initial lastIndex"
+  let some result := rx.replaceWords text literal | unknown "unsupported RegExp replacement pattern, input or substitution"
+  if rx.flags.contains 'g' then writeObj a id
+  pure (.str result)
+
 /-- IsConcatSpreadable reads the hook before falling back to the array brand.
 The heap models ordinary objects. Opaque objects may be Proxies or have unmodeled prototypes. -/
 def concatSpreadable (call : Call W) : Val → M W Val
@@ -2524,6 +2541,7 @@ def prim (call : Call W) (p : Prim) (args : List Val) : M W Val := do
   | .replayArraySort property keys order => replayArraySort property keys order (arg 0) (arg 1)
   | .sparseArray holes =>
     .obj <$> alloc (sparseArrayObject holes args)
+  | .regexpWordReplace => regexpWordReplace (arg 0) (arg 1) (arg 2)
   | .stringSplit => stringSplit call (arg 0) (arg 1) (arg 2)
   | .unresolvedImport importer specifier => unknown s!"unresolved dynamic import {specifier} from {importer}"
   | .dynamicImport target => do

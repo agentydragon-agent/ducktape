@@ -186,6 +186,26 @@ assertNormalObservations(
 );
 assert.equal(runModel("unicode-event-case", `"ß".toUpperCase();`).modeled.end, "unknown");
 
+const shortcuts = run(
+  "shortcut-word-regexp",
+  String.raw`
+  const modifier = /\bCtrlOrCmd\b/gi;
+  const label = "ctrlorcmd+CtrlOrCmd+CtrlOrCmd_+xCtrlOrCmd".replace(modifier, "Ctrl");
+  const names = "return ENTER".replace(/\b(Enter|Return)\b/i, "Enter");
+  if (modifier.lastIndex === 0 && names === "Enter ENTER") window.addEventListener(label, () => {});`
+);
+assertNormalObservations(shortcuts, ["Ctrl+Ctrl+CtrlOrCmd_+xCtrlOrCmd"]);
+for (const [name, source] of [
+  ["replacement-capture", String.raw`"Enter".replace(/\b(Enter)\b/, "$1");`],
+  ["replacement-overridden", String.raw`const p = /\bAlt\b/; p[Symbol.replace] = () => "hook"; "Alt".replace(p, "X");`],
+  [
+    "replacement-exec",
+    String.raw`const p = /\bAlt\b/; Object.getPrototypeOf(p).exec = () => null; "Alt".replace(p, "X");`,
+  ],
+]) {
+  assert.equal(runModel(name, source).modeled.end, "unknown");
+}
+
 const split = run(
   "string-split",
   `
