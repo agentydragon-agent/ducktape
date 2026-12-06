@@ -949,7 +949,7 @@ async def test_pinned_react_root_expandos(
 @pytest.fixture
 def react_startup_overlay(
     editor_app: Starlette, editor_source: Path, runfiles: Runfiles, tmp_path: Path
-) -> tuple[Starlette, str, Path]:
+) -> tuple[Starlette, str, Path, Path]:
     """Copy only the pinned React and ReactDOM client modules into an entry."""
     source = editor_source.read_text()
     main = (editor_source.parent / "main.js").read_text()
@@ -975,8 +975,6 @@ def react_startup_overlay(
         + main[main.index("var V_=") : main.index("});var ig=", main.index("var Q9=")) + 3]
         + '\nvar kS=T(R()),W9=T(Q9());var root=globalThis.document.getElementById("root");'
         + 'W9.createRoot(root).render(kS.createElement("div",{id:"probe"},"hello"));'
-        + "globalThis.__reactProbe={rootKeys:Object.keys(root),documentKeys:Object.keys(document),"
-        + "rendered:root.innerHTML};\n"
     )
     (tmp_path / "chunk-BLPUKQJE.mjs").write_text(helper.read_text())
     index = bundled_file(runfiles, "EXCALIDRAW_INPUTS", "chunks") / "index.html"
@@ -984,18 +982,28 @@ def react_startup_overlay(
     entry = '<script type="module" src="./main.js"></script>'
     assert html.count(entry) == 1
     wrapper = tmp_path / "react-startup.html"
-    wrapper.write_text(html.replace(entry, '<script type="module" src="./react-startup.mjs"></script>'))
+    wrapper.write_text(
+        html.replace(
+            entry,
+            """<script type="module">
+            import "./react-startup.mjs";
+            const root = document.getElementById("root");
+            globalThis.__reactProbe = {rootKeys: Object.keys(root), documentKeys: Object.keys(document),
+                rendered: root.innerHTML, input: structuredClone(globalThis.__reactProbeInput)};
+            </script>""",
+        )
+    )
     for file in [react, startup, tmp_path / "chunk-BLPUKQJE.mjs"]:
         editor_app.router.routes.insert(0, serve_file(file.name, file))
     editor_app.router.routes.insert(0, serve_file("", wrapper))
-    return editor_app, regexp, regexp_probe
+    return editor_app, regexp, regexp_probe, startup
 
 
 async def test_pinned_react_startup_isolated(
-    playwright_driver: Playwright, react_startup_overlay: tuple[Starlette, str, Path], runfiles: Runfiles
+    playwright_driver: Playwright, react_startup_overlay: tuple[Starlette, str, Path, Path], runfiles: Runfiles
 ) -> None:
-    """Run the real pinned createRoot/render path in Chromium."""
-    app, regexp, regexp_probe = react_startup_overlay
+    """Compare synchronous startup of the pinned React client with Chromium."""
+    app, regexp, regexp_probe, startup = react_startup_overlay
     async with (
         serve_app_in_loop(app) as origin,
         deterministic_browser_context(
@@ -1023,7 +1031,10 @@ async def test_pinned_react_startup_isolated(
                     ownKind: !descriptor ? 'absent' : 'value' in descriptor ? 'data' : 'accessor',
                     dataType: descriptor && 'value' in descriptor ? typeof descriptor.value : null}];
             }));
-            globalThis.__reactProbeInput = {random, host, documentMode: 'documentMode' in document,
+            const now = [];
+            const nativeNow = Date.now;
+            Date.now = function() { const value = Reflect.apply(nativeNow, this, arguments); now.push(value); return value; };
+            globalThis.__reactProbeInput = {random, now, host, documentMode: 'documentMode' in document,
                 documentModeType: typeof document.documentMode,
                 documentOnInput: 'oninput' in document,
                 hookType: typeof __REACT_DEVTOOLS_GLOBAL_HOOK__,
@@ -1031,7 +1042,7 @@ async def test_pinned_react_startup_isolated(
         })()""")
         await page.goto(origin)
         await expect(page.locator("#probe")).to_have_text("hello")
-        observed = await page.evaluate("({input: window.__reactProbeInput, sync: window.__reactProbe})")
+        observed = await page.evaluate("({input: window.__reactProbe.input, sync: window.__reactProbe})")
         native_regexp = await page.evaluate(
             """expression => {
                 const regexp = eval(expression);
@@ -1096,6 +1107,13 @@ async def test_pinned_react_startup_isolated(
     await asyncio.to_thread(
         (undeclared_outputs_dir() / "react-startup-native.json").write_text, json.dumps(observed, indent=2)
     )
+    deployment = undeclared_outputs_dir() / "react-startup-host.json"
+    result = await asyncio.to_thread(run_corejs_startup, runner, startup, origin, deployment, "react")
+    assert result.returncode == 0, result.stderr
+    model = json.loads(result.stdout)
+    assert model["end"] == "normal", (model.get("module"), model.get("ordinal"), model.get("reason"))
+    assert model["reactRoot"] == {"containerObject": True, "rootListening": True, "documentListening": True}
+    assert model["queuedMicrotasks"] == 1
 
 
 async def test_bare_import(playwright_driver: Playwright, editor_app: Starlette, tmp_path: Path) -> None:
