@@ -48,7 +48,27 @@ inductive PushStage where
   | writable
   | updatedLength
 
+structure FlatCursor where
+  array : WVal
+  length : Nat
+  depth : Nat
+  index : Nat := 0
+
+structure Flat where
+  cursors : List FlatCursor := []
+  values : List WVal := []
+  count : Nat := 0
+
+inductive FlatStage where
+  | receiver (array : WVal) (depth : Nat)
+  | length (array : WVal) (depth : Nat) (root : Bool)
+  | constructor
+  | present (cursor : FlatCursor)
+  | item (depth : Nat)
+  | brand (item : WVal) (depth : Nat)
+
 inductive Pending where
+  | flat (f : Flat) (stage : FlatStage)
   | brand (t : Traversal)
   | length (t : Traversal)
   | callable (t : Traversal)
@@ -64,6 +84,12 @@ inductive Pending where
 abbrev Next := Request × Option Pending
 
 def start (fn : String) (array : WVal) (args : List WVal) : Option Next := do
+  if fn == "Array.prototype.flat" then
+    let depth ← match args.headD (.prim .undef) with
+      | .prim .undef => some 1
+      | .prim (.num n) => if n == Float.ofNat n.toUInt64.toNat then some n.toUInt64.toNat else none
+      | _ => none
+    return (.call (.host "intrinsic.Array.isArray") (.prim .undef) [array], some (.flat {} (.receiver array depth)))
   if fn == "Array.prototype.concat" then
     return (.call (.host "intrinsic.Array.isArray") (.prim .undef) [array],
       some (.concat { remaining := array :: args } (.brand array)))
@@ -146,6 +172,45 @@ private def concatResume (c : Concat) (stage : ConcatStage) (value : WVal) : Nex
   | .item source length index, item => concatIndex (concatAdd c item) source length (index + 1)
   | _, _ => (.unknown "unexpected Array.concat observation", none)
 
+/-- FlattenIntoArray captures each source length on entry and checks presence before
+reading each element. The caller cannot observe the intrinsic species result until return. -/
+private def flatNext (f : Flat) : List FlatCursor → Next
+  | [] => (.prim (.sparseArray []) f.values.reverse, some .result)
+  | cursor :: rest =>
+    if cursor.index < cursor.length then
+      let pending := {f with cursors := {cursor with index := cursor.index + 1} :: rest}
+      (.has (.prim (.str (toString cursor.index))) cursor.array, some (.flat pending (.present cursor)))
+    else flatNext f rest
+
+private def flatAppend (f : Flat) (v : WVal) : Next :=
+  if f.count < 4294967295 then
+    flatNext {f with count := f.count + 1, values := v :: f.values} f.cursors
+  else (.unknown "Array.flat exceeds the modeled array length", none)
+
+private def flatResume (f : Flat) (stage : FlatStage) (value : WVal) : Next :=
+  match stage, value with
+  | .receiver array depth, .prim (.bool true) =>
+    (.get array (.prim (.str "length")), some (.flat f (.length array depth true)))
+  | .length array depth root, .prim (.num n) =>
+    let length := n.toUInt64.toNat
+    if n != Float.ofNat length || length > 4294967295 then (.unknown "unsupported Array.flat source length", none)
+    else
+      let f := {f with cursors := {array, length, depth} :: f.cursors}
+      if root then (.get array (.prim (.str "constructor")), some (.flat f .constructor))
+      else flatNext f f.cursors
+  | .constructor, .host "Array.prototype.constructor" | .constructor, .host "intrinsic.Array"
+  | .constructor, .prim .undef => flatNext f f.cursors
+  | .present cursor, .prim (.bool true) =>
+    (.get cursor.array (.prim (.str (toString cursor.index))), some (.flat f (.item cursor.depth)))
+  | .present _, .prim (.bool false) => flatNext f f.cursors
+  | .item 0, v => flatAppend f v
+  | .item (depth + 1), v =>
+    (.call (.host "intrinsic.Array.isArray") (.prim .undef) [v], some (.flat f (.brand v depth)))
+  | .brand item depth, .prim (.bool true) =>
+    (.get item (.prim (.str "length")), some (.flat f (.length item depth false)))
+  | .brand item _, .prim (.bool false) => flatAppend f item
+  | _, _ => (.unknown "unsupported Array.flat receiver or species", none)
+
 private def pushNext (p : Push) : Next :=
   match p.remaining with
   | value :: remaining =>
@@ -226,6 +291,7 @@ def resume (pending : Pending) (value : WVal) : Next :=
     | .map _ => next {t with values := v :: t.values}
     | .forEach _ => next t
     | .filter _ | .includes => (.unknown "unexpected array callback result", none)
+  | .flat f stage, v => flatResume f stage v
   | .concat c stage, v => concatResume c stage v
   | .push p stage, v => pushResume p stage v
   | .result, v => (.done v, none)

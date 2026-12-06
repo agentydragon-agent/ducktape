@@ -259,6 +259,29 @@ const { modeled: unsupportedConcatSpecies } = runModel(
 assert.equal(unsupportedConcatSpecies.end, "unknown", JSON.stringify(unsupportedConcatSpecies));
 assert.match(unsupportedConcatSpecies.reason, /requires the intrinsic array species/);
 
+const flat = run(
+  "array-flat",
+  `
+  const letters = [["q", "w"], ["a", "s"]].flat();
+  if (letters.length === 4 && letters[0] === "q" && letters[2] === "a") {
+    window.addEventListener("keyboard rows", () => {});
+  }
+  const leaf = ["leaf"];
+  const nested = [, leaf, ,];
+  nested[Symbol.isConcatSpreadable] = false;
+  const source = [nested, , "after"];
+  Object.defineProperty(nested, "0", {get() { source[1] = "added"; nested.push("past length"); return "getter"; }});
+  const result = source.flat();
+  if (result.length === 4 && result[0] === "getter" && result[1] === leaf &&
+      result[2] === "added" && result[3] === "after" && [[leaf]].flat(2)[0] === "leaf") {
+    window.addEventListener("live nested indices", () => {});
+  }
+`
+);
+assertNormalObservations(flat, ["keyboard rows", "live nested indices"]);
+const { modeled: customFlat } = runModel("flat-custom-species", `const a = []; a.constructor = {}; a.flat();`);
+assert.equal(customFlat.end, "unknown", JSON.stringify(customFlat));
+
 const push = run(
   "array-push-sidecar",
   `
