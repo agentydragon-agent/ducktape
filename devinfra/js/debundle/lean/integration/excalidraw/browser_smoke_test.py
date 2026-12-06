@@ -194,24 +194,6 @@ async def smoke(
                 const add = eventTarget.addEventListener;
                 const remove = eventTarget.removeEventListener;
                 const removals = globalThis.__debundleStartupRemovals = [];
-                const images = [];
-                const canvases = [];
-                const contexts = [];
-                const getContext = Object.getOwnPropertyDescriptor(HTMLCanvasElement.prototype, 'getContext');
-                Object.defineProperty(HTMLCanvasElement.prototype, 'getContext', {...getContext, value: function(...args) {
-                    const result = Reflect.apply(getContext.value, this, args);
-                    calls.push('getContext');
-                    contexts.push({canvas: canvases.indexOf(this), kind: args[0], filter: !!result && 'filter' in result});
-                    return result;
-                }});
-                const create = Object.getOwnPropertyDescriptor(Document.prototype, 'createElement');
-                const getAttribute = Element.prototype.getAttribute;
-                Object.defineProperty(Document.prototype, 'createElement', {...create, value: function(...args) {
-                    const element = Reflect.apply(create.value, this, args);
-                    if (this === document && element instanceof HTMLCanvasElement) canvases.push(element);
-                    if (this === document && element instanceof HTMLImageElement) images.push(element);
-                    return element;
-                }});
                 const randomDescriptor = Object.getOwnPropertyDescriptor(Math, 'random');
                 const nowDescriptor = Object.getOwnPropertyDescriptor(Date, 'now');
                 const numberToString = Number.prototype.toString;
@@ -274,6 +256,25 @@ async def smoke(
                     });
                     return proxy;
                 };
+                const canvases = [];
+                const contexts = [];
+                const images = [];
+                const getAttribute = Element.prototype.getAttribute;
+                wrap(Document.prototype, 'createElement', 'value', {apply(target, receiver, args) {
+                    const element = apply(target, receiver, args);
+                    if (receiver === document) {
+                        if (element instanceof HTMLCanvasElement) canvases.push(element);
+                        if (element instanceof HTMLImageElement) images.push(element);
+                    }
+                    return element;
+                }});
+                wrap(HTMLCanvasElement.prototype, 'getContext', 'value', {apply(target, canvas, args) {
+                    const result = apply(target, canvas, args);
+                    calls.push('getContext');
+                    contexts.push({canvas: canvases.indexOf(canvas), kind: args[0],
+                        filter: result !== null && 'filter' in result});
+                    return result;
+                }});
                 wrap(globalThis, 'MessageChannel', 'value', {construct(target, args, newTarget) {
                     const channel = Reflect.construct(target, args, newTarget);
                     recordScheduler('MessageChannel');
@@ -377,8 +378,6 @@ async def smoke(
                         throw new Error('The startup graph replaced Array.prototype.sort');
                     }
                     Object.defineProperty(Array.prototype, 'sort', sortDescriptor);
-                    Object.defineProperty(Document.prototype, 'createElement', create);
-                    Object.defineProperty(HTMLCanvasElement.prototype, 'getContext', getContext);
                     globalThis.__debundleStartupContexts = contexts;
                     const root = document.getElementById('root');
                     const container = '__reactContainer$' + random[0]?.radix36.slice(2);
@@ -857,6 +856,11 @@ async def test_operations_split_editor(
             ["port1", "onmessage", "function"],
             "queueMicrotask",
         ]
+        assert original_startup["contexts"] == [{"canvas": 0, "kind": "2d", "filter": True}]
+        sources = original_startup["imageSources"]
+        assert len(sources) == 4
+        assert all(isinstance(src, str) and src.startswith("data:image/svg+xml,") for src in sources)
+        assert len(set(sources)) == len(sources)
         assert original_startup["startedPorts"] == 1
         assert original_startup["removals"] == [
             {"target": "window", "type": "test", "listenerKind": "object", "option": "object", "registrationsBefore": n}
