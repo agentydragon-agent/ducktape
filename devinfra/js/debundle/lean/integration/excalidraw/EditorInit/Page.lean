@@ -2,6 +2,7 @@ import EditorInit.PageReads
 import EditorInit.ReactRoot
 import EditorInit.Dom
 import EditorInit.Listeners
+import EditorInit.Numbers
 import EditorInit.Text
 import EsmSplit.CoreJS.HostErrors
 import EsmSplit.CoreJS.ArrayMethods
@@ -207,19 +208,6 @@ private def regexFlags (read : RegexRead) (s : PageState) : List Char → Reques
     | some result => (.done (.prim (.bool result)), s)
     | none => (.unknown "unsupported regular expression or input to RegExp.test", s)
 
-/-- Min/max over numeric arguments. ECMAScript breaks ties at zero by sign.
-A NaN result or a coercion requires behavior beyond the pinned numeric calls. -/
-private def mathExtremum (maximum : Bool) (args : List Primitive) : HostResult :=
-  let bound := Float.ofBits (if maximum then 0xfff0000000000000 else 0x7ff0000000000000)
-  let result := args.foldlM (m := Option) (fun current arg => do
-    let .num x := arg | none
-    guard (!x.isNaN)
-    let preferZero := x == 0 && current == 0 && ((x.toBits == 0) == maximum)
-    return if preferZero || (if maximum then current < x else x < current) then x else current) bound
-  match result with
-  | some n => .ret (.num n)
-  | none => .unknown "Math.min/max requires numeric arguments without NaN"
-
 /-- Object.is compares primitive payloads using SameValue and preserves identity
 for objects handed to the host. Opaque host values require a separate identity witness. -/
 private def objectIs : WVal → WVal → Option Bool
@@ -227,15 +215,6 @@ private def objectIs : WVal → WVal → Option Bool
   | .handle x, .handle y => some (x == y)
   | .handle _, .prim _ | .prim _, .handle _ => some false
   | _, _ => none
-
-private def primitiveCall (fn : String) (args : List Primitive) : HostResult :=
-  if fn == "Math.max" then mathExtremum true args else
-  if fn == "Math.min" then mathExtremum false args else
-  if fn != "String.fromCharCode" then .unknown s!"unimplemented host function {fn}" else
-    match args.mapM (fun p => toNumber p.val) with
-    | .ok ns => .ret (.str (JSString.ofUnits (ns.map (fun n => (Num.toUint32 n).toUInt16))))
-    | .error (.error kind msg) => .error kind msg
-    | .error (.unknown why) => .unknown why
 
 private def sliceBound (length : Nat) (arg : Primitive) : Except Abort Nat := do
   let n ← toNumber arg.val
@@ -264,22 +243,9 @@ private def deploymentCall (deployment : Deployment) (fn : String) (self : Primi
     match deployment.random[s.randomConsumed]? with
     | some draw => (.ret (.num (Float.ofBits draw.bits)), {s with randomConsumed := s.randomConsumed + 1, calls := s.calls.push "Math.random"})
     | none => (.unknown "Math.random exhausted the deployment input", s)
-  | "Number", _, [] => (.ret (.num 0.0), s)
-  | "Number", _, first :: _ =>
-    match toNumber first.val with
-    | .ok n => (.ret (.num n), s)
-    | .error (.error kind msg) => (.error kind msg, s)
-    | .error (.unknown why) => (.unknown why, s)
-  | "Math.clz32", _, args =>
-    let value := match args with
-      | [] => Except.ok (0.0 : Float)
-      | arg :: _ => toNumber arg.val
-    match value with
-    | .ok n =>
-      let word := Num.toUint32 n
-      let leading := (List.range 32).foldl (fun count i =>
-        if word < 2 ^ (31 - i) then count + 1 else count) 0
-      (.ret (.num (Float.ofNat leading)), s)
+  | "String.fromCharCode", _, args =>
+    match args.mapM (fun p => toNumber p.val) with
+    | .ok ns => (.ret (.str (JSString.ofUnits (ns.map (fun n => (Num.toUint32 n).toUInt16)))), s)
     | .error (.error kind msg) => (.error kind msg, s)
     | .error (.unknown why) => (.unknown why, s)
   | "Number.prototype.toString", .num n, [.num radix] =>
@@ -294,7 +260,8 @@ private def deploymentCall (deployment : Deployment) (fn : String) (self : Primi
     | .error (.error kind msg) => (.error kind msg, s)
     | .error (.unknown why) => (.unknown why, s)
   | _, _, _ =>
-    (((stringSearch fn self args).orElse fun _ => asciiCase fn self args).getD (primitiveCall fn args), s)
+    let result := ((numericCall fn args).orElse fun _ => stringSearch fn self args).orElse fun _ => asciiCase fn self args
+    (result.getD (.unknown s!"unimplemented host function {fn}"), s)
 
 def page (origin : String) (deployment : Deployment) : World where
   σ := PageState

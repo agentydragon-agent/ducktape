@@ -135,6 +135,25 @@ js_test(
     },
 )
 
+lean_library(
+    name = "editor_init_numbers",
+    srcs = ["EditorInit/Numbers.lean"],
+    deps = ["//devinfra/js/debundle/lean:corejs_value"],
+)
+
+test_runner(
+    name = "editor_init_numbers_test_runner",
+    src = "EditorInit/NumbersTest.lean",
+    deps = [":editor_init_numbers"],
+)
+
+js_test(
+    name = "editor_init_numbers_differential_test",
+    data = [":editor_init_numbers_test_runner"],
+    entry_point = "editor_init_numbers_differential_test.mjs",
+    env = {"EDITOR_NUMBERS": "$(rootpath :editor_init_numbers_test_runner)"},
+)
+
 # Resolve the authored spec in Operations itself; refusals are reported, not failures.
 js_test(
     name = "operations_resolved",
@@ -679,6 +698,7 @@ lean_library(
         ":editor_init_deployment",
         ":editor_init_dom",
         ":editor_init_listeners",
+        ":editor_init_numbers",
         ":editor_init_page_reads",
         ":editor_init_react_root",
         ":editor_init_text",
