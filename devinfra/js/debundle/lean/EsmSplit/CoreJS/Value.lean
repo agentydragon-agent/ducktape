@@ -376,8 +376,8 @@ structure World where
   /-- `typeof` of the host value with this name, if the world says. ECMAScript `typeof` runs no code and an object's
   type never changes, so the answer depends on the value alone; a value whose type would change is another value. -/
   hostTypeof : String → Option String := fun _ => none
-  /-- Classify host identities whose `in` operation the world explicitly models.
-  A predicate permits identities allocated during evaluation. -/
+  /-- Identities whose host property presence the world models. A predicate also classifies
+  identities allocated during evaluation. -/
   hostInObject : String → Bool := fun _ => false
   /-- The actual `in` result and next private host state for a classified object.
   An absent answer is unknown; it does not mean the property is absent. -/
@@ -1833,13 +1833,13 @@ def readGlobalRef (name : String) : M W Val :=
 
 /-- A world observation for `key in host`, available only for explicitly classified identities.
 `in` tests presence through the prototype chain without reading a property value. -/
-def World.inObservation (W : World) (name key : String) (state : W.σ) : Option (Bool × W.σ) :=
-  if W.hostInObject name then W.hostIn name key state else none
-
 def observeHostIn (name key : String) : M W Val := fun s =>
-  match W.inObservation name key s.world.state with
-  | some (present, state) => .ok (.bool present) { s with world := { s.world with state } }
-  | none => .unknown s!"unsupported host in {key} in {name}" s
+  if W.hostInObject name then
+    match W.hostIn name key s.world.state with
+    | some (present, state) => .ok (.bool present) { s with world := { s.world with state } }
+    | none => .unknown s!"unsupported host in {key} in {name}" s
+  else
+    .unknown s!"unclassified host in {key} in {name}" s
 
 /-- Receivers whose property lookup can be answered by a host observation.
 The portable Object contract exposes only the saved method reference. -/
