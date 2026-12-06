@@ -8,6 +8,7 @@ import EditorInit.Text
 import EsmSplit.CoreJS.ArrayMethods
 import EsmSplit.CoreJS.ArrayIncludes
 import EsmSplit.CoreJS.MessageChannels
+import EsmSplit.CoreJS.OwnEnumeration
 import EsmSplit.CoreJS.SetMethods
 import EsmSplit.CoreJS.StringCodeUnits
 import EsmSplit.CoreJS.TypedArrays
@@ -41,14 +42,6 @@ structure ApplyItems extends ApplyRead where
   length : Nat
   reversed : List WVal
 
-/-- Object.keys and Object.values visit the same snapshot of own string keys.
-Getters can change the enumerability or presence of a later key. -/
-structure Enumeration where
-  object : WVal
-  values : Bool
-  remaining : List String := []
-  collected : List WVal := []
-
 structure BoundFunction where
   identity : String
   target : WVal
@@ -65,10 +58,7 @@ inductive Continuation where
   | bindLength (target thisArg : WVal) (prefixArgs : List WVal)
   | bindName (target thisArg : WVal) (prefixArgs : List WVal) (length : Nat)
   | optionKind (receiver : WVal) (args : List WVal) (kind : String)
-  | enumerateKeys (e : Enumeration)
-  | enumerateDescriptor (e : Enumeration) (key : String)
-  | enumerateEnumerable (e : Enumeration) (key : String)
-  | enumerateValue (e : Enumeration)
+  | ownEnumeration (pending : OwnEnumeration.Pending)
   | traversal (p : ArrayMethods.Pending)
   | arrayIncludes (p : ArrayIncludes.Pending)
   | setIteration (p : SetMethods.Pending)
@@ -194,12 +184,10 @@ private def setStep (s : PageState) (result : SetMethods.Next) : Request × Page
   | none => (result.1, s)
   | some p => (result.1, {s with pending := .setIteration p :: s.pending})
 
-private def enumerate (s : PageState) (e : Enumeration) : Request × PageState :=
-  match e.remaining with
-  | [] => (.prim (.sparseArray []) e.collected.reverse, {s with pending := .forward :: s.pending})
-  | k :: rest =>
-    (.prim .getOwnPropertyDescriptor [e.object, propertyName k],
-      {s with pending := .enumerateDescriptor {e with remaining := rest} k :: s.pending})
+private def ownEnumerationStep (s : PageState) (next : OwnEnumeration.Next) : Request × PageState :=
+  match next.2 with
+  | none => (next.1, s)
+  | some pending => (next.1, {s with pending := .ownEnumeration pending :: s.pending})
 
 private def regexFlags (read : RegexRead) (s : PageState) : List Char → Request × PageState
   | flag :: rest =>
@@ -390,10 +378,14 @@ def page (origin : String) (deployment : Deployment) : World where
       match k.toString? with
       | some key => (.keys self, {s with pending := .hasOwn key :: s.pending})
       | none => (.unknown "a property key contains an isolated UTF-16 surrogate", s)
-    | .host "intrinsic.Object.keys" _ [v@(.handle _)] false =>
-      (.keys v, {s with pending := .enumerateKeys {object := v, values := false} :: s.pending})
-    | .host "intrinsic.Object.values" _ [v@(.handle _)] false =>
-      (.keys v, {s with pending := .enumerateKeys {object := v, values := true} :: s.pending})
+    | .host "intrinsic.Object.keys" _ args false =>
+      match OwnEnumeration.start .keys args with
+      | some next => ownEnumerationStep s next
+      | none => (.unknown "unimplemented host function intrinsic.Object.keys", s)
+    | .host "intrinsic.Object.values" _ args false =>
+      match OwnEnumeration.start .values args with
+      | some next => ownEnumerationStep s next
+      | none => (.unknown "unimplemented host function intrinsic.Object.values", s)
     | .host "intrinsic.Object.getOwnPropertyNames" _ [v@(.handle _)] false =>
       (.keys v, {s with pending := .ownNames :: s.pending})
     | .host fn self args false =>
@@ -454,19 +446,8 @@ def page (origin : String) (deployment : Deployment) : World where
         match v with
         | .prim (.str name) => addListener {s with pending := rest} self args kind (.str (toString name))
         | _ => (.unknown "invalid options typeof result", s)
-      | .enumerateDescriptor e k :: rest =>
-        match v with
-        | .prim .undef => enumerate {s with pending := rest} e
-        | .handle _ => (.get v (propertyName "enumerable"), {s with pending := .enumerateEnumerable e k :: rest})
-        | _ => (.unknown "invalid own property descriptor", s)
-      | .enumerateEnumerable e k :: rest =>
-        match v with
-        | .prim (.bool false) => enumerate {s with pending := rest} e
-        | .prim (.bool true) =>
-          if e.values then (.get e.object (propertyName k), {s with pending := .enumerateValue e :: rest})
-          else enumerate {s with pending := rest} {e with collected := propertyName k :: e.collected}
-        | _ => (.unknown "invalid enumerable flag", s)
-      | .enumerateValue e :: rest => enumerate {s with pending := rest} {e with collected := v :: e.collected}
+      | .ownEnumeration pending :: rest =>
+        ownEnumerationStep {s with pending := rest} (OwnEnumeration.resume pending (.value v))
       | .traversal p :: rest => arrayStep {s with pending := rest} (ArrayMethods.resume p v)
       | .arrayIncludes p :: rest => arrayIncludesStep {s with pending := rest} (ArrayIncludes.resume p (.value v))
       | .setIteration p :: rest => setStep {s with pending := rest} (SetMethods.resume p (.value v))
@@ -528,7 +509,8 @@ def page (origin : String) (deployment : Deployment) : World where
         if ["prototype", "name", "length"].all keys.contains then
           (.get target (propertyName "length"), {s with pending := .bindLength target thisArg prefixArgs :: rest})
         else (.unknown "Function.prototype.bind requires an ordinary function with own prototype, name, and length", s)
-      | .enumerateKeys e :: rest => enumerate {s with pending := rest} {e with remaining := keys}
+      | .ownEnumeration pending :: rest =>
+        ownEnumerationStep {s with pending := rest} (OwnEnumeration.resume pending (.keys keys))
       | .hasOwn k :: rest => (.done (.prim (.bool (keys.contains k))), {s with pending := rest})
       | .copyKeys source copy :: rest =>
         copyProperties {toCopy := copy, source, keys} {s with pending := rest}
@@ -537,6 +519,8 @@ def page (origin : String) (deployment : Deployment) : World where
       | _ => (.unknown "unexpected host keys", s)
     | .threw v =>
       match s.pending with
+      | .ownEnumeration pending :: rest =>
+        ownEnumerationStep {s with pending := rest} (OwnEnumeration.resume pending (.threw v))
       | _ :: rest => (.throw v, {s with pending := rest})
       | [] => (.unknown "unexpected host throw", s)
     | .run code part .. => (.unknown s!"opaque unit {code}, part {part}", s)
