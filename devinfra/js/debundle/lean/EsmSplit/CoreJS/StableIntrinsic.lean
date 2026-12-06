@@ -61,12 +61,8 @@ private theorem member_ok {d : StableIntrinsic} {w : World} (hw : d.Satisfied w)
     simp only [constant, Bool.and_eq_true, Bool.not_eq_true', bne_iff_ne, ne_eq,
       beq_iff_eq] at parts
     obtain ⟨⟨notObserved, notSymbol⟩, found⟩ := parts
-    have notAssign : d.owner ≠ "intrinsic.Object.assign" := by
-      intro h
-      simp [h, intrinsicConstant?] at found
-    have notApply : (d.owner == "intrinsic.Object.assign") = false := beq_eq_false_iff_ne.mpr notAssign
-    simp only [hostMember, notMethod, notObserved, beq_iff_eq, notSymbol, notApply,
-      Bool.false_and, found, Bool.false_eq_true, ↓reduceIte]
+    simp only [hostMember, notMethod, notObserved, beq_iff_eq, notSymbol, found,
+      Bool.false_eq_true, ↓reduceIte]
 
 private theorem evalRead_ok {d : StableIntrinsic} {w : World} (hw : d.Satisfied w)
     (route : d.dispatched = true)
