@@ -15,6 +15,7 @@ private def comparisonWorld : World :=
   { World.probe with
     hostRef := fun
       | .property "intrinsic.Object" "prototype", state => some (.identity "intrinsic.Object.prototype", state)
+      | .property "intrinsic.Array" "prototype", state => some (.identity "intrinsic.Array.prototype", state)
       | .binding "window", state => some (.identity "window", state)
       | .property "window" "self", state => some (.identity "self", state)
       | .property "window" "document", state => some (.identity "document", state)
@@ -25,6 +26,7 @@ private def comparisonWorld : World :=
       | "window" | "self" => some { identity := "window" }
       | "document" => some { identity := "document" }
       | "document.all" => some { identity := "document.all", htmlDda := true }
+      | "Array.prototype.at" => some { identity := "Array.prototype.at" }
       | _ => none }
 
 private def checkHostComparisons : IO Unit := do
@@ -89,6 +91,25 @@ private def checkHostObjects : IO Unit := do
   | .unknown "ambient Object.prototype has an unsupported identity" _ => pure ()
   | _ => throw (IO.userError "an unconfirmed prototype reached the modeled object")
 
+private def checkArrayPrototype : IO Unit := do
+  let prototype := Expr.get (.host "intrinsic.Array") (.str "prototype")
+  let literal := Expr.arr []
+  let sameObject := Expr.binary .strictEq prototype (.prim .getPrototypeOf [literal])
+  let sameMethod := Expr.binary .strictEq (.get prototype (.str "at")) (.get literal (.str "at"))
+  for expr in [sameObject, sameMethod] do
+    match runProgram comparisonWorld [] 1000 (.single [.ite expr (.block []) (.throw (.str "array prototype"))]) with
+    | .ok .. => pure ()
+    | .unknown reason _ => throw (IO.userError reason)
+    | _ => throw (IO.userError "the observed array prototype differs from the literal's prototype")
+  let wrong := { comparisonWorld with hostRef := fun
+    | .property "intrinsic.Array" "prototype", state => some (.identity "another.prototype", state)
+    | _, _ => none }
+  for (world, expected) in [(World.probe, "unsupported host reference intrinsic.Array.prototype"),
+      (wrong, "ambient Array.prototype has an unsupported identity")] do
+    match runProgram world [] 1000 (.single [.expr prototype]) with
+    | .unknown reason _ => require (reason == expected) reason
+    | _ => throw (IO.userError "an unconfirmed Array.prototype reached the modeled object")
+
 private def checkArrayBrand : IO Unit := do
   let isArray := Expr.host "intrinsic.Array.isArray"
   let realArray := Expr.arr [.num 1]
@@ -127,6 +148,7 @@ private def checkSplitGetter : IO Unit := do
 
 def main : IO Unit := do
   checkHostObjects
+  checkArrayPrototype
   checkArrayBrand
   checkSplitGetter
   checkHostComparisons

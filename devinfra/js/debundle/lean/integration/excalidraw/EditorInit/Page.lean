@@ -18,7 +18,7 @@ def promises : List HostPromise := [.standardGlobals, .importMetaAbsent "env"]
 def memberReads : List (String × List String) :=
   [("intrinsic.Object", ["assign", "create", "defineProperty", "is", "getOwnPropertyDescriptor",
       "getOwnPropertyNames", "getPrototypeOf", "keys", "values", "prototype"]),
-   ("intrinsic.Array", ["isArray"])]
+   ("intrinsic.Array", ["isArray", "prototype"])]
 
 def pageBinding : String → Option String
   | "window" | "self" | "globalThis" => some "window"
@@ -393,12 +393,13 @@ def page (origin : String) (deployment : Deployment) : World where
     else (Dom.globalTypeof n).map fun value => (.ret (.str value), s)
   hostObject := fun name =>
     if name.startsWith "CoreJS.boundFunction." || ["window", "document", "root", "location", "navigator", "performance", "Math.clz32", "intrinsic.Object", "intrinsic.Object.assign",
-        "%Promise%", "AbortController", "requestAnimationFrame"].contains name || (CollectionKind.ofIdentity? name).isSome then
+        "%Promise%", "AbortController", "requestAnimationFrame", "Array.prototype.at"].contains name ||
+        (CollectionKind.ofIdentity? name).isSome then
       some { identity := name }
     else ((Channels.identity? name).orElse fun _ => Dom.hostObject name).orElse fun _ => HostErrors.identity? name
   hostTypeof := fun n =>
     if n.startsWith "CoreJS.boundFunction." || n.startsWith "callable proxy " || ["Proxy", "reportError", "setTimeout", "clearTimeout", "queueMicrotask", "MessageChannel",
-        "%Promise%", "AbortController", "requestAnimationFrame", "Math.clz32", "Performance.prototype.now", "intrinsic.Object.is", "intrinsic.Object.assign", "Error.captureStackTrace", "Error.isError", "Error.prototype.toString",
+        "%Promise%", "AbortController", "requestAnimationFrame", "Array.prototype.at", "Math.clz32", "Performance.prototype.now", "intrinsic.Object.is", "intrinsic.Object.assign", "Error.captureStackTrace", "Error.isError", "Error.prototype.toString",
         "get DOMException.prototype.code", "get DOMException.prototype.name", "get DOMException.prototype.message"].contains n || (TypedArrays.Kind.ofName? n).isSome || (CollectionKind.ofIdentity? n).isSome then some "function"
     else if ["window","document","root","navigator","performance"].contains n || n.startsWith "object proxy " ||
         ((Channels.identity? n).isSome || (HostErrors.identity? n).isSome) then some "object"
