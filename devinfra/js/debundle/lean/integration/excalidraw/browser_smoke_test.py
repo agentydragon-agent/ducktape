@@ -250,16 +250,62 @@ async def smoke(
                     return result;
                 }});
                 Object.defineProperty(Array.prototype, 'sort', {...sortDescriptor, value: observedSort});
-                const microtasks = {queued: 0, delivered: 0};
-                const queue = Object.getOwnPropertyDescriptor(globalThis, 'queueMicrotask');
-                Object.defineProperty(globalThis, 'queueMicrotask', {...queue, value: function(callback) {
-                    if (!recording || typeof callback !== 'function') return apply(queue.value, this, arguments);
-                    const result = apply(queue.value, this, [function(...args) {
-                        if (recording) microtasks.delivered++;
-                        return apply(callback, this, args);
-                    }]);
-                    calls.push('queueMicrotask');
-                    microtasks.queued++;
+                const scheduler = [];
+                const ports = new WeakMap();
+                const startedPorts = new Set();
+                const recordScheduler = event => {
+                    scheduler.push(event);
+                    calls.push(Array.isArray(event) ? event[1] : event);
+                };
+                const restore = [];
+                // Observe the native operations without probing ports or running a queued callback early.
+                const wrap = (owner, key, member, handler) => {
+                    const descriptor = Object.getOwnPropertyDescriptor(owner, key);
+                    const proxy = new Proxy(descriptor[member], handler);
+                    Object.defineProperty(owner, key, {...descriptor, [member]: proxy});
+                    restore.push(() => {
+                        // Cached method references must resume native dispatch too.
+                        delete handler.apply;
+                        delete handler.construct;
+                        const current = Object.getOwnPropertyDescriptor(owner, key);
+                        if (current?.[member] === proxy) {
+                            Object.defineProperty(owner, key, {...current, [member]: descriptor[member]});
+                        }
+                    });
+                };
+                wrap(globalThis, 'MessageChannel', 'value', {construct(target, args, newTarget) {
+                    const channel = Reflect.construct(target, args, newTarget);
+                    recordScheduler('MessageChannel');
+                    return channel;
+                }});
+                for (const key of ['port1', 'port2']) {
+                    wrap(MessageChannel.prototype, key, 'get', {apply(target, receiver, args) {
+                        const port = Reflect.apply(target, receiver, args);
+                        ports.set(port, key);
+                        recordScheduler(key);
+                        return port;
+                    }});
+                }
+                wrap(MessagePort.prototype, 'onmessage', 'set', {apply(target, port, args) {
+                    const result = Reflect.apply(target, port, args);
+                    if (typeof args[0] === 'function') startedPorts.add(port);
+                    recordScheduler([ports.get(port), 'onmessage', typeof args[0]]);
+                    return result;
+                }});
+                wrap(MessagePort.prototype, 'postMessage', 'value', {apply(target, port, args) {
+                    const result = Reflect.apply(target, port, args);
+                    recordScheduler([ports.get(port), 'postMessage']);
+                    return result;
+                }});
+                wrap(globalThis, 'queueMicrotask', 'value', {apply(target, receiver, args) {
+                    if (typeof args[0] === 'function') {
+                        args[0] = new Proxy(args[0], {apply(callback, thisArg, values) {
+                            if (recording) recordScheduler('deliverMicrotask');
+                            return Reflect.apply(callback, thisArg, values);
+                        }});
+                    }
+                    const result = Reflect.apply(target, receiver, args);
+                    recordScheduler('queueMicrotask');
                     return result;
                 }});
                 const nowDescriptor = Object.getOwnPropertyDescriptor(Date, 'now');
@@ -273,56 +319,6 @@ async def smoke(
                     calls.push('Date.now');
                     now.push(value);
                     return value;
-                }});
-                const channelTrace = {created: 0, portReads: [], startedPorts: 0, handlers: [], posts: 0};
-                const knownChannels = new WeakSet();
-                const knownPorts = new WeakSet();
-                const startedPorts = new WeakSet();
-                const channelDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'MessageChannel');
-                const channelPrototype = MessageChannel.prototype;
-                const portPrototype = MessagePort.prototype;
-                const portDescriptors = ['port1', 'port2'].map(key => [key,
-                    Object.getOwnPropertyDescriptor(channelPrototype, key)]);
-                const handlerDescriptor = Object.getOwnPropertyDescriptor(portPrototype, 'onmessage');
-                const postDescriptor = Object.getOwnPropertyDescriptor(portPrototype, 'postMessage');
-                Object.defineProperty(globalThis, 'MessageChannel', {...channelDescriptor,
-                    value: new Proxy(channelDescriptor.value, {construct(target, args, newTarget) {
-                        const channel = Reflect.construct(target, args, newTarget);
-                        if (recording) {
-                            knownChannels.add(channel);
-                            calls.push('MessageChannel');
-                            channelTrace.created++;
-                        }
-                        return channel;
-                    }})});
-                for (const [key, descriptor] of portDescriptors) {
-                    Object.defineProperty(channelPrototype, key, {...descriptor, get() {
-                        const port = apply(descriptor.get, this, []);
-                        if (recording && knownChannels.has(this)) {
-                            knownPorts.add(port);
-                            calls.push(key);
-                            channelTrace.portReads.push(key);
-                        }
-                        return port;
-                    }});
-                }
-                Object.defineProperty(portPrototype, 'onmessage', {...handlerDescriptor, set(handler) {
-                    apply(handlerDescriptor.set, this, arguments);
-                    if (recording && knownPorts.has(this)) {
-                        calls.push('onmessage');
-                        channelTrace.handlers.push(typeof handler);
-                        if (!startedPorts.has(this)) {
-                            startedPorts.add(this);
-                            channelTrace.startedPorts++;
-                        }
-                    }
-                }});
-                Object.defineProperty(portPrototype, 'postMessage', {...postDescriptor, value: function() {
-                    if (recording && knownPorts.has(this)) {
-                        calls.push('postMessage');
-                        channelTrace.posts++;
-                    }
-                    return apply(postDescriptor.value, this, arguments);
                 }});
                 let overran = false;
                 const observedRandom = { random() {
@@ -343,8 +339,9 @@ async def smoke(
                     recording = false;
                     eventTarget.addEventListener = add;
                     eventTarget.removeEventListener = remove;
-                    Object.defineProperty(globalThis, 'queueMicrotask', queue);
-                    globalThis.__debundleStartupMicrotasks = microtasks;
+                    globalThis.__debundleStartupScheduler = scheduler.slice();
+                    globalThis.__debundleStartedPorts = startedPorts.size;
+                    for (const undo of restore) undo();
                     if (Object.getOwnPropertyDescriptor(Math, 'random')?.value !== observedRandom) {
                         throw new Error('The startup graph replaced Math.random');
                     }
@@ -374,14 +371,7 @@ async def smoke(
                         documentListening: marker(document, '_reactListening', listening) === true,
                     };
                     globalThis.__debundleStartupImageSources = images.map(img => apply(getAttribute, img, ['src']));
-                    Object.defineProperty(globalThis, 'MessageChannel', channelDescriptor);
-                    for (const [key, descriptor] of portDescriptors) {
-                        Object.defineProperty(channelPrototype, key, descriptor);
-                    }
-                    Object.defineProperty(portPrototype, 'onmessage', handlerDescriptor);
-                    Object.defineProperty(portPrototype, 'postMessage', postDescriptor);
                     globalThis.__debundleStartupDeployment = deployment;
-                    globalThis.__debundleStartupChannels = channelTrace;
                     if (replay && now.length !== replay.now.length) throw new Error('unused Date.now startup inputs');
                     if (overran || (replayValues && random.length !== replayValues.length)) {
                         throw new Error('Math.random did not consume the exact startup input');
@@ -446,8 +436,8 @@ async def smoke(
                 registrations: globalThis.__debundleStartupRegistrations ?? null,
                 removals: globalThis.__debundleStartupRemovals ?? null,
                 deployment: globalThis.__debundleStartupDeployment ?? null,
-                microtasks: globalThis.__debundleStartupMicrotasks ?? null,
-                messageChannels: globalThis.__debundleStartupChannels ?? null,
+                scheduler: globalThis.__debundleStartupScheduler ?? null,
+                startedPorts: globalThis.__debundleStartedPorts ?? null,
                 reactRootAtReturn: globalThis.__debundleStartupRoot ?? null,
                 contexts: globalThis.__debundleStartupContexts ?? null,
                 imageSources: globalThis.__debundleStartupImageSources ?? null,
@@ -708,11 +698,14 @@ def check_corejs_startup(
     assert startup["contexts"] == [{"canvas": index, "kind": "2d", "filter": True} for index in model["canvas2d"]]
     assert model["reactRoot"] == dict.fromkeys(("containerObject", "rootListening", "documentListening"), True)
     assert startup["reactRootAtReturn"] == {"childElements": 0, **model["reactRoot"]}
-    assert startup["microtasks"] == {"queued": model["queuedMicrotasks"], "delivered": 0}
+    assert startup["scheduler"].count("queueMicrotask") == model["queuedMicrotasks"]
     assert model["imageSources"] == startup["imageSources"]
     assert model["nowConsumed"] == len(startup["deployment"]["now"])
     assert model["randomConsumed"] == len(startup["deployment"]["random"])
-    assert model["messageChannels"] == {key: startup["messageChannels"][key] for key in ("created", "startedPorts")}
+    assert model["messageChannels"] == {
+        "created": startup["scheduler"].count("MessageChannel"),
+        "startedPorts": startup["startedPorts"],
+    }
     return model
 
 
@@ -814,18 +807,18 @@ async def test_operations_split_editor(
         original = await smoke(playwright_driver, origin, editor_source, editor_providers, trace_startup=True)
         original_startup = original["startup"]
         assert isinstance(original_startup, dict)
-        assert original_startup["messageChannels"] == {
-            "created": 1,
-            "portReads": ["port2", "port1"],
-            "startedPorts": 1,
-            "handlers": ["function"],
-            "posts": 0,
-        }
+        assert original_startup["scheduler"] == [
+            "MessageChannel",
+            "port2",
+            "port1",
+            ["port1", "onmessage", "function"],
+            "queueMicrotask",
+        ]
+        assert original_startup["startedPorts"] == 1
         assert original_startup["removals"] == [
             {"target": "window", "type": "test", "listenerKind": "object", "option": "object", "registrationsBefore": n}
             for n in (1, 2)
         ]
-        assert original_startup["microtasks"] == {"queued": 1, "delivered": 0}
         assert original_startup["rootChildrenAfterReady"] > 0
         deployment: BrowserDeployment = original_startup["deployment"]
         # React DOM samples once for its internal property keys and once for the root listener marker.
