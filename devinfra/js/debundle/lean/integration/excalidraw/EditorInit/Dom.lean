@@ -13,6 +13,7 @@ structure State where
   /-- IDs of elements allocated by this page world. Their paired styles use the same IDs. -/
   elements : List Nat := []
   images : Array (Option String) := #[]
+  abortControllers : Nat := 0
   canvases : Nat := 0
   contexts : Array Nat := #[]
   /-- The fiber object assigned to the root by React.createRoot. -/
@@ -67,7 +68,7 @@ private def hostFunction (name : String) : Bool :=
     "AnimationEvent", "TransitionEvent"].contains name
 
 def hostObject (name : String) : Option HostObjectIdentity :=
-  if hostFunction name || name.startsWith "dom.canvas." || name.startsWith "dom.context2d." || name.startsWith "dom.img." || name.startsWith "dom.element." || name.startsWith "dom.style." then
+  if hostFunction name || name.startsWith "dom.abortController." || name.startsWith "dom.canvas." || name.startsWith "dom.context2d." || name.startsWith "dom.img." || name.startsWith "dom.element." || name.startsWith "dom.style." then
     some { identity := name }
   else none
 
@@ -129,6 +130,9 @@ def write (state : State) (owner key : String) (value : Primitive) : Option (Hos
 
 def talk (message : Told) (state : State) : Option (Request × State) :=
   match message with
+  | .host "AbortController" (.host "AbortController") [] true =>
+    some (.done (.host s!"dom.abortController.{state.abortControllers}"),
+      {state with abortControllers := state.abortControllers + 1})
   | .host "Document.prototype.createElement" (.host "document") [.prim (.str tag)] false =>
     if tag == "div" then
       let id := state.elements.length

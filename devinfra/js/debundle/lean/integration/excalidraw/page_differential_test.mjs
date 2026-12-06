@@ -145,6 +145,14 @@ function assertNormalObservations({ modeled, native }, types) {
   assert.deepEqual(modeled.registrations, native);
 }
 
+const controllers = run(
+  "abort-controller",
+  `const a = new AbortController(), b = new AbortController();
+  if (a !== b && typeof a === "object") window.addEventListener("fresh controllers", () => {});`
+);
+assertNormalObservations(controllers, ["fresh controllers"]);
+assert.equal(runModel("controller-property", "new AbortController().signal;").modeled.end, "unknown");
+
 const errors = run(
   "error-function",
   `const a = Error("same"), b = Error("same");
