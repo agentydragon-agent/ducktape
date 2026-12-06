@@ -362,6 +362,12 @@ theorem reachFrame_observeHostIn (r R cells A) (name key : String) :
     cases W.hostIn name key s.world.state with
     | none => rfl
     | some pair => cases pair; rfl
-  · exact (by simp [observeHostIn, classified]; exact reachFrame_unknown r R cells A _ _)
+  · have unclassified : (observeHostIn name key : M W Val) =
+        unknown s!"unclassified host in {key} in {name}" := by
+      funext s
+      unfold observeHostIn unknown
+      rw [ite_eq_right classified]
+    rw [unclassified]
+    exact reachFrame_unknown r R cells A _ _
 
 end CoreJS
