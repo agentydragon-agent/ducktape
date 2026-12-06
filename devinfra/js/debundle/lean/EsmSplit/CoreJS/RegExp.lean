@@ -44,6 +44,41 @@ private def validClassRanges : List (Option Nat) → Bool
   | some _ :: rest => validClassRanges rest
   | _ => false
 
+private def validBMPClassEndpoints : List (Option Nat) → Bool
+  | [] => true
+  | some lo :: none :: some hi :: rest =>
+    lo ≤ 0xffff && hi ≤ 0xffff && classEndpoint lo.toUInt16 && classEndpoint hi.toUInt16 &&
+      validBMPClassEndpoints rest
+  | some unit :: rest =>
+    unit ≤ 0xffff && classEndpoint unit.toUInt16 && validBMPClassEndpoints rest
+  | _ => false
+
+/-- A nonempty, non-negated BMP character class with ordered ranges and source-safe
+endpoints. This intentionally does not implement general regular-expression syntax. -/
+def isSourceSafeBMPClass (source : String) : Bool := Id.run do
+  let body := match source.toList with
+    | '[' :: rest =>
+      match rest.reverse with
+      | ']' :: body => some body.reverse
+      | _ => none
+    | _ => none
+  let some body := body | return false
+  let some tokens := classTokens body | return false
+  return !tokens.isEmpty && validClassRanges tokens && validBMPClassEndpoints tokens
+
+def combiningMarksPattern : String := "[\\u0300-\\u036f\\ufe20-\\ufe2f\\u20d0-\\u20ff]"
+
+theorem combiningMarksPattern_is_source_safe_BMP_class :
+    isSourceSafeBMPClass combiningMarksPattern = true := by
+  decide
+
+theorem reversedCombiningMarkRange_is_rejected :
+    isSourceSafeBMPClass "[\\u036f-\\u0300\\ufe20-\\ufe2f\\u20d0-\\u20ff]" = false := by
+  decide
+
+theorem asciiBMPRange_is_source_safe : isSourceSafeBMPClass "[a-z]" = true := by
+  decide
+
 /-- Recognize flagless anchored patterns with a single leading character class
 followed by zero or more characters of a second class. Construction preserves the
 source verbatim. Matching this fragment is a separate operation. -/
