@@ -522,10 +522,11 @@ const errorHeritage = run(
   const brand = typeof name.get === "function" && name.set === undefined && name.enumerable && name.configurable &&
     DOMException.prototype.ABORT_ERR === 20 && abort.value === 20 && !abort.writable && abort.enumerable &&
     !abort.configurable && DOMException.prototype[Symbol.toStringTag] === "DOMException";
-  window.addEventListener("error heritage:" + error + ":" + dom + ":" + descriptors + ":" + brand, () => {});
+  const aliases = window.Error === Error && window.DOMException === DOMException;
+  window.addEventListener("error heritage:" + error + ":" + dom + ":" + descriptors + ":" + brand + ":" + aliases, () => {});
 `
 );
-assertNormalObservations(errorHeritage, ["error heritage:true:true:true:true"]);
+assertNormalObservations(errorHeritage, ["error heritage:true:true:true:true:true"]);
 
 for (const [name, source] of [
   ["error-construction", 'class E extends Error {} new E("opaque");'],

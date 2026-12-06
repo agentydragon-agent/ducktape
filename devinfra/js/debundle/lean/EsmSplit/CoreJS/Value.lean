@@ -353,6 +353,10 @@ structure HostObjectIdentity where
   identity : String
   htmlDda : Bool := false
 
+/-- A supported initial snapshot for the host Error and DOMException constructors. -/
+inductive ErrorRealmSnapshot where
+  | chromium
+
 /-- **The world**: the host functions that work on primitives, without their definitions. It has a state of its own
 and one deterministic step: the host function `fn`, called with the receiver `this` and the arguments `args` in a
 state, ends as `step` says and leaves the next state. The model says which functions it asks the world about
@@ -392,6 +396,11 @@ structure World where
   /-- Observe a host property that may contain a handed object. Used when the
   ordinary ambient-reference observation has no answer. -/
   hostGetValue : String → String → σ → Option (WVal × σ) := fun _ _ _ => none
+  /-- `%Error%` and `%DOMException%` observations name the constructors of
+  the same realm, with the initial own properties and prototype links of
+  the pinned Chromium snapshot modeled below. Those objects use the CoreJS
+  heap for property operations and still delegate calls and construction. -/
+  errorRealm : Option ErrorRealmSnapshot := none
 
 /-- The promise a modification of the object at `a` breaks. Sealed objects are in region 0. -/
 def World.sealedBy (W : World) (a : Addr) : Option String :=
@@ -783,6 +792,8 @@ inductive RealmSlot where
   | globalObject
   | promisePrototype
   | collectionPrototype (k : CollectionKind)
+  | chromiumErrorPrototype
+  | chromiumErrorConstructor
   | domExceptionPrototype
   | domExceptionConstructor
   deriving DecidableEq, BEq, Repr
@@ -790,7 +801,8 @@ inductive RealmSlot where
 /-- The same ordered list determines addresses and materializes the corresponding objects. -/
 def realmSlots : List RealmSlot :=
   [.errorPrototype, .errorConstructor, .globalObject, .promisePrototype] ++
-    CollectionKind.all.map .collectionPrototype ++ [.domExceptionPrototype, .domExceptionConstructor]
+    CollectionKind.all.map .collectionPrototype ++
+    [.chromiumErrorPrototype, .chromiumErrorConstructor, .domExceptionPrototype, .domExceptionConstructor]
 
 def realmSlotAddr (slot : RealmSlot) (_present : realmSlots.contains slot = true) : Addr :=
   ⟨0, arrayIteratorProto.index + 1 + realmSlots.idxOf slot⟩
@@ -810,6 +822,12 @@ def promiseProto : Addr :=
 
 def collectionProto (k : CollectionKind) : Addr :=
   realmSlotAddr (.collectionPrototype k) (by cases k <;> decide)
+
+def chromiumErrorProto : Addr :=
+  realmSlotAddr .chromiumErrorPrototype (by decide)
+
+def chromiumErrorConstructor : Addr :=
+  realmSlotAddr .chromiumErrorConstructor (by decide)
 
 def domExceptionProto : Addr :=
   realmSlotAddr .domExceptionPrototype (by decide)
@@ -843,26 +861,31 @@ def regexpObject (data : RegExpData) : Obj :=
   { proto := some regexpProto, regexp := some data,
     props := [("lastIndex", .data (.num 0) true false false)] }
 
-/-- The standard own properties of %Error.prototype%. `toString` is still opaque.
-The host must supply any additional properties of its actual realm. -/
-def errorPrototype : Obj :=
+def errorPrototypeFor (constructor : Addr) : Obj :=
   { proto := some objectProto,
     props :=
-      [("constructor", .data (.obj errorConstructor) true false true),
+      [("constructor", .data (.obj constructor) true false true),
         ("name", .data (.str "Error") true false true),
         ("message", .data (.str "") true false true),
         ("toString", .data (.host "Error.prototype.toString") true false true)] }
 
-/-- The pinned Chromium Error constructor's own properties. Construction and
-stack capture remain host operations. -/
-def errorConstructorObject : Obj :=
+def errorConstructorFor (prototype : Addr) : Obj :=
   { proto := some functionProto, code := some (.host "%Error%"),
     props :=
-      [(PropertyKey.str "length", Property.data (.num 1) false false true),
-        (.str "name", .data (.str "Error") false false true),
-        (.str "prototype", .data (.obj errorProto) false false false)] ++
-      hostMembers "Error" ["captureStackTrace", "isError"] ++
-      [(PropertyKey.str "stackTraceLimit", Property.data (.num 10) true true true)] }
+      [(.str "length", .data (.num 1) false false true), (.str "name", .data (.str "Error") false false true),
+        (.str "prototype", .data (.obj prototype) false false false)] }
+
+/-- The standard own properties of %Error.prototype%. `toString` is opaque. -/
+def errorPrototype : Obj := errorPrototypeFor errorConstructor
+
+/-- The standard own properties of %Error%. Calling or constructing it uses its opaque host function. -/
+def errorConstructorObject : Obj := errorConstructorFor errorProto
+
+/-- Additional own properties in the pinned Chromium realm. -/
+def chromiumErrorConstructorObject : Obj :=
+  let ctor := errorConstructorFor chromiumErrorProto
+  { ctor with props := ctor.props ++ hostMembers "Error" ["captureStackTrace", "isError"] ++
+    [(.str "stackTraceLimit", .data (.num 10) true true true)] }
 
 /-- Web IDL legacy constants, installed in the same order on both DOMException objects. -/
 def domExceptionConstants : List (PropertyKey × Property) :=
@@ -877,7 +900,7 @@ def domExceptionConstants : List (PropertyKey × Property) :=
 def domExceptionPrototype : Obj :=
   let getters := ["code", "name", "message"].map fun key =>
     (PropertyKey.str key, Property.accessor (.host s!"get DOMException.prototype.{key}") .undef true true)
-  { proto := some errorProto,
+  { proto := some chromiumErrorProto,
     props := getters ++ domExceptionConstants ++
       [(PropertyKey.str "constructor", .data (.obj domExceptionConstructor) true false true), stringTag "DOMException"] }
 
@@ -930,6 +953,8 @@ def realmSlotObject : RealmSlot → Obj
   | .globalObject => { proto := none, props := [] }
   | .promisePrototype => promisePrototype
   | .collectionPrototype k => collectionPrototype k
+  | .chromiumErrorPrototype => errorPrototypeFor chromiumErrorConstructor
+  | .chromiumErrorConstructor => chromiumErrorConstructorObject
   | .domExceptionPrototype => domExceptionPrototype
   | .domExceptionConstructor => domExceptionConstructorObject
 
@@ -1924,18 +1949,17 @@ def readHostRef (ref : HostRef) : M W Val := fun s =>
   | some (.inr value, state) => fromW value { s with world := { s.world with state } }
   | none => .unknown (.unansweredHostRef ref) s
 
-/-- Expose the canonical objects when the world identifies the page's
-Error or DOMException constructor. A different binding keeps its own value. -/
-def readGlobalRef (name : String) : M W Val :=
-  let observe := readHostRef (.binding name)
-  match name with
-  | "Error" => do
-    let value ← observe
-    return if value = .host "%Error%" then .obj errorConstructor else value
-  | "DOMException" => do
-    let value ← observe
-    return if value = .host "%DOMException%" then .obj domExceptionConstructor else value
-  | _ => observe
+/-- Addresses of the modeled realm constructors, keyed by observed identity. -/
+def errorRealmAddr? (value : Val) : Option Addr :=
+  if value = .host "%Error%" then some chromiumErrorConstructor
+  else if value = .host "%DOMException%" then some domExceptionConstructor
+  else none
+
+/-- Global bindings and host properties can both name the same realm object.
+Raw observations are also used to check host premises and keep their original form. -/
+def readObservedRef (ref : HostRef) : M W Val := do
+  let value ← readHostRef ref
+  return if W.errorRealm.isSome then (errorRealmAddr? value).elim value .obj else value
 
 /-- A world observation for `key in host`, available only for explicitly classified identities.
 `in` tests presence through the prototype chain without reading a property value. -/
@@ -1995,11 +2019,11 @@ an ECMAScript constant of an intrinsic (`intrinsicConstant?`), or else what the 
 def hostMember (name k : String) : M W Val :=
   if ((hostNamespaces.lookup name).getD []).contains k then pure (.host s!"{name}.{k}")
   else
-    if observedHostProperty name k then readHostRef (.property name k)
+    if observedHostProperty name k then readObservedRef (.property name k)
     else
       if name == "intrinsic.Symbol" then symbolMember k
       else if name == "intrinsic.Object.assign" && k == "apply" then do
-        if ← inheritedApplyIntact then readHostRef (.property name k)
+        if ← inheritedApplyIntact then readObservedRef (.property name k)
         else unknown "Object.assign inherits a modified Function.prototype.apply"
       else
         match intrinsicConstant? name k with
@@ -2009,7 +2033,7 @@ def hostMember (name k : String) : M W Val :=
             readIntrinsicPrototype "Object" objectProto
           else if name == "intrinsic.Array" && k == "prototype" then
             readIntrinsicPrototype "Array" arrayProto
-          else readHostRef (.property name k)
+          else readObservedRef (.property name k)
 
 /-- `base[key]` in the caller's effect. Only the actual accessor invocation
 can re-enter the evaluator; its result flows out with that effect intact. -/
@@ -2589,7 +2613,7 @@ def prim (call : Call W) (p : Prim) (args : List Val) : M W Val := do
   | .globalTypeof name =>
     observeGlobalTypeof name
   | .globalRef name =>
-    readGlobalRef name
+    readObservedRef (.binding name)
   | .importMeta key =>
     readHostRef (.importMeta key)
   | .wellKnownSymbol sym =>

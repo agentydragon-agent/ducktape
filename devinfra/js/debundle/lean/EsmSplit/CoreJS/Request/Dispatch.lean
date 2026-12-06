@@ -54,6 +54,7 @@ private theorem safe_arg {A : HeapNode → Prop} {args : List Val} (safe : ∀ x
 
 private theorem reachFrame_concatSpreadable {r R cells A} (away : Away r R A) (call : Call W)
     (hf : CallFramed G r R cells A call) (root : A (.obj objectProto)) (arrayRoot : A (.obj arrayProto))
+    (intrinsic : ∀ i, A (.obj ⟨0, i⟩))
     (v : Val) (safe : SafeVal A v) :
     ReachFrame G r R cells A (SafeVal A) (concatSpreadable call v) := by
   have boolean (b : Bool) : ReachFrame G r R cells A (SafeVal A) (pure (.bool b) : M W Val) :=
@@ -64,7 +65,7 @@ private theorem reachFrame_concatSpreadable {r R cells A} (away : Away r R A) (c
     | exact reachFrame_unknown r R cells A _ _
     | skip
   case obj a =>
-    apply (reachFrame_getProp away call hf.getter root arrayRoot _ _ safe).bind
+    apply (reachFrame_getProp away call hf.getter root arrayRoot intrinsic _ _ safe).bind
     intro hook _
     split
     · apply (reachFrame_getObj away (safe _ (by simp [Val.nodes]))).bind
@@ -76,6 +77,7 @@ private theorem reachFrame_concatSpreadable {r R cells A} (away : Away r R A) (c
 
 private theorem reachFrame_readRegExp {r R cells A} (away : Away r R A) (call : Call W)
     (hf : CallFramed G r R cells A call) (root : A (.obj objectProto)) (arrayRoot : A (.obj arrayProto))
+    (intrinsic : ∀ i, A (.obj ⟨0, i⟩))
     (getter : RegExpGetter)
     (v : Val) (safe : SafeVal A v) :
     ReachFrame G r R cells A (SafeVal A) (readRegExp call getter v) := by
@@ -105,7 +107,7 @@ private theorem reachFrame_readRegExp {r R cells A} (away : Away r R A) (call : 
       | nil => exact reachFrame_pure r R cells A _ trivial
       | cons pair rest ih =>
         rcases pair with ⟨key, letter⟩
-        apply (reachFrame_getProp away call hf.getter root arrayRoot v (.str key) safe).bind
+        apply (reachFrame_getProp away call hf.getter root arrayRoot intrinsic v (.str key) safe).bind
         intro value _
         apply (reachFrame_lift (P := fun _ => True) (toBoolean value W.hostObject) (fun _ _ => trivial)).bind
         intro enabled _
@@ -116,6 +118,7 @@ private theorem reachFrame_readRegExp {r R cells A} (away : Away r R A) (call : 
 
 private theorem reachFrame_instanceOf {r R cells A} (away : Away r R A) (call : Call W)
     (hf : CallFramed G r R cells A call) (root : A (.obj objectProto)) (arrayRoot : A (.obj arrayProto))
+    (intrinsic : ∀ i, A (.obj ⟨0, i⟩))
     (value ctor : Val)
     (hv : SafeVal A value) (hc : SafeVal A ctor) :
     ReachFrame G r R cells A (SafeVal A) (instanceOf call value ctor) := by
@@ -127,7 +130,7 @@ private theorem reachFrame_instanceOf {r R cells A} (away : Away r R A) (call : 
     case obj
       a =>
       refine
-        (reachFrame_getProp away call hf.getter root arrayRoot ctor (.str "prototype") hc).bind fun proto h =>
+        (reachFrame_getProp away call hf.getter root arrayRoot intrinsic ctor (.str "prototype") hc).bind fun proto h =>
           ?_
       refine (reachFrame_requireObj _ proto h).bind fun target ht => ?_
       refine (reachFrame_getObj away (safeVal_obj.1 hv)).bind fun o ho => ?_
@@ -138,7 +141,7 @@ private theorem reachFrame_instanceOf {r R cells A} (away : Away r R A) (call : 
   unfold instanceOf
   refine (reachFrame_requireObj _ ctor hc).bind fun _ _ => ?_
   refine
-    (reachFrame_getProp away call hf.getter root arrayRoot ctor (.wellKnownSymbol .hasInstance) hc).bind
+    (reachFrame_getProp away call hf.getter root arrayRoot intrinsic ctor (.wellKnownSymbol .hasInstance) hc).bind
       fun method hm => ?_
   split
   · apply (reachFrame_isCallable away ctor hc).bind
@@ -312,7 +315,8 @@ theorem sparseArray_nodes {A : HeapNode → Prop} (root : A (.obj arrayProto)) (
 
 private theorem reachFrame_stringSplit {r R cells A} (away : Away r R A) (call : Call W)
     (framed : CallFramed G r R cells A call) (objectRoot : A (.obj objectProto))
-    (arrayRoot : A (.obj arrayProto)) (objects : ∀ a : Addr, Runs G r a.region → A (.obj a))
+    (arrayRoot : A (.obj arrayProto)) (intrinsic : ∀ i, A (.obj ⟨0, i⟩))
+    (objects : ∀ a : Addr, Runs G r a.region → A (.obj a))
     (receiver separator limit : Val)
     (receiverSafe : SafeVal A receiver) (separatorSafe : SafeVal A separator)
     (limitSafe : SafeVal A limit) :
@@ -320,7 +324,7 @@ private theorem reachFrame_stringSplit {r R cells A} (away : Away r R A) (call :
   cases receiver <;> cases separator <;> simp only [stringSplit] <;>
     try exact reachFrame_unknown r R cells A _ _
   case str.str text delimiter =>
-    apply (reachFrame_getProp away call framed.getter objectRoot arrayRoot _ _ separatorSafe).bind
+    apply (reachFrame_getProp away call framed.getter objectRoot arrayRoot intrinsic _ _ separatorSafe).bind
     intro method methodSafe
     split
     · have limitFrame :
@@ -344,22 +348,6 @@ private theorem reachFrame_stringSplit {r R cells A} (away : Away r R A) (call :
       · exact receiverSafe
       · exact limitSafe
 
-private theorem reachFrame_readGlobalRef {r R cells A} (intrinsic : ∀ i, A (.obj ⟨0, i⟩))
-    (name : String) : ReachFrame G r R cells A (SafeVal A) (readGlobalRef name : M W Val) := by
-  unfold readGlobalRef
-  split
-  · apply (reachFrame_readHostRef r R cells A (.binding _)).bind
-    intro v hv
-    split
-    · exact reachFrame_pure r R cells A _ (safeVal_obj.2 (intrinsic _))
-    · exact reachFrame_pure r R cells A v hv
-  · apply (reachFrame_readHostRef r R cells A (.binding _)).bind
-    intro v hv
-    split
-    · exact reachFrame_pure r R cells A _ (safeVal_obj.2 (intrinsic _))
-    · exact reachFrame_pure r R cells A v hv
-  · exact reachFrame_readHostRef r R cells A (.binding _)
-
 theorem reachFrame_prim {r R cells A} (away : Away r R A) (call : Call W)
     (hf : CallFramed G r R cells A call) (objects : ∀ a : Addr, Runs G r a.region → A (.obj a))
     (root : A (.obj objectProto)) (arrayRoot : A (.obj arrayProto))
@@ -368,10 +356,10 @@ theorem reachFrame_prim {r R cells A} (away : Away r R A) (call : Call W)
     (safe : ∀ x ∈ args, SafeVal A x) : ReachFrame G r R cells A (SafeVal A) (prim call p args) := by
   cases p with
   | valueTypeof => exact reachFrame_unop away .typeof _ (safe_arg safe 0)
-  | isConcatSpreadable => exact reachFrame_concatSpreadable away call hf root arrayRoot _ (safe_arg safe 0)
-  | regExpGet getter => exact reachFrame_readRegExp away call hf root arrayRoot getter _ (safe_arg safe 0)
+  | isConcatSpreadable => exact reachFrame_concatSpreadable away call hf root arrayRoot intrinsic _ (safe_arg safe 0)
+  | regExpGet getter => exact reachFrame_readRegExp away call hf root arrayRoot intrinsic getter _ (safe_arg safe 0)
   | globalTypeof name => exact reachFrame_observeGlobalTypeof r R cells A name
-  | globalRef name => exact reachFrame_readGlobalRef intrinsic name
+  | globalRef name => exact reachFrame_readObservedRef intrinsic (.binding name)
   | importMeta key => exact reachFrame_readHostRef r R cells A (.importMeta key)
   | wellKnownSymbol
     sym =>
@@ -394,7 +382,7 @@ theorem reachFrame_prim {r R cells A} (away : Away r R A) (call : Call W)
   | opaqueConstructorRef name => exact reachFrame_unknown r R cells A _ _
   | opaqueAmbientMemberRef receiver member => exact reachFrame_unknown r R cells A _ _
   | instanceOf =>
-    exact reachFrame_instanceOf away call hf root arrayRoot _ _ (safe_arg safe 0) (safe_arg safe 1)
+    exact reachFrame_instanceOf away call hf root arrayRoot intrinsic _ _ (safe_arg safe 0) (safe_arg safe 1)
   | privateSlot op =>
     exact reachFrame_privateSlot away call hf op _ _ _ _ (safe_arg safe 0) (safe_arg safe 1)
       (safe_arg safe 2) (safe_arg safe 3)
@@ -446,7 +434,7 @@ theorem reachFrame_prim {r R cells A} (away : Away r R A) (call : Call W)
       (reachFrame_alloc _ (sparseArray_nodes arrayRoot holes args safe) objects).bind fun a ha =>
         reachFrame_pure r R cells A (Val.obj a) (safeVal_obj.2 ha)
   | stringSplit =>
-    exact reachFrame_stringSplit away call hf root arrayRoot objects _ _ _
+    exact reachFrame_stringSplit away call hf root arrayRoot intrinsic objects _ _ _
       (safe_arg safe 0) (safe_arg safe 1) (safe_arg safe 2)
   | unresolvedImport _ _ => exact reachFrame_unknown r R cells A _ _
   | dynamicImport target =>
@@ -468,7 +456,7 @@ theorem reachFrame_prim {r R cells A} (away : Away r R A) (call : Call W)
   | getPrototypeOf => exact reachFrame_prim_getPrototypeOf away call args safe
   | getOwnPropertyDescriptor => exact reachFrame_getOwnPropertyDescriptor away objects root _ _ (safe_arg safe 0)
   | setPrototypeOf => exact reachFrame_prim_setPrototypeOf away call args safe
-  | defineProperty => exact reachFrame_prim_defineProperty away call hf.getter root arrayRoot args safe
+  | defineProperty => exact reachFrame_prim_defineProperty away call hf.getter root arrayRoot intrinsic args safe
 
 theorem perform_prim {r R cells A} (away : Away r R A) (call : Call W)
     (construct : Val → List Val → M W Val) (code) (hf : CallFramed G r R cells A call)
@@ -507,7 +495,7 @@ theorem perform_reachFrame {r R cells A} (away : Away r R A)
   | keys i => exact perform_bindingOrKeys away call construct code _ rfl
   | writeVar i v
   | initVar i v => exact perform_bindingOrKeys away call construct code _ rfl
-  | get o k => exact perform_get away call construct code hf.getter root (intrinsic _) o k
+  | get o k => exact perform_get away call construct code hf.getter root (intrinsic _) intrinsic o k
   | numericArray o =>
     exact (reachFrame_fromW r R cells A o).bind fun v safe =>
       (reachFrame_readNumericArray away (intrinsic _) v safe).bind fun numbers _ =>

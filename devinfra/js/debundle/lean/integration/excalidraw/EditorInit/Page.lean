@@ -75,7 +75,7 @@ def pageRead (origin : String) (deployment : Deployment) (r : HostRef) : Option 
     | .property "root" "ownerDocument" => return .identity "document"
     | .binding n => return .identity (← pageBinding n)
     | .property owner key =>
-      if owner == "window" && ["window","self","globalThis","document","location","navigator","Object","queueMicrotask","Promise","AbortController","requestAnimationFrame"].contains key then
+      if owner == "window" && ["window","self","globalThis","document","location","navigator","Object","queueMicrotask","Promise","Error","DOMException","AbortController","requestAnimationFrame"].contains key then
         return .identity (← pageBinding key)
       if ["window","root","document"].contains owner && ["addEventListener","removeEventListener"].contains key then
         return .identity s!"EventTarget.prototype.{key}"
@@ -354,6 +354,7 @@ private def deploymentCall (deployment : Deployment) (fn : String) (self : Primi
 def page (origin : String) (deployment : Deployment) : World where
   σ := PageState
   init := {}
+  errorRealm := some .chromium
   hostRef := fun r s =>
     ((pageRead origin deployment r).map (·, s)).orElse fun _ => do
       if let .property owner key := r then

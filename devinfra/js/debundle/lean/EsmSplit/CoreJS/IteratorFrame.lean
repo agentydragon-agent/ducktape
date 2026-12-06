@@ -34,11 +34,12 @@ theorem reachFrame_readNumericArray {r R cells A} (away : Away r R A)
 
 theorem getIterator_reachFrame {r R cells A} (away : Away r R A) (call : Call W)
     (framed : CallFramed G r R cells A call) (objectRoot : A (.obj objectProto)) (arrayRoot : A (.obj arrayProto))
+    (intrinsic : ∀ i, A (.obj ⟨0, i⟩))
     (arrayIteratorRoot : A (.obj arrayIteratorProto)) (value : Val) (safe : SafeVal A value) :
     ReachFrame G r R cells A (IteratorCursor.Safe A) (getIterator call value) := by
   unfold getIterator
   refine
-    (reachFrame_getProp away call framed.getter objectRoot arrayRoot value (.wellKnownSymbol .iterator)
+    (reachFrame_getProp away call framed.getter objectRoot arrayRoot intrinsic value (.wellKnownSymbol .iterator)
           safe).bind
       fun method hm => ?_
   split
@@ -49,7 +50,7 @@ theorem getIterator_reachFrame {r R cells A} (away : Away r R A) (call : Call W)
   · refine (framed method value [] hm safe (by simp)).bind fun result hr => ?_
     refine (reachFrame_requireIteratorObject _ result hr).bind fun receiver hReceiver => ?_
     refine
-      (reachFrame_getProp away call framed.getter objectRoot arrayRoot (.obj receiver) (.str "next")
+      (reachFrame_getProp away call framed.getter objectRoot arrayRoot intrinsic (.obj receiver) (.str "next")
             (safeVal_obj.2 hReceiver)).bind
         fun next hNext => ?_
     exact
@@ -58,10 +59,10 @@ theorem getIterator_reachFrame {r R cells A} (away : Away r R A) (call : Call W)
 
 theorem iteratorStep_reachFrame {r R cells A} (away : Away r R A) (call : Call W)
     (framed : CallFramed G r R cells A call) (root : A (.obj objectProto))
-    (arrayRoot : A (.obj arrayProto)) (cursor : IteratorCursor)
+    (arrayRoot : A (.obj arrayProto)) (intrinsic : ∀ i, A (.obj ⟨0, i⟩)) (cursor : IteratorCursor)
     (readValue : Bool) (safe : cursor.Safe A) :
     ReachFrame G r R cells A (IteratorStepSafe A) (iteratorStep call cursor readValue) := by
-  let get := reachFrame_getProp away call framed.getter root arrayRoot
+  let get := reachFrame_getProp away call framed.getter root arrayRoot intrinsic
   have done : ReachFrame G r R cells A (IteratorStepSafe A) (pure none : M W _) :=
     reachFrame_pure r R cells A none trivial
   cases cursor with
@@ -108,6 +109,7 @@ theorem iteratorStep_reachFrame {r R cells A} (away : Away r R A) (call : Call W
 
 private theorem callIteratorReturn_reachFrame {r R cells A} (away : Away r R A) (call : Call W)
     (framed : CallFramed G r R cells A call) (objectRoot : A (.obj objectProto)) (arrayRoot : A (.obj arrayProto))
+    (intrinsic : ∀ i, A (.obj ⟨0, i⟩))
     (arrayIteratorRoot : A (.obj arrayIteratorProto)) (cursor : IteratorCursor)
     (safe : cursor.Safe A) :
     ReachFrame G r R cells A (fun result => ∀ v, result = some v → SafeVal A v)
@@ -136,7 +138,7 @@ private theorem callIteratorReturn_reachFrame {r R cells A} (away : Away r R A) 
     simp only [callIteratorReturn]
     have hReceiver : SafeVal A (.obj receiver) := safeVal_obj.2 safe.1
     refine
-      (reachFrame_getProp away call framed.getter objectRoot arrayRoot (.obj receiver) (.str "return")
+      (reachFrame_getProp away call framed.getter objectRoot arrayRoot intrinsic (.obj receiver) (.str "return")
             hReceiver).bind
         fun ret hr => ?_
     split
@@ -147,6 +149,7 @@ private theorem callIteratorReturn_reachFrame {r R cells A} (away : Away r R A) 
 
 theorem iteratorClose_reachFrame {α : Type} {r R cells A} {P : α → Prop} (away : Away r R A)
     (call : Call W) (framed : CallFramed G r R cells A call) (objectRoot : A (.obj objectProto)) (arrayRoot : A (.obj arrayProto))
+    (intrinsic : ∀ i, A (.obj ⟨0, i⟩))
     (arrayIteratorRoot : A (.obj arrayIteratorProto)) (cursor : IteratorCursor)
     (safe : cursor.Safe A) (completion : Except Val α)
     (hcomp :
@@ -156,7 +159,7 @@ theorem iteratorClose_reachFrame {α : Type} {r R cells A} {P : α → Prop} (aw
     ReachFrame G r R cells A P (iteratorClose call cursor completion) := by
   unfold iteratorClose
   refine
-    (callIteratorReturn_reachFrame away call framed objectRoot arrayRoot arrayIteratorRoot cursor
+    (callIteratorReturn_reachFrame away call framed objectRoot arrayRoot intrinsic arrayIteratorRoot cursor
           safe).attempt.bind
       fun result h => ?_
   cases completion with
@@ -176,7 +179,7 @@ theorem iteratorClose_reachFrame {α : Type} {r R cells A} {P : α → Prop} (aw
 
 theorem collectIterator_reachFrame {r R cells A} (away : Away r R A) (call : Call W)
     (framed : CallFramed G r R cells A call) (root : A (.obj objectProto))
-    (arrayRoot : A (.obj arrayProto)) (fuel : Nat)
+    (arrayRoot : A (.obj arrayProto)) (intrinsic : ∀ i, A (.obj ⟨0, i⟩)) (fuel : Nat)
     (cursor : IteratorCursor) (safe : cursor.Safe A) :
     ReachFrame G r R cells A (fun vs => ∀ v ∈ vs, SafeVal A v)
       (collectIterator call fuel cursor) := by
@@ -184,7 +187,7 @@ theorem collectIterator_reachFrame {r R cells A} (away : Away r R A) (call : Cal
   | zero => exact reachFrame_fuel
   | succ n ih =>
     simp only [collectIterator]
-    refine (iteratorStep_reachFrame away call framed root arrayRoot cursor true safe).bind fun step hs => ?_
+    refine (iteratorStep_reachFrame away call framed root arrayRoot intrinsic cursor true safe).bind fun step hs => ?_
     cases step with
     | none => exact reachFrame_pure r R cells A [] (by simp)
     | some next =>
@@ -199,10 +202,11 @@ theorem collectIterator_reachFrame {r R cells A} (away : Away r R A) (call : Cal
 
 theorem iteratorValues_reachFrame {r R cells A} (away : Away r R A) (call : Call W)
     (framed : CallFramed G r R cells A call) (objectRoot : A (.obj objectProto)) (arrayRoot : A (.obj arrayProto))
+    (intrinsic : ∀ i, A (.obj ⟨0, i⟩))
     (arrayIteratorRoot : A (.obj arrayIteratorProto)) (fuel : Nat) (source : Val)
     (safe : SafeVal A source) :
     ReachFrame G r R cells A (fun vs => ∀ v ∈ vs, SafeVal A v) (iteratorValues fuel call source) :=
-  (getIterator_reachFrame away call framed objectRoot arrayRoot arrayIteratorRoot source safe).bind
-    (collectIterator_reachFrame away call framed objectRoot arrayRoot fuel)
+  (getIterator_reachFrame away call framed objectRoot arrayRoot intrinsic arrayIteratorRoot source safe).bind
+    (collectIterator_reachFrame away call framed objectRoot arrayRoot intrinsic fuel)
 
 end CoreJS
