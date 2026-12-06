@@ -369,11 +369,11 @@ structure World where
   globalTypeof : String → σ → Option (HostResult × σ) := fun _ _ => none
   /-- Read a host-owned identity and the resulting state. -/
   hostRef : HostRef → σ → Option (HostValue × σ) := fun _ _ => none
-  /-- Assign a primitive to a string property of a host-owned identity. -/
-  hostSet : String → String → Primitive → σ → Option (HostResult × σ) := fun _ _ _ _ => none
   /-- Classify a host object handle without running JavaScript or changing state.
   Return `none` when the handle's value is unknown or is not a host-owned object. -/
   hostObject : String → Option HostObjectIdentity := fun _ => none
+  /-- Assign a primitive to a string property of a host-owned identity. -/
+  hostSet : String → String → Primitive → σ → Option (HostResult × σ) := fun _ _ _ _ => none
   /-- **Stage two**: opaque code, a conversation. Told what to run, or how its last request ended, the world makes its
   next request. It sees the program's objects only through what it was handed, and its own state. -/
   talk : Told → σ → Request × σ
@@ -847,7 +847,8 @@ def regexpPrototype : Obj :=
     props :=
       hostMembers "RegExp.prototype" ["constructor", "exec"] ++ getters ++
         hostMembers "RegExp.prototype" ["compile", "toString", "test"] ++
-        [(.wellKnownSymbol .replace, .data (.host "RegExp.prototype[Symbol.replace]") true false true)] }
+        [(.wellKnownSymbol .replace,
+            .data (.host "RegExp.prototype[Symbol.replace]") true false true)] }
 
 def regexpGetterObject (name : String) (getter : RegExpGetter) : Obj :=
   let label := "get " ++ name
@@ -1102,9 +1103,8 @@ def constructArray (args : List Val) : M W Val :=
     else
       throwErr .range "invalid array length"
 
-/-- The supported pattern fragments use ordinary RegExp instance slots. Their
-source strings contain no delimiters or line terminators that
-`EscapeRegExpPattern` would need to escape. -/
+/-- Validate the source and flags before allocating the instance. This supports the
+flagless anchored classes used by the model and source-safe BMP classes with `g`. -/
 def regexpConstructorData (args : List Val) : Except String RegExpData := do
   let (input, flags) ← match args with
     | [.str input] => pure (input, "")
@@ -1211,14 +1211,6 @@ def symbolKeyFor : Val → M W Val
   | .undef | .null | .bool _ | .num _ | .str _ | .obj _ | .error .. =>
     throwErr .type "Symbol.keyFor needs a symbol"
 
-/-- IsArray reads the modeled array brand. An opaque object may be a Proxy
-whose target and revocation state belong to the host. -/
-def arrayIsArray : Val → M W Val
-  | .obj a => do
-    return .bool (← getObj a).array
-  | .host name => unknown s!"cannot determine the array brand of host value {name}"
-  | _ => pure (.bool false)
-
 /-- SameValueZero on primitives whose values are represented directly. -/
 def Primitive.sameValueZero : Primitive → Primitive → Bool
   | .undef, .undef | .null, .null => true
@@ -1226,6 +1218,10 @@ def Primitive.sameValueZero : Primitive → Primitive → Bool
   | .num a, .num b => a == b || (a.isNaN && b.isNaN)
   | .str a, .str b => a == b
   | _, _ => false
+
+def isNullish : Val → Bool
+  | .undef | .null => true
+  | _ => false
 
 def canonicalCollectionKey : Primitive → Primitive
   | .num n => .num (if n == 0 then 0 else n)
@@ -1334,11 +1330,21 @@ def regexpWordReplaceEligible (state : State W) (name : String) (this : Val)
       | _, _ => false
   | _, _ => false
 
-/-- Collection writes and the remaining host dispatch. -/
+/-- IsArray reads the modeled array brand. An opaque object may be a Proxy
+whose target and revocation state belong to the host. -/
+def arrayIsArray : Val → M W Val
+  | .obj a => do
+    return .bool (← getObj a).array
+  | .host name => unknown s!"cannot determine the array brand of host value {name}"
+  | _ => pure (.bool false)
+
+/-- Dispatch collection methods, RegExp replacement, and calls to a primitive world step. -/
 def hostCallRemaining (name : String) (this : Val) (args : List Val) : M W Val :=
   if name == "Set.prototype.add" then setAdd this (args.headD .undef)
+  else if name == "Set.prototype.has" then setHas this (args.headD .undef)
+  else if name == "get Set.prototype.size" then setSize this
+  else if name == "Map.prototype.get" then mapGet this (args.headD .undef)
   else if name == "Map.prototype.set" then mapSet this (args.headD .undef) (args[1]?.getD .undef)
-  else if name == "intrinsic.RegExp" then constructRegExp args
   else if regexpWordReplaceCall name this args then
     match args with
     | search :: replacement :: _ => regexpWordReplace this search replacement
@@ -1359,9 +1365,7 @@ def hostCall (name : String) (this : Val) (args : List Val) : M W Val :=
   else if name == "intrinsic.Symbol.keyFor" then symbolKeyFor (args.headD .undef)
   else if name == "intrinsic.Array" then constructArray args
   else if name == "intrinsic.Array.isArray" then arrayIsArray (args.headD .undef)
-  else if name == "Set.prototype.has" then setHas this (args.headD .undef)
-  else if name == "get Set.prototype.size" then setSize this
-  else if name == "Map.prototype.get" then mapGet this (args.headD .undef)
+  else if name == "intrinsic.RegExp" then constructRegExp args
   else hostCallRemaining name this args
 
 /-- Does `hostCall` answer this call itself? A call of any other host value is a conversation with the world
@@ -1424,12 +1428,8 @@ def sameValue : Val → Val → Except Abort Bool
     pure (if a.isNaN then b.isNaN else a == b && Num.isNegZero a == Num.isNegZero b)
   | a, b => strictEq a b
 
-def isNullish : Val → Bool
-  | .undef | .null => true
-  | _ => false
-
-/-- `==`. A classified host object compares equal to null and undefined exactly
-when it has HTML's [[IsHTMLDDA]] slot. This comparison performs no coercion. -/
+/-- `==`. A host object is loosely equal to null and undefined only if
+it has the HTMLDDA internal slot (ECMA-262 Annex B). -/
 def looseEq (a b : Val) (hostObject : String → Option HostObjectIdentity) : Except Abort Bool :=
   match a, b with
   | .host name, .null | .host name, .undef | .null, .host name | .undef, .host name =>
@@ -2608,10 +2608,10 @@ def concatSpreadable (call : Call W) : Val → M W Val
 def prim (call : Call W) (p : Prim) (args : List Val) : M W Val := do
   let arg (i : Nat) : Val := args.getD i .undef
   match p with
-  | .valueTypeof => lift (unop (← getState) .typeof (arg 0))
   | .isConcatSpreadable => concatSpreadable call (arg 0)
   | .regExpGet getter =>
     readRegExp call getter (arg 0)
+  | .valueTypeof => lift (unop (← getState) .typeof (arg 0))
   | .globalTypeof name =>
     observeGlobalTypeof name
   | .globalRef name =>
@@ -2645,6 +2645,7 @@ def prim (call : Call W) (p : Prim) (args : List Val) : M W Val := do
     privateSlot call op (arg 0) (arg 1) (arg 2) (arg 3)
   | .callWithReceiver =>
     call (arg 0) (arg 1) (args.drop 2)
+  | .stringSplit => stringSplit call (arg 0) (arg 1) (arg 2)
   | .checkArrayFrom =>
     let .host "intrinsic.Array" ←
       readHostRef (.binding "Array") | unknown "Array.from requires the intrinsic Array constructor"
@@ -2671,7 +2672,6 @@ def prim (call : Call W) (p : Prim) (args : List Val) : M W Val := do
   | .replayArraySort property keys order => replayArraySort property keys order (arg 0) (arg 1)
   | .sparseArray holes =>
     .obj <$> alloc (sparseArrayObject holes args)
-  | .stringSplit => stringSplit call (arg 0) (arg 1) (arg 2)
   | .dynamicImport target => do
     -- EvaluateImportCall creates the Promise capability before HostLoadImportedModule.
     let promise ← alloc { proto := some promiseProto, props := [], promise := some .pending }
