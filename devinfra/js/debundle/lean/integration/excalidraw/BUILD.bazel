@@ -32,6 +32,18 @@ lean_library(
     deps = ["//devinfra/js/debundle/lean:corejs_value"],
 )
 
+lean_library(
+    name = "editor_init_listeners",
+    srcs = ["EditorInit/Listeners.lean"],
+    deps = ["//devinfra/js/debundle/lean:corejs_value"],
+)
+
+executable_test(
+    name = "editor_init_listeners_test",
+    src = "EditorInit/ListenersTest.lean",
+    deps = [":editor_init_listeners"],
+)
+
 js_test(
     name = "operations_browser_entry_test",
     size = "medium",
@@ -588,12 +600,6 @@ js_test(
 lean_library(
     name = "editor_init_deployment",
     srcs = ["EditorInit/Deployment.lean"],
-)
-
-lean_library(
-    name = "editor_init_listeners",
-    srcs = ["EditorInit/Listeners.lean"],
-    deps = ["//devinfra/js/debundle/lean:corejs_value"],
 )
 
 lean_library(
