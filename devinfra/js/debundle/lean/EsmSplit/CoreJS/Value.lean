@@ -1215,6 +1215,17 @@ def mapSet (receiver key value : Val) : M W Val := do
     pure receiver
   | _, _ => unknown "Map.set requires represented primitive keys and values"
 
+/-- Map writes and the remaining host dispatch, after the read-only collection methods. -/
+def hostCallRemaining (name : String) (this : Val) (args : List Val) : M W Val :=
+  if name == "Map.prototype.set" then mapSet this (args.headD .undef) (args[1]?.getD .undef)
+  else if name == "intrinsic.RegExp" then constructRegExp args
+  else
+    match worldArgs name this args with
+    | none => unknown s!"host function {name} is called"
+    | some (this, args) => fun s =>
+      let (result, state) := W.step name this args s.world.state
+      fromWorld { s with world := { s.world with state } } result
+
 /-- A call of the host function `name`: CoreJS handles the modeled intrinsics and dispatches other supported
 functions to the world's step. -/
 def hostCall (name : String) (this : Val) (args : List Val) : M W Val :=
@@ -1227,14 +1238,7 @@ def hostCall (name : String) (this : Val) (args : List Val) : M W Val :=
   else if name == "Set.prototype.has" then setHas this (args.headD .undef)
   else if name == "get Set.prototype.size" then setSize this
   else if name == "Map.prototype.get" then mapGet this (args.headD .undef)
-  else if name == "Map.prototype.set" then mapSet this (args.headD .undef) (args[1]?.getD .undef)
-  else if name == "intrinsic.RegExp" then constructRegExp args
-  else
-    match worldArgs name this args with
-    | none => unknown s!"host function {name} is called"
-    | some (this, args) => fun s =>
-      let (result, state) := W.step name this args s.world.state
-      fromWorld { s with world := { s.world with state } } result
+  else hostCallRemaining name this args
 
 /-- Does `hostCall` answer this call itself? A call of any other host value is a conversation with the world
 (`Told.host`). -/
