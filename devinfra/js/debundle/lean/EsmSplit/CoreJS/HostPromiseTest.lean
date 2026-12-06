@@ -18,6 +18,7 @@ private def hostObjects : World :=
       | _, _ => none
     hostObject := fun
       | "window" | "self" => some { identity := "window" }
+      | "document" => some { identity := "document" }
       | "document.all" => some { identity := "document.all", htmlDda := true }
       | "Object" | "window.Object" => some { identity := "Object" }
       | _ => none }
@@ -36,6 +37,10 @@ private def checkHostObjects : IO Unit := do
     ("property reads can name the same constructor", .binary .strictEq (.host "Object") (.host "window.Object")),
     ("different host objects compare unequal", .binary .strictNe window all),
     ("host objects differ from primitives", .binary .strictNe window (.str "window")),
+    ("document != null", .binary .ne (.host "document") .null),
+    ("undefined != document", .binary .ne .undef (.host "document")),
+    ("document.all == undefined", .binary .eq all .undef),
+    ("null == document.all", .binary .eq .null all),
     ("HTMLDDA is not strictly undefined", .binary .strictNe .undef all),
     ("a host-owned object differs from a modeled object", .binary .strictNe (.obj []) window)]
   for (name, expr) in checks do
@@ -44,7 +49,8 @@ private def checkHostObjects : IO Unit := do
     | .unknown reason _ => throw (IO.userError s!"{name}: {reason}")
     | _ => throw (IO.userError name)
   let unknown := Expr.host "unclassified"
-  for expr in [Expr.unary .not unknown, .binary .strictEq unknown unknown] do
+  for expr in [Expr.unary .not unknown, .binary .strictEq unknown unknown,
+      .binary .eq unknown .null, .binary .ne .undef unknown] do
     match runProgram hostObjects [] 1000 (.single [.expr expr]) with
     | .unknown "host value unclassified is inspected" _ => pure ()
     | _ => throw (IO.userError "an unclassified identity was inspected")

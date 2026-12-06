@@ -1273,9 +1273,14 @@ def isNullish : Val → Bool
   | .undef | .null => true
   | _ => false
 
-/-- `==`. -/
-def looseEq (a b : Val) : Except Abort Bool :=
+/-- `==`. A classified host object compares equal to null and undefined exactly
+when it has HTML's [[IsHTMLDDA]] slot. This comparison performs no coercion. -/
+def looseEq (a b : Val) (hostObject : String → Option HostObjectIdentity) : Except Abort Bool :=
   match a, b with
+  | .host name, .null | .host name, .undef | .null, .host name | .undef, .host name =>
+    match hostObject name with
+    | some object => pure object.htmlDda
+    | none => inspectsHost name
   | .host name, _ | _, .host name => inspectsHost name
   | .obj x, .obj y => pure (x == y)
   | .error .., .error .. => .error (.unknown "two engine errors are compared")
@@ -1350,8 +1355,8 @@ def binop (op : BinOp) (a b : Val) (hostObject : String → Option HostObjectIde
   | .ushr => do
     let x ← toNumber a
     pure (.num (Float.ofNat (Num.toUint32 x >>> (Num.toUint32 (← toNumber b) % 32))))
-  | .eq => .bool <$> looseEq a b
-  | .ne => (fun r => .bool !r) <$> looseEq a b
+  | .eq => .bool <$> looseEq a b hostObject
+  | .ne => (fun r => .bool !r) <$> looseEq a b hostObject
   | .strictEq => .bool <$> strictEq a b hostObject
   | .strictNe => (fun r => .bool !r) <$> strictEq a b hostObject
   | .lt => .bool <$> relational (fun x y => decide (x < y)) (· == .lt) a b
