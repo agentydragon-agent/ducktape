@@ -278,9 +278,11 @@ const flat = run(
     window.addEventListener("keyboard rows", () => {});
   }
   const leaf = ["leaf"];
-  const nested = [, leaf, ,];
+  const nested = new Array(3);
+  nested[1] = leaf;
   nested[Symbol.isConcatSpreadable] = false;
-  const source = [nested, , "after"];
+  const source = [nested, 0, "after"];
+  delete source[1];
   Object.defineProperty(nested, "0", {get() { source[1] = "added"; nested.push("past length"); return "getter"; }});
   const result = source.flat();
   if (result.length === 4 && result[0] === "getter" && result[1] === leaf &&
