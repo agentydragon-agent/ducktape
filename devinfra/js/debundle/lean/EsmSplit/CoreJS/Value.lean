@@ -283,6 +283,7 @@ inductive Told where
   | threw (v : WVal)
   | keys (ks : List String)
   | numbers (values : List Float)
+  | setEntry (value : Option Primitive)
 
 /-- What the world asks of the model while it runs opaque code. `readVar`, `writeVar` and `initVar` name a binding by
 its position in the names of the code (`opaqueNames`); every other request names objects by handle. -/
@@ -303,6 +304,9 @@ inductive Request where
   | keys (o : WVal)
   /-- Read a dense array of own numeric data through its intrinsic array iterator. -/
   | numericArray (o : WVal)
+  /-- Read a live Set entry. Absence ends iteration, including when the previous
+  entry was the value `undefined`. -/
+  | setEntry (receiver : WVal) (index : Nat)
   | call (f this : WVal) (args : List WVal)
   | construct (f : WVal) (args : List WVal)
   /-- A new object whose prototype is `proto`, or `Object.prototype`. -/
@@ -1164,12 +1168,26 @@ def Primitive.sameValueZero : Primitive → Primitive → Bool
   | .str a, .str b => a == b
   | _, _ => false
 
+def canonicalCollectionKey : Primitive → Primitive
+  | .num n => .num (if n == 0 then 0 else n)
+  | key => key
+
 def readPrimitiveSet : Val → M W (List Primitive)
   | .obj address => do
     let some entries := (← getObj address).setData | throwErr .type "incompatible Set receiver"
     pure entries
   | .host name => unknown s!"cannot determine the Set brand of host value {name}"
   | _ => throwErr .type "incompatible Set receiver"
+
+def setAdd (receiver value : Val) : M W Val := do
+  let entries ← readPrimitiveSet receiver
+  let some key := value.primitive? | unknown "Set.add requires a represented primitive key"
+  let .obj address := receiver | unknown "model: Set data lacks an object receiver"
+  if entries.any (·.sameValueZero key) then
+    pure receiver
+  else
+    writeObj address fun o => {o with setData := some (entries ++ [canonicalCollectionKey key])}
+    pure receiver
 
 def setHas (receiver value : Val) : M W Val := do
   let entries ← readPrimitiveSet receiver
@@ -1193,10 +1211,6 @@ def mapGet (receiver key : Val) : M W Val := do
   return match entries.find? (fun entry => key.sameValueZero entry.1) with
     | some (_, value) => value.val
     | none => .undef
-
-def canonicalCollectionKey : Primitive → Primitive
-  | .num n => .num (if n == 0 then 0 else n)
-  | key => key
 
 /-- Map insertion replaces the value of an existing SameValueZero key in place. -/
 def insertMapEntry (key value : Primitive) : List (Primitive × Primitive) → List (Primitive × Primitive)
@@ -1223,6 +1237,7 @@ def hostCall (name : String) (this : Val) (args : List Val) : M W Val :=
   else if name == "intrinsic.Symbol.keyFor" then symbolKeyFor (args.headD .undef)
   else if name == "intrinsic.Array" then constructArray args
   else if name == "intrinsic.Array.isArray" then arrayIsArray (args.headD .undef)
+  else if name == "Set.prototype.add" then setAdd this (args.headD .undef)
   else if name == "Set.prototype.has" then setHas this (args.headD .undef)
   else if name == "get Set.prototype.size" then setSize this
   else if name == "Map.prototype.get" then mapGet this (args.headD .undef)
@@ -1242,7 +1257,8 @@ def hostAnswers (name : String) (this : Val) (args : List Val) : Bool :=
     name == "intrinsic.Symbol.for" || name == "intrinsic.Symbol.keyFor" ||
     name == "intrinsic.Array" ||
     (name == "intrinsic.Array.isArray" && !(args.headD .undef matches .host _)) ||
-    (["Set.prototype.has", "get Set.prototype.size", "Map.prototype.get", "Map.prototype.set"].contains name &&
+    (["Set.prototype.add", "Set.prototype.has", "get Set.prototype.size",
+      "Map.prototype.get", "Map.prototype.set"].contains name &&
       !(this matches .host _)) ||
     name == "intrinsic.RegExp" ||
     (worldArgs name this args).isSome

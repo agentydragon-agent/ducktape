@@ -601,6 +601,59 @@ const { modeled: populatedWeakMap } = runModel("weak-map-object-entries", `new W
 assert.equal(populatedWeakMap.end, "unknown", JSON.stringify(populatedWeakMap));
 assert.match(populatedWeakMap.reason, /requires an empty Array iterable/);
 
+const liveSet = run(
+  "set-for-each-live",
+  `const values = new Set(["first", -0, 0/0]);
+  const receiver = {};
+  const returned = values.add("second").add("first").add(0).add(0/0) === values;
+  let observed = "";
+  const result = values.forEach(function(value, sameValue, set) {
+    if (this !== receiver || set !== values || !Object.is(value, sameValue)) throw "callback arguments";
+    if (value === "first") {
+      set.add("during first");
+      set.add(undefined);
+    }
+    if (value === "second") set.add("during second").add("during first");
+    observed += ":" + value;
+    if (value === 0) observed += Object.is(value, -0) ? "negative" : "positive";
+  }, receiver);
+  if (returned && result === undefined && values.size === 7)
+    window.addEventListener(observed, () => {});`
+);
+assertNormalObservations(liveSet, [":first:0positive:NaN:second:during first:undefined:during second"]);
+
+const stoppedSet = run(
+  "set-for-each-throw",
+  `const values = new Set(["first", "second"]);
+  let visited = "";
+  try {
+    values.forEach(value => {
+      visited += value;
+      throw "callback";
+    });
+  } catch (reason) {
+    window.addEventListener(visited + ":" + reason, () => {});
+  }
+  try { new Set().forEach(); }
+  catch { window.addEventListener("empty set validates callback", () => {}); }
+  try { ({visit: values.forEach}).visit(() => {}); }
+  catch { window.addEventListener("forEach validates receiver", () => {}); }`
+);
+assertNormalObservations(stoppedSet, ["first:callback", "empty set validates callback", "forEach validates receiver"]);
+
+for (const [name, source, reason] of [
+  ["object-value", "new Set().add({});", /Set.add requires a represented primitive key/],
+  [
+    "delete-during-callback",
+    `const values = new Set(["x"]); values.forEach(value => values.delete(value));`,
+    /host function Set\.prototype\.delete/,
+  ],
+]) {
+  const { modeled } = runModel(`set-${name}`, source);
+  assert.equal(modeled.end, "unknown");
+  assert.match(modeled.reason, reason);
+}
+
 const maps = run(
   "primitive-maps",
   `

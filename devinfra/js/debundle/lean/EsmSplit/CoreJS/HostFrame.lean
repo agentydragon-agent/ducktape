@@ -136,7 +136,7 @@ private theorem reachFrame_arrayIsArray {r R cells A} (away : Away r R A) (argum
   case host => exact reachFrame_unknown r R cells A _ _
   all_goals exact reachFrame_pure r R cells A _ (by simp [SafeVal, Val.nodes])
 
-private theorem reachFrame_readPrimitiveSet {r R cells A} (away : Away r R A)
+theorem reachFrame_readPrimitiveSet {r R cells A} (away : Away r R A)
     (receiver : Val) (safe : SafeVal A receiver) :
     ReachFrame G r R cells A (fun _ => True) (readPrimitiveSet receiver : M W (List Primitive)) := by
   cases receiver <;> simp only [readPrimitiveSet]
@@ -178,6 +178,21 @@ private theorem reachFrame_readPrimitiveMap {r R cells A} (away : Away r R A)
       | exact reachFrame_typeError _
   all_goals exact reachFrame_typeError _
 
+private theorem reachFrame_setAdd {r R cells A} (away : Away r R A) (receiver value : Val)
+    (safe : SafeVal A receiver) :
+    ReachFrame G r R cells A (SafeVal A) (setAdd receiver value : M W Val) := by
+  unfold setAdd
+  apply (reachFrame_readPrimitiveSet away receiver safe).bind
+  intro entries _
+  split
+  · cases receiver <;> simp only <;> try exact reachFrame_unknown r R cells A _ _
+    case obj address =>
+      split
+      · exact reachFrame_pure r R cells A _ safe
+      · exact (reachFrame_writeObj away address (safeVal_obj.1 safe) _
+          (fun _ _ edge => Or.inl edge)).bind fun _ _ => reachFrame_pure r R cells A _ safe
+  · exact reachFrame_unknown r R cells A _ _
+
 theorem reachFrame_hostCall (r R cells A) (name : String) (this : Val) (args : List Val)
     (away : Away r R A) (outside : ∀ a : Addr, Runs G r a.region → A (.obj a))
     (arrayRoot : A (.obj arrayProto)) (regexpRoot : A (.obj regexpProto)) (safeThis : SafeVal A this)
@@ -205,6 +220,8 @@ theorem reachFrame_hostCall (r R cells A) (name : String) (this : Val) (args : L
     cases args with
     | nil => simp [SafeVal, Val.nodes]
     | cons a rest => exact safe a (by simp)
+  split
+  · exact reachFrame_setAdd away this _ safeThis
   split
   · apply (reachFrame_readPrimitiveSet away this safeThis).bind
     intro entries _

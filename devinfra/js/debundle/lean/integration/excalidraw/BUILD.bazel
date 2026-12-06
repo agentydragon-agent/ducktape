@@ -619,6 +619,7 @@ lean_library(
         "//devinfra/js/debundle/lean:corejs_array_methods",
         "//devinfra/js/debundle/lean:corejs_host_errors",
         "//devinfra/js/debundle/lean:corejs_host_promise",
+        "//devinfra/js/debundle/lean:corejs_set_methods",
         "//devinfra/js/debundle/lean:corejs_typed_arrays",
     ],
 )
