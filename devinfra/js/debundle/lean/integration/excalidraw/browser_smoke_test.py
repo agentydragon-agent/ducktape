@@ -354,6 +354,8 @@ async def smoke(
                 const observedRandomDescriptor = {...randomDescriptor, value: observedRandom};
                 const observedNowDescriptor = {...nowDescriptor, value: observedNow};
                 const observedSortDescriptor = {...sortDescriptor, value: observedSort};
+                const listenerDescriptors = ['addEventListener', 'removeEventListener'].map(method =>
+                    [method, Object.getOwnPropertyDescriptor(EventTarget.prototype, method)]);
                 globalThis.__finishDebundleStartup = () => {
                     recording = false;
                     globalThis.__debundleStartupScheduler = scheduler.slice();
@@ -369,6 +371,11 @@ async def smoke(
                         Object.getOwnPropertyDescriptor(Array.prototype, 'sort'), observedSortDescriptor
                     );
                     for (const undo of restore) undo();
+                    for (const [method, original] of listenerDescriptors) {
+                        if (!sameDescriptor(Object.getOwnPropertyDescriptor(EventTarget.prototype, method), original)) {
+                            throw new Error(`EventTarget.prototype.${method} descriptor was not restored`);
+                        }
+                    }
                     Object.defineProperty(Math, 'random', randomDescriptor);
                     Object.defineProperty(Date, 'now', nowDescriptor);
                     if (!sameDescriptor(Object.getOwnPropertyDescriptor(Math, 'random'), randomDescriptor)) {
