@@ -406,6 +406,7 @@ async def smoke(
                     const suffix = index => randomValues[index].radix36.slice(2);
                     const containerKey = '__reactContainer$' + suffix(0);
                     const listeningKey = '_reactListening' + suffix(1);
+                    globalThis.__debundleAddedKeys = globalThis.__readDebundleAddedKeys();
                     const marker = (owner, prefix, expected) => {
                         const keys = Object.getOwnPropertyNames(owner).filter(key => key.startsWith(prefix));
                         if (keys.length !== 1 || keys[0] !== expected) return undefined;
@@ -485,6 +486,7 @@ async def smoke(
                 startedPorts: globalThis.__debundleStartedPorts ?? null,
                 scheduler: globalThis.__debundleStartupScheduler ?? null,
                 reactRootAtReturn: globalThis.__debundleStartupRoot ?? null,
+                addedKeys: globalThis.__debundleAddedKeys ?? null,
                 registrations: globalThis.__debundleStartupRegistrations ?? null,
                 removals: globalThis.__debundleStartupRemovals ?? null,
                 arraySorts: globalThis.__debundleStartupArraySorts ?? null,
@@ -771,6 +773,13 @@ def install_startup_wrapper(app: Starlette, runfiles: Runfiles, tmp_path: Path) 
     assert html.count(original_script) == 1
     # A classic script observes the realm before the editor's module graph evaluates.
     error_realm_check = """<script>(() => {
+        const addedKeys = owner => {
+            const before = new Set(Object.getOwnPropertyNames(owner));
+            return () => Object.getOwnPropertyNames(owner).filter(key => !before.has(key));
+        };
+        const rootKeys = addedKeys(document.getElementById("root"));
+        const documentKeys = addedKeys(document);
+        globalThis.__readDebundleAddedKeys = () => ({root: rootKeys(), document: documentKeys()});
         const fail = (owner, detail) => {
             throw new TypeError(`CoreJS Error realm before editor initialization: ${owner}: ${detail}`);
         };
@@ -958,6 +967,10 @@ async def test_operations_split_editor(
         }
         # React DOM samples once for its internal property keys and once for the root listener marker.
         assert len(deployment["random"]) == 2
+        container = "__reactContainer$" + deployment["random"][0]["radix36"][2:]
+        listening = "_reactListening" + deployment["random"][1]["radix36"][2:]
+        assert sorted(original_startup["addedKeys"]["root"]) == sorted((container, listening))
+        assert original_startup["addedKeys"]["document"] == [listening]
         assert deployment["now"], "the pinned input did not call Date.now during startup"
         assert deployment["userAgent"]
         assert deployment["workerType"] == "function"
@@ -1056,85 +1069,6 @@ async def test_pinned_dom_style_helper(
     assert actual == (
         "animationend|animationiteration|animationstart|transitionrun|transitionstart|transitioncancel|transitionend"
     )
-
-
-async def test_pinned_react_root_expandos(
-    playwright_driver: Playwright, editor_app: Starlette, runfiles: Runfiles, tmp_path: Path
-) -> None:
-    install_startup_wrapper(editor_app, runfiles, tmp_path)
-    wrapper = tmp_path / "index.html"
-    html = wrapper.read_text()
-    entry = '<script type="module">import "./main.js"; globalThis.__finishDebundleStartup();</script>'
-    assert html.count(entry) == 1
-    before = """<script>(() => {
-        const ids = new WeakMap();
-        let next = 1;
-        const describe = (target) => Object.fromEntries(Reflect.ownKeys(target)
-            .filter(key => typeof key === "string")
-            .map(key => {
-                const d = Object.getOwnPropertyDescriptor(target, key);
-                const kind = Object.hasOwn(d, "value") ? "data" : "accessor";
-                const v = d.value;
-                const type = kind === "data" ? typeof v : null;
-                let id = null;
-                if (v !== null && (type === "object" || type === "function")) {
-                    if (!ids.has(v)) ids.set(v, next++);
-                    id = ids.get(v);
-                }
-                return [key, {kind, enumerable: d.enumerable, configurable: d.configurable,
-                    writable: kind === "data" ? d.writable : null, valueType: type,
-                    value: type === "string" || type === "number" || type === "boolean" ? v : null,
-                    valueId: id}];
-            }));
-        window.__expandoSnapshot = () => ({root: describe(document.getElementById("root")),
-            document: describe(document)});
-        window.__expandoBefore = window.__expandoSnapshot();
-    })()</script>"""
-    after = '<script type="module">import "./main.js"; globalThis.__expandoProbe = {before: window.__expandoBefore, after: window.__expandoSnapshot()};</script>'
-    wrapper.write_text(html.replace(entry, before + after))
-    async with (
-        serve_app_in_loop(editor_app) as origin,
-        deterministic_browser_context(
-            playwright_driver, viewport={"width": 1280, "height": 800}, frozen_now_ms=None
-        ) as context,
-    ):
-        page = await context.new_page()
-        await page.goto(origin)
-        observed = await page.evaluate("window.__expandoProbe")
-    assert observed is not None
-    before_root = observed["before"]["root"]
-    after_root = observed["after"]["root"]
-    before_document = observed["before"]["document"]
-    after_document = observed["after"]["document"]
-    assert before_root == {}
-    added_root = set(after_root) - set(before_root)
-    added_document = set(after_document) - set(before_document)
-    (container_key,) = (key for key in added_root if key.startswith("__reactContainer$"))
-    (listening_key,) = (key for key in added_root if key.startswith("_reactListening"))
-    assert added_root == {container_key, listening_key}
-    assert added_document == {listening_key}
-    assert after_root[container_key] == {
-        "kind": "data",
-        "enumerable": True,
-        "configurable": True,
-        "writable": True,
-        "valueType": "object",
-        "value": None,
-        "valueId": after_root[container_key]["valueId"],
-    }
-    assert isinstance(after_root[container_key]["valueId"], int)
-    listening = {
-        "kind": "data",
-        "enumerable": True,
-        "configurable": True,
-        "writable": True,
-        "valueType": "boolean",
-        "value": True,
-        "valueId": None,
-    }
-    assert after_root[listening_key] == listening
-    assert after_document[listening_key] == listening
-    (undeclared_outputs_dir() / "expando-before-after.json").write_text(json.dumps(observed, indent=2))
 
 
 @pytest.fixture

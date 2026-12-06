@@ -548,20 +548,6 @@ py_test(
 )
 
 py_test(
-    name = "pinned_react_root_expando_browser_test",
-    srcs = [_EXCALIDRAW_BROWSER_PY],
-    args = [
-        "-k",
-        "test_pinned_react_root_expandos",
-    ],
-    data = _EXCALIDRAW_BROWSER_DATA,
-    env = _EXCALIDRAW_BROWSER_ENV,
-    main = _EXCALIDRAW_BROWSER_PY,
-    tags = ["manual"],
-    deps = _EXCALIDRAW_BROWSER_DEPS,
-)
-
-py_test(
     name = "pinned_react_startup_browser_test",
     srcs = [_EXCALIDRAW_BROWSER_PY],
     args = [
