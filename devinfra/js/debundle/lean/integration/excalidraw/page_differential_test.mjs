@@ -145,6 +145,17 @@ function assertNormalObservations({ modeled, native }, types) {
   assert.deepEqual(modeled.registrations, native);
 }
 
+const errors = run(
+  "error-function",
+  `const a = Error("same"), b = Error("same");
+  if (typeof a === "object" && a !== b && a.message === b.message) {
+    try { throw a; } catch (caught) { if (caught === a) window.addEventListener(caught.message, () => {}); }
+  }`
+);
+assertNormalObservations(errors, ["same"]);
+assert.equal(runModel("error-stack", 'Error("message").stack;').modeled.end, "unknown");
+assert.equal(runModel("error-cause", 'Error("message", {cause: 42});').modeled.end, "unknown");
+
 const reactEventPresence = runModel(
   "react-event-presence",
   `if ("CompositionEvent" in window && "TextEvent" in window && !("documentMode" in document) &&

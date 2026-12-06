@@ -3,6 +3,7 @@ import EditorInit.Deployment
 import EditorInit.Dom
 import EditorInit.Listeners
 import EditorInit.Text
+import EsmSplit.CoreJS.HostErrors
 import EsmSplit.CoreJS.ArrayMethods
 import EsmSplit.CoreJS.TypedArrays
 import EsmSplit.CoreJS.HostPromise
@@ -143,6 +144,7 @@ structure PageState where
   dom : Dom.State := {}
   memory : TypedArrays.Memory := { littleEndian := true }
   channels : Channels.State := {}
+  errorMessages : Array JSString := #[]
   microtasks : Array Nat := #[]
   randomConsumed : Nat := 0
   nowConsumed : Nat := 0
@@ -327,7 +329,8 @@ def page (origin : String) (deployment : Deployment) : World where
     | none => (Dom.setExpandoHandle deployment s.dom owner key handle callable).map fun (result, dom) =>
         (result, {s with dom})
   hostGetValue := fun owner key s =>
-    ((Channels.getHandler s.channels owner key).orElse fun _ => Dom.getExpando deployment s.dom owner key).map (·, s)
+    (((Channels.getHandler s.channels owner key).orElse fun _ => Dom.getExpando deployment s.dom owner key).orElse
+      fun _ => HostErrors.read s.errorMessages owner key).map (·, s)
   globalTypeof := fun n s =>
     if n == "Worker" then deployment.workerType.map fun t => (.ret (.str t), s)
     else if ["window","self","globalThis","document","navigator","performance"].contains n then some (.ret (.str "object"), s)
@@ -341,13 +344,13 @@ def page (origin : String) (deployment : Deployment) : World where
     if ["window", "document", "root", "location", "navigator", "performance", "Math.clz32", "intrinsic.Object", "intrinsic.Object.assign",
         CollectionKind.set.identity, CollectionKind.map.identity].contains name then
       some { identity := name }
-    else (Channels.identity? name).orElse fun _ => Dom.hostObject name
+    else ((Channels.identity? name).orElse fun _ => Dom.hostObject name).orElse fun _ => HostErrors.identity? name
   hostTypeof := fun n =>
     if n.startsWith "callable proxy " || ["Proxy", "reportError", "setTimeout", "clearTimeout", "queueMicrotask", "MessageChannel",
         "Math.clz32", "Performance.prototype.now", "intrinsic.Object.is", "intrinsic.Object.assign", "Error.captureStackTrace", "Error.isError", "Error.prototype.toString",
         "get DOMException.prototype.code", "get DOMException.prototype.name", "get DOMException.prototype.message"].contains n || (TypedArrays.Kind.ofName? n).isSome then some "function"
     else if ["window","document","root","navigator","performance"].contains n || n.startsWith "object proxy " ||
-        (Channels.identity? n).isSome then some "object"
+        ((Channels.identity? n).isSome || (HostErrors.identity? n).isSome) then some "object"
     else Dom.hostTypeof n
   hostInObject := fun n => Dom.canObserveIn n || ["navigator", "clipboard", "HTMLCanvasElement.prototype"].contains n
   hostIn := fun owner key s =>
@@ -362,6 +365,9 @@ def page (origin : String) (deployment : Deployment) : World where
     else
     match msg with
     | .numbers _ => (.unknown "unexpected typed-array snapshot", s)
+    | .host "%Error%" _ [.prim (.str message)] false =>
+      let (request, messages) := HostErrors.call s.errorMessages message
+      (request, {s with errorMessages := messages})
     | .host "MessageChannel" (.host "MessageChannel") [] true =>
       let (request, channels) := Channels.create s.channels
       (request, {s with channels, calls := s.calls.push "MessageChannel"})
