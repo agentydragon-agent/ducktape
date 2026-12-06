@@ -56,9 +56,12 @@ class ArraySortObservation(TypedDict):
     order: list[int]
 
 
-class BrowserDeployment(TypedDict):
+class StartupInputs(TypedDict):
     random: list[RandomDraw]
     now: list[int]
+
+
+class BrowserDeployment(StartupInputs):
     clipboard: dict[str, bool]
     workerType: str
     platform: str
@@ -166,7 +169,7 @@ async def smoke(
     *,
     served_files: dict[str, Path] | None = None,
     trace_startup: bool = False,
-    replay_deployment: BrowserDeployment | None = None,
+    replay_startup_inputs: StartupInputs | None = None,
 ) -> dict[str, object]:
     editor = source.name
     async with deterministic_browser_context(
@@ -177,68 +180,48 @@ async def smoke(
             await page.add_init_script(
                 r"""(replay => {
                 if (globalThis !== globalThis.top) return;
-                const rows = globalThis.__debundleStartupRegistrations = [];
-                const calls = globalThis.__debundleStartupCalls = [];
-                const random = [];
-                const now = [];
-                const api = navigator.clipboard;
-                const clipboard = {
-                    available: 'clipboard' in navigator, readText: !!api && 'readText' in api,
-                    writeText: !!api && 'writeText' in api, write: !!api && 'write' in api,
-                    item: 'ClipboardItem' in window, toBlob: 'toBlob' in HTMLCanvasElement.prototype,
-                };
-                const arraySorts = [];
-                const deployment = {random, now, clipboard, arraySorts, workerType: typeof Worker,
-                    platform: navigator.platform, userAgent: navigator.userAgent};
-                const eventTarget = EventTarget.prototype;
-                const add = eventTarget.addEventListener;
-                const remove = eventTarget.removeEventListener;
+                const registrations = globalThis.__debundleStartupRegistrations = [];
                 const removals = globalThis.__debundleStartupRemovals = [];
+                const apply = Reflect.apply;
+                const api = navigator.clipboard;
+                globalThis.__debundleStartupFeatures = {
+                    platform: navigator.platform,
+                    userAgent: navigator.userAgent,
+                    workerType: typeof Worker,
+                    clipboard: {
+                        available: 'clipboard' in navigator,
+                        readText: !!api && 'readText' in api,
+                        writeText: !!api && 'writeText' in api,
+                        write: !!api && 'write' in api,
+                        item: 'ClipboardItem' in window,
+                        toBlob: 'toBlob' in HTMLCanvasElement.prototype,
+                    },
+                };
                 const randomDescriptor = Object.getOwnPropertyDescriptor(Math, 'random');
                 const nowDescriptor = Object.getOwnPropertyDescriptor(Date, 'now');
-                const numberToString = Number.prototype.toString;
-                const apply = Reflect.apply;
-                const bytes = new DataView(new ArrayBuffer(8));
-                const replayValues = replay?.random.map(({bits}) => {
-                    bytes.setBigUint64(0, BigInt('0x' + bits));
-                    return bytes.getFloat64(0);
-                });
-                let recording = true;
                 const sortDescriptor = Object.getOwnPropertyDescriptor(Array.prototype, 'sort');
+                const randomBytes = new DataView(new ArrayBuffer(8));
+                const randomValues = [];
+                const nowValues = [];
+                const arraySorts = [];
+                const numberToString = Number.prototype.toString;
                 const functionSource = Function.prototype.toString;
-                // Record only calls whose comparator projects the same static data key
-                // from its two parameters. Lean checks the lowered body and descriptors again.
-                const stringKeyCompare = /^\s*\(\s*(?<left>[\w$]+)\s*,\s*(?<right>[\w$]+)\s*\)\s*=>\s*\k<left>\s*\.\s*(?<key>[\w$]+)\s*>\s*\k<right>\s*\.\s*\k<key>\s*\?\s*1\s*:\s*-\s*1\s*$/;
-                const ownData = (owner, key) => Object.getOwnPropertyDescriptor(owner, key)?.value;
-                const observedSort = new Proxy(sortDescriptor.value, {apply(target, array, args) {
-                    const comparator = args[0];
-                    const property = recording && Array.isArray(array) && typeof comparator === 'function'
-                        ? stringKeyCompare.exec(apply(functionSource, comparator, []))?.groups.key : undefined;
-                    if (property === undefined) return apply(target, array, args);
-                    const size = ownData(array, 'length');
-                    const identifiers = new Map();
-                    const keys = [];
-                    for (let index = 0; index < size; index++) {
-                        const item = ownData(array, index);
-                        if (item === null || typeof item !== 'object') return apply(target, array, args);
-                        const key = ownData(item, property);
-                        if (typeof key !== 'string') return apply(target, array, args);
-                        identifiers.set(item, index);
-                        keys.push(Array.from({length: key.length}, (_, i) => key.charCodeAt(i)));
-                    }
-                    const result = apply(target, array, args);
-                    const order = Array.from({length: size}, (_, index) => identifiers.get(ownData(result, index)));
-                    arraySorts.push({property, keys, order});
-                    return result;
-                }});
-                Object.defineProperty(Array.prototype, 'sort', {...sortDescriptor, value: observedSort});
+                const decodeRandom = bits => {
+                    randomBytes.setBigUint64(0, BigInt('0x' + bits));
+                    return randomBytes.getFloat64(0);
+                };
+                const replayRandom = replay?.random.map(draw => decodeRandom(draw.bits));
+                let randomOverran = false;
+                let nowOverran = false;
+                let recording = true;
                 const scheduler = [];
+                const calls = [];
+                const recordScheduler = event => {
+                    calls.push(Array.isArray(event) ? event[1] : event);
+                    scheduler.push(event);
+                };
                 const ports = new WeakMap();
                 const startedPorts = new Set();
-                const recordScheduler = event => {
-                    scheduler.push(event);
-                    calls.push(Array.isArray(event) ? event[1] : event);
-                };
                 const restore = [];
                 // Observe the native operations without probing ports or running a queued callback early.
                 const wrap = (owner, key, member, handler) => {
@@ -290,7 +273,7 @@ async def smoke(
                 }
                 wrap(MessagePort.prototype, 'onmessage', 'set', {apply(target, port, args) {
                     const result = Reflect.apply(target, port, args);
-                    if (typeof args[0] === 'function') startedPorts.add(port);
+                    startedPorts.add(port);
                     recordScheduler([ports.get(port), 'onmessage', typeof args[0]]);
                     return result;
                 }});
@@ -310,25 +293,54 @@ async def smoke(
                     recordScheduler('queueMicrotask');
                     return result;
                 }});
-                let randomOverran = false;
-                let nowOverran = false;
+                // Record only the pinned comparator that projects one own data key
+                // from both objects. The browser still receives the original comparator.
+                const stringKeyCompare = /^\s*\(\s*(?<left>[\w$]+)\s*,\s*(?<right>[\w$]+)\s*\)\s*=>\s*\k<left>\s*\.\s*(?<key>[\w$]+)\s*>\s*\k<right>\s*\.\s*\k<key>\s*\?\s*1\s*:\s*-\s*1\s*$/;
+                const ownData = (owner, key) => Object.getOwnPropertyDescriptor(owner, key)?.value;
+                const observedSort = wrap(Array.prototype, 'sort', 'value', {apply(target, array, args) {
+                    const comparator = args[0];
+                    const property = recording && Array.isArray(array) && typeof comparator === 'function'
+                        ? stringKeyCompare.exec(apply(functionSource, comparator, []))?.groups.key : undefined;
+                    if (property === undefined) return apply(target, array, args);
+                    const size = ownData(array, 'length');
+                    const identifiers = new Map();
+                    const keys = [];
+                    for (let index = 0; index < size; index++) {
+                        const item = ownData(array, index);
+                        if (item === null || typeof item !== 'object') return apply(target, array, args);
+                        const key = ownData(item, property);
+                        if (typeof key !== 'string') return apply(target, array, args);
+                        identifiers.set(item, index);
+                        keys.push(Array.from({length: key.length}, (_, i) => key.charCodeAt(i)));
+                    }
+                    const result = apply(target, array, args);
+                    const order = Array.from({length: size}, (_, index) => identifiers.get(ownData(result, index)));
+                    arraySorts.push({property, keys, order});
+                    return result;
+                }});
+                const sameDescriptor = (actual, expected) => actual &&
+                    actual.value === expected.value && actual.get === expected.get && actual.set === expected.set &&
+                    actual.writable === expected.writable && actual.enumerable === expected.enumerable &&
+                    actual.configurable === expected.configurable;
                 const observedRandom = wrap(Math, 'random', 'value', {apply(target, receiver, args) {
                     if (!recording) return apply(target, receiver, args);
-                    const sample = random.length;
-                    if (replayValues && sample >= replayValues.length) {
+                    const sample = randomValues.length;
+                    if (replayRandom && sample >= replayRandom.length) {
                         randomOverran = true;
                         throw new Error('Math.random exhausted the startup input');
                     }
-                    const value = replayValues ? replayValues[sample] : apply(target, receiver, args);
-                    bytes.setFloat64(0, value);
+                    const value = replayRandom ? replayRandom[sample] : apply(target, receiver, args);
+                    randomBytes.setFloat64(0, value);
                     calls.push('Math.random');
-                    random.push({bits: bytes.getBigUint64(0).toString(16).padStart(16, '0'),
-                        radix36: apply(numberToString, value, [36])});
+                    randomValues.push({
+                        bits: randomBytes.getBigUint64(0).toString(16).padStart(16, '0'),
+                        radix36: apply(numberToString, value, [36]),
+                    });
                     return value;
                 }});
                 const observedNow = wrap(Date, 'now', 'value', {apply(target, receiver, args) {
                     if (!recording) return apply(target, receiver, args);
-                    const sample = now.length;
+                    const sample = nowValues.length;
                     if (replay && sample >= replay.now.length) {
                         nowOverran = true;
                         throw new Error('Date.now exhausted the startup input');
@@ -336,26 +348,25 @@ async def smoke(
                     const value = replay ? replay.now[sample] : apply(target, receiver, args);
                     if (!Number.isSafeInteger(value)) throw new Error('Date.now returned a non-integer startup input');
                     calls.push('Date.now');
-                    now.push(value);
+                    nowValues.push(value);
                     return value;
                 }});
                 const observedRandomDescriptor = {...randomDescriptor, value: observedRandom};
                 const observedNowDescriptor = {...nowDescriptor, value: observedNow};
-                const sameDescriptor = (actual, expected) => actual &&
-                    actual.value === expected.value && actual.get === expected.get && actual.set === expected.set &&
-                    actual.writable === expected.writable && actual.enumerable === expected.enumerable &&
-                    actual.configurable === expected.configurable;
-                globalThis.__stopDebundleStartupTrace = () => {
+                const observedSortDescriptor = {...sortDescriptor, value: observedSort};
+                globalThis.__finishDebundleStartup = () => {
                     recording = false;
-                    eventTarget.addEventListener = add;
-                    eventTarget.removeEventListener = remove;
                     globalThis.__debundleStartupScheduler = scheduler.slice();
                     globalThis.__debundleStartedPorts = startedPorts.size;
+                    globalThis.__debundleStartupCalls = calls.slice();
                     const randomWasIntact = sameDescriptor(
                         Object.getOwnPropertyDescriptor(Math, 'random'), observedRandomDescriptor
                     );
                     const nowWasIntact = sameDescriptor(
                         Object.getOwnPropertyDescriptor(Date, 'now'), observedNowDescriptor
+                    );
+                    const sortWasIntact = sameDescriptor(
+                        Object.getOwnPropertyDescriptor(Array.prototype, 'sort'), observedSortDescriptor
                     );
                     for (const undo of restore) undo();
                     Object.defineProperty(Math, 'random', randomDescriptor);
@@ -366,59 +377,65 @@ async def smoke(
                     if (!sameDescriptor(Object.getOwnPropertyDescriptor(Date, 'now'), nowDescriptor)) {
                         throw new Error('Date.now descriptor was not restored');
                     }
+                    if (!sameDescriptor(Object.getOwnPropertyDescriptor(Array.prototype, 'sort'), sortDescriptor)) {
+                        throw new Error('Array.prototype.sort descriptor was not restored');
+                    }
                     if (!randomWasIntact) throw new Error('The startup graph replaced Math.random');
                     if (!nowWasIntact) throw new Error('The startup graph replaced Date.now');
-                    if (randomOverran || (replayValues && random.length !== replayValues.length)) {
+                    if (!sortWasIntact) throw new Error('The startup graph replaced Array.prototype.sort');
+                    if (randomOverran || (replayRandom && randomValues.length !== replayRandom.length)) {
                         throw new Error('Math.random did not consume the exact startup input');
                     }
-                    if (nowOverran || (replay && now.length !== replay.now.length)) {
+                    if (nowOverran || (replay && nowValues.length !== replay.now.length)) {
                         throw new Error('Date.now did not consume the exact startup input');
                     }
-                    if (Object.getOwnPropertyDescriptor(Array.prototype, 'sort')?.value !== observedSort) {
-                        throw new Error('The startup graph replaced Array.prototype.sort');
-                    }
-                    Object.defineProperty(Array.prototype, 'sort', sortDescriptor);
                     globalThis.__debundleStartupContexts = contexts;
+                    globalThis.__debundleStartupImageSources = images.map(image => apply(getAttribute, image, ['src']));
+                    globalThis.__debundleStartupInputs = {random: randomValues, now: nowValues};
+                    globalThis.__debundleStartupArraySorts = arraySorts;
                     const root = document.getElementById('root');
-                    const container = '__reactContainer$' + random[0]?.radix36.slice(2);
-                    const listening = '_reactListening' + random[1]?.radix36.slice(2);
-                    const marker = (owner, prefix, key) => {
-                        const keys = Object.getOwnPropertyNames(owner).filter(name => name.startsWith(prefix));
-                        if (keys.length !== 1 || keys[0] !== key) return undefined;
-                        const d = Object.getOwnPropertyDescriptor(owner, key);
-                        return d?.writable && d.configurable && d.enumerable ? d.value : undefined;
+                    // React DOM derives these two property names from its first two random draws.
+                    if (randomValues.length < 2) throw new Error('Missing random inputs for the React root markers');
+                    const suffix = index => randomValues[index].radix36.slice(2);
+                    const containerKey = '__reactContainer$' + suffix(0);
+                    const listeningKey = '_reactListening' + suffix(1);
+                    const marker = (owner, prefix, expected) => {
+                        const keys = Object.getOwnPropertyNames(owner).filter(key => key.startsWith(prefix));
+                        if (keys.length !== 1 || keys[0] !== expected) return undefined;
+                        const d = Object.getOwnPropertyDescriptor(owner, expected);
+                        return d?.enumerable && d.configurable && d.writable ? d.value : undefined;
                     };
-                    const fiber = marker(root, '__reactContainer$', container);
+                    const container = marker(root, '__reactContainer$', containerKey);
                     globalThis.__debundleStartupRoot = {
                         childElements: root.childElementCount,
-                        containerObject: fiber !== null && typeof fiber === 'object',
-                        rootListening: marker(root, '_reactListening', listening) === true,
-                        documentListening: marker(document, '_reactListening', listening) === true,
+                        containerObject: container !== null && typeof container === 'object',
+                        rootListening: marker(root, '_reactListening', listeningKey) === true,
+                        documentListening: marker(document, '_reactListening', listeningKey) === true,
                     };
-                    globalThis.__debundleStartupImageSources = images.map(img => apply(getAttribute, img, ['src']));
-                    globalThis.__debundleStartupDeployment = deployment;
                 };
-                const wrapListener = (operation, method, entries) => function(type, listener, options) {
-                    if (recording) {
+                const observe = (method, rows) => {
+                    wrap(EventTarget.prototype, method, 'value', {apply(native, receiver, args) {
+                        const [type, listener, options] = args;
                         const root = document.getElementById('root');
-                        const target = this === window ? 'window' : this === document ? 'document' :
-                            this === root ? 'root' : this instanceof Element ? 'other-element' : 'other-target';
+                        const target = receiver === window ? 'window' : receiver === document ? 'document' :
+                            receiver === root ? 'root' : receiver instanceof Element ? 'other-element' : 'other-target';
                         // Do not inspect an options object: native listeners may use
                         // accessors or proxies, and reading them here would add effects.
-                        const option = arguments.length < 3 ? 'omitted' : options === undefined ? 'undefined' :
+                        const option = args.length < 3 ? 'omitted' : options === undefined ? 'undefined' :
                             options === null ? 'null' : typeof options === 'boolean' ? options : typeof options;
-                        calls.push(operation);
                         const row = {target, type: typeof type === 'string' ? type : '<non-string>',
                             listenerKind: typeof listener, option};
-                        if (entries === removals) row.registrationsBefore = rows.length;
-                        entries.push(row);
-                    }
-                    return apply(method, this, arguments);
+                        // Position each removal among the registrations without duplicating the trace.
+                        if (rows === removals) row.registrationsBefore = registrations.length;
+                        calls.push(method);
+                        rows.push(row);
+                        return apply(native, receiver, args);
+                    }});
                 };
-                eventTarget.addEventListener = wrapListener('addEventListener', add, rows);
-                eventTarget.removeEventListener = wrapListener('removeEventListener', remove, removals);
+                observe('addEventListener', registrations);
+                observe('removeEventListener', removals);
             })("""
-                + json.dumps(replay_deployment)
+                + json.dumps(replay_startup_inputs)
                 + ");"
             )
         errors: list[str] = []
@@ -454,16 +471,18 @@ async def smoke(
         startup = await page.evaluate(
             """async () => ({
                 calls: globalThis.__debundleStartupCalls ?? null,
-                registrations: globalThis.__debundleStartupRegistrations ?? null,
-                removals: globalThis.__debundleStartupRemovals ?? null,
-                deployment: globalThis.__debundleStartupDeployment ?? null,
-                scheduler: globalThis.__debundleStartupScheduler ?? null,
-                startedPorts: globalThis.__debundleStartedPorts ?? null,
-                reactRootAtReturn: globalThis.__debundleStartupRoot ?? null,
                 contexts: globalThis.__debundleStartupContexts ?? null,
                 imageSources: globalThis.__debundleStartupImageSources ?? null,
+                inputs: globalThis.__debundleStartupInputs ?? null,
+                features: globalThis.__debundleStartupFeatures ?? null,
+                startedPorts: globalThis.__debundleStartedPorts ?? null,
+                scheduler: globalThis.__debundleStartupScheduler ?? null,
+                reactRootAtReturn: globalThis.__debundleStartupRoot ?? null,
+                registrations: globalThis.__debundleStartupRegistrations ?? null,
+                removals: globalThis.__debundleStartupRemovals ?? null,
+                arraySorts: globalThis.__debundleStartupArraySorts ?? null,
                 mainExports: Object.keys(await import('/main.js')).sort(),
-                rootChildrenAfterReady: document.querySelector('#root').childElementCount,
+                rootChildren: document.querySelector('#root').childElementCount,
                 toolbarControls: [...document.querySelectorAll('.App-toolbar [data-testid]')]
                     .map(node => [node.getAttribute('data-testid'), !!node.disabled]).sort(),
                 interactiveCanvasCount: document.querySelectorAll('canvas.excalidraw__canvas.interactive').length,
@@ -747,8 +766,8 @@ def check_corejs_startup(
     assert startup["reactRootAtReturn"] == {"childElements": 0, **model["reactRoot"]}
     assert startup["scheduler"].count("queueMicrotask") == model["queuedMicrotasks"]
     assert model["imageSources"] == startup["imageSources"]
-    assert model["nowConsumed"] == len(startup["deployment"]["now"])
-    assert model["randomConsumed"] == len(startup["deployment"]["random"])
+    assert model["nowConsumed"] == len(startup["inputs"]["now"])
+    assert model["randomConsumed"] == len(startup["inputs"]["random"])
     assert model["messageChannels"] == {
         "created": startup["scheduler"].count("MessageChannel"),
         "startedPorts": startup["startedPorts"],
@@ -832,7 +851,7 @@ def install_startup_wrapper(app: Starlette, runfiles: Runfiles, tmp_path: Path) 
         html.replace(
             original_script,
             deployment_check
-            + '<script type="module">import "./main.js"; globalThis.__stopDebundleStartupTrace();</script>',
+            + '<script type="module">import "./main.js"; globalThis.__finishDebundleStartup();</script>',
         )
     )
     app.router.routes[0] = serve_file("", wrapper, headers={"Permissions-Policy": "unload=(self)"})
@@ -889,8 +908,12 @@ async def test_operations_split_editor(
             {"target": "window", "type": "test", "listenerKind": "object", "option": "object", "registrationsBefore": n}
             for n in (1, 2)
         ]
-        assert original_startup["rootChildrenAfterReady"] > 0
-        deployment: BrowserDeployment = original_startup["deployment"]
+        assert original_startup["rootChildren"] > 0
+        deployment: BrowserDeployment = {
+            **original_startup["inputs"],
+            **original_startup["features"],
+            "arraySorts": original_startup["arraySorts"],
+        }
         # React DOM samples once for its internal property keys and once for the root listener marker.
         assert len(deployment["random"]) == 2
         assert deployment["now"], "the pinned input did not call Date.now during startup"
@@ -908,7 +931,7 @@ async def test_operations_split_editor(
             editor_providers,
             served_files=overlay,
             trace_startup=True,
-            replay_deployment=deployment,
+            replay_startup_inputs=deployment,
         )
     assert split["namespace"] == original["namespace"]
     assert split["probe"] == original["probe"]
@@ -992,7 +1015,7 @@ async def test_pinned_react_root_expandos(
     install_startup_wrapper(editor_app, runfiles, tmp_path)
     wrapper = tmp_path / "index.html"
     html = wrapper.read_text()
-    entry = '<script type="module">import "./main.js"; globalThis.__stopDebundleStartupTrace();</script>'
+    entry = '<script type="module">import "./main.js"; globalThis.__finishDebundleStartup();</script>'
     assert html.count(entry) == 1
     before = """<script>(() => {
         const ids = new WeakMap();
@@ -1018,7 +1041,7 @@ async def test_pinned_react_root_expandos(
             document: describe(document)});
         window.__expandoBefore = window.__expandoSnapshot();
     })()</script>"""
-    after = '<script type="module">import "./main.js"; globalThis.__expandoProbe = {before: window.__expandoBefore, after: window.__expandoSnapshot()}; globalThis.__stopDebundleStartupTrace();</script>'
+    after = '<script type="module">import "./main.js"; globalThis.__expandoProbe = {before: window.__expandoBefore, after: window.__expandoSnapshot()};</script>'
     wrapper.write_text(html.replace(entry, before + after))
     async with (
         serve_app_in_loop(editor_app) as origin,
