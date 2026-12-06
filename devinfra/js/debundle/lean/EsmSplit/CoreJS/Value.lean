@@ -304,8 +304,8 @@ inductive Request where
   | keys (o : WVal)
   /-- Read a dense array of own numeric data through its intrinsic array iterator. -/
   | numericArray (o : WVal)
-  /-- Read a live Set entry. Absence ends iteration, including when the previous
-  entry was the value `undefined`. -/
+  /-- Read the primitive Set's current entry at an insertion-order index.
+  A missing entry ends traversal. The value `undefined` is an entry. -/
   | setEntry (receiver : WVal) (index : Nat)
   | call (f this : WVal) (args : List WVal)
   | construct (f : WVal) (args : List WVal)
@@ -1271,7 +1271,6 @@ def mapSet (receiver key value : Val) : M W Val :=
   | .host name => unknown s!"cannot determine the Map brand of host value {name}"
   | _ => throwErr .type "incompatible Map receiver"
 
-/-- Collection writes and the remaining host dispatch. -/
 def guardedWordReplacement (obj proto : Obj) (text literal : JSString) :
     Option (Bool × JSString) := do
   let rx ← obj.regexp
@@ -1311,6 +1310,7 @@ def regexpWordReplaceEligible (state : State W) (name : String) (this : Val)
       | _, _ => false
   | _, _ => false
 
+/-- Collection writes and the remaining host dispatch. -/
 def hostCallRemaining (name : String) (this : Val) (args : List Val) : M W Val :=
   if name == "Set.prototype.add" then setAdd this (args.headD .undef)
   else if name == "Map.prototype.set" then mapSet this (args.headD .undef) (args[1]?.getD .undef)
@@ -1347,10 +1347,10 @@ def hostAnswers (state : State W) (name : String) (this : Val) (args : List Val)
     name == "intrinsic.Symbol.for" || name == "intrinsic.Symbol.keyFor" ||
     name == "intrinsic.Array" ||
     (name == "intrinsic.Array.isArray" && !(args.headD .undef matches .host _)) ||
-    (["Set.prototype.add", "Set.prototype.has", "get Set.prototype.size",
-      "Map.prototype.get", "Map.prototype.set"].contains name &&
-      !(this matches .host _)) ||
     name == "intrinsic.RegExp" ||
+    (name == "Set.prototype.add" && !(this matches .host _) && (args.headD .undef).primitive?.isSome) ||
+    (["Set.prototype.has", "get Set.prototype.size", "Map.prototype.get", "Map.prototype.set"].contains name &&
+      !(this matches .host _)) ||
     regexpWordReplaceEligible state name this args ||
     (worldArgs name this args).isSome
 

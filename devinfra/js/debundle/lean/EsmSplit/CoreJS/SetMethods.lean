@@ -33,7 +33,10 @@ private def visit (iteration : Iteration) : Option Primitive → Next
 def resume (pending : Pending) (result : Told) : Next :=
   match pending, result with
   | .firstEntry t, .setEntry value =>
-    (.prim .valueTypeof [t.callback], some (.callable t value))
+    match t.callback with
+    | .handle _ => (.prim .valueTypeof [t.callback], some (.callable t value))
+    | .host _ => (.unknown "Set.forEach requires a modeled callback", none)
+    | _ => (.throw (.error .type "Set.forEach callback is not callable"), none)
   | .callable t first, .value (.prim (.str kind)) =>
     if kind == "function" then visit t first
     else (.throw (.error .type "Set.forEach callback is not callable"), none)
@@ -41,6 +44,7 @@ def resume (pending : Pending) (result : Told) : Next :=
   | .returned t, .value _ =>
     let next := {t with index := t.index + 1}
     (.setEntry next.receiver next.index, some (.nextEntry next))
+  | _, .threw value => (.throw value, none)
   | _, _ => (.unknown "unexpected Set.forEach observation", none)
 
 end CoreJS.SetMethods
