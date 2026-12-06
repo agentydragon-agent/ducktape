@@ -917,7 +917,14 @@ async def test_operations_split_editor(
         # React DOM samples once for its internal property keys and once for the root listener marker.
         assert len(deployment["random"]) == 2
         assert deployment["now"], "the pinned input did not call Date.now during startup"
-        assert deployment["arraySorts"]
+        assert deployment["userAgent"]
+        assert deployment["workerType"] == "function"
+        assert deployment["clipboard"]["available"]
+        label_sorts = [row for row in deployment["arraySorts"] if row["property"] == "label" and len(row["keys"]) == 26]
+        assert label_sorts, "missing Chromium's 26-label selector sort"
+        for row in label_sorts:
+            assert sorted(row["order"]) == list(range(26))
+            assert all(type(unit) is int and 0 <= unit <= 0xFFFF for key in row["keys"] for unit in key)
         inputs = undeclared_outputs_dir() / "deployment.json"
         inputs.write_text(json.dumps(deployment, indent=2) + "\n")
         overlay, placement, certificate = await asyncio.to_thread(
@@ -931,7 +938,7 @@ async def test_operations_split_editor(
             editor_providers,
             served_files=overlay,
             trace_startup=True,
-            replay_startup_inputs=deployment,
+            replay_startup_inputs=original_startup["inputs"],
         )
     assert split["namespace"] == original["namespace"]
     assert split["probe"] == original["probe"]
