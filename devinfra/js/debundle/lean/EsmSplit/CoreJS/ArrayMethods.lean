@@ -6,7 +6,6 @@ The conversation runs callbacks and property operations in the CoreJS evaluator.
 namespace CoreJS.ArrayMethods
 
 inductive Operation where
-  | includes
   | filter (thisArg : WVal)
   | map (thisArg : WVal)
   | reduce (accumulator : Option WVal)
@@ -98,7 +97,6 @@ def start (fn : String) (array : WVal) (args : List WVal) : Option Next := do
       some (.push { array, remaining := args } .brand))
   let argument :: rest := args | none
   let op : Operation ← match fn with
-    | "Array.prototype.includes" => if rest.isEmpty then some .includes else none
     | "Array.prototype.filter" => some (.filter (rest.headD (.prim .undef)))
     | "Array.prototype.map" => some (.map (rest.headD (.prim .undef)))
     | "Array.prototype.reduce" => some (.reduce rest.head?)
@@ -110,24 +108,13 @@ private def key (t : Traversal) : WVal := .prim (.str (toString t.index))
 
 private def next (t : Traversal) : Next :=
   if t.index < t.length then
-    match t.op with
-    | .includes => (.get t.array (key t), some (.item t))
-    | _ => (.has (key t) t.array, some (.present t))
+    (.has (key t) t.array, some (.present t))
   else match t.op with
   | .reduce (some value) => (.done value, none)
-  | .includes => (.done (.prim (.bool false)), none)
   | .reduce none => (.throw (.error .type "Reduce of empty array with no initial value"), none)
   | .forEach _ => (.done (.prim .undef), none)
   -- The unexposed result of intrinsic ArraySpeciesCreate is first observable on return.
   | .filter _ | .map _ => (.prim (.sparseArray t.holes) t.values.reverse, some .result)
-
-/-- SameValueZero for primitives and canonical CoreJS object handles. Host and
-error values whose JavaScript identity is unknown keep the comparison partial. -/
-private def sameValueZero : WVal → WVal → Option Bool
-  | .prim a, .prim b => some (a.sameValueZero b)
-  | .handle a, .handle b => some (a == b)
-  | .prim _, .handle _ | .handle _, .prim _ => some false
-  | _, _ => none
 
 private def concatNext (c : Concat) : Next :=
   match c.remaining with
@@ -247,9 +234,7 @@ def resume (pending : Pending) (value : WVal) : Next :=
   | .length t, .prim (.num n) =>
     if n == Float.ofNat n.toUInt64.toNat && n >= 0 && n <= 4294967295 then
       let t := {t with length := n.toUInt64.toNat}
-      match t.op with
-      | .includes => next t
-      | _ => (.prim .valueTypeof [t.argument], some (.callable t))
+      (.prim .valueTypeof [t.argument], some (.callable t))
     else (.unknown "unsupported array length", none)
   | .callable t, .prim (.str kind) =>
     if kind != "function" then (.unknown "array callback is not callable", none)
@@ -266,11 +251,6 @@ def resume (pending : Pending) (value : WVal) : Next :=
   | .item t, v =>
     let index := WVal.prim (.num (Float.ofNat t.index))
     match t.op with
-    | .includes =>
-      match sameValueZero v t.argument with
-      | some true => (.done (.prim (.bool true)), none)
-      | some false => next {t with index := t.index+1}
-      | none => (.unknown "unsupported identity in Array.includes", none)
     | .reduce none => next {t with index := t.index+1, op := .reduce (some v)}
     | .reduce (some acc) => (.call t.argument (.prim .undef) [acc, v, index, t.array], some (.returned t))
     | .filter self => (.call t.argument self [v, index, t.array], some (.predicate t v))
@@ -290,7 +270,7 @@ def resume (pending : Pending) (value : WVal) : Next :=
     | .reduce _ => next {t with op := .reduce (some v)}
     | .map _ => next {t with values := v :: t.values}
     | .forEach _ => next t
-    | .filter _ | .includes => (.unknown "unexpected array callback result", none)
+    | .filter _ => (.unknown "unexpected array callback result", none)
   | .flat f stage, v => flatResume f stage v
   | .concat c stage, v => concatResume c stage v
   | .push p stage, v => pushResume p stage v

@@ -4,6 +4,7 @@ import EditorInit.Listeners
 import EditorInit.Text
 import EsmSplit.CoreJS.HostErrors
 import EsmSplit.CoreJS.ArrayMethods
+import EsmSplit.CoreJS.ArrayIncludes
 import EsmSplit.CoreJS.MessageChannels
 import EsmSplit.CoreJS.SetMethods
 import EsmSplit.CoreJS.TypedArrays
@@ -134,6 +135,7 @@ inductive Continuation where
   | enumerateEnumerable (e : Enumeration) (key : String)
   | enumerateValue (e : Enumeration)
   | traversal (p : ArrayMethods.Pending)
+  | arrayIncludes (p : ArrayIncludes.Pending)
   | setIteration (p : SetMethods.Pending)
   | regexExec (read : RegexRead)
   | regexIndex (read : RegexRead)
@@ -245,6 +247,11 @@ private def arrayStep (s : PageState) (result : ArrayMethods.Next) : Request × 
   match result.2 with
   | none => (result.1, s)
   | some p => (result.1, {s with pending := .traversal p :: s.pending})
+
+private def arrayIncludesStep (s : PageState) (result : ArrayIncludes.Next) : Request × PageState :=
+  match result.2 with
+  | none => (result.1, s)
+  | some p => (result.1, {s with pending := .arrayIncludes p :: s.pending})
 
 private def setStep (s : PageState) (result : SetMethods.Next) : Request × PageState :=
   match result.2 with
@@ -512,6 +519,10 @@ def page (origin : String) (deployment : Deployment) : World where
         (.call bound.target bound.thisArg (bound.prefixArgs ++ args), {s with pending := .forward :: s.pending})
       else if fn.startsWith "CoreJS.boundFunction." then
         (.unknown "unknown bound function identity", s)
+      else if fn == "Array.prototype.includes" then
+        match ArrayIncludes.start self args with
+        | some result => arrayIncludesStep s result
+        | none => (.unknown "unsupported Array.prototype.includes arguments", s)
       else if let some result := ArrayMethods.start fn self args then arrayStep s result else
       match ([("intrinsic.Object.create", Prim.create),
               ("intrinsic.Object.defineProperty", Prim.defineProperty),
@@ -575,6 +586,7 @@ def page (origin : String) (deployment : Deployment) : World where
         | _ => (.unknown "invalid enumerable flag", s)
       | .enumerateValue e :: rest => enumerate {s with pending := rest} {e with collected := v :: e.collected}
       | .traversal p :: rest => arrayStep {s with pending := rest} (ArrayMethods.resume p v)
+      | .arrayIncludes p :: rest => arrayIncludesStep {s with pending := rest} (ArrayIncludes.resume p (.value v))
       | .setIteration p :: rest => setStep {s with pending := rest} (SetMethods.resume p (.value v))
       | .regexExec r :: rest =>
         if v matches .host "RegExp.prototype.exec" then
