@@ -576,9 +576,28 @@ def strings (value : Yaml) : Except String (Array String) := do
 
 end Yaml
 
+inductive BindingKind where
+  | variable_declarator
+  | function_declaration
+  | class_declaration
+  | import_specifier
+  deriving Repr, Inhabited, BEq
+
+namespace BindingKind
+
+def parse (raw : String) : Except String BindingKind :=
+  match raw with
+  | "variable_declarator" => .ok .variable_declarator
+  | "function_declaration" => .ok .function_declaration
+  | "class_declaration" => .ok .class_declaration
+  | "import_specifier" => .ok .import_specifier
+  | _ => .error s!"unsupported binding kind {reprStr raw}"
+
+end BindingKind
+
 structure BindingSelector where
   name : String
-  kind : Option String := none
+  kind : Option BindingKind := none
   deriving Repr, Inhabited, BEq
 
 structure Member where
@@ -591,18 +610,27 @@ inductive SourceBinding where
   | detailed (localName : String) (name : Option String)
   deriving Repr, Inhabited, BEq
 
+structure SourceBindings where
+  first : SourceBinding
+  rest : Array SourceBinding
+  deriving Repr, Inhabited, BEq
+
+def SourceBindings.toArray (bindings : SourceBindings) : Array SourceBinding :=
+  #[bindings.first] ++ bindings.rest
+
 structure NoReentryCall where
   callbackArguments : Array Nat
   deriving Repr, Inhabited, BEq
 
+inductive SourceMatchKind where
+  | bindings (bindings : SourceBindings)
+  | claimStatement (exact : Bool) (noReentryCall : Option NoReentryCall) (comment : Option String)
+  deriving Repr, Inhabited, BEq
+
 structure SourceMatch where
   matchSource : String
-  bindings : Array SourceBinding := #[]
-  claimStatement : Bool := false
-  exact : Bool := false
-  noReentryCall : Option NoReentryCall := none
+  kind : SourceMatchKind
   note : Option String := none
-  comment : Option String := none
   deriving Repr, Inhabited, BEq
 
 inductive DeclaredImport where
@@ -668,16 +696,19 @@ private def validateAnnotations (value : Yaml) : Except String Unit := do
 
 private def parseMember (value : Yaml) : Except String Member := do
   knownKeys value "members[]" ["name", "selector"]
-  let name ← optionalString value "name"
+  let exportName ← optionalString value "name"
   let selector ← Yaml.find value "selector"
   knownKeys selector "members[].selector" ["binding"]
   let binding ← Yaml.find selector "binding"
   knownKeys binding "members[].selector.binding" ["name", "kind"]
-  let selector : BindingSelector := {
-    name := ← Yaml.getString binding "name"
-    kind := ← optionalString binding "kind"
-  }
-  pure { name, binding := selector }
+  let bindingName ← Yaml.getString binding "name"
+  let kind ← match ← optionalString binding "kind" with
+    | none => pure none
+    | some raw =>
+      some <$> (BindingKind.parse raw).mapError fun error =>
+        s!"members[].selector.binding.kind: {error}"
+  let selector : BindingSelector := { name := bindingName, kind := kind }
+  pure { name := exportName, binding := selector }
 
 private def parseSourceBinding (value : Yaml) : Except String SourceBinding := do
   match value with
@@ -713,19 +744,26 @@ private def parseSourceMatch (value : Yaml) : Except String SourceMatch := do
       let rows ← Yaml.values raw
       rows.mapM parseSourceBinding
   let claimStatement ← optionalBool value "claim_statement" false
-  let exact ← optionalBool value "exact" false
-  let noReentryCall ← match ← Yaml.find? value "no_reentry_call" with
-    | none => pure none
-    | some raw => some <$> parseNoReentry raw
   let note ← optionalString value "note"
   let comment ← optionalString value "comment"
   if claimStatement && !bindings.isEmpty then
     throw "source_matches[]: claim_statement cannot be combined with bindings"
-  if !claimStatement && exact then throw "source_matches[].exact requires claim_statement: true"
-  if !claimStatement && noReentryCall.isSome then
+  if claimStatement then
+    let exact ← optionalBool value "exact" false
+    let noReentryCall ← match ← Yaml.find? value "no_reentry_call" with
+      | none => pure none
+      | some raw => some <$> parseNoReentry raw
+    pure { matchSource, kind := .claimStatement exact noReentryCall comment, note }
+  else if (← optionalBool value "exact" false) then
+    throw "source_matches[].exact requires claim_statement: true"
+  else if (← Yaml.find? value "no_reentry_call").isSome then
     throw "source_matches[].no_reentry_call requires claim_statement: true"
-  if !claimStatement && comment.isSome then throw "source_matches[].comment requires claim_statement: true"
-  pure { matchSource, bindings, claimStatement, exact, noReentryCall, note, comment }
+  else if comment.isSome then
+    throw "source_matches[].comment requires claim_statement: true"
+  else if let some first := bindings[0]? then
+    pure { matchSource, kind := .bindings { first, rest := bindings.extract 1 bindings.size }, note }
+  else
+    throw "source_matches[] has no bindings or claim_statement"
 
 private def parseImport (value : Yaml) : Except String DeclaredImport := do
   knownKeys value "imports[]" ["module", "chunk"]
