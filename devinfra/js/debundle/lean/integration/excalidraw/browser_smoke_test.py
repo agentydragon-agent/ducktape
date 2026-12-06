@@ -1040,8 +1040,14 @@ def react_startup_overlay(
             """<script type="module">
             import "./react-startup.mjs";
             const root = document.getElementById("root");
-            globalThis.__reactProbe = {rootKeys: Object.keys(root), documentKeys: Object.keys(document),
-                rendered: root.innerHTML, input: structuredClone(globalThis.__reactProbeInput)};
+            const input = structuredClone(globalThis.__reactProbeInput);
+            const containerKey = "__reactContainer$" + input.random[0].radix36.slice(2);
+            const listeningKey = "_reactListening" + input.random[1].radix36.slice(2);
+            globalThis.__reactProbe = {root: {
+                containerObject: Object.hasOwn(root, containerKey) && typeof root[containerKey] === "object" && root[containerKey] !== null,
+                rootListening: Object.hasOwn(root, listeningKey) && root[listeningKey] === true,
+                documentListening: Object.hasOwn(document, listeningKey) && document[listeningKey] === true,
+            }, queuedMicrotasks: globalThis.__reactProbeQueued(), rendered: root.innerHTML, input};
             </script>""",
         )
     )
@@ -1086,6 +1092,14 @@ async def test_pinned_react_startup_isolated(
             const now = [];
             const nativeNow = Date.now;
             Date.now = function() { const value = Reflect.apply(nativeNow, this, arguments); now.push(value); return value; };
+            const queue = Object.getOwnPropertyDescriptor(globalThis, 'queueMicrotask');
+            let queued = 0;
+            Object.defineProperty(globalThis, 'queueMicrotask', {...queue, value: function(callback) {
+                const result = Reflect.apply(queue.value, this, arguments);
+                queued++;
+                return result;
+            }});
+            globalThis.__reactProbeQueued = () => queued;
             globalThis.__reactProbeInput = {random, now, host, documentMode: 'documentMode' in document,
                 documentModeType: typeof document.documentMode,
                 documentOnInput: 'oninput' in document,
@@ -1126,9 +1140,8 @@ async def test_pinned_react_startup_isolated(
     assert observed["input"]["documentOnInput"] is True
     assert len(observed["input"]["random"]) == 2
     assert observed["sync"]["rendered"] == ""
-    assert len([key for key in observed["sync"]["rootKeys"] if key.startswith("__reactContainer$")]) == 1
-    assert len([key for key in observed["sync"]["rootKeys"] if key.startswith("_reactListening")]) == 1
-    assert observed["sync"]["rootKeys"][1] in observed["sync"]["documentKeys"]
+    assert observed["sync"]["root"] == dict.fromkeys(("containerObject", "rootListening", "documentListening"), True)
+    assert observed["sync"]["queuedMicrotasks"] == 1
     assert native_regexp["flags"] == ""
     assert [result for _, result in native_regexp["samples"]] == [
         False,
@@ -1164,8 +1177,8 @@ async def test_pinned_react_startup_isolated(
     assert result.returncode == 0, result.stderr
     model = json.loads(result.stdout)
     assert model["end"] == "normal", (model.get("module"), model.get("ordinal"), model.get("reason"))
-    assert model["reactRoot"] == {"containerObject": True, "rootListening": True, "documentListening": True}
-    assert model["queuedMicrotasks"] == 1
+    assert model["reactRoot"] == observed["sync"]["root"]
+    assert model["queuedMicrotasks"] == observed["sync"]["queuedMicrotasks"]
 
 
 async def test_bare_import(playwright_driver: Playwright, editor_app: Starlette, tmp_path: Path) -> None:
