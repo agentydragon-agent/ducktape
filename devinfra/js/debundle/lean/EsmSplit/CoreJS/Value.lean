@@ -1643,7 +1643,7 @@ def constructPrimitiveSet (iterable : Val) : M W Val := do
 def readPrimitiveMapPair (entry : Val) : M W (Primitive × Primitive) := do
   let pair ← readDenseArray Val.primitive? 2 "Map entries require dense primitive pairs" entry
   match pair with
-  | [key, value] => pure (canonicalCollectionKey key, value)
+  | [key, value] => pure (key, value)
   | _ => unknown "Map entry is not a pair"
 
 def primitiveMapEntries (iterable : Val) : M W (List (Primitive × Primitive)) :=
