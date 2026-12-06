@@ -1206,14 +1206,17 @@ def insertMapEntry (key value : Primitive) : List (Primitive × Primitive) → L
     if key.sameValueZero oldKey then (oldKey, value) :: rest
     else (oldKey, oldValue) :: insertMapEntry key value rest
 
-def mapSet (receiver key value : Val) : M W Val := do
-  let entries ← readPrimitiveMap receiver
-  let .obj address := receiver | unknown "expected a modeled Map"
-  match key.primitive?, value.primitive? with
-  | some k, some v =>
-    writeObj address fun o => {o with mapData := some (insertMapEntry k v entries)}
-    pure receiver
-  | _, _ => unknown "Map.set requires represented primitive keys and values"
+def mapSet (receiver key value : Val) : M W Val :=
+  match receiver with
+  | .obj address => do
+    let entries ← readPrimitiveMap (.obj address)
+    match key.primitive?, value.primitive? with
+    | some k, some v =>
+      writeObj address fun o => {o with mapData := some (insertMapEntry k v entries)}
+      pure (.obj address)
+    | _, _ => unknown "Map.set requires represented primitive keys and values"
+  | .host name => unknown s!"cannot determine the Map brand of host value {name}"
+  | _ => throwErr .type "incompatible Map receiver"
 
 /-- Map writes and the remaining host dispatch, after the read-only collection methods. -/
 def hostCallRemaining (name : String) (this : Val) (args : List Val) : M W Val :=
