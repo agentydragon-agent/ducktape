@@ -608,16 +608,16 @@ def run_placements(
         check=False,
     )
     (undeclared_outputs_dir() / f"{output.name}-placement-verdict.json").write_text(result.stdout)
-    assert result.returncode in (0, 2), result.stderr
+    assert result.returncode in (0, 2), result.stderr + result.stdout[-4000:]
     verdict = json.loads(result.stdout)
     assert (result.returncode, verdict["status"]) in {(0, "accepted"), (2, "partial")}
     moves: list[ResolvedMove] = verdict["moves"]
-    fixture = resolve(runfiles, os.environ["EXCALIDRAW_ACCEPTED_PLACEMENTS"])
-    expected = {(row["chunk"], row["owner"]): sorted(row["units"]) for row in json.loads(fixture.read_text())}
     actual = {(move["chunk"], move["owner"]): set(move["units"]) for move in moves}
-    assert len(moves) == len(actual), "duplicate accepted owner"
-    for owner, units in expected.items():
-        missing = set(units) - actual.get(owner, set())
+    assert len(actual) == len(moves), "duplicate accepted owner"
+    fixture = resolve(runfiles, os.environ["EXCALIDRAW_ACCEPTED_PLACEMENTS"])
+    for row in json.loads(fixture.read_text()):
+        owner = (row["chunk"], row["owner"])
+        missing = set(row["units"]) - actual.get(owner, set())
         assert not missing, f"CLI skipped previously accepted {owner}: {sorted(missing)}"
 
     emitted = {file.relative_to(output).as_posix(): file for file in output.rglob("*") if file.is_file()}
