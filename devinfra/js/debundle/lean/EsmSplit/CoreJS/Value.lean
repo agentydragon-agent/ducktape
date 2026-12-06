@@ -1272,10 +1272,53 @@ def mapSet (receiver key value : Val) : M W Val :=
   | _ => throwErr .type "incompatible Map receiver"
 
 /-- Collection writes and the remaining host dispatch. -/
+def guardedWordReplacement (obj proto : Obj) (text literal : JSString) :
+    Option (Bool × JSString) := do
+  let rx ← obj.regexp
+  let [(PropertyKey.str "lastIndex", Property.data (.num index) true false false)] := obj.props | none
+  guard (index.toBits == 0 && obj.proto == some regexpProto && proto.props == regexpPrototype.props)
+  return (rx.flags.contains 'g', ← rx.replaceWords text literal)
+
+/-- Handle the intrinsic String replacement path only for an ordinary, untouched RegExp,
+an ASCII literal replacement, and patterns accepted by `RegExpData.replaceWords`. -/
+def regexpWordReplace (receiver search replacement : Val) : M W Val :=
+  match search, receiver, replacement with
+  | .obj a, .str text, .str literal => do
+    let obj ← getObj a
+    let proto ← getObj regexpProto
+    match guardedWordReplacement obj proto text literal with
+    | some (true, result) =>
+      writeObj a id
+      pure (.str result)
+    | some (false, result) => pure (.str result)
+    | none => unknown "unsupported RegExp replacement pattern, descriptor or substitution"
+  | _, _, _ => unknown "RegExp replacement needs primitive strings and a modeled RegExp"
+
+def regexpWordReplaceCall (name : String) (this : Val) (args : List Val) : Bool :=
+  name == "String.prototype.replace" &&
+    (match this, args with
+    | .str _, .obj _ :: .str _ :: _ => true
+    | _, _ => false)
+
+def regexpWordReplaceEligible (state : State W) (name : String) (this : Val)
+    (args : List Val) : Bool :=
+  match this, args with
+  | .str text, .obj a :: .str literal :: _ =>
+    if !regexpWordReplaceCall name this args then false
+    else
+      match state.objAt a, state.objAt regexpProto with
+      | some obj, some proto => (guardedWordReplacement obj proto text literal).isSome
+      | _, _ => false
+  | _, _ => false
+
 def hostCallRemaining (name : String) (this : Val) (args : List Val) : M W Val :=
   if name == "Set.prototype.add" then setAdd this (args.headD .undef)
   else if name == "Map.prototype.set" then mapSet this (args.headD .undef) (args[1]?.getD .undef)
   else if name == "intrinsic.RegExp" then constructRegExp args
+  else if regexpWordReplaceCall name this args then
+    match args with
+    | search :: replacement :: _ => regexpWordReplace this search replacement
+    | _ => unknown "RegExp replacement needs a search value and replacement string"
   else
     match worldArgs name this args with
     | none => unknown s!"host function {name} is called"
@@ -1299,7 +1342,7 @@ def hostCall (name : String) (this : Val) (args : List Val) : M W Val :=
 
 /-- Does `hostCall` answer this call itself? A call of any other host value is a conversation with the world
 (`Told.host`). -/
-def hostAnswers (name : String) (this : Val) (args : List Val) : Bool :=
+def hostAnswers (state : State W) (name : String) (this : Val) (args : List Val) : Bool :=
   name == "%ThrowTypeError%" || name == "intrinsic.Symbol" ||
     name == "intrinsic.Symbol.for" || name == "intrinsic.Symbol.keyFor" ||
     name == "intrinsic.Array" ||
@@ -1308,6 +1351,7 @@ def hostAnswers (name : String) (this : Val) (args : List Val) : Bool :=
       "Map.prototype.get", "Map.prototype.set"].contains name &&
       !(this matches .host _)) ||
     name == "intrinsic.RegExp" ||
+    regexpWordReplaceEligible state name this args ||
     (worldArgs name this args).isSome
 
 def isCallable (s : State W) : Val → Bool
@@ -2525,27 +2569,6 @@ def stringSplit (call : Call W) (receiver separator limit : Val) : M W Val := do
       call method separator [receiver, limit]
   | _, _ => unknown "String.prototype.split requires primitive string receiver and separator"
 
-/-- On an ordinary regexp with its own writable +0 lastIndex and the intrinsic prototype
-methods, matching cannot call user code. A global search finishes by storing +0. -/
-def guardedWordReplacement (obj proto : Obj) (text literal : JSString) : Option (Bool × JSString) := do
-  let rx ← obj.regexp
-  let [(PropertyKey.str "lastIndex", Property.data (.num index) true false false)] := obj.props | none
-  guard (index.toBits == 0 && obj.proto == some regexpProto && proto.props == regexpPrototype.props)
-  return (rx.flags.contains 'g', ← rx.replaceWords text literal)
-
-def regexpWordReplace (receiver search replacement : Val) : M W Val :=
-  match search, receiver, replacement with
-  | .obj a, .str text, .str literal => do
-    let obj ← getObj a
-    let proto ← getObj regexpProto
-    match guardedWordReplacement obj proto text literal with
-    | some (true, result) =>
-      writeObj a id
-      pure (.str result)
-    | some (false, result) => pure (.str result)
-    | none => unknown "unsupported RegExp replacement pattern, descriptor or substitution"
-  | _, _, _ => unknown "RegExp replacement needs primitive strings and a modeled RegExp"
-
 /-- IsConcatSpreadable reads the hook before falling back to the array brand.
 The heap models ordinary objects. Opaque objects may be Proxies or have unmodeled prototypes. -/
 def concatSpreadable (call : Call W) : Val → M W Val
@@ -2622,7 +2645,6 @@ def prim (call : Call W) (p : Prim) (args : List Val) : M W Val := do
   | .replayArraySort property keys order => replayArraySort property keys order (arg 0) (arg 1)
   | .sparseArray holes =>
     .obj <$> alloc (sparseArrayObject holes args)
-  | .regexpWordReplace => regexpWordReplace (arg 0) (arg 1) (arg 2)
   | .stringSplit => stringSplit call (arg 0) (arg 1) (arg 2)
   | .dynamicImport target => do
     -- EvaluateImportCall creates the Promise capability before HostLoadImportedModule.

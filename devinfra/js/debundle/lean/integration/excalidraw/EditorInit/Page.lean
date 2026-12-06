@@ -469,8 +469,6 @@ def page (origin : String) (deployment : Deployment) : World where
     | .host "intrinsic.Object.assign" _ (dst@(.handle _) :: sources) false => copySources dst s sources
     -- The deployment checks String.prototype has no own Symbol.split before entry.
     -- The evaluator stops on writes it cannot model to the opaque String.prototype.
-    | .host "String.prototype.replace" receiver (search :: replacement :: _) false =>
-      (.prim .regexpWordReplace [receiver, search, replacement], {s with pending := .forward :: s.pending})
     | .host "String.prototype.split" receiver args false =>
       (.prim .stringSplit [receiver, args.headD (.prim .undef), args[1]?.getD (.prim .undef)],
         {s with pending := .forward :: s.pending})

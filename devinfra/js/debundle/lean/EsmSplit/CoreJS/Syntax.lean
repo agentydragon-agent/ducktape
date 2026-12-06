@@ -123,16 +123,17 @@ inductive WellKnownSymbol where
   deriving DecidableEq, Hashable, Repr
 
 def WellKnownSymbol.all : List WellKnownSymbol :=
-  [.iterator, .asyncIterator, .toStringTag, .hasInstance, .toPrimitive, .split, .replace, .isConcatSpreadable, .dispose, .asyncDispose]
+  [.iterator, .asyncIterator, .replace, .toStringTag, .hasInstance, .toPrimitive, .split,
+    .isConcatSpreadable, .dispose, .asyncDispose]
 
 def WellKnownSymbol.member : WellKnownSymbol → String
   | .hasInstance => "hasInstance"
   | .iterator => "iterator"
   | .asyncIterator => "asyncIterator"
+  | .replace => "replace"
   | .toStringTag => "toStringTag"
   | .toPrimitive => "toPrimitive"
   | .split => "split"
-  | .replace => "replace"
   | .isConcatSpreadable => "isConcatSpreadable"
   | .dispose => "dispose"
   | .asyncDispose => "asyncDispose"
@@ -195,7 +196,6 @@ inductive Prim where
   /-- Split a primitive string with a string separator. The host establishes
   that the intrinsic String.prototype has no own Symbol.split. -/
   | stringSplit
-  | regexpWordReplace
   | checkArrayFrom
   | templateIterable
   | forInKeys

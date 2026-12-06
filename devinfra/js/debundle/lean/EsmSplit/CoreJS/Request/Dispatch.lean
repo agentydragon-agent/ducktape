@@ -360,22 +360,6 @@ private theorem reachFrame_readGlobalRef {r R cells A} (intrinsic : ∀ i, A (.o
     · exact reachFrame_pure r R cells A v hv
   · exact reachFrame_readHostRef r R cells A (.binding _)
 
-private theorem reachFrame_regexpWordReplace {r R cells A} (away : Away r R A)
-    (root : A (.obj regexpProto)) (receiver search replacement : Val) (safe : SafeVal A search) :
-    ReachFrame G r R cells A (SafeVal A) (regexpWordReplace receiver search replacement : M W Val) := by
-  cases search <;> simp only [regexpWordReplace] <;> try exact reachFrame_unknown r R cells A _ _
-  cases receiver <;> try exact reachFrame_unknown r R cells A _ _
-  cases replacement <;> try exact reachFrame_unknown r R cells A _ _
-  apply (reachFrame_getObj away (safeVal_obj.1 safe)).bind
-  intro obj _
-  apply (reachFrame_getObj away root).bind
-  intro proto _
-  split
-  · exact (reachFrame_writeObj away _ (safeVal_obj.1 safe) id (fun _ _ h => Or.inl h)).bind
-      fun _ _ => reachFrame_pure r R cells A _ (by simp [SafeVal, Val.nodes])
-  · exact reachFrame_pure r R cells A _ (by simp [SafeVal, Val.nodes])
-  · exact reachFrame_unknown r R cells A _ _
-
 theorem reachFrame_prim {r R cells A} (away : Away r R A) (call : Call W)
     (hf : CallFramed G r R cells A call) (objects : ∀ a : Addr, Runs G r a.region → A (.obj a))
     (root : A (.obj objectProto)) (arrayRoot : A (.obj arrayProto))
@@ -461,7 +445,6 @@ theorem reachFrame_prim {r R cells A} (away : Away r R A) (call : Call W)
     exact
       (reachFrame_alloc _ (sparseArray_nodes arrayRoot holes args safe) objects).bind fun a ha =>
         reachFrame_pure r R cells A (Val.obj a) (safeVal_obj.2 ha)
-  | regexpWordReplace => exact reachFrame_regexpWordReplace away (intrinsic _) _ _ _ (safe_arg safe 1)
   | stringSplit =>
     exact reachFrame_stringSplit away call hf root arrayRoot objects _ _ _
       (safe_arg safe 0) (safe_arg safe 1) (safe_arg safe 2)

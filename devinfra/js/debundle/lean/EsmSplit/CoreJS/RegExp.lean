@@ -110,21 +110,29 @@ def AnchoredClassPattern.test (pattern : AnchoredClassPattern) (input : JSString
     | unit :: rest => contains pattern.required unit || (!contains pattern.excluded unit && scan rest)
   scan input.units
 
-/-- Replace ASCII words matched by a literal between word boundaries, or a parenthesized
-list of such literals. Captures are unobservable with a literal replacement without '$'. -/
+/-- Parse the restricted whole-word patterns used by `String.prototype.replace`. -/
+private def wordPatternAlternatives? (source : String) : Option (List String) := do
+  let body ← source.dropPrefix? "\\b"
+  let body ← body.toString.dropSuffix? "\\b"
+  let body := body.toString
+  let alternatives :=
+    if body.startsWith "(" && body.endsWith ")" then
+      ((body.drop 1).dropEnd 1).toString.splitOn "|"
+    else [body]
+  let word := fun (c : Char) => c.isAlphanum || c == '_'
+  guard (alternatives.all fun s => !s.isEmpty && s.toList.all (fun c => c.toNat < 128 && word c))
+  return alternatives
+
+/-- Replace whole ASCII words matched by this restricted pattern. Replacement strings containing
+`$` and non-ASCII input are left unsupported because replacement substitutions and Unicode word
+boundaries are outside this model. -/
 def RegExpData.replaceWords (rx : RegExpData) (text replacement : JSString) : Option JSString := do
   let input ← text.toString?
   let literal ← replacement.toString?
   guard (!literal.contains '$' && input.toList.all (·.toNat < 128))
   guard (["", "i", "g", "gi"].contains rx.flags)
-  let body ← rx.pattern.dropPrefix? "\\b"
-  let body ← body.toString.dropSuffix? "\\b"
-  let body := body.toString
-  let alternatives := if body.startsWith "(" && body.endsWith ")" then
-      ((body.drop 1).dropEnd 1).toString.splitOn "|"
-    else [body]
+  let alternatives ← wordPatternAlternatives? rx.pattern
   let word := fun (c : Char) => c.isAlphanum || c == '_'
-  guard (alternatives.all fun s => !s.isEmpty && s.toList.all (fun c => c.toNat < 128 && word c))
   let foldCase := fun (s : String) => if rx.flags.contains 'i' then s.toLower else s
   let needles := alternatives.map foldCase
   let flush := fun (part : List Char) (used : Bool) =>
