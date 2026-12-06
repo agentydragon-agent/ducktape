@@ -112,11 +112,11 @@ need the Array and Promise methods to honor it. -/
 inductive WellKnownSymbol where
   | iterator
   | asyncIterator
+  | replace
   | toStringTag
   | hasInstance
   | toPrimitive
   | split
-  | replace
   | isConcatSpreadable
   | dispose
   | asyncDispose
