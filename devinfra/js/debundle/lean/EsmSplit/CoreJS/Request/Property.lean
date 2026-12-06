@@ -411,7 +411,17 @@ private theorem reachFrame_symbolMember {r R cells A} (key : String) :
       · exact reachFrame_unknown r R cells A _ _
   · exact reachFrame_unknown r R cells A _ _
 
-private theorem reachFrame_hostMember {r R cells A} (arrayRoot : A (.obj arrayProto))
+private theorem reachFrame_readIntrinsicPrototype {r R cells A} (constructor : String)
+    (prototype : Addr) (root : A (.obj prototype)) :
+    ReachFrame G r R cells A (SafeVal A) (readIntrinsicPrototype constructor prototype : M W Val) := by
+  unfold readIntrinsicPrototype
+  apply (reachFrame_readHostRef r R cells A _).bind
+  intro value _
+  split
+  · exact reachFrame_pure r R cells A _ (safeVal_obj.2 root)
+  · exact reachFrame_unknown r R cells A _ _
+
+private theorem reachFrame_hostMember {r R cells A} (root : A (.obj objectProto)) (arrayRoot : A (.obj arrayProto))
     (intrinsic : ∀ i, A (.obj ⟨0, i⟩)) (name key : String) :
     ReachFrame G r R cells A (SafeVal A) (hostMember name key : M W Val) := by
   unfold hostMember
@@ -425,12 +435,10 @@ private theorem reachFrame_hostMember {r R cells A} (arrayRoot : A (.obj arrayPr
         · rename_i value _
           cases value <;> exact reachFrame_pure r R cells A _ (by simp [HostValue.val, SafeVal, Val.nodes])
         · split
-          · apply (reachFrame_readHostRef r R cells A (.property "intrinsic.Array" "prototype")).bind
-            intro value _
-            split
-            · exact reachFrame_pure r R cells A _ (safeVal_obj.2 arrayRoot)
-            · exact reachFrame_unknown r R cells A _ _
-          · exact reachFrame_readObservedRef intrinsic (.property name key)
+          · exact reachFrame_readIntrinsicPrototype "Object" objectProto root
+          · split
+            · exact reachFrame_readIntrinsicPrototype "Array" arrayProto arrayRoot
+            · exact reachFrame_readObservedRef intrinsic (.property name key)
 
 private theorem stringOwn_safe {A s key v} (h : stringOwn s key = some (.ok v)) : SafeVal A v := by
   cases key with
@@ -484,7 +492,7 @@ theorem reachFrame_getProp {r R cells A} (away : Away r R A) (call : Call W)
     apply (reachFrame_toKey r R cells A key).bind
     intro k _
     cases k with
-    | str k => exact reachFrame_hostMember arrayRoot intrinsic name k
+    | str k => exact reachFrame_hostMember root arrayRoot intrinsic name k
     | wellKnownSymbol _
     | symbol _
     | registeredSymbol _ => exact reachFrame_unknown r R cells A _ _

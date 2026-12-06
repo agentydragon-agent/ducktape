@@ -1974,6 +1974,15 @@ value `Math` is `%Math%`, the receiver of the `hostNamespaces` functions. -/
 def intrinsicConstant? (owner key : String) : Option HostValue :=
   if owner == "Math" && key == "PI" then some (.number 0x400921fb54442d18) else none
 
+/-- Resolve a constructor's observed prototype to its heap object, which
+participates in ordinary prototype reads and writes. -/
+def readIntrinsicPrototype (constructor : String) (prototype : Addr) : M W Val := do
+  let owner := s!"intrinsic.{constructor}"
+  if (← readHostRef (.property owner "prototype")) == .host s!"{owner}.prototype" then
+    pure (.obj prototype)
+  else
+    unknown s!"ambient {constructor}.prototype has an unsupported identity"
+
 /-- A member of a global of the host: a function the world answers for, a well-known symbol,
 an ECMAScript constant of an intrinsic (`intrinsicConstant?`), or else what the world observes. -/
 def hostMember (name k : String) : M W Val :=
@@ -1986,11 +1995,10 @@ def hostMember (name k : String) : M W Val :=
         match intrinsicConstant? name k with
         | some value => pure value.val
         | none =>
-          if name == "intrinsic.Array" && k == "prototype" then do
-            if (← readHostRef (.property "intrinsic.Array" "prototype")) == .host "intrinsic.Array.prototype" then
-              pure (.obj arrayProto)
-            else
-              unknown "ambient Array.prototype has an unsupported identity"
+          if name == "intrinsic.Object" && k == "prototype" then
+            readIntrinsicPrototype "Object" objectProto
+          else if name == "intrinsic.Array" && k == "prototype" then
+            readIntrinsicPrototype "Array" arrayProto
           else readObservedRef (.property name k)
 
 /-- `base[key]` in the caller's effect. Only the actual accessor invocation
