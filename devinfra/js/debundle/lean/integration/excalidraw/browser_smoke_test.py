@@ -40,6 +40,11 @@ class ResolvedMove(TypedDict):
     members: dict[str, dict[str, str]]
 
 
+class Placement(TypedDict):
+    moves: list[ResolvedMove]
+    renames: dict[tuple[str, str], str]
+
+
 class RandomDraw(TypedDict):
     bits: str
     radix36: str
@@ -573,7 +578,7 @@ async def test_original_editor(
 
 def run_placements(
     editor_source: Path, runfiles: Runfiles, output: Path, command: list[str | Path], *, lower_all: bool
-) -> tuple[dict[str, Path], list[ResolvedMove], object]:
+) -> tuple[dict[str, Path], Placement, object]:
     bundle = editor_source.parent
     config = bundled_file(runfiles, "EXCALIDRAW_INPUTS", "config.yaml")
     spec = bundled_file(runfiles, "EXCALIDRAW_SPEC_FILES", "spec/config_template.yaml").parent
@@ -616,19 +621,20 @@ def run_placements(
         assert not missing, f"CLI skipped previously accepted {owner}: {sorted(missing)}"
 
     emitted = {file.relative_to(output).as_posix(): file for file in output.rglob("*") if file.is_file()}
-    return emitted, moves, verdict.get("certificateStartup")
+    renames = {(row["module"], row["binding"]): row["to"] for row in verdict["renames"]}
+    return emitted, Placement(moves=moves, renames=renames), verdict.get("certificateStartup")
 
 
 def build_operations_split(
     editor_source: Path, runfiles: Runfiles, tmp_path: Path, runner: Path, origin: str, deployment: Path
-) -> tuple[dict[str, Path], list[ResolvedMove], object]:
+) -> tuple[dict[str, Path], Placement, object]:
     """Check the default CLI's published bytes against the observed fully lowered invocation."""
     operations = resolve(runfiles, os.environ["EXCALIDRAW_OPERATIONS"])
-    emitted, moves, _ = run_placements(editor_source, runfiles, tmp_path / "default", [operations], lower_all=False)
-    full, full_moves, certificate = run_placements(
+    emitted, placement, _ = run_placements(editor_source, runfiles, tmp_path / "default", [operations], lower_all=False)
+    full, full_placement, certificate = run_placements(
         editor_source, runfiles, tmp_path / "full", [runner, "--check-authored", origin, deployment], lower_all=True
     )
-    assert moves == full_moves
+    assert placement == full_placement
     assert emitted.keys() == full.keys()
     for name, published in emitted.items():
         assert published.read_bytes() == full[name].read_bytes(), f"lowering mode changed emitted {name}"
@@ -647,7 +653,7 @@ def build_operations_split(
     for name in overlay:
         if name not in {"main.js", editor_source.name}:
             assert not (bundle / name).exists(), name
-    return overlay, moves, certificate
+    return overlay, placement, certificate
 
 
 def save_startup_observations(original: object, split: object) -> None:
@@ -823,7 +829,7 @@ async def test_operations_split_editor(
         assert deployment["arraySorts"]
         inputs = undeclared_outputs_dir() / "deployment.json"
         inputs.write_text(json.dumps(deployment, indent=2) + "\n")
-        overlay, moves, certificate = await asyncio.to_thread(
+        overlay, placement, certificate = await asyncio.to_thread(
             build_operations_split, editor_source, runfiles, tmp_path, runner, origin, inputs
         )
         install_editor_overlay(editor_app, editor_source, overlay, replacements={"main.js", editor_source.name})
@@ -860,17 +866,18 @@ async def test_operations_split_editor(
     # The model observes import() calls; Playwright observes later network dispatch.
     # Each pinned file-system route is imported once, so route multiplicity is comparable.
     assert sorted(selected) == original_startup["fileSystemFetches"]
-    for move in moves:
-        source = move["source"]
+    for move in placement["moves"]:
+        source, target = move["source"], move["target"]
         missing = set(move["units"]) - set(source_model["evaluated"].get(source, []))
         assert not missing, f"{move['owner']} did not execute {source} ordinals {sorted(missing)}"
-        target = move["target"]
-        assert len(emitted_model["evaluated"].get(target, [])) == len(move["units"]), target
-        source_declarations = source_model["declarations"][source]
-        target_declarations = emitted_model["declarations"][target]
-        for ordinal, renames in move["members"].items():
-            assert set(renames) <= set(source_declarations[ordinal]), (source, ordinal, renames)
-            assert any(set(renames.values()) <= set(names) for names in target_declarations.values()), (target, renames)
+        # Publication keeps the moved units in source order. Imports can shift their target ordinals.
+        target_units = emitted_model["evaluated"][target]
+        for source_unit, target_unit in zip(sorted(move["units"]), sorted(target_units), strict=True):
+            names = source_model["declarations"][source][str(source_unit)]
+            assert move["members"].get(str(source_unit), {}).keys() <= set(names)
+            # A refused readable rename (e.g. Zustand's duplicate createStore) keeps its source spelling.
+            expected_names = [placement["renames"].get((target, name), name) for name in names]
+            assert emitted_model["declarations"][target][str(target_unit)] == expected_names, (target, source_unit)
 
 
 async def test_pinned_dom_style_helper(
