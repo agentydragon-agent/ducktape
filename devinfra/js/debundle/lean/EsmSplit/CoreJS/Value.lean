@@ -1179,15 +1179,20 @@ def readPrimitiveSet : Val → M W (List Primitive)
   | .host name => unknown s!"cannot determine the Set brand of host value {name}"
   | _ => throwErr .type "incompatible Set receiver"
 
-def setAdd (receiver value : Val) : M W Val := do
-  let entries ← readPrimitiveSet receiver
-  let some key := value.primitive? | unknown "Set.add requires a represented primitive key"
-  let .obj address := receiver | unknown "model: Set data lacks an object receiver"
-  if entries.any (·.sameValueZero key) then
-    pure receiver
-  else
-    writeObj address fun o => {o with setData := some (entries ++ [canonicalCollectionKey key])}
-    pure receiver
+def setAdd (receiver value : Val) : M W Val :=
+  match receiver with
+  | .obj address => do
+    let entries ← readPrimitiveSet (.obj address)
+    match value.primitive? with
+    | some key =>
+      if entries.any (·.sameValueZero key) then
+        pure (.obj address)
+      else
+        writeObj address fun o => {o with setData := some (entries ++ [canonicalCollectionKey key])}
+        pure (.obj address)
+    | none => unknown "Set.add requires a represented primitive key"
+  | .host name => unknown s!"cannot determine the Set brand of host value {name}"
+  | _ => throwErr .type "incompatible Set receiver"
 
 def setHas (receiver value : Val) : M W Val := do
   let entries ← readPrimitiveSet receiver
@@ -1219,14 +1224,29 @@ def insertMapEntry (key value : Primitive) : List (Primitive × Primitive) → L
     if key.sameValueZero oldKey then (oldKey, value) :: rest
     else (oldKey, oldValue) :: insertMapEntry key value rest
 
-def mapSet (receiver key value : Val) : M W Val := do
-  let entries ← readPrimitiveMap receiver
-  let .obj address := receiver | unknown "expected a modeled Map"
-  match key.primitive?, value.primitive? with
-  | some k, some v =>
-    writeObj address fun o => {o with mapData := some (insertMapEntry k v entries)}
-    pure receiver
-  | _, _ => unknown "Map.set requires represented primitive keys and values"
+def mapSet (receiver key value : Val) : M W Val :=
+  match receiver with
+  | .obj address => do
+    let entries ← readPrimitiveMap (.obj address)
+    match key.primitive?, value.primitive? with
+    | some k, some v =>
+      writeObj address fun o => {o with mapData := some (insertMapEntry k v entries)}
+      pure (.obj address)
+    | _, _ => unknown "Map.set requires represented primitive keys and values"
+  | .host name => unknown s!"cannot determine the Map brand of host value {name}"
+  | _ => throwErr .type "incompatible Map receiver"
+
+/-- Collection writes and the remaining host dispatch. -/
+def hostCallRemaining (name : String) (this : Val) (args : List Val) : M W Val :=
+  if name == "Set.prototype.add" then setAdd this (args.headD .undef)
+  else if name == "Map.prototype.set" then mapSet this (args.headD .undef) (args[1]?.getD .undef)
+  else if name == "intrinsic.RegExp" then constructRegExp args
+  else
+    match worldArgs name this args with
+    | none => unknown s!"host function {name} is called"
+    | some (this, args) => fun s =>
+      let (result, state) := W.step name this args s.world.state
+      fromWorld { s with world := { s.world with state } } result
 
 /-- A call of the host function `name`: CoreJS handles the modeled intrinsics and dispatches other supported
 functions to the world's step. -/
@@ -1237,18 +1257,10 @@ def hostCall (name : String) (this : Val) (args : List Val) : M W Val :=
   else if name == "intrinsic.Symbol.keyFor" then symbolKeyFor (args.headD .undef)
   else if name == "intrinsic.Array" then constructArray args
   else if name == "intrinsic.Array.isArray" then arrayIsArray (args.headD .undef)
-  else if name == "Set.prototype.add" then setAdd this (args.headD .undef)
   else if name == "Set.prototype.has" then setHas this (args.headD .undef)
   else if name == "get Set.prototype.size" then setSize this
   else if name == "Map.prototype.get" then mapGet this (args.headD .undef)
-  else if name == "Map.prototype.set" then mapSet this (args.headD .undef) (args[1]?.getD .undef)
-  else if name == "intrinsic.RegExp" then constructRegExp args
-  else
-    match worldArgs name this args with
-    | none => unknown s!"host function {name} is called"
-    | some (this, args) => fun s =>
-      let (result, state) := W.step name this args s.world.state
-      fromWorld { s with world := { s.world with state } } result
+  else hostCallRemaining name this args
 
 /-- Does `hostCall` answer this call itself? A call of any other host value is a conversation with the world
 (`Told.host`). -/

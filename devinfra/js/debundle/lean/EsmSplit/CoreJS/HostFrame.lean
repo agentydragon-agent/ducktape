@@ -181,17 +181,40 @@ private theorem reachFrame_readPrimitiveMap {r R cells A} (away : Away r R A)
 private theorem reachFrame_setAdd {r R cells A} (away : Away r R A) (receiver value : Val)
     (safe : SafeVal A receiver) :
     ReachFrame G r R cells A (SafeVal A) (setAdd receiver value : M W Val) := by
-  unfold setAdd
-  apply (reachFrame_readPrimitiveSet away receiver safe).bind
-  intro entries _
-  split
-  · cases receiver <;> simp only <;> try exact reachFrame_unknown r R cells A _ _
-    case obj address =>
+  cases receiver <;> simp only [setAdd]
+  case obj address =>
+    apply (reachFrame_readPrimitiveSet away (.obj address) safe).bind
+    intro entries _
+    split
+    · rename_i key _
       split
       · exact reachFrame_pure r R cells A _ safe
-      · exact (reachFrame_writeObj away address (safeVal_obj.1 safe) _
-          (fun _ _ edge => Or.inl edge)).bind fun _ _ => reachFrame_pure r R cells A _ safe
-  · exact reachFrame_unknown r R cells A _ _
+      · exact (reachFrame_writeObj away address (safeVal_obj.1 safe)
+          (fun o => {o with setData := some (entries ++ [canonicalCollectionKey key])})
+          (fun _ _ edge => Or.inl edge)).bind
+          fun _ _ => reachFrame_pure r R cells A _ safe
+    · exact reachFrame_unknown r R cells A _ _
+  case host => exact reachFrame_unknown r R cells A _ _
+  all_goals exact reachFrame_typeError _
+
+private theorem reachFrame_mapSet {r R cells A} (away : Away r R A)
+    (receiver key value : Val) (safe : SafeVal A receiver) :
+    ReachFrame G r R cells A (SafeVal A) (mapSet receiver key value : M W Val) := by
+  cases receiver <;> simp only [mapSet]
+  case obj address =>
+    apply (reachFrame_readPrimitiveMap away (.obj address) safe).bind
+    intro entries _
+    cases hk : key.primitive? with
+    | none => exact reachFrame_unknown r R cells A _ _
+    | some k =>
+      cases hv : value.primitive? with
+      | none => exact reachFrame_unknown r R cells A _ _
+      | some v =>
+        exact (reachFrame_writeObj away address (safeVal_obj.1 safe)
+          (fun o => {o with mapData := some (insertMapEntry k v entries)}) (fun _ _ h => Or.inl h)).bind
+          fun _ _ => reachFrame_pure r R cells A _ safe
+  case host => exact reachFrame_unknown r R cells A _ _
+  all_goals exact reachFrame_typeError _
 
 theorem reachFrame_hostCall (r R cells A) (name : String) (this : Val) (args : List Val)
     (away : Away r R A) (outside : ∀ a : Addr, Runs G r a.region → A (.obj a))
@@ -221,8 +244,6 @@ theorem reachFrame_hostCall (r R cells A) (name : String) (this : Val) (args : L
     | nil => simp [SafeVal, Val.nodes]
     | cons a rest => exact safe a (by simp)
   split
-  · exact reachFrame_setAdd away this _ safeThis
-  split
   · apply (reachFrame_readPrimitiveSet away this safeThis).bind
     intro entries _
     split
@@ -242,14 +263,11 @@ theorem reachFrame_hostCall (r R cells A) (name : String) (this : Val) (args : L
         cases value <;> simp [SafeVal, Primitive.val, Val.nodes]
       · simp [SafeVal, Val.nodes]
     · exact reachFrame_unknown r R cells A _ _
+  unfold hostCallRemaining
   split
-  · unfold mapSet
-    apply (reachFrame_readPrimitiveMap away this safeThis).bind
-    intro entries _
-    split <;> try exact reachFrame_unknown r R cells A _ _
-    split <;> try exact reachFrame_unknown r R cells A _ _
-    apply (reachFrame_writeObj away _ (safeVal_obj.1 safeThis) _ (fun _ _ h => Or.inl h)).bind
-    exact fun _ _ => reachFrame_pure r R cells A _ safeThis
+  · exact reachFrame_setAdd away this _ safeThis
+  split
+  · exact reachFrame_mapSet away _ _ _ safeThis
   split
   · exact reachFrame_constructRegExpCall regexpRoot (fun o hs => reachFrame_alloc o hs outside) args
   split
