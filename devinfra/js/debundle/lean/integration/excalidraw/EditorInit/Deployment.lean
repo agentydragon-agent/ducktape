@@ -31,6 +31,12 @@ def ClipboardFeatures.has (f : ClipboardFeatures) : String → String → Option
   | "HTMLCanvasElement.prototype", "toBlob" => some f.toBlob
   | _, _ => none
 
+structure ArraySortObservation where
+  property : String
+  keys : List (List Nat)
+  order : List Nat
+  deriving Lean.FromJson
+
 /-- Observations of one browser deployment. The two model runs start with the same inputs. -/
 structure Deployment where
   random : Array RandomDraw := #[]
@@ -38,6 +44,7 @@ structure Deployment where
   clipboard : Option ClipboardFeatures := none
   workerType : Option String := none
   navigator : Option NavigatorData := none
+  arraySorts : Array ArraySortObservation := #[]
 
 private def digit36 (c : Char) : Bool :=
   ('0' ≤ c && c ≤ '9') || ('a' ≤ c && c ≤ 'z')
@@ -89,6 +96,9 @@ def Deployment.parse (input : String) : Except String Deployment := do
         throw "invalid typeof Worker observation"
       pure (some name)
     | .error _ => pure none
-  return { random, now, clipboard, workerType, navigator := some { platform, userAgent } }
+  let arraySorts ← match json.getObjVal? "arraySorts" with
+    | .ok value => Lean.fromJson? value
+    | .error _ => pure #[]
+  return { random, now, clipboard, workerType, arraySorts, navigator := some { platform, userAgent } }
 
 end EditorInit

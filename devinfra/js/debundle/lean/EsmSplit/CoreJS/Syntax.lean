@@ -186,6 +186,10 @@ inductive Prim where
   | templateArray (cooked : Bool)
   /-- Allocate an array whose listed indices have no own property. -/
   | sparseArray (holes : List Nat)
+  /-- Replay one host engine's measured order for a guarded string-key comparator.
+  The keys are recorded in input order as UTF-16 code units. The permutation
+  lists original indices in the order returned by that engine. -/
+  | replayArraySort (property : String) (keys : List (List Nat)) (order : List Nat)
   /-- Split a primitive string with a string separator. The host establishes
   that the intrinsic String.prototype has no own Symbol.split. -/
   | stringSplit

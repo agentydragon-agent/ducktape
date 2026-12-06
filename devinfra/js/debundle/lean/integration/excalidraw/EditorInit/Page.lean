@@ -152,6 +152,7 @@ structure PageState where
   microtasks : Array Nat := #[]
   randomConsumed : Nat := 0
   nowConsumed : Nat := 0
+  arraySortsConsumed : Nat := 0
   imports : Array String := #[]
   /-- Each allocated proxy is distinct and keeps its target and handler alive. -/
   proxies : Array (WVal × WVal) := #[]
@@ -413,6 +414,12 @@ def page (origin : String) (deployment : Deployment) : World where
     | .host "String.prototype.split" receiver args false =>
       (.prim .stringSplit [receiver, args.headD (.prim .undef), args[1]?.getD (.prim .undef)],
         {s with pending := .forward :: s.pending})
+    | .host "Array.prototype.sort" receiver (compareFn :: _) false =>
+      match deployment.arraySorts[s.arraySortsConsumed]? with
+      | some observation =>
+        (.prim (.replayArraySort observation.property observation.keys observation.order) [receiver, compareFn],
+          {s with pending := .forward :: s.pending, arraySortsConsumed := s.arraySortsConsumed + 1})
+      | none => (.unknown "Array.sort has no deployment observation", s)
     | .host "Function.prototype.apply" fn [recv, list] false =>
       match list with
       | .prim .null | .prim .undef => (.call fn recv [], {s with pending := .forward :: s.pending})

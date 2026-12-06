@@ -45,6 +45,12 @@ class RandomDraw(TypedDict):
     radix36: str
 
 
+class ArraySortObservation(TypedDict):
+    property: str
+    keys: list[list[int]]
+    order: list[int]
+
+
 class BrowserDeployment(TypedDict):
     random: list[RandomDraw]
     now: list[int]
@@ -52,6 +58,7 @@ class BrowserDeployment(TypedDict):
     workerType: str
     platform: str
     userAgent: str
+    arraySorts: list[ArraySortObservation]
 
 
 class CoreJSRun(TypedDict):
@@ -163,7 +170,7 @@ async def smoke(
         page = await context.new_page()
         if trace_startup:
             await page.add_init_script(
-                """(replay => {
+                r"""(replay => {
                 if (globalThis !== globalThis.top) return;
                 const rows = globalThis.__debundleStartupRegistrations = [];
                 const calls = globalThis.__debundleStartupCalls = [];
@@ -175,7 +182,8 @@ async def smoke(
                     writeText: !!api && 'writeText' in api, write: !!api && 'write' in api,
                     item: 'ClipboardItem' in window, toBlob: 'toBlob' in HTMLCanvasElement.prototype,
                 };
-                const deployment = {random, now, clipboard, workerType: typeof Worker,
+                const arraySorts = [];
+                const deployment = {random, now, clipboard, arraySorts, workerType: typeof Worker,
                     platform: navigator.platform, userAgent: navigator.userAgent};
                 const eventTarget = EventTarget.prototype;
                 const add = eventTarget.addEventListener;
@@ -209,6 +217,34 @@ async def smoke(
                     return bytes.getFloat64(0);
                 });
                 let recording = true;
+                const sortDescriptor = Object.getOwnPropertyDescriptor(Array.prototype, 'sort');
+                const functionSource = Function.prototype.toString;
+                // Record only calls whose comparator projects the same static data key
+                // from its two parameters. Lean checks the lowered body and descriptors again.
+                const stringKeyCompare = /^\s*\(\s*(?<left>[\w$]+)\s*,\s*(?<right>[\w$]+)\s*\)\s*=>\s*\k<left>\s*\.\s*(?<key>[\w$]+)\s*>\s*\k<right>\s*\.\s*\k<key>\s*\?\s*1\s*:\s*-\s*1\s*$/;
+                const ownData = (owner, key) => Object.getOwnPropertyDescriptor(owner, key)?.value;
+                const observedSort = new Proxy(sortDescriptor.value, {apply(target, array, args) {
+                    const comparator = args[0];
+                    const property = recording && Array.isArray(array) && typeof comparator === 'function'
+                        ? stringKeyCompare.exec(apply(functionSource, comparator, []))?.groups.key : undefined;
+                    if (property === undefined) return apply(target, array, args);
+                    const size = ownData(array, 'length');
+                    const identifiers = new Map();
+                    const keys = [];
+                    for (let index = 0; index < size; index++) {
+                        const item = ownData(array, index);
+                        if (item === null || typeof item !== 'object') return apply(target, array, args);
+                        const key = ownData(item, property);
+                        if (typeof key !== 'string') return apply(target, array, args);
+                        identifiers.set(item, index);
+                        keys.push(Array.from({length: key.length}, (_, i) => key.charCodeAt(i)));
+                    }
+                    const result = apply(target, array, args);
+                    const order = Array.from({length: size}, (_, index) => identifiers.get(ownData(result, index)));
+                    arraySorts.push({property, keys, order});
+                    return result;
+                }});
+                Object.defineProperty(Array.prototype, 'sort', {...sortDescriptor, value: observedSort});
                 const microtasks = {queued: 0, delivered: 0};
                 const queue = Object.getOwnPropertyDescriptor(globalThis, 'queueMicrotask');
                 Object.defineProperty(globalThis, 'queueMicrotask', {...queue, value: function(callback) {
@@ -309,6 +345,10 @@ async def smoke(
                     }
                     Object.defineProperty(Math, 'random', randomDescriptor);
                     Object.defineProperty(Date, 'now', nowDescriptor);
+                    if (Object.getOwnPropertyDescriptor(Array.prototype, 'sort')?.value !== observedSort) {
+                        throw new Error('The startup graph replaced Array.prototype.sort');
+                    }
+                    Object.defineProperty(Array.prototype, 'sort', sortDescriptor);
                     Object.defineProperty(Document.prototype, 'createElement', create);
                     Object.defineProperty(HTMLCanvasElement.prototype, 'getContext', getContext);
                     globalThis.__debundleStartupContexts = contexts;
@@ -780,6 +820,7 @@ async def test_operations_split_editor(
         deployment: BrowserDeployment = original_startup["deployment"]
         # React DOM samples once for its internal property keys and once for the root listener marker.
         assert len(deployment["random"]) == 2
+        assert deployment["arraySorts"]
         inputs = undeclared_outputs_dir() / "deployment.json"
         inputs.write_text(json.dumps(deployment, indent=2) + "\n")
         overlay, moves, certificate = await asyncio.to_thread(
