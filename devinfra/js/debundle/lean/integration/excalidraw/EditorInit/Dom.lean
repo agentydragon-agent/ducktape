@@ -64,11 +64,11 @@ def elementName (id : Nat) : String := s!"dom.element.{id}"
 def styleName (id : Nat) : String := s!"dom.style.{id}"
 
 private def hostFunction (name : String) : Bool :=
-  ["Document.prototype.createElement", "HTMLCanvasElement.prototype.getContext",
+  ["Document.prototype.createElement", "HTMLCanvasElement.prototype.getContext", "Element", "Element.prototype.replaceChildren",
     "AnimationEvent", "TransitionEvent"].contains name
 
 def hostObject (name : String) : Option HostObjectIdentity :=
-  if hostFunction name || name.startsWith "dom.abortController." || name.startsWith "dom.canvas." || name.startsWith "dom.context2d." || name.startsWith "dom.img." || name.startsWith "dom.element." || name.startsWith "dom.style." then
+  if hostFunction name || name == "Element.prototype" || name.startsWith "dom.abortController." || name.startsWith "dom.canvas." || name.startsWith "dom.context2d." || name.startsWith "dom.img." || name.startsWith "dom.element." || name.startsWith "dom.style." then
     some { identity := name }
   else none
 
@@ -78,9 +78,12 @@ def hostTypeof (name : String) : Option String :=
   else none
 
 def globalTypeof (name : String) : Option String :=
-  if ["AnimationEvent", "TransitionEvent"].contains name then some "function" else none
+  if ["Element", "AnimationEvent", "TransitionEvent"].contains name then some "function" else none
 
 def read (state : State) : HostRef → Option HostValue
+  | .binding "Element" | .property "window" "Element" => some (.identity "Element")
+  | .property "Element" "prototype" => some (.identity "Element.prototype")
+  | .property "Element.prototype" "replaceChildren" => some (.identity "Element.prototype.replaceChildren")
   | .property "document" "createElement" => some (.identity "Document.prototype.createElement")
   | .property "document" "documentMode" => some .undef
   | .binding "AnimationEvent" | .property "window" "AnimationEvent" =>

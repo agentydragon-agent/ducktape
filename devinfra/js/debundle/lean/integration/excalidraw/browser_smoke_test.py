@@ -768,6 +768,10 @@ def install_startup_wrapper(app: Starlette, runfiles: Runfiles, tmp_path: Path) 
             || Set.prototype.constructor !== Set || typeof Object.getOwnPropertyDescriptor(Set.prototype, "add").value !== "function"
             || new Set(["a", "a"]).size !== 1
             || Array.prototype.constructor !== Array || Array[Symbol.species] !== Array
+            || Array.prototype !== Object.getPrototypeOf([])
+            || typeof Object.getOwnPropertyDescriptor(Array.prototype, "at")?.value !== "function"
+            || Element !== window.Element || typeof Element !== "function"
+            || typeof Object.getOwnPropertyDescriptor(Element.prototype, "replaceChildren")?.value !== "function"
             || typeof Object.assign !== "function" || Object.getPrototypeOf(Object.assign) !== Function.prototype
             || Object.hasOwn(Object.assign, "apply") || typeof Function.prototype.apply !== "function"
             || typeof __REACT_DEVTOOLS_GLOBAL_HOOK__ !== "undefined"
