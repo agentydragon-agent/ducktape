@@ -399,15 +399,17 @@ const objectAssign = run(
 `
 );
 assertNormalObservations(objectAssign, ["sidecar assign"]);
-const { modeled: modifiedApply } = runModel(
-  "changed-assign-apply",
-  `const proto = Object.getPrototypeOf(() => {});
-  delete proto.apply;
-  proto.apply = function() { return true; };
-  const result = Object.assign.apply(null, [{}, {}]);`
-);
-assert.equal(modifiedApply.end, "unknown", JSON.stringify(modifiedApply));
-assert.match(modifiedApply.reason, /inherits a modified Function.prototype.apply/);
+for (const fn of ["Object.assign", "String.fromCharCode"]) {
+  const { modeled } = runModel(
+    `changed-apply-${fn}`,
+    `const proto = Object.getPrototypeOf(() => {});
+    delete proto.apply;
+    proto.apply = function() { return true; };
+    const result = ${fn}.apply(null, []);`
+  );
+  assert.equal(modeled.end, "unknown", JSON.stringify(modeled));
+  assert.match(modeled.reason, /after Function\.prototype\.apply changed/);
+}
 
 const { modeled: unsupportedSplit } = runModel("split-number-separator", `const parts = "a0b".split(0);`);
 assert.equal(unsupportedSplit.end, "unknown", JSON.stringify(unsupportedSplit));

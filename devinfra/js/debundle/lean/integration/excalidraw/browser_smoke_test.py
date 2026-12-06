@@ -857,8 +857,9 @@ def install_startup_wrapper(app: Starlette, runfiles: Runfiles, tmp_path: Path) 
             || typeof Object.getOwnPropertyDescriptor(Array.prototype, "at")?.value !== "function"
             || Element !== window.Element || typeof Element !== "function"
             || typeof Object.getOwnPropertyDescriptor(Element.prototype, "replaceChildren")?.value !== "function"
-            || typeof Object.assign !== "function" || Object.getPrototypeOf(Object.assign) !== Function.prototype
-            || Object.hasOwn(Object.assign, "apply") || typeof Function.prototype.apply !== "function"
+            || [Object.assign, String.fromCharCode].some(fn => typeof fn !== "function"
+                || Object.getPrototypeOf(fn) !== Function.prototype || Object.hasOwn(fn, "apply"))
+            || typeof Object.getOwnPropertyDescriptor(Function.prototype, "apply")?.value !== "function"
             || typeof __REACT_DEVTOOLS_GLOBAL_HOOK__ !== "undefined"
             || typeof setImmediate !== "undefined" || typeof MessageChannel !== "function"
             || typeof setTimeout !== "function" || typeof clearTimeout !== "function"

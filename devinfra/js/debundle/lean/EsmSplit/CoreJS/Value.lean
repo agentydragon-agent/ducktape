@@ -1996,13 +1996,18 @@ value `Math` is `%Math%`, the receiver of the `hostNamespaces` functions. -/
 def intrinsicConstant? (owner key : String) : Option HostValue :=
   if owner == "Math" && key == "PI" then some (.number 0x400921fb54442d18) else none
 
-/-- A host function may inherit the interpreter's own Function.prototype.
-The known inherited `apply` remains a valid host observation while the modeled
-prototype still has the original data property. -/
+/-- An observation of the original native apply function can use the modeled
+Function.prototype only while its own data property holds that function. -/
 def inheritedApplyIntact : M W Bool := do
-  let s ← getState
-  return ((s.objAt functionProto).bind (fun o => o.props.lookup (.str "apply"))
+  return ((← getObj functionProto).props.lookup (.str "apply")
     matches some (.data (.host "Function.prototype.apply") ..))
+
+def readHostApply (owner : String) : M W Val := do
+  let observed ← readObservedRef (.property owner "apply")
+  if observed == .host "Function.prototype.apply" then
+    if ← inheritedApplyIntact then pure observed
+    else unknown s!"cannot verify {owner}.apply after Function.prototype.apply changed"
+  else pure observed
 
 /-- Resolve a constructor's observed prototype to its heap object, which
 participates in ordinary prototype reads and writes. -/
@@ -2021,9 +2026,6 @@ def hostMember (name k : String) : M W Val :=
     if observedHostProperty name k then readObservedRef (.property name k)
     else
       if name == "intrinsic.Symbol" then symbolMember k
-      else if name == "intrinsic.Object.assign" && k == "apply" then do
-        if ← inheritedApplyIntact then readObservedRef (.property name k)
-        else unknown "Object.assign inherits a modified Function.prototype.apply"
       else
         match intrinsicConstant? name k with
         | some value => pure value.val
@@ -2032,6 +2034,8 @@ def hostMember (name k : String) : M W Val :=
             readIntrinsicPrototype "Object" objectProto
           else if name == "intrinsic.Array" && k == "prototype" then
             readIntrinsicPrototype "Array" arrayProto
+          else if k == "apply" && (name == "intrinsic.Object.assign" || name == "String.fromCharCode") then
+            readHostApply name
           else readObservedRef (.property name k)
 
 /-- `base[key]` in the caller's effect. Only the actual accessor invocation
