@@ -727,6 +727,9 @@ def install_startup_wrapper(app: Starlette, runfiles: Runfiles, tmp_path: Path) 
             || typeof __REACT_DEVTOOLS_GLOBAL_HOOK__ !== "undefined"
             || typeof setImmediate !== "undefined" || typeof MessageChannel !== "function"
             || typeof setTimeout !== "function" || typeof clearTimeout !== "function"
+            || !["AbortController", "requestAnimationFrame", "Promise", "Map", "Set", "WeakMap", "WeakSet"].every(key =>
+                typeof Object.getOwnPropertyDescriptor(window, key)?.value === "function")
+            || window.event !== undefined
             || typeof performance !== "object" || typeof performance.now !== "function"
             || Object.getOwnPropertyDescriptor(String.prototype, Symbol.split) !== undefined
             || new Uint8Array(new Uint32Array([1]).buffer)[0] !== 1) {
@@ -1024,7 +1027,7 @@ async def test_pinned_react_startup_isolated(
                     radix36: value.toString(36)});
                 return value;
             };
-            const host = Object.fromEntries(['Promise', 'WeakSet', 'requestAnimationFrame', 'event',
+            const host = Object.fromEntries(['Promise', 'AbortController', 'WeakSet', 'requestAnimationFrame', 'event',
                 'CompositionEvent', 'TextEvent'].map(key => {
                 const descriptor = Object.getOwnPropertyDescriptor(window, key);
                 return [key, {present: key in window,
@@ -1063,7 +1066,7 @@ async def test_pinned_react_startup_isolated(
     assert observed["input"]["hookType"] == "undefined"
     assert observed["input"]["host"] == {
         key: {"present": True, "ownKind": "data", "dataType": "function"}
-        for key in ("Promise", "WeakSet", "requestAnimationFrame")
+        for key in ("Promise", "AbortController", "WeakSet", "requestAnimationFrame")
     } | {
         "event": {"present": True, "ownKind": "accessor", "dataType": None},
         "CompositionEvent": {"present": True, "ownKind": "data", "dataType": "function"},

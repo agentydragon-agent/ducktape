@@ -34,6 +34,9 @@ def pageBinding : String → Option String
   | "RegExp" => some "intrinsic.RegExp"
   | "Error" => some "%Error%"
   | "DOMException" => some "%DOMException%"
+  | "Promise" => some "%Promise%"
+  | "AbortController" => some "AbortController"
+  | "requestAnimationFrame" => some "requestAnimationFrame"
   | name => if ["String", "Number", "Proxy", "reportError", "parseInt", "encodeURIComponent", "setTimeout", "clearTimeout", "queueMicrotask", "MessageChannel"].contains name ||
       (TypedArrays.Kind.ofName? name).isSome then some name
     else (CollectionKind.all.find? (fun k => k.global == name)).map CollectionKind.identity
@@ -54,6 +57,7 @@ def pageRead (origin : String) (deployment : Deployment) (r : HostRef) : Option 
     | .property "document" "nodeType" => return .number 0x4022000000000000
     | .property "String.fromCharCode" "apply" | .property "intrinsic.Object.assign" "apply" =>
       return .identity "Function.prototype.apply"
+    | .property "window" "event" => return .undef
     | .property "window" "EXCALIDRAW_EXPORT_SOURCE" => return .undef
     | .property "window" "EXCALIDRAW_ASSET_PATH" => return .string "/"
     | .property "location" "origin" => return .string origin
@@ -69,7 +73,7 @@ def pageRead (origin : String) (deployment : Deployment) (r : HostRef) : Option 
     | .property "root" "ownerDocument" => return .identity "document"
     | .binding n => return .identity (← pageBinding n)
     | .property owner key =>
-      if owner == "window" && ["window","self","globalThis","document","location","navigator","Object","queueMicrotask"].contains key then
+      if owner == "window" && ["window","self","globalThis","document","location","navigator","Object","queueMicrotask","Promise","AbortController","requestAnimationFrame"].contains key then
         return .identity (← pageBinding key)
       if ["window","root","document"].contains owner && ["addEventListener","removeEventListener"].contains key then
         return .identity s!"EventTarget.prototype.{key}"
@@ -337,18 +341,19 @@ def page (origin : String) (deployment : Deployment) : World where
     else if ["require", "DO_NOT_EXPORT_CRC", "Buffer", "define", "exports", "module", "global", "setImmediate",
         "__REACT_DEVTOOLS_GLOBAL_HOOK__"].contains n then
       some (.ret (.str "undefined"), s)
-    else if ["Proxy", "reportError", "setTimeout", "clearTimeout", "queueMicrotask", "MessageChannel", "Error", "DOMException"].contains n ||
+    else if ["Proxy", "reportError", "setTimeout", "clearTimeout", "queueMicrotask", "MessageChannel", "Error", "DOMException", "AbortController", "requestAnimationFrame", "Promise"].contains n ||
+        CollectionKind.all.any (fun k => k.global == n) ||
         (TypedArrays.Kind.ofName? n).isSome then some (.ret (.str "function"), s)
     else (Dom.globalTypeof n).map fun value => (.ret (.str value), s)
   hostObject := fun name =>
     if ["window", "document", "root", "location", "navigator", "performance", "Math.clz32", "intrinsic.Object", "intrinsic.Object.assign",
-        CollectionKind.set.identity, CollectionKind.map.identity].contains name then
+        "%Promise%", "AbortController", "requestAnimationFrame"].contains name || (CollectionKind.ofIdentity? name).isSome then
       some { identity := name }
     else ((Channels.identity? name).orElse fun _ => Dom.hostObject name).orElse fun _ => HostErrors.identity? name
   hostTypeof := fun n =>
     if n.startsWith "callable proxy " || ["Proxy", "reportError", "setTimeout", "clearTimeout", "queueMicrotask", "MessageChannel",
-        "Math.clz32", "Performance.prototype.now", "intrinsic.Object.is", "intrinsic.Object.assign", "Error.captureStackTrace", "Error.isError", "Error.prototype.toString",
-        "get DOMException.prototype.code", "get DOMException.prototype.name", "get DOMException.prototype.message"].contains n || (TypedArrays.Kind.ofName? n).isSome then some "function"
+        "%Promise%", "AbortController", "requestAnimationFrame", "Math.clz32", "Performance.prototype.now", "intrinsic.Object.is", "intrinsic.Object.assign", "Error.captureStackTrace", "Error.isError", "Error.prototype.toString",
+        "get DOMException.prototype.code", "get DOMException.prototype.name", "get DOMException.prototype.message"].contains n || (TypedArrays.Kind.ofName? n).isSome || (CollectionKind.ofIdentity? n).isSome then some "function"
     else if ["window","document","root","navigator","performance"].contains n || n.startsWith "object proxy " ||
         ((Channels.identity? n).isSome || (HostErrors.identity? n).isSome) then some "object"
     else Dom.hostTypeof n
