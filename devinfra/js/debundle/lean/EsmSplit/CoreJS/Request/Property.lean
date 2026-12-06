@@ -754,7 +754,8 @@ private theorem reachFrame_arraySortKey {r R cells A} (away : Away r R A) (snaps
 private theorem reachFrame_writeArraySortItem {r R cells A} (away : Away r R A) (receiver : Val)
     (receiverSafe : SafeVal A receiver) (snapshot : Obj) (safe : ∀ node ∈ snapshot.nodes, A node)
     (source destination : Nat) :
-    ReachFrame G r R cells A (fun _ => True) (writeArraySortItem receiver snapshot source destination : M W Unit) := by
+    ReachFrame G r R cells A (fun _ => True)
+      (writeArraySortItem receiver snapshot source destination : M W Unit) := by
   unfold writeArraySortItem
   split
   · rename_i value writable enumerable configurable found
@@ -765,7 +766,8 @@ private theorem reachFrame_writeArraySortItem {r R cells A} (away : Away r R A) 
 theorem reachFrame_replayArraySort {r R cells A} (away : Away r R A) (property : String)
     (keys : List (List Nat)) (order : List Nat) (receiver comparator : Val)
     (receiverSafe : SafeVal A receiver) (comparatorSafe : SafeVal A comparator) :
-    ReachFrame G r R cells A (SafeVal A) (replayArraySort property keys order receiver comparator : M W Val) := by
+    ReachFrame G r R cells A (SafeVal A)
+      (replayArraySort property keys order receiver comparator : M W Val) := by
   cases receiver <;> simp only [replayArraySort] <;> try exact reachFrame_unknown r R cells A _ _
   case obj target =>
     cases comparator <;> simp only <;> try exact reachFrame_unknown r R cells A _ _

@@ -854,6 +854,24 @@ async def test_operations_split_editor(
         original = await smoke(playwright_driver, origin, editor_source, editor_providers, trace_startup=True)
         original_startup = original["startup"]
         assert isinstance(original_startup, dict)
+        # In the pinned entry, the two event-option probes surround scheduler setup.
+        # React registers the remaining listeners before it queues the first microtask.
+        assert original_startup["calls"] == [
+            "Date.now",
+            "addEventListener",
+            "removeEventListener",
+            "getContext",
+            "MessageChannel",
+            "port2",
+            "port1",
+            "onmessage",
+            "Math.random",
+            "addEventListener",
+            "removeEventListener",
+            "Math.random",
+            *(["addEventListener"] * (len(original_startup["registrations"]) - 2)),
+            "queueMicrotask",
+        ]
         assert original_startup["scheduler"] == [
             "MessageChannel",
             "port2",

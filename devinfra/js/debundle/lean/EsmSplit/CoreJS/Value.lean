@@ -2089,6 +2089,9 @@ def setOnReceiver (receiver : Val) (k : PropertyKey) (v : Val) : M W Unit := do
   | _ =>
     unknown "a property is set on a primitive receiver"
 
+/-- Accept only the comparator form used by the pinned locale selector. Its
+body is pure and always returns a nonzero result, so the engine's measured
+permutation is needed to preserve that engine's behavior. -/
 def sortComparatorKey (fn : Obj) : Except Abort String := do
   let refusal := Abort.unknown "Array.sort requires a pure two-parameter string-key comparator"
   let some (.closure (.mk _ .arrow false [left, right]
@@ -2099,8 +2102,8 @@ def sortComparatorKey (fn : Obj) : Except Abort String := do
   let some property := first.toString? | throw refusal
   pure property
 
-/-- Snapshot only own data properties. A getter, inherited index or exotic
-value could add effects even if the comparator body has the required shape. -/
+/-- Snapshot own string data keys only. Accessors, inherited indices, and
+non-object values can run code or change the sort inputs. -/
 def arraySortKey (array : Obj) (property : String) (index : Nat) : M W JSString := do
   match array.props.lookup (.str (toString index)) with
   | some (.data (.obj address) ..) =>
@@ -2124,12 +2127,12 @@ def checkArraySortOrder (observedKeys : List (List Nat)) (order : List Nat) (key
 
 def writeArraySortItem (receiver : Val) (snapshot : Obj) (source destination : Nat) : M W Unit :=
   match snapshot.props.lookup (.str (toString source)) with
-  | some (.data v ..) => setOnReceiver receiver (.str (toString destination)) v
+  | some (.data value ..) => setOnReceiver receiver (.str (toString destination)) value
   | _ => unknown "Array.sort observation names a missing data property"
 
-/-- Replay a witnessed implementation-defined order. With the checked closure
-and own string data, invoking the comparator has no JavaScript-visible effects.
-Each indexed Set is strict and runs in order on the original receiver. -/
+/-- Replay a witnessed order only after checking the exact comparator, dense
+array, own string keys, and the native engine's ascending UTF-16 permutation.
+Indexed writes run in order and use strict OrdinarySet semantics. -/
 def replayArraySort (property : String) (observedKeys : List (List Nat)) (order : List Nat)
     (receiver comparator : Val) : M W Val := do
   let .obj target := receiver | unknown "Array.sort requires a modeled array receiver"
