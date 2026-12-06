@@ -42,7 +42,7 @@ def pageBinding : String → Option String
       (TypedArrays.Kind.ofName? name).isSome then some name
     else (CollectionKind.all.find? (fun k => k.global == name)).map CollectionKind.identity
 
-def pageRead (origin : String) (deployment : Deployment) (r : HostRef) : Option HostValue := do
+def pageRead (deployment : Deployment) (r : HostRef) : Option HostValue := do
     match r with
     | .importMeta "env" => return .undef
     | .binding "devicePixelRatio" | .property "window" "devicePixelRatio" => return .number 0x3ff0000000000000
@@ -61,15 +61,11 @@ def pageRead (origin : String) (deployment : Deployment) (r : HostRef) : Option 
       return .identity "Function.prototype.apply"
     | .property "window" "event" => return .undef
     | .property "window" "EXCALIDRAW_EXPORT_SOURCE" => return .undef
-    | .property "window" "EXCALIDRAW_ASSET_PATH" => return .string "/"
-    | .property "location" "origin" => return .string origin
     | .property "navigator" "clipboard" =>
       guard (← deployment.clipboard).available
       return .identity "clipboard"
     | .binding "HTMLCanvasElement" => return .identity "HTMLCanvasElement"
     | .property "HTMLCanvasElement" "prototype" => return .identity "HTMLCanvasElement.prototype"
-    | .property "navigator" "platform" => return .string (← deployment.navigator).platform
-    | .property "navigator" "userAgent" => return .string (← deployment.navigator).userAgent
     | .property "performance" "now" => return .identity "Performance.prototype.now"
     | .property "window" "top" => return .identity "window"
     | .property "root" "ownerDocument" => return .identity "document"
@@ -364,7 +360,7 @@ def page (origin : String) (deployment : Deployment) : World where
   init := {}
   errorRealm := some .chromium
   hostRef := fun r s =>
-    ((pageRead origin deployment r).map (·, s)).orElse fun _ => do
+    ((pageRead deployment r).map (·, s)).orElse fun _ => do
       if let .property owner key := r then
         if let some value := TypedArrays.read s.memory owner key then return (value, s)
         if let some value := MessageChannels.portRef s.channels owner key then
@@ -385,7 +381,14 @@ def page (origin : String) (deployment : Deployment) : World where
     | none => (Dom.setExpandoHandle deployment s.dom owner key handle callable).map fun (result, dom) =>
         (result, {s with dom})
   hostGetValue := fun owner key s =>
-    ((boundFunctionProperty s owner key).orElse fun _ =>
+    let text : Option String := match owner, key with
+      | "window", "EXCALIDRAW_ASSET_PATH" => some "/"
+      | "location", "origin" => some origin
+      | "navigator", "platform" => deployment.navigator.map (·.platform)
+      | "navigator", "userAgent" => deployment.navigator.map (·.userAgent)
+      | _, _ => none
+    ((text.map fun value => WVal.prim (.str value)).orElse fun _ =>
+      (boundFunctionProperty s owner key).orElse fun _ =>
       ((MessageChannels.getHandler s.channels owner key).orElse fun _ => Dom.getExpando deployment s.dom owner key).orElse
         fun _ => HostErrors.read s.errorMessages owner key).map (·, s)
   globalTypeof := fun n s =>
@@ -645,7 +648,7 @@ def page (origin : String) (deployment : Deployment) : World where
     | .run code part .. => (.unknown s!"opaque unit {code}, part {part}", s)
     | .host fn .. => (.unknown s!"unimplemented host constructor {fn}", s)
 
-private theorem stable {origin deployment ref value} (read : pageRead origin deployment ref = some value) :
+private theorem stable {origin deployment ref value} (read : pageRead deployment ref = some value) :
     (page origin deployment).StableRead ref value := by
   intro s
   simp [page, read]

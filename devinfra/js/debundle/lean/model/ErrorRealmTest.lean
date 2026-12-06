@@ -34,7 +34,6 @@ private def errorWorld (snapshot : Option ErrorRealmSnapshot) (error domExceptio
         match domException with
         | .identity name => some (.host name, state)
         | .number bits => some (.prim (.num (Float.ofBits bits)), state)
-        | .string value => some (.prim (.str value), state)
         | .undef => some (.prim .undef, state)
       | _, _, _ => none }
 
