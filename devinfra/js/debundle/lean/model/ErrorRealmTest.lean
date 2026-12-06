@@ -29,10 +29,12 @@ def main : IO Unit := do
       dataIs ctor "prototype" (.obj errorProto) false false false,
       dataIs proto "constructor" (.obj errorConstructor) true false true,
       dataIs proto "name" (.str "Error") true false true,
-      dataIs proto "message" (.str "") true false true, methodAttributes proto "toString"]
+      dataIs proto "message" (.str "") true false true, methodAttributes proto "toString",
+      match isConstructor (.obj errorConstructor) s with
+      | .ok constructible _ => constructible
+      | _ => false]
   unless
-    isUnknown (isConstructor (.obj errorConstructor) s) &&
-      isUnknown (callFn 10 (.obj errorConstructor) .undef [] s) &&
+    isUnknown (callFn 10 (.obj errorConstructor) .undef [] s) &&
       isUnknown (construct 10 (.obj errorConstructor) [] s) do
-    throw (IO.userError "unmodeled Error behavior must remain unknown")
+    throw (IO.userError "Error call and construction must remain unknown")
   IO.println (String.intercalate "\n" (results.map toString))

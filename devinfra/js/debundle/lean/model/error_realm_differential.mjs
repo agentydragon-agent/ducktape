@@ -22,6 +22,7 @@ const node = [
   dataIs(Error.prototype, "name", "Error", true, false, true),
   dataIs(Error.prototype, "message", "", true, false, true),
   typeof method.value === "function" && method.writable && !method.enumerable && method.configurable,
+  Object.getPrototypeOf(Reflect.construct(Object, [], Error)) === Error.prototype,
 ].map(String);
 const model = execFileSync(process.env.ERROR_REALM_TEST, { encoding: "utf8" }).trimEnd().split("\n");
 assert.deepEqual(model, node);
