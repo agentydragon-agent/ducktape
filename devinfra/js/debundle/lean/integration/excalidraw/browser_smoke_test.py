@@ -358,18 +358,20 @@ async def smoke(
                     Object.defineProperty(HTMLCanvasElement.prototype, 'getContext', getContext);
                     globalThis.__debundleStartupContexts = contexts;
                     const root = document.getElementById('root');
-                    globalThis.__debundleStartupRootChildren = root.childElementCount;
                     const container = '__reactContainer$' + random[0]?.radix36.slice(2);
                     const listening = '_reactListening' + random[1]?.radix36.slice(2);
-                    const property = (owner, key) => {
+                    const marker = (owner, prefix, key) => {
+                        const keys = Object.getOwnPropertyNames(owner).filter(name => name.startsWith(prefix));
+                        if (keys.length !== 1 || keys[0] !== key) return undefined;
                         const d = Object.getOwnPropertyDescriptor(owner, key);
                         return d?.writable && d.configurable && d.enumerable ? d.value : undefined;
                     };
-                    const fiber = property(root, container);
-                    globalThis.__debundleStartupReactRoot = {
+                    const fiber = marker(root, '__reactContainer$', container);
+                    globalThis.__debundleStartupRoot = {
+                        childElements: root.childElementCount,
                         containerObject: fiber !== null && typeof fiber === 'object',
-                        rootListening: property(root, listening) === true,
-                        documentListening: property(document, listening) === true,
+                        rootListening: marker(root, '_reactListening', listening) === true,
+                        documentListening: marker(document, '_reactListening', listening) === true,
                     };
                     globalThis.__debundleStartupImageSources = images.map(img => apply(getAttribute, img, ['src']));
                     Object.defineProperty(globalThis, 'MessageChannel', channelDescriptor);
@@ -446,11 +448,10 @@ async def smoke(
                 deployment: globalThis.__debundleStartupDeployment ?? null,
                 microtasks: globalThis.__debundleStartupMicrotasks ?? null,
                 messageChannels: globalThis.__debundleStartupChannels ?? null,
-                reactRoot: globalThis.__debundleStartupReactRoot ?? null,
+                reactRootAtReturn: globalThis.__debundleStartupRoot ?? null,
                 contexts: globalThis.__debundleStartupContexts ?? null,
                 imageSources: globalThis.__debundleStartupImageSources ?? null,
                 mainExports: Object.keys(await import('/main.js')).sort(),
-                rootChildrenAtReturn: globalThis.__debundleStartupRootChildren ?? null,
                 rootChildrenAfterReady: document.querySelector('#root').childElementCount,
                 toolbarControls: [...document.querySelectorAll('.App-toolbar [data-testid]')]
                     .map(node => [node.getAttribute('data-testid'), !!node.disabled]).sort(),
@@ -705,11 +706,8 @@ def check_corejs_startup(
         {"listenerKind": row["listenerKind"], "option": row["option"]} for row in registrations
     ]
     assert startup["contexts"] == [{"canvas": index, "kind": "2d", "filter": True} for index in model["canvas2d"]]
-    assert (
-        model["reactRoot"]
-        == startup["reactRoot"]
-        == dict.fromkeys(("containerObject", "rootListening", "documentListening"), True)
-    )
+    assert model["reactRoot"] == dict.fromkeys(("containerObject", "rootListening", "documentListening"), True)
+    assert startup["reactRootAtReturn"] == {"childElements": 0, **model["reactRoot"]}
     assert startup["microtasks"] == {"queued": model["queuedMicrotasks"], "delivered": 0}
     assert model["imageSources"] == startup["imageSources"]
     assert model["nowConsumed"] == len(startup["deployment"]["now"])
@@ -828,7 +826,6 @@ async def test_operations_split_editor(
             for n in (1, 2)
         ]
         assert original_startup["microtasks"] == {"queued": 1, "delivered": 0}
-        assert original_startup["rootChildrenAtReturn"] == 0
         assert original_startup["rootChildrenAfterReady"] > 0
         deployment: BrowserDeployment = original_startup["deployment"]
         # React DOM samples once for its internal property keys and once for the root listener marker.
