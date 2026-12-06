@@ -708,7 +708,7 @@ const stoppedSet = run(
 assertNormalObservations(stoppedSet, ["first:callback", "empty set validates callback", "forEach validates receiver"]);
 
 for (const [name, source, reason] of [
-  ["object-value", "new Set().add({});", /Set.add requires a represented primitive key/],
+  ["object-value", "new Set().add({});", /unimplemented host function Set\.prototype\.add/],
   [
     "delete-during-callback",
     `const values = new Set(["x"]); values.forEach(value => values.delete(value));`,
