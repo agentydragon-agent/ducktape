@@ -816,6 +816,79 @@ const filtered = run(
   window.addEventListener(visited + ":" + result.length + ":" + result[0] + ":" + result[1], () => {});`
 );
 assertNormalObservations(filtered, ["023:2:7:5"]);
+const sortable = [{ rank: "\uE000" }, { rank: "\u{10000}" }, { rank: "a" }];
+const sortOrder = [...sortable].sort((left, right) => (left.rank > right.rank ? 1 : -1));
+const sortObservation = {
+  property: "rank",
+  keys: sortable.map(({ rank }) => Array.from({ length: rank.length }, (_, index) => rank.charCodeAt(index))),
+  order: sortOrder.map((item) => sortable.indexOf(item)),
+};
+const sortDeployment = { random: [], platform: "Test", userAgent: "Test", arraySorts: [sortObservation] };
+const sortSetup = `const items = ${JSON.stringify(sortable)}; const [last, middle, first] = items;`;
+const sorted = run(
+  "array-sort-observed",
+  `${sortSetup}
+  const result = items.filter(() => true);
+  const returned = result.sort((left,right)=>left.rank>right.rank?1:-1);
+  if (returned === result && result[0] === first && result[1] === middle && result[2] === last && items[0] === last)
+    window.addEventListener("sort uses UTF-16 and preserves identities", () => {});`,
+  sortDeployment
+);
+assertNormalObservations(sorted, ["sort uses UTF-16 and preserves identities"]);
+const strictSort = run(
+  "array-sort-readonly-index",
+  `${sortSetup}
+  Object.defineProperty(items, "1", {writable: false});
+  try { items.sort((left,right)=>left.rank>right.rank?1:-1); }
+  catch {
+    if (items[0] === first && items[1] === middle && items[2] === first)
+      window.addEventListener("strict sort stops after the first write", () => {});
+  }`,
+  sortDeployment
+);
+assertNormalObservations(strictSort, ["strict sort stops after the first write"]);
+for (const [name, setup, comparator, reason] of [
+  [
+    "effectful",
+    "",
+    "(left,right)=>(window.addEventListener('unexpected',()=>{}),left.rank>right.rank?1:-1)",
+    /pure two-parameter/,
+  ],
+  [
+    "accessor",
+    `Object.defineProperty(items[0], "rank", {get() {window.addEventListener("unexpected", () => {}); return "z";}});`,
+    "(left,right)=>left.rank>right.rank?1:-1",
+    /own string data property/,
+  ],
+  ["hole", "delete items[1];", "(left,right)=>left.rank>right.rank?1:-1", /dense array/],
+  ["observation", `items[0].rank = "different";`, "(left,right)=>left.rank>right.rank?1:-1", /input keys differ/],
+]) {
+  const { modeled } = runModel(`array-sort-${name}`, `${sortSetup}${setup}items.sort(${comparator});`, sortDeployment);
+  assert.equal(modeled.end, "unknown");
+  assert.match(modeled.reason, reason);
+  assert.deepEqual(modeled.registrations, []);
+}
+const wrongSortOrder = runModel(
+  "array-sort-wrong-permutation",
+  `${sortSetup}items.sort((left,right)=>left.rank>right.rank?1:-1);`,
+  { ...sortDeployment, arraySorts: [{ ...sortObservation, order: [0, 1, 2] }] }
+).modeled;
+assert.equal(wrongSortOrder.end, "unknown");
+assert.match(wrongSortOrder.reason, /ascending UTF-16 permutation/);
+
+const tiedSort = runModel(
+  "array-sort-duplicate-keys",
+  `${sortSetup}items[2].rank = items[1].rank; items.sort((left,right)=>left.rank>right.rank?1:-1);`,
+  {
+    ...sortDeployment,
+    arraySorts: [
+      { ...sortObservation, keys: [sortObservation.keys[0], sortObservation.keys[1], sortObservation.keys[1]] },
+    ],
+  }
+).modeled;
+assert.equal(tiedSort.end, "unknown");
+assert.match(tiedSort.reason, /comparison keys are repeated/);
+
 const customFilter = runModel("filter-species", `const xs = [1]; xs.constructor = {}; xs.filter(() => true);`);
 assert.equal(customFilter.modeled.end, "unknown");
 

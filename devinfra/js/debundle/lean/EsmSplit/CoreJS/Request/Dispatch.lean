@@ -436,6 +436,8 @@ theorem reachFrame_prim {r R cells A} (away : Away r R A) (call : Call W)
       cases cooked
       · cases hv
       · exact safe v (List.mem_of_mem_head? hv)
+  | replayArraySort property keys order =>
+    exact reachFrame_replayArraySort away property keys order _ _ (safe_arg safe 0) (safe_arg safe 1)
   | sparseArray holes =>
     exact
       (reachFrame_alloc _ (sparseArray_nodes arrayRoot holes args safe) objects).bind fun a ha =>

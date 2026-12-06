@@ -50,6 +50,8 @@ private def traceGraph (origin : String) (deployment : Deployment) (state : Grap
     | .normal count s =>
       if s.world.state.nowConsumed != deployment.now.size then
         pure (count, s, [("end", Json.str "unknown"), ("reason", Json.str "unused Date.now deployment inputs")])
+      else if s.world.state.arraySortsConsumed != deployment.arraySorts.size then
+        pure (count, s, [("end", Json.str "unknown"), ("reason", Json.str "unused Array.sort deployment inputs")])
       else if s.world.state.randomConsumed == deployment.random.size then
         let evidence := admitted.toList.map fun ⟨hw⟩ =>
           normalEvidence (certified_normal_of_trace state.layout.holds hw link traced)
