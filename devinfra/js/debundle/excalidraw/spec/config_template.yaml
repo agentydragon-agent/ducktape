@@ -268,3 +268,7 @@ import_order:
     - vendor/radix_ui/react_roving_focus/v1_0_2/src/rovingfocusgroup
     - vendor/radix_ui/react_presence/v1_0_0/src/presence
     - vendor/radix_ui/react_tabs/v1_0_2/src/tabs
+    - vendor/_excalidraw/laser_pointer/dist/src/index
+    - vendor/_excalidraw/laser_pointer/dist/src/math
+    - vendor/_excalidraw/laser_pointer/dist/src/simplify
+    - packages/excalidraw/components/spinner
