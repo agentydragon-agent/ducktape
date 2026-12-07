@@ -16,7 +16,7 @@ source_matches:
   # packages/excalidraw/element/collision.ts
   - match: |
       var DECLARATORS_BEFORE, hitElementItself = ({x, y, element, shape, threshold = 10, frameNameBound = null}) => { STMT_LIST; }, hitElementBoundingBox = EXPR, DECLARATORS_AFTER;
-    bindings: [hitElementItself, hitElementBoundingBox]
+    bindings: [hitElementBoundingBox]
 
   - match: |
       var DECLARATORS_BEFORE,
@@ -32,7 +32,7 @@ source_matches:
         intersectDiamondWithLineSegment = (arg0, arg1, arg2 = EXPR) => { STMT_LIST; return EXPR.filter(ARGS); STMT_LIST; },
         intersectEllipseWithLineSegment = (arg0, arg1, arg2 = EXPR) => { STMT_LIST; return EXPR.map(ARGS); STMT_LIST; },
         DECLARATORS_AFTER;
-    bindings: [intersectDiamondWithLineSegment, intersectEllipseWithLineSegment]
+    bindings: [intersectDiamondWithLineSegment]
 
   # packages/excalidraw/keys.ts
   - match: |
