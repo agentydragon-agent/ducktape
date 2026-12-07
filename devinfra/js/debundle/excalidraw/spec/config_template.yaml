@@ -89,11 +89,23 @@ import_order:
     - packages/excalidraw/components/hyperlink/helpers
     - vendor/pako/dist/pako.esm
   main:
+    - vendor/react-dom/cjs/react-dom.production
+    - vendor/react-dom/index
+    - vendor/fuzzy/lib/fuzzy
+    - vendor/use_sync_external_store/cjs/use_sync_external_store_shim.production
+    - vendor/use_sync_external_store/shim/index
+    - vendor/use_sync_external_store/cjs/use_sync_external_store_shim/with_selector.production
+    - vendor/use_sync_external_store/shim/with_selector
+    - vendor/lodash.debounce/index
+    - vendor/scheduler/cjs/scheduler.production
+    - vendor/scheduler/index
+    - vendor/react-dom/cjs/react-dom-client.production
+    - vendor/react-dom/client
+    - packages/excalidraw/index
+    - packages/excalidraw/components/initializeapp
     - packages/excalidraw/renderer/rendersnaps
     - vendor/jotai/esm/vanilla
     - vendor/zustand/esm/vanilla
-    - vendor/react-dom/cjs/react-dom.production
-    - vendor/react-dom/index
     - packages/excalidraw/zindex
     - packages/excalidraw/element/sortelements
     - packages/excalidraw/renderer/interactivescene
@@ -176,7 +188,6 @@ import_order:
     - packages/excalidraw/element/textwysiwyg
     - packages/excalidraw/components/app
     - packages/excalidraw/polyfill
-    - packages/excalidraw/index
     - vendor/floating_ui/utils/dist/floating_ui.utils
     - vendor/floating_ui/core/dist/floating_ui.core
     - vendor/floating_ui/utils/dist/floating_ui.utils.dom
