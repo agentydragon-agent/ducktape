@@ -12,7 +12,8 @@ module_roots:
   package_runtime: package_runtime
   bundle_runtime: chunk-BLPUKQJE
 write_js_tree: true
-# Main reaches the generated editor continuation before the direct editor import.
+# Main enters the tail of the editor continuation before importing the original editor URL.
+# The tail imports mutateElement, which evaluates the preceding continuation first.
 # The continuation enters the original editor URL at the worker initialization boundary.
 chunk_imports:
   editor:
@@ -98,10 +99,12 @@ chunk_imports:
     - module: packages/excalidraw/components/icons/startup
     - module: generated/startup/continuation
     - module: packages/excalidraw/fonts/fonts
+    - module: packages/excalidraw/element/mutateelement
+    - module: generated/startup/continuation_tail
   main:
     - chunk: locale_percentages
     - chunk: locale_en
-    - { chunk: editor, module: generated/startup/continuation }
+    - { chunk: editor, module: generated/startup/continuation_tail }
     - chunk: editor
     - chunk: build_environment
     - chunk: package_runtime
@@ -428,6 +431,8 @@ import_order:
     - generated/startup/pre_worker
     - packages/excalidraw/fonts/fonts
     - generated/startup/continuation
+    - packages/excalidraw/element/mutateelement
+    - generated/startup/continuation_tail
   main:
     - vendor/react-dom/cjs/react-dom.production
     - vendor/react-dom/index
