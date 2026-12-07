@@ -12,7 +12,7 @@ source_matches:
 
   - match: |
       function useStateMachine(initialState, machine) {
-        return (0, presenceReact.useReducer)((children, presence) => {
+        return (0, tabsPresenceReact.useReducer)((children, presence) => {
           let child = machine[children][presence];
           return child ?? children;
         }, initialState);
@@ -25,7 +25,7 @@ source_matches:
 
   - match: |
       function useStateMachine(initialState, machine) {
-        return (0, presenceReact.useReducer)((state, event) => {
+        return (0, tabsPresenceReact.useReducer)((state, event) => {
           let nextState = machine[state][event];
           return nextState ?? state;
         }, initialState);
@@ -35,7 +35,7 @@ source_matches:
     claim_statement: true
 
   - match: |
-      Presence.displayName = "Presence";
+      tabsPresence.displayName = "Presence";
       function usePresence(present) {
         STMT_LIST;
       }
