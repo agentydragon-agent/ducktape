@@ -42,15 +42,21 @@ imports:
   - module: packages/excalidraw/scene/shapecache
   - module: packages/excalidraw/scene/scene
   - module: packages/excalidraw/components/icons
-  - module: packages/excalidraw/groups
+  - module: packages/excalidraw/random
+  - module: packages/excalidraw/scene/export
   - module: packages/excalidraw/renderer/helpers
+  - module: packages/excalidraw/keys
   - module: packages/excalidraw/charts
   - module: packages/math/ellipse
   - module: packages/excalidraw/emitter
   - module: packages/excalidraw/clipboard
+  - module: packages/excalidraw/element/bounds
   - module: packages/excalidraw/scene/scroll
+  - module: packages/excalidraw/data/blob
   - module: packages/excalidraw/data/encode
+  - module: packages/excalidraw/renderer/renderelement
   - module: packages/excalidraw/renderer/staticscene
+  - module: packages/excalidraw/renderer/staticsvgscene
   - module: packages/excalidraw/element/resizetest
   - module: packages/excalidraw/element/utils
   - module: packages/excalidraw/fonts/fontmetadata
@@ -78,6 +84,7 @@ imports:
   - module: packages/excalidraw/fonts/nunito/index
   - module: packages/excalidraw/fonts/virgil/index
   - module: packages/excalidraw/shapes
+  - module: packages/excalidraw/element/distance
   - module: packages/excalidraw/fonts/xiaolai/index
   - module: packages/excalidraw/snapping
   - module: packages/excalidraw/element/linearelementeditor
