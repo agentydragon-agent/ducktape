@@ -153,6 +153,7 @@ it("renders every supported rule family with its configured scope and restrictio
       "test-reader",
       "test-cluster-reader",
       "refs/heads/test-*",
+      "https://api.github.com",
       "credentialPrincipal",
       "123456789",
     ]) {
@@ -181,6 +182,65 @@ it("shows unsupported rule schemas as an explicit JSON fallback", async () => {
   }
 });
 
+it("uses JSON fallback for missing and unsupported Action policy schemas", async () => {
+  const { container, root } = await mountRules([
+    fromJson(RuleSchema, { type: "action_auto_approve" }),
+    fromJson(RuleSchema, {
+      type: "action_auto_approve",
+      policy: { type: "future_policy_kind", actions: { test_group: ["inspect"] } },
+    }),
+  ]);
+  try {
+    expect(container.querySelectorAll(".ui-code-block")).toHaveLength(2);
+    expect(container.querySelectorAll("button")).toHaveLength(0);
+    expect(container.textContent).toContain("Unsupported rule type or schema. JSON configuration fallback:");
+    expect(container.textContent).toContain("future_policy_kind");
+  } finally {
+    await unmount(container, root);
+  }
+});
+
+it("labels common argument schema constraints and keeps other serialized keywords available in full JSON", async () => {
+  const { container, root } = await mountRules([
+    fromJson(RuleSchema, {
+      type: "action_auto_approve",
+      policy: {
+        type: "argument_schema",
+        actions: { test_jobs: ["rerun_failed_jobs"] },
+        schema: {
+          type: "object",
+          required: ["job_id"],
+          properties: {
+            job_id: { type: "string", const: "test-job-123", description: "must be exact" },
+            retry_count: { type: "integer", minimum: 1 },
+          },
+          additionalProperties: false,
+        },
+      },
+    }),
+  ]);
+  try {
+    expect(container.textContent).toContain('type: "object"');
+    expect(container.textContent).toContain('required: ["job_id"]');
+    expect(container.textContent).toContain('const: "test-job-123"');
+    expect(container.textContent).toContain("minimum: 1");
+    expect(container.textContent).toContain("Configured keywords not summarized here: description.");
+    expect(container.textContent).toContain(
+      "Configured schema keywords not summarized here: additionalProperties. Full rule JSON retains their values; this summary does not interpret them."
+    );
+    expect(container.querySelector(".ui-code-block")).toBeNull();
+    const showJson = Array.from(container.querySelectorAll("button")).find(
+      (button) => button.textContent === "Show JSON"
+    );
+    expect(showJson).not.toBeUndefined();
+    await act(async () => showJson?.click());
+    expect(container.textContent).toContain("additionalProperties");
+    expect(container.textContent).toContain("test-job-123");
+  } finally {
+    await unmount(container, root);
+  }
+});
+
 it("keeps compact previews presentational and preserves the caller's egress diagnostic", async () => {
   const container = document.createElement("div");
   document.body.append(container);
@@ -197,6 +257,15 @@ it("keeps compact previews presentational and preserves the caller's egress diag
           })}
           egressResolution="resolution unavailable for this version"
         />
+        <PolicyRulePreview
+          rule={fromJson(RuleSchema, {
+            type: "githubApi",
+            githubApi: {
+              repository: "test-owner/test-repo",
+              pullRequests: { read: true },
+            },
+          })}
+        />
       </MantineProvider>
     );
   });
@@ -205,6 +274,10 @@ it("keeps compact previews presentational and preserves the caller's egress diag
     expect(container.textContent).toContain("one.test.example, two.test.example, +1 more");
     expect(container.textContent).toContain("Scope shortened; expand the PolicySet for all configured fields.");
     expect(container.textContent).toContain("resolution unavailable for this version");
+    expect(container.textContent).toContain("API https://api.github.com");
+    const preview = container.querySelector('[data-policy-rule-preview="egress"]');
+    expect(preview?.children[0]?.textContent).toBe("Egress");
+    expect(preview?.children[1]?.textContent).toContain("Hosts one.test.example");
     expect(container.querySelector("button")).toBeNull();
   } finally {
     await unmount(container, root);

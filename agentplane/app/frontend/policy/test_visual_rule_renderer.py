@@ -9,8 +9,10 @@ from testing.frontend_visual.viewports import DESKTOP, MOBILE, Viewport
 
 pytestmark = pytest.mark.asyncio(loop_scope="session")
 
+TOOLTIP_WIDTH = Viewport(width=372, height=915)
 
-@pytest.mark.parametrize("viewport", [DESKTOP, MOBILE], ids=["desktop", "mobile"])
+
+@pytest.mark.parametrize("viewport", [DESKTOP, MOBILE, TOOLTIP_WIDTH], ids=["desktop", "mobile", "tooltip_340"])
 async def test_policy_rule_renderer_gallery(view: VisualPage, viewport: Viewport) -> None:
     await view.page.evaluate("() => window.agentplaneVisual.mountPolicyRuleGallery()")
     page = view.page
@@ -30,7 +32,7 @@ async def test_policy_rule_renderer_gallery(view: VisualPage, viewport: Viewport
         await expect(group.locator("[data-rule-card]")).to_have_count(count)
         await view.capture(target=group, name=f"{screenshot}_{viewport.width}")
 
-    exact_actions = page.locator('[data-rule-card="Exact Actions"]')
+    exact_actions = groups.nth(1).locator('[data-rule-card="Exact Actions"]')
     await exact_actions.get_by_role("button", name="Show JSON").click()
     await expect(exact_actions.get_by_role("button", name="Hide JSON")).to_be_visible()
     await expect(exact_actions.locator(".ui-code-block")).to_be_visible()

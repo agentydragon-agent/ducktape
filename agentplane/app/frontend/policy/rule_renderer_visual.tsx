@@ -228,7 +228,7 @@ function RuleCard({ title, rule }: { title: string; rule: Rule }): JSX.Element {
 function RulePreviewCard({ title, rule }: { title: string; rule: Rule }): JSX.Element {
   return (
     <Box
-      data-rule-preview-case={title}
+      data-rule-card={title}
       style={{
         border: "1px solid var(--mantine-color-default-border)",
         borderRadius: "var(--mantine-radius-sm)",

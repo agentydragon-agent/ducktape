@@ -1,4 +1,4 @@
-import { toJson } from "@bufbuild/protobuf";
+import { toJson, type JsonObject, type JsonValue } from "@bufbuild/protobuf";
 import { ListValueSchema, type ListValue } from "@bufbuild/protobuf/wkt";
 import { Box, Button, Group, Stack, Text } from "@mantine/core";
 import { type JSX, type ReactNode, useState } from "react";
@@ -6,6 +6,8 @@ import { type JSX, type ReactNode, useState } from "react";
 import { TargetSchema, type Credential, type Target } from "../../../egress/api/rules/egress_rules_pb";
 import { RuleSchema, type Rule } from "../../../policy/api/v1alpha1/policy_types_pb";
 import { CodeBlock } from "../../../../util/frontend/code_block";
+
+const DEFAULT_GITHUB_API_BASE_URL = "https://api.github.com";
 
 function Detail({ label, children }: { label: string; children: ReactNode }): JSX.Element {
   return (
@@ -30,6 +32,113 @@ function policyListItems(values: ListValue): string[] {
 
 function policyList(values: ListValue, empty: string): string {
   return valueList(policyListItems(values), empty);
+}
+
+function isJsonObject(value: JsonValue | undefined): value is JsonObject {
+  return value !== undefined && value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+function serializedArgumentSchema(rule: Rule): JsonObject | null {
+  const serialized = toJson(RuleSchema, rule);
+  if (!isJsonObject(serialized) || !isJsonObject(serialized.policy) || !isJsonObject(serialized.policy.schema)) {
+    return null;
+  }
+  return serialized.policy.schema;
+}
+
+const COMMON_SCHEMA_KEYWORDS = [
+  "type",
+  "const",
+  "enum",
+  "minimum",
+  "maximum",
+  "exclusiveMinimum",
+  "exclusiveMaximum",
+  "minLength",
+  "maxLength",
+  "pattern",
+  "format",
+  "minItems",
+  "maxItems",
+  "uniqueItems",
+  "required",
+] as const;
+
+function schemaConstraints(schema: JsonObject): string[] {
+  return COMMON_SCHEMA_KEYWORDS.flatMap((keyword) =>
+    schema[keyword] === undefined ? [] : [`${keyword}: ${JSON.stringify(schema[keyword])}`]
+  );
+}
+
+function JsonSchemaSummary({ schema }: { schema: JsonObject | null }): JSX.Element {
+  if (!schema) {
+    return <Text size="sm">Schema shape is unavailable in this view; inspect the full rule JSON.</Text>;
+  }
+  const recognizedTopLevel = schemaConstraints(schema);
+  const properties = isJsonObject(schema.properties)
+    ? Object.entries(schema.properties).sort(([a], [b]) => a.localeCompare(b))
+    : null;
+  const additionalTopLevel = Object.keys(schema).filter(
+    (key) => key !== "properties" && !COMMON_SCHEMA_KEYWORDS.includes(key as (typeof COMMON_SCHEMA_KEYWORDS)[number])
+  );
+  const propertyRows = properties?.map(([name, value]) => {
+    if (!isJsonObject(value)) {
+      return { name, constraints: ["schema value is not an object"], additional: [] };
+    }
+    return {
+      name,
+      constraints: schemaConstraints(value),
+      additional: Object.keys(value).filter(
+        (key) => !COMMON_SCHEMA_KEYWORDS.includes(key as (typeof COMMON_SCHEMA_KEYWORDS)[number])
+      ),
+    };
+  });
+  return (
+    <Stack gap="xs">
+      {recognizedTopLevel.map((constraint) => (
+        <Text key={constraint} size="sm" style={{ overflowWrap: "anywhere" }}>
+          {constraint}
+        </Text>
+      ))}
+      {properties && (
+        <Stack gap="xs">
+          {propertyRows?.map(({ name, constraints, additional }) => (
+            <Detail key={name} label={`Property ${name}`}>
+              <Stack gap={2}>
+                {constraints.length ? (
+                  constraints.map((constraint) => (
+                    <Text key={constraint} size="sm">
+                      {constraint}
+                    </Text>
+                  ))
+                ) : (
+                  <Text size="sm">No common constraints summarized.</Text>
+                )}
+                {additional.length > 0 && (
+                  <Text size="xs" c="dimmed">
+                    Configured keywords not summarized here: {additional.sort().join(", ")}. Full rule JSON retains
+                    their values; this summary does not interpret them.
+                  </Text>
+                )}
+              </Stack>
+            </Detail>
+          ))}
+        </Stack>
+      )}
+      {!properties && schema.properties !== undefined && (
+        <Text size="sm">The properties value is not an object; inspect the full rule JSON.</Text>
+      )}
+      {additionalTopLevel.length > 0 && (
+        <Text size="xs" c="dimmed" style={{ overflowWrap: "anywhere" }}>
+          Configured schema keywords not summarized here: {additionalTopLevel.sort().join(", ")}. Full rule JSON retains
+          their values; this summary does not interpret them.
+        </Text>
+      )}
+      {recognizedTopLevel.length === 0 && !properties?.length && additionalTopLevel.length === 0 && (
+        <Text size="sm">No common constraints summarized.</Text>
+      )}
+    </Stack>
+  );
 }
 
 type LimitedText = { value: string; truncated: boolean };
@@ -209,7 +318,7 @@ function summarizeRule(rule: Rule): { type: string; scope: string; truncated: bo
       ].filter((operation): operation is string => operation !== undefined);
       return {
         type: "GitHub API",
-        scope: `${api.apiBaseUrl ? `API ${api.apiBaseUrl}; ` : ""}repository ${api.repository}; pull requests ${valueList(operations, "none configured")}; credential principal ${api.credentialPrincipalId || "not configured"}; credential ${rule.credentialRef?.name ?? "not configured"}`,
+        scope: `API ${api.apiBaseUrl || DEFAULT_GITHUB_API_BASE_URL}; repository ${api.repository}; pull requests ${valueList(operations, "none configured")}; credential principal ${api.credentialPrincipalId || "not configured"}; credential ${rule.credentialRef?.name ?? "not configured"}`,
         truncated: headRefs.truncated,
       };
     }
@@ -280,7 +389,7 @@ function ActionNames({ actions }: { actions: Record<string, ListValue> }): JSX.E
   );
 }
 
-function ActionPolicyDetails({ rule }: { rule: Rule }): JSX.Element | null {
+function renderActionPolicyDetails({ rule }: { rule: Rule }): JSX.Element | null {
   const policy = rule.policy;
   if (!policy) return null;
   const actionNames = <ActionNames actions={policy.actions} />;
@@ -300,11 +409,7 @@ function ActionPolicyDetails({ rule }: { rule: Rule }): JSX.Element | null {
             Arguments must satisfy this JSON Schema. Properties alone do not require a property; use required.
           </Detail>
           <Detail label="Argument JSON Schema">
-            {policy.schema ? (
-              <CodeBlock text={JSON.stringify(policy.schema, null, 2)} language="json" />
-            ) : (
-              <Text size="sm">not configured</Text>
-            )}
+            <JsonSchemaSummary schema={serializedArgumentSchema(rule)} />
           </Detail>
         </Stack>
       );
@@ -382,7 +487,7 @@ function renderRuleDetails({
         </Stack>
       );
     case "action_auto_approve":
-      return <ActionPolicyDetails rule={rule} />;
+      return renderActionPolicyDetails({ rule });
     case "session_inbox_access": {
       const targets = rule.targets;
       return (
@@ -497,7 +602,7 @@ function renderRuleDetails({
     case "githubApi":
       return rule.githubApi ? (
         <Stack gap="xs">
-          <Detail label="API base URL">{rule.githubApi.apiBaseUrl || "not configured"}</Detail>
+          <Detail label="API base URL">{rule.githubApi.apiBaseUrl || DEFAULT_GITHUB_API_BASE_URL}</Detail>
           <Detail label="Repository">{rule.githubApi.repository || "not configured"}</Detail>
           <Detail label="Pull request reads">{rule.githubApi.pullRequests?.read ? "included" : "not included"}</Detail>
           <Detail label="Pull request creation">
@@ -561,14 +666,14 @@ export function PolicyRulePreview({
   const scope = limitSummary(summary.scope, summary.truncated);
   return (
     <Stack gap={2} data-policy-rule-preview={rule.type}>
-      <Group gap="xs" align="flex-start" wrap="nowrap">
-        <Text size="xs" fw={600} style={{ flexShrink: 0 }}>
+      <Stack gap={0}>
+        <Text size="xs" fw={600} style={{ overflowWrap: "anywhere" }}>
           {summary.type}
         </Text>
         <Text size="sm" style={{ minWidth: 0, overflowWrap: "anywhere" }}>
           {scope.value}
         </Text>
-      </Group>
+      </Stack>
       {scope.truncated && (
         <Text size="xs" c="dimmed">
           Scope shortened; expand the PolicySet for all configured fields.
