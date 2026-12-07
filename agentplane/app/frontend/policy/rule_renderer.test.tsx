@@ -1,0 +1,240 @@
+// @vitest-environment happy-dom
+import { fromJson } from "@bufbuild/protobuf";
+import { MantineProvider, Stack } from "@mantine/core";
+import { act } from "react";
+import { createRoot } from "react-dom/client";
+import { expect, it } from "vitest";
+
+import { CredentialSchema, type Credential } from "../../../egress/api/rules/egress_rules_pb";
+import { RuleSchema, type Rule } from "../../../policy/api/v1alpha1/policy_types_pb";
+import { PolicyRulePreview, PolicyRuleRenderer } from "./rule_renderer";
+
+async function mountRules(
+  rules: Rule[],
+  credentials: ReadonlyMap<string, Credential> | null = null
+): Promise<{
+  container: HTMLDivElement;
+  root: ReturnType<typeof createRoot>;
+}> {
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  await act(async () => {
+    root.render(
+      <MantineProvider>
+        <Stack>
+          {rules.map((rule, index) => (
+            <PolicyRuleRenderer key={index} rule={rule} credentials={credentials} />
+          ))}
+        </Stack>
+      </MantineProvider>
+    );
+  });
+  return { container, root };
+}
+
+async function unmount(container: HTMLDivElement, root: ReturnType<typeof createRoot>): Promise<void> {
+  await act(async () => root.unmount());
+  container.remove();
+}
+
+it("shows structured fields first and the full known rule JSON on request", async () => {
+  const { container, root } = await mountRules([
+    fromJson(RuleSchema, {
+      type: "egress",
+      hosts: ["api.test.example"],
+      methods: ["GET"],
+      paths: ["/v1/**"],
+    }),
+  ]);
+  try {
+    expect(container.textContent).toContain("api.test.example");
+    expect(container.textContent).toContain("Private-address refusal remains in force.");
+    expect(container.querySelector(".ui-code-block")).toBeNull();
+    const showJson = Array.from(container.querySelectorAll("button")).find(
+      (button) => button.textContent === "Show JSON"
+    );
+    expect(showJson).not.toBeUndefined();
+    await act(async () => showJson?.click());
+    expect(container.querySelector(".ui-code-block")).not.toBeNull();
+    expect(container.textContent).toContain('"hosts"');
+  } finally {
+    await unmount(container, root);
+  }
+});
+
+it("renders every supported rule family with its configured scope and restrictions", async () => {
+  const { container, root } = await mountRules([
+    fromJson(RuleSchema, {
+      type: "action_auto_approve",
+      policy: { type: "exact_actions", actions: { test_group: ["read", "write"] } },
+    }),
+    fromJson(RuleSchema, {
+      type: "action_auto_approve",
+      policy: {
+        type: "argument_schema",
+        actions: { test_group: ["write_value"] },
+        schema: { type: "object", required: ["value"], properties: { value: { const: "test-value" } } },
+      },
+    }),
+    fromJson(RuleSchema, {
+      type: "action_auto_approve",
+      policy: {
+        type: "github_repository",
+        actions: { test_github: ["search"] },
+        owner: "test-owner",
+        repository: "test-repo",
+      },
+    }),
+    fromJson(RuleSchema, {
+      type: "action_auto_approve",
+      policy: { type: "github_public_repository", actions: { test_github: ["search"] } },
+    }),
+    fromJson(RuleSchema, {
+      type: "action_auto_approve",
+      policy: {
+        type: "home_assistant_entity_control",
+        actions: { test_home: ["call_service"] },
+        entities: { "light.test_room": ["turn_on", "turn_off"] },
+      },
+    }),
+    fromJson(RuleSchema, {
+      type: "session_inbox_access",
+      operations: ["send_message"],
+      targets: {
+        sandboxes: [{ name: "test-sandbox", uid: "00000000-0000-4000-8000-000000000001" }],
+        inboxTags: ["test-group"],
+      },
+    }),
+    fromJson(RuleSchema, {
+      type: "environment",
+      operations: ["resume", "bind_session"],
+      environments: [{ sandbox: { name: "test-sandbox" } }, { boundIdentity: { self: true } }],
+    }),
+    fromJson(RuleSchema, {
+      type: "kubernetes_role_binding",
+      role: { kind: "Role", name: "test-reader" },
+      namespaces: ["test-apps", "test-tools"],
+    }),
+    fromJson(RuleSchema, { type: "kubernetes_cluster_role_binding", clusterRole: "test-cluster-reader" }),
+    fromJson(RuleSchema, {
+      type: "gitSmartHttp",
+      credentialRef: { name: "test-git-credential" },
+      gitSmartHttp: {
+        repositoryUrl: "https://git.test.example/test-owner/test-repo.git",
+        fetch: true,
+        push: [{ refs: "refs/heads/test-*", operations: ["create", "delete"] }],
+      },
+    }),
+    fromJson(RuleSchema, {
+      type: "githubApi",
+      credentialRef: { name: "test-github-credential" },
+      githubApi: {
+        repository: "test-owner/test-repo",
+        pullRequests: {
+          read: true,
+          create: { headRefs: ["test-*"] },
+          edit: { author: "credentialPrincipal" },
+          close: { author: "credentialPrincipal" },
+        },
+        credentialPrincipalId: "123456789",
+      },
+    }),
+  ]);
+  try {
+    for (const label of [
+      "Exact group and Action names; arguments do not narrow this rule.",
+      "Argument JSON Schema",
+      "test-owner/test-repo",
+      "unauthenticated GitHub lookup",
+      "light.test_room: turn_on, turn_off",
+      "inbox tag test-group",
+      "bound Identity of the binding subject",
+      "test-reader",
+      "test-cluster-reader",
+      "refs/heads/test-*",
+      "credentialPrincipal",
+      "123456789",
+    ]) {
+      expect(container.textContent).toContain(label);
+    }
+    expect(container.querySelectorAll('[data-policy-rule="action_auto_approve"]')).toHaveLength(5);
+    expect(container.querySelectorAll("button")).toHaveLength(11);
+  } finally {
+    await unmount(container, root);
+  }
+});
+
+it("shows unsupported rule schemas as an explicit JSON fallback", async () => {
+  const { container, root } = await mountRules([
+    fromJson(RuleSchema, {
+      type: "future_rule_type",
+      hosts: ["test-fallback.example"],
+    }),
+  ]);
+  try {
+    expect(container.textContent).toContain("Unsupported rule type or schema. JSON configuration fallback:");
+    expect(container.textContent).toContain("future_rule_type");
+    expect(container.querySelector(".ui-code-block")).not.toBeNull();
+  } finally {
+    await unmount(container, root);
+  }
+});
+
+it("keeps compact previews presentational and preserves the caller's egress diagnostic", async () => {
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  await act(async () => {
+    root.render(
+      <MantineProvider>
+        <PolicyRulePreview
+          rule={fromJson(RuleSchema, {
+            type: "egress",
+            hosts: ["one.test.example", "two.test.example", "three.test.example"],
+            methods: ["GET"],
+            paths: ["/v1/**"],
+          })}
+          egressResolution="resolution unavailable for this version"
+        />
+      </MantineProvider>
+    );
+  });
+  try {
+    expect(container.textContent).toContain("Egress");
+    expect(container.textContent).toContain("one.test.example, two.test.example, +1 more");
+    expect(container.textContent).toContain("Scope shortened; expand the PolicySet for all configured fields.");
+    expect(container.textContent).toContain("resolution unavailable for this version");
+    expect(container.querySelector("button")).toBeNull();
+  } finally {
+    await unmount(container, root);
+  }
+});
+
+it("preserves credential metadata and safe target labels for egress rules", async () => {
+  const { container, root } = await mountRules(
+    [
+      fromJson(RuleSchema, {
+        type: "egress",
+        hosts: ["api.test.example"],
+        credentialRef: { name: "test-api-token" },
+      }),
+    ],
+    new Map([
+      [
+        "test-api-token",
+        fromJson(CredentialSchema, {
+          name: "test-api-token",
+          description: "Test-only API credential metadata.",
+          targets: [{ method: "METHOD_SCHEME_TOKEN", header: "Authorization", scheme: "Bearer" }],
+        }),
+      ],
+    ])
+  );
+  try {
+    expect(container.textContent).toContain("test-api-token: Test-only API credential metadata.");
+    expect(container.textContent).toContain("scheme token · Authorization · Bearer");
+  } finally {
+    await unmount(container, root);
+  }
+});

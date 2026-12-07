@@ -1,18 +1,16 @@
-import { toJson } from "@bufbuild/protobuf";
 import { timestampDate } from "@bufbuild/protobuf/wkt";
 import { Badge, Box, Button, Group, Stack, Table, Text, Tooltip } from "@mantine/core";
 import type { JSX } from "react";
 import { useSearchParams } from "react-router";
 
-import { TargetSchema, type Credential, type Target } from "../../../egress/api/rules/egress_rules_pb";
-import { RuleSchema } from "../../../policy/api/v1alpha1/policy_types_pb";
+import type { Credential } from "../../../egress/api/rules/egress_rules_pb";
 import type { PolicyBinding, PolicySet } from "../../../policy/v1/policy_service_pb";
-import { CodeBlock } from "../../../../util/frontend/code_block";
 import { MarkGlyph } from "../ui/mark_glyph";
 import { BINDING_STATE_MARKS } from "../ui/status_mark";
 import { TimeAgo } from "../ui/time_ago";
 import { useCredentialMetadata } from "../egress/credential_watch";
 import { IDENTITY_UID_LABEL } from "./metadata";
+import { PolicyRuleRenderer } from "./rule_renderer";
 import { bindingState } from "./state";
 
 export const BINDING_GRANT_HELP =
@@ -29,21 +27,6 @@ const NOT_REVOCABLE = {
   sandbox: "Kept equal to the Sandbox's policy sets by its controller, which would recreate it.",
   identity: "Owned by its identity, and deleted with it.",
 } as const;
-
-function targetLabel(target: Target): string {
-  const value = toJson(TargetSchema, target);
-  if (value === null || typeof value !== "object" || Array.isArray(value)) return "unknown target";
-  const method =
-    typeof value.method === "string"
-      ? value.method
-          .replace(/^METHOD_/, "")
-          .toLowerCase()
-          .replaceAll("_", " ")
-      : "unknown method";
-  return [method, value.header, value.field, value.scheme]
-    .filter((part) => typeof part === "string" && part)
-    .join(" · ");
-}
 
 function PolicySetRules({
   policySet,
@@ -62,28 +45,16 @@ function PolicySetRules({
           generation {String(policySet.generation)}
         </Text>
       </Text>
+      <Text size="xs" c="dimmed">
+        Configured rules only; binding references and runtime policy determine which rules apply.
+      </Text>
       {(policySet.spec?.rules ?? []).map((rule, index) => (
         <Stack key={index} gap={2} pl="sm">
           <Text size="xs" c="dimmed">
             rules[{index}] · {rule.type}
             {rule.type === "egress" && ` · ${egressLabel(index)}`}
           </Text>
-          {rule.type === "egress" ? (
-            <Text size="sm" style={{ overflowWrap: "anywhere" }}>
-              {rule.hosts.join(", ")} · {rule.methods.length ? rule.methods.join(" ") : "any method"} ·{" "}
-              {rule.paths.length ? rule.paths.join(", ") : "any path"}
-              {rule.credentialRef
-                ? (() => {
-                    const credential = credentials?.get(rule.credentialRef.name);
-                    return credential
-                      ? ` · credential ${credential.name}: ${credential.description} · ${credential.targets.map(targetLabel).join(", ")}`
-                      : ` · credential ${rule.credentialRef.name}: ${credentials ? "not found" : "details unavailable"}`;
-                  })()
-                : " · no credential"}
-            </Text>
-          ) : (
-            <CodeBlock text={JSON.stringify(toJson(RuleSchema, rule))} language="json" />
-          )}
+          <PolicyRuleRenderer rule={rule} credentials={credentials} />
         </Stack>
       ))}
     </Stack>

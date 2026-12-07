@@ -209,6 +209,12 @@ The Policies table displays the conditions delivered by the PolicyService bindin
 Action rule details come from the Action Service's current effective-policy view.
 Egress catalog details come from PolicyService diagnostics.
 
+Expanded PolicySet details render each configured rule's scope as structured fields, with the full
+rule JSON available on request. A configured rule does not establish effective access; bindings
+and runtime policy determine which rules apply. Compact previews mark omitted scope and retain the
+caller-supplied egress diagnostic for the matching PolicySet version. Egress details show
+credential metadata and presentation targets, never credential values.
+
 ## Tool calls
 
 A lone tool call renders its compact tool summary directly. Only runs of multiple steps have an
