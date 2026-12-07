@@ -103,7 +103,7 @@ source_matches:
     claim_statement: true
 
   - match: |
-      var Root = Popover;
+      var Root = radixReactPopoverV1_1_6Popover;
       var Trigger = PopoverTrigger,
         Portal = PopoverPortal,
         Content = PopoverContent;
