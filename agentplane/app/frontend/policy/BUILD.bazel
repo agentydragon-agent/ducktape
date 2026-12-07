@@ -105,7 +105,6 @@ ts_library(
         "//:node_modules/@mantine/core",
         "//:node_modules/@types/react",
         "//:node_modules/react",
-        "//:node_modules/react-router",
         "//agentplane/app/frontend/egress:credential_watch",
         "//agentplane/app/frontend/ui:mark_glyph",
         "//agentplane/app/frontend/ui:status_mark",
@@ -129,7 +128,6 @@ agentplane_vitest_test(
         "//:node_modules/@types/react-dom",
         "//:node_modules/react",
         "//:node_modules/react-dom",
-        "//:node_modules/react-router",
         "//:node_modules/vitest",
         "//agentplane/policy/v1:policy_service_pb",
     ],
@@ -140,11 +138,30 @@ ts_library(
     srcs = ["effective_sets.tsx"],
     tsconfig = TSCONFIG,
     deps = [
+        ":state",
+        ":table",
         "//:node_modules/@bufbuild/protobuf",
         "//:node_modules/@mantine/core",
         "//:node_modules/@types/react",
         "//:node_modules/react",
+        "//agentplane/app/frontend/egress:credential_watch",
         "//agentplane/app/frontend/ui:time_ago",
+        "//agentplane/policy/v1:policy_service_pb",
+    ],
+)
+
+agentplane_vitest_test(
+    name = "effective_sets_test",
+    srcs = ["effective_sets.test.tsx"],
+    deps = [
+        ":effective_sets",
+        "//:node_modules/@bufbuild/protobuf",
+        "//:node_modules/@mantine/core",
+        "//:node_modules/@types/react",
+        "//:node_modules/@types/react-dom",
+        "//:node_modules/react",
+        "//:node_modules/react-dom",
+        "//:node_modules/vitest",
         "//agentplane/policy/v1:policy_service_pb",
     ],
 )

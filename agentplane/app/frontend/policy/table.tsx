@@ -1,8 +1,7 @@
 import { toJson } from "@bufbuild/protobuf";
 import { timestampDate } from "@bufbuild/protobuf/wkt";
-import { Badge, Box, Button, Group, Stack, Table, Text, Tooltip } from "@mantine/core";
-import type { JSX } from "react";
-import { useSearchParams } from "react-router";
+import { Box, Button, Group, Stack, Table, Text, Tooltip } from "@mantine/core";
+import { type JSX, useEffect, useId, useState } from "react";
 
 import { TargetSchema, type Credential, type Target } from "../../../egress/api/rules/egress_rules_pb";
 import { RuleSchema } from "../../../policy/api/v1alpha1/policy_types_pb";
@@ -13,17 +12,27 @@ import { BINDING_STATE_MARKS } from "../ui/status_mark";
 import { TimeAgo } from "../ui/time_ago";
 import { useCredentialMetadata } from "../egress/credential_watch";
 import { IDENTITY_UID_LABEL } from "./metadata";
-import { bindingState } from "./state";
+import { bindingState, matchesPolicySetVersion } from "./state";
 
 export const BINDING_GRANT_HELP =
   "Valid sets can still grant access when another set is missing or invalid. Egress diagnostics describe catalog rules; check your proxy for actual access.";
 
-function provenance(binding: PolicyBinding): "git" | "sandbox" | "identity" | "operator" {
+function provenance(binding: PolicyBinding): "git" | "sandbox" | "sandboxGrant" | "identity" | "operator" {
   if ("kustomize.toolkit.fluxcd.io/name" in binding.labels) return "git";
-  if (binding.ownerReferences.some((owner) => owner.controller && owner.kind === "Sandbox")) return "sandbox";
+  if (binding.ownerReferences.some((owner) => owner.kind === "Sandbox")) {
+    return binding.ownerReferences.some((owner) => owner.controller && owner.kind === "Sandbox")
+      ? "sandbox"
+      : "sandboxGrant";
+  }
   return binding.labels[IDENTITY_UID_LABEL] ? "identity" : "operator";
 }
-const PROVENANCE = { git: "from git", sandbox: "Sandbox", identity: "identity's own", operator: "operator" } as const;
+const PROVENANCE = {
+  git: "from git",
+  sandbox: "Sandbox",
+  sandboxGrant: "Sandbox grant",
+  identity: "identity's own",
+  operator: "operator",
+} as const;
 const NOT_REVOCABLE = {
   git: "Applied by Flux: remove it in the repository, or the next reconcile applies it again.",
   sandbox: "Kept equal to the Sandbox's policy sets by its controller, which would recreate it.",
@@ -45,7 +54,7 @@ function targetLabel(target: Target): string {
     .join(" · ");
 }
 
-function PolicySetRules({
+export function PolicySetRules({
   policySet,
   credentials,
   egressLabel,
@@ -90,6 +99,156 @@ function PolicySetRules({
   );
 }
 
+function asRecord(value: unknown): Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
+}
+
+function stringValue(value: unknown): string | undefined {
+  return typeof value === "string" ? value : undefined;
+}
+
+function stringValues(value: unknown): string[] {
+  return Array.isArray(value) ? value.filter((item): item is string => typeof item === "string") : [];
+}
+
+function previewItems(items: string[], limit = 2): string {
+  const visible = items.slice(0, limit).join(", ");
+  const hidden = items.length - limit;
+  return hidden > 0 ? `${visible}, +${hidden} more` : visible || "none";
+}
+
+function actionPolicyScope(value: unknown): string {
+  const policy = asRecord(value);
+  const type = stringValue(policy.type) ?? "unknown action policy";
+  if (type === "exact_actions" || type === "argument_schema") {
+    const groups = Object.entries(asRecord(policy.actions)).map(
+      ([group, actions]) => `${group}: ${previewItems(stringValues(actions))}`
+    );
+    return [type, ...groups.slice(0, 2), ...(groups.length > 2 ? [`+${groups.length - 2} more groups`] : [])].join(
+      " · "
+    );
+  }
+  if (type === "github_repository") return `${type} · ${policy.owner ?? "?"}/${policy.repository ?? "?"}`;
+  if (type === "github_public_repository") return "public GitHub repositories";
+  if (type === "home_assistant_entity_control") {
+    const entities = Object.entries(asRecord(policy.entities)).map(
+      ([entity, services]) => `${entity}: ${previewItems(stringValues(services))}`
+    );
+    return `Home Assistant · ${previewItems(entities)}`;
+  }
+  return type;
+}
+
+function ruleScope(ruleType: string, value: Record<string, unknown>): string {
+  if (ruleType === "egress") {
+    const hosts = previewItems(stringValues(value.hosts));
+    const methods = stringValues(value.methods);
+    const paths = stringValues(value.paths);
+    const credential = stringValue(asRecord(value.credentialRef).name);
+    return [
+      `hosts ${hosts}`,
+      methods.length ? methods.join(", ") : "any method",
+      paths.length ? `paths ${previewItems(paths)}` : "any path",
+      ...(credential ? [`credential ${credential}`] : []),
+      ...(value.clusterInternal === true ? ["cluster internal"] : []),
+    ].join(" · ");
+  }
+  if (ruleType === "action_auto_approve") return actionPolicyScope(value.policy);
+  if (ruleType === "kubernetes_role_binding") {
+    const role = asRecord(value.role);
+    return `${role.kind ?? "Role"} ${role.name ?? "?"} · namespaces ${previewItems(stringValues(value.namespaces))}`;
+  }
+  if (ruleType === "kubernetes_cluster_role_binding") return `ClusterRole ${stringValue(value.clusterRole) ?? "?"}`;
+  if (ruleType === "gitSmartHttp") {
+    const git = asRecord(value.gitSmartHttp);
+    const pushes = stringValues(
+      Array.isArray(git.push)
+        ? git.push.map((item) => {
+            const push = asRecord(item);
+            return `${stringValue(push.refs) ?? "?"} (${previewItems(stringValues(push.operations))})`;
+          })
+        : []
+    );
+    return [stringValue(git.repositoryUrl), ...(git.fetch === true ? ["fetch"] : []), ...pushes]
+      .filter(Boolean)
+      .join(" · ");
+  }
+  if (ruleType === "githubApi") {
+    const github = asRecord(value.githubApi);
+    const pullRequests = asRecord(github.pullRequests);
+    const operations = [
+      ...(pullRequests.read === true ? ["read"] : []),
+      ...(pullRequests.create
+        ? [`create from ${previewItems(stringValues(asRecord(pullRequests.create).headRefs))}`]
+        : []),
+      ...(pullRequests.edit ? [`edit by ${asRecord(pullRequests.edit).author ?? "?"}`] : []),
+      ...(pullRequests.close ? [`close by ${asRecord(pullRequests.close).author ?? "?"}`] : []),
+    ];
+    return [stringValue(github.repository), `pull requests ${previewItems(operations, 3)}`].filter(Boolean).join(" · ");
+  }
+  if (ruleType === "session_inbox_access") {
+    const targets = asRecord(value.targets);
+    const sandboxes = stringValues(
+      Array.isArray(targets.sandboxes) ? targets.sandboxes.map((item) => stringValue(asRecord(item).name)) : []
+    );
+    const scope = [
+      ...(targets.allSandboxes === true ? ["all Sandboxes"] : []),
+      ...(sandboxes.length ? [`Sandboxes ${previewItems(sandboxes)}`] : []),
+      ...(stringValues(targets.inboxTags).length
+        ? [`inbox tags ${previewItems(stringValues(targets.inboxTags))}`]
+        : []),
+    ];
+    return [`operations ${previewItems(stringValues(value.operations))}`, ...scope].join(" · ");
+  }
+  if (ruleType === "environment") {
+    const selectors = Array.isArray(value.environments)
+      ? value.environments.map((item) => {
+          const selector = asRecord(item);
+          const sandbox = asRecord(selector.sandbox);
+          const identity = asRecord(selector.boundIdentity);
+          if (stringValue(sandbox.name)) return `Sandbox ${stringValue(sandbox.name)}`;
+          return `Identity ${identity.self === true ? "self" : (stringValue(identity.name) ?? "?")}`;
+        })
+      : [];
+    return `operations ${previewItems(stringValues(value.operations))} · ${previewItems(selectors)}`;
+  }
+  return "scope details unavailable";
+}
+
+function previewRule(policySet: PolicySet, index: number): string {
+  const rule = policySet.spec?.rules[index];
+  if (!rule) return "";
+  const value = toJson(RuleSchema, rule) as Record<string, unknown>;
+  const preview = `rules[${index}] · ${rule.type} · ${ruleScope(rule.type, value)}`;
+  return preview.length > 180 ? `${preview.slice(0, 160)}… (truncated)` : preview;
+}
+
+export function PolicySetPreview({ policySet }: { policySet: PolicySet }): JSX.Element {
+  const rules = policySet.spec?.rules ?? [];
+  return (
+    <Stack gap={2}>
+      <Text size="sm" fw={600}>
+        {policySet.identity?.name} · {rules.length} {rules.length === 1 ? "rule" : "rules"}
+      </Text>
+      {rules.slice(0, 2).map((_rule, index) => (
+        <Text key={index} size="xs" style={{ overflowWrap: "anywhere" }}>
+          {previewRule(policySet, index)}
+        </Text>
+      ))}
+      {rules.length > 2 && (
+        <Text size="xs" c="dimmed">
+          and {rules.length - 2} more rules
+        </Text>
+      )}
+      {rules.length === 0 && (
+        <Text size="xs" c="dimmed">
+          No rules are available in this PolicySet.
+        </Text>
+      )}
+    </Stack>
+  );
+}
+
 export function BindingsTable({
   bindings,
   policySets,
@@ -102,16 +261,28 @@ export function BindingsTable({
   /** What the table's bindings name, for its empty state. */
   subjectKind: "ServiceAccount" | "identity";
 }): JSX.Element {
-  const [params, setParams] = useSearchParams();
+  const tableId = useId();
+  const [openSet, setOpenSet] = useState<{ bindingUid: string; policySetName: string } | null>(null);
   const credentials = useCredentialMetadata();
-  const expanded = new Set((params.get("rules") ?? "").split(",").filter(Boolean));
+  useEffect(() => {
+    if (!openSet) return;
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        setOpenSet(null);
+      }
+    };
+    document.addEventListener("keydown", closeOnEscape, true);
+    return () => document.removeEventListener("keydown", closeOnEscape, true);
+  }, [openSet]);
   const sets = new Map(policySets.map((set) => [set.identity?.name ?? "", set]));
-  function toggle(name: string): void {
-    if (!expanded.delete(name)) expanded.add(name);
-    const next = new URLSearchParams(params);
-    if (expanded.size) next.set("rules", [...expanded].join(","));
-    else next.delete("rules");
-    setParams(next, { replace: true });
+  function toggle(bindingUid: string, policySetName: string): void {
+    setOpenSet((current) =>
+      current?.bindingUid === bindingUid && current.policySetName === policySetName
+        ? null
+        : { bindingUid, policySetName }
+    );
   }
   const columns = onRevoke === null ? 5 : 6;
   return (
@@ -138,30 +309,70 @@ export function BindingsTable({
         )}
         {bindings.flatMap((binding) => {
           const name = binding.identity?.name ?? "";
+          const bindingUid = binding.identity?.uid ?? name;
           const source = provenance(binding);
           const state = bindingState(binding, sets);
           const diagnostics = binding.egressDiagnostics;
-          const missing = (reference: string) => diagnostics?.missingSets.includes(reference) ?? !sets.has(reference);
-          const invalid = (reference: string) =>
-            diagnostics?.invalidSets.find((entry) => entry.identity?.name === reference);
           const expires = binding.spec?.expiresAt;
           const expiresAt = expires ? timestampDate(expires) : null;
           const references = binding.spec?.policySets ?? [];
           const labels = (
-            <Group gap={4}>
-              {references.map((reference) => (
-                <Badge
-                  key={reference}
-                  color={missing(reference) || invalid(reference) ? "red" : undefined}
-                  variant="light"
-                >
-                  {reference}
-                  {missing(reference) ? " · missing" : invalid(reference) ? " · invalid for egress" : ""}
-                </Badge>
-              ))}
-              <Button size="compact-xs" variant="subtle" onClick={() => toggle(name)}>
-                {expanded.has(name) ? "Hide rules" : "Rules"}
-              </Button>
+            <Group gap={4} wrap="wrap">
+              {references.map((reference) => {
+                const set = sets.get(reference);
+                const missingSet = !set && (diagnostics ? diagnostics.missingSets.includes(reference) : true);
+                const invalidSet = diagnostics?.invalidSets.find(
+                  (entry) => entry.identity?.name === reference && matchesPolicySetVersion(entry, set)
+                );
+                const resolvedSet = diagnostics?.resolvedSets.find(
+                  (entry) => entry.identity?.name === reference && matchesPolicySetVersion(entry, set)
+                );
+                const selected = openSet?.bindingUid === bindingUid && openSet.policySetName === reference;
+                const detailsId = `${tableId}-${encodeURIComponent(name)}-${encodeURIComponent(reference)}`;
+                const unavailable = !missingSet && !invalidSet && !resolvedSet;
+                const label = (
+                  <>
+                    {reference}
+                    {missingSet
+                      ? " · missing"
+                      : invalidSet
+                        ? " · invalid for egress"
+                        : unavailable
+                          ? " · resolution unavailable"
+                          : ""}
+                  </>
+                );
+                return (
+                  <Tooltip
+                    key={reference}
+                    label={
+                      set ? (
+                        <PolicySetPreview policySet={set} />
+                      ) : missingSet ? (
+                        `${reference}: missing PolicySet`
+                      ) : (
+                        `${reference}: rule details unavailable in the current PolicySet view.`
+                      )
+                    }
+                    withArrow
+                    multiline
+                    w={340}
+                    events={{ hover: true, focus: true, touch: false }}
+                  >
+                    <Button
+                      size="compact-xs"
+                      px={6}
+                      variant="light"
+                      color={missingSet || invalidSet ? "red" : undefined}
+                      aria-expanded={selected}
+                      aria-controls={selected ? detailsId : undefined}
+                      onClick={() => toggle(bindingUid, reference)}
+                    >
+                      {label}
+                    </Button>
+                  </Tooltip>
+                );
+              })}
             </Group>
           );
           const subject = binding.spec?.subject;
@@ -219,8 +430,14 @@ export function BindingsTable({
               <Table.Td visibleFrom="sm">{labels}</Table.Td>
               {onRevoke && (
                 <Table.Td>
-                  {source === "operator" ? (
-                    <Button size="compact-xs" color="red" variant="light" onClick={() => onRevoke(binding)}>
+                  {source === "operator" || source === "sandboxGrant" ? (
+                    <Button
+                      size="compact-xs"
+                      color="red"
+                      variant="light"
+                      aria-label={`Revoke ${binding.identity?.name}`}
+                      onClick={() => onRevoke(binding)}
+                    >
                       Revoke
                     </Button>
                   ) : (
@@ -234,63 +451,65 @@ export function BindingsTable({
               )}
             </Table.Tr>,
           ];
-          if (expanded.has(name))
+          if (openSet?.bindingUid === bindingUid && references.includes(openSet.policySetName))
             rows.push(
               <Table.Tr key={`${name}-rules`}>
                 <Table.Td colSpan={columns}>
-                  <Stack gap="sm">
-                    <Text size="xs" c="dimmed">
-                      Egress catalog resolution does not verify credentials, proxy propagation, or access for a
-                      particular request.
-                    </Text>
-                    {references.map((reference) => {
-                      const set = sets.get(reference);
-                      const refusal = invalid(reference);
-                      const resolved = diagnostics?.resolvedSets.find((entry) => entry.identity?.name === reference);
-                      let egressLabel: (index: number) => string;
-                      if (
-                        refusal &&
-                        set &&
-                        set.identity?.uid === refusal.identity?.uid &&
-                        set.generation === refusal.generation
-                      ) {
-                        egressLabel = () => "does not grant egress";
-                      } else if (
-                        resolved &&
-                        set &&
-                        set.identity?.uid === resolved.identity?.uid &&
-                        set.generation === resolved.generation
-                      ) {
-                        egressLabel = (index) =>
-                          resolved.ruleIndices.includes(index) ? "resolves for egress" : "does not grant egress";
-                      } else {
-                        egressLabel = () => "resolution unavailable for this version";
-                      }
-                      return (
-                        <Stack key={reference} gap={4}>
-                          {missing(reference) && (
-                            <Text size="sm" c="red">
-                              {reference}: missing PolicySet
-                            </Text>
-                          )}
-                          {refusal && (
-                            <Text size="sm" c="red">
-                              {reference}: no egress rules resolve. {refusal.reason}
-                            </Text>
-                          )}
-                          {set && !missing(reference) && (
-                            <PolicySetRules policySet={set} credentials={credentials} egressLabel={egressLabel} />
-                          )}
-                          {!set && !missing(reference) && (
-                            <Text size="sm" c="dimmed">
-                              {reference}: rule details unavailable in the current PolicySet view.
-                              {resolved && ` ${resolved.ruleIndices.length} egress rules resolve in the catalog.`}
-                            </Text>
-                          )}
-                        </Stack>
-                      );
-                    })}
-                  </Stack>
+                  {(() => {
+                    const reference = openSet.policySetName;
+                    const set = sets.get(reference);
+                    const missingSet = !set && (diagnostics ? diagnostics.missingSets.includes(reference) : true);
+                    const refusal = diagnostics?.invalidSets.find(
+                      (entry) => entry.identity?.name === reference && matchesPolicySetVersion(entry, set)
+                    );
+                    const resolved = diagnostics?.resolvedSets.find(
+                      (entry) => entry.identity?.name === reference && matchesPolicySetVersion(entry, set)
+                    );
+                    let egressLabel: (index: number) => string;
+                    if (refusal) {
+                      egressLabel = () => "does not grant egress";
+                    } else if (resolved) {
+                      egressLabel = (index) =>
+                        resolved.ruleIndices.includes(index) ? "resolves for egress" : "does not grant egress";
+                    } else {
+                      egressLabel = () => "resolution unavailable for this version";
+                    }
+                    return (
+                      <Stack
+                        id={`${tableId}-${encodeURIComponent(name)}-${encodeURIComponent(reference)}`}
+                        role="region"
+                        aria-label={`Rules for ${reference}`}
+                        gap="sm"
+                        style={{ userSelect: "text" }}
+                      >
+                        <Text size="xs" c="dimmed">
+                          Egress catalog resolution does not verify credentials, proxy propagation, or access for a
+                          particular request.
+                        </Text>
+                        {missingSet && (
+                          <Text size="sm" c="red">
+                            {reference}: missing PolicySet
+                          </Text>
+                        )}
+                        {refusal && (
+                          <Text size="sm" c="red">
+                            {reference}: no egress rules resolve. {refusal.reason}
+                          </Text>
+                        )}
+                        {set && <PolicySetRules policySet={set} credentials={credentials} egressLabel={egressLabel} />}
+                        {!set && !missingSet && (
+                          <Text size="sm" c="dimmed">
+                            {reference}: rule details unavailable in the current PolicySet view.
+                          </Text>
+                        )}
+                        {set && !refusal && !resolved && (
+                          <Text size="sm" c="dimmed">
+                            {reference}: resolution unavailable for this PolicySet version.
+                          </Text>
+                        )}
+                      </Stack>
+                    );
+                  })()}
                 </Table.Td>
               </Table.Tr>
             );
