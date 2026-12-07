@@ -1,6 +1,7 @@
 import EsmSplit.CoreJS.ClassParents
 import EsmSplit.CoreJS.DenseArraySpread
 import EsmSplit.CoreJS.EvaluatorFrame
+import EsmSplit.CoreJS.HostPromise
 import EsmSplit.CoreJS.LinkWorld
 import EsmSplit.CoreJS.LinkedCells
 import EsmSplit.CoreJS.Move
@@ -81,11 +82,11 @@ private structure Facts where
 private structure Holds (p : Facts) (s : State w) : Prop where
   live : ∀ c, p.live c = true → (s.cellAt c).isSome
   entry : ∀ c sh, (c, sh) ∈ p.entries → ∃ v m, s.cellAt c = some ⟨some v, m⟩ ∧ sh.Holds s v
-  native : p.nativeIteration = true → NativeArrayIteration s
+  native : p.nativeIteration = true → NativeArrayIteration s ∧ HostPromise.nativeArrayIteration.Satisfied w
 
 private theorem Holds.region {s : State w} (h : Holds p s) (r : Nat) :
     Holds p { s with region := r } := by
-  refine ⟨h.live, ?_, fun flag => (h.native flag).extend (fun _ _ h => h)⟩
+  refine ⟨h.live, ?_, fun flag => ⟨(h.native flag).1.extend (fun _ _ h => h), (h.native flag).2⟩⟩
   intro c sh mem
   obtain ⟨v, m, cell, value⟩ := h.entry c sh mem
   exact ⟨v, m, cell, sh.transport value (fun _ _ h => h)⟩
@@ -104,7 +105,7 @@ private theorem Holds.extend {s t : State w} (h : Holds p s) (ext : Extends s t)
     fun c sh mem => by
       obtain ⟨v, m, cell, value⟩ := h.entry c sh mem
       exact ⟨v, m, ext.cells _ _ cell, sh.transport value ext.objs⟩,
-    fun flag => (h.native flag).extend ext.objs⟩
+    fun flag => ⟨(h.native flag).1.extend ext.objs, (h.native flag).2⟩⟩
 
 private theorem read_own {s : State w} (receiver : evalExpr (n + 1) env e s = .ok (.obj a) s)
     (atObj : s.objAt a = some o)
@@ -532,7 +533,7 @@ private def stringArgument? (p : Facts) (env : Env) : (e : Expr) → Option (Str
         | succ n =>
           change (readVar env x >>= iteratorValues (n + 1) (callFn (n + 1))) s = _
           simp only [M.bind_apply, read]
-          exact snapshot.iterate atObj (hs.native native) (callFn (n + 1)) (n + 1)⟩
+          exact snapshot.iterate atObj (hs.native native).1 (callFn (n + 1)) (n + 1)⟩
     else none
   | _ => none
 
@@ -792,14 +793,26 @@ private structure Step (p : Facts) (u : LinkedUnit) where
   stmt : Stmt
   after : Facts
   same : ∀ {w} n (s : State w), Holds p s → execStmt n u.env u.stmt s = execStmt n u.env stmt s
-  post : ∀ {w} n (s t : State w) f, Holds p s → execStmt n u.env u.stmt s = .ok f t → Holds after t
+  post : ∀ {w} n (s t : State w) f, s.region = u.id + 1 → Holds p s →
+    execStmt n u.env u.stmt s = .ok f t → Holds after t
 
 private def forgetEntries (p : Facts) (u : LinkedUnit) : Step p u :=
-  ⟨u.stmt, { p with entries := [], nativeIteration := false }, fun _ _ _ => rfl, by
-    intro w n s t f hs run
-    have live := execStmt_preservesCellDomain n u.env u.stmt s
-    rw [run] at live
-    exact ⟨fun c hc => live c (hs.live c hc), by simp, by simp⟩⟩
+  ⟨u.stmt, { p with entries := [] }, fun _ _ _ => rfl, by
+    intro w n s t f active hs run
+    have keeps := execStmt_preservesLiveAndSealed n u.env u.stmt s
+    rw [run] at keeps
+    refine ⟨fun c hc => keeps.1 c (hs.live c hc), by simp, ?_⟩
+    intro enabled
+    obtain ⟨native, seals⟩ := hs.native enabled
+    refine ⟨native.ofProps (keeps.2 arrayProto ?_ ?_) (keeps.2 arrayIteratorProto ?_ ?_), seals⟩
+    · change 0 ≠ s.region
+      omega
+    · show w.sealedBy arrayProto ≠ none
+      simp [seals.1]
+    · change 0 ≠ s.region
+      omega
+    · show w.sealedBy arrayIteratorProto ≠ none
+      simp [seals.2]⟩
 
 private def declStep (limit : Nat) (p : Facts) (id : Nat) (env : Env) (kind : DeclKind) (x : Name) (e : Expr)
     (c : Addr) (lk : env.vars.lookup x = some c) (ex : ExprStep p env e) :
@@ -814,7 +827,7 @@ private def declStep (limit : Nat) (p : Facts) (id : Nat) (env : Env) (kind : De
       change execStmt _ env (.decl kind x e) s = execStmt _ env (.decl kind x ex.replacement) s
       simp only [execDecl, M.bind_apply, ex.same n s h],
     by
-    intro w n s t f hs run
+    intro w n s t f _ hs run
     cases n with
     | zero => cases run
     | succ
@@ -863,7 +876,7 @@ private def declStep (limit : Nat) (p : Facts) (id : Nat) (env : Env) (kind : De
                 ext.cells _ _ binding,
               sh.transport witness (fun a o ho => ext.objs a o ho)⟩
       · intro flag
-        exact (hs.native flag).extend (fun a o atObj => ext.objs a o atObj)⟩
+        exact ⟨(hs.native flag).1.extend ext.objs, (hs.native flag).2⟩⟩
 
 private def step (limit : Nat) (p : Facts) (recordPivots : Std.HashSet Nat) : (u : LinkedUnit) → Step p u
   | ⟨id, .decl kind x e, env⟩ =>
@@ -883,7 +896,7 @@ private def step (limit : Nat) (p : Facts) (recordPivots : Std.HashSet Nat) : (u
     match expr? p env e with
     | some ex =>
       ⟨.expr e, p, fun _ _ _ => rfl, by
-        intro w n s t f hs run
+        intro w n s t f _ hs run
         cases n with
         | zero => cases run
         | succ n =>
@@ -898,12 +911,12 @@ private def step (limit : Nat) (p : Facts) (recordPivots : Std.HashSet Nat) : (u
             obtain ⟨v, m, hb, hv⟩ := hs.entry _ _ ha
             exact ⟨v, m, ext.cells _ _ hb, sh.transport hv ext.objs⟩
           · intro flag
-            exact (hs.native flag).extend ext.objs⟩
+            exact ⟨(hs.native flag).1.extend ext.objs, (hs.native flag).2⟩⟩
     | none => forgetEntries p _
   | u =>
     if idle : u.stmt.inert = true then
       ⟨u.stmt, p, fun _ _ _ => rfl, by
-        intro w n s t f hs run
+        intro w n s t f _ hs run
         cases n with
         | zero => cases run
         | succ n =>
@@ -931,27 +944,39 @@ private def normalize (limit : Nat) (recordPivots : Std.HashSet Nat) (p : Facts)
         cases h : runUnit n env id st s with
         | ok f t =>
           obtain ⟨mid, exec, rfl⟩ := runUnit_ok h
-          exact ih n _ ((a.post n _ _ f (hs.region _) exec).region 0)
+          exact ih n _ ((a.post n _ _ f rfl (hs.region _) exec).region 0)
         | _ => rfl⟩⟩
 
 /-- Default for bounded, opportunistic projection in certificate checking. -/
 def defaultFactLimit : Nat := 32
 
-/-- This proof concerns the actual linked units. It starts with no object
-facts. The probe only supplies domains of cells allocated by linking.
-Projection preserves every bounded result, including abrupt completion. -/
+/-- This proof concerns the actual linked units. It starts with the linked
+cell domains and checks the initial iterator descriptors when the host seals
+them. Projection preserves every bounded result, including abrupt completion. -/
+def preparePromisedExact (promises : List HostPromise) (recordPivots : Std.HashSet Nat) (ready : State World.probe)
+    (units : List LinkedUnit) (limit := defaultFactLimit) :
+    (result : List LinkedUnit) × PLift (∀ w, HostPromise.Worlds promises w → ∀ display n,
+      runUnits n units (LinkedBehavior.linkState w display ready) =
+        runUnits n result (LinkedBehavior.linkState w display ready)) :=
+  let native := if HostPromise.nativeArrayIteration ∈ promises then nativeArrayIteration? ready else none
+  let p : Facts := ⟨fun c => (ready.cellAt c).isSome, fun c => (ready.cellAt c).any (!·.mutable), [], native.isSome⟩
+  let ⟨result, ⟨proof⟩⟩ := normalize limit recordPivots p units
+  ⟨result, ⟨fun w hw display n => proof n _ ⟨fun _ h => h, by simp [p], fun enabled => by
+    have offered : HostPromise.nativeArrayIteration ∈ promises := by
+      by_cases offered : HostPromise.nativeArrayIteration ∈ promises
+      · exact offered
+      · simp [p, native, offered] at enabled
+    obtain ⟨⟨known⟩, _⟩ := Option.isSome_iff_exists.mp enabled
+    obtain ⟨⟨obj, source, method⟩, ⟨iterator, prototype, next⟩⟩ := known
+    exact ⟨⟨⟨obj, source, method⟩, ⟨iterator, prototype, next⟩⟩, hw _ offered⟩⟩⟩⟩
+
 def prepareExact (recordPivots : Std.HashSet Nat) (ready : State World.probe)
-    (units : List LinkedUnit) (limit := defaultFactLimit) (arraySpread := false) :
+    (units : List LinkedUnit) (limit := defaultFactLimit) :
     (result : List LinkedUnit) × PLift (∀ w display n,
       runUnits n units (LinkedBehavior.linkState w display ready) =
         runUnits n result (LinkedBehavior.linkState w display ready)) :=
-  let native := if arraySpread then nativeArrayIteration? ready else none
-  let p : Facts := ⟨fun c => (ready.cellAt c).isSome, fun c => (ready.cellAt c).any (!·.mutable), [], native.isSome⟩
-  let ⟨result, ⟨proof⟩⟩ := normalize limit recordPivots p units
-  ⟨result, ⟨fun w display n => proof n _ ⟨fun _ h => h, by simp [p], fun enabled => by
-    obtain ⟨⟨known⟩, _⟩ := Option.isSome_iff_exists.mp enabled
-    obtain ⟨⟨obj, source, method⟩, ⟨iterator, prototype, next⟩⟩ := known
-    exact ⟨⟨obj, source, method⟩, ⟨iterator, prototype, next⟩⟩⟩⟩⟩
+  let ⟨result, ⟨proof⟩⟩ := preparePromisedExact [] recordPivots ready units limit
+  ⟨result, ⟨fun w => proof w (by simp [HostPromise.Worlds])⟩⟩
 
 def prepare (recordPivots : Std.HashSet Nat) (ready : State World.probe)
     (units : List LinkedUnit) :

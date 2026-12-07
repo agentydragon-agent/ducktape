@@ -1084,15 +1084,15 @@ def checkLinkedSchedules (promises : List HostPromise) {source candidate : Progr
               | _ => false) do
           throw why
         let ⟨beforeUnits, ⟨left⟩⟩ :=
-          PrefixProjection.prepareExact recordPivots before.ready sourceUnits (arraySpread := arraySpread)
+          PrefixProjection.preparePromisedExact promises recordPivots before.ready sourceUnits
         let ⟨afterUnits, ⟨right⟩⟩ :=
-          PrefixProjection.prepareExact recordPivots before.ready candidateUnits (arraySpread := arraySpread)
+          PrefixProjection.preparePromisedExact promises recordPivots before.ready candidateUnits
         let ⟨count, stops, ⟨middle⟩⟩ ← checkRuns promises before.ready incoming beforeUnits afterUnits
         pure
             ⟨count, stops,
               PLift.up (by
-                have joined := (Agrees.of_runs fun w _ display n => left w display n).trans
-                  (middle.trans (Agrees.of_runs fun w _ display n => (right w display n).symm))
+                have joined := (Agrees.of_runs fun w hw display n => left w hw display n).trans
+                  (middle.trans (Agrees.of_runs fun w hw display n => (right w hw display n).symm))
                 rwa [Bool.and_true, Bool.true_and] at joined)⟩
   have equivalent : NormalEquivalent (HostPromise.Worlds promises) source candidate :=
     normalEquivalent_of_bounded fun w hw display n final => by
