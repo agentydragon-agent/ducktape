@@ -177,8 +177,33 @@ import_order:
     - vendor/radix_ui/react_dismissable_layer/v1_1_5/src/dismissable_layer
     - vendor/radix_ui/react_primitive/v2_0_2/src/primitive
     - vendor/radix_ui/react_slot/v1_1_2/src/slot
-    - packages/excalidraw/renderer/rendersnaps
+    - vendor/radix_ui/react_focus_guards/v1_1_1/src/focusguards
+    - vendor/radix_ui/react_focus_scope/v1_1_2/src/focus_scope
+    - vendor/floating_ui/utils/dist/floating_ui.utils
+    - vendor/floating_ui/core/dist/floating_ui.core
+    - vendor/floating_ui/utils/dist/floating_ui.utils.dom
+    - vendor/floating_ui/dom/dist/floating_ui.dom
+    - vendor/floating_ui/react_dom/dist/floating_ui.react_dom
+    - vendor/radix_ui/react_arrow/v1_1_2/src/arrow
+    - vendor/radix_ui/react_popper/v1_2_2/src/popper
+    - vendor/radix_ui/react_portal/v1_1_4/src/portal
+    - vendor/radix_ui/react_presence/v1_1_2/src/presence
+    - vendor/aria_hidden/dist/es2015/index
+    - vendor/tslib/tslib.es6
+    - vendor/react_remove_scroll_bar/dist/es2015/constants
+    - vendor/use_callback_ref/dist/es2015/assignref
+    - vendor/use_callback_ref/dist/es2015/usemergeref
+    - vendor/use_sidecar/dist/es2015/medium
+    - vendor/react_remove_scroll/dist/es2015/ui
+    - vendor/react_remove_scroll_bar/dist/es2015/component
+    - vendor/get_nonce/dist/es2015/index
+    - vendor/react_style_singleton/dist/es2015/singleton
+    - vendor/react_remove_scroll_bar/dist/es2015/utils
+    - vendor/react_remove_scroll/dist/es2015/handlescroll
+    - vendor/react_remove_scroll/dist/es2015/sideeffect
     - vendor/zustand/esm/vanilla
+    - vendor/zustand/esm/index
+    - packages/excalidraw/renderer/rendersnaps
     - packages/excalidraw/zindex
     - packages/excalidraw/element/sortelements
     - packages/excalidraw/renderer/interactivescene
@@ -196,7 +221,6 @@ import_order:
     - packages/excalidraw/deburr
     - packages/excalidraw/history
     - packages/excalidraw/data/transform
-    - packages/excalidraw/i18n
     - packages/excalidraw/gesture
     - packages/excalidraw/scene/scrollbars
     - packages/excalidraw/components/ttddialog/common
@@ -211,7 +235,6 @@ import_order:
     - packages/excalidraw/components/layerui
     - packages/excalidraw/components/helpdialog
     - packages/excalidraw/components/colorpicker/keyboardnavhandlers
-    - packages/excalidraw/components/colorpicker/colorpicker
     - packages/excalidraw/components/dropdownmenu/common
     - packages/excalidraw/components/dropdownmenu/dropdownmenuitem
     - packages/excalidraw/components/fontpicker/keyboardnavhandlers
@@ -256,45 +279,24 @@ import_order:
     - packages/excalidraw/actions/actionframe
     - packages/excalidraw/element/elementcanvasbuttons
     - packages/excalidraw/components/magicbutton
-    - vendor/_excalidraw/laser_pointer/dist/src/index
-    - vendor/_excalidraw/laser_pointer/dist/src/math
-    - vendor/_excalidraw/laser_pointer/dist/src/simplify
     - packages/excalidraw/element/textwysiwyg
     - packages/excalidraw/polyfill
-    - vendor/radix_ui/react_focus_guards/v1_1_1/src/focusguards
-    - vendor/radix_ui/react_focus_scope/v1_1_2/src/focus_scope
-    - vendor/floating_ui/utils/dist/floating_ui.utils
-    - vendor/floating_ui/core/dist/floating_ui.core
-    - vendor/floating_ui/utils/dist/floating_ui.utils.dom
-    - vendor/floating_ui/dom/dist/floating_ui.dom
-    - vendor/floating_ui/react_dom/dist/floating_ui.react_dom
-    - vendor/radix_ui/react_arrow/v1_1_2/src/arrow
-    - vendor/radix_ui/react_popper/v1_2_2/src/popper
-    - vendor/radix_ui/react_portal/v1_1_4/src/portal
-    - vendor/radix_ui/react_presence/v1_1_2/src/presence
-    - vendor/aria_hidden/dist/es2015/index
-    - vendor/tslib/tslib.es6
-    - vendor/react_remove_scroll_bar/dist/es2015/constants
-    - vendor/use_callback_ref/dist/es2015/assignref
-    - vendor/use_callback_ref/dist/es2015/usemergeref
-    - vendor/use_sidecar/dist/es2015/medium
-    - vendor/react_remove_scroll/dist/es2015/ui
-    - vendor/get_nonce/dist/es2015/index
-    - vendor/react_style_singleton/dist/es2015/singleton
-    - vendor/react_remove_scroll_bar/dist/es2015/utils
-    - vendor/react_remove_scroll_bar/dist/es2015/component
-    - vendor/react_remove_scroll/dist/es2015/handlescroll
-    - vendor/react_remove_scroll/dist/es2015/sideeffect
-    - vendor/zustand/esm/index
     - vendor/babel/runtime/helpers/esm/extends
     - vendor/radix_ui/primitive/v1_0_0/src/primitive
+    - vendor/radix_ui/react_primitive/v1_0_1/src/primitive
+    - vendor/_excalidraw/laser_pointer/dist/src/math
+    - vendor/_excalidraw/laser_pointer/dist/src/simplify
+    - packages/excalidraw/components/spinner
+    - packages/excalidraw/components/colorpicker/colorpicker
     - vendor/radix_ui/react_compose_refs/v1_0_0/src/composerefs
     - vendor/radix_ui/react_slot/v1_0_1/src/slot
-    - vendor/radix_ui/react_primitive/v1_0_1/src/primitive
     - vendor/radix_ui/react_roving_focus/v1_0_2/src/rovingfocusgroup
     - vendor/radix_ui/react_presence/v1_0_0/src/presence
     - vendor/radix_ui/react_tabs/v1_0_2/src/tabs
-    - packages/excalidraw/components/spinner
+    - generated/interop/sidebar_and_canvas
+    - vendor/_excalidraw/laser_pointer/dist/src/index
+    - generated/interop/interactive_canvas
+    - packages/excalidraw/i18n
   vendor/clsx_lib:
     - clsx
   locale_percentages:
