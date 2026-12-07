@@ -513,7 +513,7 @@ async def smoke(
                 imported_files[selected.name] = selected
             startup["fileSystemFetches"] = list(imported_files)
             file_system_requests = [name for name in requested_files if name in imported_files]
-            assert sorted(file_system_requests) == sorted(imported_files)
+            assert sorted(file_system_requests) == sorted(imported_files), file_system_requests
 
         # Exercise the editor through its normal entry, then call its scroll export.
         rectangle = page.get_by_test_id("toolbar-rectangle")
@@ -998,10 +998,9 @@ async def test_operations_split_editor(
     assert split["namespace"] == original["namespace"]
     assert split["probe"] == original["probe"]
     save_startup_observations(original["startup"], split["startup"])
-    (undeclared_outputs_dir() / "file-system-network-order.json").write_text(
-        json.dumps({"original": original["fileSystemNetworkOrder"], "split": split["fileSystemNetworkOrder"]}, indent=2)
-        + "\n"
-    )
+    # Network dispatch can occur after the import calls that selected these routes.
+    order = {"original": original["fileSystemNetworkOrder"], "split": split["fileSystemNetworkOrder"]}
+    (undeclared_outputs_dir() / "file-system-network-order.json").write_text(json.dumps(order, indent=2) + "\n")
     assert split["startup"] == original["startup"]
     # This comparison is evidence about the emitted files, not only a CLI verdict.
     fetched = split["fetched"]
