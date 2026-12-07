@@ -14,10 +14,13 @@ source_matches:
     bindings: [getSnapDistance]
   - match: |
       var DECLARATORS_BEFORE = null,
-        getSnapDistance = (zoomValue) => EXPR,
-        _SnapCache = class{},
+        SNAP_DISTANCE = 8,
+        VISIBLE_GAPS_LIMIT_PER_AXIS = 99999,
+        getSnapDistance = zoomValue => SNAP_DISTANCE / zoomValue,
+        _SnapCache = class {},
         DECLARATORS_AFTER = null;
     bindings: [_SnapCache]
+
   - match: |
       var isGridModeEnabled = app=>app.props.gridModeEnabled??app.state.gridModeEnabled;
     bindings: [isGridModeEnabled]

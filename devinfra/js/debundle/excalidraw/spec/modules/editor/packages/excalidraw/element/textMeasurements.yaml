@@ -23,18 +23,9 @@ source_matches:
   - match: |
       var getApproxMinLineHeight = (fontSize,lineHeight)=>getLineHeightInPx(fontSize,lineHeight)+BOUND_TEXT_PADDING*2;
     bindings: [getApproxMinLineHeight]
+  # The width helper reads the module-scoped provider and initializes it lazily.
   - match: |
-      var DECLARATORS_BEFORE = null,
-        CanvasTextMetricsProvider = AST_CONTAINS_STRING("canvas"),
-        getLineWidth = (text, font) => EXPR,
-        DECLARATORS_AFTER = null;
-    bindings: [CanvasTextMetricsProvider]
-  - match: |
-      var getLineWidth = (text,font)=>(textMetricsProvider||(textMetricsProvider=new CanvasTextMetricsProvider),textMetricsProvider.getLineWidth(text,font));
-    bindings: [getLineWidth]
-
-  # The uninitialized upstream binding has no initializer to select directly;
-  # identify it through the unique downstream read/write in getLineWidth.
-  - match: |
-      var getLineWidth = (text,font)=>(textMetricsProvider||(textMetricsProvider=new CanvasTextMetricsProvider),textMetricsProvider.getLineWidth(text,font));
-    bindings: [textMetricsProvider]
+      var getLineWidth = (text, font) =>
+        (textMetricsProvider || (textMetricsProvider = new CanvasTextMetricsProvider),
+        textMetricsProvider.getLineWidth(text, font));
+    bindings: [getLineWidth, textMetricsProvider, CanvasTextMetricsProvider]
