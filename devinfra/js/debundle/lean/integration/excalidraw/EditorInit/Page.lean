@@ -6,6 +6,7 @@ import EditorInit.HostErrors
 import EditorInit.Listeners
 import EditorInit.Numbers
 import EditorInit.Text
+import EsmSplit.CoreJS.ApplyArrayLike
 import EsmSplit.CoreJS.ArrayMethods
 import EsmSplit.CoreJS.ArrayIncludes
 import EsmSplit.CoreJS.MessageChannels
@@ -26,16 +27,6 @@ structure RegexRead where
   source : String := ""
   flags : String := ""
 
-structure ApplyRead where
-  fn : WVal
-  thisArg : WVal
-  arrayLike : WVal
-
-structure ApplyItems extends ApplyRead where
-  index : Nat
-  length : Nat
-  reversed : List WVal
-
 inductive Continuation where
   | enqueueMicrotask (handle : Nat)
   | listenerKind (receiver : WVal) (args : List WVal)
@@ -49,8 +40,7 @@ inductive Continuation where
   | regexIndex (read : RegexRead)
   | regexSource (read : RegexRead)
   | regexFlag (read : RegexRead) (flag : Char) (rest : List Char)
-  | applyLength (read : ApplyRead)
-  | applyItem (items : ApplyItems)
+  | apply (pending : ApplyArrayLike.Pending)
   | forward
   | proxyType (target handler : WVal)
   | eventOptions (read : OptionsRead)
@@ -104,12 +94,8 @@ private def eventRequest (s : PageState) (result : EventStep × Events) : Reques
   | .finish request => (request, s)
   | .read r => (.get r.options (propertyName r.member), {s with pending := .eventOptions r :: s.pending})
 
-/-- CreateListFromArrayLike reads length once and gets each indexed property in order. -/
-private def applyItems (items : ApplyItems) (s : PageState) : Request × PageState :=
-  if items.index == items.length then
-    (.call items.fn items.thisArg items.reversed.reverse, {s with pending := .forward :: s.pending})
-  else
-    (.get items.arrayLike (propertyName (toString items.index)), {s with pending := .applyItem items :: s.pending})
+private def applyStep (s : PageState) (next : ApplyArrayLike.Next) : Request × PageState :=
+  (next.1, {s with pending := next.2.toList.map .apply ++ s.pending})
 
 private def addListener (s : PageState) (receiver : WVal) (args : List WVal) (kind : String)
     (option : Lean.Json) : Request × PageState :=
@@ -313,12 +299,11 @@ def page (origin : String) (deployment : Deployment) : World where
         (.prim (.replayArraySort observation.property observation.keys observation.order) [receiver, compareFn],
           {s with pending := .forward :: s.pending, arraySortsConsumed := s.arraySortsConsumed + 1})
       | none => (.unknown "Array.sort has no deployment observation", s)
-    | .host "Function.prototype.apply" fn [recv, list] false =>
-      match list with
-      | .prim .null | .prim .undef => (.call fn recv [], {s with pending := .forward :: s.pending})
-      | .host _ | .handle _ =>
-        (.get list (propertyName "length"), {s with pending := .applyLength ⟨fn, recv, list⟩ :: s.pending})
-      | _ => (.unknown "unsupported apply argument list", s)
+    | .host "Function.prototype.apply" target [thisArg, arrayLike] false =>
+      let hostCallable := fun name =>
+        ["intrinsic.Object.assign", "String.fromCharCode"].contains name ||
+          (BoundFunctions.identities s.boundFunctions).contains name
+      applyStep s (ApplyArrayLike.start hostCallable target thisArg arrayLike)
     | .host "Function.prototype.call" fn (thisArg :: args) false =>
       (.call fn thisArg args, {s with pending := .forward :: s.pending})
     | .host "Object.prototype.hasOwnProperty" self [(.prim (.str k))] false =>
@@ -402,16 +387,8 @@ def page (origin : String) (deployment : Deployment) : World where
         | .prim (.bool enabled) =>
           regexFlags {r with flags := if enabled then r.flags.push flag else r.flags} {s with pending := rest} flags
         | _ => (.unknown "invalid RegExp flag slot", s)
-      | .applyLength r :: rest =>
-        match v with
-        | .prim (.num n) =>
-          let length := n.toUInt64.toNat
-          if n == Float.ofNat length && length ≤ 32768 then
-            applyItems {toApplyRead := r, index := 0, length, reversed := []} {s with pending := rest}
-          else (.unknown "unsupported apply argument count", s)
-        | _ => (.unknown "unsupported apply length conversion", s)
-      | .applyItem items :: rest =>
-        applyItems {items with index := items.index + 1, reversed := v :: items.reversed} {s with pending := rest}
+      | .apply pending :: rest =>
+        applyStep {s with pending := rest} (ApplyArrayLike.resume pending (.value v))
       | .eventOptions r :: rest => eventRequest {s with pending := rest} (r.resume v s.events)
       | .objectAssign pending :: rest =>
         objectAssignStep {s with pending := rest} (ObjectAssign.resume pending (.value v))
@@ -437,6 +414,8 @@ def page (origin : String) (deployment : Deployment) : World where
       | _ => (.unknown "unexpected host keys", s)
     | .threw v =>
       match s.pending with
+      | .apply pending :: rest =>
+        applyStep {s with pending := rest} (ApplyArrayLike.resume pending (.threw v))
       | .bind pending :: rest =>
         bindStep {s with pending := rest} (BoundFunctions.resume s.boundFunctions pending (.threw v))
       | .objectAssign pending :: rest =>

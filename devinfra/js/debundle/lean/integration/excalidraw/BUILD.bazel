@@ -703,6 +703,7 @@ lean_library(
         ":editor_init_page_reads",
         ":editor_init_react_root",
         ":editor_init_text",
+        "//devinfra/js/debundle/lean:corejs_apply_array_like",
         "//devinfra/js/debundle/lean:corejs_array_includes",
         "//devinfra/js/debundle/lean:corejs_array_methods",
         "//devinfra/js/debundle/lean:corejs_host_promise",

@@ -44,7 +44,22 @@ private def program : Program :=
       (.throw (.str "bound function length")),
     .expr (.callMethod (.host "window") (.str "addEventListener") [.str "click", .var "bound"])]
 
+private def boundApply : M (EditorInit.page "https://example.test" {}) Val := do
+  let eval := evalExpr 200 ⟨[], .undef, none⟩
+  let function ← eval (.func (.mk (.fixed "add") .normal false ["first", "second"]
+    [.ret (.binary .add (.var "first") (.var "second"))]))
+  let bound ← callFn 200 (.host "Function.prototype.bind") function [.null, .num 4]
+  let arguments ← eval (.arr [.num 3])
+  callFn 200 (.host "Function.prototype.apply") bound [.undef, arguments]
+
 def main : IO Unit := do
+  let state := {initialState (EditorInit.page "https://example.test" {}) 1 [] with region := 1}
+  match boundApply state with
+  | .ok (.num sum) _ =>
+    unless sum == 7 do throw (IO.userError "apply lost the bound or supplied argument")
+  | .unknown reason _ => throw (IO.userError s!"bound apply was not modeled: {reason}")
+  | _ => throw (IO.userError "expected bound apply to return a number")
+
   match runProgram (EditorInit.page "https://example.test" {}) [] 1000 program with
   | .ok _ state =>
     unless state.world.state.events.calls.size == 1 do
