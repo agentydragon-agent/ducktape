@@ -64,3 +64,11 @@ source_matches:
   - match: |
       var pointInsideBounds = (p,bounds)=>p[0]>bounds[0]&&p[0]<bounds[2]&&p[1]>bounds[1]&&p[1]<bounds[3];
     bindings: [pointInsideBounds]
+
+imports:
+  - module: packages/excalidraw/element/collision
+  - module: packages/math/point
+  - module: packages/excalidraw/utils
+  - module: packages/utils/geometry/shape
+  - module: generated/startup/continuation
+  - module: generated/startup/shape_cache

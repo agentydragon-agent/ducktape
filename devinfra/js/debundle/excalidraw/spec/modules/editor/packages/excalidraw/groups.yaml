@@ -118,3 +118,6 @@ source_matches:
   - match: |
       var elementsAreInSameGroup = (elements) => { STMT_LIST; return maxGroup===elements.length; };
     bindings: [elementsAreInSameGroup]
+
+imports:
+  - module: generated/startup/continuation
