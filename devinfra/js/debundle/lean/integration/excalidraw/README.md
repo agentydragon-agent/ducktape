@@ -163,8 +163,9 @@ bbr test //devinfra/js/debundle/lean/integration/excalidraw:excalidraw_scroll_si
 ```
 
 The active Operations spec places `isOutsideViewPort` (1336) and
-`centerScrollOn` (1337) in `packages/excalidraw/scene/scroll.mjs`. The legacy
-proposal adds `calculateScrollCenter` (1338). CI keeps the two exported
+`centerScrollOn` (1337) in `packages/excalidraw/scene/scroll.mjs`. The startup continuation owns
+`calculateScrollCenter` (1338). The replay selects helpers by their resolved binding names.
+CI keeps the two exported
 helpers as the ordered-plan namespace-refusal replay. The
 on-demand single trial moves only `#1337`. Each keeps the other units in source
 order in `chunk-PN7KOLDJ.js`. The replay resolves the stable `editor.js` alias

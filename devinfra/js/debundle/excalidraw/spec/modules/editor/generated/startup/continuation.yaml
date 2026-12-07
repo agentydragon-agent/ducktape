@@ -382,11 +382,18 @@ source_matches:
 
   # packages/excalidraw/scene/scroll.ts
   - match: |
-      var DECLARATORS_BEFORE,
-        centerScrollOn = ({scenePoint: scenePointValue, viewportDimensions: viewportDimensionsValue, zoom: zoomValue, offsets: offsetsValue}) => { STMT_LIST; },
-        calculateScrollCenter = EXPR,
-        DECLARATORS_AFTER;
-    bindings: [calculateScrollCenter]
+      var selected = (elements, appState) => {
+        if (EXPR, !elements.length) return {scrollX: 0, scrollY: 0};
+        STMT_LIST;
+        return EXPR({
+          scenePoint: {x: EXPR, y: EXPR},
+          viewportDimensions: {width: appState.width, height: appState.height},
+          zoom: appState.zoom,
+        });
+      };
+    bindings:
+      - local: selected
+        name: calculateScrollCenter
 
   # packages/excalidraw/groups.ts
   - match: |
