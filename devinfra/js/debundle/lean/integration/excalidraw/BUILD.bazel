@@ -531,6 +531,7 @@ _EXCALIDRAW_BROWSER_DEPS = [
     "@pypi//playwright",
     "@pypi//pytest",
     "@pypi//pytest_bazel",
+    "@pypi//pyyaml",
     "@pypi//starlette",
     "@rules_python//python/runfiles",
 ]

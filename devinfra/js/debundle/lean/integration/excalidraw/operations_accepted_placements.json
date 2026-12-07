@@ -982,5 +982,10 @@
     "chunk": "main",
     "owner": "vendor/babel/runtime/helpers/esm/extends",
     "units": [634]
+  },
+  {
+    "chunk": "vendor/clsx_lib",
+    "owner": "clsx",
+    "units": [0]
   }
 ]

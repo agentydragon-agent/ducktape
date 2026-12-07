@@ -12,6 +12,7 @@ from typing import NotRequired, TypedDict, cast
 import httpx
 import pytest
 import pytest_bazel
+import yaml
 from playwright.async_api import ConsoleMessage, Error, Playwright, Request as BrowserRequest, Response, expect
 from python.runfiles import Runfiles
 from starlette.applications import Starlette
@@ -645,6 +646,8 @@ def build_operations_split(
             "main=main.js",
             "--chunk",
             f"editor={editor_source.name}",
+            "--chunk",
+            "vendor/clsx_lib=chunk-NBEOJN3D.js",
             bundle / "main.js",
             output,
         ],
@@ -676,9 +679,11 @@ def build_operations_split(
     actual = {(move["chunk"], move["owner"]): set(move["units"]) for move in moves}
     assert len(actual) == len(moves), "duplicate accepted owner"
     modules = spec / "modules"
-    module_paths = (file.relative_to(modules) for file in modules.rglob("*.yaml"))
+    module_roots = yaml.safe_load((spec / "config_template.yaml").read_text())["module_roots"]
     authored = {
-        (path.parts[0], path.relative_to(path.parts[0]).with_suffix("").as_posix().lower()) for path in module_paths
+        (chunk, module.relative_to(modules / root).with_suffix("").as_posix().lower())
+        for chunk, root in module_roots.items()
+        for module in (modules / root).rglob("*.yaml")
     }
     assert set(actual) == authored
     fixture = resolve(runfiles, os.environ["EXCALIDRAW_ACCEPTED_PLACEMENTS"])
@@ -693,7 +698,8 @@ def build_operations_split(
     assert materialized.keys() == full.keys()
     for name, published in materialized.items():
         assert published.read_bytes() == full[name].read_bytes(), f"runtime deployment changed emitted {name}"
-    assert {"main.js", editor_source.name} <= full.keys()
+    replacement_inputs = {"main.js", editor_source.name, "chunk-NBEOJN3D.js"}
+    assert replacement_inputs <= full.keys()
     assert full[editor_source.name].read_bytes() != editor_source.read_bytes()
     # The CLI publishes a complete graph; unchanged original providers can stay
     # on the original static routes. Every changed route is served from its output.
@@ -703,9 +709,9 @@ def build_operations_split(
         if file.suffix in {".js", ".mjs"}
         and (not (bundle / name).exists() or file.read_bytes() != (bundle / name).read_bytes())
     }
-    assert {"main.js", editor_source.name} <= overlay.keys()
+    assert replacement_inputs <= overlay.keys()
     for name in overlay:
-        if name not in {"main.js", editor_source.name}:
+        if name not in replacement_inputs:
             assert not (bundle / name).exists(), name
     return overlay, Placement(moves=moves, renames=renames), verdict["certificateStartup"]
 
@@ -952,7 +958,9 @@ async def test_operations_split_editor(
         overlay, placement, certificate = await asyncio.to_thread(
             build_operations_split, editor_source, runfiles, tmp_path, runner, origin, inputs
         )
-        install_editor_overlay(editor_app, editor_source, overlay, replacements={"main.js", editor_source.name})
+        install_editor_overlay(
+            editor_app, editor_source, overlay, replacements={"main.js", editor_source.name, "chunk-NBEOJN3D.js"}
+        )
         split = await smoke(
             playwright_driver,
             origin,
