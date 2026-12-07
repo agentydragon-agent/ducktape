@@ -1,10 +1,28 @@
-# What keeps 970 Excalidraw startup units in the entry chunks?
+# Excalidraw startup placement
+
+## Authored icon startup layout, 2026-12-07
+
+The nine-chunk Operations build accepts 3,044 of 3,531 executable units with an
+`up-to-stop` guarantee. It leaves 487 units in the entries, with 17 at the original editor URL and
+470 in main. The editor moves 179 declarations from `components/icons.tsx` and
+297 supporting units in the same checked batch. Those supporting units cover
+the ShapeCache static-field initializer and alias, eight pre-worker units, and 287
+continuation units. Structural selectors recover 116 upstream icon names.
+The Rust and Lean placements agree, and Chromium passed startup, drawing and
+undo, namespace, and response-byte comparisons. [Accepted placements](../lean/integration/excalidraw/operations_accepted_placements.json) · [Production gate and browser replay](https://app.buildbuddy.io/invocation/7f6f8e54-88b7-4006-a413-229e5137fafa)
+
+The separate 12-unit main context proposal passed with
+`--browser-empty-import-map` and passed Chromium replay under that premise.
+The default checker refused the proposal, and the authored layout above uses
+only `standard-globals` and `import-meta-absent-env`. [Context placement trials](https://app.buildbuddy.io/invocation/678c4ec5-bbdd-46f5-9bbc-44f01d059640) · [Context Chromium replay](https://app.buildbuddy.io/invocation/ba0a50d4-b669-4605-8817-0161c63e126e)
+
+## Historical survey of 970 remaining units at `27c5124e6a`
 
 The production split at `27c5124e6a` moves 1,282 of 1,781 executable units from the editor chunk and 1,149 of 1,620 from main (2,431 of 3,401, or 71.5%). All 130 executable units in the seven other named startup chunks have moved. That leaves **499 editor and 471 main units**, including generated declarations and top-level statements. The 67 chunks loaded through dynamic import are outside this count. All seven integration checks passed on the merged PR head, including the Chromium startup, drawing and undo replay. The checker reports an `up-to-stop` guarantee for this bundle. [Accepted placements](../lean/integration/excalidraw/operations_accepted_placements.json) · [Merged split](https://github.com/agentydragon/ducktape/pull/22782) · [Integration run](https://app.buildbuddy.io/invocation/e6986c8f-18a2-45cf-a478-f615169c5d36)
 
 **The first proof rule worth investigating is exception order for linked initializer calls.** Moving one unit at a time, 492 first refusals concern an initializer that could throw earlier. All 179 remaining editor units from `components/icons.tsx` fall in this category. **The first search feature worth adding is a checked group proposal driven by the refusal.** Moving private dependencies with their consumers clears the export mismatch in all 277 affected trials and reveals which proof obligation to work on next.
 
-## What the checker refused
+### What the checker refused
 
 Each row counts the first reported obstacle when proposing one additional unit. A unit can have further obstacles, and a reported pivot can be a different unit whose evaluation the move advances. Source ordinals below are local to the named chunk. [Per-unit inventory](remaining_startup_blockers.tsv) · [Singleton and group trials](https://app.buildbuddy.io/invocation/32df3c96-9535-462b-877d-14127ca1c57c)
 
@@ -25,9 +43,9 @@ The survey started with the 2,431 accepted editor and main ordinals. It supplied
 
 The inventory records both trials for each ordinal. `proposed_owner` is the tested destination. `private_dependencies` lists direct, still-unplaced producers in the same chunk referenced by eager reads, deferred bodies or assignments. Follow those ordinals recursively to recover the group. `closure_units` includes the seed. Identical proposals share a trial ID. The [older inventory](deferred_placements.md#remaining-source-mapped-units-in-the-expanded-placement) used a smaller split and counted only source-mapped first-party units.
 
-## Which features would change the outcome?
+### Which features would change the outcome?
 
-### 1. Suggest a checked group and a home from the refusal
+#### 1. Suggest a checked group and a home from the refusal
 
 Of the 277 singleton export refusals, adding the transitive private producers changed the first refusal to `throw` for 188 seeds, `reader` for 69, `exposed` for nine, `location` for five, `allocation` for five and `tdz` for one. For example, editor 675 installs static fields on `ShapeCache`. Moving it alone adds two entry exports. Its direct private producers are 1206 and 1243. Moving the nine-unit closure clears both exports but advances a potentially throwing initializer. Editor 873 illustrates why a producer walk alone is insufficient. It defines `shouldUseWorkers`, has no private prerequisites, and still needs its writer in 874 to avoid assignment to an import. [Trial inventory](remaining_startup_blockers.tsv)
 
@@ -35,7 +53,7 @@ Use the existing `missingDependencies` and `scheduleFailure` witnesses to propos
 
 Two landed moves give regression tests for the planner. Editor 1746, `getNonDeletedElements`, moved into `data/restore` with its consumer `restoreLibraryItem`. Separately, the 81-unit sidebar and 18-unit locale/startup proposals each failed the exception-order check, while their joint 99-unit proposal passed. A planner should recover these moves from their parent layouts and report the outstanding order witness for the nine-unit `ShapeCache` group. [Consumer-home move](https://github.com/agentydragon/ducktape/pull/22764) · [Joint sidebar move](https://github.com/agentydragon/ducktape/pull/22778)
 
-### 2. Prove the effects of recurrent initializer calls
+#### 2. Prove the effects of recurrent initializer calls
 
 The nine-chunk authored layout passed. Adding any one of the 179 remaining icon units to its owner failed the exception-order check. Moving all 179 together failed first at 682. [All icon placement trials](https://app.buildbuddy.io/invocation/2ce2ca99-c65e-4bfa-8f4c-99de7590b1ba)
 
@@ -49,7 +67,7 @@ Main 835, `ToolButton`, gives a second test. Its singleton trial names its own i
 
 Validate each rule against a positive corpus slice and a crossed effect that observes a different first exception. The bounds-cache control already demonstrates the danger. Advancing editor 1250 across a field installation lets a callback reach a throwing getter. The original throws `TypeError` and the reordered program throws `RangeError`. Keep this refusal and measure how many of the 179 icon placements pass the full checker after each rule. [Executable counterexample](../lean/integration/excalidraw/bounds_cache_write_test.mjs)
 
-#### Icon factory and ShapeCache in the nine-chunk layout
+##### Icon factory and ShapeCache in the nine-chunk layout
 
 At `78e5390a38`, advancing editor 682 (`PlusPromoIcon`) into the existing
 icons module puts its initializer before editor 675. That earlier unit installs
@@ -94,11 +112,11 @@ exceptions during construction. The membership rule in the Operations checker
 discharges a guarded lookup when the actual linked prefixes establish the
 selected branch. It does not establish those call-site or scheduling facts.
 
-### 3. Distinguish retaining a closure from calling it during startup
+#### 3. Distinguish retaining a closure from calling it during startup
 
 Editor 1142 defines `pointOnPolycurve`. Its proposed move crosses 1140, `isPointOnShape`, whose function body can reach it. The region witness establishes access. A more precise rule could exchange the units if it proves the captured cell stays live and no call, escape to unknown code or callback reentry in the crossed window can observe its value. Use this pair as a candidate and add a negative case that invokes the observer before initialization. This targets the 155 singleton reader refusals and the 69 reader refusals revealed by producer grouping. Those counts describe different trial shapes. [Deferred-capture fixture](../lean/operations/fixtures/deferred_capture) · [Region witness semantics](../lean/operations/README.md)
 
-### 4. Give order-sensitive and referrer-sensitive code a smaller movable part
+#### 4. Give order-sensitive and referrer-sensitive code a smaller movable part
 
 When order genuinely matters, a different operation could move a definition or factory into its reconstructed home and evaluate its initializer at the original entry position. Prototype this on one cache or context with a private initializer. Require the same live binding, temporal dead zone, exception timing and object identity, including through import cycles. Check a cyclic early read and a caught throwing initializer before applying the operation to a corpus placement. [Early-read fixture](../lean/operations/fixtures/import_cycles/early_read) · [Initializer exchange fixtures](../lean/operations/fixtures/initializer_exchange)
 
