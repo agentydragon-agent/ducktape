@@ -90,10 +90,10 @@ function linkedInventory(parsed, units, layout, entry) {
     },
   };
 }
-for (const chunk of ["editor", "main"]) {
+for (const chunk of ["editor", "main", "vendor/clsx_lib"]) {
   const dir = path.join(process.env.TEST_UNDECLARED_OUTPUTS_DIR, chunk);
   mkdirSync(dir, { recursive: true });
-  const filename = chunk === "editor" ? "chunk-PN7KOLDJ.js" : "main.js";
+  const filename = chunk === "editor" ? "chunk-PN7KOLDJ.js" : chunk === "main" ? "main.js" : "chunk-NBEOJN3D.js";
   const raw = path.join(bundle, filename);
   const source = readFileSync(raw, "utf8");
   assert.equal(source, readFileSync(path.join(chunks, chunk + ".js"), "utf8"));

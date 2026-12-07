@@ -135,6 +135,7 @@ lean_debundle(
     chunk_modules = {
         "editor": "editor.js",
         "main": "main.js",
+        "vendor/clsx_lib": "vendor/clsx_lib.js",
     },
     entry_path = "main.js",
     host_promises = [
@@ -215,6 +216,7 @@ debundle_resolve_placements(
     chunks = [
         "main",
         "editor",
+        "vendor/clsx_lib",
     ],
     ownership_subset = "deployment_smoke_subset.json",
     spec_gaps_out = "selected_deployment_placements.spec_gaps.json",
