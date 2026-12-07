@@ -1,5 +1,23 @@
 # What keeps 970 Excalidraw startup units in the entry chunks?
 
+## Authored icon startup layout, 2026-12-07
+
+The nine-chunk Operations build accepts 3,044 of 3,531 executable units with an
+`up-to-stop` guarantee. It leaves 17 units at the original editor URL and 470
+in main. The editor moves 179 declarations from `components/icons.tsx` and
+297 supporting units in the same checked batch. Those supporting units cover
+two ShapeCache initializers and aliases, eight pre-worker units, and 287
+continuation units. Structural selectors recover 116 upstream icon names.
+The Rust and Lean placements agree, and Chromium passed startup, drawing and
+undo, namespace, and response-byte comparisons. [Accepted placements](../lean/integration/excalidraw/operations_accepted_placements.json) · [Production gate and browser replay](https://app.buildbuddy.io/invocation/7f6f8e54-88b7-4006-a413-229e5137fafa)
+
+The separate 12-unit main context proposal passed with
+`--browser-empty-import-map` and passed Chromium replay under that premise.
+The default checker refused the proposal, and the authored layout above uses
+only `standard-globals` and `import-meta-absent-env`. [Context placement trials](https://app.buildbuddy.io/invocation/678c4ec5-bbdd-46f5-9bbc-44f01d059640) · [Context Chromium replay](https://app.buildbuddy.io/invocation/ba0a50d4-b669-4605-8817-0161c63e126e)
+
+## Historical survey at `27c5124e6a`
+
 The production split at `27c5124e6a` moves 1,282 of 1,781 executable units from the editor chunk and 1,149 of 1,620 from main (2,431 of 3,401, or 71.5%). All 130 executable units in the seven other named startup chunks have moved. That leaves **499 editor and 471 main units**, including generated declarations and top-level statements. The 67 chunks loaded through dynamic import are outside this count. All seven integration checks passed on the merged PR head, including the Chromium startup, drawing and undo replay. The checker reports an `up-to-stop` guarantee for this bundle. [Accepted placements](../lean/integration/excalidraw/operations_accepted_placements.json) · [Merged split](https://github.com/agentydragon/ducktape/pull/22782) · [Integration run](https://app.buildbuddy.io/invocation/e6986c8f-18a2-45cf-a478-f615169c5d36)
 
 **The first proof rule worth investigating is exception order for linked initializer calls.** Moving one unit at a time, 492 first refusals concern an initializer that could throw earlier. All 179 remaining editor units from `components/icons.tsx` fall in this category. **The first search feature worth adding is a checked group proposal driven by the refusal.** Moving private dependencies with their consumers clears the export mismatch in all 277 affected trials and reveals which proof obligation to work on next.
