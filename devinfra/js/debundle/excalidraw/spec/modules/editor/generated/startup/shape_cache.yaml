@@ -5,8 +5,7 @@ source_matches:
     claim_statement: true
 
   - match: |
-      publish(impl, "rg", EXPR), SEQ_EXPRS;
-      var ShapeCache = impl;
+      var ShapeCache = _ShapeCache;
     bindings: [ShapeCache]
 
 imports:
