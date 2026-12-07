@@ -8,6 +8,7 @@ source_matches:
 
   - match: |
       var DECLARATORS_BEFORE = null,
+        TIMEOUT = 2e3,
         useCopyStatus = AST_CONTAINS_STRING("success"),
         DECLARATORS_AFTER = null;
     bindings: [useCopyStatus]
