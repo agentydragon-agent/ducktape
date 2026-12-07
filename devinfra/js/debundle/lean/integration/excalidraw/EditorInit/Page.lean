@@ -8,6 +8,7 @@ import EditorInit.Text
 import EsmSplit.CoreJS.ArrayMethods
 import EsmSplit.CoreJS.ArrayIncludes
 import EsmSplit.CoreJS.MessageChannels
+import EsmSplit.CoreJS.ObjectAssign
 import EsmSplit.CoreJS.OwnEnumeration
 import EsmSplit.CoreJS.SetMethods
 import EsmSplit.CoreJS.StringCodeUnits
@@ -17,14 +18,6 @@ import EsmSplit.CoreJS.HostPromise
 open CoreJS
 
 namespace EditorInit
-
-structure Copy where
-  target : WVal
-  remaining : List WVal
-
-structure CopyProperties extends Copy where
-  source : WVal
-  keys : List String
 
 structure RegexRead where
   receiver : WVal
@@ -73,11 +66,7 @@ inductive Continuation where
   | eventOptions (read : OptionsRead)
   | ownNames
   | hasOwn (key : String)
-  | copyKeys (source : WVal) (copy : Copy)
-  | descriptor (key : String) (copy : CopyProperties)
-  | enumerable (key : String) (copy : CopyProperties)
-  | read (key : String) (copy : CopyProperties)
-  | written (copy : CopyProperties)
+  | objectAssign (pending : ObjectAssign.Pending)
 
 structure PageState where
   /-- Ordered calls shared with the browser recorder at synchronous module return. -/
@@ -132,22 +121,10 @@ private def boundFunctionProperty (state : PageState) (owner key : String) : Opt
   | "length" => return .prim (.num (Float.ofNat bound.length))
   | _ => none
 
-/-- Object.assign snapshots each source's own keys, then rereads its descriptor,
-gets the value and sets the target in order. Accessors may reenter the host or
-delete a later key. CoreJS declines symbol keys crossing the host boundary. -/
-private def copySources (target : WVal) (s : PageState) : List WVal → Request × PageState
-  | [] => (.done target, s)
-  | .prim .undef :: rest | .prim .null :: rest => copySources target s rest
-  | source@(.handle _) :: rest =>
-    (.keys source, {s with pending := .copyKeys source ⟨target, rest⟩ :: s.pending})
-  | _ => (.unknown "Object.assign needs a modeled source object", s)
-
-private def copyProperties (copy : CopyProperties) (s : PageState) : Request × PageState :=
-  match copy.keys with
-  | [] => copySources copy.target s copy.remaining
-  | k :: rest =>
-    (.prim .getOwnPropertyDescriptor [copy.source, propertyName k],
-      {s with pending := .descriptor k {copy with keys := rest} :: s.pending})
+private def objectAssignStep (s : PageState) (next : ObjectAssign.Next) : Request × PageState :=
+  match next.2 with
+  | none => (next.1, s)
+  | some pending => (next.1, {s with pending := .objectAssign pending :: s.pending})
 
 private def eventRequest (s : PageState) (result : EventStep × Events) : Request × PageState :=
   let s := {s with events := result.2}
@@ -353,7 +330,10 @@ def page (origin : String) (deployment : Deployment) : World where
         (listenerCall (s.boundFunctions.toList.map (·.identity)) true self args s.events)
     | .host "Proxy" _ [target@(.handle _), handler@(.handle _)] true =>
       (.prim .valueTypeof [target], {s with pending := .proxyType target handler :: s.pending})
-    | .host "intrinsic.Object.assign" _ (dst@(.handle _) :: sources) false => copySources dst s sources
+    | .host "intrinsic.Object.assign" _ args false =>
+      match ObjectAssign.start args with
+      | some next => objectAssignStep s next
+      | none => (.unknown "unimplemented host function intrinsic.Object.assign", s)
     -- The deployment checks String.prototype has no own Symbol.split before entry.
     -- The evaluator stops on writes it cannot model to the opaque String.prototype.
     | .host "String.prototype.split" receiver args false =>
@@ -482,19 +462,8 @@ def page (origin : String) (deployment : Deployment) : World where
       | .applyItem items :: rest =>
         applyItems {items with index := items.index + 1, reversed := v :: items.reversed} {s with pending := rest}
       | .eventOptions r :: rest => eventRequest {s with pending := rest} (r.resume v s.events)
-      | .descriptor k copy :: rest =>
-        match v with
-        | .prim .undef => copyProperties copy {s with pending := rest}
-        | .handle _ => (.get v (propertyName "enumerable"), {s with pending := .enumerable k copy :: rest})
-        | _ => (.unknown "invalid own property descriptor", s)
-      | .enumerable k copy :: rest =>
-        match v with
-        | .prim (.bool false) => copyProperties copy {s with pending := rest}
-        | .prim (.bool true) => (.get copy.source (propertyName k), {s with pending := .read k copy :: rest})
-        | _ => (.unknown "invalid descriptor enumerability", s)
-      | .read k copy :: rest =>
-        (.set copy.target (propertyName k) v, {s with pending := .written copy :: rest})
-      | .written copy :: rest => copyProperties copy {s with pending := rest}
+      | .objectAssign pending :: rest =>
+        objectAssignStep {s with pending := rest} (ObjectAssign.resume pending (.value v))
       | .forward :: rest => (.done v, {s with pending := rest})
       | .proxyType target handler :: rest =>
         match v with
@@ -512,13 +481,15 @@ def page (origin : String) (deployment : Deployment) : World where
       | .ownEnumeration pending :: rest =>
         ownEnumerationStep {s with pending := rest} (OwnEnumeration.resume pending (.keys keys))
       | .hasOwn k :: rest => (.done (.prim (.bool (keys.contains k))), {s with pending := rest})
-      | .copyKeys source copy :: rest =>
-        copyProperties {toCopy := copy, source, keys} {s with pending := rest}
+      | .objectAssign pending :: rest =>
+        objectAssignStep {s with pending := rest} (ObjectAssign.resume pending (.keys keys))
       | .ownNames :: rest =>
         (.prim (.sparseArray []) (keys.map propertyName), {s with pending := .forward :: rest})
       | _ => (.unknown "unexpected host keys", s)
     | .threw v =>
       match s.pending with
+      | .objectAssign pending :: rest =>
+        objectAssignStep {s with pending := rest} (ObjectAssign.resume pending (.threw v))
       | .ownEnumeration pending :: rest =>
         ownEnumerationStep {s with pending := rest} (OwnEnumeration.resume pending (.threw v))
       | _ :: rest => (.throw v, {s with pending := rest})
