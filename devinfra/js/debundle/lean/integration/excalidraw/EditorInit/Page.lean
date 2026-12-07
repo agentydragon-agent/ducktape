@@ -7,7 +7,10 @@ import EditorInit.Listeners
 import EditorInit.Numbers
 import EditorInit.Text
 import EsmSplit.CoreJS.ApplyArrayLike
-import EsmSplit.CoreJS.ArrayMethods
+import EsmSplit.CoreJS.ArrayCallbacks
+import EsmSplit.CoreJS.ArrayConcat
+import EsmSplit.CoreJS.ArrayPush
+import EsmSplit.CoreJS.ArrayFlat
 import EsmSplit.CoreJS.ArrayIncludes
 import EsmSplit.CoreJS.MessageChannels
 import EsmSplit.CoreJS.ObjectAssign
@@ -33,7 +36,10 @@ inductive Continuation where
   | bind (pending : BoundFunctions.Pending)
   | optionKind (receiver : WVal) (args : List WVal) (kind : String)
   | ownEnumeration (pending : OwnEnumeration.Pending)
-  | traversal (p : ArrayMethods.Pending)
+  | arrayCallbacks (p : ArrayCallbacks.Pending)
+  | arrayConcat (p : ArrayConcat.Pending)
+  | arrayPush (p : ArrayPush.Pending)
+  | arrayFlat (p : ArrayFlat.Pending)
   | arrayIncludes (p : ArrayIncludes.Pending)
   | setIteration (p : SetMethods.Pending)
   | regexExec (read : RegexRead)
@@ -83,10 +89,11 @@ private def bindStep (s : PageState) (next : BoundFunctions.Next) : Request × P
   let (request, pending, boundFunctions) := next
   (request, {s with boundFunctions, pending := pending.toList.map .bind ++ s.pending})
 
-private def objectAssignStep (s : PageState) (next : ObjectAssign.Next) : Request × PageState :=
+private def continueWith {α : Type} (wrap : α → Continuation) (s : PageState)
+    (next : Request × Option α) : Request × PageState :=
   match next.2 with
   | none => (next.1, s)
-  | some pending => (next.1, {s with pending := .objectAssign pending :: s.pending})
+  | some pending => (next.1, {s with pending := wrap pending :: s.pending})
 
 private def eventRequest (s : PageState) (result : EventStep × Events) : Request × PageState :=
   let s := {s with events := result.2}
@@ -94,35 +101,12 @@ private def eventRequest (s : PageState) (result : EventStep × Events) : Reques
   | .finish request => (request, s)
   | .read r => (.get r.options (propertyName r.member), {s with pending := .eventOptions r :: s.pending})
 
-private def applyStep (s : PageState) (next : ApplyArrayLike.Next) : Request × PageState :=
-  (next.1, {s with pending := next.2.toList.map .apply ++ s.pending})
-
 private def addListener (s : PageState) (receiver : WVal) (args : List WVal) (kind : String)
     (option : Lean.Json) : Request × PageState :=
   let (step, events) := listenerCall (BoundFunctions.identities s.boundFunctions) false receiver args s.events
   let events := if events.calls.size == s.events.calls.size then events
     else {events with arguments := events.arguments.push ⟨kind, option⟩}
   eventRequest s (step, events)
-
-private def arrayStep (s : PageState) (result : ArrayMethods.Next) : Request × PageState :=
-  match result.2 with
-  | none => (result.1, s)
-  | some p => (result.1, {s with pending := .traversal p :: s.pending})
-
-private def arrayIncludesStep (s : PageState) (result : ArrayIncludes.Next) : Request × PageState :=
-  match result.2 with
-  | none => (result.1, s)
-  | some p => (result.1, {s with pending := .arrayIncludes p :: s.pending})
-
-private def setStep (s : PageState) (result : SetMethods.Next) : Request × PageState :=
-  match result.2 with
-  | none => (result.1, s)
-  | some p => (result.1, {s with pending := .setIteration p :: s.pending})
-
-private def ownEnumerationStep (s : PageState) (next : OwnEnumeration.Next) : Request × PageState :=
-  match next.2 with
-  | none => (next.1, s)
-  | some pending => (next.1, {s with pending := .ownEnumeration pending :: s.pending})
 
 private def regexFlags (read : RegexRead) (s : PageState) : List Char → Request × PageState
   | flag :: rest =>
@@ -244,7 +228,7 @@ def page (origin : String) (deployment : Deployment) : World where
     | .numbers _ => (.unknown "unexpected typed-array snapshot", s)
     | .setEntry entry =>
       match s.pending with
-      | .setIteration p :: rest => setStep {s with pending := rest} (SetMethods.resume p (.setEntry entry))
+      | .setIteration p :: rest => continueWith .setIteration {s with pending := rest} (SetMethods.resume p (.setEntry entry))
       | _ => (.unknown "unexpected Set iteration entry", s)
     | .host "%Error%" _ [.prim (.str message)] false =>
       let (request, messages) := HostErrors.call s.errorMessages message
@@ -285,14 +269,14 @@ def page (origin : String) (deployment : Deployment) : World where
       (.prim .valueTypeof [target], {s with pending := .proxyType target handler :: s.pending})
     | .host "intrinsic.Object.assign" _ args false =>
       match ObjectAssign.start args with
-      | some next => objectAssignStep s next
+      | some next => continueWith .objectAssign s next
       | none => (.unknown "unimplemented host function intrinsic.Object.assign", s)
     -- The deployment checks String.prototype has no own Symbol.split before entry.
     -- The evaluator stops on writes it cannot model to the opaque String.prototype.
     | .host "String.prototype.split" receiver args false =>
       (.prim .stringSplit [receiver, args.headD (.prim .undef), args[1]?.getD (.prim .undef)],
         {s with pending := .forward :: s.pending})
-    | .host "Set.prototype.forEach" receiver args false => setStep s (SetMethods.start receiver args)
+    | .host "Set.prototype.forEach" receiver args false => continueWith .setIteration s (SetMethods.start receiver args)
     | .host "Array.prototype.sort" receiver (compareFn :: _) false =>
       match deployment.arraySorts[s.arraySortsConsumed]? with
       | some observation =>
@@ -303,7 +287,7 @@ def page (origin : String) (deployment : Deployment) : World where
       let hostCallable := fun name =>
         ["intrinsic.Object.assign", "String.fromCharCode"].contains name ||
           (BoundFunctions.identities s.boundFunctions).contains name
-      applyStep s (ApplyArrayLike.start hostCallable target thisArg arrayLike)
+      continueWith .apply s (ApplyArrayLike.start hostCallable target thisArg arrayLike)
     | .host "Function.prototype.call" fn (thisArg :: args) false =>
       (.call fn thisArg args, {s with pending := .forward :: s.pending})
     | .host "Object.prototype.hasOwnProperty" self [(.prim (.str k))] false =>
@@ -312,11 +296,11 @@ def page (origin : String) (deployment : Deployment) : World where
       | none => (.unknown "a property key contains an isolated UTF-16 surrogate", s)
     | .host "intrinsic.Object.keys" _ args false =>
       match OwnEnumeration.start .keys args with
-      | some next => ownEnumerationStep s next
+      | some next => continueWith .ownEnumeration s next
       | none => (.unknown "unimplemented host function intrinsic.Object.keys", s)
     | .host "intrinsic.Object.values" _ args false =>
       match OwnEnumeration.start .values args with
-      | some next => ownEnumerationStep s next
+      | some next => continueWith .ownEnumeration s next
       | none => (.unknown "unimplemented host function intrinsic.Object.values", s)
     | .host "intrinsic.Object.getOwnPropertyNames" _ [v@(.handle _)] false =>
       (.keys v, {s with pending := .ownNames :: s.pending})
@@ -327,9 +311,12 @@ def page (origin : String) (deployment : Deployment) : World where
         (.unknown "unknown bound function identity", s)
       else if fn == "Array.prototype.includes" then
         match ArrayIncludes.start self args with
-        | some result => arrayIncludesStep s result
+        | some result => continueWith .arrayIncludes s result
         | none => (.unknown "unsupported Array.prototype.includes arguments", s)
-      else if let some result := ArrayMethods.start fn self args then arrayStep s result else
+      else if let some next := ArrayCallbacks.start fn self args then continueWith .arrayCallbacks s next
+      else if let some next := ArrayConcat.start fn self args then continueWith .arrayConcat s next
+      else if let some next := ArrayPush.start fn self args then continueWith .arrayPush s next
+      else if let some next := ArrayFlat.start fn self args then continueWith .arrayFlat s next else
       match ([("intrinsic.Object.create", Prim.create),
               ("intrinsic.Object.defineProperty", Prim.defineProperty),
               ("intrinsic.Object.getOwnPropertyDescriptor", Prim.getOwnPropertyDescriptor),
@@ -363,10 +350,13 @@ def page (origin : String) (deployment : Deployment) : World where
         | .prim (.str name) => addListener {s with pending := rest} self args kind (.str (toString name))
         | _ => (.unknown "invalid options typeof result", s)
       | .ownEnumeration pending :: rest =>
-        ownEnumerationStep {s with pending := rest} (OwnEnumeration.resume pending (.value v))
-      | .traversal p :: rest => arrayStep {s with pending := rest} (ArrayMethods.resume p v)
-      | .arrayIncludes p :: rest => arrayIncludesStep {s with pending := rest} (ArrayIncludes.resume p (.value v))
-      | .setIteration p :: rest => setStep {s with pending := rest} (SetMethods.resume p (.value v))
+        continueWith .ownEnumeration {s with pending := rest} (OwnEnumeration.resume pending (.value v))
+      | .arrayCallbacks p :: rest => continueWith .arrayCallbacks {s with pending := rest} (ArrayCallbacks.resume p v)
+      | .arrayConcat p :: rest => continueWith .arrayConcat {s with pending := rest} (ArrayConcat.resume p v)
+      | .arrayPush p :: rest => continueWith .arrayPush {s with pending := rest} (ArrayPush.resume p v)
+      | .arrayFlat p :: rest => continueWith .arrayFlat {s with pending := rest} (ArrayFlat.resume p v)
+      | .arrayIncludes p :: rest => continueWith .arrayIncludes {s with pending := rest} (ArrayIncludes.resume p (.value v))
+      | .setIteration p :: rest => continueWith .setIteration {s with pending := rest} (SetMethods.resume p (.value v))
       | .regexExec r :: rest =>
         if v matches .host "RegExp.prototype.exec" then
           (.get r.receiver (propertyName "lastIndex"), {s with pending := .regexIndex r :: rest})
@@ -388,10 +378,10 @@ def page (origin : String) (deployment : Deployment) : World where
           regexFlags {r with flags := if enabled then r.flags.push flag else r.flags} {s with pending := rest} flags
         | _ => (.unknown "invalid RegExp flag slot", s)
       | .apply pending :: rest =>
-        applyStep {s with pending := rest} (ApplyArrayLike.resume pending (.value v))
+        continueWith .apply {s with pending := rest} (ApplyArrayLike.resume pending (.value v))
       | .eventOptions r :: rest => eventRequest {s with pending := rest} (r.resume v s.events)
       | .objectAssign pending :: rest =>
-        objectAssignStep {s with pending := rest} (ObjectAssign.resume pending (.value v))
+        continueWith .objectAssign {s with pending := rest} (ObjectAssign.resume pending (.value v))
       | .forward :: rest => (.done v, {s with pending := rest})
       | .proxyType target handler :: rest =>
         match v with
@@ -405,23 +395,23 @@ def page (origin : String) (deployment : Deployment) : World where
       | .bind pending :: rest =>
         bindStep {s with pending := rest} (BoundFunctions.resume s.boundFunctions pending (.keys keys))
       | .ownEnumeration pending :: rest =>
-        ownEnumerationStep {s with pending := rest} (OwnEnumeration.resume pending (.keys keys))
+        continueWith .ownEnumeration {s with pending := rest} (OwnEnumeration.resume pending (.keys keys))
       | .hasOwn k :: rest => (.done (.prim (.bool (keys.contains k))), {s with pending := rest})
       | .objectAssign pending :: rest =>
-        objectAssignStep {s with pending := rest} (ObjectAssign.resume pending (.keys keys))
+        continueWith .objectAssign {s with pending := rest} (ObjectAssign.resume pending (.keys keys))
       | .ownNames :: rest =>
         (.prim (.sparseArray []) (keys.map propertyName), {s with pending := .forward :: rest})
       | _ => (.unknown "unexpected host keys", s)
     | .threw v =>
       match s.pending with
       | .apply pending :: rest =>
-        applyStep {s with pending := rest} (ApplyArrayLike.resume pending (.threw v))
+        continueWith .apply {s with pending := rest} (ApplyArrayLike.resume pending (.threw v))
       | .bind pending :: rest =>
         bindStep {s with pending := rest} (BoundFunctions.resume s.boundFunctions pending (.threw v))
       | .objectAssign pending :: rest =>
-        objectAssignStep {s with pending := rest} (ObjectAssign.resume pending (.threw v))
+        continueWith .objectAssign {s with pending := rest} (ObjectAssign.resume pending (.threw v))
       | .ownEnumeration pending :: rest =>
-        ownEnumerationStep {s with pending := rest} (OwnEnumeration.resume pending (.threw v))
+        continueWith .ownEnumeration {s with pending := rest} (OwnEnumeration.resume pending (.threw v))
       | _ :: rest => (.throw v, {s with pending := rest})
       | [] => (.unknown "unexpected host throw", s)
     | .run code part .. => (.unknown s!"opaque unit {code}, part {part}", s)
