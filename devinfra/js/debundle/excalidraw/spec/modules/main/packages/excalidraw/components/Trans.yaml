@@ -29,7 +29,7 @@ source_matches:
         getTransChildren = AST_CONTAINS_STRING("function"),
         Trans = ({ i18nKey: format, children: props, ...stack }) => {
           let { t: match } = useI18n();
-          return React.default.createElement(React.default.Fragment, {}, ...getTransChildren(match(format), stack));
+          return transReact.default.createElement(transReact.default.Fragment, {}, ...getTransChildren(match(format), stack));
         },
         Trans_default = Trans,
         DECLARATORS_AFTER = null;
