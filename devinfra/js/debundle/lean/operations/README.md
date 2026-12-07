@@ -1288,10 +1288,12 @@ spreads of bindings holding dense string arrays. It checks the native
 descriptors and the linked source-array records at both positions. The
 evaluator frame preserves the own descriptors of these sealed prototypes
 across each unit. An unproved prefix step discards array values, so the
-schedule has to establish them again from a later producer. A proof-only flat literal
-needs the same evaluator fuel as the original, so an eligible initializer must produce
-at least one element and the original fuel must accommodate the flattened
-list. Emitted JavaScript retains the spreads.
+schedule has to establish them again from a later producer. For a nonempty result, the
+proof uses a flat literal that allocates the same array. An all-outcomes check requires both expressions to agree at every
+evaluator depth. A normal-completion check can also advance two spreads that
+finish earlier than their flat literal. It compares executions above the depth
+needed by both projections and the schedule exchange. Raising the depth preserves
+a completed, throwing, or stopped execution. Emitted JavaScript retains the spreads.
 [Array spread fixtures](fixtures/array_spread/)
 
 The verdict adds `hostPromises`: every promise in force, each with `id`,
