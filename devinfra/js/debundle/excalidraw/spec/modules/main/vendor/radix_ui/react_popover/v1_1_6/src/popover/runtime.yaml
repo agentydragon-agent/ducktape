@@ -1,28 +1,28 @@
 # Source: @radix-ui/react-popover/src/popover.tsx (1.1.6). Runtime startup bindings.
 source_matches:
   - match: |
-      var popoverJsxRuntime = toESM(requireJsxRuntime(),1),
+      var import_jsx_runtime = toESM(requireJsxRuntime(),1),
         POPOVER_NAME = "Popover",
         [createPopoverContext,createPopoverScope] = createContextScope(POPOVER_NAME,[createPopperScope]),
-        popoverUsePopperScope = createPopperScope(),
+        usePopperScope = createPopperScope(),
         [PopoverProvider,usePopoverContext] = createPopoverContext(POPOVER_NAME),
         Popover = EXPR;
     bindings:
-      [
-        popoverJsxRuntime,
-        createPopoverContext,
-        createPopoverScope,
-        popoverUsePopperScope,
-        PopoverProvider,
-        usePopoverContext,
-        Popover,
-      ]
+      - local: import_jsx_runtime
+        name: radixReactPopoverV1_1_6Import_jsx_runtime
+      - createPopoverContext
+      - createPopoverScope
+      - usePopperScope
+      - PopoverProvider
+      - usePopoverContext
+      - local: Popover
+        name: radixReactPopoverV1_1_6Popover
 
   - match: |
-      var popoverJsxRuntime = toESM(requireJsxRuntime(),1),
+      var import_jsx_runtime = toESM(requireJsxRuntime(),1),
         POPOVER_NAME = "Popover",
         [createPopoverContext,createPopoverScope] = createContextScope(POPOVER_NAME,[createPopperScope]),
-        popoverUsePopperScope = createPopperScope(),
+        usePopperScope = createPopperScope(),
         [PopoverProvider,usePopoverContext] = createPopoverContext(POPOVER_NAME),
         Popover = EXPR;
       Popover.displayName=POPOVER_NAME;
@@ -52,13 +52,13 @@ source_matches:
 
   - match: |
       var PORTAL_NAME = "PopoverPortal",
-        [popoverPortalProvider, usePortalContext] = createPopoverContext(PORTAL_NAME, { forceMount: void 0 }),
+        [PortalProvider, usePortalContext] = createPopoverContext(PORTAL_NAME, { forceMount: void 0 }),
         PopoverPortal = EXPR;
-    bindings: [popoverPortalProvider, usePortalContext, PopoverPortal]
+    bindings: [PortalProvider, usePortalContext, PopoverPortal]
 
   - match: |
       var PORTAL_NAME = "PopoverPortal",
-        [popoverPortalProvider,usePortalContext] = createPopoverContext(PORTAL_NAME,{forceMount:void 0}),
+        [PortalProvider,usePortalContext] = createPopoverContext(PORTAL_NAME,{forceMount:void 0}),
         PopoverPortal = EXPR;
       PopoverPortal.displayName=PORTAL_NAME;
     claim_statement: true
@@ -103,15 +103,28 @@ source_matches:
     claim_statement: true
 
   - match: |
-      var popoverRoot = Popover;
-    bindings: [popoverRoot]
+      var Root = Popover;
+      var Trigger = PopoverTrigger,
+        Portal = PopoverPortal,
+        Content = PopoverContent;
+    bindings:
+      - local: Root
+        name: radixReactPopoverV1_1_6Root
 
   - match: |
-      var popoverTrigger = PopoverTrigger,
-        popoverPortal = PopoverPortal,
-        popoverContent = PopoverContent;
-    bindings: [popoverTrigger, popoverPortal, popoverContent]
+      var Trigger = PopoverTrigger,
+        Portal = PopoverPortal,
+        Content = PopoverContent;
+    bindings:
+      - local: Trigger
+        name: radixReactPopoverV1_1_6Trigger
+      - local: Portal
+        name: radixReactPopoverV1_1_6Portal
+      - local: Content
+        name: radixReactPopoverV1_1_6Content
 
   - match: |
-      var popoverArrow = PopoverArrow;
-    bindings: [popoverArrow]
+      var Arrow = PopoverArrow;
+    bindings:
+      - local: Arrow
+        name: radixReactPopoverV1_1_6Arrow
