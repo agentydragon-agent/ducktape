@@ -264,6 +264,7 @@ js_test(
         "EXCALIDRAW_OUTPUTS": "$(rootpaths //devinfra/js/debundle/excalidraw:bundle)",
         "OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)",
         "EXCALIDRAW_SPEC_FILES": "$(rootpaths //devinfra/js/debundle/excalidraw:selector_spec_inputs)",
+        "OPERATIONS_BENCH_PEAK_RSS": "1",
     },
     tags = [
         "bench",

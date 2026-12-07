@@ -317,6 +317,25 @@ private partial def modulePaths (dir : System.FilePath) (parentPath : String) : 
     | _ => throw (IO.userError s!"expected a regular module file at {entry.path}")
   return names
 
+private def readNativeOutputModule (part : OutputPart)
+    (original : Option ESTree.OutputCheck.Original) (dir : System.FilePath)
+    (name : String) (planned : ESTree.Program) : IO (ESTree.Program × List String) := do
+  let path := dir / name
+  if part.verbatim then
+    unless (← IO.FS.readBinFile path) == part.source.toUTF8 do
+      throw (IO.userError s!"unchanged module {name} differs from its input")
+  let parsed : NativeJs.ResolvedProgram ←
+    match part.verbatim, part.standIn, part.writtenImports with
+    | true, true, _ => pure { program := planned, writtenImports := #[] }
+    | true, false, some written => pure { program := planned, writtenImports := written.toArray }
+    | true, false, none => IO.ofExcept (NativeJs.resolveSource part.source)
+    | false, _, _ => NativeJs.readModule path
+  if let some original := original then
+    IO.ofExcept <| (ESTree.OutputCheck.compare original planned parsed.program).mapError fun why =>
+      s!"output module {name} differs from its generated ESTree: {why}"
+  let program ← IO.ofExcept (unitProgram parsed.program)
+  return (program, parsed.writtenImports.toList)
+
 private def compareNativeDirectory
     (parts : List (OutputPart × Thunk (Except String ESTree.OutputCheck.Original)))
     (dir : System.FilePath) : IO Readback := do
@@ -333,23 +352,19 @@ private def compareNativeDirectory
   let mut readback : Readback := { files := {}, writtenImports := {} }
   for (part, original) in parts do
     let original ← if part.verbatim then pure none else some <$> IO.ofExcept original.get
-    for (name, planned) in part.programs.toList do
-      let path := dir / name
-      if part.verbatim then
-        unless (← IO.FS.readBinFile path) == part.source.toUTF8 do
-          throw (IO.userError s!"unchanged module {name} differs from its input")
-      let parsed : NativeJs.ResolvedProgram ←
-        match part.verbatim, part.standIn, part.writtenImports with
-        | true, true, _ => pure { program := planned, writtenImports := #[] }
-        | true, false, some written => pure { program := planned, writtenImports := written.toArray }
-        | true, false, none => IO.ofExcept (NativeJs.resolveSource part.source)
-        | false, _, _ => NativeJs.readModule path
-      if let some original := original then
-        IO.ofExcept <| (ESTree.OutputCheck.compare original planned parsed.program).mapError fun why =>
-          s!"output module {name} differs from its generated ESTree: {why}"
-      let program ← IO.ofExcept (unitProgram parsed.program)
-      readback := { files := readback.files.insert name program
-                    writtenImports := readback.writtenImports.insert name parsed.writtenImports.toList }
+    let mut modules := part.programs.toList
+    while !modules.isEmpty do
+      let batch := modules.take 2
+      let tasks ← batch.toArray.mapM fun (name, planned) =>
+        IO.asTask (readNativeOutputModule part original dir name planned) Task.Priority.dedicated
+      -- Await every result in the batch before inspecting it, then consume results
+      -- in module order so concurrent failures keep the serial path's first error.
+      let results := tasks.map Task.get
+      for ((name, _), result) in batch.zip results.toList do
+        let (program, writtenImports) ← IO.ofExcept result
+        readback := { files := readback.files.insert name program
+                      writtenImports := readback.writtenImports.insert name writtenImports }
+      modules := modules.drop 2
   return readback
 
 /-- The audit compares final verdicts before publication, including certificate and import-write checks. -/

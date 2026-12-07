@@ -1318,6 +1318,15 @@ lean_library(
     ],
 )
 
+executable_test(
+    name = "module_files_test",
+    src = "EsmSplit/ModuleFilesTest.lean",
+    deps = [
+        ":module_files",
+        "//devinfra/js/debundle/lean/native_js:input",
+    ],
+)
+
 lean_library(
     name = "corejs_projected_order",
     srcs = ["EsmSplit/CoreJS/ProjectedOrder.lean"],

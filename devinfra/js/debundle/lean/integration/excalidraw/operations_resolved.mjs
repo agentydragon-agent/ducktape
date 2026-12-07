@@ -7,8 +7,9 @@
 // `--host-promise standard-globals --host-promise import-meta-absent-env`.
 // Writes `report.json` to the undeclared outputs.
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
-import { readFileSync, writeFileSync } from "node:fs";
+import { spawn, spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { parse } from "yaml";
 import { readChunkPaths } from "./chunk_paths.mjs";
@@ -54,11 +55,15 @@ const args = [
   path.join(bundle, "main.js"),
   path.join(process.env.TEST_TMPDIR, "split"),
 ];
+const measurePeakRss = process.env.OPERATIONS_BENCH_PEAK_RSS === "1";
 const start = performance.now();
-const result = spawnSync(process.env.OPERATIONS, args, { encoding: "utf8", maxBuffer: 1 << 30 });
+const result = measurePeakRss
+  ? await spawnWithPeakRss(process.env.OPERATIONS, args)
+  : spawnSync(process.env.OPERATIONS, args, { encoding: "utf8", maxBuffer: 1 << 30 });
 const elapsedMs = Math.round(performance.now() - start);
 assert.ifError(result.error);
 assert.equal(result.signal, null, result.stderr);
+const peakRssKiB = result.peakRssKiB;
 const verdict = JSON.parse(result.stdout);
 // A rejected invocation (for example an unknown flag) has no per-operation outcomes.
 assert(verdict.refused, verdict.reason);
@@ -67,11 +72,20 @@ const isRename = ({ request }) => request.op === "rename";
 const renameRefusals = verdict.refused.filter(isRename);
 const refusedRenames = {};
 for (const { category } of renameRefusals) refusedRenames[category] = (refusedRenames[category] ?? 0) + 1;
+const outputFiles = measurePeakRss
+  ? listOutputFiles(path.join(process.env.TEST_TMPDIR, "split")).map(({ relative, file }) => ({
+      path: relative,
+      size: file.length,
+      sha256: createHash("sha256").update(file).digest("hex"),
+    }))
+  : undefined;
 const report = {
   status: verdict.status,
   hostPromises: verdict.hostPromises?.map(({ id, impliedBy }) => (impliedBy ? `${id} (implied by ${impliedBy})` : id)),
   exitCode: result.status,
   elapsedMs,
+  ...(peakRssKiB === undefined ? {} : { peakRssKiB }),
+  ...(outputFiles === undefined ? {} : { outputFiles }),
   reason: verdict.reason,
   batchRefusal: verdict.batchRefusal,
   // Accepted moves and the guarantee levels of their checks are in the same order.
@@ -114,6 +128,8 @@ console.log(
     status: report.status,
     hostPromises: report.hostPromises,
     elapsedMs,
+    peakRssKiB,
+    outputFiles: outputFiles?.length,
     accepted: report.accepted.length,
     acceptedUnits: report.accepted.reduce((sum, move) => sum + move.units, 0),
     guarantee: report.guarantee,
@@ -156,4 +172,55 @@ if (subset) {
     selectedBindings.size
   );
   assert.deepEqual(renamedBindings, selectedBindings);
+}
+
+function listOutputFiles(root, parent = "") {
+  return readdirSync(path.join(root, parent), { withFileTypes: true })
+    .sort((left, right) => (left.name < right.name ? -1 : left.name > right.name ? 1 : 0))
+    .flatMap((entry) => {
+      const relative = parent ? `${parent}/${entry.name}` : entry.name;
+      if (entry.isDirectory()) return listOutputFiles(root, relative);
+      assert(entry.isFile(), `unexpected output entry ${relative}`);
+      return [{ relative, file: readFileSync(path.join(root, relative)) }];
+    });
+}
+
+async function spawnWithPeakRss(command, args) {
+  const child = spawn(command, args, { stdio: ["ignore", "pipe", "pipe"] });
+  const stdout = [];
+  const stderr = [];
+  child.stdout.on("data", (chunk) => stdout.push(chunk));
+  child.stderr.on("data", (chunk) => stderr.push(chunk));
+  let error;
+  let peakRssKiB;
+  const samplePeakRss = () => {
+    if (child.pid === undefined) return;
+    try {
+      const status = readFileSync(`/proc/${child.pid}/status`, "utf8");
+      const match = status.match(/^VmHWM:\s+(\d+)\s+kB$/m);
+      if (match) peakRssKiB = Math.max(peakRssKiB ?? 0, Number(match[1]));
+    } catch {
+      // The process may have exited between the PID check and the read.
+    }
+  };
+  samplePeakRss();
+  const sampler = setInterval(samplePeakRss, 50);
+  const { status, signal } = await new Promise((resolve) => {
+    child.on("error", (reason) => {
+      error = reason;
+    });
+    child.on("close", (status, signal) => {
+      clearInterval(sampler);
+      samplePeakRss();
+      resolve({ status, signal });
+    });
+  });
+  return {
+    status,
+    signal,
+    error,
+    stdout: Buffer.concat(stdout).toString("utf8"),
+    stderr: Buffer.concat(stderr).toString("utf8"),
+    peakRssKiB,
+  };
 }
