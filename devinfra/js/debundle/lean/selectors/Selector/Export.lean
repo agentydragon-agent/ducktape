@@ -457,6 +457,24 @@ def buildOutcomeReport (program : ESTree.Program) (source : Source.Index)
     Except String OutcomeReport := do
   return { outcomes := ← buildOutcomeRows program source entities infos results }
 
+/-- Attach the authored import priorities and lists for the owners that
+have units in this placement. -/
+def placementFromUnits (chunkId sourceSha256 : String) (importOrder : Array String)
+    (owners : Array Owner) (units : Array PlacementUnit) : Except String Placement := do
+  let retainedOwners := units.foldl (fun names unit => match unit.owner with
+    | some owner => if names.contains owner then names else names.push owner
+    | none => names) (#[] : Array String)
+  for owner in retainedOwners do
+    unless importOrder.contains owner do
+      throw s!"resolved owner {owner} is absent from the authored import order"
+  let retainedOrder := importOrder.filter retainedOwners.contains
+  let mut moduleImports := #[]
+  for owner in owners do
+    if retainedOrder.contains owner.path then
+      if let some imports := owner.imports then
+        moduleImports := moduleImports.push (owner.path, imports)
+  return { chunkId, sourceSha256, importOrder := retainedOrder, moduleImports, units }
+
 def buildPlacement (chunkId sourceSha256 : String) (importOrder : Array String)
     (owners : Array Owner) (source : Source.Index) (entities : Array Resolution.Entity)
     (infos : Array EntityInfo) (results : Array Resolution.Result) : Except String Placement := do
@@ -496,19 +514,7 @@ def buildPlacement (chunkId sourceSha256 : String) (importOrder : Array String)
         throw s!"selector entity {entityIndex} target {position} is ambiguous; cannot export canonical placement"
       | .rejected reason =>
         throw s!"selector entity {entityIndex} target {position} was rejected ({repr reason}); cannot export canonical placement"
-  let retainedOwners := units.foldl (fun names unit => match unit.owner with
-    | some owner => if names.contains owner then names else names.push owner
-    | none => names) (#[] : Array String)
-  for owner in retainedOwners do
-    unless importOrder.contains owner do
-      throw s!"resolved owner {owner} is absent from the authored import order"
-  let retainedOrder := importOrder.filter retainedOwners.contains
-  let mut moduleImports := #[]
-  for owner in owners do
-    if retainedOrder.contains owner.path then
-      if let some imports := owner.imports then
-        moduleImports := moduleImports.push (owner.path, imports)
-  return { chunkId, sourceSha256, importOrder := retainedOrder, moduleImports, units }
+  placementFromUnits chunkId sourceSha256 importOrder owners units
 
 /-- Project settled decisions into Rust-compatible source-match outcomes and
 canonical placement. `source.units` maps every split ordinal back to its
