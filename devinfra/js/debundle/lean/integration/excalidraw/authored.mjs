@@ -220,7 +220,8 @@ for (const chunk of ["editor", "main", "vendor/clsx_lib"]) {
   write("owners", { fullOwners, selectedOwners });
   write("placements", { classification, selection, canonical: ownerView, authored: full });
   function diagnostic(name, layout, input) {
-    const destination = path.join(process.env.TEST_TMPDIR, chunk + "-" + name);
+    const chunkLabel = chunk.replaceAll("/", "_");
+    const destination = path.join(process.env.TEST_TMPDIR, chunkLabel + "-" + name);
     const planFile = path.join(dir, name + "-plan.json");
     const moveFile = path.join(dir, name + "-moves.json");
     const result = spawnSync(
