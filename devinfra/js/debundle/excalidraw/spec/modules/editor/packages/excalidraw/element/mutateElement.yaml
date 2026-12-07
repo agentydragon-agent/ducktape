@@ -1,0 +1,15 @@
+source_matches:
+  - match: |
+      var DECLARATORS_BEFORE,
+        mutateElement = AST_CONTAINS_STRING("groupIds"),
+        newElementWith = AST_CONTAINS_STRING("object"),
+        bumpVersion = EXPR,
+        DECLARATORS_AFTER;
+    bindings: [mutateElement, newElementWith, bumpVersion]
+
+imports:
+  - module: generated/startup/continuation
+  - module: packages/excalidraw/utils
+  - module: packages/excalidraw/element/typechecks
+  - module: packages/excalidraw/scene/shapecache
+  - module: packages/excalidraw/points
