@@ -1,299 +1,1057 @@
-# Residual editor initialization after the original worker factory.
-# Existing source-module owners in this interval keep their structural claims.
-residual_interval:
-  source_sha256: fa1cfc7930fe3c0e2b4d95e6cb14ebde21068014cd92db303622509d9a0d455c
-  start: 1127
-  end: 1786
-  expected_units:
-    [
-      1127,
-      1128,
-      1151,
-      1153,
-      1154,
-      1157,
-      1159,
-      1160,
-      1162,
-      1163,
-      1165,
-      1170,
-      1182,
-      1183,
-      1185,
-      1186,
-      1188,
-      1192,
-      1198,
-      1200,
-      1201,
-      1202,
-      1203,
-      1204,
-      1205,
-      1206,
-      1207,
-      1208,
-      1210,
-      1211,
-      1212,
-      1213,
-      1242,
-      1243,
-      1244,
-      1247,
-      1248,
-      1249,
-      1250,
-      1252,
-      1257,
-      1258,
-      1261,
-      1263,
-      1264,
-      1265,
-      1267,
-      1269,
-      1274,
-      1276,
-      1277,
-      1284,
-      1285,
-      1286,
-      1287,
-      1288,
-      1289,
-      1290,
-      1291,
-      1292,
-      1294,
-      1295,
-      1296,
-      1297,
-      1298,
-      1299,
-      1300,
-      1301,
-      1302,
-      1303,
-      1304,
-      1305,
-      1306,
-      1307,
-      1308,
-      1309,
-      1310,
-      1312,
-      1313,
-      1314,
-      1315,
-      1316,
-      1319,
-      1321,
-      1322,
-      1323,
-      1324,
-      1325,
-      1326,
-      1327,
-      1328,
-      1329,
-      1330,
-      1331,
-      1332,
-      1333,
-      1334,
-      1335,
-      1338,
-      1343,
-      1363,
-      1364,
-      1368,
-      1369,
-      1370,
-      1371,
-      1372,
-      1374,
-      1375,
-      1377,
-      1378,
-      1379,
-      1380,
-      1381,
-      1382,
-      1386,
-      1387,
-      1388,
-      1389,
-      1396,
-      1397,
-      1398,
-      1399,
-      1400,
-      1402,
-      1406,
-      1407,
-      1408,
-      1409,
-      1410,
-      1420,
-      1421,
-      1427,
-      1428,
-      1430,
-      1440,
-      1441,
-      1442,
-      1453,
-      1455,
-      1456,
-      1457,
-      1458,
-      1459,
-      1460,
-      1464,
-      1465,
-      1466,
-      1473,
-      1474,
-      1488,
-      1489,
-      1491,
-      1493,
-      1494,
-      1496,
-      1499,
-      1500,
-      1505,
-      1517,
-      1518,
-      1519,
-      1520,
-      1536,
-      1537,
-      1538,
-      1539,
-      1544,
-      1546,
-      1547,
-      1548,
-      1549,
-      1550,
-      1554,
-      1555,
-      1556,
-      1557,
-      1559,
-      1560,
-      1561,
-      1562,
-      1563,
-      1564,
-      1565,
-      1566,
-      1567,
-      1568,
-      1569,
-      1570,
-      1571,
-      1572,
-      1573,
-      1574,
-      1575,
-      1576,
-      1577,
-      1578,
-      1579,
-      1580,
-      1581,
-      1582,
-      1583,
-      1586,
-      1588,
-      1592,
-      1610,
-      1611,
-      1613,
-      1614,
-      1615,
-      1616,
-      1617,
-      1618,
-      1619,
-      1620,
-      1621,
-      1622,
-      1630,
-      1634,
-      1635,
-      1644,
-      1654,
-      1657,
-      1661,
-      1662,
-      1663,
-      1664,
-      1665,
-      1666,
-      1667,
-      1668,
-      1673,
-      1674,
-      1675,
-      1676,
-      1677,
-      1678,
-      1681,
-      1682,
-      1683,
-      1685,
-      1687,
-      1689,
-      1692,
-      1693,
-      1694,
-      1695,
-      1696,
-      1697,
-      1698,
-      1699,
-      1700,
-      1703,
-      1704,
-      1724,
-      1725,
-      1728,
-      1729,
-      1734,
-      1735,
-      1736,
-      1737,
-      1744,
-      1745,
-      1747,
-      1749,
-      1750,
-      1751,
-      1755,
-      1756,
-      1757,
-      1760,
-      1761,
-      1762,
-      1764,
-      1766,
-      1773,
-      1774,
-      1775,
-      1776,
-      1779,
-      1780,
-      1781,
-      1782,
-      1783,
-      1784,
-      1785,
-    ]
+# Editor initialization that runs after the worker factory at its original URL.
+source_matches:
+  # packages/excalidraw/fonts/Fonts.ts
+  - match: |
+      var DECLARATORS_BEFORE,
+        getVerticalOffset = (arg0, arg1, arg2) => { STMT_LIST; let DECLARATORS_BEFORE, {unitsPerEm: unitsPerEmValue, ascender: ascenderValue, descender: descenderValue} = EXPR, DECLARATORS_AFTER; STMT_LIST; },
+        getLineHeight = (arg0) => { STMT_LIST; let DECLARATORS_BEFORE, {lineHeight: lineHeightValue} = EXPR, DECLARATORS_AFTER; STMT_LIST; },
+        DECLARATORS_AFTER;
+    bindings: [getVerticalOffset, getLineHeight]
+
+  # packages/excalidraw/element/utils.ts
+  - match: |
+      function deconstructDiamondElement(element, tolerance = 0) { let [a, b, c, d, e, f, g, h] = EXPR, DECLARATORS_AFTER; STMT_LIST; }
+    bindings: [deconstructDiamondElement]
+
+  # packages/excalidraw/element/collision.ts
+  - match: |
+      var DECLARATORS_BEFORE, hitElementItself = ({x, y, element, shape, threshold = 10, frameNameBound = null}) => { STMT_LIST; }, hitElementBoundingBox = EXPR, DECLARATORS_AFTER;
+    bindings: [hitElementItself, hitElementBoundingBox]
+
+  - match: |
+      var DECLARATORS_BEFORE,
+        intersectElementWithLineSegment = AST_CONTAINS_STRING("frame"),
+        intersectRectanguloidWithLineSegment = (arg0, arg1, arg2 = EXPR) => { STMT_LIST; return EXPR.filter(ARGS); STMT_LIST; },
+        intersectDiamondWithLineSegment = (arg0, arg1, arg2 = EXPR) => { STMT_LIST; return EXPR.filter(ARGS); STMT_LIST; },
+        intersectEllipseWithLineSegment = (arg0, arg1, arg2 = EXPR) => { STMT_LIST; return EXPR.map(ARGS); STMT_LIST; },
+        DECLARATORS_AFTER;
+    bindings: [intersectElementWithLineSegment]
+
+  - match: |
+      var DECLARATORS_BEFORE,
+        intersectDiamondWithLineSegment = (arg0, arg1, arg2 = EXPR) => { STMT_LIST; return EXPR.filter(ARGS); STMT_LIST; },
+        intersectEllipseWithLineSegment = (arg0, arg1, arg2 = EXPR) => { STMT_LIST; return EXPR.map(ARGS); STMT_LIST; },
+        DECLARATORS_AFTER;
+    bindings: [intersectDiamondWithLineSegment, intersectEllipseWithLineSegment]
+
+  # packages/excalidraw/keys.ts
+  - match: |
+      var DECLARATORS_BEFORE, KEYS = AST_CONTAINS_STRING("ArrowDown"), KeyCodeMap = new Map([[KEYS.Z, EXPR], [KEYS.Y, EXPR]]), DECLARATORS_AFTER;
+    bindings: [KEYS, KeyCodeMap]
+
+  - match: |
+      var DECLARATORS_BEFORE,
+        matchKey = (arg0, arg1) => { STMT_LIST; let DECLARATORS_BEFORE, value = EXPR.get(ARGS), DECLARATORS_AFTER; STMT_LIST; },
+        isArrowKey = EXPR,
+        shouldResizeFromCenter = (arg0) => EXPR.altKey,
+        DECLARATORS_AFTER;
+    bindings: [matchKey]
+
+  # packages/excalidraw/shapes.tsx
+  - match: |
+      var DECLARATORS_BEFORE,
+        shouldResizeFromCenter = (arg0) => EXPR.altKey,
+        shouldMaintainAspectRatio = (arg0) => EXPR.shiftKey,
+        shouldRotateWithDiscreteAngle = (arg0) => EXPR.shiftKey,
+        SHAPES = AST_CONTAINS_STRING("eraser"),
+        DECLARATORS_AFTER;
+    bindings: [SHAPES]
+
+  - match: |
+      var DECLARATORS_BEFORE,
+        getCornerRadius = (arg0, arg1) => { STMT_LIST; return 0; STMT_LIST; },
+        isPathALoop = EXPR,
+        DECLARATORS_AFTER;
+    bindings: [getCornerRadius, isPathALoop]
+
+  # packages/excalidraw/element/cropElement.ts
+  - match: |
+      var DECLARATORS_BEFORE,
+        cropElement = (arg0, arg1, arg2, arg3, arg4, arg5, arg6) => { STMT_LIST; let DECLARATORS_BEFORE, value = EXPR.width, DECLARATORS_AFTER; STMT_LIST; },
+        recomputeOrigin = (arg0, arg1, arg2, arg3, arg4) => { STMT_LIST; let DECLARATORS_BEFORE, value = EXPR.angle, DECLARATORS_AFTER; STMT_LIST; },
+        DECLARATORS_AFTER;
+    bindings: [cropElement, recomputeOrigin]
+
+  - match: |
+      var DECLARATORS_BEFORE,
+        getUncroppedWidthAndHeight = (arg0) => { STMT_LIST; return ({ ANYTHING, width: EXPR, ANYTHING }); STMT_LIST; },
+        adjustCropPosition = (arg0, arg1) => { STMT_LIST; let DECLARATORS_BEFORE, value = EXPR.x, DECLARATORS_AFTER; STMT_LIST; },
+        DECLARATORS_AFTER;
+    bindings: [getUncroppedWidthAndHeight]
+
+  # packages/excalidraw/renderer/renderElement.ts
+  - match: |
+      var defaultAppState = Ii();
+    bindings: [defaultAppState]
+
+  - match: |
+      var generateElementCanvas = (arg0, arg1, arg2, arg3, arg4) => { STMT_LIST; return ({ ANYTHING, theme: EXPR, ANYTHING }); STMT_LIST; };
+    bindings: [generateElementCanvas]
+
+  - match: |
+      IMAGE_PLACEHOLDER_IMG.src = `data:${EXPR},${encodeURIComponent(STR_LITERAL_MATCHING_RE("svg-inline--fa fa-image"))}`;
+    bindings: [IMAGE_PLACEHOLDER_IMG]
+
+  - match: |
+      IMAGE_PLACEHOLDER_IMG.src = EXPR;
+    claim_statement: true
+
+  - match: |
+      IMAGE_ERROR_PLACEHOLDER_IMG.src = `data:${EXPR},${encodeURIComponent(STR_LITERAL_MATCHING_RE("0 0 668 668"))}`;
+    bindings: [IMAGE_ERROR_PLACEHOLDER_IMG]
+
+  - match: |
+      IMAGE_ERROR_PLACEHOLDER_IMG.src = EXPR;
+    claim_statement: true
+
+  - match: |
+      var DECLARATORS_BEFORE,
+        drawImagePlaceholder = AST_CONTAINS_STRING("#E7E7E7"),
+        drawElementOnCanvas = AST_CONTAINS_STRING("dir"),
+        elementWithCanvasCache = new WeakMap,
+        generateElementWithCanvas = (arg0, arg1, arg2, arg3) => { STMT_LIST; let DECLARATORS_BEFORE, value = EXPR.get(ARGS), DECLARATORS_AFTER; STMT_LIST; },
+        drawElementFromCanvas = (arg0, arg1, arg2, arg3, arg4) => { STMT_LIST; EXPR.restore(ARGS); STMT_LIST; },
+        DECLARATORS_AFTER;
+    bindings:
+      [
+        drawImagePlaceholder,
+        drawElementOnCanvas,
+        elementWithCanvasCache,
+        generateElementWithCanvas,
+        drawElementFromCanvas,
+      ]
+
+  - match: |
+      var DECLARATORS_BEFORE,
+        renderElement = AST_CONTAINS_STRING("#7affd7"),
+        pathsCache = new WeakMap([]),
+        DECLARATORS_AFTER;
+    bindings: [renderElement, pathsCache]
+
+  - match: |
+      function generateFreeDrawShape(element) { let path = EXPR, shape = new Path2D(path); return EXPR.set(element, shape), shape; }
+    bindings: [generateFreeDrawShape]
+
+  - match: |
+      function getFreeDrawPath2D(element) { return pathsCache.get(element); }
+    bindings: [getFreeDrawPath2D]
+
+  # packages/excalidraw/scene/Shape.ts
+  - match: |
+      var DECLARATORS_BEFORE,
+        getArrowheadShapes = AST_CONTAINS_STRING("triangle"),
+        _generateElementShape = AST_CONTAINS_STRING("Elbow arrow with extreme point positions detected. Arrow not rendered."),
+        generateElbowArrowShape = EXPR,
+        DECLARATORS_AFTER;
+    bindings: [getArrowheadShapes, _generateElementShape, generateElbowArrowShape]
+
+  # packages/excalidraw/element/bounds.ts
+  - match: |
+      var DECLARATORS_BEFORE,
+        rescalePoints = (arg0, arg1, arg2, arg3) => { STMT_LIST; return EXPR.map(ARGS); STMT_LIST; },
+        _ElementBounds = AST_CONTAINS_STRING("ellipse"),
+        DECLARATORS_AFTER;
+    bindings: [_ElementBounds]
+
+  - match: |
+      publish(EXPR, "boundsCache", new WeakMap());
+    claim_statement: true
+
+  - match: |
+      var DECLARATORS_BEFORE, ElementBounds = _ElementBounds, getElementAbsoluteCoords = (element, map, includeBoundText = EXPR) => { STMT_LIST; }, DECLARATORS_AFTER;
+    bindings: [ElementBounds, getElementAbsoluteCoords]
+
+  - match: |
+      var getDiamondPoints = (arg0) => { STMT_LIST; let DECLARATORS_BEFORE, value = EXPR.width, DECLARATORS_AFTER; STMT_LIST; };
+    bindings: [getDiamondPoints]
+
+  - match: |
+      var DECLARATORS_BEFORE,
+        getMinMaxXYFromCurvePathOps = (arg0, arg1) => { STMT_LIST; let DECLARATORS_BEFORE, {minX: minXValue, minY: minYValue, maxX: maxXValue, maxY: maxYValue} = EXPR, DECLARATORS_AFTER; STMT_LIST; },
+        getBoundsFromPoints = EXPR,
+        getFreeDrawElementAbsoluteCoords = EXPR,
+        DECLARATORS_AFTER;
+    bindings: [getBoundsFromPoints, getFreeDrawElementAbsoluteCoords]
+
+  - match: |
+      var getArrowheadPoints = AST_CONTAINS_STRING("Op data length is not 6");
+    bindings: [getArrowheadPoints]
+
+  - match: |
+      var DECLARATORS_BEFORE,
+        getLinearElementRotatedBounds = EXPR,
+        getElementBounds = (arg0, arg1) => EXPR.getBounds(ARGS),
+        getCommonBounds = EXPR,
+        DECLARATORS_AFTER;
+    bindings: [getLinearElementRotatedBounds, getElementBounds, getCommonBounds]
+
+  - match: |
+      var DECLARATORS_BEFORE,
+        getResizedElementAbsoluteCoords = EXPR,
+        getElementPointsCoords = (arg0, arg1) => { STMT_LIST; let DECLARATORS_BEFORE, value = EXPR.generator(ARGS), DECLARATORS_AFTER; STMT_LIST; },
+        DECLARATORS_AFTER;
+    bindings: [getResizedElementAbsoluteCoords]
+
+  - match: |
+      var DECLARATORS_BEFORE,
+        getClosestElementBounds = EXPR,
+        getCommonBoundingBox = (arg0) => { STMT_LIST; return ({ ANYTHING, minX: EXPR, ANYTHING }); STMT_LIST; },
+        DECLARATORS_AFTER;
+    bindings: [getClosestElementBounds]
+
+  # packages/excalidraw/element/distance.ts
+  - match: |
+      var DECLARATORS_BEFORE,
+        getVisibleSceneBounds = ({scrollX: scrollXValue, scrollY: scrollYValue, width: widthValue, height: heightValue, zoom: zoomValue}) => EXPR,
+        getCenterForBounds = EXPR,
+        doBoundsIntersect = EXPR,
+        distanceToBindableElement = AST_CONTAINS_STRING("frame"),
+        DECLARATORS_AFTER;
+    bindings: [distanceToBindableElement]
+
+  - match: |
+      var DECLARATORS_BEFORE,
+        distanceToDiamondElement = (arg0, arg1) => { STMT_LIST; return EXPR.min(ARGS); STMT_LIST; },
+        distanceToEllipseElement = EXPR,
+        shouldEnableBindingForPointerEvent = EXPR,
+        isBindingEnabled = (arg0) => EXPR.isBindingEnabled,
+        DECLARATORS_AFTER;
+    bindings: [distanceToDiamondElement, distanceToEllipseElement]
+
+  # packages/excalidraw/element/binding.ts
+  - match: |
+      var DECLARATORS_BEFORE,
+        bindOrUnbindLinearElement = (arg0, arg1, arg2, arg3, arg4) => { STMT_LIST; EXPR.forEach(ARGS); STMT_LIST; },
+        bindOrUnbindLinearElementEdge = AST_CONTAINS_STRING("keep"),
+        getOriginalBindingIfStillCloseOfLinearElementEdge = AST_CONTAINS_STRING("start"),
+        getOriginalBindingsIfStillCloseToArrowEnds = (arg0, arg1, arg2) => EXPR.map(ARGS),
+        getBindingStrategyForDraggingArrowEndpoints = AST_CONTAINS_STRING("keep"),
+        getBindingStrategyForDraggingArrowOrJoints = AST_CONTAINS_STRING("keep"),
+        DECLARATORS_AFTER;
+    bindings:
+      [
+        bindOrUnbindLinearElement,
+        bindOrUnbindLinearElementEdge,
+        getOriginalBindingIfStillCloseOfLinearElementEdge,
+        getOriginalBindingsIfStillCloseToArrowEnds,
+        getBindingStrategyForDraggingArrowEndpoints,
+        getBindingStrategyForDraggingArrowOrJoints,
+      ]
+
+  - match: |
+      var DECLARATORS_BEFORE,
+        bindOrUnbindLinearElements = (arg0, arg1, arg2, arg3, arg4, arg5, arg6) => { STMT_LIST; EXPR.forEach(ARGS); STMT_LIST; },
+        getSuggestedBindingsForArrows = EXPR,
+        maybeBindLinearElement = AST_CONTAINS_STRING("end"),
+        DECLARATORS_AFTER;
+    bindings: [bindOrUnbindLinearElements, getSuggestedBindingsForArrows, maybeBindLinearElement]
+
+  - match: |
+      var DECLARATORS_BEFORE,
+        bindLinearElement = (arg0, arg1, arg2, arg3) => { STMT_LIST; let DECLARATORS_BEFORE, value = ({ ANYTHING, elementId: EXPR, ANYTHING }), DECLARATORS_AFTER; STMT_LIST; },
+        isLinearElementSimpleAndAlreadyBoundOnOppositeEdge = AST_CONTAINS_STRING("endBinding"),
+        isLinearElementSimpleAndAlreadyBound = EXPR,
+        isLinearElementSimple = EXPR,
+        unbindLinearElement = AST_CONTAINS_STRING("endBinding"),
+        getHoveredElementForBinding = EXPR,
+        DECLARATORS_AFTER;
+    bindings:
+      [
+        bindLinearElement,
+        isLinearElementSimpleAndAlreadyBoundOnOppositeEdge,
+        isLinearElementSimpleAndAlreadyBound,
+        isLinearElementSimple,
+        unbindLinearElement,
+        getHoveredElementForBinding,
+      ]
+
+  - match: |
+      var DECLARATORS_BEFORE,
+        getElementAtPositionForBinding = EXPR,
+        getAllElementsAtPositionForBinding = EXPR,
+        calculateFocusAndGap = (arg0, arg1, arg2, arg3) => { STMT_LIST; return ({ ANYTHING, gap: EXPR, ANYTHING }); STMT_LIST; },
+        updateBoundElements = (arg0, arg1, arg2) => { STMT_LIST; let DECLARATORS_BEFORE, {newSize: newSizeValue, simultaneouslyUpdated: simultaneouslyUpdatedValue} = EXPR, DECLARATORS_AFTER; STMT_LIST; },
+        doesNeedUpdate = EXPR,
+        getSimultaneouslyUpdatedElementIds = (arg0) => new Set(ARGS),
+        DECLARATORS_AFTER;
+    bindings:
+      [
+        getElementAtPositionForBinding,
+        getAllElementsAtPositionForBinding,
+        calculateFocusAndGap,
+        updateBoundElements,
+        doesNeedUpdate,
+        getSimultaneouslyUpdatedElementIds,
+      ]
+
+  - match: |
+      var DECLARATORS_BEFORE,
+        getSimultaneouslyUpdatedElementIds = (arg0) => new Set(ARGS),
+        getHeadingForElbowArrowSnap = EXPR,
+        getDistanceForBinding = EXPR,
+        bindPointToSnapToElementOutline = AST_CONTAINS_STRING("start"),
+        headingToMidBindPoint = EXPR,
+        avoidRectangularCorner = EXPR,
+        DECLARATORS_AFTER;
+    bindings:
+      [
+        getHeadingForElbowArrowSnap,
+        getDistanceForBinding,
+        bindPointToSnapToElementOutline,
+        headingToMidBindPoint,
+        avoidRectangularCorner,
+      ]
+
+  - match: |
+      var DECLARATORS_BEFORE,
+        updateBoundPoint = (arg0, arg1, arg2, arg3, arg4) => { STMT_LIST; return EXPR.pointFromAbsoluteCoords(ARGS); STMT_LIST; },
+        calculateFixedPointForElbowArrowBinding = (arg0, arg1, arg2, arg3) => { STMT_LIST; return ({ ANYTHING, fixedPoint: EXPR, ANYTHING }); STMT_LIST; },
+        maybeCalculateNewGapWhenScaling = (arg0, arg1, arg2) => { STMT_LIST; return ({ ANYTHING, gap: EXPR, ANYTHING }); STMT_LIST; },
+        getElligibleElementForBindingElement = EXPR,
+        getLinearElementEdgeCoors = AST_CONTAINS_STRING("start"),
+        DECLARATORS_AFTER;
+    bindings:
+      [
+        updateBoundPoint,
+        calculateFixedPointForElbowArrowBinding,
+        maybeCalculateNewGapWhenScaling,
+        getElligibleElementForBindingElement,
+        getLinearElementEdgeCoors,
+      ]
+
+  - match: |
+      var DECLARATORS_BEFORE,
+        fixBindingsAfterDeletion = EXPR,
+        newBoundElements = (arg0, arg1, arg2 = EXPR) => { STMT_LIST; let DECLARATORS_BEFORE, value = EXPR.filter(ARGS), DECLARATORS_AFTER; STMT_LIST; },
+        DECLARATORS_AFTER;
+    bindings: [fixBindingsAfterDeletion]
+
+  - match: |
+      var DECLARATORS_BEFORE,
+        bindingBorderTest = (arg0, {x: xValue, y: yValue}, arg2, arg3, arg4) => { STMT_LIST; },
+        maxBindingGap = (arg0, arg1, arg2, arg3) => { STMT_LIST; return EXPR.max(ARGS); STMT_LIST; },
+        determineFocusDistance = AST_CONTAINS_STRING("diamond"),
+        determineFocusPoint = (arg0, arg1, arg2) => { STMT_LIST; let DECLARATORS_BEFORE, value = EXPR.map(ARGS), DECLARATORS_AFTER; STMT_LIST; },
+        bindingProperties = new Set(["boundElements","frameId","containerId","startBinding","endBinding"]),
+        boundElementsVisitor = AST_CONTAINS_STRING("boundElements"),
+        DECLARATORS_AFTER;
+    bindings:
+      [
+        bindingBorderTest,
+        maxBindingGap,
+        determineFocusDistance,
+        determineFocusPoint,
+        bindingProperties,
+        boundElementsVisitor,
+      ]
+
+  - match: |
+      var DECLARATORS_BEFORE,
+        maxBindingGap = (arg0, arg1, arg2, arg3) => { STMT_LIST; return EXPR.max(ARGS); STMT_LIST; },
+        determineFocusDistance = AST_CONTAINS_STRING("diamond"),
+        determineFocusPoint = (arg0, arg1, arg2) => { STMT_LIST; let DECLARATORS_BEFORE, value = EXPR.map(ARGS), DECLARATORS_AFTER; STMT_LIST; },
+        bindingProperties = new Set(["boundElements","frameId","containerId","startBinding","endBinding"]),
+        boundElementsVisitor = AST_CONTAINS_STRING("boundElements"),
+        bindableElementsVisitor = AST_CONTAINS_STRING("frameId"),
+        BoundElement = EXPR,
+        DECLARATORS_AFTER;
+    bindings: [bindableElementsVisitor, BoundElement]
+
+  - match: |
+      publish(BoundElement, "rebindAffected", EXPR);
+    claim_statement: true
+
+  - match: |
+      var BindableElement = class { static unbindAffected(e, t, update) { t && visit(e, t, i => { !i || i.isDeleted || visitBound(e, i, (n, r, id) => { id === t.id && update(i, { [r]: null }); }); }); } };
+    bindings: [BindableElement]
+
+  - match: |
+      publish(BindableElement, "rebindAffected", EXPR);
+    claim_statement: true
+
+  - match: |
+      var DECLARATORS_BEFORE,
+        getGlobalFixedPointForBindableElement = EXPR,
+        getGlobalFixedPoints = EXPR,
+        getArrowLocalFixedPoints = EXPR,
+        normalizeFixedPoint = EXPR,
+        isOutsideViewPort = (arg0, arg1) => { STMT_LIST; let DECLARATORS_BEFORE, {x: xValue, y: yValue} = EXPR, DECLARATORS_AFTER; STMT_LIST; },
+        DECLARATORS_AFTER;
+    bindings:
+      [getGlobalFixedPointForBindableElement, getGlobalFixedPoints, getArrowLocalFixedPoints, normalizeFixedPoint]
+
+  # packages/excalidraw/scene/scroll.ts
+  - match: |
+      var DECLARATORS_BEFORE,
+        centerScrollOn = ({scenePoint: scenePointValue, viewportDimensions: viewportDimensionsValue, zoom: zoomValue, offsets: offsetsValue}) => { STMT_LIST; },
+        calculateScrollCenter = EXPR,
+        DECLARATORS_AFTER;
+    bindings: [calculateScrollCenter]
+
+  # packages/excalidraw/groups.ts
+  - match: |
+      var DECLARATORS_BEFORE,
+        selectGroup = (arg0, arg1, arg2) => { STMT_LIST; let DECLARATORS_BEFORE, value = EXPR.reduce(ARGS), DECLARATORS_AFTER; STMT_LIST; },
+        selectGroupsForSelectedElements = EXPR,
+        DECLARATORS_AFTER;
+    bindings: [selectGroupsForSelectedElements]
+
+  # packages/excalidraw/snapping.ts
+  - match: |
+      publish(EXPR, "referenceSnapPoints", EXPR), SEQ_EXPRS;
+    claim_statement: true
+
+  - match: |
+      var DECLARATORS_BEFORE,
+        SnapCache = Ke,
+        isGridModeEnabled = EXPR,
+        isSnappingEnabled = ({event: eventValue, app: appValue, selectedElements: selectedElementsValue}) => EXPR,
+        DECLARATORS_AFTER;
+    bindings: [SnapCache]
+
+  - match: |
+      var DECLARATORS_BEFORE,
+        getElementsCorners = AST_CONTAINS_STRING("ellipse"),
+        getReferenceElements = (arg0, arg1, arg2, arg3) => { STMT_LIST; return EXPR.filter(ARGS); STMT_LIST; },
+        getVisibleGaps = (arg0, arg1, arg2, arg3) => { STMT_LIST; return ({ ANYTHING, verticalGaps: EXPR, ANYTHING }); STMT_LIST; },
+        getGapSnaps = (arg0, arg1, arg2, arg3, arg4, arg5, arg6) => { STMT_LIST; let DECLARATORS_BEFORE, value = EXPR.getVisibleGaps(ARGS), DECLARATORS_AFTER; STMT_LIST; },
+        getReferenceSnapPoints = (arg0, arg1, arg2, arg3) => { STMT_LIST; return EXPR.flatMap(ARGS); STMT_LIST; },
+        DECLARATORS_AFTER;
+    bindings: [getElementsCorners, getReferenceElements, getVisibleGaps, getGapSnaps, getReferenceSnapPoints]
+
+  - match: |
+      var DECLARATORS_BEFORE,
+        snapDraggedElements = (arg0, arg1, arg2, arg3, arg4) => { STMT_LIST; return ({ ANYTHING, snapOffset: EXPR, ANYTHING }); STMT_LIST; },
+        roundSnapCoordinate = EXPR,
+        DECLARATORS_AFTER;
+    bindings: [snapDraggedElements, roundSnapCoordinate]
+
+  - match: |
+      var DECLARATORS_BEFORE,
+        createPointSnapLines = (arg0, arg1) => { STMT_LIST; return EXPR.concat(ARGS); STMT_LIST; },
+        dedupeGapSnapLines = (arg0) => { STMT_LIST; return EXPR.from(ARGS); STMT_LIST; },
+        createGapSnapLines = AST_CONTAINS_STRING("vertical"),
+        snapResizingElements = (arg0, arg1, arg2, arg3, arg4, arg5) => { STMT_LIST; return ({ ANYTHING, snapLines: EXPR, ANYTHING }); STMT_LIST; },
+        snapNewElement = (arg0, arg1, arg2, arg3, arg4, arg5) => { STMT_LIST; return ({ ANYTHING, snapLines: EXPR, ANYTHING }); STMT_LIST; },
+        getSnapLinesAtPointer = (arg0, arg1, arg2, arg3, arg4) => { STMT_LIST; return ({ ANYTHING, originOffset: EXPR, ANYTHING }); STMT_LIST; },
+        DECLARATORS_AFTER;
+    bindings:
+      [
+        createPointSnapLines,
+        dedupeGapSnapLines,
+        createGapSnapLines,
+        snapResizingElements,
+        snapNewElement,
+        getSnapLinesAtPointer,
+      ]
+
+  # packages/excalidraw/element/linearElementEditor.ts
+  - match: |
+      var _LinearElementEditor = AST_CONTAINS_STRING("elbowed");
+    bindings: [_LinearElementEditor]
+
+  - match: |
+      publish(EXPR, "POINT_HANDLE_SIZE", EXPR), SEQ_EXPRS;
+    claim_statement: true
+
+  - match: |
+      var DECLARATORS_BEFORE,
+        LinearElementEditor = _e,
+        normalizeSelectedPoints = EXPR,
+        originalContainerCache = {},
+        updateOriginalContainerCache = EXPR,
+        resetOriginalContainerCache = EXPR,
+        getOriginalContainerHeightFromCache = EXPR,
+        redrawTextBoundingBox = (arg0, arg1, arg2, arg3 = EXPR) => { STMT_LIST; let DECLARATORS_BEFORE, value = ({ ANYTHING, x: EXPR, ANYTHING }), DECLARATORS_AFTER; STMT_LIST; },
+        DECLARATORS_AFTER;
+    bindings: [LinearElementEditor, normalizeSelectedPoints]
+
+  # packages/excalidraw/element/textElement.ts
+  - match: |
+      var DECLARATORS_BEFORE,
+        bindTextToShapeAfterDuplication = (arg0, arg1, arg2) => { STMT_LIST; EXPR.forEach(ARGS); STMT_LIST; },
+        handleBindTextResize = EXPR,
+        computeBoundTextPosition = EXPR,
+        getBoundTextElementId = AST_CONTAINS_STRING("text"),
+        getBoundTextElement = EXPR,
+        getContainerElement = EXPR,
+        DECLARATORS_AFTER;
+    bindings:
+      [handleBindTextResize, computeBoundTextPosition, getBoundTextElementId, getBoundTextElement, getContainerElement]
+
+  - match: |
+      var DECLARATORS_BEFORE,
+        getContainerCenter = (arg0, arg1, arg2) => { STMT_LIST; let DECLARATORS_BEFORE, value = EXPR.getPointsGlobalCoordinates(ARGS), DECLARATORS_AFTER; STMT_LIST; },
+        getContainerCoords = AST_CONTAINS_STRING("ellipse"),
+        DECLARATORS_AFTER;
+    bindings: [getContainerCoords]
+
+  - match: |
+      var DECLARATORS_BEFORE,
+        VALID_CONTAINER_TYPES = new Set(["rectangle","ellipse","diamond","arrow"]),
+        isValidTextContainer = (arg0) => EXPR.has(ARGS),
+        computeContainerDimensionForBoundText = AST_CONTAINS_STRING("ellipse"),
+        getBoundTextMaxWidth = (arg0, arg1) => { STMT_LIST; let DECLARATORS_BEFORE, {width: widthValue} = EXPR, DECLARATORS_AFTER; STMT_LIST; },
+        getBoundTextMaxHeight = (arg0, arg1) => { STMT_LIST; let DECLARATORS_BEFORE, {height: heightValue} = EXPR, DECLARATORS_AFTER; STMT_LIST; },
+        DECLARATORS_AFTER;
+    bindings:
+      [
+        VALID_CONTAINER_TYPES,
+        isValidTextContainer,
+        computeContainerDimensionForBoundText,
+        getBoundTextMaxWidth,
+        getBoundTextMaxHeight,
+      ]
+
+  # packages/excalidraw/cursor.ts
+  - match: |
+      var DECLARATORS_BEFORE, laserPointerCursorDataURL_lightMode = `data:${EXPR},${encodeURIComponent(`${tag}${icon}</svg>`)}`, laserPointerCursorDataURL_darkMode = `data:${EXPR},${encodeURIComponent(`${tag}${background}${icon}</svg>`)}`, DECLARATORS_AFTER;
+    bindings: [laserPointerCursorDataURL_lightMode, laserPointerCursorDataURL_darkMode]
+
+  - match: |
+      var DECLARATORS_BEFORE,
+        setCursorForShape = AST_CONTAINS_STRING("laser"),
+        random = new eo(Date.now()),
+        testIdBase = 0,
+        randomInteger = () => EXPR.floor(ARGS),
+        DECLARATORS_AFTER;
+    bindings: [setCursorForShape]
+
+  # packages/excalidraw/random.ts
+  - match: |
+      var random = new eo(Date.now());
+    bindings: [random]
+
+  - match: |
+      var randomInteger = () => EXPR.floor(ARGS);
+    bindings: [randomInteger]
+
+  # packages/excalidraw/element/newElement.ts
+  - match: |
+      var DECLARATORS_BEFORE,
+        getAdjustedDimensions = (arg0, arg1, arg2) => { STMT_LIST; return ({ ANYTHING, x: EXPR, ANYTHING }); STMT_LIST; },
+        adjustXYWithRotation = (arg0, arg1, arg2, arg3, arg4, arg5, arg6, arg7) => { STMT_LIST; let DECLARATORS_BEFORE, value = EXPR.cos(ARGS), DECLARATORS_AFTER; STMT_LIST; },
+        refreshTextDimensions = (arg0, arg1, arg2, arg3 = EXPR) => { STMT_LIST; return ({ ANYTHING, text: EXPR, ANYTHING }); STMT_LIST; },
+        DECLARATORS_AFTER;
+    bindings: [getAdjustedDimensions, adjustXYWithRotation, refreshTextDimensions]
+
+  # packages/excalidraw/fractionalIndex.ts
+  - match: |
+      var validateFractionalIndices = AST_CONTAINS_STRING("Additional reconciliation context:");
+    bindings: [validateFractionalIndices]
+
+  - match: |
+      var DECLARATORS_BEFORE,
+        syncMovedIndices = EXPR,
+        syncInvalidIndices = EXPR,
+        getMovedIndicesGroups = (arg0, arg1) => { STMT_LIST; let DECLARATORS_BEFORE, value = 0, DECLARATORS_AFTER; STMT_LIST; },
+        getInvalidIndicesGroups = (arg0) => { STMT_LIST; let DECLARATORS_BEFORE, value = 0, DECLARATORS_AFTER; STMT_LIST; },
+        isValidFractionalIndex = EXPR,
+        generateIndices = (arg0, arg1) => { STMT_LIST; let DECLARATORS_BEFORE, value = new Map(ARGS), DECLARATORS_AFTER; STMT_LIST; },
+        DECLARATORS_AFTER;
+    bindings:
+      [
+        syncMovedIndices,
+        syncInvalidIndices,
+        getMovedIndicesGroups,
+        getInvalidIndicesGroups,
+        isValidFractionalIndex,
+        generateIndices,
+      ]
+
+  # packages/excalidraw/change.ts
+  - match: |
+      var _ElementsChange = AST_CONTAINS_STRING("added");
+    bindings: [_ElementsChange]
+
+  - match: |
+      publish(EXPR, "satisfiesAddition", EXPR), SEQ_EXPRS;
+    claim_statement: true
+
+  - match: |
+      var DECLARATORS_BEFORE,
+        ElementsChange = ga,
+        Emitter = AST_CONTAINS_STRING("subscribers"),
+        DECLARATORS_AFTER;
+    bindings: [ElementsChange]
+
+  # packages/excalidraw/store.ts
+  - match: |
+      var DECLARATORS_BEFORE,
+        Store = AST_CONTAINS_STRING("clear"),
+        Snapshot = EXPR,
+        DECLARATORS_AFTER;
+    bindings: [Store, Snapshot]
+
+  # packages/excalidraw/element/embeddable.ts
+  - match: |
+      var DECLARATORS_BEFORE,
+        ALLOWED_DOMAINS = AST_CONTAINS_STRING("val.town"),
+        ALLOW_SAME_ORIGIN = AST_CONTAINS_STRING("x.com"),
+        DECLARATORS_AFTER;
+    bindings: [ALLOWED_DOMAINS, ALLOW_SAME_ORIGIN]
+
+  - match: |
+      var getEmbedLink = AST_CONTAINS_STRING("video");
+    bindings: [getEmbedLink]
+
+  - match: |
+      var DECLARATORS_BEFORE,
+        actionSetEmbeddableAsActiveTool = AST_CONTAINS_STRING("Tool"),
+        matchHostname = EXPR,
+        DECLARATORS_AFTER;
+    bindings: [actionSetEmbeddableAsActiveTool, matchHostname]
+
+  - match: |
+      var DECLARATORS_BEFORE,
+        embeddableURLValidator = AST_CONTAINS_STRING("boolean"),
+        roughSVGDrawWithPrecision = (arg0, arg1, arg2) => { STMT_LIST; return EXPR.draw(ARGS); STMT_LIST; },
+        DECLARATORS_AFTER;
+    bindings: [embeddableURLValidator]
+
+  # packages/excalidraw/renderer/staticSvgScene.ts
+  - match: |
+      var DECLARATORS_BEFORE,
+        renderElementToSvg = AST_CONTAINS_STRING("rel"),
+        renderSceneToSvg = EXPR,
+        DECLARATORS_AFTER;
+    bindings: [renderElementToSvg, renderSceneToSvg]
+
+  # packages/excalidraw/data/json.ts
+  - match: |
+      var serializeAsJSON = (arg0, arg1, arg2, arg3) => { STMT_LIST; return EXPR.stringify(ARGS); STMT_LIST; };
+    bindings: [serializeAsJSON]
+
+  # packages/excalidraw/components/hyperlink/helpers.ts
+  - match: |
+      EXTERNAL_LINK_IMG.src = `data:${EXPR}, ${encodeURIComponent(STR_LITERAL_MATCHING_RE("feather-external-link"))}`;
+    bindings: [EXTERNAL_LINK_IMG]
+
+  - match: |
+      EXTERNAL_LINK_IMG.src = EXPR;
+    claim_statement: true
+
+  - match: |
+      ELEMENT_LINK_IMG.src = `data:${EXPR}, ${encodeURIComponent(STR_LITERAL_MATCHING_RE("icon-tabler-arrow-big-right-line"))}`;
+    bindings: [ELEMENT_LINK_IMG]
+
+  - match: |
+      ELEMENT_LINK_IMG.src = EXPR;
+    claim_statement: true
+
+  # packages/excalidraw/renderer/staticScene.ts
+  - match: |
+      var DECLARATORS_BEFORE, renderLinkIcon = AST_CONTAINS_STRING("elementLink"), _renderStaticScene = EXPR, renderStaticSceneThrottled = schedule(EXPR, { trailing: EXPR }), renderStaticScene = EXPR, DECLARATORS_AFTER;
+    bindings: [renderLinkIcon, _renderStaticScene, renderStaticSceneThrottled, renderStaticScene]
+
+  # packages/excalidraw/scene/export.ts
+  - match: |
+      var exportSceneToCanvas = async (elements, state, files, {exportBackground: bg, exportPadding: padding = EXPR, viewBackgroundColor: color, exportingFrame: frame}, createCanvas = EXPR, loadFonts = EXPR) => { STMT_LIST; };
+    bindings: [exportSceneToCanvas]
+
+  - match: |
+      var DECLARATORS_BEFORE, exportSceneToSvg = EXPR, encodeSvgBase64Payload = AST_CONTAINS_STRING("payload-start"), decodeSvgBase64Payload = EXPR, getCanvasSize = EXPR, getExportSize = EXPR, DECLARATORS_AFTER;
+    bindings: [exportSceneToSvg, encodeSvgBase64Payload, decodeSvgBase64Payload, getCanvasSize, getExportSize]
+
+  # packages/excalidraw/element/elbowArrow.ts
+  - match: |
+      var DECLARATORS_BEFORE,
+        handleSegmentRenormalization = AST_CONTAINS_STRING("Invalid elbow points with fixed segments"),
+        handleSegmentRelease = (arg0, arg1, arg2) => { STMT_LIST; let DECLARATORS_BEFORE, value = EXPR.index, DECLARATORS_AFTER; STMT_LIST; },
+        handleSegmentMove = (arg0, arg1, arg2, arg3, arg4, arg5) => { STMT_LIST; let DECLARATORS_BEFORE, value = EXPR.end, DECLARATORS_AFTER; STMT_LIST; },
+        handleEndpointDrag = (arg0, arg1, arg2, arg3, arg4, arg5, arg6, arg7, arg8) => { STMT_LIST; let DECLARATORS_BEFORE, value = EXPR.map(ARGS), DECLARATORS_AFTER; STMT_LIST; },
+        DECLARATORS_AFTER;
+    bindings: [handleSegmentRenormalization, handleSegmentRelease, handleSegmentMove, handleEndpointDrag]
+
+  - match: |
+      var DECLARATORS_BEFORE,
+        updateElbowArrowPoints = AST_CONTAINS_STRING("Fixed segments must be either horizontal or vertical"),
+        getElbowArrowData = (arg0, arg1, arg2, arg3, arg4, arg5) => { STMT_LIST; return ({ ANYTHING, endHeading: EXPR, ANYTHING }); STMT_LIST; },
+        routeElbowArrow = (arg0, arg1) => { STMT_LIST; let DECLARATORS_BEFORE, {dynamicAABBs: dynamicAABBsValue, startDonglePosition: startDonglePositionValue, startGlobalPoint: startGlobalPointValue, startHeading: startHeadingValue, endDonglePosition: endDonglePositionValue, endGlobalPoint: endGlobalPointValue, endHeading: endHeadingValue, commonBounds: commonBoundsValue, hoveredEndElement: hoveredEndElementValue} = EXPR, DECLARATORS_AFTER; STMT_LIST; },
+        offsetFromHeading = EXPR,
+        astar = EXPR,
+        pathTo = EXPR,
+        DECLARATORS_AFTER;
+    bindings: [updateElbowArrowPoints, getElbowArrowData, routeElbowArrow, offsetFromHeading, astar, pathTo]
+
+  - match: |
+      var DECLARATORS_BEFORE,
+        m_dist = EXPR,
+        generateDynamicAABBs = EXPR,
+        calculateGrid = (arg0, arg1, arg2, arg3, arg4, arg5) => { STMT_LIST; return ({ ANYTHING, row: EXPR, ANYTHING }); STMT_LIST; },
+        getDonglePosition = EXPR,
+        estimateSegmentCount = (arg0, arg1, arg2, arg3) => { STMT_LIST; return 0; STMT_LIST; },
+        getNeighbors = EXPR,
+        DECLARATORS_AFTER;
+    bindings: [m_dist, generateDynamicAABBs, calculateGrid, getDonglePosition, estimateSegmentCount, getNeighbors]
+
+  - match: |
+      var DECLARATORS_BEFORE,
+        gridNodeFromAddr = EXPR,
+        pointToGridNode = EXPR,
+        commonAABB = EXPR,
+        getBindableElementForId = (arg0, arg1) => { STMT_LIST; let DECLARATORS_BEFORE, value = EXPR.get(ARGS), DECLARATORS_AFTER; STMT_LIST; },
+        normalizeArrowElementUpdate = AST_CONTAINS_STRING("Elbow arrow normalization is outside reasonable bounds (> 1e6)"),
+        getElbowArrowCornerPoints = EXPR,
+        DECLARATORS_AFTER;
+    bindings:
+      [
+        gridNodeFromAddr,
+        pointToGridNode,
+        commonAABB,
+        getBindableElementForId,
+        normalizeArrowElementUpdate,
+        getElbowArrowCornerPoints,
+      ]
+
+  - match: |
+      var DECLARATORS_BEFORE,
+        removeElbowArrowShortSegments = EXPR,
+        neighborIndexToHeading = EXPR,
+        getGlobalPoint = EXPR,
+        getBindPointHeading = EXPR,
+        getHoveredElement = EXPR,
+        gridAddressesEqual = EXPR,
+        validateElbowPoints = (arg0, arg1 = EXPR) => EXPR.every(ARGS),
+        DECLARATORS_AFTER;
+    bindings:
+      [
+        removeElbowArrowShortSegments,
+        neighborIndexToHeading,
+        getGlobalPoint,
+        getBindPointHeading,
+        getHoveredElement,
+        gridAddressesEqual,
+      ]
+
+  - match: |
+      var validateElbowPoints = (arg0, arg1 = EXPR) => EXPR.every(ARGS);
+    bindings: [validateElbowPoints]
+
+  # packages/excalidraw/data/restore.ts
+  - match: |
+      var DECLARATORS_BEFORE,
+        repairBinding = EXPR,
+        restoreElementWithProperties = AST_CONTAINS_STRING("customData"),
+        DECLARATORS_AFTER;
+    bindings: [repairBinding]
+
+  - match: |
+      var restoreElement = AST_CONTAINS_STRING("font");
+    bindings: [restoreElement]
+
+  - match: |
+      var restoreElements = AST_CONTAINS_STRING("Bound element not found");
+    bindings: [restoreElements]
+
+  # packages/excalidraw/charts.ts
+  - match: |
+      var DECLARATORS_BEFORE,
+        bgColors = g8(p8),
+        commonProps = AST_CONTAINS_STRING("hachure"),
+        DECLARATORS_AFTER;
+    bindings: [bgColors, commonProps]
+
+  - match: |
+      var DECLARATORS_BEFORE,
+        chartXLabels = AST_CONTAINS_STRING("top"),
+        chartYLabels = AST_CONTAINS_STRING("right"),
+        chartLines = (arg0, arg1, arg2, arg3, arg4) => { STMT_LIST; let DECLARATORS_BEFORE, {chartWidth: chartWidthValue, chartHeight: chartHeightValue} = EXPR, DECLARATORS_AFTER; STMT_LIST; },
+        chartBaseElements = (arg0, arg1, arg2, arg3, arg4, arg5) => { STMT_LIST; let DECLARATORS_BEFORE, {chartWidth: chartWidthValue, chartHeight: chartHeightValue} = EXPR, DECLARATORS_AFTER; STMT_LIST; },
+        chartTypeBar = (arg0, arg1, arg2) => { STMT_LIST; let DECLARATORS_BEFORE, value = EXPR.max(ARGS), DECLARATORS_AFTER; STMT_LIST; },
+        chartTypeLine = (arg0, arg1, arg2) => { STMT_LIST; let DECLARATORS_BEFORE, value = EXPR.min(ARGS), DECLARATORS_AFTER; STMT_LIST; },
+        DECLARATORS_AFTER;
+    bindings: [chartXLabels, chartYLabels, chartLines, chartBaseElements, chartTypeBar, chartTypeLine]
+
+  - match: |
+      var DECLARATORS_BEFORE,
+        renderSpreadsheet = AST_CONTAINS_STRING("line"),
+        probablySupportsClipboardReadText = AST_CONTAINS_STRING("readText"),
+        DECLARATORS_AFTER;
+    bindings: [renderSpreadsheet]
+
+  # packages/excalidraw/clipboard.ts
+  - match: |
+      var DECLARATORS_BEFORE,
+        probablySupportsClipboardReadText = AST_CONTAINS_STRING("readText"),
+        probablySupportsClipboardWriteText = AST_CONTAINS_STRING("writeText"),
+        probablySupportsClipboardBlob = AST_CONTAINS_STRING("write"),
+        DECLARATORS_AFTER;
+    bindings: [probablySupportsClipboardReadText, probablySupportsClipboardWriteText, probablySupportsClipboardBlob]
+
+  - match: |
+      var readSystemClipboard = AST_CONTAINS_STRING("DataError");
+    bindings: [readSystemClipboard]
+
+  - match: |
+      var DECLARATORS_BEFORE,
+        copyTextToSystemClipboard = AST_CONTAINS_STRING("Error copying to clipboard."),
+        copyTextViaExecCommand = AST_CONTAINS_STRING("12pt"),
+        DECLARATORS_AFTER;
+    bindings: [copyTextToSystemClipboard, copyTextViaExecCommand]
+
+  # packages/utils/withinBounds.ts
+  - match: |
+      var elementsOverlappingBBox = AST_CONTAINS_STRING("inside");
+    bindings: [elementsOverlappingBBox]
+
+  # packages/excalidraw/frame.ts
+  - match: |
+      var getElementsCompletelyInFrame = (arg0, arg1, arg2) => EXPR.filter(ARGS);
+    bindings: [getElementsCompletelyInFrame]
+
+  - match: |
+      var DECLARATORS_BEFORE,
+        getElementsCompletelyInFrame = (arg0, arg1, arg2) => EXPR.filter(ARGS),
+        isElementContainingFrame = (arg0, arg1, arg2) => EXPR.some(ARGS),
+        elementsAreInFrameBounds = EXPR,
+        elementOverlapsWithFrame = EXPR,
+        DECLARATORS_AFTER;
+    bindings: [elementOverlapsWithFrame]
+
+  - match: |
+      var DECLARATORS_BEFORE,
+        getFrameLikeElements = (arg0) => EXPR.filter(ARGS),
+        getRootElements = (arg0) => { STMT_LIST; return EXPR.filter(ARGS); STMT_LIST; },
+        getElementsInResizingFrame = (arg0, arg1, arg2, arg3) => { STMT_LIST; let DECLARATORS_BEFORE, value = EXPR.filter(ARGS), DECLARATORS_AFTER; STMT_LIST; },
+        getElementsInNewFrame = EXPR,
+        omitPartialGroups = (arg0, arg1, arg2) => { STMT_LIST; let DECLARATORS_BEFORE, value = new Map(ARGS), DECLARATORS_AFTER; STMT_LIST; },
+        getContainingFrame = EXPR,
+        DECLARATORS_AFTER;
+    bindings:
+      [
+        getFrameLikeElements,
+        getRootElements,
+        getElementsInResizingFrame,
+        getElementsInNewFrame,
+        omitPartialGroups,
+        getContainingFrame,
+      ]
+
+  - match: |
+      var DECLARATORS_BEFORE,
+        filterElementsEligibleAsFrameChildren = (arg0, arg1) => { STMT_LIST; let DECLARATORS_BEFORE, value = new Set(ARGS), DECLARATORS_AFTER; STMT_LIST; },
+        addElementsToFrame = (arg0, arg1, arg2, arg3) => { STMT_LIST; let DECLARATORS_BEFORE, value = new Map(ARGS), DECLARATORS_AFTER; STMT_LIST; },
+        DECLARATORS_AFTER;
+    bindings: [filterElementsEligibleAsFrameChildren, addElementsToFrame]
+
+  - match: |
+      var DECLARATORS_BEFORE,
+        omitGroupsContainingFrameLikes = (arg0, arg1) => { STMT_LIST; let DECLARATORS_BEFORE, value = new Set(ARGS), DECLARATORS_AFTER; STMT_LIST; },
+        getTargetFrame = EXPR,
+        isElementInFrame = (arg0, arg1, arg2, arg3) => { STMT_LIST; let DECLARATORS_BEFORE, value = new Set(ARGS), DECLARATORS_AFTER; STMT_LIST; },
+        shouldApplyFrameClip = EXPR,
+        getFrameLikeTitle = AST_CONTAINS_STRING("Frame"),
+        getElementsOverlappingFrame = AST_CONTAINS_STRING("overlap"),
+        DECLARATORS_AFTER;
+    bindings:
+      [
+        omitGroupsContainingFrameLikes,
+        getTargetFrame,
+        isElementInFrame,
+        shouldApplyFrameClip,
+        getFrameLikeTitle,
+        getElementsOverlappingFrame,
+      ]
+
+  # packages/excalidraw/scene/selection.ts
+  - match: |
+      var DECLARATORS_BEFORE,
+        getElementsWithinSelection = (arg0, arg1, arg2, arg3 = EXPR) => { STMT_LIST; let DECLARATORS_BEFORE, value = EXPR.filter(ARGS), DECLARATORS_AFTER; STMT_LIST; },
+        getVisibleAndNonSelectedElements = (arg0, arg1, arg2, arg3) => { STMT_LIST; return EXPR.filter(ARGS); STMT_LIST; },
+        isSomeElementSelected = EXPR,
+        DECLARATORS_AFTER;
+    bindings: [getElementsWithinSelection, getVisibleAndNonSelectedElements, isSomeElementSelected]
+
+  - match: |
+      var DECLARATORS_BEFORE,
+        getSelectedElements = (arg0, arg1, arg2) => { STMT_LIST; let DECLARATORS_BEFORE, value = new Set(ARGS), DECLARATORS_AFTER; STMT_LIST; },
+        getTargetElements = EXPR,
+        makeNextSelectedElementIds = EXPR,
+        getNonDeletedElements = (arg0) => { STMT_LIST; return ({ ANYTHING, elements: EXPR, ANYTHING }); STMT_LIST; },
+        DECLARATORS_AFTER;
+    bindings: [getSelectedElements]
+
+  - match: |
+      var DECLARATORS_BEFORE,
+        makeNextSelectedElementIds = EXPR,
+        getNonDeletedElements = (arg0) => { STMT_LIST; return ({ ANYTHING, elements: EXPR, ANYTHING }); STMT_LIST; },
+        DECLARATORS_AFTER;
+    bindings: [makeNextSelectedElementIds]
+
+  # packages/excalidraw/scene/Scene.ts
+  - match: |
+      var DECLARATORS_BEFORE,
+        validateIndicesThrottled = EXPR,
+        hashSelectionOpts = AST_CONTAINS_STRING("includeBoundTextElement"),
+        DECLARATORS_AFTER;
+    bindings: [validateIndicesThrottled]
+
+  - match: |
+      var _Scene = AST_CONTAINS_STRING("frames");
+    bindings: [_Scene]
+
+  - match: |
+      publish(EXPR, "sceneMapByElement", EXPR), SEQ_EXPRS;
+    claim_statement: true
+
+  - match: |
+      publish(sceneClass, "sceneMapByElement", EXPR), SEQ_EXPRS;
+      var DECLARATORS_BEFORE, Scene = sceneClass, Scene_default = Scene, DECLARATORS_AFTER;
+    bindings: [Scene, Scene_default]
+
+  # packages/excalidraw/element/mutateElement.ts
+  - match: |
+      var DECLARATORS_BEFORE,
+        mutateElement = AST_CONTAINS_STRING("groupIds"),
+        newElementWith = AST_CONTAINS_STRING("object"),
+        bumpVersion = EXPR,
+        DECLARATORS_AFTER;
+    bindings: [mutateElement, newElementWith, bumpVersion]
+
+  # packages/excalidraw/element/sizeHelpers.ts
+  - match: |
+      var DECLARATORS_BEFORE,
+        isInvisiblySmallElement = EXPR,
+        isElementInViewport = EXPR,
+        isElementCompletelyInViewport = EXPR,
+        getPerfectElementSize = (arg0, arg1, arg2) => { STMT_LIST; let DECLARATORS_BEFORE, value = EXPR.abs(ARGS), DECLARATORS_AFTER; STMT_LIST; },
+        DECLARATORS_AFTER;
+    bindings: [isInvisiblySmallElement, isElementInViewport]
+
+  - match: |
+      var DECLARATORS_BEFORE,
+        getLockedLinearCursorAlignSize = (arg0, arg1, arg2, arg3) => { STMT_LIST; return ({ ANYTHING, width: EXPR, ANYTHING }); STMT_LIST; },
+        getNormalizedDimensions = (arg0) => { STMT_LIST; let DECLARATORS_BEFORE, value = ({ ANYTHING, x: EXPR, ANYTHING }), DECLARATORS_AFTER; STMT_LIST; },
+        DECLARATORS_AFTER;
+    bindings: [getLockedLinearCursorAlignSize, getNormalizedDimensions]
+
+  # packages/excalidraw/element/resizeElements.ts
+  - match: |
+      var DECLARATORS_BEFORE,
+        transformElements = AST_CONTAINS_STRING("rotation"),
+        rotateSingleElement = EXPR,
+        rescalePointsInElement = EXPR,
+        measureFontSizeFromWidth = (arg0, arg1, arg2) => { STMT_LIST; let DECLARATORS_BEFORE, value = EXPR.width, DECLARATORS_AFTER; STMT_LIST; },
+        DECLARATORS_AFTER;
+    bindings: [transformElements, rotateSingleElement]
+
+  - match: |
+      var DECLARATORS_BEFORE,
+        resizeSingleTextElement = (arg0, arg1, arg2, arg3, arg4, arg5, arg6) => { STMT_LIST; let DECLARATORS_BEFORE, value = 0, DECLARATORS_AFTER; STMT_LIST; },
+        rotateMultipleElements = (arg0, arg1, arg2, arg3, arg4, arg5, arg6, arg7, arg8) => { STMT_LIST; EXPR.triggerUpdate(ARGS); STMT_LIST; },
+        DECLARATORS_AFTER;
+    bindings: [resizeSingleTextElement, rotateMultipleElements]
+
+  - match: |
+      var DECLARATORS_BEFORE,
+        resizeSingleElement = AST_CONTAINS_STRING("scale"),
+        getNextSingleWidthAndHeightFromPointer = EXPR,
+        getNextMultipleWidthAndHeightFromPointer = EXPR,
+        resizeMultipleElements = EXPR,
+        dragSelectedElements = (arg0, arg1, arg2, arg3, arg4, arg5) => { STMT_LIST; EXPR.forEach(ARGS); STMT_LIST; },
+        DECLARATORS_AFTER;
+    bindings:
+      [
+        resizeSingleElement,
+        getNextSingleWidthAndHeightFromPointer,
+        getNextMultipleWidthAndHeightFromPointer,
+        resizeMultipleElements,
+      ]
+
+  # packages/excalidraw/element/index.ts
+  - match: |
+      var DECLARATORS_BEFORE,
+        hashString = (arg0) => { STMT_LIST; let DECLARATORS_BEFORE, value = 5381, DECLARATORS_AFTER; STMT_LIST; },
+        getVisibleElements = (arg0) => EXPR.filter(ARGS),
+        DECLARATORS_AFTER;
+    bindings: [hashString, getVisibleElements]
+
+  - match: |
+      var DECLARATORS_BEFORE,
+        hashString = (arg0) => { STMT_LIST; let DECLARATORS_BEFORE, value = 5381, DECLARATORS_AFTER; STMT_LIST; },
+        getVisibleElements = (arg0) => EXPR.filter(ARGS),
+        getNonDeletedElements = (arg0) => EXPR.filter(ARGS),
+        isNonDeletedElement = EXPR,
+        DECLARATORS_AFTER;
+    bindings: [isNonDeletedElement]
+
+  - match: |
+      var DECLARATORS_BEFORE,
+        clearElementsForDatabase = EXPR,
+        clearElementsForExport = EXPR,
+        parseFileContents = AST_CONTAINS_STRING("utf8"),
+        DECLARATORS_AFTER;
+    bindings: [clearElementsForDatabase, clearElementsForExport]
+
+  # packages/excalidraw/data/blob.ts
+  - match: |
+      var parseFileContents = AST_CONTAINS_STRING("utf8");
+    bindings: [parseFileContents]
+
+  - match: |
+      var DECLARATORS_BEFORE,
+        isSupportedImageFileType = EXPR,
+        isSupportedImageFile = (arg0) => { STMT_LIST; let DECLARATORS_BEFORE, {type: typeValue} = EXPR, DECLARATORS_AFTER; STMT_LIST; },
+        loadSceneOrLibraryFromBlob = AST_CONTAINS_STRING("Error: invalid file"),
+        DECLARATORS_AFTER;
+    bindings: [isSupportedImageFileType, isSupportedImageFile, loadSceneOrLibraryFromBlob]
+
+  - match: |
+      var DECLARATORS_BEFORE,
+        loadLibraryFromBlob = AST_CONTAINS_STRING("unpublished"),
+        canvasToBlob = AST_CONTAINS_STRING("Error: Canvas too big"),
+        generateIdFromFile = AST_CONTAINS_STRING("SHA-1"),
+        DECLARATORS_AFTER;
+    bindings: [loadLibraryFromBlob, canvasToBlob, generateIdFromFile]
+
+  - match: |
+      var DECLARATORS_BEFORE,
+        getDataURL_sync = EXPR,
+        dataURLToFile = (arg0, arg1 = EXPR) => { STMT_LIST; let DECLARATORS_BEFORE, value = EXPR.indexOf(ARGS), DECLARATORS_AFTER; STMT_LIST; },
+        DECLARATORS_AFTER;
+    bindings: [getDataURL_sync]
+
+  - match: |
+      var DECLARATORS_BEFORE,
+        dataURLToString = EXPR,
+        resizeImageFile = AST_CONTAINS_STRING("wasm"),
+        DECLARATORS_AFTER;
+    bindings: [dataURLToString]
+
+  - match: |
+      var DECLARATORS_BEFORE,
+        createFile = EXPR,
+        normalizeFile = AST_CONTAINS_STRING(".excalidraw"),
+        blobToArrayBuffer = AST_CONTAINS_STRING("arrayBuffer"),
+        DECLARATORS_AFTER;
+    bindings: [createFile, normalizeFile, blobToArrayBuffer]
+
+  # packages/excalidraw/data/encode.ts
+  - match: |
+      var DECLARATORS_BEFORE,
+        blobToArrayBuffer = AST_CONTAINS_STRING("arrayBuffer"),
+        toByteString = (arg0) => { STMT_LIST; let DECLARATORS_BEFORE, value = "", DECLARATORS_AFTER; STMT_LIST; },
+        DECLARATORS_AFTER;
+    bindings: [toByteString]
+
+  - match: |
+      var DECLARATORS_BEFORE,
+        stringToBase64 = EXPR,
+        base64ToString = EXPR,
+        encode = AST_CONTAINS_STRING("encode: cannot deflate"),
+        decode = AST_CONTAINS_STRING("bstring"),
+        DECLARATORS_AFTER;
+    bindings: [stringToBase64, base64ToString, encode, decode]
+
+  # packages/excalidraw/data/image.ts
+  - match: |
+      var DECLARATORS_BEFORE,
+        getTEXtChunk = async (arg0) => { STMT_LIST; let DECLARATORS_BEFORE, value = EXPR.find(ARGS), DECLARATORS_AFTER; STMT_LIST; },
+        encodePngMetadata = async ({blob: blobValue, metadata: metadataValue}) => { STMT_LIST; },
+        decodePngMetadata = AST_CONTAINS_STRING("type"),
+        DECLARATORS_AFTER;
+    bindings: [getTEXtChunk, encodePngMetadata, decodePngMetadata]
 
 imports:
   - chunk: editor

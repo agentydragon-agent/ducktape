@@ -1,9 +1,34 @@
 # Font metadata and error constructors leading into the original worker factory.
-residual_interval:
-  source_sha256: fa1cfc7930fe3c0e2b4d95e6cb14ebde21068014cd92db303622509d9a0d455c
-  start: 861
-  end: 871
-  expected_units: [861, 864, 865, 866, 867, 868, 869, 870]
+source_matches:
+  - match: |
+      var DECLARATORS_BEFORE,
+        elementLinkIcon = AST_CONTAINS_STRING("M5 7l0 10"),
+        FONT_METADATA = AST_CONTAINS_STRING("Segoe UI Emoji"),
+        DECLARATORS_AFTER;
+    bindings: [FONT_METADATA]
+
+  - match: |
+      var DECLARATORS_BEFORE,
+        CanvasError = AST_CONTAINS_STRING("CANVAS_ERROR"),
+        AbortError = AST_CONTAINS_STRING("Request Aborted"),
+        ImageSceneDataError = AST_CONTAINS_STRING("EncodingError"),
+        InvalidFractionalIndexError = AST_CONTAINS_STRING("ELEMENT_HAS_INVALID_INDEX"),
+        WorkerUrlNotDefinedError = AST_CONTAINS_STRING("WORKER_URL_NOT_DEFINED"),
+        WorkerInTheMainChunkError = AST_CONTAINS_STRING("WORKER_IN_THE_MAIN_CHUNK"),
+        DECLARATORS_AFTER;
+    bindings:
+      [
+        CanvasError,
+        AbortError,
+        ImageSceneDataError,
+        InvalidFractionalIndexError,
+        WorkerUrlNotDefinedError,
+        WorkerInTheMainChunkError,
+      ]
+
+  - match: |
+      var ExcalidrawError = AST_CONTAINS_STRING("ExcalidrawError");
+    bindings: [ExcalidrawError]
 
 imports:
   - module: packages/excalidraw/components/icons/startup

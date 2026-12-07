@@ -1,9 +1,13 @@
 # ShapeCache static-field initialization and public alias from ShapeCache.ts (Excalidraw v0.18.1).
-residual_interval:
-  source_sha256: fa1cfc7930fe3c0e2b4d95e6cb14ebde21068014cd92db303622509d9a0d455c
-  start: 675
-  end: 677
-  expected_units: [675, 676]
+source_matches:
+  - match: |
+      publish(EXPR, "rg", EXPR), SEQ_EXPRS;
+    claim_statement: true
+
+  - match: |
+      publish(impl, "rg", EXPR), SEQ_EXPRS;
+      var ShapeCache = impl;
+    bindings: [ShapeCache]
 
 imports:
   - chunk: build_environment
