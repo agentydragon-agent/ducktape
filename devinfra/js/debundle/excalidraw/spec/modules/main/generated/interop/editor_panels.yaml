@@ -10,7 +10,7 @@ source_matches:
         useEmitterReact = toESM(requireReact()),
         actionHistoryJsx = toESM(requireJsxRuntime()),
         managerJsx = toESM(requireJsxRuntime());
-      var popoverReact = toESM(requireReact()),
+      var excalidrawPopoverReact = toESM(requireReact()),
         popoverReactDom = toESM(requireReactDom()),
         popoverJsx = toESM(requireJsxRuntime()),
         contextMenuReact = toESM(requireReact()),
@@ -30,7 +30,7 @@ source_matches:
       - useEmitterReact
       - actionHistoryJsx
       - managerJsx
-      - popoverReact
+      - excalidrawPopoverReact
       - popoverReactDom
       - popoverJsx
       - contextMenuReact
