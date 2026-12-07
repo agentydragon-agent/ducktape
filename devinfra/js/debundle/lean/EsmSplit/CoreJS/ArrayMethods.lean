@@ -1,4 +1,5 @@
 import EsmSplit.CoreJS.ArrayCallbacks
+import EsmSplit.CoreJS.ArrayPush
 import EsmSplit.CoreJS.ArrayFlat
 import EsmSplit.CoreJS.Value
 
@@ -21,24 +22,11 @@ inductive ConcatStage where
   | present (source : WVal) (length index : Nat)
   | item (source : WVal) (length index : Nat)
 
-structure Push where
-  array : WVal
-  remaining : List WVal
-  index : Nat := 0
-
-inductive PushStage where
-  | brand
-  | length
-  | written
-  | descriptor
-  | writable
-  | updatedLength
-
 inductive Pending where
   | flat (p : ArrayFlat.Pending)
   | callbacks (p : ArrayCallbacks.Pending)
   | concat (c : Concat) (stage : ConcatStage)
-  | push (p : Push) (stage : PushStage)
+  | push (p : ArrayPush.Pending)
   | result
 
 abbrev Next := Request × Option Pending
@@ -52,9 +40,8 @@ def start (fn : String) (array : WVal) (args : List WVal) : Option Next := do
   if fn == "Array.prototype.concat" then
     return (.call (.host "intrinsic.Array.isArray") (.prim .undef) [array],
       some (.concat { remaining := array :: args } (.brand array)))
-  if fn == "Array.prototype.push" then
-    return (.call (.host "intrinsic.Array.isArray") (.prim .undef) [array],
-      some (.push { array, remaining := args } .brand))
+  if let some (request, pending) := ArrayPush.start fn array args then
+    return (request, pending.map Pending.push)
   return callbacksNext (← ArrayCallbacks.start fn array args)
 
 private def concatNext (c : Concat) : Next :=
@@ -100,36 +87,6 @@ private def concatResume (c : Concat) (stage : ConcatStage) (value : WVal) : Nex
   | .item source length index, item => concatIndex (concatAdd c item) source length (index + 1)
   | _, _ => (.unknown "unexpected Array.concat observation", none)
 
-private def pushNext (p : Push) : Next :=
-  match p.remaining with
-  | value :: remaining =>
-    if p.index < 4294967295 then
-      (.set p.array (.prim (.str (toString p.index))) value,
-        some (.push {p with remaining, index := p.index + 1} .written))
-    else (.unknown "Array.push exceeds the largest array length", none)
-  | [] =>
-    (.prim .getOwnPropertyDescriptor [p.array, .prim (.str "length")], some (.push p .descriptor))
-
-/-- Indexed Set grows the ordinary array in place. The final Set of `length`
-is represented only when that writable data property already has the same value. -/
-private def pushResume (p : Push) (stage : PushStage) (value : WVal) : Next :=
-  match stage, value with
-  | .brand, .prim (.bool true) => (.get p.array (.prim (.str "length")), some (.push p .length))
-  | .brand, _ => (.unknown "Array.push requires an ordinary array receiver", none)
-  | .length, .prim (.num n) =>
-    let index := n.toUInt64.toNat
-    if n >= 0 && n == Float.ofNat index && index <= 4294967295 then pushNext {p with index}
-    else (.unknown "unsupported Array.push length", none)
-  | .written, .prim .undef => pushNext p
-  | .descriptor, desc@(.handle _) => (.get desc (.prim (.str "writable")), some (.push p .writable))
-  | .writable, .prim (.bool true) =>
-    (.get p.array (.prim (.str "length")), some (.push p .updatedLength))
-  | .updatedLength, .prim (.num n) =>
-    if n == Float.ofNat p.index then (.done value, none)
-    else (.unknown "Array.push requires an additional array length change", none)
-  | .writable, .prim (.bool false) => (.unknown "Array.push requires a writable array length", none)
-  | _, _ => (.unknown "unexpected Array.push observation", none)
-
 def resume (pending : Pending) (value : WVal) : Next :=
   match pending, value with
   | .callbacks p, v => callbacksNext (ArrayCallbacks.resume p v)
@@ -137,7 +94,9 @@ def resume (pending : Pending) (value : WVal) : Next :=
     let (request, next) := ArrayFlat.resume p v
     (request, next.map Pending.flat)
   | .concat c stage, v => concatResume c stage v
-  | .push p stage, v => pushResume p stage v
+  | .push p, v =>
+    let (request, next) := ArrayPush.resume p v
+    (request, next.map Pending.push)
   | .result, v => (.done v, none)
 
 end CoreJS.ArrayMethods

@@ -1671,6 +1671,7 @@ lean_library(
     deps = [
         ":corejs_array_callbacks",
         ":corejs_array_flat",
+        ":corejs_array_push",
         ":corejs_value",
     ],
 )
