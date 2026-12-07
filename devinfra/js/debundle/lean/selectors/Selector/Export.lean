@@ -73,6 +73,7 @@ structure EntityInfo where
 inductive ImportEntry where
   | module (path : String)
   | chunk (id : String)
+  | qualified (id owner : String)
   deriving Repr, BEq, Inhabited
 
 structure Owner where
@@ -156,6 +157,7 @@ structure Placement where
   sourceSha256 : String
   importOrder : Array String
   moduleImports : Array (String × Array ImportEntry) := #[]
+  chunkImports : Option (Array ImportEntry) := none
   units : Array PlacementUnit
   deriving Repr, Inhabited
 
@@ -303,6 +305,7 @@ def OutcomeReport.failureDiagnosticsJson? (report : OutcomeReport) : Option Json
 private def importEntryJson : ImportEntry → Json
   | .module path => Json.mkObj [("module", .str path)]
   | .chunk id => Json.mkObj [("chunk", .str id)]
+  | .qualified id owner => Json.mkObj [("chunk", .str id), ("module", .str owner)]
 
 private def optionalStringJson : Option String → Json
   | none => .null
@@ -322,10 +325,11 @@ def Placement.toJson (placement : Placement) : Json :=
     ("source_sha256", .str placement.sourceSha256),
     ("import_order", Lean.toJson placement.importOrder),
     ("units", .arr <| placement.units.map placementUnitJson)] ++
-    if placement.moduleImports.isEmpty then [] else
+    (if placement.moduleImports.isEmpty then [] else
       [("module_imports", Json.mkObj <|
         (placement.moduleImports.toList.mergeSort (fun a b => a.1 < b.1)).map fun (owner, imports) =>
-          (owner, .arr <| imports.map importEntryJson))]
+          (owner, .arr <| imports.map importEntryJson))]) ++
+    (placement.chunkImports.map fun imports => ("chunk_imports", .arr (imports.map importEntryJson))).toList
 
 def Output.toJson (output : Output) : Json := Json.mkObj [
   ("placement", output.placement.toJson),
@@ -460,7 +464,8 @@ def buildOutcomeReport (program : ESTree.Program) (source : Source.Index)
 /-- Attach the authored import priorities and lists for the owners that
 have units in this placement. -/
 def placementFromUnits (chunkId sourceSha256 : String) (importOrder : Array String)
-    (owners : Array Owner) (units : Array PlacementUnit) : Except String Placement := do
+    (owners : Array Owner) (units : Array PlacementUnit)
+    (chunkImports : Option (Array ImportEntry)) : Except String Placement := do
   let retainedOwners := units.foldl (fun names unit => match unit.owner with
     | some owner => if names.contains owner then names else names.push owner
     | none => names) (#[] : Array String)
@@ -473,11 +478,12 @@ def placementFromUnits (chunkId sourceSha256 : String) (importOrder : Array Stri
     if retainedOrder.contains owner.path then
       if let some imports := owner.imports then
         moduleImports := moduleImports.push (owner.path, imports)
-  return { chunkId, sourceSha256, importOrder := retainedOrder, moduleImports, units }
+  return { chunkId, sourceSha256, importOrder := retainedOrder, moduleImports, chunkImports, units }
 
 def buildPlacement (chunkId sourceSha256 : String) (importOrder : Array String)
     (owners : Array Owner) (source : Source.Index) (entities : Array Resolution.Entity)
-    (infos : Array EntityInfo) (results : Array Resolution.Result) : Except String Placement := do
+    (infos : Array EntityInfo) (results : Array Resolution.Result)
+    (chunkImports : Option (Array ImportEntry) := none) : Except String Placement := do
   unless entities.size == infos.size && entities.size == results.size do
     throw "selector placement entity, metadata, and result counts differ"
   let mut units := source.units.mapIdx fun ordinal _ => ({ ordinal } : PlacementUnit)
@@ -514,7 +520,7 @@ def buildPlacement (chunkId sourceSha256 : String) (importOrder : Array String)
         throw s!"selector entity {entityIndex} target {position} is ambiguous; cannot export canonical placement"
       | .rejected reason =>
         throw s!"selector entity {entityIndex} target {position} was rejected ({repr reason}); cannot export canonical placement"
-  placementFromUnits chunkId sourceSha256 importOrder owners units
+  placementFromUnits chunkId sourceSha256 importOrder owners units chunkImports
 
 /-- Project settled decisions into Rust-compatible source-match outcomes and
 canonical placement. `source.units` maps every split ordinal back to its

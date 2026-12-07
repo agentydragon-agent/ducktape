@@ -35,6 +35,11 @@ pub fn load_transform_spec_with_roots(
         TransformSpecSource::Flat { path } => (read_flat_transform_spec(path)?, BTreeMap::new()),
         TransformSpecSource::Tree(options) => compile_spec_tree_with_roots(options)?,
     };
+    if let Some(chunk) = spec.chunk_imports.keys().next() {
+        bail!(
+            "{chunk}: `chunk_imports:` lists need the operations CLI; the transform pipeline cannot honour them"
+        );
+    }
     for (chunk, modules) in &spec.logical_modules {
         for (module, spec) in modules {
             if spec.imports.is_some() {

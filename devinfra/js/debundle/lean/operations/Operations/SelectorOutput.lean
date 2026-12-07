@@ -186,11 +186,14 @@ private def pinEntity (chunk : ChunkCandidates) (pin : PinnedMember) :
       selectorPreview := some (pinPreview pin)
     })
 
+private def exportImport : DeclaredImport → Selector.Export.ImportEntry
+  | .module path => .module path
+  | .chunk id => .chunk id
+  | .qualified id path => .qualified id path
+
 private def owner (module : ModuleMetadata) : Selector.Export.Owner := {
   path := module.canonicalPath
-  imports := module.imports.map fun imports => imports.map fun
-    | .module path => .module path
-    | .chunk id => .chunk id
+  imports := module.imports.map (·.map exportImport)
 }
 
 private structure BindingClaim where
@@ -383,7 +386,7 @@ private def applyResidualIntervals (settled : SettledChunk) (placement : Selecto
         throw s!"{label}: source-unit ordinal {ordinal} is already claimed by residual_interval in {previous}"
       units := units.modify ordinal fun unit => { unit with owner := some module.canonicalPath }
   Selector.Export.placementFromUnits placement.chunkId placement.sourceSha256
-    settled.candidates.importOrder (settled.candidates.modules.map owner) units
+    settled.candidates.importOrder (settled.candidates.modules.map owner) units placement.chunkImports
 
 private def settleChunk (input : ChunkProgram) : Except String SettledChunk := do
   let chunks ← SelectorCandidates.generate #[input]
@@ -486,7 +489,7 @@ private def exportSelectedPlacement (settled : SettledChunk) (canonical : Select
       results := results.push result
   let placement ← Selector.Export.buildPlacement settled.candidates.chunk settled.sourceSha256
     settled.candidates.importOrder (settled.candidates.modules.map owner)
-    settled.candidates.sourceIndex entities infos results
+    settled.candidates.sourceIndex entities infos results (settled.candidates.chunkImports.map (·.map exportImport))
   let mut units := placement.units
   for module in settled.candidates.modules do
     let some interval := module.residualInterval | continue
@@ -496,7 +499,7 @@ private def exportSelectedPlacement (settled : SettledChunk) (canonical : Select
     for ordinal in interval.expectedUnits do
       units := units.set! ordinal canonical.units[ordinal]!
   Selector.Export.placementFromUnits placement.chunkId placement.sourceSha256
-    settled.candidates.importOrder (settled.candidates.modules.map owner) units
+    settled.candidates.importOrder (settled.candidates.modules.map owner) units placement.chunkImports
 
 /-- Build selector diagnostics independently from canonical placement. A
 duplicate binding claim is included as a Rust-shaped outcome row here; callers
@@ -515,7 +518,7 @@ private def exportPlacement (settled : SettledChunk) : Except String Selector.Ex
   let structural ← Selector.Export.buildPlacement settled.candidates.chunk settled.sourceSha256
     settled.candidates.importOrder (settled.candidates.modules.map owner)
     settled.candidates.sourceIndex (settledEntities settled) (settledInfos settled)
-    (settledResults settled)
+    (settledResults settled) (settled.candidates.chunkImports.map (·.map exportImport))
   applyResidualIntervals settled structural
 
 private def exportPlacementWithDiagnostics (settled : SettledChunk) :
@@ -553,7 +556,7 @@ def resolveChunkWithDiagnostics (input : ChunkProgram) (subset : Option Ownershi
     | none => pure canonical
     | some subset =>
       (exportSelectedPlacement settled canonical subset).mapError fun reason => { reason }
-  return EsmSplit.Approaches.Operations.Resolved.Placement.fromSelector placement
+  (EsmSplit.Approaches.Operations.Resolved.Placement.fromSelector placement).mapError fun reason => { reason }
 
 /-- Return a typed placement suitable for direct move construction. -/
 def resolveChunk (input : ChunkProgram) :
