@@ -12,15 +12,18 @@ import { dumpParsed } from "../../translation/annotated_estree.mjs";
 
 const chunks = process.env.EXCALIDRAW_INPUTS.split(" ").find((file) => file.endsWith("/chunks"));
 assert(chunks);
-const { chunk_id: chunk, units: resolved } = JSON.parse(readFileSync(process.env.SCROLL_PROPOSAL_PLACEMENT, "utf8"));
-assert.equal(chunk, "editor");
+const { placements } = JSON.parse(readFileSync(process.env.SPEC_PLACEMENTS, "utf8"));
+const { units: resolved } = placements.find(({ chunk_id }) => chunk_id === "editor");
 const scroll = "packages/excalidraw/scene/scroll.mjs";
-// Keep the two exported helpers as the namespace-refusal witness.
-assert.deepEqual(
-  resolved.filter(({ owner }) => owner + ".mjs" === scroll).map(({ ordinal }) => ordinal),
-  [1336, 1337, 1338]
-);
-const selected = ["#1337", "#1338"];
+const scrollMembers = ["isOutsideViewPort", "centerScrollOn", "calculateScrollCenter"];
+const scrollOrdinals = scrollMembers.map((name) => {
+  const matches = resolved.filter(({ members }) => Object.values(members ?? {}).includes(name));
+  assert.equal(matches.length, 1, name);
+  return matches[0].ordinal;
+});
+assert.deepEqual(scrollOrdinals, [1336, 1337, 1338]);
+// Replay moving the two exported helpers into the proposed scroll module.
+const selected = scrollOrdinals.slice(1).map((ordinal) => "#" + ordinal);
 assert.equal(resolved.length, 1787);
 const all = resolved.map(({ ordinal }) => "#" + ordinal);
 const entry = "entry.mjs";
