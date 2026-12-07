@@ -234,6 +234,13 @@ initializers in that window still refuse. The
 call, the exported live aliases and the function's name and source text; its
 controls refuse an earlier call and a host hand-off.
 
+A hoisted function's declaration step can sit in the crossed window while its
+closure already points into the moved region. The checker can omit inert steps
+from the frame check: linking installed those closures in both programs, and
+the steps leave the running state unchanged. The check still starts from the
+full linked heap. A call, alias or hand-off in an executing unit can make the
+closure reachable and prevent the move.
+
 The [effect exchange fixture](fixtures/effect_exchange/) keeps an IIFE that
 writes a global registry first in the entry, and moves a table, an arrow and a
 class past it one at a time. Its consumer observes the same registry, values
