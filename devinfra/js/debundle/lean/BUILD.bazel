@@ -243,6 +243,7 @@ executable_test(
     name = "estree_output_check_test",
     src = "ESTreeOutputCheckTest.lean",
     deps = [
+        ":estree_map",
         ":estree_output_check",
         "//devinfra/js/debundle/lean/native_js:input",
     ],
@@ -1102,6 +1103,7 @@ lean_library(
         ":corejs_state_match",
         ":corejs_structural_refusal",
         ":corejs_throw_pivot",
+        ":hoisted_function_link",
     ],
 )
 
