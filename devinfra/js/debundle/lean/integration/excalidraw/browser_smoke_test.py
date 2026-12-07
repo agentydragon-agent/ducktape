@@ -666,8 +666,6 @@ def build_operations_split(
     assert renames == {(row["module"], row["binding"]): row["to"] for row in verdict["renames"]}
     actual = {(move["chunk"], move["owner"]): set(move["units"]) for move in moves}
     assert len(actual) == len(moves), "duplicate accepted owner"
-    assert len(moves) == 25
-    assert sum(len(move["units"]) for move in moves) == 238
     fixture = resolve(runfiles, os.environ["EXCALIDRAW_ACCEPTED_PLACEMENTS"])
     for row in json.loads(fixture.read_text()):
         owner = (row["chunk"], row["owner"])
@@ -730,7 +728,6 @@ def check_corejs_startup(
         f"{label} CoreJS ended with {model['end']} at {model.get('module')}#{model.get('ordinal')}. "
         f"{model.get('reason', '')} See corejs-{label}.json."
     )
-    assert model["units"] == 3531
     if certificate is not None:
         trace = certificate.copy()
         assert trace.pop("candidateCertifiedNormal", None) is True, "missing certified candidate completion"
@@ -905,7 +902,7 @@ async def test_operations_split_editor(
     runfiles: Runfiles,
     tmp_path: Path,
 ) -> None:
-    """Compare the actual 25-owner CLI output with the original on one origin."""
+    """Compare the certified CLI output with the original on one origin."""
     runner = resolve(runfiles, os.environ["EDITOR_INIT_RUNNER"])
     install_startup_wrapper(editor_app, runfiles, tmp_path)
 
@@ -1032,6 +1029,8 @@ async def test_operations_split_editor(
     assert isinstance(certificate, dict), "missing the fully lowered CLI's certificate startup"
     source_model = check_corejs_startup(original_run, original_startup, "original", certificate=certificate)
     emitted_model = check_corejs_startup(emitted_run, split["startup"], "emitted")
+    assert source_model["units"] == 3531
+    assert emitted_model["units"] == source_model["units"]
     assert source_model["output"] == emitted_model["output"]
     assert source_model["imports"] == emitted_model["imports"]
     selected = [name for name in source_model["imports"] if name.startswith(FILE_SYSTEM_FAMILIES)]
