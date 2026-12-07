@@ -1,4 +1,4 @@
-# Esbuild namespace initializers, in the order used by the bundled editor controls.
+# Esbuild namespace initializers, for the sidebar, search, and text-to-diagram components.
 source_matches:
   - match: |
       var sidebarTabTriggersJsx = toESM(requireJsxRuntime());
@@ -51,58 +51,58 @@ source_matches:
         defaultSidebarReact = toESM(requireReact());
       var laserPointerButtonJsx = toESM(requireJsxRuntime()),
         mermaidToExcalidrawReact = toESM(requireReact()),
-        tTDDialogPanelsJsx = toESM(requireJsxRuntime());
-      var tTDDialogPanelJsx = toESM(requireJsxRuntime()),
-        tTDDialogInputReact = toESM(requireReact()),
-        tTDDialogInputJsx = toESM(requireJsxRuntime()),
-        tTDDialogOutputJsx = toESM(requireJsxRuntime()),
-        tTDDialogSubmitShortcutJsx = toESM(requireJsxRuntime()),
+        ttdDialogPanelsJsx = toESM(requireJsxRuntime());
+      var ttdDialogPanelJsx = toESM(requireJsxRuntime()),
+        ttdDialogInputReact = toESM(requireReact()),
+        ttdDialogInputJsx = toESM(requireJsxRuntime()),
+        ttdDialogOutputJsx = toESM(requireJsxRuntime()),
+        ttdDialogSubmitShortcutJsx = toESM(requireJsxRuntime()),
         mermaidToExcalidrawJsx = toESM(requireJsxRuntime());
-      var tTDDialogTabsReact = toESM(requireReact()),
-        tTDDialogTabsJsx = toESM(requireJsxRuntime()),
-        tTDDialogReact = toESM(requireReact());
+      var ttdDialogTabsReact = toESM(requireReact()),
+        ttdDialogTabsJsx = toESM(requireJsxRuntime()),
+        ttdDialogReact = toESM(requireReact());
     bindings:
       - searchMenuJsx
       - defaultSidebarJsx
       - defaultSidebarReact
       - laserPointerButtonJsx
       - mermaidToExcalidrawReact
-      - tTDDialogPanelsJsx
-      - tTDDialogPanelJsx
-      - tTDDialogInputReact
-      - tTDDialogInputJsx
-      - tTDDialogOutputJsx
-      - tTDDialogSubmitShortcutJsx
+      - ttdDialogPanelsJsx
+      - ttdDialogPanelJsx
+      - ttdDialogInputReact
+      - ttdDialogInputJsx
+      - ttdDialogOutputJsx
+      - ttdDialogSubmitShortcutJsx
       - mermaidToExcalidrawJsx
 
   - match: |
-      var tTDDialogPanelJsx = toESM(requireJsxRuntime()),
-        tTDDialogInputReact = toESM(requireReact()),
-        tTDDialogInputJsx = toESM(requireJsxRuntime()),
-        tTDDialogOutputJsx = toESM(requireJsxRuntime()),
-        tTDDialogSubmitShortcutJsx = toESM(requireJsxRuntime()),
+      var ttdDialogPanelJsx = toESM(requireJsxRuntime()),
+        ttdDialogInputReact = toESM(requireReact()),
+        ttdDialogInputJsx = toESM(requireJsxRuntime()),
+        ttdDialogOutputJsx = toESM(requireJsxRuntime()),
+        ttdDialogSubmitShortcutJsx = toESM(requireJsxRuntime()),
         mermaidToExcalidrawJsx = toESM(requireJsxRuntime());
-      var tTDDialogTabsReact = toESM(requireReact()),
-        tTDDialogTabsJsx = toESM(requireJsxRuntime()),
-        tTDDialogReact = toESM(requireReact());
-      var tTDDialogTabTriggersJsx = toESM(requireJsxRuntime());
-      var tTDDialogTabTriggerJsx = toESM(requireJsxRuntime());
-      var tTDDialogTabJsx = toESM(requireJsxRuntime()),
-        tTDDialogJsx = toESM(requireJsxRuntime()),
+      var ttdDialogTabsReact = toESM(requireReact()),
+        ttdDialogTabsJsx = toESM(requireJsxRuntime()),
+        ttdDialogReact = toESM(requireReact());
+      var ttdDialogTabTriggersJsx = toESM(requireJsxRuntime());
+      var ttdDialogTabTriggerJsx = toESM(requireJsxRuntime());
+      var ttdDialogTabJsx = toESM(requireJsxRuntime()),
+        ttdDialogJsx = toESM(requireJsxRuntime()),
         statsReact = toESM(requireReact()),
         statsDebounce = toESM(requireDebounce()),
         dragInputReact = toESM(requireReact());
     bindings:
-      - tTDDialogTabsReact
-      - tTDDialogTabsJsx
-      - tTDDialogReact
-      - tTDDialogTabTriggersJsx
-      - tTDDialogTabTriggerJsx
+      - ttdDialogTabsReact
+      - ttdDialogTabsJsx
+      - ttdDialogReact
+      - ttdDialogTabTriggersJsx
+      - ttdDialogTabTriggerJsx
 
   - match: |
-      var tTDDialogTabTriggerJsx = toESM(requireJsxRuntime());
-      var tTDDialogTabJsx = toESM(requireJsxRuntime()),
-        tTDDialogJsx = toESM(requireJsxRuntime()),
+      var ttdDialogTabTriggerJsx = toESM(requireJsxRuntime());
+      var ttdDialogTabJsx = toESM(requireJsxRuntime()),
+        ttdDialogJsx = toESM(requireJsxRuntime()),
         statsReact = toESM(requireReact()),
         statsDebounce = toESM(requireDebounce()),
         dragInputReact = toESM(requireReact());
@@ -136,8 +136,8 @@ source_matches:
         sVGLayerJsx = toESM(requireJsxRuntime()),
         elementCanvasButtonsJsx = toESM(requireJsxRuntime());
     bindings:
-      - tTDDialogTabJsx
-      - tTDDialogJsx
+      - ttdDialogTabJsx
+      - ttdDialogJsx
       - statsReact
       - statsDebounce
       - dragInputReact
