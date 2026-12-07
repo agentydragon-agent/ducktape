@@ -9,3 +9,34 @@ source_matches:
     bindings:
       - local: selected
         name: getTextElementPositionOffsets
+
+  - match: |
+      var _deepCopyElement = (val, depth=0) => { STMT_LIST; };
+    bindings: [_deepCopyElement]
+
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        _deepCopyElement = AST_CONTAINS_STRING("[object "),
+        deepCopyElement = EXPR,
+        DECLARATORS_AFTER = null;
+    bindings: [deepCopyElement]
+
+  - match: |
+      var regenerateId = ()=>randomId();
+    bindings: [regenerateId]
+
+  - match: |
+      var __test__defineOrigId = (clonedObj,origId)=>{Object.defineProperty(clonedObj,ORIG_ID,{value:origId,writable:!1,enumerable:!1})};
+    bindings: [__test__defineOrigId]
+
+  - match: |
+      var duplicateElement = (editingGroupId, groupIdMapForOperation, element, overrides) => { let copy=deepCopyElement(element); STMT_LIST; };
+    bindings: [duplicateElement]
+
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        regenerateId = ()=>randomId(),
+        duplicateElement = EXPR,
+        duplicateElements = EXPR,
+        DECLARATORS_AFTER = null;
+    bindings: [duplicateElements]
