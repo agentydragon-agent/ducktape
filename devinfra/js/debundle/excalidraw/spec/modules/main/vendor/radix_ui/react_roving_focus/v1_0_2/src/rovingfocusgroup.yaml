@@ -74,4 +74,7 @@ source_matches:
   - match: |
       var Root = RovingFocusGroup,
         Item = RovingFocusGroupItem;
-    bindings: [Root, Item]
+    bindings:
+      - local: Root
+        name: rovingFocusRoot
+      - Item

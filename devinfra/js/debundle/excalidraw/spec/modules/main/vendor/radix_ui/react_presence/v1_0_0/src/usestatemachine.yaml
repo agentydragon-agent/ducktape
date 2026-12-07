@@ -6,4 +6,6 @@ source_matches:
           return nextState ?? state;
         }, initialState);
       }
-    bindings: [useStateMachine]
+    bindings:
+      - local: useStateMachine
+        name: useTabsPresenceStateMachine

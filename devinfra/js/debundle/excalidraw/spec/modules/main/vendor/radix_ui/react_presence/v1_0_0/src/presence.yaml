@@ -19,7 +19,9 @@ source_matches:
       }
       var Presence = AST_CONTAINS_STRING("function");
       Presence.displayName = "Presence";
-    bindings: [Presence]
+    bindings:
+      - local: Presence
+        name: tabsPresence
 
   - match: |
       function useStateMachine(initialState, machine) {
@@ -40,4 +42,6 @@ source_matches:
       function getAnimationName(present) {
         return present?.animationName || "none";
       }
-    bindings: [usePresence]
+    bindings:
+      - local: usePresence
+        name: useTabsPresence

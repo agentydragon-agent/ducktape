@@ -48,4 +48,9 @@ source_matches:
         Trigger = TabsTrigger,
         Content = TabsContent;
       var D8 = toESM(requireJsxRuntime());
-    bindings: [reactTabsRoot, List, Trigger, Content]
+    bindings:
+      - reactTabsRoot
+      - List
+      - Trigger
+      - local: Content
+        name: tabsContentAlias
