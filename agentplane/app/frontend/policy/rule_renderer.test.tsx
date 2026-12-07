@@ -276,8 +276,9 @@ it("keeps compact previews presentational and preserves the caller's egress diag
     expect(container.textContent).toContain("resolution unavailable for this version");
     expect(container.textContent).toContain("API https://api.github.com");
     const preview = container.querySelector('[data-policy-rule-preview="egress"]');
-    expect(preview?.children[0]?.textContent).toBe("Egress");
-    expect(preview?.children[1]?.textContent).toContain("Hosts one.test.example");
+    const summary = preview?.children[0];
+    expect(summary?.children[0]?.textContent).toBe("Egress");
+    expect(summary?.children[1]?.textContent).toContain("Hosts one.test.example");
     expect(container.querySelector("button")).toBeNull();
   } finally {
     await unmount(container, root);
