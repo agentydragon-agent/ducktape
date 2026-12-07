@@ -64,13 +64,6 @@ source_matches:
         DECLARATORS_AFTER;
     bindings: [cropElement, recomputeOrigin]
 
-  - match: |
-      var DECLARATORS_BEFORE,
-        getUncroppedWidthAndHeight = (arg0) => { STMT_LIST; return ({ ANYTHING, width: EXPR, ANYTHING }); STMT_LIST; },
-        adjustCropPosition = (arg0, arg1) => { STMT_LIST; let DECLARATORS_BEFORE, value = EXPR.x, DECLARATORS_AFTER; STMT_LIST; },
-        DECLARATORS_AFTER;
-    bindings: [getUncroppedWidthAndHeight]
-
   # packages/excalidraw/renderer/renderElement.ts
   - match: |
       var defaultAppState = Ii();
@@ -208,7 +201,7 @@ source_matches:
         shouldEnableBindingForPointerEvent = EXPR,
         isBindingEnabled = (arg0) => EXPR.isBindingEnabled,
         DECLARATORS_AFTER;
-    bindings: [distanceToDiamondElement, distanceToEllipseElement]
+    bindings: [distanceToDiamondElement]
 
   # packages/excalidraw/element/binding.ts
   - match: |
@@ -248,14 +241,7 @@ source_matches:
         getHoveredElementForBinding = EXPR,
         DECLARATORS_AFTER;
     bindings:
-      [
-        bindLinearElement,
-        isLinearElementSimpleAndAlreadyBoundOnOppositeEdge,
-        isLinearElementSimpleAndAlreadyBound,
-        isLinearElementSimple,
-        unbindLinearElement,
-        getHoveredElementForBinding,
-      ]
+      [bindLinearElement, isLinearElementSimpleAndAlreadyBound, isLinearElementSimple, getHoveredElementForBinding]
 
   - match: |
       var DECLARATORS_BEFORE,
@@ -266,15 +252,7 @@ source_matches:
         doesNeedUpdate = EXPR,
         getSimultaneouslyUpdatedElementIds = (arg0) => new Set(ARGS),
         DECLARATORS_AFTER;
-    bindings:
-      [
-        getElementAtPositionForBinding,
-        getAllElementsAtPositionForBinding,
-        calculateFocusAndGap,
-        updateBoundElements,
-        doesNeedUpdate,
-        getSimultaneouslyUpdatedElementIds,
-      ]
+    bindings: [calculateFocusAndGap, updateBoundElements]
 
   - match: |
       var DECLARATORS_BEFORE,
@@ -285,14 +263,7 @@ source_matches:
         headingToMidBindPoint = EXPR,
         avoidRectangularCorner = EXPR,
         DECLARATORS_AFTER;
-    bindings:
-      [
-        getHeadingForElbowArrowSnap,
-        getDistanceForBinding,
-        bindPointToSnapToElementOutline,
-        headingToMidBindPoint,
-        avoidRectangularCorner,
-      ]
+    bindings: [getHeadingForElbowArrowSnap, getDistanceForBinding, bindPointToSnapToElementOutline]
 
   - match: |
       var DECLARATORS_BEFORE,
@@ -306,17 +277,9 @@ source_matches:
       [
         updateBoundPoint,
         calculateFixedPointForElbowArrowBinding,
-        maybeCalculateNewGapWhenScaling,
         getElligibleElementForBindingElement,
         getLinearElementEdgeCoors,
       ]
-
-  - match: |
-      var DECLARATORS_BEFORE,
-        fixBindingsAfterDeletion = EXPR,
-        newBoundElements = (arg0, arg1, arg2 = EXPR) => { STMT_LIST; let DECLARATORS_BEFORE, value = EXPR.filter(ARGS), DECLARATORS_AFTER; STMT_LIST; },
-        DECLARATORS_AFTER;
-    bindings: [fixBindingsAfterDeletion]
 
   - match: |
       var DECLARATORS_BEFORE,
@@ -327,35 +290,11 @@ source_matches:
         bindingProperties = new Set(["boundElements","frameId","containerId","startBinding","endBinding"]),
         boundElementsVisitor = AST_CONTAINS_STRING("boundElements"),
         DECLARATORS_AFTER;
-    bindings:
-      [
-        bindingBorderTest,
-        maxBindingGap,
-        determineFocusDistance,
-        determineFocusPoint,
-        bindingProperties,
-        boundElementsVisitor,
-      ]
-
-  - match: |
-      var DECLARATORS_BEFORE,
-        maxBindingGap = (arg0, arg1, arg2, arg3) => { STMT_LIST; return EXPR.max(ARGS); STMT_LIST; },
-        determineFocusDistance = AST_CONTAINS_STRING("diamond"),
-        determineFocusPoint = (arg0, arg1, arg2) => { STMT_LIST; let DECLARATORS_BEFORE, value = EXPR.map(ARGS), DECLARATORS_AFTER; STMT_LIST; },
-        bindingProperties = new Set(["boundElements","frameId","containerId","startBinding","endBinding"]),
-        boundElementsVisitor = AST_CONTAINS_STRING("boundElements"),
-        bindableElementsVisitor = AST_CONTAINS_STRING("frameId"),
-        BoundElement = EXPR,
-        DECLARATORS_AFTER;
-    bindings: [bindableElementsVisitor, BoundElement]
+    bindings: [bindingBorderTest, maxBindingGap, determineFocusDistance, bindingProperties]
 
   - match: |
       publish(BoundElement, "rebindAffected", EXPR);
     claim_statement: true
-
-  - match: |
-      var BindableElement = class { static unbindAffected(e, t, update) { t && visit(e, t, i => { !i || i.isDeleted || visitBound(e, i, (n, r, id) => { id === t.id && update(i, { [r]: null }); }); }); } };
-    bindings: [BindableElement]
 
   - match: |
       publish(BindableElement, "rebindAffected", EXPR);
@@ -416,7 +355,7 @@ source_matches:
         getGapSnaps = (arg0, arg1, arg2, arg3, arg4, arg5, arg6) => { STMT_LIST; let DECLARATORS_BEFORE, value = EXPR.getVisibleGaps(ARGS), DECLARATORS_AFTER; STMT_LIST; },
         getReferenceSnapPoints = (arg0, arg1, arg2, arg3) => { STMT_LIST; return EXPR.flatMap(ARGS); STMT_LIST; },
         DECLARATORS_AFTER;
-    bindings: [getElementsCorners, getReferenceElements, getVisibleGaps, getGapSnaps, getReferenceSnapPoints]
+    bindings: [getElementsCorners, getVisibleGaps, getGapSnaps, getReferenceSnapPoints]
 
   - match: |
       var DECLARATORS_BEFORE,
@@ -532,31 +471,12 @@ source_matches:
         adjustXYWithRotation = (arg0, arg1, arg2, arg3, arg4, arg5, arg6, arg7) => { STMT_LIST; let DECLARATORS_BEFORE, value = EXPR.cos(ARGS), DECLARATORS_AFTER; STMT_LIST; },
         refreshTextDimensions = (arg0, arg1, arg2, arg3 = EXPR) => { STMT_LIST; return ({ ANYTHING, text: EXPR, ANYTHING }); STMT_LIST; },
         DECLARATORS_AFTER;
-    bindings: [getAdjustedDimensions, adjustXYWithRotation, refreshTextDimensions]
+    bindings: [getAdjustedDimensions, refreshTextDimensions]
 
   # packages/excalidraw/fractionalIndex.ts
   - match: |
       var validateFractionalIndices = AST_CONTAINS_STRING("Additional reconciliation context:");
     bindings: [validateFractionalIndices]
-
-  - match: |
-      var DECLARATORS_BEFORE,
-        syncMovedIndices = EXPR,
-        syncInvalidIndices = EXPR,
-        getMovedIndicesGroups = (arg0, arg1) => { STMT_LIST; let DECLARATORS_BEFORE, value = 0, DECLARATORS_AFTER; STMT_LIST; },
-        getInvalidIndicesGroups = (arg0) => { STMT_LIST; let DECLARATORS_BEFORE, value = 0, DECLARATORS_AFTER; STMT_LIST; },
-        isValidFractionalIndex = EXPR,
-        generateIndices = (arg0, arg1) => { STMT_LIST; let DECLARATORS_BEFORE, value = new Map(ARGS), DECLARATORS_AFTER; STMT_LIST; },
-        DECLARATORS_AFTER;
-    bindings:
-      [
-        syncMovedIndices,
-        syncInvalidIndices,
-        getMovedIndicesGroups,
-        getInvalidIndicesGroups,
-        isValidFractionalIndex,
-        generateIndices,
-      ]
 
   # packages/excalidraw/change.ts
   - match: |
@@ -644,13 +564,10 @@ source_matches:
     bindings: [renderLinkIcon, _renderStaticScene, renderStaticSceneThrottled, renderStaticScene]
 
   # packages/excalidraw/scene/export.ts
-  - match: |
-      var exportSceneToCanvas = async (elements, state, files, {exportBackground: bg, exportPadding: padding = EXPR, viewBackgroundColor: color, exportingFrame: frame}, createCanvas = EXPR, loadFonts = EXPR) => { STMT_LIST; };
-    bindings: [exportSceneToCanvas]
 
   - match: |
       var DECLARATORS_BEFORE, exportSceneToSvg = EXPR, encodeSvgBase64Payload = AST_CONTAINS_STRING("payload-start"), decodeSvgBase64Payload = EXPR, getCanvasSize = EXPR, getExportSize = EXPR, DECLARATORS_AFTER;
-    bindings: [exportSceneToSvg, encodeSvgBase64Payload, decodeSvgBase64Payload, getCanvasSize, getExportSize]
+    bindings: [exportSceneToSvg, decodeSvgBase64Payload]
 
   # packages/excalidraw/element/elbowArrow.ts
   - match: |
@@ -693,15 +610,7 @@ source_matches:
         normalizeArrowElementUpdate = AST_CONTAINS_STRING("Elbow arrow normalization is outside reasonable bounds (> 1e6)"),
         getElbowArrowCornerPoints = EXPR,
         DECLARATORS_AFTER;
-    bindings:
-      [
-        gridNodeFromAddr,
-        pointToGridNode,
-        commonAABB,
-        getBindableElementForId,
-        normalizeArrowElementUpdate,
-        getElbowArrowCornerPoints,
-      ]
+    bindings: [gridNodeFromAddr, pointToGridNode, commonAABB, normalizeArrowElementUpdate]
 
   - match: |
       var DECLARATORS_BEFORE,
@@ -713,19 +622,7 @@ source_matches:
         gridAddressesEqual = EXPR,
         validateElbowPoints = (arg0, arg1 = EXPR) => EXPR.every(ARGS),
         DECLARATORS_AFTER;
-    bindings:
-      [
-        removeElbowArrowShortSegments,
-        neighborIndexToHeading,
-        getGlobalPoint,
-        getBindPointHeading,
-        getHoveredElement,
-        gridAddressesEqual,
-      ]
-
-  - match: |
-      var validateElbowPoints = (arg0, arg1 = EXPR) => EXPR.every(ARGS);
-    bindings: [validateElbowPoints]
+    bindings: [neighborIndexToHeading, getGlobalPoint, getBindPointHeading, getHoveredElement, gridAddressesEqual]
 
   # packages/excalidraw/data/restore.ts
   - match: |
@@ -782,13 +679,6 @@ source_matches:
       var readSystemClipboard = AST_CONTAINS_STRING("DataError");
     bindings: [readSystemClipboard]
 
-  - match: |
-      var DECLARATORS_BEFORE,
-        copyTextToSystemClipboard = AST_CONTAINS_STRING("Error copying to clipboard."),
-        copyTextViaExecCommand = AST_CONTAINS_STRING("12pt"),
-        DECLARATORS_AFTER;
-    bindings: [copyTextToSystemClipboard, copyTextViaExecCommand]
-
   # packages/utils/withinBounds.ts
   - match: |
       var elementsOverlappingBBox = AST_CONTAINS_STRING("inside");
@@ -817,15 +707,7 @@ source_matches:
         omitPartialGroups = (arg0, arg1, arg2) => { STMT_LIST; let DECLARATORS_BEFORE, value = new Map(ARGS), DECLARATORS_AFTER; STMT_LIST; },
         getContainingFrame = EXPR,
         DECLARATORS_AFTER;
-    bindings:
-      [
-        getFrameLikeElements,
-        getRootElements,
-        getElementsInResizingFrame,
-        getElementsInNewFrame,
-        omitPartialGroups,
-        getContainingFrame,
-      ]
+    bindings: [getElementsInResizingFrame, getElementsInNewFrame, getContainingFrame]
 
   - match: |
       var DECLARATORS_BEFORE,
@@ -860,7 +742,7 @@ source_matches:
         getVisibleAndNonSelectedElements = (arg0, arg1, arg2, arg3) => { STMT_LIST; return EXPR.filter(ARGS); STMT_LIST; },
         isSomeElementSelected = EXPR,
         DECLARATORS_AFTER;
-    bindings: [getElementsWithinSelection, getVisibleAndNonSelectedElements, isSomeElementSelected]
+    bindings: [getElementsWithinSelection, isSomeElementSelected]
 
   - match: |
       var DECLARATORS_BEFORE,
@@ -933,7 +815,7 @@ source_matches:
         rescalePointsInElement = EXPR,
         measureFontSizeFromWidth = (arg0, arg1, arg2) => { STMT_LIST; let DECLARATORS_BEFORE, value = EXPR.width, DECLARATORS_AFTER; STMT_LIST; },
         DECLARATORS_AFTER;
-    bindings: [transformElements, rotateSingleElement]
+    bindings: [transformElements]
 
   - match: |
       var DECLARATORS_BEFORE,
@@ -950,13 +832,7 @@ source_matches:
         resizeMultipleElements = EXPR,
         dragSelectedElements = (arg0, arg1, arg2, arg3, arg4, arg5) => { STMT_LIST; EXPR.forEach(ARGS); STMT_LIST; },
         DECLARATORS_AFTER;
-    bindings:
-      [
-        resizeSingleElement,
-        getNextSingleWidthAndHeightFromPointer,
-        getNextMultipleWidthAndHeightFromPointer,
-        resizeMultipleElements,
-      ]
+    bindings: [resizeSingleElement, getNextSingleWidthAndHeightFromPointer]
 
   # packages/excalidraw/element/index.ts
   - match: |
@@ -964,7 +840,7 @@ source_matches:
         hashString = (arg0) => { STMT_LIST; let DECLARATORS_BEFORE, value = 5381, DECLARATORS_AFTER; STMT_LIST; },
         getVisibleElements = (arg0) => EXPR.filter(ARGS),
         DECLARATORS_AFTER;
-    bindings: [hashString, getVisibleElements]
+    bindings: [hashString]
 
   - match: |
       var DECLARATORS_BEFORE,
@@ -994,7 +870,7 @@ source_matches:
         isSupportedImageFile = (arg0) => { STMT_LIST; let DECLARATORS_BEFORE, {type: typeValue} = EXPR, DECLARATORS_AFTER; STMT_LIST; },
         loadSceneOrLibraryFromBlob = AST_CONTAINS_STRING("Error: invalid file"),
         DECLARATORS_AFTER;
-    bindings: [isSupportedImageFileType, isSupportedImageFile, loadSceneOrLibraryFromBlob]
+    bindings: [loadSceneOrLibraryFromBlob]
 
   - match: |
       var DECLARATORS_BEFORE,
@@ -1006,33 +882,12 @@ source_matches:
 
   - match: |
       var DECLARATORS_BEFORE,
-        getDataURL_sync = EXPR,
-        dataURLToFile = (arg0, arg1 = EXPR) => { STMT_LIST; let DECLARATORS_BEFORE, value = EXPR.indexOf(ARGS), DECLARATORS_AFTER; STMT_LIST; },
-        DECLARATORS_AFTER;
-    bindings: [getDataURL_sync]
-
-  - match: |
-      var DECLARATORS_BEFORE,
         dataURLToString = EXPR,
         resizeImageFile = AST_CONTAINS_STRING("wasm"),
         DECLARATORS_AFTER;
     bindings: [dataURLToString]
 
-  - match: |
-      var DECLARATORS_BEFORE,
-        createFile = EXPR,
-        normalizeFile = AST_CONTAINS_STRING(".excalidraw"),
-        blobToArrayBuffer = AST_CONTAINS_STRING("arrayBuffer"),
-        DECLARATORS_AFTER;
-    bindings: [createFile, normalizeFile, blobToArrayBuffer]
-
   # packages/excalidraw/data/encode.ts
-  - match: |
-      var DECLARATORS_BEFORE,
-        blobToArrayBuffer = AST_CONTAINS_STRING("arrayBuffer"),
-        toByteString = (arg0) => { STMT_LIST; let DECLARATORS_BEFORE, value = "", DECLARATORS_AFTER; STMT_LIST; },
-        DECLARATORS_AFTER;
-    bindings: [toByteString]
 
   - match: |
       var DECLARATORS_BEFORE,
@@ -1041,7 +896,7 @@ source_matches:
         encode = AST_CONTAINS_STRING("encode: cannot deflate"),
         decode = AST_CONTAINS_STRING("bstring"),
         DECLARATORS_AFTER;
-    bindings: [stringToBase64, base64ToString, encode, decode]
+    bindings: [base64ToString, decode]
 
   # packages/excalidraw/data/image.ts
   - match: |
@@ -1059,8 +914,8 @@ imports:
   - chunk: package_runtime
   - chunk: vendor/roughjs_lib
   - module: generated/interop/editor_utilities
-  - module: generated/startup/pre_worker
-  - module: generated/startup/shape_cache
+  - module: packages/excalidraw/errors
+  - module: packages/excalidraw/scene/shapecache
   - module: packages/excalidraw/actions/register
   - module: packages/excalidraw/appstate
   - module: packages/excalidraw/binaryheap
@@ -1068,7 +923,7 @@ imports:
   - module: packages/excalidraw/charts
   - module: packages/excalidraw/colors
   - module: packages/excalidraw/components/hyperlink/helpers
-  - module: packages/excalidraw/components/icons/startup
+  - module: packages/excalidraw/components/icons
   - module: packages/excalidraw/constants
   - module: packages/excalidraw/cursor
   - module: packages/excalidraw/data/blob

@@ -121,3 +121,4 @@ source_matches:
 
 imports:
   - module: generated/startup/continuation
+  - module: packages/excalidraw/renderer/staticsvgscene

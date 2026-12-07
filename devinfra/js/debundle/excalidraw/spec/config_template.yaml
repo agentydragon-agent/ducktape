@@ -16,7 +16,7 @@ write_js_tree: true
 # The continuation enters the original editor URL at the worker initialization boundary.
 chunk_imports:
   editor:
-    - module: generated/startup/pre_worker
+    - module: packages/excalidraw/errors
     - chunk: build_environment
     - chunk: package_runtime
     - chunk: vendor/clsx_lib
@@ -94,10 +94,12 @@ chunk_imports:
     - module: packages/excalidraw/element/sizehelpers
     - module: packages/excalidraw/element/resizeelements
     - module: packages/excalidraw/element/dragelements
-    - module: generated/startup/shape_cache
-    - module: packages/excalidraw/components/icons/startup
+    - module: packages/excalidraw/scene/shapecache
+    - module: packages/excalidraw/components/icons
     - module: generated/startup/continuation
     - module: packages/excalidraw/fonts/fonts
+    - module: packages/excalidraw/fractionalindex
+    - module: packages/excalidraw/scene/export
   main:
     - chunk: locale_percentages
     - chunk: locale_en
@@ -423,11 +425,9 @@ import_order:
     - packages/excalidraw/element/dragelements
     - packages/excalidraw/element/index
     - packages/excalidraw/data/url
-    - generated/startup/shape_cache
-    - packages/excalidraw/components/icons/startup
-    - generated/startup/pre_worker
     - packages/excalidraw/fonts/fonts
     - generated/startup/continuation
+    - packages/excalidraw/errors
   main:
     - vendor/react-dom/cjs/react-dom.production
     - vendor/react-dom/index

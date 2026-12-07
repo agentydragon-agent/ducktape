@@ -14,3 +14,13 @@ source_matches:
     bindings:
       - GOOGLE_FONTS_RANGES
       - LOCAL_FONT_PROTOCOL
+  - match: |
+      var DECLARATORS_BEFORE,
+        elementLinkIcon = AST_CONTAINS_STRING("M5 7l0 10"),
+        FONT_METADATA = AST_CONTAINS_STRING("Segoe UI Emoji"),
+        DECLARATORS_AFTER;
+    bindings: [FONT_METADATA]
+
+imports:
+  - module: packages/excalidraw/components/icons
+  - module: packages/excalidraw/constants

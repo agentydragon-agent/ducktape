@@ -1,12 +1,5 @@
-# Font metadata and error constructors leading into the original worker factory.
+# Upstream owner: packages/excalidraw/errors.ts (Excalidraw v0.18.1)
 source_matches:
-  - match: |
-      var DECLARATORS_BEFORE,
-        elementLinkIcon = AST_CONTAINS_STRING("M5 7l0 10"),
-        FONT_METADATA = AST_CONTAINS_STRING("Segoe UI Emoji"),
-        DECLARATORS_AFTER;
-    bindings: [FONT_METADATA]
-
   - match: |
       var DECLARATORS_BEFORE,
         CanvasError = AST_CONTAINS_STRING("CANVAS_ERROR"),
@@ -31,6 +24,7 @@ source_matches:
     bindings: [ExcalidrawError]
 
 imports:
-  - module: packages/excalidraw/components/icons/startup
+  - module: packages/excalidraw/fonts/fontmetadata
+  - module: packages/excalidraw/components/icons
   - chunk: package_runtime
   - module: packages/excalidraw/constants

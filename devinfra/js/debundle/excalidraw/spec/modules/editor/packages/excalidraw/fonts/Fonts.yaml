@@ -9,4 +9,5 @@ source_matches:
 imports:
   - chunk: editor
   - module: packages/excalidraw/constants
-  - module: generated/startup/pre_worker
+  - module: packages/excalidraw/errors
+  - module: packages/excalidraw/fonts/fontmetadata

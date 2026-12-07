@@ -71,4 +71,5 @@ imports:
   - module: packages/excalidraw/utils
   - module: packages/utils/geometry/shape
   - module: generated/startup/continuation
-  - module: generated/startup/shape_cache
+  - module: packages/excalidraw/scene/shapecache
+  - module: packages/excalidraw/element/distance
