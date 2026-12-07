@@ -8,8 +8,9 @@ original editor URL and 470 in main. The editor moves 179 declarations from
 `components/icons.tsx` and 297 supporting units in the same checked batch.
 The supporting units cover the ShapeCache static-field initializer and alias,
 eight pre-worker units, and 287 continuation units. Structural selectors recover 116 upstream icon names.
-The Rust and Lean placements agree, and Chromium passed startup, drawing and
-undo, namespace, and response-byte comparisons. [Accepted placements](../lean/integration/excalidraw/operations_accepted_placements.json) · [Production gate and browser replay](https://app.buildbuddy.io/invocation/7f6f8e54-88b7-4006-a413-229e5137fafa)
+The linked executable unit sequence matches the pre-icon layout at all 3,531
+positions. The Rust and Lean placements agree, and Chromium passed startup,
+drawing and undo, namespace, and response-byte comparisons. [Accepted placements](../lean/integration/excalidraw/operations_accepted_placements.json) · [Production gate and browser replay](https://app.buildbuddy.io/invocation/0f1a0a00-a20a-4df1-a0e8-244f80873928)
 
 The separate context proposal moves 12 main context producers and 391
 supporting units. It passed with `--browser-empty-import-map` and passed
