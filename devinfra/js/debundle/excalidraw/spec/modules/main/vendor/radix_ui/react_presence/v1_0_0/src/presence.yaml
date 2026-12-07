@@ -42,6 +42,7 @@ source_matches:
       function getAnimationName(present) {
         return present?.animationName || "none";
       }
+      var tabsName = "Tabs", DECLARATORS_AFTER = null;
     bindings:
       - local: usePresence
         name: useTabsPresence
