@@ -1,0 +1,50 @@
+# Original home: packages/excalidraw/snapping.ts (Excalidraw v0.18.1).
+source_matches:
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        SNAP_DISTANCE = EXPR,
+        VISIBLE_GAPS_LIMIT_PER_AXIS = 99999,
+        DECLARATORS_AFTER = null;
+    bindings: [SNAP_DISTANCE]
+  - match: |
+      var VISIBLE_GAPS_LIMIT_PER_AXIS = 99999;
+    bindings: [VISIBLE_GAPS_LIMIT_PER_AXIS]
+  - match: |
+      var getSnapDistance = zoomValue=>SNAP_DISTANCE/zoomValue;
+    bindings: [getSnapDistance]
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        getSnapDistance = (zoomValue) => EXPR,
+        _SnapCache = class{},
+        DECLARATORS_AFTER = null;
+    bindings: [_SnapCache]
+  - match: |
+      var isGridModeEnabled = app=>app.props.gridModeEnabled??app.state.gridModeEnabled;
+    bindings: [isGridModeEnabled]
+  - match: |
+      var isSnappingEnabled = ({event:event,app:app,selectedElements:selectedElements}) => EXPR;
+    bindings: [isSnappingEnabled]
+  - match: |
+      var areRoughlyEqual = (a, b, precision=.01) => EXPR;
+    bindings: [areRoughlyEqual]
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        getPointSnaps = AST_CONTAINS_STRING("point"),
+        snapDraggedElements = AST_CONTAINS_STRING("gap"),
+        DECLARATORS_AFTER = null;
+    bindings: [getPointSnaps]
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        round = x=>Math.round(x*10**6)/10**6,
+        dedupePoints = EXPR,
+        DECLARATORS_AFTER = null;
+    bindings: [dedupePoints]
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        getSnapLinesAtPointer = AST_CONTAINS_STRING("pointer"),
+        isActiveToolNonLinearSnappable = (activeToolType) => EXPR,
+        DECLARATORS_AFTER = null;
+    bindings: [isActiveToolNonLinearSnappable]
+  - match: |
+      var getGridPoint = (x,y,gridSize)=>gridSize?[Math.round(x/gridSize)*gridSize,Math.round(y/gridSize)*gridSize]:[x,y];
+    bindings: [getGridPoint]
