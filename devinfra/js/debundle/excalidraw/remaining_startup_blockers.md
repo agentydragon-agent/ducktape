@@ -7,9 +7,13 @@ The nine-chunk Operations build accepts 3,044 of 3,531 executable units with an
 original editor URL and 470 in main. The editor moves 179 declarations from
 `components/icons.tsx` and 297 supporting units in the same checked batch.
 The supporting units cover the ShapeCache static-field initializer and alias,
-eight pre-worker units, and 287 continuation units. Structural selectors recover 116 upstream icon names.
+eight pre-worker units, and 287 continuation units. Structural selectors
+recover 116 upstream icon names.
+
 The linked executable unit sequence matches the pre-icon layout at all 3,531
-positions. The Rust and Lean placements agree, and Chromium passed startup,
+positions. [Full graph proof](https://app.buildbuddy.io/invocation/86137569-30de-4495-a4b4-416e8a435b66)
+
+The Rust and Lean placements agree, and Chromium passed startup,
 drawing and undo, namespace, and response-byte comparisons. [Accepted placements](../lean/integration/excalidraw/operations_accepted_placements.json) · [Production gate and browser replay](https://app.buildbuddy.io/invocation/0f1a0a00-a20a-4df1-a0e8-244f80873928)
 
 The separate context proposal moves 12 main context producers and 391
