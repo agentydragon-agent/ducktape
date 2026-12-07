@@ -1,0 +1,11 @@
+# Font metadata and error constructors leading into the original worker factory.
+residual_interval:
+  source_sha256: fa1cfc7930fe3c0e2b4d95e6cb14ebde21068014cd92db303622509d9a0d455c
+  start: 861
+  end: 871
+  expected_units: [861, 864, 865, 866, 867, 868, 869, 870]
+
+imports:
+  - module: packages/excalidraw/components/icons/startup
+  - chunk: package_runtime
+  - module: packages/excalidraw/constants
