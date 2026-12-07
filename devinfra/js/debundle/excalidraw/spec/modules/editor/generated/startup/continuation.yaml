@@ -1,31 +1,5 @@
 # Editor initialization that runs after the worker factory at its original URL.
 source_matches:
-  # packages/excalidraw/element/utils.ts
-  - match: |
-      function deconstructDiamondElement(element, tolerance = 0) { let [a, b, c, d, e, f, g, h] = EXPR, DECLARATORS_AFTER; STMT_LIST; }
-    bindings: [deconstructDiamondElement]
-
-  # packages/excalidraw/element/collision.ts
-  - match: |
-      var DECLARATORS_BEFORE, hitElementItself = ({x, y, element, shape, threshold = 10, frameNameBound = null}) => { STMT_LIST; }, hitElementBoundingBox = EXPR, DECLARATORS_AFTER;
-    bindings: [hitElementBoundingBox]
-
-  - match: |
-      var DECLARATORS_BEFORE,
-        intersectElementWithLineSegment = AST_CONTAINS_STRING("frame"),
-        intersectRectanguloidWithLineSegment = (arg0, arg1, arg2 = EXPR) => { STMT_LIST; return EXPR.filter(ARGS); STMT_LIST; },
-        intersectDiamondWithLineSegment = (arg0, arg1, arg2 = EXPR) => { STMT_LIST; return EXPR.filter(ARGS); STMT_LIST; },
-        intersectEllipseWithLineSegment = (arg0, arg1, arg2 = EXPR) => { STMT_LIST; return EXPR.map(ARGS); STMT_LIST; },
-        DECLARATORS_AFTER;
-    bindings: [intersectElementWithLineSegment]
-
-  - match: |
-      var DECLARATORS_BEFORE,
-        intersectDiamondWithLineSegment = (arg0, arg1, arg2 = EXPR) => { STMT_LIST; return EXPR.filter(ARGS); STMT_LIST; },
-        intersectEllipseWithLineSegment = (arg0, arg1, arg2 = EXPR) => { STMT_LIST; return EXPR.map(ARGS); STMT_LIST; },
-        DECLARATORS_AFTER;
-    bindings: [intersectDiamondWithLineSegment]
-
   # packages/excalidraw/keys.ts
   - match: |
       var DECLARATORS_BEFORE, KEYS = AST_CONTAINS_STRING("ArrowDown"), KeyCodeMap = new Map([[KEYS.Z, EXPR], [KEYS.Y, EXPR]]), DECLARATORS_AFTER;
@@ -987,3 +961,4 @@ imports:
   - module: vendor/nanoid/index.browser
   - module: vendor/pako/dist/pako.esm
   - module: vendor/points_on_curve/lib/index
+  - module: packages/excalidraw/element/utils

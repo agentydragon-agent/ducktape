@@ -8,3 +8,7 @@ source_matches:
     bindings:
       - local: selected
         name: deconstructRectanguloidElement
+
+  - match: |
+      function deconstructDiamondElement(element, tolerance = 0) { let [a, b, c, d, e, f, g, h] = EXPR, DECLARATORS_AFTER; STMT_LIST; }
+    bindings: [deconstructDiamondElement]

@@ -60,3 +60,23 @@ source_matches:
         ).map(point => pointRotateRads(point, center, element.angle));
       };
     bindings: [intersectEllipseWithLineSegment]
+
+  - match: |
+      var DECLARATORS_BEFORE, hitElementItself = ({x, y, element, shape, threshold = 10, frameNameBound = null}) => { STMT_LIST; }, hitElementBoundingBox = EXPR, DECLARATORS_AFTER;
+    bindings: [hitElementBoundingBox]
+
+  - match: |
+      var DECLARATORS_BEFORE,
+        intersectElementWithLineSegment = AST_CONTAINS_STRING("frame"),
+        intersectRectanguloidWithLineSegment = (arg0, arg1, arg2 = EXPR) => { STMT_LIST; return EXPR.filter(ARGS); STMT_LIST; },
+        intersectDiamondWithLineSegment = (arg0, arg1, arg2 = EXPR) => { STMT_LIST; return EXPR.filter(ARGS); STMT_LIST; },
+        intersectEllipseWithLineSegment = (arg0, arg1, arg2 = EXPR) => { STMT_LIST; return EXPR.map(ARGS); STMT_LIST; },
+        DECLARATORS_AFTER;
+    bindings: [intersectElementWithLineSegment]
+
+  - match: |
+      var DECLARATORS_BEFORE,
+        intersectDiamondWithLineSegment = (arg0, arg1, arg2 = EXPR) => { STMT_LIST; return EXPR.filter(ARGS); STMT_LIST; },
+        intersectEllipseWithLineSegment = (arg0, arg1, arg2 = EXPR) => { STMT_LIST; return EXPR.map(ARGS); STMT_LIST; },
+        DECLARATORS_AFTER;
+    bindings: [intersectDiamondWithLineSegment]
