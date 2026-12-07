@@ -235,6 +235,40 @@ test("advance a dense spread whose producer runs after an opaque prefix", () => 
   assert.deepEqual(observeModule(path.join(out, path.basename(entry))), expected);
 });
 
+test("advance a dense spread when a retained read projects in only one schedule", () => {
+  const fixture = path.join(import.meta.dirname, "fixtures", "array_spread");
+  const entry = path.join(fixture, "aligned.mjs");
+  const operations = path.join(fixture, "aligned.json");
+  const dir = mkdtempSync(path.join(process.env.TEST_TMPDIR, "align-array-spread-"));
+  const out = path.join(dir, "split");
+  const run = spawnSync(
+    process.env.OPERATIONS,
+    ["--host-promise", "standard-globals", "--host-promise", "native-array-iteration", entry, operations, out],
+    { encoding: "utf8" }
+  );
+  assert.ifError(run.error);
+  assert.equal(run.status, 0, run.stdout + run.stderr);
+  const expected = { output: "", exports: { angle: Math.PI, label: "short", prefixes: ["date:", "name:", "path:"] } };
+  assert.deepEqual(observeModule(entry), expected);
+  assert.deepEqual(observeModule(path.join(out, path.basename(entry))), expected);
+});
+
+test("refuse a one-sided spread projection across array truncation", () => {
+  const array = 'const terms = ["name:"];';
+  const reset = "terms.length = 0;";
+  const spread = 'const prefixes = ["date:", ...terms];';
+  const visible = "export { prefixes };";
+  const result = checkReordering({
+    source: [array, reset, spread, visible].join("\n"),
+    candidate: [array, spread, reset, visible].join("\n"),
+    units: [0, 2],
+    promises: ["native-array-iteration"],
+  });
+  assert.equal(result.verdict.refusal.scheduleFailure.obligationCode, "structural_non_local_allocation");
+  assert.deepEqual(result.before, { output: "", exports: { prefixes: ["date:"] } });
+  assert.deepEqual(result.after, { output: "", exports: { prefixes: ["date:", "name:"] } });
+});
+
 for (const [name, mutation, spreadUnit] of [
   [
     "Array.prototype iterator",

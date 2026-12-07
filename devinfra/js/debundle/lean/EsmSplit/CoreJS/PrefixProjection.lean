@@ -914,15 +914,20 @@ private def step (limit : Nat) (p : Facts) (recordPivots : Std.HashSet Nat) : (u
     | none => forgetEntries p _
   | u => forgetEntries p u
 
-private def normalize (limit : Nat) (recordPivots : Std.HashSet Nat) (p : Facts) (units : List LinkedUnit) :
+private def normalize (limit : Nat) (recordPivots keepOriginal : Std.HashSet Nat) (p : Facts)
+    (units : List LinkedUnit) :
     (result : List LinkedUnit) ×
       PLift
         (∀ {w} n (s : State w), Holds p s → runUnits n units s = runUnits n result s) :=
   match units with
   | [] => ⟨[], ⟨fun _ _ _ => rfl⟩⟩
   | u :: rest =>
-    let a := step limit p recordPivots u
-    let ⟨tail, ⟨ih⟩⟩ := normalize limit recordPivots a.after rest
+    let inferred := step limit p recordPivots u
+    -- Facts describe the original step, even when its replacement is disabled.
+    let a := if keepOriginal.contains u.id then
+      { inferred with stmt := u.stmt, same := fun _ _ _ => rfl }
+      else inferred
+    let ⟨tail, ⟨ih⟩⟩ := normalize limit recordPivots keepOriginal a.after rest
     ⟨(u.id, a.stmt, u.env) :: tail,
       ⟨by
         intro w n s hs
@@ -943,13 +948,13 @@ def defaultFactLimit : Nat := 32
 cell domains and checks the initial iterator descriptors when the host seals
 them. Projection preserves every bounded result, including abrupt completion. -/
 def preparePromisedExact (promises : List HostPromise) (recordPivots : Std.HashSet Nat) (ready : State World.probe)
-    (units : List LinkedUnit) (limit := defaultFactLimit) :
+    (units : List LinkedUnit) (limit := defaultFactLimit) (keepOriginal : Std.HashSet Nat := {}) :
     (result : List LinkedUnit) × PLift (∀ w, HostPromise.Worlds promises w → ∀ display n,
       runUnits n units (LinkedBehavior.linkState w display ready) =
         runUnits n result (LinkedBehavior.linkState w display ready)) :=
   let native := if HostPromise.nativeArrayIteration ∈ promises then nativeArrayIteration? ready else none
   let p : Facts := ⟨fun c => (ready.cellAt c).isSome, fun c => (ready.cellAt c).any (!·.mutable), [], native.isSome⟩
-  let ⟨result, ⟨proof⟩⟩ := normalize limit recordPivots p units
+  let ⟨result, ⟨proof⟩⟩ := normalize limit recordPivots keepOriginal p units
   ⟨result, ⟨fun w hw display n => proof n _ ⟨fun _ h => h, by simp [p], fun enabled => by
     have offered : HostPromise.nativeArrayIteration ∈ promises := by
       by_cases offered : HostPromise.nativeArrayIteration ∈ promises

@@ -40,6 +40,8 @@ js_test(
     data = [
         "fixtures/array_spread/advance.json",
         "fixtures/array_spread/advance.mjs",
+        "fixtures/array_spread/aligned.json",
+        "fixtures/array_spread/aligned.mjs",
         "fixtures/array_spread/entry.mjs",
         "fixtures/array_spread/operations.json",
         "fixtures/array_spread/reacquired.json",
