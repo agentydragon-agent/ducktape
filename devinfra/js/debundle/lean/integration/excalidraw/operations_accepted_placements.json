@@ -185,7 +185,7 @@
   {
     "chunk": "main",
     "owner": "packages/excalidraw/i18n",
-    "units": [818, 819, 821, 827]
+    "units": [818, 819, 820, 821, 822, 823, 824, 825, 826, 827, 828, 829, 830]
   },
   {
     "chunk": "editor",
@@ -1447,7 +1447,7 @@
   {
     "chunk": "main",
     "owner": "vendor/_excalidraw/laser_pointer/dist/src/index",
-    "units": [782, 783]
+    "units": [782, 783, 784, 799]
   },
   {
     "chunk": "main",
@@ -1486,5 +1486,25 @@
     "chunk": "chunk-BLPUKQJE",
     "owner": "generated/esbuild_runtime",
     "units": [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
+  },
+  {
+    "chunk": "main",
+    "owner": "packages/excalidraw/editor-jotai",
+    "units": [813, 814, 815, 816]
+  },
+  {
+    "chunk": "main",
+    "owner": "generated/locales/loader",
+    "units": [817]
+  },
+  {
+    "chunk": "main",
+    "owner": "packages/excalidraw/components/loadingmessage",
+    "units": [833]
+  },
+  {
+    "chunk": "main",
+    "owner": "packages/excalidraw/components/initializeapp/bootstrap",
+    "units": [834]
   }
 ]
