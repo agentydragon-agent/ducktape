@@ -33,7 +33,7 @@ private def traceGraph (origin : String) (deployment : Deployment) (state : Grap
   let units := unitsOf link.linked
   let traced := traceUnits referenceFuel 0 units link.ready
   let report ← IO.ofExcept (state.reportTrace units traced)
-  let (s, ending) ← match trace : traceUnits referenceFuel 0 units link.ready with
+  let (s, ending) ← match trace : traced with
     | .normal _ s =>
       if s.world.state.nowConsumed != deployment.now.size then
         pure (s, [("end", Json.str "unknown"), ("reason", Json.str "unused Date.now deployment inputs")])
