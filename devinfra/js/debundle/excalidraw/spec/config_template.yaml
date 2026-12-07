@@ -2,6 +2,7 @@
 # an `inline_in_entry` policy for every chunk not configured here.
 main_chunk_id: main
 module_roots:
+  vendor/roughjs_lib: vendor/roughjs_lib
   editor: editor
   main: main
   vendor/clsx_lib: vendor/clsx_lib
@@ -396,3 +397,28 @@ import_order:
     - generated/package_runtime
   chunk-BLPUKQJE:
     - generated/esbuild_runtime
+
+  vendor/roughjs_lib:
+    - hachure_fill/bin/hachure
+    - roughjs/bin/fillers/scan_line_hachure
+    - roughjs/bin/fillers/hachure_filler
+    - roughjs/bin/geometry
+    - roughjs/bin/fillers/zigzag_filler
+    - roughjs/bin/fillers/hatch_filler
+    - roughjs/bin/fillers/dot_filler
+    - roughjs/bin/fillers/dashed_filler
+    - roughjs/bin/fillers/zigzag_line_filler
+    - roughjs/bin/fillers/filler
+    - roughjs/bin/math
+    - path_data_parser/lib/parser
+    - path_data_parser/lib/absolutize
+    - path_data_parser/lib/normalize
+    - roughjs/bin/renderer
+    - points_on_curve/lib/curve_to_bezier
+    - points_on_curve/lib/index
+    - points_on_path/lib/index
+    - roughjs/bin/generator
+    - roughjs/bin/canvas
+    - roughjs/bin/core
+    - roughjs/bin/svg
+    - roughjs/bin/rough
