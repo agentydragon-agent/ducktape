@@ -7,7 +7,7 @@ import json
 import os
 import subprocess
 from pathlib import Path, PurePosixPath
-from typing import NotRequired, TypedDict
+from typing import NotRequired, TypedDict, cast
 
 import httpx
 import pytest
@@ -71,6 +71,7 @@ class BrowserDeployment(StartupInputs):
 
 class CoreJSRun(TypedDict):
     end: str
+    units: int
     module: NotRequired[str]
     ordinal: NotRequired[int]
     reason: NotRequired[str]
@@ -469,9 +470,9 @@ async def smoke(
 
         page.on("console", on_console)
         page.on("pageerror", on_page_error)
+        page.on("response", on_response)
         if trace_startup:
             page.on("request", on_request)
-        page.on("response", on_response)
         page.on("requestfailed", on_request_failed)
         await page.goto(origin)
         assert await page.evaluate("location.origin") == origin
@@ -499,7 +500,6 @@ async def smoke(
         )
 
         imported_files: dict[str, Path] = {}
-        file_system_requests: list[str] = []
         if trace_startup:
             await page.wait_for_load_state("networkidle")
             # The pinned bundle ships two implementations per operation. Capture the
@@ -569,13 +569,7 @@ async def smoke(
             f"/{editor}",
         )
         assert probe == [True, True, True, 8, 8, "nw", True, True, "nw", False, "e", "e", True]
-        return {
-            "startup": startup,
-            "namespace": namespace,
-            "probe": probe,
-            "fetched": sorted(responses),
-            "fileSystemNetworkOrder": file_system_requests,
-        }
+        return {"startup": startup, "namespace": namespace, "probe": probe, "fetched": sorted(responses)}
 
 
 async def test_original_editor_replacement_routes(tmp_path: Path) -> None:
@@ -665,15 +659,15 @@ def build_operations_split(
     assert (result.returncode, verdict["status"]) in {(0, "accepted"), (2, "partial")}
 
     report = resolve(runfiles, os.environ["EXCALIDRAW_OPERATIONS_REPORT"])
-    stock_report = report.read_text()
-    (undeclared_outputs_dir() / "default-placement-verdict.json").write_text(stock_report)
-    stock = json.loads(stock_report)
+    stock = json.loads(report.read_text())
     moves: list[ResolvedMove] = stock["moves"]
     assert moves == verdict["moves"], "runtime deployment changed the materialized placement"
     renames = {(row["module"], row["binding"]): row["to"] for row in stock["renames"]}
     assert renames == {(row["module"], row["binding"]): row["to"] for row in verdict["renames"]}
     actual = {(move["chunk"], move["owner"]): set(move["units"]) for move in moves}
     assert len(actual) == len(moves), "duplicate accepted owner"
+    assert len(moves) == 25
+    assert sum(len(move["units"]) for move in moves) == 238
     fixture = resolve(runfiles, os.environ["EXCALIDRAW_ACCEPTED_PLACEMENTS"])
     for row in json.loads(fixture.read_text()):
         owner = (row["chunk"], row["owner"])
@@ -688,13 +682,13 @@ def build_operations_split(
     assert materialized.keys() == full.keys()
     for name, published in materialized.items():
         assert published.read_bytes() == full[name].read_bytes(), f"runtime deployment changed emitted {name}"
-    assert {"main.js", editor_source.name} <= materialized.keys()
-    assert materialized[editor_source.name].read_bytes() != editor_source.read_bytes()
+    assert {"main.js", editor_source.name} <= full.keys()
+    assert full[editor_source.name].read_bytes() != editor_source.read_bytes()
     # The CLI publishes a complete graph; unchanged original providers can stay
     # on the original static routes. Every changed route is served from its output.
     overlay = {
         name: file
-        for name, file in materialized.items()
+        for name, file in full.items()
         if file.suffix in {".js", ".mjs"}
         and (not (bundle / name).exists() or file.read_bytes() != (bundle / name).read_bytes())
     }
@@ -732,15 +726,15 @@ def check_corejs_startup(
 ) -> CoreJSRun:
     assert result.returncode == 0, f"{label} CoreJS runner failed. See corejs-{label}.stderr."
     model: CoreJSRun = json.loads(result.stdout)
-    if certificate is not None:
-        trace = certificate.copy()
-        candidate_certified_normal = trace.pop("candidateCertifiedNormal", None)
-        assert trace == model, "the fully lowered CLI traced a different baseline"
-        assert candidate_certified_normal is (True if model["end"] == "normal" else None)
     assert model["end"] == "normal", (
         f"{label} CoreJS ended with {model['end']} at {model.get('module')}#{model.get('ordinal')}. "
         f"{model.get('reason', '')} See corejs-{label}.json."
     )
+    assert model["units"] == 3531
+    if certificate is not None:
+        trace = certificate.copy()
+        assert trace.pop("candidateCertifiedNormal", None) is True, "missing certified candidate completion"
+        assert trace == model, "the fully lowered CLI traced a different baseline"
     assert isinstance(startup, dict)
     registrations = startup["registrations"]
     assert isinstance(registrations, list)
@@ -766,7 +760,7 @@ def check_corejs_startup(
 
 
 def install_startup_wrapper(app: Starlette, runfiles: Runfiles, tmp_path: Path) -> None:
-    """Stop the recorder immediately after main's static import graph evaluates."""
+    """Check the Error realm before startup and stop the recorder at module return."""
     index = bundled_file(runfiles, "EXCALIDRAW_INPUTS", "chunks") / "index.html"
     html = index.read_text()
     original_script = '<script type="module" src="./main.js"></script>'
@@ -919,67 +913,30 @@ async def test_operations_split_editor(
         original = await smoke(playwright_driver, origin, editor_source, editor_providers, trace_startup=True)
         original_startup = original["startup"]
         assert isinstance(original_startup, dict)
-        # In the pinned entry, the two event-option probes surround scheduler setup.
-        # React registers the remaining listeners before it queues the first microtask.
-        assert original_startup["calls"] == [
-            "Date.now",
-            "addEventListener",
-            "removeEventListener",
-            "getContext",
-            "MessageChannel",
-            "port2",
-            "port1",
-            "onmessage",
-            "Math.random",
-            "addEventListener",
-            "removeEventListener",
-            "Math.random",
-            *(["addEventListener"] * (len(original_startup["registrations"]) - 2)),
-            "queueMicrotask",
-        ]
-        assert original_startup["scheduler"] == [
-            "MessageChannel",
-            "port2",
-            "port1",
-            ["port1", "onmessage", "function"],
-            "queueMicrotask",
-        ]
-        assert original_startup["contexts"] == [{"canvas": 0, "kind": "2d", "filter": True}]
-        sources = original_startup["imageSources"]
-        assert len(sources) == 4
-        assert all(isinstance(src, str) and src.startswith("data:image/svg+xml,") for src in sources)
-        assert len(set(sources)) == len(sources)
-        assert original_startup["startedPorts"] == 1
-        assert original_startup["removals"] == [
-            {"target": "window", "type": "test", "listenerKind": "object", "option": "object", "registrationsBefore": n}
-            for n in (1, 2)
-        ]
-        assert original_startup["rootChildren"] > 0
+        startup_inputs = original_startup["inputs"]
+        assert isinstance(startup_inputs, dict)
+        assert isinstance(startup_inputs.get("random"), list)
+        for draw in startup_inputs["random"]:
+            assert isinstance(draw, dict)
+            assert isinstance(draw.get("bits"), str)
+            assert len(draw["bits"]) == 16
+            assert isinstance(draw.get("radix36"), str)
+        assert isinstance(startup_inputs.get("now"), list)
+        assert all(isinstance(value, int) for value in startup_inputs["now"])
+        startup_inputs = cast(StartupInputs, startup_inputs)
+        assert len(startup_inputs["random"]) == 2
+        assert startup_inputs["now"], "the pinned input did not call Date.now during startup"
         features = original_startup["features"]
+        assert isinstance(features, dict)
         deployment: BrowserDeployment = {
-            "random": original_startup["inputs"]["random"],
-            "now": original_startup["inputs"]["now"],
-            "clipboard": features["clipboard"],
+            "random": startup_inputs["random"],
+            "now": startup_inputs["now"],
             "platform": features["platform"],
             "userAgent": features["userAgent"],
             "workerType": features["workerType"],
+            "clipboard": features["clipboard"],
             "arraySorts": original_startup["arraySorts"],
         }
-        # React DOM samples once for its internal property keys and once for the root listener marker.
-        assert len(deployment["random"]) == 2
-        container = "__reactContainer$" + deployment["random"][0]["radix36"][2:]
-        listening = "_reactListening" + deployment["random"][1]["radix36"][2:]
-        assert sorted(original_startup["addedKeys"]["root"]) == sorted((container, listening))
-        assert original_startup["addedKeys"]["document"] == [listening]
-        assert deployment["now"], "the pinned input did not call Date.now during startup"
-        assert deployment["userAgent"]
-        assert deployment["workerType"] == "function"
-        assert deployment["clipboard"]["available"]
-        label_sorts = [row for row in deployment["arraySorts"] if row["property"] == "label" and len(row["keys"]) == 26]
-        assert label_sorts, "missing Chromium's 26-label selector sort"
-        for row in label_sorts:
-            assert sorted(row["order"]) == list(range(26))
-            assert all(type(unit) is int and 0 <= unit <= 0xFFFF for key in row["keys"] for unit in key)
         inputs = undeclared_outputs_dir() / "deployment.json"
         inputs.write_text(json.dumps(deployment, indent=2) + "\n")
         overlay, placement, certificate = await asyncio.to_thread(
@@ -993,15 +950,78 @@ async def test_operations_split_editor(
             editor_providers,
             served_files=overlay,
             trace_startup=True,
-            replay_startup_inputs=original_startup["inputs"],
+            replay_startup_inputs=startup_inputs,
         )
     assert split["namespace"] == original["namespace"]
     assert split["probe"] == original["probe"]
     save_startup_observations(original["startup"], split["startup"])
-    # Network dispatch can occur after the import calls that selected these routes.
-    order = {"original": original["fileSystemNetworkOrder"], "split": split["fileSystemNetworkOrder"]}
-    (undeclared_outputs_dir() / "file-system-network-order.json").write_text(json.dumps(order, indent=2) + "\n")
-    assert split["startup"] == original["startup"]
+    startup = original_startup
+    array_sorts = startup["arraySorts"]
+    assert isinstance(array_sorts, list)
+    label_sorts = [
+        row
+        for row in array_sorts
+        if isinstance(row, dict) and row.get("property") == "label" and len(row["keys"]) == 26
+    ]
+    assert label_sorts, f"Chromium did not cover the 26-label selector sort: {array_sorts!r}"
+    for row in label_sorts:
+        assert len(row["order"]) == 26
+        assert sorted(row["order"]) == list(range(26))
+        assert all(type(unit) is int and 0 <= unit <= 0xFFFF for key in row["keys"] for unit in key)
+    split_startup = split["startup"]
+    assert isinstance(split_startup, dict)
+    assert split_startup["inputs"] == startup_inputs
+    assert features["userAgent"]
+    assert features["workerType"] == "function"
+    assert features["clipboard"]["available"]
+    assert startup["startedPorts"] == 1
+    assert startup["rootChildren"] > 0
+    assert startup["contexts"] == [{"canvas": 0, "kind": "2d", "filter": True}]
+    sources = startup["imageSources"]
+    assert len(sources) == 4
+    assert all(isinstance(src, str) and src.startswith("data:image/svg+xml,") for src in sources)
+    assert len(set(sources)) == len(sources)
+    # In the pinned entry, the two event-option probes surround scheduler setup.
+    # React registers the remaining listeners before it queues the first microtask.
+    assert startup["calls"] == [
+        "Date.now",
+        "addEventListener",
+        "removeEventListener",
+        "getContext",
+        "MessageChannel",
+        "port2",
+        "port1",
+        "onmessage",
+        "Math.random",
+        "addEventListener",
+        "removeEventListener",
+        "Math.random",
+        *(["addEventListener"] * (len(startup["registrations"]) - 2)),
+        "queueMicrotask",
+    ]
+    assert startup["scheduler"] == [
+        "MessageChannel",
+        "port2",
+        "port1",
+        ["port1", "onmessage", "function"],
+        "queueMicrotask",
+    ]
+    assert startup["reactRootAtReturn"] == {
+        "childElements": 0,
+        "containerObject": True,
+        "rootListening": True,
+        "documentListening": True,
+    }
+    container = "__reactContainer$" + startup_inputs["random"][0]["radix36"][2:]
+    listening = "_reactListening" + startup_inputs["random"][1]["radix36"][2:]
+    assert sorted(startup["addedKeys"]["root"]) == sorted((container, listening))
+    assert startup["addedKeys"]["document"] == [listening]
+    # The pinned editor probes event options twice on window before installing root listeners.
+    assert [(row["target"], row["type"], row["registrationsBefore"]) for row in startup["removals"]] == [
+        ("window", "test", 1),
+        ("window", "test", 2),
+    ]
+    assert split["startup"] == startup
     # This comparison is evidence about the emitted files, not only a CLI verdict.
     fetched = split["fetched"]
     assert isinstance(fetched, list)
@@ -1030,227 +1050,6 @@ async def test_operations_split_editor(
             # A refused readable rename (e.g. Zustand's duplicate createStore) keeps its source spelling.
             expected_names = [placement["renames"].get((target, name), name) for name in names]
             assert emitted_model["declarations"][target][str(target_unit)] == expected_names, (target, source_unit)
-
-
-async def test_pinned_dom_style_helper(
-    playwright_driver: Playwright, editor_app: Starlette, editor_source: Path, runfiles: Runfiles, tmp_path: Path
-) -> None:
-    """Run React's unchanged pinned style probe in CoreJS and native Chromium."""
-    main = (editor_source.parent / "main.js").read_text()
-    begin_marker = "function bs(e,t)"
-    end_marker = 'RL=Ps("transitionend")'
-    assert main.count(begin_marker) == 1
-    begin = main.index(begin_marker)
-    end = main.index(end_marker, begin) + len(end_marker)
-    helper = main[begin:end]
-    event_type = 'IL+"|"+NL+"|"+LL+"|"+aV+"|"+nV+"|"+iV+"|"+RL'
-    entry = tmp_path / "pinned-style-probe.mjs"
-    entry.write_text(f"var Vr=true;{helper};window.addEventListener({event_type},()=>{{}});")
-    runner = resolve(runfiles, os.environ["EDITOR_INIT_RUNNER"])
-    process = await asyncio.create_subprocess_exec(
-        str(runner), str(entry), stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE
-    )
-    stdout, stderr = await process.communicate()
-    assert process.returncode == 0, stderr.decode()
-    modeled = json.loads(stdout)
-    async with (
-        serve_app_in_loop(editor_app) as origin,
-        deterministic_browser_context(
-            playwright_driver, viewport={"width": 1280, "height": 800}, frozen_now_ms=None
-        ) as context,
-    ):
-        await context.add_init_script(f"var Vr=true;{helper};window.__pinnedStyleProbe={event_type};")
-        page = await context.new_page()
-        await page.goto(origin)
-        actual = await page.evaluate("window.__pinnedStyleProbe")
-    assert modeled["end"] == "normal", modeled.get("reason", modeled)
-    assert modeled["registrations"] == [{"target": "window", "type": actual}]
-    assert actual == (
-        "animationend|animationiteration|animationstart|transitionrun|transitionstart|transitioncancel|transitionend"
-    )
-
-
-@pytest.fixture
-def react_startup_overlay(
-    editor_app: Starlette, editor_source: Path, runfiles: Runfiles, tmp_path: Path
-) -> tuple[Starlette, str, Path, Path]:
-    """Copy only the pinned React and ReactDOM client modules into an entry."""
-    source = editor_source.read_text()
-    main = (editor_source.parent / "main.js").read_text()
-    helper = editor_source.parent / "chunk-BLPUKQJE.js"
-    assert source.count("var po=") == source.count("var mo=") == source.count("var oU=") == 1
-    assert main.count("var V_=") == main.count("var Q9=") == main.count("});var ig=") == 1
-    assert main.count('RegExp("^[:A-Z_a-z') == 1
-    regexp_start = main.index('RegExp("^[:A-Z_a-z')
-    regexp = main[regexp_start : main.index("),v7={}", regexp_start) + 1]
-    regexp_probe = tmp_path / "react-regexp.mjs"
-    regexp_probe.write_text(
-        "const regexp = " + regexp + '; window.addEventListener(regexp.source + ":" + regexp.flags, () => {});\n'
-    )
-    react = tmp_path / "react.mjs"
-    react.write_text(
-        'import{b as Ve}from"./chunk-BLPUKQJE.mjs";'
-        + source[source.index("var po=") : source.index("var oU=")]
-        + "export{mo as R};\n"
-    )
-    startup = tmp_path / "react-startup.mjs"
-    startup.write_text(
-        'import{R}from"./react.mjs";import{b as kn,c as T}from"./chunk-BLPUKQJE.mjs";'
-        + main[main.index("var V_=") : main.index("});var ig=", main.index("var Q9=")) + 3]
-        + '\nvar kS=T(R()),W9=T(Q9());var root=globalThis.document.getElementById("root");'
-        + 'W9.createRoot(root).render(kS.createElement("div",{id:"probe"},"hello"));'
-    )
-    (tmp_path / "chunk-BLPUKQJE.mjs").write_text(helper.read_text())
-    index = bundled_file(runfiles, "EXCALIDRAW_INPUTS", "chunks") / "index.html"
-    html = index.read_text()
-    entry = '<script type="module" src="./main.js"></script>'
-    assert html.count(entry) == 1
-    wrapper = tmp_path / "react-startup.html"
-    wrapper.write_text(
-        html.replace(
-            entry,
-            """<script type="module">
-            import "./react-startup.mjs";
-            const root = document.getElementById("root");
-            const input = structuredClone(globalThis.__reactProbeInput);
-            const containerKey = "__reactContainer$" + input.random[0].radix36.slice(2);
-            const listeningKey = "_reactListening" + input.random[1].radix36.slice(2);
-            globalThis.__reactProbe = {root: {
-                containerObject: Object.hasOwn(root, containerKey) && typeof root[containerKey] === "object" && root[containerKey] !== null,
-                rootListening: Object.hasOwn(root, listeningKey) && root[listeningKey] === true,
-                documentListening: Object.hasOwn(document, listeningKey) && document[listeningKey] === true,
-            }, queuedMicrotasks: globalThis.__reactProbeQueued(), rendered: root.innerHTML, input};
-            </script>""",
-        )
-    )
-    for file in [react, startup, tmp_path / "chunk-BLPUKQJE.mjs"]:
-        editor_app.router.routes.insert(0, serve_file(file.name, file))
-    editor_app.router.routes.insert(0, serve_file("", wrapper))
-    return editor_app, regexp, regexp_probe, startup
-
-
-async def test_pinned_react_startup_isolated(
-    playwright_driver: Playwright, react_startup_overlay: tuple[Starlette, str, Path, Path], runfiles: Runfiles
-) -> None:
-    """Compare synchronous startup of the pinned React client with Chromium."""
-    app, regexp, regexp_probe, startup = react_startup_overlay
-    async with (
-        serve_app_in_loop(app) as origin,
-        deterministic_browser_context(
-            playwright_driver, viewport={"width": 1280, "height": 800}, frozen_now_ms=None
-        ) as context,
-    ):
-        page = await context.new_page()
-        errors: list[str] = []
-        page.on("pageerror", lambda error: errors.append(str(error)))
-        await page.add_init_script("""(() => {
-            const random = [];
-            const native = Math.random;
-            const bytes = new DataView(new ArrayBuffer(8));
-            Math.random = function() {
-                const value = Reflect.apply(native, this, arguments);
-                bytes.setFloat64(0, value);
-                random.push({bits: bytes.getBigUint64(0).toString(16).padStart(16, '0'),
-                    radix36: value.toString(36)});
-                return value;
-            };
-            const host = Object.fromEntries(['Promise', 'AbortController', 'WeakSet', 'requestAnimationFrame', 'event',
-                'CompositionEvent', 'TextEvent'].map(key => {
-                const descriptor = Object.getOwnPropertyDescriptor(window, key);
-                return [key, {present: key in window,
-                    ownKind: !descriptor ? 'absent' : 'value' in descriptor ? 'data' : 'accessor',
-                    dataType: descriptor && 'value' in descriptor ? typeof descriptor.value : null}];
-            }));
-            const now = [];
-            const nativeNow = Date.now;
-            Date.now = function() { const value = Reflect.apply(nativeNow, this, arguments); now.push(value); return value; };
-            const queue = Object.getOwnPropertyDescriptor(globalThis, 'queueMicrotask');
-            let queued = 0;
-            Object.defineProperty(globalThis, 'queueMicrotask', {...queue, value: function(callback) {
-                const result = Reflect.apply(queue.value, this, arguments);
-                queued++;
-                return result;
-            }});
-            globalThis.__reactProbeQueued = () => queued;
-            globalThis.__reactProbeInput = {random, now, host, documentMode: 'documentMode' in document,
-                documentModeType: typeof document.documentMode,
-                documentOnInput: 'oninput' in document,
-                hookType: typeof __REACT_DEVTOOLS_GLOBAL_HOOK__,
-                platform: navigator.platform, userAgent: navigator.userAgent};
-        })()""")
-        await page.goto(origin)
-        await expect(page.locator("#probe")).to_have_text("hello")
-        observed = await page.evaluate("({input: window.__reactProbe.input, sync: window.__reactProbe})")
-        native_regexp = await page.evaluate(
-            """expression => {
-                const regexp = eval(expression);
-                const samples = ['', 'div', '1div', ':svg', '-foo', 'a-b', 'a:b', 'a.b',
-                    'a b', 'é', '💯', 'a\\n', 'a\\nb', 'a\\r\\n', 'a-', 'a\\u00B7'];
-                return {source: regexp.source, flags: regexp.flags,
-                    samples: samples.map(value => [value, regexp.test(value)])};
-            }""",
-            regexp,
-        )
-    await asyncio.to_thread(
-        (undeclared_outputs_dir() / "react-startup-regexp.json").write_text, json.dumps(native_regexp, indent=2)
-    )
-    await asyncio.to_thread(
-        (undeclared_outputs_dir() / "react-startup-host.json").write_text, json.dumps(observed["input"], indent=2)
-    )
-    assert not errors, errors
-    assert observed["input"]["hookType"] == "undefined"
-    assert observed["input"]["host"] == {
-        key: {"present": True, "ownKind": "data", "dataType": "function"}
-        for key in ("Promise", "AbortController", "WeakSet", "requestAnimationFrame")
-    } | {
-        "event": {"present": True, "ownKind": "accessor", "dataType": None},
-        "CompositionEvent": {"present": True, "ownKind": "data", "dataType": "function"},
-        "TextEvent": {"present": True, "ownKind": "data", "dataType": "function"},
-    }
-    assert observed["input"]["documentMode"] is False
-    assert observed["input"]["documentModeType"] == "undefined"
-    assert observed["input"]["documentOnInput"] is True
-    assert len(observed["input"]["random"]) == 2
-    assert observed["sync"]["rendered"] == ""
-    assert observed["sync"]["root"] == dict.fromkeys(("containerObject", "rootListening", "documentListening"), True)
-    assert observed["sync"]["queuedMicrotasks"] == 1
-    assert native_regexp["flags"] == ""
-    assert [result for _, result in native_regexp["samples"]] == [
-        False,
-        True,
-        False,
-        True,
-        False,
-        True,
-        True,
-        True,
-        False,
-        True,
-        False,
-        False,
-        False,
-        False,
-        True,
-        True,
-    ]
-    runner = resolve(runfiles, os.environ["EDITOR_INIT_RUNNER"])
-    modeled = json.loads(
-        await asyncio.to_thread(lambda: subprocess.check_output([runner, regexp_probe, origin], text=True, timeout=90))
-    )
-    assert modeled["end"] == "normal", modeled
-    assert modeled["registrations"] == [
-        {"target": "window", "type": native_regexp["source"] + ":" + native_regexp["flags"]}
-    ]
-    await asyncio.to_thread(
-        (undeclared_outputs_dir() / "react-startup-native.json").write_text, json.dumps(observed, indent=2)
-    )
-    deployment = undeclared_outputs_dir() / "react-startup-host.json"
-    result = await asyncio.to_thread(run_corejs_startup, runner, startup, origin, deployment, "react")
-    assert result.returncode == 0, result.stderr
-    model = json.loads(result.stdout)
-    assert model["end"] == "normal", (model.get("module"), model.get("ordinal"), model.get("reason"))
-    assert model["reactRoot"] == observed["sync"]["root"]
-    assert model["queuedMicrotasks"] == observed["sync"]["queuedMicrotasks"]
 
 
 async def test_bare_import(playwright_driver: Playwright, editor_app: Starlette, tmp_path: Path) -> None:

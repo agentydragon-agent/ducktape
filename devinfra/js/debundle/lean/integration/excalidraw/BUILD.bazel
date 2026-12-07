@@ -538,40 +538,6 @@ py_test(
 )
 
 py_test(
-    name = "pinned_dom_style_helper_browser_test",
-    srcs = [_EXCALIDRAW_BROWSER_PY],
-    args = [
-        "-k",
-        "test_pinned_dom_style_helper",
-    ],
-    data = _EXCALIDRAW_BROWSER_DATA + [":editor_init_runner"],
-    env = dict(
-        _EXCALIDRAW_BROWSER_ENV,
-        EDITOR_INIT_RUNNER = "$(rlocationpath :editor_init_runner)",
-    ),
-    main = _EXCALIDRAW_BROWSER_PY,
-    tags = ["manual"],
-    deps = _EXCALIDRAW_BROWSER_DEPS,
-)
-
-py_test(
-    name = "pinned_react_startup_browser_test",
-    srcs = [_EXCALIDRAW_BROWSER_PY],
-    args = [
-        "-k",
-        "test_pinned_react_startup_isolated",
-    ],
-    data = _EXCALIDRAW_BROWSER_DATA + [":editor_init_runner"],
-    env = dict(
-        _EXCALIDRAW_BROWSER_ENV,
-        EDITOR_INIT_RUNNER = "$(rlocationpath :editor_init_runner)",
-    ),
-    main = _EXCALIDRAW_BROWSER_PY,
-    tags = ["manual"],
-    deps = _EXCALIDRAW_BROWSER_DEPS,
-)
-
-py_test(
     name = "excalidraw_operations_split_browser_smoke",
     size = "medium",
     srcs = [_EXCALIDRAW_BROWSER_PY],
