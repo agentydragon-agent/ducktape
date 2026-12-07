@@ -14,7 +14,7 @@
   {
     "chunk": "main",
     "owner": "packages/excalidraw/hooks/uselibraryitemsvg",
-    "units": [1066]
+    "units": [1066, 1067]
   },
   {
     "chunk": "main",
@@ -24,7 +24,7 @@
   {
     "chunk": "main",
     "owner": "packages/excalidraw/components/librarymenu",
-    "units": [1147]
+    "units": [1145, 1147]
   },
   {
     "chunk": "main",
@@ -104,7 +104,7 @@
   {
     "chunk": "main",
     "owner": "packages/excalidraw/scene/scrollbars",
-    "units": [1242, 1243, 1244, 1246]
+    "units": [1242, 1243, 1244, 1245, 1246]
   },
   {
     "chunk": "main",
@@ -185,7 +185,7 @@
   {
     "chunk": "main",
     "owner": "packages/excalidraw/i18n",
-    "units": [818, 819, 821, 827]
+    "units": [818, 819, 820, 821, 822, 823, 824, 825, 826, 827, 828, 829, 830]
   },
   {
     "chunk": "editor",
@@ -447,12 +447,12 @@
   {
     "chunk": "main",
     "owner": "packages/excalidraw/components/searchmenu",
-    "units": [1333, 1337, 1339, 1340, 1341, 1342]
+    "units": [1333, 1335, 1336, 1337, 1339, 1340, 1341, 1342]
   },
   {
     "chunk": "main",
     "owner": "packages/excalidraw/components/actions",
-    "units": [1169, 1170]
+    "units": [1169, 1170, 1174, 1176]
   },
   {
     "chunk": "main",
@@ -462,7 +462,7 @@
   {
     "chunk": "main",
     "owner": "packages/excalidraw/components/helpdialog",
-    "units": [1256, 1257]
+    "units": [1253, 1254, 1255, 1256, 1257, 1258, 1259]
   },
   {
     "chunk": "editor",
@@ -654,7 +654,7 @@
   {
     "chunk": "main",
     "owner": "packages/excalidraw/components/colorpicker/colorpicker",
-    "units": [899]
+    "units": [899, 902]
   },
   {
     "chunk": "main",
@@ -664,7 +664,7 @@
   {
     "chunk": "main",
     "owner": "packages/excalidraw/components/commandpalette/commandpalette",
-    "units": [1186, 1187, 1189]
+    "units": [1186, 1187, 1188, 1189]
   },
   {
     "chunk": "main",
@@ -684,7 +684,7 @@
   {
     "chunk": "main",
     "owner": "packages/excalidraw/components/laserpointerbutton",
-    "units": [1349]
+    "units": [1349, 1350]
   },
   {
     "chunk": "main",
@@ -699,12 +699,12 @@
   {
     "chunk": "main",
     "owner": "packages/excalidraw/components/magicbutton",
-    "units": [1513]
+    "units": [1513, 1514]
   },
   {
     "chunk": "main",
     "owner": "packages/excalidraw/components/penmodebutton",
-    "units": [1247]
+    "units": [1247, 1248]
   },
   {
     "chunk": "main",
@@ -759,7 +759,7 @@
   {
     "chunk": "main",
     "owner": "packages/excalidraw/components/stats/index",
-    "units": [1433]
+    "units": [1433, 1435, 1437]
   },
   {
     "chunk": "main",
@@ -779,17 +779,17 @@
   {
     "chunk": "main",
     "owner": "packages/excalidraw/components/tooltip",
-    "units": [958, 959, 960]
+    "units": [958, 959, 960, 961]
   },
   {
     "chunk": "main",
     "owner": "packages/excalidraw/components/trans",
-    "units": [1087, 1088, 1089, 1090]
+    "units": [1087, 1088, 1089, 1090, 1091, 1092, 1093]
   },
   {
     "chunk": "main",
     "owner": "packages/excalidraw/components/userlist",
-    "units": [1261, 1262, 1265]
+    "units": [1261, 1262, 1263, 1264, 1265]
   },
   {
     "chunk": "main",
@@ -819,7 +819,7 @@
   {
     "chunk": "main",
     "owner": "packages/excalidraw/data/index",
-    "units": [980]
+    "units": [980, 981]
   },
   {
     "chunk": "main",
@@ -839,7 +839,7 @@
   {
     "chunk": "main",
     "owner": "packages/excalidraw/hooks/usecopiedindicator",
-    "units": [1215]
+    "units": [1215, 1216]
   },
   {
     "chunk": "main",
@@ -1005,7 +1005,7 @@
   {
     "chunk": "main",
     "owner": "vendor/use_callback_ref/dist/es2015/usemergeref",
-    "units": [371]
+    "units": [369, 370, 371, 372]
   },
   {
     "chunk": "main",
@@ -1015,7 +1015,7 @@
   {
     "chunk": "main",
     "owner": "vendor/react_remove_scroll/dist/es2015/ui",
-    "units": [381]
+    "units": [381, 382, 383, 384]
   },
   {
     "chunk": "main",
@@ -1035,7 +1035,7 @@
   {
     "chunk": "main",
     "owner": "vendor/react_remove_scroll_bar/dist/es2015/component",
-    "units": [401, 402, 403]
+    "units": [400, 401, 402, 403, 404, 405]
   },
   {
     "chunk": "main",
@@ -1045,12 +1045,12 @@
   {
     "chunk": "main",
     "owner": "vendor/react_remove_scroll/dist/es2015/sideeffect",
-    "units": [421, 422, 423, 424, 425, 429]
+    "units": [421, 422, 423, 424, 425, 426, 427, 428, 429]
   },
   {
     "chunk": "main",
     "owner": "vendor/zustand/esm/index",
-    "units": [579]
+    "units": [574, 575, 576, 577, 578, 579, 580, 581, 582]
   },
   {
     "chunk": "main",
@@ -1105,22 +1105,25 @@
   {
     "chunk": "main",
     "owner": "vendor/radix_ui/react_arrow/v1_1_2/src/arrow",
-    "units": [301]
+    "units": [299, 300, 301, 302, 303, 304]
   },
   {
     "chunk": "main",
     "owner": "vendor/radix_ui/react_popper/v1_2_2/src/popper",
-    "units": [308, 313, 316, 320, 321, 324, 326]
+    "units": [
+      307, 308, 309, 310, 311, 312, 313, 314, 315, 316, 317, 318, 319, 320, 321, 322, 323, 324, 325, 326, 327, 328, 329,
+      330
+    ]
   },
   {
     "chunk": "main",
     "owner": "vendor/radix_ui/react_portal/v1_1_4/src/portal",
-    "units": [334]
+    "units": [331, 332, 333, 334, 335, 336]
   },
   {
     "chunk": "main",
     "owner": "vendor/radix_ui/react_presence/v1_1_2/src/presence",
-    "units": [343, 344]
+    "units": [337, 338, 339, 340, 341, 342, 343, 344]
   },
   {
     "chunk": "main",
@@ -1135,12 +1138,12 @@
   {
     "chunk": "main",
     "owner": "vendor/radix_ui/react_compose_refs/v1_0_0/src/composerefs",
-    "units": [643, 644]
+    "units": [643, 644, 645]
   },
   {
     "chunk": "main",
     "owner": "vendor/radix_ui/react_slot/v1_0_1/src/slot",
-    "units": [653]
+    "units": [647, 648, 649, 650, 651, 652, 653]
   },
   {
     "chunk": "main",
@@ -1150,17 +1153,17 @@
   {
     "chunk": "main",
     "owner": "vendor/radix_ui/react_roving_focus/v1_0_2/src/rovingfocusgroup",
-    "units": [673, 674, 675, 681, 684, 686, 687]
+    "units": [673, 674, 675, 676, 677, 678, 679, 680, 681, 682, 683, 684, 685, 686, 687, 688, 689]
   },
   {
     "chunk": "main",
     "owner": "vendor/radix_ui/react_presence/v1_0_0/src/presence",
-    "units": [696]
+    "units": [693, 694, 695, 696]
   },
   {
     "chunk": "main",
     "owner": "vendor/radix_ui/react_tabs/v1_0_2/src/tabs",
-    "units": [697, 702, 704, 706, 708, 709]
+    "units": [697, 698, 699, 700, 701, 702, 703, 704, 705, 706, 707, 708, 709, 710, 711, 712, 713]
   },
   {
     "chunk": "main",
@@ -1455,7 +1458,7 @@
   {
     "chunk": "main",
     "owner": "vendor/_excalidraw/laser_pointer/dist/src/index",
-    "units": [782, 783]
+    "units": [782, 783, 784, 799]
   },
   {
     "chunk": "main",
@@ -1504,5 +1507,452 @@
     "chunk": "main",
     "owner": "vendor/radix_ui/react_popper/v1_2_2/src/initialization",
     "units": [174]
+  },
+  {
+    "chunk": "main",
+    "owner": "vendor/_radix_ui/react_use_controllable_state/src/usecontrollablestate",
+    "units": [345, 346, 347]
+  },
+  {
+    "chunk": "main",
+    "owner": "vendor/_radix_ui/react_use_size/src/usesize",
+    "units": [305, 306]
+  },
+  {
+    "chunk": "main",
+    "owner": "vendor/react_remove_scroll/dist/es2015/combination/imports",
+    "units": [360]
+  },
+  {
+    "chunk": "main",
+    "owner": "vendor/react_remove_scroll/dist/es2015/ui/imports",
+    "units": [361]
+  },
+  {
+    "chunk": "main",
+    "owner": "vendor/use_callback_ref/dist/es2015/useref",
+    "units": [367, 368]
+  },
+  {
+    "chunk": "main",
+    "owner": "vendor/use_sidecar/dist/es2015/exports",
+    "units": [376, 377, 378, 379]
+  },
+  {
+    "chunk": "main",
+    "owner": "vendor/react_remove_scroll/dist/es2015/medium",
+    "units": [380]
+  },
+  {
+    "chunk": "main",
+    "owner": "vendor/react_remove_scroll/dist/es2015/sideeffect/imports",
+    "units": [385]
+  },
+  {
+    "chunk": "main",
+    "owner": "vendor/react_remove_scroll_bar/dist/es2015/component/imports",
+    "units": [386]
+  },
+  {
+    "chunk": "main",
+    "owner": "vendor/react_style_singleton/dist/es2015/hook/imports",
+    "units": [387]
+  },
+  {
+    "chunk": "main",
+    "owner": "vendor/react_style_singleton/dist/es2015/hook",
+    "units": [394]
+  },
+  {
+    "chunk": "main",
+    "owner": "vendor/react_style_singleton/dist/es2015/component",
+    "units": [395]
+  },
+  {
+    "chunk": "main",
+    "owner": "vendor/react_remove_scroll/dist/es2015/aggresivecapture",
+    "units": [406, 407, 408, 409]
+  },
+  {
+    "chunk": "main",
+    "owner": "vendor/react_remove_scroll/dist/es2015/sidecar",
+    "units": [430]
+  },
+  {
+    "chunk": "main",
+    "owner": "vendor/react_remove_scroll/dist/es2015/combination",
+    "units": [431, 432, 433]
+  },
+  {
+    "chunk": "main",
+    "owner": "vendor/radix_ui/react_popover/v1_1_6/src/popover/runtime",
+    "units": [
+      434, 436, 437, 438, 439, 440, 442, 443, 445, 446, 448, 449, 450, 452, 453, 454, 455, 456, 458, 459, 461, 462, 464,
+      465, 466, 467, 468
+    ]
+  },
+  {
+    "chunk": "main",
+    "owner": "generated/interop/editor_controls",
+    "units": [
+      469, 470, 471, 472, 473, 474, 475, 476, 477, 478, 479, 480, 481, 482, 483, 484, 485, 486, 487, 488, 489, 490, 491,
+      492, 493, 494, 495, 496, 497, 498, 499, 500, 501, 502, 503, 504, 505, 506, 507, 508, 509, 510, 511, 512, 513, 514,
+      515, 516, 517, 518, 519, 520, 521, 522, 523, 524, 525, 526, 527, 528, 529, 530, 531, 532, 533, 534, 535, 536, 537,
+      538, 539, 540, 541, 542, 543, 544, 545, 546, 547, 548, 549, 550, 551, 552, 553, 554, 555, 556, 557, 558, 559, 560,
+      561, 562, 563, 564, 565, 566, 567, 568, 569, 570, 571
+    ]
+  },
+  {
+    "chunk": "main",
+    "owner": "vendor/tunnel_rat/dist/index",
+    "units": [583, 584, 585, 586]
+  },
+  {
+    "chunk": "main",
+    "owner": "generated/interop/editor_panels",
+    "units": [
+      587, 588, 589, 590, 591, 592, 593, 594, 595, 596, 597, 598, 599, 600, 601, 602, 603, 604, 605, 606, 607, 608, 609,
+      610, 611, 612, 613, 614, 615, 616, 617, 618, 619, 620, 621, 622, 623, 624, 625, 626, 627, 628, 629, 630, 631, 632,
+      633
+    ]
+  },
+  {
+    "chunk": "main",
+    "owner": "generated/interop/radix_tabs",
+    "units": [635, 637, 640, 641, 642, 646]
+  },
+  {
+    "chunk": "main",
+    "owner": "vendor/radix_ui/react_context/v1_0_0/src/createcontext",
+    "units": [638, 639]
+  },
+  {
+    "chunk": "main",
+    "owner": "vendor/radix_ui/react_collection/v1_0_1/src/collection",
+    "units": [654]
+  },
+  {
+    "chunk": "main",
+    "owner": "vendor/radix_ui/primitive_runtime",
+    "units": [655, 656, 657, 658, 659, 660, 661, 662, 664, 665, 667, 670]
+  },
+  {
+    "chunk": "main",
+    "owner": "vendor/radix_ui/react_use_callback_ref/v1_0_0/src/usecallbackref",
+    "units": [666]
+  },
+  {
+    "chunk": "main",
+    "owner": "vendor/radix_ui/react_use_controllable_state/v1_0_0/src/usecontrollablestate",
+    "units": [668, 669]
+  },
+  {
+    "chunk": "main",
+    "owner": "vendor/radix_ui/react_direction/v1_0_0/src/direction",
+    "units": [671, 672]
+  },
+  {
+    "chunk": "main",
+    "owner": "vendor/radix_ui/react_presence/v1_0_0/src/runtime",
+    "units": [690, 691]
+  },
+  {
+    "chunk": "main",
+    "owner": "vendor/radix_ui/react_presence/v1_0_0/src/usestatemachine",
+    "units": [692]
+  },
+  {
+    "chunk": "main",
+    "owner": "generated/interop/sidebar_and_canvas",
+    "units": [
+      714, 715, 716, 717, 718, 719, 720, 721, 722, 723, 724, 725, 726, 727, 728, 729, 730, 731, 732, 733, 734, 735, 736,
+      737, 738, 739, 740, 741, 742, 743, 744, 745, 746, 747, 748, 749, 750, 751, 752, 753, 754, 755, 756, 757, 758, 759,
+      760, 761, 762, 763, 764, 765, 766, 767, 768, 769, 770, 771, 772, 773, 774, 775, 776, 777, 778, 779, 780, 781
+    ]
+  },
+  {
+    "chunk": "main",
+    "owner": "generated/interop/interactive_canvas",
+    "units": [800, 801, 802, 803, 804, 805, 806, 807, 808, 809, 810, 811, 812]
+  },
+  {
+    "chunk": "main",
+    "owner": "packages/excalidraw/editor-jotai",
+    "units": [813, 814, 815, 816]
+  },
+  {
+    "chunk": "main",
+    "owner": "generated/locales/loader",
+    "units": [817]
+  },
+  {
+    "chunk": "main",
+    "owner": "packages/excalidraw/components/loadingmessage",
+    "units": [833]
+  },
+  {
+    "chunk": "main",
+    "owner": "packages/excalidraw/components/initializeapp/bootstrap",
+    "units": [834]
+  },
+  {
+    "chunk": "main",
+    "owner": "packages/excalidraw/components/dropdownmenu/dropdownmenugroup",
+    "units": [912, 913]
+  },
+  {
+    "chunk": "main",
+    "owner": "packages/excalidraw/data/resave",
+    "units": [982]
+  },
+  {
+    "chunk": "main",
+    "owner": "packages/excalidraw/hooks/usecallbackrefstate",
+    "units": [1063]
+  },
+  {
+    "chunk": "main",
+    "owner": "packages/excalidraw/components/librarymenubrowsebutton",
+    "units": [1084, 1085]
+  },
+  {
+    "chunk": "main",
+    "owner": "packages/excalidraw/components/librarymenucontrolbuttons",
+    "units": [1086]
+  },
+  {
+    "chunk": "main",
+    "owner": "packages/excalidraw/components/dialogactionbutton",
+    "units": [1094, 1095]
+  },
+  {
+    "chunk": "main",
+    "owner": "packages/excalidraw/components/libraryunit",
+    "units": [1134]
+  },
+  {
+    "chunk": "main",
+    "owner": "packages/excalidraw/components/librarymenusection",
+    "units": [1137]
+  },
+  {
+    "chunk": "main",
+    "owner": "packages/excalidraw/components/button",
+    "units": [1152]
+  },
+  {
+    "chunk": "main",
+    "owner": "packages/excalidraw/components/popover",
+    "units": [1208]
+  },
+  {
+    "chunk": "main",
+    "owner": "packages/excalidraw/components/radiogroup",
+    "units": [1212]
+  },
+  {
+    "chunk": "main",
+    "owner": "packages/excalidraw/components/switch",
+    "units": [1213]
+  },
+  {
+    "chunk": "main",
+    "owner": "packages/excalidraw/components/hintviewer",
+    "units": [1236, 1237]
+  },
+  {
+    "chunk": "main",
+    "owner": "packages/excalidraw/components/pastechartdialog",
+    "units": [1251]
+  },
+  {
+    "chunk": "main",
+    "owner": "packages/excalidraw/components/card",
+    "units": [1267]
+  },
+  {
+    "chunk": "main",
+    "owner": "packages/excalidraw/components/helpbutton",
+    "units": [1270]
+  },
+  {
+    "chunk": "main",
+    "owner": "packages/excalidraw/components/sidebar/sidebartabtriggers",
+    "units": [1279]
+  },
+  {
+    "chunk": "main",
+    "owner": "packages/excalidraw/components/sidebar/sidebartabtrigger",
+    "units": [1281]
+  },
+  {
+    "chunk": "main",
+    "owner": "packages/excalidraw/components/sidebar/sidebartab",
+    "units": [1285]
+  },
+  {
+    "chunk": "main",
+    "owner": "packages/excalidraw/components/ttddialog/ttddialogpanels",
+    "units": [1355]
+  },
+  {
+    "chunk": "main",
+    "owner": "packages/excalidraw/components/ttddialog/ttddialogpanel",
+    "units": [1356]
+  },
+  {
+    "chunk": "main",
+    "owner": "packages/excalidraw/components/ttddialog/ttddialoginput",
+    "units": [1357]
+  },
+  {
+    "chunk": "main",
+    "owner": "packages/excalidraw/components/ttddialog/ttddialogoutput",
+    "units": [1358, 1359]
+  },
+  {
+    "chunk": "main",
+    "owner": "packages/excalidraw/components/ttddialog/ttddialogsubmitshortcut",
+    "units": [1360]
+  },
+  {
+    "chunk": "main",
+    "owner": "packages/excalidraw/components/ttddialog/ttddialogtabtriggers",
+    "units": [1368]
+  },
+  {
+    "chunk": "main",
+    "owner": "packages/excalidraw/components/ttddialog/ttddialogtabtrigger",
+    "units": [1370]
+  },
+  {
+    "chunk": "main",
+    "owner": "packages/excalidraw/components/ttddialog/ttddialogtab",
+    "units": [1372]
+  },
+  {
+    "chunk": "main",
+    "owner": "packages/excalidraw/components/svglayer",
+    "units": [1509]
+  },
+  {
+    "chunk": "main",
+    "owner": "packages/excalidraw/animated-trail",
+    "units": [1518]
+  },
+  {
+    "chunk": "main",
+    "owner": "packages/excalidraw/laser-trails",
+    "units": [1519]
+  },
+  {
+    "chunk": "main",
+    "owner": "packages/excalidraw/hooks/useoutsideclick",
+    "units": [892]
+  },
+  {
+    "chunk": "main",
+    "owner": "packages/excalidraw/hooks/usestable",
+    "units": [893]
+  },
+  {
+    "chunk": "main",
+    "owner": "packages/excalidraw/components/inlineicon",
+    "units": [904]
+  },
+  {
+    "chunk": "main",
+    "owner": "packages/excalidraw/components/stats/collapsible",
+    "units": [905, 906]
+  },
+  {
+    "chunk": "main",
+    "owner": "packages/excalidraw/components/scrollablelist",
+    "units": [911]
+  },
+  {
+    "chunk": "main",
+    "owner": "packages/excalidraw/components/checkboxitem",
+    "units": [983]
+  },
+  {
+    "chunk": "main",
+    "owner": "packages/excalidraw/components/avatar",
+    "units": [1007]
+  },
+  {
+    "chunk": "main",
+    "owner": "packages/excalidraw/components/dropdownmenu/dropdownmenuseparator",
+    "units": [1107, 1108]
+  },
+  {
+    "chunk": "main",
+    "owner": "packages/excalidraw/components/dropdownmenu/dropdownmenuitemcustom",
+    "units": [1116, 1117]
+  },
+  {
+    "chunk": "main",
+    "owner": "packages/excalidraw/components/dropdownmenu/dropdownmenuutils",
+    "units": [1118, 1119]
+  },
+  {
+    "chunk": "main",
+    "owner": "packages/excalidraw/components/dropdownmenu/dropdownmenu",
+    "units": [1120]
+  },
+  {
+    "chunk": "main",
+    "owner": "packages/excalidraw/hooks/usetransition",
+    "units": [1135]
+  },
+  {
+    "chunk": "main",
+    "owner": "packages/excalidraw/hooks/usestablecallback",
+    "units": [1177]
+  },
+  {
+    "chunk": "main",
+    "owner": "packages/excalidraw/hooks/useemitter",
+    "units": [1199]
+  },
+  {
+    "chunk": "main",
+    "owner": "packages/excalidraw/components/imageexportdialog",
+    "units": [1218]
+  },
+  {
+    "chunk": "main",
+    "owner": "packages/excalidraw/components/fixedsidecontainer",
+    "units": [1222]
+  },
+  {
+    "chunk": "main",
+    "owner": "packages/excalidraw/components/bravemeasuretexterror",
+    "units": [1459, 1460]
+  },
+  {
+    "chunk": "main",
+    "owner": "packages/excalidraw/reactutils",
+    "units": [1467, 1468]
+  },
+  {
+    "chunk": "main",
+    "owner": "packages/excalidraw/components/followmode/followmode",
+    "units": [1515, 1516]
+  },
+  {
+    "chunk": "main",
+    "owner": "packages/excalidraw/components/excalidrawlogo",
+    "units": [1574, 1575, 1576]
+  },
+  {
+    "chunk": "main",
+    "owner": "packages/excalidraw/components/propertycontrols",
+    "units": [934, 937]
+  },
+  {
+    "chunk": "main",
+    "owner": "packages/excalidraw/actions/arrowheadoptions",
+    "units": [954]
   }
 ]
