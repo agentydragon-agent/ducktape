@@ -1084,7 +1084,7 @@ def checkLinkedSchedules (promises : List HostPromise) {source candidate : Progr
               | _ => false) do
           throw why
         let project (units : List LinkedUnit) (keepOriginal : Std.HashSet Nat) :=
-          PrefixProjection.prepareExact recordPivots before.ready units (arraySpread := arraySpread)
+          PrefixProjection.preparePromisedExact promises recordPivots before.ready units
             (keepOriginal := keepOriginal)
         let sourceProjection := project sourceUnits {}
         let candidateProjection := project candidateUnits {}
@@ -1097,8 +1097,8 @@ def checkLinkedSchedules (promises : List HostPromise) {source candidate : Progr
         pure
             ⟨count, stops,
               PLift.up (by
-                have joined := (Agrees.of_runs fun w _ display n => left w display n).trans
-                  (middle.trans (Agrees.of_runs fun w _ display n => (right w display n).symm))
+                have joined := (Agrees.of_runs fun w hw display n => left w hw display n).trans
+                  (middle.trans (Agrees.of_runs fun w hw display n => (right w hw display n).symm))
                 rwa [Bool.and_true, Bool.true_and] at joined)⟩
   have equivalent : NormalEquivalent (HostPromise.Worlds promises) source candidate :=
     normalEquivalent_of_bounded fun w hw display n final => by
