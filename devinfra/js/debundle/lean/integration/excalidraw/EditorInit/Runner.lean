@@ -1,9 +1,9 @@
 import EditorInit.Certificate
 import EditorInit.Page
-import EditorInit.Trace
 import EsmSplit.CoreJS.MessageChannels
 import EsmSplit.CoreJS.Run
 import Operations.Discover
+import Operations.GraphTrace
 import Operations.Main
 import Operations.Reference
 
@@ -31,40 +31,38 @@ private def traceGraph (origin : String) (deployment : Deployment) (state : Grap
   let original ← IO.ofExcept state.originalLink
   let link := original.link.forWorld world []
   let units := unitsOf link.linked
-  let location := fun (unit : LinkedUnit) => do
-    let some (part, ordinal) := state.parts.toList.findSome? (fun p =>
-      ((GraphUnitId.ofNat unit.id).localOrdinal p.base p.file.nodes.size).map fun ordinal => (p, ordinal))
-      | throw (IO.userError s!"no source for scheduled unit {unit.id}")
-    let some node := part.file.nodes[ordinal.toNat]? | throw (IO.userError "invalid source ordinal")
-    return (part.file.name, ordinal.toNat, Lower.topDefs node.item)
-  let (count, s, ending) ← match traced : traceUnits referenceFuel 0 units link.ready with
-    | .normal count s =>
+  let traced := traceUnits referenceFuel 0 units link.ready
+  let report ← IO.ofExcept (state.reportTrace units traced)
+  let (s, ending) ← match trace : traceUnits referenceFuel 0 units link.ready with
+    | .normal _ s =>
       if s.world.state.nowConsumed != deployment.now.size then
-        pure (count, s, [("end", Json.str "unknown"), ("reason", Json.str "unused Date.now deployment inputs")])
+        pure (s, [("end", Json.str "unknown"), ("reason", Json.str "unused Date.now deployment inputs")])
       else if s.world.state.arraySortsConsumed != deployment.arraySorts.size then
-        pure (count, s, [("end", Json.str "unknown"), ("reason", Json.str "unused Array.sort deployment inputs")])
+        pure (s, [("end", Json.str "unknown"), ("reason", Json.str "unused Array.sort deployment inputs")])
       else if s.world.state.randomConsumed == deployment.random.size then
         let evidence := certificate.toList.map fun checked =>
-          normalEvidence (certified_normal_of_trace checked.holds checked.admitted link traced)
-        pure (count, s, ("end", Json.str "normal") :: evidence)
+          normalEvidence (certified_normal_of_trace checked.holds checked.admitted link trace)
+        pure (s, ("end", Json.str "normal") :: evidence)
       else
-        pure (count, s, [("end", Json.str "unknown"), ("reason", Json.str "unused Math.random deployment inputs")])
-    | .stopped count s unit stop => do
-      let (name, ordinal, _) ← location unit
+        pure (s, [("end", Json.str "unknown"), ("reason", Json.str "unused Math.random deployment inputs")])
+    | .stopped _ s _ stop => do
       let fields := match stop with
         | .unknown reason => [("end", Json.str "unknown"), ("reason", Json.str reason)]
         | .threw v => [("end", Json.str "throw"), ("reason", Json.str (showVal v))]
         | .fuel => [("end", Json.str "fuel")]
         | .violated promise => [("end", Json.str "violated"), ("promise", Json.str promise)]
-      pure (count, s, fields ++ [("module", Json.str name), ("ordinal", Lean.toJson ordinal)])
+      let some failed := report.failed | throw (IO.userError "trace omitted its failing source unit")
+      pure (s, fields ++ [("module", Json.str failed.module),
+        ("ordinal", Lean.toJson failed.ordinal.toNat)])
   let mut evaluated : Std.TreeMap String (Array Nat) := {}
   let mut declarations : Std.TreeMap String (List (String × Json)) := {}
-  for unit in units.take count do
-    let (name, ordinal, defs) ← location unit
-    unless defs.isEmpty do
-      declarations := declarations.insert name ((toString ordinal, Lean.toJson defs) :: declarations.getD name [])
-    evaluated := evaluated.insert name ((evaluated.getD name #[]).push ordinal)
-  return Json.mkObj (ending ++ [("units", Lean.toJson count), ("output", Lean.toJson s.out),
+  for unit in report.completed do
+    let ordinal := unit.ordinal.toNat
+    unless unit.declarations.isEmpty do
+      declarations := declarations.insert unit.module
+        ((toString ordinal, Lean.toJson unit.declarations) :: declarations.getD unit.module [])
+    evaluated := evaluated.insert unit.module ((evaluated.getD unit.module #[]).push ordinal)
+  return Json.mkObj (ending ++ [("units", Lean.toJson report.count), ("output", Lean.toJson s.out),
     ("reactRoot", Json.mkObj [
       ("containerObject", Lean.toJson (s.world.state.reactRoot.rootContainer.any fun (_, callable) => !callable)),
       ("rootListening", Lean.toJson (s.world.state.reactRoot.rootListening == some (.bool true))),
