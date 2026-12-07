@@ -191,6 +191,22 @@ js_test(
     env = {"ARRAY_INCLUDES_TEST": "$(rootpath :array_includes_test_runner)"},
 )
 
+test_runner(
+    name = "array_push_test_runner",
+    src = "ArrayPushTest.lean",
+    deps = [
+        "//devinfra/js/debundle/lean:corejs_array_push",
+        "//devinfra/js/debundle/lean:corejs_eval",
+    ],
+)
+
+js_test(
+    name = "array_push_differential_test",
+    data = [":array_push_test_runner"],
+    entry_point = "array_push_differential_test.mjs",
+    env = {"ARRAY_PUSH_TEST": "$(rootpath :array_push_test_runner)"},
+)
+
 js_test(
     name = "primitive_set_differential_test",
     data = [":primitive_set_test_runner"],
