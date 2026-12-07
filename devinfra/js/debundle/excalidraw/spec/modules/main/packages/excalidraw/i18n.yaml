@@ -34,8 +34,8 @@ source_matches:
         setLanguage = EXPR,
         getLanguage = () => currentLang,
         findPartsForData = EXPR,
-        t = EXPR,
+        translate = EXPR,
         editorLangCodeAtom = atom(defaultLang.code),
         useI18n = EXPR,
         DECLARATORS_AFTER = null;
-    bindings: [currentLang, currentLangData, setLanguage, getLanguage, t, editorLangCodeAtom, useI18n]
+    bindings: [currentLang, currentLangData, setLanguage, getLanguage, translate, editorLangCodeAtom, useI18n]
