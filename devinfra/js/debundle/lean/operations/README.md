@@ -1285,9 +1285,10 @@ The promise is independent of `standard-globals`.
 
 The scheduler can advance an array literal whose elements are strings or
 spreads of bindings holding dense string arrays. It checks the native
-descriptors and the linked source-array records at both positions. An
-unproved prefix step discards these facts, including a call or a write that
-might replace a descriptor or mutate an array. A proof-only flat literal
+descriptors and the linked source-array records at both positions. The
+evaluator frame preserves the own descriptors of these sealed prototypes
+across each unit. An unproved prefix step discards array values, so the
+schedule has to establish them again from a later producer. A proof-only flat literal
 needs the same evaluator fuel as the original, so an eligible initializer must produce
 at least one element and the original fuel must accommodate the flattened
 list. Emitted JavaScript retains the spreads.
