@@ -204,6 +204,7 @@ import_order:
     - vendor/react_remove_scroll_bar/dist/es2015/utils
     - vendor/react_remove_scroll/dist/es2015/handlescroll
     - vendor/react_remove_scroll/dist/es2015/sideeffect
+    - vendor/radix_ui/react_popover/v1_1_6/src/popover/runtime
     - vendor/zustand/esm/vanilla
     - vendor/zustand/esm/index
     - vendor/babel/runtime/helpers/esm/extends
