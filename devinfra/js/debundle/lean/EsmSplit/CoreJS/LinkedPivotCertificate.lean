@@ -6,6 +6,7 @@ import EsmSplit.CoreJS.KeptPivot
 import EsmSplit.CoreJS.LinkWorld
 import EsmSplit.CoreJS.LinkedPivotCheck
 import EsmSplit.CoreJS.LinkedPivotInit
+import EsmSplit.CoreJS.OrdinaryEnumMove
 import EsmSplit.CoreJS.PrefixProjection
 import EsmSplit.CoreJS.StateMatch
 import EsmSplit.CoreJS.StructuralRefusal
@@ -731,6 +732,8 @@ private def checkMove (promises : List HostPromise) (ready : State World.probe)
         why.regionWitness? then
       if let some proof := postponePrefixCapture? promises ready incoming pre crossed suffix pivot id then
         return proof
+    if let some result := OrdinaryEnum.checkMove? promises ready incoming pre crossed suffix pivot then
+      return ← result
     throw why
 
 /-- For crossed code X, a local group G and its later initializer b, prove
