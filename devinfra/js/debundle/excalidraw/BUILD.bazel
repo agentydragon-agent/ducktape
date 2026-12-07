@@ -173,6 +173,7 @@ debundle_resolve_placements(
     chunks = [
         "main",
         "editor",
+        "vendor/clsx_lib",
     ],
     outcomes_out = "spec_placements.outcomes.json",
     spec_gaps_out = "spec_placements.spec_gaps.json",
