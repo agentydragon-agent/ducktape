@@ -97,6 +97,7 @@ chunk_imports:
     - module: generated/startup/shape_cache
     - module: packages/excalidraw/components/icons/startup
     - module: generated/startup/continuation
+    - module: packages/excalidraw/fonts/fonts
   main:
     - chunk: locale_percentages
     - chunk: locale_en
@@ -425,6 +426,7 @@ import_order:
     - generated/startup/shape_cache
     - packages/excalidraw/components/icons/startup
     - generated/startup/pre_worker
+    - packages/excalidraw/fonts/fonts
     - generated/startup/continuation
   main:
     - vendor/react-dom/cjs/react-dom.production

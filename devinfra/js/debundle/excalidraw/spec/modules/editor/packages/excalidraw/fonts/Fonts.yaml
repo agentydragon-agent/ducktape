@@ -1,0 +1,12 @@
+source_matches:
+  - match: |
+      var DECLARATORS_BEFORE,
+        getVerticalOffset = (arg0, arg1, arg2) => { STMT_LIST; let DECLARATORS_BEFORE, {unitsPerEm: unitsPerEmValue, ascender: ascenderValue, descender: descenderValue} = EXPR, DECLARATORS_AFTER; STMT_LIST; },
+        getLineHeight = (arg0) => { STMT_LIST; let DECLARATORS_BEFORE, {lineHeight: lineHeightValue} = EXPR, DECLARATORS_AFTER; STMT_LIST; },
+        DECLARATORS_AFTER;
+    bindings: [getVerticalOffset, getLineHeight]
+
+imports:
+  - chunk: editor
+  - module: packages/excalidraw/constants
+  - module: generated/startup/pre_worker

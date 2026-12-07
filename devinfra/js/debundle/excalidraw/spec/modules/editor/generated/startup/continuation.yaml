@@ -1,13 +1,5 @@
 # Editor initialization that runs after the worker factory at its original URL.
 source_matches:
-  # packages/excalidraw/fonts/Fonts.ts
-  - match: |
-      var DECLARATORS_BEFORE,
-        getVerticalOffset = (arg0, arg1, arg2) => { STMT_LIST; let DECLARATORS_BEFORE, {unitsPerEm: unitsPerEmValue, ascender: ascenderValue, descender: descenderValue} = EXPR, DECLARATORS_AFTER; STMT_LIST; },
-        getLineHeight = (arg0) => { STMT_LIST; let DECLARATORS_BEFORE, {lineHeight: lineHeightValue} = EXPR, DECLARATORS_AFTER; STMT_LIST; },
-        DECLARATORS_AFTER;
-    bindings: [getVerticalOffset, getLineHeight]
-
   # packages/excalidraw/element/utils.ts
   - match: |
       function deconstructDiamondElement(element, tolerance = 0) { let [a, b, c, d, e, f, g, h] = EXPR, DECLARATORS_AFTER; STMT_LIST; }
@@ -1061,6 +1053,7 @@ source_matches:
     bindings: [getTEXtChunk, encodePngMetadata, decodePngMetadata]
 
 imports:
+  - module: packages/excalidraw/fonts/fonts
   - chunk: editor
   - chunk: build_environment
   - chunk: package_runtime
