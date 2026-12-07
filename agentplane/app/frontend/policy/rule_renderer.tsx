@@ -83,7 +83,7 @@ function summarizeRule(rule: Rule): { type: string; scope: string; truncated: bo
         `Hosts ${hosts.value}; methods ${methods.value === "none" ? "any method" : methods.value}; paths ${paths.value === "none" ? "any path" : paths.value}; private-address checks ${rule.clusterInternal ? "lifted for these hosts" : "remain in force"}; credential ${rule.credentialRef?.name ?? "none"}`,
         hosts.truncated || methods.truncated || paths.truncated
       );
-      return { ...scope, type: "Egress" };
+      return { type: "Egress", scope: scope.value, truncated: scope.truncated };
     }
     case "action_auto_approve": {
       const policy = rule.policy;
