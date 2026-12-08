@@ -1,11 +1,15 @@
-import Std.Data.HashMap
-import EsmSplit.CoreJS.ESTreeName
-import EsmSplit.CoreJS.Fragment
-import EsmSplit.CoreJS.HostProfile
-import EsmSplit.CoreJS.ModuleInput
-import EsmSplit.CoreJS.Number
-import EsmSplit.CoreJS.StructuralRefusal
-import EsmSplit.ESTree.Node
+module
+
+public import Std.Data.HashMap
+public import EsmSplit.CoreJS.ESTreeName
+public import EsmSplit.CoreJS.Fragment
+public import EsmSplit.CoreJS.HostProfile
+public import EsmSplit.CoreJS.ModuleInput
+public import EsmSplit.CoreJS.Number
+public import EsmSplit.CoreJS.StructuralRefusal
+public import EsmSplit.ESTree.Node
+
+@[expose] public section
 
 /-! Lower a module from the annotated ESTree used by the split checker.
 Statement identities are the source ordinals Lean derives from the module body. -/
@@ -2169,7 +2173,7 @@ def primitiveAwaitParts (s : ESTree.Stmt) : Except String PrimitiveAwaitParts :=
 
 /-- The return-await form stores the fulfilled primitive in this internal
 lexical slot. No source identifier can refer to it. -/
-def methodAwaitResult : Name := ":await:method-result"
+private def methodAwaitResult : Name := ":await:method-result"
 
 private def methodAwait? : ESTree.Stmt → Option (ESTree.Expr × Bool)
   | .expression (.await argument) _ => some (argument, false)
@@ -2306,3 +2310,4 @@ def unit (item : ESTree.ModuleItem) : Except String (Option Stmt × List (Name �
     throw s!"unsupported statement {(Node.ofModuleItem item).type}"
 
 end CoreJS.FromESTree
+end

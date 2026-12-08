@@ -592,6 +592,7 @@ lean_library(
 lean_library(
     name = "corejs_opaque_input",
     srcs = ["EsmSplit/CoreJS/OpaqueInput.lean"],
+    module_system = True,
     deps = [
         ":corejs_from_estree",
         ":corejs_structural_refusal",
@@ -778,6 +779,7 @@ lean_library(
 lean_library(
     name = "corejs_linked_input",
     srcs = ["EsmSplit/CoreJS/LinkedInput.lean"],
+    module_system = True,
     visibility = [
         "//devinfra/js/debundle/lean/model:__pkg__",
         "//devinfra/js/debundle/lean/operations:__pkg__",
@@ -2176,6 +2178,7 @@ lean_library(
 lean_library(
     name = "corejs_from_estree",
     srcs = ["EsmSplit/CoreJS/FromESTree.lean"],
+    module_system = True,
     deps = [
         ":corejs_estree_name",
         ":corejs_fragment",

@@ -1,18 +1,22 @@
-import EsmSplit.CoreJS.DeploymentPlacement
-import EsmSplit.CoreJS.EntryExports
-import EsmSplit.CoreJS.Eval
-import EsmSplit.CoreJS.FromESTree
-import EsmSplit.CoreJS.LinkedDeployment
-import EsmSplit.CoreJS.ModuleInput
-import EsmSplit.CoreJS.ModuleLocation
-import EsmSplit.CoreJS.OpaqueInput
-import EsmSplit.CoreJS.StructuralRefusal
-import EsmSplit.ESTree.Map
-import EsmSplit.ESTreeUnits
-import EsmSplit.Lower
-import EsmSplit.LocalExportUnit
-import EsmSplit.ModulePath
-import EsmSplit.Plan
+module
+
+public import EsmSplit.CoreJS.DeploymentPlacement
+public import EsmSplit.CoreJS.EntryExports
+public import EsmSplit.CoreJS.Eval
+public import EsmSplit.CoreJS.FromESTree
+public import EsmSplit.CoreJS.LinkedDeployment
+public import EsmSplit.CoreJS.ModuleInput
+public import EsmSplit.CoreJS.ModuleLocation
+public import EsmSplit.CoreJS.OpaqueInput
+public import EsmSplit.CoreJS.StructuralRefusal
+public import EsmSplit.ESTree.Map
+public import EsmSplit.ESTreeUnits
+public import EsmSplit.Lower
+public import EsmSplit.LocalExportUnit
+public import EsmSplit.ModulePath
+public import EsmSplit.Plan
+
+@[expose] public section
 
 /-! Lower the original and emitted module trees, with shared, unchanged
 providers. The parser's AST, scope annotations and literals are frontend premises.
@@ -1111,7 +1115,7 @@ def decodeFieldHelperStandIn? (original : Module) (nodes : Array ESTree.TopLevel
 /-- Lower an import-free original in one pass, retaining each actual standalone
 local export list's original ordinal and ordered `(public, local)` names. Inline
 and default exports remain in the module export table. -/
-def decodeSingletonSourceWithLocalExports (source : ESTree.Program) (entry : String) :
+private def decodeSingletonSourceWithLocalExports (source : ESTree.Program) (entry : String) :
     Except String (Program × List EsmSplit.LocalExportUnit) := do
   let decoded ← decodeSingletonSourceNodes (← ESTreeUnits.nodes source) entry
   unless decoded.source.imports.isEmpty do
@@ -1131,7 +1135,7 @@ disjoint ordinals. Selected pivots have their actual CoreJS statements on both s
 are decoded from their own syntax and carry the same source code ID between layouts.
 This verifies placement, unchanged unit syntax, import/export links and resolved captures. A proof
 of the order change and correspondence with the emitted source files are separate obligations. -/
-def decodeStructuralSingleton (source : ESTree.Program) (providers files : ESTree.Files) (P : EsmSplit.Plan)
+private def decodeStructuralSingleton (source : ESTree.Program) (providers files : ESTree.Files) (P : EsmSplit.Plan)
     (pivots : List Nat) (profile : HostProfile := .empty)
     (deployment : Option LinkedDeployment.Input := none) :
     Except StructuralRefusal DecodedDeployment := do
@@ -1244,3 +1248,4 @@ def decodeDeployment (entry : String) (parts : List StaticSplit) (shared : ESTre
   return ⟨before, after, planned.toList ++ fixed.flatMap Module.unitPlacements⟩
 
 end CoreJS.LinkedInput
+end

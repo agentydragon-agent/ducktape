@@ -1,6 +1,10 @@
-import EsmSplit.CoreJS.FromESTree
-import EsmSplit.CoreJS.StructuralRefusal
-import EsmSplit.Lower
+module
+
+public import EsmSplit.CoreJS.FromESTree
+public import EsmSplit.CoreJS.StructuralRefusal
+public import EsmSplit.Lower
+
+@[expose] public section
 
 /-! Build a top-level opaque statement for structural proofs from a parsed, scope-annotated source unit.
 The parser and scope resolver supply identifier classifications. The caller must bind the code ID
@@ -98,3 +102,4 @@ def unitStructural (origin : Nat) (s : ESTree.Stmt) (loaderNames : Option (List 
   (unit origin s loaderNames).mapError StructuralRefusal.unclassified
 
 end CoreJS.OpaqueInput
+end
