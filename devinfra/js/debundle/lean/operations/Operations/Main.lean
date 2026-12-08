@@ -434,7 +434,7 @@ private def applyResolved (promises : List CoreJS.HostPromise) (name : String)
   -- Targets do not depend on which earlier moves were applied.
   let existing ← (resolved.map (·.operation.target)).filterM fun (target : String) => (root / target).pathExists
   let init ← IO.ofExcept (GraphState.init promises name files)
-  let factors ← factorPlans.toList.mapM fun path => do
+  let factors ← factorPlans.toList.mapM fun (path : String) => do
     let plan ← IO.ofExcept (InitializerPlan.parse (← IO.FS.readFile path))
     IO.ofExcept (InitializerPlan.resolve plan files chunks)
   let publish (state : GraphState) := do

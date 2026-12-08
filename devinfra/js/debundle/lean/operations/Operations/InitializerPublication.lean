@@ -34,6 +34,24 @@ private structure Progress (state : GraphState) where
   sites : List Site
   proof : CoreJS.InitializerCallBody.InitializerChain state.layout.strength
     (CoreJS.HostPromise.Worlds state.promises) state.installed context.installed (sites.map Site.privateRow)
+  originalNames : context.originalModules = state.before.modules.map CoreJS.Module.name
+  exports : PreservesPublicExports state.before.modules state.installed context.installed
+
+/-- Follow the public binding cells from the input through the intermediate
+link authenticated by this readback. -/
+private theorem extendExports {state : GraphState} (prior : Progress state)
+    (out : InitializerOutput.CheckedOutput prior.context) :
+    PreservesPublicExports state.before.modules state.installed out.next.installed := by
+  intro w display before after original member cells resolved
+  let middle := out.beforeLink.forWorld w display
+  obtain ⟨intermediate, atMiddle, first⟩ := prior.exports before middle original member cells resolved
+  have named : original.name ∈ prior.context.originalModules := by
+    rw [prior.originalNames]
+    exact List.mem_map.mpr ⟨original, member, rfl⟩
+  obtain ⟨other, published, atMiddle', atEnd, last⟩ := out.proof.originalExports middle after original.name named
+  have same : intermediate = other := Except.ok.inj (atMiddle.symm.trans atMiddle')
+  subst other
+  exact ⟨published, atEnd, first.trans last⟩
 
 private def Site.toJson (site : Site) (guarantee : String) : Lean.Json :=
   let request := site.request
@@ -65,13 +83,14 @@ private def applySite (state : GraphState) (stage : System.FilePath)
       caller provider callerRead providerRead
     let out ← InitializerOutput.check progress.context request.source request.target request.ordinal request.helper callerRead providerRead
     let site : Site := { request, privateRow := out.helperId.toNat + 1 }
-    return ⟨out.next, site :: progress.sites, progress.proof.add out.proof⟩
+    return ⟨out.next, site :: progress.sites, progress.proof.add out.proof,
+      out.namesStable.trans progress.originalNames, extendExports progress out⟩
 
 /-- Reparse each staged edit before applying the next. A failed edit leaves the
 entire directory unpublished. Report sites in the order the caller supplied. -/
 def apply (state : GraphState) (stage : System.FilePath) (requests : List InitializerPlan.Request) :
     IO (List (String × Lean.Json)) := do
-  let initial : Progress state := ⟨.ofGraph state, [], .ofLayout state.layout.holds⟩
+  let initial : Progress state := ⟨.ofGraph state, [], .ofLayout state.layout.holds, rfl, state.layout.publicExports⟩
   let final ← requests.foldlM (applySite state stage) initial
   let strength := state.layout.strength.label
   match final.sites.reverse with
