@@ -1,5 +1,9 @@
-import EsmSplit.CoreJS.HostPromise
-import EsmSplit.CoreJS.ReadyCompletion
+module
+
+public import EsmSplit.CoreJS.HostPromise
+public import EsmSplit.CoreJS.ReadyCompletion
+
+@[expose] public section
 
 /-! A base class with literal or intrinsic iterator method keys allocates in
 its own region. Its methods run only when called. The existing Symbol binding
@@ -290,3 +294,5 @@ def classInitializer? (promises : List HostPromise) (e : Expr) :
   | _ => none
 
 end CoreJS
+
+end
