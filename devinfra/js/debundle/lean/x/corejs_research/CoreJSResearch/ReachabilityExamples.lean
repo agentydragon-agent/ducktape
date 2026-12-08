@@ -8,13 +8,13 @@ namespace CoreJS
 
 namespace ReachabilityExamples
 
-private def external : Addr :=
+def external : Addr :=
   ⟨0, 0⟩
 
-private def protectedAddr : Addr :=
+def protectedAddr : Addr :=
   ⟨1, 0⟩
 
-private def objectState (o : Obj) : State readOnceWorld where
+def objectState (o : Obj) : State readOnceWorld where
   heap := #[#[o], #[]]
   cells := #[#[], #[]]
   region := 0
@@ -26,27 +26,27 @@ private theorem fromHanded (o : Obj) (node : HeapNode) (h : node ∈ o.nodes) :
     Reachable (objectState o) [] node :=
   .edge (.handed (a := external) (by simp [objectState])) (.obj rfl h)
 
-private def prototypeObject : Obj :=
+def prototypeObject : Obj :=
   { proto := some protectedAddr, props := [] }
 
-private def accessorObject : Obj :=
+def accessorObject : Obj :=
   { proto := none, props := [("get", .accessor (.obj protectedAddr) .undef true true)] }
 
-private def capturedObject : Obj :=
+def capturedObject : Obj :=
   { proto := none, props := [],
     code :=
       some
         (.closure (.mk (.fixed "callback") .arrow false [] [])
           { vars := [("x", protectedAddr)], this := .undef } []) }
 
-private def capturedThisObject : Obj :=
+def capturedThisObject : Obj :=
   { proto := none, props := [],
     code :=
       some
         (.closure (.mk (.fixed "callback") .arrow false [] []) { vars := [], this := .obj protectedAddr }
           []) }
 
-private def opaqueObject : Obj :=
+def opaqueObject : Obj :=
   { proto := none, props := [], code := some (.opaque 0 1 [some protectedAddr] false) }
 
 /-- Prototype edges count even if no property has yet been read. -/
@@ -73,13 +73,13 @@ theorem hidden_capture_not_away :
   intro h
   exact h.region _ closure_cell_reachable rfl
 
-private def hoistedProgram (kind : OpaqueHoistKind) (free : List Name) : Program :=
+def hoistedProgram (kind : OpaqueHoistKind) (free : List Name) : Program :=
   Program.single [.decl .var "pivot" .undef, .opaque 17 [] [("callback", 0, kind)] free .world]
 
-private def outsidePivot (node : HeapNode) : Bool :=
+def outsidePivot (node : HeapNode) : Bool :=
   node.addr.region != 1
 
-private def linkedHoistCheck (W : World) (kind : OpaqueHoistKind) (free : List Name) :
+def linkedHoistCheck (W : World) (kind : OpaqueHoistKind) (free : List Name) :
     Option Bool :=
   let p := hoistedProgram kind free
   match link p (initialState W p.regions []) with
@@ -106,7 +106,7 @@ theorem async_hoisted_capture_check (W : World) :
       linkedHoistCheck W .asyncFn ["pivot"] = some false := by
   constructor <;> cbv <;> rfl
 
-private def bindingState (value : Option Val) (mutable : Bool) : State readOnceWorld where
+def bindingState (value : Option Val) (mutable : Bool) : State readOnceWorld where
   heap := #[#[], #[]]
   cells := #[#[{ value, mutable }], #[]]
   region := 0
@@ -114,7 +114,7 @@ private def bindingState (value : Option Val) (mutable : Bool) : State readOnceW
   world := { state := false, handed := #[] }
   display := []
 
-private def onlyBinding (node : HeapNode) : Prop :=
+def onlyBinding (node : HeapNode) : Prop :=
   node = .cell external
 
 private theorem bindingAccess :
@@ -198,7 +198,7 @@ theorem missing_binding :
       .unknown (.model "the world names a binding the code was not handed") (bindingState none true) :=
   rfl
 
-private def keysObject : Obj :=
+def keysObject : Obj :=
   { proto := none,
     props :=
       [("z", .data .undef true true true),
@@ -225,7 +225,7 @@ theorem keys_without_callback :
     rfl
   simp only [perform, M.bind_apply, get, own, hkeys] <;> rfl
 
-private def aliasState (initialized : Bool) : State readOnceWorld where
+def aliasState (initialized : Bool) : State readOnceWorld where
   heap := #[#[{ proto := none, props := [] }], #[]]
   cells :=
     #[#[{ value := some (.obj external), mutable := false },
@@ -243,7 +243,7 @@ theorem forged_existing_object :
       .unknown (.model "the world names an object it was not handed") (aliasState false) :=
   rfl
 
-private def outside (node : HeapNode) : Prop :=
+def outside (node : HeapNode) : Prop :=
   node.addr.region = 0
 
 private theorem aliasAccess : Access [some external, some ⟨0, 1⟩] outside (aliasState false) := by
