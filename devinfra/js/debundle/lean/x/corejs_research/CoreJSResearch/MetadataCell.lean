@@ -90,7 +90,7 @@ def checkRead (source candidate : Env) (names : List Name) (first second : Strin
 /-- A linked entry containing an opaque deferred reader with a metadata
 capture still has no producer for that capture. Adding a free name to the
 reader is insufficient. -/
-private def reader : Program :=
+def reader : Program :=
   Program.single [.opaque 0 [] [("read", 0, .ordinary false)] [slot] .world]
 
 theorem missing_linked_root (W : World) (display : Display) :
