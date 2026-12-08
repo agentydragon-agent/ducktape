@@ -2094,6 +2094,13 @@ lean_library(
 )
 
 lean_library(
+    name = "corejs_event_target",
+    srcs = ["EsmSplit/CoreJS/EventTarget.lean"],
+    module_system = True,
+    deps = [":corejs_value"],
+)
+
+lean_library(
     name = "corejs_message_channels",
     srcs = ["EsmSplit/CoreJS/MessageChannels.lean"],
     module_system = True,

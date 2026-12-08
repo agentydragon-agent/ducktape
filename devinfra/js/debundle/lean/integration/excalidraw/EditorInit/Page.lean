@@ -3,7 +3,7 @@ import EditorInit.ReactRoot
 import EditorInit.BoundFunctions
 import EditorInit.Dom
 import EditorInit.HostErrors
-import EditorInit.Listeners
+import EsmSplit.CoreJS.EventTarget
 import EditorInit.Numbers
 import EditorInit.Text
 import EsmSplit.CoreJS.ApplyArrayLike
@@ -23,6 +23,21 @@ import EsmSplit.CoreJS.HostPromise
 open CoreJS
 
 namespace EditorInit
+
+/-- Argument shape recorded by the browser wrapper without reading option properties. -/
+structure ListenerArguments where
+  listenerKind : String
+  option : Lean.Json
+  deriving Lean.ToJson
+
+structure PageEvents extends EventTarget.State where
+  arguments : Array ListenerArguments := #[]
+
+private def eventTargetKind : String → Option EventTarget.TargetKind
+  | "window" => some .window
+  | "document" => some .document
+  | "root" => some .other
+  | _ => none
 
 structure RegexRead where
   receiver : WVal
@@ -49,7 +64,7 @@ inductive Continuation where
   | apply (pending : ApplyArrayLike.Pending)
   | forward
   | proxyType (target handler : WVal)
-  | eventOptions (read : OptionsRead)
+  | eventOptions (read : EventTarget.OptionsRead)
   | ownNames
   | hasOwn (key : String)
   | objectAssign (pending : ObjectAssign.Pending)
@@ -57,7 +72,7 @@ inductive Continuation where
 structure PageState where
   /-- Ordered calls shared with the browser recorder at synchronous module return. -/
   calls : Array String := #[]
-  events : Events := {}
+  events : PageEvents := {}
   dom : Dom.State := {}
   reactRoot : ReactRoot.State := {}
   memory : TypedArrays.Memory := { littleEndian := true }
@@ -95,17 +110,18 @@ private def continueWith {α : Type} (wrap : α → Continuation) (s : PageState
   | none => (next.1, s)
   | some pending => (next.1, {s with pending := wrap pending :: s.pending})
 
-private def eventRequest (s : PageState) (result : EventStep × Events) : Request × PageState :=
-  let s := {s with events := result.2}
+private def eventRequest (s : PageState) (result : EventTarget.EventStep × EventTarget.State) : Request × PageState :=
+  let s := {s with events := {s.events with toState := result.2}}
   match result.1 with
   | .finish request => (request, s)
   | .read r => (.get r.options (propertyName r.member), {s with pending := .eventOptions r :: s.pending})
 
 private def addListener (s : PageState) (receiver : WVal) (args : List WVal) (kind : String)
     (option : Lean.Json) : Request × PageState :=
-  let (step, events) := listenerCall (BoundFunctions.identities s.boundFunctions) false receiver args s.events
-  let events := if events.calls.size == s.events.calls.size then events
-    else {events with arguments := events.arguments.push ⟨kind, option⟩}
+  let (step, events) := EventTarget.listenerCall eventTargetKind (BoundFunctions.identities s.boundFunctions)
+    false receiver args s.events.toState
+  let s := if events.calls.size == s.events.calls.size then s
+    else {s with events := {s.events with arguments := s.events.arguments.push ⟨kind, option⟩}}
   eventRequest s (step, events)
 
 private def regexFlags (read : RegexRead) (s : PageState) : List Char → Request × PageState
@@ -276,7 +292,8 @@ private def basePage (origin : String) (deployment : Deployment) : World where
       (.prim .valueTypeof [args.getD 1 (.prim .undef)], {s with calls := s.calls.push "addEventListener", pending := .listenerKind self args :: s.pending})
     | .host "EventTarget.prototype.removeEventListener" self args false =>
       eventRequest {s with calls := s.calls.push "removeEventListener"}
-        (listenerCall (BoundFunctions.identities s.boundFunctions) true self args s.events)
+        (EventTarget.listenerCall eventTargetKind (BoundFunctions.identities s.boundFunctions)
+          true self args s.events.toState)
     | .host "Proxy" _ [target@(.handle _), handler@(.handle _)] true =>
       (.prim .valueTypeof [target], {s with pending := .proxyType target handler :: s.pending})
     | .host "%Object.assign%" _ args false =>
@@ -392,7 +409,7 @@ private def basePage (origin : String) (deployment : Deployment) : World where
         | _ => (.unknown "invalid RegExp flag slot", s)
       | .apply pending :: rest =>
         continueWith .apply {s with pending := rest} (ApplyArrayLike.resume pending (.value v))
-      | .eventOptions r :: rest => eventRequest {s with pending := rest} (r.resume v s.events)
+      | .eventOptions r :: rest => eventRequest {s with pending := rest} (r.resume v s.events.toState)
       | .objectAssign pending :: rest =>
         continueWith .objectAssign {s with pending := rest} (ObjectAssign.resume pending (.value v))
       | .forward :: rest => (.done v, {s with pending := rest})
