@@ -61,7 +61,7 @@ private def methodKey? (static : Bool) : (e : Expr) → Option ((key : PropertyK
     else none
   | _ => none
 
-private def validMembers : List ClassMember → Bool
+def validMembers : List ClassMember → Bool
   | [] => true
   | .method s k _ :: ms | .getter s k _ :: ms | .setter s k _ :: ms =>
     (methodKey? s k).isSome && validMembers ms
@@ -141,7 +141,7 @@ private theorem local_members (stable : StableSymbol W) (env : Env) (proto c : A
         · cases static <;> assumption
         · exact (ih ms hm.2).bind' fun _ => local_pure _
 
-private theorem classInitializer_local (stable : StableSymbol W) {name self ctor ms}
+theorem classInitializer_local (stable : StableSymbol W) {name self ctor ms}
     (hm : validMembers ms = true) (r fuel : Nat) (env : Env) :
     Local r (fun _ => False) (evalExpr fuel env (.cls name self ctor ms) : M W Val) := by
   cases fuel with
@@ -221,7 +221,7 @@ private theorem total_members (stable : StableSymbol W) (env : Env) (proto c : A
         simp only [pure_bind, Option.toList_none, List.nil_append]
         exact (ih ms hm.2 tailFuel).bind fun keys _ => total_pure _ keys
 
-private theorem classInitializer_completes (stable : StableSymbol W) {name self ctor ms}
+theorem classInitializer_completes (stable : StableSymbol W) {name self ctor ms}
     (hm : validMembers ms = true) (env : Env) (fuel : Nat) (enough : ms.length + 4 ≤ fuel)
     (s : State W) (hs : Sized s) :
     ∃ v t, evalExpr fuel env (.cls name self ctor ms) s = .ok v t ∧ Sized t ∧ Extends s t := by
