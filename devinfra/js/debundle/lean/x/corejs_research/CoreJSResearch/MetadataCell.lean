@@ -1,5 +1,9 @@
-import CoreJSResearch.DataProjection
-import EsmSplit.CoreJS.NativeRecord
+module
+
+public import CoreJSResearch.DataProjection
+public import EsmSplit.CoreJS.NativeRecord
+
+@[expose] public section
 
 /-! Evaluator-side obligation for a loader that represents a module's metadata
 by a hidden cell. The current linker does not produce this cell. -/
@@ -152,3 +156,5 @@ private def read (env : Env) :=
   | _ => false
 
 end CoreJS.MetadataCell
+
+end

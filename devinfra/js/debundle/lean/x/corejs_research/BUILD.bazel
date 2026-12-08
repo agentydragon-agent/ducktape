@@ -411,6 +411,7 @@ lean_library(
     name = "corejs_metadata_cell",
     testonly = True,
     srcs = ["CoreJSResearch/MetadataCell.lean"],
+    module_system = True,
     deps = [
         ":corejs_data_projection",
         "//devinfra/js/debundle/lean:corejs_native_record",
