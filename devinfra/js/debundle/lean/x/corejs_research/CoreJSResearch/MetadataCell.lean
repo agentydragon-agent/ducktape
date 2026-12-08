@@ -1,5 +1,10 @@
 module
 
+public import EsmSplit.CoreJS.Eval
+public import EsmSplit.CoreJS.Value
+public meta import EsmSplit.CoreJS.Eval
+public meta import EsmSplit.CoreJS.Value
+
 public import CoreJSResearch.DataProjection
 public import EsmSplit.CoreJS.NativeRecord
 

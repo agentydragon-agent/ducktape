@@ -412,9 +412,15 @@ lean_library(
     testonly = True,
     srcs = ["CoreJSResearch/MetadataCell.lean"],
     module_system = True,
+    public_meta_deps = [
+        "//devinfra/js/debundle/lean:corejs_eval",
+        "//devinfra/js/debundle/lean:corejs_value",
+    ],
     deps = [
         ":corejs_data_projection",
+        "//devinfra/js/debundle/lean:corejs_eval",
         "//devinfra/js/debundle/lean:corejs_native_record",
+        "//devinfra/js/debundle/lean:corejs_value",
     ],
 )
 
