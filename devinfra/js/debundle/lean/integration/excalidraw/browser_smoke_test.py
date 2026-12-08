@@ -29,14 +29,6 @@ pytest_plugins = ("testing.frontend_visual.fixtures",)
 pytestmark = pytest.mark.asyncio(loop_scope="session")
 
 SCROLL = "packages/excalidraw/scene/scroll.mjs"
-ICON_MODULE = "editor/packages/excalidraw/components/icons.mjs"
-ICON_INITIALIZERS = [
-    (682, "ry", "initializePlusPromoIcon"),
-    (683, "Uy", "initializeLibraryIcon"),
-    (684, "ly", "initializePlusIcon"),
-    (685, "oy", "initializeDotsIcon"),
-    (686, "dy", "initializePinIcon"),
-]
 FILE_SYSTEM_FAMILIES = ("file-open-", "directory-open-", "file-save-")
 
 
@@ -656,36 +648,6 @@ def operations_overlay(bundle: Path, files: dict[str, Path], replacement_inputs:
     return overlay
 
 
-def check_initializer_report(report: dict[str, object], editor_name: str) -> None:
-    initializers = report["initializers"]
-    assert isinstance(initializers, list)
-    expected_guarantee = "private-rows-projected/up-to-stop"
-    assert report["guarantee"] == expected_guarantee
-    expected = [
-        {
-            "source": editor_name,
-            "unit": unit,
-            "target": ICON_MODULE,
-            "binding": binding,
-            "helper": helper,
-            "guarantee": expected_guarantee,
-        }
-        for unit, binding, helper in ICON_INITIALIZERS
-    ]
-    actual = []
-    private_rows = []
-    for row, expected_row in zip(initializers, expected, strict=True):
-        assert isinstance(row, dict)
-        actual.append({key: row[key] for key in expected_row})
-        private_row = row["privateRow"]
-        assert isinstance(private_row, int)
-        assert private_row > 0
-        private_rows.append(private_row)
-    assert actual == expected
-    assert len(set(private_rows)) == len(private_rows)
-    assert "initializer" not in report
-
-
 def build_operations_split(
     editor_source: Path, runfiles: Runfiles, tmp_path: Path, runner: Path, origin: str, deployment: Path
 ) -> tuple[dict[str, Path], set[str], Placement, object]:
@@ -695,7 +657,6 @@ def build_operations_split(
     config = bundled_file(runfiles, "EXCALIDRAW_INPUTS", "config.yaml")
     spec, module_roots, source_paths = operations_inputs(runfiles)
     replacement_inputs = set(source_paths.values())
-    factor_initializers = [resolve(runfiles, path) for path in os.environ["EXCALIDRAW_FACTOR_INITIALIZERS"].split()]
     result = subprocess.run(
         [
             runner,
@@ -712,7 +673,6 @@ def build_operations_split(
             config,
             "--modules-root",
             spec / "modules",
-            *(arg for path in factor_initializers for arg in ("--factor-initializer", path)),
             *(arg for chunk, filename in source_paths.items() for arg in ("--chunk", f"{chunk}={filename}")),
             bundle / "main.js",
             output,
@@ -727,21 +687,13 @@ def build_operations_split(
     verdict = json.loads(result.stdout)
     assert verdict["status"] == "accepted", verdict
 
-    materialized_report = json.loads(resolve(runfiles, os.environ["EXCALIDRAW_OPERATIONS_REPORT"]).read_text())
-    assert materialized_report["status"] == "accepted", materialized_report
-    check_initializer_report(verdict, editor_source.name)
-    check_initializer_report(materialized_report, editor_source.name)
-    stock = json.loads(resolve(runfiles, os.environ["EXCALIDRAW_STOCK_OPERATIONS_REPORT"]).read_text())
+    report = resolve(runfiles, os.environ["EXCALIDRAW_OPERATIONS_REPORT"])
+    stock = json.loads(report.read_text())
     assert stock["status"] == "accepted", stock
-    assert "initializer" not in stock
     moves: list[ResolvedMove] = stock["moves"]
-    assert moves == materialized_report["moves"] == verdict["moves"], "terminal factoring changed declaration ownership"
-    assert all(
-        move["source"] != editor_source.name or all(unit not in move["units"] for unit, _, _ in ICON_INITIALIZERS)
-        for move in moves
-    )
-    assert stock["renames"] == materialized_report["renames"] == verdict["renames"]
+    assert moves == verdict["moves"], "runtime deployment changed the materialized placement"
     renames = {(row["module"], row["binding"]): row["to"] for row in stock["renames"]}
+    assert renames == {(row["module"], row["binding"]): row["to"] for row in verdict["renames"]}
     requested_renames = {
         (move["target"], binding): readable
         for move in moves
@@ -770,7 +722,7 @@ def build_operations_split(
         assert published.read_bytes() == full[name].read_bytes(), f"runtime deployment changed emitted {name}"
     assert full[editor_source.name].read_bytes() != editor_source.read_bytes()
     overlay = operations_overlay(bundle, full, replacement_inputs)
-    return overlay, replacement_inputs, Placement(moves=moves, renames=renames), verdict["placementCertificateStartup"]
+    return overlay, replacement_inputs, Placement(moves=moves, renames=renames), verdict["certificateStartup"]
 
 
 def save_startup_observations(original: object, split: object) -> None:
@@ -1098,36 +1050,17 @@ async def test_operations_split_editor(
     # This comparison is evidence about the emitted files, not only a CLI verdict.
     fetched = split["fetched"]
     assert isinstance(fetched, list)
-    assert f"{origin}/{ICON_MODULE}" in fetched
+    assert any(f"{origin}/{name}" in fetched for name in overlay if name.endswith(".mjs"))
 
     original_run = run_corejs_startup(runner, editor_source.parent / "main.js", origin, inputs, "original")
-    placement_tree = resolve(runfiles, os.environ["EXCALIDRAW_STOCK_OPERATIONS_TREE"])
-    placement_run = run_corejs_startup(runner, placement_tree / "main.js", origin, inputs, "placement")
     emitted_run = run_corejs_startup(runner, overlay["main.js"], origin, inputs, "emitted")
-    assert isinstance(certificate, dict), "missing the fully lowered CLI's placement certificate startup"
+    assert isinstance(certificate, dict), "missing the fully lowered CLI's certificate startup"
     source_model = check_corejs_startup(original_run, original_startup, "original", certificate=certificate)
-    placement_model = check_corejs_startup(placement_run, split["startup"], "placement")
     emitted_model = check_corejs_startup(emitted_run, split["startup"], "emitted")
-    assert source_model["units"] == placement_model["units"] == 3531
-    assert emitted_model["units"] == 3536
-    assert source_model["output"] == placement_model["output"] == emitted_model["output"]
-    assert source_model["imports"] == placement_model["imports"] == emitted_model["imports"]
-
-    helpers = {
-        names[0]: int(unit)
-        for unit, names in emitted_model["declarations"][ICON_MODULE].items()
-        if names in [[helper] for _, _, helper in ICON_INITIALIZERS]
-    }
-    assert set(helpers) == {helper for _, _, helper in ICON_INITIALIZERS}
-    assert set(helpers.values()) <= set(emitted_model["evaluated"][ICON_MODULE])
-    editor_lines = overlay[editor_source.name].read_text().splitlines()
-    stock_editor_lines = (placement_tree / editor_source.name).read_text().splitlines()
-    for unit, binding, helper in ICON_INITIALIZERS:
-        assert source_model["declarations"][editor_source.name][str(unit)] == [binding]
-        assert [binding] in emitted_model["declarations"][editor_source.name].values()
-        caller = f"var {binding} = {helper}();"
-        (site,) = (i for i, line in enumerate(editor_lines) if line == caller)
-        assert stock_editor_lines[site].startswith(f"var {binding}=createIcon(")
+    assert source_model["units"] == 3531
+    assert emitted_model["units"] == source_model["units"]
+    assert source_model["output"] == emitted_model["output"]
+    assert source_model["imports"] == emitted_model["imports"]
     selected = [name for name in source_model["imports"] if name.startswith(FILE_SYSTEM_FAMILIES)]
     # The model observes import() calls; Playwright observes later network dispatch.
     # Each pinned file-system route is imported once, so route multiplicity is comparable.
@@ -1136,17 +1069,13 @@ async def test_operations_split_editor(
         source, target = move["source"], move["target"]
         missing = set(move["units"]) - set(source_model["evaluated"].get(source, []))
         assert not missing, f"{move['owner']} did not execute {source} ordinals {sorted(missing)}"
-        # Remove each selected initializer helper before comparing with the whole-declaration pin.
-        for model in (placement_model, emitted_model):
-            target_units = sorted(model["evaluated"][target])
-            if model is emitted_model and target == ICON_MODULE:
-                for helper_unit in helpers.values():
-                    target_units.remove(helper_unit)
-            for source_unit, target_unit in zip(sorted(move["units"]), target_units, strict=True):
-                names = source_model["declarations"][source][str(source_unit)]
-                assert move["members"].get(str(source_unit), {}).keys() <= set(names)
-                expected_names = [placement["renames"].get((target, name), name) for name in names]
-                assert model["declarations"][target][str(target_unit)] == expected_names, (target, source_unit)
+        # Publication keeps the moved units in source order. Imports can shift their target ordinals.
+        target_units = emitted_model["evaluated"][target]
+        for source_unit, target_unit in zip(sorted(move["units"]), sorted(target_units), strict=True):
+            names = source_model["declarations"][source][str(source_unit)]
+            assert move["members"].get(str(source_unit), {}).keys() <= set(names)
+            expected_names = [placement["renames"].get((target, name), name) for name in names]
+            assert emitted_model["declarations"][target][str(target_unit)] == expected_names, (target, source_unit)
 
 
 async def test_icon_same_site_initializer_browser(
@@ -1160,10 +1089,10 @@ async def test_icon_same_site_initializer_browser(
     """Replay stock split startup on the source-rendered candidate."""
     _, _, source_paths = operations_inputs(runfiles)
     replacements = set(source_paths.values())
-    stock = output_files(resolve(runfiles, os.environ["EXCALIDRAW_STOCK_OPERATIONS_TREE"]))
+    stock = output_files(resolve(runfiles, os.environ["EXCALIDRAW_OPERATIONS_TREE"]))
     baseline_overlay = operations_overlay(editor_source.parent, stock, replacements)
     editor_name = editor_source.name
-    icons_name = ICON_MODULE
+    icons_name = "editor/packages/excalidraw/components/icons.mjs"
     candidate_editor = tmp_path / "candidate" / editor_name
     candidate_icons = tmp_path / "candidate" / icons_name
     candidate_icons.parent.mkdir(parents=True)
