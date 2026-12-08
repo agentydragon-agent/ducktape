@@ -211,12 +211,16 @@ js_test(
     name = "icon_same_site_initializer_test",
     data = [
         "//devinfra/js/debundle/excalidraw:bundle",
+        "//devinfra/js/debundle/excalidraw:operations_stock_split",
         "//devinfra/js/debundle/lean:observe_module",
         "//devinfra/js/debundle/lean/translation:parser",
         "//devinfra/js/debundle/lean/translation:scope_metadata",
     ],
     entry_point = "icon_same_site_initializer_test.mjs",
-    env = {"EXCALIDRAW_OUTPUTS": "$(rootpaths //devinfra/js/debundle/excalidraw:bundle)"},
+    env = {
+        "EXCALIDRAW_OUTPUTS": "$(rootpaths //devinfra/js/debundle/excalidraw:bundle)",
+        "EXCALIDRAW_STOCK_OPERATIONS_TREE": "$(rootpath //devinfra/js/debundle/excalidraw:operations_stock_split)",
+    },
 )
 
 js_test(
@@ -687,6 +691,23 @@ py_test(
     args = [
         "-k",
         "test_icon_same_site_initializer_browser",
+    ],
+    data = _EXCALIDRAW_BROWSER_DATA + _EXCALIDRAW_OPERATIONS_DATA + [":icon_initializer_source_runner"],
+    env = dict(
+        _EXCALIDRAW_OPERATIONS_ENV,
+        ICON_INITIALIZER_SOURCE_RUNNER = "$(rlocationpath :icon_initializer_source_runner)",
+    ),
+    main = _EXCALIDRAW_BROWSER_PY,
+    deps = _EXCALIDRAW_BROWSER_DEPS,
+)
+
+py_test(
+    name = "excalidraw_icon_owned_binding_browser_test",
+    size = "medium",
+    srcs = [_EXCALIDRAW_BROWSER_PY],
+    args = [
+        "-k",
+        "test_icon_owned_binding_browser",
     ],
     data = _EXCALIDRAW_BROWSER_DATA + _EXCALIDRAW_OPERATIONS_DATA + [":icon_initializer_source_runner"],
     env = dict(

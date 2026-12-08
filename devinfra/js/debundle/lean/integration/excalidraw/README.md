@@ -291,6 +291,35 @@ experimental status.
 bbr test //devinfra/js/debundle/lean/integration/excalidraw:excalidraw_icon_same_site_initializer_browser_test
 ```
 
+### Experimental whole-binding owner prototype
+
+The [owner-cell source runner](IconInitializerSource.lean) has a second mode
+that moves the selected `var ry` binding into the generated icons module.
+The owner exports an initially undefined `ry` cell and a writer; the editor
+imports both, and calls the writer at the original initializer site. The
+writer evaluates the original expression there and assigns its result to the
+owner cell. All later editor reads use the imported live cell.
+
+The pinned-bundle fixture checks a cyclic early read of `undefined`, the
+linked reader and icon element identity, the original editor export names,
+ShapeCache-before-icon effect order, and the first thrown value including its
+identity. It also checks the additional `ry` and writer exports on the
+generated icons module. Those are internal split-module imports; the editor's
+entry surface remains unchanged. The eager-order counterexample remains in
+the fixture.
+
+This is a source-rendering and native ESM/Chromium prototype, not a certified
+Operations transformation. The production checker currently proves the
+retained local destination cell for same-site factoring. It still needs a
+linked live-cell refinement for moving that cell to another module, including
+the cycle and exception paths, before this mode can be published by the
+Operations CLI.
+
+```sh
+bbr test //devinfra/js/debundle/lean/integration/excalidraw:icon_same_site_initializer_test
+bbr test //devinfra/js/debundle/lean/integration/excalidraw:excalidraw_icon_owned_binding_browser_test
+```
+
 ### Synchronous editor page
 
 `EditorInit.page` combines the recorded deployment inputs, DOM, React root,

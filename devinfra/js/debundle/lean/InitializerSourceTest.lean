@@ -31,5 +31,25 @@ private def exercise : Except String Unit := do
   let #[anon] ← units "const named = () => 1;" | throw "expected one anonymous function initializer"
   if (render (← ESTree.OutputCheck.original "const named = () => 1;" []) anon "helper").isOk then
     throw "factored a function whose inferred name comes from its declaration"
+  let (ownerName, ownedCaller, ownedProvider) ←
+    renderOwned (← ESTree.OutputCheck.original source []) original "initializeItem"
+  unless ownerName == "item" && ownedCaller == "initializeItem();" do
+    throw "owner-cell renderer changed the call site or owner name"
+  let ownedCallerModule := "import {initializeItem, item} from './owner.mjs'; " ++ ownedCaller
+  let #[_, ownedCall] ← units ownedCallerModule | throw "expected owner call and import"
+  let #[ownerBinding, ownerWriter] ← units ownedProvider | throw "expected owner binding and writer"
+  checkOwned source original ownedCall ownerBinding ownerWriter ownedProvider "initializeItem"
+  for edited in [ownedProvider.replace "item = (" "other = (",
+      ownedProvider.replace "export var item;" "export let item;"] do
+    let #[wrongBinding, wrongWriter] ← units edited | throw "expected edited owner units"
+    if (checkOwned source original ownedCall wrongBinding wrongWriter edited "initializeItem").isOk then
+      throw "accepted changed owner-cell provider"
+  let wrongCall := ownedCallerModule.replace "initializeItem();" "initializeItem(1);"
+  let #[_, wrongOwnedCall] ← units wrongCall | throw "expected edited owner call"
+  if (checkOwned source original wrongOwnedCall ownerBinding ownerWriter ownedProvider "initializeItem").isOk then
+    throw "accepted changed owner-cell call"
+  let #[constant] ← units "const item = make();" | throw "expected a const initializer"
+  if (renderOwned (← ESTree.OutputCheck.original "const item = make();" []) constant "initializeItem").isOk then
+    throw "moved a non-var binding in the owner-cell prototype"
 
 def main : IO Unit := IO.ofExcept exercise

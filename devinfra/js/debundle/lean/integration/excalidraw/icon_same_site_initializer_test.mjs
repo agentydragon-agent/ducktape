@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { observeModule } from "../../TestSupport/observe_module.mjs";
 import { acorn } from "../../translation/parser.mjs";
@@ -23,6 +23,7 @@ const jsx = decl(332).id.name;
 const createIcon = decl(679).id.name;
 const tablerIconProps = decl(680).id.name;
 const plusPromoIcon = decl(682).id.name;
+const helper = "initializePlusPromoIcon";
 const initializer = decl(682).init;
 assert.equal(initializer.callee.name, createIcon);
 assert.equal(initializer.arguments[1].name, tablerIconProps);
@@ -30,6 +31,52 @@ assert.equal(initializer.arguments[0].callee.expressions[1].object.name, jsx);
 assert.equal(units[675].expression.expressions[0].arguments[1].value, "rg");
 
 const icons = "editor/packages/excalidraw/components/icons.mjs";
+const stockTree = process.env.EXCALIDRAW_STOCK_OPERATIONS_TREE;
+function ownerNamespaceObservers() {
+  const files = [];
+  function collect(directory) {
+    for (const entry of readdirSync(directory, { withFileTypes: true })) {
+      const file = path.join(directory, entry.name);
+      if (entry.isDirectory()) collect(file);
+      else if (entry.isFile() && /\.(?:m?js)$/.test(entry.name)) files.push(file);
+    }
+  }
+  collect(stockTree);
+  const observers = [];
+  const requestsOwner = (importer, request) =>
+    request.startsWith(".") && path.posix.normalize(path.posix.join(path.posix.dirname(importer), request)) === icons;
+  function scan(node, importer) {
+    if (!node || typeof node !== "object") return;
+    if (Array.isArray(node)) {
+      for (const child of node) scan(child, importer);
+      return;
+    }
+    if (node.type === "ImportDeclaration" && requestsOwner(importer, node.source.value)) {
+      if (node.specifiers.some((specifier) => specifier.type === "ImportNamespaceSpecifier")) {
+        observers.push(`${importer}: namespace import of ${node.source.value}`);
+      }
+    }
+    if (node.type === "ExportAllDeclaration" && requestsOwner(importer, node.source.value)) {
+      observers.push(`${importer}: export-star from ${node.source.value}`);
+    }
+    if (
+      node.type === "ImportExpression" &&
+      node.source.type === "Literal" &&
+      typeof node.source.value === "string" &&
+      requestsOwner(importer, node.source.value)
+    ) {
+      observers.push(`${importer}: dynamic namespace import of ${node.source.value}`);
+    }
+    for (const child of Object.values(node)) scan(child, importer);
+  }
+  for (const file of files) {
+    const importer = path.relative(stockTree, file).split(path.sep).join("/");
+    const ast = parseModule(readFileSync(file, "utf8"), acorn.parse).ast;
+    scan(ast.body, importer);
+  }
+  return observers;
+}
+assert.deepEqual(ownerNamespaceObservers(), [], "owner exports would be visible through a namespace or export-star");
 mkdirSync(path.join(tmp, path.dirname(icons)), { recursive: true });
 const clsx = units[2];
 const clsxPath = path.posix.relative(path.dirname(icons), clsx.source.value);
@@ -51,41 +98,62 @@ write(
    console.log("early", typeof early);`
 );
 const probe = path.join(tmp, "probe.mjs");
-writeFileSync(
-  probe,
-  `export const result = await (async () => {
+function writeProbe(mode) {
+  const ownerCatch =
+    mode === "whole-binding"
+      ? `const owner = await import("./${icons}");
+       const ownerCellUndefined = owner[${JSON.stringify(plusPromoIcon)}] === undefined;`
+      : "";
+  const ownerErrorField = mode === "whole-binding" ? ", ownerCellUndefined" : "";
+  writeFileSync(
+    probe,
+    `export const result = await (async () => {
      try {
        const entry = await import("./${editor}");
        const { early, readFromEditor } = await import("./cyclic-reader.mjs");
+       const owner = await import("./${icons}");
        const icon = entry.readIcon();
        return {
          earlyUndefined: early === undefined,
          linkedReader: readFromEditor === entry.readIcon,
          sameIcon: readFromEditor() === icon && entry.readIcon() === icon,
          entryExports: Object.keys(entry),
+         ownerExports: Object.keys(owner),
+         ownerCellMatches: owner[${JSON.stringify(plusPromoIcon)}] === icon,
          svg: [icon.type, icon.props.viewBox, icon.props.className, icon.props.children.type],
          children: icon.props.children.props.children.map(child => child.type),
        };
      } catch (error) {
-       if (error === globalThis.iconError) return { error: error.name, sameError: true };
+       ${ownerCatch}
+       if (error === globalThis.iconError) return { error: error.name, sameError: true${ownerErrorField} };
        if (error.name === "TypeError" && error.message.includes("defaultOptions")) {
-         return { error: error.name, roughAssignment: true };
+         return { error: error.name, roughAssignment: true${ownerErrorField} };
        }
        return { unexpected: String(error) };
      }
    })();`
-);
+  );
+}
 
 function observe(mode, ...preloads) {
   const makeBody = text(initializer);
-  const helper = "initializePlusPromoIcon";
   const iconSources = [...iconImports, ...iconFactory, `export { ${createIcon}, ${tablerIconProps} };`];
   if (mode === "same-site") iconSources.push(`export const ${helper} = () => (${makeBody});`);
+  if (mode === "whole-binding") {
+    iconSources.push(`export var ${plusPromoIcon};`);
+    iconSources.push(`export function ${helper}() { return ${plusPromoIcon} = (${makeBody}); }`);
+  }
   if (mode === "eager") iconSources.push(`export const ${helper} = (${makeBody});`);
   write(icons, iconSources.join("\n"));
 
-  const fromIcons = mode === "original" ? `${createIcon}, ${tablerIconProps}` : helper;
+  const fromIcons =
+    mode === "original"
+      ? `${createIcon}, ${tablerIconProps}`
+      : mode === "whole-binding"
+        ? `${plusPromoIcon}, ${helper}`
+        : helper;
   const value = mode === "original" ? makeBody : mode === "same-site" ? `${helper}()` : helper;
+  const site = mode === "whole-binding" ? `${helper}();` : `${units[682].kind} ${plusPromoIcon} = ${value};`;
   write(
     editor,
     [
@@ -95,11 +163,12 @@ function observe(mode, ...preloads) {
       `import { ${fromIcons} } from "./${icons}";`,
       printDecl(674),
       text(units[675]),
-      `${units[682].kind} ${plusPromoIcon} = ${value};`,
+      site,
       `export function readIcon() { return ${plusPromoIcon}; }`,
       'console.log("editor complete");',
     ].join("\n")
   );
+  writeProbe(mode);
   return observeModule(probe, ...preloads.map((file) => path.join(tmp, file)));
 }
 
@@ -108,12 +177,35 @@ const ordinaryIcon = {
   linkedReader: true,
   sameIcon: true,
   entryExports: ["readIcon"],
+  ownerExports: null,
+  ownerCellMatches: false,
   svg: ["svg", "0 0 24 24", "", "g"],
   children: ["path", "rect", "line", "path", "path"],
 };
+function expectedIcon(mode, overrides = {}) {
+  const ownerExports = [
+    createIcon,
+    tablerIconProps,
+    ...(mode === "whole-binding" ? [plusPromoIcon] : []),
+    ...(mode === "original" ? [] : [helper]),
+  ].sort();
+  return {
+    ...ordinaryIcon,
+    ownerExports,
+    ownerCellMatches: mode === "whole-binding",
+    ...overrides,
+  };
+}
 const complete = "early undefined\neditor complete\n";
-for (const mode of ["original", "same-site", "eager"]) {
-  assert.deepEqual(observe(mode), { output: complete, exports: { result: ordinaryIcon } }, mode);
+for (const mode of ["original", "same-site", "whole-binding", "eager"]) {
+  assert.deepEqual(
+    observe(mode),
+    {
+      output: complete,
+      exports: { result: expectedIcon(mode) },
+    },
+    mode
+  );
 }
 
 write(
@@ -128,16 +220,15 @@ write(
      return define(target, key, descriptor);
    };`
 );
-const mirroredIcon = { ...ordinaryIcon, svg: ["svg", "0 0 24 24", "rtl-mirror", "g"] };
-for (const mode of ["original", "same-site"]) {
+for (const mode of ["original", "same-site", "whole-binding"]) {
   assert.deepEqual(observe(mode, "effect-order.mjs"), {
     output: "early undefined\nShapeCache\nicon options\neditor complete\n",
-    exports: { result: mirroredIcon },
+    exports: { result: expectedIcon(mode, { svg: ["svg", "0 0 24 24", "rtl-mirror", "g"] }) },
   });
 }
 assert.deepEqual(observe("eager", "effect-order.mjs"), {
   output: "early undefined\nShapeCache\neditor complete\n",
-  exports: { result: ordinaryIcon },
+  exports: { result: expectedIcon("eager") },
 });
 
 write(
@@ -155,11 +246,17 @@ const iconThrow = {
   output: "early undefined\nnone M0 0h24v24H0z none\n",
   exports: { result: { error: "RangeError", sameError: true } },
 };
-for (const mode of ["original", "same-site"]) {
-  assert.deepEqual(observe(mode, "icon-throws.mjs"), iconThrow);
+for (const mode of ["original", "same-site", "whole-binding"]) {
+  const ownerCellUndefined = mode === "whole-binding" ? { ownerCellUndefined: true } : {};
+  assert.deepEqual(observe(mode, "icon-throws.mjs"), {
+    ...iconThrow,
+    exports: { result: { ...iconThrow.exports.result, ...ownerCellUndefined } },
+  });
   assert.deepEqual(observe(mode, "rough-throws.mjs", "icon-throws.mjs"), {
     output: "early undefined\n",
-    exports: { result: { error: "TypeError", roughAssignment: true } },
+    exports: {
+      result: { error: "TypeError", roughAssignment: true, ...ownerCellUndefined },
+    },
   });
 }
 assert.deepEqual(observe("eager", "rough-throws.mjs", "icon-throws.mjs"), iconThrow);

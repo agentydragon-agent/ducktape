@@ -56,4 +56,53 @@ def render (source : OutputCheck.Original) (original : TopLevel) (helper : Strin
   let value := (String.Pos.Raw.mk equals.byteStop).extract text text.rawEndPos
   return (s!"{kind.toString} {name.name} = {helper}();", s!"const {helper} = () => ({value});")
 
+/-- Render an experimental owner-cell form for a standalone var call
+initializer. The owner declares the exported live cell, and the old site calls
+a writer whose right-hand side is the original expression. This is source
+realization only; the linked checker must prove the changed cell ownership. -/
+def renderOwned (source : OutputCheck.Original) (original : TopLevel) (helper : String) :
+    Except String (String × String × String) := do
+  unless EsmSplit.ESTreeEmit.printableBinding helper do throw "invalid initializer helper name"
+  let (kind, name, v, rhs) ← readDeclaration original
+  unless kind == .var do throw "owner-cell prototype requires a var declaration"
+  if helper == name.name then throw "initializer helper shadows its destination"
+  unless rhs matches .call .. do throw "expected a call initializer"
+  let some span := v.span | throw "missing declarator source range"
+  let text ← source.renderSlice span (.declarator v)
+  let (binding, rest) ← NativeJs.scan (.start text) false
+  let (equals, _) ← NativeJs.scan rest false
+  unless binding.kind == .word name.name && equals.kind == .punct "=" do
+    throw "declarator source differs"
+  let value := (String.Pos.Raw.mk equals.byteStop).extract text text.rawEndPos
+  let owner := "export var " ++ name.name ++ ";\nexport function " ++ helper ++ "() {\n  return " ++
+    name.name ++ " = (\n" ++ value ++ "\n  );\n}"
+  return (name.name, s!"{helper}();", owner)
+
+/-- Check the moved cell declaration, same-site writer call, and exact original
+right-hand side in the owner's assignment. The caller imports the owner's live
+cell separately so every remaining read resolves to that cell. -/
+def checkOwned (source : String) (original caller ownerBinding ownerWriter : TopLevel)
+    (ownerText helper : String) : Except String Unit := do
+  let (.var, name, _, rhs) ← readDeclaration original |
+    throw "owner-cell prototype requires a var declaration"
+  unless rhs matches .call .. do throw "expected a call initializer"
+  let .statement (.expression (.call (.identifier callee) #[] false) _) := caller.item |
+    throw "expected a direct zero-argument owner initializer call"
+  unless callee.name == helper && callee.binding == some .imported do
+    throw "initializer call does not use the imported owner writer"
+  let .exportNamed { declaration := some (.variable { kind := .var, declarations := #[{
+      id := .identifier ownerName, init := none, .. }], .. }), source := none, specifiers := #[], .. } := ownerBinding.item |
+    throw "expected an exported uninitialized owner var"
+  unless ownerName.name == name.name && ownerName.declares do
+    throw "owner cell differs from the original binding"
+  let .exportNamed { declaration := some (.function_ fn), source := none, specifiers := #[], .. } := ownerWriter.item |
+    throw "expected an exported owner writer function"
+  unless fn.id.map (·.name) == some helper && !fn.async && !fn.generator && fn.params.isEmpty do
+    throw "owner writer function differs"
+  let .block #[.return_ (some (.assign .assign (.identifier assigned) body))] := fn.body |
+    throw "expected the owner writer to return one binding assignment"
+  unless assigned.name == name.name && assigned.binding == some .module do
+    throw "owner writer assigns a different binding"
+  OutputCheck.compare (← OutputCheck.original source []) (projection rhs source) (projection body ownerText)
+
 end ESTree.InitializerSource

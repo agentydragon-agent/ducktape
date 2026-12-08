@@ -1128,32 +1128,40 @@ async def test_operations_split_editor(
                 assert model["declarations"][target][str(target_unit)] == expected_names, (target, source_unit)
 
 
-async def test_icon_same_site_initializer_browser(
+def _run_icon_initializer_source(args: list[str]) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(args, capture_output=True, text=True, timeout=90, check=False)
+
+
+async def _icon_initializer_browser(
     playwright_driver: Playwright,
     editor_app: Starlette,
     editor_source: Path,
     editor_providers: list[str],
     runfiles: Runfiles,
     tmp_path: Path,
+    mode: str,
 ) -> None:
-    """Replay stock split startup on the source-rendered candidate."""
     _, _, source_paths = operations_inputs(runfiles)
     replacements = set(source_paths.values())
     stock = output_files(resolve(runfiles, os.environ["EXCALIDRAW_STOCK_OPERATIONS_TREE"]))
     baseline_overlay = operations_overlay(editor_source.parent, stock, replacements)
     editor_name = editor_source.name
     icons_name = PLUS_PROMO_ICON_MODULE
-    candidate_editor = tmp_path / "candidate" / editor_name
-    candidate_icons = tmp_path / "candidate" / icons_name
+    candidate_dir = tmp_path / mode
+    candidate_editor = candidate_dir / editor_name
+    candidate_icons = candidate_dir / icons_name
     candidate_icons.parent.mkdir(parents=True)
     renderer = resolve(runfiles, os.environ["ICON_INITIALIZER_SOURCE_RUNNER"])
     rendered = await asyncio.to_thread(
-        subprocess.run,
-        [renderer, baseline_overlay[editor_name], baseline_overlay[icons_name], candidate_editor, candidate_icons],
-        capture_output=True,
-        text=True,
-        timeout=90,
-        check=False,
+        _run_icon_initializer_source,
+        [
+            str(renderer),
+            mode,
+            str(baseline_overlay[editor_name]),
+            str(baseline_overlay[icons_name]),
+            str(candidate_editor),
+            str(candidate_icons),
+        ],
     )
     assert rendered.returncode == 0, rendered.stderr + rendered.stdout
 
@@ -1189,10 +1197,38 @@ async def test_icon_same_site_initializer_browser(
         assert isinstance(requested, list)
         assert f"{origin}/{icons_name}" in requested
 
-    (undeclared_outputs_dir() / "same-site-startup.json").write_text(
+    (undeclared_outputs_dir() / f"{mode}-startup.json").write_text(
         json.dumps({"baseline": startup, "candidate": candidate["startup"]}, indent=2) + "\n"
     )
     assert candidate == baseline
+
+
+async def test_icon_same_site_initializer_browser(
+    playwright_driver: Playwright,
+    editor_app: Starlette,
+    editor_source: Path,
+    editor_providers: list[str],
+    runfiles: Runfiles,
+    tmp_path: Path,
+) -> None:
+    """Replay stock split startup on the retained-binding candidate."""
+    await _icon_initializer_browser(
+        playwright_driver, editor_app, editor_source, editor_providers, runfiles, tmp_path, "same-site"
+    )
+
+
+async def test_icon_owned_binding_browser(
+    playwright_driver: Playwright,
+    editor_app: Starlette,
+    editor_source: Path,
+    editor_providers: list[str],
+    runfiles: Runfiles,
+    tmp_path: Path,
+) -> None:
+    """Replay startup with the icon cell owned by the icons module."""
+    await _icon_initializer_browser(
+        playwright_driver, editor_app, editor_source, editor_providers, runfiles, tmp_path, "owned-binding"
+    )
 
 
 @pytest.fixture
