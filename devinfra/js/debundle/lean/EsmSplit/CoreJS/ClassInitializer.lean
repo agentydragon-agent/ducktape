@@ -16,7 +16,7 @@ variable {W : World}
 private def iteratorExpr : Expr :=
   .get (.prim (.globalRef "Symbol") []) (.str "iterator")
 
-private abbrev StableSymbol (w : World) :=
+abbrev StableSymbol (w : World) :=
   w.StableRead (.binding "Symbol") (.identity IntrinsicName.symbol)
 
 private theorem evalIterator (stable : StableSymbol W) (n : Nat) (env : Env) :
@@ -47,7 +47,7 @@ private inductive MethodKey (static : Bool) : Expr → PropertyKey → Prop wher
       (static = true → name ≠ "prototype") → MethodKey static (.str text) (.str name)
   | iterator : MethodKey static iteratorExpr (.wellKnownSymbol .iterator)
 
-private def methodKey? (static : Bool) : (e : Expr) → Option ((key : PropertyKey) ×' MethodKey static e key)
+def methodKey? (static : Bool) : (e : Expr) → Option ((key : PropertyKey) ×' MethodKey static e key)
   | .str text => do
     match h : text.toString? with
     | none => none
