@@ -261,8 +261,10 @@ units. That stock target supplies the whole-declaration baseline. The smoke comp
 owners, renames and moved units with the [placement pin](operations_accepted_placements.json)
 and checks `placementCertificateStartup.candidateCertifiedNormal` for that
 intermediate layout. The terminal report projects its strength over the private
-helper row and names the retained editor declaration at ordinal 682. These
-guarantees apply under `standard-globals` and `import-meta-absent-env`.
+helper row and names the retained editor declaration at ordinal 682. A CoreJS
+reread of the final files checks 3,532 executed units, the added helper in
+the icons module, and startup effects against Chromium. These guarantees
+apply under `standard-globals` and `import-meta-absent-env`.
 [Runner](EditorInit/Runner.lean) · [Page world](EditorInit/Page.lean)
 
 The browser comparison covers the recorded effects through synchronous module return, including listener registration and removal, clock and random inputs, scheduler calls, DOM markers, and detached image sources. Separate browser checks exercise the rendered editor after that return. Test outputs retain the deployment inputs, paired startup observations and CoreJS traces, and the fully lowered certificate verdict.

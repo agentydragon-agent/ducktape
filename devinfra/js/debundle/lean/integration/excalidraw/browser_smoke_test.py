@@ -31,6 +31,8 @@ pytestmark = pytest.mark.asyncio(loop_scope="session")
 SCROLL = "packages/excalidraw/scene/scroll.mjs"
 PLUS_PROMO_ICON_MODULE = "editor/packages/excalidraw/components/icons.mjs"
 PLUS_PROMO_ICON_UNIT = 682
+PLUS_PROMO_ICON_BINDING = "ry"
+PLUS_PROMO_ICON_HELPER = "initializePlusPromoIcon"
 FILE_SYSTEM_FAMILIES = ("file-open-", "directory-open-", "file-save-")
 
 
@@ -660,8 +662,8 @@ def check_initializer_report(report: dict[str, object], editor_name: str) -> Non
         "source": editor_name,
         "unit": PLUS_PROMO_ICON_UNIT,
         "target": PLUS_PROMO_ICON_MODULE,
-        "binding": "ry",
-        "helper": "initializePlusPromoIcon",
+        "binding": PLUS_PROMO_ICON_BINDING,
+        "helper": PLUS_PROMO_ICON_HELPER,
         "guarantee": f"private-row-projected/{guarantees[-1]['level']}",
     }
     assert {key: initializer[key] for key in expected} == expected
@@ -1083,13 +1085,29 @@ async def test_operations_split_editor(
     original_run = run_corejs_startup(runner, editor_source.parent / "main.js", origin, inputs, "original")
     placement_tree = resolve(runfiles, os.environ["EXCALIDRAW_STOCK_OPERATIONS_TREE"])
     placement_run = run_corejs_startup(runner, placement_tree / "main.js", origin, inputs, "placement")
+    emitted_run = run_corejs_startup(runner, overlay["main.js"], origin, inputs, "emitted")
     assert isinstance(certificate, dict), "missing the fully lowered CLI's placement certificate startup"
     source_model = check_corejs_startup(original_run, original_startup, "original", certificate=certificate)
     placement_model = check_corejs_startup(placement_run, split["startup"], "placement")
-    assert source_model["units"] == 3531
-    assert placement_model["units"] == source_model["units"]
-    assert source_model["output"] == placement_model["output"]
-    assert source_model["imports"] == placement_model["imports"]
+    emitted_model = check_corejs_startup(emitted_run, split["startup"], "emitted")
+    assert source_model["units"] == placement_model["units"] == 3531
+    assert emitted_model["units"] == 3532
+    assert source_model["output"] == placement_model["output"] == emitted_model["output"]
+    assert source_model["imports"] == placement_model["imports"] == emitted_model["imports"]
+
+    (helper_unit,) = (
+        int(unit)
+        for unit, names in emitted_model["declarations"][PLUS_PROMO_ICON_MODULE].items()
+        if names == [PLUS_PROMO_ICON_HELPER]
+    )
+    assert helper_unit in emitted_model["evaluated"][PLUS_PROMO_ICON_MODULE]
+    assert source_model["declarations"][editor_source.name][str(PLUS_PROMO_ICON_UNIT)] == [PLUS_PROMO_ICON_BINDING]
+    assert [PLUS_PROMO_ICON_BINDING] in emitted_model["declarations"][editor_source.name].values()
+    editor_lines = overlay[editor_source.name].read_text().splitlines()
+    caller = f"var {PLUS_PROMO_ICON_BINDING} = {PLUS_PROMO_ICON_HELPER}();"
+    (site,) = (i for i, line in enumerate(editor_lines) if line == caller)
+    stock_editor_lines = (placement_tree / editor_source.name).read_text().splitlines()
+    assert stock_editor_lines[site].startswith(f"var {PLUS_PROMO_ICON_BINDING}=createIcon(")
     selected = [name for name in source_model["imports"] if name.startswith(FILE_SYSTEM_FAMILIES)]
     # The model observes import() calls; Playwright observes later network dispatch.
     # Each pinned file-system route is imported once, so route multiplicity is comparable.
@@ -1098,13 +1116,16 @@ async def test_operations_split_editor(
         source, target = move["source"], move["target"]
         missing = set(move["units"]) - set(source_model["evaluated"].get(source, []))
         assert not missing, f"{move['owner']} did not execute {source} ordinals {sorted(missing)}"
-        # Publication keeps the moved units in source order. Imports can shift their target ordinals.
-        target_units = placement_model["evaluated"][target]
-        for source_unit, target_unit in zip(sorted(move["units"]), sorted(target_units), strict=True):
-            names = source_model["declarations"][source][str(source_unit)]
-            assert move["members"].get(str(source_unit), {}).keys() <= set(names)
-            expected_names = [placement["renames"].get((target, name), name) for name in names]
-            assert placement_model["declarations"][target][str(target_unit)] == expected_names, (target, source_unit)
+        # The terminal helper is the sole added declaration. Check the rest against the whole-declaration pin.
+        for model in (placement_model, emitted_model):
+            target_units = sorted(model["evaluated"][target])
+            if model is emitted_model and target == PLUS_PROMO_ICON_MODULE:
+                target_units.remove(helper_unit)
+            for source_unit, target_unit in zip(sorted(move["units"]), target_units, strict=True):
+                names = source_model["declarations"][source][str(source_unit)]
+                assert move["members"].get(str(source_unit), {}).keys() <= set(names)
+                expected_names = [placement["renames"].get((target, name), name) for name in names]
+                assert model["declarations"][target][str(target_unit)] == expected_names, (target, source_unit)
 
 
 async def test_icon_same_site_initializer_browser(
