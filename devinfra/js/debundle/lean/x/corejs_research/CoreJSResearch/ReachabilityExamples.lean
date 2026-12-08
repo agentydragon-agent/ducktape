@@ -1,4 +1,8 @@
-import EsmSplit.CoreJS.Request.Frame
+module
+
+public import EsmSplit.CoreJS.Request.Frame
+
+public section
 
 namespace CoreJS
 
@@ -350,3 +354,5 @@ theorem readOnce_conversation {r R cells A} (away : Away r R A) (n code : Nat) (
 end ReachabilityExamples
 
 end CoreJS
+
+end

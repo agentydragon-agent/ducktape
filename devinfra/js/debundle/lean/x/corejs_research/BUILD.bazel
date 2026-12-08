@@ -397,6 +397,7 @@ lean_library(
     name = "corejs_reachability_examples",
     testonly = True,
     srcs = ["CoreJSResearch/ReachabilityExamples.lean"],
+    module_system = True,
     deps = ["//devinfra/js/debundle/lean:corejs_request_frame"],
 )
 
