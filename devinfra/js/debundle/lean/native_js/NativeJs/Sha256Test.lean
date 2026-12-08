@@ -1,5 +1,6 @@
 import Hash.Sha256.Fast
 import Hash.Sha256.Hex
+import NativeJs.Sha256Fast
 
 namespace NativeJs.Sha256Test
 
@@ -27,7 +28,10 @@ private def bytesFromHex? (hex : String) : Option ByteArray := do
 
 private def matchesVector (length : Nat) (messageHex digestHex : String) : Bool :=
   match bytesFromHex? messageHex with
-  | some bytes => bytes.size == length && Hash.Sha256.Hex.encode (Hash.Sha256.Fast.sha256 bytes) == digestHex
+  | some bytes =>
+    bytes.size == length &&
+      Hash.Sha256.Hex.encode (Hash.Sha256.Fast.sha256 bytes) == digestHex &&
+      Hash.Sha256.Hex.encode (NativeJs.Sha256Fast.sha256 bytes) == digestHex
   | none => false
 
 /-!

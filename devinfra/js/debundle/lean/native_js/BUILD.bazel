@@ -65,6 +65,23 @@ executable_test(
     name = "sha256_test",
     src = "NativeJs/Sha256Test.lean",
     deps = [
+        ":sha256_fast",
+        "@lean4_hash//:fast",
+        "@lean4_hash//:hex",
+    ],
+)
+
+lean_library(
+    name = "sha256_fast",
+    srcs = ["NativeJs/Sha256Fast.lean"],
+    visibility = ["//devinfra/js/debundle/lean/operations:__pkg__"],
+)
+
+executable_test(
+    name = "sha256_benchmark_test",
+    src = "NativeJs/Sha256Benchmark.lean",
+    deps = [
+        ":sha256_fast",
         "@lean4_hash//:fast",
         "@lean4_hash//:hex",
     ],
