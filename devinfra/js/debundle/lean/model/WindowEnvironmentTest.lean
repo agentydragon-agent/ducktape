@@ -14,12 +14,17 @@ def main : IO Unit := do
       (empty.hostIn "navigator" "clipboard" empty.init).isNone &&
       (empty.hostGetValue "navigator" "platform" empty.init).isNone do
     throw (IO.userError "the empty window environment supplied a deployment observation")
-  let base := { World.probe with hostIn := fun owner key s =>
+  let base := { World.probe with
+    hostIn := fun owner key s =>
       if owner == "window" && key == "testFeature" then some (true, s) else none
     hostInObject := (· == "window") }
   let features : ClipboardFeatures := ⟨false, false, false, false, false, true⟩
-  let env : WindowEnvironment := { topWindow := some "parentWindow", devicePixelRatioBits := some 0x4000000000000000,
-    navigator := some ⟨"test platform", "test agent"⟩, workerType := some .undefined, clipboard := some features }
+  let env : WindowEnvironment := {
+    topWindow := some "parentWindow"
+    devicePixelRatioBits := some 0x4000000000000000
+    navigator := some ⟨"test platform", "test agent"⟩
+    workerType := some .undefined
+    clipboard := some features }
   let frame := env.specialize base
   unless read frame (.binding "top") == some (.identity "parentWindow") &&
       read frame (.property "window" "top") == some (.identity "parentWindow") &&
