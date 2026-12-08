@@ -1,7 +1,7 @@
 import EsmSplit.CoreJS.LinkedInput
 import EsmSplit.ModuleFiles
 import NativeJs.ConstructorSites
-import Hash.Sha256.Fast
+import NativeJs.Sha256Fast
 import Hash.Sha256.Hex
 
 namespace EsmSplit.Approaches.Operations.FrameMap
@@ -35,7 +35,7 @@ private def declarationName (node : ESTree.TopLevel) : Option String := do
   else return (← f.id).name
 
 private def digest (source : String) : Json :=
-  .str (Hash.Sha256.Hex.encode (Hash.Sha256.Fast.sha256 source.toUTF8))
+  .str (Hash.Sha256.Hex.encode (NativeJs.Sha256Fast.sha256 source.toUTF8))
 
 /-- Construct rows from the checker's executable ordinals, not names or line deltas.
 Both constructor inventories are read from physical text. The restored ordered

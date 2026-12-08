@@ -1068,7 +1068,7 @@ lean_library(
         "//devinfra/js/debundle/lean:corejs_linked_input",
         "//devinfra/js/debundle/lean:module_files",
         "//devinfra/js/debundle/lean/native_js:constructor_sites",
-        "@lean4_hash//:fast",
+        "//devinfra/js/debundle/lean/native_js:sha256_fast",
         "@lean4_hash//:hex",
     ],
 )
