@@ -1,4 +1,8 @@
+module
+
 import EsmSplit.CoreJS.HostPromise
+
+public section
 
 open CoreJS
 
@@ -234,3 +238,5 @@ def main : IO Unit := do
   -- A key that is not a string literal may need user code to convert.
   require (symbol.evalValue? (.callMethod (.prim (.globalRef "Symbol") []) (.str "for") [.var "key"])).isNone
     "Symbol.for of a variable key is not pure"
+
+end
