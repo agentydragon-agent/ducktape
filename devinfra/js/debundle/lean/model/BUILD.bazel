@@ -149,6 +149,13 @@ executable_test(
 )
 
 executable_test(
+    name = "window_environment_test",
+    src = "WindowEnvironmentTest.lean",
+    module_system = True,
+    deps = ["//devinfra/js/debundle/lean:corejs_window_environment"],
+)
+
+executable_test(
     name = "detached_canvas_image_startup_test",
     src = "DetachedCanvasImageStartupTest.lean",
     deps = [

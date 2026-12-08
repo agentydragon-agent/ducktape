@@ -14,15 +14,10 @@ def promises : List HostPromise :=
 
 def startupFacts := HostPromise.premisesFor promises
 
-def embeddingRead (deployment : Deployment) (ref : HostRef) : Option HostValue := do
+def embeddingRead (ref : HostRef) : Option HostValue := do
   if let some value := HostPremises.nativeStaticMethods.refs.lookup ref then return value
   match ref with
-  | .property "window" "EXCALIDRAW_EXPORT_SOURCE" | .property "window" "event" => some .undef
-  | .binding "top" | .property "window" "top" => some (.identity "window")
-  | .binding "devicePixelRatio" | .property "window" "devicePixelRatio" => some (.number 0x3ff0000000000000)
-  | .property "navigator" "clipboard" => do
-    guard (← deployment.clipboard).available
-    return .identity "clipboard"
+  | .property "window" "EXCALIDRAW_EXPORT_SOURCE" => some .undef
   | .property "root" "nodeType" => some (.number 0x3ff0000000000000)
   | .property "root" "ownerDocument" => some (.identity "document")
   | .property "root" key => do
@@ -31,8 +26,5 @@ def embeddingRead (deployment : Deployment) (ref : HostRef) : Option HostValue :
   | .binding name | .property "window" name =>
     (NativeErrorKind.all.find? (·.name == name)).map fun k => .identity k.identity
   | _ => none
-
-def pageRead (deployment : Deployment) (ref : HostRef) : Option HostValue :=
-  (startupFacts.refs.lookup ref).orElse fun _ => embeddingRead deployment ref
 
 end EditorInit

@@ -185,12 +185,12 @@ private def domFeatures : DOM.Features := {
     ("MozAnimation", false), ("MozTransition", false)]
   nativeReplaceChildren := true }
 
-private def basePage (origin : String) (deployment : Deployment) : World where
+private def basePage (deployment : Deployment) : World where
   σ := PageState
   init := {}
   errorRealm := some .chromium
   hostRef := fun r s =>
-    ((embeddingRead deployment r).map (·, s)).orElse fun _ => do
+    ((embeddingRead r).map (·, s)).orElse fun _ => do
       if let .property owner key := r then
         if let some value := TypedArrays.read s.memory owner key then return (value, s)
         if let some value := MessageChannels.portRef s.channels owner key then
@@ -212,20 +212,14 @@ private def basePage (origin : String) (deployment : Deployment) : World where
     | none => (ReactRoot.setExpandoHandle deployment s.reactRoot owner key handle callable).map fun (result, reactRoot) =>
         (result, {s with reactRoot})
   hostGetValue := fun owner key s =>
-    let text : Option String := match owner, key with
-      | "window", "EXCALIDRAW_ASSET_PATH" => some "/"
-      | "location", "origin" => some origin
-      | "navigator", "platform" => deployment.navigator.map (·.platform)
-      | "navigator", "userAgent" => deployment.navigator.map (·.userAgent)
-      | _, _ => none
+    let text := if owner == "window" && key == "EXCALIDRAW_ASSET_PATH" then some "/" else none
     ((text.map fun value => WVal.prim (.str value)).orElse fun _ =>
       (BoundFunctions.read s.boundFunctions owner key).orElse fun _ =>
       ((MessageChannels.getHandler s.channels owner key).orElse fun _ => ReactRoot.getExpando deployment s.reactRoot owner key).orElse
         fun _ => HostErrors.read s.errorMessages owner key).map (·, s)
   globalTypeof := fun n s =>
     let type :=
-      if n == "Worker" then deployment.workerType
-      else if ["require", "DO_NOT_EXPORT_CRC", "Buffer", "define", "exports", "module", "global",
+      if ["require", "DO_NOT_EXPORT_CRC", "Buffer", "define", "exports", "module", "global",
           "setImmediate", "__REACT_DEVTOOLS_GLOBAL_HOOK__"].contains n then some "undefined"
       else DOM.globalTypeof domFeatures n
     type.map fun t => (.ret (.str t), s)
@@ -241,9 +235,8 @@ private def basePage (origin : String) (deployment : Deployment) : World where
       else if n == "root" || n.startsWith "object proxy " ||
           ((MessageChannels.identity? n).isSome || (HostErrors.identity? n).isSome) then some "object"
       else DOM.hostTypeof domFeatures n
-  hostInObject := fun n => DOM.canObserveIn n || ["navigator", "clipboard", "HTMLCanvasElement.prototype"].contains n
-  hostIn := fun owner key s =>
-    ((deployment.clipboard.bind (·.has owner key)).orElse fun _ => DOM.inProperty domFeatures s.dom owner key).map (·, s)
+  hostInObject := DOM.canObserveIn
+  hostIn := fun owner key s => (DOM.inProperty domFeatures s.dom owner key).map (·, s)
   step := deploymentCall deployment
   talk := fun msg s =>
     if let some (request, memory) := TypedArrays.talk msg s.memory then
@@ -456,8 +449,11 @@ private def basePage (origin : String) (deployment : Deployment) : World where
     | .run code part .. => (.unknown s!"opaque unit {code}, part {part}", s)
     | .host fn .. => (.unknown s!"unimplemented host constructor {fn}", s)
 
+private def browserPage (origin : String) (deployment : Deployment) : World :=
+  { deployment.window with origin := some origin : WindowEnvironment }.specialize (basePage deployment)
+
 def page (origin : String) (deployment : Deployment) : World :=
-  startupFacts.specialize (basePage origin deployment)
+  startupFacts.specialize (browserPage origin deployment)
 
 /-- Discharge a single lookup in this deployment model. This uses the page's
 declared binding data; the browser integration checks it independently. -/
@@ -470,6 +466,6 @@ def nativeCollectionAt? (origin : String) (deployment : Deployment) (k : Collect
 
 def pageEvidence (origin : String) (deployment : Deployment) :
     Except String (PLift (HostPromise.Worlds promises (page origin deployment))) :=
-  HostPromise.admitObservations (startupFacts.satisfied_specialize (basePage origin deployment)) promises
+  HostPromise.admitObservations (startupFacts.satisfied_specialize (browserPage origin deployment)) promises
 
 end EditorInit

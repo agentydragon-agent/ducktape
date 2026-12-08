@@ -920,6 +920,13 @@ lean_library(
 )
 
 lean_library(
+    name = "corejs_window_environment",
+    srcs = ["EsmSplit/CoreJS/WindowEnvironment.lean"],
+    module_system = True,
+    deps = [":corejs_host_profile"],
+)
+
+lean_library(
     name = "corejs_window_premises",
     srcs = ["EsmSplit/CoreJS/WindowPremises.lean"],
     module_system = True,
