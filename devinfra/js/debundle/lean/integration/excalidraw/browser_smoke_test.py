@@ -64,6 +64,8 @@ class StartupInputs(TypedDict):
 
 
 class BrowserDeployment(StartupInputs):
+    origin: str
+    profile: str
     clipboard: dict[str, bool]
     workerType: str
     platform: str
@@ -556,6 +558,22 @@ async def smoke(
         )
         assert len(namespace["names"]) == 611
         assert namespace["scroll"] == {"scrollX": 170, "scrollY": 140}
+        if served_files is not None:
+            # Both modules have evaluated through the application entry. The range
+            # functions read toBrandedType across the cycle when called.
+            package = f"{origin}/editor/packages"
+            range_url = f"{package}/math/range.mjs"
+            utils_url = f"{package}/excalidraw/utils.mjs"
+            assert range_url in responses
+            assert utils_url in responses
+            assert await page.evaluate(
+                """async ([rangeUrl, utilsUrl]) => {
+                    const {rangeInclusive, rangeIntersection} = await import(rangeUrl);
+                    const {isRTL} = await import(utilsUrl);
+                    return [rangeIntersection(rangeInclusive(1, 4), [3, 7]), isRTL("א"), isRTL("a")];
+                }""",
+                [range_url, utils_url],
+            ) == [[3, 4], True, False]
         await page.wait_for_load_state("networkidle")
         assert errors == []
         required_files = {name: source.parent / name for name in ["main.js", editor, *providers]}
@@ -657,15 +675,15 @@ async def test_original_editor(
         await smoke(playwright_driver, origin, editor_source, editor_providers)
 
 
-def operations_inputs(runfiles: Runfiles) -> tuple[Path, dict[str, str], dict[str, str]]:
-    spec = bundled_file(runfiles, "EXCALIDRAW_SPEC_FILES", "spec/config_template.yaml").parent
-    module_roots = yaml.safe_load((spec / "config_template.yaml").read_text())["module_roots"]
+def operations_inputs(runfiles: Runfiles, config: Path | None = None) -> tuple[Path, dict[str, str], dict[str, str]]:
+    config = config or bundled_file(runfiles, "EXCALIDRAW_SPEC_FILES", "spec/config_template.yaml")
+    module_roots = yaml.safe_load(config.read_text())["module_roots"]
     js_list = bundled_file(runfiles, "EXCALIDRAW_INPUTS", "js-files.txt")
     source_paths = {}
     for line in js_list.read_text().splitlines():
         staged, _, original = line.partition("\t")
         source_paths[staged.removesuffix(".js")] = original or staged
-    return spec, module_roots, {chunk: source_paths[chunk] for chunk in dict.fromkeys(module_roots.values())}
+    return config.parent, module_roots, {chunk: source_paths[chunk] for chunk in dict.fromkeys(module_roots.values())}
 
 
 def output_files(tree: Path) -> dict[str, Path]:
@@ -687,24 +705,19 @@ def operations_overlay(bundle: Path, files: dict[str, Path], replacement_inputs:
     return overlay
 
 
-def build_operations_split(
-    editor_source: Path, runfiles: Runfiles, tmp_path: Path, runner: Path, origin: str, deployment: Path
-) -> tuple[dict[str, Path], set[str], Placement, object]:
-    """Compare the placement preview with the graph checked for this deployment."""
-    bundle = editor_source.parent
-    output = tmp_path / "full"
-    config = bundled_file(runfiles, "EXCALIDRAW_INPUTS", "config.yaml")
-    spec, module_roots, source_paths = operations_inputs(runfiles)
-    replacement_inputs = set(source_paths.values())
+def run_authored_page(
+    command: list[str | Path],
+    config: Path,
+    modules: Path,
+    source_paths: dict[str, str],
+    entry: Path,
+    output: Path,
+    *,
+    exclude: str | None = None,
+) -> dict:
     result = subprocess.run(
         [
-            runner,
-            "--check-authored",
-            origin,
-            deployment,
-            "--placement-only",
-            "--renames=on",
-            "--lower-all",
+            *command,
             "--host-promise",
             "ecmascript",
             "--host-promise",
@@ -714,9 +727,10 @@ def build_operations_split(
             "--spec-config",
             config,
             "--modules-root",
-            spec / "modules",
+            modules,
+            *(["--exclude", exclude] if exclude else []),
             *(arg for chunk, filename in source_paths.items() for arg in ("--chunk", f"{chunk}={filename}")),
-            bundle / "main.js",
+            entry,
             output,
         ],
         capture_output=True,
@@ -724,12 +738,32 @@ def build_operations_split(
         timeout=180,
         check=False,
     )
-    (undeclared_outputs_dir() / "full-placement-verdict.json").write_text(result.stdout)
+    (undeclared_outputs_dir() / f"{output.name}-placement-verdict.json").write_text(result.stdout)
     assert result.stdout, result.stderr
     verdict = json.loads(result.stdout)
+    assert isinstance(verdict, dict)
     assert result.returncode == 0, (result.stderr, verdict.get("reason", verdict["status"]))
     assert verdict["status"] == "accepted", verdict
+    return verdict
 
+
+def build_operations_split(
+    editor_source: Path, runfiles: Runfiles, tmp_path: Path, runner: Path, deployment: Path
+) -> tuple[dict[str, Path], set[str], Placement, object]:
+    """Compare the placement preview with the graph checked for this deployment."""
+    bundle = editor_source.parent
+    output = tmp_path / "full"
+    config = bundled_file(runfiles, "EXCALIDRAW_INPUTS", "config.yaml")
+    spec, module_roots, source_paths = operations_inputs(runfiles)
+    replacement_inputs = set(source_paths.values())
+    verdict = run_authored_page(
+        [runner, "--deployment", deployment, "--placement-only", "--renames=on", "--lower-all"],
+        config,
+        spec / "modules",
+        source_paths,
+        bundle / "main.js",
+        output,
+    )
     report = resolve(runfiles, os.environ["EXCALIDRAW_OPERATIONS_REPORT"])
     stock = json.loads(report.read_text())
     assert stock["status"] == "accepted", stock
@@ -774,11 +808,13 @@ def save_startup_observations(original: object, split: object) -> None:
     output.write_text(json.dumps({"original": original, "split": split}, indent=2) + "\n")
 
 
-def run_corejs_startup(
-    runner: Path, entry: Path, origin: str, deployment: Path, label: str
-) -> subprocess.CompletedProcess[str]:
+def run_corejs_startup(runner: Path, entry: Path, deployment: Path, label: str) -> subprocess.CompletedProcess[str]:
     result = subprocess.run(
-        [runner, entry, origin, deployment], capture_output=True, text=True, timeout=90, check=False
+        [runner, "--deployment", deployment, "--trace-startup", entry],
+        capture_output=True,
+        text=True,
+        timeout=90,
+        check=False,
     )
     outputs = undeclared_outputs_dir()
     (outputs / f"corejs-{label}.json").write_text(result.stdout)
@@ -975,6 +1011,97 @@ def install_startup_wrapper(app: Starlette, runfiles: Runfiles, tmp_path: Path) 
     app.router.routes[0] = serve_file("", wrapper, headers={"Permissions-Policy": "unload=(self)"})
 
 
+def save_browser_deployment(
+    original_startup: dict, origin: str, filename: str = "deployment.json"
+) -> tuple[StartupInputs, dict, Path]:
+    startup_inputs = original_startup["inputs"]
+    assert isinstance(startup_inputs, dict)
+    assert isinstance(startup_inputs.get("random"), list)
+    for draw in startup_inputs["random"]:
+        assert isinstance(draw, dict)
+        assert isinstance(draw.get("bits"), str)
+        assert len(draw["bits"]) == 16
+        assert isinstance(draw.get("radix36"), str)
+    assert isinstance(startup_inputs.get("now"), list)
+    assert all(isinstance(value, int) for value in startup_inputs["now"])
+    startup_inputs = cast(StartupInputs, startup_inputs)
+    assert len(startup_inputs["random"]) == 2
+    assert startup_inputs["now"], "the pinned input did not call Date.now during startup"
+    features = original_startup["features"]
+    assert isinstance(features, dict)
+    deployment: BrowserDeployment = {
+        "profile": "excalidraw-page",
+        "origin": origin,
+        "random": startup_inputs["random"],
+        "now": startup_inputs["now"],
+        "platform": features["platform"],
+        "userAgent": features["userAgent"],
+        "workerType": features["workerType"],
+        "clipboard": features["clipboard"],
+        "arraySorts": original_startup["arraySorts"],
+    }
+    inputs = undeclared_outputs_dir() / filename
+    inputs.write_text(json.dumps(deployment, indent=2) + "\n")
+    return startup_inputs, features, inputs
+
+
+@pytest.mark.parametrize(
+    ("exclude", "last_editor_unit", "owner_count", "moved_units", "rename_count"),
+    [("editor::packages/excalidraw/utils", 540, 80, 678, 663), (None, 606, 81, 744, 729)],
+)
+async def test_certified_startup_prefix(
+    exclude: str | None,
+    last_editor_unit: int,
+    owner_count: int,
+    moved_units: int,
+    rename_count: int,
+    playwright_driver: Playwright,
+    editor_app: Starlette,
+    editor_source: Path,
+    editor_providers: list[str],
+    runfiles: Runfiles,
+    tmp_path: Path,
+) -> None:
+    config = resolve(runfiles, os.environ["EXCALIDRAW_STARTUP_CONFIG"])
+    _, _, source_paths = operations_inputs(runfiles, config)
+    pin = resolve(runfiles, os.environ["EXCALIDRAW_ACCEPTED_PLACEMENTS"])
+    limits = {"editor": last_editor_unit, "main": 19}
+    expected = {
+        (row["chunk"], row["owner"]): row["units"]
+        for row in json.loads(pin.read_text())
+        if row["chunk"] not in limits or max(row["units"]) <= limits[row["chunk"]]
+    }
+    assert len(expected) == owner_count
+    assert sum(map(len, expected.values())) == moved_units
+
+    install_startup_wrapper(editor_app, runfiles, tmp_path)
+    async with serve_app_in_loop(editor_app) as origin:
+        original = await smoke(playwright_driver, origin, editor_source, editor_providers, trace_startup=True)
+        startup = original["startup"]
+        assert isinstance(startup, dict)
+        _, _, deployment = save_browser_deployment(startup, origin, f"deployment-{owner_count}.json")
+        verdict = await asyncio.to_thread(
+            run_authored_page,
+            [resolve(runfiles, os.environ["OPERATIONS"]), "--deployment", deployment, "--renames=on", "--lower-all"],
+            config,
+            resolve(runfiles, os.environ["EXCALIDRAW_STARTUP_MODULES"]),
+            source_paths,
+            editor_source.parent / "main.js",
+            tmp_path / f"certified-{owner_count}",
+            exclude=exclude,
+        )
+    assert verdict["guarantee"] == "all-outcomes"
+    assert len(verdict["moves"]) == len(expected)
+    assert {(m["chunk"], m["owner"]): m["units"] for m in verdict["moves"]} == expected
+    assert len(verdict["renames"]) == rename_count
+    certificate = verdict["certificateStartup"]
+    assert certificate["end"] == "normal"
+    assert certificate["units"] == 3531
+    assert certificate["candidateCertifiedNormal"] is True
+    assert certificate["candidateReplayMatched"] is True
+    assert certificate["calls"] == startup["calls"]
+
+
 async def test_operations_split_editor(
     playwright_driver: Playwright,
     editor_app: Starlette,
@@ -984,41 +1111,16 @@ async def test_operations_split_editor(
     tmp_path: Path,
 ) -> None:
     """Replay the combined authored placement and page model in Chromium."""
-    runner = resolve(runfiles, os.environ["EDITOR_INIT_RUNNER"])
+    runner = resolve(runfiles, os.environ["OPERATIONS"])
     install_startup_wrapper(editor_app, runfiles, tmp_path)
 
     async with serve_app_in_loop(editor_app) as origin:
         original = await smoke(playwright_driver, origin, editor_source, editor_providers, trace_startup=True)
         original_startup = original["startup"]
         assert isinstance(original_startup, dict)
-        startup_inputs = original_startup["inputs"]
-        assert isinstance(startup_inputs, dict)
-        assert isinstance(startup_inputs.get("random"), list)
-        for draw in startup_inputs["random"]:
-            assert isinstance(draw, dict)
-            assert isinstance(draw.get("bits"), str)
-            assert len(draw["bits"]) == 16
-            assert isinstance(draw.get("radix36"), str)
-        assert isinstance(startup_inputs.get("now"), list)
-        assert all(isinstance(value, int) for value in startup_inputs["now"])
-        startup_inputs = cast(StartupInputs, startup_inputs)
-        assert len(startup_inputs["random"]) == 2
-        assert startup_inputs["now"], "the pinned input did not call Date.now during startup"
-        features = original_startup["features"]
-        assert isinstance(features, dict)
-        deployment: BrowserDeployment = {
-            "random": startup_inputs["random"],
-            "now": startup_inputs["now"],
-            "platform": features["platform"],
-            "userAgent": features["userAgent"],
-            "workerType": features["workerType"],
-            "clipboard": features["clipboard"],
-            "arraySorts": original_startup["arraySorts"],
-        }
-        inputs = undeclared_outputs_dir() / "deployment.json"
-        inputs.write_text(json.dumps(deployment, indent=2) + "\n")
+        startup_inputs, features, inputs = save_browser_deployment(original_startup, origin)
         overlay, replacements, placement, certificate = await asyncio.to_thread(
-            build_operations_split, editor_source, runfiles, tmp_path, runner, origin, inputs
+            build_operations_split, editor_source, runfiles, tmp_path, runner, inputs
         )
         install_editor_overlay(editor_app, editor_source, overlay, replacements=replacements)
         split = await smoke(
@@ -1105,8 +1207,8 @@ async def test_operations_split_editor(
     assert isinstance(fetched, list)
     assert any(f"{origin}/{name}" in fetched for name in overlay if name.endswith(".mjs"))
 
-    original_run = run_corejs_startup(runner, editor_source.parent / "main.js", origin, inputs, "original")
-    emitted_run = run_corejs_startup(runner, overlay["main.js"], origin, inputs, "emitted")
+    original_run = run_corejs_startup(runner, editor_source.parent / "main.js", inputs, "original")
+    emitted_run = run_corejs_startup(runner, overlay["main.js"], inputs, "emitted")
     assert isinstance(certificate, dict), "missing the fully lowered CLI's certificate startup"
     source_model = check_corejs_startup(original_run, original_startup, "original", certificate=certificate)
     emitted_model = check_corejs_startup(emitted_run, split["startup"], "emitted")
