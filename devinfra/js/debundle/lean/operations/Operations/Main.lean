@@ -753,10 +753,11 @@ def main (args : List String)
       ("owners", .arr (members.map fun owner => Json.str s!"{owner.chunk}::{owner.owner}").toArray),
       ("reason", .str reason)]
     -- Each check relates its layout to the original, so the published output has the last one's strength.
+    let extraction ← initializer.get
     let fields := match ← reported.get with
       | none => fields
       | some { proved, reference } =>
-        let final := match (← initializer.get), proved.getLast? with
+        let final := match extraction, proved.getLast? with
           | none, some last => [("guarantee", .str last.strength.label)]
           | _, _ => []
         fields ++ final ++ [("guarantees", .arr (proved.map Proved.toJson).toArray), ("reference", reference)]
