@@ -23,23 +23,6 @@ executable_test(
 )
 
 lean_library(
-    name = "editor_init_dom",
-    srcs = ["EditorInit/Dom.lean"],
-    module_system = True,
-    deps = [
-        "//devinfra/js/debundle/lean:corejs_detached_canvas_image",
-        "//devinfra/js/debundle/lean:corejs_value",
-    ],
-)
-
-executable_test(
-    name = "editor_init_dom_test",
-    src = "EditorInit/DomTest.lean",
-    module_system = True,
-    deps = [":editor_init_dom"],
-)
-
-lean_library(
     name = "editor_init_deployment",
     srcs = ["EditorInit/Deployment.lean"],
     module_system = True,
@@ -652,7 +635,6 @@ lean_library(
     deps = [
         ":editor_init_bound_functions",
         ":editor_init_deployment",
-        ":editor_init_dom",
         ":editor_init_host_errors",
         ":editor_init_listeners",
         ":editor_init_numbers",
@@ -665,6 +647,7 @@ lean_library(
         "//devinfra/js/debundle/lean:corejs_array_flat",
         "//devinfra/js/debundle/lean:corejs_array_includes",
         "//devinfra/js/debundle/lean:corejs_array_push",
+        "//devinfra/js/debundle/lean:corejs_dom",
         "//devinfra/js/debundle/lean:corejs_host_promise",
         "//devinfra/js/debundle/lean:corejs_message_channels",
         "//devinfra/js/debundle/lean:corejs_object_assign",

@@ -1,7 +1,7 @@
 import EditorInit.PageReads
 import EditorInit.ReactRoot
 import EditorInit.BoundFunctions
-import EditorInit.Dom
+import EsmSplit.CoreJS.DOM
 import EditorInit.HostErrors
 import EditorInit.Listeners
 import EditorInit.Numbers
@@ -58,7 +58,7 @@ structure PageState where
   /-- Ordered calls shared with the browser recorder at synchronous module return. -/
   calls : Array String := #[]
   events : Events := {}
-  dom : Dom.State := {}
+  dom : DOM.State := {}
   reactRoot : ReactRoot.State := {}
   memory : TypedArrays.Memory := { littleEndian := true }
   channels : MessageChannels.State := {}
@@ -159,6 +159,16 @@ private def deploymentCall (deployment : Deployment) (fn : String) (self : Primi
     let result := ((numericCall fn args).orElse fun _ => stringSearch fn self args).orElse fun _ => asciiCase fn self args
     (result.getD (.unknown s!"unimplemented host function {fn}"), s)
 
+/-- Window and CSSOM features selected for the pinned Chromium deployment. -/
+private def domFeatures : DOM.Features := {
+  window := [("Element", .interfaceObject), ("AnimationEvent", .interfaceObject), ("TransitionEvent", .interfaceObject),
+    ("CompositionEvent", .presence true), ("TextEvent", .presence true), ("netscape", .presence false),
+    ("top", .presence true), ("showOpenFilePicker", .presence true), ("ResizeObserver", .presence true)]
+  document := [("oninput", true), ("ontouchend", false), ("documentMode", false)]
+  inlineStyle := [("animation", true), ("WebkitAnimation", true), ("transition", true), ("WebkitTransition", true),
+    ("MozAnimation", false), ("MozTransition", false)]
+  nativeReplaceChildren := true }
+
 private def basePage (origin : String) (deployment : Deployment) : World where
   σ := PageState
   init := {}
@@ -169,13 +179,13 @@ private def basePage (origin : String) (deployment : Deployment) : World where
         if let some value := TypedArrays.read s.memory owner key then return (value, s)
         if let some value := MessageChannels.portRef s.channels owner key then
           return (value, {s with calls := s.calls.push key})
-      (Dom.read s.dom r).map (·, s)
+      (DOM.read domFeatures s.dom r).map (·, s)
   integerElement := fun backing index s => TypedArrays.element s.memory backing index
   hostSet := fun owner key value s =>
     match TypedArrays.write owner key value s.memory with
     | some (result, memory) => some (result, {s with memory})
     | none =>
-      ((Dom.write s.dom owner key value).map fun (result, dom) => (result, {s with dom})).orElse fun _ =>
+      ((DOM.write s.dom owner key value).map fun (result, dom) => (result, {s with dom})).orElse fun _ =>
         match MessageChannels.setPrimitive s.channels owner key value with
         | some assignment => some (tracePortAssignment s assignment)
         | none => (ReactRoot.setExpandoPrimitive deployment s.reactRoot owner key value).map fun (result, reactRoot) =>
@@ -201,23 +211,22 @@ private def basePage (origin : String) (deployment : Deployment) : World where
       if n == "Worker" then deployment.workerType
       else if ["require", "DO_NOT_EXPORT_CRC", "Buffer", "define", "exports", "module", "global",
           "setImmediate", "__REACT_DEVTOOLS_GLOBAL_HOOK__"].contains n then some "undefined"
-      else Dom.globalTypeof n
+      else DOM.globalTypeof domFeatures n
     type.map fun t => (.ret (.str t), s)
   hostObject := fun name =>
     if BoundFunctions.isIdentity name || ["window", "document", "root", "location", "navigator", "performance", "%Math.clz32%", "%Object%", "%Object.assign%",
         "%Promise%", "AbortController", "requestAnimationFrame", "Array.prototype.at"].contains name ||
         (CollectionKind.ofIdentity? name).isSome then
       some { identity := name }
-    else ((MessageChannels.identity? name).orElse fun _ => Dom.hostObject name).orElse fun _ => HostErrors.identity? name
+    else ((MessageChannels.identity? name).orElse fun _ => DOM.hostObject domFeatures name).orElse fun _ => HostErrors.identity? name
   hostTypeof := fun n =>
       if BoundFunctions.isIdentity n || n.startsWith "callable proxy " || n == "Error.captureStackTrace" then some "function"
       else if n == "root" || n.startsWith "object proxy " ||
           ((MessageChannels.identity? n).isSome || (HostErrors.identity? n).isSome) then some "object"
-      else Dom.hostTypeof n
-  hostInObject := fun n => Dom.canObserveIn n || ["navigator", "clipboard", "HTMLCanvasElement.prototype"].contains n
+      else DOM.hostTypeof domFeatures n
+  hostInObject := fun n => DOM.canObserveIn n || ["navigator", "clipboard", "HTMLCanvasElement.prototype"].contains n
   hostIn := fun owner key s =>
-    if owner == "window" && ["top", "showOpenFilePicker", "ResizeObserver"].contains key then some (true, s)
-    else ((deployment.clipboard.bind (·.has owner key)).orElse fun _ => Dom.inProperty s.dom owner key).map (·, s)
+    ((deployment.clipboard.bind (·.has owner key)).orElse fun _ => DOM.inProperty domFeatures s.dom owner key).map (·, s)
   step := deploymentCall deployment
   talk := fun msg s =>
     if let some (request, memory) := TypedArrays.talk msg s.memory then
@@ -226,7 +235,7 @@ private def basePage (origin : String) (deployment : Deployment) : World where
       | .newIntegerView .. => (request, {s with pending := .forward :: s.pending})
       | _ => (request, s)
     else
-    if let some (request, dom) := Dom.talk msg s.dom then
+    if let some (request, dom) := DOM.talk msg s.dom then
       let calls := if dom.canvasImage.contexts.size != s.dom.canvasImage.contexts.size then
         s.calls.push "getContext" else s.calls
       (request, {s with dom, calls})

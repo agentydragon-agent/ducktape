@@ -2150,6 +2150,16 @@ lean_library(
 )
 
 lean_library(
+    name = "corejs_dom",
+    srcs = ["EsmSplit/CoreJS/DOM.lean"],
+    module_system = True,
+    deps = [
+        ":corejs_detached_canvas_image",
+        ":corejs_value",
+    ],
+)
+
+lean_library(
     name = "corejs_detached_canvas_image",
     srcs = ["EsmSplit/CoreJS/DetachedCanvasImage.lean"],
     module_system = True,
