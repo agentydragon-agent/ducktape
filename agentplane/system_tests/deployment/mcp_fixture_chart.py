@@ -68,9 +68,18 @@ def mcp_actions_props(actions: ActionsProps, mcp: McpInputs, *, inventory_profil
         oauth_secret_items=("client-secret",),
         session_delegation=SessionDelegationProps(
             direct_tools_by_group={
+                "history": frozenset({"get_session_summary"}),
                 "environments": frozenset({"get"} if inventory_profiles else {"list", "get"}),
                 "sessions": frozenset(
-                    {"create", "submit_input", "observe_input", "get", "read_turns", "cancel_input", "interrupt_turn"}
+                    {
+                        "create",
+                        "submit_input",
+                        "observe_input",
+                        "get_session",
+                        "read_turns",
+                        "cancel_input",
+                        "interrupt_turn",
+                    }
                 ),
             },
             action_profiles_by_group=(
@@ -131,7 +140,13 @@ def add_mcp_fixtures(
                         actions={"environments": ["list"]}, execution_profile_id=_CALLER_INVENTORY_PROFILE
                     )
                     if inventory_profiles
-                    else AutoApproveIf.exact_actions(actions={"environments": ["list", "get"], "sessions": ["create"]})
+                    else AutoApproveIf.exact_actions(
+                        actions={
+                            "environments": ["list", "get"],
+                            "sessions": ["create", "get_session"],
+                            "history": ["get_session_summary"],
+                        }
+                    )
                 ]
             )
         ),

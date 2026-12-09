@@ -219,6 +219,7 @@ export const ACTION_NOTIFICATION_FORMATTERS: ReadonlyMap<
     new Map([
       ["create", fixedActionNotification("Create Session")],
       ["get", fixedActionNotification("Inspect Session")],
+      ["get_session", fixedActionNotification("Inspect Dispatcher Session")],
       ["submit_input", fixedActionNotification("Submit Session input")],
       ["observe_input", fixedActionNotification("Observe Session input")],
       ["cancel_input", fixedActionNotification("Cancel Session input")],
@@ -226,6 +227,7 @@ export const ACTION_NOTIFICATION_FORMATTERS: ReadonlyMap<
       ["read_turns", fixedActionNotification("Read Session turns")],
     ]),
   ],
+  ["history", new Map([["get_session_summary", fixedActionNotification("Read Session History summary")]])],
   [
     "home_assistant",
     new Map([

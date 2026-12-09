@@ -86,11 +86,11 @@ It never replays earlier input or exec.
 
 Dispatcher mutations require caller-supplied IDs; the CLI does not mint or replace them and gRPC retries
 are disabled. `SESSION_ID` is the idempotency key for `create`; `COMMAND_ID` is the caller's key for
-`submit-input` and `interrupt-turn`. After an unknown create outcome, use the `sessions/get` Action
+`submit-input` and `interrupt-turn`. After an unknown create outcome, use the `sessions/get_session` Action
 with the same ID. After an unknown input outcome, use `session-dispatcher get-dispatch` with the same
 command ID. `create` names the exact Identity the Sandbox runs as with `--identity` and `--identity-uid`; a Sandbox reads its own
 with `egress rules` (text `identity  NAME  UID`, or `--json | jq .identity`). The Dispatcher
-refuses any other, and naming it grants nothing. Creating a Session does not create a model turn. For composite Session reads and input
+refuses any other, and naming it grants nothing. Creating a Session does not create a model turn. For retained History and input
 observation, use `agentplane actions guide session_delegation`.
 
 Input observation retains the opaque Dispatcher watch cursor inside its caller-held observation token,

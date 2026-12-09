@@ -48,6 +48,19 @@ class TestActionPresentations(ActionPresentationCases):
         ),
         ActionExample(
             "sessions",
+            "get_session",
+            {"session_id": EXAMPLE_SESSION},
+            {
+                "session": {
+                    "session_id": EXAMPLE_SESSION,
+                    "status": {"materialization": "SESSION_MATERIALIZATION_ACCEPTED"},
+                }
+            },
+            "Materialization · Accepted",
+            compact_card_expands=False,
+        ),
+        ActionExample(
+            "sessions",
             "submit_input",
             {
                 "target": EXAMPLE_ENVIRONMENT,

@@ -41,7 +41,9 @@ _SESSION_ACTIONS = {
     "create",
     "submit_input",
     "observe_input",
-    "get",
+    "get_dispatch",
+    "get_session",
+    "list_sessions",
     "read_turns",
     "cancel_input",
     "interrupt_turn",
@@ -194,15 +196,17 @@ async def test_parent_session_delegates_through_the_action_cli(
 
     groups_output = await cli.run(_text_command("actions", "groups"))
     group_keys = {line.split(maxsplit=1)[0] for line in groups_output.splitlines() if line.strip()}
-    assert {"environments", "sessions"} <= group_keys
+    assert {"environments", "history", "sessions"} <= group_keys
 
-    sessions_output = await cli.run(_text_command("actions", "list", "sessions"))
-    session_actions = {
-        line.split(maxsplit=1)[0].partition("/")[2]
-        for line in sessions_output.splitlines()
-        if line.startswith("sessions/")
-    }
-    assert session_actions == _SESSION_ACTIONS
+    for group, expected_actions in (
+        ("sessions", _SESSION_ACTIONS),
+        ("history", {"get_session_summary", "read_session_events"}),
+    ):
+        output = await cli.run(_text_command("actions", "list", group))
+        action_names = {
+            line.split(maxsplit=1)[0].partition("/")[2] for line in output.splitlines() if line.startswith(f"{group}/")
+        }
+        assert action_names == expected_actions
 
     show_output = await cli.run(json_command("actions", "show", "environments/list"))
     listed_action = one(_json_lines(show_output))
@@ -247,9 +251,10 @@ async def test_parent_session_delegates_through_the_action_cli(
     assert denied.HasField("execution")
     assert denied.execution.error.kind == action_service_pb2.EXECUTION_ERROR_KIND_BACKEND_REFUSED
 
-    absent = await cli.submit("sessions", "get", {"session_id": denied_session_id})
-    assert absent["session"]["kind"] == "not_observed"
-    assert absent["history"]["kind"] == "not_observed"
+    for group, action in (("sessions", "get_session"), ("history", "get_session_summary")):
+        absent = await cli.submit_receipt(group, action, {"session_id": denied_session_id})
+        assert absent.state == action_service_pb2.ACTION_STATE_FAILED, absent
+        assert absent.execution.error.kind == action_service_pb2.EXECUTION_ERROR_KIND_TARGET_NOT_FOUND
 
     child = await Agent.create(
         client,
@@ -264,10 +269,9 @@ async def test_parent_session_delegates_through_the_action_cli(
     )
     session_id = str(child.thread_id)
 
-    existing = await cli.submit("sessions", "get", {"session_id": session_id})
-    assert existing["session_id"] == session_id
-    assert existing["session"]["kind"] == "observed"
-    assert existing["session"]["value"]["identity"] == {"name": caller_identity_name, "uid": caller_identity_uid}
+    existing = await cli.submit("sessions", "get_session", {"session_id": session_id})
+    assert existing["session"]["session_id"] == session_id
+    assert existing["session"]["identity"] == {"name": caller_identity_name, "uid": caller_identity_uid}
 
     before_input = await cli.submit("sessions", "read_turns", {"session_id": session_id, "count": 10})
     assert before_input["session_id"] == session_id
@@ -299,11 +303,6 @@ async def test_parent_session_delegates_through_the_action_cli(
         assert observation["observation"]["turn"]["final_assistant_message"] == answer
         expected_answers.append(answer)
 
-        snapshot = await cli.submit("sessions", "get", {"session_id": session_id})
-        assert snapshot["session_id"] == session_id
-        assert snapshot["session"]["kind"] == "observed"
-        assert snapshot["history"]["kind"] == "observed"
-
         page = await cli.submit("sessions", "read_turns", {"session_id": session_id, "count": 10})
         assert page["session_id"] == session_id
         assert page["source"] == "history"
@@ -313,6 +312,9 @@ async def test_parent_session_delegates_through_the_action_cli(
         assert [turn["final_assistant_message"] for turn in turns] == expected_answers
         assert [entry["text"] for turn in turns for entry in turn["input"]] == expected_inputs
 
+    summary = await cli.submit("history", "get_session_summary", {"session_id": session_id})
+    assert summary["session_id"] == session_id
+    assert int(summary["committed_cursor"]) > 0
     assert not child_answers
 
     # The same Identity may create a central child only after it receives bind_session.

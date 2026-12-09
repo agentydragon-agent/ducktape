@@ -646,7 +646,14 @@ def test_direct_fixture_uses_sessions_and_embedded_migrations(mcp_fixture: rende
     assert policy["spec"]["forProvider"]["rules"] == [
         {
             "type": "action_auto_approve",
-            "policy": {"type": "exact_actions", "actions": {"environments": ["list", "get"], "sessions": ["create"]}},
+            "policy": {
+                "type": "exact_actions",
+                "actions": {
+                    "environments": ["list", "get"],
+                    "sessions": ["create", "get_session"],
+                    "history": ["get_session_summary"],
+                },
+            },
         }
     ]
 

@@ -53,6 +53,8 @@ COMPACT_SCOPED_READS = {
     "tana.list_workspaces": ("List loaded Tana workspaces",),
     "tana.list_tags": ("Product workspace and linked workspaces",),
     "sessions.get": (EXAMPLE_SESSION,),
+    "sessions.get_session": (EXAMPLE_SESSION,),
+    "history.get_session_summary": (EXAMPLE_SESSION,),
     "sessions.read_turns": (EXAMPLE_SESSION, "Up to 5 turns from History · next page"),
     "orchestration_v1.get_session": ("Sandbox review-box", EXAMPLE_SESSION),
     "orchestration_v1.list_sessions": ("Sandbox review-box",),
@@ -125,7 +127,7 @@ class ActionPresentationCases:
                 "gmail-resource-summaries": {"labels": [{"id": GMAIL_LABEL["id"], "title": GMAIL_LABEL["name"]}]}
             }
         # Native results are stored directly. MCP results use the actual wire envelope.
-        mcp = example.group not in {"environments", "orchestration_v1", "sandbox", "sessions"}
+        mcp = example.group not in {"environments", "history", "orchestration_v1", "sandbox", "sessions"}
         result = (
             example.result
             if not mcp
