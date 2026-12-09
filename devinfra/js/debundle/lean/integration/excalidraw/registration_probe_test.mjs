@@ -9,9 +9,15 @@ const entry = path.join(dir, "main.mjs");
 const base = "https://fixture.invalid/assets/";
 const slot = "buildIds";
 
-function run(source) {
+function run(source, deployment) {
   writeFileSync(entry, source);
-  return spawnSync(process.env.EDITOR_INIT_RUNNER, ["--probe-registration", base, slot, entry], { encoding: "utf8" });
+  const args = ["--probe-registration", base, slot, entry];
+  if (deployment !== undefined) {
+    const inputs = path.join(dir, "deployment.json");
+    writeFileSync(inputs, JSON.stringify(deployment));
+    args.push(inputs);
+  }
+  return spawnSync(process.env.EDITOR_INIT_RUNNER, args, { encoding: "utf8" });
 }
 function native(source) {
   const ctx = vm.createContext({});
@@ -103,6 +109,34 @@ native(substringSource);
 const substring = run(substringSource);
 assert.equal(substring.status, 0, substring.stderr);
 assert.equal(JSON.parse(substring.stdout).ending, "normal", substring.stdout);
+
+const storageSource =
+  body("", "") +
+  `
+if (typeof localStorage !== "object" || typeof localStorage.setItem !== "function") throw 6;
+if (window.localStorage !== localStorage || sessionStorage === localStorage || !("getItem" in sessionStorage)) throw 7;
+if (localStorage.getItem("seed") !== "initial" || localStorage.getItem("absent") !== null) throw 1;
+localStorage.setItem("flag", true);
+if (window.localStorage.getItem("flag") !== "true") throw 2;
+if (sessionStorage.getItem("flag") !== null) throw 4;
+window.sessionStorage.setItem("flag", 9);
+localStorage.removeItem("flag");
+if (sessionStorage.getItem("flag") !== "9") throw 5;
+if (localStorage.getItem("flag") !== null || localStorage.getItem("seed") !== "initial") throw 3;
+`;
+const storageInputs = {
+  random: [],
+  platform: "fixture",
+  userAgent: "fixture",
+  localStorage: [["seed", "initial"]],
+};
+const storage = run(storageSource, { ...storageInputs, sessionStorage: [] });
+assert.equal(storage.status, 0, storage.stderr);
+assert.equal(JSON.parse(storage.stdout).ending, "normal", storage.stdout);
+
+const missingStorage = run(storageSource, storageInputs);
+assert.equal(missingStorage.status, 0, missingStorage.stderr);
+assert.equal(JSON.parse(missingStorage.stdout).ending, "Storage call requires an explicit snapshot");
 
 for (const padding of ["", "\n\n// 🚲\n"]) {
   const source = padding + body("", "");

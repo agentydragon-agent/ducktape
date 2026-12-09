@@ -139,13 +139,15 @@ def run (origin : String) (deployment : Deployment) (path : System.FilePath)
   let files ← discover entry (← IO.ofExcept entry.dependencies) (path.parent.getD ".") work false []
     (HostPromise.importMetaAbsentKeys promises)
   let state ← IO.ofExcept (GraphState.init promises name files)
-  if let some slot := registrationSlot then return ← Registration.probe origin slot state
+  if let some slot := registrationSlot then return ← Registration.probe origin slot state deployment
   return (← traceGraph origin deployment state).1
 
 /-- Observe the baseline of the actual authored CLI invocation. The observation
 is included in its verdict only once the independently read output has passed
 the CLI's existing identity check and been published. -/
-def withOperations (origin : String) (deployment : Deployment) (args : List String) : IO UInt32 :=
+def withOperations (origin : String) (deployment : Deployment) (args : List String) : IO UInt32 := do
+  if deployment.localStorage.isSome || deployment.sessionStorage.isSome then
+    throw (IO.userError "deployment storage snapshots are supported only for diagnostic replay")
   EsmSplit.Approaches.Operations.main args (some fun state => do
     let (json, some startup) ← traceGraph origin deployment state true |
       throw (IO.userError "startup completion certificate missing")
@@ -154,6 +156,10 @@ def withOperations (origin : String) (deployment : Deployment) (args : List Stri
 end EditorInit
 
 def main (args : List String) : IO UInt32 := do
+  if let ["--probe-registration", base, slot, entry, inputs] := args then
+    let deployment ← IO.ofExcept (EditorInit.Deployment.parse (← IO.FS.readFile inputs))
+    IO.println (← EditorInit.run base deployment entry (some slot)).compress
+    return 0
   if let ["--probe-registration", base, slot, entry] := args then
     IO.println (← EditorInit.run base {} entry (some slot)).compress
     return 0

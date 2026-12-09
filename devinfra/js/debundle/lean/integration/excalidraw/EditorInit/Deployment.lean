@@ -47,6 +47,9 @@ structure Deployment where
   random : Array RandomDraw := #[]
   now : Array Nat := #[]
   performance : Option CoreJS.WindowPerformance.Samples := none
+  /-- Initial storage snapshots for diagnostic replay. A missing area is not assumed empty. -/
+  localStorage : Option (List (String × String)) := none
+  sessionStorage : Option (List (String × String)) := none
   clipboard : Option ClipboardFeatures := none
   workerType : Option String := none
   navigator : Option NavigatorData := none
@@ -113,7 +116,14 @@ def Deployment.parse (input : String) : Except String Deployment := do
         throw "invalid performance timestamp"
       pure (some data)
     | .error _ => pure none
-  return { random, now, performance, clipboard, workerType, arraySorts, navigator := some { platform, userAgent } }
+  let storage (key : String) : Except String (Option (List (String × String))) :=
+    match json.getObjVal? key with
+    | .ok value => some <$> Lean.fromJson? value
+    | .error _ => pure none
+  let localStorage ← storage "localStorage"
+  let sessionStorage ← storage "sessionStorage"
+  let navigator := some { platform, userAgent }
+  return { random, now, performance, clipboard, workerType, arraySorts, localStorage, sessionStorage, navigator }
 
 end EditorInit
 
