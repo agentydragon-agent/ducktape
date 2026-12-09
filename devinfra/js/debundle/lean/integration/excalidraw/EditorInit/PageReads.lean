@@ -13,12 +13,14 @@ open CoreJS
 namespace EditorInit
 
 def promises : List HostPromise :=
-  [HostPromise.ecmascript, .importMetaAbsent "env", HostPromise.windowStartup]
+  [HostPromise.ecmascript, .importMetaAbsent "env", HostPromise.windowStartup, .intrinsic .objectFreeze]
 
 def startupFacts := HostPromise.premisesFor promises
 
 def embeddingRead (deployment : Deployment) : HostRef → Option HostValue
   | .property "window" "EXCALIDRAW_EXPORT_SOURCE" | .property "window" "event" => some .undef
+  | .property "window" "cordova" | .property "window" "phonegap" | .property "window" "PhoneGap" => some .undef
+  | .property IntrinsicName.symbol "observable" => some .undef
   | .binding "top" | .property "window" "top" => some (.identity "window")
   | .binding "devicePixelRatio" | .property "window" "devicePixelRatio" => some (.number 0x3ff0000000000000)
   | .property "navigator" "clipboard" => do

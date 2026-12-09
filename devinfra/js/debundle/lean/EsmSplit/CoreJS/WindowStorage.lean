@@ -22,9 +22,6 @@ def methods : List String := ["getItem", "setItem", "removeItem"]
 
 def identity (key : String) : String := s!"Storage.prototype.{key}"
 
-def recognizes (name : String) : Bool :=
-  owners.contains name || methods.any (fun key => identity key == name)
-
 def call (name : String) (receiver : WVal) (args : List WVal) (s : State) : Option (Request × State) := do
   let method ← methods.find? (fun key => name == identity key)
   let .host owner := receiver | return (.throw (.error .type "incompatible Storage receiver"), s)
