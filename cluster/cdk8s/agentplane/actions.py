@@ -192,23 +192,6 @@ def _validate_action_profiles(props: SessionDelegationProps) -> None:
         unknown_actions = set(actions_by_name) - set(SESSION_DELEGATION_PEERS[group_key])
         if unknown_actions:
             raise ValueError(f"session delegation profiles name unknown {group_key} Actions: {sorted(unknown_actions)}")
-    for group_key, direct_tools in props.direct_tools_by_group.items():
-        unknown_actions = set(direct_tools) - set(SESSION_DELEGATION_PEERS[group_key])
-        if unknown_actions:
-            raise ValueError(
-                f"session delegation direct tools name unknown {group_key} Actions: {sorted(unknown_actions)}"
-            )
-        missing_profiles = set(direct_tools) - set(props.action_profiles_by_group.get(group_key, {}))
-        if missing_profiles:
-            raise ValueError(
-                f"session delegation direct tools need profiles for {group_key} Actions: {sorted(missing_profiles)}"
-            )
-    for group_key, direct_tool_profiles in props.direct_tool_profiles_by_group.items():
-        missing_tools = set(direct_tool_profiles) - set(props.direct_tools_by_group.get(group_key, ()))
-        if missing_tools:
-            raise ValueError(
-                f"session delegation direct tool profiles name non-direct {group_key} Actions: {sorted(missing_tools)}"
-            )
 
 
 def _orchestration_group(env: Environment, props: OrchestrationProps) -> ActionGroup:
