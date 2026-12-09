@@ -288,7 +288,7 @@ def test_staging_session_delegation_tools_and_peer_credentials(
 ) -> None:
     namespace = staging.ENV.namespace
     groups = staging_settings["action_groups"]
-    assert actions.HISTORY_GROUP not in groups
+    assert groups[actions.HISTORY_GROUP]["executor"]["kind"] == "session_delegation"
     assert groups["environments"]["executor"]["kind"] == "session_delegation"
     assert set(groups["environments"]["direct_tools"]) == {"get", "list", "resume"}
     assert groups["sessions"]["executor"]["kind"] == "session_delegation"
