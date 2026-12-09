@@ -80,7 +80,8 @@ The queue, replica and wake probes run in the `test_dispatcher` system test, des
   environment-bound central Sessions without defining environment-free
   central Sessions. The CLI exposes it as `agentplane session-dispatcher list`;
   `agentplane session-dispatcher create` creates one. The `sessions/get_session` Action returns the
-  Dispatcher record. Use `history/get_session_summary` for retained History.
+  Dispatcher record. The `sessions/list_sessions` Action returns the Dispatcher page. Use
+  `history/get_session_summary` for the retained summary.
 - **Watching Sessions**: `WatchSessions` streams the same authorized records, including Sessions
   History has not recorded, then `CaughtUp` and changed current records. Its opaque `resume_token`
   binds the version to the effective read scope; another scope is `INVALID_ARGUMENT`. Retained

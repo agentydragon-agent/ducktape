@@ -38,7 +38,9 @@ _SESSION_ACTIONS = {
     "create",
     "submit_input",
     "observe_input",
+    "get_dispatch",
     "get_session",
+    "list_sessions",
     "read_turns",
     "cancel_input",
     "interrupt_turn",
@@ -193,13 +195,15 @@ async def test_parent_session_delegates_through_the_action_cli(
     group_keys = {line.split(maxsplit=1)[0] for line in groups_output.splitlines() if line.strip()}
     assert {"environments", "history", "sessions"} <= group_keys
 
-    sessions_output = await cli.run(_text_command("actions", "list", "sessions"))
-    session_actions = {
-        line.split(maxsplit=1)[0].partition("/")[2]
-        for line in sessions_output.splitlines()
-        if line.startswith("sessions/")
-    }
-    assert session_actions == _SESSION_ACTIONS
+    for group, expected_actions in (
+        ("sessions", _SESSION_ACTIONS),
+        ("history", {"get_session_summary", "read_session_events"}),
+    ):
+        output = await cli.run(_text_command("actions", "list", group))
+        action_names = {
+            line.split(maxsplit=1)[0].partition("/")[2] for line in output.splitlines() if line.startswith(f"{group}/")
+        }
+        assert action_names == expected_actions
 
     show_output = await cli.run(json_command("actions", "show", "environments/list"))
     listed_action = one(_json_lines(show_output))

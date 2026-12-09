@@ -38,7 +38,10 @@ direct tool as `<group>__<action>`:
 | `sessions/submit_input`            | `sessions__submit_input`            |
 | `sessions/observe_input`           | `sessions__observe_input`           |
 | `sessions/get_session`             | `sessions__get_session`             |
+| `sessions/get_dispatch`            | `sessions__get_dispatch`            |
+| `sessions/list_sessions`           | `sessions__list_sessions`           |
 | `history/get_session_summary`      | `history__get_session_summary`      |
+| `history/read_session_events`      | `history__read_session_events`      |
 | `sessions/read_turns`              | `sessions__read_turns`              |
 | `sessions/cancel_input`            | `sessions__cancel_input`            |
 | `sessions/interrupt_turn`          | `sessions__interrupt_turn`          |
@@ -65,7 +68,14 @@ acceptance, not readiness. Environment Service enforces the selected authority a
 record. `history__get_session_summary` returns History's `SessionSummary` directly. Both accept
 a `session_id` and report their own backend's result or error. A Dispatcher record can exist before
 History records the Session, and a failure in one source does not determine the other source's
-coverage. `sessions__read_turns` returns
+coverage. `sessions__get_dispatch` returns `{dispatch: Dispatch}` for a command ID. To page through
+Dispatcher records with `sessions__list_sessions`, pass any `next_page_token` as the next request's
+`page_token` with the same authority.
+
+`history__read_session_events` returns History's raw page of event entries, settlements, removed
+ranges and feed state. After a full page, continue with the last returned entry's `cursor` as the
+exclusive `after_cursor`. A short page covers the retained prefix through `last_cursor`. Keep these
+cursors as decimal strings. `sessions__read_turns` returns
 `sessionclient.ReadTurns`' compact retained turns, cursor coverage, gaps, continuation cursor and
 sanitized History error. Incomplete turns remain unfinished when a read stops early. These cursors
 are continuation hints scoped to a Session and carry no authority.

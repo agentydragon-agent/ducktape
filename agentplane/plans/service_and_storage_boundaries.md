@@ -709,9 +709,9 @@ and preconditions, visibility, pagination, and distinction between command accep
 Action admission, execution profile, approval and receipt remain the outer contract. Choose which
 RPCs to publish explicitly. Handwritten facades can converge before the generator design is settled.
 
-`sessions/get_session` exposes Dispatcher `GetSession` and `history/get_session_summary` exposes
-History `GetSessionSummary`. Clients request the source they need and preserve each source's
-visibility and errors. The `sessions` group still contains retained-turn and input-observation
+The Dispatcher facade under `sessions` exposes `GetSession`, `ListSessions` and `GetDispatch`.
+The `history` facade exposes History `GetSessionSummary` and `ReadSessionEvents`. Clients request
+the source they need and preserve each source's visibility and errors. The `sessions` group still contains retained-turn and input-observation
 workflows. Their migration is tracked in the
 [Session tool consolidation plan](task_dag.md#session_tool_surface_consolidation--consolidate-orchestration-and-session-delegation).
 

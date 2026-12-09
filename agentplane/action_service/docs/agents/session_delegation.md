@@ -53,7 +53,9 @@ filters retained turns by the recorded Identity. An exact lookup can return `NOT
 absent or inaccessible target. Read the Dispatcher record with `sessions/get_session` and the
 retained summary with `history/get_session_summary` when the task needs that source. A Dispatcher
 record can exist before History records the Session. When both reads matter, keep the result or
-error from each and report which service and authority you queried.
+error from each and report which service and authority you queried. To discover Session IDs, call
+`sessions__list_sessions`. It pages Dispatcher records, including waiting and failed materialization.
+Pass any `next_page_token` as `page_token` on the next call with the same authority.
 
 If the task requires a target outside that view, inspect the live catalog for an Action offering
 service authority. Submit a separate request for the narrowest read that answers the question;
@@ -206,6 +208,11 @@ Call `sessions__read_turns` for retained turns; if a result has `next_cursor`, p
 { "session_id": "11111111-1111-4111-8111-111111111111", "count": 20 }
 ```
 
+If the task needs the original History events, call `history__read_session_events` with the Session
+UUID and a `limit` from 1 to 1000. After a full page, continue with the last returned entry's
+`cursor` as `after_cursor`. A short page covers the stored prefix through `last_cursor`. Use decimal
+strings for cursors and preserve the response's settlements and removed ranges.
+
 For another instruction, submit a new command UUID and observe it. Inputs can share a turn, so
 correlate by command ID. Preserve source states, gaps, and errors when interpreting partial reads.
 
@@ -233,9 +240,10 @@ see `agentplane session-dispatcher --help`.
 - `sessions__interrupt_turn` queues an interrupt for the exact active `turn_id` you observed. It
   also needs the full target UID and a caller-minted command UUID. The Dispatch reports delivery;
   interruption is not rollback of effects.
-- If creation's reply is uncertain, read `sessions__get_session` with the same Session UUID. If input's reply
-  is uncertain, call `sessions__observe_input` with the same Session and command UUIDs. Continue
-  read-only reconciliation and inspect any observed effects; never send the uncertain work again
+- If creation's reply is uncertain, read `sessions__get_session` with the same Session UUID. If input's
+  reply is uncertain, call `sessions__get_dispatch` with the original command ID to recover its
+  delivery receipt. Use `sessions__observe_input` with the original Session and command IDs to
+  inspect its effects. Continue read-only reconciliation and never send the uncertain work again
   under a new ID. `not_observed`, a timeout, or a failed source read leaves the outcome unresolved.
 
 ## Read the outcome at the right level
