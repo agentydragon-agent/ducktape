@@ -14,6 +14,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/admission/catalog"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/admission/grpcgate"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/admission/policies"
+	"github.com/agentydragon/ducktape/agentplane/action_service/internal/executionprofile"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/store"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/worker"
 	"github.com/agentydragon/ducktape/agentplane/policy/reader"
@@ -74,18 +75,18 @@ func (s *Service) SubmitActionRequest(ctx context.Context, request *action_servi
 		return nil, status.Error(codes.Internal, "the Action's input schema cannot be used")
 	}
 	admission := store.Admission{RequestID: uuid.New(), Attribution: grpcgate.Admitted(ctx).Attribution}
-	if input.ExecutionProfile == nil || !input.ExecutionProfile.RequiresOperatorDecision {
-		switch decision := s.decide(ctx, caller, input.Action, arguments).(type) {
-		case policies.Allow:
-			admission.Vote = &decision.Vote
-		case policies.NoOpinion:
-			if request.GetDecidedOnly() {
-				// Nothing is stored, so no operator is asked and the key stays unused.
-				return nil, status.Error(codes.PermissionDenied, decision.ReasonDescription)
-			}
+	var profileID *string
+	if input.ExecutionProfile != nil {
+		profileID = &input.ExecutionProfile.ID
+	}
+	switch decision := s.decide(ctx, caller, input.Action, profileID, arguments).(type) {
+	case policies.Allow:
+		admission.Vote = &decision.Vote
+	case policies.NoOpinion:
+		if request.GetDecidedOnly() {
+			// Nothing is stored, so no operator is asked and the key stays unused.
+			return nil, status.Error(codes.PermissionDenied, decision.ReasonDescription)
 		}
-	} else if request.GetDecidedOnly() {
-		return nil, status.Error(codes.PermissionDenied, "the selected execution profile requires an operator decision")
 	}
 	submitted, err := s.store.Submit(ctx, caller, input, admission)
 	if err != nil {
@@ -124,7 +125,7 @@ func submission(request *action_servicepb.SubmitActionRequestRequest) (store.Act
 	return input, arguments.(map[string]any), nil
 }
 
-func (s *Service) executionProfile(definition catalog.ActionDefinition, requestedID *string) (*store.ExecutionProfile, error) {
+func (s *Service) executionProfile(definition catalog.ActionDefinition, requestedID *string) (*executionprofile.Profile, error) {
 	if definition.AllowedProfiles == nil {
 		if requestedID != nil {
 			return nil, invalidRequest("this Action does not accept an execution profile")
@@ -147,11 +148,7 @@ func (s *Service) executionProfile(definition catalog.ActionDefinition, requeste
 	if !found {
 		return nil, status.Error(codes.Unavailable, "the selected execution profile is no longer configured")
 	}
-	mode := store.ExecutionProfileMode(profile.Mode)
-	return &store.ExecutionProfile{
-		ID: profile.ID, Mode: mode, Title: profile.Title, Description: profile.Description,
-		RequiresOperatorDecision: profile.RequiresOperatorDecision,
-	}, nil
+	return &profile, nil
 }
 
 // runnable is the definition of an Action this service runs. One the catalog does not offer, or of a group no
@@ -172,10 +169,10 @@ func (s *Service) runnable(action store.ActionIdentity) (catalog.ActionDefinitio
 
 // decide asks the decision provider about the request, against the caller's bindings as the policy index holds them
 // now. Nothing is decided while the index is unavailable.
-func (s *Service) decide(ctx context.Context, caller store.Owner, action store.ActionIdentity, arguments map[string]any) policies.Decision {
+func (s *Service) decide(ctx context.Context, caller store.Owner, action store.ActionIdentity, profileID *string, arguments map[string]any) policies.Decision {
 	ctx, cancel := context.WithTimeout(ctx, providerTimeout)
 	defer cancel()
-	return s.submissions.Provider.Decide(ctx, s.policy.ResolveBindings(policySubject(caller)), action, arguments)
+	return s.submissions.Provider.Decide(ctx, s.policy.ResolveBindings(policySubject(caller)), action, profileID, arguments)
 }
 
 // policySubject is whom the owner's PolicyBindings name: its ServiceAccount, or its Identity incarnation.

@@ -48,6 +48,34 @@ func TestResolveFindsOnlyTheActionsOfAvailableGroups(t *testing.T) {
 	}
 }
 
+func TestDirectToolsRequireAtMostOneProfile(t *testing.T) {
+	var settings Settings
+	if err := yaml.Unmarshal([]byte(`
+sessions:
+  title: Sessions
+  description: Control a Session
+  executor: {kind: session_delegation, description: Dispatcher}
+  direct_tools: [change_model]
+`), &settings); err != nil {
+		t.Fatal(err)
+	}
+	profiles := ExecutionProfiles{
+		"user":     {Mode: "caller_identity", Description: "Use caller authority"},
+		"operator": {Mode: "action_service", Description: "Use service authority"},
+	}
+	for _, tc := range []struct {
+		allowed []string
+		valid   bool
+	}{{[]string{"user"}, true}, {[]string{"user", "operator"}, false}, {[]string{"operator"}, true}} {
+		group := settings["sessions"]
+		group.Actions = map[string]actionSettings{"change_model": {AllowedProfiles: &tc.allowed}}
+		settings["sessions"] = group
+		if _, err := New(settings, profiles, testPatternBudget); (err == nil) != tc.valid {
+			t.Errorf("direct tool with profiles %v: err = %v", tc.allowed, err)
+		}
+	}
+}
+
 func TestSessionDelegationBindingIsStrictAndTyped(t *testing.T) {
 	c, err := parse(`{"sessions": {"title": "Sessions", "description": "delegated Sessions",
 		"executor": {"kind": "session_delegation", "description": "forward caller identity"},
