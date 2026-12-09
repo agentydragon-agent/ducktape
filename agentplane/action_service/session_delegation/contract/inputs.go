@@ -14,6 +14,7 @@ import (
 const (
 	GroupEnvironments = "environments"
 	GroupSessions     = "sessions"
+	GroupHistory      = "history"
 
 	ActionListEnvironments  = "list"
 	ActionGetEnvironment    = "get"
@@ -31,6 +32,9 @@ const (
 	ActionInterruptTurn     = "interrupt_turn"
 	ActionChangeModel       = "change_model"
 	ActionChangeEffort      = "change_reasoning_effort"
+
+	ActionGetSessionSummary = "get_session_summary"
+	ActionReadSessionEvents = "read_session_events"
 )
 
 // Harness is a named protobuf Harness enum value, as JSON Schema exposes it to a tool caller.
@@ -125,6 +129,16 @@ type ListSessionsArgs struct {
 	PageToken string `json:"page_token,omitempty" jsonschema_description:"Opaque next_page_token from the previous Dispatcher page."`
 }
 
+type GetSessionSummaryArgs struct {
+	SessionID uuid.UUID `json:"session_id"`
+}
+
+type ReadSessionEventsArgs struct {
+	SessionID   uuid.UUID `json:"session_id"`
+	AfterCursor *string   `json:"after_cursor,omitempty" jsonschema_description:"Optional exclusive History cursor as a decimal string; omitted means zero. Keep it as a string so cursors above JavaScript's exact integer range remain lossless." jsonschema:"pattern=^(0|[1-9][0-9]*)$,minLength=1,maxLength=20"`
+	Limit       int       `json:"limit" jsonschema:"minimum=1,maximum=1000"`
+}
+
 type ReadTurnsArgs struct {
 	SessionID  uuid.UUID `json:"session_id"`
 	Count      int       `json:"count" jsonschema:"minimum=1,maximum=100"`
@@ -164,6 +178,8 @@ type Inputs struct {
 	DispatcherSession catalog.Input[DispatcherSessionArgs]
 	ListSessions      catalog.Input[ListSessionsArgs]
 	GetDispatch       catalog.Input[GetDispatchArgs]
+	GetSessionSummary catalog.Input[GetSessionSummaryArgs]
+	ReadSessionEvents catalog.Input[ReadSessionEventsArgs]
 	ReadTurns         catalog.Input[ReadTurnsArgs]
 	CancelInput       catalog.Input[CancelInputArgs]
 	InterruptTurn     catalog.Input[InterruptTurnArgs]
@@ -224,6 +240,16 @@ func NewInputs(patternBudget time.Duration) (Inputs, error) {
 	if inputs.ListSessions, err = newInput[ListSessionsArgs](patternBudget, ActionListSessions,
 		"List one page of Session Dispatcher records visible to the selected authority. Records include waiting and failed Sessions. Continue with next_page_token as page_token under the same authority. History has a separate retained inventory.",
 		"List Dispatcher Sessions", readOnly); err != nil {
+		return Inputs{}, err
+	}
+	if inputs.GetSessionSummary, err = newInput[GetSessionSummaryArgs](patternBudget, ActionGetSessionSummary,
+		"Read the exact History Service summary for one Session. Supply its Session UUID. The selected caller or Action Service profile is authorized by History independently; a not-found reply may mean the Session is absent or outside that authority's visibility. The result is the History Service's summary with its original fields.",
+		"Get session summary", &catalog.ToolAnnotations{ReadOnlyHint: new(true), OpenWorldHint: new(false)}); err != nil {
+		return Inputs{}, err
+	}
+	if inputs.ReadSessionEvents, err = newInput[ReadSessionEventsArgs](patternBudget, ActionReadSessionEvents,
+		"Read one page of the exact retained History Service events for a Session. Supply its UUID, an optional exclusive `after_cursor` as a decimal string (omitted means zero), and a limit from 1 to 1000. Keep all cursors as decimal strings to preserve the full uint64 range. On a full page, continue after the last returned entry's cursor; a short page is complete through `last_cursor`. The result is the History Service response, including its original entries, settlements, removals, feed state, and last cursor. History independently authorizes the selected caller or Action Service profile.",
+		"Read session events", &catalog.ToolAnnotations{ReadOnlyHint: new(true), OpenWorldHint: new(false)}); err != nil {
 		return Inputs{}, err
 	}
 	if inputs.ReadTurns, err = newInput[ReadTurnsArgs](patternBudget, ActionReadTurns,
@@ -287,5 +313,12 @@ func (inputs Inputs) SessionActions() map[string]catalog.ActionDefinition {
 		inputs.InterruptTurn.Name():     inputs.InterruptTurn.Definition(),
 		inputs.ChangeModel.Name():       inputs.ChangeModel.Definition(),
 		inputs.ChangeEffort.Name():      inputs.ChangeEffort.Definition(),
+	}
+}
+
+func (inputs Inputs) HistoryActions() map[string]catalog.ActionDefinition {
+	return map[string]catalog.ActionDefinition{
+		inputs.GetSessionSummary.Name(): inputs.GetSessionSummary.Definition(),
+		inputs.ReadSessionEvents.Name(): inputs.ReadSessionEvents.Definition(),
 	}
 }
