@@ -148,6 +148,36 @@ if (window.atob !== atob || window.btoa !== btoa || window.WebSocket !== WebSock
 const features = run(featureChecks);
 assert.equal(features.status, 0, features.stderr);
 assert.equal(JSON.parse(features.stdout).ending, "normal", features.stdout);
+
+const clockSource = `
+if (typeof performance.now !== "function") throw 1;
+if (performance.timeOrigin !== 1700.5 || performance.timing.navigationStart !== 1700) throw 2;
+if (performance.now() !== 0.5 || Date.now() !== 1701 || performance.now() !== 1.25) throw 3;
+`;
+function replayClock(now) {
+  const input = path.join(dir, "clocks.json");
+  writeFileSync(entry, clockSource);
+  writeFileSync(
+    input,
+    JSON.stringify({
+      random: [],
+      platform: "fixture",
+      userAgent: "fixture",
+      now: [1701],
+      performance: { now, timeOrigin: 1700.5, navigationStart: 1700 },
+    })
+  );
+  const replay = spawnSync(process.env.EDITOR_INIT_RUNNER, [entry, base, input], { encoding: "utf8" });
+  assert.equal(replay.status, 0, replay.stderr);
+  return JSON.parse(replay.stdout);
+}
+const clocks = replayClock([0.5, 1.25]);
+assert.equal(clocks.end, "normal", JSON.stringify(clocks));
+assert.equal(clocks.nowConsumed, 1);
+assert.equal(clocks.performanceNowConsumed, 2);
+assert.equal(replayClock([0.5]).reason, "performance.now exhausted the deployment input");
+assert.equal(replayClock([0.5, 1.25, 2]).reason, "unused performance.now deployment inputs");
+
 // The page's feature guard selects the registry; a symbol key and its spelling
 // address separate properties. Exercise both the global and the read binding.
 const symbols =
