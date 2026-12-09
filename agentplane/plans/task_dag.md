@@ -797,8 +797,10 @@ agent would discover, a sample call, and its result.
 
 - Trace a method comment and a request field comment into MCP tool and JSON Schema `description`
   fields. Protobuf can carry comments in `FileDescriptorProto.source_code_info` when descriptor sets
-  include source info (`protoc --include_source_info`). Check what the Bazel targets actually retain.
-  Compare build-time extraction with explicit protobuf options where a tool needs different wording.
+  include source info (`protoc --include_source_info`). The [current EnvironmentService descriptor
+  set](https://app.buildbuddy.io/invocation/86572197-4002-4f7b-9113-f485597b5bd1) omits
+  `source_code_info`, including the comment on `ListEnvironmentsRequest.limit`. Compare retaining
+  source info for tool generation with explicit protobuf options where a tool needs different wording.
 - Check input and output fidelity: field names, presence, `oneof`, defaults, ProtoJSON encoding,
   validation constraints, pagination and which resources the caller can see. Record what needs an
   explicit override to preserve an existing tool contract.
