@@ -1,4 +1,4 @@
-"""Reviewed configuration for Actions on existing Environments and Sessions."""
+"""Reviewed configuration for Actions on Environments, Sessions, and retained History."""
 
 from __future__ import annotations
 
@@ -18,6 +18,7 @@ SESSION_DELEGATION_PEERS = {
         "cancel_input": {"session_service_dispatcher"},
         "read_turns": {"session_service_history"},
     },
+    "history": {"get_session_summary": {"session_service_history"}, "read_session_events": {"session_service_history"}},
 }
 
 
