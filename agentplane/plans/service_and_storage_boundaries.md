@@ -711,8 +711,9 @@ RPCs to publish explicitly. Handwritten facades can converge before the generato
 
 The Dispatcher facade under `sessions` exposes `GetSession`, `ListSessions` and `GetDispatch`.
 The `history` facade exposes History `GetSessionSummary` and `ReadSessionEvents`. Clients request
-the source they need and preserve each source's visibility and errors. The `sessions` group still contains retained-turn and input-observation
-workflows. Their migration is tracked in the
+the source they need and preserve each source's visibility and errors. The `sessions` group
+still contains retained-turn and input-observation workflows, and some command adapters add
+target resolution or checks before the Dispatcher call. Their migration is tracked in the
 [Session tool consolidation plan](task_dag.md#session_tool_surface_consolidation--consolidate-orchestration-and-session-delegation).
 
 Retire `orchestration_v1` operation by operation once ordinary service Actions and backend-enforced

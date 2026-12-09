@@ -771,6 +771,13 @@ to review these first changes. Each can be tried with a handwritten unary adapte
    tool names after callers and grants have migrated.
    [History RPCs](../history_service/api/history/history_service.proto)
    · [Session Action contracts](../action_service/session_delegation/README.md)
+4. **Review the Dispatcher command adapters.** `sessions/create` resolves the execution Identity,
+   translates placement and combines setup and standing instructions with the Dispatcher request.
+   Decide which fields callers can pass directly to a Dispatcher Action and where the remaining
+   provisioning workflow belongs. Review the target checks in input, interrupt and model changes
+   and the command/session check in `sessions/cancel_input`. Move these checks to the owning RPC
+   where they express backend preconditions, or keep the additional workflow under a separate
+   Action. Preserve authorization, exact-incarnation checks and retry semantics through migration.
 
 For each slice, exercise discovery, authorized and foreign-target reads, and the actual result shape
 through the CLI or MCP. A read facade can land while launcher RBAC, workflow composition and
