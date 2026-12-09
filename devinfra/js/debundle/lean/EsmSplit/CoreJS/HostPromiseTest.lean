@@ -207,7 +207,7 @@ def main : IO Unit := do
     "same typeof observation" "conflicting host identity types"
   refuses (given.add (.observations "other" { typeofBindings := [("Proxy", "undefined")] }))
     "type of the value read from Proxy" "conflicting global types"
-  refuses (given.add (.observations "other" { typeofIdentities := [("%Symbol.for%", "object")] }))
+  refuses (given.add (.observations "other" { typeofIdentities := [("%Symbol.keyFor%", "object")] }))
     "intrinsic type" "the host cannot reclassify an intrinsic"
   let some base := (({} : HostPromises).add .ecmascript).toOption | throw (IO.userError "bundle refused")
   require (base.entries.map (fun (p, by_) => (p.id, by_)) ==

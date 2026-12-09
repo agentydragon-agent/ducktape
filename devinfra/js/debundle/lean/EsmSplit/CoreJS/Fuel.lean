@@ -259,6 +259,7 @@ theorem prim_le {call call' : Call W} (h : Call.le call call') (p : Prim) (args 
     | exact objectDefineProperties_le h args
     | exact h _ _ _
     | exact toDesc_le h _
+    | exact readDescriptorMap_le h _ _
     | exact regexpFlags_le h _ _
     | unfold readRegExp
     | mono_step

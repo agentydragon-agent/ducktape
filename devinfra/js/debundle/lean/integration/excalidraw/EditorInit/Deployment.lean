@@ -1,6 +1,7 @@
 module
 
 public import Lean.Data.Json
+
 public import EsmSplit.CoreJS.WindowPerformance
 
 public section
@@ -47,13 +48,16 @@ structure Deployment where
   random : Array RandomDraw := #[]
   now : Array Nat := #[]
   performance : Option CoreJS.WindowPerformance.Samples := none
-  /-- Initial storage snapshots for diagnostic replay. A missing area is not assumed empty. -/
+  /-- An initial origin-local storage snapshot for diagnostic replay. -/
   localStorage : Option (List (String × String)) := none
   sessionStorage : Option (List (String × String)) := none
+  documentCookie : Option String := none
   clipboard : Option ClipboardFeatures := none
   workerType : Option String := none
   navigator : Option NavigatorData := none
   arraySorts : Array ArraySortObservation := #[]
+  /-- Application-owned Window data slots observed absent before startup. -/
+  initiallyAbsentWindowSlots : List String := []
 
 private def digit36 (c : Char) : Bool :=
   ('0' ≤ c && c ≤ '9') || ('a' ≤ c && c ≤ 'z')
@@ -95,6 +99,23 @@ def Deployment.parse (input : String) : Except String Deployment := do
       unless times.all (· ≤ 8640000000000000) do throw "Date.now outside the supported ECMAScript date range"
       pure times
     | .error _ => pure #[]
+  let performance ← match json.getObjVal? "performance" with
+    | .ok value => do
+      let data : CoreJS.WindowPerformance.Samples ← Lean.fromJson? value
+      unless (data.now.push data.timeOrigin |>.push data.navigationStart).all
+          (fun n => !n.isNaN && !n.isInf && n >= 0) do
+        throw "invalid performance timestamp"
+      pure (some data)
+    | .error _ => pure none
+  let localStorage ← match json.getObjVal? "localStorage" with
+    | .ok value => some <$> Lean.fromJson? value
+    | .error _ => pure none
+  let sessionStorage ← match json.getObjVal? "sessionStorage" with
+    | .ok value => some <$> Lean.fromJson? value
+    | .error _ => pure none
+  let documentCookie ← match json.getObjVal? "documentCookie" with
+    | .ok value => some <$> value.getStr?
+    | .error _ => pure none
   let clipboard ← match json.getObjVal? "clipboard" with
     | .ok value => some <$> Lean.fromJson? value
     | .error _ => pure none
@@ -108,22 +129,12 @@ def Deployment.parse (input : String) : Except String Deployment := do
   let arraySorts ← match json.getObjVal? "arraySorts" with
     | .ok value => Lean.fromJson? value
     | .error _ => pure #[]
-  let performance ← match json.getObjVal? "performance" with
-    | .ok value => do
-      let data : CoreJS.WindowPerformance.Samples ← Lean.fromJson? value
-      unless (data.now.push data.timeOrigin |>.push data.navigationStart).all
-          (fun n => !n.isNaN && !n.isInf && n >= 0) do
-        throw "invalid performance timestamp"
-      pure (some data)
-    | .error _ => pure none
-  let storage (key : String) : Except String (Option (List (String × String))) :=
-    match json.getObjVal? key with
-    | .ok value => some <$> Lean.fromJson? value
-    | .error _ => pure none
-  let localStorage ← storage "localStorage"
-  let sessionStorage ← storage "sessionStorage"
-  let navigator := some { platform, userAgent }
-  return { random, now, performance, clipboard, workerType, arraySorts, localStorage, sessionStorage, navigator }
+  let initiallyAbsentWindowSlots ← match json.getObjVal? "initiallyAbsentWindowSlots" with
+    | .ok value => Lean.fromJson? value
+    | .error _ => pure []
+  return {
+    random, now, performance, localStorage, sessionStorage, documentCookie, clipboard, workerType, arraySorts, initiallyAbsentWindowSlots,
+    navigator := some { platform, userAgent } }
 
 end EditorInit
 
