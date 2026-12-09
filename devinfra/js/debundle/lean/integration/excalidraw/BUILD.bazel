@@ -43,6 +43,7 @@ lean_library(
     name = "editor_init_deployment",
     srcs = ["EditorInit/Deployment.lean"],
     module_system = True,
+    deps = ["//devinfra/js/debundle/lean:corejs_window_performance"],
 )
 
 executable_test(
@@ -675,6 +676,7 @@ lean_library(
         "//devinfra/js/debundle/lean:corejs_set_methods",
         "//devinfra/js/debundle/lean:corejs_string_code_units",
         "//devinfra/js/debundle/lean:corejs_typed_arrays",
+        "//devinfra/js/debundle/lean:corejs_window_performance",
     ],
 )
 

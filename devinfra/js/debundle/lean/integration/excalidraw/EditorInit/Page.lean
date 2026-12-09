@@ -23,6 +23,7 @@ public import EsmSplit.CoreJS.SetMethods
 public import EsmSplit.CoreJS.StringCodeUnits
 public import EsmSplit.CoreJS.TypedArrays
 public import EsmSplit.CoreJS.HostPromise
+public import EsmSplit.CoreJS.WindowPerformance
 
 public section
 
@@ -74,6 +75,7 @@ structure PageState where
   microtasks : Array Nat := #[]
   randomConsumed : Nat := 0
   nowConsumed : Nat := 0
+  performanceNowConsumed : Nat := 0
   arraySortsConsumed : Nat := 0
   imports : Array String := #[]
   /-- The supported Function.prototype.bind instances retain their original call target and arguments. -/
@@ -175,6 +177,7 @@ def deploymentCall (deployment : Deployment) (fn : String) (self : Primitive)
   hostRef := fun r s =>
     ((embeddingRead deployment r).map (·, s)).orElse fun _ => do
       if let .property owner key := r then
+        if let some value := WindowPerformance.ref deployment.performance owner key then return (value, s)
         if let some value := TypedArrays.read s.memory owner key then return (value, s)
         if let some value := MessageChannels.portRef s.channels owner key then
           return (value, {s with calls := s.calls.push key})
@@ -195,6 +198,7 @@ def deploymentCall (deployment : Deployment) (fn : String) (self : Primitive)
     | none => (ReactRoot.setExpandoHandle deployment s.reactRoot owner key handle callable).map fun (result, reactRoot) =>
         (result, {s with reactRoot})
   hostGetValue := fun owner key s =>
+    ((WindowPerformance.read deployment.performance owner key).map (·, s)).orElse fun _ =>
     let text : Option String := match owner, key with
       | "window", "EXCALIDRAW_ASSET_PATH" => some "/"
       | "location", "origin" => some origin
@@ -213,7 +217,7 @@ def deploymentCall (deployment : Deployment) (fn : String) (self : Primitive)
       else Dom.globalTypeof n
     type.map fun t => (.ret (.str t), s)
   hostObject := fun name =>
-    if HostPremises.mapIteratorFunctions.contains name || name == IntrinsicName.arrayPrototypeSlice || HostPremises.windowFeatureFunctions.contains name || BoundFunctions.isIdentity name || ["window", "document", "root", "location", "navigator", "performance", "%Math.clz32%", "%Object%", "%Object.assign%",
+    if HostPremises.mapIteratorFunctions.contains name || name == IntrinsicName.arrayPrototypeSlice || HostPremises.windowFeatureFunctions.contains name || BoundFunctions.isIdentity name || ["window", "document", "root", "location", "navigator", "performance", "performance.timing", "Performance.prototype.now", "%Math.clz32%", "%Object%", "%Object.assign%",
         "%Promise%", "AbortController", "requestAnimationFrame", "Array.prototype.at"].contains name ||
         (CollectionKind.ofIdentity? name).isSome then
       some { identity := name }
@@ -263,6 +267,13 @@ def deploymentCall (deployment : Deployment) (fn : String) (self : Primitive)
       match objectIs (args.getD 0 (.prim .undef)) (args.getD 1 (.prim .undef)) with
       | some b => (.done (.prim (.bool b)), s)
       | none => (.unknown "Object.is requires known JavaScript identities", s)
+    | .host "Performance.prototype.now" (.host "performance") _ false =>
+      match WindowPerformance.now deployment.performance s.performanceNowConsumed with
+      | none => (.unknown "performance.now exhausted the deployment input", s)
+      | some ms =>
+        (.done (.prim (.num ms)), {s with
+          performanceNowConsumed := s.performanceNowConsumed + 1
+          calls := s.calls.push "performance.now"})
     | .host "Date.now" _ [] false =>
       match deployment.now[s.nowConsumed]? with
       | none => (.unknown "Date.now exhausted the deployment input", s)

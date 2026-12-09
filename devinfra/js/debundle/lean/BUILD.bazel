@@ -938,6 +938,13 @@ lean_library(
 )
 
 lean_library(
+    name = "corejs_window_performance",
+    srcs = ["EsmSplit/CoreJS/WindowPerformance.lean"],
+    module_system = True,
+    deps = [":corejs_value"],
+)
+
+lean_library(
     name = "corejs_window_premises",
     srcs = ["EsmSplit/CoreJS/WindowPremises.lean"],
     module_system = True,
