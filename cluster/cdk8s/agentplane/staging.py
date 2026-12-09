@@ -182,13 +182,16 @@ _ACTION_SERVICE_PROFILE = "action_service"
 # Service-backed Actions approved for caller-Identity execution and exposed as direct tools pinned to that Identity.
 _CALLER_ACTIONS = {
     "environments": ["get", "list", "resume"],
+    "history": ["get_session_summary", "read_session_events"],
     "sessions": [
         "cancel_input",
         "change_model",
         "change_reasoning_effort",
         "create",
-        "get",
+        "get_dispatch",
+        "get_session",
         "interrupt_turn",
+        "list_sessions",
         "observe_input",
         "read_turns",
         "submit_input",
@@ -828,15 +831,15 @@ def environment(*, identity_catalog: bool) -> Environment:
             ),
             session_delegation=SessionDelegationProps(
                 direct_tools_by_group={
-                    group: frozenset(_CALLER_ACTIONS[group]) for group in ("environments", "sessions")
+                    group: frozenset(_CALLER_ACTIONS[group]) for group in ("environments", "history", "sessions")
                 },
                 action_profiles_by_group={
                     group: dict.fromkeys(_CALLER_ACTIONS[group], _SESSION_PROFILE_IDS)
-                    for group in ("environments", "sessions")
+                    for group in ("environments", "history", "sessions")
                 },
                 direct_tool_profiles_by_group={
                     group: dict.fromkeys(_CALLER_ACTIONS[group], _CALLER_IDENTITY_PROFILE)
-                    for group in ("environments", "sessions")
+                    for group in ("environments", "history", "sessions")
                 },
             ),
         ),

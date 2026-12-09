@@ -3181,6 +3181,9 @@ spec:
               - get
               - list
               - resume
+            history:
+              - get_session_summary
+              - read_session_events
             orchestration_v1:
               - create_session
               - get_session
@@ -3194,8 +3197,10 @@ spec:
               - change_model
               - change_reasoning_effort
               - create
-              - get
+              - get_dispatch
+              - get_session
               - interrupt_turn
+              - list_sessions
               - observe_input
               - read_turns
               - submit_input
@@ -10274,12 +10279,22 @@ data:
               - action_service
               - caller_identity
             direct_tool_profile_id: caller_identity
-          get:
+          get_dispatch:
+            allowed_profiles:
+              - action_service
+              - caller_identity
+            direct_tool_profile_id: caller_identity
+          get_session:
             allowed_profiles:
               - action_service
               - caller_identity
             direct_tool_profile_id: caller_identity
           interrupt_turn:
+            allowed_profiles:
+              - action_service
+              - caller_identity
+            direct_tool_profile_id: caller_identity
+          list_sessions:
             allowed_profiles:
               - action_service
               - caller_identity
@@ -10304,11 +10319,34 @@ data:
           - change_model
           - change_reasoning_effort
           - create
-          - get
+          - get_dispatch
+          - get_session
           - interrupt_turn
+          - list_sessions
           - observe_input
           - read_turns
           - submit_input
+      history:
+        title: History
+        description: Read retained Session summaries and event pages from the History Service using each Action's selected authority.
+        executor:
+          kind: session_delegation
+          description: Uses the authority selected for the Action. See its allowed execution profiles.
+        available: true
+        actions:
+          get_session_summary:
+            allowed_profiles:
+              - action_service
+              - caller_identity
+            direct_tool_profile_id: caller_identity
+          read_session_events:
+            allowed_profiles:
+              - action_service
+              - caller_identity
+            direct_tool_profile_id: caller_identity
+        direct_tools:
+          - get_session_summary
+          - read_session_events
     execution_profiles:
       caller_identity:
         mode: caller_identity

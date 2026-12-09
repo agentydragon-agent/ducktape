@@ -292,11 +292,14 @@ def test_staging_session_delegation_tools_and_peer_credentials(
     assert groups["environments"]["executor"]["kind"] == "session_delegation"
     assert set(groups["environments"]["direct_tools"]) == {"get", "list", "resume"}
     assert groups["sessions"]["executor"]["kind"] == "session_delegation"
+    assert set(groups["history"]["direct_tools"]) == {"get_session_summary", "read_session_events"}
     assert set(groups["sessions"]["direct_tools"]) == {
         "change_model",
         "change_reasoning_effort",
         "cancel_input",
-        "get",
+        "get_dispatch",
+        "get_session",
+        "list_sessions",
         "interrupt_turn",
         "observe_input",
         "create",

@@ -124,7 +124,7 @@ def test_basic_policy_auto_approves_only_same_principal_session_actions(
     caller_profile = grant["executionProfileId"]
     assert profiles[caller_profile]["mode"] == "caller_identity"
     service_profile = one(key for key, profile in profiles.items() if profile["mode"] == "action_service")
-    assert set(grant["actions"]) == {"environments", "sessions", "orchestration_v1"}
+    assert set(grant["actions"]) == {"environments", "history", "sessions", "orchestration_v1"}
     for group, names in grant["actions"].items():
         definitions = settings["action_groups"][group]["actions"]
         assert set(names) == {
