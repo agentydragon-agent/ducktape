@@ -677,6 +677,7 @@ lean_library(
         "//devinfra/js/debundle/lean:corejs_string_code_units",
         "//devinfra/js/debundle/lean:corejs_typed_arrays",
         "//devinfra/js/debundle/lean:corejs_window_performance",
+        "//devinfra/js/debundle/lean:corejs_window_storage",
     ],
 )
 

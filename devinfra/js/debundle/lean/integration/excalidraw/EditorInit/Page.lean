@@ -24,6 +24,7 @@ public import EsmSplit.CoreJS.StringCodeUnits
 public import EsmSplit.CoreJS.TypedArrays
 public import EsmSplit.CoreJS.HostPromise
 public import EsmSplit.CoreJS.WindowPerformance
+public import EsmSplit.CoreJS.WindowStorage
 
 public section
 
@@ -64,6 +65,7 @@ inductive Continuation where
   | objectAssign (pending : ObjectAssign.Pending)
 
 structure PageState where
+  storage : WindowStorage.State := {}
   /-- Ordered calls shared with the browser recorder at synchronous module return. -/
   calls : Array String := #[]
   events : Events := {}
@@ -172,7 +174,11 @@ def deploymentCall (deployment : Deployment) (fn : String) (self : Primitive)
 
 @[expose] def basePage (origin : String) (deployment : Deployment) : World where
   σ := PageState
-  init := {}
+  init :=
+    let snapshot := List.map fun (key, value) => (JSString.text key, JSString.text value)
+    { storage := {
+        localStorage := deployment.localStorage.map snapshot
+        sessionStorage := deployment.sessionStorage.map snapshot } }
   errorRealm := some .chromium
   hostRef := fun r s =>
     ((embeddingRead deployment r).map (·, s)).orElse fun _ => do
@@ -217,7 +223,7 @@ def deploymentCall (deployment : Deployment) (fn : String) (self : Primitive)
       else Dom.globalTypeof n
     type.map fun t => (.ret (.str t), s)
   hostObject := fun name =>
-    if HostPremises.mapIteratorFunctions.contains name || name == IntrinsicName.arrayPrototypeSlice || HostPremises.windowFeatureFunctions.contains name || BoundFunctions.isIdentity name || ["window", "document", "root", "location", "navigator", "performance", "performance.timing", "Performance.prototype.now", "%Math.clz32%", "%Object%", "%Object.assign%",
+    if HostPremises.mapIteratorFunctions.contains name || name == IntrinsicName.arrayPrototypeSlice || HostPremises.windowFeatureFunctions.contains name || WindowStorage.recognizes name || BoundFunctions.isIdentity name || ["window", "document", "root", "location", "navigator", "performance", "performance.timing", "Performance.prototype.now", "%Math.clz32%", "%Object%", "%Object.assign%",
         "%Promise%", "AbortController", "requestAnimationFrame", "Array.prototype.at"].contains name ||
         (CollectionKind.ofIdentity? name).isSome then
       some { identity := name }
@@ -228,9 +234,11 @@ def deploymentCall (deployment : Deployment) (fn : String) (self : Primitive)
       else if n == "root" || n.startsWith "object proxy " ||
           ((MessageChannels.identity? n).isSome || (HostErrors.identity? n).isSome) then some "object"
       else Dom.hostTypeof n
-  hostInObject := fun n => Dom.canObserveIn n || ["navigator", "clipboard", "HTMLCanvasElement.prototype"].contains n
+  hostInObject := fun n => Dom.canObserveIn n || WindowStorage.owners.contains n ||
+    ["navigator", "clipboard", "HTMLCanvasElement.prototype"].contains n
   hostIn := fun owner key s =>
     if owner == "window" && ["top", "showOpenFilePicker", "ResizeObserver"].contains key then some (true, s)
+    else if WindowStorage.owners.contains owner && WindowStorage.methods.contains key then some (true, s)
     else ((deployment.clipboard.bind (·.has owner key)).orElse fun _ => Dom.inProperty s.dom owner key).map (·, s)
   step := deploymentCall deployment
   talk := fun msg s =>
@@ -342,7 +350,9 @@ def deploymentCall (deployment : Deployment) (fn : String) (self : Primitive)
       (.prim .mapIteratorNext [receiver], {s with pending := .forward :: s.pending})
     | .host IntrinsicName.iteratorPrototypeIterator receiver _ false => (.done receiver, s)
     | .host fn self args false =>
-      if let some request := BoundFunctions.call? s.boundFunctions fn args then
+      if let some (request, storage) := WindowStorage.call fn self args s.storage then
+        (request, {s with storage})
+      else if let some request := BoundFunctions.call? s.boundFunctions fn args then
         (request, {s with pending := .forward :: s.pending})
       else if BoundFunctions.isIdentity fn then
         (.unknown "unknown bound function identity", s)
