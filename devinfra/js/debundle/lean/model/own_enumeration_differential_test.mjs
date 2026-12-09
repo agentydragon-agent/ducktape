@@ -77,7 +77,9 @@ compare(
 for (const source of ["Object.keys(7);", "Object.values(Object);", "Object.keys({}, 1);"]) {
   assert.match(model(source).unknown, /requires one modeled object/);
 }
-assert.match(
-  model("Object.values({ [Symbol.iterator]: 1 });").unknown,
-  /symbol property keys cross the opaque host boundary/
+compare(
+  `const mixed = { field: "kept", [Symbol.iterator]: "ignored" };
+  console.log(Object.keys(mixed)[0], Object.values(mixed)[0]);
+  console.log(Object.keys(mixed).length, Object.values(mixed).length);`,
+  ["field kept", "1 1"]
 );

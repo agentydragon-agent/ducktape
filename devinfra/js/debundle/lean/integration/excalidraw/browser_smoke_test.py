@@ -711,6 +711,8 @@ def build_operations_split(
             "import-meta-absent-env",
             "--host-promise",
             "window-startup",
+            "--host-promise",
+            "native-object-freeze",
             "--spec-config",
             config,
             "--modules-root",

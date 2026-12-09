@@ -167,6 +167,7 @@ def thrown {w : World} (result : Res w Unit) : Option Val :=
   | .throw value _ => some value
   | _ => none
 
+set_option maxHeartbeats 400000 in
 /-- Reversing two throws changes the first observed abrupt outcome. -/
 theorem throw_order (w : World) (display : Display) :
     thrown

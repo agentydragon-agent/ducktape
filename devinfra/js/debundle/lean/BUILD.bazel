@@ -889,15 +889,15 @@ lean_library(
 )
 
 lean_library(
-    name = "corejs_array_sequence",
-    srcs = ["EsmSplit/CoreJS/ArraySequence.lean"],
+    name = "corejs_array_flat",
+    srcs = ["EsmSplit/CoreJS/ArrayFlat.lean"],
     module_system = True,
     deps = [":corejs_value"],
 )
 
 lean_library(
-    name = "corejs_array_flat",
-    srcs = ["EsmSplit/CoreJS/ArrayFlat.lean"],
+    name = "corejs_array_sequence",
+    srcs = ["EsmSplit/CoreJS/ArraySequence.lean"],
     module_system = True,
     deps = [":corejs_value"],
 )
@@ -938,8 +938,56 @@ lean_library(
 )
 
 lean_library(
+    name = "corejs_native_primitive_calls",
+    srcs = ["EsmSplit/CoreJS/NativePrimitiveCalls.lean"],
+    module_system = True,
+    deps = [":corejs_string_code_units"],
+)
+
+lean_library(
+    name = "corejs_ecmascript_startup",
+    srcs = ["EsmSplit/CoreJS/ECMAScriptStartup.lean"],
+    module_system = True,
+    deps = [
+        ":corejs_array_callbacks",
+        ":corejs_array_concat",
+        ":corejs_array_flat",
+        ":corejs_array_includes",
+        ":corejs_array_push",
+        ":corejs_array_sequence",
+        ":corejs_array_slice",
+        ":corejs_object_assign",
+        ":corejs_own_enumeration",
+        ":corejs_promise_startup",
+        ":corejs_regexp_startup",
+        ":corejs_set_methods",
+    ],
+)
+
+lean_library(
+    name = "corejs_regexp_startup",
+    srcs = ["EsmSplit/CoreJS/RegExpStartup.lean"],
+    module_system = True,
+    deps = [":corejs_value"],
+)
+
+lean_library(
+    name = "corejs_promise_startup",
+    srcs = ["EsmSplit/CoreJS/PromiseStartup.lean"],
+    module_system = True,
+    deps = [":corejs_value"],
+)
+
+lean_library(
     name = "corejs_window_performance",
     srcs = ["EsmSplit/CoreJS/WindowPerformance.lean"],
+    module_system = True,
+    deps = [":corejs_value"],
+)
+
+lean_library(
+    name = "corejs_window_mutation",
+    srcs = ["EsmSplit/CoreJS/WindowMutation.lean"],
     module_system = True,
     deps = [":corejs_value"],
 )
@@ -1121,6 +1169,7 @@ lean_library(
     deps = [
         ":corejs_fresh_enum",
         ":corejs_guarded_property_write",
+        ":corejs_property_read_footprint",
         ":corejs_ready_completion",
     ],
 )

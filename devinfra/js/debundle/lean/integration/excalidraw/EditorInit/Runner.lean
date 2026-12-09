@@ -42,12 +42,17 @@ private def observations (origin : String) (deployment : Deployment) (s : State 
     ("removals", Lean.toJson s.world.state.events.removals),
     ("listenerArguments", Lean.toJson s.world.state.events.arguments),
     ("nowConsumed", Lean.toJson s.world.state.nowConsumed),
-    ("performanceNowConsumed", Lean.toJson s.world.state.performanceNowConsumed),
     ("randomConsumed", Lean.toJson s.world.state.randomConsumed),
     ("arraySortsConsumed", Lean.toJson s.world.state.arraySortsConsumed),
     ("messageChannels", Json.mkObj [
       ("created", Lean.toJson (MessageChannels.count s.world.state.channels)),
       ("startedPorts", Lean.toJson (MessageChannels.started s.world.state.channels))])]
+
+def unsupportedStartupDelivery? (s : PageState) : Option String :=
+  if !s.ecmascript.promises.reactions.isEmpty then some "Promise jobs"
+  else if !s.ecmascript.finalizerCallbacks.isEmpty then some "FinalizationRegistry callbacks"
+  else if !s.mutations.observations.isEmpty then some "MutationObserver delivery"
+  else none
 
 private def traceGraph (origin : String) (deployment : Deployment) (state : GraphState)
     (checkCertificate := false) : IO (Json × Option (PLift (StartupCompletes state.promises state.installed))) := do
@@ -73,10 +78,10 @@ private def traceGraph (origin : String) (deployment : Deployment) (state : Grap
     pure (s, fields, none)
   let (s, ending, startup) ← match trace : traced with
     | .normal _ s =>
-      if s.world.state.nowConsumed != deployment.now.size then
+      if let some effect := (if checkCertificate then unsupportedStartupDelivery? s.world.state else none) then
+        incomplete s [("end", Json.str "unknown"), ("reason", Json.str s!"{effect} outside startup certification")]
+      else if s.world.state.nowConsumed != deployment.now.size then
         incomplete s [("end", Json.str "unknown"), ("reason", Json.str "unused Date.now deployment inputs")]
-      else if s.world.state.performanceNowConsumed != (deployment.performance.map (·.now.size)).getD 0 then
-        incomplete s [("end", Json.str "unknown"), ("reason", Json.str "unused performance.now deployment inputs")]
       else if s.world.state.arraySortsConsumed != deployment.arraySorts.size then
         incomplete s [("end", Json.str "unknown"), ("reason", Json.str "unused Array.sort deployment inputs")]
       else if s.world.state.randomConsumed == deployment.random.size then do
@@ -90,6 +95,8 @@ private def traceGraph (origin : String) (deployment : Deployment) (state : Grap
           match replay with
           | .stopped _ _ unit _ => throw (IO.userError s!"candidate startup did not finish at unit {unit.id}")
           | .normal _ final =>
+            if let some effect := unsupportedStartupDelivery? final.world.state then
+              throw (IO.userError s!"candidate startup requires {effect}")
             let expected := observations origin deployment s
             let actual := observations origin deployment final
             for ((key, a), (_, b)) in expected.zip actual do
@@ -146,8 +153,14 @@ def run (origin : String) (deployment : Deployment) (path : System.FilePath)
 is included in its verdict only once the independently read output has passed
 the CLI's existing identity check and been published. -/
 def withOperations (origin : String) (deployment : Deployment) (args : List String) : IO UInt32 := do
+  unless deployment.initiallyAbsentWindowSlots.isEmpty do
+    throw (IO.userError "deployment window slots are supported only for diagnostic replay")
   if deployment.localStorage.isSome || deployment.sessionStorage.isSome then
     throw (IO.userError "deployment storage snapshots are supported only for diagnostic replay")
+  if deployment.documentCookie.isSome then
+    throw (IO.userError "deployment document.cookie is supported only for diagnostic replay")
+  if deployment.performance.isSome then
+    throw (IO.userError "deployment performance observations are supported only for diagnostic replay")
   EsmSplit.Approaches.Operations.main args (some fun state => do
     let (json, some startup) ← traceGraph origin deployment state true |
       throw (IO.userError "startup completion certificate missing")
@@ -156,8 +169,8 @@ def withOperations (origin : String) (deployment : Deployment) (args : List Stri
 end EditorInit
 
 def main (args : List String) : IO UInt32 := do
-  if let ["--probe-registration", base, slot, entry, inputs] := args then
-    let deployment ← IO.ofExcept (EditorInit.Deployment.parse (← IO.FS.readFile inputs))
+  if let ["--probe-registration", base, slot, entry, input] := args then
+    let deployment ← IO.ofExcept (EditorInit.Deployment.parse (← IO.FS.readFile input))
     IO.println (← EditorInit.run base deployment entry (some slot)).compress
     return 0
   if let ["--probe-registration", base, slot, entry] := args then

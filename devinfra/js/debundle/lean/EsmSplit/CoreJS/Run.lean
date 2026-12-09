@@ -89,6 +89,8 @@ def Request.fill (regs : Array WVal) (r : Request) : Request :=
   | .delete o k => .delete (v o) (v k)
   | .has k o => .has (v k) (v o)
   | .keys o => .keys (v o)
+  | .stringKeys o => .stringKeys (v o)
+  | .ownKeyArray o symbolsOnly => .ownKeyArray (v o) symbolsOnly
   | .numericArray o => .numericArray (v o)
   | .setEntry receiver index => .setEntry (v receiver) index
   | .call f this args => .call (v f) (v this) (args.map v)
@@ -244,6 +246,8 @@ def errorKind : String → Except String ErrorKind
 /-- A call records a return, throw, engine error, or an unrepresentable host result. -/
 def recorded (j : Json) : Except String Recorded := do
   let name ← j.getObjValAs? String "fn"
+  -- Recordings use the JavaScript property path. Runtime dispatch uses the
+  -- intrinsic identity, which can also encode aliases and symbolic paths.
   let fn := match name.splitOn "." with
     | [owner, "prototype", key] => IntrinsicName.prototypeMethod (owner ++ ".prototype") key
     | [owner, key] => if ((hostNamespaces.lookup owner).getD []).contains key then

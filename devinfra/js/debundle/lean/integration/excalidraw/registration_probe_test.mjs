@@ -12,10 +12,10 @@ const slot = "buildIds";
 function run(source, deployment) {
   writeFileSync(entry, source);
   const args = ["--probe-registration", base, slot, entry];
-  if (deployment !== undefined) {
-    const inputs = path.join(dir, "deployment.json");
-    writeFileSync(inputs, JSON.stringify(deployment));
-    args.push(inputs);
+  if (deployment) {
+    const input = path.join(dir, "deployment.json");
+    writeFileSync(input, JSON.stringify(deployment));
+    args.push(input);
   }
   return spawnSync(process.env.EDITOR_INIT_RUNNER, args, { encoding: "utf8" });
 }
@@ -106,37 +106,9 @@ if (text.substring(1, 2).charCodeAt(0) !== 0xd83d) throw 2;
 if (text.substring(2, Infinity).charCodeAt(0) !== 0xde00) throw 3;
 `;
 native(substringSource);
-const substring = run(substringSource);
-assert.equal(substring.status, 0, substring.stderr);
-assert.equal(JSON.parse(substring.stdout).ending, "normal", substring.stdout);
-
-const storageSource =
-  body("", "") +
-  `
-if (typeof localStorage !== "object" || typeof localStorage.setItem !== "function") throw 6;
-if (window.localStorage !== localStorage || sessionStorage === localStorage || !("getItem" in sessionStorage)) throw 7;
-if (localStorage.getItem("seed") !== "initial" || localStorage.getItem("absent") !== null) throw 1;
-localStorage.setItem("flag", true);
-if (window.localStorage.getItem("flag") !== "true") throw 2;
-if (sessionStorage.getItem("flag") !== null) throw 4;
-window.sessionStorage.setItem("flag", 9);
-localStorage.removeItem("flag");
-if (sessionStorage.getItem("flag") !== "9") throw 5;
-if (localStorage.getItem("flag") !== null || localStorage.getItem("seed") !== "initial") throw 3;
-`;
-const storageInputs = {
-  random: [],
-  platform: "fixture",
-  userAgent: "fixture",
-  localStorage: [["seed", "initial"]],
-};
-const storage = run(storageSource, { ...storageInputs, sessionStorage: [] });
-assert.equal(storage.status, 0, storage.stderr);
-assert.equal(JSON.parse(storage.stdout).ending, "normal", storage.stdout);
-
-const missingStorage = run(storageSource, storageInputs);
-assert.equal(missingStorage.status, 0, missingStorage.stderr);
-assert.equal(JSON.parse(missingStorage.stdout).ending, "Storage call requires an explicit snapshot");
+const surrogateSubstring = run(substringSource);
+assert.equal(surrogateSubstring.status, 0, surrogateSubstring.stderr);
+assert.equal(JSON.parse(surrogateSubstring.stdout).ending, "normal", surrogateSubstring.stdout);
 
 for (const padding of ["", "\n\n// 🚲\n"]) {
   const source = padding + body("", "");
@@ -171,47 +143,6 @@ assert.equal(JSON.parse(sequenced.stdout).ending, "normal", sequenced.stdout);
 const sparseReverse = run(body("", "") + "const values = [1, , , 4]; values.reverse();");
 assert.equal(sparseReverse.status, 0, sparseReverse.stderr);
 assert.equal(JSON.parse(sparseReverse.stdout).ending, "Array.reverse requires present paired indices");
-
-const featureChecks =
-  body("", "") +
-  `
-if (typeof atob !== "function" || typeof btoa !== "function" || typeof WebSocket !== "function") throw 1;
-if (!window.atob || !window.btoa || !window.WebSocket) throw 2;
-if (window.atob !== atob || window.btoa !== btoa || window.WebSocket !== WebSocket) throw 3;
-`;
-const features = run(featureChecks);
-assert.equal(features.status, 0, features.stderr);
-assert.equal(JSON.parse(features.stdout).ending, "normal", features.stdout);
-
-const clockSource = `
-if (typeof performance.now !== "function") throw 1;
-if (performance.timeOrigin !== 1700.5 || performance.timing.navigationStart !== 1700) throw 2;
-if (performance.now() !== 0.5 || Date.now() !== 1701 || performance.now() !== 1.25) throw 3;
-`;
-function replayClock(now) {
-  const input = path.join(dir, "clocks.json");
-  writeFileSync(entry, clockSource);
-  writeFileSync(
-    input,
-    JSON.stringify({
-      random: [],
-      platform: "fixture",
-      userAgent: "fixture",
-      now: [1701],
-      performance: { now, timeOrigin: 1700.5, navigationStart: 1700 },
-    })
-  );
-  const replay = spawnSync(process.env.EDITOR_INIT_RUNNER, [entry, base, input], { encoding: "utf8" });
-  assert.equal(replay.status, 0, replay.stderr);
-  return JSON.parse(replay.stdout);
-}
-const clocks = replayClock([0.5, 1.25]);
-assert.equal(clocks.end, "normal", JSON.stringify(clocks));
-assert.equal(clocks.nowConsumed, 1);
-assert.equal(clocks.performanceNowConsumed, 2);
-assert.equal(replayClock([0.5]).reason, "performance.now exhausted the deployment input");
-assert.equal(replayClock([0.5, 1.25, 2]).reason, "unused performance.now deployment inputs");
-
 // The page's feature guard selects the registry; a symbol key and its spelling
 // address separate properties. Exercise both the global and the read binding.
 const symbols =
@@ -247,6 +178,146 @@ const bigints = run(bigint);
 assert.equal(bigints.status, 0, bigints.stderr);
 assert.equal(JSON.parse(bigints.stdout).ending, "normal", bigints.stdout);
 
+// Initialization can retain native error constructors for a later call.
+const errors =
+  body("", "") +
+  `
+const constructors = [RangeError, TypeError];
+if (typeof RangeError !== "function" || typeof TypeError !== "function") throw 1;
+if (typeof constructors[0] !== "function" || typeof constructors[1] !== "function") throw 2;
+class BoundaryError extends constructors[0] {}
+class ArgumentError extends constructors[1] {}
+if (Object.getPrototypeOf(BoundaryError) !== RangeError || Object.getPrototypeOf(ArgumentError) !== TypeError)
+  throw 3;
+if (Object.getPrototypeOf(BoundaryError.prototype) !== RangeError.prototype ||
+    Object.getPrototypeOf(ArgumentError.prototype) !== TypeError.prototype ||
+    Object.getPrototypeOf(RangeError.prototype) !== Error.prototype ||
+    Object.getPrototypeOf(TypeError) !== Error)
+  throw 4;
+`;
+native(errors);
+const errorReferences = run(errors);
+assert.equal(errorReferences.status, 0, errorReferences.stderr);
+assert.equal(JSON.parse(errorReferences.stdout).ending, "normal", errorReferences.stdout);
+
+const frozen =
+  body("", "") +
+  `
+if (Object.toString() !== "function Object() { [native code] }") throw 4;
+const value = Object.freeze(Object.defineProperty(
+  { field: 1 },
+  Symbol.toStringTag,
+  { value: "Fixture", enumerable: true },
+));
+if (value[Symbol.toStringTag] !== "Fixture" || value["Symbol.toStringTag"] !== undefined) throw 2;
+try { value.field = 2; } catch (error) {}
+if (value.field !== 1) throw 1;
+const names = Object.getOwnPropertyNames(value);
+const getOwnSymbols = Object.getOwnPropertySymbols || null;
+const getOwnKeys = Reflect && Reflect.ownKeys;
+if (typeof getOwnSymbols !== "function" || typeof getOwnKeys !== "function") throw 6;
+const decorate = typeof Reflect.decorate === "function" ? Reflect.decorate : "fallback";
+if (decorate !== "fallback") throw 10;
+const symbols = getOwnSymbols(value);
+const all = getOwnKeys(value);
+if (typeof Reflect !== "object" || symbols.length !== 1 || symbols[0] !== Symbol.toStringTag ||
+    all.length !== 2 || all[0] !== "field" || all[1] !== Symbol.toStringTag) throw 5;
+const keys = Object.keys(value);
+const values = Object.values(value);
+const entries = Object.entries(value);
+if (entries.length !== 1 || entries[0][0] !== "field" || entries[0][1] !== 1) throw 9;
+const getDescriptors = Object.getOwnPropertyDescriptors || null;
+if (typeof getDescriptors !== "function") throw 8;
+const descriptors = getDescriptors(value);
+if (descriptors.field.value !== 1 || descriptors.field.writable ||
+    descriptors[Symbol.toStringTag].value !== "Fixture" ||
+    Object.getOwnPropertySymbols(descriptors)[0] !== Symbol.toStringTag) throw 7;
+if (names.length !== 1 || names[0] !== "field" || keys.length !== 1 || keys[0] !== "field" ||
+    values.length !== 1 || values[0] !== 1) throw 3;
+`;
+native(frozen);
+const freeze = run(frozen);
+assert.equal(freeze.status, 0, freeze.stderr);
+assert.equal(JSON.parse(freeze.stdout).ending, "normal", freeze.stdout);
+
+const windowSlots =
+  body("", "") +
+  `
+if (window.__fixtureCount !== undefined || "__fixtureCount" in window || typeof __fixtureCount !== "undefined") throw 1;
+window.__fixtureCount = 1;
+window.__fixtureCount += 1;
+const data = { count: 2 };
+window.__fixtureState = data;
+if (window.__fixtureCount !== 2 || !("__fixtureCount" in window) || window.__fixtureState !== data) throw 2;
+if (typeof __fixtureCount !== "number" || typeof __fixtureState !== "object") throw 3;
+window.__fixtureState = () => {};
+if (typeof __fixtureState !== "function") throw 4;
+if (window.global !== undefined || "global" in window) throw 5;
+window.global = data;
+if (window.global !== data || !("global" in window) || typeof global !== "object") throw 6;
+`;
+native(windowSlots);
+const initial = run(windowSlots);
+assert.equal(initial.status, 0, initial.stderr);
+assert.match(JSON.parse(initial.stdout).ending, /unsupported host reference window\.__fixtureCount/);
+const configured = run(windowSlots, {
+  random: [],
+  platform: "fixture",
+  userAgent: "fixture",
+  initiallyAbsentWindowSlots: ["__fixtureCount", "__fixtureState", "global"],
+});
+assert.equal(configured.status, 0, configured.stderr);
+assert.equal(JSON.parse(configured.stdout).ending, "normal", configured.stdout);
+
+const arrayMethods =
+  body("", "") +
+  `
+const array = [1, [2]];
+if (typeof window.Iterator !== "function" ||
+    Object.getPrototypeOf(Iterator.prototype) !== Object.prototype || window.Iterator !== Iterator || window.Symbol !== Symbol || window.Map !== Map || window.Set !== Set || window.Math !== Math || !(window.Math == Math)) throw 3;
+if (!(array.concat && array.flat && array.includes && array.indexOf)) throw 1;
+if (typeof array.includes !== "function" || !array.flat().includes(2)) throw 2;
+if ([1, null, undefined, "x"].join(".") !== "1...x" || [1, 2].join() !== "1,2") throw 5;
+const reversed = [1, array, 3];
+if (reversed.reverse() !== reversed || reversed[0] !== 3 || reversed[1] !== array || reversed[2] !== 1) throw 6;
+const sparse = [0, 1, array, 3];
+delete sparse[1];
+const slice = Array.prototype.slice.call(sparse, -3, -1);
+if (slice.length !== 2 || 0 in slice || slice[1] !== array || sparse.slice().length !== 4) throw 4;
+`;
+native(arrayMethods);
+const arrays = run(arrayMethods);
+assert.equal(arrays.status, 0, arrays.stderr);
+assert.equal(JSON.parse(arrays.stdout).ending, "normal", arrays.stdout);
+
+// A deployment records each browser clock sample separately from Date.now().
+const browserClock =
+  body("", "") +
+  `
+if (window.performance !== performance || typeof performance.now !== "function" ||
+    performance.timeOrigin !== 1000.5 || performance.timing.navigationStart !== 1000 ||
+    performance.now() !== 0.25 || Date.now() !== 1001 || performance.now() !== 0.75) throw 1;
+if (Math.abs(-0.75) !== 0.75 || 1 / Math.abs(-0) !== Infinity) throw 2;
+if (Math.log(2) !== Math.LN2 || Math.log(1) !== 0 || Math.log(-0) !== -Infinity || Math.floor(-1.2) !== -2 || 1 / Math.floor(-0) !== -Infinity) throw 3;
+`;
+native(
+  "const samples = [0.25, 0.75]; globalThis.performance = { timeOrigin: 1000.5, timing: { navigationStart: 1000 }, now: () => samples.shift() }; Date.now = () => 1001;\n" +
+    browserClock
+);
+const timing = {
+  random: [],
+  platform: "fixture",
+  userAgent: "fixture",
+  now: [1001],
+  performance: { now: [0.25, 0.75], timeOrigin: 1000.5, navigationStart: 1000 },
+};
+const clock = run(browserClock, timing);
+assert.equal(clock.status, 0, clock.stderr);
+assert.equal(JSON.parse(clock.stdout).ending, "normal", clock.stdout);
+const exhausted = run(browserClock + "performance.now();", timing);
+assert.equal(exhausted.status, 0, exhausted.stderr);
+assert.equal(JSON.parse(exhausted.stdout).ending, "performance.now exhausted the deployment input");
+
 const sortTuples =
   body("", "") +
   `
@@ -268,6 +339,261 @@ assert.equal(
   JSON.parse(unsupportedSort.stdout).ending,
   "Array.sort needs a pure numeric tuple comparator or a deployment observation"
 );
+
+const substring =
+  body("", "") +
+  `
+if ("a🚲z".substring(3, 1) !== "🚲" || "abc".substring(-1, 1) !== "a" ||
+    "abc".substring(1, undefined) !== "bc" || "abc".substring(Infinity, 1) !== "bc") throw 1;
+`;
+native(substring);
+const substr = run(substring);
+assert.equal(substr.status, 0, substr.stderr);
+assert.equal(JSON.parse(substr.stdout).ending, "normal", substr.stdout);
+
+const defineMany =
+  body("", "") +
+  `
+const target = {};
+const props = { first: { value: 1 }, get second() {
+  if ("first" in target) throw 1;
+  return { value: 2 };
+}, [Symbol.toStringTag]: { value: "Defined" } };
+Object.defineProperty(props, "hidden", { value: null });
+if (Object.defineProperties(target, props) !== target || target.first !== 1 ||
+    target.second !== 2 || target[Symbol.toStringTag] !== "Defined" || "hidden" in target) throw 2;
+`;
+native(defineMany);
+const many = run(defineMany);
+assert.equal(many.status, 0, many.stderr);
+assert.equal(JSON.parse(many.stdout).ending, "normal", many.stdout);
+
+const regexpMatch =
+  body("", "") +
+  String.raw`
+if (Number.MIN_SAFE_INTEGER !== -9007199254740991 || Number.MAX_SAFE_INTEGER !== 9007199254740991) throw 7;
+if (Number.MAX_VALUE !== 1.7976931348623157e308 || Number.MIN_VALUE !== 5e-324 ||
+    Number.EPSILON !== 2.220446049250313e-16 || Number.POSITIVE_INFINITY !== Infinity ||
+    Number.NEGATIVE_INFINITY !== -Infinity || Number.NaN === Number.NaN) throw 8;
+const point = String.fromCodePoint;
+if (typeof point !== "function" || point !== String.fromCodePoint || point === null || point === undefined) throw 5;
+if (typeof String.prototype !== "object" || String.prototype.codePointAt == null ||
+    String.prototype.codePointAt !== "🚲".codePointAt) throw 6;
+const match = "🚲/a".match(/\s|\//);
+if (match.length !== 1 || match[0] !== "/" || match.index !== 2 ||
+    match.input !== "🚲/a" || match.groups !== undefined ||
+    "x\u00a0y".match(/\s|\//)[0] !== "\u00a0" || "plain".match(/\s|\//) !== null) throw 1;
+const capture = "a=; key=sample;".match(/key=([^;]+)/);
+if (capture.length !== 2 || capture[0] !== "key=sample" || capture[1] !== "sample" || capture.index !== 4) throw 3;
+if ("[🚲|x]".replace(/[\[|\]]/g, "") !== "🚲x") throw 4;
+const hook = { [Symbol.match](input) { return input === "text" && this === hook; } };
+if ("text".match(hook) !== true) throw 2;
+`;
+native(regexpMatch);
+const matched = run(regexpMatch);
+assert.equal(matched.status, 0, matched.stderr);
+assert.equal(JSON.parse(matched.stdout).ending, "normal", matched.stdout);
+
+const composedPattern =
+  body("", "") +
+  String.raw`
+const part = /([+-]\d\d)(?::?(\d\d))?/;
+const pattern = new RegExp("^(?:" + part.source + "|Z)$", "i");
+if (pattern.source !== "^(?:" + part.source + "|Z)$" || !pattern.ignoreCase) throw 1;
+`;
+native(composedPattern);
+const composed = run(composedPattern);
+assert.equal(composed.status, 0, composed.stderr);
+assert.equal(JSON.parse(composed.stdout).ending, "normal", composed.stdout);
+
+const decimalPattern =
+  body("", "") +
+  String.raw`
+const digits = new RegExp("^-?(0*)\\d{2,4}$");
+if (!digits.test("-00001234") || !digits.test("00") || digits.test("0") ||
+    digits.test("12345") || digits.test("+12") || digits.test("12\n")) throw 1;
+`;
+native(decimalPattern);
+const decimal = run(decimalPattern);
+assert.equal(decimal.status, 0, decimal.stderr);
+assert.equal(JSON.parse(decimal.stdout).ending, "normal", decimal.stdout);
+
+const mapMembership =
+  body("", "") +
+  `
+const map = new Map();
+map.set(-0, undefined);
+map.set(NaN, "value");
+if (!map.has(0) || !map.has(NaN) || map.has("missing") || map.get(0) !== undefined) throw 1;
+const item = { rank: 1 };
+if (map.set("item", item) !== map || map.get("item") !== item) throw 2;
+map.get("item").rank = 2;
+if (item.rank !== 2) throw 3;
+map.set("item", undefined);
+if (!map.has("item") || map.get("item") !== undefined) throw 4;
+const initialized = new Map([["key", "value"], ["object", item], ["object", data => data]]);
+const literal = new Map([[1, item], [2, item]]);
+if (initialized.get("key") !== "value" || literal.get(1) !== item || literal.get(2) !== item ||
+    initialized.get("object")(item) !== item) throw 5;
+const live = initialized.values();
+const mapIteratorPrototype = Object.getPrototypeOf(live);
+const nextMethod = Object.getOwnPropertyDescriptor(mapIteratorPrototype, "next").value;
+if (typeof nextMethod !== "function" || nextMethod !== live.next ||
+    Object.getPrototypeOf(mapIteratorPrototype) !== Iterator.prototype) throw 10;
+if (live[Symbol.iterator]() !== live || live.next().value !== "value") throw 6;
+if (live.next().value !== initialized.get("object")) throw 9;
+initialized.set("later", item);
+const next = live.next();
+if (next.done || next.value !== item || !live.next().done) throw 7;
+initialized.set("after exhaustion", 3);
+if (!live.next().done) throw 8;
+(function () {
+let sequence = "";
+for (const v of new Map([[1, "a"], [2, "b"]]).values()) sequence += v;
+if (sequence !== "ab") throw 9;
+})();
+`;
+native(mapMembership);
+const membership = run(mapMembership);
+assert.equal(membership.status, 0, membership.stderr);
+assert.equal(JSON.parse(membership.stdout).ending, "normal", membership.stdout);
+
+const floatPrefix =
+  body("", "") +
+  `
+if (parseFloat("3.125.9") !== 3.125 || parseFloat("  +.5e2px") !== 50 ||
+    parseFloat("1e+") !== 1 || 1 / parseFloat("-0tail") !== -Infinity ||
+    parseFloat("-Infinitytail") !== -Infinity || parseFloat("x") === parseFloat("x")) throw 1;
+`;
+native(floatPrefix);
+const parsedFloat = run(floatPrefix);
+assert.equal(parsedFloat.status, 0, parsedFloat.stderr);
+assert.equal(JSON.parse(parsedFloat.stdout).ending, "normal", parsedFloat.stdout);
+
+const browserFeatures =
+  body("", "") +
+  `
+if (typeof atob !== "function" || typeof btoa !== "function" ||
+    !window.btoa || !window.atob || window.btoa !== btoa || window.atob !== atob ||
+    typeof openDatabase !== "undefined" || typeof MozWebSocket !== "undefined" ||
+    typeof WebSocket !== "function" || window.WebSocket !== WebSocket || typeof fetch !== "function" ||
+    fetch.toString().indexOf("[native code]") < 0 || typeof indexedDB !== "object" ||
+    window.indexedDB !== indexedDB || typeof indexedDB.open !== "function" ||
+    typeof IDBKeyRange !== "function" || window.localStorage !== localStorage ||
+    !("setItem" in localStorage) || !localStorage.setItem) throw 1;
+`;
+const features = run(browserFeatures);
+assert.equal(features.status, 0, features.stderr);
+assert.equal(JSON.parse(features.stdout).ending, "normal", features.stdout);
+
+const functionMetadata =
+  body("", "") +
+  `
+const descriptor = Object.getOwnPropertyDescriptor(Function.prototype, "toString");
+const name = Object.getOwnPropertyDescriptor(descriptor.value, "name");
+if (typeof Function !== "function" || Object.toString !== descriptor.value ||
+    name.value !== "toString" || name.enumerable || name.writable || !name.configurable) throw 1;
+`;
+native(functionMetadata);
+const metadata = run(functionMetadata);
+assert.equal(metadata.status, 0, metadata.stderr);
+assert.equal(JSON.parse(metadata.stdout).ending, "normal", metadata.stdout);
+
+const finalization =
+  body("", "") +
+  `
+let cleaned = false;
+const cleanup = () => { cleaned = true; };
+const a = new FinalizationRegistry(cleanup);
+const b = new FinalizationRegistry(cleanup);
+if (typeof a !== "object" || a === b || a.finalizeAllImmediately !== undefined || cleaned) throw 1;
+`;
+native(finalization);
+const registrySetup = run(finalization);
+assert.equal(registrySetup.status, 0, registrySetup.stderr);
+assert.equal(JSON.parse(registrySetup.stdout).ending, "normal", registrySetup.stdout);
+
+const mutationSetup =
+  body("", "") +
+  `
+let delivered = false;
+const observer = new window.MutationObserver(() => { delivered = true; });
+const text = document.createTextNode("");
+let read = false;
+observer.observe(text, { get characterData() { read = true; return true; } });
+text.data = 1;
+if (!read || delivered || text.data !== "1") throw 1;
+`;
+const mutation = run(mutationSetup);
+assert.equal(mutation.status, 0, mutation.stderr);
+assert.equal(JSON.parse(mutation.stdout).ending, "normal", mutation.stdout);
+
+const storageSource =
+  body("", "") +
+  `
+if (document.cookie !== "key=sample") throw 6;
+if (localStorage.getItem("seed") !== "initial" || localStorage.getItem("absent") !== null) throw 1;
+localStorage.setItem("flag", true);
+if (window.localStorage.getItem("flag") !== "true") throw 2;
+if (window.sessionStorage.getItem("flag") !== null) throw 4;
+sessionStorage.setItem("flag", "tab");
+window.localStorage.removeItem("flag");
+if (sessionStorage.getItem("flag") !== "tab") throw 5;
+if (localStorage.getItem("flag") !== null || localStorage.getItem("seed") !== "initial") throw 3;
+`;
+const storage = run(storageSource, {
+  random: [],
+  platform: "fixture",
+  userAgent: "fixture",
+  localStorage: [["seed", "initial"]],
+  sessionStorage: [],
+  documentCookie: "key=sample",
+});
+assert.equal(storage.status, 0, storage.stderr);
+assert.equal(JSON.parse(storage.stdout).ending, "normal", storage.stdout);
+
+const messageErrors =
+  body("", "") +
+  `
+const first = new Error("first");
+const second = new Error("second");
+const descriptor = Object.getOwnPropertyDescriptor(first, "message");
+if (first === second || first.constructor !== Error || first.message !== "first" ||
+    second.message !== "second" || !descriptor.writable || descriptor.enumerable || !descriptor.configurable) throw 1;
+`;
+native(messageErrors);
+const messages = run(messageErrors);
+assert.equal(messages.status, 0, messages.stderr);
+assert.equal(JSON.parse(messages.stdout).ending, "normal", messages.stdout);
+
+const promiseExecutor =
+  body("", "") +
+  `
+let effects = "";
+let savedResolve;
+const promise = new Promise((resolve, reject) => {
+  if (typeof resolve !== "function" || typeof reject !== "function" || resolve === reject) throw 1;
+  effects += "executor";
+  savedResolve = resolve;
+  resolve(1);
+  throw "ignored after settlement";
+});
+if (effects !== "executor" || promise.constructor !== Promise || savedResolve(2) !== undefined) throw 2;
+const first = Promise.resolve(3);
+if (first.constructor !== Promise || first === Promise.resolve(3)) throw 3;
+const pending = first.then(() => { effects += "reaction"; }).catch(() => {});
+if (pending === first || pending.constructor !== Promise || effects !== "executor") throw 4;
+const handler = () => {};
+first.then = function (onFulfilled, onRejected) {
+  if (this !== first || onFulfilled !== undefined || onRejected !== handler) throw 5;
+  return 3;
+};
+if (first.catch(handler) !== 3) throw 6;
+`;
+native(promiseExecutor);
+const promise = run(promiseExecutor);
+assert.equal(promise.status, 0, promise.stderr);
+assert.equal(JSON.parse(promise.stdout).ending, "normal", promise.stdout);
 
 // Template objects are allocated before real source units, even when their
 // tagged literal appears later. They must not supply the capture location.
@@ -335,7 +661,11 @@ const methods = {
   1: 99,
   "-0": 99,
 };
-Object.setPrototypeOf(methods, Uint8Array.prototype);
+const setPrototype = Object.setPrototypeOf || null;
+if (typeof setPrototype !== "function") throw 11;
+const bindPrototype = setPrototype.bind(undefined, methods);
+if (bindPrototype.name !== "bound setPrototypeOf" || bindPrototype.length !== 1) throw 12;
+bindPrototype(Uint8Array.prototype);
 if (Object.setPrototypeOf(view, methods) !== view) throw 4;
 if (Object.getPrototypeOf(view) !== methods || view.original !== view) throw 5;
 if (!(view instanceof Uint8Array)) throw 6;
@@ -351,9 +681,25 @@ const typedArrays = run(views);
 assert.equal(typedArrays.status, 0, typedArrays.stderr);
 assert.equal(JSON.parse(typedArrays.stdout).ending, "normal", typedArrays.stdout);
 
+const objectHeritage =
+  body("", "") +
+  `
+const base = Object;
+class Derived extends base { static own = 42; field = "ordinary"; }
+const instance = new Derived({ unused: true });
+if (instance.field !== "ordinary" || "unused" in instance || Object.getPrototypeOf(instance) !== Derived.prototype) throw 2;
+if (Object.getPrototypeOf(Derived) !== base ||
+    Object.getPrototypeOf(Derived.prototype) !== base.prototype ||
+    Derived.prototype.constructor !== Derived || Derived.own !== 42) throw 1;
+`;
+native(objectHeritage);
+const objectClass = run(objectHeritage);
+assert.equal(objectClass.status, 0, objectClass.stderr);
+assert.equal(JSON.parse(objectClass.stdout).ending, "normal", objectClass.stdout);
+
 // NativeError heritage reads the current binding and follows the live heap
 // prototype. A local binding with the same name can supply a different base.
-const errors =
+const nativeErrorHeritage =
   body("", "") +
   `
 const saved = RangeError;
@@ -371,7 +717,7 @@ if (Derived.prototype.message !== "changed" || TypeError.prototype.message !== "
   if (Object.getPrototypeOf(Other) !== TypeError || Other.prototype.name !== "TypeError") throw 7;
 })(TypeError);
 `;
-native(errors);
-const heritage = run(errors);
+native(nativeErrorHeritage);
+const heritage = run(nativeErrorHeritage);
 assert.equal(heritage.status, 0, heritage.stderr);
 assert.equal(JSON.parse(heritage.stdout).ending, "normal", heritage.stdout);

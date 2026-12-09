@@ -333,6 +333,7 @@ def Val.primitive? : Val → Option Primitive
 (`Host.handed`), so the world can name no other object. -/
 inductive WVal where
   | prim (p : Primitive)
+  | wellKnownSymbol (symbol : WellKnownSymbol)
   | handle (k : Nat)
   | error (kind : ErrorKind) (msg : String)
   | host (name : String)
@@ -368,6 +369,10 @@ inductive Request where
   | has (k o : WVal)
   /-- The names of the own properties of an object, in order. -/
   | keys (o : WVal)
+  /-- String own keys, skipping symbol keys, in enumeration order. -/
+  | stringKeys (o : WVal)
+  /-- A fresh Array of own property keys; optionally restrict to symbols. -/
+  | ownKeyArray (o : WVal) (symbolsOnly : Bool)
   /-- Read a dense array of own numeric data through its intrinsic array iterator. -/
   | numericArray (o : WVal)
   /-- Read the primitive Set's current entry at an insertion-order index.
@@ -962,6 +967,8 @@ inductive RealmSlot where
   | nativeErrorPrototype (kind : NativeErrorKind)
   | nativeErrorConstructor (kind : NativeErrorKind)
   | mapIteratorPrototype
+  | functionToString
+  | objectConstructorLink
   deriving DecidableEq, BEq, Repr
 
 /-- The same ordered list determines addresses and materializes the corresponding objects. -/
@@ -971,7 +978,7 @@ def realmSlots : List RealmSlot :=
     [.chromiumErrorPrototype, .chromiumErrorConstructor, .domExceptionPrototype, .domExceptionConstructor,
       .integerViewBase, .integerViewBaseConstructor] ++
     IntegerViewKind.all.map .integerViewPrototype ++ IntegerViewKind.all.map .integerViewConstructor ++
-    NativeErrorKind.all.map .nativeErrorPrototype ++ NativeErrorKind.all.map .nativeErrorConstructor ++ [.mapIteratorPrototype]
+    NativeErrorKind.all.map .nativeErrorPrototype ++ NativeErrorKind.all.map .nativeErrorConstructor ++ [.mapIteratorPrototype, .functionToString, .objectConstructorLink]
 
 def realmSlotAddr (slot : RealmSlot) (_present : realmSlots.contains slot = true) : Addr :=
   ⟨0, arrayIteratorProto.index + 1 + realmSlots.idxOf slot⟩
@@ -1020,6 +1027,16 @@ def domExceptionProto : Addr :=
 def domExceptionConstructor : Addr :=
   realmSlotAddr .domExceptionConstructor (by decide)
 
+def functionToString : Addr := realmSlotAddr .functionToString (by decide)
+
+/-- A prototype-chain link to the host-owned %Object% constructor.
+The slot has no local copy of the host's mutable static properties. -/
+def objectConstructorLink : Addr := realmSlotAddr .objectConstructorLink (by decide)
+
+/-- Decode a prototype link when JavaScript observes the parent value. -/
+def prototypeValue (parent : Addr) : Val :=
+  if parent == objectConstructorLink then .host IntrinsicName.object else .obj parent
+
 def mapIteratorProto : Addr := realmSlotAddr .mapIteratorPrototype (by decide)
 
 def arrayIteratorPrototype : Obj :=
@@ -1035,8 +1052,10 @@ def regexpPrototype : Obj :=
     props :=
       [intrinsicLink "constructor" .regExp] ++ hostMembers "RegExp.prototype" ["exec"] ++ getters ++
         hostMembers "RegExp.prototype" ["compile", "toString", "test"] ++
-        [(.wellKnownSymbol .replace,
-            .data (.host "RegExp.prototype[Symbol.replace]") true false true)] }
+        [(.wellKnownSymbol .matchSymbol,
+            .data (.host IntrinsicName.regExpPrototypeMatch) true false true),
+         (.wellKnownSymbol .replace,
+            .data (.host IntrinsicName.regExpPrototypeReplace) true false true)] }
 
 def regexpGetterObject (name : String) (getter : RegExpGetter) : Obj :=
   let label := "get " ++ name
@@ -1101,11 +1120,11 @@ def domExceptionConstructorObject : Obj :=
         (.str "prototype", .data (.obj domExceptionProto) false false false)] ++ domExceptionConstants }
 
 /-- The intrinsic prototype exists even without a global Promise binding.
-Its methods cannot run until the Promise jobs are modeled. -/
+Synchronous setup is separate from execution of Promise jobs. -/
 def promisePrototype : Obj :=
   { proto := some objectProto,
     props :=
-      (PropertyKey.str "constructor", Property.data (.host "%Promise%") true false true) ::
+      (PropertyKey.str "constructor", Property.data (.host IntrinsicName.promise) true false true) ::
         (hostMembers "Promise.prototype" ["then", "catch", "finally"] ++ [stringTag "Promise"]) }
 
 /-- An intrinsic collection prototype (ECMA-262 § 24.1.3, 24.2.4, 24.3.3, 24.4.3).
@@ -1160,6 +1179,10 @@ def integerViewBaseObject : Obj :=
 
 /-- Materialize the reserved slots in the same order used by `realmSlotAddr`. -/
 def realmSlotObject : RealmSlot → Obj
+  | .objectConstructorLink => { proto := some functionProto, code := some (.host IntrinsicName.object), props := [] }
+  | .functionToString =>
+    { proto := some functionProto, code := some (.host IntrinsicName.functionPrototypeToString),
+      props := nativeFunctionProperties "toString" 0 }
   | .mapIteratorPrototype =>
     { proto := some iteratorProto,
       props := [intrinsicLink "next" ⟨IntrinsicName.mapIteratorPrototypeNext⟩, stringTag "Map Iterator"] }
@@ -1170,12 +1193,6 @@ def realmSlotObject : RealmSlot → Obj
   | .collectionPrototype k => collectionPrototype k
   | .chromiumErrorPrototype => errorPrototypeFor (.obj chromiumErrorConstructor)
   | .chromiumErrorConstructor => chromiumErrorConstructorObject
-  | .nativeErrorPrototype kind =>
-    { proto := some chromiumErrorProto, props := [constructorLink (nativeErrorConstructor kind),
-      ("name", .data (.str kind.name) true false true), ("message", .data (.str "") true false true)] }
-  | .nativeErrorConstructor kind =>
-    { proto := some chromiumErrorConstructor, code := some (.host kind.identity),
-      props := nativeFunctionProperties kind.name 1 ++ [fixedProperty "prototype" (.obj (nativeErrorProto kind))] }
   | .domExceptionPrototype => domExceptionPrototype
   | .domExceptionConstructor => domExceptionConstructorObject
   | .integerViewBase => integerViewBaseObject
@@ -1193,6 +1210,15 @@ def realmSlotObject : RealmSlot → Obj
       props := nativeFunctionProperties kind.name 3 ++
         [fixedProperty "prototype" (.obj (integerViewProto kind)),
          fixedProperty "BYTES_PER_ELEMENT" (.num (Float.ofNat kind.width))] }
+  | .nativeErrorPrototype kind =>
+    { proto := some chromiumErrorProto,
+      props := [constructorLink (nativeErrorConstructor kind),
+        ("name", .data (.str kind.name) true false true),
+        ("message", .data (.str "") true false true)] }
+  | .nativeErrorConstructor kind =>
+    { proto := some chromiumErrorConstructor, code := some (.host kind.identity),
+      props := nativeFunctionProperties kind.name 1 ++
+        [fixedProperty "prototype" (.obj (nativeErrorProto kind))] }
 
 /-- The intrinsic prototypes, with every member a value of the host. `Function.prototype` is itself callable. -/
 def builtins : Array Obj :=
@@ -1209,7 +1235,7 @@ def builtins : Array Obj :=
               hostAccessor "Function.prototype" "arguments",
               hostAccessor "Function.prototype" "caller"] ++
             hostMembers "Function.prototype" ["apply", "bind", "call"] ++
-            [intrinsicLink "constructor" .function] ++ hostMembers "Function.prototype" ["toString"] },
+            [intrinsicLink "constructor" .function] ++ [(PropertyKey.str "toString", Property.data (.obj functionToString) true false true)] },
       { proto := some objectProto, array := true,
         props :=
           ("length", .data (.num 0) true false false) ::
@@ -1596,7 +1622,7 @@ def regexpWordReplace (receiver search replacement : Val) : M W Val :=
   | _, _, _ => unknown "RegExp replacement needs primitive strings and a modeled RegExp"
 
 def regexpWordReplaceCall (name : String) (this : Val) (args : List Val) : Bool :=
-  name == "String.prototype.replace" &&
+  name == IntrinsicName.stringPrototypeReplace &&
     (match this, args with
     | .str _, .obj _ :: .str _ :: _ => true
     | _, _ => false)
@@ -2032,10 +2058,23 @@ def State.proxyOf (s : State W) (v : Val) : Option ProxySlots :=
 def inspectProxy (value : Val) : M W (Option ProxySlots) :=
   fun s => .ok (s.proxyOf value) s
 
+def hostConstructorLookupStep (s : State W) (key : PropertyKey) (addr : Addr) (object : Obj) : Option Bool :=
+  match propertyAt s object key with
+  | some _ => some false
+  | none =>
+    if addr == objectConstructorLink && object.proto == some functionProto then some true else none
+
+/-- A prior own property ends the walk. An unmodeled inherited property
+on the host constructor is never mistaken for an absent property. -/
+def hostConstructorLookup (s : State W) (a : Addr) (key : PropertyKey) : Bool :=
+  (findOnPrototype s (hostConstructorLookupStep s key) s.objectCount a).getD false
+
 def lookupProp (a : Addr) (k : PropertyKey) : M W (Option Property) := fun s =>
   match proxyLookup s a k with
   | some _ => unknown "unsupported Proxy property operation" s
-  | none => .ok (findProp s s.objectCount a k) s
+  | none =>
+    if hostConstructorLookup s a k then unknown "property lookup reaches the host Object constructor" s
+    else .ok (findProp s s.objectCount a k) s
 
 def checkArrayIteratorNext : M W Unit := do
   let proto ← getObj arrayIteratorProto
@@ -2120,7 +2159,7 @@ def primitiveMapEntries (iterable : Val) : M W (List (Primitive × Val)) :=
 
 def constructPrimitiveMap (iterable : Val) : M W Val := do
   let entries ← primitiveMapEntries iterable
-  .obj <$> alloc { collectionObject .map with mapData := some entries }
+  .obj <$> alloc { collectionObject .map with mapData := some (entries) }
 
 def checkEmptyWeakMapInput (iterable : Val) : M W Unit :=
   guardCollectionInput .weakMap "set" iterable () do
@@ -2443,13 +2482,14 @@ def toW (v : Val) : M W WVal :=
   | .bool b => pure (.prim (.bool b))
   | .num n => pure (.prim (.num n))
   | .str x => pure (.prim (.str x))
-  | .wellKnownSymbol sym => unknown s!"{sym.description} crosses the opaque host boundary"
+  | .wellKnownSymbol sym => pure (.wellKnownSymbol sym)
   | .symbol _ => unknown "a fresh symbol crosses the opaque host boundary"
   | .registeredSymbol _ => unknown "a registered symbol crosses the opaque host boundary"
 
 /-- The value the world names. -/
 def fromW : WVal → M W Val
   | .prim p => pure p.val
+  | .wellKnownSymbol sym => pure (.wellKnownSymbol sym)
   | .handle k => fun s =>
     match s.world.handed[k]? with
     | some a => .ok (.obj a) s
@@ -2502,12 +2542,14 @@ def integerViewRealmAddr? : Val → Option Addr
   | _ => none
 
 def modeledRealmAddr? (value : Val) : Option Addr :=
-  (integerViewRealmAddr? value).orElse fun _ => errorRealmAddr? value
+  if value == .host IntrinsicName.functionPrototypeToString then some functionToString
+  else (integerViewRealmAddr? value).orElse fun _ => errorRealmAddr? value
 
 /-- Global bindings and host properties can both name the same realm object.
 Raw observations are also used to check host premises and keep their original form. -/
 def readObservedRef (ref : HostRef) : M W Val := do
   let value ← readHostRef ref
+  if value == .host IntrinsicName.functionPrototypeToString then return .obj functionToString
   return (integerViewRealmAddr? value).elim
     (if W.errorRealm.isSome then (errorRealmAddr? value).elim value .obj else value) .obj
 
@@ -2540,7 +2582,9 @@ def symbolMember (k : String) : M W Val :=
       if (← readHostRef (.property IntrinsicName.symbol k)) == .host sym.description then
         pure (.wellKnownSymbol sym)
       else unknown s!"ambient {sym.description} has an unsupported identity"
-  | none => unknown "a property of host value %Symbol%"
+  | none =>
+    if k == "observable" then readHostRef (.property IntrinsicName.symbol k)
+    else unknown "a property of host value %Symbol%"
 
 /-- Data properties of an intrinsic that ECMAScript defines as non-writable and
 non-configurable, so every conforming engine reads the same value without
@@ -2584,6 +2628,10 @@ def hostMember (name k : String) : M W Val :=
           readIntrinsicPrototype "Object" objectProto
         else if name == IntrinsicName.array && k == "prototype" then
           readIntrinsicPrototype "Array" arrayProto
+        else if name == IntrinsicName.function && k == "prototype" then
+          readIntrinsicPrototype "Function" functionProto
+        else if name == "%Iterator%" && k == "prototype" then
+          readIntrinsicPrototype "Iterator" iteratorProto
         else if name == "%Error%" && k == "prototype" then
           readIntrinsicPrototype "Error" errorProto
         else if k == "apply" && (name == "%Object.assign%" || name == "%String.fromCharCode%") then
@@ -3378,6 +3426,31 @@ def prim (call : Call W) (p : Prim) (args : List Val) : M W Val := do
     .obj <$> alloc (sparseArrayObject holes args)
   | .mapValues => mapValues (arg 0)
   | .mapIteratorNext => mapIteratorNext (arg 0)
+  | .allocatePromise => do
+    let promise ← alloc { proto := some promiseProto, props := [], promise := some .pending }
+    pure (.obj promise)
+  | .isPromise => do
+    match arg 0 with
+    | .obj promise => pure (.bool (← getObj promise).promise.isSome)
+    | .host _ => unknown "Promise brand of opaque host value"
+    | _ => pure (.bool false)
+  | .settlePromise reject => do
+    let .obj promise := arg 0 | unknown "settlement requires a modeled Promise"
+    let value := arg 1
+    let obj ← getObj promise
+    match obj.promise with
+    | some .pending =>
+      if reject then
+        modifyObj promise (fun o => { o with promise := some (.rejected value) })
+        pure .undef
+      else
+        match value with
+        | .obj _ | .host _ | .error .. => unknown "Promise resolution requires thenable semantics"
+        | _ =>
+          modifyObj promise (fun o => { o with promise := some (.fulfilled value) })
+          pure .undef
+    | some _ => pure .undef
+    | none => unknown "settlement requires a modeled Promise"
   | .dynamicImport target => do
     -- EvaluateImportCall creates the Promise capability before HostLoadImportedModule.
     let promise ← alloc { proto := some promiseProto, props := [], promise := some .pending }
@@ -3413,7 +3486,7 @@ def prim (call : Call W) (p : Prim) (args : List Val) : M W Val := do
       do
         pure
             (match (← getObj a).proto with
-            | some p => .obj p
+            | some p => prototypeValue p
             | none => .null)
     | _ =>
       unknown "the prototype of a primitive or a host value"
