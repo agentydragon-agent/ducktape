@@ -9047,14 +9047,10 @@ data:
     execution_profiles:
       caller_identity:
         mode: caller_identity
-        title: Calling identity
-        description: Use the Identity that submitted this Action request. The Session Dispatcher checks the caller's Session and Environment access; normal Action policy applies.
-        requires_operator_decision: false
+        description: Use the Identity that submitted this Action request. The Session Dispatcher checks the caller's Session and Environment access.
       action_service:
         mode: action_service
-        title: Action Service
-        description: Use the Agentplane Action Service workload SVID for this Session change. Requires an operator decision; Actions confirms the exact Environment UID before dispatch.
-        requires_operator_decision: true
+        description: Use the Agentplane Action Service workload SVID for this Session change. Actions confirms the exact Environment UID before dispatch.
     mcp_servers:
       github:
         server_id: github

@@ -182,20 +182,17 @@ _ACTION_SERVICE_PROFILE = "action_service"
 _ACTION_EXECUTION_PROFILES = {
     _CALLER_IDENTITY_PROFILE: ExecutionProfile(
         mode="caller_identity",
-        title="Calling identity",
         description=(
             "Use the Identity that submitted this Action request. "
-            "The Session Dispatcher checks the caller's Session and Environment access; normal Action policy applies."
+            "The Session Dispatcher checks the caller's Session and Environment access."
         ),
     ),
     _ACTION_SERVICE_PROFILE: ExecutionProfile(
         mode="action_service",
-        title="Action Service",
         description=(
             "Use the Agentplane Action Service workload SVID for this Session change. "
-            "Requires an operator decision; Actions confirms the exact Environment UID before dispatch."
+            "Actions confirms the exact Environment UID before dispatch."
         ),
-        requires_operator_decision=True,
     ),
 }
 _NOTIFICATIONS_HOSTNAME = "agentplane-notifications-staging.allegedly.works"
