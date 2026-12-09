@@ -81,14 +81,14 @@ private def talk (location : String) (msg : Told) (s : ProbeState)
 
 /-- Wrap the existing page. Only the named window expando and the bounded
 intrinsic construction/stack access have new behavior. -/
-def world (origin slot location : String) : World :=
-  let base := page origin {}
+def world (origin slot location : String) (deployment : Deployment := {}) : World :=
+  let base := page origin deployment
   let liftPage {α : Type} (f : PageState → α × PageState) (s : ProbeState) : α × ProbeState :=
     let (v, t) := f s.pageState
     (v, {s with pageState := t})
   let liftOpt {α : Type} (f : PageState → Option (α × PageState)) (s : ProbeState) : Option (α × ProbeState) :=
     (f s.pageState).map fun (v, t) => (v, {s with pageState := t})
-  { σ := ProbeState, init := {}, errorRealm := base.errorRealm
+  { σ := ProbeState, init := {pageState := base.init}, errorRealm := base.errorRealm
     sealed := base.sealed, absentRootKeys := base.absentRootKeys
     hostObject := base.hostObject, hostTypeof := base.hostTypeof, hostInObject := base.hostInObject
     step := fun n t a => liftPage (base.step n t a)
@@ -108,7 +108,7 @@ def world (origin slot location : String) : World :=
 
 /-- Prepare private handles to the realm objects and stack accessors. The
 receiver itself is allocated by the evaluator's newObject request at capture. -/
-def prepare {origin slot location} : M (world origin slot location) Unit := do
+def prepare {origin slot location deployment} : M (world origin slot location deployment) Unit := do
   let ctor ← toW (.obj chromiumErrorConstructor)
   let proto ← toW (.obj chromiumErrorProto)
   let accessor (identity : String) (arity : Float) : Obj :=

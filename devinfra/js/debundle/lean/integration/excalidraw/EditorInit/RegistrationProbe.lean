@@ -35,7 +35,7 @@ private def singleFrame (node : ESTree.TopLevel) : Bool := Id.run do
   return f.id.isNone && args.isEmpty && f.params.isEmpty && !f.async && !f.generator &&
     (ESTree.Node.expr (.function_ f)).children.all straightFrame
 
-private def registry {origin slot location} (s : State (world origin slot location)) : Except String Json := do
+private def registry {origin slot location deployment} (s : State (world origin slot location deployment)) : Except String Json := do
   let some captured := s.world.state.captured | throw "initializer did not construct the intrinsic Error"
   let .handle h := s.world.state.slot | throw "initializer did not install the registry object"
   let some o := s.world.handed[h]? >>= s.objAt | throw "missing registry object"
@@ -49,9 +49,9 @@ private def registry {origin slot location} (s : State (world origin slot locati
 /-- Run the first actual source unit after linker-created template setup. This
 diagnostic has no certificate path. The second trace reports the next frontier
 without offering another unit the first one's frame. -/
-def probe (base slot : String) (graph : GraphState) : IO Json := do
+def probe (base slot : String) (graph : GraphState) (deployment : Deployment := {}) : IO Json := do
   unless base.endsWith "/" do throw (IO.userError "expected a deployment URL ending in /")
-  let basic := page base {}
+  let basic := page base deployment
   if (basic.observeRef (.property "window" slot) basic.init).isSome then
     throw (IO.userError "registry slot already belongs to the page")
   let original ← IO.ofExcept graph.originalLink
@@ -69,7 +69,7 @@ def probe (base slot : String) (graph : GraphState) : IO Json := do
   let sites ← IO.ofExcept (NativeJs.constructorSites part.file.source)
   let #[site] := sites.filter (·.unit == source.ordinal.toNat) | throw (IO.userError "expected one constructor site")
   let location := s!"{base}{source.module}:{site.line}:{site.column}"
-  let w := world base slot location
+  let w := world base slot location deployment
   let link := original.link.forWorld w []
   let units := unitsOf link.linked
   let .ok () ready := prepare link.ready | throw (IO.userError "could not initialize capture world")
