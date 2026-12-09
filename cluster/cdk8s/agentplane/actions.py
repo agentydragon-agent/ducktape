@@ -28,7 +28,10 @@ from prometheus_operator_prometheusrule_crds.com.coreos.monitoring import Promet
 from agentplane.action_service.catalog import ActionDefinition, ActionGroup
 from agentplane.action_service.orchestration_v1.binding import OrchestrationExecutorBinding
 from agentplane.action_service.push_settings import WebPushSettings
-from agentplane.action_service.session_delegation.binding import SessionDelegationExecutorBinding
+from agentplane.action_service.session_delegation.binding import (
+    SESSION_DELEGATION_PEERS,
+    SessionDelegationExecutorBinding,
+)
 from agentplane.action_service.settings import EnvironmentServicePeer, ServicePeer, Settings
 from agentplane.net.peertls.config import (
     ACTIONS_URI,
@@ -67,67 +70,6 @@ MCP_OAUTH_DIR = "/etc/agentplane-mcp"
 ORCHESTRATION_GROUP = "orchestration_v1"
 ENVIRONMENTS_GROUP = "environments"
 SESSIONS_GROUP = "sessions"
-_ENVIRONMENT_ACTION_METHODS = {
-    "list": frozenset({"/agentplane.environments.v1.EnvironmentService/ListEnvironments"}),
-    "get": frozenset({"/agentplane.environments.v1.EnvironmentService/GetEnvironment"}),
-    "resume": frozenset({"/agentplane.environments.v1.EnvironmentService/ResumeEnvironment"}),
-}
-_SESSION_ACTION_METHODS = {
-    "create": frozenset(
-        {
-            "/agentplane.environments.v1.EnvironmentService/GetEnvironment",
-            "/agentplane.runner_gateway.dispatcher.SessionDispatcher/CreateSession",
-        }
-    ),
-    "submit_input": frozenset(
-        {
-            "/agentplane.environments.v1.EnvironmentService/GetEnvironment",
-            "/agentplane.runner_gateway.dispatcher.SessionDispatcher/SubmitInput",
-        }
-    ),
-    "observe_input": frozenset(
-        {
-            "/agentplane.runner_gateway.dispatcher.SessionDispatcher/GetDispatch",
-            "/agentplane.runner_gateway.dispatcher.SessionDispatcher/WatchDispatches",
-            "/agentplane.history_service.HistoryService/FollowSession",
-        }
-    ),
-    "get": frozenset(
-        {
-            "/agentplane.runner_gateway.dispatcher.SessionDispatcher/GetSession",
-            "/agentplane.history_service.HistoryService/GetSessionSummary",
-        }
-    ),
-    "read_turns": frozenset({"/agentplane.history_service.HistoryService/ReadSessionEvents"}),
-    "cancel_input": frozenset(
-        {
-            "/agentplane.runner_gateway.dispatcher.SessionDispatcher/GetDispatch",
-            "/agentplane.runner_gateway.dispatcher.SessionDispatcher/CancelDispatch",
-        }
-    ),
-    "interrupt_turn": frozenset(
-        {
-            "/agentplane.environments.v1.EnvironmentService/GetEnvironment",
-            "/agentplane.runner_gateway.dispatcher.SessionDispatcher/InterruptTurn",
-        }
-    ),
-    "change_model": frozenset(
-        {
-            "/agentplane.environments.v1.EnvironmentService/GetEnvironment",
-            "/agentplane.runner_gateway.dispatcher.SessionDispatcher/ChangeModel",
-        }
-    ),
-    "change_reasoning_effort": frozenset(
-        {
-            "/agentplane.environments.v1.EnvironmentService/GetEnvironment",
-            "/agentplane.runner_gateway.dispatcher.SessionDispatcher/ChangeReasoningEffort",
-        }
-    ),
-}
-_SESSION_DELEGATION_ACTION_METHODS = {
-    ENVIRONMENTS_GROUP: _ENVIRONMENT_ACTION_METHODS,
-    SESSIONS_GROUP: _SESSION_ACTION_METHODS,
-}
 SANDBOX_GROUP = "sandbox"
 _PEER_TIMEOUT_SECONDS = 15
 _DELEGATED_PEER_TIMEOUT_SECONDS = 40
@@ -162,53 +104,23 @@ def session_delegation_callers(env: Environment) -> dict[ServiceAccountRef, Pods
     return {ServiceAccountRef(namespace=env.namespace, name=NAME): service(env.namespace).pods}
 
 
-def _profile_methods(env: Environment, mode: str) -> frozenset[str]:
+def service_profile_actions(env: Environment) -> set[tuple[str, str]]:
     props = env.actions.session_delegation
     if props is None:
-        return frozenset()
+        return set()
     _validate_action_profiles(props)
-    methods: set[str] = set()
-    for group_key, actions_by_name in props.action_profiles_by_group.items():
-        group_methods = _SESSION_DELEGATION_ACTION_METHODS.get(group_key, {})
-        for action, profiles in actions_by_name.items():
-            if any(env.actions.execution_profiles[profile].mode == mode for profile in profiles):
-                methods.update(group_methods.get(action, ()))
-    return frozenset(methods)
+    return {
+        (group_key, name)
+        for group_key, actions_by_name in props.action_profiles_by_group.items()
+        for name, profiles in actions_by_name.items()
+        if any(env.actions.execution_profiles[profile].mode == "action_service" for profile in profiles)
+    }
 
 
-def action_service_profile_methods(env: Environment) -> frozenset[str]:
-    """Receiver RPCs used directly when a Session Delegation Action selects service authority."""
-    return _profile_methods(env, "action_service")
-
-
-def action_service_dispatcher_methods(env: Environment) -> frozenset[str]:
-    return frozenset(method for method in action_service_profile_methods(env) if ".SessionDispatcher/" in method)
-
-
-def action_service_history_methods(env: Environment) -> frozenset[str]:
-    return frozenset(method for method in action_service_profile_methods(env) if ".HistoryService/" in method)
-
-
-def action_service_environment_methods(env: Environment) -> frozenset[str]:
-    return frozenset(method for method in action_service_profile_methods(env) if ".EnvironmentService/" in method)
-
-
-def session_delegation_identity_methods() -> frozenset[str]:
-    """Exact RPC surface for caller-identity and unprofiled Session Delegation Actions."""
-    return frozenset(
-        method
-        for group in _SESSION_DELEGATION_ACTION_METHODS.values()
-        for action_methods in group.values()
-        for method in action_methods
-    )
-
-
-def session_delegation_dispatcher_methods() -> frozenset[str]:
-    return frozenset(method for method in session_delegation_identity_methods() if ".SessionDispatcher/" in method)
-
-
-def action_service_profile_enabled(env: Environment) -> bool:
-    return bool(action_service_profile_methods(env))
+def service_profile_peers(env: Environment) -> set[str]:
+    return {
+        peer for group_key, name in service_profile_actions(env) for peer in SESSION_DELEGATION_PEERS[group_key][name]
+    }
 
 
 def _profile_definitions(
@@ -259,12 +171,12 @@ def _session_delegation_groups(props: SessionDelegationProps, *, service_profile
 
 def _validate_action_profiles(props: SessionDelegationProps) -> None:
     unknown_groups = (props.action_profiles_by_group.keys() | props.direct_tool_profiles_by_group.keys()) - set(
-        _SESSION_DELEGATION_ACTION_METHODS
+        SESSION_DELEGATION_PEERS
     )
     if unknown_groups:
         raise ValueError(f"session delegation profiles name unknown groups: {sorted(unknown_groups)}")
     for group_key, actions_by_name in props.action_profiles_by_group.items():
-        unknown_actions = set(actions_by_name) - set(_SESSION_DELEGATION_ACTION_METHODS[group_key])
+        unknown_actions = set(actions_by_name) - set(SESSION_DELEGATION_PEERS[group_key])
         if unknown_actions:
             raise ValueError(f"session delegation profiles name unknown {group_key} Actions: {sorted(unknown_actions)}")
 
@@ -371,9 +283,7 @@ class Actions(Construct):
             dispatcher_peer, history_peer = self._session_peers(_PEER_TIMEOUT_SECONDS)
         if props.session_delegation is not None:
             groups.update(
-                _session_delegation_groups(
-                    props.session_delegation, service_profile=action_service_profile_enabled(env)
-                )
+                _session_delegation_groups(props.session_delegation, service_profile=bool(service_profile_actions(env)))
             )
         if caller_identity_delegation:
             delegated_dispatcher_peer, delegated_history_peer = self._session_peers(_DELEGATED_PEER_TIMEOUT_SECONDS)
@@ -427,7 +337,7 @@ class Actions(Construct):
                             request_timeout_s=_PEER_TIMEOUT_SECONDS,
                             tls=workload_tls.service_client_tls(SESSION_DISPATCHER_URI, client_uri=ACTIONS_URI),
                         )
-                        if action_service_dispatcher_methods(env)
+                        if "session_service_dispatcher" in service_profile_peers(env)
                         else None
                     ),
                     session_service_history=(
@@ -436,7 +346,7 @@ class Actions(Construct):
                             request_timeout_s=_PEER_TIMEOUT_SECONDS,
                             tls=workload_tls.service_client_tls(HISTORY_SERVICE_URI, client_uri=ACTIONS_URI),
                         )
-                        if action_service_history_methods(env)
+                        if "session_service_history" in service_profile_peers(env)
                         else None
                     ),
                 )
