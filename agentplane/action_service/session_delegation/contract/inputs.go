@@ -20,18 +20,17 @@ const (
 	ActionGetEnvironment    = "get"
 	ActionResumeEnvironment = "resume"
 
-	ActionCreateSession     = "create"
-	ActionSubmitInput       = "submit_input"
-	ActionObserveInput      = "observe_input"
-	ActionGetSession        = "get"
-	ActionDispatcherSession = "get_session"
-	ActionListSessions      = "list_sessions"
-	ActionGetDispatch       = "get_dispatch"
-	ActionReadTurns         = "read_turns"
-	ActionCancelInput       = "cancel_input"
-	ActionInterruptTurn     = "interrupt_turn"
-	ActionChangeModel       = "change_model"
-	ActionChangeEffort      = "change_reasoning_effort"
+	ActionCreateSession = "create"
+	ActionSubmitInput   = "submit_input"
+	ActionObserveInput  = "observe_input"
+	ActionGetSession    = "get_session"
+	ActionListSessions  = "list_sessions"
+	ActionGetDispatch   = "get_dispatch"
+	ActionReadTurns     = "read_turns"
+	ActionCancelInput   = "cancel_input"
+	ActionInterruptTurn = "interrupt_turn"
+	ActionChangeModel   = "change_model"
+	ActionChangeEffort  = "change_reasoning_effort"
 
 	ActionGetSessionSummary = "get_session_summary"
 	ActionReadSessionEvents = "read_session_events"
@@ -113,10 +112,6 @@ type ObserveInputArgs struct {
 }
 
 type GetSessionArgs struct {
-	SessionID uuid.UUID `json:"session_id"`
-}
-
-type DispatcherSessionArgs struct {
 	SessionID string `json:"session_id" jsonschema:"minLength=1"`
 }
 
@@ -175,7 +170,6 @@ type Inputs struct {
 	SubmitInput       catalog.Input[SubmitInputArgs]
 	ObserveInput      catalog.Input[ObserveInputArgs]
 	GetSession        catalog.Input[GetSessionArgs]
-	DispatcherSession catalog.Input[DispatcherSessionArgs]
 	ListSessions      catalog.Input[ListSessionsArgs]
 	GetDispatch       catalog.Input[GetDispatchArgs]
 	GetSessionSummary catalog.Input[GetSessionSummaryArgs]
@@ -221,13 +215,8 @@ func NewInputs(patternBudget time.Duration) (Inputs, error) {
 		"Observe session input", &catalog.ToolAnnotations{ReadOnlyHint: new(true), OpenWorldHint: new(false)}); err != nil {
 		return Inputs{}, err
 	}
-	if inputs.GetSession, err = newInput[GetSessionArgs](patternBudget, ActionGetSession,
-		"Read the retained Session and History snapshot for a Session you are authorized to inspect. Supply its Session UUID. Dispatcher and History independently enforce the selected authority, and each reports its own observed, not-observed, unavailable or partial result. A not-found source may indicate that the Session is absent or outside its visibility. Use `sessions__read_turns` for paginated compact turns.",
-		"Get session", &catalog.ToolAnnotations{ReadOnlyHint: new(true), OpenWorldHint: new(false)}); err != nil {
-		return Inputs{}, err
-	}
 	readOnly := &catalog.ToolAnnotations{ReadOnlyHint: new(true), OpenWorldHint: new(false)}
-	if inputs.DispatcherSession, err = newInput[DispatcherSessionArgs](patternBudget, ActionDispatcherSession,
+	if inputs.GetSession, err = newInput[GetSessionArgs](patternBudget, ActionGetSession,
 		"Read the Session Dispatcher's status record by Session ID under the selected authority. The result wraps the Dispatcher Session, including its placement and materialization status. Not found can mean absent or outside the selected Identity's scope.",
 		"Get Dispatcher Session", readOnly); err != nil {
 		return Inputs{}, err
@@ -301,18 +290,17 @@ func (inputs Inputs) EnvironmentActions() map[string]catalog.ActionDefinition {
 
 func (inputs Inputs) SessionActions() map[string]catalog.ActionDefinition {
 	return map[string]catalog.ActionDefinition{
-		inputs.CreateSession.Name():     inputs.CreateSession.Definition(),
-		inputs.SubmitInput.Name():       inputs.SubmitInput.Definition(),
-		inputs.ObserveInput.Name():      inputs.ObserveInput.Definition(),
-		inputs.GetSession.Name():        inputs.GetSession.Definition(),
-		inputs.DispatcherSession.Name(): inputs.DispatcherSession.Definition(),
-		inputs.ListSessions.Name():      inputs.ListSessions.Definition(),
-		inputs.GetDispatch.Name():       inputs.GetDispatch.Definition(),
-		inputs.ReadTurns.Name():         inputs.ReadTurns.Definition(),
-		inputs.CancelInput.Name():       inputs.CancelInput.Definition(),
-		inputs.InterruptTurn.Name():     inputs.InterruptTurn.Definition(),
-		inputs.ChangeModel.Name():       inputs.ChangeModel.Definition(),
-		inputs.ChangeEffort.Name():      inputs.ChangeEffort.Definition(),
+		inputs.CreateSession.Name(): inputs.CreateSession.Definition(),
+		inputs.SubmitInput.Name():   inputs.SubmitInput.Definition(),
+		inputs.ObserveInput.Name():  inputs.ObserveInput.Definition(),
+		inputs.GetSession.Name():    inputs.GetSession.Definition(),
+		inputs.ListSessions.Name():  inputs.ListSessions.Definition(),
+		inputs.GetDispatch.Name():   inputs.GetDispatch.Definition(),
+		inputs.ReadTurns.Name():     inputs.ReadTurns.Definition(),
+		inputs.CancelInput.Name():   inputs.CancelInput.Definition(),
+		inputs.InterruptTurn.Name(): inputs.InterruptTurn.Definition(),
+		inputs.ChangeModel.Name():   inputs.ChangeModel.Definition(),
+		inputs.ChangeEffort.Name():  inputs.ChangeEffort.Definition(),
 	}
 }
 

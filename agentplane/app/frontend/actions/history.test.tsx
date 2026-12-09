@@ -467,6 +467,22 @@ describe("ActionHistory", () => {
     expect(container.textContent).toContain('"mimeType": "image/png"');
   });
 
+  it("keeps the saved result of a retired Session read as recorded JSON", async () => {
+    const row = succeeded("sessions", {
+      session_id: "saved-session",
+      session: { source: "dispatcher", kind: "observed" },
+      history: { source: "history", kind: "not_observed" },
+    });
+    row.action = create(ActionIdentitySchema, { group: "sessions", name: "get" });
+    row.arguments = { session_id: "saved-session" };
+    const container = await renderHistory([row], [group("sessions", ExecutorKind.SESSION_DELEGATION)]);
+    const result = container.querySelector('[data-testid="action-execution-outcome"]');
+    expect(result?.textContent).toContain('"session_id": "saved-session"');
+    expect(result?.textContent).toContain('"source": "dispatcher"');
+    expect(result?.textContent).toContain('"kind": "not_observed"');
+    expect(container.textContent).toContain("sessions / get");
+  });
+
   it("shows results as their stored JSON, saying why, when the Action groups cannot be read", async () => {
     const container = await renderHistory(
       [succeeded("test_mcp", IMAGE_RESULT)],

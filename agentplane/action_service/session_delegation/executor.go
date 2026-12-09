@@ -69,11 +69,11 @@ func RequiredServicePeers(group, action string) ServicePeerRequirements {
 			return ServicePeerRequirements{Environment: true, Dispatcher: true, Identities: true}
 		case contract.ActionSubmitInput, contract.ActionInterruptTurn, contract.ActionChangeModel, contract.ActionChangeEffort:
 			return ServicePeerRequirements{Environment: true, Dispatcher: true}
-		case contract.ActionGetSession, contract.ActionObserveInput:
+		case contract.ActionObserveInput:
 			return ServicePeerRequirements{Dispatcher: true, History: true}
 		case contract.ActionReadTurns:
 			return ServicePeerRequirements{History: true}
-		case contract.ActionCancelInput, contract.ActionDispatcherSession, contract.ActionGetDispatch, contract.ActionListSessions:
+		case contract.ActionCancelInput, contract.ActionGetSession, contract.ActionGetDispatch, contract.ActionListSessions:
 			return ServicePeerRequirements{Dispatcher: true}
 		}
 	case contract.GroupHistory:
@@ -259,14 +259,9 @@ func (e *Executor) dispatch(ctx context.Context, request store.ExecutionRequest,
 			return nil, resumeWriteFailure(err)
 		}
 		return protoResult(response)
-	case "get":
-		switch e.group {
-		case contract.GroupEnvironments:
+	case contract.ActionGetEnvironment:
+		if e.group == contract.GroupEnvironments {
 			return e.getEnvironment(ctx, request, peers)
-		case contract.GroupSessions:
-			return e.getSession(ctx, request, peers)
-		default:
-			return nil, refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_UNKNOWN_ACTION, "this executor does not expose %q", request.Action.Name)
 		}
 	case contract.ActionGetSessionSummary:
 		return e.getSessionSummary(ctx, request, peers)
@@ -344,8 +339,8 @@ func (e *Executor) dispatch(ctx context.Context, request store.ExecutionRequest,
 			return result, nil
 		}
 		return result, nil
-	case contract.ActionDispatcherSession:
-		args, err := e.inputs.DispatcherSession.Decode(ctx, request.Arguments)
+	case contract.ActionGetSession:
+		args, err := e.inputs.GetSession.Decode(ctx, request.Arguments)
 		if err != nil {
 			return nil, err
 		}
@@ -455,9 +450,8 @@ func (e *Executor) dispatch(ctx context.Context, request store.ExecutionRequest,
 			return nil, writeFailure("Session Dispatcher", err)
 		}
 		return protoEnvelope("dispatch", response.GetDispatch())
-	default:
-		return nil, refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_UNKNOWN_ACTION, "this executor does not expose %q", request.Action.Name)
 	}
+	return nil, refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_UNKNOWN_ACTION, "this executor does not expose %q", request.Action.Name)
 }
 
 // checkBrokeredTarget rechecks the exact Environment before a direct Session command. The Dispatcher
@@ -535,25 +529,6 @@ func (p executionPeers) sandboxIdentity(ctx context.Context, request store.Execu
 		return nil, refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_REJECTED, "the target Environment has no live execution Identity")
 	}
 	return &identitypb.Identity{Name: name, Uid: record.GetUid()}, nil
-}
-
-func (e *Executor) getSession(ctx context.Context, request store.ExecutionRequest, peers executionPeers) (any, error) {
-	args, err := e.inputs.GetSession.Decode(ctx, request.Arguments)
-	if err != nil {
-		return nil, err
-	}
-	snapshot, err := sessionclient.GetSession(ctx, peers.Dispatcher, peers.History, args.SessionID)
-	if err != nil {
-		// GetSession may return facts read before the context ended. Keep those facts and report
-		// the aggregate interruption without misattributing it to either source.
-		return sessionSnapshotResult{SessionSnapshot: snapshot, ReadError: sessionclient.NewSourceError(err)}, nil
-	}
-	return sessionSnapshotResult{SessionSnapshot: snapshot}, nil
-}
-
-type sessionSnapshotResult struct {
-	sessionclient.SessionSnapshot
-	ReadError *sessionclient.SourceError `json:"read_error,omitempty"`
 }
 
 type refusal struct {

@@ -115,7 +115,6 @@ describe("action notification formatting", () => {
     ["environments", "get", "Inspect environment review-box"],
     ["environments", "resume", "Resume environment review-box"],
     ["sessions", "create", "Create Session"],
-    ["sessions", "get", "Inspect Session"],
     ["sessions", "get_session", "Inspect Dispatcher Session"],
     ["history", "get_session_summary", "Read Session History summary"],
     ["sessions", "submit_input", "Submit Session input"],

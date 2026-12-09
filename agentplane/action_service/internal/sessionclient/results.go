@@ -12,7 +12,6 @@ import (
 	"time"
 
 	historypb "github.com/agentydragon/ducktape/agentplane/history_service/api/history/history_servicepb"
-	dispatcherpb "github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
 	"github.com/google/uuid"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -40,7 +39,6 @@ type SourceKind string
 const (
 	SourceObserved    SourceKind = "observed"
 	SourceNotObserved SourceKind = "not_observed"
-	SourceUnavailable SourceKind = "unavailable"
 	SourcePartial     SourceKind = "partial"
 )
 
@@ -71,72 +69,6 @@ func (part SourcePart[T]) MarshalJSON() ([]byte, error) {
 		Value      json.RawMessage `json:"value,omitempty"`
 		Error      *SourceError    `json:"error,omitempty"`
 	}{part.Kind, part.Source, part.ObservedAt, encoded, part.Error})
-}
-
-// SessionSnapshot composes the durable Dispatcher Session and retained History summary. It makes
-// no live-environment lookup and owns neither credentials nor authorization.
-type SessionSnapshot struct {
-	SessionID uuid.UUID                             `json:"session_id"`
-	Session   SourcePart[*dispatcherpb.Session]     `json:"session"`
-	History   SourcePart[*historypb.SessionSummary] `json:"history"`
-}
-
-// GetSession reads both independently owned sources, retaining one source's result when the other
-// is absent or unavailable.
-func GetSession(
-	ctx context.Context,
-	dispatcher dispatcherpb.SessionDispatcherClient,
-	history historypb.HistoryServiceClient,
-	sessionID uuid.UUID,
-) (SessionSnapshot, error) {
-	snapshot := SessionSnapshot{
-		SessionID: sessionID,
-		Session:   SourcePart[*dispatcherpb.Session]{Kind: SourceNotObserved, Source: SourceDispatcher},
-		History:   SourcePart[*historypb.SessionSummary]{Kind: SourceNotObserved, Source: SourceHistory},
-	}
-	session, sessionErr := dispatcher.GetSession(ctx, &dispatcherpb.GetSessionRequest{SessionId: sessionID.String()})
-	if sessionErr != nil {
-		if ctx.Err() != nil {
-			return snapshot, status.FromContextError(ctx.Err()).Err()
-		}
-		if status.Code(sessionErr) != codes.NotFound {
-			snapshot.Session.Kind = SourceUnavailable
-			snapshot.Session.Error = NewSourceError(sessionErr)
-		}
-	} else if session == nil || session.GetSession() == nil {
-		snapshot.Session.Kind = SourceUnavailable
-		snapshot.Session.Error = &SourceError{Code: codes.DataLoss.String(), Message: "Dispatcher returned no Session"}
-	} else if session.GetSession().GetSessionId() != sessionID.String() {
-		snapshot.Session.Kind = SourceUnavailable
-		snapshot.Session.Error = &SourceError{Code: codes.DataLoss.String(), Message: "Dispatcher returned a different Session"}
-	} else {
-		now := time.Now().UTC()
-		snapshot.Session = SourcePart[*dispatcherpb.Session]{Kind: SourceObserved, Source: SourceDispatcher, ObservedAt: &now, Value: session.GetSession()}
-	}
-
-	summary, historyErr := history.GetSessionSummary(ctx, &historypb.GetSessionSummaryRequest{SessionId: sessionID.String()})
-	if historyErr != nil {
-		if ctx.Err() != nil {
-			return snapshot, status.FromContextError(ctx.Err()).Err()
-		}
-		if status.Code(historyErr) != codes.NotFound {
-			snapshot.History.Kind = SourceUnavailable
-			snapshot.History.Error = NewSourceError(historyErr)
-		}
-	} else if summary == nil {
-		snapshot.History.Kind = SourceUnavailable
-		snapshot.History.Error = &SourceError{Code: codes.DataLoss.String(), Message: "History returned no summary"}
-	} else if summary.GetSessionId() != sessionID.String() {
-		snapshot.History.Kind = SourceUnavailable
-		snapshot.History.Error = &SourceError{Code: codes.DataLoss.String(), Message: "History returned a summary for a different Session"}
-	} else {
-		now := time.Now().UTC()
-		snapshot.History = SourcePart[*historypb.SessionSummary]{Kind: SourceObserved, Source: SourceHistory, ObservedAt: &now, Value: summary}
-	}
-	if ctx.Err() != nil {
-		return snapshot, status.FromContextError(ctx.Err()).Err()
-	}
-	return snapshot, nil
 }
 
 // OpaqueID is a nonempty source-owned identifier. It deliberately makes no UUID or ordering

@@ -14,7 +14,7 @@ SESSION_DELEGATION_PEERS = {
             name: {"environment_service", "session_service_dispatcher"}
             for name in ("create", "submit_input", "interrupt_turn", "change_model", "change_reasoning_effort")
         },
-        **{name: {"session_service_dispatcher", "session_service_history"} for name in ("get", "observe_input")},
+        "observe_input": {"session_service_dispatcher", "session_service_history"},
         **{
             name: {"session_service_dispatcher"}
             for name in ("cancel_input", "get_session", "list_sessions", "get_dispatch")

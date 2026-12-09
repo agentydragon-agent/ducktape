@@ -218,7 +218,6 @@ export const ACTION_NOTIFICATION_FORMATTERS: ReadonlyMap<
     "sessions",
     new Map([
       ["create", fixedActionNotification("Create Session")],
-      ["get", fixedActionNotification("Inspect Session")],
       ["get_session", fixedActionNotification("Inspect Dispatcher Session")],
       ["submit_input", fixedActionNotification("Submit Session input")],
       ["observe_input", fixedActionNotification("Observe Session input")],

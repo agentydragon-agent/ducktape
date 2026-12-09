@@ -270,29 +270,6 @@ const historySummary = defineResultPreview(
 );
 
 const source = z.object({ kind: name, error: sourceError.optional() });
-// The retired composite read still appears in recorded Action receipts.
-const sessionSnapshot = defineResultPreview(
-  sessionId.extend({
-    session: source.extend({ value: z.object({ status: materialization.optional() }).optional() }),
-    history: source,
-    read_error: sourceError.optional(),
-  }),
-  ({ result }) => (
-    <Stack gap={4}>
-      <SessionLink id={result.session_id} />
-      <Text size="sm">
-        Dispatcher · {sentence(result.session.kind)}
-        {result.session.value?.status?.materialization &&
-          ` · ${sentence(result.session.value.status.materialization.replace(/^SESSION_MATERIALIZATION_/, ""))}`}
-      </Text>
-      {result.session.error && <Text size="sm">{result.session.error.message}</Text>}
-      <Text size="sm">History · {sentence(result.history.kind)}</Text>
-      {result.history.error && <Text size="sm">{result.history.error.message}</Text>}
-      {result.read_error && <Text size="sm">{result.read_error.message}</Text>}
-    </Stack>
-  )
-);
-
 const coverage = z.object({ gaps: z.array(z.unknown()).nullish(), error: sourceError.optional() });
 function Coverage({ value }: { value: z.infer<typeof coverage> }): ReactNode {
   return (
@@ -395,7 +372,6 @@ const observedInput = defineResultPreview(
 
 const sessionRenderers: ReadonlyMap<string, ActionPresentation> = new Map([
   ["create", presentation("Create Session", createSession, createdSession)],
-  ["get", compactNativeRead("Inspect Session", sessionRead, sessionSnapshot)],
   ["get_session", compactNativeRead("Inspect Dispatcher Session", sessionRead, dispatcherSession)],
   [
     "submit_input",

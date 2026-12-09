@@ -240,11 +240,11 @@ func TestAnIdentitysSessionActionsSucceedAgainstTheDispatcher(t *testing.T) {
 		}
 	}
 	record := &dispatcherpb.GetSessionResponse{}
-	read(contract.ActionDispatcherSession, map[string]any{"session_id": owned}, record)
+	read(contract.ActionGetSession, map[string]any{"session_id": owned}, record)
 	if record.GetSession().GetSessionId() != owned || record.GetSession().GetStatus() == nil {
 		t.Fatalf("Dispatcher Session record = %v", record)
 	}
-	if hidden, _ := run(contract.ActionDispatcherSession, map[string]any{"session_id": foreign}); hidden.Error.GetKind() != action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_TARGET_NOT_FOUND {
+	if hidden, _ := run(contract.ActionGetSession, map[string]any{"session_id": foreign}); hidden.Error.GetKind() != action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_TARGET_NOT_FOUND {
 		t.Fatalf("foreign Session lookup = %+v", hidden)
 	}
 	dispatch := &dispatcherpb.GetDispatchResponse{}

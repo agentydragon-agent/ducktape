@@ -33,9 +33,10 @@ from Raw.
 [Notification settings](actions/push/README.md) control whether a browser can show these names
 in a notification.
 
-Session read approvals identify the source and exact Session. The Dispatcher receipt shows
-materialization state and its reason. The History summary receipt shows feed and last turn
+Dispatcher Session and History summary approvals identify the source and exact Session. The
+Dispatcher receipt shows materialization state and its reason. The History summary receipt shows feed and last turn
 status and any lag between the projected and committed events. Each receipt links to the Session.
+Saved receipts for retired Actions use the recorded arguments and result.
 
 ## Sandbox status
 

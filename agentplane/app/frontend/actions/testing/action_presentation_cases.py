@@ -52,7 +52,6 @@ COMPACT_SCOPED_READS = {
     "tana.get_children": ("Direct children of Plan review",),
     "tana.list_workspaces": ("List loaded Tana workspaces",),
     "tana.list_tags": ("Product workspace and linked workspaces",),
-    "sessions.get": (EXAMPLE_SESSION,),
     "sessions.get_session": (EXAMPLE_SESSION,),
     "history.get_session_summary": (EXAMPLE_SESSION,),
     "sessions.read_turns": (EXAMPLE_SESSION, "Up to 5 turns from History · next page"),

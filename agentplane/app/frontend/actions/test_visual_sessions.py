@@ -36,18 +36,6 @@ class TestActionPresentations(ActionPresentationCases):
         ),
         ActionExample(
             "sessions",
-            "get",
-            {"session_id": EXAMPLE_SESSION},
-            {
-                "session_id": EXAMPLE_SESSION,
-                "session": {"source": "dispatcher", "kind": "observed"},
-                "history": {"source": "history", "kind": "unavailable", "error": {"message": "History unavailable"}},
-            },
-            "History unavailable",
-            compact_card_expands=False,
-        ),
-        ActionExample(
-            "sessions",
             "get_session",
             {"session_id": EXAMPLE_SESSION},
             {
