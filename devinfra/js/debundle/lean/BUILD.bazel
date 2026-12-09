@@ -945,10 +945,20 @@ lean_library(
 )
 
 lean_library(
+    name = "corejs_window_storage",
+    srcs = ["EsmSplit/CoreJS/WindowStorage.lean"],
+    module_system = True,
+    deps = [":corejs_value"],
+)
+
+lean_library(
     name = "corejs_window_premises",
     srcs = ["EsmSplit/CoreJS/WindowPremises.lean"],
     module_system = True,
-    deps = [":corejs_ecmascript_premises"],
+    deps = [
+        ":corejs_ecmascript_premises",
+        ":corejs_window_storage",
+    ],
 )
 
 lean_library(
