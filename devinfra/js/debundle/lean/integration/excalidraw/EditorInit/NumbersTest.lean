@@ -1,10 +1,10 @@
 module
 
-import EditorInit.Numbers
+import EsmSplit.CoreJS.NativePrimitiveCalls
 
 public section
 
-open CoreJS EditorInit
+open CoreJS CoreJS.NativePrimitiveCalls
 
 private def result (fn : String) (args : List Primitive) : IO Unit := do
   let some (.ret (.num number)) := numericCall fn args | throw (IO.userError s!"{fn} did not return a number")

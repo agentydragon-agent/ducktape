@@ -1,10 +1,11 @@
 module
 
-import EditorInit.Text
+import EsmSplit.CoreJS.NativePrimitiveCalls
+import EsmSplit.CoreJS.RegExpStartup
 
 public section
 
-open CoreJS EditorInit
+open CoreJS CoreJS.NativePrimitiveCalls
 open Lean (Json)
 
 private def textJSON (s : JSString) : IO Json := do
@@ -45,7 +46,7 @@ private def regexpResults : IO Json := do
     ("^[^a-z]*[א-ת]", "", " .שלום"), ("^[^a-z]*[א-ת]", "", "aשלום"),
     ("^[^a-z]*[א-ת]", "", JSString.ofUnits (0xd800 :: JSString.encode "שלום"))]
   return Lean.toJson (← cases.mapM fun (source, flags, text) => do
-    let some answer := regexpSearch source flags text |
+    let some answer := RegExpStartup.regexpSearch source flags text |
       throw (IO.userError s!"supported regexp refused: /{source}/{flags}")
     pure answer)
 
@@ -61,9 +62,9 @@ private def checkRefusals : IO Unit := do
   let regexps := [("\\Bword\\B", "i"), ("^word", "m"), ("word", "g"), ("word", "y"), ("word", "u"),
     ("(a|b)", ""), ("^word|a.*b", ""), ("word|", ""), ("^[^a-z]*[א-ת]", "i")]
   for (source, flags) in regexps do
-    unless (regexpSearch source flags "word").isNone do
+    unless (RegExpStartup.regexpSearch source flags "word").isNone do
       throw (IO.userError s!"unsupported regexp was evaluated: /{source}/{flags}")
-  unless (regexpSearch "word" "" "éword").isNone do
+  unless (RegExpStartup.regexpSearch "word" "" "éword").isNone do
     throw (IO.userError "literal regexp accepted non-ASCII input")
   unless (stringSearch "String.prototype.startsWith" (.str "word") [.str "ord", .num 1]).isNone &&
       (stringSearch "String.prototype.includes" (.str "word") [.num 0]).isNone do

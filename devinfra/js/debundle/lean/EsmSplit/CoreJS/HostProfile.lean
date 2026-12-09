@@ -172,6 +172,14 @@ def bindings (rows : List (String × String)) : List (HostRef × HostValue) :=
 
 def sameNames (names : List String) := names.map fun n => (n,n)
 
+/-- Construct the identity for an ordinary host object in an executable
+world implementing these premises. The typed object/function identities
+cannot be the legacy HTMLDDA object (whose type is undefined). -/
+def ordinaryObject? (p : HostPremises) (name : String) : Option HostObjectIdentity := do
+  let type ← p.typeofIdentities.lookup name
+  guard (type == TypeofTag.object.text || type == TypeofTag.function.text)
+  return {identity := name}
+
 def assumptions (p : HostPremises) : List String :=
   (p.typeofBindings.map fun (name, value) =>
       s!"typeof {name} is {value} without observable effects throughout initialization") ++

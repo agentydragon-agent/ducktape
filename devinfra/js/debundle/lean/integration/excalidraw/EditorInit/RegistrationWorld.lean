@@ -13,12 +13,17 @@ private abbrev setStack := "set Error instance.stack"
 inductive Pending where
   | limitDescriptor | limitValue | allocated | defined (receiver : WVal)
   | formatter | name | message (name : JSString)
+  | messageErrorAllocate (message : JSString)
+  | messageErrorStack (receiver : WVal) (message : JSString)
+  | messageErrorValue (receiver : WVal)
+  | messageErrorDone (receiver : WVal)
 
 structure ProbeState where
   pageState : PageState := {}
   ctor : WVal := .prim .undef
   proto : WVal := .prim .undef
   descriptor : WVal := .prim .undef
+  messageDescriptor : WVal := .prim .undef
   receiver : Option WVal := none
   captured : Option String := none
   cache : Option WVal := none
@@ -47,6 +52,13 @@ private def resume (location : String) (s : ProbeState) (p : Pending) (v : WVal)
   | .allocated, r@(.handle _) =>
     ask (.prim .defineProperty [r, key "stack", s.descriptor]) (.defined r) s
   | .defined r, _ => answer (.done r) {s with receiver := some r, captured := some location}
+  | .messageErrorAllocate message, r@(.handle _) =>
+    ask (.prim .defineProperty [r, key "stack", s.descriptor]) (.messageErrorStack r message) s
+  | .messageErrorStack r message, _ =>
+    ask (.set s.messageDescriptor (key "value") (.prim (.str message))) (.messageErrorValue r) s
+  | .messageErrorValue r, _ =>
+    ask (.prim .defineProperty [r, key "message", s.messageDescriptor]) (.messageErrorDone r) s
+  | .messageErrorDone r, _ => answer (.done r) s
   | .formatter, .prim (.bool false) =>
     ask (.get (s.receiver.getD (.prim .undef)) (key "name")) .name s
   | .name, .prim (.str n) => ask (.get (s.receiver.getD (.prim .undef)) (key "message")) (.message n) s
@@ -69,6 +81,10 @@ private def talk (location : String) (msg : Told) (s : ProbeState)
     if (handle? target).isNone || handle? target != handle? s.ctor || s.captured.isSome then
       return (.unknown "unsupported Error new target or second capture", s)
     return ask (.prim .getOwnPropertyDescriptor [target, key "stackTraceLimit"]) .limitDescriptor s
+  | .host "%Error%" target [.prim (.str message)] true =>
+    if (handle? target).isNone || handle? target != handle? s.ctor then
+      return (.unknown "unsupported Error new target", s)
+    return ask (.newObject (some s.proto)) (.messageErrorAllocate message) s
   | .host fn this [] false =>
     if fn == getStack then
       if (handle? this).isNone || (s.receiver.bind handle?) != handle? this then return (.unknown "borrowed stack getter", s)
@@ -119,7 +135,12 @@ def prepare {origin slot location deployment} : M (world origin slot location de
   let desc ← alloc { proto := none, props := [("configurable", .data (.bool true) true true true),
     ("get", .data (.obj getter) true true true), ("set", .data (.obj setter) true true true)] }
   let descriptor ← toW (.obj desc)
+  let messageDesc ← alloc { proto := none, props := [
+    ("configurable", .data (.bool true) true true true),
+    ("writable", .data (.bool true) true true true),
+    ("value", .data .undef true true true)] }
+  let messageDescriptor ← toW (.obj messageDesc)
   defineOwn chromiumErrorConstructor "stackTraceLimit" { value := some (.num 1) }
-  modifyState fun s => {s with world := {s.world with state := {s.world.state with ctor, proto, descriptor}}}
+  modifyState fun s => {s with world := {s.world with state := {s.world.state with ctor, proto, descriptor, messageDescriptor}}}
 
 end EditorInit.Registration

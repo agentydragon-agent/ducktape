@@ -69,6 +69,9 @@ def start (state : State) (target : WVal) (args : List WVal) : Next :=
   | .handle _ =>
     let call : Call := ⟨target, args.headD (.prim .undef), args.drop 1⟩
     (.prim .valueTypeof [target], some (.targetType call), state)
+  | .host IntrinsicName.objectSetPrototypeOf =>
+    let call : Call := ⟨target, args.headD (.prim .undef), args.drop 1⟩
+    (.get target (.prim (.str "length")), some (.targetLength call), state)
   | _ => (.unknown "Function.prototype.bind requires an ordinary function handle", none, state)
 
 private def boundLength (value : WVal) (prefixLength : Nat) : Option Nat := do

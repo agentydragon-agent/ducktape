@@ -99,6 +99,22 @@ def isAnchoredClassSequence (source : String) : Bool := Id.run do
   return [first, rest].all fun part => !part.isEmpty &&
     ((classTokens part.toList).map validClassRanges).getD false
 
+/-- The bounded decimal grammar: optional minus, a capture of leading
+zeros, and a quantified ASCII digit span. -/
+def boundedDecimalRange (source : String) : Option (Nat × Nat) := do
+  let body ← source.dropPrefix? "^-?(0*)\\d{"
+  let body ← body.toString.dropSuffix? "}$"
+  let [low, high] := body.toString.splitOn "," | none
+  let min ← low.toNat?
+  let max ← high.toNat?
+  guard (min ≤ max)
+  return (min, max)
+
+def boundedDecimalTest (bounds : Nat × Nat) (input : JSString) : Bool :=
+  let units := if input.units.head? == some 45 then input.units.drop 1 else input.units
+  units.all (fun u => 48 ≤ u && u ≤ 57) &&
+    bounds.1 ≤ units.length && (units.dropWhile (· == 48)).length ≤ bounds.2
+
 structure AnchoredClassPattern where
   excluded : List (UInt16 × UInt16)
   required : List (UInt16 × UInt16)
