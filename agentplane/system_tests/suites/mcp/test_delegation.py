@@ -19,8 +19,9 @@ from agentplane.app.testing.client import Client
 from agentplane.environments.v1 import environment_service_pb2
 from agentplane.grpc.calls import ServiceError
 from agentplane.mcp_edge.api.connection import connection_service_pb2
-from agentplane.proto import identity_pb2
+from agentplane.proto import identity_pb2, session_pb2
 from agentplane.system_tests.deployment.stack import Stack
+from agentplane.system_tests.driver.agent import Agent
 from agentplane.system_tests.driver.app_sandbox import suspend_and_delete, wait_until_running
 from agentplane.system_tests.driver.cluster import Cluster
 from agentplane.system_tests.driver.dispatcher_transport import forward, native_client
@@ -36,11 +37,16 @@ from agentplane.system_tests.driver.sandbox import POD_TEMPLATE
 # gazelle:include_dep //agentplane/system_tests/deployment:pytest_plugin
 pytest_plugins = ("agentplane.system_tests.deployment.pytest_plugin",)
 
-_REQUIRED_TOOLS = {"environments__list", "environments__get", "sessions__create"}
+_REQUIRED_TOOLS = {
+    "environments__list",
+    "environments__get",
+    "sessions__create",
+    "sessions__get_session",
+    "history__get_session_summary",
+}
 _UNGRANTED_TOOLS = {
     "sessions__submit_input",
     "sessions__observe_input",
-    "sessions__get",
     "sessions__read_turns",
     "sessions__cancel_input",
     "sessions__interrupt_turn",
@@ -106,7 +112,7 @@ async def test_external_connection_cannot_control_an_identity_sandbox(
     operator_credentials: OperatorCredentials,
     base_url: str,
 ) -> None:
-    """An external Identity Connection cannot discover or create Sessions for another Identity."""
+    """An external Identity Connection cannot discover, read or create another Identity's Sessions."""
     if pytestconfig.option.showlocals:
         pytest.fail("Disable pytest local-variable dumps before external OAuth", pytrace=False)
     assert deployment.mcp_fixtures is not None
@@ -132,6 +138,23 @@ async def test_external_connection_cannot_control_an_identity_sandbox(
                     await delete_scenario_identity(cluster, identity)
                 raise
             view = await wait_until_running(setup_client, created)
+            configuration = one(
+                choice for choice in view.configuration.configurations if choice.harness == "HARNESS_CODEX"
+            )
+            async with native_client(cluster) as dispatcher:
+                foreign_session = await Agent.create(
+                    setup_client,
+                    dispatcher,
+                    sandbox=created.name,
+                    sandbox_uid=created.uid,
+                    identity_name=identity["name"],
+                    harness=session_pb2.HARNESS_CODEX,
+                    model=configuration.model,
+                    cwd=f"{view.configuration.workspace.root.rstrip('/')}/foreign-delegation-{uuid4()}",
+                )
+                await dispatcher.get_session(str(foreign_session.thread_id))
+            summary = await setup_client.session_summary(foreign_session.thread_id)
+            assert summary.session_id == str(foreign_session.thread_id)
         assert view.kubernetes_diagnostics.HasField("pod")
         assert view.identity_name == identity["name"]
 
@@ -170,9 +193,14 @@ async def test_external_connection_cannot_control_an_identity_sandbox(
                 session, "environments__get", {"target": target}, error_kind="EXECUTION_ERROR_KIND_TARGET_NOT_FOUND"
             )
 
-            configuration = one(
-                choice for choice in view.configuration.configurations if choice.harness == "HARNESS_CODEX"
-            )
+            for read_tool in ("sessions__get_session", "history__get_session_summary"):
+                await _tool(
+                    session,
+                    read_tool,
+                    {"session_id": str(foreign_session.thread_id)},
+                    error_kind="EXECUTION_ERROR_KIND_TARGET_NOT_FOUND",
+                )
+
             assert "low" in configuration.reasoning_efforts
             session_id = str(uuid4())
             await _tool(

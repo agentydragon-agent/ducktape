@@ -1684,7 +1684,8 @@ describe("card decision buttons capability", () => {
   });
 
   it.each([
-    ["sessions", "get", { session_id: "session-1" }],
+    ["sessions", "get_session", { session_id: "session-1" }],
+    ["history", "get_session_summary", { session_id: "session-1" }],
     ["sessions", "read_turns", { session_id: "session-1", count: 5, page_cursor: "next" }],
     ["orchestration_v1", "get_session", { sandbox: { name: "review-box", uid: "uid-1" }, session_id: "session-1" }],
     ["orchestration_v1", "list_sessions", { sandbox: { name: "review-box", uid: "uid-1" } }],

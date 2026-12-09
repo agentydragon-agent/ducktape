@@ -12,6 +12,9 @@ import { TextBlock } from "../../ui/text_block";
 const name = z.string().min(1);
 const target = z.object({ name, namespace: name, uid: name });
 const sessionId = z.object({ session_id: name });
+const sessionRead = definePreview(sessionId.strict(), ({ args }) => (
+  <SessionLink id={args.session_id} label={args.session_id} />
+));
 const sessionCommand = sessionId.extend({ command_id: name });
 const sourceError = z.object({ message: z.string() });
 
@@ -212,22 +215,62 @@ const createSession = definePreview(
   )
 );
 const materialization = z.object({ materialization: name.optional(), reason: z.string().optional() });
-const createdSession = defineResultPreview(
-  z.object({ session: z.object({ session_id: name, status: materialization.optional() }) }),
+const sessionResponse = z.object({ session: sessionId.extend({ status: materialization.optional() }) });
+const createdSession = defineResultPreview(sessionResponse, ({ result }) => (
+  <Stack gap={4}>
+    <Text size="sm">
+      Session created
+      {result.session.status?.materialization &&
+        ` · ${sentence(result.session.status.materialization.replace(/^SESSION_MATERIALIZATION_/, ""))}`}
+    </Text>
+    {result.session.status?.reason && <Text size="sm">{result.session.status.reason}</Text>}
+    <SessionLink id={result.session.session_id} />
+  </Stack>
+));
+
+const dispatcherSession = defineResultPreview(sessionResponse, ({ result: { session } }) => (
+  <Stack gap={4}>
+    <SessionLink id={session.session_id} />
+    {session.status?.materialization && (
+      <Text size="sm">
+        Materialization · {sentence(session.status.materialization.replace(/^SESSION_MATERIALIZATION_/, ""))}
+      </Text>
+    )}
+    {session.status?.reason && <Text size="sm">{session.status.reason}</Text>}
+  </Stack>
+));
+
+const historySummary = defineResultPreview(
+  sessionId.extend({
+    feed_status: name.optional(),
+    feed_error: z.string().optional(),
+    last_turn_status: name.optional(),
+    committed_cursor: z.string().optional(),
+    folded_through: z.string().optional(),
+  }),
   ({ result }) => (
     <Stack gap={4}>
+      <SessionLink id={result.session_id} />
       <Text size="sm">
-        Session created
-        {result.session.status?.materialization &&
-          ` · ${sentence(result.session.status.materialization.replace(/^SESSION_MATERIALIZATION_/, ""))}`}
+        {result.feed_status
+          ? `Feed · ${sentence(result.feed_status.replace(/^FEED_STATUS_/, ""))}`
+          : "No runner attachment observed"}
       </Text>
-      {result.session.status?.reason && <Text size="sm">{result.session.status.reason}</Text>}
-      <SessionLink id={result.session.session_id} />
+      {result.feed_error && <Text size="sm">{result.feed_error}</Text>}
+      {result.last_turn_status && (
+        <Text size="sm">Last turn · {sentence(result.last_turn_status.replace(/^TURN_STATUS_/, ""))}</Text>
+      )}
+      {result.committed_cursor && (result.folded_through ?? "0") !== result.committed_cursor && (
+        <Text size="sm">
+          Projected through event {result.folded_through ?? "0"} of {result.committed_cursor} committed
+        </Text>
+      )}
     </Stack>
   )
 );
 
 const source = z.object({ kind: name, error: sourceError.optional() });
+// The retired composite read still appears in recorded Action receipts.
 const sessionSnapshot = defineResultPreview(
   sessionId.extend({
     session: source.extend({ value: z.object({ status: materialization.optional() }).optional() }),
@@ -352,14 +395,8 @@ const observedInput = defineResultPreview(
 
 const sessionRenderers: ReadonlyMap<string, ActionPresentation> = new Map([
   ["create", presentation("Create Session", createSession, createdSession)],
-  [
-    "get",
-    compactNativeRead(
-      "Inspect Session",
-      definePreview(sessionId.strict(), ({ args }) => <SessionLink id={args.session_id} label={args.session_id} />),
-      sessionSnapshot
-    ),
-  ],
+  ["get", compactNativeRead("Inspect Session", sessionRead, sessionSnapshot)],
+  ["get_session", compactNativeRead("Inspect Dispatcher Session", sessionRead, dispatcherSession)],
   [
     "submit_input",
     presentation(
@@ -445,3 +482,8 @@ export const environmentsPresentationGroup: readonly [string, typeof environment
 ];
 
 export const sessionsPresentationGroup: readonly [string, typeof sessionRenderers] = ["sessions", sessionRenderers];
+
+export const historyPresentationGroup: readonly [string, ReadonlyMap<string, ActionPresentation>] = [
+  "history",
+  new Map([["get_session_summary", compactNativeRead("Read Session History summary", sessionRead, historySummary)]]),
+];

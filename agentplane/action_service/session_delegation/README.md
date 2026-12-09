@@ -37,7 +37,8 @@ direct tool as `<group>__<action>`:
 | `sessions/create`                  | `sessions__create`                  |
 | `sessions/submit_input`            | `sessions__submit_input`            |
 | `sessions/observe_input`           | `sessions__observe_input`           |
-| `sessions/get`                     | `sessions__get`                     |
+| `sessions/get_session`             | `sessions__get_session`             |
+| `history/get_session_summary`      | `history__get_session_summary`      |
 | `sessions/read_turns`              | `sessions__read_turns`              |
 | `sessions/cancel_input`            | `sessions__cancel_input`            |
 | `sessions/interrupt_turn`          | `sessions__interrupt_turn`          |
@@ -60,9 +61,11 @@ A deployment can pin a direct MCP tool to one allowed profile with `direct_tool_
 one exact incarnation. It has no wait fields and never resumes a target. `environments__resume` sends
 one explicit request using the exact target and opaque token from a fresh get; its result is
 acceptance, not readiness. Environment Service enforces the selected authority and lifecycle policy.
-`sessions__get` returns the Dispatcher's retained Session projection and History's summary for the
-same Session. Each source keeps its own observed, missing or unavailable state after the Environment
-is gone. An interrupted composite read preserves observations and adds an aggregate `read_error`. `sessions__read_turns` returns
+`sessions__get_session` returns the Dispatcher's `GetSessionResponse` with its retained `session`
+record. `history__get_session_summary` returns History's `SessionSummary` directly. Both accept
+a `session_id` and report their own backend's result or error. A Dispatcher record can exist before
+History records the Session, and a failure in one source does not determine the other source's
+coverage. `sessions__read_turns` returns
 `sessionclient.ReadTurns`' compact retained turns, cursor coverage, gaps, continuation cursor and
 sanitized History error. Incomplete turns remain unfinished when a read stops early. These cursors
 are continuation hints scoped to a Session and carry no authority.

@@ -9,6 +9,7 @@ _GROUPS = [
     ("environments", "session_delegation", "environmentsPresentationGroup", "session_delegation", 1),
     ("github", "github/index", "githubPresentationGroup", "github", 4),
     ("gmail", "gmail", "gmailPresentationGroup", "gmail", 1),
+    ("history", "session_delegation", "historyPresentationGroup", "session_delegation", 1),
     ("google_calendar", "google_calendar", "googleCalendarPresentationGroup", "google_calendar", 1),
     ("grocy_sf", "grocy", "grocyPresentationGroup", "grocy", 3),
     ("home_assistant", "home_assistant/group", "homeAssistantPresentationGroup", "home_assistant_group", 5),

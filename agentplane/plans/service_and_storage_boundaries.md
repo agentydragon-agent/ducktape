@@ -709,11 +709,11 @@ and preconditions, visibility, pagination, and distinction between command accep
 Action admission, execution profile, approval and receipt remain the outer contract. Choose which
 RPCs to publish explicitly. Handwritten facades can converge before the generator design is settled.
 
-Today both `sessions` and `orchestration_v1` mix direct calls and composed workflows. Move
-`sessions` toward the Session Dispatcher interface. Retained History has its own service and
-authorization scope; expose its reads independently so clients can compose live and historical
-views. For example, replacing today's combined `sessions/get` requires both a Dispatcher
-`GetSession` facade and a History summary for clients that use both parts.
+`sessions/get_session` exposes Dispatcher `GetSession` and `history/get_session_summary` exposes
+History `GetSessionSummary`. Clients request the source they need and preserve each source's
+visibility and errors. The `sessions` group still contains retained-turn and input-observation
+workflows. Their migration is tracked in the
+[Session tool consolidation plan](task_dag.md#session_tool_surface_consolidation--consolidate-orchestration-and-session-delegation).
 
 Retire `orchestration_v1` operation by operation once ordinary service Actions and backend-enforced
 RBAC can express its workflows. For launch, specify who can create the child Identity, bind which
