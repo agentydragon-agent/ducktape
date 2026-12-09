@@ -1,6 +1,7 @@
 module
 
 public import Lean.Data.Json
+public import EsmSplit.CoreJS.WindowPerformance
 
 public section
 
@@ -45,6 +46,7 @@ structure ArraySortObservation where
 structure Deployment where
   random : Array RandomDraw := #[]
   now : Array Nat := #[]
+  performance : Option CoreJS.WindowPerformance.Samples := none
   clipboard : Option ClipboardFeatures := none
   workerType : Option String := none
   navigator : Option NavigatorData := none
@@ -103,7 +105,15 @@ def Deployment.parse (input : String) : Except String Deployment := do
   let arraySorts ← match json.getObjVal? "arraySorts" with
     | .ok value => Lean.fromJson? value
     | .error _ => pure #[]
-  return { random, now, clipboard, workerType, arraySorts, navigator := some { platform, userAgent } }
+  let performance ← match json.getObjVal? "performance" with
+    | .ok value => do
+      let data : CoreJS.WindowPerformance.Samples ← Lean.fromJson? value
+      unless (data.now.push data.timeOrigin |>.push data.navigationStart).all
+          (fun n => !n.isNaN && !n.isInf && n >= 0) do
+        throw "invalid performance timestamp"
+      pure (some data)
+    | .error _ => pure none
+  return { random, now, performance, clipboard, workerType, arraySorts, navigator := some { platform, userAgent } }
 
 end EditorInit
 
