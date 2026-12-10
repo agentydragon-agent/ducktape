@@ -6,7 +6,7 @@ public import NativeJs.Lexer
 
 public section
 
-/-! Source realization for a same-site initializer call. The linker must separately
+/-! Source realization for calling a private initializer at its original site. The linker must separately
 check the provider, captures, schedule, and destination cell before publication. -/
 
 namespace ESTree.InitializerSource
@@ -21,6 +21,14 @@ private def readDeclaration (unit : TopLevel) : Except String (VariableKind × I
   unless [.var, .let_, .const].contains d.kind do throw "unsupported variable declaration"
   return (d.kind, id, v, rhs)
 
+/-- Admit explicit calls and strings. Other expression forms may have
+declaration-sensitive behavior, such as inferred names for anonymous callables. -/
+private def supported (rhs : Expr) : Bool :=
+  match rhs with
+  | .call .. => true
+  | .literal literal => literal.string?.isSome
+  | _ => false
+
 private def projection (rhs : Expr) (source : String) : Program :=
   { sourceType := .module, sourceText := some source
     body := #[{ span := none, item := .statement (.expression rhs none) }] }
@@ -32,7 +40,7 @@ Import resolution and execution order belong to the linked program check. -/
 def check (source : String) (original caller provider : TopLevel) (providerText helper : String) :
     Except String Unit := do
   let (kind, name, _, rhs) ← readDeclaration original
-  unless rhs matches .call .. do throw "expected a call initializer"
+  unless supported rhs do throw "expected a call or string literal initializer"
   let (outKind, outName, _, .call (.identifier callee) #[] false) ← readDeclaration caller |
     throw "expected a direct zero-argument initializer call"
   unless kind == outKind && name.name == outName.name && callee.name == helper && callee.binding == some .imported do
@@ -51,7 +59,7 @@ def render (source : OutputCheck.Original) (original : TopLevel) (helper : Strin
   unless EsmSplit.ESTreeEmit.printableBinding helper do throw "invalid initializer helper name"
   let (kind, name, v, rhs) ← readDeclaration original
   if helper == name.name then throw "initializer helper shadows its destination"
-  unless rhs matches .call .. do throw "expected a call initializer"
+  unless supported rhs do throw "expected a call or string literal initializer"
   let some span := v.span | throw "missing declarator source range"
   let text ← source.renderSlice span (.declarator v)
   let (binding, rest) ← NativeJs.scan (.start text) false

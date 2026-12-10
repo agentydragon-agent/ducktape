@@ -103,7 +103,23 @@ private def twoExtractions (shouldThrow : Bool) : IO Unit := do
     refuse first.next (secondCaller.replace ", initialize, " ", other as initialize, ") secondProvider
       "unchanged existing requests" 4 "initializeSecond"
 
+private def stringExtraction : IO Unit := do
+  let input := original.replace "factory();" "'./font.woff2';"
+  let make := provider.replace "initialize = () => factory();" "initialize = () => './font.woff2';"
+  let prior := ReadbackContext.ofGraph (← IO.ofExcept (stock input))
+  let checked ← IO.ofExcept (check prior caller make)
+  let world := CoreJS.World.probe
+  let .ok () before := CoreJS.runProgram world [] 64 prior.installed |
+    throw (IO.userError "the string initializer did not finish")
+  let .ok () after := CoreJS.runProgram world [] 68 checked.next.installed |
+    throw (IO.userError "the same-site string initializer did not finish")
+  let projected := after.put (checked.helperId.toNat + 1) #[] #[]
+  unless (CoreJS.StateMatch.probe before projected).isSome do
+    throw (IO.userError "the same-site string initializer changed the projected state")
+  refuse prior caller (make.replace "font.woff2" "different.woff2") "linked initializer"
+
 def main : IO Unit := do
   oneExtraction
+  stringExtraction
   twoExtractions false
   twoExtractions true

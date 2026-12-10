@@ -36,6 +36,21 @@ private def exercise : Except String Unit := do
   if (render (← ESTree.OutputCheck.original "const named = () => 1;" []) anon "helper").isOk then
     throw "factored a function whose inferred name comes from its declaration"
 
-def main : IO Unit := IO.ofExcept exercise
+private def stringInitializer : Except String Unit := do
+  let source := "const sourceName = './font.woff2';"
+  let #[original] ← units source | throw "expected one original declaration"
+  let (callerText, providerText) ← render (← ESTree.OutputCheck.original source []) original "sourceUrl"
+  let #[_, caller] ← units ("import {sourceUrl} from './fonts.mjs'; " ++ callerText) |
+    throw "expected a helper import and declaration"
+  let #[provider] ← units providerText | throw "expected one provider declaration"
+  check source original caller provider providerText "sourceUrl"
+  let changed := providerText.replace "font.woff2" "other.woff2"
+  let #[different] ← units changed | throw "expected one changed provider declaration"
+  if (check source original caller different changed "sourceUrl").isOk then
+    throw "accepted a changed string initializer"
+
+def main : IO Unit := IO.ofExcept do
+  exercise
+  stringInitializer
 
 end
