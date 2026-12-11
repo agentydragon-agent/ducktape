@@ -43,11 +43,10 @@ structure ListenerArguments where
 structure PageEvents extends EventTarget.State where
   arguments : Array ListenerArguments := #[]
 
-def eventTargetKind : String → Option EventTarget.TargetKind
+def eventTargetKind (documentElementIds : List String) : String → Option EventTarget.TargetKind
   | "window" => some .window
   | "document" => some .document
-  | "root" => some .other
-  | _ => none
+  | name => if documentElementIds.any (fun id => documentElementIdentity id == name) then some .other else none
 
 inductive Continuation where
   | enqueueMicrotask (handle : Nat)
@@ -137,9 +136,10 @@ def eventRequest (s : PageState) (result : EventTarget.EventStep × EventTarget.
   | .finish request => (request, s)
   | .read r => (.get r.options (propertyName r.member), {s with pending := .eventOptions r :: s.pending})
 
-def addListener (s : PageState) (receiver : WVal) (args : List WVal) (kind : String)
+def addListener (documentElementIds : List String) (s : PageState) (receiver : WVal) (args : List WVal) (kind : String)
     (option : Lean.Json) : Request × PageState :=
-  let (step, listeners) := EventTarget.listenerCall eventTargetKind (BoundFunctions.identities s.boundFunctions)
+  let (step, listeners) := EventTarget.listenerCall (eventTargetKind documentElementIds)
+    (BoundFunctions.identities s.boundFunctions)
     false receiver args s.events.toState
   let s := if listeners.calls.size == s.events.calls.size then s
     else {s with events := {s.events with arguments := s.events.arguments.push ⟨kind, option⟩}}
@@ -188,7 +188,7 @@ def domFeatures : DOM.Features := {
   init := {}
   errorRealm := some .chromium
   hostRef := fun r s =>
-    ((embeddingRead r).map (·, s)).orElse fun _ => do
+    ((embeddingRead deployment.window r).map (·, s)).orElse fun _ => do
       if let .property owner key := r then
         if let some value := s.mutationObservers.ref owner key then return (value, s)
         if let some value := s.finalizationRegistries.ref owner key then return (value, s)
@@ -230,6 +230,7 @@ def domFeatures : DOM.Features := {
   hostObject := fun name =>
     if HostPremises.mapIteratorFunctions.contains name || name == IntrinsicName.arrayPrototypeSlice || HostPremises.windowFeatureFunctions.contains name || BoundFunctions.isIdentity name || PromiseSetup.isResolver name || ["window", "document", "root", "location", "navigator", "performance", "%Math.clz32%", IntrinsicName.object, Object.assignHandle,
         CoreJS.Promise.identity, "AbortController", "requestAnimationFrame", Array.prototypeAtHandle].contains name ||
+        isObservedDocumentElement deployment.window name ||
         name == Object.setPrototypeOfHandle || (CollectionKind.ofHostHandle? name).isSome then
       some { identity := name }
     else if MutationObserver.isObserverIdentity name || name == MutationObserver.observe then
@@ -240,7 +241,7 @@ def domFeatures : DOM.Features := {
   hostTypeof := fun n =>
       if BoundFunctions.isIdentity n || PromiseSetup.isResolver n || n.startsWith "callable proxy " || n == "Error.captureStackTrace" ||
           (errorRealmConstructor? n).isSome || HostPremises.mapIteratorFunctions.contains n || n == IntrinsicName.arrayPrototypeSlice then some "function"
-      else if n == "root" || MutationObserver.isObserverIdentity n || FinalizationRegistry.isIdentity n || n.startsWith "object proxy " ||
+      else if n == "root" || isObservedDocumentElement deployment.window n || MutationObserver.isObserverIdentity n || FinalizationRegistry.isIdentity n || n.startsWith "object proxy " ||
           ((MessageChannels.identity? n).isSome || (HostErrors.identity? n).isSome) then some "object"
       else DOM.hostTypeof domFeatures n
   hostInObject := fun n => DOM.canObserveIn n
@@ -261,7 +262,7 @@ def domFeatures : DOM.Features := {
       (request, {s with dom, calls})
     else if let some (request, channels) := MessageChannels.talk msg s.channels then
       (request, {s with channels, calls := s.calls.push "MessageChannel"})
-    else if let some next := MutationObserver.start (fun name => name == "root" || DOM.isNode s.dom name) msg s.mutationObservers then
+    else if let some next := MutationObserver.start (fun name => isObservedDocumentElement deployment.window name || DOM.isNode s.dom name) msg s.mutationObservers then
       mutationObserverStep s next
     else if let some (request, callback) := FinalizationRegistry.start msg then
       (request, {s with pending := .finalizationRegistry callback :: s.pending})
@@ -302,16 +303,19 @@ def domFeatures : DOM.Features := {
       | none => (.unknown "toLocaleUpperCase requires locale-independent ASCII", s)
     | .host "String.prototype.toLocaleUpperCase" _ _ _ =>
       (.unknown "unsupported toLocaleUpperCase receiver or arguments", s)
-    -- The pinned HTML installs this unique root before importing the module graph.
-    -- DOM operations that could remove or rename it require a world transition.
+    -- The deployment lists elements positively observed before module entry.
+    -- DOM operations that could remove or rename them require a world transition.
     | .host "Document.prototype.getElementById" (.host "document") [.prim (.str key)] false =>
-      if key == "root" then (.done (.host "root"), s)
-      else (.unknown "document.getElementById queries another element", s)
+      let key := toString key
+      if deployment.window.documentElementIds.contains key then
+        (.done (.host (documentElementIdentity key)), s)
+      else (.unknown "document.getElementById queries an undeclared element", s)
     | .host "EventTarget.prototype.addEventListener" self args false =>
       (.prim .valueTypeof [args.getD 1 (.prim .undef)], {s with calls := s.calls.push "addEventListener", pending := .listenerKind self args :: s.pending})
     | .host "EventTarget.prototype.removeEventListener" self args false =>
       eventRequest {s with calls := s.calls.push "removeEventListener"}
-        (EventTarget.listenerCall eventTargetKind (BoundFunctions.identities s.boundFunctions)
+        (EventTarget.listenerCall (eventTargetKind deployment.window.documentElementIds)
+          (BoundFunctions.identities s.boundFunctions)
           true self args s.events.toState)
     | .host "Proxy" _ [target@(.handle _), handler@(.handle _)] true =>
       (.prim .valueTypeof [target], {s with pending := .proxyType target handler :: s.pending})
@@ -392,15 +396,15 @@ def domFeatures : DOM.Features := {
           let s := {s with pending := rest}
           let kind := toString name
           match (args[2]? : Option WVal) with
-          | none => addListener s self args kind (.str "omitted")
-          | Option.some (WVal.prim Primitive.undef) => addListener s self args kind (.str "undefined")
-          | Option.some (WVal.prim Primitive.null) => addListener s self args kind (.str "null")
-          | Option.some (WVal.prim (Primitive.bool b)) => addListener s self args kind (.bool b)
+          | none => addListener deployment.window.documentElementIds s self args kind (.str "omitted")
+          | Option.some (WVal.prim Primitive.undef) => addListener deployment.window.documentElementIds s self args kind (.str "undefined")
+          | Option.some (WVal.prim Primitive.null) => addListener deployment.window.documentElementIds s self args kind (.str "null")
+          | Option.some (WVal.prim (Primitive.bool b)) => addListener deployment.window.documentElementIds s self args kind (.bool b)
           | Option.some option => (.prim .valueTypeof [option], {s with pending := .optionKind self args kind :: rest})
         | _ => (.unknown "invalid listener typeof result", s)
       | .optionKind self args kind :: rest =>
         match v with
-        | .prim (.str name) => addListener {s with pending := rest} self args kind (.str (toString name))
+        | .prim (.str name) => addListener deployment.window.documentElementIds {s with pending := rest} self args kind (.str (toString name))
         | _ => (.unknown "invalid options typeof result", s)
       | .ownEnumeration pending :: rest =>
         continueWith .ownEnumeration {s with pending := rest} (OwnEnumeration.resume pending (.value v))

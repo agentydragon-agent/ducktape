@@ -26,6 +26,24 @@ assert.equal(observed.nowConsumed, 2);
 assert.equal(observed.randomConsumed, 1);
 assert.deepEqual(observed.calls, ["Date.now", "Math.random", "Date.now"]);
 
+const declaredElement = trace(
+  `
+  const root = document.getElementById("root");
+  if (root.nodeType !== 1 || root.ownerDocument !== document) throw "wrong element observation";
+  const listener = () => {};
+  root.addEventListener("sample", listener);
+  root.removeEventListener("sample", listener);
+`,
+  { documentElementIds: ["root"] }
+);
+assert.equal(declaredElement.end, "normal", JSON.stringify(declaredElement));
+assert.deepEqual(declaredElement.registrations, [{ target: "root", type: "sample" }]);
+assert.deepEqual(declaredElement.removals, [{ target: "root", type: "sample" }]);
+
+const undeclaredElement = trace(`document.getElementById("missing");`, { documentElementIds: ["root"] });
+assert.equal(undeclaredElement.end, "unknown", JSON.stringify(undeclaredElement));
+assert.match(undeclaredElement.reason, /undeclared element/);
+
 for (const [program, observations, reason] of [
   ["Date.now();", {}, /Date.now exhausted/],
   ["Math.random();", {}, /Math.random exhausted/],

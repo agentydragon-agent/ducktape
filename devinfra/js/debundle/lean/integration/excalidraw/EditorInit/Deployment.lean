@@ -90,7 +90,11 @@ def Deployment.parse (input : String) : Except String Deployment := do
   let arraySorts ← match json.getObjVal? "arraySorts" with
     | .ok value => Lean.fromJson? value
     | .error _ => pure #[]
-  return { random, now, arraySorts, window := { editorWindow with clipboard, workerType, navigator := { platform := some platform, userAgent := some userAgent } } }
+  let documentElementIds ← match json.getObjVal? "documentElementIds" with
+    | .ok value => (← value.getArr?).mapM Json.getStr?
+    | .error _ => pure #[]
+  let window := { editorWindow with clipboard, workerType, documentElementIds := documentElementIds.toList, navigator := { platform := some platform, userAgent := some userAgent } }
+  return { random, now, arraySorts, window }
 
 end EditorInit
 

@@ -18,11 +18,13 @@ def main : IO Unit := do
     ("write", .bool true), ("item", .bool true), ("toBlob", .bool false)]
   let deployment ← IO.ofExcept (Deployment.parse (input [half, draw "0000000000000000" "0", half]
     [("now", toJson [123, 123, 124]), ("clipboard", clipboard), ("workerType", .str "function"),
+      ("documentElementIds", toJson ["root", "canvas"]),
       ("arraySorts", .arr #[Json.mkObj [("property", .str "label"), ("keys", toJson [[90], [65]]),
         ("order", toJson [1, 0])]])]))
   unless deployment.random.toList.map (·.bits) == [0x3fe0000000000000, 0, 0x3fe0000000000000] &&
       deployment.random.toList.map (·.radix36) == ["0.i", "0", "0.i"] &&
       deployment.now == #[123, 123, 124] && deployment.window.workerType.map (·.text) == some "function" &&
+      deployment.window.documentElementIds == ["root", "canvas"] &&
       deployment.window.navigator.platform == some "Linux" &&
       (deployment.window.clipboard.bind (·.has "clipboard" "writeText")) == some false &&
       (deployment.arraySorts[0]?.map (·.order)) == some [1, 0] do

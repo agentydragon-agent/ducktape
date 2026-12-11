@@ -61,6 +61,7 @@ class ArraySortObservation(TypedDict):
 class StartupInputs(TypedDict):
     random: list[RandomDraw]
     now: list[int]
+    documentElementIds: list[str]
 
 
 class BrowserDeployment(StartupInputs):
@@ -217,6 +218,7 @@ async def smoke(
                 const randomBytes = new DataView(new ArrayBuffer(8));
                 const randomValues = [];
                 const nowValues = [];
+                const documentElementIds = new Set();
                 const arraySorts = [];
                 const numberToString = Number.prototype.toString;
                 const functionSource = Function.prototype.toString;
@@ -332,6 +334,13 @@ async def smoke(
                     arraySorts.push({property, keys, order});
                     return result;
                 }});
+                wrap(Document.prototype, 'getElementById', 'value', {apply(target, receiver, args) {
+                    const element = apply(target, receiver, args);
+                    if (recording && receiver === document && typeof args[0] === 'string' && element !== null) {
+                        documentElementIds.add(args[0]);
+                    }
+                    return element;
+                }});
                 const sameDescriptor = (actual, expected) => actual &&
                     actual.value === expected.value && actual.get === expected.get && actual.set === expected.set &&
                     actual.writable === expected.writable && actual.enumerable === expected.enumerable &&
@@ -372,6 +381,10 @@ async def smoke(
                     [method, Object.getOwnPropertyDescriptor(EventTarget.prototype, method)]);
                 globalThis.__finishDebundleStartup = () => {
                     recording = false;
+                    const observedDocumentElementIds = [...documentElementIds];
+                    if (replay && JSON.stringify(observedDocumentElementIds) !== JSON.stringify(replay.documentElementIds)) {
+                        throw new Error('Document.getElementById did not consume the exact startup observation');
+                    }
                     globalThis.__debundleStartupScheduler = scheduler.slice();
                     globalThis.__debundleStartedPorts = startedPorts.size;
                     globalThis.__debundleStartupCalls = calls.slice();
@@ -417,7 +430,9 @@ async def smoke(
                     }
                     globalThis.__debundleStartupContexts = contexts;
                     globalThis.__debundleStartupImageSources = images.map(image => apply(getAttribute, image, ['src']));
-                    globalThis.__debundleStartupInputs = {random: randomValues, now: nowValues};
+                    globalThis.__debundleStartupInputs = {
+                        random: randomValues, now: nowValues, documentElementIds: observedDocumentElementIds,
+                    };
                     globalThis.__debundleStartupArraySorts = arraySorts;
                     const root = document.getElementById('root');
                     // React DOM derives these two property names from its first two random draws.
@@ -1026,6 +1041,8 @@ async def test_operations_split_editor(
             assert isinstance(draw.get("radix36"), str)
         assert isinstance(startup_inputs.get("now"), list)
         assert all(isinstance(value, int) for value in startup_inputs["now"])
+        assert isinstance(startup_inputs.get("documentElementIds"), list)
+        assert all(isinstance(value, str) for value in startup_inputs["documentElementIds"])
         startup_inputs = cast(StartupInputs, startup_inputs)
         assert len(startup_inputs["random"]) == 2
         assert startup_inputs["now"], "the pinned input did not call Date.now during startup"
@@ -1034,6 +1051,7 @@ async def test_operations_split_editor(
         deployment: BrowserDeployment = {
             "random": startup_inputs["random"],
             "now": startup_inputs["now"],
+            "documentElementIds": startup_inputs["documentElementIds"],
             "platform": features["platform"],
             "userAgent": features["userAgent"],
             "workerType": features["workerType"],

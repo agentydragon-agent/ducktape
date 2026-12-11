@@ -50,6 +50,8 @@ structure WindowEnvironment where
   navigator : NavigatorData := {}
   workerType : Option TypeofTag := none
   clipboard : Option ClipboardFeatures := none
+  /-- Element IDs positively observed through this deployment's Document. -/
+  documentElementIds : List String := []
   windowPresence : List (String × Bool) := []
   openFilePicker : Option Bool := none
 
