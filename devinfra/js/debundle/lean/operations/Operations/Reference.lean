@@ -11,6 +11,7 @@ public import EsmSplit.CoreJS.Runtime.ECMAScript.Collections.SetForEach
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Error.Calls
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Function.Apply
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Function.Bind
+public import EsmSplit.CoreJS.Runtime.ECMAScript.Math.Random
 public import EsmSplit.CoreJS.Runtime.ECMAScript.NativeCalls
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Object.Assign
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Object.OwnEnumeration
@@ -63,6 +64,7 @@ private structure ReferenceState where
   errorMessages : Array JSString := #[]
   /-- Callbacks retained for the microtask checkpoint after synchronous startup. -/
   microtasks : Array WVal := #[]
+  randomConsumed : Nat := 0
   pending : List ReferencePending := []
 
 /-- Keep an outer step pending while a getter or target makes nested host requests. -/
@@ -254,7 +256,7 @@ private def referenceTalk (withWindow : Bool) (message : Told) (state : Referenc
 /-- A concrete reference realm with little-endian integer typed arrays.
 Window deployments also use the shared canvas, image, and EventTarget models.
 Specializing with the selected promises supplies the ambient bindings. -/
-def referenceWorld (withWindow : Bool := false) : World where
+def referenceWorld (withWindow : Bool := false) (random : Array RandomDraw := #[]) : World where
   σ := ReferenceState
   init := {}
   hostRef := fun ref state =>
@@ -293,8 +295,10 @@ def referenceWorld (withWindow : Bool := false) : World where
     -- CoreJS has allocated the Promise. Only the request is synchronous.
     | "import()", .undef, [.str _] => (.ret .undef, state)
     | _, _, _ =>
-      let result := NativePrimitiveCalls.primitiveCall fn receiver args
-      (result.getD (.unknown s!"host function {fn}"), state)
+      let observed := if withWindow then RandomDraw.step random state.randomConsumed fn receiver args else none
+      match observed with
+      | some (result, randomConsumed) => (result, { state with randomConsumed })
+      | none => ((NativePrimitiveCalls.primitiveCall fn receiver args).getD (.unknown s!"host function {fn}"), state)
   globalTypeof := fun name st => some (.unknown s!"typeof {name}", st)
   talk := fun message state =>
     let promise := match message with
