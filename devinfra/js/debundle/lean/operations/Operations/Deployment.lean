@@ -1,5 +1,6 @@
 module
 
+public import EsmSplit.CoreJS.Runtime.ECMAScript.Date.Now
 public import EsmSplit.CoreJS.Runtime.Web.Window.Environment
 public import EsmSplit.CoreJS.Runtime.Web.Window.Premises
 public import Lean.Data.Json
@@ -14,6 +15,7 @@ open CoreJS Lean
 the CLI verdict. The equivalence checker takes its own explicit host promises. -/
 structure WindowDeployment where
   window : WindowEnvironment
+  now : Array Nat := #[]
   json : Json
 
 private def checkFields (path : String) (fields : List String) (json : Json) : Except String Unit := do
@@ -64,7 +66,7 @@ private def parseFeatures (json : Json) : Except String WindowEnvironment := do
     openFilePicker := openFilePicker }
 
 def WindowDeployment.parse (json : Json) : Except String WindowDeployment := do
-  checkFields "deployment" ["version", "profile", "origin", "devicePixelRatio", "navigator", "features"] json
+  checkFields "deployment" ["version", "profile", "origin", "devicePixelRatio", "navigator", "features", "now"] json
   let version ← (json.getObjValAs? Nat "version").mapError fun error => s!"deployment.version: {error}"
   unless version == 1 do throw s!"unsupported deployment.version {version}; expected 1"
   let profile ← (json.getObjValAs? String "profile").mapError fun error => s!"deployment.profile: {error}"
@@ -76,7 +78,11 @@ def WindowDeployment.parse (json : Json) : Except String WindowDeployment := do
     return ratio.toBits
   let navigator ← optionalField "deployment" json "navigator" parseNavigator
   let features ← optionalField "deployment" json "features" parseFeatures
-  return { json, window := { features.getD {} with origin, devicePixelRatioBits, navigator := navigator.getD {} } }
+  let now ← optionalField "deployment" json "now" DateNow.parse
+  return {
+    json
+    now := now.getD #[]
+    window := { features.getD {} with origin, devicePixelRatioBits, navigator := navigator.getD {} } }
 
 /-- The Window profile supplies the standard modeled startup identities. Values
 for optional observations come from the deployment. -/
