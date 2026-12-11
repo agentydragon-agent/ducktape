@@ -63,6 +63,12 @@ properties that were omitted stay unanswered.
 
 `features.openFilePicker` answers `"showOpenFilePicker" in window`.
 
+The optional `dom` object supplies `windowInterfaces` as an array of interface
+names and `documentPresence` and `inlineStylePresence` as boolean maps. Set
+`nativeReplaceChildren` when the deployment supplies the native
+`Element.prototype.replaceChildren` identity. These observations answer
+startup probes and property reads through the shared DOM model.
+
 The verdict records the file's settings under `deployment` and identifies this world under `reference.world` and, on certified startup, `certificateStartup.world`. These settings supply the startup witness. Explicit [host promises](#host-promises) govern the scope of the equivalence proof and appear under `hostPromises`.
 
 ## Checked state transitions

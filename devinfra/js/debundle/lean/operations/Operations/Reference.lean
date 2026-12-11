@@ -14,7 +14,7 @@ public import EsmSplit.CoreJS.Runtime.ECMAScript.Object.OwnEnumeration
 public import EsmSplit.CoreJS.Runtime.ECMAScript.PrimitiveCalls
 public import EsmSplit.CoreJS.Runtime.ECMAScript.RegExp.Test
 public import EsmSplit.CoreJS.Runtime.ECMAScript.TypedArrays.Operations
-public import EsmSplit.CoreJS.Runtime.Web.DetachedCanvasImage
+public import EsmSplit.CoreJS.Runtime.Web.DOM
 public import EsmSplit.CoreJS.Runtime.Web.EventTarget
 public import Lean.Data.Json
 
@@ -48,7 +48,7 @@ private inductive ReferencePending where
 
 private structure ReferenceState where
   memory : TypedArrays.Memory := { littleEndian := true }
-  canvasImage : DetachedCanvasImage.State := {}
+  dom : DOM.State := {}
   events : EventTarget.State := {}
   pending : List ReferencePending := []
 
@@ -193,9 +193,9 @@ private def referenceTalk (withWindow : Bool) (message : Told) (state : Referenc
   | _ => (.unknown "opaque code", state)
 
 /-- A concrete reference realm with little-endian integer typed arrays.
-Window deployments also use the shared canvas, image, and EventTarget models.
+Window deployments also use the shared DOM and EventTarget models.
 Specializing with the selected promises supplies the ambient bindings. -/
-def referenceWorld (withWindow : Bool := false) : World where
+def referenceWorld (withWindow : Bool := false) (dom : DOM.Features := {}) : World where
   σ := ReferenceState
   init := {}
   hostRef := fun ref state =>
@@ -203,33 +203,37 @@ def referenceWorld (withWindow : Bool := false) : World where
       | .property receiver key => TypedArrays.read state.memory receiver key
       | _ => none
     (typedArray.orElse fun _ =>
-      if withWindow then DetachedCanvasImage.read state.canvasImage ref else none).map (·, state)
+      if withWindow then DOM.read dom state.dom ref else none).map (·, state)
+  hostGetValue := fun owner key state =>
+    if withWindow then (DOM.readValue state.dom owner key).map (·, state) else none
   integerElement := fun backing index state => TypedArrays.element state.memory backing index
   hostSet := fun receiver key value state =>
     match TypedArrays.write receiver key value state.memory with
     | some (result, memory) => some (result, { state with memory })
     | none => do
       guard withWindow
-      let (result, canvasImage) ← DetachedCanvasImage.write state.canvasImage receiver key value
-      return (result, { state with canvasImage })
+      let (result, next) ← DOM.write state.dom receiver key value
+      return (result, { state with dom := next })
   hostObject := fun name =>
     if referenceCallable name then some { identity := name }
-    else if withWindow then DetachedCanvasImage.hostObject name else none
+    else if withWindow then DOM.hostObject dom name else none
   hostTypeof := fun name =>
-    if withWindow then DetachedCanvasImage.hostTypeof name else none
-  hostInObject := fun name => withWindow && DetachedCanvasImage.canObserveIn name
+    if withWindow then DOM.hostTypeof dom name else none
+  hostInObject := fun name => withWindow && DOM.canObserveIn name
   hostIn := fun receiver key state =>
     if withWindow then
-      (DetachedCanvasImage.inProperty state.canvasImage receiver key).map (·, state)
+      (DOM.inProperty dom state.dom receiver key).map (·, state)
     else none
   step := fun fn receiver args state =>
     let result := NativePrimitiveCalls.primitiveCall fn receiver args
     (result.getD (.unknown s!"host function {fn}"), state)
-  globalTypeof := fun name st => some (.unknown s!"typeof {name}", st)
+  globalTypeof := fun name state =>
+    let observed := if withWindow then DOM.globalTypeof dom name else none
+    some (observed.map (fun value => .ret (.str value)) |>.getD (.unknown s!"typeof {name}"), state)
   talk := fun message state =>
     if withWindow then
-      match DetachedCanvasImage.talk message state.canvasImage with
-      | some (request, canvasImage) => (request, { state with canvasImage })
+      match DOM.talk message state.dom with
+      | some (request, next) => (request, { state with dom := next })
       | none => referenceTalk withWindow message state
     else referenceTalk withWindow message state
 
