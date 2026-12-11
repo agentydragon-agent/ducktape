@@ -84,10 +84,10 @@ private def referenceCallable (name : String) : Bool :=
     (ArrayCallbacks.start name (.prim .undef) [.prim .undef]).isSome ||
     (NativeCalls.request? name (.prim .undef) []).isSome
 
-private def windowEventTargetKind : String → Option EventTarget.TargetKind
+private def windowEventTargetKind (dom : DOM.Features) : String → Option EventTarget.TargetKind
   | "window" => some .window
   | "document" => some .document
-  | _ => none
+  | name => if dom.isDocumentElement name then some .other else none
 
 private def referenceEventStep (state : ReferenceState)
     (result : EventTarget.EventStep × EventTarget.State) : Request × ReferenceState :=
@@ -142,7 +142,8 @@ private def referenceResponse (state : ReferenceState) (reply : Told)
   | .forward :: rest => (forwarded, { state with pending := rest })
   | [] => (forwarded, state)
 
-private def referenceTalk (withWindow : Bool) (message : Told) (state : ReferenceState) : Request × ReferenceState :=
+private def referenceTalk (withWindow : Bool) (dom : DOM.Features) (message : Told) (state : ReferenceState) :
+    Request × ReferenceState :=
   match message with
   | .value value => referenceResponse state message (.done value)
   | .threw value => referenceResponse state message (.throw value)
@@ -173,7 +174,7 @@ private def referenceTalk (withWindow : Bool) (message : Told) (state : Referenc
     | none => (.unknown "Object.assign needs a modeled target object", state)
   | .host fn receiver args false =>
     if withWindow && (fn == "EventTarget.prototype.addEventListener" || fn == "EventTarget.prototype.removeEventListener") then
-      referenceEventStep state (EventTarget.listenerCall windowEventTargetKind []
+      referenceEventStep state (EventTarget.listenerCall (windowEventTargetKind dom) []
         (fn == "EventTarget.prototype.removeEventListener") receiver args state.events)
     else if let some kind := OwnEnumeration.kindFor fn then
       match OwnEnumeration.start kind args with
@@ -219,7 +220,7 @@ def referenceWorld (withWindow : Bool := false) (dom : DOM.Features := {}) : Wor
     else if withWindow then DOM.hostObject dom name else none
   hostTypeof := fun name =>
     if withWindow then DOM.hostTypeof dom name else none
-  hostInObject := fun name => withWindow && DOM.canObserveIn name
+  hostInObject := fun name => withWindow && DOM.canObserveIn name dom
   hostIn := fun receiver key state =>
     if withWindow then
       (DOM.inProperty dom state.dom receiver key).map (·, state)
@@ -232,10 +233,10 @@ def referenceWorld (withWindow : Bool := false) (dom : DOM.Features := {}) : Wor
     some (observed.map (fun value => .ret (.str value)) |>.getD (.unknown s!"typeof {name}"), state)
   talk := fun message state =>
     if withWindow then
-      match DOM.talk message state.dom with
+      match DOM.talk message state.dom dom with
       | some (request, next) => (request, { state with dom := next })
-      | none => referenceTalk withWindow message state
-    else referenceTalk withWindow message state
+      | none => referenceTalk withWindow dom message state
+    else referenceTalk withWindow dom message state
 
 inductive Stop where
   /-- The evaluator reached unsupported code or the reference world declined a request. -/
