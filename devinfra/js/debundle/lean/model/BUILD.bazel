@@ -662,3 +662,13 @@ executable_test(
         "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_premises",
     ],
 )
+
+js_test(
+    name = "property_write_probe",
+    data = [
+        "//devinfra/js/debundle/lean:corejs",
+        "//devinfra/js/debundle/lean/frontend:parser",
+    ],
+    entry_point = "property_write_probe.mjs",
+    env = {"COREJS": "$(rootpath //devinfra/js/debundle/lean:corejs)"},
+)
