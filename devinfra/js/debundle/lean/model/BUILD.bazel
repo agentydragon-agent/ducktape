@@ -672,3 +672,10 @@ js_test(
     entry_point = "property_write_probe.mjs",
     env = {"COREJS": "$(rootpath //devinfra/js/debundle/lean:corejs)"},
 )
+
+executable_test(
+    name = "integer_indexed_set_probe",
+    src = "IntegerIndexedSetProbe.lean",
+    module_system = True,
+    deps = ["//devinfra/js/debundle/lean:corejs_eval"],
+)
