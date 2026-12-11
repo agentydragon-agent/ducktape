@@ -8,6 +8,7 @@ public import EsmSplit.CoreJS.Runtime.ECMAScript.Array.Flat
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Array.Includes
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Array.Push
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Collections.SetForEach
+public import EsmSplit.CoreJS.Runtime.ECMAScript.Date.Now
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Error.Calls
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Function.Apply
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Function.Bind
@@ -61,6 +62,7 @@ private structure ReferenceState where
   events : EventTarget.State := {}
   promises : PromiseSetup.State := {}
   boundFunctions : BoundFunctions.State := {}
+  nowConsumed : Nat := 0
   errorMessages : Array JSString := #[]
   /-- Callbacks retained for the microtask checkpoint after synchronous startup. -/
   microtasks : Array WVal := #[]
@@ -186,7 +188,8 @@ private def referenceResponse (state : ReferenceState) (reply : Told)
   | .forward :: rest => (forwarded, { state with pending := rest })
   | [] => (forwarded, state)
 
-private def referenceTalk (withWindow : Bool) (message : Told) (state : ReferenceState) : Request × ReferenceState :=
+private def referenceTalk (withWindow : Bool) (now : Array Nat) (message : Told) (state : ReferenceState) :
+    Request × ReferenceState :=
   match message with
   | .value value => referenceResponse state message (.done value)
   | .threw value => referenceResponse state message (.throw value)
@@ -224,6 +227,11 @@ private def referenceTalk (withWindow : Bool) (message : Told) (state : Referenc
     match ObjectAssign.start args with
     | some next => referenceContinue state .assign next
     | none => (.unknown "Object.assign needs a modeled target object", state)
+  | .host "Date.now" _ _ false =>
+    if withWindow then
+      let (request, nowConsumed) := DateNow.step now state.nowConsumed
+      (request, { state with nowConsumed })
+    else (.unknown "host function Date.now", state)
   | .host "queueMicrotask" (.prim .undef) args false
   | .host "queueMicrotask" (.host "window") args false =>
     if withWindow then
@@ -256,7 +264,8 @@ private def referenceTalk (withWindow : Bool) (message : Told) (state : Referenc
 /-- A concrete reference realm with little-endian integer typed arrays.
 Window deployments also use the shared canvas, image, and EventTarget models.
 Specializing with the selected promises supplies the ambient bindings. -/
-def referenceWorld (withWindow : Bool := false) (random : Array RandomDraw := #[]) : World where
+def referenceWorld (withWindow : Bool := false) (random : Array RandomDraw := #[])
+    (now : Array Nat := #[]) : World where
   σ := ReferenceState
   init := {}
   hostRef := fun ref state =>
@@ -310,8 +319,8 @@ def referenceWorld (withWindow : Bool := false) (random : Array RandomDraw := #[
       if withWindow then
         match DetachedCanvasImage.talk message state.canvasImage with
         | some (request, canvasImage) => (request, { state with canvasImage })
-        | none => referenceTalk withWindow message state
-      else referenceTalk withWindow message state
+        | none => referenceTalk withWindow now message state
+      else referenceTalk withWindow now message state
 
 inductive Stop where
   /-- The evaluator reached unsupported code or the reference world declined a request. -/
