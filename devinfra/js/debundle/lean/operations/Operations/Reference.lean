@@ -206,15 +206,19 @@ def referenceWorld (withWindow : Bool := false) (dom : DOM.Features := {}) : Wor
     (typedArray.orElse fun _ =>
       if withWindow then DOM.read dom state.dom ref else none).map (·, state)
   hostGetValue := fun owner key state =>
-    if withWindow then (DOM.readValue state.dom owner key).map (·, state) else none
+    if withWindow then (DOM.readValue state.dom owner key dom).map (·, state) else none
   integerElement := fun backing index state => TypedArrays.element state.memory backing index
   hostSet := fun receiver key value state =>
     match TypedArrays.write receiver key value state.memory with
     | some (result, memory) => some (result, { state with memory })
     | none => do
       guard withWindow
-      let (result, next) ← DOM.write state.dom receiver key value
+      let (result, next) ← DOM.write state.dom receiver key value dom
       return (result, { state with dom := next })
+  hostSetHandle := fun receiver key handle _ state => do
+    guard withWindow
+    let (result, next) ← DOM.writeExpando dom state.dom receiver key (.handle handle)
+    return (result, { state with dom := next })
   hostObject := fun name =>
     if referenceCallable name then some { identity := name }
     else if withWindow then DOM.hostObject dom name else none

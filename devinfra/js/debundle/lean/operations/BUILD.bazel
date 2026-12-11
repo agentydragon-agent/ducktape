@@ -1205,6 +1205,7 @@ lean_library(
     srcs = ["Operations/Deployment.lean"],
     module_system = True,
     deps = [
+        "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_object_prototype",
         "//devinfra/js/debundle/lean:corejs_runtime_web_dom",
         "//devinfra/js/debundle/lean:corejs_runtime_web_window_environment",
         "//devinfra/js/debundle/lean:corejs_runtime_web_window_premises",
