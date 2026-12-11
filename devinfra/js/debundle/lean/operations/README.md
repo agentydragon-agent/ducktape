@@ -78,6 +78,12 @@ properties that were omitted stay unanswered.
 
 `features.openFilePicker` answers `"showOpenFilePicker" in window`.
 
+The optional `dom` object supplies `windowInterfaces` as an array of interface
+names and `documentPresence` and `inlineStylePresence` as boolean maps. Set
+`nativeReplaceChildren` when the deployment supplies the native
+`Element.prototype.replaceChildren` identity. These observations answer
+startup probes and property reads through the shared DOM model.
+
 The optional `now` array supplies `Date.now()` results in call order. Each value is
 a nonnegative integer number of milliseconds since the Unix epoch, up to
 `8640000000000000`. The `ecmascript` host promise supplies the native `Date.now`

@@ -1261,6 +1261,7 @@ lean_library(
     deps = [
         "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_date_now",
         "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_math_random",
+        "//devinfra/js/debundle/lean:corejs_runtime_web_dom",
         "//devinfra/js/debundle/lean:corejs_runtime_web_window_environment",
         "//devinfra/js/debundle/lean:corejs_runtime_web_window_premises",
     ],
@@ -1322,7 +1323,7 @@ lean_library(
         "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_regexp_test",
         "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_set_for_each",
         "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_typed_arrays",
-        "//devinfra/js/debundle/lean:corejs_runtime_web_detached_canvas_image",
+        "//devinfra/js/debundle/lean:corejs_runtime_web_dom",
         "//devinfra/js/debundle/lean:corejs_runtime_web_event_target",
         "//devinfra/js/debundle/lean:corejs_runtime_web_message_channels",
     ],
