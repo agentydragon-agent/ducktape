@@ -77,6 +77,9 @@ the `in` operator and property reads still use the underlying model. Unknown
 properties that were omitted stay unanswered.
 
 `features.openFilePicker` answers `"showOpenFilePicker" in window`.
+`features.clipboard` accepts a boolean for presence of `navigator.clipboard`, or
+an object with `available` and optional presence observations for `readText`,
+`writeText`, `write`, `item` (on Window), and `toBlob` (on the canvas prototype).
 `features.outsideEvent` supplies an undefined `window.event` when the entry runs
 outside event dispatch.
 
