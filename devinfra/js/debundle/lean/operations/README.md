@@ -77,6 +77,8 @@ the `in` operator and property reads still use the underlying model. Unknown
 properties that were omitted stay unanswered.
 
 `features.openFilePicker` answers `"showOpenFilePicker" in window`.
+`features.outsideEvent` supplies an undefined `window.event` when the entry runs
+outside event dispatch.
 
 The optional `dom` object supplies `windowInterfaces` as an array of interface
 names and `documentPresence` and `inlineStylePresence` as boolean maps. Set
