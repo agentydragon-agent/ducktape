@@ -23,27 +23,16 @@ def startupFacts := HostPromise.premisesFor promises
 @[expose] def startupWorld (window : WindowEnvironment) (base : World) : World :=
   startupFacts.specialize (window.specialize base)
 
-def documentElementIdentity (id : String) : String :=
-  if id == "root" then "root" else s!"document.element.{id}"
+def documentElementIdentity := WindowEnvironment.documentElementIdentity
 
 def isObservedDocumentElement (window : WindowEnvironment) (identity : String) : Bool :=
-  window.documentElementIds.any (fun id => documentElementIdentity id == identity)
+  window.isDocumentElementIdentity identity
 
 def embeddingRead (window : WindowEnvironment) : HostRef → Option HostValue
   | .property "window" "EXCALIDRAW_EXPORT_SOURCE" => some .undef
   | .binding name | .property "window" name =>
     (NativeErrorKind.all.find? (·.name == name)).map fun k => .identity k.identity
-  | .property owner "nodeType" => do
-    guard (isObservedDocumentElement window owner)
-    return .number 0x3ff0000000000000
-  | .property owner "ownerDocument" => do
-    guard (isObservedDocumentElement window owner)
-    return .identity "document"
-  | .property owner key => do
-    guard (isObservedDocumentElement window owner)
-    guard (["addEventListener", "removeEventListener"].contains key)
-    return .identity s!"EventTarget.prototype.{key}"
-  | _ => none
+  | ref => WindowEnvironment.documentElementRead window ref
 
 end EditorInit
 

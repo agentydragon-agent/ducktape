@@ -15,6 +15,7 @@ public import EsmSplit.CoreJS.Runtime.ECMAScript.RegExp.Test
 public import EsmSplit.CoreJS.Runtime.ECMAScript.TypedArrays.Operations
 public import EsmSplit.CoreJS.Runtime.Web.DetachedCanvasImage
 public import EsmSplit.CoreJS.Runtime.Web.EventTarget
+public import EsmSplit.CoreJS.Runtime.Web.Window.Environment
 public import Lean.Data.Json
 
 public section
@@ -81,10 +82,10 @@ private def referenceCallable (name : String) : Bool :=
     (ArrayCallbacks.start name (.prim .undef) [.prim .undef]).isSome ||
     (NativeCalls.request? name (.prim .undef) []).isSome
 
-private def windowEventTargetKind : String → Option EventTarget.TargetKind
+private def windowEventTargetKind (documentElementIds : List String) : String → Option EventTarget.TargetKind
   | "window" => some .window
   | "document" => some .document
-  | _ => none
+  | name => if documentElementIds.any (fun id => WindowEnvironment.documentElementIdentity id == name) then some .other else none
 
 private def referenceEventStep (state : ReferenceState)
     (result : EventTarget.EventStep × EventTarget.State) : Request × ReferenceState :=
@@ -134,7 +135,7 @@ private def referenceResponse (state : ReferenceState) (reply : Told)
   | .forward :: rest => (forwarded, { state with pending := rest })
   | [] => (forwarded, state)
 
-private def referenceTalk (withWindow : Bool) (message : Told) (state : ReferenceState) : Request × ReferenceState :=
+private def referenceTalk (withWindow : Bool) (documentElementIds : List String) (message : Told) (state : ReferenceState) : Request × ReferenceState :=
   match message with
   | .value value => referenceResponse state message (.done value)
   | .threw value => referenceResponse state message (.throw value)
@@ -159,13 +160,18 @@ private def referenceTalk (withWindow : Bool) (message : Told) (state : Referenc
     match NativePrimitiveCalls.asciiLocaleUpperCase text with
     | some upper => (.done (.prim (.str upper)), state)
     | none => (.unknown "toLocaleUpperCase requires locale-independent ASCII", state)
+  | .host "Document.prototype.getElementById" (.host "document") [.prim (.str id)] false =>
+    let id := toString id
+    if documentElementIds.contains id then
+      (.done (.host (WindowEnvironment.documentElementIdentity id)), state)
+    else (.unknown "document.getElementById queries an undeclared element", state)
   | .host Object.assignHandle _ args false =>
     match ObjectAssign.start args with
     | some next => referenceContinue state .assign next
     | none => (.unknown "Object.assign needs a modeled target object", state)
   | .host fn receiver args false =>
     if withWindow && (fn == "EventTarget.prototype.addEventListener" || fn == "EventTarget.prototype.removeEventListener") then
-      referenceEventStep state (EventTarget.listenerCall windowEventTargetKind []
+      referenceEventStep state (EventTarget.listenerCall (windowEventTargetKind documentElementIds) []
         (fn == "EventTarget.prototype.removeEventListener") receiver args state.events)
     else if let some kind := OwnEnumeration.kindFor fn then
       match OwnEnumeration.start kind args with
@@ -186,7 +192,7 @@ private def referenceTalk (withWindow : Bool) (message : Told) (state : Referenc
 /-- A concrete reference realm with little-endian integer typed arrays.
 Window deployments also use the shared canvas, image, and EventTarget models.
 Specializing with the selected promises supplies the ambient bindings. -/
-def referenceWorld (withWindow : Bool := false) : World where
+def referenceWorld (withWindow : Bool := false) (documentElementIds : List String := []) : World where
   σ := ReferenceState
   init := {}
   hostRef := fun ref state =>
@@ -221,8 +227,8 @@ def referenceWorld (withWindow : Bool := false) : World where
     if withWindow then
       match DetachedCanvasImage.talk message state.canvasImage with
       | some (request, canvasImage) => (request, { state with canvasImage })
-      | none => referenceTalk withWindow message state
-    else referenceTalk withWindow message state
+      | none => referenceTalk withWindow documentElementIds message state
+    else referenceTalk withWindow documentElementIds message state
 
 inductive Stop where
   /-- The evaluator reached unsupported code or the reference world declined a request. -/

@@ -88,6 +88,28 @@ test("the Window document is truthy through the global object", () => {
   assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
 });
 
+test("Window deployments model declared document element lookups", () => {
+  const source = `
+    const marker = 1;
+    const root = document.getElementById("root");
+    if (root.nodeType !== 1 || root.ownerDocument !== document) throw 1;
+    const listener = () => {};
+    root.addEventListener("sample", listener);
+    root.removeEventListener("sample", listener);
+    export { marker };
+  `;
+  const deployment = { version: 1, profile: "window", documentElementIds: ["root"] };
+  const declared = split(deployment, [], source);
+  assert.equal(declared.status, 0, JSON.stringify(declared.verdict));
+  assert.equal(declared.verdict.reference.end, "normal");
+  assert.equal(declared.verdict.certificateStartup.candidateCertifiedNormal, true);
+
+  const undeclared = split(deployment, [], 'document.getElementById("missing");');
+  assert.equal(undeclared.status, 1, JSON.stringify(undeclared.verdict));
+  assert.equal(undeclared.verdict.reference.end, "stopped");
+  assert.match(undeclared.verdict.reference.reason, /undeclared element/);
+});
+
 test("Window startup reads listener options and propagates getter exceptions", () => {
   const source = `
     const marker = 1;
@@ -162,6 +184,7 @@ test("invalid and unknown deployment fields are refused before publication", () 
     [{ ...first, features: { topLevel: "true" } }, /features\.topLevel/],
     [{ ...first, features: { topLevel: true, windowPresence: { top: false } } }, /features\.windowPresence\.top/],
     [{ ...first, features: { openFilePicker: "true" } }, /features\.openFilePicker/],
+    [{ ...first, documentElementIds: "root" }, /deployment\.documentElementIds/],
     [
       { ...first, features: { openFilePicker: false, windowPresence: { showOpenFilePicker: true } } },
       /features\.windowPresence\.showOpenFilePicker/,

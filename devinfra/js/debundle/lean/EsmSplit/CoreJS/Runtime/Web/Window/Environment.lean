@@ -55,6 +55,25 @@ structure WindowEnvironment where
   windowPresence : List (String × Bool) := []
   openFilePicker : Option Bool := none
 
+def WindowEnvironment.documentElementIdentity (id : String) : String :=
+  if id == "root" then "root" else s!"document.element.{id}"
+
+def WindowEnvironment.isDocumentElementIdentity (env : WindowEnvironment) (identity : String) : Bool :=
+  env.documentElementIds.any (fun id => WindowEnvironment.documentElementIdentity id == identity)
+
+def WindowEnvironment.documentElementRead (env : WindowEnvironment) : HostRef → Option HostValue
+  | .property owner "nodeType" => do
+    guard (env.isDocumentElementIdentity owner)
+    return .number 0x3ff0000000000000
+  | .property owner "ownerDocument" => do
+    guard (env.isDocumentElementIdentity owner)
+    return .identity "document"
+  | .property owner key => do
+    guard (env.isDocumentElementIdentity owner)
+    guard (["addEventListener", "removeEventListener"].contains key)
+    return .identity s!"EventTarget.prototype.{key}"
+  | _ => none
+
 /-- The ambient binding and the property are separate observations. Use this
 pair only for a deployment that establishes both. -/
 def WindowEnvironment.globalRead (key : String) (value : HostValue) : List (HostRef × HostValue) :=
@@ -80,9 +99,14 @@ operations; neither a missing observation nor a false presence produces a value.
 def WindowEnvironment.specialize (env : WindowEnvironment) (base : World) : World :=
   env.premises.specialize { base with
     hostObject := fun name => (base.hostObject name).orElse fun _ => do
-      guard ((env.topWindow.any fun top => name == top || name == "window") ||
+      guard (env.isDocumentElementIdentity name ||
+        (env.topWindow.any fun top => name == top || name == "window") ||
         (name == "clipboard" && env.clipboard.any (·.available)))
       return { identity := name }
+    hostTypeof := fun name =>
+      if env.isDocumentElementIdentity name then some "object" else base.hostTypeof name
+    hostRef := fun ref s =>
+      ((env.documentElementRead ref).map (·, s)).orElse fun _ => base.hostRef ref s
     hostGetValue := fun owner key s =>
       ((env.text owner key).map fun v => (WVal.prim (.str v), s)).orElse fun _ =>
         base.hostGetValue owner key s
