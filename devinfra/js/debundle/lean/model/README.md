@@ -238,3 +238,10 @@ the resulting default attributes, plus the permitted `undefined` setter update
 on a non-configurable accessor. Rejections that require Test262 to inspect a
 thrown engine `TypeError` remain outside this subset; the model still treats
 engine-error identity and properties as unknown.
+
+[`test262_catch_throw_test`](BUILD.bazel) runs two unmodified cases from the
+pinned Test262 archive. The optional-binding case checks that a throw from a
+bindingless catch propagates. `S12.14_A9_T1.js` checks that a caught primitive
+retains its value through loop and catch completion. These cases test catch
+completion and binding behavior; they do not inspect engine-error properties
+or assert identity for an Error object.
