@@ -43,6 +43,19 @@ for (const [name, modules, output] of [
   });
 }
 
+test("a moved function observes the same binding from either root of a cycle", () => {
+  const { input, out, result } = split("cycle_root");
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+  assert.deepEqual(JSON.parse(result.stdout).modules.sort(), ["entry.mjs", "reader.mjs", "state.mjs"]);
+  for (const tree of [input, out]) {
+    assert.equal(execute(tree), "ready ready\n");
+    // Starting at state instead runs the snapshot before value is initialized.
+    const early = spawnSync(process.execPath, [path.join(tree, "state.mjs")], { encoding: "utf8" });
+    assert.equal(early.status, 1, early.stderr);
+    assert.match(early.stderr, /ReferenceError: Cannot access 'value' before initialization/);
+  }
+});
+
 test("refuse a cycle that would read a const before its initialization", () => {
   // The worker runs before the entry, so its top-level read of `base` would throw.
   const { out, result } = split("early_read");
