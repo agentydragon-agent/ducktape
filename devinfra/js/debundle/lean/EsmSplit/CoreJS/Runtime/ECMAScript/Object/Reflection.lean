@@ -63,6 +63,15 @@ def OwnKeyKind.values (kind : OwnKeyKind) (object : Obj) : List Val :=
   let keys := if kind matches .symbols then object.props.map Prod.fst else object.orderedOwnKeys
   keys.filterMap kind.value
 
+/-- The three reflection intrinsics share Proxy dispatch. Ordinary calls,
+primitive boxing and opaque arguments keep their existing routes. -/
+def withKeyReflection (call : Call W) (callee target : Val) (fallback : M W Val) : M W Val := do
+  let .host name := callee | fallback
+  let some kind := OwnKeyKind.ofIntrinsic? name | fallback
+  let some proxy ← inspectProxy target | fallback
+  let keys ← proxyOwnKeys call proxy
+  constructArray (keys.filterMap kind.value)
+
 /-- Reflect.ownKeys requires an object. The two Object methods instead box
 primitives, of which only strings have own keys. -/
 def reflectedOwnKeys (kind : OwnKeyKind) (target : Val) : M W Val :=

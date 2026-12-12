@@ -740,6 +740,22 @@ theorem Mono.fields_succ (env : Env) (a : Addr) (fs : List (PropertyKey × Expr)
     (evalFields (n + 1) env a fs : M W _) ⊑ evalFields (m + 1) env a fs := by
   cases fs <;> unfold evalFields <;> mono ih
 
+omit ih in
+private theorem withKeyReflection_le {call call' : Call W} (h : Call.le call call')
+    (callee target : Val) {fallback fallback' : M W Val} (regular : fallback ⊑ fallback') :
+    withKeyReflection call callee target fallback ⊑ withKeyReflection call' callee target fallback' := by
+  cases callee <;> simp only [withKeyReflection] <;> try exact regular
+  split
+  · refine M.le_bind (M.le_refl _) ?_
+    intro slot
+    cases slot with
+    | none => exact regular
+    | some proxy =>
+      refine M.le_bind ?_ (fun _ => M.le_refl _)
+      unfold proxyOwnKeys
+      exact M.le_bind (getFrom_le h _ _ _) (fun _ => M.le_refl _)
+  · exact regular
+
 theorem Mono.call_succ (callee this : Val) (args : List Val) :
     (callFn (n + 1) callee this args : M W _) ⊑ callFn (m + 1) callee this args := by
   have regular (callee : Val) :
@@ -765,7 +781,8 @@ theorem Mono.call_succ (callee this : Val) (args : List Val) :
         · subst name
           change prim (callFn n) .defineProperties args ⊑ prim (callFn m) .defineProperties args
           exact prim_le ih.callLe .defineProperties args
-        · simpa [callFn, reflectSet, reflectGet, special] using regular (.host name)
+        · simpa [callFn, reflectSet, reflectGet, special] using
+            withKeyReflection_le ih.callLe (.host name) (args.headD .undef) (regular (.host name))
   | _ => exact regular _
 
 theorem Mono.construct_succ (target callee : Val) (args : List Val) :

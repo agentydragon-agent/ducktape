@@ -694,7 +694,7 @@ def setModeledPrototype (target : Addr) (parent : Option Addr) : M W Val := do
     writeObj target fun o => { o with proto := parent }
     pure (.obj target)
 
-/-- ECMAScript [[OwnPropertyKeys]] for objects represented by CoreJS. -/
+/-- Low-level [[OwnPropertyKeys]] for non-Proxy objects. -/
 def ownKeys : Val → M W (List PropertyKey)
   | .obj a => do
     pure (← getNonProxyObj a).orderedOwnKeys
@@ -708,6 +708,13 @@ def copySpreadKeys (call : Call W) (target source : Addr) : List PropertyKey →
     if (← readOwnProperty source key).any Property.enumerable then
       createData target key (← getFrom call source (.obj source) key)
     copySpreadKeys call target source rest
+
+/-- Proxy [[OwnPropertyKeys]] obtains the method before enumerating. Lookup
+can mutate the target or throw. Only the default method forwards. -/
+def proxyOwnKeys (call : Call W) (proxy : ProxySlots) : M W (List PropertyKey) := do
+  match ← getFrom call proxy.handler (.obj proxy.handler) (.str "ownKeys") with
+  | .undef | .null => ownKeys (.obj proxy.target)
+  | _ => unknown "unsupported Proxy ownKeys trap"
 
 /-- CopyDataProperties for spread and static-key object rest. Filter the key snapshot before
 reading any descriptors or getters. Symbols never equal an excluded string. -/
