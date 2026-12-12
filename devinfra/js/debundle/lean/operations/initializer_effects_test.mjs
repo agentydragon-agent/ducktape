@@ -589,7 +589,7 @@ test("advance an empty spread above the depth needed to allocate the copy", () =
   const accepted = invoke("--host-promise", "native-array-iteration");
   assert.ifError(accepted.error);
   assert.equal(accepted.status, 0, accepted.stdout + accepted.stderr);
-  assert.ok(["up-to-stop", "all-outcomes"].includes(JSON.parse(accepted.stdout).guarantee));
+  assert.equal(JSON.parse(accepted.stdout).agreement, "equal-runs");
   assert.deepEqual(observeModule(path.join(out, "entry.mjs")), { output: "", exports: { copy: [] } });
 });
 

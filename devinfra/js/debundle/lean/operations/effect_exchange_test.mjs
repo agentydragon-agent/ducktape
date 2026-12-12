@@ -38,9 +38,10 @@ for (const count of [1, 2, 3]) {
     const verdict = move(path.join(fixture, "entry.mjs"), log, out, 0);
     assert.deepEqual(verdict.modules.toSorted(), ["entry.mjs", ...moved.map((op) => op.target)].toSorted());
     assert.deepEqual(
-      verdict.guarantees.map((g) => g.level),
-      moved.map(() => "up-to-stop")
+      verdict.accepted,
+      moved.map((_, i) => i + 1)
     );
+    assert.equal(verdict.agreement, "equal-runs");
     copyFileSync(path.join(fixture, "consumer.mjs"), path.join(out, "consumer.mjs"));
     assert.deepEqual(observeModule(path.join(out, "consumer.mjs")), original);
   });
@@ -325,7 +326,7 @@ test("move a table across the inert steps of hoists that capture it transitively
   writeFileSync(source, hoistedReaders('console.log("begin");'));
   writeFileSync(log, JSON.stringify([{ source: "entry.mjs", target: "table.mjs", units: [0, 2, 3, 4] }]));
   const verdict = move(source, log, out, 0);
-  assert.equal(verdict.guarantee, "up-to-stop");
+  assert.equal(verdict.agreement, "equal-runs");
   const observed = observeModule(source);
   assert.deepEqual(observed, { output: "begin\n12\n", exports: {} });
   assert.deepEqual(observeModule(path.join(out, "entry.mjs")), observed);

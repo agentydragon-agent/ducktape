@@ -117,19 +117,22 @@ test("refuse to move n when the retained expression writes to it", () => {
   assert.equal(existsSync(out), false);
 });
 
-test("annotated AST mode distinguishes captured writes from shadowed writes inside closures", () => {
+test("source scope resolution distinguishes captured writes from shadowed writes inside closures", () => {
   const operations = path.join(import.meta.dirname, "fixtures", "computed_call", "operation.json");
-  const ast = path.join(mkdtempSync(path.join(process.env.TEST_TMPDIR, "writes-")), "input.json");
   for (const [callback, status] of [
     ["() => n++", "rejected"],
     ["(n) => n++", "accepted"],
   ]) {
-    writeFileSync(ast, JSON.stringify(dump(`const n = 7; foo(n, ${callback}); export const result = n;`)));
-    const run = spawnSync(process.env.OPERATIONS, [ast, operations], { encoding: "utf8" });
+    const dir = mkdtempSync(path.join(process.env.TEST_TMPDIR, "writes-"));
+    const entry = path.join(dir, "entry.mjs");
+    const out = path.join(dir, "out");
+    writeFileSync(entry, `const n = 7; foo(n, ${callback}); export const result = n;`);
+    const run = spawnSync(process.env.OPERATIONS, [entry, operations, out], { encoding: "utf8" });
     assert.ifError(run.error);
     const verdict = JSON.parse(run.stdout);
     assert.equal(verdict.status, status, run.stdout);
     assert.equal(run.status, status === "accepted" ? 0 : 1, run.stderr);
+    assert.equal(existsSync(out), status === "accepted");
     if (status === "rejected") assert.match(verdict.reason, /assignment to imported binding n/);
   }
 });

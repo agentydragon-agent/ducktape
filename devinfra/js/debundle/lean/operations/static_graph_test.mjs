@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { pathToFileURL } from "node:url";
@@ -25,18 +25,26 @@ function split(input, out, entry = "consumer.mjs", flags = [], env = process.env
   );
 }
 
-test("an unchanged dependency the model cannot lower takes part as an opaque stand-in", () => {
-  const input = copyInput("stand-in", "stand_in");
-  const refused = split(input, path.join(tmp, "stand-in-lowered"), "entry.mjs", []);
-  assert.equal(refused.status, 1);
+test("an untouched dependency with unsupported BigInt literals must still lower", () => {
+  const input = copyInput("bigint", "full_dependency");
+  copyFileSync(path.join(fixtures, "stand_in/dependency.mjs"), path.join(input, "dependency.mjs"));
+  assert.equal(execFileSync(process.execPath, [path.join(input, "entry.mjs")], { encoding: "utf8" }), "total 18\n");
+  const out = path.join(tmp, "bigint-out");
+  const refused = split(input, out, "entry.mjs");
+  assert.equal(refused.status, 1, refused.stdout + refused.stderr);
   assert.match(JSON.parse(refused.stdout).reason, /dependency\.mjs: statement 0: unsupported literal/);
+  assert.equal(existsSync(out), false);
+});
+
+test("both source frontends preserve the untouched dependency verbatim", () => {
+  const input = copyInput("full-dependency", "full_dependency");
   const outputs = [];
   const execute = (tree) => execFileSync(process.execPath, [path.join(tree, "entry.mjs")], { encoding: "utf8" });
   const original = execute(input);
   assert.equal(original, "total 18\n");
   for (const frontend of ["acorn", "native"]) {
-    const out = path.join(tmp, `stand-in-emitted-${frontend}`);
-    const env = { ...process.env, DEBUNDLE_LEAN_STAND_IN_FRONTEND: frontend };
+    const out = path.join(tmp, `full-emitted-${frontend}`);
+    const env = { ...process.env, DEBUNDLE_LEAN_JS_FRONTEND: frontend };
     const result = split(input, out, "entry.mjs", [], env);
     assert.equal(result.status, 0, result.stdout + result.stderr);
     const verdict = JSON.parse(result.stdout);
@@ -47,35 +55,24 @@ test("an unchanged dependency the model cannot lower takes part as an opaque sta
   assert.deepEqual(outputs[0], outputs[1]);
 });
 
-test("Operations refuses direct eval in a stand-in by default and supports Acorn rollback", () => {
-  const input = copyInput("stand-in-direct-eval", "stand_in");
-  writeFileSync(
-    path.join(input, "dependency.mjs"),
-    'export const total = 6; export function describe(value) { return eval("value"); }'
-  );
-  const env = { ...process.env };
-  delete env.DEBUNDLE_LEAN_JS_FRONTEND;
-  delete env.DEBUNDLE_LEAN_STAND_IN_FRONTEND;
-
-  const out = path.join(tmp, "stand-in-eval-default");
-  const refused = split(input, out, "entry.mjs", [], env);
-  assert.equal(refused.status, 1, refused.stdout + refused.stderr);
-  assert.match(JSON.parse(refused.stdout).reason, /dependency\.mjs: scope resolution does not support direct `eval`/);
-  assert.equal(existsSync(out), false);
-
-  for (const [flag, label] of [
-    ["DEBUNDLE_LEAN_STAND_IN_FRONTEND", "stand-in"],
-    ["DEBUNDLE_LEAN_JS_FRONTEND", "source"],
-  ]) {
-    const rollback = path.join(tmp, `stand-in-eval-acorn-${label}`);
-    const accepted = split(input, rollback, "entry.mjs", [], { ...env, [flag]: "acorn" });
-    assert.equal(accepted.status, 0, accepted.stdout + accepted.stderr);
-    assert.deepEqual(
-      readFileSync(path.join(rollback, "dependency.mjs")),
-      readFileSync(path.join(input, "dependency.mjs"))
+for (const [frontend, reason] of [
+  ["native", /dependency\.mjs: scope resolution does not support direct `eval`/],
+  ["acorn", /dependency\.mjs: .*direct `eval`/],
+]) {
+  test(`${frontend} refuses direct eval even in an untouched dependency`, () => {
+    const input = copyInput(`eval-${frontend}`, "full_dependency");
+    writeFileSync(
+      path.join(input, "dependency.mjs"),
+      'export const total = 6; export function describe(value) { return eval("value"); }'
     );
-  }
-});
+    const out = path.join(tmp, `eval-out-${frontend}`);
+    const env = { ...process.env, DEBUNDLE_LEAN_JS_FRONTEND: frontend };
+    const refused = split(input, out, "entry.mjs", [], env);
+    assert.equal(refused.status, 1, refused.stdout + refused.stderr);
+    assert.match(JSON.parse(refused.stdout).reason, reason);
+    assert.equal(existsSync(out), false);
+  });
+}
 
 test("the native printer terminates a statement whose former separator moved", async () => {
   const input = path.join(tmp, "native-printer-asi");

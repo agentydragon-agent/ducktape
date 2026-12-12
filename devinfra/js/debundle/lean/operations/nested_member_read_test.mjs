@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { copyFileSync, existsSync, mkdtempSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { observeModule } from "../TestSupport/observe_module.mjs";
+import { checkMove, stageMove } from "./check_move.mjs";
 
 const fixture = path.join(import.meta.dirname, "fixtures", "nested_member_read");
 const twoHop = path.join(import.meta.dirname, "fixtures", "two_hop_member_read");
@@ -31,32 +32,13 @@ test("move object and array literals reading record properties ahead of a host c
   assert.deepEqual(observeModule(emittedConsumer, host), original);
 });
 
-function stageMove(source, units) {
-  const tmp = mkdtempSync(path.join(process.env.TEST_TMPDIR, "nested-"));
-  const entry = path.join(tmp, "entry.mjs");
-  const operation = path.join(tmp, "move.json");
-  const out = path.join(tmp, "out");
-  writeFileSync(entry, source);
-  writeFileSync(operation, JSON.stringify([{ source: "entry.mjs", target: "worker.mjs", units }]));
-  return { entry, operation, out };
-}
-
-function checkMove(source, units, expectedExit, flags = []) {
-  const { entry, operation, out } = stageMove(source, units);
-  const verdict = run([...flags, entry, operation, out], expectedExit);
-  if (expectedExit === 1) {
-    assert.equal(verdict.refusal.operation, 1);
-    assert.equal(existsSync(out), false);
-  }
-  return verdict;
-}
-
 test("move a const array reading two own data properties from a const record", () => {
   const input = path.join(twoHop, "entry.mjs");
   const out = path.join(process.env.TEST_TMPDIR, "two-hop-member-read");
   const verdict = run([input, path.join(twoHop, "operations.json"), out], 0);
   assert.equal(verdict.status, "accepted");
-  assert.deepEqual(verdict.guarantees, [{ operation: 1, level: "up-to-stop", coverage: "covered" }]);
+  assert.deepEqual(verdict.accepted, [1]);
+  assert.equal(verdict.agreement, "equal-runs");
   const labels = ["plain", "loud"];
   const original = observeModule(input);
   assert.deepEqual(original, { output: "", exports: { labels, setup: [1] } });
@@ -69,7 +51,8 @@ test("move reads through three and four own descriptors", () => {
   const input = path.join(fixture, "entry.mjs");
   const out = path.join(process.env.TEST_TMPDIR, "deep-member-read");
   const verdict = run([input, path.join(fixture, "operations.json"), out], 0);
-  assert.deepEqual(verdict.guarantees, [{ operation: 1, level: "up-to-stop", coverage: "covered" }]);
+  assert.deepEqual(verdict.accepted, [1]);
+  assert.equal(verdict.agreement, "equal-runs");
   const original = observeModule(input);
   assert.deepEqual(original, { output: "", exports: { setup: [1], values: ["ready", 8] } });
   assert.deepEqual(observeModule(path.join(out, "entry.mjs")), original);
@@ -108,7 +91,8 @@ test("move a two-hop const read across an opaque call preceding the record", () 
   const out = path.join(process.env.TEST_TMPDIR, "two-hop-opaque-prefix");
   const verdict = run([input, operation, out], 0);
   assert.equal(verdict.status, "accepted");
-  assert.deepEqual(verdict.guarantees, [{ operation: 1, level: "up-to-stop", coverage: "after-stop" }]);
+  assert.deepEqual(verdict.accepted, [1]);
+  assert.equal(verdict.agreement, "equal-runs");
   const original = observeModule(input, host);
   assert.deepEqual(original, { output: "[0]\n", exports: { labels: ["ready"] } });
   assert.deepEqual(observeModule(path.join(out, "opaque_prefix.mjs"), host), original);
@@ -119,7 +103,8 @@ test("retain allocated cells after a local call catches a thrown value", () => {
     const catalog = { active: { label: "ready" } };
     const labels = [catalog.active.label]; export { labels };`;
   const verdict = checkMove(source, [1, 2], 0);
-  assert.deepEqual(verdict.guarantees, [{ operation: 1, level: "up-to-stop", coverage: "covered" }]);
+  assert.deepEqual(verdict.accepted, [1]);
+  assert.equal(verdict.agreement, "equal-runs");
 });
 
 const record = "var sizes = { small: 1, large: 2 };";

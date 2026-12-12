@@ -8,12 +8,10 @@ test("Operations emits a working split from the default launcher without the Nod
   const tmp = process.env.TEST_TMPDIR;
   const input = path.join(tmp, "input");
   const output = path.join(tmp, "output");
-  cpSync(path.join(import.meta.dirname, "fixtures/stand_in"), input, { recursive: true, dereference: true });
+  cpSync(path.join(import.meta.dirname, "fixtures/full_dependency"), input, { recursive: true, dereference: true });
 
-  // This fixture has a BigInt provider that the checker can only handle as an opaque stand-in.
   const env = { ...process.env };
   delete env.DEBUNDLE_LEAN_JS_FRONTEND;
-  delete env.DEBUNDLE_LEAN_STAND_IN_FRONTEND;
   delete env.DEBUNDLE_LEAN_OUTPUT_FRONTEND;
   delete env.DEBUNDLE_LEAN_OUTPUT_PRINTER;
   delete env.DEBUNDLE_LEAN_OUTPUT_AUDIT;
@@ -21,6 +19,7 @@ test("Operations emits a working split from the default launcher without the Nod
   const stdout = execFileSync(process.env.OPERATIONS, [...args, output], { encoding: "utf8", env });
   const verdict = JSON.parse(stdout);
   assert.equal(verdict.status, "accepted");
+  assert.equal(verdict.agreement, "ordered-links");
   assert.deepEqual(verdict.modules.toSorted(), ["dependency.mjs", "entry.mjs", "scale.mjs"]);
   assert.deepEqual(readFileSync(path.join(output, "dependency.mjs")), readFileSync(path.join(input, "dependency.mjs")));
   const execute = (tree) => execFileSync(process.execPath, [path.join(tree, "entry.mjs")], { encoding: "utf8" });

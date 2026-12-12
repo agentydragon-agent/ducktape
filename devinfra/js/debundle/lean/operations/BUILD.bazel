@@ -281,12 +281,13 @@ js_test(
 js_test(
     name = "static_graph_test",
     data = [
+        "fixtures/full_dependency/dependency.mjs",
+        "fixtures/full_dependency/entry.mjs",
+        "fixtures/full_dependency/operations.json",
         "fixtures/js_graph/entry.js",
         "fixtures/js_graph/operations.json",
         "fixtures/js_graph/provider.js",
         "fixtures/stand_in/dependency.mjs",
-        "fixtures/stand_in/entry.mjs",
-        "fixtures/stand_in/operations.json",
         "fixtures/static_graph/before.mjs",
         "fixtures/static_graph/consumer.mjs",
         "fixtures/static_graph/lib/api.mjs",
@@ -301,9 +302,9 @@ js_test(
 js_test(
     name = "native_pipeline_test",
     data = [
-        "fixtures/stand_in/dependency.mjs",
-        "fixtures/stand_in/entry.mjs",
-        "fixtures/stand_in/operations.json",
+        "fixtures/full_dependency/dependency.mjs",
+        "fixtures/full_dependency/entry.mjs",
+        "fixtures/full_dependency/operations.json",
         "//devinfra/js/debundle/lean:operations",
     ],
     entry_point = "native_pipeline_test.mjs",
@@ -344,6 +345,7 @@ js_test(
 js_test(
     name = "computed_initializer_test",
     data = [
+        "check_move.mjs",
         "fixtures/computed_initializer/entry.mjs",
         "fixtures/computed_initializer/host.mjs",
         "fixtures/computed_initializer/operation.json",
@@ -376,13 +378,13 @@ js_test(
 js_test(
     name = "computed_keys_test",
     data = [
+        "check_move.mjs",
         "fixtures/computed_initializer/host.mjs",
         "fixtures/computed_keys/consumer.mjs",
         "fixtures/computed_keys/entry.mjs",
         "fixtures/computed_keys/operations.json",
         "//devinfra/js/debundle/lean:observe_module",
         "//devinfra/js/debundle/lean:operations",
-        "//devinfra/js/debundle/lean/frontend:parser",
     ],
     entry_point = "computed_keys_test.mjs",
     env = {"OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)"},
@@ -391,13 +393,13 @@ js_test(
 js_test(
     name = "stable_member_read_test",
     data = [
+        "check_move.mjs",
         "fixtures/computed_initializer/host.mjs",
         "fixtures/stable_member_read/consumer.mjs",
         "fixtures/stable_member_read/entry.mjs",
         "fixtures/stable_member_read/operations.json",
         "//devinfra/js/debundle/lean:observe_module",
         "//devinfra/js/debundle/lean:operations",
-        "//devinfra/js/debundle/lean/frontend:parser",
     ],
     entry_point = "stable_member_read_test.mjs",
     env = {"OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)"},
@@ -406,6 +408,7 @@ js_test(
 js_test(
     name = "nested_member_read_test",
     data = [
+        "check_move.mjs",
         "fixtures/computed_initializer/host.mjs",
         "fixtures/deep_member_read/entry.mjs",
         "fixtures/deep_member_read/operations.json",
@@ -429,6 +432,7 @@ js_test(
 js_test(
     name = "opaque_initializer_test",
     data = [
+        "check_move.mjs",
         "fixtures/opaque_initializer/entry.mjs",
         "fixtures/opaque_initializer/host.mjs",
         "fixtures/opaque_initializer/operation.json",

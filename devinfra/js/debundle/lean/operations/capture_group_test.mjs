@@ -27,7 +27,7 @@ function split(input, units, expectedExit) {
   return runSplit(entry, ops, out, expectedExit);
 }
 
-for (const [label, input, units, expectedGuarantee = "up-to-stop"] of [
+for (const [label, input, units] of [
   [
     "a const capturer and its captured const ahead of an effect",
     `${effect} const first = () => second(); const second = () => "v"; console.log(first());`,
@@ -57,14 +57,12 @@ for (const [label, input, units, expectedGuarantee = "up-to-stop"] of [
     "a capturer that stays in order, gathered past an unrequested var",
     `var first = () => second(); var middle = [1]; var second = () => "v"; console.log(first(), middle);`,
     [0, 2],
-    // The array and closure exchange exactly at each fuel bound.
-    "all-outcomes",
   ],
 ]) {
   test(`move ${label}`, () => {
     const { entry, out, verdict } = split(input, units, 0);
     assert.deepEqual(verdict.modules.toSorted(), ["entry.mjs", "worker.mjs"]);
-    assert.equal(verdict.guarantee, expectedGuarantee);
+    assert.equal(verdict.agreement, "equal-runs");
     assert.deepEqual(observeModule(path.join(out, "entry.mjs")), observeModule(entry));
   });
 }
@@ -109,7 +107,7 @@ for (const [label, observer, pivot, observation] of [
 ]) {
   test(`move the initializer captured by ${label} across an independent effect`, () => {
     const { entry, out, verdict } = split(`${observer} ${effect} ${pivot} ${observation}`, [0, 2], 0);
-    assert.equal(verdict.guarantee, "up-to-stop");
+    assert.equal(verdict.agreement, "equal-runs");
     const original = observeModule(entry);
     assert.match(original.output, /17/);
     assert.deepEqual(observeModule(path.join(out, "entry.mjs")), original);
@@ -148,7 +146,7 @@ function dependentObservers(interaction) {
 
 test("keep two deferred observers in order while advancing their captured initializer", () => {
   const { entry, out, verdict } = split(dependentObservers('console.log("begin");'), [0, 1, 2, 4], 0);
-  assert.equal(verdict.guarantee, "up-to-stop");
+  assert.equal(verdict.agreement, "equal-runs");
   const observed = observeModule(entry);
   assert.deepEqual(observed, { output: "begin\n11\n", exports: {} });
   assert.deepEqual(observeModule(path.join(out, "entry.mjs")), observed);
@@ -174,7 +172,7 @@ const mixedCaptureOperations = path.join(mixedCaptureFixture, "operations.json")
 test("advance an initializer with deferred readers in the prefix and crossed window", () => {
   const root = mkdtempSync(path.join(process.env.TEST_TMPDIR, "nested-captures-"));
   const { out, verdict } = runSplit(mixedCaptureEntry, mixedCaptureOperations, path.join(root, "out"), 0);
-  assert.equal(verdict.guarantee, "up-to-stop");
+  assert.equal(verdict.agreement, "equal-runs");
   const consumer = path.join(mixedCaptureFixture, "consumer.mjs");
   const emittedConsumer = path.join(out, "consumer.mjs");
   copyFileSync(consumer, emittedConsumer);

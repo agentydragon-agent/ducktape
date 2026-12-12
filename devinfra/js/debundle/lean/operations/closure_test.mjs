@@ -77,7 +77,7 @@ test("advance a var initializer past a deferred reader and independent startup e
   const out = path.join(mkdtempSync(path.join(process.env.TEST_TMPDIR, "crossed-capture-")), "out");
   const verdict = move(source, path.join(crossedCapture, "operations.json"), out, 0, []);
   assert.equal(verdict.status, "accepted");
-  assert.equal(verdict.guarantee, "up-to-stop");
+  assert.equal(verdict.agreement, "equal-runs");
   assert.deepEqual(namedImports(path.join(out, "entry.mjs")), [["./helper.mjs", ["helper"]]]);
   assert.match(readFileSync(path.join(out, "helper.mjs"), "utf8"), /var helper/);
 
@@ -116,7 +116,7 @@ test("advance a var initializer past a deferred reader and its immediate alias",
 
   const verdict = move(source, operations, out, 0, []);
   assert.equal(verdict.status, "accepted");
-  assert.equal(verdict.guarantee, "up-to-stop");
+  assert.equal(verdict.agreement, "equal-runs");
   const original = observeModule(source);
   assert.equal(original.output, "before\nbetween\ntrue 10\n");
   assert.deepEqual(observeModule(path.join(out, "entry.mjs")), original);
