@@ -64,6 +64,7 @@ _TEST262_OBJECT_DEFINE_PROPERTY_CASES = [
     "@test262//:test/built-ins/Object/defineProperty/15.2.3.6-4-14.js",
     "@test262//:test/built-ins/Object/defineProperty/15.2.3.6-4-15.js",
     "@test262//:test/built-ins/Object/defineProperty/15.2.3.6-4-19.js",
+    "@test262//:test/built-ins/Object/defineProperty/15.2.3.6-4-21.js",
 ]
 
 _TEST262_STRING_CODE_POINT_AT_CASES = [
