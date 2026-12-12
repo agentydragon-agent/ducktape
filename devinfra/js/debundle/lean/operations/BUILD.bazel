@@ -1319,6 +1319,7 @@ executable_test(
     deps = [
         ":operations_graph_trace",
         ":operations_move",
+        "//devinfra/js/debundle/lean:corejs_direct_call_schedule",
         "//devinfra/js/debundle/lean:corejs_intrinsic_initializer",
     ],
 )
