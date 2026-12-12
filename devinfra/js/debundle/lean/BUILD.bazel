@@ -2646,6 +2646,7 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.Checked.orderedLinks",
         "EsmSplit.Approaches.Operations.Checked.startupRead",
         "EsmSplit.Approaches.Operations.Checked.startupTraceRead",
+        "EsmSplit.Approaches.Operations.GraphState.apply_startupTraceRead",
         "EsmSplit.Approaches.Operations.MoveProof.holds",
         "EsmSplit.Approaches.Operations.GraphState.rename_programs",
         "EsmSplit.Approaches.Operations.GraphState.rename_sequence",

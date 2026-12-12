@@ -30,6 +30,31 @@ def StartupTrace {p w display} (link : CheckedLink p w display) (fuel : Nat)
   | .ok () => ∃ n, trace = .normal n final
   | .error value => ∃ n u, trace = .stopped n final u (.threw value)
 
+private theorem startupTraceRead_of_runs {worlds : World → Prop} {before after w display fuel final ending}
+    (runs : ScheduleEquivalent .allOutcomes worlds before after) (same : SameExports before after)
+    (admitted : worlds w) (source : CheckedLink before w display)
+    (trace : StartupTrace source fuel final ending) :
+    (∃ target : CheckedLink after w display, StartupTrace target fuel final ending) ∧
+      ∀ cells, LinkedBehavior.exports w before = some cells → ∀ name addr, (name, addr) ∈ cells →
+        StartupRead after display fuel name addr ending (readCell addr final) := by
+  obtain ⟨left, right, original, published, perm⟩ := same w
+  cases ending with
+  | ok =>
+    obtain ⟨_, done⟩ := trace
+    have normal := certifiedStartup runs admitted (traceProgram_normal source done)
+    obtain ⟨target, complete⟩ := normal.trace
+    refine ⟨⟨target, _, complete⟩, ?_⟩
+    intro cells resolved name addr member
+    cases original.symm.trans resolved
+    exact ⟨⟨right, published, perm.mem_iff.mp member⟩, final, normal.candidate, rfl⟩
+  | error value =>
+    obtain ⟨_, _, failed⟩ := trace
+    obtain ⟨thrown, target, stopped⟩ := certifiedThrow runs admitted source failed
+    refine ⟨⟨target, stopped⟩, ?_⟩
+    intro cells resolved name addr member
+    cases original.symm.trans resolved
+    exact ⟨⟨right, published, perm.mem_iff.mp member⟩, final, thrown, rfl⟩
+
 /-- One source trace determines both the candidate ending and every
 subsequent live entry read, including a read that throws. -/
 theorem Checked.startupTraceRead {ps before after allow w display fuel final ending}
@@ -40,22 +65,25 @@ theorem Checked.startupTraceRead {ps before after allow w display fuel final end
       ∀ cells, LinkedBehavior.exports w before = some cells → ∀ name addr, (name, addr) ∈ cells →
         StartupRead after display fuel name addr ending (readCell addr final) := by
   have runs : Strength.Holds .runs (HostPromise.Worlds ps) before after := exactRun ▸ checked.proof.holds
-  cases ending with
-  | ok =>
-    obtain ⟨_, done⟩ := trace
-    have normal := traceProgram_normal source done
-    obtain ⟨target, complete⟩ := (certifiedStartup runs admitted normal).trace
-    refine ⟨⟨target, _, complete⟩, ?_⟩
-    intro cells resolved name addr member
-    exact (checked.startupRead exactRun admitted display fuel name addr (.ok ()) _).mp
-      ⟨⟨cells, resolved, member⟩, final, normal, rfl⟩
-  | error value =>
-    obtain ⟨_, _, failed⟩ := trace
-    obtain ⟨thrown, target, stopped⟩ := certifiedThrow runs admitted source failed
-    refine ⟨⟨target, stopped⟩, ?_⟩
-    intro cells resolved name addr member
-    exact (checked.startupRead exactRun admitted display fuel name addr (.error value) _).mp
-      ⟨⟨cells, resolved, member⟩, final, (runs w admitted display fuel).trans thrown, rfl⟩
+  exact startupTraceRead_of_runs runs checked.exports admitted source trace
+
+/-- An ordered move transfers startup from the installed input to the
+installation of the accepted parts. It needs neither a second schedule
+check nor host premises: ordered links give exact runs in every world. -/
+theorem GraphState.apply_startupTraceRead {ps entry input state next move existing w display fuel final ending}
+    (initialized : GraphState.init ps entry input = .ok state)
+    (accepted : state.apply (.move move) existing = .ok next)
+    (ordered : (next.layout.proof matches .ordered _) = true)
+    (source : CheckedLink state.installed w display) (trace : StartupTrace source fuel final ending) :
+    LinkedInput.installTemplates state.before state.templates = .ok state.installed ∧
+    LinkedInput.installTemplates next.checked.program next.templates = .ok next.layout.installed ∧
+    (∃ target : CheckedLink next.layout.installed w display, StartupTrace target fuel final ending) ∧
+    ∀ cells, LinkedBehavior.exports w state.installed = some cells → ∀ name addr, (name, addr) ∈ cells →
+      StartupRead next.layout.installed display fuel name addr ending (readCell addr final) := by
+  obtain ⟨before, after⟩ := apply_installations initialized accepted
+  have links := apply_orderedLinks accepted ordered
+  exact ⟨before, after, startupTraceRead_of_runs (worlds := fun _ => True)
+    (fun world _ => links.equalRuns world) links.sameExports trivial source trace⟩
 
 /-- A checked replay may use a specialized step at the current site, but it
 must produce the evaluator's exact result, including its complete state.

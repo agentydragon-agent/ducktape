@@ -715,12 +715,17 @@ def GraphState.init (promises : List HostPromise) (entry : String) (input : Grap
            layout := { installed, proof := .behavioral .runs (Strength.Holds.refl .runs _ installed)
                        publicExports := preservesPublicExports_refl before.modules installed } }
 
-private theorem GraphState.init_installed {ps entry input state}
-    (initialized : GraphState.init ps entry input = .ok state) : state.Installed := by
+private theorem GraphState.init_installations {ps entry input state}
+    (initialized : GraphState.init ps entry input = .ok state) :
+    LinkedInput.installTemplates state.before state.templates = .ok state.installed ∧ state.Installed := by
   simp only [GraphState.init, bind, Except.bind, pure, Except.pure] at initialized
   repeat' first | contradiction | split at initialized
   cases initialized
-  exact ‹LinkedInput.installTemplates _ _ = .ok _›
+  exact ⟨‹LinkedInput.installTemplates _ _ = .ok _›, ‹LinkedInput.installTemplates _ _ = .ok _›⟩
+
+private theorem GraphState.init_installed {ps entry input state}
+    (initialized : GraphState.init ps entry input = .ok state) : state.Installed :=
+  (init_installations initialized).2
 
 /-- Apply a rename to the part that holds its module. `facts` gives an
 original module's rename facts, so a caller renaming many bindings can scan
@@ -1404,6 +1409,15 @@ private theorem GraphState.apply_installed {state next : GraphState} {op : Opera
         | contradiction
         | split at result
     all_goals first | assumption | apply of_mapError_ok; assumption
+
+/-- Recover the programs installed for an initialized graph and its accepted output. -/
+theorem GraphState.apply_installations {ps entry input state next op existing}
+    (initialized : GraphState.init ps entry input = .ok state)
+    (accepted : state.apply op existing = .ok next) :
+    LinkedInput.installTemplates state.before state.templates = .ok state.installed ∧
+    LinkedInput.installTemplates next.checked.program next.templates = .ok next.layout.installed := by
+  obtain ⟨source, installed⟩ := init_installations initialized
+  exact ⟨source, (apply_installed accepted).2.2 installed⟩
 
 theorem GraphState.orderedLinks (state : GraphState)
     (ordered : (state.layout.proof matches .ordered _) = true) :
