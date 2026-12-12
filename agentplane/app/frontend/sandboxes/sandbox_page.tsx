@@ -151,6 +151,7 @@ export function SandboxPage({
       : null;
   const account = sandbox?.executionAccount?.account;
   const identityName = sandbox?.identityName ?? "";
+  const identityUid = sandbox?.identityUid;
   const identities = useIdentities();
   const identity = identityName
     ? (identities.identities?.find((item) => item.identity?.name === identityName) ?? null)
@@ -509,9 +510,15 @@ export function SandboxPage({
           {vmConsoleAvailable && <Tabs.Tab value="console">Console</Tabs.Tab>}
         </Tabs.List>
         <Tabs.Panel value="egress_log" pt="sm">
-          {target && sandbox?.identityName && (
-            <EgressLog key={`${target.namespace}/${target.name}/${target.uid}`} identity={sandbox.identityName} />
-          )}
+          {target &&
+            identityName &&
+            (identityUid ? (
+              <EgressLog key={`${target.uid}/${identityUid}`} identity={{ name: identityName, uid: identityUid }} />
+            ) : (
+              <Text role="status" size="sm" c="dimmed">
+                The egress log requires a verified Sandbox Identity binding.
+              </Text>
+            ))}
           {sandbox && !sandbox.identityName && (
             <Text role="status" size="sm" c="dimmed">
               This Sandbox has no Identity, so there is no egress log to show.
