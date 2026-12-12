@@ -2,6 +2,7 @@ package rpc
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"unicode/utf8"
 
@@ -146,6 +147,9 @@ func createPolicy[O policyObject](ctx context.Context, s *Service, kind identity
 				return err
 			}
 		}
+		if err := resolveSetCredentials(tx, desired, nil); err != nil {
+			return err
+		}
 		record, err = recordObject(desired, kind)
 		if err != nil {
 			return err
@@ -174,8 +178,12 @@ func (s *Service) UpdatePolicySet(ctx context.Context, request *policypb.UpdateP
 		if err := convert(current.Spec, actual); err != nil {
 			return false, err
 		}
+		effective := &resourcepb.PolicySetSpec{}
+		if err := convert(desired.Spec, effective); err != nil {
+			return false, err
+		}
 		current.Spec = desired.Spec
-		return !proto.Equal(actual, request.GetSpec()), nil
+		return !proto.Equal(actual, effective), nil
 	})
 	if err != nil {
 		return nil, err
@@ -230,6 +238,9 @@ func updatePolicy[T any, O interface {
 		if err := record.Decode(current); err != nil {
 			return err
 		}
+		if err := resolveSetCredentials(tx, desired, current); err != nil {
+			return err
+		}
 		changed, err := apply(current)
 		if err != nil || !changed {
 			return err
@@ -246,6 +257,22 @@ func updatePolicy[T any, O interface {
 		return tx.Update(&record)
 	})
 	return record, policyError(ctx, err)
+}
+
+func resolveSetCredentials(tx *identitystore.PolicyTx, desired, current any) error {
+	set, ok := desired.(*policyapi.PolicySet)
+	if !ok {
+		return nil
+	}
+	var previous *policyapi.PolicySetSpec
+	if existing, ok := current.(*policyapi.PolicySet); ok {
+		previous = &existing.Spec
+	}
+	err := tx.PinPolicySetCredentials(&set.Spec, previous)
+	if errors.Is(err, identitystore.ErrCredentialReference) {
+		return status.Error(codes.FailedPrecondition, err.Error())
+	}
+	return err
 }
 
 func resolvePolicySubject(tx *identitystore.PolicyTx, record *identitystore.PolicyRecord, object any) error {
@@ -391,6 +418,15 @@ func validateRules(rules []policyapi.Rule) error {
 				if target.Sandbox != nil {
 					valid = valid && target.Sandbox.Name != "" && (!slices.Contains(rule.Operations, "bind_session") || target.BoundIdentity != nil)
 				}
+			}
+		}
+		if ref := rule.CredentialRef; ref != nil {
+			if len(validation.IsDNS1123Subdomain(ref.Name)) != 0 {
+				valid = false
+			}
+			if ref.UID != "" {
+				uid, err := uuid.Parse(ref.UID)
+				valid = valid && err == nil && uid.String() == ref.UID
 			}
 		}
 		if rule.GitSmartHTTP != nil && rule.Type != resources.GitSmartHTTPRuleType ||
