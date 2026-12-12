@@ -139,24 +139,19 @@ thunks stay in the editor chunk and execute their vendor bodies there.
 reads its alias eagerly. These two cases remain subject to the
 [no-back-edge rule](../../operations/README.md#no-back-edges).
 
-## Same-site icon initialization in native ESM
+## Icon initialization order
 
-The [same-site initializer test](icon_same_site_initializer_test.mjs) builds a
-slice from the pinned production editor. It uses the real JSX runtime, clsx,
-Rough.js, ShapeCache field initializer, and complete `PlusPromoIcon`
-expression. The three fixture variants use the original editor chunk route
-and the recovered `editor/packages/excalidraw/components/icons.mjs` path.
-They compare the source initializer, a call to an imported arrow at the same
-site, and a control that evaluates the expression in the icons module.
+Two small JavaScript fixtures run Operations and compare the original and
+emitted modules in Node. The [exception test](icon_exception_order_test.mjs)
+checks that a failing setup assignment takes precedence over a forwarded
+getter or a child property read. Operations refuses to advance the initializer
+alone, and a reordered control demonstrates the change in exception.
 
-A hoisted test reader observes the private editor binding through a cycle.
-The test checks its initial `undefined` value, the linked reader and element
-identity after initialization, and the editor fixture's export names. A host
-hook records the order of ShapeCache installation and icon option reads.
-A competing Rough.js failure and JSX getter failure check the first thrown
-value and whether the getter's exact exception escapes. This target exercises
-native ESM with handwritten fixture variants. The Operations emitter and
-checker have their own tests.
+The [same-site test](icon_same_site_initializer_test.mjs) moves a factory and
+leaves its call in the entry. A cyclic reader sees `undefined` before the
+private `var` is initialized and the same object afterwards. Constructing the
+object eagerly in the dependency misses an option installed during setup and
+changes which exception escapes.
 
 ## Scroll source and runtime controls
 

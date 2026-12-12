@@ -126,16 +126,22 @@ js_test(
 
 js_test(
     name = "icon_exception_order_test",
-    data = _ORDER_DATA,
+    data = [
+        "//devinfra/js/debundle/lean:observe_module",
+        "//devinfra/js/debundle/lean:operations",
+    ],
     entry_point = "icon_exception_order_test.mjs",
-    env = _OPERATIONS_ENV,
+    env = {"OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)"},
 )
 
 js_test(
     name = "icon_same_site_initializer_test",
-    data = _STATEMENT_DATA + ["//devinfra/js/debundle/lean:observe_module"],
+    data = [
+        "//devinfra/js/debundle/lean:observe_module",
+        "//devinfra/js/debundle/lean:operations",
+    ],
     entry_point = "icon_same_site_initializer_test.mjs",
-    env = _STATEMENT_ENV,
+    env = {"OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)"},
 )
 
 js_test(
