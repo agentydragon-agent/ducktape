@@ -19,7 +19,7 @@ with `agentplane actions profile ID` or MCP `get_execution_profile`. Submit a mu
 with `--profile ID` or `request.execution_profile_id`. Auto-approval requires a rule matching that profile ID, Action and arguments.
 
 Session and Environment results reflect the selected principal. Follow pagination within that scope.
-An empty list or `NOT_FOUND` can mean the target is outside your view. See `/actions/session_delegation.md` for
+An empty list or `NOT_FOUND` can mean the target is outside your view. See [/actions/session_delegation.md](/actions/session_delegation.md) for
 the scopes of Environment, Dispatcher and History reads and for operator-approved lookup.
 
 Prefer your own Kubernetes access, allowed egress credentials, or matching auto-approved Actions
@@ -28,7 +28,7 @@ execution result are authoritative; approval alone is not success.
 
 ## Workflows
 
-- `/actions/session_delegation.md`: Read before choosing an existing environment, opening a child Session, submitting its task, reading results or controlling it.
-- `/actions/action_lifecycle.md`: Read before submitting an Action or following its result.
-- `/actions/recovery.md`: Read after a lost response, timeout, uncertain execution, or before switching to an alternative.
-- `/actions/kubernetes.md`: Read when checking Kubernetes permissions, using admin Actions, or requesting additional PolicySets.
+- [/actions/session_delegation.md](/actions/session_delegation.md): Read before choosing an existing environment, opening a child Session, submitting its task, reading results or controlling it.
+- [/actions/action_lifecycle.md](/actions/action_lifecycle.md): Read before submitting an Action or following its result.
+- [/actions/recovery.md](/actions/recovery.md): Read after a lost response, timeout, uncertain execution, or before switching to an alternative.
+- [/actions/kubernetes.md](/actions/kubernetes.md): Read when checking Kubernetes permissions, using admin Actions, or requesting additional PolicySets.

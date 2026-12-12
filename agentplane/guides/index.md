@@ -4,16 +4,16 @@ Run `agentplane guide` or call `get_guide()` to read this index. Pass any path b
 for example `agentplane guide /egress/credentials.md` or `get_guide(path="/egress/credentials.md")`.
 Live APIs describe current operations, permissions and deployment settings.
 
-- `/platform.md` — operating guidance and permissions.
-- `/actions/index.md` — discover Actions and check policy.
-  - `/actions/action_lifecycle.md` — submit and follow an Action.
-  - `/actions/recovery.md` — recover after timeouts or lost responses.
-  - `/actions/session_delegation.md` — delegate work and read Session history.
-  - `/actions/kubernetes.md` — check Kubernetes access and request grants.
-- `/egress/index.md` — network access.
-  - `/egress/credentials.md` — present credentials and diagnose refusals.
-- `/notifications/index.md` — subscriptions and inboxes.
-  - `/notifications/subscriptions.md` — follow Actions and manage subscriptions.
-  - `/notifications/inbox_handling.md` — handle notices and acknowledge entries.
-  - `/notifications/github.md` — follow GitHub activity.
-  - `/notifications/messages.md` — exchange messages with other agents.
+- [/platform.md](/platform.md) — operating guidance and permissions.
+- [/actions/index.md](/actions/index.md) — discover Actions and check policy.
+  - [/actions/action_lifecycle.md](/actions/action_lifecycle.md) — submit and follow an Action.
+  - [/actions/recovery.md](/actions/recovery.md) — recover after timeouts or lost responses.
+  - [/actions/session_delegation.md](/actions/session_delegation.md) — delegate work and read Session history.
+  - [/actions/kubernetes.md](/actions/kubernetes.md) — check Kubernetes access and request grants.
+- [/egress/index.md](/egress/index.md) — network access.
+  - [/egress/credentials.md](/egress/credentials.md) — present credentials and diagnose refusals.
+- [/notifications/index.md](/notifications/index.md) — subscriptions and inboxes.
+  - [/notifications/subscriptions.md](/notifications/subscriptions.md) — follow Actions and manage subscriptions.
+  - [/notifications/inbox_handling.md](/notifications/inbox_handling.md) — handle notices and acknowledge entries.
+  - [/notifications/github.md](/notifications/github.md) — follow GitHub activity.
+  - [/notifications/messages.md](/notifications/messages.md) — exchange messages with other agents.
