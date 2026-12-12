@@ -94,7 +94,7 @@ func TestParseRuleRefusesOperationsFieldsAndMalformedSelectors(t *testing.T) {
 	invalid := map[string]policyapi.Rule{
 		"wrong type":            {Type: "session_inbox_access", Operations: []string{resume}, Environments: valid.Environments},
 		"missing operation":     {Type: ruleType, Environments: valid.Environments},
-		"unsupported operation": ruleWithOperations([]string{"read"}, valid.Environments...),
+		"unsupported operation": ruleWithOperations([]string{"delete"}, valid.Environments...),
 		"duplicate operation":   ruleWithOperations([]string{resume, resume}, valid.Environments...),
 		"missing selectors":     {Type: ruleType, Operations: []string{resume}},
 		"empty selector":        rule(policyapi.EnvironmentSelector{}),
@@ -176,12 +176,12 @@ func ruleWithOperations(operations []string, selectors ...policyapi.EnvironmentS
 }
 
 func TestOperationsGrantOnlyTheirNamedCapability(t *testing.T) {
-	for _, operations := range [][]string{{resume}, {bindSession}, {resume, bindSession}} {
+	for _, operations := range [][]string{{read}, {resume}, {bindSession}, {resume, bindSession}, {read, resume, bindSession}} {
 		t.Run(fmt.Sprint(operations), func(t *testing.T) {
 			index := indexFor(t, policyapi.EnvironmentSelector{BoundIdentity: &policyapi.BoundIdentitySelector{Self: true}})
 			index.PutPolicySet(&policyapi.PolicySet{ObjectMeta: metav1.ObjectMeta{Name: "test-set"}, Spec: policyapi.PolicySetSpec{Rules: []policyapi.Rule{ruleWithOperations(operations, policyapi.EnvironmentSelector{BoundIdentity: &policyapi.BoundIdentitySelector{Self: true}})}}})
 			target := sandbox("test-target", testTarget, testCaller)
-			for _, operation := range []string{resume, bindSession} {
+			for _, operation := range []string{read, resume, bindSession} {
 				if got := Evaluate(index, caller(), operation, target) != Denied; got != slices.Contains(operations, operation) {
 					t.Fatalf("%v grants %s = %v", operations, operation, got)
 				}

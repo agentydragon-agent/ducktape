@@ -501,7 +501,7 @@ func validateRules(rules []policyapi.Rule) error {
 		case "environment":
 			valid = len(rule.Operations) > 0 && len(rule.Environments) > 0 && len(rule.Environments) <= 256
 			for _, operation := range rule.Operations {
-				valid = valid && (operation == "resume" || operation == "bind_session")
+				valid = valid && (operation == "read" || operation == "resume" || operation == "bind_session")
 			}
 			for _, target := range rule.Environments {
 				valid = valid && (target.Sandbox != nil || target.BoundIdentity != nil)

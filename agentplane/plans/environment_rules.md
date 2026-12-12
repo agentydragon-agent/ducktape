@@ -1,6 +1,6 @@
 # The `environment` rule type: remaining operations
 
-The rule type, its selectors and the `resume` and `bind_session` operations are built; their
+The rule type, its selectors and the `read`, `resume` and `bind_session` operations are built; their
 decisions are in [environment rules](../docs/adr_environment_rules.md). This plan holds the selected
 operations not built yet, Session creation without an environment, and the positions on #15436.
 Creating environments is `AGENT_LAUNCH_POLICY_DESIGN`'s. Action boxes are not targets: a box is not a
@@ -9,11 +9,11 @@ Sandbox and has no `spec.identity`, and creating or disposing one stays with the
 
 ## Remaining operations
 
-| Operation | Intended authority                                                                            | Current code                                                                                                       |
-| --------- | --------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
-| `read`    | the four inventory RPCs and `GetEnvironmentIdentityRecord` on targets not bound to the caller | Identity self-read of the four inventory RPCs is implied and built; the identity-record RPC is ServiceAccount-only |
-| `suspend` | `SuspendEnvironment`                                                                          | ServiceAccount manager path                                                                                        |
-| `delete`  | `DeleteEnvironment`                                                                           | ServiceAccount manager path                                                                                        |
+| Operation | Intended authority             | Current code                                                                         |
+| --------- | ------------------------------ | ------------------------------------------------------------------------------------ |
+| `read`    | `GetEnvironmentIdentityRecord` | Inventory permits self or explicit read; identity-record lookup remains service-only |
+| `suspend` | `SuspendEnvironment`           | ServiceAccount manager path                                                          |
+| `delete`  | `DeleteEnvironment`            | ServiceAccount manager path                                                          |
 
 The operation enum grows to these, and the schema adds:
 
