@@ -206,3 +206,9 @@ remains outside this JavaScript-level subset: CoreJS cannot inspect the host
 [`proxy_set_test`](BUILD.bazel) checks that rejection directly in the model.
 The subset does not cover every falsey trap result or all descriptor invariant
 branches, and it is not general Test262 coverage.
+
+[`test262_string_codepoint_at_test`](BUILD.bazel) uses the same pinned archive and
+shared harness for one `String.prototype.codePointAt` return-value case covering
+UTF-16 code point behavior. Object-valued index coercion remains unsupported and
+is checked as a refusal by the model suite; this single case is not broad string
+conformance coverage.
