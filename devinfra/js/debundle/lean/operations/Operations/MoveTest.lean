@@ -1,7 +1,13 @@
 import Operations.Move
 import Operations.GraphTrace
+import EsmSplit.CoreJS.ConstructedOutput
 import EsmSplit.CoreJS.DirectCallSchedule
 import EsmSplit.CoreJS.IntrinsicInitializer
+import EsmSplit.CoreJS.LinkedInput
+import EsmSplit.ESTreeEmit
+import EsmSplit.ESTreeUnits
+import EsmSplit.ModuleFiles
+import NativeJs.Input
 
 namespace EsmSplit.Approaches.Operations
 
@@ -278,7 +284,50 @@ private def testDirectCallContinuation : IO Unit := do
   let .throw .null _ := run (fun _ _ _ _ => throwVal .null) kept
     | throw (IO.userError "the suffix ran after an abrupt dispatch")
 
+/-- The source throws after initializing two equal-valued cells. Re-exporting
+the other cell changes linkage even though the values and the throw agree. -/
+private def testOrderedReadback : IO Unit := IO.FS.withTempDir fun work => do
+  let entry := "entry.mjs"
+  let source := "function make() { return 7; } export const result = make(); const other = 7; throw null;"
+  let parsed ← IO.ofExcept (NativeJs.resolveSource source)
+  let nodes ← IO.ofExcept (ESTreeUnits.checkedNodes parsed.program source)
+  let decoded ← IO.ofExcept (LinkedInput.decodeOperationsSourceNodes nodes entry [])
+  let original ← IO.ofExcept (initialDecoded [] decoded)
+  let state ← IO.ofExcept (applyChecked original (extract "worker.mjs" [0]))
+  let some ⟨links⟩ := state.ordered | throw (IO.userError "lost the ordered move proof")
+  let programs ← IO.ofExcept (ESTreeEmit.corePrograms state.program nodes source (some entry))
+  let part : ModuleFiles.OutputPart := { programs, source, sourceNodes := nodes }
+  let originals := some (LinkedInput.OriginalUnits.single entry nodes)
+  let check := fun files => ConstructedOutput.checkConstructedOutput files state.program
+    .openWorldReferences originals [entry]
+  let (output, certified) ← IO.ofExcept (← ModuleFiles.certifyOutput [part] (work / "out") work fun readback =>
+    pure do
+      ConstructedOutput.checkNoWrittenImports readback.writtenImports
+      let read ← check readback.files
+      let certified : { emitted // ConstructedOutput.OrderedReadback state.baseline emitted } :=
+        ⟨read.emitted, (read.ordered links).2⟩
+      return (readback.files, certified))
+  let text ← IO.FS.readFile (work / "out" / entry)
+  let edited ← IO.ofExcept (NativeJs.resolveSource (text.replace "export {result};" "export {other as result};"))
+  let changed := output.insert entry edited.program
+  let wrong ← IO.ofExcept (ConstructedOutput.decodeConstructedOutput changed state.program
+    .openWorldReferences originals [entry])
+  let resultCell (program : Program) : IO Addr := do
+    let some [("result", cell)] := exports World.probe program |
+      throw (IO.userError "missing linked result export")
+    let .throw .null final := runProgram World.probe [] 32 program |
+      throw (IO.userError "expected the final throw")
+    let .ok (.num value) _ := readCell cell final |
+      throw (IO.userError "expected a numeric result at the throw")
+    unless value == 7 do throw (IO.userError "the export value changed")
+    return cell
+  if (← resultCell certified.val) == (← resultCell wrong) then
+    throw (IO.userError "the edit did not retarget the export")
+  if (check changed).isOk then
+    throw (IO.userError "accepted a different live result cell")
+
 def test : IO Unit := do
+  testOrderedReadback
   testDirectCallContinuation
   testCollectionSites
   testChangedCachedBindings

@@ -13,6 +13,7 @@ import Operations.SelectorSpecTree
 import Hash.Sha256.Fast
 import Hash.Sha256.Hex
 import EsmSplit.CoreJS.ConstructedOutput
+import EsmSplit.CoreJS.HoistedFunctionLink
 import EsmSplit.CoreJS.LinkedInput
 import EsmSplit.ESTreeEmit
 import EsmSplit.ESTreeUnits
@@ -252,7 +253,7 @@ private def checked (promises : List CoreJS.HostPromise) (emptyMap : Bool)
     (source : CoreJS.LinkedInput.DecodedSource × LocationUses)
     (requests : List Operation) (existing : List String) (keepGoing : Bool) (refusal : IO.Ref (Option LogRefusal))
     (guarantees : ReportSink) :
-    IO ((CoreJS.Program × Renames) × List LogRefusal) := do
+    IO ((ProvenCoreJS × Renames) × List LogRefusal) := do
   let (source, uses) := source
   let ((state, renames), levels, refused) ← checkLog keepGoing refusal (·.1.strength)
     (checkedStep uses (RenameFacts.ofNodes source.nodes) existing)
@@ -261,7 +262,7 @@ private def checked (promises : List CoreJS.HostPromise) (emptyMap : Bool)
   guarantees.check state.strength state.holds (CoreJS.LinkedBehavior.checkLink state.baseline)
     (fun id => some (state.baseline.entry, id)) (·.units)
     levels (allOutcomesFailure := state.allOutcomesFailure)
-  return ((state.program, renames), refused)
+  return ((state, renames), refused)
 
 private def checkedGraphLog (promises : List CoreJS.HostPromise) (entry : String) (input : GraphInput)
     (requests : List Operation) (existing : List String) (keepGoing : Bool) (refusal : IO.Ref (Option LogRefusal))
@@ -302,6 +303,17 @@ private structure OutputLayout where
   /-- Original paths, where location-dependent units can stay. -/
   pinned : List String
   standIns : List CoreJS.Module := []
+  ordered : Option (Σ source, PLift (CoreJS.HoistedFunctionLink.OrderedLinks source program)) := none
+
+/-- The program returned by the staging callback comes from the reread files.
+An ordered move retains its stronger guarantee on that exact program. -/
+private def OutputLayout.Verified (layout : OutputLayout) (absentKeys : List String)
+    (emptyMap : Bool) (emitted : CoreJS.Program) : Prop :=
+  ∃ files, CoreJS.ConstructedOutput.decodeConstructedOutput files layout.program .openWorldReferences
+      (some layout.nodes) layout.pinned layout.standIns absentKeys emptyMap = .ok emitted ∧
+    match layout.ordered with
+    | some ⟨source, _⟩ => CoreJS.ConstructedOutput.OrderedReadback source emitted
+    | none => emitted = layout.program
 
 private def publish (layout : OutputLayout) (out work : System.FilePath)
     (maxImportDepth : Option Nat) (absentKeys : List String)
@@ -321,17 +333,19 @@ private def publish (layout : OutputLayout) (out work : System.FilePath)
     fun readback => do
       let files := readback.files.foldl (init := {}) fun (files : ESTree.Files) name p =>
         files.insert name (restore name p)
-      let verified : Except String Unit := do
+      let verified : Except String { emitted // layout.Verified absentKeys emptyMap emitted } := do
         CoreJS.ConstructedOutput.checkNoWrittenImports readback.writtenImports
-        let ⟨same⟩ ← CoreJS.ConstructedOutput.checkConstructedOutput files program .openWorldReferences
+        let read ← CoreJS.ConstructedOutput.checkConstructedOutput files program .openWorldReferences
           (sourceNodes := some nodes) (pinned := pinned) (standIns := standIns) (absentKeys := absentKeys) (emptyMap := emptyMap)
-        checkReadback _ same
+        checkReadback _ (read.decoded.trans (congrArg Except.ok read.same))
+        return ⟨read.emitted, files, read.decoded, by
+          cases layout.ordered with
+          | some ordered => exact (read.ordered ordered.2.down).2
+          | none => exact read.same⟩
       if verified.isOk then
         if let some sink := frameMap then sink.set (some (← FrameMap.build parts nodes pinned program readback files))
       pure verified
-  if let .error refusal := result then throw (IO.userError refusal)
-
-  return program
+  return (← IO.ofExcept result).val
 
 private def graphOutput (graph : CheckedGraph)
     (parsed : Option NativeJs.ResolvedProgram := none) :
@@ -372,12 +386,14 @@ private def graphOutput (graph : CheckedGraph)
     standIns := graph.parts.filterMap fun part => if part.standIn then some part.original else none }
 
 private def standaloneOutput (entry : GraphModule)
-    (program : CoreJS.Program) (renames : Renames) : IO OutputLayout := do
+    (state : ProvenCoreJS) (renames : Renames) : IO OutputLayout := do
+  let program := state.program
   let name := entry.name
   let programs ← IO.ofExcept (ESTreeEmit.corePrograms program entry.nodes entry.source (some name) renames.display)
   let worker (module : String) := module != name && (program.find module).isSome
   return {
     program
+    ordered := state.ordered.map fun proof => ⟨state.baseline, proof⟩
     parts := [{
       programs
       source := entry.source
@@ -405,8 +421,8 @@ private def runSource (promises : List CoreJS.HostPromise) (emptyMap : Bool) (pa
   let check : IO (IO OutputLayout × List LogRefusal) := do
     if deps.isEmpty then
       if let some decoded ← IO.ofExcept (standalone? name entry.nodes requests absentKeys emptyMap) then
-        let ((program, renames), refused) ← checked promises emptyMap decoded requests existing keepGoing refusal guarantees
-        return (standaloneOutput entry program renames, refused)
+        let ((state, renames), refused) ← checked promises emptyMap decoded requests existing keepGoing refusal guarantees
+        return (standaloneOutput entry state renames, refused)
     IO.ofExcept (validateModulePaths [name])
     let files ← discover entry deps root standIns (requests.flatMap (·.modules))
       absentKeys emptyMap guarantees.frameMap.isSome
@@ -858,7 +874,7 @@ def main (args : List String) : IO UInt32 := do
           throw (IO.userError "expected at least one operation")
         -- Without a deployment, the first operation's module names the input.
         match ← IO.ofExcept (standalone? module nodes requests (CoreJS.HostPromise.importMetaAbsentKeys promises) emptyMap) with
-        | some decoded => return (← checked promises emptyMap decoded requests [] false refusal guarantees).1.1
+        | some decoded => return (← checked promises emptyMap decoded requests [] false refusal guarantees).1.1.program
         | none =>
           let file ← IO.ofExcept (GraphModule.fromAST module ast)
           let input ← IO.ofExcept (({ absentKeys := CoreJS.HostPromise.importMetaAbsentKeys promises, emptyMap } : GraphInput).push file)

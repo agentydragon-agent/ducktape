@@ -842,10 +842,13 @@ lean_library(
     name = "corejs_constructed_output",
     srcs = ["EsmSplit/CoreJS/ConstructedOutput.lean"],
     deps = [
+        ":corejs_link_world",
         ":corejs_linked_input",
         ":corejs_plan_placement",
         ":corejs_syntax_match",
         ":estree_units",
+        ":hoisted_function_link",
+        ":ordered_region",
     ],
 )
 
@@ -854,6 +857,7 @@ lean_proof_test(
     allow_empty = True,
     modules = ["EsmSplit.CoreJS.ConstructedOutput"],
     required_theorems = [
+        "CoreJS.ConstructedOutput.Readback.ordered",
         "CoreJS.ConstructedOutput.checkConstructedOutput_sound",
         "CoreJS.ConstructedOutput.checkRealizedOutput_sound",
     ],

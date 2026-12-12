@@ -1084,6 +1084,7 @@ lean_library(
         "//devinfra/js/debundle/lean:corejs_order_preserving_split",
         "//devinfra/js/debundle/lean:corejs_placement_constructor",
         "//devinfra/js/debundle/lean:corejs_primitive_rhs",
+        "//devinfra/js/debundle/lean:hoisted_function_link",
         "//devinfra/js/debundle/lean:lower_module",
         "//devinfra/js/debundle/lean:module_path",
     ],
@@ -1297,6 +1298,7 @@ lean_library(
         "//devinfra/js/debundle/lean:corejs_syntax_match",
         "//devinfra/js/debundle/lean:estree_emit",
         "//devinfra/js/debundle/lean:estree_units",
+        "//devinfra/js/debundle/lean:hoisted_function_link",
         "//devinfra/js/debundle/lean:module_files",
         "@lean4_hash//:fast",
         "@lean4_hash//:hex",
@@ -1345,8 +1347,14 @@ executable_test(
     deps = [
         ":operations_graph_trace",
         ":operations_move",
+        "//devinfra/js/debundle/lean:corejs_constructed_output",
         "//devinfra/js/debundle/lean:corejs_direct_call_schedule",
         "//devinfra/js/debundle/lean:corejs_intrinsic_initializer",
+        "//devinfra/js/debundle/lean:corejs_linked_input",
+        "//devinfra/js/debundle/lean:estree_emit",
+        "//devinfra/js/debundle/lean:estree_units",
+        "//devinfra/js/debundle/lean:module_files",
+        "//devinfra/js/debundle/lean/native_js:input",
     ],
 )
 

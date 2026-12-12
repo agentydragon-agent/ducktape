@@ -1,4 +1,7 @@
+import EsmSplit.CoreJS.HoistedFunctionLink
 import EsmSplit.CoreJS.LinkedInput
+import EsmSplit.CoreJS.LinkWorld
+import EsmSplit.CoreJS.OrderedRegion
 import EsmSplit.CoreJS.PlanPlacement
 import EsmSplit.CoreJS.SyntaxMatch
 import EsmSplit.ESTreeUnits
@@ -39,13 +42,48 @@ def decodeConstructedOutput (files : ESTree.Files) (constructed : Program)
   let modules : List Module ← lowered.mapM Task.get
   return { entry := constructed.entry, modules }
 
+/-- Keep the program produced by lowering the reread ESTree. Its identity with
+the constructor's program lets the caller reuse the checked links. -/
+structure Readback (constructed : Program) (lowered : Except String Program) where
+  emitted : Program
+  decoded : lowered = .ok emitted
+  same : emitted = constructed
+
+open LinkedBehavior HoistedFunctionLink
+
+/-- Both real links succeed in every world and presentation, with the same
+post-hoist state and the same live captures in executable order. Keep the
+ordered witness too, for open dispatch on direct initializer calls. -/
+structure OrderedReadback (source emitted : Program) : Prop where
+  links : OrderedLinks source emitted
+  exports : SameExports source emitted
+  schedules : ∀ w display, ∃ (before : CheckedLink source w display) (after : CheckedLink emitted w display),
+    before.ready = after.ready ∧
+    (unitsOf before.linked).isEmpty = (unitsOf after.linked).isEmpty ∧
+    captureUnits ((unitsOf before.linked).filter fun u => !u.stmt.inert) =
+      captureUnits ((unitsOf after.linked).filter fun u => !u.stmt.inert)
+
+theorem Readback.ordered {files : ESTree.Files} {source constructed : Program}
+    {nodes : LinkedInput.OriginalUnits} {pinned absentKeys : List String} {standIns : List Module} {emptyMap : Bool}
+    (read : Readback constructed (decodeConstructedOutput files constructed .openWorldReferences
+      (some nodes) pinned standIns absentKeys emptyMap))
+    (links : OrderedLinks source constructed) :
+    decodeConstructedOutput files constructed .openWorldReferences (some nodes) pinned standIns absentKeys emptyMap =
+      .ok read.emitted ∧ OrderedReadback source read.emitted := by
+  have ordered : OrderedLinks source read.emitted := read.same.symm ▸ links
+  refine ⟨read.decoded, ordered, ordered.sameExports, ?_⟩
+  obtain ⟨pair, ready, _, empty, same, _⟩ := ordered
+  intro w display
+  exact ⟨pair.before.forWorld w display, pair.after.forWorld w display,
+    congrArg (linkState w display) ready, empty, OrderedRegion.sameUnits_capture same⟩
+
 /-- Check exact CoreJS identity at the artifact boundary. This checks the
 representation of the constructed program without evaluating either layout. -/
 def checkConstructedOutput (files : ESTree.Files) (constructed : Program)
     (profile : HostProfile := .worldReferences) (sourceNodes : Option LinkedInput.OriginalUnits := none)
     (pinned : List String := []) (standIns : List Module := []) (absentKeys : List String := []) (emptyMap := false) :
     Except String
-      (PLift (decodeConstructedOutput files constructed profile sourceNodes pinned standIns absentKeys emptyMap = .ok constructed)) := do
+      (Readback constructed (decodeConstructedOutput files constructed profile sourceNodes pinned standIns absentKeys emptyMap)) := do
   match lowered : decodeConstructedOutput files constructed profile sourceNodes pinned standIns absentKeys emptyMap with
   | .error reason =>
     throw reason
@@ -53,7 +91,7 @@ def checkConstructedOutput (files : ESTree.Files) (constructed : Program)
     let some ⟨same⟩ :=
       SyntaxMatch.programEq actual
         constructed | throw "reread output differs from the constructed CoreJS program"
-    return ⟨lowered.trans (congrArg Except.ok same)⟩
+    return ⟨actual, lowered, same⟩
 
 /-- Check the independently emitted layout against both sides of the evidence
 boundary: the authored spec and supplied plan determine ownership, while the
@@ -84,7 +122,7 @@ theorem checkConstructedOutput_sound {files : ESTree.Files} {constructed : Progr
     (accepted : (checkConstructedOutput files constructed).isOk = true) :
     decodeConstructedOutput files constructed = .ok constructed := by
   cases h : checkConstructedOutput files constructed with
-  | ok witness => exact witness.down
+  | ok witness => exact witness.decoded.trans (congrArg Except.ok witness.same)
   | error reason => simp [h, Except.isOk, Except.toBool] at accepted
 
 theorem checkRealizedOutput_sound {files : ESTree.Files} {source : Program} {B : EsmSplit.Bundle}
