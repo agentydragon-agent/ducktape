@@ -5,6 +5,7 @@ import (
 	"errors"
 
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/runtimecredentials"
+	"github.com/agentydragon/ducktape/agentplane/environments/observedstate"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/requester"
 	"github.com/agentydragon/ducktape/agentplane/policy/identitycache"
 	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
@@ -31,7 +32,7 @@ func (r *Reconciler) identityGate(ctx context.Context, sandbox *sandboxapi.Sandb
 		blocked = claimGate
 	}
 	if blocked != nil && w.pod == nil && w.vm == nil && w.vmi == nil {
-		blocked.stage = sandboxapi.StopStageStopped
+		blocked.stage = observedstate.StopStageStopped
 	}
 	return blocked, nil
 }

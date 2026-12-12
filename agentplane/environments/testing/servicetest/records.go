@@ -6,8 +6,11 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/recordstore"
 	recordstoretesting "github.com/agentydragon/ducktape/agentplane/environments/internal/recordstore/testing"
+	"github.com/agentydragon/ducktape/agentplane/environments/observedstate"
+	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
-	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/apimachinery/pkg/api/meta"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 )
@@ -32,33 +35,62 @@ func NewRecords(t *testing.T) Records {
 	return Records{store: store, db: db}
 }
 
-// Record writes sandbox, status included, as its record. A Sandbox without a UID gets a new one; Record sets the UID
-// and resource version on sandbox.
-func (r Records) Record(t *testing.T, sandbox *sandboxapi.Sandbox) {
-	t.Helper()
-	recordstoretesting.Record(t, r.db, sandbox)
+// SeedSpec supplies the desired and observed state an Environment fixture starts with.
+type SeedSpec struct {
+	Template           string
+	Identity           string
+	Running            bool
+	WakeOnSend         bool
+	IdleWakeGeneration *int64
 }
 
-// WriteStatus writes sandbox's status over the record it was read as, as the Sandbox Controller does, and sets
-// sandbox to the result.
-func (r Records) WriteStatus(t *testing.T, sandbox *sandboxapi.Sandbox) {
+// Seed writes an Environment for a test standing in for the Sandbox Controller.
+func (r Records) Seed(t *testing.T, name types.NamespacedName, spec SeedSpec) *identitypb.EnvironmentTarget {
 	t.Helper()
+	sandbox := &sandboxapi.Sandbox{
+		ObjectMeta: metav1.ObjectMeta{Namespace: name.Namespace, Name: name.Name},
+		Spec: sandboxapi.SandboxSpec{
+			Template: spec.Template, Running: spec.Running, WakeOnSend: spec.WakeOnSend,
+			Identity: &sandboxapi.IdentityRef{Name: spec.Identity},
+		},
+	}
+	if generation := spec.IdleWakeGeneration; generation != nil {
+		sandbox.Spec.WakeGeneration = *generation
+		sandbox.Status = sandboxapi.SandboxStatus{
+			OperatingMode:             sandboxapi.OperatingModeSuspended,
+			StopStage:                 observedstate.StopStageStopped,
+			SuspendedBy:               new(observedstate.SuspendedByIdle),
+			SuspendedAtWakeGeneration: generation,
+		}
+	}
+	recordstoretesting.Record(t, r.db, sandbox)
+	return &identitypb.EnvironmentTarget{Namespace: sandbox.Namespace, Name: sandbox.Name, Uid: string(sandbox.UID)}
+}
+
+// SetReadiness records the controller's Ready condition.
+func (r Records) SetReadiness(t *testing.T, name types.NamespacedName, condition metav1.Condition) {
+	t.Helper()
+	sandbox := r.get(t, name)
+	condition.Type = sandboxapi.ConditionReady
+	meta.SetStatusCondition(&sandbox.Status.Conditions, condition)
 	if err := r.store.WriteStatus(t.Context(), sandbox); err != nil {
 		t.Fatal(err)
 	}
 }
 
-// Get reads the named Sandbox's record; found reports whether there is one.
-func (r Records) Get(t *testing.T, name types.NamespacedName) (sandbox *sandboxapi.Sandbox, found bool) {
+// CreateIntent returns the Environment owner's receipt for replaying a launch.
+func (r Records) CreateIntent(t *testing.T, name types.NamespacedName) string {
+	t.Helper()
+	return r.get(t, name).Annotations[sandboxapi.CreateIntentAnnotation]
+}
+
+func (r Records) get(t *testing.T, name types.NamespacedName) *sandboxapi.Sandbox {
 	t.Helper()
 	sandbox, err := r.store.Get(t.Context(), name)
-	if apierrors.IsNotFound(err) {
-		return nil, false
-	}
 	if err != nil {
 		t.Fatal(err)
 	}
-	return sandbox, true
+	return sandbox
 }
 
 // Remove deletes the named Sandbox's record, as the Sandbox Controller does once a deleted Sandbox's teardown ends.
