@@ -61,8 +61,8 @@
       "sha256": "iVzFO3NI5aBsw9VL5RFcJCO44aViYxHt6FAazqCLEyU="
     },
     "debundle": {
-      "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fdebundle%2Fsha256-951878501e12/debundle",
-      "sha256": "jE7B4Gl/eDACZ8YHaeHD2CG/BwuO1HH5mhL2hm9QQyo="
+      "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fdebundle%2Fsha256-91266662bfe2/debundle",
+      "sha256": "08FNbVMNObeRlfv9rVi4ZiRj3rOmDKqQtl0qxlzR5Ws="
     },
     "skill-cluster_health": {
       "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fskill-cluster_health%2Fsha256-81a6e5b648f2/cluster_health.skill",
@@ -197,8 +197,8 @@
       "sha256": "ZOK1YXWZHuWDqm2IRbzwA9WL2fet3Es0CZSi1TgUlKI="
     },
     "skill-grafana": {
-      "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fskill-grafana%2Fsha256-8c6f16425e42/grafana.skill",
-      "sha256": "jG8WQl5CIEUzGdKuISNJLyt4zh+GkBqRgRGPaekxzO0="
+      "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fskill-grafana%2Fsha256-bc24f108f4f9/grafana.skill",
+      "sha256": "vCTxCPT5XpaMJNOv9cR5bLeS1d5KBB0FoEt7hq9dZe0="
     },
     "ducktape-claude-api": {
       "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fducktape-claude-api%2Fsha256-2108ca52dd89/ducktape_claude_api-0.1.0-py3-none-any.whl",
@@ -229,8 +229,8 @@
       "sha256": "pD+ZEH5YY4LZIrTtfmZNZUuqvd3ZkwRFIX/7fZ/rOU4="
     },
     "agentplane-cli": {
-      "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fagentplane-cli%2Fsha256-9bc0dc95f3a8/agentplane-cli",
-      "sha256": "m8DclfOoKFQhpfdF1SswGJ4KMQbcugkF78krYrMF6Fo="
+      "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fagentplane-cli%2Fsha256-e1b911b1eaec/agentplane-cli",
+      "sha256": "4bkRsers4U1TVJ97F6QbrK80yp8lyRY5txosYCSZA9g="
     },
     "ducktape-network-monitor": {
       "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fducktape-network-monitor%2Fsha256-49ef9fa7ee6b/ducktape_network_monitor-0.1.0-py3-none-any.whl",
@@ -253,8 +253,8 @@
       "sha256": "vT5Cpag3oseVseRIpc8bilinDCqDshwutu9gg/yCRLQ="
     },
     "debundle-run": {
-      "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fdebundle%2Fsha256-951878501e12/debundle-run",
-      "sha256": "2JY6+14MS5Jbg8YQivdH3oc12WaVPbr1oDFG9gryrCk="
+      "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fdebundle%2Fsha256-91266662bfe2/debundle-run",
+      "sha256": "SvhATte7oNQ8Nb/qvRXBQyVjklJa2furTRwsBMowTag="
     },
     "workspace-gc-native": {
       "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fworkspace-gc-native%2Fsha256-fd7a60766b91/workspace-gc-native",
