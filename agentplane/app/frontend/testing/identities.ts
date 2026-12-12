@@ -49,6 +49,7 @@ export let identityBindings: PolicyBinding[] = [
   .map(({ name, identity, source, sets, expires }) =>
     create(PolicyBindingSchema, {
       identity: { namespace: "agentplane-visual", name, uid: `binding-${name}` },
+      subjectIdentityUid: `identity-${identity}`,
       generation: 1n,
       labels:
         source === "git"
@@ -94,7 +95,7 @@ export function deleteIdentity(name: string, uid: string | null, validateOnly: b
     return Response.json({ code: 9, message: "Identity is managed by Flux" }, { status: 400 });
   const owned = (binding: PolicyBinding): boolean => !!uid && binding.labels[IDENTITY_UID_LABEL] === uid;
   const referencing = identityBindings.filter(
-    (binding) => binding.spec?.subject?.identity?.name === name && !owned(binding)
+    (binding) => binding.spec?.subject?.identity?.uid === uid && !owned(binding)
   );
   const credentials = identityCredentials.filter((item) => item.identity === name);
   if (referencing.length || credentials.length)

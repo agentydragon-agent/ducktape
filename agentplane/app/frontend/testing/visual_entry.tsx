@@ -3220,10 +3220,13 @@ const visualHarness = {
     );
   },
   mountEnvironmentIdentity(identityName: string | null, width: number): void {
+    const identityUid = identityName
+      ? (identities.find((item) => item.identity?.name === identityName)?.identity?.uid ?? null)
+      : null;
     mount(
       <HashRouter>
         <Paper withBorder p="md" w={width} mx="auto">
-          <EnvironmentIdentity identityName={identityName} />
+          <EnvironmentIdentity identityName={identityName} identityUid={identityUid} />
         </Paper>
       </HashRouter>
     );
