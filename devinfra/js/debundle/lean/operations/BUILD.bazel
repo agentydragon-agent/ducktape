@@ -107,6 +107,8 @@ js_test(
         "fixtures/deferred_capture/operations.json",
         "fixtures/hoisted_function/entry.mjs",
         "fixtures/hoisted_function/operations.json",
+        "fixtures/reentrant_loader/entry.mjs",
+        "fixtures/reentrant_loader/operations.json",
         "fixtures/retained_function/consumer.mjs",
         "fixtures/retained_function/entry.mjs",
         "fixtures/retained_function/operations.json",

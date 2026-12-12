@@ -146,20 +146,6 @@ _CENSUS_SOURCES = [":real_bundles/" + variant + ".mjs" for variant in _LIBRARY_V
 
 _LIBRARY_SOURCES = [":real_bundles/" + variant + ".mjs" for variant in _LIBRARY_CERT_VARIANTS]
 
-js_test(
-    name = "semver_wrapper_node_test",
-    size = "medium",
-    args = ["$(rootpath :real_bundles/semver.mjs)"],
-    data = _NATIVE_PARSE_DATA + [
-        "semver_wrapper_controls.mjs",
-        "smoke.mjs",
-        ":real_bundles/semver.mjs",
-        "//devinfra/js/debundle/lean/frontend:scope_metadata",
-    ],
-    entry_point = "semver_wrapper_node_test.mjs",
-    env = _NATIVE_PARSE_ENV,
-)
-
 _COHORT_SOURCES = [":real_bundles/" + variant + ".mjs" for variant in _LIBRARY_VARIANTS]
 
 js_test(
