@@ -196,6 +196,13 @@ theorem OrderedLinks.directCalls {source candidate : Program} (proof : OrderedLi
   simpa only [CheckedLink.forWorld, M.bind_apply, link_from_probe pair.before w display, link_from_probe pair.after w display]
     using ordered_direct_calls pair ready root empty same w display dispatch fuel
 
+/-- Specializing open dispatch to the CoreJS evaluator preserves the entire
+bounded result. This includes stops; it does not rule them out. -/
+theorem OrderedLinks.equalRuns {source candidate : Program} (proof : OrderedLinks source candidate)
+    (w : World) (display : Display) (fuel : Nat) :
+    runProgram w display fuel source = runProgram w display fuel candidate := by
+  simpa only [runProgram, DirectCallSchedule.run_callFn] using proof.directCalls w display callFn fuel
+
 theorem OrderedLinks.sameExports {source candidate : Program} (proof : OrderedLinks source candidate) :
     SameExports source candidate := by
   obtain ⟨_, _, _, _, _, exports⟩ := proof

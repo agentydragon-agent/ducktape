@@ -1060,7 +1060,6 @@ lean_library(
     srcs = ["Operations/Schedule.lean"],
     deps = [
         ":operations_schedule_evidence",
-        "//devinfra/js/debundle/lean:corejs_direct_call_schedule",
         "//devinfra/js/debundle/lean:corejs_exact_projected_swap",
         "//devinfra/js/debundle/lean:corejs_host_promise",
         "//devinfra/js/debundle/lean:corejs_link_world",

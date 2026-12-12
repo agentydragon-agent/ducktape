@@ -44,8 +44,8 @@ This is **not symbolic execution**. There are no symbolic values and no path con
 | `Res.violated`, `HostPromise`, `sealed`        | `assume`: environment assumptions, rely conditions                                                                             |
 | `Frames`, `ReachFrame`, `Local`, footprints    | Frame rule of separation logic; read/write effect sets                                                                         |
 | Pivot check (a unit moved across framed units) | Commuting independent actions: Mazurkiewicz traces, the independence relation of partial-order reduction                       |
-| `Strength.runs`                                | Equal results at every step index. Stronger than any usual notion and false for reorderings                                    |
-| `Strength.stops`                               | Roughly "equivalent unless the source goes wrong", plus equal state at the stop                                                |
+| `Strength.runs`                                | Equal complete results at every fuel. Some exchanges satisfy it; a different unreachable heap at a throw already breaks it     |
+| `Strength.stops`                               | Equal endings and equal observable effects at a stop, not equal stopped states                                                 |
 | Publication gate, readback                     | Translation validation                                                                                                         |
 | `Display`, `Property.named`                    | Equivalence up to renaming, done by parametrising the semantics. The usual route is a relation between the two states          |
 | Heap regions (`Array (Array Obj)`, `region`)   | A proof device for allocation independence. The usual route is equivalence up to a heap bijection (CompCert memory injections) |
@@ -92,10 +92,52 @@ A conventional engine or mechanisation has: a realm with an intrinsics table; ev
 
 ### D. The proof
 
-- [ ] **State the theorem once, as trace equivalence.** Today: `runs`, `stops`, `endings`, `Preserves`, `StopEquivalent`, `Agrees`, `RunsAgree`, `StopsAgree`, and two gate agreements (`ordered-links`, `equal-runs`). Target: one definition of behaviour (interaction trace plus ending) and one equivalence. The pivot check already proves the hard part for every world.
+- [ ] **State the theorem once, as trace equivalence.** [Proof consumers and migration](#one-public-guarantee) below.
 - [ ] **Same call, same effect.** Owner request 2026-12-11: `f(2)` and `f(1 + 1)` have the same effect whatever `f` does, and a checker should be able to use that without looking inside `f`. In a definitional interpreter the core fact is immediate: a call is a function of the state, callee, receiver and arguments, and a world reply is a function of the world state and the request, so equal inputs give equal outcomes even for host functions and reflection. What needs work is the useful form: the two call sites are reached in states that differ only in parts the call cannot touch. That is the frame argument again, stated for a call of an unknown callee. As a primitive for the debundling theorem it needs two assumptions made explicit: the two states agree on everything reachable from the callee, the arguments, the globals and what the host already holds; and the host's replies depend only on its own state and the requests it has seen. Reflection does not break this, because it only reaches what is reachable. What does break it is presentation: the callee can observe how its caller or its arguments are written, through `Function.prototype.toString` on a function it was handed, a stack trace, `import.meta.url`, or a function's `name`. The `Display` layer already handles binding names this way; source text and positions need the same treatment, or stay named obligations. `DirectCallSchedule.lean` has the direct-call case; the deleted `OpaqueCaller` research module was an earlier attempt ([lessons](../docs/lessons_learned.md#research-proofs-that-nothing-ships-rot-into-a-tax)).
 - [ ] **About 47 files** of `*Frame`, `*Footprint`, `*Pivot*`, `Indexed*`, `Ready*`, `Projected*`. Several are per-syntax-form copies of one frame argument (`SetConstructorFrame`, `IteratorFrame`, `FactoryFrame`, `ReadArgumentFrame`). A frame lemma per evaluator primitive, composed by a tactic, would shrink this. _(Extent of duplication not measured.)_
 - [ ] **Proof cost of model changes.** Adding `Abort.declined` touched about 15 files, three under `x/corejs_research`. Proofs case on evaluator internals. A small set of interface lemmas per monad operation would localise such changes.
+
+#### One public guarantee
+
+**Proof consumers today.** [`Strength.Holds`](../EsmSplit/CoreJS/ThrowEquivalent.lean) takes a grade, a world predicate and two programs. All grades quantify over one shared `CoreJS.Display`.
+
+- `.endings` = `Preserves`: same possible normal final states and uncaught throws (value, output, host state and heap reachable from handed objects or the throw). `.stops` adds `StopEquivalent`: same output, host state and handed heap at `unknown`, ignoring its reason. Neither constrains `violated` or gives a divergence trace.
+- `.runs` = [`ScheduleEquivalent .allOutcomes`](../EsmSplit/CoreJS/LinkedBehavior.lean): identical `Res` at every fuel, including `unknown`, `violated` and `fuel`. [`OrderedLinks.equalRuns`](../EsmSplit/CoreJS/HoistedFunctionLink.lean) specializes `directCalls` to `callFn`; [`checkExactMove`](../operations/Operations/Schedule.lean) and [`Execution.ofOrdered`](../operations/Operations/PhysicalExecution.lean) both use it. Exact swaps can prove `.runs` without ordered links.
+- [`LinkedBehavior.Agrees`](../EsmSplit/CoreJS/ThrowPivot.lean) combines `RunsAgree` (normal at each fuel, throws above a bound) with optional `StopsAgree` above a bound. [`finishProjected`](../EsmSplit/CoreJS/LinkedPivotCertificate.lean) lifts those schedule facts to program outcomes by fuel monotonicity. `checkUnder` packages `.normalCompletion` **plus throws** as `.stops` or `.endings`; `checkMoveNaming` uses `Holds.mono` after withdrawing conflicting promises.
+- [`Move`](../operations/Operations/Move.lean) (`Transition` → `ProvenCoreJS`) and [`Graph`](../operations/Operations/Graph.lean) (`CheckedLayout` → `GraphState`) retain the latest comparison **against the original**, not a running `meet`. The indexed constructor can also supply `.runs` directly. `Holds.preserves` feeds the baseline theorems; `preservesPublicClient` uses normal completion plus public cell correspondence.
+- `GraphState.checked` and [`standaloneOutput`](../operations/Operations/Main.lean) supply `ExactOutput` only for `.runs`. `publish` prefers `OrderedOutput`, otherwise requires that exact proof. Both go through `StockReadback.check` on the installed programs and physical trees. `Certificate.links` and `.execution` consume ordered evidence; `.equalRuns` consumes exact evidence. The wire labels `ordered-links` and `equal-runs` identify proof routes.
+
+**Target, not a current theorem.** Proposed Lean types for [the publication contract](../SPEC.md#what-success-must-mean):
+
+```lean
+inductive Ending (w : World) where
+  | normal (final : State w)
+  | thrown (v : Val) (out : Array String) (host : Host w)
+      (view : HeapNode → Option (Obj ⊕ Binding))
+
+inductive Behavior (w : World) where
+  | ends (trace : List Interaction) (result : Ending w)
+  | silentForever (trace : List Interaction)
+  | reactive (trace : Nat → Interaction)
+
+def Correct (d : Deployment) (plan : Layout) (src dst : PhysicalContext.Sources) : Prop :=
+  ∃ a b : CoreJS.Program, Realizes d plan src dst a b ∧
+    ∀ (p : Presentation) (w : World) (c : Client),
+      Admissible d p w c →
+      Safe d p w c a ∧ Safe d p w c b ∧
+      ∀ x : Behavior w, Produces d p w c a x ↔ Produces d p w c b x
+```
+
+`Realizes` binds both parses, canonical programs after template installation, requested ownership, public live cells and authored spellings to the actual trees. `Deployment` fixes public entries, loader resolution and instance identity, client capabilities and host promises. Check the edges; state the [runtime premises](../docs/import_guarantees.md#deployment-realization) separately. Require inhabited premises per entry. `Admissible` includes `HostPromise.Worlds d.promises w` and is fixed independently of either run.
+
+Quantify over the **same** presentation of authenticated bindings and sites on both sides. Connect `PhysicalPresentation.Display` to `CoreJS.Display` explicitly; native callable bytes across two spellings remain a separate opt-in check.
+
+**Migration.**
+
+1. Define `Produces` from maximal executions. Record output and both directions of the host protocol (`step`, observations, `Told`/`Request`, receiver, arguments, handles, replies and reentry). Include client reads, calls, jobs and later imports within the deployment. Match each request and prove the continuations related for **every admissible reply** from the same history. Final host state alone can forget requests. Emit normal checkpoints before client resumption; use `View s v` on an uncaught throw.
+2. Require `Safe`: every reachable nonterminal configuration can step. Model unanswered host operations with total admissible strategies, including callbacks; discharge `.model` stops by semantics or unreachability, otherwise refuse. Keep broken host premises (`violated`) outside the contract; never let a candidate write discharge its own obligations. Neither matching stops nor empty behaviour sets suffice. Prove divergence by one infinite run, separating an infinite silent suffix from infinitely many events. `.fuel` loses the prefix. `Execution.infinite` covers completed deliveries after normal startup and `LoopProgress.OnSchedule` witnesses particular loops.
+3. Lift `OrderedLinks.linked` through common execution of the captured schedule, justifying inert rows and retaining `sameExports`. Keep bounded equality as a lemma. For exchanges, lift the local frame proofs through each interaction and continuation, allowing finite silent steps with a progress measure. Neither equal bounded results nor `Agrees true` by itself proves trace preservation or safety.
+4. Require both routes to derive `Correct` at readback before erasing witnesses into `Receipt`. Keep the current refusal gates, wire labels and axiom audits throughout. Migrate the non-CLI `TerminalGuarantee` and `InitializerChain` consumers (projected helper rows, optional stops and exact results) before retiring `Strength` and its audited `mono`/`trans` laws. No promotion of a weaker grade on the strength of removing stop sites alone.
 
 ### E. Delete, or compress into a lesson
 

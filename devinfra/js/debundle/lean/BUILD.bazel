@@ -2066,6 +2066,7 @@ lean_proof_test(
     required_theorems = [
         "CoreJS.HoistedFunctionLink.OrderedLinks.continuation",
         "CoreJS.HoistedFunctionLink.OrderedLinks.directCalls",
+        "CoreJS.HoistedFunctionLink.OrderedLinks.equalRuns",
         "CoreJS.HoistedFunctionLink.OrderedLinks.linked",
         "CoreJS.HoistedFunctionLink.OrderedLinks.sameExports",
         "CoreJS.HoistedFunctionLink.ordered_direct_calls",

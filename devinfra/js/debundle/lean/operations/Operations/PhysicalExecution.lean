@@ -59,13 +59,10 @@ structure Execution (source candidate : CoreJS.Program) : Prop where
 
 theorem Execution.ofOrdered {source candidate : CoreJS.Program} (links : OrderedLinks source candidate) :
     Execution source candidate := by
-  have runs (w : World) (d : Display) (fuel : Nat) :
-      runProgram w d fuel source = runProgram w d fuel candidate := by
-    simpa only [DirectCallSchedule.run_callFn, runProgram] using links.directCalls w d callFn fuel
   have terminal {w : World} (d : Display) (outcome : Except Val Unit) (s : State w) :
       Terminal source d outcome s ↔ Terminal candidate d outcome s := by
     unfold Terminal
-    exact exists_congr fun fuel => by rw [runs]
+    exact exists_congr fun fuel => by rw [links.equalRuns]
   exact {
     terminal := terminal
     finite := fun d _ _ => exists_congr fun s => and_congr_left fun _ => terminal d (.ok ()) s

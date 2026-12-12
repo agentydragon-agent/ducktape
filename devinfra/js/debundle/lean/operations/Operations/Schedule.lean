@@ -1,5 +1,4 @@
 import Operations.ScheduleEvidence
-import EsmSplit.CoreJS.DirectCallSchedule
 import EsmSplit.CoreJS.ExactProjectedSwap
 import EsmSplit.CoreJS.HostPromise
 import EsmSplit.CoreJS.HoistedFunctionLink
@@ -67,10 +66,7 @@ private def checkExactMove {source candidate : Program} (pair : CheckedProbePair
     match order with
     | .inl ⟨same⟩ =>
       let proof := HoistedFunctionLink.OrderedLinks.checked pair ready root empty same exported
-      return {
-        exports := exported, ordered := some ⟨proof⟩
-        runs := fun w display fuel => by
-          simpa only [runProgram, DirectCallSchedule.run_callFn] using proof.directCalls w display callFn fuel }
+      return { exports := exported, ordered := some ⟨proof⟩, runs := proof.equalRuns }
     | .inr ⟨runs⟩ =>
       return {
         exports := exported, ordered := none
