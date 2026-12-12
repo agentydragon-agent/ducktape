@@ -268,6 +268,8 @@ js_test(
 js_test(
     name = "import_cycles_test",
     data = [
+        "fixtures/import_cycles/constructor/entry.mjs",
+        "fixtures/import_cycles/constructor/operations.json",
         "fixtures/import_cycles/early_read/entry.mjs",
         "fixtures/import_cycles/early_read/operations.json",
         "fixtures/import_cycles/facade/entry.mjs",

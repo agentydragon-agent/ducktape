@@ -177,16 +177,19 @@ js_test(
 )
 
 js_test(
-    name = "acorn_hoisted_cycle_test",
-    size = "small",
+    name = "acorn_split_test",
+    size = "medium",
     args = ["$(rootpath :real_bundles/acorn.mjs)"],
     data = [
-        ":node_modules/acorn",
-        ":node_modules/eslint-scope",
+        "acorn/config.yaml",
+        "acorn/js-files.txt",
+        "acorn/modules/main/whitespace.yaml",
+        "smoke.mjs",
         ":real_bundles/acorn.mjs",
-        "//devinfra/js/debundle/lean/frontend:scope_metadata",
+        "//devinfra/js/debundle/lean:operations",
     ],
-    entry_point = "acorn_hoisted_cycle_test.mjs",
+    entry_point = "acorn_split_test.mjs",
+    env = {"OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)"},
 )
 
 js_test(
