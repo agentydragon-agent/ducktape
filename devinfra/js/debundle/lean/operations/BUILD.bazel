@@ -1288,6 +1288,21 @@ lean_library(
 )
 
 executable_test(
+    name = "operations_rename_readback_test",
+    src = "Operations/RenameReadbackTest.lean",
+    module_system = True,
+    deps = [
+        ":operations_graph",
+        ":operations_rename",
+        "//devinfra/js/debundle/lean:corejs_constructed_output",
+        "//devinfra/js/debundle/lean:estree_emit",
+        "//devinfra/js/debundle/lean:estree_output_check",
+        "//devinfra/js/debundle/lean:estree_print",
+        "//devinfra/js/debundle/lean/native_js:input",
+    ],
+)
+
+executable_test(
     name = "operations_initializer_output_test",
     src = "Operations/InitializerOutputTest.lean",
     module_system = True,
