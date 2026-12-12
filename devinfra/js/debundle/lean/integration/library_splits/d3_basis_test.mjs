@@ -4,23 +4,24 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import * as acorn from "acorn";
-import * as eslintScope from "eslint-scope";
-import { parseModule, topLevelStatements } from "../../frontend/scope_metadata.mjs";
+import { parseModule } from "../../native_js/parse_module.mjs";
 
 const [sourceArg, callerArg] = process.argv.slice(2);
 const [source, caller] = [sourceArg, callerArg].map((file) => path.resolve(file));
-const code = readFileSync(source, "utf8");
+const { sourceText, body: rows } = parseModule(source);
 function sha256(bytes) {
   return createHash("sha256").update(bytes).digest("hex");
 }
-assert.equal(sha256(code), "d73b0a859813332b6ee084a97b6bbe41a5d8a421c26675dd84169215cfc2bdfe");
+assert.equal(sha256(sourceText), "d73b0a859813332b6ee084a97b6bbe41a5d8a421c26675dd84169215cfc2bdfe");
 assert.equal(sha256(readFileSync(caller)), "8ea2ba769352b26a109f89f0c67770cb552fe6346162ef1f783af70d48fe5e25");
-const parse = (text) => parseModule(text, acorn.parse, eslintScope);
-const parsed = parse(code);
-const free = [...new Set(parsed.scopes.globalScope.through.map(({ identifier }) => identifier.name))];
-assert.deepEqual(free, ["NaN"]); // A standard, immutable primitive binding already modeled by CoreJS.
-const rows = topLevelStatements(parsed.ast).map(({ node }) => node);
+function checkGlobals(node) {
+  if (!node || typeof node !== "object") return;
+  if (node.type === "Identifier" && node.k === "G") globals.add(node.name);
+  for (const child of Object.values(node)) checkGlobals(child);
+}
+const globals = new Set();
+checkGlobals(rows);
+assert.deepEqual([...globals], ["NaN"]);
 assert.deepEqual(
   rows.map(({ type }) => type),
   ["ExportNamedDeclaration", "ExportNamedDeclaration", "ExpressionStatement", "ExportDefaultDeclaration"]
@@ -31,7 +32,7 @@ assert.deepEqual(
 );
 assert.equal(rows[3].declaration.id, null);
 assert.equal(rows[2].expression.left.property.name, "prototype");
-const actualImport = parse(readFileSync(caller, "utf8")).ast.body[0];
+const actualImport = parseModule(caller).body[0];
 assert.equal(actualImport.source.value, "./basis.js");
 assert.equal(actualImport.specifiers[0].imported.name, "Basis");
 
