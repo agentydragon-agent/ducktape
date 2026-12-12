@@ -232,12 +232,12 @@ the runner reports a `genuine mismatch`. The
 [`test262_conformance_diagnostics_test`](BUILD.bazel) checks these categories.
 
 [`test262_object_define_property_test`](BUILD.bazel) reuses the same pinned
-archive, parser, and minimal harness for three unmodified ordinary-object cases.
+archive, parser, and minimal harness for four unmodified ordinary-object cases.
 They check configurable data-to-accessor and accessor-to-data changes, including
-the resulting default attributes, plus the permitted `undefined` setter update
-on a non-configurable accessor. Rejections that require Test262 to inspect a
-thrown engine `TypeError` remain outside this subset; the model still treats
-engine-error identity and properties as unknown.
+the resulting default attributes, plus the permitted `set: undefined` and
+`get: undefined` updates on non-configurable accessors. Rejections that require
+Test262 to inspect a thrown engine `TypeError` remain outside this subset; the
+model still treats engine-error identity and properties as unknown.
 
 [`test262_catch_throw_test`](BUILD.bazel) runs three unmodified cases from the
 pinned Test262 archive. The optional-binding case checks that a throw from a
