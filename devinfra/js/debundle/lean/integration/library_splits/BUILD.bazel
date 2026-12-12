@@ -219,13 +219,13 @@ js_test(
 js_test(
     name = "retrier_pending_test",
     size = "small",
-    args = ["$(rootpath //:pinned_retrier_package)"],
-    data = _NATIVE_PARSE_DATA + [
-        "//:pinned_retrier_package",
+    data = [
+        "//devinfra/js/debundle/lean:operations",
         "//devinfra/js/debundle/lean:retrier_pending_runner",
     ],
     entry_point = "retrier_pending_test.mjs",
-    env = _NATIVE_PARSE_ENV | {
+    env = {
+        "OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)",
         "RETRIER_PENDING": "$(rootpath //devinfra/js/debundle/lean:retrier_pending_runner)",
     },
 )
@@ -248,10 +248,9 @@ js_test(
 js_test(
     name = "retrytask_class_test",
     size = "small",
-    args = ["$(rootpath //:pinned_retrier_package)"],
-    data = _NATIVE_PARSE_DATA + ["//:pinned_retrier_package"],
+    data = ["//devinfra/js/debundle/lean:operations"],
     entry_point = "retrytask_class_test.mjs",
-    env = _NATIVE_PARSE_ENV,
+    env = {"OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)"},
 )
 
 _OWNERSHIP_SOURCES = [":real_bundles/" + variant + ".mjs" for variant in _LIBRARY_VARIANTS]
