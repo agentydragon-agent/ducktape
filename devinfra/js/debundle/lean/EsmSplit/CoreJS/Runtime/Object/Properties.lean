@@ -333,19 +333,31 @@ def proxyCheckGet (target : Addr) (key : PropertyKey) (result : Val) : M W Val :
   let allowed ← lift (checkProxyGetInvariant desc shown result)
   if allowed then pure result else throwErr .type "Proxy get violates target property invariants"
 
-/-- At the first proxy in a property walk, use the trap's handler as its
-receiver and keep the original receiver when forwarding the property read. -/
-abbrev getFromWith {m : Type → Type} [Monad m] (sync : {α : Type} → M W α → m α)
-    (call : Val → Val → List Val → m Val) (a : Addr) (receiver : Val) (key : PropertyKey) : m Val := do
+/-- One Proxy dispatch. Both GetMethod and forwarding use the supplied
+read operation, with different receivers. -/
+def getFromStep {m : Type → Type} [Monad m] (sync : {α : Type} → M W α → m α)
+    (call : Val → Val → List Val → m Val) (read : Addr → Val → PropertyKey → m Val)
+    (a : Addr) (receiver : Val) (key : PropertyKey) : m Val := do
   match ← sync (inspectProxyLookup a key) with
   | none => getOrdinaryFromWith sync call a receiver key
   | some proxy =>
-    let trap ← getOrdinaryFromWith sync call proxy.handler (.obj proxy.handler) (.str "get")
+    let trap ← read proxy.handler (.obj proxy.handler) (.str "get")
     match trap with
-    | .null | .undef => getOrdinaryFromWith sync call proxy.target receiver key
+    | .null | .undef => read proxy.target receiver key
     | _ =>
       let result ← call trap (.obj proxy.handler) [.obj proxy.target, key.val, receiver]
       sync (proxyCheckGet proxy.target key result)
+
+/-- Bound nested Proxy dispatches independently of ordinary prototype walks.
+At depth zero ordinary lookup still rejects any Proxy it encounters. -/
+def getFromWithFuel {m : Type → Type} [Monad m] (sync : {α : Type} → M W α → m α)
+    (call : Val → Val → List Val → m Val) : Nat → Addr → Val → PropertyKey → m Val
+  | 0 => getOrdinaryFromWith sync call
+  | depth + 1 => getFromStep sync call (getFromWithFuel sync call depth)
+
+abbrev getFromWith {m : Type → Type} [Monad m] (sync : {α : Type} → M W α → m α)
+    (call : Val → Val → List Val → m Val) : Addr → Val → PropertyKey → m Val :=
+  getFromWithFuel sync call 1
 
 /-- Forward an ordinary call when the handler has no apply trap. Other apply
 handlers stay outside this model. Descriptor lookup never invokes an accessor

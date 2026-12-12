@@ -534,6 +534,7 @@ theorem reachFrame_getFrom {r R cells A} (away : Away r R A) (call : Call W)
     {a} (ha : A (.obj a)) (base : Val) (hb : SafeVal A base) (key : PropertyKey) :
     ReachFrame G r R cells A (SafeVal A) (getFrom call a base key) := by
   unfold getFrom getFromWith
+  simp only [getFromWithFuel, getFromStep]
   apply (reachFrame_proxyLookup away ha key).bind
   intro found safe
   have read {a : Addr} (ha : A (.obj a)) (base : Val) (hb : SafeVal A base) (key : PropertyKey) :=

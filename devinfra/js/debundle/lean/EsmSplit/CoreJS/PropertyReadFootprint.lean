@@ -56,7 +56,7 @@ theorem AbsentProperty.observe {s : State W} (h : AbsentProperty s a p k) (ordin
     simp [lookupProp, h.noProxy, h.find, h.noHostConstructor ordinaryParent]
   constructor
   · change getFrom call a (.obj a) (.str k) s = _
-    simp only [getFrom, getFromWith, getOrdinaryFromWith, inspectProxyLookup, M.bind_apply, h.noProxy, lookup]; rfl
+    simp only [getFrom, getFromWith, getFromWithFuel, getFromStep, getOrdinaryFromWith, inspectProxyLookup, M.bind_apply, h.noProxy, lookup]; rfl
   · simp only [hasProp, M.bind_apply, show toKey (.str k) s = .ok (.str k) s from rfl, lookup]
     rfl
 
