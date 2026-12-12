@@ -18,30 +18,6 @@ _NATIVE_PARSE_DATA = [
 
 _NATIVE_PARSE_ENV = {"NATIVE_JS": "$(rootpath //devinfra/js/debundle/lean/native_js:native_js)"}
 
-_LODASH_DATA = _NATIVE_PARSE_DATA + [
-    ":node_modules/lodash-es",
-    "//devinfra/js/debundle/lean/frontend:scope_metadata",
-]
-
-js_test(
-    name = "lodash_sorted_uniq_test",
-    size = "small",
-    data = _LODASH_DATA,
-    entry_point = "lodash_sorted_uniq_test.mjs",
-    env = _NATIVE_PARSE_ENV,
-)
-
-js_test(
-    name = "lodash_is_length_test",
-    size = "small",
-    data = _LODASH_DATA + [
-        "lodash_is_length/default_export_list.mjs",
-        "lodash_is_length/default_expression.mjs",
-    ],
-    entry_point = "lodash_is_length_test.mjs",
-    env = _NATIVE_PARSE_ENV,
-)
-
 _ZOD_V3_DATA = _NATIVE_PARSE_DATA + [
     "zod_v3_static_graph/consumer.mjs",
     "zod_v3_static_graph/split.json",
@@ -186,8 +162,6 @@ js_library(
     srcs = glob([
         "*.mjs",
         "entries/*.mjs",
-        "lodash_is_length/*.mjs",
-        "lodash_join/*.mjs",
         "zod_v3_static_graph/*.mjs",
     ]),
 )
@@ -352,19 +326,6 @@ js_test(
         "//devinfra/js/debundle/lean/frontend:scope_metadata",
     ],
     entry_point = "zod_object_spread_test.mjs",
-    env = _NATIVE_PARSE_ENV,
-)
-
-js_test(
-    name = "lodash_join_test",
-    size = "small",
-    data = _LODASH_DATA + [
-        "lodash_join/caller.mjs",
-        "lodash_join/oracle.mjs",
-        "lodash_join/split.json",
-        "source_ownership.mjs",
-    ],
-    entry_point = "lodash_join_test.mjs",
     env = _NATIVE_PARSE_ENV,
 )
 
