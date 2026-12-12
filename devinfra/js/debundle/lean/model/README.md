@@ -208,7 +208,8 @@ The subset does not cover every falsey trap result or all descriptor invariant
 branches, and it is not general Test262 coverage.
 
 [`test262_string_codepoint_at_test`](BUILD.bazel) uses the same pinned archive and
-shared harness for one `String.prototype.codePointAt` return-value case covering
-UTF-16 code point behavior. Object-valued index coercion remains unsupported and
-is checked as a refusal by the model suite; this single case is not broad string
+shared harness for the `String.prototype.codePointAt`
+`return-utf16-decode.js` case, which checks UTF-16 code point decoding including
+unpaired code units. Object-valued index coercion remains unsupported and is
+checked as a refusal by the model suite; this single case is not broad string
 conformance coverage.

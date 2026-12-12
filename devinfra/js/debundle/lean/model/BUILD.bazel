@@ -61,7 +61,7 @@ _TEST262_PROXY_SET_CASES = [
 ]
 
 _TEST262_STRING_CODE_POINT_AT_CASES = [
-    "@test262//:test/built-ins/String/prototype/codePointAt/return-value.js",
+    "@test262//:test/built-ins/String/prototype/codePointAt/return-utf16-decode.js",
 ]
 
 _TEST262_COMMON_DATA = [
