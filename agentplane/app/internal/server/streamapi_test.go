@@ -3,6 +3,7 @@ package server
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -21,6 +22,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
 	"github.com/google/uuid"
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
 	"google.golang.org/protobuf/encoding/protojson"
 )
 
@@ -424,5 +426,35 @@ func TestHistorySelectedSummariesGeneratedFacade(t *testing.T) {
 	// The browser spells the field set as one comma-separated query value.
 	if got := (<-servicer.selectedRequests).GetSelected().GetFieldMask().GetPaths(); !slices.Equal(got, []string{"last_event_at", "attached.spec.model"}) {
 		t.Fatalf("field set reached History as %q", got)
+	}
+}
+
+func TestHistoryNotificationWatchWhenPeerIsUnreachable(t *testing.T) {
+	grpcServer := grpc.NewServer()
+	target := grpcserver.Serve(t, grpcServer)
+	grpcServer.Stop()
+	generated, err := facade.NewHandler(t.Context(), target, time.Second, historypb.RegisterHistoryServiceHandlerFromEndpoint)
+	if err != nil {
+		t.Fatal(err)
+	}
+	authentication := testauth.New(t)
+	app := newHTTPServer(authentication.Auth)
+	streamhttp.RegisterRoutes(app, app.DrainDone(), streamhttp.Dependencies{HistoryHTTP: upstreamproxy.NewHandlerUpstream(generated, "")})
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	request := httptest.NewRequestWithContext(ctx, http.MethodGet, "/upstream/history/v1/session-summaries:watch", nil)
+	request.Header.Set("Accept", "application/x-ndjson")
+	authentication.Authorize(request)
+	response := httptest.NewRecorder()
+	app.Handler(authentication.Auth).ServeHTTP(response, request)
+
+	var status struct {
+		Code codes.Code `json:"code"`
+	}
+	if err := json.Unmarshal(response.Body.Bytes(), &status); err != nil {
+		t.Fatalf("decode watch response %d %q: %v", response.Code, response.Body.String(), err)
+	}
+	if response.Code != http.StatusServiceUnavailable || status.Code != codes.Unavailable {
+		t.Fatalf("watch response = %d %q, want HTTP 503 with gRPC Unavailable", response.Code, response.Body.String())
 	}
 }

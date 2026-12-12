@@ -38,6 +38,10 @@ interface SyncState {
   error: string | null;
 }
 
+// History sends an initial change as soon as it has subscribed. Bound a connection that stalls
+// before this frame so a Thread waiting for its fold can reconnect.
+const SCOPE_WATCH_INITIAL_FRAME_TIMEOUT_MS = 10_000;
+
 /** A thread's scope, and the window over it: replaced whole when its epoch is gone. */
 class ThreadEpochs extends Listeners {
   readonly #threadId: string;
@@ -46,7 +50,6 @@ class ThreadEpochs extends Listeners {
   #stopScopeWatch: (() => void) | null = null;
   #scopeRetry: number | undefined;
   #scopeRetryAttempt = 0;
-  #scopeReading = false;
   #scopeDirty = false;
   #closed = false;
   #suspended = false;
@@ -55,15 +58,16 @@ class ThreadEpochs extends Listeners {
   constructor(threadId: string) {
     super();
     this.#threadId = threadId;
-    this.#watchScope();
+    this.refresh();
   }
 
   getState = (): SyncState => this.#state;
 
   refresh = (): void => {
-    // Subscribe before the first scope read. Every new connection starts with a changed frame,
-    // which closes the race between the read and History's notification listener.
-    if (!this.#suspended && !this.#closed) this.#watchScope();
+    if (this.#closed || this.#suspended) return;
+    window.clearTimeout(this.#scopeRetry);
+    this.#scopeRetry = undefined;
+    void this.#resolve();
   };
 
   /** Stops following the thread; its window stays, off the network, until `resume` or `close`. */
@@ -81,7 +85,7 @@ class ThreadEpochs extends Listeners {
 
   resume(): void {
     this.#suspended = false;
-    this.#watchScope();
+    this.refresh();
   }
 
   close(): void {
@@ -98,13 +102,14 @@ class ThreadEpochs extends Listeners {
   #watchScope(): void {
     if (this.#stopScopeWatch !== null || this.#closed || this.#suspended) return;
     this.#stopScopeWatch = followWatch("/upstream/history/v1/session-summaries:watch", {
+      initialFrameTimeoutMs: SCOPE_WATCH_INITIAL_FRAME_TIMEOUT_MS,
       onOpen: () => {},
       onFrame: (value) => {
         const frame = fromJson(WatchSessionSummariesResponseSchema, value);
         switch (frame.observation.case) {
           case "changed":
           case "reconnectRequired":
-            this.#scopeChanged();
+            this.refresh();
             break;
           case "sessionRecorded":
             throw new Error("History emitted a SessionRecorded frame without a recorded_after request.");
@@ -124,37 +129,26 @@ class ThreadEpochs extends Listeners {
     });
   }
 
-  #scopeChanged(): void {
-    if (this.#closed || this.#suspended) return;
-    window.clearTimeout(this.#scopeRetry);
-    this.#scopeRetry = undefined;
-    if (this.#scopeReading) {
-      this.#scopeDirty = true;
-      return;
-    }
-    void this.#resolve();
-  }
-
   async #resolve(): Promise<void> {
-    if (this.#scopeReading) {
+    if (this.#resolving !== null) {
       this.#scopeDirty = true;
       return;
     }
-    this.#scopeReading = true;
     this.#scopeDirty = false;
     const resolving = (this.#resolving = new AbortController());
     let scopeMissing = false;
     try {
       const scope = await threadScope(this.#threadId, resolving.signal);
       if (resolving.signal.aborted || this.#closed) return;
-      // The app can know the Thread before History records the Session, and the first fold may
-      // have no epoch yet. Keep the event watch open until the next projection change.
       if (!scope || (this.#state.window?.cacheAccount !== scope.cacheAccount && this.#state.window)) {
         this.#state.window?.close();
         this.#set({ window: null, error: null });
       }
       if (scope === null || scope.projectionEpoch === "") {
+        // History sends its initial change after subscribing. That frame also covers a fold that
+        // appeared between this read and the subscription.
         scopeMissing = true;
+        this.#watchScope();
         return;
       }
       // A valid scope is useful even while unrelated summaries are changing. Electric's epoch
@@ -201,16 +195,10 @@ class ThreadEpochs extends Listeners {
         this.#set({ window: null, error: displayableError(error) });
       } else this.#set({ ...this.#state, error: displayableError(error) });
       // A watch reconnect replays its initial changed frame and retries this failed scope read.
-      this.#scopeRetry = window.setTimeout(() => {
-        this.#scopeRetry = undefined;
-        void this.#resolve();
-      }, backoff(this.#scopeRetryAttempt++));
+      this.#scopeRetry = window.setTimeout(this.refresh, backoff(this.#scopeRetryAttempt++));
     } finally {
-      this.#scopeReading = false;
-      if (scopeMissing && this.#scopeDirty && !this.#closed && !this.#suspended) {
-        this.#scopeDirty = false;
-        this.#scopeChanged();
-      }
+      this.#resolving = null;
+      if (this.#scopeDirty && (scopeMissing || resolving.signal.aborted)) this.refresh();
     }
   }
 

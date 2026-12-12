@@ -207,6 +207,7 @@ class FakeSync {
   refusingLive = 0;
   /** Held generated scope reads let tests publish watch changes while one read is in flight. */
   beforeScopeRead: (() => Promise<void>) | null = null;
+  scopeWatchResponse: ((signal: AbortSignal | undefined) => Response | undefined) | null = null;
   readonly scopeBodies: ReadThreadEntitiesRequest[] = [];
   readonly requests: { thread: string; method: string; path: string; query: URLSearchParams; subset: Subset | null }[] =
     [];
@@ -223,7 +224,8 @@ class FakeSync {
     const pathname = url.pathname;
     if (pathname === "/upstream/history/v1/session-summaries:watch") {
       this.requests.push({ thread: "", method, path: "scope-watch", query: url.searchParams, subset: null });
-      return this.#scopeWatch(init?.signal ?? undefined);
+      const signal = init?.signal ?? undefined;
+      return this.scopeWatchResponse?.(signal) ?? this.#scopeWatch(signal);
     }
     const scopeMatch = pathname.match(/^\/upstream\/history\/v1\/sessions\/([^/]+)\/entities$/);
     if (scopeMatch !== null) {
@@ -651,7 +653,7 @@ it("opens one shape on the tail and pages older rows into it", async () => {
     limit: 30,
   });
   // One shape: every request after the first names its handle.
-  expect(new Set(sync.requests.map((request) => request.path))).toEqual(new Set(["scope", "scope-watch", "entities"]));
+  expect(new Set(sync.requests.map((request) => request.path))).toEqual(new Set(["scope", "entities"]));
   expect(new Set(sync.requests.map((request) => request.query.get("handle")).filter(Boolean))).toEqual(
     new Set(["entities-1"])
   );
@@ -728,14 +730,14 @@ it("waits for a summary change when History has not recorded the Session, then o
   sync.folded = false;
   const container = await renderThread(<Shown>{(rows, history) => <Rows rows={rows} history={history} />}</Shown>);
 
-  await vi.waitFor(() => expect(sync.requests.filter((request) => request.path === "scope")).toHaveLength(1));
+  await vi.waitFor(() => expect(sync.scopeBodies).toHaveLength(2));
   // No window has opened: the view has nothing to show yet.
   expect(container.textContent).toBe("");
 
   sync.folded = true;
   sync.publishScopeChange();
   await vi.waitFor(() => expect(itemsShown(container)).toHaveLength(3));
-  expect(sync.requests.filter((request) => request.path === "scope")).toHaveLength(2);
+  expect(sync.scopeBodies).toHaveLength(3);
   expect(sync.scopeBodies[0]?.projectionEpoch).toBe("");
   const window = sync.scopeBodies[0]?.window;
   if (window?.case !== "range") throw new Error("expected a range window");
@@ -744,21 +746,95 @@ it("waits for a summary change when History has not recorded the Session, then o
   expect(sync.requests.find((request) => request.path === "scope-watch")?.query.size).toBe(0);
 });
 
+it("opens a fold that appeared between the first scope read and the watch subscription", async () => {
+  const sync = stubSync();
+  thread(sync, 3);
+  sync.folded = false;
+  sync.scopeWatchResponse = () => {
+    sync.folded = true;
+    return undefined;
+  };
+  const container = await renderThread(<Shown>{(rows, history) => <Rows rows={rows} history={history} />}</Shown>);
+
+  await vi.waitFor(() => expect(itemsShown(container)).toHaveLength(3));
+  expect(sync.scopeBodies).toHaveLength(2);
+});
+
+it.each(["completed 503", "stalled 503 body"] as const)(
+  "opens a Thread after a %s at watch startup",
+  async (failure) => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      const sync = stubSync();
+      thread(sync, 3);
+      sync.folded = false;
+      const respond = vi
+        .fn<(signal: AbortSignal | undefined) => Response | undefined>()
+        .mockImplementationOnce((signal) => {
+          if (failure === "completed 503") {
+            return Response.json({ code: 14, message: "History unavailable" }, { status: 503 });
+          }
+          const body = new ReadableStream<Uint8Array>({
+            start(controller) {
+              signal?.addEventListener("abort", () => controller.error(signal.reason), { once: true });
+            },
+          });
+          return new Response(body, { status: 503 });
+        });
+      sync.scopeWatchResponse = respond;
+      const container = await renderThread(<Shown>{(rows, history) => <Rows rows={rows} history={history} />}</Shown>);
+      await vi.waitFor(() => expect(respond).toHaveBeenCalledTimes(1));
+      expect(itemsShown(container)).toHaveLength(0);
+
+      sync.folded = true;
+      await act(async () => vi.advanceTimersByTimeAsync(failure === "completed 503" ? 1_000 : 11_000));
+
+      await vi.waitFor(() => expect(itemsShown(container)).toHaveLength(3));
+      expect(respond).toHaveBeenCalledTimes(2);
+      expect(respond.mock.calls[0]?.[0]?.aborted).toBe(true);
+      expect(sync.scopeBodies).toHaveLength(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  }
+);
+
 it("uses a valid scope despite repeated unrelated summary changes during the read", async () => {
   const sync = stubSync();
   thread(sync, 3);
+  sync.folded = false;
   let release: () => void = () => undefined;
   const held = new Promise<void>((resolve) => (release = resolve));
-  sync.beforeScopeRead = () => held;
+  sync.beforeScopeRead = () => (sync.scopeBodies.length === 2 ? held : Promise.resolve());
   const container = await renderThread(<Shown>{(rows, history) => <Rows rows={rows} history={history} />}</Shown>);
-  await vi.waitFor(() => expect(sync.scopeBodies).toHaveLength(1));
+  await vi.waitFor(() => expect(sync.scopeBodies).toHaveLength(2));
 
+  sync.folded = true;
   for (let index = 0; index < 20; index++) sync.publishScopeChange();
   await new Promise((resolve) => window.setTimeout(resolve, 0));
   release();
 
   await vi.waitFor(() => expect(itemsShown(container)).toHaveLength(3));
-  expect(sync.scopeBodies).toHaveLength(1);
+  expect(sync.scopeBodies).toHaveLength(2);
+});
+
+it("reads the scope again when a Thread is resumed before its canceled read settles", async () => {
+  const sync = stubSync();
+  thread(sync, 3);
+  const threads = createThreadSync();
+  const shown = <Shown>{(rows, history) => <Rows rows={rows} history={history} />}</Shown>;
+  let release: () => void = () => undefined;
+  const held = new Promise<void>((resolve) => (release = resolve));
+  sync.beforeScopeRead = () => (sync.scopeBodies.length === 1 ? held : Promise.resolve());
+  const container = await renderThread(shown, threads);
+  await vi.waitFor(() => expect(sync.scopeBodies).toHaveLength(1));
+
+  await switchThread(threads, "other", <></>);
+  await switchThread(threads, "thread", shown);
+  release();
+
+  await vi.waitFor(() => expect(itemsShown(container)).toHaveLength(3));
+  expect(sync.requests.filter((request) => request.path === "scope" && request.thread === "thread")).toHaveLength(2);
 });
 
 it("applies live changes to the rows it holds, and new rows, but not rows it has not loaded", async () => {

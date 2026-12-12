@@ -354,10 +354,11 @@ payload reference; loading is explicit until its whole revision is available. Fo
 concurrent changes using engine sync tokens. No replay of old token Events and no hidden
 background history load.
 
-A thread whose runner has recorded nothing yet has no fold to pin a shape to. The browser
-opens History's generated summary watch and uses its initial change notification to read the
-scope through `ReadThreadEntities`. While no fold exists, later changes prompt another read;
-the browser does not poll for the fold. Electric shapes are pinned to the resulting epoch.
+The browser reads the scope through `ReadThreadEntities` and pins Electric shapes to the returned
+epoch. If History has no fold yet, the browser opens the generated summary watch. History sends an
+initial change after subscribing, so a fold that appears while the watch connects prompts a second
+read. Later changes prompt another read while the fold is missing. The browser reconnects with
+backoff if the watch fails or does not deliver its first frame within 10 seconds.
 
 ### Scroll upward while an old item changes
 
