@@ -177,7 +177,10 @@ test_runner(
     name = "editor_init_numbers_test_runner",
     src = "EditorInit/NumbersTest.lean",
     module_system = True,
-    deps = ["//devinfra/js/debundle/lean:corejs_runtime_ecmascript_primitive_calls"],
+    deps = [
+        "//devinfra/js/debundle/lean:corejs_eval",
+        "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_startup",
+    ],
 )
 
 js_test(
