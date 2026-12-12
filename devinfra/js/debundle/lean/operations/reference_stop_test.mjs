@@ -420,6 +420,43 @@ test("Proxy key reflection forwards an inherited null trap without reading value
   assert.equal(stopped.reason, "unsupported Proxy ownKeys trap");
 });
 
+test("Proxy ownKeys lookup runs before each key snapshot", () => {
+  const source = `const marker = 1;
+    const token = Symbol("new");
+    const target = { old: 1 };
+    const sentinel = {};
+    let calls = 0;
+    const handler = Object.create({
+      get ownKeys() {
+        if (this !== handler) throw "receiver";
+        calls++;
+        if (calls === 1) {
+          delete target.old;
+          target[token] = 2;
+          return null;
+        }
+        if (calls === 2) {
+          target.next = 3;
+          return undefined;
+        }
+        throw sentinel;
+      }
+    });
+    const wrapper = new Proxy(target, handler);
+    if (calls !== 0) throw 1;
+    const first = Reflect.ownKeys(wrapper);
+    if (first.length !== 1 || first[0] !== token || calls !== 1) throw 2;
+    const second = Object.getOwnPropertyNames(wrapper);
+    if (second.length !== 1 || second[0] !== "next" || calls !== 2) throw 3;
+    let caught = false;
+    try { Object.getOwnPropertySymbols(wrapper); } catch (error) { caught = error === sentinel; }
+    if (!caught || calls !== 3) throw 4;`;
+  vm.runInNewContext(`"use strict";\n${source}`);
+  const verdict = split({ "entry.mjs": source }, [0], ["--host-promise", "ecmascript"]);
+  assert.equal(verdict.reference.end, "normal", JSON.stringify(verdict.reference));
+  assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+});
+
 test("reentrant Proxy reads see a trap deleted during lookup", () => {
   const source = `const marker = 1;
     let trace = "";

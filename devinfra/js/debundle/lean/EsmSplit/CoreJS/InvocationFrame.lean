@@ -261,7 +261,40 @@ private theorem reachFrame_proxyCallTarget {r R cells A} (away : Away r R A)
       | exact reachFrame_pure r R cells A (Val.obj proxy.target) (safeVal_obj.2 target)
       | exact reachFrame_unknown r R cells A _ _
 
+private theorem reachFrame_withKeyReflection {r R cells A} (away : Away r R A)
+    (arrayRoot : A (.obj arrayProto)) (outside : ∀ a : Addr, Runs G r a.region → A (.obj a))
+    (call : Call W) (framed : CallFramed G r R cells A call) (callee target : Val)
+    (safe : SafeVal A target) (fallback : M W Val)
+    (regular : ReachFrame G r R cells A (SafeVal A) fallback) :
+    ReachFrame G r R cells A (SafeVal A) (withKeyReflection call callee target fallback) := by
+  cases callee <;> simp only [withKeyReflection] <;> try exact regular
+  split
+  · rename_i kind _
+    apply (reachFrame_proxyOf away target safe).bind
+    intro slot hs
+    cases slot with
+    | none => exact regular
+    | some proxy =>
+      obtain ⟨underlying, handler⟩ := hs proxy rfl
+      have keys : ReachFrame G r R cells A (fun _ => True) (proxyOwnKeys call proxy) := by
+        unfold proxyOwnKeys
+        apply (reachFrame_getFrom away call framed handler (.obj proxy.handler)
+          (safeVal_obj.2 handler) (.str "ownKeys")).bind
+        intro trap _
+        cases trap <;> first
+          | exact reachFrame_ownKeys away (.obj proxy.target) (safeVal_obj.2 underlying)
+          | exact reachFrame_unknown r R cells A _ _
+      apply keys.bind
+      intro snapshot _
+      apply reachFrame_constructArray arrayRoot (fun o ho => reachFrame_alloc o ho outside)
+      intro value mem
+      obtain ⟨key, _, eq⟩ := List.mem_filterMap.mp mem
+      cases kind <;> cases key <;> simp [OwnKeyKind.value, PropertyKey.symbolValue?] at eq
+      all_goals subst value; simp [SafeVal, Val.nodes]
+  · exact regular
+
 theorem callFn_reachFrame_of_steps {r R cells A n} (away : Away r R A)
+    (prev : CallFramed G r R cells A (callFn n : Call W))
     (promiseRoot : A (.obj promiseProto)) (objectRoot : A (.obj objectProto))
     (arrayRoot : A (.obj arrayProto))
     (regexpRoot : A (.obj regexpProto))
@@ -303,7 +336,8 @@ theorem callFn_reachFrame_of_steps {r R cells A n} (away : Away r R A)
   · subst callee
     exact defineProperties args ha
   have regular : callFn (W := W) (n + 1) callee this args =
-      dispatchCall (fun run => run) (runLocalCall (execStmts n)) (converse n) callee this args := by
+      withKeyReflection (callFn n) callee (args.headD .undef)
+        (dispatchCall (fun run => run) (runLocalCall (execStmts n)) (converse n) callee this args) := by
     cases callee with
     | host name =>
       have notReflectGet : name ≠ IntrinsicName.reflectGet :=
@@ -314,7 +348,12 @@ theorem callFn_reachFrame_of_steps {r R cells A n} (away : Away r R A)
         fun same => native (congrArg Val.host same)
       simp [callFn, notReflectGet, notReflectSet, different]
     | _ => rfl
-  simp only [regular, dispatchCall, dispatchCallWithDeferred]
+  rw [regular]
+  apply reachFrame_withKeyReflection away arrayRoot outside (callFn n) prev
+  · cases args with
+    | nil => simp [SafeVal, Val.nodes]
+    | cons target rest => exact ha target (by simp)
+  simp only [dispatchCall, dispatchCallWithDeferred]
   apply (reachFrame_proxyCallTarget away callee hc).bind
   intro callable hc
   cases callable
