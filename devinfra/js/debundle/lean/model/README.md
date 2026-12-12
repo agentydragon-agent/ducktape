@@ -238,3 +238,9 @@ the resulting default attributes, plus the permitted `undefined` setter update
 on a non-configurable accessor. Rejections that require Test262 to inspect a
 thrown engine `TypeError` remain outside this subset; the model still treats
 engine-error identity and properties as unknown.
+
+[`test262_error_basics_test`](BUILD.bazel) runs two pinned cases for the
+initial `Error.prototype.name` and default message behavior. They exercise
+string messages on both `Error()` and `new Error()`, the empty default message,
+and its relationship to the prototype value. The model still refuses object
+message coercion, `options.cause`, and inspection of engine-generated errors.
