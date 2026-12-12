@@ -26,12 +26,6 @@ private structure Goal where
   superCall : Bool := false
   forbidArguments : Bool := false
 
-/-- UTF-16 ranges for a brace expression with a spread and its direct members,
-in source order. The cover grammar may later convert the expression to a pattern. -/
-structure ObjectSpreadSite where
-  objectSpan : Span
-  members : Array Span
-
 private structure ParseState where
   cursor : Cursor
   /-- Lookahead at the current cursor. A slash token depends on the regexp lexical goal. -/
@@ -44,7 +38,6 @@ private structure ParseState where
   sourceRanges : Bool := false
   constructorOffsets : Option (Array Nat) := none
   labelSites : Option (Array (String × Span)) := none
-  spreadSites : Option (Array ObjectSpreadSite) := none
   allowUninitializedDeclarator : String → Bool := fun _ => false
 
 private abbrev P := ExceptT String (StateM ParseState)
@@ -521,7 +514,7 @@ private partial def primary (calls : Bool) : P Expr := do
     return .array (← arrayExpr)
   | .punct "{" =>
     discard take
-    return .object (← objectExpr t.span.start)
+    return .object (← objectExpr)
   | .punct "`" =>
     discard take
     return .template (← templateLiteral false)
@@ -577,11 +570,9 @@ private partial def methodHead (allowPrivate : Bool) : P (PropertyKey × Propert
       return (key, if atToken t "get" then .get else .set, false, false)
   return (← propertyKey allowPrivate, .init, false, generator)
 
-private partial def objectExpr (openBrace : Nat) : P (Array ObjectMember) :=
+private partial def objectExpr : P (Array ObjectMember) :=
   withGoal (fun g => { g with inOperator := true }) do
     let mut values := #[]
-    let collect := (← get).spreadSites.isSome
-    let mut members := #[]
     while !(← eat "}") do
       let beginning ← start
       if ← eat "..." then
@@ -608,11 +599,8 @@ private partial def objectExpr (openBrace : Nat) : P (Array ObjectMember) :=
             | _ => failHere "expected ':' or '(' after property name"
         let span ← if method || kind != .init then rangeFrom beginning else pure none
         values := values.push (.property ⟨span, key, value, kind, method, shorthand⟩)
-      if collect then members := members.push (⟨beginning, (← get).last⟩ : Span)
       if ← eat "}" then break
       need ","
-    if collect && values.any (· matches .spread _) then
-      modify fun s => { s with spreadSites := s.spreadSites.map (·.push ⟨⟨openBrace, s.last⟩, members⟩) }
     return values
 
 private partial def templateLiteral (tagged : Bool) : P TemplateLiteral := do
@@ -1226,12 +1214,6 @@ def labelSites (source : String) : Except String (Array (String × Span)) := do
   let (result, state) := parseModule.run.run { cursor := Cursor.start source, labelSites := some #[] }
   discard result
   return state.labelSites.getD #[]
-
-/-- Collect only on request. Nested objects finish before their enclosing object. -/
-def objectSpreadSites (source : String) : Except String (Array ObjectSpreadSite) := do
-  let (result, state) := parseModule.run.run { cursor := Cursor.start source, spreadSites := some #[] }
-  discard result
-  return state.spreadSites.getD #[]
 
 private def parseSource (source : String) (identifierSpans : Bool) (allowUninitializedDeclarator : String → Bool)
     (constructorOffsets : Option (Array Nat)) (sourceRanges := false) : Except String (Program × Array Nat) := do

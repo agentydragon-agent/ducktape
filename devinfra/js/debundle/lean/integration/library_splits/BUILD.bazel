@@ -303,16 +303,12 @@ js_test(
 
 js_test(
     name = "zod_object_spread_test",
-    size = "medium",
-    args = ["$(rootpath :real_bundles/zod.mjs)"],
-    data = _NATIVE_PARSE_DATA + [
-        "source_ownership.mjs",
-        "source_pins.json",
-        ":real_bundles/zod.mjs",
-        "//devinfra/js/debundle/lean/frontend:scope_metadata",
+    data = [
+        "object_spread.mjs",
+        "//devinfra/js/debundle/lean:operations",
     ],
     entry_point = "zod_object_spread_test.mjs",
-    env = _NATIVE_PARSE_ENV,
+    env = {"OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)"},
 )
 
 js_test(
