@@ -300,14 +300,13 @@ private def compareDirectory (parts : List (OutputPart × Option System.FilePath
     let some (expected, verbatim) := planned.get? name | throw s!"unexpected output module {name}"
     let read : Except String (ESTree.Program × List String) := do
       if verbatim then
-        if let some written := expected.writtenImports then return (expected.program, written)
+        if let some written := expected.writtenImports then return (← unitProgram expected.program, written)
         let hashbang ← (ast.getObjVal? "hashbang").toOption.mapM (·.getStr?)
-        return ({ expected.program with hashbang }, ← ast.getObjValAs? (List String) "writtenImports")
-      let program ← ESTree.Decode.program ast
-      ESTree.OutputCheck.compareNestedBindings expected.program program
+        let written ← ast.getObjValAs? (List String) "writtenImports"
+        return (← unitProgram { expected.program with hashbang }, written)
+      let program ← ESTree.OutputCheck.compareNestedBindings expected.program (← ESTree.Decode.program ast)
       return (program, ← ast.getObjValAs? (List String) "writtenImports")
     let (program, written) ← read.mapError fun why => s!"{name}: {why}"
-    let program ← (unitProgram program).mapError fun why => s!"{name}: {why}"
     return { acc with files := acc.files.insert name program, writtenImports := acc.writtenImports.insert name written }
 
 private partial def modulePaths (dir : System.FilePath) (parentPath : String) : IO (List String) := do
@@ -352,10 +351,11 @@ private def compareNativeDirectory
             pure (parsed.resolved, some parsed.constructorOffsets)
           else
             pure (← NativeJs.readModule path, none)
-      if let some original := original then
-        IO.ofExcept <| (ESTree.OutputCheck.compare original planned parsed.program).mapError fun why =>
-          s!"output module {name} differs from its generated ESTree: {why}"
-      let program ← IO.ofExcept (unitProgram parsed.program)
+      let program ← match original with
+        | some original =>
+          IO.ofExcept <| (ESTree.OutputCheck.compare original planned parsed.program).mapError fun why =>
+            s!"output module {name} differs from its generated ESTree: {why}"
+        | none => IO.ofExcept (unitProgram parsed.program)
       let constructorOffsets := match siteOffsets with
         | some offsets => readback.constructorOffsets.insert name offsets
         | none => readback.constructorOffsets
