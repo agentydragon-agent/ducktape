@@ -52,8 +52,8 @@ The original order throws `RangeError`. The advanced call creates the context
 before replacement. The literal's own writable `Provider` and `Consumer` slots
 bypass inherited setters, and the intact factory copies its captured tags into
 fresh objects. Moving a wrapper definition while leaving its call at 1529
-preserves the live method lookup and exception order in the checked slice.
-[Pinned factory and order test](../../integration/excalidraw/react_context_order_test.mjs)
+preserves the live method lookup and exception order in the reduced fixture.
+[Factory and order regression test](../../integration/excalidraw/react_context_order_test.mjs)
 
 ## Design
 
