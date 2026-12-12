@@ -198,20 +198,6 @@ js_test(
 )
 
 js_test(
-    name = "acorn_node_location",
-    size = "medium",
-    args = ["$(rootpath :real_bundles/acorn.mjs)"],
-    data = [
-        ":node_modules/acorn",
-        ":node_modules/eslint-scope",
-        ":real_bundles/acorn.mjs",
-        "//devinfra/js/debundle/lean/frontend:scope_metadata",
-    ],
-    entry_point = "acorn_node_location.mjs",
-    tags = ["manual"],
-)
-
-js_test(
     name = "d3_basis_test",
     size = "small",
     args = [

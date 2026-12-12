@@ -116,9 +116,13 @@ js_test(
 
 js_test(
     name = "icon_jsx_footprint_test",
-    data = _ORDER_DATA,
+    data = [
+        "icon_jsx_fixture.mjs",
+        "//devinfra/js/debundle/lean:observe_module",
+        "//devinfra/js/debundle/lean:operations",
+    ],
     entry_point = "icon_jsx_footprint_test.mjs",
-    env = _OPERATIONS_ENV,
+    env = {"OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)"},
 )
 
 js_test(
