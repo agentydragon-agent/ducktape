@@ -11,6 +11,19 @@ const source = `"use strict";
   const receiver = { tag: 1 };
   const proxyPrototype = new Proxy({}, { get(target, key, receiver) { return receiver; } });
   const targetWithProxyPrototype = Object.create(proxyPrototype);
+  const wrapped = new Proxy(targetWithProxyPrototype, {});
+  const nullTrap = new Proxy(targetWithProxyPrototype, { get: null });
+  let trapLookups = 0;
+  const handler = Object.create(new Proxy({}, {
+    get(target, key, owner) {
+      trapLookups++;
+      if (key !== "get" || owner !== handler) throw "wrong handler lookup";
+      return function (target, key, actual) {
+        return this === handler && key === "answer" && actual === receiver;
+      };
+    },
+  }));
+  const inheritedTrap = new Proxy({}, handler);
   const shadowingProxy = new Proxy({}, { get() { return 42; } });
   const shadowingTarget = { __proto__: shadowingProxy, answer: 7 };
   const sentinel = "Reflect.get getter sentinel";
@@ -29,6 +42,10 @@ const source = `"use strict";
     Reflect.get(inherited, "self", undefined) === undefined,
     Reflect.get(targetWithProxyPrototype, "missing", receiver) === receiver,
     Reflect.get(shadowingTarget, "answer") === 7,
+    wrapped.missing === wrapped,
+    Reflect.get(nullTrap, "missing", receiver) === receiver,
+    Reflect.get(inheritedTrap, "answer", receiver) && trapLookups === 1,
+    new Proxy(shadowingTarget, {}).answer === 7,
     getterThrowPropagated,
     targetIsTypeError && keyCoercions === 0,
   );`;
@@ -53,7 +70,7 @@ try {
   assert.equal(model.left, 0);
   assert.equal(model.hostLeft, 0);
   assert.deepEqual(model.out, node, JSON.stringify(model));
-  assert.deepEqual(node, ["true true true true true true true"]);
+  assert.deepEqual(node, [Array(11).fill("true").join(" ")]);
 } finally {
   rmSync(work, { recursive: true, force: true });
 }

@@ -352,12 +352,18 @@ def getFromStep {m : Type → Type} [Monad m] (sync : {α : Type} → M W α →
 At depth zero ordinary lookup still rejects any Proxy it encounters. -/
 def getFromWithFuel {m : Type → Type} [Monad m] (sync : {α : Type} → M W α → m α)
     (call : Val → Val → List Val → m Val) : Nat → Addr → Val → PropertyKey → m Val
-  | 0 => getOrdinaryFromWith sync call
+  | 0 => fun a receiver key => do
+    match ← sync (inspectProxyLookup a key) with
+    | none => getOrdinaryFromWith sync call a receiver key
+    | some _ => sync (unknown "Proxy get dispatch limit exceeded")
   | depth + 1 => getFromStep sync call (getFromWithFuel sync call depth)
+
+/-- Limit the depth of Proxy dispatch on each path, as for Proxy `[[Set]]`. -/
+def proxyGetDispatchLimit : Nat := 32
 
 abbrev getFromWith {m : Type → Type} [Monad m] (sync : {α : Type} → M W α → m α)
     (call : Val → Val → List Val → m Val) : Addr → Val → PropertyKey → m Val :=
-  getFromWithFuel sync call 1
+  getFromWithFuel sync call proxyGetDispatchLimit
 
 /-- Forward an ordinary call when the handler has no apply trap. Other apply
 handlers stay outside this model. Descriptor lookup never invokes an accessor
@@ -376,6 +382,12 @@ def proxyCallTarget (callee : Val) : M W Val := do
 /-- State-only instantiation of the shared read rule. -/
 def getFrom (call : Call W) (a : Addr) (base : Val) (k : PropertyKey) : M W Val :=
   getFromWith (fun x => x) call a base k
+
+theorem getFrom_of_noProxy (call : Call W) {a : Addr} (base : Val) {key : PropertyKey} {s : State W}
+    (noProxy : proxyLookup s a key = none) :
+    getFrom call a base key s = getOrdinaryFromWith (fun x => x) call a base key s := by
+  rw [getFrom, getFromWith, proxyGetDispatchLimit, getFromWithFuel, getFromStep]
+  simp only [M.bind_apply, inspectProxyLookup, noProxy]
 
 /-- The Boolean normal completion of `[[Set]]`, retaining the reason used by strict
 assignment diagnostics. A setter's abrupt completion stays in the evaluator monad. -/

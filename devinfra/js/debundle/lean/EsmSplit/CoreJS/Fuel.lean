@@ -112,12 +112,18 @@ private theorem getFromWithFuel_le {call call' : Call W} (h : Call.le call call'
     (a : Addr) (base : Val) (k : PropertyKey) :
     getFromWithFuel (fun x => x) call depth a base k ⊑ getFromWithFuel (fun x => x) call' depth a base k := by
   induction depth generalizing a base k with
-  | zero => exact getOrdinaryFromWith_le h a base k
+  | zero =>
+    unfold getFromWithFuel
+    refine M.le_bind (M.le_refl _) ?_
+    intro found
+    cases found with
+    | none => exact getOrdinaryFromWith_le h a base k
+    | some _ => exact M.le_refl _
   | succ depth ih => exact getFromStep_le h ih a base k
 
 theorem getFrom_le {call call' : Call W} (h : Call.le call call') (a : Addr) (base : Val)
     (k : PropertyKey) : getFrom call a base k ⊑ getFrom call' a base k :=
-  getFromWithFuel_le h 1 a base k
+  getFromWithFuel_le h proxyGetDispatchLimit a base k
 
 theorem reflectedGetWith_le {call call' : Call W} (h : Call.le call call') (args : List Val) :
     reflectedGetWith (fun run => run) call args ⊑ reflectedGetWith (fun run => run) call' args := by
