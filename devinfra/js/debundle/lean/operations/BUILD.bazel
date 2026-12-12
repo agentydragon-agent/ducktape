@@ -469,6 +469,15 @@ js_test(
 )
 
 js_test(
+    name = "exported_values_test",
+    data = [
+        "//devinfra/js/debundle/lean:operations",
+    ] + glob(["fixtures/exported_values/*/*"]),
+    entry_point = "exported_values_test.mjs",
+    env = {"OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)"},
+)
+
+js_test(
     name = "named_exports_test",
     data = [
         "fixtures/default_expression/entry.mjs",
