@@ -2,6 +2,17 @@
 
 The operations CLI is the product: extend its checker with reusable, local proof obligations (one rule per move shape, checked against the actual linked schedule), and add a committed fixture plus a near-miss refusal for each. New work goes to [`operations/PLAN.md`](operations/PLAN.md). Contract: [SPEC.md](SPEC.md).
 
+## Testing debundle
+
+For a feature or regression, write the smallest JavaScript input that demonstrates it.
+Run the relevant checker or emitter and assert the expected output, behavior or refusal.
+Keep the fixture independent of third-party packages. Do not search a pinned bundle for
+a convenient expression, copy numbered statements or add parser modes to extract them.
+
+For a library integration test, run the debundler on the real bundle. Require a split,
+then exercise the same public API on the input and emitted entry and compare the results.
+See [the library tests](integration/library_splits/library_split_test.mjs).
+
 ## Lean proof output
 
 Do not commit `#print axioms` commands in split-proof Lean sources. Lean emits each
