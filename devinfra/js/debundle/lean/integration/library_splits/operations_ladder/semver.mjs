@@ -3,20 +3,23 @@ import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import { parse } from "acorn";
-import { build } from "esbuild";
+import { build, transformSync } from "esbuild";
+import { parseFile } from "../native_parse.mjs";
 import { replay } from "./replay.mjs";
 
 const require = createRequire(import.meta.url);
 
-// Discard only spelling and offsets when comparing declarations across the ESTree printer.
-function statements(source) {
-  const { body } = parse(source, { sourceType: "module", ecmaVersion: 2022 });
-  return JSON.parse(JSON.stringify(body, (key, value) => (["start", "end", "raw"].includes(key) ? undefined : value)));
+// Lean locates the statements. Compare their full source with esbuild's
+// printer so a difference in the wrapper body can't hide behind the path.
+function statements(source, nodes) {
+  return nodes.map(({ start, end }) => {
+    const text = source.slice(start, end);
+    return transformSync(text, { minifyWhitespace: true, treeShaking: false, ignoreAnnotations: true }).code;
+  });
 }
 
-function checkPlacement(source, inputs, { out, verdict }) {
-  const body = statements(source);
+function checkPlacement(source, inputs, { out, entry, verdict }) {
+  const { body } = parseFile(entry);
   // In the pinned bundle esbuild records the upstream path in each __commonJS
   // factory's method key. The metafile independently enumerates the bundled inputs.
   const wrappers = new Map();
@@ -38,11 +41,11 @@ function checkPlacement(source, inputs, { out, verdict }) {
   }
   assert.deepEqual(verdict.modules.toSorted(), [...expected.keys()].sort());
   for (const [file, original] of expected) {
-    const emitted = statements(readFileSync(path.join(out, file), "utf8"));
-    const executable = emitted.filter(
+    const output = path.join(out, file);
+    const executable = parseFile(output).body.filter(
       (stmt) => stmt.type !== "ImportDeclaration" && !(stmt.type === "ExportNamedDeclaration" && !stmt.declaration)
     );
-    assert.deepEqual(executable, original, file);
+    assert.deepEqual(statements(readFileSync(output, "utf8"), executable), statements(source, original), file);
   }
 }
 
