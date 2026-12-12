@@ -206,3 +206,8 @@ remains outside this JavaScript-level subset: CoreJS cannot inspect the host
 [`proxy_set_test`](BUILD.bazel) checks that rejection directly in the model.
 The subset does not cover every falsey trap result or all descriptor invariant
 branches, and it is not general Test262 coverage.
+
+[`test262_catch_throw_test`](BUILD.bazel) adds one pinned catch-control case: an
+error is caught without a binding, the catch body throws `Test262Error`, and the
+outer assertion checks that the abrupt completion propagates. It does not inspect
+or infer identity from an error payload.
