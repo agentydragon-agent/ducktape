@@ -131,6 +131,9 @@ func TestCallerIdentityOrchestrationUsesOnlyDelegatedPeers(t *testing.T) {
 	if launchErr != nil || launchOutcome.State != store.ExecutionFailed || launchOutcome.Error.GetKind() != action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_REJECTED {
 		t.Fatalf("caller-profile launch outcome=%+v error=%v, want rejected", launchOutcome, launchErr)
 	}
+	if direct := routes.snapshot(); len(direct) != 0 {
+		t.Errorf("caller-profile Actions used broker peers: %v", direct)
+	}
 	if f.findSandbox(t, launchName) != nil {
 		t.Errorf("caller-profile launch provisioned Sandbox %q", launchName)
 	}
@@ -141,9 +144,6 @@ func TestCallerIdentityOrchestrationUsesOnlyDelegatedPeers(t *testing.T) {
 		t.Error("caller-profile launch provisioned PolicySets or PolicyBindings")
 	}
 
-	if direct := routes.snapshot(); len(direct) != 0 {
-		t.Errorf("caller-profile Actions used broker peers: %v", direct)
-	}
 	for _, call := range peer.snapshot() {
 		if !proto.Equal(call.envelope.GetIdentity(), callerIdentity) {
 			t.Errorf("%s delegated Identity = %v, want %v", call.method, call.envelope.GetIdentity(), callerIdentity)
