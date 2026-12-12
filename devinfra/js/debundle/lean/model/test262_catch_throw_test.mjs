@@ -1,3 +1,3 @@
 import { runTest262Conformance } from "./test262_conformance.mjs";
 
-runTest262Conformance(["optional-catch-binding-throws.js"]);
+runTest262Conformance(["S12.14_A9_T1.js", "optional-catch-binding-throws.js"]);

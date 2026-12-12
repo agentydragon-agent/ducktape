@@ -71,6 +71,7 @@ _TEST262_STRING_CODE_POINT_AT_CASES = [
 ]
 
 _TEST262_CATCH_CASES = [
+    "@test262//:test/language/statements/try/S12.14_A9_T1.js",
     "@test262//:test/language/statements/try/optional-catch-binding-throws.js",
 ]
 
