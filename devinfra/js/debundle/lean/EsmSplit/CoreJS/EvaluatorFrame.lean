@@ -281,10 +281,11 @@ private theorem mem_rowNodes {rows : Array (Array α)} {nodes : α → List Heap
 
 /-- Even a malformed input contains only finitely many region references. Protecting a region
 outside them all discharges the frame premises without requiring any inaccessible input cell. -/
-private theorem existsUnusedRegion (s : State W) (env : Env) :
-    ∃ r, r ≠ 0 ∧ s.region ≠ r ∧
-      (∀ n ∈ env.nodes, n.addr.region ≠ r) ∧ Access [] (fun n => n.addr.region ≠ r) s := by
-  let refs := env.nodes ++ s.world.handed.toList.map HeapNode.obj ++
+private theorem evaluatorFramesOutside (n : Nat) (s : State W) (roots : List HeapNode) :
+    ∃ r, Runs (fun _ => True) r s.region ∧ (∀ node ∈ roots, node.addr.region ≠ r) ∧
+      Access [] (fun node => node.addr.region ≠ r) s ∧
+      EvaluatorFrames W (fun _ => True) n r (fun _ => False) (fun node => node.addr.region ≠ r) := by
+  let refs := roots ++ s.world.handed.toList.map HeapNode.obj ++
     rowNodes s.heap Obj.nodes ++ rowNodes s.cells Binding.nodes
   let regions := s.region :: refs.map (fun n => n.addr.region)
   let r := regions.max?.getD 0 + 1
@@ -292,7 +293,7 @@ private theorem existsUnusedRegion (s : State W) (env : Env) :
     Nat.ne_of_lt (Nat.lt_succ_of_le (List.le_max?_getD_of_mem hi))
   have safe (n : HeapNode) (h : n ∈ refs) : n.addr.region ≠ r :=
     outside _ (List.mem_cons_of_mem _ (List.mem_map.mpr ⟨n, h, rfl⟩))
-  refine ⟨r, Nat.succ_ne_zero _, outside _ List.mem_cons_self, ?_, ?_⟩
+  refine ⟨r, ⟨outside _ List.mem_cons_self, trivial⟩, ?_, ?_, ?_⟩
   · intro n hn; exact safe n (by simp [refs, hn])
   · refine ⟨?_, by simp, ?_⟩
     · intro a ha; exact safe (.obj a) (by simp [refs, ha])
@@ -300,15 +301,50 @@ private theorem existsUnusedRegion (s : State W) (env : Env) :
       cases edge with
       | obj found mem => exact safe dst (by simp [refs, mem_rowNodes found mem])
       | cell found mem => exact safe dst (by simp [refs, mem_rowNodes found mem])
+  · have away : Away r (fun _ => False) (fun node => node.addr.region ≠ r) :=
+      ⟨fun _ h => h, fun _ _ h => h⟩
+    exact evaluatorFramesIn W away (fun _ h => ⟨h.1, h.1⟩) (fun _ => Ne.symm (Nat.succ_ne_zero _)) n
+
+/-- Calling a closure or host function cannot refill the snapshot allowance, even if
+it throws and the enclosing conversation continues with the thrown state. -/
+theorem callFn_typedKeysLeft_le (n : Nat) (f this : Val) (args : List Val) (s : State W) :
+    Res.StateOutcome (fun t => t.typedKeysLeft ≤ s.typedKeysLeft) (callFn n f this args s) := by
+  let inputs := f :: this :: args
+  obtain ⟨r, runs, safe, access, frame⟩ := evaluatorFramesOutside n s (inputs.flatMap Val.nodes)
+  have inputSafe (v : Val) (h : v ∈ inputs) : SafeVal (fun node => node.addr.region ≠ r) v :=
+    fun node mem => safe node (List.mem_flatMap.mpr ⟨v, h, mem⟩)
+  have call := frame.call [] f this args (inputSafe f (by simp [inputs]))
+    (inputSafe this (by simp [inputs])) (fun v mem => inputSafe v (by simp [inputs, mem]))
+  exact (call.preserves s access runs).mapState fun _ post => post.typedKeys
+
+/-- An intervening call, including one whose throw is caught, cannot make an
+over-budget pair of snapshots fit. Count the second object's post-call keys. -/
+theorem Obj.orderedOwnKeys_after_call_exhausted {first second : Obj} {v w : IntegerView}
+    (typed : first.integerView = some v) (typed' : second.integerView = some w)
+    {s t u : State W} {keys : List PropertyKey} (run : first.orderedOwnKeys s = .ok keys t)
+    {n : Nat} {f this : Val} {args : List Val} {reply : Except Val Val}
+    (called : attempt (callFn n f this args) t = .ok reply u)
+    (over : s.typedKeysLeft < keys.length + (w.length + second.props.length))
+    {α : Type} (next : Except Val (List PropertyKey) → M W α) :
+    (attempt second.orderedOwnKeys >>= next) u = .fuel := by
+  have charged := (Obj.orderedOwnKeys_view typed run).1
+  have remaining : u.typedKeysLeft ≤ t.typedKeysLeft := by
+    have post := callFn_typedKeysLeft_le n f this args t
+    cases h : callFn n f this args t <;> simp only [attempt, h] at called <;>
+      cases called <;> simpa only [h, Res.StateOutcome] using post
+  have stop : second.orderedOwnKeys u = .fuel := Obj.orderedOwnKeys_exhausted typed' (by omega)
+  simp only [M.bind_apply, attempt, stop]
 
 private theorem execStmt_preservesOutside (n : Nat) (env : Env) (st : Stmt) (s : State W) :
     ∃ r, (execStmt n env st s).Preserves r (fun _ => False) s := by
-  obtain ⟨r, nonzero, outside, safe, access⟩ := existsUnusedRegion s env
-  let A := fun (node : HeapNode) => node.addr.region ≠ r
-  have away : Away r (fun _ => False) A := ⟨fun _ h => h, fun _ _ h => h⟩
-  have frame := evaluatorFramesIn W (G := fun _ => True) away (fun _ h => ⟨h.1, h.1⟩)
-    (fun _ => Ne.symm nonzero) n
-  exact ⟨r, (frame.stmt [] env st safe).preserves s access ⟨outside, trivial⟩⟩
+  obtain ⟨r, runs, safe, access, frame⟩ := evaluatorFramesOutside n s env.nodes
+  exact ⟨r, (frame.stmt [] env st safe).preserves s access runs⟩
+
+/-- A statement, including its catch and finally blocks, cannot increase the snapshot allowance. -/
+theorem execStmt_typedKeysLeft_le (n : Nat) (env : Env) (st : Stmt) (s : State W) :
+    Res.StateOutcome (fun t => t.typedKeysLeft ≤ s.typedKeysLeft) (execStmt n env st s) := by
+  obtain ⟨_, post⟩ := execStmt_preservesOutside n env st s
+  exact post.mapState fun _ framed => framed.typedKeys
 
 /-- A bounded statement retains all allocated binding addresses and own
 properties of sealed objects outside its allocation region. Throws retain

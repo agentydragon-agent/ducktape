@@ -44,7 +44,8 @@ theorem writable_of_writableAt {w : World} {s : State w} {a : Addr} (h : writabl
     obtain ⟨⟨old, rfl⟩, rfl⟩ := And.intro (Option.isSome_iff_exists.mp h.1) h.2
     exact ⟨old, hc⟩
 
-/-- The protected region and read bindings are unchanged; allocation stays in the current region. -/
+/-- The protected region and read bindings are unchanged. Allocation stays in the current
+region and callbacks can spend, but never replenish, the run's snapshot allowance. -/
 structure Preserves (r : Nat) (R : Addr → Prop) (s t : State W) : Prop where
   heap : t.heap[r]? = s.heap[r]?
   cells : t.cells[r]? = s.cells[r]?
@@ -57,6 +58,7 @@ structure Preserves (r : Nat) (R : Addr → Prop) (s t : State W) : Prop where
     s.RootOwnAbsent key → t.RootOwnAbsent key
   writable : ∀ a, Writable s a → Writable t a
   regions : t.heap.size = s.heap.size ∧ t.cells.size = s.cells.size
+  typedKeys : t.typedKeysLeft ≤ s.typedKeysLeft
 
 /-- Preservation includes exceptions: a conversation can catch them and continue. -/
 def Res.Preserves (result : Res W α) (r : Nat) (R : Addr → Prop) (s : State W) : Prop :=
@@ -95,9 +97,13 @@ structure Frames (r : Nat) (R : Addr → Prop) (m : M W α) : Prop where
   replace : ∀ s H C, s.region ≠ r → m (s.put r H C) = (m s).put r H C
   preserves : ∀ s, s.region ≠ r → (m s).Preserves r R s
 
-theorem Preserves.refl (r : Nat) (R : Addr → Prop) (s : State W) : Preserves r R s s :=
+theorem Preserves.world (r : Nat) (R : Addr → Prop) (s : State W) (world : Host W) :
+    Preserves r R s { s with world } :=
   ⟨rfl, rfl, fun _ _ => rfl, rfl, fun _ h => h, fun _ _ _ => rfl, fun _ _ _ _ h => h,
-      fun _ h => h, ⟨rfl, rfl⟩⟩
+    fun _ h => h, ⟨rfl, rfl⟩, Nat.le_refl _⟩
+
+theorem Preserves.refl (r : Nat) (R : Addr → Prop) (s : State W) : Preserves r R s s :=
+  Preserves.world r R s s.world
 
 theorem Preserves.trans {r : Nat} {R : Addr → Prop} {s t u : State W} (h : Preserves r R s t)
     (h' : Preserves r R t u) : Preserves r R s u :=
@@ -107,7 +113,8 @@ theorem Preserves.trans {r : Nat} {R : Addr → Prop} {s t u : State W} (h : Pre
     (fun active key promise offered absent => h'.rootOwnAbsent (h.region.symm ▸ active) key promise offered
       (h.rootOwnAbsent active key promise offered absent)),
     (fun a ha => h'.writable a (h.writable a ha)),
-    ⟨h'.regions.1.trans h.regions.1, h'.regions.2.trans h.regions.2⟩⟩
+    ⟨h'.regions.1.trans h.regions.1, h'.regions.2.trans h.regions.2⟩,
+    Nat.le_trans h'.typedKeys h.typedKeys⟩
 
 theorem Res.Preserves.trans {r : Nat} {R : Addr → Prop} {s t : State W} {result : Res W α}
     (h : CoreJS.Preserves r R s t) (h' : result.Preserves r R t) : result.Preserves r R s := by
@@ -230,8 +237,7 @@ theorem Frames.request {r : Nat} {R : Addr → Prop} {α β : Type} {m : M W α}
 
 theorem frames_talk (r : Nat) (R : Addr → Prop) (told : Told) :
     Frames r R (talk told : M W Request) :=
-  ⟨fun _ _ _ _ => rfl, fun _ _ => ⟨rfl, rfl, fun _ _ => rfl, rfl, fun _ h => h, fun _ _ _ => rfl, fun _ _ _ _ h => h,
-      fun _ h => h, ⟨rfl, rfl⟩⟩⟩
+  ⟨fun _ _ _ _ => rfl, fun s _ => Preserves.world r R s _⟩
 
 theorem frames_toW (r : Nat) (R : Addr → Prop) (v : Val) : Frames r R (toW v : M W WVal) := by
   cases v <;>
@@ -246,8 +252,9 @@ theorem frames_toW (r : Nat) (R : Addr → Prop) (v : Val) : Frames r R (toW v :
       split <;> rfl
     · intro s hr
       simp only [toW]
-      split <;> exact ⟨rfl, rfl, fun _ _ => rfl, rfl, fun _ h => h, fun _ _ _ => rfl, fun _ _ _ _ h => h,
-      fun _ h => h, ⟨rfl, rfl⟩⟩
+      split
+      · exact Preserves.refl r R s
+      · exact Preserves.world r R s _
 
 theorem frames_fromW (r : Nat) (R : Addr → Prop) (v : WVal) : Frames r R (fromW v : M W Val) := by
   cases v with

@@ -452,7 +452,7 @@ private theorem modifyObj_preserves {r R} (a : Addr) (ha : a.region ≠ r) (f : 
       (f o).proto = none ∧ (f o).integerView = none ∧ (f o).proxy = none ∧ (f o).props.lookup key = none) :
     (modifyObj a f s).Preserves r R s := by
   refine ⟨by simp [Array.getElem?_modify, ha], rfl, (fun _ _ => rfl), rfl, (fun _ h => h), ?_, ?_,
-    fun _ h => h, ⟨by simp, rfl⟩⟩
+    fun _ h => h, ⟨by simp, rfl⟩, Nat.le_refl _⟩
   · intro b outside isSealed
     by_cases same : b = a
     · subst b
@@ -603,7 +603,7 @@ theorem reachFrame_orderedOwnKeys (r R cells A) (o : Obj) :
       dsimp only
       split
       · exact ⟨rfl, rfl, fun _ _ => rfl, rfl, fun _ h => h, fun _ _ _ => rfl, fun _ _ _ _ h => h,
-          fun _ h => h, ⟨rfl, rfl⟩⟩
+          fun _ h => h, ⟨rfl, rfl⟩, Nat.sub_le _ _⟩
       · trivial
     · intro s access _
       dsimp only
