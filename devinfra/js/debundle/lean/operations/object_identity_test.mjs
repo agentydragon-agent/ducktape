@@ -105,6 +105,32 @@ test("the intrinsic identity supplies no property read, host write or other meth
   );
 });
 
+test("converting defineProperty preserves identity without answering symbol presence or reads", () => {
+  const refusal = "a symbol property of host value %Object.defineProperty%";
+  const builtin = "const fn = convert(convert.defineProperty);";
+  check(`${builtin} export const present = Symbol.toStringTag in fn;`, { refusal, expected: { present: false } });
+
+  for (const [expression, value, count] of [
+    ["key in fn", true, 0],
+    ["fn[key]", "seen", 1],
+  ]) {
+    const probe = `
+      const key = Symbol.toStringTag;
+      let reads = 0;
+      Object.defineProperties(Function.prototype, {
+        [key]: { configurable: true, get() { reads++; return this === fn ? "seen" : "wrong"; } }
+      });
+      export const result = ${expression};
+      delete Function.prototype[key];
+      if (result !== ${JSON.stringify(value)} || reads !== ${count}) throw 1;
+      export { reads };
+    `;
+    const expected = { result: value, reads: count };
+    check(`const fn = convert(function defineProperty() {});${probe}`, { expected });
+    check(builtin + probe, { refusal, expected });
+  }
+});
+
 test("boxing, allocation, unknown objects, proxies and construction stay outside the identity path", () => {
   const call = "unimplemented host function %Object%";
   for (const body of [
