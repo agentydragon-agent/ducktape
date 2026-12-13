@@ -15,15 +15,18 @@ measurement is for one intrinsic. Never synthesize source from a name. -/
 inductive Receiver where
   | hasOwnProperty
   | weakMap
+  | defineProperty
   deriving DecidableEq
 
 def Receiver.identity : Receiver → String
   | .hasOwnProperty => IntrinsicName.objectHasOwnProperty
   | .weakMap => CollectionKind.weakMap.identity
+  | .defineProperty => Object.definePropertyHandle
 
 def Receiver.source : Receiver → String
   | .hasOwnProperty => "function hasOwnProperty() { [native code] }"
   | .weakMap => "function WeakMap() { [native code] }"
+  | .defineProperty => "function defineProperty() { [native code] }"
 
 def recognizes (observed : Receiver) : Told → Bool
   | .host fn (.host receiver) [] false =>

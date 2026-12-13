@@ -934,17 +934,19 @@ test("neither another builtin's source nor the Function tag identifies the const
   }
 });
 
+// The caller has already checked the original receiver's own data
+// descriptor. Apply the source method from that same fresh realm.
+function measuredSource(native, receiver, fn) {
+  assert.ok(Reflect.getPrototypeOf(fn) === native.functionProto, "foreign source receiver");
+  return { callee: native.deployment.callee, receiver, arguments: [], source: Reflect.apply(native.method, fn, []) };
+}
+
 // Revalidate the constructor and source method before each observation.
 // Only pass the two native source records to Operations.
 function observeSources(context, previous) {
   const tag = weakMapTag(context, previous?.tag);
   const { native, ctor } = tag;
-  const weakMapSource = {
-    callee: native.deployment.callee,
-    receiver: "%WeakMap%",
-    arguments: [],
-    source: Reflect.apply(native.method, ctor, []),
-  };
+  const weakMapSource = measuredSource(native, "%WeakMap%", ctor);
   return { tag, deployment: { ...native.deployment, weakMapSource } };
 }
 
@@ -1020,6 +1022,7 @@ function observeVmIntrinsics(context, previous) {
     weakMapToString: builtin.deployment.weakMapToString,
     weakMapSource: sources.deployment.weakMapSource,
     definePropertyTag: method.deployment.definePropertyTag,
+    definePropertySource: measuredSource(vm.native, method.deployment.definePropertyTag.receiver, method.method.fn),
   };
   return { vm, builtin, method, sources, deployment };
 }
@@ -1067,7 +1070,7 @@ test("the same VM uses each supplied observation independently", async () => {
   assert.equal(move(dynamic, profile, 1, vmFlags).verdict.reference.reason, unsupported);
 });
 
-test("the original method's Function tag supplies no Function.prototype.toString source", async () => {
+test("the original method needs its own source even with a measured Function tag", async () => {
   const file = input(`
     const inspect = Function.prototype.toString;
     const method = Function("return this")().Object.defineProperty;
@@ -1079,5 +1082,15 @@ test("the original method's Function tag supplies no Function.prototype.toString
   assert.equal(api.source, Reflect.apply(vm.native.method, method.method.fn, []));
   assert.notEqual(api.source, profile.source);
   assert.notEqual(api.source, profile.weakMapSource.source);
-  assert.equal(move(file, profile, 1, vmFlags).verdict.reference.reason, unsupported);
+  const { definePropertySource, ...withoutSource } = profile;
+  assert.equal(api.source, definePropertySource.source);
+  assert.equal(move(file, withoutSource, 1, vmFlags).verdict.reference.reason, unsupported);
+
+  const { entry, verdict } = move(file, profile, 0, vmFlags);
+  assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+  assert.deepEqual(verdict.deployment, profile);
+  const installed = await entryGraph(entry, { observe: observeVmIntrinsics });
+  assert.ok(installed.modules.has("inspect.mjs"));
+  assert.deepEqual(installed.observations.deployment, profile);
+  assert.equal(installed.api.source, api.source);
 });
