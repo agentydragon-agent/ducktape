@@ -3,6 +3,7 @@ load("@rules_lean//lean:defs.bzl", "lean_binary", "lean_library", "lean_proof_te
 load("//devinfra/js/debundle/lean:executable_test.bzl", "executable_test", "test_runner")
 load("//devinfra/lint:linters.bzl", "eslint_test")
 load("//devinfra/python:defs.bzl", "py_binary", "py_library", "py_test")
+load(":materialize.bzl", "lean_debundle")
 
 package(
     default_testonly = True,
@@ -37,6 +38,66 @@ py_test(
         "@pypi//pytest_bazel",
         "@rules_python//python/runfiles",
     ],
+)
+
+_RENAME_DEFAULTS = [
+    ("strict", False, False),
+    ("keep", True, False),
+    ("placement", False, True),
+    ("placement_keep", True, True),
+]
+
+_RENAME_OVERRIDES = [
+    ("strict_on", False, True),
+    ("strict_off", False, False),
+    ("keep_on", True, True),
+    ("keep_off", True, False),
+]
+
+[
+    lean_debundle(
+        name = "rename_" + case,
+        srcs = ["fixtures/rename_mode/js-files.txt"],
+        chunk_modules = {"main": "entry.mjs"},
+        entry = "fixtures/rename_mode/entry.mjs",
+        keep_going = keep,
+        modules = ["fixtures/rename_mode/modules/answer.yaml"],
+        modules_root = "fixtures/rename_mode/modules",
+        placement_only = placement,
+        report = "rename_" + case + ".json",
+        spec_config = "fixtures/rename_mode/config.yaml",
+    )
+    for case, keep, placement in _RENAME_DEFAULTS
+]
+
+[
+    lean_debundle(
+        name = "rename_" + case,
+        srcs = ["fixtures/rename_mode/js-files.txt"],
+        chunk_modules = {"main": "entry.mjs"},
+        entry = "fixtures/rename_mode/entry.mjs",
+        keep_going = keep,
+        modules = ["fixtures/rename_mode/modules/answer.yaml"],
+        modules_root = "fixtures/rename_mode/modules",
+        rename_members = enabled,
+        report = "rename_" + case + ".json",
+        spec_config = "fixtures/rename_mode/config.yaml",
+    )
+    for case, keep, enabled in _RENAME_OVERRIDES
+]
+
+js_test(
+    name = "rename_mode_test",
+    data = [
+        ":rename_" + case + suffix
+        for case, _, _ in _RENAME_DEFAULTS + _RENAME_OVERRIDES
+        for suffix in [
+            "",
+            ".json",
+        ]
+    ] + ["//devinfra/js/debundle/lean:operations"] + glob(["fixtures/rename_mode/**"]),
+    entry_point = "rename_mode_test.mjs",
+    env = {"OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)"},
 )
 
 js_test(

@@ -31,7 +31,7 @@ def _lean_debundle_impl(ctx):
     args.add("--modules-root", modules)
     args.add("--out", tree.path)
     args.add("--report", ctx.outputs.report)
-    args.add("--renames", "on" if ctx.attr.rename_members else "off")
+    args.add("--renames", ctx.attr.renames)
     if ctx.attr.frame_map:
         args.add("--frame-map")
     if ctx.attr.placement_only:
@@ -61,7 +61,7 @@ def _lean_debundle_impl(ctx):
         OutputGroupInfo(report = depset([ctx.outputs.report])),
     ]
 
-lean_debundle = rule(
+_lean_debundle = rule(
     implementation = _lean_debundle_impl,
     doc = """Run Operations on an authored spec and expose the checked JavaScript tree.
 
@@ -84,7 +84,7 @@ requires exact CoreJS equivalence and normal startup in the model. Use
         "modules": attr.label_list(allow_files = [".yaml", ".yml"], mandatory = True, doc = "Authored module YAML files."),
         "modules_root": attr.string(mandatory = True, doc = "Directory containing modules, relative to this BUILD package."),
         "placement_only": attr.bool(doc = "Materialize a placement experiment without requiring the startup certificate."),
-        "rename_members": attr.bool(doc = "Apply authored member renames."),
+        "renames": attr.string(values = ["auto", "on", "off"], mandatory = True),
         "report": attr.output(mandatory = True, doc = "Operations verdict JSON from the same run that emitted the tree."),
         "source_aliases": attr.label(allow_single_file = True, doc = "Optional source roster of alias<TAB>physical path rows, or unchanged paths."),
         "source_tree": attr.label(doc = "Bundle target containing one directory artifact."),
@@ -94,3 +94,11 @@ requires exact CoreJS equivalence and normal startup in the model. Use
         "_operations": attr.label(default = "//devinfra/js/debundle/lean:operations_core", executable = True, cfg = "exec"),
     },
 )
+
+def lean_debundle(name, rename_members = None, **kwargs):
+    """Apply authored renames by default with keep_going, or pass True/False to override."""
+    _lean_debundle(
+        name = name,
+        renames = {None: "auto", True: "on", False: "off"}[rename_members],
+        **kwargs
+    )

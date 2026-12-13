@@ -1144,8 +1144,11 @@ the moves were checked as one batch. Renames commute with moves, so
 this equals renaming after each owner's move. A refused move's members are not
 renamed. Accepted renames appear in the verdict's `renames`.
 
-`--spec-config` accepts `--renames=on|off`. Renames default to `on` with
-`--keep-going` and `off` without it. With `--renames=on` and no `--keep-going`,
+`--spec-config` accepts `--renames=auto|on|off`. Omitting the flag or using
+`auto` enables renames with `--keep-going` and disables them otherwise.
+`--placement-only` does not change this default. The Bazel rule `lean_debundle`
+uses the same default; set `rename_members = True` or `False` to override it.
+With `--renames=on` and no `--keep-going`,
 the first refused rename stops the run. With [`--keep-going`](#keep-going-past-refusals),
 Operations reports each refused rename and publishes the remaining changes
 only if the surviving layout passes the publication checks.
