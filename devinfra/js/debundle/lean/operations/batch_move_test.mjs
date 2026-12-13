@@ -4,6 +4,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
+import { pathToFileURL } from "node:url";
 
 const fixture = path.join(import.meta.dirname, "fixtures/batch_moves");
 const entry = path.join(fixture, "entry.mjs");
@@ -67,6 +68,35 @@ test("moving a statement twice preserves its original ordinal and bindings", () 
     );
   }
   assert.equal(observe(path.join(accepted.out, source)), observe(input));
+});
+
+test("strict and retained publication preserve a forwarded rename and tagged template", async () => {
+  const source = "tagged-entry.mjs";
+  const input = path.join(tmp, source);
+  writeFileSync(
+    input,
+    "const a = 7; const b = 7; const c = 7; function tag(strings) { return strings; } " +
+      "export const result = a + b + c; export const site = tag`\\x41`;"
+  );
+  const pair = { op: "batch", moves: [{ source, target: "pair.mjs", units: [0, 2], importOrder: [] }] };
+  const rename = { op: "rename", module: "pair.mjs", binding: "c", to: "forwarded" };
+  const forward = { source: "pair.mjs", target: "last.mjs", units: [2], importOrder: [] };
+  const strict = split("tagged-strict", [pair, rename, forward], input);
+  assert.equal(strict.status, 0, JSON.stringify(strict.verdict));
+  const kept = split("tagged-kept", [pair, { ...forward, units: [1] }, rename, forward], input, ["--keep-going"]);
+  assert.equal(kept.status, 2, JSON.stringify(kept.verdict));
+  assert.deepEqual(kept.verdict.accepted, [1, 3, 4]);
+  assert.deepEqual(tree(kept.out), tree(strict.out));
+  const original = await import(pathToFileURL(input));
+  for (const { out, verdict } of [strict, kept]) {
+    assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+    const emitted = await import(pathToFileURL(path.join(out, source)));
+    const worker = await import(pathToFileURL(path.join(out, "last.mjs")));
+    assert.deepEqual({ ...worker }, { forwarded: 7 });
+    assert.equal(emitted.result, original.result);
+    assert.deepEqual(emitted.site, original.site);
+    assert.deepEqual(emitted.site.raw, original.site.raw);
+  }
 });
 
 test("only the successful occurrence of a repeated batch has a level in the final log", () => {

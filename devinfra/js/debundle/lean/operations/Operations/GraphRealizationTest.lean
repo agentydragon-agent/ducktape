@@ -1,6 +1,7 @@
 module
 
 import Operations.GraphRealization
+import EsmSplit.CoreJS.SyntaxMatch
 import EsmSplit.ESTreeEmit
 import EsmSplit.ModuleFiles
 import NativeJs.Input
@@ -45,16 +46,30 @@ private def test (root : System.FilePath) : IO Unit := do
   | .error why => throw (IO.userError why)
   | .ok initial =>
     let ops := [first, renameScalar, forward 2]
-    match accepted : applyAll (fun s op => GraphState.apply s op []) initial ops with
+    let step := leveled (fun s : GraphState => s.layout.strength) (·.apply · [])
+    match runLog step (initial, #[]) ops false with
     | .error why => throw (IO.userError (toString why))
-    | .ok final =>
+    | .ok strict =>
+      let final := strict.final.1
       let ⟨tree, checked⟩ ← IO.ofExcept (← publish root "strict" input initial final final)
-      have result : Realized input initial final ops tree := checked.down.strict start accepted
+      have result : Realized input initial final ops tree :=
+        Checked.realized (existing := []) strict start checked.down
       have _installed := result.installed
       let decoded ← IO.ofExcept (decode input final tree)
       let installed ← IO.ofExcept (CoreJS.LinkedInput.installTemplates decoded final.templates)
       unless installed.modules.length == decoded.modules.length + 1 do
         throw (IO.userError "reinstallation did not add the live template provider")
+      let expected ← IO.ofExcept (CoreJS.LinkedInput.installTemplates decoded initial.templates)
+      unless (CoreJS.SyntaxMatch.programEq installed expected).isSome &&
+          (CoreJS.SyntaxMatch.programEq installed final.layout.installed).isSome do
+        throw (IO.userError "reinstallation lost the original registered sites or checked layout")
+      -- Preserve every binding, ordinal, site count and cooked string.
+      -- A registry differing only in raw strings must not match.
+      let changed := final.templates.map fun site => { site with
+        quasis := site.quasis.map fun q => { q with raw := q.raw ++ "!" } }
+      let wrong ← IO.ofExcept (CoreJS.LinkedInput.installTemplates decoded changed)
+      if (CoreJS.SyntaxMatch.programEq wrong final.layout.installed).isSome then
+        throw (IO.userError "a different same-sized registry matched the installed layout")
       let text ← IO.FS.readFile (root / "strict" / last)
       unless text.contains "forwarded" do throw (IO.userError "missing private rename in last.mjs")
       let some file := tree.files.get? last | throw (IO.userError "missing output file last.mjs")
@@ -67,12 +82,11 @@ private def test (root : System.FilePath) : IO Unit := do
       unless site.val.source == library && site.val.ordinal.toNat == 2 && site.val.slot == 0 do
         throw (IO.userError "wrong original or physical coordinate")
       let retained := [first, forward 1, renameScalar, forward 2]
-      let step := leveled (fun s : GraphState => s.layout.strength) (·.apply · [])
-      match run : applyKeepGoing step (initial, #[]) retained with
-      | ((kept, _levels), refused) =>
-        unless refused.map (·.operation) == [2] do throw (IO.userError "wrong retained log")
-        let ⟨_, evidence⟩ ← IO.ofExcept (← publish root "kept" input initial kept kept)
-        have _realized := evidence.down.keepGoing (existing := []) start run
+      let log ← IO.ofExcept ((runLog step (initial, #[]) retained true).mapError toString)
+      let kept := log.final.1
+      unless log.refused.map (·.operation) == [2] do throw (IO.userError "wrong retained log")
+      let ⟨_, evidence⟩ ← IO.ofExcept (← publish root "kept" input initial kept kept)
+      have _realized := Checked.realized (existing := []) log start evidence.down
       -- Same filenames and equal-valued declarations, but the other
       -- declaration is forwarded. This is valid under its own accepted log.
       let other ← IO.ofExcept ((applyAll (·.apply · []) initial
