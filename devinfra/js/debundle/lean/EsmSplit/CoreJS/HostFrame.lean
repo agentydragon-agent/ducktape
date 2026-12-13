@@ -395,6 +395,13 @@ private theorem reachFrame_reflectedOwnKeys {r R cells A} (away : Away r R A)
     intro _ target
     apply (reachFrame_getForKeyOrder away target).bind
     intro o _
+    have snapshot : ReachFrame G r R cells A (fun _ => True) (kind.keys o : M W (List PropertyKey)) := by
+      unfold OwnKeyKind.keys
+      split
+      · exact reachFrame_pure r R cells A _ trivial
+      · exact reachFrame_orderedOwnKeys r R cells A o _
+    apply snapshot.bind
+    intro keys _
     apply array
     intro value mem
     obtain ⟨key, _, eq⟩ := List.mem_filterMap.mp mem

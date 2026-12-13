@@ -1396,7 +1396,11 @@ module, the unit's ordinal, its `position` in the linked schedule, and a typed
   continue.
 - `fuel`: the unit ran out of the evaluation bound (100000). Fuel bounds each
   loop's turns and the call depth, so an endless loop or recursion stops here in
-  about 0.1 s.
+  about 0.1 s. Each eager typed-array key snapshot also has a separate allowance
+  of 100000 keys. The evaluator counts the implicit indices and stored keys
+  before generating index strings. Exhaustion stops startup even inside a
+  JavaScript `try` block. A direct `Object.getOwnPropertySymbols` query only
+  needs the stored keys.
 
 When a host reference goes unanswered, `cause` stays `reference-world` and
 `reference.unansweredHostRef` identifies the request: a `binding` with a

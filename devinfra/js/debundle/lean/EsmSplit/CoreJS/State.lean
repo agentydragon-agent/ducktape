@@ -112,6 +112,10 @@ def worldUnknown {α : Type} (why : String) : M W α := fun s => .unknown (.worl
 
 def outOfFuel {α : Type} : M W α := fun _ => .fuel
 
+/-- Default depth for startup evaluation and independent work allowance for
+one eager typed-array key snapshot. -/
+def defaultEvaluationFuel : Nat := 100000
+
 def violate {α : Type} (promise : String) : M W α := fun _ => .violated promise
 
 /-- Why an operation on values does not give a value. -/
