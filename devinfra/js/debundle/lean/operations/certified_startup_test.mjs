@@ -68,6 +68,24 @@ test("a closure can move ahead of a regular-expression literal", () => {
   assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
 });
 
+test("RegExp treats explicit undefined flags as omitted for string patterns", () => {
+  const flags = ["--host-promise", "ecmascript"];
+  const source =
+    exact +
+    `
+    const r = new RegExp("cat", void 0);
+    if (r.source !== "cat" || r.flags !== "") throw 1;
+  `;
+  const verdict = run(source, { flags, status: 0 });
+  assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+
+  // A non-string flags argument can invoke user code during conversion.
+  const rejected = run(exact + 'new RegExp("cat", { toString() { throw 1; } });', { flags, status: 1 });
+  assert.equal(rejected.reference.end, "stopped");
+  assert.match(rejected.reason, /RegExp constructor requires/);
+  assert.equal(rejected.certificateStartup, undefined);
+});
+
 test("an ambient RegExp call cannot use the literal exchange proof", () => {
   const source = `
     var pattern = new RegExp("needle", "gi");
