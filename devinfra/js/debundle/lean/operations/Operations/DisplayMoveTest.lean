@@ -1,6 +1,6 @@
 module
 
-import Operations.DisplayDerived
+import Operations.CallbackStartup
 import EsmSplit.CoreJS.ConstructedOutput
 import EsmSplit.ESTree.OutputCheck
 import EsmSplit.ESTree.Print
@@ -93,7 +93,23 @@ private def twoDeliveries (source : String) : Except String GraphState := do
     | throw "accepted registration of the other writer"
   return state
 
+/-- Exercise messages that a checked graph cannot generate. A wrong handle,
+an unsolicited reply, or a second delivery must never advance the host. -/
+private def unexpectedDelivery : Except String Unit := do
+  let spec : CallbackStartup.Spec := ⟨"listen", "send", "snapshot", true⟩
+  let w := CallbackStartup.world spec
+  let refused (msg : CoreJS.Told) (phase : CallbackStartup.Phase) : Except String Unit := do
+    let (.unknown _, .failed) := w.talk msg phase | throw "accepted an unexpected callback delivery"
+  let none := w.hostRef (.binding "subscribe") w.init | throw "answered an undeclared host"
+  let none := w.hostRef (.binding spec.binding) CallbackStartup.Phase.completed
+    | throw "allowed a second registration lookup"
+  refused (.host CallbackStartup.identity (.prim .undef) [.handle 1] false) .resolved
+  refused (.value (.prim (.bool true))) .calling
+  refused (.threw (.error .reference "unrelated")) .calling
+  refused (.host CallbackStartup.identity (.prim .undef) [.handle 0] false) .completed
+
 private def derived (binding printed : String) (source : String) : Except String GraphState := do
+  unexpectedDelivery
   let build (text : String) := plan text binding [0, 1, 2, 3, 4] printed
   let state ← build source
   let e ← DisplayMove.derive state
