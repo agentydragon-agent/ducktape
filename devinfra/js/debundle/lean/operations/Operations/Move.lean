@@ -52,6 +52,7 @@ structure Transition (promises : List HostPromise) (source : Program) where
   output : Program
   proof : MoveProof promises source output
   allOutcomesFailure : Option (Thunk AllOutcomesFailure) := none
+  plainFailure : Option MoveRefusal := none
 
 theorem Transition.preserves {promises : List HostPromise} {source : Program}
     (t : Transition promises source) : Preserves (HostPromise.Worlds promises) source t.output :=
@@ -71,6 +72,7 @@ structure ProvenCoreJS where
   /-- What the last check established against the baseline. -/
   proof : MoveProof promises baseline program
   allOutcomesFailure : Option (Thunk AllOutcomesFailure) := none
+  plainFailure : Option MoveRefusal := none
   private indexed : Option (IndexedBaseline baseline) := none
   private emptyMap : Bool := false
 
@@ -298,12 +300,14 @@ private def checkIndexedMove (promises : List HostPromise) {baseline : Program}
   let plan := planMove program operation spec indexed.bundle
   let bothFailed (plain retained : MoveRefusal) :=
     { plain with retainedFailure := some { reason := retained.reason, scheduleFailure := retained.scheduleFailure } }
-  preferRequests (fun result => result.proof.strength) bothFailed (checkIndexedPlan promises indexed spec plan) fun _ =>
+  let first := checkIndexedPlan promises indexed spec plan
+  preferRequests (fun result => result.proof.strength) bothFailed first fun _ =>
     -- The last named use may have moved to a later module. Keep the earlier
     -- entry request as a side-effect import when it gives a different schedule.
     let retained := retainEntryRequests program plan
     if retained.execOrder == plan.execOrder then none
-    else some (checkIndexedPlan promises indexed spec retained)
+    else some <| (checkIndexedPlan promises indexed spec retained).map fun next =>
+      { next with plainFailure := match first with | .error why => some why | .ok _ => none }
 
 /-- `origin` describes the location of the original module that `sourceNodes` come from. -/
 def MoveOperation.checkSelection (operation : MoveOperation) (program : Program) (origin : ModuleInput.Location)
@@ -387,7 +391,8 @@ def applyCheckedNaming (state : ProvenCoreJS) (operation : MoveOperation) :
     emptyMap := state.emptyMap
     program := result.output
     proof := result.proof
-    allOutcomesFailure := result.allOutcomesFailure }
+    allOutcomesFailure := result.allOutcomesFailure
+    plainFailure := result.plainFailure }
 
 def applyChecked (state : ProvenCoreJS) (operation : MoveOperation) :
     Except String ProvenCoreJS :=

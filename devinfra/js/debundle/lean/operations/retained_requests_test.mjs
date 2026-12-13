@@ -31,7 +31,15 @@ test("an importer keeps an earlier request whose last named use moved into a lat
   assert.equal(run(out), original);
 });
 
-function splitLastUse({ batch = false, graph = false, imports, blockers = false, hard = false } = {}) {
+function splitLastUse({
+  batch = false,
+  graph = false,
+  imports,
+  blockers = false,
+  hard = false,
+  keep = false,
+  stop = false,
+} = {}) {
   const root = mkdtempSync(path.join(process.env.TEST_TMPDIR, "last-use-"));
   const entry = path.join(root, "entry.mjs");
   const operations = path.join(root, "operations.json");
@@ -51,6 +59,7 @@ function splitLastUse({ batch = false, graph = false, imports, blockers = false,
     const key = ${hard ? "new WeakMap([])" : "{ id: 7 }"};
     const alias = table;
     export const pair = [key, alias];
+    ${stop ? "typeof unavailableHost;" : ""}
   `
   );
   const move = (target, unit, importOrder) => ({ source: "entry.mjs", target, units: [unit], importOrder });
@@ -60,12 +69,17 @@ function splitLastUse({ batch = false, graph = false, imports, blockers = false,
     JSON.stringify([
       graph ? { op: "batch", moves: [move("table.mjs", 0)] } : move("table.mjs", 0),
       move("key.mjs", 1),
+      ...(keep ? [move("key.mjs", 1)] : []),
       batch ? { op: "batch", moves: [last], imports } : { ...last, imports },
     ])
   );
-  const result = spawnSync(process.env.OPERATIONS, ["--host-promise", "ecmascript", entry, operations, out], {
-    encoding: "utf8",
-  });
+  const result = spawnSync(
+    process.env.OPERATIONS,
+    [...(keep ? ["--keep-going"] : []), "--host-promise", "ecmascript", entry, operations, out],
+    {
+      encoding: "utf8",
+    }
+  );
   assert.ifError(result.error);
   return { entry, out, status: result.status, verdict: JSON.parse(result.stdout) };
 }
@@ -100,6 +114,58 @@ for (const [name, options] of [
     );
     if (options.batch) assert.deepEqual(retry.implicated, [1]);
   });
+
+  test(name + " keeps both orders attached to the original request after a skipped move", () => {
+    const both = splitLastUse({ ...options, keep: true, blockers: true });
+    assert.equal(both.status, 2, JSON.stringify(both.verdict));
+    assert.deepEqual(both.verdict.accepted, [1, 2]);
+    assert.deepEqual(
+      both.verdict.refused.map((r) => r.operation),
+      [3, 4]
+    );
+    const failed = both.verdict.refused[1];
+    assert.equal(failed.requestOrder, "plain");
+    assert.deepEqual(
+      failed.scheduleFailure.namedUnits.map((u) => u.id),
+      [0, 1]
+    );
+    assert.equal(failed.retainedRequestsFailure.requestOrder, "retained");
+    assert.deepEqual(
+      failed.retainedRequestsFailure.scheduleFailure.namedUnits.map((u) => u.id),
+      [2, 3]
+    );
+    assert.equal(existsSync(path.join(both.out, "alias.mjs")), false);
+    const rescued = splitLastUse({ ...options, keep: true, hard: true });
+    assert.equal(rescued.status, 2, JSON.stringify(rescued.verdict));
+    assert.deepEqual(rescued.verdict.accepted, [1, 2, 4]);
+    assert.deepEqual(
+      rescued.verdict.refused.map((r) => r.operation),
+      [3]
+    );
+    assert.equal(rescued.verdict.requestRetries.length, 1);
+    const [retry] = rescued.verdict.requestRetries;
+    assert.equal(retry.operation, 4);
+    assert.equal(retry.requestOrder, "retained");
+    assert.equal(retry.plainFailure.requestOrder, "plain");
+    assert.deepEqual(
+      retry.plainFailure.scheduleFailure.namedUnits.map((u) => u.id),
+      [0, 1]
+    );
+    assert.equal(existsSync(path.join(rescued.out, "alias.mjs")), true);
+
+    // A later startup stop must not erase either kind of operation history.
+    const stopped = splitLastUse({ ...options, keep: true, hard: true, stop: true });
+    assert.equal(stopped.status, 1, JSON.stringify(stopped.verdict));
+    assert.equal(stopped.verdict.reference.end, "stopped");
+    assert.deepEqual(stopped.verdict.accepted, [1, 2, 4]);
+    assert.deepEqual(
+      stopped.verdict.refused.map((r) => r.operation),
+      [3]
+    );
+    assert.deepEqual(stopped.verdict.requestRetries, rescued.verdict.requestRetries);
+    assert.equal(stopped.verdict.certificateStartup, undefined);
+    assert.equal(existsSync(stopped.out), false);
+  });
 }
 
 const plain = ["key.mjs", "alias.mjs"];
@@ -132,6 +198,11 @@ test("only the retained order succeeds when the first two allocations cannot exc
     const inferred = splitLastUse({ hard: true, ...options });
     assert.equal(inferred.status, 0, JSON.stringify(inferred.verdict));
     assert.equal(inferred.verdict.certificateStartup.candidateCertifiedNormal, true);
+    assert.equal(inferred.verdict.requestRetries[0].operation, 3);
+    assert.match(
+      inferred.verdict.requestRetries[0].plainFailure.scheduleFailure.exactExchange,
+      /cannot exchange units 0 and 1/
+    );
     assert.equal(
       readFileSync(path.join(inferred.out, "entry.mjs"), "utf8"),
       readFileSync(path.join(explicit.out, "entry.mjs"), "utf8")

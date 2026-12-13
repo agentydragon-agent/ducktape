@@ -222,10 +222,18 @@ refuse a sequence that needs it for some moves only. On the Excalidraw pilots
 refusal names. A move that cannot be planned is implicated alone. A schedule
 refusal names the first pair of units that cannot exchange; an export refusal
 names the units that declare or read the changed public names. `implicated` is
-absent when the refusal names no moved unit. A refusal reports only the first
+absent when the refusal names no moved unit. Each schedule reports its first
 failure, and a linked-pivot refusal can turn on units outside the named pair
 (`unit 2211 has access to the moved region of unit 2216`), so `implicated` is
 a lead, neither minimal nor complete.
+
+When both request orders fail, the refusal labels the first attempt
+`requestOrder: "plain"`. Its `retainedRequestsFailure` labels the retry
+`requestOrder: "retained"`. Each has its own reason and exchange evidence.
+If the retained order instead rescues a refused move or batch, the operation
+log verdict lists its original operation number and `plainFailure` under
+`requestRetries`. With `--keep-going` the rescued operation counts as
+accepted, even if a later startup check prevents publication.
 
 **Finding the accepted owners.** With an authored spec and `--keep-going`, a refused
 batch is reported as `batchRefusal` and the owners are checked one at a time,

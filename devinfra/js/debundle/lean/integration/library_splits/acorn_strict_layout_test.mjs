@@ -100,11 +100,11 @@ for (const [i, move] of moves.entries()) {
 dependencies.set(entry, retained);
 
 const tmp = process.env.TEST_TMPDIR;
-function runOperations(name, request, expectedStatus, source = input) {
+function runOperations(name, request, expectedStatus, source = input, flags = []) {
   const spec = path.join(process.env.TEST_UNDECLARED_OUTPUTS_DIR, name + ".json");
   const out = path.join(tmp, name);
   writeFileSync(spec, JSON.stringify(request));
-  const result = spawnSync(process.env.OPERATIONS, ["--host-promise", "ecmascript", source, spec, out], {
+  const result = spawnSync(process.env.OPERATIONS, [...flags, "--host-promise", "ecmascript", source, spec, out], {
     encoding: "utf8",
   });
   assert.ifError(result.error);
@@ -254,6 +254,15 @@ assert.deepEqual(
     [rest[0], index.target],
   ]
 );
+
+const partial = runOperations("early-keep", [...moves.slice(0, -1), early], 2, input, ["--keep-going"]);
+assert.equal(partial.verdict.status, "partial");
+assert.deepEqual(
+  partial.verdict.accepted,
+  moves.slice(0, -1).map((_, i) => i + 1)
+);
+assert.deepEqual(partial.verdict.refused, [{ ...refusal, request: early }]);
+assert.equal(existsSync(path.join(partial.out, index.target)), false);
 
 // An explicit entry list fixes the schedule, disabling the inferred-order retry.
 const replayInput = path.join(tmp, entry);
