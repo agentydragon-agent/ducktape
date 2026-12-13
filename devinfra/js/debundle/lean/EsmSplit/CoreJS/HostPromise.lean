@@ -223,6 +223,8 @@ def admitObservations {facts : HostPremises} {w : World} (h : facts.Satisfied w)
 
 def ecmascript := HostPromise.observations "ecmascript" HostPremises.ecmascript
 
+def ecmascriptGlobal := HostPromise.observations "ecmascript-global" HostPremises.ecmascriptGlobal
+
 def windowStartup := HostPromise.observations "window-startup" HostPremises.windowStartup
 
 /-- An effect-free `typeof` observation of the named ambient binding. -/
@@ -240,7 +242,7 @@ def typeofRequireUndefined :=
 
 /-- The CLI's fixed promise names. Key-specific promises are parsed by `ofId`. -/
 def catalog : List HostPromise :=
-  [ecmascript, windowStartup, typeofRequireUndefined, .importMetaAbsent "env", .nativeArrayIteration,
+  [ecmascript, ecmascriptGlobal, windowStartup, typeofRequireUndefined, .importMetaAbsent "env", .nativeArrayIteration,
     .intrinsic .objectFreeze, .intrinsic .mathMin]
 
 def ofId (name : String) : Except String HostPromise :=

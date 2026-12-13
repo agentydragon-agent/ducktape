@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { copyFileSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import vm from "node:vm";
 import { entryGraph, isolatedHost } from "./entry_graph.mjs";
 import { exercise, smoke } from "./smoke.mjs";
 
@@ -32,7 +33,18 @@ const recipes = {
 };
 const { moduleName, names, aliases, errorRealm } = recipes[library];
 const target = `main/${moduleName}.mjs`;
-const load = (file) => entryGraph(file, { errorRealm });
+
+function lodashHost(context) {
+  const types = vm.runInContext("({ global: typeof global, self: typeof self })", context);
+  const base = ["ecmascript"];
+  for (const [name, type] of Object.entries(types)) {
+    assert.equal(type, "undefined", name);
+    base.push(`typeof-undefined:${name}`);
+  }
+  return { base };
+}
+
+const load = (file) => entryGraph(file, { errorRealm, observe: library === "lodash" ? lodashHost : undefined });
 const original = await load(input);
 assert.deepEqual(exercise(library, original.api), baseline.value);
 
@@ -75,14 +87,16 @@ if (library === "zod") {
   assert.equal(existsSync(strict), false);
 }
 
-// Zod's positive entry/API checks still exercise the placement preview.
-// They do not establish startup for the strict run above.
+// The Lodash and Zod API checks exercise the placement preview only.
 const preview = library === "lodash" || library === "zod";
 const flags = library === "semver" ? isolatedHost : ["--host-promise", "ecmascript"];
 const verdict = split(preview ? ["--placement-only"] : flags, out, 0);
 const entry = path.join(out, path.basename(input));
-if (!preview) {
-  assert.equal(verdict.status, "accepted");
+assert.equal(verdict.status, "accepted");
+if (preview) {
+  assert.equal(verdict.mode, "placement-only");
+  assert.equal(verdict.certificateStartup, undefined);
+} else {
   assert.deepEqual(verdict.guarantees, [{ operation: 1, level: "all-outcomes", coverage: "covered" }]);
   assert.equal(verdict.mode, "certified-startup");
   assert.equal(verdict.guarantee, "all-outcomes");
@@ -95,10 +109,45 @@ assert.deepEqual(
 );
 assert.deepEqual(Object.values(verdict.moves[0].members).flatMap(Object.keys).sort(), names);
 
-if (library === "zod") {
-  assert.equal(verdict.mode, "placement-only");
-  assert.equal(verdict.certificateStartup, undefined);
-  assert.deepEqual(verdict.moves[0].units, [17, 54]);
+if (library === "zod") assert.deepEqual(verdict.moves[0].units, [17, 54]);
+
+function checkLodashStop(promises, position, diagnostic) {
+  const destination = path.join(process.env.TEST_TMPDIR, `strict-${position}`);
+  const result = split(
+    promises.flatMap((id) => ["--host-promise", id]),
+    destination,
+    1
+  );
+  assert.equal(result.status, "rejected");
+  assert.equal(result.mode, "certified-startup");
+  assert.equal(result.certificateStartup, undefined);
+  assert.equal(existsSync(destination), false);
+  assert.deepEqual(result.moves, verdict.moves);
+  assert.deepEqual(
+    result.hostPromises
+      .filter((p) => p.impliedBy === null)
+      .map((p) => p.id)
+      .sort(),
+    promises.toSorted()
+  );
+  assert.deepEqual(result.guarantees, [{ operation: 1, level: "all-outcomes", coverage: "after-stop" }]);
+  assert.deepEqual(result.reference, {
+    world: "reference",
+    end: "stopped",
+    module: "lodash.mjs",
+    units: 669,
+    ordinal: position,
+    position,
+    ...diagnostic,
+  });
+}
+
+if (library === "lodash") {
+  // Every strict run checks the same complete recipe as the executable preview.
+  const { base } = original.observations;
+  checkLodashStop(["ecmascript"], 0, { cause: "reference-world", reason: "typeof global" });
+  checkLodashStop(base, 3, { cause: "reference-world", reason: "unimplemented host function %Function%" });
+  checkLodashStop([...base, "ecmascript-global"], 10, { cause: "model", reason: "host value %Symbol% is inspected" });
 }
 
 function checkLinks({ api, modules }) {

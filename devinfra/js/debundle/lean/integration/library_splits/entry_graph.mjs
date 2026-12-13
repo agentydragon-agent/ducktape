@@ -15,7 +15,7 @@ export const isolatedHost = [
 ];
 
 // Evaluate only the entry. All other modules must be reached through its imports.
-export async function entryGraph(file, { errorRealm } = {}) {
+export async function entryGraph(file, { errorRealm, observe } = {}) {
   const root = path.dirname(file);
   const context = vm.createContext({});
   assert.equal(vm.runInContext("typeof process", context), "undefined");
@@ -44,6 +44,7 @@ export async function entryGraph(file, { errorRealm } = {}) {
       configurable: true,
     });
   }
+  const observations = observe?.(context);
   const modules = new Map();
   const sources = new Map();
   function load(route) {
@@ -64,5 +65,6 @@ export async function entryGraph(file, { errorRealm } = {}) {
   });
   await entry.evaluate();
   for (const module of modules.values()) assert.equal(module.status, "evaluated", module.identifier);
-  return { api: entry.namespace, modules, sources };
+  if (observe) assert.deepEqual(observe(context, observations), observations);
+  return { api: entry.namespace, modules, sources, observations };
 }

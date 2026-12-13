@@ -3355,6 +3355,23 @@ lean_library(
 )
 
 lean_library(
+    name = "corejs_runtime_ecmascript_function_dynamic",
+    srcs = ["EsmSplit/CoreJS/Runtime/ECMAScript/Function/Dynamic.lean"],
+    module_system = True,
+    deps = [
+        ":corejs_world",
+        "//devinfra/js/debundle/lean/native_js:lexer",
+    ],
+)
+
+lean_proof_test(
+    name = "corejs_dynamic_function_axioms_test",
+    modules = ["EsmSplit.CoreJS.Runtime.ECMAScript.Function.Dynamic"],
+    required_theorems = ["CoreJS.DynamicFunction.call_result"],
+    deps = [":corejs_runtime_ecmascript_function_dynamic"],
+)
+
+lean_library(
     name = "corejs_runtime_ecmascript_function_apply",
     srcs = ["EsmSplit/CoreJS/Runtime/ECMAScript/Function/Apply.lean"],
     module_system = True,
@@ -3380,6 +3397,7 @@ lean_library(
         ":corejs_runtime_ecmascript_finalization_registry",
         ":corejs_runtime_ecmascript_function_apply",
         ":corejs_runtime_ecmascript_function_bind",
+        ":corejs_runtime_ecmascript_function_dynamic",
         ":corejs_runtime_ecmascript_native_calls",
         ":corejs_runtime_ecmascript_object_assign",
         ":corejs_runtime_ecmascript_object_own_enumeration",

@@ -189,10 +189,11 @@ private def Deployment.profile : Deployment → CoreJS.HostProfile
   | .standalone => .standaloneECMAScript
   | _ => .openWorldReferences
 
-private def Deployment.world : Deployment → CoreJS.World
+private def Deployment.world (d : Deployment) (ps : List CoreJS.HostPromise) : CoreJS.World :=
+  match d with
   | .window d => d.world
-  | .reference errorRealm => CoreJS.ECMAScriptStartup.world {errorRealm}
-  | .standalone => referenceWorld
+  | .reference errorRealm => referenceWorld ps errorRealm
+  | .standalone => referenceWorld ps
 
 private def Deployment.json? : Deployment → Option Json
   | .reference _ => none
@@ -229,7 +230,7 @@ private def ReportSink.check {ps before after} (sink : ReportSink) (strength : S
     (allOutcomesFailure : Option (Thunk AllOutcomesFailure) := none) :
     IO (PLift (sink.placementOnly = false → MatchedStartup ps before after)) := do
   let original ← IO.ofExcept link
-  let base := sink.deployment.world
+  let base := sink.deployment.world ps
   let run ← ReferenceRun.bounded original sink.budgetMs ps base
   let report := guaranteeReport run strength locate ids levels sink.worldName
   sink.report.set (some { report with
@@ -816,6 +817,8 @@ def main (args : List String) : IO UInt32 := do
       let json ← readJson file
       let deployment ← IO.ofExcept ((Deployment.parse json).mapError fun error => s!"{file}: {error}")
       if let .window window := deployment then
+        if flagged.host.given.contains CoreJS.HostPromise.ecmascriptGlobal then
+          throw (IO.userError "ecmascript-global conflicts with the Window deployment globalThis binding")
         let facts := CoreJS.HostPromise.premisesFor (flagged.host.entries.map Prod.fst)
         IO.ofExcept (window.checkPromises facts)
       pure deployment
