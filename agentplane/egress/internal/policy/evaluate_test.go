@@ -16,6 +16,7 @@ import (
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/policy/reader"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/types"
 )
 
 const (
@@ -35,13 +36,29 @@ var (
 )
 
 func secretCredential(name, key string, targets ...resources.Target) resources.Credential {
-	return resources.Credential{Name: name, Source: resources.SecretKey{Name: "pat", Key: key}, Targets: targets}
+	return resources.Credential{UID: testCredentialUID(name), Name: name, Source: resources.SecretKey{Name: "pat", Key: key}, Targets: targets}
+}
+
+func testCredentialUID(name string) string { return "test-credential-" + name }
+
+func testPolicySetUID(name string) string { return "test-policy-set-" + name }
+
+func credentialRef(name string) *policyapi.CredentialRef {
+	return &policyapi.CredentialRef{Name: name, UID: testCredentialUID(name)}
+}
+
+func policySetUIDs(names []string) map[string]string {
+	uids := make(map[string]string, len(names))
+	for _, name := range names {
+		uids[name] = testPolicySetUID(name)
+	}
+	return uids
 }
 
 func egress(hosts []string, methods []string, paths []string, credential string) policyapi.Rule {
 	rule := policyapi.Rule{Type: resources.EgressRuleType, Hosts: hosts, Methods: methods, Paths: paths}
 	if credential != "" {
-		rule.CredentialRef = &policyapi.CredentialRef{Name: credential}
+		rule.CredentialRef = credentialRef(credential)
 	}
 	return rule
 }
@@ -55,7 +72,7 @@ var (
 
 func policySet(name string, rules ...policyapi.Rule) *policyapi.PolicySet {
 	return &policyapi.PolicySet{
-		ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: namespace, Generation: 1},
+		ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: namespace, Generation: 1, UID: types.UID(testPolicySetUID(name))},
 		Spec:       policyapi.PolicySetSpec{Rules: rules},
 	}
 }
@@ -67,7 +84,9 @@ func binding(name string, sets ...string) *policyapi.PolicyBinding {
 func bindingFor(subject reader.ServiceAccount, name string, sets ...string) *policyapi.PolicyBinding {
 	return &policyapi.PolicyBinding{
 		ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: namespace, Generation: 3},
-		Spec:       policyapi.PolicyBindingSpec{Subject: policyapi.Subject{Namespace: subject.Namespace, Name: subject.Name}, PolicySets: sets},
+		Spec: policyapi.PolicyBindingSpec{
+			Subject: policyapi.Subject{Namespace: subject.Namespace, Name: subject.Name}, PolicySets: sets, PolicySetUIDs: policySetUIDs(sets),
+		},
 	}
 }
 
@@ -531,6 +550,7 @@ func TestAllowedCarriesTheDecidingRulesClusterInternal(t *testing.T) {
 const apiServerHost = "kubernetes.test.invalid"
 
 var accountCredential = resources.Credential{
+	UID:     testCredentialUID("k8s-account-diagnostics"),
 	Name:    "k8s-account-diagnostics",
 	Source:  resources.KubernetesServiceAccount{Namespace: "accounts", Name: "diagnostics"},
 	Targets: []resources.Target{bearer},
@@ -685,6 +705,24 @@ func TestCredentialledHTTPRulesRefuseASameNameSuccessor(t *testing.T) {
 			}
 			if got := index.ListEffectivePolicies(caller)[0].Rules[0].Credential; got != nil {
 				t.Fatalf("effective rules advertised the successor: %q", got.Name)
+			}
+		})
+	}
+}
+
+func TestCredentialReferenceNeedsResolvedUIDForEnforcementAndDiagnostics(t *testing.T) {
+	for name, uid := range map[string]string{
+		"empty UID":      "",
+		"unresolved UID": policyapi.UnresolvedCredentialUID,
+	} {
+		t.Run(name, func(t *testing.T) {
+			rule := githubRule
+			rule.CredentialRef = &policyapi.CredentialRef{Name: githubCredential.Name, UID: uid}
+			index := standardIndex([]*policyapi.PolicySet{policySet("github", rule)}, binding("grant", "github"))
+			assertDecision(t, index.Evaluate(caller, outbound(header(authorization, "Bearer "+githubCredential.Placeholder()))), Denied{decision.CredentialUnavailable})
+
+			if got := index.ListEffectivePolicies(caller)[0].Rules[0].Credential; got != nil {
+				t.Fatalf("rules diagnostics exposed unpinned credential %q", got.Name)
 			}
 		})
 	}
