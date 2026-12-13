@@ -71,6 +71,56 @@ test("Object preserves the original heap alias without reading conversion hooks"
   );
 });
 
+test("preventing extensions through the alias affects only the original object", () => {
+  check(
+    `
+    const original = Object.create(null);
+    const other = {};
+    const alias = convert(original);
+    if (Object.preventExtensions(alias) !== original) throw 1;
+    if (Object.isExtensible(original) || !Object.isExtensible(other)) throw 2;
+    export const flags = [Object.isExtensible(alias), Object.isExtensible(other)];
+  `,
+    { expected: { flags: [false, true] } }
+  );
+});
+
+test("later arguments run before conversion and can replace both a binding and a method", () => {
+  check(
+    `
+    const original = { count: 1 };
+    let value = original;
+    const receiver = { convert };
+    function replace() {
+      value.count++;
+      value = { count: 3 };
+      receiver.convert = function Object(arg) { return this === receiver && arg === original ? value : null; };
+      return value;
+    }
+    const saved = receiver.convert(value, replace());
+    if (saved !== original || saved.count !== 2 || receiver.convert(original) !== value) throw 1;
+    let caught = 0;
+    function stop() { throw 7; }
+    try { convert(value, stop()); } catch (error) { caught = error; }
+    if (caught !== 7) throw 2;
+    export const result = [saved.count, value.count, caught];
+  `,
+    { expected: { result: [2, 3, 7] } }
+  );
+});
+
+test("a strict arguments object keeps its unmapped indices without reading callee", () => {
+  check(`
+    function update(first) {
+      const alias = convert(arguments);
+      if (alias !== arguments) throw 1;
+      alias[0] = 7;
+      if (arguments[0] !== 7 || first !== 3) throw 2;
+    }
+    update(3);
+  `);
+});
+
 test("a saved defineProperty works directly and through Object", () => {
   const use = `
     const target = {};
@@ -154,17 +204,41 @@ test("converting defineProperty preserves identity without answering symbol pres
   }
 });
 
-test("boxing, allocation, proxies and construction stay outside the identity path", () => {
+test("boxing, allocation, other host objects and exotic objects stay on the host path", () => {
   const call = "unimplemented host function %Object%";
   for (const body of [
     "if (typeof convert() !== 'object') throw 1;",
     "if (typeof convert(null) !== 'object') throw 1;",
     "if (typeof convert(undefined) !== 'object') throw 1;",
     "if (convert(42) === 42) throw 1;",
+    "if (convert(false) === false) throw 1;",
     "if (convert('WeakMap') === 'WeakMap') throw 1;",
+    "if (convert(Math) !== Math) throw 1;",
+    "const array = []; if (convert(array) !== array) throw 1;",
+    "const promise = Promise.resolve(42); if (convert(promise) !== promise) throw 1;",
+    "const pattern = /example/; if (convert(pattern) !== pattern) throw 1;",
+    "const proxy = new Proxy({}, { get() { throw 1; }, getPrototypeOf() { throw 2; } }); if (convert(proxy) !== proxy) throw 3;",
     "const f = new Proxy(() => 0, { get() { throw 1; } }); if (convert(f) !== f) throw 2;",
   ]) {
     check(body, { refusal: call });
   }
-  check("if (new convert(WeakMap) !== WeakMap) throw 1;", { refusal: "unimplemented host constructor %Object%" });
+});
+
+test("the constructor path keeps the new target even with an ordinary argument", () => {
+  const refusal = "unimplemented host constructor %Object%";
+  check("if (new convert(WeakMap) !== WeakMap) throw 1;", { refusal });
+  check("const value = {}; if (new convert(value) !== value) throw 1;", { refusal });
+  check(
+    `
+    class Base extends convert {}
+    class Child extends Base {}
+    const value = { count: 1 };
+    const result = new Child(value);
+    if (result === value || Object.getPrototypeOf(result) !== Child.prototype) throw 1;
+    result.count = 2;
+    if (value.count !== 1) throw 2;
+    export const counts = [value.count, result.count];
+  `,
+    { expected: { counts: [1, 2] } }
+  );
 });
