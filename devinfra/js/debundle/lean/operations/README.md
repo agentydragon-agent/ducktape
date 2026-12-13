@@ -349,6 +349,15 @@ tag and, with `ordinaryCallable: true`, the builtin fallback classification.
 The fallback still requires a live tag-free chain and the original inherited
 `call` method. Neither record supplies a direct symbol read.
 
+The isolated VM accepts the same two independent records for collection
+constructors: `mapTag` and `mapSource` for `%Map%`, `setTag` and `setSource`
+for `%Set%`, and `weakSetTag` and `weakSetSource` for `%WeakSet%`. Measure
+each constructor from its own global data property in the same realm.
+For example, `mapSource` records the zero-argument result
+`function Map() { [native code] }`. None of these records covers another
+constructor. WeakMap retains its existing `tagLookup`, `weakMapToString`
+and `weakMapSource` records.
+
 Each source observation follows the original function through aliases. A
 replacement with the same name cannot use it. Each method's source and
 tag observations are independent. Neither authorizes an
