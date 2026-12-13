@@ -132,3 +132,36 @@ test("realm validation never invokes a new getter or replaced source method", as
   const changed = input('Function.prototype.toString = function () { throw new Error("method called"); };');
   await assert.rejects(entryGraph(changed, { observe: nativeSource }), /changed intrinsic toString/);
 });
+
+for (const target of ["Object.prototype.hasOwnProperty", "Array.prototype.slice"]) {
+  test(`a fresh ${target}.call must see a temporary Function.prototype replacement`, async () => {
+    const flags = [...intrinsics, "--host-promise", "ecmascript-global"];
+    const setup = `
+      const inspect = Function.prototype.toString;
+      const source = inspect.call(Object.prototype.hasOwnProperty);
+      const proto = Function("return this")().Function.prototype;
+      const saved = ${target}.call;
+      proto.call = function call() { throw 17; };
+    `;
+    const restored = input(`${setup}
+      proto.call = saved;
+      if (${target}.call !== saved) throw 1;
+      export { source };
+    `);
+    const { entry } = move(restored, deployment, 0, flags);
+    for (const file of [restored, entry]) {
+      assert.equal((await entryGraph(file, { observe: nativeSource })).api.source, deployment.source);
+    }
+
+    const changed = input(`${setup}
+      const fresh = ${target}.call;
+      proto.call = saved;
+      if (fresh !== saved) throw 17;
+      export { source };
+    `);
+    await assert.rejects(entryGraph(changed, { observe: nativeSource }), (value) => value === 17);
+    const { verdict } = move(changed, deployment, 1, flags);
+    assert.equal(verdict.reference.end, "stopped");
+    assert.match(verdict.reference.reason, /Function\.prototype\.call changed/);
+  });
+}
