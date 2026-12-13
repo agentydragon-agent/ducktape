@@ -3,6 +3,7 @@ load("@rules_lean//lean:defs.bzl", "lean_binary", "lean_library", "lean_proof_te
 load("//devinfra/js/debundle/lean:executable_test.bzl", "executable_test", "test_runner")
 load("//devinfra/lint:linters.bzl", "eslint_test")
 load("//devinfra/python:defs.bzl", "py_binary", "py_library", "py_test")
+load(":materialize.bzl", "lean_debundle")
 
 package(
     default_testonly = True,
@@ -37,6 +38,38 @@ py_test(
         "@pypi//pytest_bazel",
         "@rules_python//python/runfiles",
     ],
+)
+
+[
+    lean_debundle(
+        name = "rename_" + mode,
+        srcs = ["fixtures/rename_mode/js-files.txt"],
+        chunk_modules = {"main": "entry.mjs"},
+        entry = "fixtures/rename_mode/entry.mjs",
+        keep_going = True,
+        modules = ["fixtures/rename_mode/modules/answer.yaml"],
+        modules_root = "fixtures/rename_mode/modules",
+        rename_members = enabled,
+        report = "rename_" + mode + ".json",
+        spec_config = "fixtures/rename_mode/config.yaml",
+    )
+    for mode, enabled in [
+        ("auto", None),
+        ("off", False),
+    ]
+]
+
+js_test(
+    name = "rename_mode_test",
+    data = [
+        ":rename_auto",
+        ":rename_auto.json",
+        ":rename_off",
+        ":rename_off.json",
+        "//devinfra/js/debundle/lean:operations",
+    ] + glob(["fixtures/rename_mode/**"]),
+    entry_point = "rename_mode_test.mjs",
+    env = {"OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)"},
 )
 
 js_test(

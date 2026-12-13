@@ -1,0 +1,4 @@
+members:
+  - name: occupied
+    selector:
+      binding: { name: answer, kind: variable_declarator }

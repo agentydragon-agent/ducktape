@@ -667,7 +667,7 @@ private partial def resolvedArgs (acc : RawResolvedArgs) : List String → Excep
 
 private def usage : String :=
   "usage: operations [FLAGS] SOURCE.js OPERATION.json OUT, " ++
-    "operations [FLAGS] AST.json OPERATION.json, or operations [FLAGS] [--renames=on|off] " ++
+    "operations [FLAGS] AST.json OPERATION.json, or operations [FLAGS] [--renames=auto|on|off] " ++
     "--spec-config CONFIG.yaml --modules-root DIR " ++
     "(--chunk ID=MODULE)+ (--exclude ID::OWNER)* [--sequential] ENTRY.js OUT; " ++
     "FLAGS are --placement-only, --frame-map, --lower-all, --keep-going, --host-promise ID (repeatable), --browser-empty-import-map, " ++
@@ -686,8 +686,8 @@ private structure Flags where
   reportExchanges : Bool := false
   standIns : Bool := true
   keepGoing : Bool := false
-  /-- `--renames=on|off`, for authored selector inputs. -/
-  renames : Option Bool := none
+  /-- `--renames=auto|on|off`, for authored selector inputs. -/
+  renames : Option (Option Bool) := none
   host : CoreJS.HostPromises := {}
   deployment : Option System.FilePath := none
   /-- `--browser-empty-import-map`: require a native browser without effective import mappings. -/
@@ -697,7 +697,7 @@ private structure Flags where
   /-- `--reference-budget-ms N`: the reference run's wall-clock budget (`ReferenceRun.bounded`). -/
   referenceBudgetMs : UInt32 := 20000
 
-/-- Leading `--lower-all`, `--keep-going`, `--renames=on|off`, `--host-promise ID` (repeatable),
+/-- Leading `--lower-all`, `--keep-going`, `--renames=auto|on|off`, `--host-promise ID` (repeatable),
 `--browser-empty-import-map`, `--deployment FILE.json`, `--max-import-depth N`,
 `--reference-budget-ms N`, and `--report-exchanges`, in any order. -/
 private partial def flags (acc : Flags) : List String → Except String (Flags × List String)
@@ -707,8 +707,9 @@ private partial def flags (acc : Flags) : List String → Except String (Flags �
   | "--lower-all" :: rest => flags { acc with standIns := false } rest
   | "--keep-going" :: rest => flags { acc with keepGoing := true } rest
   | "--browser-empty-import-map" :: rest => flags { acc with emptyMap := true } rest
-  | "--renames=on" :: rest => flags { acc with renames := some true } rest
-  | "--renames=off" :: rest => flags { acc with renames := some false } rest
+  | "--renames=auto" :: rest => flags { acc with renames := some none } rest
+  | "--renames=on" :: rest => flags { acc with renames := some (some true) } rest
+  | "--renames=off" :: rest => flags { acc with renames := some (some false) } rest
   | "--host-promise" :: id :: rest => do
     flags { acc with host := ← acc.host.add (← CoreJS.HostPromise.ofId id) } rest
   | "--deployment" :: file :: rest => do
@@ -725,7 +726,7 @@ private partial def flags (acc : Flags) : List String → Except String (Flags �
     else
       throw s!"--reference-budget-ms exceeds {UInt32.size - 1}: {n}"
   | arg :: rest =>
-    if arg.startsWith "--renames" then throw s!"expected --renames=on or --renames=off, got {arg}"
+    if arg.startsWith "--renames" then throw s!"expected --renames=auto, --renames=on or --renames=off, got {arg}"
     else pure (acc, arg :: rest)
   | [] => pure (acc, [])
 
@@ -761,6 +762,7 @@ def main (args : List String) : IO UInt32 := do
       IO.println (verdict "rejected" [("reason", .str e.toString)]).compress
       return 1
   let { keepGoing, host, emptyMap, .. } := flagged
+  let renameMembers := flagged.renames.join.getD keepGoing
   let standIns := flagged.placementOnly && flagged.standIns
   let frameMap ← IO.mkRef (none : Option Json)
   let guarantees : ReportSink :=
@@ -770,6 +772,7 @@ def main (args : List String) : IO UInt32 := do
   let promises := host.given
   let report (fields : List (String × Json)) : IO (List (String × Json)) := do
     let fields := fields ++ [("mode", .str (if flagged.placementOnly then "placement-only" else "certified-startup"))]
+    let fields := if args.head? == some "--spec-config" then fields ++ [("renameMembers", .bool renameMembers)] else fields
     let fields := if host.entries.isEmpty then fields else fields ++ [("hostPromises", hostPromisesJson host)]
     let fields := fields ++ referenceDeployment.toList.map fun d => ("deployment", d.json)
     let fields := if emptyMap then fields ++ [("browserEmptyImportMap", .bool true)] else fields
@@ -825,7 +828,6 @@ def main (args : List String) : IO UInt32 := do
       let chunkModules : List Resolved.ChunkModule := bound.toList.map fun (chunk, module) => { chunk, module }
       -- A chunk binding names its module for authored `chunk:` import entries.
       let outDir ← IO.ofExcept (outputDirectory out)
-      let renameMembers := flagged.renames.getD keepGoing
       let program ← IO.FS.withTempDir fun work => do
         let tree ← AuthoredSpec.loadTree options.config options.modulesRoot
         runAuthored promises emptyMap entry outDir work tree chunkModules options standIns keepGoing
