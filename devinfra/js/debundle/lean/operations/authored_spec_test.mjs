@@ -282,3 +282,98 @@ test("authored chunk imports preserve provider order and refuse missing or reord
   assert.equal(swapped.verdict.status, "rejected");
   assert.equal(existsSync(swapped.out), false);
 });
+
+function authoredLog(name, sourceText, owners, flags = []) {
+  const dir = path.join(tmp, name);
+  const input = path.join(dir, "main.mjs");
+  const root = path.join(dir, "modules");
+  const spec = path.join(dir, "config.yaml");
+  const out = path.join(dir, "out");
+  mkdirSync(root, { recursive: true });
+  writeFileSync(input, sourceText);
+  writeFileSync(
+    spec,
+    `main_chunk_id: main
+inputs: {root: ., js_list_path: js-files.txt}
+unassigned_mode: {main: {kind: inline_in_entry}}
+import_order: {main: [${owners.join(", ")}]}
+`
+  );
+  for (const owner of owners) {
+    writeFileSync(
+      path.join(root, owner + ".yaml"),
+      `members:
+  - name: ${owner}
+    selector:
+      binding: { name: ${owner}, kind: function_declaration }
+`
+    );
+  }
+  const run = spawnSync(
+    process.env.OPERATIONS,
+    ["--keep-going", "--spec-config", spec, "--modules-root", root, "--chunk", "main=main.mjs", ...flags, input, out],
+    { encoding: "utf8" }
+  );
+  assert.ifError(run.error);
+  return { status: run.status, verdict: JSON.parse(run.stdout), out, input };
+}
+
+for (const sequential of [false, true]) {
+  test("one guarantee per checked group, sequential=" + sequential, async () => {
+    const { status, verdict, out } = authoredLog(
+      "cycle-" + sequential,
+      `
+    function even(n) { return n === 0 || odd(n - 1); }
+    function odd(n) { return n !== 0 && even(n - 1); }
+    function result(n) { return even(n); }
+    export { result };`,
+      ["even", "odd", "result"],
+      sequential ? ["--sequential"] : []
+    );
+    assert.equal(status, 0, JSON.stringify(verdict));
+    assert.deepEqual(verdict.accepted, [1, 2, 3]);
+    assert.deepEqual(
+      verdict.checks.map(({ ids }) => ids),
+      sequential ? [[1, 2], [3]] : [[1, 2, 3]]
+    );
+    assert.deepEqual(
+      verdict.guarantees.map(({ operation }) => operation),
+      sequential ? [1, 3] : [1]
+    );
+    const { result } = await import(path.join(out, "main.mjs"));
+    assert.equal(result(4), true);
+    assert.equal(result(5), false);
+  });
+}
+
+test("a refused batch still identifies its first owner after only the second survives", async () => {
+  const { status, verdict, out } = authoredLog(
+    "first-refused",
+    `
+    function blocked(useLoader) { return useLoader ? import("./main/blocked.mjs") : 4; }
+    function usable() { return 9; }
+    export { blocked, usable };`,
+    ["blocked", "usable"]
+  );
+  assert.equal(status, 2, JSON.stringify(verdict));
+  assert.deepEqual(verdict.accepted, [2]);
+  assert.deepEqual(verdict.batchRefusal.implicated, [1], JSON.stringify(verdict.batchRefusal));
+  assert.deepEqual(
+    verdict.refused.map(({ operation, request }) => [operation, request.owner]),
+    [[1, "blocked"]]
+  );
+  assert.deepEqual(
+    verdict.batchRefusal.implicated.map((n) => verdict.batchMoves[n - 1].owner),
+    ["blocked"]
+  );
+  assert.deepEqual(
+    verdict.moves.map(({ id, owner }) => [id, owner]),
+    [[2, "usable"]]
+  );
+  assert.deepEqual(
+    verdict.guarantees.map(({ operation }) => operation),
+    [2]
+  );
+  const entry = await import(path.join(out, "main.mjs"));
+  assert.equal(entry.blocked() + entry.usable(), 13);
+});
