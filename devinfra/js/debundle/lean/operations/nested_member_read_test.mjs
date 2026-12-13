@@ -224,7 +224,7 @@ test("an unrestricted Set can invoke an escaped callback that changes the record
     globalThis.Set = class extends Set { constructor(input) { super(input); callback?.(); } };`
   );
   assert.deepEqual(observeModule(entry, preload), { output: "", exports: { chosen: [["changed"]] } });
-  refuseStagedSchedule([entry, operation, out]);
+  refuseStagedSchedule([entry, operation, out], "structural_moved_region_access");
 });
 
 test("a promised Set retains the effect of an input getter", () => {
@@ -296,8 +296,7 @@ test("a host call can reach the table through a closure installed at link time",
   const preload = path.join(path.dirname(entry), "invoke.mjs");
   writeFileSync(preload, "globalThis.report = callback => callback();");
   assert.deepEqual(observeModule(entry, preload), { output: "", exports: { rows: [["one"], ["changed"]] } });
-  const refusal = refuseStagedSchedule([entry, operation, out]);
-  assert.equal(refusal.refusal.scheduleFailure.obligationCode, "structural_non_local_allocation");
+  refuseStagedSchedule([entry, operation, out]);
 });
 
 test("creating a class with a deferred reader keeps the record inaccessible to a host call", () => {

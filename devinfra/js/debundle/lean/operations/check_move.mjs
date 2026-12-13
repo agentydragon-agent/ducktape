@@ -46,15 +46,15 @@ export function refuseMove(source, units, flags = []) {
   return verdict;
 }
 
-export function refuseSchedule(source, units, flags = []) {
+export function refuseSchedule(source, units, flags = [], obligation) {
   const { entry, operation, out } = stageMove(source, units);
-  return refuseStagedSchedule([...flags, entry, operation, out]);
+  return refuseStagedSchedule([...flags, entry, operation, out], obligation);
 }
 
-export function refuseStagedSchedule(args) {
+export function refuseStagedSchedule(args, obligation = "structural_non_local_allocation") {
   const verdict = strictRefusal(args);
   assert.equal(verdict.refusal?.operation, 1, verdict.reason);
-  assert.ok(verdict.refusal.scheduleFailure, verdict.reason);
+  assert.equal(verdict.refusal.scheduleFailure?.obligationCode, obligation, verdict.reason);
   return verdict;
 }
 
