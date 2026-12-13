@@ -1,9 +1,17 @@
 {
   "version": 1,
   "profile": "window",
+  "navigator": {
+    "platform": "Linux x86_64",
+    "userAgent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.8154.6 Safari/537.36"
+  },
   "features": {
     "workerType": "function",
     "topLevel": true,
-    "openFilePicker": true
+    "openFilePicker": true,
+    "windowPresence": {
+      "netscape": false,
+      "ResizeObserver": true
+    }
   }
 }

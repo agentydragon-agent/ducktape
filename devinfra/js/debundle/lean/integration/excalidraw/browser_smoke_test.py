@@ -520,8 +520,11 @@ async def smoke(
                 calls: globalThis.__debundleStartupCalls ?? null,
                 workerType: typeof Worker,
                 topPresent: "top" in window,
+                platform: navigator.platform,
+                userAgent: navigator.userAgent,
                 topLevel: self === window.top,
                 openFilePicker: "showOpenFilePicker" in window,
+                windowPresence: {netscape: "netscape" in window, ResizeObserver: "ResizeObserver" in window},
                 contexts: globalThis.__debundleStartupContexts ?? null,
                 imageSources: globalThis.__debundleStartupImageSources ?? null,
                 inputs: globalThis.__debundleStartupInputs ?? null,
@@ -1048,6 +1051,7 @@ def check_window_features(startup: dict[str, object], features: dict[str, object
     assert startup["topPresent"] is True
     assert startup["topLevel"] is features["topLevel"], "deployment topLevel"
     assert startup["openFilePicker"] is features["openFilePicker"], "deployment openFilePicker"
+    assert startup["windowPresence"] == features["windowPresence"], "deployment windowPresence"
 
 
 async def test_operations_split_editor_nested_window(playwright_driver: Playwright) -> None:
@@ -1091,6 +1095,8 @@ async def test_operations_split_editor_stock_index(
     assert isinstance(startup, dict)
     assert startup["calls"] is None
     assert startup["inputs"] is None
+    assert startup["platform"] == deployment["navigator"]["platform"]
+    assert startup["userAgent"] == deployment["navigator"]["userAgent"]
     check_window_features(startup, deployment["features"])
     with pytest.raises(AssertionError, match="deployment workerType"):
         check_window_features(startup, {**deployment["features"], "workerType": "undefined"})

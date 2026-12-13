@@ -84,11 +84,11 @@ if (publication) {
       end: "stopped",
       cause: "reference-world",
       module: original.get("editor"),
-      ordinal: 376,
-      position: 501,
+      ordinal: 426,
+      position: 551,
       units: 3531,
-      reason: "unsupported host reference navigator.platform",
-      unansweredHostRef: { kind: "property", receiver: "navigator", key: "platform" },
+      reason: "unsupported host reference location.origin",
+      unansweredHostRef: { kind: "property", receiver: "location", key: "origin" },
     });
     assert.equal(existsSync(output), false);
     assert.equal(verdict.certificateStartup, undefined);
