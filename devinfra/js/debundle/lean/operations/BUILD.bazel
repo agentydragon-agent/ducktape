@@ -901,6 +901,18 @@ js_test(
 )
 
 js_test(
+    name = "weak_set_add_test",
+    data = [
+        "check_move.mjs",
+        "exchange_checks.mjs",
+        "//devinfra/js/debundle/lean:observe_module",
+        "//devinfra/js/debundle/lean:operations",
+    ],
+    entry_point = "weak_set_add_test.mjs",
+    env = {"OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)"},
+)
+
+js_test(
     name = "intrinsic_collection_test",
     data = [
         "fixtures/intrinsic_collection/consumer.mjs",
