@@ -25,13 +25,21 @@ const specTemplate = specFiles.find((file) => file.endsWith("/spec/config_templa
 assert(specTemplate, "missing authored config template");
 const modulesRoot = path.join(path.dirname(specTemplate), "modules");
 const publication = process.argv[2] === "--check-publication";
-const deployment = specFiles.find((file) => file.endsWith("/spec/deployment.json"));
-if (publication) assert(deployment, "missing Window deployment");
+const template = specFiles.find((file) => file.endsWith("/spec/deployment.json"));
+if (publication) assert(template, "missing Window deployment");
+let deployment = template;
 const resolvedOptions = [];
 const leading = [];
 for (let i = publication ? 3 : 2; i < process.argv.length; i++) {
   const arg = process.argv[i];
-  if (arg === "--sequential") resolvedOptions.push(arg);
+  if (publication && arg === "--frame-deployment") {
+    deployment = process.argv[++i];
+    const base = JSON.parse(readFileSync(template, "utf8"));
+    assert.deepEqual(JSON.parse(readFileSync(deployment, "utf8")), {
+      ...base,
+      features: { ...base.features, topLevel: true },
+    });
+  } else if (arg === "--sequential") resolvedOptions.push(arg);
   else if (arg === "--exclude") resolvedOptions.push(arg, process.argv[++i]);
   else leading.push(arg);
 }
@@ -61,26 +69,34 @@ if (publication) {
   assert.equal(verdict.reference.world, "deployment");
   assert.deepEqual(verdict.deployment, JSON.parse(readFileSync(deployment, "utf8")));
   writeFileSync(path.join(process.env.TEST_UNDECLARED_OUTPUTS_DIR, "publication-verdict.json"), result.stdout);
+  const order = (a, b) => a.chunk.localeCompare(b.chunk) || a.owner.localeCompare(b.owner);
+  const pin = JSON.parse(readFileSync(new URL("./operations_accepted_placements.json", import.meta.url), "utf8"));
+  const placements = verdict.moves.map(({ chunk, owner, units }) => ({ chunk, owner, units }));
+  assert.deepEqual(placements.sort(order), pin.sort(order));
   if (result.status === 0) {
     assert.equal(verdict.status, "accepted");
     assert.equal(verdict.guarantee, "all-outcomes");
     assert.equal(verdict.certificateStartup.end, "normal");
     assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
     assert(existsSync(path.join(output, "main.js")));
-    const order = (a, b) => a.chunk.localeCompare(b.chunk) || a.owner.localeCompare(b.owner);
-    const pin = JSON.parse(readFileSync(new URL("./operations_accepted_placements.json", import.meta.url), "utf8"));
-    const placements = verdict.moves.map(({ chunk, owner, units }) => ({ chunk, owner, units }));
-    assert.deepEqual(placements.sort(order), pin.sort(order));
   } else {
     assert.equal(result.status, 1, result.stderr);
     assert.equal(verdict.status, "rejected");
-    if (verdict.guarantee === "all-outcomes") {
-      assert.equal(verdict.reference.end, "stopped");
-      assert.match(verdict.reason, /reference startup stopped at schedule position/);
-    } else {
-      assert.equal(verdict.guarantee, "up-to-stop");
-      assert.match(verdict.reason, /startup requires all-outcomes equivalence/);
-    }
+    assert.equal(verdict.guarantee, "up-to-stop");
+    assert.equal(verdict.reason, "startup requires all-outcomes equivalence; the final layout proves up-to-stop");
+    assert.deepEqual(verdict.reference, {
+      world: "deployment",
+      end: "stopped",
+      cause: "model",
+      module: original.get("editor"),
+      ordinal: 353,
+      position: 478,
+      units: 3531,
+      reason:
+        deployment === template
+          ? "unsupported host in top in window"
+          : "unsupported host in showOpenFilePicker in window",
+    });
     assert.equal(existsSync(output), false);
     assert.equal(verdict.certificateStartup, undefined);
   }

@@ -2,6 +2,7 @@
 
 # gazelle:include_dep //testing/frontend_visual:fixtures
 
+import asyncio
 import json
 import os
 import re
@@ -976,6 +977,78 @@ _MAP_SITE_PROBE = """(() => {
         return map;
     };
 })()"""
+
+
+async def publish_frame(runfiles: Runfiles, observations: list[dict[str, object]], deployment: dict) -> None:
+    for frame in observations:
+        assert frame["present"] is True
+        assert frame["topLevel"] is deployment["features"]["topLevel"], "deployment topLevel"
+    output = undeclared_outputs_dir()
+    config = output / "frame-deployment.json"
+    await asyncio.to_thread(config.write_text, json.dumps(deployment))
+    runner = resolve(runfiles, os.environ["FRAME_PUBLICATION"])
+    process = await asyncio.create_subprocess_exec(runner, config)
+    assert await process.wait() == 0
+    verdict = json.loads(await asyncio.to_thread((output / "publication-verdict.json").read_text))
+    assert verdict["deployment"] == deployment
+
+
+async def test_window_frame(
+    playwright_driver: Playwright, editor_app: Starlette, editor_source: Path, runfiles: Runfiles, tmp_path: Path
+) -> None:
+    """Run each layout up to the file-picker guard, before any later host probes."""
+    report = json.loads(resolve(runfiles, os.environ["EXCALIDRAW_OPERATIONS_REPORT"]).read_text())
+    (move,) = (m for m in report["moves"] if m["chunk"] == "editor" and 353 in m["units"])
+    preview, replacements = operations_preview(editor_source, runfiles)
+    original = next(name for name, emitted in move["members"]["353"].items() if emitted == "supportsFilePicker")
+    records = {}
+    async with serve_app_in_loop(editor_app) as origin:
+        for label, file, name, files in [
+            ("original", move["source"], original, {}),
+            ("preview", move["target"], "supportsFilePicker", preview),
+        ]:
+            source = files.get(file, editor_source.parent / file).read_text()
+            pattern = rf"(?<![\w$]){re.escape(name)}\s*=\s*"
+            (start,) = re.finditer(pattern, source)
+            guard = source[start.end() : source.index("showOpenFilePicker", start.end())]
+            (probe,) = re.findall(r"""["']top["']\s*in\s+[\w$]+""", guard)
+            # Evaluate the actual membership expression in its own lexical scope.
+            # Stop outside the initializer's try/catch so no later module runs.
+            instrumented = tmp_path / f"{label}.js"
+            instrumented.write_text(
+                source[: start.end()] + f"globalThis.__stopAtFrame({probe}) || " + source[start.end() :]
+            )
+            install_editor_overlay(editor_app, editor_source, {**files, file: instrumented}, replacements=replacements)
+            for scale in (1, 2):
+                async with deterministic_browser_context(
+                    playwright_driver,
+                    viewport={"width": 1280, "height": 800},
+                    frozen_now_ms=None,
+                    device_scale_factor=scale,
+                ) as context:
+                    page = await context.new_page()
+                    await page.add_init_script("""globalThis.__stopAtFrame = present => {
+                        globalThis.__frame = {present, topLevel: self === window.top, ratio: devicePixelRatio};
+                        throw new Error("stopped at frame guard");
+                    };""")
+                    async with page.expect_event("pageerror") as stopped:
+                        await page.goto(origin)
+                    assert (await stopped.value).message == "stopped at frame guard"
+                    frame = await page.evaluate("globalThis.__frame")
+                    assert frame == {"present": True, "topLevel": True, "ratio": scale}
+                    records[f"{label}-{scale}x"] = frame
+                    await page.set_content("<iframe></iframe>")
+                    (child,) = page.main_frame.child_frames
+                    nested = await child.evaluate("({present: 'top' in window, topLevel: self === window.top})")
+                    assert nested == {"present": True, "topLevel": False}
+    await asyncio.to_thread((undeclared_outputs_dir() / "frames.json").write_text, json.dumps(records))
+    base = json.loads(bundled_file(runfiles, "EXCALIDRAW_SPEC_FILES", "spec/deployment.json").read_text())
+    assert "topLevel" not in base["features"]
+    frames = list(records.values())
+    measured = {**base, "features": {**base["features"], "topLevel": frames[0]["topLevel"]}}
+    with pytest.raises(AssertionError, match="deployment topLevel"):
+        await publish_frame(runfiles, [nested], measured)
+    await publish_frame(runfiles, frames, measured)
 
 
 async def test_video_state_map_constructor_site(
