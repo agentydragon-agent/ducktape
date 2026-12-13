@@ -636,7 +636,7 @@ SELECT json_build_object('attempted',delivery_attempted,'created_at',created_at,
                 scenario_identity(cluster, f"{sandbox}-next", policies)
             )
             change = environments_pb.SetEnvironmentIdentityRequest(
-                target=target_handle, identity_name=next_identity["name"]
+                target=target_handle, identity_name=next_identity["name"], identity_uid=next_identity["uid"]
             )
             await _assert_running_identity_change_rejected(environment, change, identity["name"])
             await environment.suspend_environment(target_handle)
@@ -644,6 +644,7 @@ SELECT json_build_object('attempted',delivery_attempted,'created_at',created_at,
             await environment.stub.SetEnvironmentIdentity(change, timeout=15)
             rebound = await environment.get_environment(target_handle)
             assert rebound.identity_name == next_identity["name"]
+            assert rebound.identity_uid == next_identity["uid"]
             retained_session = await stub.GetSession(pb.GetSessionRequest(session_id=session), timeout=15)
             assert retained_session.session.identity == session_status.session.identity
             assert retained_session.session.identity.name == identity["name"]
