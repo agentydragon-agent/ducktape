@@ -199,6 +199,40 @@ At planner commit `9046f1de2c`, the full 48-move CLI run took **2,117 ms median*
 unchanged 70,852-byte bundle and published 49 modules to a fresh directory.
 All 12 outputs passed the separate Node ownership and behavior checks.
 
+### SemVer source-map ownership: diagnosing a refused order
+
+The [source-files test](source_files_test.mjs) uses a different pinned bundle
+from the ladder above: 59 units including the export list. Run
+`//devinfra/js/debundle/lean/integration/library_splits:semver_source_files_test`.
+Each named JSON output contains the placement, Operations request, binding
+edges, verdict and diagnostic. The original request stays pinned by hash.
+
+The [diagnostic](owner_witness.mjs) follows imports from consumer to provider.
+Native module references label edges with the use, binding and definition.
+An import required only by the declared order carries its list index. Mutually
+reachable owners form a strongly connected component (SCC). A cycle alone
+does not imply an unsafe startup: references inside closures also need imports.
+For a refused exchange the diagnostic checks the CLI's reported owners and
+reversed schedule positions, then labels a path in each direction between them.
+
+- `source-files`: the entry's `import[0]` requests constants. Unit 9 there
+  references `__commonJS` from entry unit 6. Operations refuses to exchange
+  8 and 9. The entry body would run after its imports, so the next request
+  moves the whole retained prefix before the first source-owned unit into
+  `runtime.mjs` first. This preserves initialization order among the helpers.
+- `runtime-first`: unit 41 references `require_comparator` from 42; unit 42
+  references `require_range` from 41. Operations refuses that exchange.
+  `acyclic` groups the adjacent SCC in source order and certifies 48 modules.
+- `contract-ends`: from those published imports, select a consecutive chain
+  C → B → A and group A with C. Unit 15 now references `require_semver` from
+  14 across the boundary, and 14 references `require_identifiers` from 13
+  in the opposite direction. Operations refuses to exchange 13 and 14.
+  `contract-chain` groups the component in source order and certifies 46 modules.
+
+Both acyclic controls require covered all-outcomes proofs, normal candidate
+startup, native readback of owners and imports, and public API checks in Node.
+The controls keep the source bytes fixed; neither changes the original verdict.
+
 ## D3 Shape 1.3.7
 
 The [52 moves](operations_ladder/d3_shape.json) recover **all 52 upstream

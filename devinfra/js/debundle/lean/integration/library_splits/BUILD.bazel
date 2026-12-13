@@ -416,6 +416,7 @@ filegroup(
         args = ["$(rootpath :real_bundles/" + library + ".mjs)"],
         data = [
             "entry_graph.mjs",
+            "owner_witness.mjs",
             "results/acorn-8.19.0-rollup-map.json.gz",
             "smoke.mjs",
             "source_ownership.mjs",
