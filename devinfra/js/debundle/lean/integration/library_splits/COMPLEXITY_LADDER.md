@@ -37,6 +37,71 @@ boundary for an unbundled static graph exercised through its public entry.
 
 The source-file column counts JS, JSX, and TypeScript files (including TSX) in the listed release paths. It excludes declaration files, tests (including colocated `*.test.*`, `*.spec.*`, and `packages/utils/test-utils.ts`), mocks, snapshots, and benchmarks. These counts describe the upstream source tree. Tree-shaking and entry-point selection can omit some of those files from a particular bundle.
 
+## Strict checks on complete bundles
+
+All three tests passed in the [joint run](https://app.buildbuddy.io/invocation/80fa7160-9e84-4b28-b57c-87f8b55bd336).
+To repeat it:
+
+```sh
+p=//devinfra/js/debundle/lean/integration/library_splits
+bbr test --nocache_test_results --test_output=all \
+  "$p:operations_semver_test" "$p:operations_d3_shape_test" "$p:acorn_strict_layout_test"
+```
+
+Each layout must pass the [Operations checker](../../operations/README.md#certified-startup)
+on its pinned bundle and moves. [SemVer and D3 Shape](operations_ladder/replay.mjs)
+invoke `//devinfra/js/debundle/lean:operations` through the shared replay;
+[Acorn](acorn_strict_layout_test.mjs) invokes it directly. The tests require
+`accepted` in `certified-startup` mode, `all-outcomes` overall and coverage at
+that level for every move, normal reference completion and
+`candidateCertifiedNormal: true`. A placement preview cannot satisfy these checks.
+
+- **SemVer 7.8.6:** 48 moves, 50 reference units, 49 modules. The
+  [replay](operations_ladder/semver.mjs) checks all 47 bundled wrappers against
+  the metafile, tracks Range as it moves out of Comparator and requires
+  every move target in entry import order, even after the last named use moves.
+- **D3 Shape 1.3.7:** 52 moves, 151 reference units, 53 modules per layout.
+  The [replay](operations_ladder/d3_shape.mjs) checks both the authored recipe
+  with `src/index.mjs` and a recipe derived from the source map with `entry.mjs`
+  and full upstream paths. It checks both against bundle path comments and the
+  metafile, including the implementation from d3-path.
+- **Acorn 8.19.0:** 25 moves, 446 reference units, 26 modules. This is the
+  [pinned](source_pins.json) 204,565-byte esbuild bundle, distinct from the
+  published entry below. Composing the esbuild and Rollup maps assigns units
+  0–445 to 25 source files. The public export list stays in `entry.mjs`.
+  The test predicts the entry requests from input bindings and each prefix
+  of this dependency-first move order before reading any output. The joint run
+  retains the generated recipe as `test.outputs/moves.json`.
+
+The proof compares modeled runs at every fuel bound under the selected
+[host promises](../../operations/README.md#host-promises). Normal completion
+comes from a reference run in one satisfying world and transfers to the candidate
+in that world. All three use `ecmascript`; SemVer additionally requires
+`typeof-undefined:process` and `native-object-freeze`, matching its
+[isolated VM](entry_graph.mjs). This covers synchronous initialization,
+including calls made during it. It does not certify arbitrary Node environments,
+queued jobs or later API calls. The tests check source ownership, emitted syntax,
+ordered providers, imported/local name pairs and sample API behavior separately.
+
+### Mutation controls after publication
+
+These edits affect copies of accepted output. They test the readback and
+consumers; the tests do not submit the copies to Operations for rejection.
+
+- [SemVer](operations_ladder/semver_test.mjs): deleting the first bare entry
+  import fails the import order check. The test parses the edit without running it.
+- [D3 Shape](operations_ladder/d3_shape_test.mjs): in the authored layout,
+  importing `y as x` from `./point.mjs` in `src/line.mjs` keeps the provider and
+  local names. Node still loads the entry, but the line path changes and the
+  binding check fails.
+- [Acorn](acorn_strict_layout_test.mjs): deleting the bare import of
+  `parseutil.js.mjs` or `regexp.js.mjs` in separate copies preserves reachability
+  of all 26 modules, depth-first evaluation order and the Node probes. Only
+  the exact entry request comparison catches each omission. Separately,
+  replacing `nextLineBreak` in the whitespace provider with a function returning
+  `-1` changes `getLineInfo("a\r\nb", 3)` from line 2, column 0 to line 1,
+  column 3 through the live import.
+
 ## Operations CLI on two full package entries
 
 ### Before top-level `var` support
