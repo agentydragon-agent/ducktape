@@ -303,6 +303,74 @@ theorem swapVarUndefinedAcrossCall {ready : State World.probe} {pre : List Linke
         | fuel => simp [runUnits_cons_apply, unitStep, pivotRun, callRun]
         | violated promise => simp [runUnits_cons_apply, unitStep, pivotRun, callRun]
 
+/-- A direct call initializer has no extra structural promise here: its
+effects and abrupt completion remain arbitrary. -/
+@[expose] def IsDirectCallInitializer (unit : LinkedUnit) : Prop :=
+  ∃ callId callKind callName callEnv callee args,
+    unit = (callId, .decl callKind callName (.call callee args), callEnv)
+
+private theorem equalRuns_appendSuffix {ready : State World.probe} {before after suffix : List LinkedUnit}
+    (runs : EqualRuns ready before after) :
+    EqualRuns ready (before ++ suffix) (after ++ suffix) := by
+  intro w display fuel
+  simp only [runUnits_append, M.bind_apply]
+  rw [runs w display fuel]
+
+/-- Move one linked `var x = undefined` initializer across a consecutive list
+of independent direct-call initializers. The ordinary prefix is included in
+the frame check, and the arbitrary suffix runs only after the same successful
+state. A call may throw or exhaust its bound; both schedules retain that early
+completion. The theorem quantifies over every fuel bound, including bounds too
+small to execute either initializer. -/
+theorem swapVarUndefinedAcrossCalls {ready : State World.probe} {pre calls suffix : List LinkedUnit}
+    {id : Nat} {name : Name} {env : Env} {cell : Addr}
+    (linked : env.vars.lookup name = some cell) (cellRegion : cell.region = id + 1)
+    (initialized : ready.cellAt cell = some ⟨some .undef, true⟩)
+    (root : ready.region = 0) (access : Access [] (Outside (id + 1)) ready)
+    (direct : ∀ call ∈ calls, IsDirectCallInitializer call)
+    (safe : ∀ unit ∈ pre ++ calls, IsolatedUnit (id + 1) unit) :
+    EqualRuns ready
+      (pre ++ [(id, .decl .var name .undef, env)] ++ calls ++ suffix)
+      (pre ++ calls ++ [(id, .decl .var name .undef, env)] ++ suffix) := by
+  induction calls generalizing pre with
+  | nil =>
+    intro w display fuel
+    simp [List.append_assoc]
+  | cons call calls ih =>
+    rcases direct call (List.mem_cons_self ..) with
+      ⟨callId, callKind, callName, callEnv, callee, args, rfl⟩
+    let callUnit : LinkedUnit :=
+      (callId, .decl callKind callName (.call callee args), callEnv)
+    have safePair : ∀ unit ∈ pre ++ [callUnit], IsolatedUnit (id + 1) unit := by
+      intro unit member
+      rcases List.mem_append.mp member with before | current
+      · exact safe unit (List.mem_append_left _ before)
+      · simp only [List.mem_singleton] at current
+        subst unit
+        exact safe callUnit (List.mem_append_right _ (List.mem_cons_self ..))
+    have directRest : ∀ unit ∈ calls, IsDirectCallInitializer unit := by
+      intro unit member
+      exact direct unit (List.mem_cons_of_mem callUnit member)
+    have safeRest : ∀ unit ∈ (pre ++ [callUnit]) ++ calls, IsolatedUnit (id + 1) unit := by
+      intro unit member
+      rcases List.mem_append.mp member with before | after
+      · exact safePair unit before
+      · exact safe unit (List.mem_append_right pre (List.mem_cons_of_mem callUnit after))
+    have first := swapVarUndefinedAcrossCall linked cellRegion initialized root access safePair
+    have firstWithTail := equalRuns_appendSuffix (suffix := calls ++ suffix) first
+    have rest := ih directRest safeRest
+    intro w display fuel
+    let pivot : LinkedUnit := (id, .decl .var name .undef, env)
+    have firstStep :
+        runUnits fuel (pre ++ [pivot, callUnit] ++ calls ++ suffix) (linkState w display ready) =
+          runUnits fuel (pre ++ [callUnit, pivot] ++ calls ++ suffix) (linkState w display ready) := by
+      simpa [List.append_assoc, pivot, callUnit] using firstWithTail w display fuel
+    have restStep :
+        runUnits fuel (pre ++ [callUnit, pivot] ++ calls ++ suffix) (linkState w display ready) =
+          runUnits fuel (pre ++ [callUnit] ++ calls ++ [pivot] ++ suffix) (linkState w display ready) := by
+      simpa [List.append_assoc, pivot, callUnit] using rest w display fuel
+    simpa [List.append_assoc, pivot, callUnit] using firstStep.trans restStep
+
 /-- Recognize the deliberately narrow idempotent-var/call exchange. The
 whole pre-prefix and call must be isolated from the binding in the actual
 linked state, so callback reentry cannot observe it. -/
@@ -329,7 +397,13 @@ private def varUndefinedCallSwap? (ready : State World.probe) (pre : List Linked
                 rw [units]
                 exact member
               exact isolated u preparedMember
-            have exchanged := swapVarUndefinedAcrossCall linked cellRegion initialized root access safe
+            have directCalls : ∀ u ∈ [call], IsDirectCallInitializer u := by
+              intro u member
+              simp only [List.mem_singleton] at member
+              subst u
+              exact ⟨callId, callKind, callName, callEnv, callee, args, rfl⟩
+            have exchanged := swapVarUndefinedAcrossCalls linked cellRegion initialized root access
+              directCalls safe
             return ⟨by simpa using exchanged⟩
           else none
         else none
