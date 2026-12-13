@@ -222,7 +222,7 @@ receiver and argument order.
 `{"op": "batch", "moves": [<move>, …]}` applies its moves in order as one
 transition. Each move is planned as on its own: its selection, target and
 `importOrder` are checked against the layout the earlier moves leave. The
-linked graph is checked once, after the last move.
+checker checks each candidate graph after the last move.
 [`GraphState.check`](Operations/Graph.lean) calls
 [`checkMoveNaming`](Operations/Schedule.lean) for the schedule, then checks
 each original module's public cells. Every graph move is checked against the original
@@ -232,14 +232,28 @@ world that satisfies the [host profile](#host-promises)'s stable intrinsics
 (`GraphState.preservesBaseline`). An import-free input with a batch takes the
 graph route.
 
-**Accepted sets.** Moves accepted one at a time are accepted as a batch with
-the same output: the batch's one check is the last check of the sequence. The
-converse fails. A batch may pass through a layout that would be refused on its
-own, e.g. a move that reads a binding left in the entry before the next move
-takes that binding too ([batch test](batch_move_test.mjs)). A batch tries the
-retained-requests layout for all its moves together, never per move, so it can
-refuse a sequence that needs it for some moves only. On the Excalidraw pilots
-(below) both ways accepted the same owners.
+**Proof selection.** A batch may pass through a layout that would be refused
+on its own, e.g. a move that reads a binding left in the entry before the
+next move takes that binding too ([batch test](batch_move_test.mjs)).
+Checking moves individually can also choose different imports.
+
+The checker tries plain requests first, then retaining earlier requests
+throughout the batch if needed. If the best success is weak, it tries retaining
+requests for just the last move, then the last two, up to eight moves.
+Only a checked all-outcomes result can replace the uniform winner. Declared
+imports stay fixed. If both uniform checks fail, their refusal stands.
+
+In [the mixed batch](retained_requests_test.mjs), dropping the entry's request
+for `key.mjs` but keeping `table.mjs` restores source order. The verdict records
+the original operation number, the first move retaining requests (from 1),
+and the superseded attempts in `batchUpgrades`.
+
+For a weak result, `incompleteBatchSearches` reports any longer mixed suffixes
+left untried. Each row gives the original `operation`, `suffixesTried` and
+`suffixesSkipped`. A 12-move batch has 11 mixed suffixes: eight tried and
+three skipped. The bound counts planning attempts; several can give the
+same schedule. The search does not cover arbitrary combinations of moves.
+A weak final result cannot certify startup.
 
 **Refusals.** A refused batch is one refusal of its operation, with
 `implicated`: the positions (from 1) of the moves that select a unit the

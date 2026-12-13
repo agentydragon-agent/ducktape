@@ -1144,9 +1144,28 @@ private def GraphState.planAll (state : GraphState) (parts : Array GraphPart) (e
 /-- Maximum number of mixed suffixes to plan after the uniform layouts. -/
 def batchSuffixLimit : Nat := 8
 
+/-- Prefix lengths: retain just the last move first, then the last two, etc. -/
+private def batchCuts (size : Nat) : List Nat :=
+  (List.range (min batchSuffixLimit (size - 1))).map fun i => size - 1 - i
+
+/-- The bound counts planning attempts. Different cuts may link the same schedule. -/
+private theorem batchCuts_spec (size : Nat) :
+    (batchCuts size).length = min batchSuffixLimit (size - 1) ∧
+    ∀ cut, cut ∈ batchCuts size ↔ 0 < cut ∧ cut < size ∧ size - cut ≤ batchSuffixLimit := by
+  constructor
+  · simp [batchCuts]
+  intro cut
+  simp only [batchCuts, List.mem_map, List.mem_range]
+  constructor
+  · rintro ⟨i, hi, rfl⟩
+    omega
+  · intro h
+    exact ⟨size - 1 - cut, by omega, by omega⟩
+
 private def GraphState.batchLimits (state : GraphState) (strength : Strength) (size : Nat) : List (Nat × Nat) :=
-  if strength ≠ .runs ∧ batchSuffixLimit < size - 1 then
-    (state.layout.moves.length, size - 1 - batchSuffixLimit) :: state.limitedBatches
+  let skipped := size - 1 - (batchCuts size).length
+  if strength ≠ .runs ∧ 0 < skipped then
+    (state.layout.moves.length, skipped) :: state.limitedBatches
   else state.limitedBatches
 
 /-- A uniform batch failure still reports both attempts. Only upgrade a weak
@@ -1174,6 +1193,31 @@ private theorem tryMixed_checked {uniform : Except Refusal GraphState} {check cu
       · cases done; exact .inr ⟨cut, by assumption, by assumption⟩
       · exact ih done
     · exact ih done
+
+/-- If the result is still weak, no checked alternative in this list was exact. -/
+private theorem tryMixed_weak {uniform : Except Refusal GraphState} {check cuts next}
+    (done : tryMixed uniform check cuts = .ok next) (weak : next.layout.strength ≠ .runs) :
+    ∀ cut ∈ cuts, ∀ candidate, check cut = some candidate → candidate.layout.strength ≠ .runs := by
+  induction cuts with
+  | nil => simp
+  | cons head rest ih =>
+    intro cut mem candidate checked
+    cases h : check head with
+    | none =>
+      simp only [tryMixed, h] at done
+      rcases List.mem_cons.mp mem with rfl | tail
+      · simp [h] at checked
+      · exact ih done cut tail candidate checked
+    | some s =>
+      by_cases exactProof : s.layout.strength = .runs
+      · simp [tryMixed, h, exactProof] at done
+        exact (weak (done ▸ exactProof)).elim
+      · simp only [tryMixed, h, ite_eq_right exactProof] at done
+        rcases List.mem_cons.mp mem with rfl | tail
+        · rw [h] at checked
+          cases checked
+          exact exactProof
+        · exact ih done cut tail candidate checked
 
 /-- Keep the two uniform attempts first. If the better one is weak, drop
 earlier requests through a prefix of moves, then retain them on a suffix.
@@ -1206,9 +1250,7 @@ private def GraphState.batch (state : GraphState) (existing : List String) (move
       else some (check kept units state.upgrades)
   let uniform := preferRequests (·.layout.strength) Refusal.bothFailed first fun _ => retry.get
   let cuts := match uniform with
-    | .ok best => if best.layout.strength = .runs then [] else
-        -- Short suffixes first. Bound replanning on large inferred logs.
-        (List.range (min batchSuffixLimit (moves.length - 1))).map fun i => moves.length - 1 - i
+    | .ok best => if best.layout.strength = .runs then [] else batchCuts moves.length
     | .error _ => []
   let evidence (result : Except Refusal GraphState) :=
     result.map fun s => (s.layout.strength, s.layout.allOutcomesFailure)

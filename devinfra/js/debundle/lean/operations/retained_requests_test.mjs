@@ -171,6 +171,7 @@ function mixedBatch({ providers, keep = false, prefix = false, tableFirst = fals
     operations,
     JSON.stringify([
       ...(prefix ? [{ op: "batch", moves: earlier }] : []),
+      ...(prefix && keep ? [{ op: "rename", module: "seed.mjs", binding: "seed", to: "initial" }] : []),
       ...(keep ? [move("missing.mjs", 99)] : []),
       { op: "batch", moves, imports },
     ])
@@ -312,5 +313,26 @@ test("the eighth suffix upgrades; the ninth is reported and fails closed", async
       pair.slice(2),
       Array.from({ length: padding }, (_, i) => i)
     );
+  }
+});
+
+test("upgrade and cutoff name the original batch after two moves, a rename and a refusal", () => {
+  for (const padding of [0, 8]) {
+    const { status, verdict } = mixedBatch({ prefix: true, keep: true, padding });
+    assert.equal(status, padding ? 1 : 2, JSON.stringify(verdict));
+    assert.deepEqual(
+      verdict.guarantees.map(({ operation, level }) => [operation, level]),
+      [
+        [1, "all-outcomes"],
+        [4, padding ? "up-to-stop" : "all-outcomes"],
+      ]
+    );
+    if (padding) {
+      assert.deepEqual(verdict.incompleteBatchSearches, [{ operation: 4, suffixesTried: 8, suffixesSkipped: 3 }]);
+    } else {
+      assert.deepEqual(verdict.accepted, [1, 2, 4]);
+      assert.equal(verdict.refused[0].operation, 3);
+      assert.equal(verdict.batchUpgrades[0].operation, 4);
+    }
   }
 });
