@@ -65,7 +65,7 @@ export async function replay(
     assert.equal(rejected.certificateStartup, undefined);
     assert.equal(existsSync(target), false);
 
-    assert.equal(rejected.refusal.operation, moves.length);
+    assert.equal(rejected.refusal.operation, moves.length, rejected.reason);
     return rejected.refusal;
   }
   return { verdict, out, entry, input, graph, rejectImports };

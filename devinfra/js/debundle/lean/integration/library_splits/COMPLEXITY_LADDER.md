@@ -108,6 +108,18 @@ certificate. Adding just that import to a copy of the successful split makes
 Node throw `TypeError: __commonJS is not a function` during initialization.
 Constants calls the helper before the runtime assigns it.
 
+### D3 Shape refusal before publication
+
+On move 52 of the full source-map layout, the [test](operations_ladder/d3_shape_test.mjs)
+adds one import from the wye module back to the module that builds `symbols`.
+Operations refuses to exchange units 75 and 76, with no output or startup
+certificate. A copy of the emitted graph with that import loads in Node.
+The first six elements still match their public symbols and `symbolWye.draw`
+is callable, but the last array element captured `undefined`.
+
+The [joint run](https://app.buildbuddy.io/invocation/52707efb-2959-4d1a-8e85-ecaf04347c47)
+exercises all three refusals alongside the strict positive layouts.
+
 ### Mutation controls after publication
 
 These edits affect copies of accepted output. They test the readback and
