@@ -455,6 +455,27 @@ theorem reachFrame_collectionCall (r R cells A) (op : CollectionCall) (this : Va
       | nil => simp [SafeVal, Val.nodes]
       | cons v tail => exact safe v (by simp)
 
+theorem weakMapTag?_put {r : Nat} (outside : 0 ≠ r) (s : State W)
+    (H : Array Obj) (C : Array Binding) (name : String) :
+    weakMapTag? (s.put r H C) name = weakMapTag? s name := by
+  simp [weakMapTag?, State.objAt_put, functionProto, objectProto, outside]
+
+theorem reachFrame_hasHostSymbol {r R cells A} (away : Away r R A) (root : A (.obj objectProto))
+    (name : String) (key : PropertyKey) :
+    ReachFrame G r R cells A (SafeVal A) (hasHostSymbol name key : M W Val) := by
+  have outside : 0 ≠ r := away.region (.obj objectProto) root
+  unfold hasHostSymbol
+  constructor
+  · intro s H C _ _
+    rw [weakMapTag?_put outside]
+    split <;> rfl
+  · intro s _ _
+    split <;> exact Preserves.refl r R s
+  · intro s hs _
+    split
+    · exact ⟨by simp [SafeVal, Val.nodes], hs⟩
+    · exact hs
+
 /-- Reachable arguments keep their callable evidence when replacing
 an unrelated region, including the choice to leave a call to the world. -/
 theorem objectIdentityEligible_put {r R A} (away : Away r R A) (s : State W)

@@ -3,7 +3,7 @@ import { spawnSync } from "node:child_process";
 import { copyFileSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import vm from "node:vm";
-import { absentGlobalProperty, entryGraph, isolatedHost, nativeSource } from "./entry_graph.mjs";
+import { absentGlobalProperty, entryGraph, isolatedHost, weakMapTag } from "./entry_graph.mjs";
 import { exercise, smoke } from "./smoke.mjs";
 
 const input = path.resolve(process.argv[2]);
@@ -43,7 +43,7 @@ function lodashHost(context, previous) {
     assert.equal(type, "undefined", name);
     base.push(`typeof-undefined:${name}`);
   }
-  return { base, property: absentGlobalProperty(context, sharedKey), native: nativeSource(context, previous?.native) };
+  return { base, property: absentGlobalProperty(context, sharedKey), tag: weakMapTag(context, previous?.tag) };
 }
 
 const load = (file) => entryGraph(file, { errorRealm, observe: library === "lodash" ? lodashHost : undefined });
@@ -114,7 +114,7 @@ assert.deepEqual(Object.values(verdict.moves[0].members).flatMap(Object.keys).so
 if (library === "zod") assert.deepEqual(verdict.moves[0].units, [17, 54]);
 
 function checkLodashStop(promises, position, diagnostic, coverage = "after-stop", deployment) {
-  const label = deployment ? deployment.profile : "reference";
+  const label = deployment?.tagLookup ? "tag" : (deployment?.profile ?? "reference");
   const destination = path.join(process.env.TEST_TMPDIR, `strict-${label}-${position}`);
   const args = promises.flatMap((id) => ["--host-promise", id]);
   if (deployment) {
@@ -175,7 +175,18 @@ if (library === "lodash") {
     87,
     { cause: "model", reason: "a symbol property of host value %WeakMap%" },
     "straddles-stop",
-    original.observations.native.deployment
+    original.observations.tag.native.deployment
+  );
+  checkLodashStop(
+    [...isolated, property],
+    87,
+    {
+      cause: "reference-world",
+      reason: "unsupported host reference Object.prototype.toString.call",
+      unansweredHostRef: { kind: "property", receiver: "Object.prototype.toString", key: "call" },
+    },
+    "straddles-stop",
+    original.observations.tag.deployment
   );
 }
 
@@ -192,8 +203,7 @@ function checkLinks({ api, modules }) {
 }
 const graph = await load(entry);
 checkLinks(graph);
-if (library === "lodash")
-  assert.deepEqual(graph.observations.native.deployment, original.observations.native.deployment);
+if (library === "lodash") assert.deepEqual(graph.observations.tag.deployment, original.observations.tag.deployment);
 assert.deepEqual(Object.keys(graph.api), Object.keys(original.api));
 assert.deepEqual(exercise(library, graph.api), baseline.value);
 assert.deepEqual(await smoke(library, entry), baseline);

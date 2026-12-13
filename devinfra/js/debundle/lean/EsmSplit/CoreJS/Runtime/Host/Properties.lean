@@ -81,6 +81,24 @@ def observedHostProperty (owner key : String) : Bool :=
     (owner == IntrinsicName.symbol && (key == "for" || key == "keyFor")) ||
     ((hostNamespaces.lookup (if owner == IntrinsicName.math then "Math" else owner)).getD []).contains key
 
+/-- The selected constructor inherits @@toStringTag directly from the
+modeled function prototype. Recheck both prototype links and their current
+descriptors. Presence does not read an accessor or invoke its getter. -/
+def weakMapTag? (s : State W) (name : String) : Option Bool := do
+  guard (name == CollectionKind.weakMap.identity)
+  let host ← W.hostObject name
+  guard (host.identity == name && !host.htmlDda && host.inheritsFunctionTag)
+  let fn ← s.objAt functionProto
+  let root ← s.objAt objectProto
+  guard (fn.proxy.isNone && fn.proto == some objectProto && root.proxy.isNone && root.proto.isNone)
+  let key := PropertyKey.wellKnownSymbol .toStringTag
+  return (fn.props.lookup key).isSome || (root.props.lookup key).isSome
+
+def hasHostSymbol (name : String) (key : PropertyKey) : M W Val := fun s =>
+  match if key == .wellKnownSymbol .toStringTag then weakMapTag? s name else none with
+  | some found => .ok (.bool found) s
+  | none => .unknown (.model s!"a symbol property of host value {name}") s
+
 /-- A well-known symbol read from the intrinsic `Symbol`. One in every realm needs no host
 observation. The host answers whether its intrinsic has a newer one. -/
 def symbolMember (k : String) : M W Val :=

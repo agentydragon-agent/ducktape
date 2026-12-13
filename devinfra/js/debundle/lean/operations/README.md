@@ -87,6 +87,25 @@ after evaluation and compare the results. The CLI checks the supplied record
 against the pinned observation and reports it in the verdict. It does not run
 Node or validate other deployments.
 
+The record can also include this exact `tagLookup` field.
+
+```json
+{
+  "receiver": "%WeakMap%",
+  "key": "Symbol.toStringTag",
+  "prototype": "%Function.prototype%",
+  "own": false
+}
+```
+
+This asserts that the original WeakMap constructor has no own tag and
+inherits directly from the realm's Function prototype throughout startup.
+The Node tests check the constructor, symbol and prototype chain before
+and after evaluation. For `Symbol.toStringTag in WeakMap`, CoreJS checks
+the live Function and Object prototypes on every lookup. An inherited
+getter counts as present without running. A changed chain stops the check.
+The field supplies no answer for a direct symbol read or another receiver.
+
 ## Window deployment configuration
 
 Pass a versioned JSON file as a leading flag to run the startup check in a configured Window.
