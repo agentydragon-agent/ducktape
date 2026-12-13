@@ -173,26 +173,33 @@ names. The default and Window retain open-world binding observations. -/
 private inductive Deployment where
   | reference (errorRealm : Option CoreJS.ErrorRealmSnapshot)
   | standalone
-  | nodeNativeSource
+  | nodeNativeSource (weakMapTag : Bool)
   | window (configured : WindowDeployment)
 
 private def standaloneJson : Json :=
   Json.mkObj [("version", .num 1), ("profile", .str CoreJS.HostProfile.standaloneECMAScript.label)]
 
-/-- A single implementation-defined observation, also reported in the verdict.
-The Node integration tests compare this record with both isolated realms. -/
-private def nodeNativeSourceJson : Json :=
-  Json.mkObj [("version", .num 1), ("profile", .str "node-native-source"),
+/-- The pinned function source and, when supplied, the observed constructor
+link. The Node tests compare the reported record with both isolated realms. -/
+private def nodeNativeSourceJson (weakMapTag : Bool) : Json :=
+  let fields : List (String × Json) := [("version", .num 1), ("profile", .str "node-native-source"),
     ("node", .str "22.23.5"), ("callee", .str CoreJS.IntrinsicName.functionPrototypeToString),
     ("receiver", .str CoreJS.IntrinsicName.objectHasOwnProperty), ("source", .str CoreJS.NativeSource.source)]
+  if weakMapTag then
+    let tag := Json.mkObj [("receiver", .str CoreJS.CollectionKind.weakMap.identity),
+      ("key", .str CoreJS.WellKnownSymbol.toStringTag.description),
+      ("prototype", .str CoreJS.Function.prototypeHandle), ("own", .bool false)]
+    Json.mkObj (("tagLookup", tag) :: fields)
+  else Json.mkObj fields
 
 private def Deployment.parse (json : Json) : Except String Deployment := do
   let name ← (json.getObjValAs? String "profile").mapError fun error => s!"deployment.profile: {error}"
   if name == "window" then return .window (← WindowDeployment.parse json)
   if name == "node-native-source" then
-    unless json == nodeNativeSourceJson do
-      throw "node-native-source requires the exact pinned Node version, callee, receiver and source observation"
-    return .nodeNativeSource
+    let weakMapTag := json == nodeNativeSourceJson true
+    unless weakMapTag || json == nodeNativeSourceJson false do
+      throw "node-native-source requires the exact pinned Node source record and, if present, the WeakMap tag observation"
+    return .nodeNativeSource weakMapTag
   unless name == CoreJS.HostProfile.standaloneECMAScript.label do
     throw s!"unsupported deployment.profile {repr name} (expected window, node-native-source or standalone-ecmascript)"
   unless json == standaloneJson do
@@ -206,14 +213,16 @@ private def Deployment.profile : Deployment → CoreJS.HostProfile
 private def Deployment.world (d : Deployment) (ps : List CoreJS.HostPromise) : CoreJS.World :=
   match d with
   | .window d => d.world
-  | .nodeNativeSource => CoreJS.NativeSource.world (referenceWorld ps)
+  | .nodeNativeSource weakMapTag =>
+    let base := CoreJS.NativeSource.world (referenceWorld ps)
+    if weakMapTag then CoreJS.NativeSource.withWeakMapTag base else base
   | .reference errorRealm => referenceWorld ps errorRealm
   | .standalone => referenceWorld ps
 
 private def Deployment.json? : Deployment → Option Json
   | .reference _ => none
   | .standalone => some standaloneJson
-  | .nodeNativeSource => some nodeNativeSourceJson
+  | .nodeNativeSource weakMapTag => some (nodeNativeSourceJson weakMapTag)
   | .window d => some d.json
 
 private def Deployment.startup? : Deployment → Option WindowDeployment
@@ -915,7 +924,7 @@ def main (args : List String) : IO UInt32 := do
     IO.println (verdict (if refusedAny then "partial" else "accepted") (← report (fields ++ evidence))).compress
     return if refusedAny then 2 else 0
   try
-    if let .nodeNativeSource := deployment then
+    if let .nodeNativeSource _ := deployment then
       if promises.contains .windowStartup then
         throw (IO.userError "node-native-source conflicts with the window-startup promise")
     if let .standalone := deployment then

@@ -1,6 +1,7 @@
 module
 
 public import EsmSplit.CoreJS.HostPremises
+public import EsmSplit.CoreJS.Runtime.ECMAScript.Collections.Intrinsics
 public import EsmSplit.CoreJS.Runtime.Host.Interaction
 
 @[expose] public section
@@ -23,6 +24,33 @@ Retain the existing dispatcher for all other calls and pending replies. -/
 def world (base : World) : World :=
   { base with talk := fun msg s =>
       if recognizes msg then (.done (.prim (.str source)), s) else base.talk msg s }
+
+/-- Add only the observed constructor link. The parent descriptors are
+looked up by the evaluator on each presence check. -/
+def withWeakMapTag (base : World) : World :=
+  { base with hostObject := fun name =>
+      (base.hostObject name).map fun obj =>
+        if name == CollectionKind.weakMap.identity && obj.identity == name && !obj.htmlDda then
+          { obj with inheritsFunctionTag := true }
+        else obj }
+
+/-- Installing the observation never creates a host object or reclassifies
+an alias. Only the original, ordinary WeakMap constructor can change. -/
+theorem withWeakMapTag_changed {base : World} {name : String}
+    (changed : (withWeakMapTag base).hostObject name ≠ base.hostObject name) :
+    name = CollectionKind.weakMap.identity ∧ ∃ obj, base.hostObject name = some obj ∧
+      obj.identity = name ∧ obj.htmlDda = false ∧
+      (withWeakMapTag base).hostObject name = some { obj with inheritsFunctionTag := true } := by
+  cases found : base.hostObject name with
+  | none => simp [withWeakMapTag, found] at changed
+  | some obj =>
+    simp only [withWeakMapTag, found, Option.map_some] at changed
+    split at changed
+    · rename_i h
+      have checks := h
+      simp only [Bool.and_eq_true, beq_iff_eq, Bool.not_eq_true'] at checks
+      exact ⟨checks.1.1, obj, rfl, checks.1.2, checks.2, by simp only [withWeakMapTag, found, Option.map_some, h, ↓reduceIte]⟩
+    · exact False.elim (changed rfl)
 
 theorem recognizes_iff (msg : Told) :
     recognizes msg = true ↔ msg = .host IntrinsicName.functionPrototypeToString

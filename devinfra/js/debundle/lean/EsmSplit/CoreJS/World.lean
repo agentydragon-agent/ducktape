@@ -116,6 +116,10 @@ classification. HTML's `document.all` is the HTMLDDA object. -/
 structure HostObjectIdentity where
   identity : String
   htmlDda : Bool := false
+  /-- Ordinary host function with no own @@toStringTag and a direct link
+  to this realm's Function.prototype throughout startup. The inherited
+  descriptors live in the mutable CoreJS heap. -/
+  inheritsFunctionTag : Bool := false
 
 /-- An allocated ordinary Error. Only an explicit string creates an own message. -/
 structure ErrorInstance where

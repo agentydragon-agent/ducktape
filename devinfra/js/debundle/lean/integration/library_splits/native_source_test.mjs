@@ -3,7 +3,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
-import { entryGraph, nativeSource } from "./entry_graph.mjs";
+import { entryGraph, nativeSource, weakMapTag } from "./entry_graph.mjs";
 
 const intrinsics = ["--host-promise", "ecmascript"];
 const probe = `
@@ -131,4 +131,107 @@ test("realm validation never invokes a new getter or replaced source method", as
   await assert.rejects(entryGraph(getter, { observe: nativeSource }), /expected own data property hasOwnProperty/);
   const changed = input('Function.prototype.toString = function () { throw new Error("method called"); };');
   await assert.rejects(entryGraph(changed, { observe: nativeSource }), /changed intrinsic toString/);
+});
+
+const tagSource = `
+  const ctor = WeakMap;
+  export const result = Symbol.toStringTag in Object(ctor);
+  if (result) throw 1;
+`;
+const tagFile = input(tagSource);
+const observed = await entryGraph(tagFile, { observe: weakMapTag });
+const tagged = observed.observations.deployment;
+const missingTag = "a symbol property of host value %WeakMap%";
+
+test("the measured constructor chain answers presence without authorizing a symbol read", async () => {
+  assert.equal(observed.api.result, false);
+  assert.equal(
+    Object.getOwnPropertyDescriptor(observed.observations.ctor.prototype, Symbol.toStringTag).value,
+    "WeakMap"
+  );
+  for (const profile of [undefined, deployment]) {
+    assert.equal(move(tagFile, profile, 1).verdict.reference.reason, missingTag);
+  }
+  const { entry, verdict } = move(tagFile, tagged, 0);
+  assert.deepEqual(verdict.deployment, tagged);
+  assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+  const installed = await entryGraph(entry, { observe: weakMapTag });
+  assert.ok(installed.modules.has("inspect.mjs"));
+  assert.deepEqual(installed.observations.deployment, tagged);
+  assert.equal(installed.api.result, observed.api.result);
+  for (const [expression, expected, reason] of [
+    ["ctor[Symbol.toStringTag]", undefined, missingTag],
+    ["Symbol.iterator in ctor", false, missingTag],
+    ['Symbol("Symbol.toStringTag") in ctor', false, missingTag],
+    ["Symbol.toStringTag in Map", false, "a symbol property of host value %Map%"],
+  ]) {
+    const file = input(`const ctor = WeakMap; export const result = ${expression};`);
+    assert.equal((await entryGraph(file)).api.result, expected);
+    assert.equal(move(file, tagged, 1).verdict.reference.reason, reason);
+  }
+});
+
+test("tag presence follows live prototype descriptors without calling an inherited getter", async () => {
+  for (const owner of ["Function.prototype", "Object.prototype"]) {
+    const file = input(`
+      const ctor = WeakMap;
+      const key = Symbol.toStringTag;
+      if (key in ctor) throw 1;
+      Object.defineProperties(${owner}, { [key]: { configurable: true, get() { throw 2; } } });
+      const present = key in ctor;
+      delete ${owner}[key];
+      if (!present || key in ctor) throw 3;
+      export { present };
+    `);
+    const before = await entryGraph(file, { observe: weakMapTag });
+    assert.equal(before.api.present, true);
+    const { entry, verdict } = move(file, tagged, 0);
+    assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+    assert.equal((await entryGraph(entry, { observe: weakMapTag })).api.present, before.api.present);
+  }
+});
+
+test("a changed prototype link cannot reuse the observed negative answer", async () => {
+  const file = input(`
+    const ctor = WeakMap;
+    Object.setPrototypeOf(Function.prototype, { get [Symbol.toStringTag]() { throw 1; } });
+    export const present = Symbol.toStringTag in ctor;
+  `);
+  assert.equal((await entryGraph(file)).api.present, true);
+  await assert.rejects(entryGraph(file, { observe: weakMapTag }), /changed prototype chain/);
+  assert.equal(move(file, tagged, 1).verdict.reference.reason, missingTag);
+  for (const setup of [
+    "Object.setPrototypeOf(WeakMap, null);",
+    "Object.defineProperties(WeakMap, { [Symbol.toStringTag]: { get() { throw 1; } } });",
+  ]) {
+    const changed = input(`const ctor = WeakMap; ${setup} export const present = Symbol.toStringTag in ctor;`);
+    await assert.rejects(
+      entryGraph(changed, { observe: weakMapTag }),
+      /changed prototype chain|unexpected tag descriptor/
+    );
+    assert.equal(move(changed, tagged, 1).verdict.reference.reason, "host value %WeakMap% is inspected");
+  }
+  for (const setup of [
+    "Object.defineProperty(Object.prototype, Symbol.toStringTag, { get() { throw 1; } });",
+    "globalThis.WeakMap = function WeakMap() {};",
+  ]) {
+    await assert.rejects(
+      entryGraph(input(setup), { observe: weakMapTag }),
+      /unexpected tag descriptor|changed WeakMap/
+    );
+  }
+});
+
+test("a tag observation must identify the exact key, constructor and parent", () => {
+  for (const change of [
+    { receiver: "%Map%" },
+    { key: "Symbol.iterator" },
+    { prototype: "%WeakMap.prototype%" },
+    { own: true },
+  ]) {
+    const profile = { ...tagged, tagLookup: { ...tagged.tagLookup, ...change } };
+    const { verdict } = move(tagFile, profile, 1);
+    assert.equal(verdict.reference, undefined);
+    assert.match(verdict.reason, /exact pinned Node/);
+  }
 });

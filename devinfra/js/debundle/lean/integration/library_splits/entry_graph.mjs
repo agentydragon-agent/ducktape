@@ -51,6 +51,29 @@ export function nativeSource(context, previous) {
   return { object, fn, objectProto, functionProto, receiver, method, deployment };
 }
 
+// Check the constructor, not WeakMap.prototype. Symbol.toStringTag is
+// inherited from neither of the two initial prototypes. Never invoke a getter.
+export function weakMapTag(context, previous) {
+  const native = nativeSource(context, previous?.native);
+  const root = vm.runInContext("this", context);
+  const ctor = Object.getOwnPropertyDescriptor(root, "WeakMap")?.value;
+  const symbol = Object.getOwnPropertyDescriptor(root, "Symbol")?.value;
+  if (previous) {
+    assert.equal(ctor, previous.ctor, "changed WeakMap");
+    assert.equal(symbol, previous.symbol, "changed Symbol");
+  }
+  const tag = Object.getOwnPropertyDescriptor(symbol, "toStringTag")?.value;
+  assert.equal(tag, Symbol.toStringTag);
+  const chain = [ctor, native.functionProto, native.objectProto];
+  for (const [index, owner] of chain.entries()) {
+    // Formatting a mismatched object in an assertion can read its tag.
+    assert.ok(Reflect.getPrototypeOf(owner) === (chain[index + 1] ?? null), "changed prototype chain");
+    assert.ok(Reflect.getOwnPropertyDescriptor(owner, tag) === undefined, "unexpected tag descriptor");
+  }
+  const tagLookup = { receiver: "%WeakMap%", key: "Symbol.toStringTag", prototype: "%Function.prototype%", own: false };
+  return { native, ctor, symbol, deployment: { ...native.deployment, tagLookup } };
+}
+
 // Evaluate only the entry. All other modules must be reached through its imports.
 export async function entryGraph(file, { observe } = {}) {
   const root = path.dirname(file);
