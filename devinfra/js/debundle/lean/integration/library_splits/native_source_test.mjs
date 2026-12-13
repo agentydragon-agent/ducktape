@@ -146,6 +146,92 @@ test("the standalone observations do not authorize the combined program", () => 
   }
 });
 
+const vmProfile = measuredVm.observations.deployment;
+const vmFlags = [...intrinsics, "--host-promise", "ecmascript-global"];
+
+test("one measured VM can call the saved compiled function before and after reading native source", async () => {
+  const { entry, verdict } = move(combined, vmProfile, 0, vmFlags);
+  assert.deepEqual(verdict.deployment, vmProfile);
+  assert.equal(verdict.mode, "certified-startup");
+  assert.equal(verdict.reference.end, "normal");
+  assert.equal(verdict.certificateStartup.world, "deployment");
+  assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+  const installed = await entryGraph(entry, { observe: observeNodeVm });
+  assert.ok(installed.modules.has("inspect.mjs"));
+  assert.deepEqual(installed.observations.deployment, vmProfile);
+  assert.equal(installed.api.result, measuredVm.api.result);
+});
+
+test("the isolated VM requires its own permission, exact source and both ambient premises", () => {
+  for (const change of [
+    { codeGeneration: undefined },
+    { codeGeneration: { strings: false } },
+    { source: vmProfile.source + " " },
+    { receiver: "%WeakMap%" },
+    { extra: true },
+  ]) {
+    const { verdict } = move(combined, { ...vmProfile, ...change }, 1, vmFlags);
+    assert.match(verdict.reason, /node-isolated-vm requires/);
+    assert.equal(verdict.reference, undefined);
+  }
+  for (const flags of [
+    intrinsics,
+    ["--host-promise", "ecmascript-global"],
+    [...vmFlags, "--reference-string-compilation"],
+    [...vmFlags, "--browser-empty-import-map"],
+  ]) {
+    const { verdict } = move(combined, vmProfile, 1, flags);
+    assert.match(verdict.reason, /node-isolated-vm/);
+    assert.equal(verdict.reference, undefined);
+  }
+});
+
+test("the VM still declines unobserved source, open bodies and an unpromised global read", async () => {
+  for (const [expression, reason] of [
+    ['Function("return Object")()', "unimplemented host function %Function%"],
+    ['Function("return this")().optionalService', "unsupported host reference globalThis.optionalService"],
+    ['inspect.call(Function("return true"))', unsupported],
+    ["inspect.call(function hasOwnProperty() {})", unsupported],
+    ["inspect.call(WeakMap)", unsupported],
+    ["inspect.call(Object.prototype.hasOwnProperty, 1)", unsupported],
+  ]) {
+    const file = input(`const inspect = Function.prototype.toString; export const value = ${expression};`);
+    await entryGraph(file, { observe: observeNodeVm });
+    assert.equal(move(file, vmProfile, 1, vmFlags).verdict.reference.reason, reason);
+  }
+});
+
+test("restoring a receiver before the second VM observation cannot justify its replacement", async () => {
+  const file = input(`
+    const root = Function("return this")();
+    const proto = root.Object.prototype;
+    const saved = proto.hasOwnProperty;
+    proto.hasOwnProperty = function hasOwnProperty() { return false; };
+    const current = proto.hasOwnProperty;
+    proto.hasOwnProperty = saved;
+    export const result = Function.prototype.toString.call(current);
+  `);
+  const observed = await entryGraph(file, { observe: observeNodeVm });
+  assert.deepEqual(observed.observations.deployment, vmProfile);
+  assert.notEqual(observed.api.result, vmProfile.source);
+  assert.equal(move(file, vmProfile, 1, vmFlags).verdict.reference.reason, unsupported);
+});
+
+test("matching endpoint observations cannot hide a temporary write through a global alias", async () => {
+  const file = input(`
+    const compile = Function;
+    const alias = compile("return this")();
+    alias.Function = function Function() { return () => false; };
+    export const result = Function("return true")();
+    alias.Function = compile;
+  `);
+  const observed = await entryGraph(file, { observe: observeNodeVm });
+  assert.deepEqual(observed.observations.deployment, vmProfile);
+  assert.equal(observed.api.result, false);
+  const { reference } = move(file, vmProfile, 1, vmFlags).verdict;
+  assert.match(reference.reason, /written to a property of host value globalThis/);
+});
+
 test("other builtins, program functions and extra arguments have no source observation", () => {
   for (const args of [
     "Object.prototype.valueOf",

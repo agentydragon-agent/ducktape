@@ -184,18 +184,26 @@ private inductive Deployment where
   | reference (errorRealm : Option CoreJS.ErrorRealmSnapshot) (allowCompilation : Bool)
   | standalone
   | nodeNativeSource (observations : NodeObservations)
+  | nodeVm
   | window (configured : WindowDeployment)
 
 private def standaloneJson : Json :=
   Json.mkObj [("version", .num 1), ("profile", .str CoreJS.HostProfile.standaloneECMAScript.label)]
 
+private def nodeSourceFields : List (String × Json) :=
+  [("version", .num 1), ("node", .str "22.23.5"),
+   ("callee", .str CoreJS.IntrinsicName.functionPrototypeToString),
+   ("receiver", .str CoreJS.NativeSource.Receiver.hasOwnProperty.identity),
+   ("source", .str CoreJS.NativeSource.Receiver.hasOwnProperty.source)]
+
+private def nodeVmJson : Json :=
+  Json.mkObj (("profile", .str "node-isolated-vm") ::
+    ("codeGeneration", Json.mkObj [("strings", .bool true)]) :: nodeSourceFields)
+
 /-- The pinned function sources and any supplied prototype observations.
 The Node tests compare the reported record with both isolated realms. -/
 private def nodeNativeSourceJson (observations : NodeObservations) : Json :=
-  let fields : List (String × Json) := [("version", .num 1), ("profile", .str "node-native-source"),
-    ("node", .str "22.23.5"), ("callee", .str CoreJS.IntrinsicName.functionPrototypeToString),
-    ("receiver", .str CoreJS.NativeSource.Receiver.hasOwnProperty.identity),
-    ("source", .str CoreJS.NativeSource.Receiver.hasOwnProperty.source)]
+  let fields := ("profile", Json.str "node-native-source") :: nodeSourceFields
   let fields := if observations.weakMapSource then
       let observation := Json.mkObj [("callee", .str CoreJS.IntrinsicName.functionPrototypeToString),
         ("receiver", .str CoreJS.NativeSource.Receiver.weakMap.identity), ("arguments", .arr #[]),
@@ -229,6 +237,10 @@ private def nodeNativeSourceJson (observations : NodeObservations) : Json :=
 private def Deployment.parse (json : Json) : Except String Deployment := do
   let name ← (json.getObjValAs? String "profile").mapError fun error => s!"deployment.profile: {error}"
   if name == "window" then return .window (← WindowDeployment.parse json)
+  if name == "node-isolated-vm" then
+    unless json == nodeVmJson do
+      throw "node-isolated-vm requires the exact Node source and codeGeneration.strings set to true"
+    return .nodeVm
   if name == "node-native-source" then
     let definePropertyTag : Option MethodTag := do
       let tag ← (json.getObjVal? "definePropertyTag").toOption
@@ -246,7 +258,7 @@ private def Deployment.parse (json : Json) : Except String Deployment := do
       throw "node-native-source requires the exact pinned Node source and prototype observations"
     return .nodeNativeSource observations
   unless name == CoreJS.HostProfile.standaloneECMAScript.label do
-    throw s!"unsupported deployment.profile {repr name} (expected window, node-native-source or standalone-ecmascript)"
+    throw s!"unsupported deployment.profile {repr name} (expected window, node-native-source, node-isolated-vm or standalone-ecmascript)"
   unless json == standaloneJson do
     throw "standalone-ecmascript requires exactly version 1 and profile"
   return .standalone
@@ -258,6 +270,7 @@ private def Deployment.profile : Deployment → CoreJS.HostProfile
 private def Deployment.world (d : Deployment) (ps : List CoreJS.HostPromise) : CoreJS.World :=
   match d with
   | .window d => d.world
+  | .nodeVm => nodeVmWorld ps
   | .nodeNativeSource observations =>
     let base := referenceWorld []
     let base := if observations.weakMapTag then
@@ -276,6 +289,7 @@ private def Deployment.json? : Deployment → Option Json
   | .reference .. => none
   | .standalone => some standaloneJson
   | .nodeNativeSource observations => some (nodeNativeSourceJson observations)
+  | .nodeVm => some nodeVmJson
   | .window d => some d.json
 
 private def Deployment.startup? : Deployment → Option WindowDeployment
@@ -1026,6 +1040,11 @@ def main (args : List String) : IO UInt32 := do
     IO.println (verdict (if refusedAny then "partial" else "accepted") (← report (fields ++ evidence))).compress
     return if refusedAny then 2 else 0
   try
+    if let .nodeVm := deployment then
+      unless promises.contains .ecmascript && promises.contains .ecmascriptGlobal do
+        throw (IO.userError "node-isolated-vm requires ecmascript and ecmascript-global")
+      if flagged.allowCompilation || promises.contains .windowStartup || emptyMap then
+        throw (IO.userError "node-isolated-vm conflicts with --reference-string-compilation and browser settings")
     if let .nodeNativeSource _ := deployment then
       if promises.contains .ecmascriptGlobal then
         throw (IO.userError "node-native-source conflicts with the isolated ecmascript-global realm")
