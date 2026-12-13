@@ -176,7 +176,7 @@ private structure ReportSink where
   reportExchanges : Bool
   startup : IO.Ref (Option Json)
   referenceDeployment : Option WindowDeployment
-  callback : Option CallbackStartup.Spec
+  callback : Option CallbackStartup.Config
 
 private def normalEvidence {ps before after}
     (_ : ∃ w n s, CoreJS.HostPromise.Worlds ps w ∧ StartupMatch before after w [] n s)
@@ -188,12 +188,12 @@ private def ReportSink.check {ps before after} (sink : ReportSink) (strength : S
     (link : Except String (CoreJS.LinkedBehavior.CheckedLink before CoreJS.World.probe []))
     (locate : Nat → Option (String × Nat)) (ids : MoveOperation → List Nat) (levels : List (Nat × Level))
     (allOutcomesFailure : Option (Thunk AllOutcomesFailure) := none)
-    (registration : Option (CallbackStartup.Certified before) := none) : IO Unit := do
+    (registration : Option (CallbackStartup.CheckedHost before) := none) : IO Unit := do
   let original ← IO.ofExcept link
   if sink.callback.isSome && registration.isNone then
     throw (IO.userError "callback registration requires a checked graph")
   let (base, world) := match registration with
-    | some host => (CallbackStartup.world host.spec, "callback-registration")
+    | some host => (CallbackStartup.world host.config.spec host.config.propagate, "callback-registration")
     | none => ((sink.referenceDeployment.map WindowDeployment.world).getD referenceWorld,
         if sink.referenceDeployment.isSome then "deployment" else "reference")
   let run ← ReferenceRun.bounded original sink.budgetMs ps base
@@ -213,7 +213,7 @@ private def ReportSink.check {ps before after} (sink : ReportSink) (strength : S
 /-- Record the guarantee report for `levels` checked against `state`'s original graph. -/
 private def GraphState.report (state : GraphState) (sink : ReportSink) (levels : List (Nat × Level)) :
     IO Unit := do
-  let registration ← sink.callback.mapM fun spec => IO.ofExcept (CallbackStartup.certify state spec)
+  let registration ← sink.callback.mapM fun spec => IO.ofExcept (CallbackStartup.checkHost state spec)
   sink.check state.layout.strength state.layout.holds (state.originalLink.map (·.link)) state.locate
     state.unitIds levels state.layout.allOutcomesFailure registration
 
