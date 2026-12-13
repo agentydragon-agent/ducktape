@@ -204,7 +204,8 @@ def hostMember (name k : String) : M W Val :=
         else if name == IntrinsicName.object && k == "toString" then
           readObjectToString
         else if (k == "apply" && (name == Object.assignHandle || name == IntrinsicName.stringFromCharCode)) ||
-            (k == "bind" && name == Object.setPrototypeOfHandle) then
+            (k == "bind" && name == Object.setPrototypeOfHandle) ||
+            (k == "call" && name == Object.prototypeToStringHandle) then
           readInheritedHostMethod name k
         -- [Set.prototype](https://tc39.es/ecma262/#sec-set.prototype) is
         -- fixed on the intrinsic constructor. Its methods remain writable.

@@ -74,6 +74,30 @@ export function weakMapTag(context, previous) {
   return { native, ctor, symbol, deployment: { ...native.deployment, tagLookup } };
 }
 
+// Read descriptors from the pristine realm, then verify the same identities
+// after evaluation. An own override or an accessor cannot stand in for call.
+export function toStringCall(context, previous) {
+  const tag = weakMapTag(context, previous?.tag);
+  const { objectProto, functionProto } = tag.native;
+  const method = Reflect.getOwnPropertyDescriptor(objectProto, "toString")?.value;
+  const call = Reflect.getOwnPropertyDescriptor(functionProto, "call")?.value;
+  assert.ok(typeof method === "function" && typeof call === "function", "expected data methods");
+  if (previous) {
+    assert.ok(method === previous.method, "changed Object.prototype.toString");
+    assert.ok(call === previous.call, "changed Function.prototype.call");
+  }
+  assert.ok(Reflect.getPrototypeOf(method) === functionProto, "changed method prototype");
+  assert.ok(Reflect.getOwnPropertyDescriptor(method, "call") === undefined, "own call property");
+  const inheritedCall = {
+    receiver: "Object.prototype.toString",
+    key: "call",
+    prototype: "%Function.prototype%",
+    own: false,
+    value: "Function.prototype.call",
+  };
+  return { tag, method, call, deployment: { ...tag.deployment, inheritedCall } };
+}
+
 // Evaluate only the entry. All other modules must be reached through its imports.
 export async function entryGraph(file, { errorRealm, observe } = {}) {
   const root = path.dirname(file);

@@ -21,6 +21,9 @@ namespace CoreJS
 @[match_pattern] abbrev Object.hasOwnHandle : String := "%Object.hasOwn%"
 @[match_pattern] abbrev Object.isHandle : String := "%Object.is%"
 
+def Object.prototypeToStringHandle : String :=
+  IntrinsicName.prototypeMethod "Object.prototype" "toString"
+
 def Object.prototypeHasOwnPropertyHandle : String :=
   IntrinsicName.prototypeMethod "Object.prototype" "hasOwnProperty"
 

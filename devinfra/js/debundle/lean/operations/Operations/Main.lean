@@ -167,38 +167,50 @@ private def GraphState.unitIds (state : GraphState) (move : MoveOperation) : Lis
 private def GraphState.locate (state : GraphState) (id : Nat) : Option (String × Nat) :=
   (state.locateUnit (GraphUnitId.ofNat id)).map fun (source, ordinal) => (source, ordinal.toNat)
 
+private structure NodeObservations where
+  weakMapTag : Bool
+  inheritedCall : Bool
+
 /-- A deployment chooses both the reference world and how to lower ambient
 names. The default and Window retain open-world binding observations. -/
 private inductive Deployment where
   | reference (errorRealm : Option CoreJS.ErrorRealmSnapshot)
   | standalone
-  | nodeNativeSource (weakMapTag : Bool)
+  | nodeNativeSource (observations : NodeObservations)
   | window (configured : WindowDeployment)
 
 private def standaloneJson : Json :=
   Json.mkObj [("version", .num 1), ("profile", .str CoreJS.HostProfile.standaloneECMAScript.label)]
 
-/-- The pinned function source and, when supplied, the observed constructor
-link. The Node tests compare the reported record with both isolated realms. -/
-private def nodeNativeSourceJson (weakMapTag : Bool) : Json :=
+/-- The pinned function source and any supplied prototype observations.
+The Node tests compare the reported record with both isolated realms. -/
+private def nodeNativeSourceJson (observations : NodeObservations) : Json :=
   let fields : List (String × Json) := [("version", .num 1), ("profile", .str "node-native-source"),
     ("node", .str "22.23.5"), ("callee", .str CoreJS.IntrinsicName.functionPrototypeToString),
     ("receiver", .str CoreJS.IntrinsicName.objectHasOwnProperty), ("source", .str CoreJS.NativeSource.source)]
-  if weakMapTag then
-    let tag := Json.mkObj [("receiver", .str CoreJS.CollectionKind.weakMap.identity),
-      ("key", .str CoreJS.WellKnownSymbol.toStringTag.description),
-      ("prototype", .str CoreJS.Function.prototypeHandle), ("own", .bool false)]
-    Json.mkObj (("tagLookup", tag) :: fields)
-  else Json.mkObj fields
+  let inherited := fun (receiver key : String) =>
+    [("receiver", Json.str receiver), ("key", .str key),
+     ("prototype", .str CoreJS.Function.prototypeHandle), ("own", .bool false)]
+  let fields := if observations.weakMapTag then
+      let tag := inherited CoreJS.CollectionKind.weakMap.identity CoreJS.WellKnownSymbol.toStringTag.description
+      ("tagLookup", Json.mkObj tag) :: fields
+    else fields
+  let fields := if observations.inheritedCall then
+      let method := inherited CoreJS.Object.prototypeToStringHandle "call"
+      ("inheritedCall", Json.mkObj (("value", .str CoreJS.IntrinsicName.functionCall) :: method)) :: fields
+    else fields
+  Json.mkObj fields
 
 private def Deployment.parse (json : Json) : Except String Deployment := do
   let name ← (json.getObjValAs? String "profile").mapError fun error => s!"deployment.profile: {error}"
   if name == "window" then return .window (← WindowDeployment.parse json)
   if name == "node-native-source" then
-    let weakMapTag := json == nodeNativeSourceJson true
-    unless weakMapTag || json == nodeNativeSourceJson false do
-      throw "node-native-source requires the exact pinned Node source record and, if present, the WeakMap tag observation"
-    return .nodeNativeSource weakMapTag
+    let observations : NodeObservations := {
+      weakMapTag := (json.getObjVal? "tagLookup").isOk
+      inheritedCall := (json.getObjVal? "inheritedCall").isOk }
+    unless json == nodeNativeSourceJson observations do
+      throw "node-native-source requires the exact pinned Node source record and any supplied prototype observations"
+    return .nodeNativeSource observations
   unless name == CoreJS.HostProfile.standaloneECMAScript.label do
     throw s!"unsupported deployment.profile {repr name} (expected window, node-native-source or standalone-ecmascript)"
   unless json == standaloneJson do
@@ -212,16 +224,17 @@ private def Deployment.profile : Deployment → CoreJS.HostProfile
 private def Deployment.world (d : Deployment) (ps : List CoreJS.HostPromise) : CoreJS.World :=
   match d with
   | .window d => d.world
-  | .nodeNativeSource weakMapTag =>
+  | .nodeNativeSource observations =>
     let base := CoreJS.NativeSource.world (referenceWorld ps)
-    if weakMapTag then CoreJS.NativeSource.withWeakMapTag base else base
+    let base := if observations.weakMapTag then CoreJS.NativeSource.withWeakMapTag base else base
+    if observations.inheritedCall then CoreJS.NativeSource.withToStringCall base else base
   | .reference errorRealm => referenceWorld ps errorRealm
   | .standalone => referenceWorld ps
 
 private def Deployment.json? : Deployment → Option Json
   | .reference _ => none
   | .standalone => some standaloneJson
-  | .nodeNativeSource weakMapTag => some (nodeNativeSourceJson weakMapTag)
+  | .nodeNativeSource observations => some (nodeNativeSourceJson observations)
   | .window d => some d.json
 
 private def Deployment.startup? : Deployment → Option WindowDeployment

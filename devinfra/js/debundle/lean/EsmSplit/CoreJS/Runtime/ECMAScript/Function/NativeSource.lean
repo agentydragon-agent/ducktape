@@ -2,6 +2,7 @@ module
 
 public import EsmSplit.CoreJS.HostPremises
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Collections.Intrinsics
+public import EsmSplit.CoreJS.Runtime.ECMAScript.Object.Prototype
 public import EsmSplit.CoreJS.Runtime.Host.Interaction
 
 @[expose] public section
@@ -51,6 +52,35 @@ theorem withWeakMapTag_changed {base : World} {name : String}
       simp only [Bool.and_eq_true, beq_iff_eq, Bool.not_eq_true'] at checks
       exact ⟨checks.1.1, obj, rfl, checks.1.2, checks.2, by simp only [withWeakMapTag, found, Option.map_some, h, ↓reduceIte]⟩
     · exact False.elim (changed rfl)
+
+/-- In the observed realm the original Object.prototype.toString has no
+own "call" and inherits directly from Function.prototype. The evaluator
+separately checks the current data property on that prototype. -/
+def withToStringCall (base : World) : World :=
+  { base with
+    hostRef := fun ref s =>
+      if ref = .property Object.prototypeToStringHandle "call" then some (.identity IntrinsicName.functionCall, s)
+      else base.hostRef ref s }
+
+/-- Even after resolving ambient promises, any new answer has exactly
+the measured receiver, key and method and preserves the host state. -/
+theorem withToStringCall_changed {base : World} {facts : HostPremises} {ref : HostRef} {s : base.σ}
+    (changed : (facts.specialize (withToStringCall base)).hostRef ref s ≠
+      (facts.specialize base).hostRef ref s) :
+    ref = .property Object.prototypeToStringHandle "call" ∧
+      (facts.specialize (withToStringCall base)).hostRef ref s =
+        some (.identity IntrinsicName.functionCall, s) := by
+  cases found : facts.refs.lookup ref with
+  | some value =>
+    apply False.elim
+    apply changed
+    simp only [HostPremises.specialize, found]
+    rfl
+  | none =>
+    by_cases hit : ref = .property Object.prototypeToStringHandle "call"
+    · subst ref
+      simp [HostPremises.specialize, found, withToStringCall]
+    · exact False.elim (changed (by simp [HostPremises.specialize, found, withToStringCall, hit]))
 
 theorem recognizes_iff (msg : Told) :
     recognizes msg = true ↔ msg = .host IntrinsicName.functionPrototypeToString

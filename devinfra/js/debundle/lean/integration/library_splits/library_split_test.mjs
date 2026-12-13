@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { copyFileSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import vm from "node:vm";
-import { absentGlobalProperty, entryGraph, isolatedHost, weakMapTag } from "./entry_graph.mjs";
+import { absentGlobalProperty, entryGraph, isolatedHost, toStringCall } from "./entry_graph.mjs";
 import { exercise, smoke } from "./smoke.mjs";
 
 const input = path.resolve(process.argv[2]);
@@ -43,7 +43,7 @@ function lodashHost(context, previous) {
     assert.equal(type, "undefined", name);
     base.push(`typeof-undefined:${name}`);
   }
-  return { base, property: absentGlobalProperty(context, sharedKey), tag: weakMapTag(context, previous?.tag) };
+  return { base, property: absentGlobalProperty(context, sharedKey), method: toStringCall(context, previous?.method) };
 }
 
 const load = (file) => entryGraph(file, { errorRealm, observe: library === "lodash" ? lodashHost : undefined });
@@ -114,11 +114,11 @@ assert.deepEqual(Object.values(verdict.moves[0].members).flatMap(Object.keys).so
 if (library === "zod") assert.deepEqual(verdict.moves[0].units, [17, 54]);
 
 function checkLodashStop(promises, position, diagnostic, coverage = "after-stop", deployment) {
-  const label = deployment?.tagLookup ? "tag" : (deployment?.profile ?? "reference");
-  const destination = path.join(process.env.TEST_TMPDIR, `strict-${label}-${position}`);
+  const dir = mkdtempSync(path.join(process.env.TEST_TMPDIR, `strict-${position}-`));
+  const destination = path.join(dir, "out");
   const args = promises.flatMap((id) => ["--host-promise", id]);
   if (deployment) {
-    const file = path.join(process.env.TEST_TMPDIR, "source.json");
+    const file = path.join(dir, "deployment.json");
     writeFileSync(file, JSON.stringify(deployment));
     args.push("--deployment", file);
   }
@@ -150,7 +150,7 @@ function checkLodashStop(promises, position, diagnostic, coverage = "after-stop"
 
 if (library === "lodash") {
   // Every strict run checks the same complete recipe as the executable preview.
-  const { base, property } = original.observations;
+  const { base, property, method } = original.observations;
   checkLodashStop(["ecmascript"], 0, { cause: "reference-world", reason: "typeof global" });
   checkLodashStop(base, 3, { cause: "reference-world", reason: "unimplemented host function %Function%" });
   const isolated = [...base, "ecmascript-global"];
@@ -175,7 +175,7 @@ if (library === "lodash") {
     87,
     { cause: "model", reason: "a symbol property of host value %WeakMap%" },
     "straddles-stop",
-    original.observations.tag.native.deployment
+    method.tag.native.deployment
   );
   checkLodashStop(
     [...isolated, property],
@@ -186,7 +186,14 @@ if (library === "lodash") {
       unansweredHostRef: { kind: "property", receiver: "Object.prototype.toString", key: "call" },
     },
     "straddles-stop",
-    original.observations.tag.deployment
+    method.tag.deployment
+  );
+  checkLodashStop(
+    [...isolated, property],
+    87,
+    { cause: "reference-world", reason: "unimplemented host function Object.prototype.toString" },
+    "straddles-stop",
+    method.deployment
   );
 }
 
@@ -203,7 +210,8 @@ function checkLinks({ api, modules }) {
 }
 const graph = await load(entry);
 checkLinks(graph);
-if (library === "lodash") assert.deepEqual(graph.observations.tag.deployment, original.observations.tag.deployment);
+if (library === "lodash")
+  assert.deepEqual(graph.observations.method.deployment, original.observations.method.deployment);
 assert.deepEqual(Object.keys(graph.api), Object.keys(original.api));
 assert.deepEqual(exercise(library, graph.api), baseline.value);
 assert.deepEqual(await smoke(library, entry), baseline);

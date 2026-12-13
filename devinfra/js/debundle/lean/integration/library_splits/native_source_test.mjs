@@ -3,7 +3,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
-import { entryGraph, nativeSource, weakMapTag } from "./entry_graph.mjs";
+import { entryGraph, nativeSource, toStringCall, weakMapTag } from "./entry_graph.mjs";
 
 const intrinsics = ["--host-promise", "ecmascript"];
 const probe = `
@@ -231,6 +231,120 @@ test("a tag observation must identify the exact key, constructor and parent", ()
   ]) {
     const profile = { ...tagged, tagLookup: { ...tagged.tagLookup, ...change } };
     const { verdict } = move(tagFile, profile, 1);
+    assert.equal(verdict.reference, undefined);
+    assert.match(verdict.reason, /exact pinned Node/);
+  }
+});
+
+const callFile = input(`
+  const inspect = Object.prototype.toString;
+  export const result = inspect.call === Function.prototype.call;
+  if (!result) throw 1;
+`);
+const measured = await entryGraph(callFile, { observe: toStringCall });
+const withCall = measured.observations.deployment;
+const callOnly = { ...deployment, inheritedCall: withCall.inheritedCall };
+
+test("only the measured method inherits the verified call identity", async () => {
+  assert.equal(measured.api.result, true);
+  for (const profile of [undefined, deployment, tagged]) {
+    assert.deepEqual(move(callFile, profile, 1).verdict.reference.unansweredHostRef, {
+      kind: "property",
+      receiver: "Object.prototype.toString",
+      key: "call",
+    });
+  }
+  for (const profile of [callOnly, withCall]) {
+    const { entry, verdict } = move(callFile, profile, 0);
+    assert.deepEqual(verdict.deployment, profile);
+    assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+    const installed = await entryGraph(entry, { observe: toStringCall });
+    assert.ok(installed.modules.has("inspect.mjs"));
+    assert.equal(installed.api.result, true);
+    assert.deepEqual(installed.observations.deployment, withCall);
+  }
+  assert.equal(move(tagFile, callOnly, 1).verdict.reference.reason, missingTag);
+  for (const [method, key] of [
+    ["valueOf", "call"],
+    ["toString", "apply"],
+  ]) {
+    const file = input(`const inspect = Object.prototype.${method}; export const method = inspect.${key};`);
+    assert.deepEqual(move(file, withCall, 1).verdict.reference.unansweredHostRef, {
+      kind: "property",
+      receiver: `Object.prototype.${method}`,
+      key,
+    });
+  }
+});
+
+test("the measured property does not answer the call on WeakMap", async () => {
+  const file = input("const inspect = Object.prototype.toString; export const result = inspect.call(WeakMap);");
+  assert.equal((await entryGraph(file, { observe: toStringCall })).api.result, "[object Function]");
+  assert.equal(
+    move(file, withCall, 1).verdict.reference.reason,
+    "unimplemented host function Object.prototype.toString"
+  );
+});
+
+test("a live getter, replacement or deletion invalidates the observed call method", async () => {
+  for (const [setup, expected] of [
+    ["Function.prototype.call = function call() {};", false],
+    ["delete Function.prototype.call;", false],
+    ['Object.defineProperty(Function.prototype, "call", { get() { return original; } });', true],
+  ]) {
+    const file = input(`
+      const inspect = Object.prototype.toString;
+      const original = Function.prototype.call;
+      ${setup}
+      export const result = inspect.call === original;
+    `);
+    assert.equal((await entryGraph(file)).api.result, expected);
+    await assert.rejects(
+      entryGraph(file, { observe: toStringCall }),
+      /changed Function.prototype.call|expected data methods/
+    );
+    const { reference } = move(file, withCall, 1).verdict;
+    assert.equal(
+      reference.reason,
+      "cannot verify Object.prototype.toString.call after Function.prototype.call changed"
+    );
+  }
+});
+
+test("mutating the host method itself stops before a stale inherited lookup", async () => {
+  for (const [setup, refusal] of [
+    ["Object.setPrototypeOf(inspect, null);", /changed method prototype/],
+    ['Object.defineProperty(inspect, "call", { get() { return Function.prototype.call; } });', /own call property/],
+  ]) {
+    const file = input(`const inspect = Object.prototype.toString; ${setup} export const method = inspect.call;`);
+    await assert.rejects(entryGraph(file, { observe: toStringCall }), refusal);
+    const { reference } = move(file, withCall, 1).verdict;
+    assert.equal(reference.reason, "host value Object.prototype.toString is inspected");
+    assert.equal(reference.ordinal, 1);
+  }
+});
+
+test("the observer rejects a changed method or inheritance link without invoking getters", async () => {
+  for (const [setup, refusal] of [
+    ["Object.prototype.toString = function toString() {};", /changed Object.prototype.toString/],
+    ['Object.defineProperty(Object.prototype.toString, "call", { get() { throw 1; } });', /own call property/],
+    ['Object.defineProperty(Function.prototype, "call", { get() { throw 1; } });', /expected data methods/],
+    ['Object.defineProperty(Object.prototype, "toString", { get() { throw 1; } });', /expected data methods/],
+  ]) {
+    await assert.rejects(entryGraph(input(setup), { observe: toStringCall }), refusal);
+  }
+});
+
+test("only the exact inherited call observation is accepted", () => {
+  for (const change of [
+    { receiver: "Object.prototype.valueOf" },
+    { key: "apply" },
+    { value: "Function.prototype.apply" },
+    { prototype: "%Object.prototype%" },
+    { own: true },
+  ]) {
+    const profile = { ...withCall, inheritedCall: { ...withCall.inheritedCall, ...change } };
+    const { verdict } = move(callFile, profile, 1);
     assert.equal(verdict.reference, undefined);
     assert.match(verdict.reason, /exact pinned Node/);
   }
