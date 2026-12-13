@@ -1464,6 +1464,23 @@ creation cannot change the method. For any other crossing, the schedule must
 check without stable host reads: a call or write through an alias may replace it.
 See the [runnable example](fixtures/writable_intrinsic/README.md).
 
+Use `--host-promise ecmascript-global` alongside `ecmascript` for an isolated
+realm whose `globalThis` binding and standard global object properties retain
+their [initial identities](../EsmSplit/CoreJS/Runtime/ECMAScript/Premises.lean).
+These are separate observations from reading the corresponding identifiers.
+A Window deployment or the `window-startup` promise supplies a different global
+object and cannot be combined with this profile.
+
+This selects a reference realm that permits string compilation. Its
+[Function constructor](../EsmSplit/CoreJS/Runtime/ECMAScript/Function/Dynamic.lean)
+lexes one string argument and accepts a single non-strict return statement
+whose expression is `this`, `true`, `false` or `null`. Each call of the constructor
+produces a fresh function. A plain call of that function binds `this` to the
+realm's global object. Parameters, effectful source conversions, extra
+statements and construction through the result remain unsupported.
+The startup witness covers this one realm. A host that disables string
+compilation can reject the same code.
+
 The value of `%Math%.PI` is not a premise. ECMAScript defines it as a
 non-writable, non-configurable data property holding π, so CoreJS defines that
 read (`intrinsicConstant?` in [`Runtime/Host/Properties.lean`](../EsmSplit/CoreJS/Runtime/Host/Properties.lean)):

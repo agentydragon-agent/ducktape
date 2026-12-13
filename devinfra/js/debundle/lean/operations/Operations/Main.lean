@@ -187,7 +187,7 @@ private def ReportSink.check {ps before after} (sink : ReportSink) (strength : S
     (locate : Nat → Option (String × Nat)) (ids : MoveOperation → List Nat) (levels : List (Nat × Level))
     (allOutcomesFailure : Option (Thunk AllOutcomesFailure) := none) : IO Unit := do
   let original ← IO.ofExcept link
-  let base := (sink.referenceDeployment.map WindowDeployment.world).getD referenceWorld
+  let base := (sink.referenceDeployment.map WindowDeployment.world).getD (referenceWorld ps)
   let world := if sink.referenceDeployment.isSome then "deployment" else "reference"
   let run ← ReferenceRun.bounded original sink.budgetMs ps base
   let report := guaranteeReport run strength locate ids levels world
@@ -748,6 +748,8 @@ def main (args : List String) : IO UInt32 := do
       return 1
   let referenceDeployment ← try
     flagged.deployment.mapM fun file => do
+      if flagged.host.given.contains CoreJS.HostPromise.ecmascriptGlobal then
+        throw (IO.userError "ecmascript-global conflicts with the Window deployment globalThis binding")
       let json ← readJson file
       IO.ofExcept ((WindowDeployment.parse json).mapError fun error => s!"{file}: {error}")
     catch e =>

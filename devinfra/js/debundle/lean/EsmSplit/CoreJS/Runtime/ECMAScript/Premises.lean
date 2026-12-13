@@ -24,6 +24,15 @@ def ecmascriptBindings : List (String × String) :=
   sameNames ["Date", "String", "Number", "Proxy", "parseFloat", "parseInt", IntrinsicName.encodeURIComponent] ++
   IntegerViewKind.all.map (fun kind => (kind.name, kind.identity.handle))
 
+/-- The isolated realm exposes its global this value through the writable
+globalThis binding and its standard constructors through ordinary global
+object properties. These reads need evidence separate from identifier reads. -/
+def ecmascriptGlobal : HostPremises :=
+  { typeofIdentities := [("globalThis", .object)]
+    refs := (.binding "globalThis", .identity "globalThis") ::
+      (("globalThis", "globalThis") :: ecmascriptBindings).map fun (key, id) =>
+        (.property "globalThis" key, .identity id) }
+
 def mapIteratorFunctions : List String :=
   [Collection.mapPrototypeValuesHandle, Collection.mapIteratorPrototypeNextHandle, Iterator.prototypeIteratorHandle]
 
