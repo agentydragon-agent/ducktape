@@ -27,9 +27,17 @@ py_binary(
 
 py_test(
     name = "materialize_publication_test",
+    size = "medium",
     srcs = ["materialize_publication_test.py"],
-    data = ["//devinfra/js/debundle/lean:operations_core"],
-    env = {"OPERATIONS_CORE": "$(rlocationpath //devinfra/js/debundle/lean:operations_core)"},
+    data = [
+        ":stage_fixture",
+        "//devinfra/js/debundle/lean:operations_core",
+    ],
+    env = {
+        "MIMALLOC_ALLOW_THP": "0",
+        "OPERATIONS_CORE": "$(rlocationpath //devinfra/js/debundle/lean:operations_core)",
+        "STAGE_FIXTURE": "$(rlocationpath :stage_fixture)",
+    },
     deps = [
         ":materialize",
         "//:conftest",
@@ -1507,6 +1515,26 @@ lean_library(
         "//devinfra/js/debundle/lean:corejs_runtime_web_window_environment",
         "//devinfra/js/debundle/lean:corejs_runtime_web_window_premises",
     ],
+)
+
+lean_library(
+    name = "operations_cli",
+    testonly = False,
+    srcs = ["Operations/CLI.lean"],
+    module_system = True,
+    deps = [":operations_main"],
+)
+
+lean_library(
+    name = "operations_stage_fixture",
+    srcs = ["Operations/StageFixture.lean"],
+    module_system = True,
+    deps = [":operations_main"],
+)
+
+lean_binary(
+    name = "stage_fixture",
+    deps = [":operations_stage_fixture"],
 )
 
 lean_library(

@@ -205,6 +205,7 @@ private def Deployment.startup? : Deployment → Option WindowDeployment
 
 /-- Where the guarantee report goes, and the reference run's wall-clock budget. -/
 private structure ReportSink where
+  candidate : Option System.FilePath
   budgetMs : UInt32
   report : IO.Ref (Option Report)
   frameMap : Option (IO.Ref (Option Json)) := none
@@ -329,7 +330,7 @@ private def OutputLayout.decode (layout : OutputLayout) (absentKeys : List Strin
 
 private def publish (layout : OutputLayout) (out work : System.FilePath)
     (maxImportDepth : Option Nat) (absentKeys : List String)
-    (emptyMap : Bool) (frameMap : Option (IO.Ref (Option Json)))
+    (emptyMap : Bool) (sink : ReportSink)
     (post : Except String CoreJS.Program → Prop)
     (checkReadback : (actual : Except String CoreJS.Program) → actual = .ok layout.program →
       Except String (PLift (post actual))) :
@@ -342,7 +343,7 @@ private def publish (layout : OutputLayout) (out work : System.FilePath)
   let standIns := layout.standIns
   IO.ofExcept (checkImportDepth program maxImportDepth)
   let result ← certifyOutput parts out work
-    (collectConstructorOffsets := frameMap.isSome)
+    (collectConstructorOffsets := sink.frameMap.isSome) (candidate := sink.candidate)
     fun readback => do
       let files := readback.files.foldl (init := {}) fun (files : ESTree.Files) name p =>
         files.insert name (restore name p)
@@ -353,7 +354,7 @@ private def publish (layout : OutputLayout) (out work : System.FilePath)
         let ⟨evidence⟩ ← checkReadback _ same
         return ⟨files, evidence⟩
       if verified.isOk then
-        if let some sink := frameMap then sink.set (some (← FrameMap.build parts nodes pinned program readback files))
+        if let some ref := sink.frameMap then ref.set (some (← FrameMap.build parts nodes pinned program readback files))
       pure verified
   IO.ofExcept result
 
@@ -434,7 +435,7 @@ private def runSource (promises : List CoreJS.HostPromise) (emptyMap : Bool) (pa
       let ((state, renames), refused) ← checked promises emptyMap decoded requests existing keepGoing refusal guarantees
       record refused
       let ⟨layout, prepared⟩ ← standaloneOutput entry profile state.program renames
-      let _ ← publish layout out work maxImportDepth absentKeys emptyMap guarantees.frameMap
+      let _ ← publish layout out work maxImportDepth absentKeys emptyMap guarantees
         (StandaloneStartup state) fun _ read =>
           .ok ⟨standaloneStartup_readback state (read.trans (congrArg Except.ok prepared))⟩
       return layout.program
@@ -444,7 +445,7 @@ private def runSource (promises : List CoreJS.HostPromise) (emptyMap : Bool) (pa
   let (graph, refused) ← checkedGraphLog promises name files requests existing keepGoing refusal guarantees
   record refused
   let layout ← graphOutput graph files.profile
-  let _ ← publish layout out work maxImportDepth absentKeys emptyMap guarantees.frameMap
+  let _ ← publish layout out work maxImportDepth absentKeys emptyMap guarantees
     (· = .ok layout.program) (fun _ same => .ok ⟨same⟩)
   return layout.program
 
@@ -518,7 +519,7 @@ private def applyResolved (promises : List CoreJS.HostPromise) (name : String)
     let layout ← graphOutput state.checked files.profile originalParse
     let absentKeys := CoreJS.HostPromise.importMetaAbsentKeys promises
     let stage := EsmSplit.Approaches.Operations.publish layout out work maxImportDepth
-      absentKeys files.emptyMap guarantees.frameMap
+      absentKeys files.emptyMap guarantees
     if let some d := guarantees.deployment.startup? then
       let startup ← state.boundedDeploymentStartup d guarantees.budgetMs
       let ⟨published⟩ ← stage startup.Verified fun _ read => do
@@ -779,7 +780,7 @@ published (a refused input, operation log or output, or every operation refused)
 An authored placement with a `startup` deployment section also requires
 normal startup and matching observations in that deployment before publication.
 Its evidence is reported only after the output passes readback. -/
-def main (args : List String) : IO UInt32 := do
+def main (args : List String) (candidate : Option System.FilePath := none) : IO UInt32 := do
   let startup ← IO.mkRef (none : Option Json)
   let moves ← IO.mkRef ([] : List Resolved.Move)
   let renamed ← IO.mkRef ([] : List Resolved.Rename)
@@ -811,7 +812,7 @@ def main (args : List String) : IO UInt32 := do
   let standIns := flagged.placementOnly && flagged.standIns
   let frameMap ← IO.mkRef (none : Option Json)
   let guarantees : ReportSink :=
-    { budgetMs := flagged.referenceBudgetMs, report := reported
+    { candidate, budgetMs := flagged.referenceBudgetMs, report := reported
       frameMap := if flagged.frameMap then some frameMap else none
       placementOnly := flagged.placementOnly, reportExchanges := flagged.reportExchanges, startup, deployment }
   let promises := host.given
@@ -936,9 +937,4 @@ def main (args : List String) : IO UInt32 := do
 
 end EsmSplit.Approaches.Operations
 
-/-- Exit explicitly: a reference run given up after its budget may still be running. -/
-def main (args : List String) : IO UInt32 := do
-  let code ← EsmSplit.Approaches.Operations.main args
-  (← IO.getStdout).flush
-  IO.Process.exit code.toUInt8
 end
