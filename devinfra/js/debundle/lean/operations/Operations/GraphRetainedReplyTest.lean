@@ -43,8 +43,12 @@ private def changedFalseBranch (candidate : Program) : Program :=
         | _ => (id, stmt) } }
 
 private structure ReachedRegistration (p : Program) (w : World) where
-  site : TerminalCall
+  prefixState : State w
+  unit : LinkedUnit
   suffix : List LinkedUnit
+  site : TerminalCall
+  cursor : AfterPrefix p [] callFn 96 (unit :: suffix) prefixState
+  checked : directInitializer? prefixState unit = some site
   atCall : State w
   hit : Reaches p [] callFn 98 site.id (site.withRest callFn 96 suffix) atCall
   callee : site.callee = .host "register"
@@ -59,9 +63,10 @@ private def findRegistration {p : Program} {w : World}
     (pre : List LinkedUnit) → (state : State w) →
       (prefixRun : DirectCallSchedule.run callFn 100 pre linked.ready = .ok () state) →
       (units : List LinkedUnit) →
-      (cut : executableUnits linked = pre ++ units) → IO (ReachedRegistration p w)
-  | _, _, _, [], _ => throw (IO.userError "no reachable register(callback) initializer")
-  | pre, state, prefixRun, unit :: rest, cut => do
+      (cut : executableUnits linked = pre ++ units) →
+      (cursor : AfterPrefix p [] callFn 96 units state) → IO (ReachedRegistration p w)
+  | _, _, _, [], _, _ => throw (IO.userError "no reachable register(callback) initializer")
+  | pre, state, prefixRun, unit :: rest, cut, cursor => do
     match checked : directInitializer? state unit with
     | some site =>
       if callee : site.callee = .host "register" then
@@ -77,7 +82,8 @@ private def findRegistration {p : Program} {w : World}
                 refine ⟨linked, pre, env, x, .var f, [.var arg], rest, root, ?_, suspended⟩
                 change executableUnits linked = _
                 rw [cut, callShape]
-              return ⟨site, rest, atCall, hit, callee, address, argument, route, object, allocated⟩
+              return ⟨state, unit, rest, site, cursor, checked, atCall, hit,
+                callee, address, argument, route, object, allocated⟩
             | none => throw (IO.userError "the callback object was not live")
           else throw (IO.userError "the registration did not take the retained host route")
         | _ => throw (IO.userError "the reached initializer did not pass a callback object")
@@ -90,7 +96,7 @@ private def findRegistration {p : Program} {w : World}
       have nextCut : executableUnits linked = (pre ++ [unit]) ++ rest := by
         rw [cut]
         simp [List.append_assoc]
-      findRegistration linked root (pre ++ [unit]) next nextPrefix rest nextCut
+      findRegistration linked root (pre ++ [unit]) next nextPrefix rest nextCut (cursor.runUnit ran)
     | _ => throw (IO.userError "a unit before register(callback) did not complete")
 termination_by _ _ _ units _ => units.length
 
@@ -100,8 +106,37 @@ private def reachRegistration (graph : GraphState) (throwReply : Bool) :
   let world := replyWorld throwReply
   let linked := original.link.forWorld world []
   if root : linked.ready.region = 0 then
-    return ← findRegistration linked root [] linked.ready rfl (executableUnits linked) rfl
+    let cursor : AfterPrefix graph.installed [] callFn 96 (executableUnits linked) linked.ready :=
+      .start linked root
+    return ← findRegistration linked root [] linked.ready rfl (executableUnits linked) rfl cursor
   else throw (IO.userError "the source graph did not link at its root")
+
+private def checkTwoPrefixReplies (graph moved : GraphState) {ops : List Operation}
+    (accepted : applyAll (·.apply · []) graph ops = .ok moved)
+    (ordered : (moved.layout.proof matches .ordered _) = true)
+    (reached : ReachedRegistration graph.installed (replyWorld false)) : IO Unit := do
+  match suffixEq : reached.suffix with
+  | second :: rest =>
+    let reply := callFn 98 reached.site.callee .undef [reached.site.argument]
+      { reached.prefixState with region := reached.site.id + 1 }
+    match firstReply : reply with
+    | .ok value next =>
+      match firstResume : reached.site.pending.resume value next with
+      | .ok () after =>
+        match checked₂ : directInitializer? after second with
+        | some secondSite =>
+          unless secondSite.callee == .host "observe" && secondSite.argument == .bool true do
+            throw (IO.userError "the second initializer did not read the first reply's live write")
+          have before : AfterPrefix graph.installed [] callFn 96
+              (reached.unit :: second :: rest) reached.prefixState := by
+            simpa [suffixEq] using reached.cursor
+          let _prefix := GraphState.applyAll_twoPrefixReplies accepted ordered before
+            reached.checked firstReply firstResume checked₂
+          pure ()
+        | none => throw (IO.userError "the second request was not checked in the resumed state")
+      | _ => throw (IO.userError "the first request did not resume normally")
+    | _ => throw (IO.userError "the first request did not receive its normal reply")
+  | [] => throw (IO.userError "the registration request has no second initializer")
 
 private def checkActualWorld (graph moved : GraphState) (throwReply : Bool)
     (reached : ReachedRegistration graph.installed (replyWorld throwReply)) : IO Unit := do
@@ -113,7 +148,7 @@ private def checkActualWorld (graph moved : GraphState) (throwReply : Bool)
   let some seen := cells.lookup "seen" | throw (IO.userError "missing suffix export")
   let some observed := cells.lookup "observed" | throw (IO.userError "missing second-interaction export")
   match throwReply, actual with
-  | false, .throw (.str "normal reply") final =>
+  | false, .ok () final =>
     unless (final.world.state : List String) == ["register", "callback-threw", "observe"] &&
         !final.world.handed.isEmpty do
       throw (IO.userError "the normal reply lost the reentrant and suffix interactions")
@@ -121,10 +156,10 @@ private def checkActualWorld (graph moved : GraphState) (throwReply : Bool)
         final.cellAt seen == some ⟨some (.bool true), false⟩ &&
         final.cellAt observed == some ⟨some (.bool true), false⟩ &&
         final.cellAt reached.site.result == some ⟨some (.bool true), false⟩ do
-      throw (IO.userError "normal reentry lost its live export, second interaction, or abrupt suffix")
+      throw (IO.userError "normal reentry lost its live export or second interaction")
     let mutant := changedFalseBranch output
     match runProgram (replyWorld throwReply) [] 100 mutant with
-    | .throw (.str "normal reply") next =>
+    | .ok () next =>
       unless (next.world.state : List String) == (final.world.state : List String) &&
           !next.world.handed.isEmpty &&
           next.cellAt live == final.cellAt live && next.cellAt seen == final.cellAt seen &&
@@ -166,9 +201,10 @@ def test : IO Unit := do
   let graph ← parseGraph
     ("export let live = false; " ++
       "function read(next) { live = next; return localLater; let localLater = false; } " ++
-      "const savedRegister = register; const spare = 1; const result = savedRegister(read); " ++
-      "export const seen = live; export const observed = observe(live); " ++
-      "if (result) throw 'normal reply'; else throw 'false reply';")
+      "const savedRegister = register; const spare = 1; const savedObserve = observe; " ++
+      "const result = savedRegister(read); export const observed = savedObserve(live); " ++
+      "export const seen = live; " ++
+      "if (result) { } else throw 'false reply';")
   let callbackMove : Operation := .move ⟨graph.entry, "callback.mjs", [0, 1], .exact []⟩
   let savedMove : Operation := .move ⟨graph.entry, "saved.mjs", [2], .exact []⟩
   let strictOps := [callbackMove, savedMove]
@@ -177,6 +213,8 @@ def test : IO Unit := do
   | .ok moved =>
     if ordered : (moved.layout.proof matches .ordered _) = true then
       checkStrictWorld graph moved accepted ordered false
+      let reached ← reachRegistration graph false
+      checkTwoPrefixReplies graph moved accepted ordered reached
       checkStrictWorld graph moved accepted ordered true
     else throw (IO.userError "the strict operation sequence lost ordered links")
 
