@@ -724,12 +724,12 @@ private def runAuthored (promises : List CoreJS.HostPromise) (emptyMap : Bool) (
       importOrder := priority
       chunkImports
     }
-    let resolved ← match SelectorOutput.resolveChunkWithDiagnostics input with
+    let (resolved, matched) ← match SelectorOutput.resolveChunkWithDiagnostics input with
       | .ok resolved => pure resolved
       | .error failure => do
         selectorFailure.set failure.selectorFailure
         throw (IO.userError failure.reason)
-    let checked ← IO.ofExcept (SelectorResolution.certify files modules { chunk, file, placement := resolved })
+    let checked ← IO.ofExcept (SelectorResolution.certify files modules { chunk, file, placement := resolved } matched)
     chunks := chunks ++ [checked]
   applyResolved promises name root out work files chunks chunkModules options.excluded.toList options.sequential keepGoing
     maxImportDepth renameMembers parsed.resolvedWithSpans moves renamed report refusal batchRefusal guarantees

@@ -22,17 +22,33 @@ private def member (path binding readable : String) : SelectorCandidates.ModuleS
   { path, spec := { members := #[{ name := some readable, binding := { name := binding } }] } }
 
 private def resolve (source : String) (modules : Array SelectorCandidates.ModuleSpec) :
-    Except String (GraphInput × ChunkPlacement) := do
+    Except String (GraphInput × ChunkPlacement × List SelectorOutput.Matched) := do
   let parsed ← NativeJs.resolveSource source
   let program := parsed.program
   let input ← ({} : GraphInput).push (← GraphModule.fromAST entry program)
   let digest := Hash.Sha256.Hex.encode (Hash.Sha256.Fast.sha256 source.toUTF8)
-  let placement ← SelectorOutput.resolveChunk
-    { chunk := "main", program, modules, importOrder := modules.map (·.path), sourceSha256 := some digest }
-  return (input, ⟨"main", entry, placement⟩)
+  let (placement, hits) ← (SelectorOutput.resolveChunkWithDiagnostics
+    { chunk := "main", program, modules, importOrder := modules.map (·.path), sourceSha256 := some digest }).mapError (·.reason)
+  return (input, ⟨"main", entry, placement⟩, hits)
+
+private def omissions : IO Unit := do
+  let structural : SelectorCandidates.ModuleSpec := {
+    path := "left"
+    spec := { sourceMatches := #[{ matchSource := "const first = 5;", kind := .bindings ⟨.local "first", #[]⟩ }] }
+  }
+  let direct := member "right" "b" "second"
+  let modules := #[structural, direct]
+  let source := "const a = 5; const b = 9; export const result = a + b;"
+  let (input, chunk, hits) ← IO.ofExcept (resolve source modules)
+  let _ ← IO.ofExcept (SelectorResolution.certify input modules chunk hits)
+  let (_, partialChunk, _) ← IO.ofExcept (resolve source #[direct])
+  if (SelectorResolution.certify input modules partialChunk hits).isOk then
+    throw (IO.userError "lost structural owner while retaining the direct pin")
+  if (SelectorResolution.certify input modules partialChunk []).isOk then
+    throw (IO.userError "lost structural owner and its resolver evidence")
 
 private def controls : IO Unit := do
-  let (input, chunk) ← IO.ofExcept (resolve "const a = 7; const b = 7; export const result = a + b;"
+  let (input, chunk, _) ← IO.ofExcept (resolve "const a = 7; const b = 7; export const result = a + b;"
     #[member "left" "a" "a", member "right" "b" "b"])
   let steps ← IO.ofExcept (Resolved.steps input [chunk] [] [])
   let initial ← IO.ofExcept (GraphState.init [] entry input)
@@ -121,14 +137,14 @@ private def renamedOwners : IO Unit := do
   let root := System.FilePath.mk tmp
   let source := "const a = 7; const b = 7; export const result = a + b;"
   let pins := #[member "left" "a" "first", member "right" "b" "second"]
-  let (input, expected) ← IO.ofExcept (resolve source pins)
-  let (_, swapped) ← IO.ofExcept (resolve source #[member "left" "b" "first", member "right" "a" "second"])
-  let checked ← IO.ofExcept (SelectorResolution.certify input pins expected)
+  let (input, expected, hits) ← IO.ofExcept (resolve source pins)
+  let (_, swapped, _) ← IO.ofExcept (resolve source #[member "left" "b" "first", member "right" "a" "second"])
+  let checked ← IO.ofExcept (SelectorResolution.certify input pins expected hits)
   let stale := { expected with placement := { expected.placement with ownership :=
     { expected.placement.ownership with units := #[⟨1, some "left"⟩, ⟨0, some "right"⟩, ⟨2, none⟩] } } }
-  let (_, alias) ← IO.ofExcept (resolve source #[member "left" "a" "second", member "right" "b" "first"])
+  let (_, alias, _) ← IO.ofExcept (resolve source #[member "left" "a" "second", member "right" "b" "first"])
   for bad in [swapped, stale, alias] do
-    let .error reason := SelectorResolution.certify input pins bad |
+    let .error reason := SelectorResolution.certify input pins bad hits |
       throw (IO.userError "a different resolution passed against fixed authored pins")
     unless reason == "main::left: binding a has stale resolved ownership or alias at source ordinal 0" do
       throw (IO.userError reason)
@@ -162,6 +178,7 @@ private def nested : IO Unit := do
 end EsmSplit.Approaches.Operations
 
 public def main : IO Unit := do
+  EsmSplit.Approaches.Operations.omissions
   EsmSplit.Approaches.Operations.controls
   EsmSplit.Approaches.Operations.renamedOwners
   EsmSplit.Approaches.Operations.nested

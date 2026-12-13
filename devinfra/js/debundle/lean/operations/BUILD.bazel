@@ -1671,7 +1671,7 @@ lean_library(
     srcs = ["Operations/SelectorResolution.lean"],
     module_system = True,
     deps = [
-        ":operations_selector_candidates",
+        ":operations_selector_output",
         ":operations_selector_readback",
     ],
 )
@@ -1681,6 +1681,7 @@ lean_proof_test(
     modules = ["Operations.SelectorResolution"],
     required_theorems = [
         "EsmSplit.Approaches.Operations.SelectorResolution.Checked.binding",
+        "EsmSplit.Approaches.Operations.SelectorResolution.Checked.matched",
         "EsmSplit.Approaches.Operations.SelectorResolution.certify",
         "EsmSplit.Approaches.Operations.SelectorResolution.published",
         "EsmSplit.Approaches.Operations.SelectorResolution.Published.selected",
