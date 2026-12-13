@@ -2,6 +2,7 @@
 
 # gazelle:include_dep //testing/frontend_visual:fixtures
 
+import asyncio
 import json
 import math
 import os
@@ -468,6 +469,7 @@ async def smoke(
     eager: set[str] | None = None,
     trace_startup: bool = False,
     replay_startup_inputs: StartupInputs | None = None,
+    stock_index: Path | None = None,
 ) -> dict[str, object]:
     editor = source.name
     async with deterministic_browser_context(
@@ -500,10 +502,13 @@ async def smoke(
         page.on("console", on_console)
         page.on("pageerror", on_page_error)
         page.on("response", on_response)
-        if trace_startup:
+        if trace_startup or stock_index is not None:
             page.on("request", on_request)
         page.on("requestfailed", on_request_failed)
-        await page.goto(origin)
+        navigation = await page.goto(origin)
+        if stock_index is not None:
+            assert navigation is not None
+            assert await navigation.body() == await asyncio.to_thread(stock_index.read_bytes)
         assert await page.evaluate("location.origin") == origin
         await expect(page.locator(".App-toolbar")).to_be_visible()
         # Require all eager scripts before any test-driven dynamic import.
@@ -513,6 +518,7 @@ async def smoke(
         startup = await page.evaluate(
             """async () => ({
                 calls: globalThis.__debundleStartupCalls ?? null,
+                workerType: typeof Worker,
                 contexts: globalThis.__debundleStartupContexts ?? null,
                 imageSources: globalThis.__debundleStartupImageSources ?? null,
                 inputs: globalThis.__debundleStartupInputs ?? null,
@@ -534,7 +540,7 @@ async def smoke(
         )
 
         imported_files: dict[str, Path] = {}
-        if trace_startup:
+        if trace_startup or stock_index is not None:
             await page.wait_for_load_state("networkidle")
             # Each family has two implementations. Identify the selected files
             # by membership, then compare their actual request starts.
@@ -636,7 +642,7 @@ async def smoke(
         assert "Failed to resolve module specifier '@excalidraw/mermaid-to-excalidraw'" in error.message
         assert errors == [str(error)]
         assert [url for url, response in responses.items() if response.status >= 400] == []
-        if served_files is not None:
+        if served_files is not None and trace_startup:
             # Exercise the private helper only after the unmodified preview checks.
             calls = await page.evaluate(
                 """async () => {
@@ -1031,6 +1037,50 @@ async def test_operations_split_editor_listener_identity(playwright_driver: Play
     assert first["listenerId"] == second["listenerId"] == right["listenerId"] == one["listenerId"]
     assert first["listenerId"] != wrong["listenerId"] == two["listenerId"]
     assert one["targetId"] == two["targetId"]
+
+
+def check_window_features(startup: dict[str, object], features: dict[str, object]) -> None:
+    assert "workerType" in features
+    assert startup["workerType"] == features["workerType"], "deployment workerType"
+
+
+async def test_operations_split_editor_stock_index(
+    playwright_driver: Playwright,
+    editor_app: Starlette,
+    editor_source: Path,
+    editor_providers: list[str],
+    runfiles: Runfiles,
+) -> None:
+    """Run the actual index twice, with no startup wrapper, recorder or replay."""
+    index = bundled_file(runfiles, "EXCALIDRAW_INPUTS", "chunks") / "index.html"
+    deployment = json.loads(bundled_file(runfiles, "EXCALIDRAW_SPEC_FILES", "spec/deployment.json").read_text())
+    assert deployment["profile"] == "window"
+    eager = eager_chunks(runfiles)
+    overlay, replacements, owners = operations_preview(editor_source, runfiles, eager)
+    async with serve_app_in_loop(editor_app) as origin:
+        original = await smoke(
+            playwright_driver, origin, editor_source, editor_providers, stock_index=index, eager=eager
+        )
+        install_editor_overlay(editor_app, editor_source, overlay, replacements=replacements)
+        split = await smoke(
+            playwright_driver,
+            origin,
+            editor_source,
+            editor_providers,
+            stock_index=index,
+            served_files=overlay,
+            eager=eager | owners,
+        )
+    startup = original["startup"]
+    assert isinstance(startup, dict)
+    assert startup["calls"] is None
+    assert startup["inputs"] is None
+    check_window_features(startup, deployment["features"])
+    with pytest.raises(AssertionError, match="deployment workerType"):
+        check_window_features(startup, {**deployment["features"], "workerType": "undefined"})
+    assert split["startup"] == startup
+    assert split["namespace"] == original["namespace"]
+    assert split["probe"] == original["probe"]
 
 
 async def test_operations_split_editor(

@@ -440,7 +440,7 @@ py_test(
     srcs = [_EXCALIDRAW_BROWSER_PY],
     args = [
         "-k",
-        "test_operations_split_editor",
+        "'test_operations_split_editor or test_original_editor_replacement_routes'",
     ],
     data = _EXCALIDRAW_BROWSER_DATA + [
         "operations_accepted_placements.json",
