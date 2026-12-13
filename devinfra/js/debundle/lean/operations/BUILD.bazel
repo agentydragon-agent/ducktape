@@ -1411,6 +1411,7 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.DisplayMove.Derived.sequence",
         "EsmSplit.Approaches.Operations.DisplayMove.Derived.step",
         "EsmSplit.Approaches.Operations.DisplayMove.Evidence.fromLog",
+        "EsmSplit.Approaches.Operations.DisplayMove.deliver_stops",
         "EsmSplit.Approaches.Operations.DisplayMove.frame_keeps",
         "EsmSplit.Approaches.Operations.DisplayMove.survives",
     ],
@@ -1431,6 +1432,9 @@ lean_proof_test(
     required_theorems = [
         "EsmSplit.Approaches.Operations.CallbackStartup.dispatchOnly",
         "EsmSplit.Approaches.Operations.CallbackStartup.Validated.reentry",
+        "EsmSplit.Approaches.Operations.CallbackStartup.Validated.lastWrite",
+        "EsmSplit.Approaches.Operations.CallbackStartup.Validated.sequence",
+        "EsmSplit.Approaches.Operations.CallbackStartup.Validated.stops",
         "EsmSplit.Approaches.Operations.CallbackStartup.Validated.uncaught",
         "EsmSplit.Approaches.Operations.CallbackStartup.Validated.completed",
         "EsmSplit.Approaches.Operations.CallbackStartup.lookupOnly",

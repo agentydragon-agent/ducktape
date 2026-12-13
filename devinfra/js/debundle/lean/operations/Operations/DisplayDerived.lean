@@ -294,6 +294,29 @@ def deliver (fuel : Nat) : List Bool → M w (List Told)
     let replies ← deliver fuel rest
     pure (reply :: replies)
 
+/-- A failing request after any successful prefix receives the exact
+prefix store. No suffix can roll it back or replace the thrown state. -/
+theorem deliver_stops {fuel : Nat} {prior : List Bool} {replies : List Told}
+    {before final : State w} {reason : Val} {bit : Bool}
+    (completed : deliver fuel prior s = .ok replies before)
+    (raised : request fuel bit before = .throw reason final) (later : List Bool) :
+    deliver fuel (prior ++ bit :: later) s = .throw reason final := by
+  induction prior generalizing s replies with
+  | nil =>
+    change Res.ok [] s = _ at completed
+    cases completed
+    simp only [List.nil_append, deliver, M.bind_apply, raised]
+  | cons x xs ih =>
+    cases call : request fuel x s <;> simp only [deliver, M.bind_apply, call] at completed
+    case ok reply next =>
+      cases rest : deliver fuel xs next <;> rw [rest] at completed
+      case ok values t =>
+        change Res.ok (reply :: values) t = _ at completed
+        cases completed
+        simp only [List.cons_append, deliver, M.bind_apply, call, ih rest]
+      all_goals contradiction
+    all_goals contradiction
+
 /-- The state on each edge is the starting state of the next call. -/
 def Steps (copy : LateCopy r) (first : Bool) (n : Nat) :
     List Bool → State w → State w → Prop
