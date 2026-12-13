@@ -1222,7 +1222,20 @@ lean_library(
     name = "corejs_runtime_ecmascript_regexp_test",
     srcs = ["EsmSplit/CoreJS/Runtime/ECMAScript/RegExp/Test.lean"],
     module_system = True,
-    deps = [":corejs_runtime"],
+    deps = [
+        ":corejs_runtime",
+        ":corejs_runtime_ecmascript_regexp_anchored",
+    ],
+)
+
+lean_library(
+    name = "corejs_runtime_ecmascript_regexp_anchored",
+    srcs = ["EsmSplit/CoreJS/Runtime/ECMAScript/RegExp/Anchored.lean"],
+    module_system = True,
+    deps = [
+        ":corejs_jsstring",
+        ":corejs_number",
+    ],
 )
 
 lean_library(
@@ -1231,6 +1244,7 @@ lean_library(
     module_system = True,
     deps = [
         ":corejs_number",
+        ":corejs_runtime_ecmascript_regexp_anchored",
         ":corejs_world",
     ],
 )

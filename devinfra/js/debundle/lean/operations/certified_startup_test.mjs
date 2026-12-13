@@ -3,6 +3,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
+import { runInNewContext } from "node:vm";
 
 function run(source, { flags = [], units = [0], status, batch = false }) {
   const root = mkdtempSync(path.join(process.env.TEST_TMPDIR, "startup-"));
@@ -122,6 +123,51 @@ test("RegExp split keeps edge fields, consumes runs, and respects the limit", ()
   assert.equal(rejected.reference.end, "stopped");
   assert.match(rejected.reason, /unsupported RegExp separator/);
   assert.equal(rejected.certificateStartup, undefined);
+});
+
+test("anchored RegExp captures follow ordered choices, greedy repeats and backtracking", () => {
+  const flags = ["--host-promise", "ecmascript"];
+  const source =
+    exact +
+    String.raw`
+    if (!/^\d+$/.test("12") || /^\d+$/.test("1A")) throw 4;
+    const m = "ab12 3".match(/^(a|ab)(\d{1,4})\s*(\d)([X-Z]+)?$|^$/);
+    if (m.length !== 5 || m[1] !== "ab" || m[2] !== "12" || m[3] !== "3" || m[4] !== undefined) throw 1;
+    const r = "aab".match(/^((a)|b)+$/);
+    if (r[1] !== "b" || r[2] !== undefined) throw 2;
+    if ("xy".match(/^x$/) !== null || "123".match(/^(\d+)(\d)$/)[1] !== "12") throw 3;
+  `;
+  assert.equal(run(source, { flags, status: 0 }).certificateStartup.candidateCertifiedNormal, true);
+  const rejected = run(exact + String.raw`"xx".match(/^(x)\1$/);`, { flags, status: 1 });
+  assert.equal(rejected.reference.end, "stopped");
+  assert.match(rejected.reason, /unsupported RegExp match pattern/);
+});
+
+test("anchored matching observes overrides and refuses unmodeled access", () => {
+  const flags = ["--host-promise", "ecmascript"];
+  const ignored = `const r = /^x$/; Object.defineProperty(r, "flags", { get() { throw 1; } }); "x".match(r);`;
+  assert.equal(runInNewContext(ignored)[0], "x");
+  assert.equal(run(exact + ignored, { flags, status: 0 }).certificateStartup.candidateCertifiedNormal, true);
+  for (const [setup, end] of [
+    ["delete proto[Symbol.match];", "stopped"],
+    ["proto[Symbol.match] = () => { throw 1; };", "threw"],
+    ["Object.setPrototypeOf(r, { get [Symbol.match]() { throw 1; } });", "threw"],
+    ["Object.defineProperty(r, 'global', { get() { throw 1; } });", "threw"],
+    ["r.lastIndex = { valueOf() { throw 1; } };", "stopped"],
+    ["Object.defineProperty(Array.prototype, 'input', { set(v) { throw 1; } });", "stopped"],
+  ]) {
+    const probe = `const r = /^x$/; const proto = Object.getPrototypeOf(r); ${setup} "x".match(r);`;
+    if (end === "threw")
+      assert.throws(
+        () => runInNewContext(probe),
+        (error) => error === 1,
+        setup
+      );
+    const source = exact + probe;
+    const verdict = run(source, { flags, status: 1 });
+    assert.equal(verdict.reference.end, end, setup + ": " + verdict.reason);
+    assert.equal(verdict.certificateStartup, undefined);
+  }
 });
 
 test("an ambient RegExp call cannot use the literal exchange proof", () => {
