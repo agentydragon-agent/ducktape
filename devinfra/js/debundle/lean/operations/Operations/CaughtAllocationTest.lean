@@ -1,6 +1,8 @@
 module
 
 import Operations.Graph
+import EsmSplit.CoreJS.CaughtAllocation
+import EsmSplit.CoreJS.LinkedBehavior
 import EsmSplit.CoreJS.Run
 import EsmSplit.CoreJS.StateMatch
 import NativeJs.Input
@@ -18,6 +20,12 @@ public def main : IO Unit := do
   let input ← IO.ofExcept (({} : GraphInput).push file)
   let state ← IO.ofExcept (GraphState.init [] file.name input)
   let moved ← IO.ofExcept ((state.apply (.move ⟨file.name, "early.mjs", [1, 2], .exact []⟩) []).mapError (·.reason))
+  let linked := (← IO.ofExcept state.originalLink).link
+  let call :: record :: labels :: _ := unitsOf linked.linked | throw (IO.userError "missing linked units")
+  unless (CaughtAllocation.check? linked.ready [] call record).isSome do
+    throw (IO.userError "call/record proof missing")
+  unless (CaughtAllocation.check? linked.ready [record] call labels).isSome do
+    throw (IO.userError "call/labels proof missing")
   let mut first := none
   for n in List.range 65 do
     match runProgram World.probe [] n state.installed, runProgram World.probe [] n moved.layout.installed with
