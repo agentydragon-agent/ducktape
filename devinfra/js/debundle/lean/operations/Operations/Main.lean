@@ -170,7 +170,7 @@ private def GraphState.locate (state : GraphState) (id : Nat) : Option (String �
 /-- A deployment chooses both the reference world and how to lower ambient
 names. The default and Window retain open-world binding observations. -/
 private inductive Deployment where
-  | reference (errorRealm : Option CoreJS.ErrorRealmSnapshot) (freshGlobals : List String)
+  | reference (errorRealm : Option CoreJS.ErrorRealmSnapshot) (freshGlobals absentGlobals : List String)
   | standalone
   | window (configured : WindowDeployment)
 
@@ -192,9 +192,10 @@ private def Deployment.profile : Deployment → CoreJS.HostProfile
 
 private def Deployment.world : Deployment → CoreJS.World
   | .window d => d.world
-  | .reference errorRealm keys =>
+  | .reference errorRealm keys absent =>
     let base := CoreJS.ECMAScriptStartup.world {errorRealm}
-    if keys.isEmpty then base else FreshGlobal.world base keys
+    if keys.isEmpty && absent.isEmpty then base
+    else FreshGlobal.without (FreshGlobal.world base keys) absent
   | .standalone => referenceWorld
 
 private def Deployment.json? : Deployment → Option Json
@@ -764,7 +765,8 @@ private def usage : String :=
     "--spec-config CONFIG.yaml --modules-root DIR " ++
     "(--chunk ID=MODULE)+ (--exclude ID::OWNER)* [--sequential] ENTRY.js OUT; " ++
     "FLAGS are --placement-only, --frame-map, --lower-all, --keep-going, --host-promise ID (repeatable), --browser-empty-import-map, " ++
-      "--deployment FILE.json, --callback-registration FILE.json, --reference-fresh-global KEY, --reference-error-realm node|standard, " ++
+      "--deployment FILE.json, --callback-registration FILE.json, --reference-fresh-global KEY, " ++
+      "--reference-absent-global NAME, --reference-error-realm node|standard, " ++
       "--max-import-depth N, --reference-budget-ms N and --report-exchanges"
 
 /-- The verdict field listing every host promise in force: the given ones and what they imply. -/
@@ -785,6 +787,7 @@ private structure Flags where
   host : CoreJS.HostPromises := {}
   deployment : Option System.FilePath := none
   freshGlobals : List String := []
+  absentGlobals : List String := []
   errorRealm : Option CoreJS.ErrorRealmSnapshot := none
   callback : Option System.FilePath := none
   /-- `--browser-empty-import-map`: require a native browser without effective import mappings. -/
@@ -808,6 +811,10 @@ private partial def flags (acc : Flags) : List String → Except String (Flags �
   | "--renames=off" :: rest => flags { acc with renames := some false } rest
   | "--host-promise" :: id :: rest => do
     flags { acc with host := ← acc.host.add (← CoreJS.HostPromise.ofId id) } rest
+  | "--reference-absent-global" :: name :: rest => do
+    unless FreshGlobal.optionalHost name do throw "expected an optional host global name"
+    if acc.absentGlobals.contains name then throw "duplicate absent global name"
+    flags { acc with absentGlobals := acc.absentGlobals ++ [name] } rest
   | "--reference-fresh-global" :: key :: rest => do
     unless FreshGlobal.eligible key do throw "expected a private fresh global name"
     if acc.freshGlobals.contains key then throw "duplicate fresh global name"
@@ -881,7 +888,7 @@ def main (args : List String) : IO UInt32 := do
     return 1
   let deployment ← try
     match flagged.deployment with
-    | none => pure (Deployment.reference flagged.errorRealm flagged.freshGlobals)
+    | none => pure (Deployment.reference flagged.errorRealm flagged.freshGlobals flagged.absentGlobals)
     | some file =>
       let json ← readJson file
       let deployment ← IO.ofExcept ((Deployment.parse json).mapError fun error => s!"{file}: {error}")
@@ -892,10 +899,10 @@ def main (args : List String) : IO UInt32 := do
     catch e =>
       IO.println (verdict "rejected" [("reason", .str e.toString)]).compress
       return 1
-  unless flagged.freshGlobals.isEmpty do
+  unless flagged.freshGlobals.isEmpty && flagged.absentGlobals.isEmpty do
     if flagged.deployment.isSome || flagged.callback.isSome || flagged.host.given.any (fun p =>
         !["ecmascript", "native-object-freeze"].contains p.id) then
-      IO.println (verdict "rejected" [("reason", .str "fresh globals require an isolated reference world")]).compress
+      IO.println (verdict "rejected" [("reason", .str "global observations require an isolated reference world")]).compress
       return 1
   let { keepGoing, host, emptyMap, .. } := flagged
   let standIns := flagged.placementOnly && flagged.standIns
@@ -907,6 +914,8 @@ def main (args : List String) : IO UInt32 := do
   let promises := host.given
   let report (fields : List (String × Json)) : IO (List (String × Json)) := do
     let fields := fields ++ [("mode", .str (if flagged.placementOnly then "placement-only" else "certified-startup"))]
+    let fields := if flagged.absentGlobals.isEmpty then fields else
+        fields ++ [("referenceAbsentGlobals", Lean.toJson flagged.absentGlobals)]
     let fields := if flagged.freshGlobals.isEmpty then fields else
         fields ++ [("referenceFreshGlobals", Lean.toJson flagged.freshGlobals)]
     let fields := if host.entries.isEmpty then fields else fields ++ [("hostPromises", hostPromisesJson host)]

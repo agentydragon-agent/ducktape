@@ -1581,6 +1581,19 @@ preserve their identity. For selected names, `typeof` follows the latest
 write, including whether an object is callable. The option accepts only
 `ecmascript` and `native-object-freeze` as additional host promises.
 
+For a clean realm that lacks an optional host global, use
+`--reference-absent-global NAME` (repeatable). This selects an absence
+condition for `navigator`, `window`, `document` or `process` in the reference
+run only. The verdict lists the selected names in `referenceAbsentGlobals`.
+Check the intended realm: a fresh Node VM context may lack `navigator`
+even when an ordinary Node ES module can read it.
+
+For a selected name, `typeof` yields `"undefined"`, property access on
+`globalThis` yields `undefined`, and `in` returns false. A direct identifier
+read stops the run. Assigning the property, even to `undefined`, or adding
+it to Object.prototype also stops the run. The same host restrictions apply
+as for writable scratch properties; the two sets of names are disjoint.
+
 ## Host promises
 
 Without promises, every guarantee holds in every modeled host: ambient names
