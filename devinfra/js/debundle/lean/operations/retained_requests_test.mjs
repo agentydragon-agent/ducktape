@@ -134,3 +134,76 @@ for (const [name, options] of [
     }
   });
 }
+
+function mixedBatch({ providers, keep = false } = {}) {
+  const root = mkdtempSync(path.join(process.env.TEST_TMPDIR, "mixed-"));
+  const entry = path.join(root, "entry.mjs");
+  const operations = path.join(root, "operations.json");
+  const out = path.join(root, "split");
+  writeFileSync(
+    entry,
+    `
+    const table = new WeakMap([]);
+    const key = { id: 7 };
+    const k = key;
+    const t = table;
+    export const pair = [k, t];
+  `
+  );
+  const move = (target, unit, importOrder = []) => ({ source: "entry.mjs", target, units: [unit], importOrder });
+  const first = move("key.mjs", 1);
+  const moves = [first, move("table.mjs", 0), move("k.mjs", 2, ["key.mjs"]), move("t.mjs", 3, ["table.mjs"])];
+  writeFileSync(
+    operations,
+    JSON.stringify([
+      ...(keep ? [move("missing.mjs", 99)] : []),
+      { op: "batch", moves, imports: providers && { "entry.mjs": [...providers, "k.mjs", "t.mjs"] } },
+    ])
+  );
+  const result = spawnSync(
+    process.env.OPERATIONS,
+    [...(keep ? ["--keep-going"] : []), "--host-promise", "ecmascript", entry, operations, out],
+    { encoding: "utf8" }
+  );
+  assert.ifError(result.error);
+  return { entry, out, status: result.status, verdict: JSON.parse(result.stdout) };
+}
+
+// Moving k drops the last named use of key. Moving t then drops the
+// last named use of table. The entry needs only the latter bare import.
+test("only retaining table restores source order in a single batch", async () => {
+  for (const [providers, position] of [
+    [undefined, 2],
+    [[], 2],
+    [["key.mjs", "table.mjs"], 1],
+  ]) {
+    const { status, verdict, out } = mixedBatch({ providers });
+    assert.equal(status, 1, verdict.reason);
+    assert.equal(verdict.guarantee, "up-to-stop", verdict.reason);
+    assert.deepEqual(
+      verdict.guarantees.map(({ operation, level }) => [operation, level]),
+      [[1, "up-to-stop"]]
+    );
+    assert.match(verdict.allOutcomesFailure.reason, /cannot exchange units 0 and 1/);
+    assert.deepEqual(
+      verdict.allOutcomesFailure.namedUnits.map(({ id, candidate }) => [id, candidate.position]),
+      [
+        [0, position],
+        [1, 0],
+      ]
+    );
+    assert.equal(existsSync(out), false);
+  }
+  const { status, entry, out, verdict } = mixedBatch({ providers: ["table.mjs"] });
+  assert.equal(status, 0, verdict.reason);
+  assert.equal(verdict.guarantee, "all-outcomes");
+  assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+  for (const file of [entry, path.join(out, "entry.mjs")]) {
+    const {
+      pair: [key, table],
+    } = await import(file);
+    assert.equal(key.id, 7);
+    table.set(key, 42);
+    assert.equal(table.get(key), 42);
+  }
+});
