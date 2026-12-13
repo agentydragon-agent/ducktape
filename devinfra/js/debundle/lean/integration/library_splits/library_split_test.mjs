@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { copyFileSync, mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { entryGraph } from "./entry_graph.mjs";
+import { entryGraph, isolatedHost } from "./entry_graph.mjs";
 import { exercise, smoke } from "./smoke.mjs";
 
 const input = path.resolve(process.argv[2]);
@@ -38,7 +38,7 @@ assert.deepEqual(exercise(library, original.api), baseline.value);
 const run = spawnSync(
   process.env.OPERATIONS,
   [
-    "--placement-only",
+    ...(library === "semver" ? isolatedHost : ["--placement-only"]),
     "--spec-config",
     path.join(spec, "config.yaml"),
     "--modules-root",
@@ -55,6 +55,12 @@ assert.equal(run.status, 0, run.stdout + run.stderr);
 
 const entry = path.join(out, path.basename(input));
 const verdict = JSON.parse(run.stdout);
+if (library === "semver") {
+  assert.equal(verdict.mode, "certified-startup");
+  assert.equal(verdict.guarantee, "all-outcomes");
+  assert.equal(verdict.reference.end, "normal");
+  assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+}
 assert.deepEqual(
   verdict.moves.map((m) => m.target),
   [target]
