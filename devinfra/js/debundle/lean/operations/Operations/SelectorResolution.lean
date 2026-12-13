@@ -58,12 +58,12 @@ def targets (modules : Array SelectorCandidates.ModuleSpec) : List MatchTarget :
     let owner := m.canonicalPath.getD m.path
     m.spec.sourceMatches.toList.zipIdx.flatMap fun (pattern, i) =>
       match pattern.kind with
-      | .claimStatement .. => [⟨owner, i, none⟩]
+      | .claimStatement .. => [⟨owner, i, pattern.matchSource, none⟩]
       | .bindings bs => bs.toArray.toList.map fun b =>
         let pair := match b with
           | .local n => (n, n)
           | .detailed n alias => (n, alias.getD n)
-        ⟨owner, i, some pair⟩
+        ⟨owner, i, pattern.matchSource, some pair⟩
 
 def placed (chunk : ChunkPlacement) (hit : Matched) : Bool :=
   row chunk hit.ordinal == some (hit.ordinal, some hit.target.owner) &&
@@ -89,10 +89,10 @@ def witnessed (input : GraphInput) (file : String) (hit : Matched) :=
 structure Checked (input : GraphInput) where
   chunk : ChunkPlacement
   modules : Array SelectorCandidates.ModuleSpec
-  hits : List Matched
-  complete : hits.map (·.target) = targets modules
-  structural : hits.all (placed chunk) = true
-  observed : hits.all (witnessed input chunk.file) = true
+  receipt : Receipt
+  complete : receipt.hits.map (·.target) = targets modules
+  structural : receipt.hits.all (placed chunk) = true
+  observed : receipt.hits.all (witnessed input chunk.file) = true
   index : Std.HashMap String (List Nat)
   indexed : index = declarations input chunk.file
   checked : (pins modules).all (atRow chunk index) = true
@@ -100,14 +100,15 @@ structure Checked (input : GraphInput) where
 /-- Run at the authored boundary, including for an excluded or refused owner.
 The resolver cannot redirect a name by changing both the rows and the log. -/
 def certify (input : GraphInput) (modules : Array SelectorCandidates.ModuleSpec) (chunk : ChunkPlacement)
-    (hits : List Matched) : Except String (Checked input) := do
+    (receipt : Receipt) : Except String (Checked input) := do
+  let hits := receipt.hits
   let index := declarations input chunk.file
   let direct := pins modules
   if h : direct.all (atRow chunk index) = true then
     if complete : hits.map (·.target) = targets modules then
       if placedAll : hits.all (placed chunk) = true then
         if observed : hits.all (witnessed input chunk.file) = true then
-          return ⟨chunk, modules, hits, complete, placedAll, observed, index, rfl, h⟩
+          return ⟨chunk, modules, receipt, complete, placedAll, observed, index, rfl, h⟩
         throw s!"{chunk.chunk}: structural decision lacks a matching source node"
       throw s!"{chunk.chunk}: resolved ownership or alias differs from structural decisions"
     throw s!"{chunk.chunk}: structural decisions differ from authored targets"
@@ -121,12 +122,12 @@ def certify (input : GraphInput) (modules : Array SelectorCandidates.ModuleSpec)
 variable {input : GraphInput}
 
 theorem Checked.matched (source : Checked input) {target : MatchTarget} (wanted : target ∈ targets source.modules) :
-    ∃ hit ∈ source.hits, hit.target = target ∧ placed source.chunk hit = true := by
+    ∃ hit ∈ source.receipt.hits, hit.target = target ∧ placed source.chunk hit = true := by
   rw [← source.complete] at wanted
   obtain ⟨hit, mem, eq⟩ := List.mem_map.mp wanted
   exact ⟨hit, mem, eq, List.all_eq_true.mp source.structural hit mem⟩
 
-theorem Checked.witness (source : Checked input) {hit : Matched} (mem : hit ∈ source.hits) :
+theorem Checked.witness (source : Checked input) {hit : Matched} (mem : hit ∈ source.receipt.hits) :
     ∃ node, sourceNode input source.chunk.file hit.ordinal = some node ∧ witnesses hit node = true := by
   have ok := List.all_eq_true.mp source.observed hit mem
   unfold witnessed at ok

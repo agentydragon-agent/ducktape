@@ -23,7 +23,7 @@ private def member (path binding readable : String) : SelectorCandidates.ModuleS
   { path, spec := { members := #[{ name := some readable, binding := { name := binding } }] } }
 
 private def resolve (source : String) (modules : Array SelectorCandidates.ModuleSpec) :
-    Except String (GraphInput × ChunkPlacement × List SelectorOutput.Matched) := do
+    Except String (GraphInput × ChunkPlacement × SelectorOutput.Receipt) := do
   let parsed ← NativeJs.resolveSource source
   let program := parsed.program
   let input ← ({} : GraphInput).push (← GraphModule.fromAST entry program)
@@ -43,8 +43,9 @@ private def structuralWitness : IO Unit := do
   let _ ← IO.ofExcept (SelectorResolution.certify input #[pattern] chunk hits)
   -- Preserve the target and ordinal; change both dependent records together.
   let wrong := { chunk with placement := { chunk.placement with members := #[[("b", "first")], []] } }
-  let swapped := hits.map fun hit => { hit with binding := some "b" }
-  if (SelectorResolution.certify input #[pattern] wrong swapped).isOk then
+  let swapped := hits.hits.map fun hit => { hit with binding := some "b" }
+  unless swapped.all (SelectorResolution.placed wrong) do throw (IO.userError "expected matching placement")
+  if swapped.all (SelectorResolution.witnessed input entry) then
     throw (IO.userError "accepted binding b at ordinal 0 which declares a")
 
 private def omissions : IO Unit := do
@@ -95,10 +96,10 @@ private def omissions : IO Unit := do
       unless kept.moves.map (·.owner) == [second.owner] do throw (IO.userError "wrong survivor")
       if (SelectorCoverage.check [checked] [] all kept (failed.advance accepted)).isOk then
         throw (IO.userError "refusal on a different selection excused a required owner")
-  let (_, partialChunk, _) ← IO.ofExcept (resolve source #[direct])
+  let (_, partialChunk, emptyReceipt) ← IO.ofExcept (resolve source #[direct])
   if (SelectorResolution.certify input modules partialChunk hits).isOk then
     throw (IO.userError "lost structural owner while retaining the direct pin")
-  if (SelectorResolution.certify input modules partialChunk []).isOk then
+  if (SelectorResolution.certify input modules partialChunk emptyReceipt).isOk then
     throw (IO.userError "lost structural owner and its resolver evidence")
 
 private def controls : IO Unit := do

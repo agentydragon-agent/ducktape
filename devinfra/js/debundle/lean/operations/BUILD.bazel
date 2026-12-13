@@ -2187,6 +2187,18 @@ lean_library(
     ],
 )
 
+lean_proof_test(
+    name = "selector_decision_axioms_test",
+    modules = ["Operations.SelectorOutput"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.SelectorOutput.projectGroup",
+        "EsmSplit.Approaches.Operations.SelectorOutput.projectAll",
+        "EsmSplit.Approaches.Operations.SelectorOutput.Projected.backed",
+        "EsmSplit.Approaches.Operations.SelectorOutput.resolveChunkWithDiagnostics",
+    ],
+    deps = [":operations_selector_output"],
+)
+
 executable_test(
     name = "operations_selector_output_test",
     src = "Operations/SelectorOutputTest.lean",
