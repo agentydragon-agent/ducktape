@@ -407,3 +407,64 @@ test("a written document expando supersedes its initial absence, even after writ
   assert.equal(stale.verdict.certificateStartup, undefined);
   assert.equal(existsSync(stale.out), false);
 });
+
+test("an authored batch reports the suffix budget for all owners even under keep-going", () => {
+  const root = path.join(tmp, "suffix-limit");
+  const owners = path.join(root, "modules");
+  mkdirSync(path.join(owners, "main"), { recursive: true });
+  const entry = path.join(root, "main.js");
+  const names = ["key", "table", ...Array.from({ length: 8 }, (_, i) => "extra" + i)];
+  writeFileSync(
+    entry,
+    "const table = new WeakMap([]); const key = {id: 7};\n" +
+      names
+        .slice(2)
+        .map((name, i) => "const " + name + " = " + i + ";")
+        .join("\n") +
+      "\nexport const pair = [" +
+      names.join(", ") +
+      "];"
+  );
+  const spec = path.join(root, "config.yaml");
+  writeFileSync(
+    spec,
+    `main_chunk_id: main
+module_roots: {main: main}
+inputs: {root: ., js_list_path: js-files.txt}
+unassigned_mode: {main: {kind: inline_in_entry}}
+import_order: {main: [${names.join(", ")}]}
+`
+  );
+  writeFileSync(path.join(root, "js-files.txt"), "main.js\n");
+  for (const name of names) {
+    writeFileSync(
+      path.join(owners, "main", name + ".yaml"),
+      `members:\n  - name: ${name}\n    selector: {binding: {name: ${name}, kind: variable_declarator}}\n`
+    );
+  }
+  for (const keep of [false, true]) {
+    const out = path.join(root, "out-" + keep);
+    const result = spawnSync(
+      process.env.OPERATIONS,
+      [
+        ...(keep ? ["--keep-going"] : []),
+        "--host-promise",
+        "ecmascript",
+        "--spec-config",
+        spec,
+        "--modules-root",
+        owners,
+        "--chunk",
+        "main=main.js",
+        entry,
+        out,
+      ],
+      { encoding: "utf8" }
+    );
+    const verdict = JSON.parse(result.stdout);
+    assert.equal(verdict.guarantee, "up-to-stop", verdict.reason);
+    assert.equal(result.status, 1);
+    assert.equal(existsSync(out), false);
+    assert.deepEqual(verdict.incompleteBatchSearches, [{ operation: 1, suffixesTried: 8, suffixesSkipped: 1 }]);
+  }
+});

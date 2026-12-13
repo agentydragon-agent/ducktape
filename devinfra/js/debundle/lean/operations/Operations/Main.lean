@@ -149,6 +149,8 @@ private structure Report where
   proved : List Proved
   reference : Json
   allOutcomesFailure : Option AllOutcomesFailure := none
+  batchUpgrades : List Json := []
+  incompleteBatchSearches : List Json := []
 
 /-- Classify each level's moved units against the reference run; `ids` gives a move's linked unit ids. -/
 private def guaranteeReport {ps original} (run : ReferenceRun ps original) (strength : Strength) (locate : Nat → Option (String × Nat)) (ids : MoveOperation → List Nat)
@@ -230,7 +232,8 @@ private def ReportSink.check {ps before after} (sink : ReportSink) (strength : S
     (link : Except String (CoreJS.LinkedBehavior.CheckedLink before CoreJS.World.probe []))
     (locate : Nat → Option (String × Nat)) (ids : MoveOperation → List Nat) (levels : List (Nat × Level))
     (allOutcomesFailure : Option (Thunk AllOutcomesFailure) := none)
-    (registration : Option (CallbackStartup.Certified before) := none) :
+    (registration : Option (CallbackStartup.Certified before) := none) (batchUpgrades : List Json := [])
+    (incompleteBatchSearches : List Json := []) :
     IO (PLift (sink.placementOnly = false → MatchedStartup ps before after)) := do
   let original ← IO.ofExcept link
   if sink.callback.isSome && registration.isNone then
@@ -241,6 +244,8 @@ private def ReportSink.check {ps before after} (sink : ReportSink) (strength : S
   let run ← ReferenceRun.bounded original sink.budgetMs ps base
   let report := guaranteeReport run strength locate ids levels sink.worldName
   sink.report.set (some { report with
+    batchUpgrades
+    incompleteBatchSearches
     allOutcomesFailure := if sink.placementOnly && !sink.reportExchanges then none else allOutcomesFailure.map Thunk.get })
   if preview : sink.placementOnly then return ⟨fun h => by simp [preview] at h⟩
   let .isTrue exactProof := (inferInstance : Decidable (strength = .runs)) |
@@ -252,12 +257,31 @@ private abbrev ReportedGraph (sink : ReportSink) :=
   { state : GraphState // sink.placementOnly = false →
     MatchedStartup state.promises state.installed state.layout.installed }
 
+private def BatchUpgrade.toJson (note : BatchUpgrade) (operation : Nat) (exchanges : Bool) : Json :=
+  let attempt : Except Refusal (Strength × Option (Thunk AllOutcomesFailure)) → Json
+    | .error why => Json.mkObj [("refusal", Json.mkObj why.fields)]
+    | .ok (level, failure) => Json.mkObj ([("level", .str level.label)] ++
+        failure.toList.map fun why => ("allOutcomesFailure", why.get.toJson exchanges))
+  Json.mkObj ([("operation", Lean.toJson operation), ("retainFromMove", Lean.toJson (note.plainMoves + 1)),
+    ("plain", attempt note.plain)] ++ note.retained.toList.map fun r => ("retained", attempt r))
+
 /-- Record the guarantee report for `levels` checked against `state`'s original graph. -/
 private def GraphState.report (state : GraphState) (sink : ReportSink) (levels : List (Nat × Level)) :
     IO (ReportedGraph sink) := do
   let registration ← sink.callback.mapM fun spec => IO.ofExcept (CallbackStartup.certify state spec)
+  let mut count := 0
+  let mut upgrades := #[]
+  let mut limited := #[]
+  for (operation, _, moves) in levels do
+    if let some note := state.upgrades.find? (·.afterMoves == count) then
+      upgrades := upgrades.push (note.toJson operation sink.reportExchanges)
+    if let some skipped := state.limitedBatches.lookup count then
+      limited := limited.push (Json.mkObj [
+        ("operation", Lean.toJson operation), ("suffixesTried", Lean.toJson batchSuffixLimit),
+        ("suffixesSkipped", Lean.toJson skipped)])
+    count := count + moves.length
   let ⟨matched⟩ ← sink.check state.layout.strength state.layout.holds (state.originalLink.map (·.link)) state.locate
-    state.unitIds levels state.layout.allOutcomesFailure registration
+    state.unitIds levels state.layout.allOutcomesFailure registration upgrades.toList limited.toList
   return ⟨state, matched⟩
 
 /-- One operation on an import-free input. `existing` is as for `GraphState.apply`.
@@ -882,9 +906,13 @@ def main (args : List String) : IO UInt32 := do
     -- Each check relates its layout to the original, so the published output has the last one's strength.
     let fields := match ← reported.get with
       | none => fields
-      | some { strength, proved, reference, allOutcomesFailure } =>
+      | some { strength, proved, reference, allOutcomesFailure, batchUpgrades, incompleteBatchSearches } =>
         fields ++ [("guarantee", .str strength.label), ("guarantees", .arr (proved.map Proved.toJson).toArray),
-          ("reference", reference)] ++ allOutcomesFailure.toList.map fun failure =>
+          ("reference", reference)] ++
+          (if batchUpgrades.isEmpty then [] else [("batchUpgrades", .arr batchUpgrades.toArray)]) ++
+          (if incompleteBatchSearches.isEmpty then [] else
+            [("incompleteBatchSearches", .arr incompleteBatchSearches.toArray)]) ++
+          allOutcomesFailure.toList.map fun failure =>
           ("allOutcomesFailure", failure.toJson flagged.reportExchanges)
     return if keepGoing then
         fields ++ [("accepted", Lean.toJson checked.accepted), ("refused", .arr checked.refused.toArray)] ++

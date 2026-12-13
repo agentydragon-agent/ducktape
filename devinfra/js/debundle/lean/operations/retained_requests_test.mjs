@@ -135,29 +135,44 @@ for (const [name, options] of [
   });
 }
 
-function mixedBatch({ providers, keep = false } = {}) {
+function mixedBatch({ providers, keep = false, prefix = false, tableFirst = false, padding = 0 } = {}) {
   const root = mkdtempSync(path.join(process.env.TEST_TMPDIR, "mixed-"));
   const entry = path.join(root, "entry.mjs");
   const operations = path.join(root, "operations.json");
   const out = path.join(root, "split");
+  const tail = Array.from({ length: padding }, (_, i) => "extra" + i);
   writeFileSync(
     entry,
     `
+    ${prefix ? "const seed = 1; const lead = 2;" : ""}
     const table = new WeakMap([]);
     const key = { id: 7 };
     const k = key;
     const t = table;
-    export const pair = [k, t];
+    ${tail.map((name, i) => "const " + name + " = " + i + ";").join("\n")}
+    export const pair = [k, t${prefix ? ", seed, lead" : ""}${tail.map((name) => ", " + name).join("")}];
   `
   );
-  const move = (target, unit, importOrder = []) => ({ source: "entry.mjs", target, units: [unit], importOrder });
-  const first = move("key.mjs", 1);
-  const moves = [first, move("table.mjs", 0), move("k.mjs", 2, ["key.mjs"]), move("t.mjs", 3, ["table.mjs"])];
+  const move = (target, unit, importOrder) => ({ source: "entry.mjs", target, units: [unit], importOrder });
+  const start = prefix ? 2 : 0;
+  const key = move("key.mjs", start + 1, prefix ? undefined : []);
+  const table = move("table.mjs", start, []);
+  const moves = [
+    ...(tableFirst ? [table, key] : [key, table]),
+    move("k.mjs", start + 2, ["key.mjs"]),
+    move("t.mjs", start + 3, ["table.mjs"]),
+    ...tail.map((name, i) => move(name + ".mjs", start + 4 + i)),
+  ];
+  const earlier = prefix ? [move("seed.mjs", 0), move("lead.mjs", 1, ["seed.mjs"])] : [];
+  const imports = providers && {
+    "entry.mjs": [...earlier.map((m) => m.target), ...providers, ...moves.slice(2).map((m) => m.target)],
+  };
   writeFileSync(
     operations,
     JSON.stringify([
+      ...(prefix ? [{ op: "batch", moves: earlier }] : []),
       ...(keep ? [move("missing.mjs", 99)] : []),
-      { op: "batch", moves, imports: providers && { "entry.mjs": [...providers, "k.mjs", "t.mjs"] } },
+      { op: "batch", moves, imports },
     ])
   );
   const result = spawnSync(
@@ -171,9 +186,9 @@ function mixedBatch({ providers, keep = false } = {}) {
 
 // Moving k drops the last named use of key. Moving t then drops the
 // last named use of table. The entry needs only the latter bare import.
-test("only retaining table restores source order in a single batch", async () => {
+test("a mixed batch restores source order without overriding authored imports", async () => {
+  const failures = [];
   for (const [providers, position] of [
-    [undefined, 2],
     [[], 2],
     [["key.mjs", "table.mjs"], 1],
   ]) {
@@ -185,6 +200,8 @@ test("only retaining table restores source order in a single batch", async () =>
       [[1, "up-to-stop"]]
     );
     assert.match(verdict.allOutcomesFailure.reason, /cannot exchange units 0 and 1/);
+    failures.push({ level: verdict.guarantee, allOutcomesFailure: verdict.allOutcomesFailure });
+    assert.equal(verdict.batchUpgrades, undefined);
     assert.deepEqual(
       verdict.allOutcomesFailure.namedUnits.map(({ id, candidate }) => [id, candidate.position]),
       [
@@ -198,12 +215,102 @@ test("only retaining table restores source order in a single batch", async () =>
   assert.equal(status, 0, verdict.reason);
   assert.equal(verdict.guarantee, "all-outcomes");
   assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
-  for (const file of [entry, path.join(out, "entry.mjs")]) {
+  const files = [entry, path.join(out, "entry.mjs")];
+  for (const keep of [false, true]) {
+    const inferred = mixedBatch({ keep });
+    const operation = keep ? 2 : 1;
+    assert.equal(inferred.status, keep ? 2 : 0, inferred.verdict.reason);
+    assert.deepEqual(inferred.verdict.batchUpgrades, [
+      { operation, retainFromMove: 4, plain: failures[0], retained: failures[1] },
+    ]);
+    assert.equal(inferred.verdict.guarantee, "all-outcomes");
+    assert.equal(inferred.verdict.allOutcomesFailure, undefined);
+    assert.equal(inferred.verdict.certificateStartup.candidateCertifiedNormal, true);
+    if (keep) {
+      assert.deepEqual(inferred.verdict.accepted, [2]);
+      assert.deepEqual(
+        inferred.verdict.refused.map((r) => r.operation),
+        [1]
+      );
+    }
+    const emitted = path.join(inferred.out, "entry.mjs");
+    assert.equal(readFileSync(emitted, "utf8"), readFileSync(files[1], "utf8"));
+    files.push(emitted);
+  }
+  for (const file of files) {
     const {
       pair: [key, table],
     } = await import(file);
     assert.equal(key.id, 7);
     table.set(key, 42);
     assert.equal(table.get(key), 42);
+  }
+});
+
+test("mixed retries preserve existing declarations and cannot reorder a pinned entry", async () => {
+  // lead has no named use of seed: only the earlier declaration keeps this edge.
+  const pinned = mixedBatch({ prefix: true, providers: ["key.mjs", "table.mjs"] });
+  assert.equal(pinned.status, 1, pinned.verdict.reason);
+  assert.deepEqual(
+    pinned.verdict.guarantees.map((g) => g.level),
+    ["all-outcomes", "up-to-stop"]
+  );
+  assert.match(pinned.verdict.allOutcomesFailure.reason, /cannot exchange units 2 and 3/);
+  assert.equal(pinned.verdict.batchUpgrades, undefined);
+  assert.equal(pinned.verdict.incompleteBatchSearches, undefined);
+  assert.equal(pinned.verdict.certificateStartup, undefined);
+  assert.equal(existsSync(pinned.out), false);
+
+  // Only swap the two providers. The original plain layout now proves exact.
+  for (const [options, upgraded] of [
+    [{ providers: ["table.mjs", "key.mjs"] }, false],
+    [{ tableFirst: true }, false], // Uniform retention already proves exact.
+    [{}, true],
+  ]) {
+    const { status, verdict, out } = mixedBatch({ prefix: true, ...options });
+    assert.equal(status, 0, verdict.reason);
+    assert.deepEqual(
+      verdict.guarantees.map((g) => g.level),
+      ["all-outcomes", "all-outcomes"]
+    );
+    assert.equal(verdict.batchUpgrades?.[0].operation, upgraded ? 2 : undefined);
+    assert.match(readFileSync(path.join(out, "lead.mjs"), "utf8"), /["']\.\/seed\.mjs["']/);
+    const { pair } = await import(path.join(out, "entry.mjs"));
+    assert.deepEqual(pair.slice(2), [1, 2]);
+    assert.equal(pair[1].has(pair[0]), false);
+  }
+});
+
+// Only starting retention at move four keeps table but not key. Every
+// extra move extends that suffix by one without changing the dependency.
+test("the eighth suffix upgrades; the ninth is reported and fails closed", async () => {
+  const last = mixedBatch({ padding: 7 });
+  assert.equal(last.status, 0, last.verdict.reason);
+  assert.equal(last.verdict.batchUpgrades[0].retainFromMove, 4);
+  assert.equal(last.verdict.incompleteBatchSearches, undefined);
+  assert.equal(last.verdict.certificateStartup.candidateCertifiedNormal, true);
+  for (const [padding, keep, skipped] of [
+    [8, false, 3],
+    [9, true, 4],
+  ]) {
+    const { status, out, verdict } = mixedBatch({ padding, keep });
+    assert.equal(status, 1, verdict.reason);
+    assert.deepEqual(verdict.incompleteBatchSearches, [
+      { operation: keep ? 2 : 1, suffixesTried: 8, suffixesSkipped: skipped },
+    ]);
+    assert.equal(verdict.batchUpgrades, undefined);
+    assert.equal(verdict.guarantee, "up-to-stop");
+    assert.match(verdict.allOutcomesFailure.reason, /cannot exchange units 0 and 1/);
+    assert.equal(verdict.certificateStartup, undefined);
+    assert.equal(existsSync(out), false);
+    const replay = mixedBatch({ padding, keep, providers: ["table.mjs"] });
+    assert.equal(replay.status, keep ? 2 : 0, replay.verdict.reason);
+    assert.equal(replay.verdict.incompleteBatchSearches, undefined);
+    assert.equal(replay.verdict.certificateStartup.candidateCertifiedNormal, true);
+    const { pair } = await import(path.join(replay.out, "entry.mjs"));
+    assert.deepEqual(
+      pair.slice(2),
+      Array.from({ length: padding }, (_, i) => i)
+    );
   }
 });
