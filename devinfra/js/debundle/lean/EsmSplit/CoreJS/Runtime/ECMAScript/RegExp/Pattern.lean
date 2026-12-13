@@ -2,6 +2,7 @@ module
 
 public import EsmSplit.CoreJS.Syntax
 public import EsmSplit.CoreJS.Runtime.ECMAScript.RegExp.Substitution
+public import EsmSplit.CoreJS.Runtime.ECMAScript.RegExp.Capture
 import NativeJs.RegExp
 
 public section
@@ -201,12 +202,14 @@ private def RegExpData.replaceWords (rx : RegExpData) (text replacement : JSStri
         scan [] ((out ++ piece).push c) matched rest
   return scan [] "" false input.toList
 
-/-- Only the global one-unit matcher supports substitution. Its caller checks
+/-- Global unit and single-capture matchers support substitution. The caller checks
 the instance, prototype, writable lastIndex and initial positive zero. -/
 def RegExpData.replaceString (rx : RegExpData) (text replacement : JSString) : Option JSString := do
   if rx.flags == "g" then
     if let some units := literalMatchUnits rx.pattern then
       return ← RegExpSubstitution.replace units text replacement
+    if let some alternatives := RegExpCapture.compile rx.pattern then
+      return ← RegExpCapture.replace alternatives text replacement
   rx.replaceWords text replacement
 
 theorem RegExpData.replaceString_units {rx : RegExpData} {units : List UInt16}
@@ -214,5 +217,11 @@ theorem RegExpData.replaceString_units {rx : RegExpData} {units : List UInt16}
     (text replacement : JSString) :
     rx.replaceString text replacement = RegExpSubstitution.replace units text replacement := by
   simp [RegExpData.replaceString, global, matcher]
+
+theorem RegExpData.replaceString_capture {rx : RegExpData} {choices : List RegExpCapture.Branch}
+    (global : rx.flags = "g") (multi : literalMatchUnits rx.pattern = none)
+    (matcher : RegExpCapture.compile rx.pattern = some choices) (text replacement : JSString) :
+    rx.replaceString text replacement = RegExpCapture.replace choices text replacement := by
+  simp [RegExpData.replaceString, global, multi, matcher]
 
 end CoreJS
