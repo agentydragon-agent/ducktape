@@ -10,7 +10,7 @@ from typing import Any
 
 import pytest
 import pytest_bazel
-from playwright.async_api import BrowserContext, ConsoleMessage, Playwright, Route
+from playwright.async_api import BrowserContext, ConsoleMessage, Page, Playwright, Route
 from python.runfiles import Runfiles
 
 from testing.frontend_visual.context import deterministic_browser_context
@@ -19,18 +19,23 @@ pytest_plugins = ("testing.frontend_visual.fixtures",)
 pytestmark = pytest.mark.asyncio(loop_scope="session")
 
 
+def listen(page: Page) -> list[ConsoleMessage]:
+    messages: list[ConsoleMessage] = []
+
+    def record(message: ConsoleMessage) -> None:
+        messages.append(message)
+
+    page.on("console", record)
+    return messages
+
+
 @pytest.mark.parametrize(("literal", "key"), [("{n: 1}", "n"), ("[1]", "0")])
 async def test_retained_arguments(playwright_driver: Playwright, literal: str, key: str) -> None:
     async with deterministic_browser_context(
         playwright_driver, viewport={"width": 800, "height": 600}, frozen_now_ms=None
     ) as context:
         page = await context.new_page()
-        messages: list[ConsoleMessage] = []
-
-        def record(message: ConsoleMessage) -> None:
-            messages.append(message)
-
-        page.on("console", record)
+        messages = listen(page)
         cdp = await context.new_cdp_session(page)
         events: list[dict[str, Any]] = []
 
@@ -68,6 +73,42 @@ async def test_retained_arguments(playwright_driver: Playwright, literal: str, k
         ) == [[3, 3, 1], [3, 1, 1], [3, 1, 1]]
 
 
+async def test_argument_effects(playwright_driver: Playwright) -> None:
+    async with deterministic_browser_context(
+        playwright_driver, viewport={"width": 800, "height": 600}, frozen_now_ms=None
+    ) as context:
+        page = await context.new_page()
+        messages = listen(page)
+        assert await page.evaluate(
+            """() => {
+                let i = 0;
+                const child = { n: 0 };
+                const parent = {
+                    pair: [child, child],
+                    get extra() { ++i; throw new Error("getter"); },
+                    toString() { ++i; throw new Error("coercion"); }
+                };
+                const result = console.log(++i, parent, ++i);
+                child.n = 7;
+                try { console.log(++i, parent.extra, ++i); }
+                catch (error) { return [result === undefined, error.message, i]; }
+            }"""
+        ) == [True, "getter", 4]
+        # The throwing argument aborted the second call. Only the retained
+        # parent gives the inspector access to either path to the child.
+        (message,) = messages
+        observed = await page.evaluate("([a, {pair}, b]) => [a, pair[0] === pair[1], pair[1].n, b]", message.args)
+        assert observed == [1, True, 7, 2]
+        assert await page.evaluate(
+            """() => {
+                const x = { n: 1 };
+                console.log = value => { value.n++; throw new RangeError(); };
+                try { console.log(x); } catch (error) { return [error.name, x.n]; }
+            }"""
+        ) == ["RangeError", 2]
+        assert len(messages) == 1
+
+
 async def observe(context: BrowserContext, directory: Path) -> list[Any]:
     async def serve(route: Route) -> None:
         path = route.request.url.removeprefix("http://localhost")
@@ -81,12 +122,7 @@ async def observe(context: BrowserContext, directory: Path) -> list[Any]:
     page = await context.new_page()
     await page.route("**/*", serve)
     await page.goto("http://localhost/")
-    messages: list[ConsoleMessage] = []
-
-    def record(message: ConsoleMessage) -> None:
-        messages.append(message)
-
-    page.on("console", record)
+    messages = listen(page)
     await page.evaluate("import('./entry.mjs').then(() => true)")
     assert [m.type for m in messages] == ["log"]
     # Only these eight flat, data-only fixtures; identity is checked separately.
