@@ -455,10 +455,15 @@ theorem reachFrame_collectionCall (r R cells A) (op : CollectionCall) (this : Va
       | nil => simp [SafeVal, Val.nodes]
       | cons v tail => exact safe v (by simp)
 
+theorem functionTag?_put {r : Nat} (outside : 0 ≠ r) (s : State W)
+    (H : Array Obj) (C : Array Binding) (name : String) :
+    functionTag? (s.put r H C) name = functionTag? s name := by
+  simp [functionTag?, State.objAt_put, functionProto, objectProto, outside]
+
 theorem weakMapTag?_put {r : Nat} (outside : 0 ≠ r) (s : State W)
     (H : Array Obj) (C : Array Binding) (name : String) :
     weakMapTag? (s.put r H C) name = weakMapTag? s name := by
-  simp [weakMapTag?, State.objAt_put, functionProto, objectProto, outside]
+  simp only [weakMapTag?, functionTag?_put outside]
 
 theorem reachFrame_hasHostSymbol {r R cells A} (away : Away r R A) (root : A (.obj objectProto))
     (name : String) (key : PropertyKey) :
@@ -467,7 +472,7 @@ theorem reachFrame_hasHostSymbol {r R cells A} (away : Away r R A) (root : A (.o
   unfold hasHostSymbol
   constructor
   · intro s H C _ _
-    rw [weakMapTag?_put outside]
+    rw [functionTag?_put outside]
     split <;> rfl
   · intro s _ _
     split <;> exact Preserves.refl r R s

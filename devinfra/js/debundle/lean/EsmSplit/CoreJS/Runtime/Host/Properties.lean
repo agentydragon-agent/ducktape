@@ -81,21 +81,25 @@ def observedHostProperty (owner key : String) : Bool :=
     (owner == IntrinsicName.symbol && (key == "for" || key == "keyFor")) ||
     ((hostNamespaces.lookup (if owner == IntrinsicName.math then "Math" else owner)).getD []).contains key
 
-/-- The selected constructor inherits @@toStringTag directly from the
-modeled function prototype. Recheck both prototype links and their current
-descriptors. Presence does not read an accessor or invoke its getter. -/
-def weakMapTag? (s : State W) (name : String) : Option Bool := do
-  guard (name == CollectionKind.weakMap.identity)
+/-- OrdinaryHasProperty on an observed callable. Check the host's own
+descriptor and both live prototype objects. No Get of the tag occurs, so
+an accessor and a data property holding undefined both count as present. -/
+def functionTag? (s : State W) (name : String) : Option Bool := do
   let host ← W.hostObject name
-  guard (host.identity == name && !host.htmlDda && host.inheritsFunctionTag)
+  guard (host.identity == name && !host.htmlDda && intrinsicType? name == some .function)
+  let own ← host.ownFunctionTag
   let fn ← s.objAt functionProto
   let root ← s.objAt objectProto
   guard (fn.proxy.isNone && fn.proto == some objectProto && root.proxy.isNone && root.proto.isNone)
   let key := PropertyKey.wellKnownSymbol .toStringTag
-  return (fn.props.lookup key).isSome || (root.props.lookup key).isSome
+  return own || (fn.props.lookup key).isSome || (root.props.lookup key).isSome
+
+/-- Only the WeakMap constructor has a separate builtin toString observation. -/
+def weakMapTag? (s : State W) (name : String) : Option Bool :=
+  if name == CollectionKind.weakMap.identity then functionTag? s name else none
 
 def hasHostSymbol (name : String) (key : PropertyKey) : M W Val := fun s =>
-  match if key == .wellKnownSymbol .toStringTag then weakMapTag? s name else none with
+  match if key == .wellKnownSymbol .toStringTag then functionTag? s name else none with
   | some found => .ok (.bool found) s
   | none => .unknown (.model s!"a symbol property of host value {name}") s
 

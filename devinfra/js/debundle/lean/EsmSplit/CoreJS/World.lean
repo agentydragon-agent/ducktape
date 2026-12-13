@@ -116,10 +116,11 @@ classification. HTML's `document.all` is the HTMLDDA object. -/
 structure HostObjectIdentity where
   identity : String
   htmlDda : Bool := false
-  /-- Ordinary host function with no own @@toStringTag and a direct link
-  to this realm's Function.prototype throughout startup. The inherited
-  descriptors live in the mutable CoreJS heap. -/
-  inheritsFunctionTag : Bool := false
+  /-- For an observed ordinary callable linked directly to this realm's
+  Function.prototype throughout startup, whether it has an own @@toStringTag
+  descriptor. Neither its value nor a getter result is observed. The two
+  inherited descriptors live in the mutable CoreJS heap. -/
+  ownFunctionTag : Option Bool := none
   /-- Object.prototype.toString reaches the builtin tag Function without
   effects before its Get of @@toStringTag. Presence alone cannot supply
   this observation. -/

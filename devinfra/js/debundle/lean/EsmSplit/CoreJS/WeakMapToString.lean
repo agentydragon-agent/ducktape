@@ -17,7 +17,7 @@ theorem weakMapToStringEligible_read {s : State W} {this : Val} {args : List Val
     this = .host CollectionKind.weakMap.identity ∧ args = [] ∧
     (∃ host, W.hostObject CollectionKind.weakMap.identity = some host ∧
       host.identity = CollectionKind.weakMap.identity ∧ host.htmlDda = false ∧
-      host.inheritsFunctionTag = true ∧ host.builtinFunctionTag = true) ∧
+      host.ownFunctionTag = some false ∧ host.builtinFunctionTag = true) ∧
     weakMapTag? s CollectionKind.weakMap.identity = some false ∧
     getFrom call functionProto this (.wellKnownSymbol .toStringTag) s = .ok .undef s := by
   unfold weakMapToStringEligible at eligible
@@ -25,7 +25,9 @@ theorem weakMapToStringEligible_read {s : State W} {this : Val} {args : List Val
   · rename_i name
     obtain ⟨measured, absent⟩ := Bool.and_eq_true_iff.mp eligible
     have missing := beq_iff_eq.mp absent
-    obtain ⟨rfl, host, _, _, found, original, ordinary, inherited, _⟩ := weakMapTag?_evidence missing
+    obtain ⟨rfl, host, own, _, _, found, original, ordinary, _, observed, _, _, _, _, _, _, absent⟩ :=
+      weakMapTag?_evidence missing
+    have inherited := observed.trans (congrArg some (absent.mp rfl).1)
     exact ⟨rfl, rfl, ⟨host, found, original, ordinary, inherited, by simpa [found] using measured⟩,
       missing, weakMapTag?_absent_getFrom call missing⟩
   · contradiction
