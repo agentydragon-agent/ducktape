@@ -3,6 +3,7 @@ module
 import Operations.GraphTrace
 import Operations.Reference
 import Operations.SelectorReadback
+import Operations.SelectorResolution
 import Operations.SelectorOutput
 import Hash.Sha256.Fast
 import Hash.Sha256.Hex
@@ -119,8 +120,21 @@ private def renamedOwners : IO Unit := do
   let some tmp ← IO.getEnv "TEST_TMPDIR" | throw (IO.userError "missing test directory")
   let root := System.FilePath.mk tmp
   let source := "const a = 7; const b = 7; export const result = a + b;"
-  let (input, expected) ← IO.ofExcept (resolve source #[member "left" "a" "first", member "right" "b" "second"])
+  let pins := #[member "left" "a" "first", member "right" "b" "second"]
+  let (input, expected) ← IO.ofExcept (resolve source pins)
   let (_, swapped) ← IO.ofExcept (resolve source #[member "left" "b" "first", member "right" "a" "second"])
+  let checked ← IO.ofExcept (SelectorResolution.certify input pins expected)
+  let stale := { expected with placement := { expected.placement with ownership :=
+    { expected.placement.ownership with units := #[⟨1, some "left"⟩, ⟨0, some "right"⟩, ⟨2, none⟩] } } }
+  let (_, alias) ← IO.ofExcept (resolve source #[member "left" "a" "second", member "right" "b" "first"])
+  for bad in [swapped, stale, alias] do
+    let .error reason := SelectorResolution.certify input pins bad |
+      throw (IO.userError "a different resolution passed against fixed authored pins")
+    unless reason == "main::left: binding a has stale resolved ownership or alias at source ordinal 0" do
+      throw (IO.userError reason)
+  let moves := (← IO.ofExcept (Resolved.steps input [alias] [] [])).flatMap (·.moves)
+  if SelectorResolution.retained [checked] moves then
+    throw (IO.userError "accepted an alias swap after conversion")
   physical root expected expected input "requested" true
   physical root expected swapped input "swapped" false
 
