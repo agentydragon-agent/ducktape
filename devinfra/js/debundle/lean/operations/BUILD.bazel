@@ -193,6 +193,13 @@ js_test(
 )
 
 js_test(
+    name = "promise_resolve_test",
+    data = ["//devinfra/js/debundle/lean:operations"],
+    entry_point = "promise_resolve_test.mjs",
+    env = {"OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)"},
+)
+
+js_test(
     name = "batch_move_test",
     data = [
         "fixtures/batch_moves/entry.mjs",
