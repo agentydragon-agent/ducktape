@@ -323,6 +323,35 @@ test("an explicitly absent feature yields false, while an omitted feature leaves
   assert.equal(existsSync(out), false);
 });
 
+test("Window top presence does not imply a top-level frame or other properties", () => {
+  const base = { version: 1, profile: "window" };
+  const check = (features, code) =>
+    split({ ...base, features }, ["--host-promise", "window-startup"], "const marker = 1; export { marker };" + code);
+  const present = 'if (!("top" in window) || top !== window.top) throw 1;';
+  for (const topLevel of [true, false]) {
+    const good = check({ topLevel }, present + `if ((self === top) !== ${topLevel}) throw 2;`);
+    assert.equal(good.status, 0, JSON.stringify(good.verdict));
+    assert.equal(good.verdict.certificateStartup.candidateCertifiedNormal, true);
+    const conflict = check({ topLevel, windowPresence: { top: false } }, "");
+    assert.equal(conflict.status, 1);
+    assert.match(conflict.verdict.reason, /features\.windowPresence\.top/);
+    assert.equal(conflict.verdict.reference, undefined);
+    assert.equal(existsSync(conflict.out), false);
+  }
+  for (const [features, code, key] of [
+    [{ workerType: "function" }, present, "top"],
+    [{ topLevel: true }, 'if ("showOpenFilePicker" in window) throw 3;', "showOpenFilePicker"],
+    [{ topLevel: true, openFilePicker: true }, 'if ("other" in window) throw 4;', "other"],
+  ]) {
+    const { status, verdict, out } = check(features, code);
+    assert.equal(status, 1);
+    assert.equal(verdict.reference.end, "stopped");
+    assert.equal(verdict.reference.reason, `unsupported host in ${key} in window`);
+    assert.equal(verdict.certificateStartup, undefined);
+    assert.equal(existsSync(out), false);
+  }
+});
+
 test("an omitted file picker feature leaves the presence query unanswered", () => {
   const features = { ...first.features };
   delete features.openFilePicker;

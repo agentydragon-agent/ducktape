@@ -519,6 +519,9 @@ async def smoke(
             """async () => ({
                 calls: globalThis.__debundleStartupCalls ?? null,
                 workerType: typeof Worker,
+                topPresent: "top" in window,
+                topLevel: self === window.top,
+                openFilePicker: "showOpenFilePicker" in window,
                 contexts: globalThis.__debundleStartupContexts ?? null,
                 imageSources: globalThis.__debundleStartupImageSources ?? null,
                 inputs: globalThis.__debundleStartupInputs ?? null,
@@ -1042,6 +1045,19 @@ async def test_operations_split_editor_listener_identity(playwright_driver: Play
 def check_window_features(startup: dict[str, object], features: dict[str, object]) -> None:
     assert "workerType" in features
     assert startup["workerType"] == features["workerType"], "deployment workerType"
+    assert startup["topPresent"] is True
+    assert startup["topLevel"] is features["topLevel"], "deployment topLevel"
+    assert startup["openFilePicker"] is features["openFilePicker"], "deployment openFilePicker"
+
+
+async def test_operations_split_editor_nested_window(playwright_driver: Playwright) -> None:
+    async with deterministic_browser_context(
+        playwright_driver, viewport={"width": 800, "height": 600}, frozen_now_ms=None
+    ) as context:
+        page = await context.new_page()
+        await page.set_content("<iframe></iframe>")
+        (child,) = page.main_frame.child_frames
+        assert await child.evaluate("['top' in window, top === window.top, self === top]") == [True, True, False]
 
 
 async def test_operations_split_editor_stock_index(
@@ -1078,6 +1094,10 @@ async def test_operations_split_editor_stock_index(
     check_window_features(startup, deployment["features"])
     with pytest.raises(AssertionError, match="deployment workerType"):
         check_window_features(startup, {**deployment["features"], "workerType": "undefined"})
+    with pytest.raises(AssertionError, match="deployment topLevel"):
+        check_window_features(startup, {**deployment["features"], "topLevel": False})
+    with pytest.raises(AssertionError, match="deployment openFilePicker"):
+        check_window_features(startup, {**deployment["features"], "openFilePicker": not startup["openFilePicker"]})
     assert split["startup"] == startup
     assert split["namespace"] == original["namespace"]
     assert split["probe"] == original["probe"]

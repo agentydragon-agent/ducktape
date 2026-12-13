@@ -82,12 +82,13 @@ if (publication) {
     assert.deepEqual(verdict.reference, {
       world: "deployment",
       end: "stopped",
-      cause: "model",
+      cause: "reference-world",
       module: original.get("editor"),
-      ordinal: 353,
-      position: 478,
+      ordinal: 376,
+      position: 501,
       units: 3531,
-      reason: "unsupported host in top in window",
+      reason: "unsupported host reference navigator.platform",
+      unansweredHostRef: { kind: "property", receiver: "navigator", key: "platform" },
     });
     assert.equal(existsSync(output), false);
     assert.equal(verdict.certificateStartup, undefined);
