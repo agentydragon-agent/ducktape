@@ -985,8 +985,8 @@ def main (args : List String) : IO UInt32 := do
       IO.println (verdict "rejected" [("reason", .str e.toString)]).compress
       return 1
   unless flagged.freshGlobals.isEmpty && flagged.absentGlobals.isEmpty do
-    if flagged.deployment.isSome || flagged.callback.isSome || flagged.host.given.any (fun p =>
-        !["ecmascript", "native-object-freeze"].contains p.id) then
+    if flagged.deployment.isSome || flagged.callback.isSome || !FreshGlobal.compatible
+        flagged.host.given (flagged.freshGlobals ++ flagged.absentGlobals) flagged.allowCompilation then
       IO.println (verdict "rejected" [("reason", .str "global observations require an isolated reference world")]).compress
       return 1
   let { keepGoing, host, emptyMap, .. } := flagged

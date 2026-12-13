@@ -1726,8 +1726,15 @@ A bare identifier read can return a stored number or an explicitly stored
 `undefined`. Missing identifiers and values the binding protocol cannot
 represent stop the run. Read objects and functions through `globalThis` to
 preserve their identity. For selected names, `typeof` follows the latest
-write, including whether an object is callable. The option accepts only
-`ecmascript` and `native-object-freeze` as additional host promises.
+write, including whether an object is callable. The permitted host promises
+are `ecmascript`, `native-object-freeze` and, alongside `ecmascript`,
+`ecmascript-global`. Stable observations may not override a selected name.
+
+When the isolated reference realm permits string compilation, select both
+`ecmascript` and `ecmascript-global` and explicitly pass
+`--reference-string-compilation`. A supported function returning `this`
+then sees the same writable slots and absent names as `globalThis`.
+Omitting compilation permission still stops a Function constructor call.
 
 For a clean realm that lacks an optional host global, use
 `--reference-absent-global NAME` (repeatable). This selects an absence

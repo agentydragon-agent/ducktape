@@ -30,7 +30,8 @@ function check(body, flags, reason) {
     assert.deepEqual(result.referenceAbsentGlobals, absent.length ? absent : undefined);
     assert.equal(result.reference.end, "normal");
     assert.equal(result.certificateStartup.candidateCertifiedNormal, true);
-    assert.equal(result.referenceStringCompilation, undefined);
+    const permitted = flags.includes("--reference-string-compilation");
+    assert.equal(result.referenceStringCompilation, permitted ? true : undefined);
   }
 }
 
@@ -167,4 +168,45 @@ test("writes cannot hide behind an absent host observation", () => {
   const inherited = 'Object.prototype.navigator = 1; if (typeof navigator !== "number") throw 1;';
   runInNewContext(inherited);
   check(inherited, [...absent, "--host-promise", "ecmascript"], /absent global prototype/);
+});
+
+const isolated = ["--host-promise", "ecmascript", "--host-promise", "ecmascript-global"];
+const permission = "--reference-string-compilation";
+
+test("a closed function sees the same live global slots only with explicit compilation permission", () => {
+  const flags = [...isolated, ...fresh, ...absent];
+  const body = `
+    const make = globalThis.Function;
+    const root = new make("return this")();
+    if (root !== globalThis || root.Function !== Function || root.Object !== Object) throw 1;
+    if ("navigator" in root || root.__cache !== undefined) throw 2;
+    root.__cache = { value: seed };
+    if (globalThis.__cache.value !== seed || typeof __cache !== "object") throw 3;
+    globalThis.__cache = () => 7;
+    if (root.__cache() !== 7 || typeof __cache !== "function") throw 4;
+    if (new make("")() !== undefined) throw 5;
+  `;
+  const native = (strings) => runInNewContext(body, { seed: 4 }, { contextCodeGeneration: { strings } });
+  native(true);
+  assert.throws(() => native(false), { name: "EvalError" });
+  check(body, flags, /unimplemented host constructor %Function%/);
+  check(body, [...flags, permission]);
+  check(body, [...fresh, permission, ...isolated.slice(0, 2)], /isolated reference/);
+  check(body, [...fresh, permission, ...isolated.slice(2)], /isolated reference/);
+});
+
+test("permission cannot authorize writes through a compiled alias or conflicting host observations", () => {
+  const flags = [...isolated, permission, ...fresh, ...absent];
+  for (const key of ["Function", "navigator"]) {
+    const body = `const root = Function("return this")(); root.${key} = () => 7; if (root.${key}() !== 7) throw 1;`;
+    runInNewContext(body);
+    check(body, flags, /property of host value globalThis/);
+  }
+  for (const promise of [
+    "typeof-undefined:__cache",
+    "global-property-undefined:__cache",
+    "global-property-undefined:navigator",
+  ]) {
+    check("globalThis.__cache = seed;", [...flags, "--host-promise", promise], /isolated reference/);
+  }
 });

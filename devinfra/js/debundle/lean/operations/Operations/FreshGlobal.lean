@@ -1,6 +1,6 @@
 module
 
-public import EsmSplit.CoreJS.World
+public import EsmSplit.CoreJS.HostPromise
 
 public section
 
@@ -14,6 +14,39 @@ double-underscore suffix names such as __proto__. -/
 def eligible (key : String) : Bool :=
   key != "globalThis" && key.startsWith "__" && !key.endsWith "_" &&
     (key.drop 2).toString.toList.all fun c => c.isAlphanum || c == '_'
+
+/-- Reference observations are installed before ordinary host observations
+are specialized. Neither binding lookup, typeof nor property lookup may
+be shadowed by a stable observation for a selected key. -/
+def compatible (ps : List HostPromise) (keys : List String) (compile : Bool) : Bool :=
+  let facts := HostPromise.premisesFor ps
+  let global := ps.contains .ecmascriptGlobal
+  (!compile || global) && (!global || ps.contains .ecmascript) &&
+    ps.all (fun p => p == .ecmascript || p == .ecmascriptGlobal || p == .intrinsic .objectFreeze) &&
+    keys.all fun key =>
+      (facts.refs.lookup (.binding key)).isNone &&
+      (facts.refs.lookup (.property "globalThis" key)).isNone &&
+      (facts.typeofBindings.lookup key).isNone
+
+theorem compile_requires_isolation {ps keys} (ok : compatible ps keys true = true) :
+    HostPromise.ecmascriptGlobal ∈ ps ∧ HostPromise.ecmascript ∈ ps := by
+  simp [compatible] at ok
+  grind
+
+/-- Specialization preserves the selected slot observations in every
+state, including after writes through aliases. -/
+theorem specialize_slot {ps keys compile key} (ok : compatible ps keys compile = true)
+    (selected : key ∈ keys) (w : World) (s : w.σ) :
+    let actual := (HostPromise.premisesFor ps).specialize w
+    actual.observeRef (.binding key) s = w.observeRef (.binding key) s ∧
+    actual.observeRef (.property "globalThis" key) s = w.observeRef (.property "globalThis" key) s ∧
+    actual.globalTypeof key s = w.globalTypeof key s := by
+  simp only [compatible, Bool.and_eq_true, List.all_eq_true, Option.isNone_iff_eq_none] at ok
+  obtain ⟨⟨binding, property⟩, tag⟩ := ok.2 key selected
+  simp [World.observeRef, HostPremises.specialize, binding, property, tag]
+  constructor
+  · cases w.hostRef (.binding key) s <;> rfl
+  · cases w.hostRef (.property "globalThis" key) s <;> rfl
 
 private inductive Slot where
   | prim (value : Primitive)

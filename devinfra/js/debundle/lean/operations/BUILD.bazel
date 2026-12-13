@@ -2004,7 +2004,7 @@ lean_library(
     testonly = False,
     srcs = ["Operations/FreshGlobal.lean"],
     module_system = True,
-    deps = ["//devinfra/js/debundle/lean:corejs_world"],
+    deps = ["//devinfra/js/debundle/lean:corejs_host_promise"],
 )
 
 lean_proof_test(
@@ -2012,8 +2012,10 @@ lean_proof_test(
     modules = ["Operations.FreshGlobal"],
     required_theorems = [
         "EsmSplit.Approaches.Operations.FreshGlobal.absent_integrity",
+        "EsmSplit.Approaches.Operations.FreshGlobal.compile_requires_isolation",
         "EsmSplit.Approaches.Operations.FreshGlobal.handle_readback",
         "EsmSplit.Approaches.Operations.FreshGlobal.initial_absence",
+        "EsmSplit.Approaches.Operations.FreshGlobal.specialize_slot",
     ],
     deps = [":operations_fresh_global"],
 )
