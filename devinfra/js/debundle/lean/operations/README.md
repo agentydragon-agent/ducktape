@@ -1148,6 +1148,8 @@ renamed. Accepted renames appear in the verdict's `renames`.
 `auto` enables renames with `--keep-going` and disables them otherwise.
 `--placement-only` does not change this default. The Bazel rule `lean_debundle`
 uses the same default; set `rename_members = True` or `False` to override it.
+The authored verdict's `renameMembers` boolean reports this effective setting
+even when no rename succeeds.
 With `--renames=on` and no `--keep-going`,
 the first refused rename stops the run. With [`--keep-going`](#keep-going-past-refusals),
 Operations reports each refused rename and publishes the remaining changes

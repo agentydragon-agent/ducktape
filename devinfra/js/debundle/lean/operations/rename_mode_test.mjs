@@ -47,14 +47,28 @@ for (const [name, flags, renamed] of [
     const { out, status, verdict } = run(name, flags);
     assert.equal(status, 0, JSON.stringify(verdict));
     assert.equal(verdict.status, "accepted");
+    for (const [dir, report] of [
+      [action, receipt],
+      [out, verdict],
+    ]) {
+      const declaration = generated(dir).match(/\bconst\s+(answer|readableAnswer)\b/);
+      assert.ok(declaration);
+      assert.equal(report.renameMembers, declaration[1] === "readableAnswer", "mode disagrees with generated binding");
+      assert.equal(report.renameMembers, renamed);
+    }
     assert.deepEqual(receipt, verdict);
+    if (name === "strict" || name === "keep") {
+      const auto = run(name + "-auto", [...flags, "--renames=auto"]);
+      assert.equal(auto.status, 0, JSON.stringify(auto.verdict));
+      assert.deepEqual(auto.verdict, receipt);
+      assert.equal(generated(auto.out), generated(action));
+    }
     if (flags.includes("--placement-only")) {
       assert.equal(receipt.mode, "placement-only");
       assert.equal(receipt.certificateStartup, undefined);
     } else {
       assert.equal(receipt.certificateStartup.candidateCertifiedNormal, true);
     }
-    assert.match(generated(out), renamed ? /\bconst\s+readableAnswer\b/ : /\bconst\s+answer\b/);
     assert.equal(generated(action), generated(out));
     const expected = await import(source);
     for (const dir of [action, out]) {
@@ -69,12 +83,17 @@ test("a collision fails strict renaming but keep-going still publishes the move"
   mkdirSync(dir);
   const input = path.join(dir, "entry.mjs");
   writeFileSync(input, readFileSync(source, "utf8").replaceAll("occupied", "readableAnswer"));
-  const strict = run("refused", ["--renames=on"], input);
+  const strict = run("refused", ["--frame-map", "--renames=on"], input);
   assert.equal(strict.status, 1);
+  assert.equal(strict.verdict.status, "rejected");
+  assert.equal(strict.verdict.renameMembers, true);
+  assert.equal(strict.verdict.certificateStartup, undefined);
+  assert.equal(strict.verdict.frameMap, undefined);
   assert.match(strict.verdict.reason, /readableAnswer.*already names/);
   assert.equal(existsSync(strict.out), false);
   const partial = run("partial", ["--renames=auto", "--keep-going"], input);
   assert.equal(partial.status, 2);
+  assert.equal(partial.verdict.renameMembers, true);
   assert.equal(partial.verdict.refused[0].category, "collision");
   assert.match(generated(partial.out), /\bconst\s+answer\b/);
 });
@@ -82,6 +101,18 @@ test("a collision fails strict renaming but keep-going still publishes the move"
 test("invalid rename modes are rejected", () => {
   const { status, verdict, out } = run("invalid", ["--renames=invalid"]);
   assert.equal(status, 1);
+  assert.equal(Object.hasOwn(verdict, "renameMembers"), false);
   assert.match(verdict.reason, /expected --renames/);
+  assert.equal(existsSync(out), false);
+});
+
+test("an invalid deployment reports the resolved mode without publishing", () => {
+  const file = path.join(process.env.TEST_TMPDIR, "invalid.json");
+  writeFileSync(file, JSON.stringify({ version: 1, profile: "invalid" }));
+  const { status, verdict, out } = run("deployment", ["--deployment", file]);
+  assert.equal(status, 1);
+  assert.match(verdict.reason, /unsupported deployment.profile/);
+  assert.equal(verdict.renameMembers, false);
+  assert.equal(verdict.certificateStartup, undefined);
   assert.equal(existsSync(out), false);
 });

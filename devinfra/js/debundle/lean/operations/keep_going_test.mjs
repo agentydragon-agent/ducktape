@@ -39,6 +39,7 @@ test("refused operations are listed and skipped; the accepted ones are published
   const { status, verdict } = operations(["--keep-going", entry, path.join(fixture, "operations.json"), out]);
   assert.equal(status, 2, JSON.stringify(verdict));
   assert.equal(verdict.status, "partial");
+  assert.equal(Object.hasOwn(verdict, "renameMembers"), false);
   assert.deepEqual(verdict.accepted, [1, 5, 7, 8]);
   assert.deepEqual(
     verdict.refused.map(({ operation, request }) => [operation, request]),

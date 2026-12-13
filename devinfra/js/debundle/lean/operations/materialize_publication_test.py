@@ -97,6 +97,7 @@ def test_strict_rename_collision_blocks_publication(
     verdict = json.loads(str(exc.value).partition("\n")[2])
     assert verdict["status"] == "rejected"
     assert "`occupied` already names" in verdict["reason"]
+    assert verdict["renameMembers"] is True
     assert "certificateStartup" not in verdict
     assert not out.exists()
     assert not report.exists()

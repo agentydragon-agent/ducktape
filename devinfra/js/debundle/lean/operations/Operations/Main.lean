@@ -787,6 +787,9 @@ def main (args : List String) : IO UInt32 := do
     | .error why =>
       IO.println (verdict "rejected" [("reason", .str why)]).compress
       return 1
+  let authored := args.head? == some "--spec-config"
+  let renameMembers := flagged.renames.join.getD flagged.keepGoing
+  let renameFields := if authored then [("renameMembers", Json.bool renameMembers)] else []
   let deployment ← try
     match flagged.deployment with
     | none => pure Deployment.reference
@@ -794,7 +797,7 @@ def main (args : List String) : IO UInt32 := do
       let json ← readJson file
       IO.ofExcept ((Deployment.parse json).mapError fun error => s!"{file}: {error}")
     catch e =>
-      IO.println (verdict "rejected" [("reason", .str e.toString)]).compress
+      IO.println (verdict "rejected" (("reason", .str e.toString) :: renameFields)).compress
       return 1
   let { keepGoing, host, emptyMap, .. } := flagged
   let standIns := flagged.placementOnly && flagged.standIns
@@ -806,6 +809,7 @@ def main (args : List String) : IO UInt32 := do
   let promises := host.given
   let report (fields : List (String × Json)) : IO (List (String × Json)) := do
     let fields := fields ++ [("mode", .str (if flagged.placementOnly then "placement-only" else "certified-startup"))]
+    let fields := fields ++ renameFields
     let fields := if host.entries.isEmpty then fields else fields ++ [("hostPromises", hostPromisesJson host)]
     let fields := fields ++ deployment.json?.toList.map fun json => ("deployment", json)
     let fields := if emptyMap then fields ++ [("browserEmptyImportMap", .bool true)] else fields
@@ -847,7 +851,7 @@ def main (args : List String) : IO UInt32 := do
         throw (IO.userError "standalone-ecmascript has writable globals and does not accept --host-promise")
       if emptyMap then throw (IO.userError "standalone-ecmascript does not assume a browser import map")
       if flagged.placementOnly then throw (IO.userError "standalone-ecmascript requires certified startup")
-    if args.head? == some "--spec-config" then
+    if authored then
       let (rawOptions, rest) ← IO.ofExcept (resolvedArgs {} args)
       let [entry, out] := rest | throw (IO.userError usage)
       let options ← IO.ofExcept (ResolvedArgs.validate rawOptions)
@@ -861,7 +865,6 @@ def main (args : List String) : IO UInt32 := do
       let chunkModules : List Resolved.ChunkModule := bound.toList.map fun (chunk, module) => { chunk, module }
       -- A chunk binding names its module for authored `chunk:` import entries.
       let outDir ← IO.ofExcept (outputDirectory out)
-      let renameMembers := flagged.renames.join.getD keepGoing
       let program ← IO.FS.withTempDir fun work => do
         let tree ← AuthoredSpec.loadTree options.config options.modulesRoot
         runAuthored promises emptyMap entry outDir work tree chunkModules options standIns keepGoing
