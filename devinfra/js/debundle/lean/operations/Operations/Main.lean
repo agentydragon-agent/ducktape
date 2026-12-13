@@ -322,10 +322,14 @@ private def checked (promises : List CoreJS.HostPromise) (emptyMap : Bool)
 
 private def checkedGraphLog (promises : List CoreJS.HostPromise) (entry : String) (input : GraphInput)
     (requests : List Operation) (existing : List String) (keepGoing : Bool) (refusal : IO.Ref (Option LogRefusal))
-    (guarantees : ReportSink) : IO (ReportedGraph guarantees × List LogRefusal) := do
+    (guarantees : ReportSink) (record : List LogRefusal → IO Unit := fun _ => pure ()) :
+    IO (ReportedGraph guarantees) := do
   let (state, levels, refused) ← checkLog keepGoing refusal (·.layout.strength) (·.apply · existing)
     (← IO.ofExcept (GraphState.init promises entry input)) requests
-  return (← state.report guarantees levels, refused)
+  -- A weak final layout can fail startup. Keep the operation numbers and
+  -- skipped requests alongside the guarantee and any incomplete searches.
+  record refused
+  state.report guarantees levels
 
 /-- The modules on the ES module linker's depth-first stack at its deepest, entry first
 (the walk of `Program.evalOrder`). Linking and evaluating need host stack for this many
@@ -501,8 +505,7 @@ private def runSource (promises : List CoreJS.HostPromise) (emptyMap : Bool) (pa
   IO.ofExcept (validateModulePaths [name])
   let files ← discover entry deps root standIns (requests.flatMap (·.modules))
     absentKeys emptyMap guarantees.frameMap.isSome profile
-  let (graph, refused) ← checkedGraphLog promises name files requests existing keepGoing refusal guarantees
-  record refused
+  let graph ← checkedGraphLog promises name files requests existing keepGoing refusal guarantees record
   publishGraph guarantees graph out work maxImportDepth absentKeys emptyMap
 
 /-- A refusal: the operation's number (from 1), its request, why it was
@@ -989,7 +992,7 @@ def main (args : List String) : IO UInt32 := do
             emptyMap
             profile := deployment.profile }
           let input ← IO.ofExcept (graph.push file)
-          let (⟨state, matched⟩, _) ← checkedGraphLog promises module input requests [] false refusal guarantees
+          let ⟨state, matched⟩ ← checkedGraphLog promises module input requests [] false refusal guarantees
           guarantees.recordStartup matched
           return state.checked.program
       | some path =>

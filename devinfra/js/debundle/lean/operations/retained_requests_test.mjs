@@ -327,11 +327,11 @@ test("upgrade and cutoff name the original batch after two moves, a rename and a
         [4, padding ? "up-to-stop" : "all-outcomes"],
       ]
     );
+    assert.deepEqual(verdict.accepted, [1, 2, 4]);
+    assert.equal(verdict.refused[0].operation, 3);
     if (padding) {
       assert.deepEqual(verdict.incompleteBatchSearches, [{ operation: 4, suffixesTried: 8, suffixesSkipped: 3 }]);
     } else {
-      assert.deepEqual(verdict.accepted, [1, 2, 4]);
-      assert.equal(verdict.refused[0].operation, 3);
       assert.equal(verdict.batchUpgrades[0].operation, 4);
     }
   }
