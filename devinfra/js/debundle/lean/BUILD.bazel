@@ -3348,6 +3348,8 @@ lean_proof_test(
     name = "corejs_fresh_global_axioms_test",
     modules = ["EsmSplit.CoreJS.Runtime.ECMAScript.Startup"],
     required_theorems = [
+        "CoreJS.ECMAScriptStartup.fresh_global_binding",
+        "CoreJS.ECMAScriptStartup.fresh_global_root",
         "CoreJS.ECMAScriptStartup.fresh_global_handle",
         "CoreJS.ECMAScriptStartup.fresh_global_initial",
     ],

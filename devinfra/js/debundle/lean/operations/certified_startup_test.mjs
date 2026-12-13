@@ -172,6 +172,60 @@ test("fresh global slots cannot override a deployment or retain a stale handle",
   assert.equal(changed.certificateStartup, undefined);
 });
 
+test("bare reads and deletion require a live global environment record", () => {
+  const flags = ["--reference-fresh-global", "cache"];
+  for (const body of [
+    "globalThis.cache = 1; if (cache !== 1) throw 1;",
+    'globalThis.cache = 1; if (typeof cache !== "number") throw 1;',
+    "const old = {}; globalThis.cache = old; delete globalThis.cache; " +
+      'if ("cache" in globalThis) throw 1; globalThis.cache = {}; if (cache === old) throw 2;',
+    "if (globalThis.globalThis !== globalThis) throw 1;",
+  ]) {
+    runInNewContext('"use strict";' + body);
+    const rejected = run(exact + body, { flags, status: 1 });
+    assert.equal(rejected.reference.end, "stopped", body);
+    assert.equal(rejected.certificateStartup, undefined);
+  }
+});
+
+test("freshness cannot override competing ambient observations", () => {
+  for (const promise of [
+    "typeof-undefined:cache",
+    "typeof-undefined:globalThis",
+    "window-property-undefined:cache",
+    "window-startup",
+  ]) {
+    const flags = ["--host-promise", promise, "--reference-fresh-global", "cache"];
+    const verdict = run(exact + "globalThis.cache = 1;", { flags, status: 1 });
+    assert.equal(verdict.reference, undefined);
+    assert.equal(verdict.certificateStartup, undefined);
+    assert.equal(
+      verdict.hostPromises.some(({ id }) => id === promise),
+      true
+    );
+    assert.deepEqual(verdict.referenceFreshGlobals, ["cache"]);
+  }
+});
+
+test("a caller needs an independent global identity and prototype-chain evidence", () => {
+  // Script-level this provides an independent handle in this Node realm.
+  const check = 'this === globalThis && Object.isExtensible(this) && !("cache" in this)';
+  assert.equal(runInNewContext(check), true);
+  assert.equal(runInNewContext("globalThis = {}; " + check), false);
+  const setter = 'Object.defineProperty(Object.prototype, "cache", {set(value) { throw 7; }});';
+  assert.equal(runInNewContext(setter + check), false);
+  const flags = ["--reference-fresh-global", "cache", "--host-promise", "ecmascript"];
+  const body = "function install() {" + setter + "} install(); globalThis.cache = 1;";
+  assert.throws(
+    () => runInNewContext(body),
+    (error) => error === 7
+  );
+  const rejected = run(exact + body, { flags, status: 1 });
+  assert.equal(rejected.reference.end, "stopped");
+  assert.equal(rejected.reference.reason, "reference-fresh-global:cache");
+  assert.equal(rejected.certificateStartup, undefined);
+});
+
 test("BigInt calls preserve precision, identity, type and truthiness", () => {
   const flags = ["--host-promise", "ecmascript"];
   const source =

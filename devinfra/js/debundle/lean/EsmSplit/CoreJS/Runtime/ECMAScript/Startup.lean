@@ -434,6 +434,20 @@ def withFreshGlobals (config : Config) (keys : List String) : World :=
     hostSetHandle := fun owner key h callable s =>
       if slot owner key then put key (.handle h) s else base.hostSetHandle owner key h callable s }
 
+/-- An identity in the synthetic world, not a witness about the caller's realm. -/
+theorem fresh_global_binding (config : Config) (keys : List String) :
+    let w := withFreshGlobals config keys
+    ∀ s : w.σ, w.hostRef (.binding "globalThis") s = some (.identity globalIdentity, s) ∧
+      w.hostTypeof globalIdentity = some "object" := by
+  intro w s
+  exact ⟨rfl, rfl⟩
+
+theorem fresh_global_root (config : Config) (keys : List String) (key : String)
+    (declared : key ∈ keys) :
+    (.str key, "reference-fresh-global:" ++ key) ∈ (withFreshGlobals config keys).absentRootKeys := by
+  apply List.mem_append_left
+  exact List.mem_map.mpr ⟨key, declared, rfl⟩
+
 theorem fresh_global_initial (config : Config) (keys : List String) (key : String)
     (declared : key ∈ keys) :
     let w := withFreshGlobals config keys
