@@ -66,7 +66,7 @@ structure ReferenceRun (promises : List HostPromise) (original : Program) where
 
 @[expose]
 def referenceFuel : Nat :=
-  100000
+  defaultEvaluationFuel
 
 /-- Run the linked units of `link` in the reference world, unit by unit. A
 completed diagnostic run supplies a certificate only if its world is admitted. -/

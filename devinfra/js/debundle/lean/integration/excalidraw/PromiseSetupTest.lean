@@ -48,6 +48,14 @@ private def scenario : M world Unit := do
   let caught ← callMethod rejected "catch" [handler]
   expectSlot next .pending
   expectSlot caught .pending
+  for promise in [fulfilled, rejected, next] do
+    let before := (← getState).objectCount
+    let resolved ← callMethod ctor "resolve" [promise]
+    unless resolved == promise && (← getState).objectCount == before do
+      unknown "Promise.resolve failed to reuse the original Promise without allocation"
+  expectSlot fulfilled (.fulfilled (.num 5))
+  expectSlot rejected (.rejected first)
+  expectSlot next .pending
   let state ← getState
   match state.world.state.promises.reactions.toList with
   | [(source1, .host handler1, .prim .undef, result1),

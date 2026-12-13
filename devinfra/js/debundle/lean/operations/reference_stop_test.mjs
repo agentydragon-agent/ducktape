@@ -107,6 +107,30 @@ test("a model stop: a move before it is covered", () => {
   assert.equal(verdict.guarantees[0].coverage, "before-stop");
 });
 
+test("a caught getter throw does not refund typed-array keys to the next unit", async () => {
+  const files = {
+    "entry.mjs": `const first = (() => {
+        const view = new Uint8Array(100000);
+        const proxy = new Proxy(view, { get ownKeys() {
+          throw Reflect.ownKeys(view).length;
+        } });
+        try { Reflect.ownKeys(proxy); } catch (count) { return count; }
+      })();
+      if (first !== 100000) throw 1;
+      export const total = first + Object.keys(new Uint8Array(1)).length;`,
+  };
+  const { root, verdict } = runSplit(files, [0], ["--host-promise", "ecmascript"], 1);
+  assert.equal((await import(pathToFileURL(path.join(root, "entry.mjs")))).total, 100001);
+  assert.equal(verdict.mode, "certified-startup");
+  assert.equal(verdict.status, "rejected");
+  assert.equal(verdict.certificateStartup, undefined);
+  assert.equal(verdict.reference.end, "stopped", JSON.stringify(verdict.reference));
+  assert.equal(verdict.reference.cause, "fuel");
+  assert.equal(verdict.reference.ordinal, 2);
+  assert.deepEqual(verdict.guarantees, [{ operation: 1, level: "all-outcomes", coverage: "before-stop" }]);
+  assert.equal(existsSync(path.join(root, "out")), false);
+});
+
 test("the reference world forwards Function.prototype.call", () => {
   const files = {
     "entry.mjs": `const marker = 1;
@@ -221,8 +245,13 @@ test("the reference world declines Promise resolution requiring thenable semanti
       Promise.resolve({ then() {} });
       export { marker };`,
   };
-  const verdict = split(files, [0], ["--placement-only", "--host-promise", "ecmascript"]);
+  const verdict = split(files, [0], ["--host-promise", "ecmascript"], 1);
+  assert.equal(verdict.mode, "certified-startup");
+  assert.equal(verdict.status, "rejected");
+  assert.equal(verdict.certificateStartup, undefined);
   assert.equal(verdict.reference.end, "stopped", JSON.stringify(verdict.reference));
+  assert.equal(verdict.reference.cause, "model");
+  assert.deepEqual(verdict.guarantees, [{ operation: 1, level: "all-outcomes", coverage: "before-stop" }]);
   assert.match(verdict.reference.reason, /thenable semantics/);
 });
 

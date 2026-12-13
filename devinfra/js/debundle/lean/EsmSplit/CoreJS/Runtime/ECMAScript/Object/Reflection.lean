@@ -57,11 +57,11 @@ def OwnKeyKind.value (kind : OwnKeyKind) (key : PropertyKey) : Option Val :=
   | .str name => if kind matches .symbols then none else some (.str name)
   | symbol => if kind matches .names then none else symbol.symbolValue?
 
-def OwnKeyKind.values (kind : OwnKeyKind) (object : Obj) : List Val :=
+def OwnKeyKind.keys (kind : OwnKeyKind) (object : Obj) : M W (List PropertyKey) :=
   -- For the symbol suffix, indexes do not affect the answer. In particular,
   -- no synthetic typed-array indexes need to be materialized.
-  let keys := if kind matches .symbols then object.props.map Prod.fst else object.orderedOwnKeys
-  keys.filterMap kind.value
+  if kind matches .symbols then pure (object.props.map Prod.fst)
+  else object.orderedOwnKeys
 
 /-- The three reflection intrinsics share Proxy dispatch. Ordinary calls,
 primitive boxing and opaque arguments keep their existing routes. -/
@@ -78,7 +78,8 @@ def reflectedOwnKeys (kind : OwnKeyKind) (target : Val) : M W Val :=
   match target with
   | .obj a => do
     let o ← getForKeyOrder (← defaultProxyTarget a "ownKeys")
-    constructArray (kind.values o)
+    let keys ← kind.keys o
+    constructArray (keys.filterMap kind.value)
   | .host _ | .error .. => unknown "own-key reflection requires the opaque object's internal methods"
   | .undef | .null => throwErr .type "cannot convert undefined or null to object"
   | primitive =>
