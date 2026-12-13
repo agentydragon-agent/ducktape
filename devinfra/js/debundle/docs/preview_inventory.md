@@ -69,6 +69,13 @@ Only three `report` stops and the weaker `operand` exchange retain previews,
 each after its strict refusal. Model the calls and prove the coercion exchange
 at every bound to retire them.
 
+[retained_entry](../lean/operations/retained_entry_test.mjs)
+[certifies all four moves](https://app.buildbuddy.io/invocation/1125744a-f08d-41ae-bff6-2a91e1c3dea1)
+in `retained_entry_import` without host promises. Node sees the original
+`[1, 2, "first,second"]` through the emitted entry. Removing just the bare
+request for the first provider keeps it reachable but changes the result to
+`[2, 1, "second,first"]`. Other cases still use the preview helper.
+
 ## Integration and frontend
 
 - [library_splits](../lean/integration/library_splits/BUILD.bazel):

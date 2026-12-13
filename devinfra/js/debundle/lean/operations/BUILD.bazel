@@ -355,6 +355,7 @@ js_test(
 js_test(
     name = "retained_entry_test",
     data = [
+        "exchange_checks.mjs",
         "fixtures/ambient_call/argument.mjs",
         "fixtures/ambient_call/entry.mjs",
         "fixtures/ambient_call/operation.json",
