@@ -149,6 +149,7 @@ private structure Report where
   reference : Json
   allOutcomesFailure : Option AllOutcomesFailure := none
   batchUpgrades : List Json := []
+  incompleteBatchSearches : List Json := []
 
 /-- Classify each level's moved units against the reference run; `ids` gives a move's linked unit ids. -/
 private def guaranteeReport {ps original} (run : ReferenceRun ps original) (strength : Strength) (locate : Nat → Option (String × Nat)) (ids : MoveOperation → List Nat)
@@ -227,7 +228,8 @@ private def ReportSink.check {ps before after} (sink : ReportSink) (strength : S
     (holds : strength.Holds (CoreJS.HostPromise.Worlds ps) before after)
     (link : Except String (CoreJS.LinkedBehavior.CheckedLink before CoreJS.World.probe []))
     (locate : Nat → Option (String × Nat)) (ids : MoveOperation → List Nat) (levels : List (Nat × Level))
-    (allOutcomesFailure : Option (Thunk AllOutcomesFailure) := none) (batchUpgrades : List Json := []) :
+    (allOutcomesFailure : Option (Thunk AllOutcomesFailure) := none) (batchUpgrades : List Json := [])
+    (incompleteBatchSearches : List Json := []) :
     IO (PLift (sink.placementOnly = false → MatchedStartup ps before after)) := do
   let original ← IO.ofExcept link
   let base := sink.deployment.world
@@ -235,6 +237,7 @@ private def ReportSink.check {ps before after} (sink : ReportSink) (strength : S
   let report := guaranteeReport run strength locate ids levels sink.worldName
   sink.report.set (some { report with
     batchUpgrades
+    incompleteBatchSearches
     allOutcomesFailure := if sink.placementOnly && !sink.reportExchanges then none else allOutcomesFailure.map Thunk.get })
   if preview : sink.placementOnly then return ⟨fun h => by simp [preview] at h⟩
   let .isTrue exactProof := (inferInstance : Decidable (strength = .runs)) |
@@ -259,12 +262,17 @@ private def GraphState.report (state : GraphState) (sink : ReportSink) (levels :
     IO (ReportedGraph sink) := do
   let mut count := 0
   let mut upgrades := #[]
+  let mut limited := #[]
   for (operation, _, moves) in levels do
     if let some note := state.upgrades.find? (·.afterMoves == count) then
       upgrades := upgrades.push (note.toJson operation sink.reportExchanges)
+    if state.limitedBatches.contains count then
+      limited := limited.push (Json.mkObj [
+        ("operation", Lean.toJson operation), ("suffixesTried", Lean.toJson batchSuffixLimit),
+        ("suffixesSkipped", Lean.toJson (moves.length - 1 - batchSuffixLimit))])
     count := count + moves.length
   let ⟨matched⟩ ← sink.check state.layout.strength state.layout.holds (state.originalLink.map (·.link)) state.locate
-    state.unitIds levels state.layout.allOutcomesFailure upgrades.toList
+    state.unitIds levels state.layout.allOutcomesFailure upgrades.toList limited.toList
   return ⟨state, matched⟩
 
 /-- One operation on an import-free input. `existing` is as for `GraphState.apply`.
@@ -872,10 +880,12 @@ def main (args : List String) : IO UInt32 := do
     -- Each check relates its layout to the original, so the published output has the last one's strength.
     let fields := match ← reported.get with
       | none => fields
-      | some { strength, proved, reference, allOutcomesFailure, batchUpgrades } =>
+      | some { strength, proved, reference, allOutcomesFailure, batchUpgrades, incompleteBatchSearches } =>
         fields ++ [("guarantee", .str strength.label), ("guarantees", .arr (proved.map Proved.toJson).toArray),
           ("reference", reference)] ++
           (if batchUpgrades.isEmpty then [] else [("batchUpgrades", .arr batchUpgrades.toArray)]) ++
+          (if incompleteBatchSearches.isEmpty then [] else
+            [("incompleteBatchSearches", .arr incompleteBatchSearches.toArray)]) ++
           allOutcomesFailure.toList.map fun failure =>
           ("allOutcomesFailure", failure.toJson flagged.reportExchanges)
     return if keepGoing then

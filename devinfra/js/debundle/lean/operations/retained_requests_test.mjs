@@ -135,11 +135,12 @@ for (const [name, options] of [
   });
 }
 
-function mixedBatch({ providers, keep = false, prefix = false, tableFirst = false } = {}) {
+function mixedBatch({ providers, keep = false, prefix = false, tableFirst = false, padding = 0 } = {}) {
   const root = mkdtempSync(path.join(process.env.TEST_TMPDIR, "mixed-"));
   const entry = path.join(root, "entry.mjs");
   const operations = path.join(root, "operations.json");
   const out = path.join(root, "split");
+  const tail = Array.from({ length: padding }, (_, i) => "extra" + i);
   writeFileSync(
     entry,
     `
@@ -148,7 +149,8 @@ function mixedBatch({ providers, keep = false, prefix = false, tableFirst = fals
     const key = { id: 7 };
     const k = key;
     const t = table;
-    export const pair = [k, t${prefix ? ", seed, lead" : ""}];
+    ${tail.map((name, i) => "const " + name + " = " + i + ";").join("\n")}
+    export const pair = [k, t${prefix ? ", seed, lead" : ""}${tail.map((name) => ", " + name).join("")}];
   `
   );
   const move = (target, unit, importOrder) => ({ source: "entry.mjs", target, units: [unit], importOrder });
@@ -159,9 +161,12 @@ function mixedBatch({ providers, keep = false, prefix = false, tableFirst = fals
     ...(tableFirst ? [table, key] : [key, table]),
     move("k.mjs", start + 2, ["key.mjs"]),
     move("t.mjs", start + 3, ["table.mjs"]),
+    ...tail.map((name, i) => move(name + ".mjs", start + 4 + i)),
   ];
   const earlier = prefix ? [move("seed.mjs", 0), move("lead.mjs", 1, ["seed.mjs"])] : [];
-  const imports = providers && { "entry.mjs": [...earlier.map((m) => m.target), ...providers, "k.mjs", "t.mjs"] };
+  const imports = providers && {
+    "entry.mjs": [...earlier.map((m) => m.target), ...providers, ...moves.slice(2).map((m) => m.target)],
+  };
   writeFileSync(
     operations,
     JSON.stringify([
@@ -252,6 +257,7 @@ test("mixed retries preserve existing declarations and cannot reorder a pinned e
   );
   assert.match(pinned.verdict.allOutcomesFailure.reason, /cannot exchange units 2 and 3/);
   assert.equal(pinned.verdict.batchUpgrades, undefined);
+  assert.equal(pinned.verdict.incompleteBatchSearches, undefined);
   assert.equal(pinned.verdict.certificateStartup, undefined);
   assert.equal(existsSync(pinned.out), false);
 
@@ -272,5 +278,39 @@ test("mixed retries preserve existing declarations and cannot reorder a pinned e
     const { pair } = await import(path.join(out, "entry.mjs"));
     assert.deepEqual(pair.slice(2), [1, 2]);
     assert.equal(pair[1].has(pair[0]), false);
+  }
+});
+
+// Only starting retention at move four keeps table but not key. Every
+// extra move extends that suffix by one without changing the dependency.
+test("the eighth suffix upgrades; the ninth is reported and fails closed", async () => {
+  const last = mixedBatch({ padding: 7 });
+  assert.equal(last.status, 0, last.verdict.reason);
+  assert.equal(last.verdict.batchUpgrades[0].retainFromMove, 4);
+  assert.equal(last.verdict.incompleteBatchSearches, undefined);
+  assert.equal(last.verdict.certificateStartup.candidateCertifiedNormal, true);
+  for (const [padding, keep, skipped] of [
+    [8, false, 3],
+    [60, true, 55],
+  ]) {
+    const { status, out, verdict } = mixedBatch({ padding, keep });
+    assert.equal(status, 1, verdict.reason);
+    assert.deepEqual(verdict.incompleteBatchSearches, [
+      { operation: keep ? 2 : 1, suffixesTried: 8, suffixesSkipped: skipped },
+    ]);
+    assert.equal(verdict.batchUpgrades, undefined);
+    assert.equal(verdict.guarantee, "up-to-stop");
+    assert.match(verdict.allOutcomesFailure.reason, /cannot exchange units 0 and 1/);
+    assert.equal(verdict.certificateStartup, undefined);
+    assert.equal(existsSync(out), false);
+    const replay = mixedBatch({ padding, keep, providers: ["table.mjs"] });
+    assert.equal(replay.status, keep ? 2 : 0, replay.verdict.reason);
+    assert.equal(replay.verdict.incompleteBatchSearches, undefined);
+    assert.equal(replay.verdict.certificateStartup.candidateCertifiedNormal, true);
+    const { pair } = await import(path.join(replay.out, "entry.mjs"));
+    assert.deepEqual(
+      pair.slice(2),
+      Array.from({ length: padding }, (_, i) => i)
+    );
   }
 });

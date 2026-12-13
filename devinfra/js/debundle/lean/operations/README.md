@@ -221,6 +221,15 @@ then the last two, up to eight moves. This bounded search keeps declared
 imports fixed and replaces the original result only if a full batch check
 proves all-outcomes. If both original attempts fail, their refusal stands.
 
+If the best result stays weak and the cap leaves longer mixed suffixes
+untried, the verdict includes `incompleteBatchSearches`. Each row gives
+the original `operation` number, `suffixesTried` and `suffixesSkipped`.
+These count planning attempts, not distinct linked schedules. For example,
+a 12-move batch has 11 mixed suffixes: eight tried and three skipped.
+The original proof and exchange evidence still apply. A weak final result
+cannot certify startup or publish a strict output. The cap does not rule
+out an exact layout with a longer suffix.
+
 For example, [the mixed batch](retained_requests_test.mjs) needs to drop
 the entry's bare request for `key.mjs` but keep `table.mjs` on the last move.
 The verdict records the original operation number, the first move retaining

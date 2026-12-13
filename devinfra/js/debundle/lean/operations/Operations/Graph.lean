@@ -654,6 +654,8 @@ structure GraphState where
   bindings : Thunk BindingCache
   layout : CheckedLayout promises installed before.modules
   upgrades : List BatchUpgrade := []
+  /-- Offsets of weak batches for which some suffixes were outside the retry budget. -/
+  limitedBatches : List Nat := []
 
 /-- The source file, local ordinal, and node for a graph-wide unit. -/
 structure GraphUnitSource where
@@ -1138,6 +1140,14 @@ private def GraphState.planAll (state : GraphState) (parts : Array GraphPart) (e
     selected := selected.push units
   return (parts, selected.toList)
 
+/-- Maximum number of mixed suffixes to plan after the uniform layouts. -/
+def batchSuffixLimit : Nat := 8
+
+private def GraphState.batchLimits (state : GraphState) (strength : Strength) (size : Nat) : List Nat :=
+  if strength ≠ .runs ∧ batchSuffixLimit < size - 1 then
+    state.layout.moves.length :: state.limitedBatches
+  else state.limitedBatches
+
 /-- A uniform batch failure still reports both attempts. Only upgrade a weak
 success, and only with a checked all-outcomes layout. -/
 private def tryMixed (uniform : Except Refusal GraphState) (check : Nat → Option GraphState) :
@@ -1181,7 +1191,10 @@ private def GraphState.batch (state : GraphState) (existing : List String) (move
   let check (parts : Array GraphPart) (units : List (List GraphUnitId)) (upgrades : List BatchUpgrade) :
       Except Refusal GraphState := do
     let layout ← (state.check parts moves).mapError (implicate units .other)
-    return { state with parts, layout, upgrades }
+    -- Only the chosen result survives. A weak winner means all budgeted cuts ran.
+    return { state with
+      parts, layout, upgrades
+      limitedBatches := state.batchLimits layout.strength moves.length }
   let first := check plain selected state.upgrades
   let order := Thunk.mk fun _ => (state.together plain).evalOrder
   let retry := Thunk.mk fun _ =>
@@ -1194,7 +1207,7 @@ private def GraphState.batch (state : GraphState) (existing : List String) (move
   let cuts := match uniform with
     | .ok best => if best.layout.strength = .runs then [] else
         -- Short suffixes first. Bound replanning on large inferred logs.
-        (List.range (min 8 (moves.length - 1))).map fun i => moves.length - 1 - i
+        (List.range (min batchSuffixLimit (moves.length - 1))).map fun i => moves.length - 1 - i
     | .error _ => []
   let evidence (result : Except Refusal GraphState) :=
     result.map fun s => (s.layout.strength, s.layout.allOutcomesFailure)
@@ -1212,7 +1225,10 @@ checked the entire settled batch in one layout. No intermediate move needs
 to pass the graph checker by itself. -/
 private theorem GraphState.batch_checked {state next : GraphState} {existing moves imports}
     (accepted : state.batch existing moves imports = .ok next) :
-    ∃ parts layout upgrades, state.check parts moves = .ok layout ∧ next = { state with parts, layout, upgrades } := by
+    ∃ parts layout upgrades, state.check parts moves = .ok layout ∧
+      next = { state with
+        parts, layout, upgrades
+        limitedBatches := state.batchLimits layout.strength moves.length } := by
   simp only [GraphState.batch, bind, Except.bind, pure, Except.pure] at accepted
   split at accepted <;> try contradiction
   split at accepted <;> try contradiction
