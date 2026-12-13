@@ -61,7 +61,7 @@ def ProxySlots.nodes (p : ProxySlots) : List HeapNode :=
 
 @[simp] def Obj.internalNodes (o : Obj) : List HeapNode :=
   o.setData.toList.flatMap (fun entries => entries.flatMap fun key => key.val.nodes) ++
-    o.mapData.toList.flatMap (fun entries => entries.flatMap fun entry => entry.2.nodes) ++
+    o.mapData.toList.flatMap (fun entries => entries.flatMap fun entry => entry.1.val.nodes ++ entry.2.nodes) ++
     o.promise.toList.flatMap PromiseSlot.nodes ++
     o.mapValueCursor.toList.flatMap (fun cursor => cursor.source.toList.map HeapNode.obj) ++
     o.proxy.toList.flatMap ProxySlots.nodes
@@ -89,7 +89,7 @@ def Obj.allNodes (o : Obj) (p : HeapNode → Bool) : Bool :=
     o.props.all (fun prop => prop.2.nodes.all p) &&
     o.code.toList.all (fun code => code.allNodes p) &&
     o.setData.toList.all (fun entries => entries.all fun key => key.val.nodes.all p) &&
-    o.mapData.toList.all (fun entries => entries.all fun entry => entry.2.nodes.all p) &&
+    o.mapData.toList.all (fun entries => entries.all fun entry => entry.1.val.nodes.all p && entry.2.nodes.all p) &&
     o.promise.toList.all (fun slot => slot.nodes.all p) &&
     o.mapValueCursor.toList.all (fun cursor => cursor.source.toList.all (p ∘ HeapNode.obj)) &&
     o.proxy.toList.all (fun proxy => proxy.nodes.all p)
@@ -293,7 +293,7 @@ def rowAllNodes (p : HeapNode → Bool) :
 
 private theorem Obj.allNodes_split (o : Obj) (p : HeapNode → Bool) :
     o.allNodes p = ({ o with code := none }.allNodes p && o.code.toList.all (·.allNodes p)) := by
-  simp [Obj.allNodes, Bool.and_comm, Bool.and_left_comm]
+  simp [Obj.allNodes, Bool.and_assoc, Bool.and_comm, Bool.and_left_comm]
 
 private theorem Obj.code_allNodes {o : Obj} {p : HeapNode → Bool} {cells : List (Option Addr)}
     (hc : o.opaqueCells? = some cells) :
