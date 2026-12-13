@@ -293,6 +293,18 @@ js_test(
 )
 
 js_test(
+    name = "lowering_census_test",
+    data = [
+        "lowering_census.mjs",
+        "//devinfra/js/debundle/lean:corejs",
+        "//devinfra/js/debundle/lean/frontend:parser",
+        "//devinfra/js/debundle/lean/frontend:scope_metadata",
+    ],
+    entry_point = "lowering_census_test.mjs",
+    env = {"COREJS": "$(rootpath //devinfra/js/debundle/lean:corejs)"},
+)
+
+js_test(
     name = "lowering_census",
     data = [
         "//devinfra/js/debundle/cases:corpus_files",
