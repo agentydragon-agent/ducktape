@@ -503,6 +503,13 @@ executable_test(
 )
 
 executable_test(
+    name = "console_observation_test",
+    src = "ConsoleObservationTest.lean",
+    module_system = True,
+    deps = ["//devinfra/js/debundle/lean:corejs_console_observation"],
+)
+
+executable_test(
     name = "message_channels_test",
     src = "MessageChannelsTest.lean",
     module_system = True,

@@ -104,16 +104,13 @@ theorem transfer {source candidate : Program} {worlds : World → Prop}
     (proof : LinkedBehavior.ScheduleEquivalent .allOutcomes worlds source candidate)
     {config : Startup.Config} {display : Display} {fuel : Nat}
     (admitted : worlds (window config))
-    {before after : State (window config)}
-    (original : runProgram (window config) display fuel source = .ok () before)
-    (emitted : runProgram (window config) display fuel candidate = .ok () after) :
+    {before : State (window config)}
+    (original : runProgram (window config) display fuel source = .ok () before) :
+    ∃ after, runProgram (window config) display fuel candidate = .ok () after ∧
     before.world.state.console = after.world.state.console ∧
     (∀ k, live before k = live after k) ∧
     (∀ n, Reachable before [] n ↔ Reachable after [] n) := by
-  have same := proof _ admitted display fuel
-  rw [original, emitted] at same
-  cases same
-  exact ⟨rfl, fun _ => rfl, fun _ => Iff.rfl⟩
+  exact ⟨before, (proof _ admitted display fuel).symm.trans original, rfl, fun _ => rfl, fun _ => Iff.rfl⟩
 
 end CoreJS.Console
 
