@@ -399,7 +399,7 @@ private theorem reachFrame_reflectedOwnKeys {r R cells A} (away : Away r R A)
       unfold OwnKeyKind.keys
       split
       · exact reachFrame_pure r R cells A _ trivial
-      · exact reachFrame_orderedOwnKeys r R cells A o _
+      · exact reachFrame_orderedOwnKeys r R cells A o
     apply snapshot.bind
     intro keys _
     apply array

@@ -210,6 +210,57 @@ test("a typed-array key list may use the entire allowance", async () => {
   await checkMove("return Reflect.ownKeys(new Uint8Array(100000)).length;", 100000);
 });
 
+test("two individually affordable snapshots share the typed-array key allowance", async () => {
+  await checkMove(
+    `
+    const view = new Uint8Array(50000);
+    const first = Object.getOwnPropertyNames(view);
+    if (first.length !== 50000 || first[49999] !== "49999") throw 1;
+    view.extra = 1;
+    try {
+      try { return Reflect.ownKeys(view).length; }
+      finally { throw 31; }
+    } catch (e) { return e; }
+  `,
+    31,
+    { cause: "fuel", reason: /evaluation bound ran out/ }
+  );
+});
+
+for (const extra of [false, true]) {
+  test(`a forwarding getter spends keys before the outer snapshot (extra key: ${extra})`, async () => {
+    await checkMove(
+      `
+      const view = new Uint8Array(50000);
+      const marker = {};
+      let calls = 0;
+      const proxy = new Proxy(view, { get ownKeys() {
+        calls++;
+        if (calls === 1) {
+          if (Reflect.ownKeys(view).length !== 50000) throw 1;
+          ${extra ? "view.extra = 1;" : ""}
+          return undefined;
+        }
+        view[0] = 7;
+        throw marker;
+      } });
+      const keys = Reflect.ownKeys(proxy);
+      if (keys.length !== ${extra ? 50001 : 50000} || keys[49999] !== "49999") throw 2;
+      const tag = Symbol("tag");
+      view[tag] = 1;
+      if (Object.getOwnPropertySymbols(view)[0] !== tag) throw 3;
+      // Even with no keys left, a throwing lookup never requests a snapshot.
+      try { Reflect.ownKeys(proxy); } catch (e) {
+        if (e !== marker || calls !== 2) throw 4;
+        return view[0];
+      }
+    `,
+      7,
+      extra ? { cause: "fuel", reason: /evaluation bound ran out/ } : undefined
+    );
+  });
+}
+
 for (const query of ["Reflect.ownKeys", "Object.getOwnPropertyNames", "Object.keys"]) {
   test(`${query} stops before expanding an over-budget typed-array key list`, async () => {
     await checkMove(
