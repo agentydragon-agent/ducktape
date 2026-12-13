@@ -72,6 +72,38 @@ test("Error layout is explicit evidence, including absence, descriptors and inhe
   }
 });
 
+test("fresh global slots require evidence and retain the exact handed object", () => {
+  const flags = ["--host-promise", "ecmascript", "--reference-fresh-global", "cache"];
+  const source =
+    exact +
+    `
+    const root = globalThis;
+    if (root !== globalThis || typeof root !== "object" || root.cache !== undefined) throw 1;
+    const obj = { value: 3 };
+    root.cache ?? (root.cache = obj);
+    if (globalThis.cache !== obj) throw 2;
+    globalThis.cache.value = 4;
+    if (obj.value !== 4) throw 3;
+    root.cache = 5;
+    if (globalThis.cache !== 5) throw 4;
+  `;
+  const file = path.join(process.env.TEST_TMPDIR, "cache.mjs");
+  writeFileSync(file, source);
+  const native = spawnSync(process.execPath, [file], { encoding: "utf8" });
+  assert.ifError(native.error);
+  assert.equal(native.status, 0, native.stderr);
+  const verdict = run(source, { flags, status: 0 });
+  assert.deepEqual(verdict.referenceFreshGlobals, ["cache"]);
+  assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+  for (const op of ["globalThis.other", "globalThis.other = {}", "Object.prototype.cache = 3"]) {
+    const refused = run(exact + op + ";", { flags, status: 1 });
+    assert.equal(refused.certificateStartup, undefined);
+    assert.notEqual(refused.reference.end, "normal");
+  }
+  const conflict = run(source, { flags: [...flags, "--host-promise", "typeof-undefined:cache"], status: 1 });
+  assert.match(conflict.reason, /conflicts/);
+});
+
 test("BigInt calls preserve precision, identity, type and truthiness", () => {
   const flags = ["--host-promise", "ecmascript"];
   const source =

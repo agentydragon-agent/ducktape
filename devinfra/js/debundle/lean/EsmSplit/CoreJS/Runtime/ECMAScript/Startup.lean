@@ -333,6 +333,7 @@ def resume (frame : Frame) (reply : Told) (s : State) : Next :=
   | _, _ => ⟨.unknown "unexpected host response", s, none⟩
 
 structure RealmState extends State where
+  globals : List (String × WVal) := []
   pending : List Frame := []
 
 /-- The bare ECMAScript host model; Web adds its own start/resume handlers to
@@ -357,6 +358,35 @@ the same driver. Neither model supplies the ambient binding premises. -/
       next.map (fun (js, _) => {s with toState := js}) id)
     (fun frame msg s => (resume frame msg s.toState).map (fun js => {s with toState := js}) id)
     (·.pending) (fun s pending => {s with pending})
+
+private def globalIdentity := "%GlobalThis%"
+
+/-- A fresh, extensible global object for explicitly attested string slots.
+The embedding must check initial absence along the prototype chain. Guard
+the corresponding root keys against later inherited setters. Only the
+declared properties may be read or written; no ambient binding is inferred
+from a property assignment. This layer does not apply to Web's Window. -/
+def referenceWorld (config : Config) (keys : List String) : World :=
+  let base := world config
+  if keys.isEmpty then base else
+    let slot := fun owner key => owner == globalIdentity && keys.contains key
+    let put := fun (key : String) (value : WVal) (s : RealmState) =>
+      some (HostResult.ret .undef, {s with globals := (key, value) :: s.globals.filter (·.1 != key)})
+    { base with
+      absentRootKeys := keys.map (fun key => (.str key, "reference-fresh-global:" ++ key)) ++ base.absentRootKeys
+      hostRef := fun ref s =>
+        if ref == .binding "globalThis" then some (.identity globalIdentity, s) else base.hostRef ref s
+      hostObject := fun name =>
+        if name == globalIdentity then some {identity := name} else base.hostObject name
+      hostTypeof := fun name =>
+        if name == globalIdentity then some "object" else base.hostTypeof name
+      hostGetValue := fun owner key s =>
+        if slot owner key then some ((s.globals.lookup key).getD (.prim .undef), s)
+        else base.hostGetValue owner key s
+      hostSet := fun owner key v s =>
+        if slot owner key then put key (.prim v) s else base.hostSet owner key v s
+      hostSetHandle := fun owner key h callable s =>
+        if slot owner key then put key (.handle h) s else base.hostSetHandle owner key h callable s }
 
 end CoreJS.ECMAScriptStartup
 

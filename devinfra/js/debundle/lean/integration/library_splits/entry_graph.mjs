@@ -15,10 +15,15 @@ export const isolatedHost = [
 ];
 
 // Evaluate only the entry. All other modules must be reached through its imports.
-export async function entryGraph(file, { errorRealm } = {}) {
+export async function entryGraph(file, { errorRealm, freshGlobals = [] } = {}) {
   const root = path.dirname(file);
   const context = vm.createContext({});
   assert.equal(vm.runInContext("typeof process", context), "undefined");
+  if (freshGlobals.length) {
+    const global = vm.runInContext("globalThis", context);
+    assert.equal(Object.isExtensible(global), true);
+    for (const key of freshGlobals) assert.equal(key in global, false, key);
+  }
   if (errorRealm !== undefined) {
     // Check the constructor in this very context before evaluating the graph.
     assert.equal(errorRealm, "node");
