@@ -350,6 +350,84 @@ test("only the exact inherited call observation is accepted", () => {
   }
 });
 
+// Validate the data methods and the tag-free chain before calling either
+// intrinsic. Repeat in the same realm after the module has run.
+function observeBuiltin(context, previous) {
+  const methods = toStringCall(context, previous?.methods);
+  const { ctor } = methods.tag;
+  assert.equal(Reflect.get(ctor, Symbol.toStringTag), undefined);
+  const weakMapToString = {
+    callee: "Object.prototype.toString",
+    receiver: "%WeakMap%",
+    arguments: [],
+    result: Reflect.apply(methods.method, ctor, []),
+  };
+  return { methods, deployment: { ...methods.deployment, weakMapToString } };
+}
+
+const builtinFile = input(`
+  const inspect = Object.prototype.toString;
+  export const result = inspect.call(WeakMap);
+  if (result !== "[object Function]") throw 1;
+`);
+const baseline = await entryGraph(builtinFile, { observe: observeBuiltin });
+const withBuiltin = baseline.observations.deployment;
+
+test("the measured zero-argument call survives a move and reads the live chain each time", async () => {
+  assert.equal(baseline.api.result, "[object Function]");
+  const restored = input(`
+    const inspect = Object.prototype.toString;
+    const key = Symbol.toStringTag;
+    Object.defineProperties(Function.prototype, { [key]: { configurable: true, get() { throw 2; } } });
+    if (!(key in WeakMap)) throw 3;
+    delete Function.prototype[key];
+    export const result = inspect.call(WeakMap);
+    if (result !== "[object Function]") throw 4;
+  `);
+  for (const file of [builtinFile, restored]) {
+    const original = await entryGraph(file, { observe: observeBuiltin });
+    const { entry, verdict } = move(file, withBuiltin, 0);
+    assert.deepEqual(verdict.deployment, withBuiltin);
+    assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+    const installed = await entryGraph(entry, { observe: observeBuiltin });
+    assert.ok(installed.modules.has("inspect.mjs"));
+    assert.deepEqual(installed.observations.deployment, withBuiltin);
+    assert.equal(installed.api.result, original.api.result);
+  }
+});
+
+test("the builtin observation is scoped to an exact invocation and requires the constructor link", () => {
+  for (const change of [
+    { callee: "%Function.prototype.toString%" },
+    { receiver: "%Map%" },
+    { arguments: [0] },
+    { result: "[object WeakMap]" },
+  ]) {
+    const profile = { ...withBuiltin, weakMapToString: { ...withBuiltin.weakMapToString, ...change } };
+    const { verdict } = move(builtinFile, profile, 1);
+    assert.equal(verdict.reference, undefined);
+    assert.match(verdict.reason, /exact pinned Node/);
+  }
+  const missing = { ...callOnly, weakMapToString: withBuiltin.weakMapToString };
+  assert.match(move(builtinFile, missing, 1).verdict.reason, /requires.*tagLookup/);
+  const noMethod = { ...tagged, weakMapToString: withBuiltin.weakMapToString };
+  assert.deepEqual(move(builtinFile, noMethod, 1).verdict.reference.unansweredHostRef, {
+    kind: "property",
+    receiver: "Object.prototype.toString",
+    key: "call",
+  });
+});
+
+test("replacing the method with a same-named function still runs its body", async () => {
+  const file = input(`
+    const ctor = WeakMap;
+    Object.prototype.toString = function toString() { throw 17; };
+    Object.prototype.toString.call(ctor);
+  `);
+  await assert.rejects(entryGraph(file), (value) => value === 17);
+  assert.equal(move(file, withBuiltin, 1).verdict.reference.end, "threw");
+});
+
 const unsupportedTagCall = "unimplemented host function Object.prototype.toString";
 
 // The same getter observes a different receiver when read from a prototype.
@@ -382,14 +460,14 @@ test("presence, a prototype read, direct access and the builtin's Get have disti
       ["inspect.call(WeakMap)", "[object Function]", true, unsupportedTagCall],
     ]) {
       const file = accessorCase(owner, expression);
-      const { api } = await entryGraph(file, { observe: toStringCall });
+      const { api } = await entryGraph(file, { observe: observeBuiltin });
       assert.deepEqual([api.result, api.onConstructor, api.reads], [expected, onConstructor, 1]);
       if (stop) {
-        assert.equal(move(file, withCall, 1).verdict.reference.reason, stop);
+        assert.equal(move(file, withBuiltin, 1).verdict.reference.reason, stop);
       } else {
-        const { entry, verdict } = move(file, withCall, 0);
+        const { entry, verdict } = move(file, withBuiltin, 0);
         assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
-        const installed = await entryGraph(entry, { observe: toStringCall });
+        const installed = await entryGraph(entry, { observe: observeBuiltin });
         assert.deepEqual({ ...installed.api }, { ...api });
       }
     }
@@ -411,15 +489,33 @@ test("the zero-argument builtin reads a live tag and propagates an inherited thr
       delete Function.prototype[key];
     `);
     if (expected === 42) await assert.rejects(entryGraph(file), (error) => error === 42);
-    else assert.equal((await entryGraph(file, { observe: toStringCall })).api.result, expected);
-    assert.equal(move(file, withCall, 1).verdict.reference.reason, unsupportedTagCall);
+    else assert.equal((await entryGraph(file, { observe: observeBuiltin })).api.result, expected);
+    assert.equal(move(file, withBuiltin, 1).verdict.reference.reason, unsupportedTagCall);
   }
 });
 
 test("matching native results for another receiver or an extra argument give no call evidence", async () => {
   for (const args of ["Map", "function WeakMap() {}", "WeakMap, 0"]) {
     const file = input(`const inspect = Object.prototype.toString; export const result = inspect.call(${args});`);
-    assert.equal((await entryGraph(file, { observe: toStringCall })).api.result, "[object Function]");
-    assert.equal(move(file, withCall, 1).verdict.reference.reason, unsupportedTagCall);
+    assert.equal((await entryGraph(file, { observe: observeBuiltin })).api.result, "[object Function]");
+    assert.equal(move(file, withBuiltin, 1).verdict.reference.reason, unsupportedTagCall);
+  }
+});
+
+test("a changed chain or an instance cannot use the constructor's builtin tag", async () => {
+  const changed = input(`
+    const inspect = Object.prototype.toString;
+    Object.setPrototypeOf(Function.prototype, { [Symbol.toStringTag]: "Other" });
+    export const result = inspect.call(WeakMap);
+  `);
+  const instance = input(
+    "const inspect = Object.prototype.toString; export const result = inspect.call(new WeakMap());"
+  );
+  for (const [file, expected] of [
+    [changed, "[object Other]"],
+    [instance, "[object WeakMap]"],
+  ]) {
+    assert.equal((await entryGraph(file)).api.result, expected);
+    assert.equal(move(file, withBuiltin, 1).verdict.reference.reason, unsupportedTagCall);
   }
 });

@@ -120,6 +120,10 @@ structure HostObjectIdentity where
   to this realm's Function.prototype throughout startup. The inherited
   descriptors live in the mutable CoreJS heap. -/
   inheritsFunctionTag : Bool := false
+  /-- Object.prototype.toString reaches the builtin tag Function without
+  effects before its Get of @@toStringTag. Presence alone cannot supply
+  this observation. -/
+  builtinFunctionTag : Bool := false
 
 /-- An allocated ordinary Error. Only an explicit string creates an own message. -/
 structure ErrorInstance where

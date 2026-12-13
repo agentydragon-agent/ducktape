@@ -26,22 +26,23 @@ def world (base : World) : World :=
   { base with talk := fun msg s =>
       if recognizes msg then (.done (.prim (.str source)), s) else base.talk msg s }
 
-/-- Add only the observed constructor link. The parent descriptors are
-looked up by the evaluator on each presence check. -/
-def withWeakMapTag (base : World) : World :=
+/-- Record the constructor link and, if measured separately, its builtin
+tag. Neither fact supplies a result for the mutable inherited lookup. -/
+def withWeakMapTag (base : World) (builtin : Bool := false) : World :=
   { base with hostObject := fun name =>
       (base.hostObject name).map fun obj =>
         if name == CollectionKind.weakMap.identity && obj.identity == name && !obj.htmlDda then
-          { obj with inheritsFunctionTag := true }
+          { obj with inheritsFunctionTag := true, builtinFunctionTag := obj.builtinFunctionTag || builtin }
         else obj }
 
 /-- Installing the observation never creates a host object or reclassifies
 an alias. Only the original, ordinary WeakMap constructor can change. -/
-theorem withWeakMapTag_changed {base : World} {name : String}
-    (changed : (withWeakMapTag base).hostObject name ≠ base.hostObject name) :
+theorem withWeakMapTag_changed {base : World} {name : String} {builtin : Bool}
+    (changed : (withWeakMapTag base builtin).hostObject name ≠ base.hostObject name) :
     name = CollectionKind.weakMap.identity ∧ ∃ obj, base.hostObject name = some obj ∧
       obj.identity = name ∧ obj.htmlDda = false ∧
-      (withWeakMapTag base).hostObject name = some { obj with inheritsFunctionTag := true } := by
+      (withWeakMapTag base builtin).hostObject name =
+        some { obj with inheritsFunctionTag := true, builtinFunctionTag := obj.builtinFunctionTag || builtin } := by
   cases found : base.hostObject name with
   | none => simp [withWeakMapTag, found] at changed
   | some obj =>

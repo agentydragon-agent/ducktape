@@ -171,6 +171,7 @@ private def GraphState.locate (state : GraphState) (id : Nat) : Option (String Ã
 private structure NodeObservations where
   weakMapTag : Bool
   inheritedCall : Bool
+  weakMapToString : Bool
 
 /-- A deployment chooses both the reference world and how to lower ambient
 names. The default and Window retain open-world binding observations. -/
@@ -200,6 +201,12 @@ private def nodeNativeSourceJson (observations : NodeObservations) : Json :=
       let method := inherited CoreJS.Object.prototypeToStringHandle "call"
       ("inheritedCall", Json.mkObj (("value", .str CoreJS.IntrinsicName.functionCall) :: method)) :: fields
     else fields
+  let fields := if observations.weakMapToString then
+      let call := Json.mkObj [("callee", .str CoreJS.Object.prototypeToStringHandle),
+        ("receiver", .str CoreJS.CollectionKind.weakMap.identity), ("arguments", .arr #[]),
+        ("result", .str "[object Function]")]
+      ("weakMapToString", call) :: fields
+    else fields
   Json.mkObj fields
 
 private def Deployment.parse (json : Json) : Except String Deployment := do
@@ -208,7 +215,10 @@ private def Deployment.parse (json : Json) : Except String Deployment := do
   if name == "node-native-source" then
     let observations : NodeObservations := {
       weakMapTag := (json.getObjVal? "tagLookup").isOk
-      inheritedCall := (json.getObjVal? "inheritedCall").isOk }
+      inheritedCall := (json.getObjVal? "inheritedCall").isOk
+      weakMapToString := (json.getObjVal? "weakMapToString").isOk }
+    if observations.weakMapToString && !observations.weakMapTag then
+      throw "weakMapToString requires the constructor's tagLookup observation"
     unless json == nodeNativeSourceJson observations do
       throw "node-native-source requires the exact pinned Node source record and any supplied prototype observations"
     return .nodeNativeSource observations
@@ -227,7 +237,9 @@ private def Deployment.world (d : Deployment) (ps : List CoreJS.HostPromise) : C
   | .window d => d.world
   | .nodeNativeSource observations =>
     let base := CoreJS.NativeSource.world (referenceWorld ps)
-    let base := if observations.weakMapTag then CoreJS.NativeSource.withWeakMapTag base else base
+    let base := if observations.weakMapTag then
+        CoreJS.NativeSource.withWeakMapTag base observations.weakMapToString
+      else base
     if observations.inheritedCall then CoreJS.NativeSource.withToStringCall base else base
   | .reference errorRealm => referenceWorld ps errorRealm
   | .standalone => referenceWorld ps
