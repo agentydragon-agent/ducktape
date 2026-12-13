@@ -181,6 +181,43 @@ test("global capture replacement commits to the first matching alternative and r
   assert.equal(stale.certificateStartup, undefined);
 });
 
+test("lazy dots stop at the first eligible literal assertion and leave it unconsumed", () => {
+  const body = String.raw`
+    const r = /(x).*?(?=z)/g;
+    if ("xz-xaz-xbbz".replace(r, "[$1:$&]") !== "[x:x]z-[x:xa]z-[x:xbb]z" || r.lastIndex !== 0) throw 1;
+    if ("xzz".replace(/(x).+?(?=z)/g, "[$&]") !== "[xz]z") throw 2;
+    if ("xz".replace(/(x).+?(?=z)/g, "") !== "xz") throw 3;
+    if ("xy".replace(/(x).*?(?=!)|x/g, "<$1>") !== "<>y") throw 4;
+    if ("xaaab".replace(/(x).*?(?=aab)/g, "[$&]") !== "[xa]aab") throw 5;
+    if ("Axa\\(Bz\\]".replace(/(A).*?(?=\\\()|B.+?(?=\\\])/g, "<$1>") !== "<A>\\(<>\\]") throw 6;
+    if ("x\ud800zx😀z".replace(r, "[$&]") !== "[x\ud800]z[x😀]z") throw 7;
+    const lines = "x\nzx\rzx\u2028zx\u2029z";
+    if (lines.replace(r, "bad") !== lines || lines.replace(/(x).+?(?=z)/g, "bad") !== lines) throw 8;
+    if ("xz".replace(/(x).*?(?=z)|z/g, "<$1>") !== "<x><>") throw 9;
+  `;
+  runInNewContext(body);
+  const flags = ["--host-promise", "ecmascript"];
+  assert.equal(run(exact + body, { flags, status: 0 }).certificateStartup.candidateCertifiedNormal, true);
+});
+
+test("the lazy search budget declines a whole request before scanning", () => {
+  const flags = ["--host-promise", "ecmascript"];
+  // The fixed prefix costs one comparison and each possible suffix costs two.
+  // n * (1 + 2n) first exceeds the search limit at 724 UTF-16 units.
+  for (const n of [723, 724]) {
+    const input = "b".repeat(n - 2) + "az";
+    const body = `if ("${input}".replace(/(a).*?(?=z)/g, "$1!") !== "${input.slice(0, -1)}!z") throw 1;`;
+    runInNewContext(body);
+    const verdict = run(exact + body, { flags, status: n === 723 ? 0 : 1 });
+    if (n === 723) assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+    else {
+      assert.equal(verdict.reference.end, "stopped");
+      assert.equal(verdict.reference.reason, "unimplemented host function String.prototype.replace");
+      assert.equal(verdict.certificateStartup, undefined);
+    }
+  }
+});
+
 test("a dangling pattern escape fails at construction", () => {
   const body = String.raw`new RegExp("(x)\\", "g");`;
   assert.throws(() => runInNewContext(body), { name: "SyntaxError" });
@@ -214,6 +251,13 @@ test("replacement declines other matchers, substitutions and observable dispatch
     [String.raw`"ax".replace(/(\x78)/g, "<$1>")`, "a<x>"],
     [String.raw`"xx".replace(/(x)\1/g, "$1")`, "x"],
     [String.raw`"a1".replace(/(a)|\d/g, "<$1>")`, "<a><>"],
+    ['"xz".replace(/(x).*(?=z)/g, "<$1>")', "<x>z"],
+    ['"xz".replace(/(x).*?(?!z)/g, "<$1>")', "<x>"],
+    ['"xz".replace(/(x).*?(?=)/g, "<$1>")', "<x>z"],
+    ['"xz".replace(/(x).*?(?=z)z/g, "<$1>")', "<x>"],
+    ['"xz".replace(/(x).*?(?=a|z)/g, "<$1>")', "<x>z"],
+    [String.raw`"x1".replace(/(x).*?(?=\d)/g, "<$1>")`, "<x>1"],
+    ['"xz".replace(/(x).*?(?=z)/gs, "<$1>")', "<x>z"],
     ['"ax".replace(/(x)/i, "$1")', "ax"],
     ['const r = /(x)/g; r.exec = () => null; "ax".replace(r, "$1!")', "ax"],
     ['const r = /(x)/g; r[Symbol.replace] = () => "hook"; "ax".replace(r, "$1")', "hook"],

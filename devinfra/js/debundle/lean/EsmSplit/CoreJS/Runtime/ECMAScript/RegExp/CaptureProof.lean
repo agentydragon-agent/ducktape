@@ -7,19 +7,87 @@ public section
 
 namespace CoreJS.RegExpCapture
 
+/-- A legal lazy run leaves a matching delimiter at its head. Advance
+past a potential stopping point only to meet the minimum, or if the
+delimiter does not match there. Every consumed unit must satisfy dot. -/
+inductive Shortest (delimiter : Units) : Bool → Units → Units → Units → Prop where
+  | stop {c tail} (present : delimiter.isPrefixOf (c :: tail) = true) :
+      Shortest delimiter false (c :: tail) [] (c :: tail)
+  | step {required c tail cs rest}
+      (skip : required = true ∨ delimiter.isPrefixOf (c :: tail) = false)
+      (allowed : dot c = true) (next : Shortest delimiter false tail cs rest) :
+      Shortest delimiter required (c :: tail) (c :: cs) rest
+
+theorem seek_iff {delimiter required input cs rest} :
+    seek delimiter required input = some (cs, rest) ↔ Shortest delimiter required input cs rest := by
+  constructor
+  · intro found
+    induction input generalizing required cs with
+    | nil => simp [seek] at found
+    | cons c tail ih =>
+      rw [seek] at found
+      split at found
+      · next ready =>
+        simp only [Bool.and_eq_true, Bool.not_eq_true'] at ready
+        obtain ⟨rfl, present⟩ := ready
+        cases found
+        exact .stop present
+      · next wait =>
+        split at found
+        · next allowed =>
+          obtain ⟨⟨units, remaining⟩, h, eq⟩ := Option.map_eq_some_iff.mp found
+          cases eq
+          apply Shortest.step _ allowed (ih h)
+          cases required with
+          | true => exact .inl rfl
+          | false =>
+            right
+            cases present : delimiter.isPrefixOf (c :: tail) with
+            | false => rfl
+            | true => exact (wait (by rw [present]; rfl)).elim
+        · contradiction
+  · intro shortest
+    induction shortest with
+    | stop present => simp [seek, present]
+    | step skip allowed _ ih =>
+      rcases skip with rfl | absent
+      · simp [seek, allowed, ih]
+      · simp [seek, absent, allowed, ih]
+
+private theorem Shortest.split {delimiter required input cs rest}
+    (shortest : Shortest delimiter required input cs rest) : input = cs ++ rest := by
+  induction shortest with
+  | stop => rfl
+  | step _ _ _ ih => simp [ih]
+
 theorem attempt_consumes {b input hit} (found : attempt b input = some hit) :
-    hit.matched ≠ [] ∧ input = hit.matched ++ hit.rest ∧ hit.slot = b.slot := by
+    hit.matched ≠ [] ∧ input = hit.matched ++ hit.rest ∧ hit.slot = b.slot ∧
+    ∀ s, b.suffix = some s → ∃ cs, hit.matched = b.fixed ++ cs ∧
+      Shortest s.delimiter s.requireOne (input.drop b.fixed.length) cs hit.rest := by
   unfold attempt at found
   split at found
   · next ok =>
     simp only [Bool.and_eq_true, Bool.not_eq_true'] at ok
     obtain ⟨rest, eq⟩ := List.isPrefixOf_iff_prefix.mp ok.2
-    cases found
     subst input
     have nonempty : b.fixed ≠ [] := by
       intro empty
       simp [empty] at ok
-    simp [nonempty]
+    cases suffix : b.suffix with
+    | none =>
+      simp [suffix] at found
+      subst hit
+      simp [nonempty]
+    | some s =>
+      simp only [suffix, List.drop_left] at found
+      obtain ⟨⟨cs, remaining⟩, h, eq⟩ := Option.map_eq_some_iff.mp found
+      cases eq
+      have shortest := seek_iff.mp h
+      refine ⟨by simp [nonempty], ?_, rfl, ?_⟩
+      · simp [List.append_assoc, shortest.split]
+      · intro other atSuffix
+        cases atSuffix
+        exact ⟨cs, rfl, by simpa using shortest⟩
   · contradiction
 
 /-- No earlier alternative could match the same original suffix. -/
@@ -105,7 +173,7 @@ private theorem scan_correct {choices template parts n input output}
           simp [scan, h, next] at ok
           subst output
           obtain ⟨earlier, b, later, order, failed, found⟩ := first_ordered h
-          obtain ⟨progress, split, slot⟩ := attempt_consumes found
+          obtain ⟨progress, split, slot, _⟩ := attempt_consumes found
           rw [slot]
           exact .hit order failed found progress split
             (RegExpSubstitution.expand_correct parsed _ _) (ih next)
@@ -127,7 +195,8 @@ theorem replace_correct {obj proto : Obj} {rx : RegExpData} {choices}
     cases scanned : scan choices parts text.units.length text.units with
     | none => simp [replace, guard, parsed, scanned] at replaced
     | some output =>
-      by_cases within : text.units.length ≤ 1024 ∧ replacement.units.length ≤ 256
+      by_cases within : (text.units.length ≤ 1024 ∧ replacement.units.length ≤ 256) ∧
+          searchBound choices text.units.length ≤ 1048576
       · simp [replace, guard, within, parsed, scanned] at replaced
         subst result
         rw [JSString.units_ofUnits]
@@ -146,6 +215,13 @@ theorem declined_ineligible {W : World} {s : State W} {a : Addr} {obj : Obj}
       (.obj a :: .str replacement :: args) = false := by
   rw [← RegExpData.replaceString_capture global multi matcher] at declined
   exact RegExpSubstitution.declined_ineligible atObj slots declined args
+
+/-- Budget exhaustion is a refusal even when an earlier alternative
+would succeed without any lazy search. -/
+theorem over_budget {choices} {text replacement : JSString}
+    (over : 1048576 < searchBound choices text.units.length) :
+    replace choices text replacement = none := by
+  simp [replace, guard, Nat.not_le.mpr over]
 
 end CoreJS.RegExpCapture
 

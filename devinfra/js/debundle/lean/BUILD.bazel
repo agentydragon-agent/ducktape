@@ -2918,7 +2918,9 @@ lean_proof_test(
         "CoreJS.RegExpCapture.attempt_consumes",
         "CoreJS.RegExpCapture.declined_ineligible",
         "CoreJS.RegExpCapture.first_ordered",
+        "CoreJS.RegExpCapture.over_budget",
         "CoreJS.RegExpCapture.replace_correct",
+        "CoreJS.RegExpCapture.seek_iff",
     ],
     deps = [":corejs_runtime_ecmascript_regexp_capture_proof"],
 )

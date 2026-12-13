@@ -9,9 +9,14 @@ namespace CoreJS.RegExpCapture
 
 abbrev Units := List UInt16
 
+structure LazyTail where
+  requireOne : Bool
+  delimiter : Units
+
 structure Branch where
   fixed : Units
   slot : Option Units
+  suffix : Option LazyTail := none
 
 /-- Read literal ASCII up to the first metacharacter. Quoting a syntax
 character consumes it, so escaped bars and parentheses never split groups. -/
@@ -27,17 +32,29 @@ private def literal : List Char → Option (Units × List Char)
     let (units, tail) ← literal rest
     return (c.toNat.toUInt16 :: units, tail)
 
-/-- One nonempty alternative with at most one nonempty literal capture.
-Leave assertions, quantifiers and nested groups unconsumed for rejection. -/
+/-- The only variable-width tail is a lazy dot repetition followed by
+a terminal positive assertion on a nonempty literal. A continuation after
+the assertion would require backtracking and is rejected by branches. -/
+private def finish (fixed : Units) (slot : Option Units) (rest : List Char) :
+    Option (Branch × List Char) := do
+  if let '.' :: q :: '?' :: '(' :: '?' :: '=' :: inside := rest then
+    guard (q == '*' || q == '+')
+    let (delimiter, ')' :: tail) ← literal inside | none
+    guard (!delimiter.isEmpty)
+    return (⟨fixed, slot, some ⟨q == '+', delimiter⟩⟩, tail)
+  return (⟨fixed, slot, none⟩, rest)
+
+/-- Every branch starts with a nonempty fixed part, which can include
+one nonempty literal capture. -/
 private def branch (cs : List Char) : Option (Branch × List Char) := do
   let (before, rest) ← literal cs
   if let '(' :: inside := rest then
     let (group, ')' :: after) ← literal inside | none
     guard (!group.isEmpty)
     let (suffix, tail) ← literal after
-    return (⟨before ++ group ++ suffix, some group⟩, tail)
+    return ← finish (before ++ group ++ suffix) (some group) tail
   guard (!before.isEmpty)
-  return (⟨before, none⟩, rest)
+  finish before none rest
 
 private def branches (cs : List Char) : Nat → Option (List Branch)
   | 0 => none
@@ -61,9 +78,27 @@ structure Hit where
   slot : Option Units
   rest : Units
 
+/-- Without the Unicode and dotAll flags, dot advances by one UTF-16
+unit and cannot consume a LineTerminator. -/
+@[expose] def dot (c : UInt16) : Bool :=
+  c != 10 && c != 13 && c != 0x2028 && c != 0x2029
+
+/-- Try the assertion before consuming the next dot, except for the
+mandatory first unit of .+?. Leave the delimiter in the remaining input. -/
+@[expose] def seek (delimiter : Units) (requireOne : Bool) : Units → Option (Units × Units)
+  | [] => none
+  | c :: tail =>
+    if !requireOne && delimiter.isPrefixOf (c :: tail) then some ([], c :: tail)
+    else if dot c then (seek delimiter false tail).map fun (cs, rest) => (c :: cs, rest)
+    else none
+
 @[expose] def attempt (b : Branch) (input : Units) : Option Hit :=
   if !b.fixed.isEmpty && b.fixed.isPrefixOf input then
-    some ⟨b.fixed, b.slot, input.drop b.fixed.length⟩
+    let tail := input.drop b.fixed.length
+    match b.suffix with
+    | none => some ⟨b.fixed, b.slot, tail⟩
+    | some s => (seek s.delimiter s.requireOne tail).map fun (cs, rest) =>
+      ⟨b.fixed ++ cs, b.slot, rest⟩
   else none
 
 /-- Each alternative gets a fresh slot. Commit to the first success at
@@ -82,11 +117,21 @@ this position before considering any later starting position. -/
       let piece := RegExpSubstitution.expand parts hit.matched hit.slot
       return piece ++ (← scan choices parts n hit.rest)
 
+/-- Precharge all possible starting positions and all alternatives.
+A fixed part compares at most its width in units. A lazy tail tries at
+most n positions, each with one delimiter comparison and one dot test.
+An over-budget request must decline before choosing any alternative. -/
+@[expose] def searchBound (choices : List Branch) (n : Nat) : Nat :=
+  n * (choices.map fun b => b.fixed.length + match b.suffix with
+    | none => 0
+    | some s => n * (s.delimiter.length + 1)).sum
+
 /-- One step per original input unit suffices, since every match is
 nonempty. Bound the input and template before allocating the result. -/
 @[expose] def replace (choices : List Branch) (text replacement : JSString) : Option JSString := do
   let input := text.units
-  guard (input.length ≤ 1024 && replacement.units.length ≤ 256)
+  guard (input.length ≤ 1024 && replacement.units.length ≤ 256 &&
+    searchBound choices input.length ≤ 1048576)
   let parts ← RegExpSubstitution.parse true replacement.units
   return JSString.ofUnits (← scan choices parts input.length input)
 
