@@ -14,6 +14,7 @@ returns implementation-defined source for builtins. Each pinned Node
 measurement is for one intrinsic. Never synthesize source from a name. -/
 inductive Receiver where
   | hasOwnProperty
+  | object
   | collection (kind : CollectionKind)
   | defineProperty
   | create
@@ -21,12 +22,14 @@ inductive Receiver where
 
 def Receiver.identity : Receiver → String
   | .hasOwnProperty => IntrinsicName.objectHasOwnProperty
+  | .object => IntrinsicName.object
   | .collection kind => kind.identity
   | .defineProperty => Object.definePropertyHandle
   | .create => Object.createHandle
 
 def Receiver.source : Receiver → String
   | .hasOwnProperty => "function hasOwnProperty() { [native code] }"
+  | .object => "function Object() { [native code] }"
   | .collection .map => "function Map() { [native code] }"
   | .collection .set => "function Set() { [native code] }"
   | .collection .weakMap => "function WeakMap() { [native code] }"
@@ -132,8 +135,8 @@ theorem recognizes_iff (observed : Receiver) (msg : Told) :
     exact different _ _ rfl
 
 theorem Receiver.identity_injective {a b : Receiver} (same : a.identity = b.identity) : a = b := by
-  rcases a with _ | (_ | _ | _ | _) | _ | _ <;>
-    rcases b with _ | (_ | _ | _ | _) | _ | _ <;> first | rfl | exact absurd same (by decide)
+  rcases a with _ | _ | (_ | _ | _ | _) | _ | _ <;>
+    rcases b with _ | _ | (_ | _ | _ | _) | _ | _ <;> first | rfl | exact absurd same (by decide)
 
 /-- The same request cannot select two different measurements, even if
 the observations are reordered. Each receiver has a distinct intrinsic handle. -/
