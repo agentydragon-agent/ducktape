@@ -99,6 +99,45 @@ test("strict and retained publication preserve a forwarded rename and tagged tem
   }
 });
 
+test("late publication failure preserves the original checks but no success receipt", () => {
+  const source = "depth.mjs";
+  const input = path.join(tmp, source);
+  writeFileSync(input, "const seed = 7; const answer = seed + 1; export { answer };");
+  const first = { op: "batch", moves: [{ source, target: "seed.mjs", units: [0] }] };
+  const second = { source, target: "answer.mjs", units: [1], importOrder: ["seed.mjs"] };
+  const duplicate = { ...second, target: "seed.mjs" };
+  for (const keep of [false, true]) {
+    const rows = keep ? [first, duplicate, second] : [first, second];
+    const { out, status, verdict } = split("depth-" + keep, rows, input, [
+      ...(keep ? ["--keep-going"] : []),
+      "--frame-map",
+      "--max-import-depth",
+      "1",
+    ]);
+    assert.equal(status, 1, JSON.stringify(verdict));
+    assert.equal(verdict.status, "rejected");
+    assert.match(verdict.reason, /output import depth .* exceeds/);
+    assert.equal(verdict.reference.end, "normal");
+    assert.deepEqual(
+      verdict.guarantees.map(({ operation }) => operation),
+      keep ? [1, 3] : [1, 2]
+    );
+    if (keep) {
+      assert.deepEqual(verdict.accepted, [1, 3]);
+      assert.deepEqual(
+        verdict.refused.map(({ operation, request }) => [operation, request]),
+        [[2, duplicate]]
+      );
+    } else {
+      assert.equal(verdict.accepted, undefined);
+      assert.equal(verdict.refused, undefined);
+    }
+    assert.equal(verdict.certificateStartup, undefined);
+    assert.equal(verdict.frameMap, undefined);
+    assert.equal(existsSync(out), false);
+  }
+});
+
 test("only the successful occurrence of a repeated batch has a level in the final log", () => {
   const seed = { op: "batch", moves: [moves[0]] };
   const dependent = { op: "batch", moves: [moves[1]] };

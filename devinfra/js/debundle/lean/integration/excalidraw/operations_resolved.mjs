@@ -51,12 +51,25 @@ const args = [
   path.join(bundle, "main.js"),
   output,
 ];
+function execute(argv) {
+  const result = spawnSync(process.env.OPERATIONS, argv, { encoding: "utf8", maxBuffer: 1 << 30 });
+  assert.ifError(result.error);
+  assert.equal(result.signal, null, result.stderr);
+  return { result, verdict: JSON.parse(result.stdout) };
+}
+if (publication) {
+  const { result, verdict } = execute(args);
+  assert.equal(result.status, 1, result.stderr);
+  assert.equal(verdict.status, "rejected");
+  assert.match(verdict.reason, /^operation 408: `n` supplies the observable name .* `commonJS`$/);
+  assert.equal(verdict.certificateStartup, undefined);
+  assert.equal(existsSync(output), false);
+  // Keep the full strict deployment checkpoint with the original spellings.
+  args[0] = "--renames=off";
+}
 const start = performance.now();
-const result = spawnSync(process.env.OPERATIONS, args, { encoding: "utf8", maxBuffer: 1 << 30 });
+const { result, verdict } = execute(args);
 const elapsedMs = Math.round(performance.now() - start);
-assert.ifError(result.error);
-assert.equal(result.signal, null, result.stderr);
-const verdict = JSON.parse(result.stdout);
 if (publication) {
   assert.equal(verdict.reference.world, "deployment");
   assert.deepEqual(verdict.deployment, JSON.parse(readFileSync(deployment, "utf8")));
@@ -93,6 +106,7 @@ const owner = ({ chunk, owner, units }) => ({ chunk, owner, units: units.length 
 const isRename = ({ request }) => request.op === "rename";
 const renameRefusals = verdict.refused.filter(isRename);
 const refusedRenames = {};
+const checkById = new Map((verdict.checks ?? []).flatMap(({ operation, ids }) => ids.map((id) => [id, operation])));
 for (const { category } of renameRefusals) refusedRenames[category] = (refusedRenames[category] ?? 0) + 1;
 const report = {
   status: verdict.status,
@@ -101,11 +115,12 @@ const report = {
   elapsedMs,
   reason: verdict.reason,
   batchRefusal: verdict.batchRefusal,
-  // Accepted moves and the guarantee levels of their checks are in the same order.
-  accepted: (verdict.moves ?? []).map((move, i) => ({
+  checks: verdict.checks,
+  guarantees: verdict.guarantees ?? [],
+  accepted: (verdict.moves ?? []).map((move) => ({
     ...owner(move),
-    level: verdict.guarantees?.[i]?.level,
-    coverage: verdict.guarantees?.[i]?.coverage,
+    id: move.id,
+    operation: checkById.get(move.id),
   })),
   guarantee: verdict.guarantee,
   reference: verdict.reference,
@@ -125,7 +140,8 @@ const report = {
 };
 if (report.batchRefusal) {
   const { implicated, reason } = report.batchRefusal;
-  console.log(`batch refused, implicating moves ${JSON.stringify(implicated)}: ${reason}`);
+  const moves = implicated?.map((position) => verdict.batchMoves[position - 1]);
+  console.log(`batch refused, implicating moves ${JSON.stringify(moves)}: ${reason}`);
 }
 for (const refusal of report.refused) {
   console.log(`refused ${refusal.chunk}::${refusal.owner} (${refusal.units} units): ${refusal.reason}`);
@@ -145,13 +161,13 @@ console.log(
     acceptedUnits: report.accepted.reduce((sum, move) => sum + move.units, 0),
     guarantee: report.guarantee,
     levels: Object.fromEntries(
-      Object.entries(Object.groupBy(report.accepted, ({ level }) => level)).map(([level, moves]) => [
+      Object.entries(Object.groupBy(report.guarantees, ({ level }) => level)).map(([level, moves]) => [
         level,
         moves.length,
       ])
     ),
     coverage: Object.fromEntries(
-      Object.entries(Object.groupBy(report.accepted, ({ coverage }) => coverage)).map(([coverage, moves]) => [
+      Object.entries(Object.groupBy(report.guarantees, ({ coverage }) => coverage)).map(([coverage, moves]) => [
         coverage,
         moves.length,
       ])

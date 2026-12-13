@@ -1,0 +1,7 @@
+members:
+  - name: occupied
+    selector:
+      binding: { name: answer, kind: variable_declarator }
+  - name: processItem
+    selector:
+      binding: { name: handler, kind: variable_declarator }

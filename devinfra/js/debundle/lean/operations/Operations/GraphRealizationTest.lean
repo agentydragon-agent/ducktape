@@ -44,7 +44,7 @@ private def publish (root : System.FilePath) (name : String) (input : GraphInput
 private def selectorTest (root : System.FilePath) (input : GraphInput) (initial : GraphState)
     (start : GraphState.init [] entry input = .ok initial) : IO Unit := do
   let select (ordinal : Nat) : Resolved.Step :=
-    { moves := [{ chunk := "main", owner := "pair", operation := ⟨library, pair, [ordinal], .declared []⟩,
+    { moves := [{ id := 1, chunk := "main", owner := "pair", operation := ⟨library, pair, [ordinal], .declared []⟩,
                   members := [], derived := [], authored := false }], imports := [] }
   let execute (ordinal : Nat) := SelectorReadback.execute initial [] false [select ordinal]
   let (requested, _) ← IO.ofExcept ((execute 0).mapError toString)

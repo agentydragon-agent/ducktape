@@ -83,6 +83,32 @@ test("without --keep-going the first refusal refuses the log", () => {
   assert.equal(existsSync(out), false);
 });
 
+for (const graph of [false, true]) {
+  test((graph ? "graph" : "standalone") + " preserves decisions when startup stops", () => {
+    const name = graph ? "graph-stop" : "single-stop";
+    const source = name + ".mjs";
+    const input = path.join(tmp, source);
+    writeFileSync(input, "const x = 7; const y = 8; typeof missingHost; export { x, y };");
+    const first = { source, target: "worker.mjs", units: [0] };
+    const duplicate = { ...first, units: [1] };
+    const out = path.join(tmp, name);
+    const requests = writeLog(name, [graph ? { op: "batch", moves: [first] } : first, duplicate]);
+    const { status, verdict } = operations(["--keep-going", input, requests, out], { certified: true });
+    assert.equal(status, 1, JSON.stringify(verdict));
+    assert.equal(verdict.status, "rejected");
+    assert.deepEqual(verdict.accepted, [1]);
+    assert.deepEqual(
+      verdict.refused.map(({ operation, request }) => [operation, request]),
+      [[2, duplicate]]
+    );
+    assert.match(verdict.refused[0].reason, /worker\.mjs/);
+    assert.equal(verdict.reference.end, "stopped");
+    assert.match(verdict.reason, /missingHost/);
+    assert.equal(verdict.certificateStartup, undefined);
+    assert.equal(existsSync(out), false);
+  });
+}
+
 test("every operation refused publishes nothing", () => {
   const out = path.join(tmp, "none");
   const { status, verdict } = operations(["--keep-going", entry, writeLog("none", [log[1], log[3]]), out]);

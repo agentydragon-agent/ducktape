@@ -11,9 +11,12 @@ open Resolved GraphRealization
 
 /-- Keep resolved owner and member IDs, including the actual import lists
 chosen by conversion after earlier refusals. -/
+def checks (sequential : Bool) (steps : List Step) : List (List Nat × Step) :=
+  if sequential then steps.map fun step => (step.ids, step)
+  else if steps.isEmpty then [] else [(steps.flatMap Step.ids, Step.batch steps)]
+
 def operations (sequential : Bool) (steps : List Step) : List Operation :=
-  if sequential then steps.map Step.operation
-  else if steps.isEmpty then [] else [Step.batch steps]
+  (checks sequential steps).map (·.2.operation)
 
 structure Selection (initial : GraphState) (existing : List String) (sequential : Bool) where
   steps : Array Step
@@ -47,20 +50,25 @@ def Selection.push (run : Selection initial existing true) (step : Step) :
   | .ok state =>
     .ok ⟨run.steps.push step, state, by
       have prior := run.ran
-      simp only [operations, Array.toList_push, List.map_append, List.map_cons, List.map_nil, ite_true] at prior ⊢
+      simp only [operations, checks, Array.toList_push, List.map_append, List.map_cons, List.map_nil, ite_true]
+        at prior ⊢
       exact applyAll_snoc prior accepted⟩
 
 abbrev Facts := GraphModule → RenameFacts
 
-def rename (facts : Facts) (claims : RenameClaims) (state : GraphState) (request : Rename) :
+structure NameRequest where
+  request : Rename
+  previewNames : Bool
+
+def rename (facts : Facts) (claims : RenameClaims) (state : GraphState) (edit : NameRequest) :
     Except RenameRefusal GraphState := do
-  distinct claims request
-  state.rename facts request.operation
+  distinct claims edit.request
+  state.rename facts edit.request.operation edit.previewNames
 
 /-- The retained rename log uses the same per-chunk cache and collision
 claims as the attempt, even when one of the other claimants was refused. -/
 structure Names (start : GraphState) (facts : Facts) (claims : RenameClaims) where
-  kept : Array Rename
+  kept : Array NameRequest
   state : GraphState
   ran : kept.toList.foldlM (rename facts claims) start = .ok state
   unchanged : state.checked.program = start.checked.program
@@ -70,12 +78,12 @@ def unchanged (start : GraphState) (facts : Facts) (claims : RenameClaims) : Nam
 
 variable {start : GraphState} {facts : Facts} {claims : RenameClaims}
 
-def Names.push (names : Names start facts claims) (request : Rename) :
+def Names.push (names : Names start facts claims) (request : Rename) (previewNames := false) :
     Except RenameRefusal (Names start facts claims) :=
-  match accepted : rename facts claims names.state request with
+  match accepted : rename facts claims names.state ⟨request, previewNames⟩ with
   | .error why => .error why
   | .ok state =>
-    .ok ⟨names.kept.push request, state, by
+    .ok ⟨names.kept.push ⟨request, previewNames⟩, state, by
       rw [Array.toList_push, List.foldlM_append, names.ran]
       simp [accepted, bind, Except.bind, pure, Except.pure], by
       simp only [rename, bind, Except.bind] at accepted

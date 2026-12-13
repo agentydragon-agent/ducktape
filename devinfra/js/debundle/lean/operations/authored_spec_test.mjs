@@ -147,17 +147,28 @@ import_order: {main: [seed, reader, copy]}
     assert.equal(status, partial ? 2 : 0, JSON.stringify(verdict));
     assert.equal(verdict.mode, "certified-startup");
     assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
-    const ids = partial ? ["seed", "reader"] : ["seed", "reader", "copy"];
+    const owners = partial ? ["seed", "reader"] : ["seed", "reader", "copy"];
     assert.deepEqual(
-      verdict.moves.map(({ chunk, owner, units }) => [chunk, owner, units]),
-      ids.map((id, i) => ["main", id, [i]])
+      verdict.moves.map(({ id, chunk, owner, units }) => [id, chunk, owner, units]),
+      owners.map((owner, i) => [i + 1, "main", owner, [i]])
     );
+    assert.deepEqual(
+      verdict.checks.map(({ ids }) => ids),
+      partial ? [[1], [2]] : [[1, 2, 3]]
+    );
+    assert.deepEqual(
+      verdict.checks.flatMap(({ request }) => request.moves),
+      verdict.moves
+    );
+    assert.deepEqual(verdict.moves[0].members, { 0: { seed: "renamedSeed" } });
     assert.deepEqual(verdict.renames, [
       { op: "rename", chunk: "main", owner: "seed", module: "main/seed.mjs", binding: "seed", to: "renamedSeed" },
     ]);
     const files = tree(out);
-    assert.deepEqual(Object.keys(files).sort(), ["main.js", ...ids.map((id) => `main/${id}.mjs`)].sort());
+    assert.deepEqual(Object.keys(files).sort(), ["main.js", ...owners.map((id) => `main/${id}.mjs`)].sort());
+    assert.match(files["main/seed.mjs"], /const renamedSeed\s*=\s*7/);
     assert.match(files["main/reader.mjs"], /=>\s*renamedSeed/);
+    assert.match(files[partial ? "main.js" : "main/copy.mjs"], /const copy\s*=\s*renamedSeed/);
     const output = await load(out, "main.js");
     assert.equal(output.read(), original.read());
     assert.equal(output.copy, original.copy);
@@ -166,6 +177,15 @@ import_order: {main: [seed, reader, copy]}
   const atomic = invoke("atomic", "--keep-going");
   await verify(atomic, false);
   assert.deepEqual(atomic.verdict.accepted, [1, 2, 3, 4]);
+  // Redirect the capture to an existing binding. With the same graph
+  // and ordinals the refusal must still point to the rename after the batch.
+  owner("seed", "seed", "copy");
+  const redirected = invoke("redirected");
+  assert.equal(redirected.status, 1, JSON.stringify(redirected.verdict));
+  assert.equal(redirected.verdict.refusal.operation, 4);
+  assert.match(redirected.verdict.reason, /copy.*already names a binding/);
+  assert.equal(existsSync(redirected.out), false);
+  owner("seed", "seed", "renamedSeed");
   // Valid selector, but its declared imports omit the actual provider.
   owner("copy", "copy", "copy", "imports: [{module: reader}]\n");
   const strict = invoke("rejected");
@@ -174,6 +194,10 @@ import_order: {main: [seed, reader, copy]}
   const retained = invoke("retained", "--keep-going");
   await verify(retained, true);
   assert.ok(retained.verdict.batchRefusal);
+  assert.deepEqual(
+    retained.verdict.batchMoves.map(({ id }) => id),
+    [1, 2, 3]
+  );
   assert.deepEqual(retained.verdict.accepted, [1, 2, 4]);
   assert.deepEqual(
     retained.verdict.refused.map((r) => [r.operation, r.request.owner]),
@@ -340,6 +364,25 @@ test("sequential authored steps publish the same modules as one batch", () => {
   assert.deepEqual(tree(sequential.out), tree(batch.out));
 });
 
+test("explicit exclusions may leave no moves after reading every declared selector", async () => {
+  const owners = ["geometry/size", "geometry/area", "text/describe"];
+  const manifest = path.join(tmp, "selectors.json");
+  const entry = path.join(tmp, "main.js");
+  writeFileSync(
+    entry,
+    'const width = 3, height = 4; const area = width * height; const label = "size: "; export function describe() { return label + area; }'
+  );
+  writeFileSync(manifest, JSON.stringify(owners.map((owner) => path.join(modules, "main", owner + ".yaml"))));
+  const { out, status, verdict } = run("all-excluded", {
+    entry,
+    flags: [],
+    selectorFlags: ["--modules-manifest", manifest, ...owners.flatMap((owner) => ["--exclude", "main::" + owner])],
+  });
+  assert.equal(status, 0, JSON.stringify(verdict));
+  assert.deepEqual(Object.keys(tree(out)), ["main.js"]);
+  assert.equal((await load(out, "main.js")).describe(), "size: 12");
+});
+
 test("a move that needs an excluded authored owner is refused", () => {
   const { out, status, verdict } = run("excluded", { selectorFlags: ["--exclude", "main::geometry/area"] });
   assert.equal(status, 1, JSON.stringify(verdict));
@@ -413,4 +456,276 @@ test("authored chunk imports preserve provider order and refuse missing or reord
   assert.equal(swapped.status, 1, JSON.stringify(swapped.verdict));
   assert.equal(swapped.verdict.status, "rejected");
   assert.equal(existsSync(swapped.out), false);
+});
+
+function authoredLog(name, sourceText, owners, flags = []) {
+  const dir = path.join(tmp, name);
+  const input = path.join(dir, "main.mjs");
+  const root = path.join(dir, "modules");
+  const spec = path.join(dir, "config.yaml");
+  const out = path.join(dir, "out");
+  mkdirSync(root, { recursive: true });
+  writeFileSync(input, sourceText);
+  writeFileSync(
+    spec,
+    `main_chunk_id: main
+inputs: {root: ., js_list_path: js-files.txt}
+unassigned_mode: {main: {kind: inline_in_entry}}
+import_order: {main: [${owners.join(", ")}]}
+`
+  );
+  for (const owner of owners) {
+    writeFileSync(
+      path.join(root, owner + ".yaml"),
+      `members:
+  - name: ${owner}
+    selector:
+      binding: { name: ${owner}, kind: function_declaration }
+`
+    );
+  }
+  const run = spawnSync(
+    process.env.OPERATIONS,
+    ["--keep-going", "--spec-config", spec, "--modules-root", root, "--chunk", "main=main.mjs", ...flags, input, out],
+    { encoding: "utf8" }
+  );
+  assert.ifError(run.error);
+  return { status: run.status, verdict: JSON.parse(run.stdout), out, input };
+}
+
+for (const sequential of [false, true]) {
+  test("one guarantee per checked group, sequential=" + sequential, async () => {
+    const { status, verdict, out } = authoredLog(
+      "cycle-" + sequential,
+      `
+    function even(n) { return n === 0 || odd(n - 1); }
+    function odd(n) { return n !== 0 && even(n - 1); }
+    function result(n) { return even(n); }
+    export { result };`,
+      ["even", "odd", "result"],
+      sequential ? ["--sequential"] : []
+    );
+    assert.equal(status, 0, JSON.stringify(verdict));
+    assert.deepEqual(verdict.accepted, [1, 2, 3]);
+    assert.deepEqual(
+      verdict.checks.map(({ ids }) => ids),
+      sequential ? [[1, 2], [3]] : [[1, 2, 3]]
+    );
+    assert.deepEqual(
+      verdict.guarantees.map(({ operation }) => operation),
+      sequential ? [1, 3] : [1]
+    );
+    const { result } = await import(path.join(out, "main.mjs"));
+    assert.equal(result(4), true);
+    assert.equal(result(5), false);
+  });
+}
+
+test("a refused batch still identifies its first owner after only the second survives", async () => {
+  const { status, verdict, out } = authoredLog(
+    "first-refused",
+    `
+    function blocked(useLoader) { return useLoader ? import("./main/blocked.mjs") : 4; }
+    function usable() { return 9; }
+    export { blocked, usable };`,
+    ["blocked", "usable"]
+  );
+  assert.equal(status, 2, JSON.stringify(verdict));
+  assert.deepEqual(verdict.accepted, [2]);
+  assert.deepEqual(verdict.batchRefusal.implicated, [1], JSON.stringify(verdict.batchRefusal));
+  assert.deepEqual(
+    verdict.refused.map(({ operation, request }) => [operation, request.owner]),
+    [[1, "blocked"]]
+  );
+  assert.deepEqual(
+    verdict.batchRefusal.implicated.map((n) => verdict.batchMoves[n - 1].owner),
+    ["blocked"]
+  );
+  assert.deepEqual(
+    verdict.moves.map(({ id, owner }) => [id, owner]),
+    [[2, "usable"]]
+  );
+  assert.deepEqual(
+    verdict.guarantees.map(({ operation }) => operation),
+    [2]
+  );
+  const entry = await import(path.join(out, "main.mjs"));
+  assert.equal(entry.blocked() + entry.usable(), 13);
+});
+
+function replayChecks({ verdict, input, out }) {
+  const requests = verdict.checks.map(({ request }) => request);
+  const log = path.join(path.dirname(input), "replay.json");
+  writeFileSync(log, JSON.stringify(requests));
+  const replay = out + "-replay";
+  const result = spawnSync(process.env.OPERATIONS, [input, log, replay], { encoding: "utf8" });
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+  assert.deepEqual(tree(replay), tree(out));
+  return replay;
+}
+
+test("accepted requests replay an import redeclaration across an intervening refusal", async () => {
+  const run = authoredLog(
+    "forward",
+    `
+    function first() { return last(); }
+    function blocked(useLoader) { return useLoader ? import("./main/blocked.mjs") : first; }
+    function last() { return blocked(false) === first ? 12 : 0; }
+    export { first, blocked, last };`,
+    ["first", "blocked", "last"]
+  );
+  const { status, verdict } = run;
+  assert.equal(status, 2, JSON.stringify(verdict));
+  assert.deepEqual(verdict.accepted, [1, 3], JSON.stringify(verdict));
+  assert.deepEqual(
+    verdict.refused.map(({ operation }) => operation),
+    [2]
+  );
+  const [before, after] = verdict.checks.map(({ request }) => request);
+  assert.deepEqual(before.moves[0].importOrder, ["main.mjs"]);
+  assert.deepEqual(after.imports["main/first.mjs"], ["main/last.mjs"]);
+  assert.deepEqual(verdict.moves[0].importOrder, ["main/last.mjs"]);
+  const replay = replayChecks(run);
+  for (const dir of [run.out, replay]) {
+    const { first, blocked } = await import(path.join(dir, "main.mjs"));
+    assert.equal(first(), 12);
+    assert.equal(blocked(false), first);
+  }
+});
+
+test("an import-only step has no moved units even when its provider stops", async () => {
+  const dir = path.join(tmp, "import-only");
+  const modules = path.join(dir, "modules");
+  mkdirSync(modules, { recursive: true });
+  const spec = path.join(dir, "config.yaml");
+  const input = path.join(dir, "main.mjs");
+  const provider = path.join(dir, "provider.mjs");
+  writeFileSync(input, 'import {answer} from "./provider.mjs"; export {answer};');
+  writeFileSync(
+    spec,
+    `main_chunk_id: main
+inputs: {root: ., js_list_path: js-files.txt}
+unassigned_mode: {}
+chunk_imports: {main: [{chunk: provider}]}
+`
+  );
+  for (const stop of [true, false]) {
+    writeFileSync(provider, (stop ? "typeof unavailableHost;" : "") + "export const answer = 31;");
+    const out = path.join(dir, stop ? "stopped" : "normal");
+    const result = spawnSync(
+      process.env.OPERATIONS,
+      [
+        "--keep-going",
+        "--spec-config",
+        spec,
+        "--modules-root",
+        modules,
+        "--chunk",
+        "main=main.mjs",
+        "--chunk",
+        "provider=provider.mjs",
+        input,
+        out,
+      ],
+      { encoding: "utf8" }
+    );
+    const verdict = JSON.parse(result.stdout);
+    assert.equal(result.status, stop ? 1 : 0, result.stdout);
+    assert.deepEqual(verdict.accepted, [1]);
+    assert.equal(verdict.guarantees[0].coverage, "not-applicable");
+    assert.deepEqual(verdict.checks[0].request, { op: "batch", moves: [], imports: { "main.mjs": ["provider.mjs"] } });
+    if (stop) {
+      assert.equal(verdict.reference.end, "stopped");
+      assert.match(verdict.reason, /unavailableHost/);
+      assert.equal(existsSync(out), false);
+      assert.equal(verdict.certificateStartup, undefined);
+    } else {
+      const replay = replayChecks({ input, out, verdict });
+      assert.equal((await import(path.join(replay, "main.mjs"))).answer, 31);
+    }
+  }
+});
+
+test("authored startup uses unchanged callable names in both reference and deployment checks", async () => {
+  const dir = path.join(tmp, "authored-names");
+  mkdirSync(path.join(dir, "modules/main"), { recursive: true });
+  const spec = path.join(dir, "config.yaml");
+  writeFileSync(
+    spec,
+    `main_chunk_id: main
+module_roots: {main: main}
+inputs: {root: ., js_list_path: js-files.txt}
+unassigned_mode:
+  main: {kind: inline_in_entry}
+import_order:
+  main: [handler]
+`
+  );
+  const entry = path.join(dir, "main.js");
+  const deployment = path.join(dir, "window.json");
+  writeFileSync(deployment, JSON.stringify({ version: 1, profile: "window", startup: {} }));
+  const owner = path.join(dir, "modules/main/handler.yaml");
+  writeFileSync(
+    owner,
+    `members:
+  - name: processItem
+    selector:
+      binding: { name: handler, kind: variable_declarator }
+`
+  );
+  for (const profile of ["reference", "deployment", "placement-deployment", "diagnostic"]) {
+    const flags = profile.endsWith("deployment") ? ["--lower-all", "--deployment", deployment] : [];
+    if (profile === "placement-deployment" || profile === "diagnostic") flags.unshift("--placement-only");
+    for (const [which, init] of [
+      ["inferred", "function () {}"],
+      ["fixed", "function handler() {}"],
+    ]) {
+      writeFileSync(entry, `const handler = ${init}; if (handler.name !== "handler") throw 7; export { handler };`);
+      const out = path.join(dir, profile + which);
+      const result = spawnSync(
+        process.env.OPERATIONS,
+        [
+          ...flags,
+          "--renames=on",
+          "--spec-config",
+          spec,
+          "--modules-root",
+          path.join(dir, "modules"),
+          "--chunk",
+          "main=main.js",
+          entry,
+          out,
+        ],
+        { encoding: "utf8" }
+      );
+      assert.ifError(result.error);
+      const verdict = JSON.parse(result.stdout);
+      if (profile === "diagnostic") {
+        assert.equal(result.status, 0, result.stdout);
+        assert.equal(verdict.certificateStartup, undefined);
+        if (which === "inferred") {
+          assert.deepEqual(
+            verdict.unsafeNameChanges.map((r) => r.category),
+            ["observable-name"]
+          );
+          assert.deepEqual(verdict.unsafeNameChanges[0].request, verdict.renames[0]);
+          await assert.rejects(load(out, "main.js"), (error) => error === 7);
+        } else {
+          assert.equal(verdict.unsafeNameChanges, undefined);
+          assert.equal((await load(out, "main.js")).handler.name, "handler");
+        }
+      } else if (which === "inferred") {
+        assert.equal(result.status, 1, result.stdout);
+        assert.match(verdict.reason, /handler.*observable name/);
+        assert.equal(verdict.certificateStartup, undefined);
+        assert.equal(existsSync(out), false);
+      } else {
+        assert.equal(result.status, 0, result.stdout);
+        assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+        if (profile.endsWith("deployment")) assert.equal(verdict.certificateStartup.candidateReplayMatched, true);
+        assert.match(readFileSync(path.join(out, "main/handler.mjs"), "utf8"), /const processItem = function handler/);
+        assert.equal((await load(out, "main.js")).handler.name, "handler");
+      }
+    }
+  }
 });

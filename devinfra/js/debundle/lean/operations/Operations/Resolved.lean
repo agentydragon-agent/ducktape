@@ -29,6 +29,8 @@ open EsmSplit.PlacementError
 /-- One batched move of an owner's units. `members` maps each moved unit to the
 authored readable names for bindings it declares, `(source, readable)`. -/
 structure Move where
+  /-- One-based owner position before any retry or refusal filtering. -/
+  id : Nat
   chunk : String
   owner : String
   operation : MoveOperation
@@ -41,7 +43,7 @@ structure Move where
 def Move.toJson (move : Move) : Json :=
   let op := move.operation
   Json.mkObj [
-    ("chunk", .str move.chunk), ("owner", .str move.owner), ("source", .str op.source),
+    ("id", Lean.toJson move.id), ("chunk", .str move.chunk), ("owner", .str move.owner), ("source", .str op.source),
     ("target", .str op.target), ("units", Lean.toJson op.units), ("importOrder", Lean.toJson op.importOrder.order),
     ("members", Json.mkObj (move.members.map fun (unit, names) =>
       (toString unit, Json.mkObj (names.map fun (source, readable) => (source, .str readable)))))]
@@ -50,6 +52,10 @@ def Move.toJson (move : Move) : Json :=
 structure Step where
   moves : List Move
   imports : List (String × List String)
+  /-- A chunk-only import declaration also consumes an operation number. -/
+  importId : Option Nat := none
+
+def Step.ids (step : Step) : List Nat := step.importId.toList ++ step.moves.map (·.id)
 
 def Step.operation (step : Step) : Operation :=
   .batch (step.moves.map (·.operation)) step.imports
@@ -164,6 +170,7 @@ def convert {σ : Type} (input : GraphInput) (chunks : List ChunkPlacement)
         chunkPlacement.chunk == excludedOwner.chunk &&
           chunkPlacement.placement.ownership.owners.contains excludedOwner.owner do
       throw s!"excluded owner {excludedOwner.chunk}::{excludedOwner.owner} is not in any resolved import order"
+  let mut nextId := 1
   for chunkPlacement in chunks do
     let chunk := chunkPlacement.chunk
     let file := chunkPlacement.file
@@ -195,7 +202,8 @@ def convert {σ : Type} (input : GraphInput) (chunks : List ChunkPlacement)
       entries.mapM (importPath chunk file chunkModules)
     if order.isEmpty then
       if let some requests := chunkImports then
-        let _ ← accept { moves := [], imports := [(file, requests)] } none
+        let _ ← accept { moves := [], imports := [(file, requests)], importId := some nextId } none
+        nextId := nextId + 1
     let selectedOf (owner : String) : List Nat :=
       ((spec.modules.lookup (owner ++ ".mjs")).getD []).filterMap fun
         | .stmt i => some i
@@ -219,6 +227,8 @@ def convert {σ : Type} (input : GraphInput) (chunks : List ChunkPlacement)
     let mut chains : Std.HashMap Nat (List String) := {}
     let mut lists : Std.HashMap Nat (List String) := {}
     for group in stepOrder order.length reads do
+      let firstId := nextId
+      nextId := nextId + group.length
       -- A refused step of several owners is retried one owner at a time, in `import_order`:
       -- an owner may still read a later one through a name the chunk already exports.
       let mut whole := false
@@ -246,6 +256,7 @@ def convert {σ : Type} (input : GraphInput) (chunks : List ChunkPlacement)
             | none => pure derived
           declared := declared.push (k, chain, derived)
           moves := moves.push {
+            id := firstId + (if i == 0 then n else i - 1)
             chunk, owner, derived, authored := (authored.lookup owner).isSome
             operation := { source := file, target := target k, units := selected, importOrder := .declared list }
             members := selected.filterMap fun i => let names := members[i]!; if names.isEmpty then none else some (i, names) }
@@ -354,15 +365,21 @@ def steps (input : GraphInput) (chunks : List ChunkPlacement) (chunkModules : Li
 
 /-- All steps as one batch: every move, each declaring its target's list after the last step,
 and each chunk's list after its last step. -/
-def Step.batch (steps : List Step) : Operation :=
+def Step.batch (steps : List Step) : Step :=
   let imports := steps.foldl (init := []) fun acc step =>
     step.imports.foldl (init := acc) fun acc (m, order) => (acc.filter (·.1 != m)) ++ [(m, order)]
   let moves := steps.flatMap fun step => step.moves.map fun move =>
     match imports.lookup move.operation.target with
-    | some order => { move.operation with importOrder := .declared order }
-    | none => move.operation
-  let targets := moves.map (·.target)
-  .batch moves (imports.filter fun (m, _) => !targets.contains m)
+    | some order => { move with operation := { move.operation with importOrder := .declared order } }
+    | none => move
+  let targets := moves.map (·.operation.target)
+  { moves, imports := imports.filter fun (m, _) => !targets.contains m }
+
+/-- Replay through the ordinary operation-log parser, including earlier targets
+whose imports changed when a later owner moved. -/
+def Step.request (step : Step) : Json :=
+  Json.mkObj [("op", .str "batch"), ("moves", .arr (step.moves.map Move.toJson).toArray),
+    ("imports", Json.mkObj (step.imports.map fun (m, order) => (m, Lean.toJson order)))]
 
 end EsmSplit.Approaches.Operations.Resolved
 
