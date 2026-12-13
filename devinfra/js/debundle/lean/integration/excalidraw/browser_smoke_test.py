@@ -152,27 +152,20 @@ async def check_modules(origin: str, responses: dict[str, Response], required: d
         assert actual == file.read_bytes(), f"unexpected module bytes: {name}"
 
 
-async def smoke(
-    playwright_driver: Playwright,
-    origin: str,
-    source: Path,
-    providers: list[str],
-    *,
-    served_files: dict[str, Path] | None = None,
-    eager: set[str] | None = None,
-    trace_startup: bool = False,
-    replay_startup_inputs: StartupInputs | None = None,
-) -> dict[str, object]:
-    editor = source.name
-    async with deterministic_browser_context(
-        playwright_driver, viewport={"width": 1280, "height": 800}, frozen_now_ms=None
-    ) as context:
-        page = await context.new_page()
-        if trace_startup:
-            await page.add_init_script(
-                r"""(replay => {
+def startup_script(replay_startup_inputs: StartupInputs | None) -> str:
+    return (
+        r"""(replay => {
                 if (globalThis !== globalThis.top) return;
                 const registrations = globalThis.__debundleStartupRegistrations = [];
+                // First observation numbers are comparable across fresh realms.
+                const identities = new WeakMap();
+                let serial = 0;
+                const identity = value => {
+                    if (value === null || !['object','function'].includes(typeof value)) return null;
+                    if (!identities.has(value)) identities.set(value, ++serial);
+                    return identities.get(value);
+                };
+                const handlers = globalThis.__debundlePortHandlers = [];
                 const removals = globalThis.__debundleStartupRemovals = [];
                 const apply = Reflect.apply;
                 const api = navigator.clipboard;
@@ -277,6 +270,7 @@ async def smoke(
                 wrap(MessagePort.prototype, 'onmessage', 'set', {apply(target, port, args) {
                     const result = Reflect.apply(target, port, args);
                     startedPorts.add(port);
+                    handlers.push({targetId: identity(port), listenerId: identity(args[0])});
                     recordScheduler([ports.get(port), 'onmessage', typeof args[0]]);
                     return result;
                 }});
@@ -440,6 +434,7 @@ async def smoke(
                         const option = args.length < 3 ? 'omitted' : options === undefined ? 'undefined' :
                             options === null ? 'null' : typeof options === 'boolean' ? options : typeof options;
                         const row = {target, type: typeof type === 'string' ? type : '<non-string>',
+                            targetId: identity(receiver), listenerId: identity(listener),
                             listenerKind: typeof listener, option};
                         // Position each removal among the registrations without duplicating the trace.
                         if (rows === removals) row.registrationsBefore = registrations.length;
@@ -451,9 +446,29 @@ async def smoke(
                 observe('addEventListener', registrations);
                 observe('removeEventListener', removals);
             })("""
-                + json.dumps(replay_startup_inputs)
-                + ");"
-            )
+        + json.dumps(replay_startup_inputs)
+        + ");"
+    )
+
+
+async def smoke(
+    playwright_driver: Playwright,
+    origin: str,
+    source: Path,
+    providers: list[str],
+    *,
+    served_files: dict[str, Path] | None = None,
+    eager: set[str] | None = None,
+    trace_startup: bool = False,
+    replay_startup_inputs: StartupInputs | None = None,
+) -> dict[str, object]:
+    editor = source.name
+    async with deterministic_browser_context(
+        playwright_driver, viewport={"width": 1280, "height": 800}, frozen_now_ms=None
+    ) as context:
+        page = await context.new_page()
+        if trace_startup:
+            await page.add_init_script(startup_script(replay_startup_inputs))
         errors: list[str] = []
         responses: dict[str, Response] = {}
         requested_files: list[str] = []
@@ -499,6 +514,7 @@ async def smoke(
                 scheduler: globalThis.__debundleStartupScheduler ?? null,
                 reactRootAtReturn: globalThis.__debundleStartupRoot ?? null,
                 addedKeys: globalThis.__debundleAddedKeys ?? null,
+                portHandlers: globalThis.__debundlePortHandlers ?? null,
                 registrations: globalThis.__debundleStartupRegistrations ?? null,
                 removals: globalThis.__debundleStartupRemovals ?? null,
                 arraySorts: globalThis.__debundleStartupArraySorts ?? null,
@@ -941,6 +957,42 @@ async def test_operations_split_editor_provider_control(
             await check_modules(origin, responses, {live.name: live, second.name: expected if stale else second})
 
 
+async def test_operations_split_editor_listener_identity(playwright_driver: Playwright) -> None:
+    async with deterministic_browser_context(
+        playwright_driver, viewport={"width": 800, "height": 600}, frozen_now_ms=None
+    ) as context:
+        page = await context.new_page()
+        await page.evaluate(startup_script(None))
+        result = await page.evaluate("""() => {
+            const a = new EventTarget(), b = new EventTarget();
+            let hits = 0, reads = 0;
+            const f = () => hits++, g = () => hits++;
+            const options = {get capture() { reads++; return false; }};
+            a.addEventListener('test', f, options);
+            a.removeEventListener('test', g, options);
+            a.dispatchEvent(new Event('test'));
+            b.addEventListener('test', f);
+            const port = new MessageChannel().port1;
+            port.onmessage = f;
+            port.onmessage = g;
+            port.close();
+            a.removeEventListener('test', f);
+            a.dispatchEvent(new Event('test'));
+            return {hits, reads, adds: __debundleStartupRegistrations, removes: __debundleStartupRemovals,
+                handlers: __debundlePortHandlers};
+        }""")
+    assert result["hits"] == 1
+    assert result["reads"] == 2
+    first, second = result["adds"]
+    wrong, right = result["removes"]
+    one, two = result["handlers"]
+    assert first["targetId"] == wrong["targetId"] == right["targetId"]
+    assert first["targetId"] != second["targetId"]
+    assert first["listenerId"] == second["listenerId"] == right["listenerId"] == one["listenerId"]
+    assert first["listenerId"] != wrong["listenerId"] == two["listenerId"]
+    assert one["targetId"] == two["targetId"]
+
+
 async def test_operations_split_editor(
     playwright_driver: Playwright,
     editor_app: Starlette,
@@ -1062,6 +1114,9 @@ async def test_operations_split_editor(
         ("window", "test", 1),
         ("window", "test", 2),
     ]
+    (handler,) = startup["portHandlers"]
+    assert handler["targetId"] != handler["listenerId"]
+    assert handler["listenerId"] is not None
     assert split["startup"] == startup
 
 
