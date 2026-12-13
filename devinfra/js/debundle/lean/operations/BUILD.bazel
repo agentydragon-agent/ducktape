@@ -1299,6 +1299,7 @@ lean_proof_test(
     required_theorems = [
         "EsmSplit.Approaches.Operations.DisplayWriter.initializeCells_run",
         "EsmSplit.Approaches.Operations.DisplayWriter.invoke",
+        "EsmSplit.Approaches.Operations.DisplayWriter.invokeInitialized",
         "EsmSplit.Approaches.Operations.DisplayWriter.readName",
         "EsmSplit.Approaches.Operations.DisplayWriter.report",
     ],
@@ -1352,6 +1353,34 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.DisplayMove.Registration.start",
     ],
     deps = [":operations_display_registration"],
+)
+
+lean_library(
+    name = "operations_display_two",
+    testonly = False,
+    srcs = ["Operations/DisplayTwo.lean"],
+    module_system = True,
+    deps = [
+        ":operations_display_registration",
+        "//devinfra/js/debundle/lean:corejs_host_dispatch",
+    ],
+)
+
+lean_proof_test(
+    name = "display_two_axioms_test",
+    modules = ["Operations.DisplayTwo"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.DisplayMove.Delivery.conversation",
+        "EsmSplit.Approaches.Operations.DisplayMove.Delivery.live",
+        "EsmSplit.Approaches.Operations.DisplayMove.Delivery.lookupHost",
+        "EsmSplit.Approaches.Operations.DisplayMove.LateCopy.fromLog",
+        "EsmSplit.Approaches.Operations.DisplayMove.LateCopy.initialize",
+        "EsmSplit.Approaches.Operations.DisplayMove.LateCopy.resume",
+        "EsmSplit.Approaches.Operations.DisplayMove.LateCopy.second",
+        "EsmSplit.Approaches.Operations.DisplayMove.LateCopy.twice",
+        "EsmSplit.Approaches.Operations.DisplayMove.Registration.first",
+    ],
+    deps = [":operations_display_two"],
 )
 
 lean_library(
@@ -1756,7 +1785,7 @@ test_runner(
     src = "Operations/DisplayMoveTest.lean",
     module_system = True,
     deps = [
-        ":operations_display_registration",
+        ":operations_display_two",
         "//devinfra/js/debundle/lean:corejs_constructed_output",
         "//devinfra/js/debundle/lean:estree_emit",
         "//devinfra/js/debundle/lean:estree_output_check",

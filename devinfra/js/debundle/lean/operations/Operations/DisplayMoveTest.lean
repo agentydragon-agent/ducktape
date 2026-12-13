@@ -1,6 +1,6 @@
 module
 
-import Operations.DisplayRegistration
+import Operations.DisplayTwo
 import EsmSplit.CoreJS.ConstructedOutput
 import EsmSplit.ESTree.OutputCheck
 import EsmSplit.ESTree.Print
@@ -75,10 +75,28 @@ private def duringStartup (source : String) : Except String GraphState := do
     | throw "accepted a different public cell during reentry"
   return state
 
+private def twoDeliveries (source : String) : Except String GraphState := do
+  let moved := [0, 1, 2, 3, 4, 5]
+  let state ← plan source "flag" moved
+  let inspect (s : GraphState) (name : String) := DisplayMove.check s name "commit" (.tdz "late") (some 4)
+  let site ← DisplayMove.registration (← inspect state "selected")
+  discard <| DisplayMove.lateCopy site
+  let alias ← DisplayMove.registration (← inspect state "alias")
+  discard <| DisplayMove.lateCopy alias
+  let wrong ← plan (source.replace "let late = flag" "let late = spare") "flag" moved
+  let .error "initializer reads a different cell" :=
+      DisplayMove.lateCopy (← DisplayMove.registration (← inspect wrong "selected"))
+    | throw "accepted a snapshot of an equally initialized cell"
+  let other ← plan (source.replace "register(commit)" "register(other)") "flag" moved
+  let .error "different callback argument" := DisplayMove.registration (← inspect other "selected")
+    | throw "accepted registration of the other writer"
+  return state
+
 public def main (args : List String) : IO Unit := do
   let (input, dir, validate) ← match args with
     | [input, dir] => pure (input, dir, checked)
     | [input, dir, "tdz"] => pure (input, dir, duringStartup)
+    | [input, dir, "two"] => pure (input, dir, twoDeliveries)
     | [input, dir, "throw"] => pure (input, dir, abrupt)
     | _ => throw (IO.userError "expected source and output directory")
   let source ← IO.FS.readFile input

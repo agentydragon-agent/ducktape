@@ -97,3 +97,51 @@ writeFileSync(
   earlySource.replace("register(commit); let late = false;", "let late = false; register(commit);")
 );
 assert.equal(await observe(swapped), false);
+
+// Snapshot the first write before a second call can overwrite it.
+const two = path.join(process.env.TEST_TMPDIR, "two.mjs");
+const twoOut = path.join(process.env.TEST_TMPDIR, "two");
+mkdirSync(twoOut);
+const twoSource = `let flag = false;
+let spare = false;
+function commit() { flag = true; return late; }
+function other() { flag = true; return late; }
+register(commit);
+let late = flag;
+export { flag as selected, flag as alias, spare as backup, commit, commit as again, other };`;
+writeFileSync(two, twoSource);
+execFileSync(process.env.DISPLAY_MOVE_RUNNER, [two, twoOut, "two"], { stdio: "inherit" });
+assert.match(readFileSync(path.join(twoOut, "cells.mjs"), "utf8"), /let late = changed/);
+
+async function deliverTwice(file, expected, callback) {
+  let saved;
+  globalThis.register = (fn) => {
+    assert.equal(saved, undefined);
+    saved = fn;
+    assert.throws(() => fn(), { name: "ReferenceError", message });
+  };
+  try {
+    const mod = await load(file);
+    assert.equal(saved, mod[callback]);
+    assert.equal(saved.name, callback);
+    assert.equal(mod.again, mod.commit);
+    assert.notEqual(mod.other, mod.commit);
+    assert.equal(mod.selected, true);
+    assert.equal(mod.alias, true);
+    assert.equal(mod.backup, false);
+    assert.equal(saved(), expected);
+    assert.equal(mod.selected, true);
+    assert.equal(mod.backup, false);
+  } finally {
+    delete globalThis.register;
+  }
+}
+
+await deliverTwice(two, true, "commit");
+await deliverTwice(path.join(twoOut, "entry.mjs"), true, "commit");
+const redirected = path.join(process.env.TEST_TMPDIR, "redirected.mjs");
+writeFileSync(redirected, twoSource.replace("let late = flag", "let late = spare"));
+await deliverTwice(redirected, false, "commit");
+const other = path.join(process.env.TEST_TMPDIR, "other.mjs");
+writeFileSync(other, twoSource.replace("register(commit)", "register(other)"));
+await deliverTwice(other, true, "other");
