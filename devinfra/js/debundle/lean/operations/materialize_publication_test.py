@@ -101,6 +101,27 @@ def test_failed_retry_invalidates_previous_verdict(authored_materialization: tup
     assert not report.exists()
 
 
+def test_strict_rename_collision_blocks_publication(
+    authored_materialization: tuple[Path, Path, Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    entry, out, report = authored_materialization
+    entry.write_text("const answer = 42; const occupied = 9; export { answer, occupied };")
+    selector = entry.parent / "modules/main/answer.yaml"
+    selector.write_text(selector.read_text().replace("- name: answer", "- name: occupied"))
+    argv = sys.argv.copy()
+    argv[argv.index("--renames") + 1] = "on"
+    monkeypatch.setattr(sys, "argv", argv)
+    with pytest.raises(RuntimeError, match="Operations exited 1") as exc:
+        main()
+    verdict = json.loads(str(exc.value).partition("\n")[2])
+    assert verdict["status"] == "rejected"
+    assert "`occupied` already names" in verdict["reason"]
+    assert verdict["renameMembers"] is True
+    assert "certificateStartup" not in verdict
+    assert not out.exists()
+    assert not report.exists()
+
+
 def test_materialize_reads_window_deployment(
     authored_materialization: tuple[Path, Path, Path], monkeypatch: pytest.MonkeyPatch
 ) -> None:

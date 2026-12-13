@@ -29,7 +29,7 @@ def main() -> None:
     parser.add_argument("--source-aliases", type=Path)
     parser.add_argument("--deployment", type=Path)
     parser.add_argument("--host-promise", action="append", default=[])
-    parser.add_argument("--renames", choices=("on", "off"), required=True)
+    parser.add_argument("--renames", choices=("auto", "on", "off"), default="auto")
     parser.add_argument("--frame-map", action="store_true")
     parser.add_argument("--keep-going", action="store_true")
     parser.add_argument("--placement-only", action="store_true")
