@@ -162,8 +162,8 @@ if (library === "lodash") {
   );
   checkLodashStop(
     [...isolated, property],
-    67,
-    { cause: "reference-world", reason: "unimplemented host function RegExp.prototype.exec" },
+    80,
+    { cause: "reference-world", reason: "unimplemented host function %Function.prototype.toString%" },
     "straddles-stop"
   );
 }
