@@ -188,6 +188,22 @@ theorem Checked.keepGoing {ps entry input initial final ops existing tree levels
     Realized input initial final (acceptedOperations ops refused) tree :=
   physical.strict initialized (GraphState.applyKeepGoing_accepted run)
 
+/-- The execution supplying the report fixes both the final graph and
+the exact accepted operations. No operations run during publication. -/
+theorem Checked.realized {ps entry input initial requests existing keepGoing tree}
+    (log : GraphRun initial requests existing keepGoing)
+    (initialized : GraphState.init ps entry input = .ok initial)
+    (checked : Checked input initial log.final.1 tree) :
+    Realized input initial log.final.1 log.accepted tree := by
+  have run := log.ran
+  unfold LogRun.accepted
+  split <;> rename_i mode
+  · rw [ite_eq_left mode] at run
+    exact checked.keepGoing (existing := existing) (levels := log.final.2) initialized run
+  · rw [ite_eq_right mode] at run
+    exact checked.strict initialized (GraphState.applyAll_accepted (existing := existing)
+      (levels := log.final.2) run.1)
+
 /-- Follow a replayed assignment through its decoded statement to a
 specific slot in a specific reread file. -/
 theorem Realized.atOwner {input initial final accepted tree assignment id owner stmt}

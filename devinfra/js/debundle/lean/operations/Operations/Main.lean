@@ -114,14 +114,6 @@ private def ofLog (refusal : IO.Ref (Option LogRefusal)) : Except LogRefusal α 
     refusal.set (some refused)
     throw (IO.userError (toString refused))
 
-/-- Apply operations in order. Without `keepGoing` the first refusal refuses
-the log (`applyAll`) and is recorded in `refusal`; with it, refused operations
-are skipped and returned (`applyKeepGoing`). -/
-private def applyOperations {σ α : Type} (keepGoing : Bool) (refusal : IO.Ref (Option LogRefusal))
-    (step : σ → α → Except Refusal σ) (init : σ) (operations : List α) : IO (σ × List LogRefusal) :=
-  if keepGoing then pure (applyKeepGoing step init operations)
-  else return (← ofLog refusal (applyAll step init operations), [])
-
 /-- Pair the levels of the accepted operations with their numbers. -/
 private def numberLevels (accepted : List Nat) (levels : Array (Option Level)) : List (Nat × Level) :=
   (accepted.zip levels.toList).filterMap fun (n, level) => level.map (n, ·)
@@ -130,8 +122,8 @@ private def numberLevels (accepted : List Nat) (levels : Array (Option Level)) :
 private def checkLog {σ : Type} (keepGoing : Bool) (refusal : IO.Ref (Option LogRefusal))
     (strength : σ → Strength) (step : σ → Operation → Except Refusal σ)
     (init : σ) (requests : List Operation) : IO (σ × List (Nat × Level) × List LogRefusal) := do
-  let ((state, levels), refused) ← applyOperations keepGoing refusal (leveled strength step) (init, #[]) requests
-  return (state, numberLevels (acceptedNumbers requests.length refused) levels, refused)
+  let log ← ofLog refusal (runLog (leveled strength step) (init, #[]) requests keepGoing)
+  return (log.final.1, numberLevels (acceptedNumbers requests.length log.refused) log.final.2, log.refused)
 
 /-- What an accepted move or batch proved, and how much of it the reference run covers. -/
 private structure Proved where
@@ -247,12 +239,16 @@ private def checked (promises : List CoreJS.HostPromise) (emptyMap : Bool)
 
 private def checkedGraphLog (promises : List CoreJS.HostPromise) (entry : String) (input : GraphInput)
     (requests : List Operation) (existing : List String) (keepGoing : Bool) (refusal : IO.Ref (Option LogRefusal))
-    (guarantees : ReportSink) : IO (GraphState × GraphState × List LogRefusal) := do
-  let initial ← IO.ofExcept (GraphState.init promises entry input)
-  let (state, levels, refused) ← checkLog keepGoing refusal (·.layout.strength) (·.apply · existing)
-    initial requests
-  state.report guarantees levels
-  return (initial, state, refused)
+    (guarantees : ReportSink) :
+    IO (Σ initial : { s // GraphState.init promises entry input = .ok s },
+      GraphRun initial.val requests existing keepGoing) := do
+  match initialized : GraphState.init promises entry input with
+  | .error why => throw (IO.userError why)
+  | .ok initial =>
+    let log ← ofLog refusal (runLog (leveled (·.layout.strength) (·.apply · existing))
+      (initial, #[]) requests keepGoing)
+    log.final.1.report guarantees (numberLevels (acceptedNumbers requests.length log.refused) log.final.2)
+    return ⟨⟨initial, initialized⟩, log⟩
 
 /-- The modules on the ES module linker's depth-first stack at its deepest, entry first
 (the walk of `Program.evalOrder`). Linking and evaluating need host stack for this many
@@ -406,11 +402,14 @@ private def runSource (promises : List CoreJS.HostPromise) (emptyMap : Bool) (pa
   IO.ofExcept (validateModulePaths [name])
   let files ← discover entry deps root standIns (requests.flatMap (·.modules))
     absentKeys emptyMap guarantees.frameMap.isSome
-  let (initial, state, refused) ← checkedGraphLog promises name files requests existing keepGoing refusal guarantees
-  record refused
+  let ⟨initial, log⟩ ← checkedGraphLog promises name files requests existing keepGoing refusal guarantees
+  record log.refused
+  let state := log.final.1
   let layout ← graphOutput state
   if files.standIns.isEmpty then
-    let _ ← publishFull files initial state layout.parts out work maxImportDepth guarantees
+    let ⟨tree, checked⟩ ← publishFull files initial.val state layout.parts out work maxImportDepth guarantees
+    have _published : GraphRealization.Realized files initial.val state log.accepted tree :=
+      GraphRealization.Checked.realized log initial.property checked.down
   else
     let _ ← publish layout out work maxImportDepth absentKeys emptyMap guarantees.frameMap
       (· = .ok layout.program) (fun _ same => .ok ⟨same⟩)
@@ -862,8 +861,8 @@ def main (args : List String) : IO UInt32 := do
         | none =>
           let file ← IO.ofExcept (GraphModule.fromAST module ast)
           let input ← IO.ofExcept (({ absentKeys := CoreJS.HostPromise.importMetaAbsentKeys promises, emptyMap } : GraphInput).push file)
-          let (_, state, _) ← checkedGraphLog promises module input requests [] false refusal guarantees
-          return state.checked.program
+          let ⟨_, log⟩ ← checkedGraphLog promises module input requests [] false refusal guarantees
+          return log.final.1.checked.program
       | some path =>
         let out ← IO.ofExcept (outputDirectory path)
         runSource promises emptyMap sourcePath out work requests standIns keepGoing flagged.maxImportDepth refusal guarantees

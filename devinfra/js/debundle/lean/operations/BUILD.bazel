@@ -1241,12 +1241,15 @@ lean_proof_test(
     ],
     required_theorems = [
         "EsmSplit.Approaches.Operations.GraphState.applyAll_installation",
+        "EsmSplit.Approaches.Operations.GraphState.applyAll_accepted",
+        "EsmSplit.Approaches.Operations.runLog",
         "EsmSplit.Approaches.Operations.GraphState.applyKeepGoing_accepted",
         "EsmSplit.Approaches.Operations.GraphRealization.check",
         "EsmSplit.Approaches.Operations.GraphRealization.stage",
         "EsmSplit.Approaches.Operations.GraphRealization.locate",
         "EsmSplit.Approaches.Operations.GraphRealization.Checked.strict",
         "EsmSplit.Approaches.Operations.GraphRealization.Checked.keepGoing",
+        "EsmSplit.Approaches.Operations.GraphRealization.Checked.realized",
         "EsmSplit.Approaches.Operations.GraphRealization.Realized.atOwner",
     ],
     deps = [
