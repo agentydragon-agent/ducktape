@@ -10,6 +10,14 @@ from python.runfiles import runfiles
 from devinfra.js.debundle.lean.operations.materialize import main
 
 
+def executable(key: str) -> str:
+    context = runfiles.Create()
+    assert context is not None
+    path = context.Rlocation(os.environ[key])
+    assert path is not None
+    return path
+
+
 @pytest.fixture
 def authored_materialization(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Path, Path, Path]:
     entry = tmp_path / "main.js"
@@ -41,17 +49,13 @@ import_order:
     manifest.write_text(json.dumps([str(modules / "main" / "answer.yaml")]))
     out = tmp_path / "output"
     report = tmp_path / "verdict.json"
-    context = runfiles.Create()
-    assert context is not None
-    operations = context.Rlocation(os.environ["OPERATIONS_CORE"])
-    assert operations is not None
     monkeypatch.setattr(
         sys,
         "argv",
         [
             "materialize",
             "--operations",
-            operations,
+            executable("OPERATIONS_CORE"),
             "--entry",
             str(entry),
             "--config",
@@ -86,6 +90,49 @@ def test_materialize_certified_program(authored_materialization: tuple[Path, Pat
     assert verdict["reference"]["end"] == "normal"
     assert (out / "main.js").is_file()
     assert (out / "main" / "answer.mjs").is_file()
+
+
+@pytest.mark.parametrize("fault", ["corrupt", "stale", "rename"])
+def test_failed_publication_with_previous_success(
+    authored_materialization: tuple[Path, Path, Path], monkeypatch: pytest.MonkeyPatch, fault: str
+) -> None:
+    entry, out, report = authored_materialization
+    monkeypatch.setattr(sys, "argv", [*sys.argv, "--frame-map"])
+    entry.write_text("const answer = 42; export { answer };")
+    main()
+    previous = json.loads(report.read_bytes())
+    assert previous["status"] == "accepted"
+    assert previous["certificateStartup"]["candidateCertifiedNormal"]
+    assert previous["frameMap"]
+    original = {p.relative_to(out): p.read_bytes() for p in out.rglob("*") if p.is_file()}
+
+    if fault != "corrupt":
+        entry.write_text("const answer = 43; export { answer };")
+    if fault != "rename":
+        candidate = out.rename(out.with_name("candidate"))
+        monkeypatch.setenv("CANDIDATE_DIR", str(candidate))
+        argv = sys.argv.copy()
+        argv[argv.index("--operations") + 1] = executable("STAGE_FIXTURE")
+        monkeypatch.setattr(sys, "argv", argv)
+        if fault == "corrupt":
+            with (candidate / "main/answer.mjs").open("a") as module:
+                module.write("\n0;\n")
+
+    with pytest.raises(RuntimeError, match="Operations exited 1") as exc:
+        main()
+    verdict = json.loads(str(exc.value).partition("\n")[2])
+    assert verdict["status"] == "rejected"
+    assert verdict["reference"]["end"] == "normal"
+    assert "certificateStartup" not in verdict
+    assert "frameMap" not in verdict
+    assert not list(out.parent.glob(".split-proof-*"))
+    if fault == "rename":
+        assert "directory not empty" in verdict["reason"].lower()
+        assert {p.relative_to(out): p.read_bytes() for p in out.rglob("*") if p.is_file()} == original
+    else:
+        assert "output module main/answer.mjs differs from its generated ESTree" in verdict["reason"]
+        assert not out.exists()
+    assert not report.exists()
 
 
 @pytest.mark.parametrize(

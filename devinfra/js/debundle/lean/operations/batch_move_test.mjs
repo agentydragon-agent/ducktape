@@ -11,11 +11,15 @@ const entry = path.join(fixture, "entry.mjs");
 const moves = JSON.parse(readFileSync(path.join(fixture, "operations.json"), "utf8"));
 const tmp = process.env.TEST_TMPDIR;
 
-function split(name, operations, input = entry, flags = []) {
+function split(name, operations, input = entry, flags = [], candidate) {
   const file = path.join(tmp, `${name}.json`);
   writeFileSync(file, JSON.stringify(operations));
   const out = path.join(tmp, name);
-  const result = spawnSync(process.env.OPERATIONS, [...flags, input, file, out], { encoding: "utf8" });
+  const binary = candidate ? process.env.STAGE_FIXTURE : process.env.OPERATIONS;
+  const result = spawnSync(binary, [...flags, input, file, out], {
+    encoding: "utf8",
+    env: candidate ? { ...process.env, CANDIDATE_DIR: candidate } : process.env,
+  });
   assert.ifError(result.error);
   assert.equal(result.signal, null, result.stderr);
   return { out, status: result.status, verdict: JSON.parse(result.stdout) };
@@ -108,33 +112,48 @@ test("late publication failure preserves the original checks but no success rece
   const duplicate = { ...second, target: "seed.mjs" };
   for (const keep of [false, true]) {
     const rows = keep ? [first, duplicate, second] : [first, second];
-    const { out, status, verdict } = split("depth-" + keep, rows, input, [
-      ...(keep ? ["--keep-going"] : []),
-      "--frame-map",
-      "--max-import-depth",
-      "1",
-    ]);
-    assert.equal(status, 1, JSON.stringify(verdict));
-    assert.equal(verdict.status, "rejected");
-    assert.match(verdict.reason, /output import depth .* exceeds/);
-    assert.equal(verdict.reference.end, "normal");
-    assert.deepEqual(
-      verdict.guarantees.map(({ operation }) => operation),
-      keep ? [1, 3] : [1, 2]
-    );
-    if (keep) {
-      assert.deepEqual(verdict.accepted, [1, 3]);
+    const flags = [...(keep ? ["--keep-going"] : []), "--frame-map"];
+    const generated = split("generated-" + keep, rows, input, flags);
+    assert.equal(generated.status, keep ? 2 : 0, JSON.stringify(generated.verdict));
+    const replay = split("matching-" + keep, rows, input, flags, generated.out);
+    assert.equal(replay.status, generated.status);
+    assert.equal(replay.verdict.status, keep ? "partial" : "accepted");
+    assert.equal(replay.verdict.certificateStartup.candidateCertifiedNormal, true);
+    assert.ok(replay.verdict.frameMap);
+    assert.deepEqual(tree(replay.out), tree(generated.out));
+
+    const answer = path.join(generated.out, "answer.mjs");
+    writeFileSync(answer, readFileSync(answer, "utf8") + "\n0;\n");
+    for (const [failure, reason] of [
+      [split("depth-" + keep, rows, input, [...flags, "--max-import-depth", "1"]), /output import depth .* exceeds/],
+      [
+        split("corrupt-" + keep, rows, input, flags, generated.out),
+        /output module answer\.mjs differs from its generated ESTree/,
+      ],
+    ]) {
+      const { out, status, verdict } = failure;
+      assert.equal(status, 1, JSON.stringify(verdict));
+      assert.equal(verdict.status, "rejected");
+      assert.match(verdict.reason, reason);
+      assert.equal(verdict.reference.end, "normal");
       assert.deepEqual(
-        verdict.refused.map(({ operation, request }) => [operation, request]),
-        [[2, duplicate]]
+        verdict.guarantees.map(({ operation }) => operation),
+        keep ? [1, 3] : [1, 2]
       );
-    } else {
-      assert.equal(verdict.accepted, undefined);
-      assert.equal(verdict.refused, undefined);
+      if (keep) {
+        assert.deepEqual(verdict.accepted, [1, 3]);
+        assert.deepEqual(
+          verdict.refused.map(({ operation, request }) => [operation, request]),
+          [[2, duplicate]]
+        );
+      } else {
+        assert.equal(verdict.accepted, undefined);
+        assert.equal(verdict.refused, undefined);
+      }
+      assert.equal(verdict.certificateStartup, undefined);
+      assert.equal(verdict.frameMap, undefined);
+      assert.equal(existsSync(out), false);
     }
-    assert.equal(verdict.certificateStartup, undefined);
-    assert.equal(verdict.frameMap, undefined);
-    assert.equal(existsSync(out), false);
   }
 });
 
