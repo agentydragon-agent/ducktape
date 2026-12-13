@@ -1036,6 +1036,19 @@ js_test(
     env = {"OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)"},
 )
 
+py_test(
+    name = "retained_console_browser_test",
+    srcs = ["retained_console_browser_test.py"],
+    deps = [
+        "//:conftest",
+        "//testing/frontend_visual:context",
+        "//testing/frontend_visual:fixtures",
+        "@pypi//playwright",
+        "@pypi//pytest",
+        "@pypi//pytest_bazel",
+    ],
+)
+
 js_test(
     name = "retained_declaration_test",
     data = [
