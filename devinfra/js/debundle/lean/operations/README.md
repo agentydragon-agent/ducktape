@@ -57,6 +57,9 @@ After normal startup, the [proof](Operations/CallbackStartup.lean) and test
 runner separately check finite deliveries through the retained handle.
 Each Boolean call returns the original snapshot and updates the live export.
 The runner compares every return and write, including writes later overwritten.
+If the writer starts with `if (typeof bit === "string") throw bit;`, the
+first string argument stops delivery before the assignment. The runner checks
+the exact thrown string, retained Boolean and absence of subsequent calls.
 
 The checker derives the writer, argument and snapshot from the linked graph.
 Another function with an identical body cannot substitute for the named
