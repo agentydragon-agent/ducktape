@@ -179,6 +179,17 @@ js_test(
 )
 
 js_test(
+    name = "getter_order_test",
+    data = [
+        "fixtures/getter_order/entry.mjs",
+        "fixtures/getter_order/provider.mjs",
+        "//devinfra/js/debundle/lean:operations",
+    ],
+    entry_point = "getter_order_test.mjs",
+    env = {"OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)"},
+)
+
+js_test(
     name = "known_throws_test",
     data = [
         "moved_result.mjs",
