@@ -196,3 +196,28 @@ test("an inherited result setter cannot substitute for an own data property", ()
     { refusal: /inherited RegExp result field/ }
   );
 });
+
+test("anchored test distinguishes unsupported wildcards and lazy repeats from a miss", () => {
+  const body = String.raw`
+    export const result = [re.test("ab()"), re.test("a()"), re.test("a\nb()")];
+    if (!result[0] || !result[1] || result[2]) throw 1;
+  `;
+  const expected = { result: [true, true, false] };
+  check(String.raw`/^a[a-z]*\(\)$/`, body, expected);
+  for (const pattern of [String.raw`/^a[a-z]*?\(\)$/`, String.raw`/^a.*\(\)$/`, String.raw`/^a.*?\(\)$/`]) {
+    check(pattern, body, expected, { refusal: /unsupported regular expression or input to RegExp\.test/ });
+  }
+});
+
+test("test observes an overridden exec even when the anchored pattern would match", () => {
+  check(
+    "/^a$/",
+    `
+      let calls = 0;
+      re.exec = () => { calls++; return null; };
+      export const result = [re.test("a"), calls];
+    `,
+    { result: [false, 1] },
+    { refusal: /RegExp\.test with a replaced exec/ }
+  );
+});
