@@ -377,3 +377,96 @@ test("a refused batch still identifies its first owner after only the second sur
   const entry = await import(path.join(out, "main.mjs"));
   assert.equal(entry.blocked() + entry.usable(), 13);
 });
+
+function replayChecks({ verdict, input, out }) {
+  const requests = verdict.checks.map(({ request }) => request);
+  const log = path.join(path.dirname(input), "replay.json");
+  writeFileSync(log, JSON.stringify(requests));
+  const replay = out + "-replay";
+  const result = spawnSync(process.env.OPERATIONS, [input, log, replay], { encoding: "utf8" });
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+  assert.deepEqual(tree(replay), tree(out));
+  return replay;
+}
+
+test("accepted requests replay an import redeclaration across an intervening refusal", async () => {
+  const run = authoredLog(
+    "forward",
+    `
+    function first() { return last(); }
+    function blocked(useLoader) { return useLoader ? import("./main/blocked.mjs") : first; }
+    function last() { return blocked(false) === first ? 12 : 0; }
+    export { first, blocked, last };`,
+    ["first", "blocked", "last"]
+  );
+  const { status, verdict } = run;
+  assert.equal(status, 2, JSON.stringify(verdict));
+  assert.deepEqual(verdict.accepted, [1, 3], JSON.stringify(verdict));
+  assert.deepEqual(
+    verdict.refused.map(({ operation }) => operation),
+    [2]
+  );
+  const [before, after] = verdict.checks.map(({ request }) => request);
+  assert.deepEqual(before.moves[0].importOrder, ["main.mjs"]);
+  assert.deepEqual(after.imports["main/first.mjs"], ["main/last.mjs"]);
+  assert.deepEqual(verdict.moves[0].importOrder, ["main/last.mjs"]);
+  const replay = replayChecks(run);
+  for (const dir of [run.out, replay]) {
+    const { first, blocked } = await import(path.join(dir, "main.mjs"));
+    assert.equal(first(), 12);
+    assert.equal(blocked(false), first);
+  }
+});
+
+test("an import-only step has no moved units even when its provider stops", async () => {
+  const dir = path.join(tmp, "import-only");
+  const modules = path.join(dir, "modules");
+  mkdirSync(modules, { recursive: true });
+  const spec = path.join(dir, "config.yaml");
+  const input = path.join(dir, "main.mjs");
+  const provider = path.join(dir, "provider.mjs");
+  writeFileSync(input, 'import {answer} from "./provider.mjs"; export {answer};');
+  writeFileSync(
+    spec,
+    `main_chunk_id: main
+inputs: {root: ., js_list_path: js-files.txt}
+unassigned_mode: {}
+chunk_imports: {main: [{chunk: provider}]}
+`
+  );
+  for (const stop of [true, false]) {
+    writeFileSync(provider, (stop ? "typeof unavailableHost;" : "") + "export const answer = 31;");
+    const out = path.join(dir, stop ? "stopped" : "normal");
+    const result = spawnSync(
+      process.env.OPERATIONS,
+      [
+        "--keep-going",
+        "--spec-config",
+        spec,
+        "--modules-root",
+        modules,
+        "--chunk",
+        "main=main.mjs",
+        "--chunk",
+        "provider=provider.mjs",
+        input,
+        out,
+      ],
+      { encoding: "utf8" }
+    );
+    const verdict = JSON.parse(result.stdout);
+    assert.equal(result.status, stop ? 1 : 0, result.stdout);
+    assert.deepEqual(verdict.accepted, [1]);
+    assert.equal(verdict.guarantees[0].coverage, "not-applicable");
+    assert.deepEqual(verdict.checks[0].request, { op: "batch", moves: [], imports: { "main.mjs": ["provider.mjs"] } });
+    if (stop) {
+      assert.equal(verdict.reference.end, "stopped");
+      assert.match(verdict.reason, /unavailableHost/);
+      assert.equal(existsSync(out), false);
+      assert.equal(verdict.certificateStartup, undefined);
+    } else {
+      const replay = replayChecks({ input, out, verdict });
+      assert.equal((await import(path.join(replay, "main.mjs"))).answer, 31);
+    }
+  }
+});
