@@ -10,7 +10,7 @@ from pathlib import Path
 import httpx
 import pytest
 import pytest_bazel
-from playwright.async_api import ConsoleMessage, Error, Playwright, Request as BrowserRequest, Response, expect
+from playwright.async_api import ConsoleMessage, Error, Page, Playwright, Request as BrowserRequest, Response, expect
 from python.runfiles import Runfiles
 from starlette.applications import Starlette
 from starlette.requests import Request
@@ -73,18 +73,32 @@ def editor_routes(bundle: Path, index: Path, fonts: Path) -> Starlette:
     )
 
 
-async def test_window_deployment(playwright_driver: Playwright, runfiles: Runfiles) -> None:
-    """Check eager observations in a fresh realm at the standalone runner's loopback origin."""
-    deployment = json.loads(bundled_file(runfiles, "SPEC_INPUTS", "spec/deployment.json").read_text())
-    async with deterministic_browser_context(
-        playwright_driver, viewport={"width": 1280, "height": 800}, frozen_now_ms=None
-    ) as context:
-        page = await context.new_page()
-        await page.route("**/*", lambda route: route.fulfill(content_type="text/html", body="<!doctype html>"))
-        await page.goto("http://127.0.0.1/")
-        observed = await page.evaluate("""() => ({
+# Capture in the new document, before its first script. Browser getters have
+# different identities in every realm, including the initial about:blank.
+_NAVIGATOR_GUARD = """
+(() => {
+    const {getOwnPropertyDescriptor: descriptor, getPrototypeOf} = Object;
+    const device = window.navigator;
+    const proto = getPrototypeOf(device);
+    const navigatorGetter = descriptor(window, "navigator").get;
+    const getters = ["platform", "userAgent"].map(key => [key, descriptor(proto, key).get]);
+    Object.defineProperty(document, Symbol.for("checkNavigator"), {value: () => {
+        if (descriptor(window, "navigator")?.get !== navigatorGetter ||
+            window.navigator !== device || navigator !== device || getPrototypeOf(device) !== proto) return false;
+        return getters.every(([key, get]) =>
+            !descriptor(device, key) && descriptor(proto, key)?.get === get);
+    }});
+})();
+"""
+
+
+async def check_window_deployment(page: Page, deployment: dict) -> None:
+    observed = await page.evaluate("""() => {
+        if (!document[Symbol.for("checkNavigator")]()) return null;
+        return {
             origin: location.origin,
             devicePixelRatio,
+            windowScale: window.devicePixelRatio,
             navigator: {platform: navigator.platform, userAgent: navigator.userAgent},
             features: {
                 workerType: typeof Worker,
@@ -92,10 +106,44 @@ async def test_window_deployment(playwright_driver: Playwright, runfiles: Runfil
                 openFilePicker: "showOpenFilePicker" in window,
                 windowPresence: {netscape: "netscape" in window, ResizeObserver: "ResizeObserver" in window}
             }
-        })""")
-        assert await page.evaluate("window.devicePixelRatio") == observed["devicePixelRatio"]
+        };
+    }""")
+    assert observed is not None, "Navigator lookup changed"
+    assert observed.pop("windowScale") == observed["devicePixelRatio"]
     for key, value in observed.items():
-        assert deployment[key] == value
+        assert deployment[key] == value, key
+
+
+@pytest.mark.parametrize("case", ["clean", "own", "inherited", "port"])
+async def test_window_deployment(playwright_driver: Playwright, runfiles: Runfiles, case: str) -> None:
+    deployment = json.loads(bundled_file(runfiles, "SPEC_INPUTS", "spec/deployment.json").read_text())
+    async with deterministic_browser_context(
+        playwright_driver, viewport={"width": 1280, "height": 800}, frozen_now_ms=None
+    ) as context:
+        page = await context.new_page()
+        await page.add_init_script(_NAVIGATOR_GUARD)
+        html = "<!doctype html>"
+        if case in {"own", "inherited"}:
+            target = "navigator" if case == "own" else "Navigator.prototype"
+            html += f"""<script>
+                const value = navigator.platform;
+                let reads = 0;
+                Object.defineProperty({target}, "platform", {{
+                    configurable: true, enumerable: true,
+                    get() {{ if (reads++) throw Error("changed lookup"); return value; }}
+                }});
+            </script>"""
+        await page.route("**/*", lambda route: route.fulfill(content_type="text/html", body=html))
+        await page.goto("http://127.0.0.1:8080/" if case == "port" else "http://127.0.0.1/")
+        if case == "clean":
+            await check_window_deployment(page, deployment)
+        elif case == "port":
+            with pytest.raises(AssertionError, match="origin"):
+                await check_window_deployment(page, deployment)
+        else:
+            with pytest.raises(AssertionError, match="Navigator lookup changed"):
+                await check_window_deployment(page, deployment)
+            assert await page.evaluate("reads") == 0
 
 
 @pytest.fixture
