@@ -30,7 +30,7 @@ private def cycleWithIndependentVertices : Nat → List Nat
 #guard stepOrder 5 cycleWithIndependentVertices == [[0, 1, 2], [3], [4]]
 
 private def authoredStep : Step :=
-  { moves := [{ chunk := "main", owner := "worker"
+  { moves := [{ id := 1, chunk := "main", owner := "worker"
                 operation := { source := "main.mjs", target := "worker.mjs", units := [0]
                                importOrder := .declared ["authored.mjs"] }
                 members := [], derived := ["derived.mjs"], authored := true }]

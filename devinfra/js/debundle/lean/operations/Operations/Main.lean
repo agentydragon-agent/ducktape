@@ -427,6 +427,9 @@ private structure KeepGoingReport where
   cycleSteps : List (List ChunkOwner × String) := []
   /-- What the check of each accepted move or batch established, by operation number. -/
   levels : List (Nat × Level) := []
+  /-- The original request IDs participating in each accepted layout check. -/
+  checks : List (List Nat) := []
+  batchMoves : List Resolved.Move := []
 
 /-- Validated authored-spec options. -/
 private structure ResolvedArgs where
@@ -469,6 +472,7 @@ private def applyResolved (promises : List CoreJS.HostPromise) (name : String)
     (guarantees : ReportSink) : IO CoreJS.Program := do
   let steps ← IO.ofExcept (Resolved.steps files chunks chunkModules excluded)
   let resolved := steps.flatMap (·.moves)
+  let ids := steps.flatMap (·.ids)
   -- Targets do not depend on which earlier moves were applied.
   let existing ← (resolved.map (·.operation.target)).filterM fun (target : String) => (root / target).pathExists
   let init ← IO.ofExcept (GraphState.init promises name files)
@@ -523,22 +527,25 @@ private def applyResolved (promises : List CoreJS.HostPromise) (name : String)
     let claims := Resolved.renameClaims renames
     let state ← ofLog refusal (renames.zipIdx.foldlM (init := state) fun state (next, i) =>
       (rename claims state next).mapError fun (why : RenameRefusal) =>
-        { operation := resolved.length + i + 1, refusal := Refusal.ofReason why.reason })
-    state.report guarantees (numberLevels (acceptedNumbers operations.length []) found)
+        { operation := ids.length + i + 1, refusal := Refusal.ofReason why.reason })
+    let checks := if sequentialMode then steps.map (·.ids) else if ids.isEmpty then [] else [ids]
+    report.set { checks }
+    state.report guarantees (numberLevels (checks.map (·.head!)) found)
     return ← publish state
   -- The state also holds each refused owner and its refusal, for later explanations.
   let step (step : Resolved.Step) (known : Option Refusal) :
       StateT (GraphState × Array Resolved.Move × KeepGoingReport × Array (ChunkOwner × String))
         (Except String) (Option Refusal) := do
     let (state, accepted, report, owners) ← get
-    let number := report.accepted.length + report.refused.length + 1
+    let number := step.ids.head!
     let result : Except Refusal GraphState := match known with
       | some refusal => .error refusal
       | none => state.apply step.operation existing
     match result with
     | .ok next =>
       set (next, accepted ++ step.moves.toArray,
-        { report with accepted := report.accepted ++ [number]
+        { report with accepted := report.accepted ++ step.ids
+                      checks := report.checks ++ [step.ids]
                       levels := report.levels ++ [(number, next.layout.strength, step.operation.moveOps)] }, owners)
       return none
     | .error raw =>
@@ -562,12 +569,13 @@ private def applyResolved (promises : List CoreJS.HostPromise) (name : String)
   let (state, accepted, checked) ← if sequentialMode then sequential else
     match ← IO.ofExcept (explainLog (applyAll (·.apply · existing) init operations)) with
     | .ok state =>
-      let accepted := (List.range resolved.length).map (· + 1)
+      let checks := if ids.isEmpty then [] else [ids]
       pure (state, resolved.toArray,
-        { accepted, levels := (accepted.zip resolved).map fun (n, move) => (n, state.layout.strength, [move.operation]) })
+        { accepted := ids, checks, levels := operations.map fun op => (1, state.layout.strength, op.moveOps) })
     | .error refused => do
       batchRefusal.set (some refused)
-      sequential
+      let (state, accepted, checked) ← sequential
+      pure (state, accepted, { checked with batchMoves := resolved })
   if checked.accepted.isEmpty && !checked.refused.isEmpty then
     report.set checked
     throw (IO.userError "every operation was refused")
@@ -777,6 +785,10 @@ def main (args : List String) : IO UInt32 := do
     let renames ← renamed.get
     let fields := if renames.isEmpty then fields else fields ++ [("renames", .arr (renames.map (·.toJson)).toArray)]
     let checked ← kept.get
+    let fields := if checked.checks.isEmpty then fields else fields ++ [("checks", .arr (
+      checked.checks.map fun ids => Json.mkObj [("operation", Lean.toJson ids.head!), ("ids", Lean.toJson ids)]).toArray)]
+    let fields := if checked.batchMoves.isEmpty then fields else fields ++
+      [("batchMoves", .arr (checked.batchMoves.map (·.toJson)).toArray)]
     let cycleSteps := checked.cycleSteps.map fun (members, reason) => Json.mkObj [
       ("owners", .arr (members.map fun owner => Json.str s!"{owner.chunk}::{owner.owner}").toArray),
       ("reason", .str reason)]
