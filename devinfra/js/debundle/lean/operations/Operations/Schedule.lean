@@ -39,7 +39,7 @@ inductive MoveProof (promises : List HostPromise) (source candidate : Program) w
 
 variable {ps : List HostPromise} {a b : Program} {allow : Bool}
 
-def MoveProof.strength : MoveProof ps a b → Strength
+@[expose] def MoveProof.strength : MoveProof ps a b → Strength
   | .ordered _ => .runs
   | .behavioral level _ => level
 
@@ -56,9 +56,15 @@ inductive Checked (promises : List HostPromise) (source candidate : Program) (al
   | exchanged (allowed : allowInitializerSwap = true) (result : ScheduleResult promises source candidate)
       (allOutcomesFailure : Option (Thunk AllOutcomesFailure))
 
-def Checked.proof : Checked ps a b allow → MoveProof ps a b
+@[expose] def Checked.proof : Checked ps a b allow → MoveProof ps a b
   | .ordered links => .ordered links
   | .exchanged _ result _ => .behavioral result.strength result.holds
+
+/-- The public strength recorded by an exchanged schedule is the strength
+carried by its checked run result. -/
+theorem Checked.exchanged_proof_strength (allowed : allowInitializerSwap = true)
+    (result : ScheduleResult ps a b) (failure : Option (Thunk AllOutcomesFailure)) :
+    (Checked.exchanged allowed result failure).proof.strength = result.strength := rfl
 
 def Checked.allOutcomesFailure : Checked ps a b allow → Option (Thunk AllOutcomesFailure)
   | .ordered _ => none

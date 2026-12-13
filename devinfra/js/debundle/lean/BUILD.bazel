@@ -2737,6 +2737,8 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.DeploymentStartup.readback",
         "EsmSplit.Approaches.Operations.ReferenceRun.of",
         "EsmSplit.Approaches.Operations.StartupCompletes.transfer",
+        "EsmSplit.Approaches.Operations.Checked.exchanged_proof_strength",
+        "EsmSplit.Approaches.Operations.Checked.startupRead",
         "EsmSplit.Approaches.Operations.traceUnits_normal",
         "EsmSplit.Approaches.Operations.traceProgram_normal",
         "EsmSplit.Approaches.Operations.certifiedStartup",
