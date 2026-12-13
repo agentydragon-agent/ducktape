@@ -100,6 +100,30 @@ test("trim strips ECMAScript whitespace at the edges and preserves UTF-16 inside
   assert.equal(rejected.certificateStartup, undefined);
 });
 
+test("RegExp split keeps edge fields, consumes runs, and respects the limit", () => {
+  const flags = ["--host-promise", "ecmascript"];
+  const source =
+    exact +
+    String.raw`
+    const sep = /\s+/;
+    const fields = " \tA\n\u00a0B ".split(sep);
+    if (fields.join("|") !== "|A|B|" || sep.lastIndex !== 0) throw 1;
+    if ("".split(sep).length !== 1 || "x y z".split(sep, 2).join("-") !== "x-y") throw 1;
+  `;
+  assert.equal(run(source, { flags, status: 0 }).certificateStartup.candidateCertifiedNormal, true);
+  const custom =
+    exact +
+    String.raw`
+    const sep = /\s+/;
+    sep[Symbol.split] = () => { throw 1; };
+    "x y".split(sep);
+  `;
+  const rejected = run(custom, { flags, status: 1 });
+  assert.equal(rejected.reference.end, "stopped");
+  assert.match(rejected.reason, /unsupported RegExp separator/);
+  assert.equal(rejected.certificateStartup, undefined);
+});
+
 test("an ambient RegExp call cannot use the literal exchange proof", () => {
   const source = `
     var pattern = new RegExp("needle", "gi");

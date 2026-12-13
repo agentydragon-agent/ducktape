@@ -3134,6 +3134,7 @@ lean_library(
     module_system = True,
     deps = [
         ":corejs_runtime_ecmascript_array_construction",
+        ":corejs_runtime_ecmascript_reg_exp_prototype",
         ":corejs_runtime_object_access",
     ],
 )
