@@ -173,7 +173,7 @@ if (library === "lodash") {
   checkLodashStop(
     [...isolated, property],
     87,
-    { cause: "reference-world", reason: "unimplemented host function %Object%" },
+    { cause: "model", reason: "a symbol property of host value %WeakMap%" },
     "straddles-stop",
     original.observations.native.deployment
   );
