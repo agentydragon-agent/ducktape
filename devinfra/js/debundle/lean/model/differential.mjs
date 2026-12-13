@@ -54,6 +54,7 @@ import {
   generatedOpaqueClassCase,
   generatedBindingCases,
 } from "./generate.mjs";
+import { checkCompletion } from "./differential_oracle.mjs";
 import { moduleCases } from "./module_cases.mjs";
 import { opaqueCases, inheritanceOpaqueCases, scriptsOf } from "./opaque_cases.mjs";
 import { hostRequestCases } from "./host_request_cases.mjs";
@@ -558,6 +559,7 @@ for (const c of !broad ? [] : [...moduleCases, ...linked]) {
     ast: astModules(c.files),
     graph: moduleGraph(c.files),
     expectEnd: c.end ?? null,
+    expectedStop: c.expectedStop,
     set: null,
     linked: linked.includes(c),
     expectedOutput: c.expectedOutput,
@@ -721,32 +723,21 @@ for (const job of jobs) {
     continue;
   }
   if (refusal) failures.push(`${job.label}: the linked rules lower it now; remove it from linkedRefusals`);
-  if (job.expectEnd !== null && got.end !== job.expectEnd) {
-    fail(`the model should end ${job.expectEnd}`, null);
-    continue;
-  }
-  if (job.expectedStop) {
-    const { detail, left, out } = job.expectedStop;
-    if (
-      got.detail !== detail ||
-      got.left !== left ||
-      !same(got.out, out) ||
-      !same(job.node.out.slice(0, out.length), out)
-    )
-      fail("replay stopped at the wrong boundary", job.node);
-  }
-  if (job.expectEnd === "unknown") continue;
-  const node = job.node;
   const s = job.set === null ? null : summary[job.set];
-  if (got.end === "unknown") {
-    if (got.detail.startsWith("model:")) fail("the model reached a state its rules exclude", node);
-    else if (!same(node.out.slice(0, got.out.length), got.out)) fail("differs from Node before the unknown code", node);
-    else if (s) s.unknown++;
+  if (s && got.end === "unknown") {
+    if (got.detail.startsWith("model:")) fail("the model reached a state its rules exclude", job.node);
+    else if (!same(job.node.out.slice(0, got.out.length), got.out))
+      fail("differs from Node before the unknown code", job.node);
+    else s.unknown++;
     continue;
   }
-  if (s) s.compared++;
-  if (!sameRun(got, node)) fail("differs from Node", node);
-  else if (s) s.agree++;
+  checkCompletion(job);
+  if (got.end === "unknown") continue;
+  if (s) {
+    s.compared++;
+    s.agree++;
+  }
+  const node = job.node;
   if (job.entry) {
     orders++;
     const plan = planOrder(job.graph);
