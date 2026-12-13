@@ -600,6 +600,7 @@ js_test(
     name = "constructor_identity_test",
     data = [
         "check_move.mjs",
+        "exchange_checks.mjs",
         "fixtures/constructor_identity/entry.mjs",
         "//devinfra/js/debundle/lean:operations",
     ],

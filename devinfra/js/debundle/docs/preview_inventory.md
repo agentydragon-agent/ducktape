@@ -39,13 +39,11 @@ and test the precise strict outcome separately.
 ## Operations (53)
 
 [BUILD](../lean/operations/BUILD.bazel) maps these stems to test programs.
-[check_move.mjs](../lean/operations/check_move.mjs) injects the flag for
-`computed_keys`, `constructor_identity`,
-`nested_member_read`, `opaque_initializer` and `stable_member_read`.
-Only `constructor_identity` has no direct flag: it uses the helper for a
-refused exchange. Its separate `stageMove` call does not select preview.
-The [original six callers](https://app.buildbuddy.io/invocation/a5822960-b0c1-4544-9498-43614671f5da)
-exercise the helper's mode and absent-certificate checks.
+[check_move.mjs](../lean/operations/check_move.mjs) still injects the flag for
+`computed_keys`, `nested_member_read`, `opaque_initializer` and
+`stable_member_read`. The [original six callers](https://app.buildbuddy.io/invocation/a5822960-b0c1-4544-9498-43614671f5da)
+included `computed_initializer` and `constructor_identity`, which now use
+only `stageMove` from that helper. The table records the original trace.
 
 | First obstacle or purpose                                   | Targets                                                                                                                                                                                                                                                   |
 | ----------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -75,6 +73,12 @@ in `retained_entry_import` without host promises. Node sees the original
 `[1, 2, "first,second"]` through the emitted entry. Removing just the bare
 request for the first provider keeps it reachable but changes the result to
 `[2, 1, "second,first"]`. Other cases still use the preview helper.
+
+[constructor_identity](../lean/operations/constructor_identity_test.mjs)
+[uses strict mode throughout](https://app.buildbuddy.io/invocation/1755eb8f-7181-4ab9-a7c3-ce2ae23e596b).
+The positive certifies constructor and prototype installation together.
+Moving the assignment alone fails the exchange check without publication
+or a certificate. Node throws TypeError when the write precedes initialization.
 
 ## Integration and frontend
 
