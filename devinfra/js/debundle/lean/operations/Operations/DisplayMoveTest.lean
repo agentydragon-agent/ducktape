@@ -1,6 +1,6 @@
 module
 
-import Operations.DisplayTwo
+import Operations.DisplayDerived
 import EsmSplit.CoreJS.ConstructedOutput
 import EsmSplit.ESTree.OutputCheck
 import EsmSplit.ESTree.Print
@@ -9,13 +9,14 @@ import NativeJs.Input
 
 open EsmSplit.Approaches.Operations
 
-private def plan (source : String) (name : String) (units : List Nat := [0, 1, 2]) : Except String GraphState := do
+private def plan (source : String) (name : String) (units : List Nat := [0, 1, 2])
+    (printed : String := "changed") : Except String GraphState := do
   let parsed ← NativeJs.resolveSource source
   let file ← GraphModule.fromAST "entry.mjs" parsed.program (some parsed.writtenImports.toList)
   let input ← ({} : GraphInput).push file
   let initial ← GraphState.init [] file.name input
   let move : Operation := .move ⟨file.name, "cells.mjs", units, .declared []⟩
-  let rename : Operation := .rename ⟨"cells.mjs", name, "changed"⟩
+  let rename : Operation := .rename ⟨"cells.mjs", name, printed⟩
   (applyAll (·.apply · []) initial [move, rename]).mapError (·.refusal.reason)
 
 /-- The rename guard may reject the observable name before a graph reaches
@@ -92,10 +93,24 @@ private def twoDeliveries (source : String) : Except String GraphState := do
     | throw "accepted registration of the other writer"
   return state
 
+private def derived (binding printed : String) (source : String) : Except String GraphState := do
+  let build (text : String) := plan text binding [0, 1, 2, 3, 4] printed
+  let state ← build source
+  let e ← DisplayMove.derive state
+  unless e.checked.printed == printed do throw "unexpected output spelling"
+  let wrong ← build (source.replace (binding ++ " = incoming") "spare = incoming")
+  let .error "unexpected callback body" := DisplayMove.derive wrong
+    | throw "accepted a writer capturing the other Boolean"
+  let copy ← build (source.replace ("snapshot = " ++ binding) "snapshot = spare")
+  let .error "renamed declaration does not own the export" := DisplayMove.derive copy
+    | throw "accepted a snapshot of the other Boolean"
+  return state
+
 public def main (args : List String) : IO Unit := do
   let (input, dir, validate) ← match args with
     | [input, dir] => pure (input, dir, checked)
     | [input, dir, "tdz"] => pure (input, dir, duringStartup)
+    | [input, dir, "derived", binding, printed] => pure (input, dir, derived binding printed)
     | [input, dir, "two"] => pure (input, dir, twoDeliveries)
     | [input, dir, "throw"] => pure (input, dir, abrupt)
     | _ => throw (IO.userError "expected source and output directory")

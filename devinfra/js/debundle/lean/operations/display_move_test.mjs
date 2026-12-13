@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
@@ -145,3 +145,64 @@ await deliverTwice(redirected, false, "commit");
 const other = path.join(process.env.TEST_TMPDIR, "other.mjs");
 writeFileSync(other, twoSource.replace("register(commit)", "register(other)"));
 await deliverTwice(other, true, "other");
+
+// The checker derives the registration, callback, and snapshot from the
+// transformed graph. Run the actual CLI on the same move and rename.
+for (const [binding, to, first] of [
+  ["flag", "published", true],
+  ["active", "enabled", false],
+]) {
+  const root = path.join(process.env.TEST_TMPDIR, to);
+  const input = path.join(root, "entry.mjs");
+  const checked = path.join(root, "checked");
+  const output = path.join(root, "output");
+  const ops = path.join(root, "operations.json");
+  mkdirSync(checked, { recursive: true });
+  const text = `let ${binding} = ${!first};
+let spare = ${!first};
+function update(incoming) { ${binding} = incoming; return snapshot; }
+subscribe(update);
+let snapshot = ${binding};
+export { ${binding} as current, spare, update as send };`;
+  writeFileSync(input, text);
+  execFileSync(process.env.DISPLAY_MOVE_RUNNER, [input, checked, "derived", binding, to], { stdio: "inherit" });
+  writeFileSync(
+    ops,
+    JSON.stringify([
+      { source: "entry.mjs", target: "cells.mjs", units: [0, 1, 2, 3, 4] },
+      { op: "rename", module: "cells.mjs", binding, to },
+    ])
+  );
+  // Only the Node host supplies subscribe. The reference world must stop there.
+  const startup = spawnSync(process.env.OPERATIONS, [input, ops, path.join(root, "startup")], { encoding: "utf8" });
+  assert.equal(startup.status, 1);
+  assert.equal(JSON.parse(startup.stdout).reference.unansweredHostRef.name, "subscribe");
+  const verdict = JSON.parse(execFileSync(process.env.OPERATIONS, ["--placement-only", input, ops, output]));
+  assert.equal(verdict.guarantee, "all-outcomes");
+  for (const name of ["entry.mjs", "cells.mjs"]) {
+    assert.equal(readFileSync(path.join(output, name), "utf8"), readFileSync(path.join(checked, name), "utf8"));
+  }
+  const emitted = readFileSync(path.join(output, "cells.mjs"), "utf8");
+  assert.ok(emitted.includes(`${to} = incoming`));
+  assert.ok(emitted.includes(`let snapshot = ${to}`));
+  for (const file of [input, path.join(output, "entry.mjs")]) {
+    let saved;
+    globalThis.subscribe = (fn) => {
+      assert.equal(saved, undefined);
+      saved = fn;
+      assert.throws(() => fn(first), { name: "ReferenceError", message: /snapshot/ });
+    };
+    try {
+      const mod = await load(file);
+      assert.equal(saved, mod.send);
+      assert.equal(saved.name, "update");
+      assert.equal(mod.current, first);
+      assert.equal(mod.spare, !first);
+      assert.equal(saved(!first), first);
+      assert.equal(mod.current, !first);
+      assert.equal(mod.spare, !first);
+    } finally {
+      delete globalThis.subscribe;
+    }
+  }
+}
