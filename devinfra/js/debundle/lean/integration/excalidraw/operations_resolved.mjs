@@ -63,8 +63,13 @@ for (let i = publication ? 3 : 2; i < process.argv.length; i++) {
     if (picker !== undefined) features.openFilePicker = picker;
     if (navigatorData !== undefined) {
       assert.equal(picker, true);
-      assert.deepEqual(Object.keys(navigatorData).sort(), ["platform", "userAgent"]);
-      assert(Object.values(navigatorData).every((value) => typeof value === "string" && value.length > 0));
+      const { clipboardPresent, ...strings } = navigatorData;
+      if (clipboardPresent !== undefined) {
+        assert.equal(clipboardPresent, true);
+        assert.equal(clock.length, 1);
+      }
+      assert.deepEqual(Object.keys(strings).sort(), ["platform", "userAgent"]);
+      assert(Object.values(strings).every((value) => typeof value === "string" && value.length > 0));
       features.windowPresence = { netscape: false, ResizeObserver: true };
     }
     assert.deepEqual(measured, {
@@ -162,12 +167,20 @@ if (publication) {
         position: 1553,
         reason: "Date.now exhausted the deployment input",
       };
-    } else {
+    } else if (navigatorData.clipboardPresent === undefined) {
       blocker = {
         cause: "model",
         ordinal: 1620,
         position: 1745,
         reason: "unclassified host in clipboard in navigator",
+      };
+    } else {
+      blocker = {
+        cause: "reference-world",
+        ordinal: 1620,
+        position: 1745,
+        reason: "unsupported host reference navigator.clipboard",
+        unansweredHostRef: { kind: "property", receiver: "navigator", key: "clipboard" },
       };
     }
     assert.deepEqual(verdict.reference, {

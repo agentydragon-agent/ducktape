@@ -209,7 +209,11 @@ The full strict graph uses the unmodified bundle. Without a clock, it stops
 at editor ordinal 1428 (position 1553/3531), consuming zero samples. With the
 recording, it consumes one and stops at Navigator membership at ordinal 1620
 (1745/3531). The per-density `missing-*` and `clock-*` outputs contain the exact
-deployment and verdict. The browser prefix stops before this membership test.
+deployment and verdict. The original and generated browser prefixes both
+observed `"clipboard" in navigator` as true and stopped before the getter.
+The `presence-*` deployments add only that boolean. The next strict request,
+still in the same unit, is the property value for `"readText" in navigator.clipboard`.
+It remains unanswered: membership does not establish a getter result or effects.
 
 ```sh
 bbr test //devinfra/js/debundle/lean/integration/excalidraw:excalidraw_operations_split_browser_smoke

@@ -989,7 +989,10 @@ async def publish_frame(
         if stage != "frame":
             assert frame["openFilePicker"] is deployment["features"]["openFilePicker"], "deployment picker"
         if "navigator" in deployment:
-            assert frame["navigator"] == deployment["navigator"], "deployment navigator"
+            navigator = deployment["navigator"].copy()
+            if "clipboardPresent" in navigator:
+                assert navigator.pop("clipboardPresent") is frame["clipboardPresent"], "deployment presence"
+            assert frame["navigator"] == navigator, "deployment navigator"
             assert frame["windowPresence"] == deployment["features"]["windowPresence"], "deployment windowPresence"
         if "origin" in deployment:
             assert frame["origin"] == deployment["origin"], "deployment origin"
@@ -1128,11 +1131,11 @@ _CLOCK_PROBE = """(tape => {
         values.push(value);
         return value;
     };
-    globalThis.__clockStop = () => {
+    globalThis.__clockStop = clipboardPresent => {
         Date.now = native;
         if (tape && values.length !== tape.length) throw Error("unused clock sample " + values.length);
         globalThis.__record = {
-            now: values, origin: location.origin, ratio: devicePixelRatio, windowRatio: window.devicePixelRatio,
+            now: values, clipboardPresent, origin: location.origin, ratio: devicePixelRatio, windowRatio: window.devicePixelRatio,
             present: "top" in window, topLevel: self === window.top, openFilePicker: "showOpenFilePicker" in window,
             workerType: typeof Worker, navigator: {platform: navigator.platform, userAgent: navigator.userAgent},
             windowPresence: {netscape: "netscape" in window, ResizeObserver: "ResizeObserver" in window},
@@ -1192,8 +1195,10 @@ async def test_window_clock(
         for label, file, files in [("original", move["source"], {}), ("preview", move["target"], preview)]:
             source = files.get(file, editor_source.parent / file).read_bytes()
             hashes[file] = hashlib.sha256(source).hexdigest()
-            # End the browser prefix before even testing Navigator membership.
-            observed, count = re.subn(rb"""["']clipboard["']\s*in\s+navigator\b""", b"globalThis.__clockStop()", source)
+            # Evaluate only the membership operand, stopping before && reaches the getter.
+            observed, count = re.subn(
+                rb"""["']clipboard["']\s*in\s+navigator\b""", rb"globalThis.__clockStop(\g<0>)", source
+            )
             assert count == 3
             instrumented = tmp_path / f"{label}.js"
             instrumented.write_bytes(observed)
@@ -1228,6 +1233,12 @@ async def test_window_clock(
     await publish_frame(runfiles, frames, deployment, f"missing-{scale}x")
     deployment["startup"] = {"now": now.copy()}
     await publish_frame(runfiles, frames, deployment, f"clock-{scale}x")
+    assert original["clipboardPresent"] is True
+    wrong = {**deployment, "navigator": {**deployment["navigator"], "clipboardPresent": False}}
+    with pytest.raises(AssertionError, match="deployment presence"):
+        await publish_frame(runfiles, frames, wrong, "invalid")
+    deployment["navigator"] = {**deployment["navigator"], "clipboardPresent": original["clipboardPresent"]}
+    await publish_frame(runfiles, frames, deployment, f"presence-{scale}x")
 
 
 async def test_video_state_map_constructor_site(
