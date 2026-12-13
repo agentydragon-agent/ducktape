@@ -187,9 +187,12 @@ private def ReportSink.check {ps before after} (sink : ReportSink) (strength : S
     (locate : Nat → Option (String × Nat)) (ids : MoveOperation → List Nat) (levels : List (Nat × Level))
     (allOutcomesFailure : Option (Thunk AllOutcomesFailure) := none) : IO Unit := do
   let original ← IO.ofExcept link
-  let base := (sink.referenceDeployment.map WindowDeployment.world).getD referenceWorld
   let world := if sink.referenceDeployment.isSome then "deployment" else "reference"
-  let run ← ReferenceRun.bounded original sink.budgetMs ps base
+  let run ← match sink.referenceDeployment with
+    | none => ReferenceRun.bounded original sink.budgetMs ps
+    | some d =>
+      let reads (state : ReplayWindowState) := some state.input.nowConsumed
+      ReferenceRun.bounded original sink.budgetMs ps d.world reads
   let report := guaranteeReport run strength locate ids levels world
   sink.report.set (some { report with
     allOutcomesFailure := if sink.placementOnly && !sink.reportExchanges then none else allOutcomesFailure.map Thunk.get })

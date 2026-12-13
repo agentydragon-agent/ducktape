@@ -29,6 +29,7 @@ const template = specFiles.find((file) => file.endsWith("/spec/deployment.json")
 if (publication) assert(template, "missing Window deployment");
 let deployment = template;
 let measuredRatio;
+let clock = [];
 const resolvedOptions = [];
 const leading = [];
 for (let i = publication ? 3 : 2; i < process.argv.length; i++) {
@@ -36,7 +37,13 @@ for (let i = publication ? 3 : 2; i < process.argv.length; i++) {
   if (publication && arg === "--served-deployment") {
     deployment = process.argv[++i];
     const declared = JSON.parse(readFileSync(template, "utf8"));
-    const { origin, devicePixelRatio, ...rest } = JSON.parse(readFileSync(deployment, "utf8"));
+    const { origin, devicePixelRatio, startup, ...rest } = JSON.parse(readFileSync(deployment, "utf8"));
+    if (startup !== undefined) {
+      assert.deepEqual(Object.keys(startup), ["now"]);
+      assert(Array.isArray(startup.now) && startup.now.length <= 1);
+      assert(startup.now.every(Number.isSafeInteger));
+      clock = startup.now;
+    }
     if (devicePixelRatio !== undefined) {
       assert(Number.isFinite(devicePixelRatio) && devicePixelRatio > 0);
       measuredRatio = devicePixelRatio;
@@ -106,13 +113,16 @@ if (publication) {
         reason: "unsupported host reference devicePixelRatio",
         unansweredHostRef: { kind: "binding", name: "devicePixelRatio" },
       };
-    } else {
+    } else if (clock.length === 0) {
       blocker = { ordinal: 1428, position: 1553, reason: "Date.now exhausted the deployment input" };
+    } else {
+      blocker = { ordinal: 1620, position: 1745, reason: "unclassified host in clipboard in navigator" };
     }
     assert.deepEqual(verdict.reference, {
       world: "deployment",
       end: "stopped",
-      cause: "reference-world",
+      cause: clock.length ? "model" : "reference-world",
+      nowConsumed: clock.length,
       module: original.get("editor"),
       units: 3531,
       ...blocker,

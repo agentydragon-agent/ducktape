@@ -62,6 +62,8 @@ structure ReferenceRun (promises : List HostPromise) (original : Program) where
   /-- The schedule position of each linked unit. -/
   positions : Std.HashMap Nat Nat
   units : Nat
+  /-- Successful clock reads in the reported prefix, when supplied by a deployment. -/
+  nowConsumed : Option Nat := none
   certificate : Except String (PLift (StartupCompletes promises original))
 
 @[expose]
@@ -71,24 +73,25 @@ def referenceFuel : Nat :=
 /-- Run the linked units of `link` in the reference world, unit by unit. A
 completed diagnostic run supplies a certificate only if its world is admitted. -/
 def ReferenceRun.of {p : Program} (link : CheckedLink p World.probe []) (promises : List HostPromise)
-    (base : World := referenceWorld) : ReferenceRun promises p :=
+    (base : World := referenceWorld) (clockReads : base.σ → Option Nat := fun _ => none) : ReferenceRun promises p :=
   let premises := HostPromise.premisesFor promises
   let world := premises.specialize base
   let linked := link.forWorld world []
   let units := unitsOf linked.linked
   let positions := units.zipIdx.foldl (fun m (u, i) => m.insert u.id i) {}
-  let result (ending : Ending) (certificate : Except String (PLift (StartupCompletes promises p))) :
-      ReferenceRun promises p := { ending, positions, units := units.length, certificate }
+  let result (state : State world) (ending : Ending) (certificate : Except String (PLift (StartupCompletes promises p))) :
+      ReferenceRun promises p :=
+    { ending, positions, units := units.length, certificate, nowConsumed := clockReads state.world.state }
   match trace : traceUnits referenceFuel 0 units linked.ready with
   | .normal _ final =>
-    result .normal do
+    result final .normal do
       let ⟨admitted⟩ ← HostPromise.admitObservations (premises.satisfied_specialize base) promises
       return ⟨⟨world, referenceFuel, final, admitted, traceProgram_normal linked trace⟩⟩
-  | .stopped position _ unit reason =>
-    let stopped (stop : Stop) := result (.stopped stop unit.id position)
+  | .stopped position state unit reason =>
+    let stopped (stop : Stop) := result state (.stopped stop unit.id position)
       (.error s!"reference startup stopped at schedule position {position}: {stop.report.2}")
     match reason with
-    | .threw _ => result (.threw unit.id position) (.error s!"reference startup threw at schedule position {position}")
+    | .threw _ => result state (.threw unit.id position) (.error s!"reference startup threw at schedule position {position}")
     | .unknown why => stopped (.unknown why)
     | .fuel => stopped .fuel
     | .violated promise => stopped (.violated promise)
@@ -100,8 +103,9 @@ the wall-clock budget keeps an initialization-time loop from hanging the CLI.
 A run given up keeps computing until the process exits (`main` exits
 explicitly). The verdict then depends on timing only for runs near the budget. -/
 def ReferenceRun.bounded {p : Program} (link : CheckedLink p World.probe []) (budgetMs : UInt32)
-    (promises : List HostPromise) (base : World := referenceWorld) : IO (ReferenceRun promises p) := do
-  let run := Task.spawn (prio := .dedicated) fun _ => some (ReferenceRun.of link promises base)
+    (promises : List HostPromise) (base : World := referenceWorld)
+    (clockReads : base.σ → Option Nat := fun _ => none) : IO (ReferenceRun promises p) := do
+  let run := Task.spawn (prio := .dedicated) fun _ => some (ReferenceRun.of link promises base clockReads)
   let timer ← IO.asTask (prio := .dedicated) (IO.sleep budgetMs)
   match ← IO.waitAny [run, timer.map fun _ => none] with
   | some finished => return finished
@@ -152,7 +156,8 @@ private def unansweredRefJson : HostRef → Lean.Json
 def ReferenceRun.toJson (run : ReferenceRun promises original) (locate : Nat → Option (String × Nat))
     (world : String := "reference") : Lean.Json :=
   let common : List (String × Lean.Json) :=
-    [("world", .str world), ("units", Lean.toJson run.units)]
+    [("world", .str world), ("units", Lean.toJson run.units)] ++
+      run.nowConsumed.toList.map fun n => ("nowConsumed", Lean.toJson n)
   let place (unit position : Nat) : List (String × Lean.Json) :=
     [("position", Lean.toJson position)] ++
       match locate unit with

@@ -1092,6 +1092,15 @@ async def test_operations_split_editor_nested_window(playwright_driver: Playwrig
         assert await child.evaluate("['top' in window, top === window.top, self === top]") == [True, True, False]
 
 
+def check_clock(startup: dict[str, object], deployment: dict[str, object]) -> None:
+    inputs = startup["inputs"]
+    calls = startup["calls"]
+    assert isinstance(inputs, dict)
+    assert isinstance(calls, list)
+    assert calls.count("Date.now") == len(inputs["now"]) == 1
+    assert deployment.get("startup") == {"now": inputs["now"]}, "deployment Date.now"
+
+
 def check_served_window(startup: dict[str, object], deployment: dict[str, object]) -> None:
     assert startup["origin"] == deployment["origin"], "deployment origin"
     if "devicePixelRatio" in deployment:
@@ -1219,9 +1228,32 @@ async def test_operations_split_editor(
         assert all(isinstance(value, int) for value in startup_inputs["now"])
         startup_inputs = cast(StartupInputs, startup_inputs)
         assert len(startup_inputs["random"]) == 2
-        assert startup_inputs["now"], "the pinned input did not call Date.now during startup"
+        assert len(startup_inputs["now"]) == 1
         features = original_startup["features"]
         assert isinstance(features, dict)
+        deployment = json.loads(bundled_file(runfiles, "EXCALIDRAW_SPEC_FILES", "spec/deployment.json").read_text())
+        served = {**deployment, "origin": origin, "devicePixelRatio": original_startup["devicePixelRatio"]}
+        output = undeclared_outputs_dir()
+        if scale == 1:
+            # A fresh original, without replay, supplies a plausible but unrelated clock input.
+            control = await smoke(
+                playwright_driver, origin, editor_source, editor_providers, trace_startup=True, eager=eager, scale=scale
+            )
+            independent = control["startup"]
+            assert isinstance(independent, dict)
+            inputs = independent["inputs"]
+            assert isinstance(inputs, dict)
+            wrong = {**served, "startup": {"now": inputs["now"]}}
+            check_clock(independent, wrong)
+            short = {**served, "startup": {"now": startup_inputs["now"][:-1]}}
+            for invalid in (served, short, wrong):
+                with pytest.raises(AssertionError, match=r"deployment Date\.now"):
+                    check_clock(original_startup, invalid)
+            await check_publication(runfiles, original_startup, short, output / "short-clock")
+            await asyncio.to_thread((output / "independent-startup.json").write_text, json.dumps(independent))
+        served["startup"] = {"now": startup_inputs["now"].copy()}
+        check_clock(original_startup, served)
+        await check_publication(runfiles, original_startup, served, output / f"clock-{scale}x")
         install_editor_overlay(editor_app, editor_source, overlay, replacements=replacements)
         # A sibling URL preserves relative imports without changing the real owner.
         renderer = "main/packages/excalidraw/renderer/interactivescene.mjs"
@@ -1261,6 +1293,7 @@ async def test_operations_split_editor(
     split_startup = split["startup"]
     assert isinstance(split_startup, dict)
     assert split_startup["inputs"] == startup_inputs
+    check_clock(split_startup, served)
     assert features["userAgent"]
     assert features["workerType"] == "function"
     assert features["clipboard"]["available"]
