@@ -31,7 +31,7 @@ test("an importer keeps an earlier request whose last named use moved into a lat
   assert.equal(run(out), original);
 });
 
-function splitLastUse({ batch = false, graph = false, imports, blockers = false } = {}) {
+function splitLastUse({ batch = false, graph = false, imports, blockers = false, hard = false } = {}) {
   const root = mkdtempSync(path.join(process.env.TEST_TMPDIR, "last-use-"));
   const entry = path.join(root, "entry.mjs");
   const operations = path.join(root, "operations.json");
@@ -48,7 +48,7 @@ function splitLastUse({ batch = false, graph = false, imports, blockers = false 
   `
       : `
     const table = new WeakMap([]);
-    const key = { id: 7 };
+    const key = ${hard ? "new WeakMap([])" : "{ id: 7 }"};
     const alias = table;
     export const pair = [key, alias];
   `
@@ -81,6 +81,12 @@ for (const [name, options] of [
     assert.equal(existsSync(out), false);
     assert.equal(verdict.refusal.operation, 3, JSON.stringify(verdict));
     const { scheduleFailure, retainedRequestsFailure: retry } = verdict.refusal;
+    assert.equal(verdict.refusal.requestOrder, "plain");
+    assert.equal(retry.requestOrder, "retained");
+    assert.equal(
+      verdict.reason,
+      `operation 3: plain requests: ${verdict.refusal.reason}; retained requests: ${retry.reason}`
+    );
     assert.deepEqual(
       scheduleFailure.namedUnits.map(({ id }) => id),
       [0, 1],
@@ -95,6 +101,43 @@ for (const [name, options] of [
     if (options.batch) assert.deepEqual(retry.implicated, [1]);
   });
 }
+
+const plain = ["key.mjs", "alias.mjs"];
+const retained = ["table.mjs", ...plain];
+test("explicit request orders reproduce the two failed exchanges independently", () => {
+  for (const [order, pair] of [
+    [plain, [0, 1]],
+    [retained, [2, 3]],
+  ]) {
+    const { status, verdict, out } = splitLastUse({ blockers: true, imports: { "entry.mjs": order } });
+    assert.equal(status, 1, JSON.stringify(verdict));
+    assert.equal(existsSync(out), false);
+    assert.equal(verdict.refusal.retainedRequestsFailure, undefined);
+    assert.deepEqual(
+      verdict.refusal.scheduleFailure.namedUnits.map(({ id }) => id),
+      pair
+    );
+    assert.ok(verdict.refusal.scheduleFailure.exactExchange.includes("cannot exchange units " + pair.join(" and ")));
+  }
+});
+
+test("only the retained order succeeds when the first two allocations cannot exchange", () => {
+  const failed = splitLastUse({ hard: true, imports: { "entry.mjs": plain } });
+  assert.equal(failed.status, 1, JSON.stringify(failed.verdict));
+  assert.match(failed.verdict.refusal.scheduleFailure.exactExchange, /cannot exchange units 0 and 1/);
+  assert.equal(existsSync(failed.out), false);
+  const explicit = splitLastUse({ hard: true, imports: { "entry.mjs": retained } });
+  assert.equal(explicit.status, 0, JSON.stringify(explicit.verdict));
+  for (const options of [{}, { graph: true }, { batch: true }]) {
+    const inferred = splitLastUse({ hard: true, ...options });
+    assert.equal(inferred.status, 0, JSON.stringify(inferred.verdict));
+    assert.equal(inferred.verdict.certificateStartup.candidateCertifiedNormal, true);
+    assert.equal(
+      readFileSync(path.join(inferred.out, "entry.mjs"), "utf8"),
+      readFileSync(path.join(explicit.out, "entry.mjs"), "utf8")
+    );
+  }
+});
 
 test("declared imports can require a weaker order", () => {
   const { out, status, verdict } = splitLastUse({ imports: { "entry.mjs": ["key.mjs", "alias.mjs"] } });

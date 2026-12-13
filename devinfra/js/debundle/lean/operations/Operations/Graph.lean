@@ -251,7 +251,7 @@ private def RetainedFailure.toJson (r : RetainedFailure) : Lean.Json :=
   let stage := if r.planning then "planning" else if r.importList then "imports"
     else if r.scheduleFailure.isSome then "schedule" else "layout"
   Lean.Json.mkObj <|
-    [("stage", .str stage), ("reason", .str r.reason)] ++
+    [("requestOrder", .str "retained"), ("stage", .str stage), ("reason", .str r.reason)] ++
     (r.implicated.map fun moves => [("implicated", Lean.toJson moves)]).getD [] ++
     (r.scheduleFailure.map fun detail => [("scheduleFailure", detail.toJson)]).getD []
 
@@ -261,7 +261,8 @@ def Refusal.fields (r : Refusal) : List (String × Lean.Json) :=
     (r.implicated.map fun moves => [("implicated", Lean.toJson moves)]).getD [] ++
     [("primaryCause", .str r.primaryCause.label)] ++
     (if dependencies.isEmpty then [] else [("missingDependencies", .arr dependencies.toArray)]) ++
-    (r.retainedFailure.map fun detail => [("retainedRequestsFailure", detail.toJson)]).getD [] ++
+    (r.retainedFailure.map fun detail =>
+      [("requestOrder", .str "plain"), ("retainedRequestsFailure", detail.toJson)]).getD [] ++
     (r.scheduleFailure.map fun detail => [("scheduleFailure", detail.toJson)]).getD []
 
 /-- A refused operation and its number (from 1) in the log. -/
@@ -269,7 +270,12 @@ structure LogRefusal where
   operation : Nat
   refusal : Refusal
 
-instance : ToString LogRefusal := ⟨fun r => s!"operation {r.operation}: {r.refusal.reason}"⟩
+def Refusal.describe (r : Refusal) : String :=
+  match r.retainedFailure with
+  | none => r.reason
+  | some retry => s!"plain requests: {r.reason}; retained requests: {retry.reason}"
+
+instance : ToString LogRefusal := ⟨fun r => s!"operation {r.operation}: {r.refusal.describe}"⟩
 
 structure GraphModule where
   name : String
