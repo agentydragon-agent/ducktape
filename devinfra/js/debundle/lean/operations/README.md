@@ -50,12 +50,15 @@ The host catches that specific ReferenceError, so the initializer copies
 the surviving write. A later call with `false` returns `true` and changes the
 live export to `false`. The [proof](Operations/CallbackStartup.lean) covers
 both calls. The startup certificate covers only the synchronous registration
-and initialization.
+and initialization. Set `"propagate": true` to let the same error escape.
+The reference run then reports a throw at registration, before the snapshot
+is initialized. The CLI issues no startup certificate and publishes no files.
 
 The checker derives the writer, argument and snapshot from the linked graph.
 Another function with an identical body cannot substitute for the named
 export. The option requires an atomic certified source log with no additional
-host promises, error realm or deployment. Without the option the default
+host promises, error realm or deployment. It is unavailable for AST-only
+checks and authored placements. Without the option the default
 world stops at the unresolved `subscribe` binding.
 
 ## Standalone ECMAScript deployment
