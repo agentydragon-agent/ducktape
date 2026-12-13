@@ -54,7 +54,7 @@ import {
   generatedOpaqueClassCase,
   generatedBindingCases,
 } from "./generate.mjs";
-import { checkCompletion } from "./differential_oracle.mjs";
+import { checkCompletion, checkSliceStop } from "./differential_oracle.mjs";
 import { moduleCases } from "./module_cases.mjs";
 import { opaqueCases, inheritanceOpaqueCases, scriptsOf } from "./opaque_cases.mjs";
 import { hostRequestCases } from "./host_request_cases.mjs";
@@ -392,6 +392,7 @@ function slice(program, banned, acceptance) {
   const declared = new Set();
   const kept = [];
   const owner = [];
+  const markers = [];
   const observers = [];
   let acceptedUnits = 0;
   for (const unit of program.units) {
@@ -399,8 +400,15 @@ function slice(program, banned, acceptance) {
     if (!alone.accepted) continue;
     acceptedUnits++;
     if (banned.has(unit) || alone.readsImport || !unit.uses.every((name) => declared.has(name))) continue;
-    kept.push(unit);
-    for (let i = 0; i < alone.units; i++) owner.push(unit);
+    // A refusal in the first statement can otherwise appear to match an empty prefix.
+    // Do not attribute a failure of the progress probe itself to the generated unit.
+    const marker = `@unit ${kept.length}`;
+    kept.push({ ...unit, src: `console.log("${marker}");\n${unit.src}` });
+    owner.push(undefined);
+    for (let i = 0; i < alone.units; i++) {
+      markers[owner.length] = marker;
+      owner.push(unit);
+    }
     for (const b of unit.bindings) {
       declared.add(b.name);
       if (primitive(b.type)) observers.push(`console.log("=${b.name}", ${b.name});`);
@@ -413,7 +421,7 @@ function slice(program, banned, acceptance) {
     }
   }
   const source = renderProgram({ ...program, units: kept, exports: [], imports: [] }) + observers.join("\n") + "\n";
-  return { source, owner, units: program.units.length, acceptedUnits, keptUnits: kept.length };
+  return { source, owner, markers, units: program.units.length, acceptedUnits, keptUnits: kept.length };
 }
 
 /** A generated unit alone, as `slice` tries it. */
@@ -671,15 +679,12 @@ for (let round = 0; pending.length > 0; round++) {
   runModel(tried);
   pending = [];
   for (const job of tried) {
+    if (job.result.end === "unknown") checkSliceStop(job);
     // A unit the linked rules refuse together with the kept units is left out like one that reaches unknown code.
     const refused = job.result.end === "malformed" ? /^statement (\d+): (.*)$/.exec(job.result.detail) : null;
     const unit = refused ? job.cut.owner[Number(refused[1])] : job.cut.owner[job.result.region - 1];
     const reason = refused ? `lowering: ${refused[2]}` : job.result.detail;
-    if (
-      ((job.result.end === "unknown" && !job.result.detail.startsWith("model:")) || refused) &&
-      unit !== undefined &&
-      round < ROUNDS
-    ) {
+    if ((job.result.end === "unknown" || refused) && unit !== undefined && round < ROUNDS) {
       reasons[reason] = (reasons[reason] ?? 0) + 1;
       job.banned.add(unit);
       pending.push(job);
@@ -725,10 +730,8 @@ for (const job of jobs) {
   if (refusal) failures.push(`${job.label}: the linked rules lower it now; remove it from linkedRefusals`);
   const s = job.set === null ? null : summary[job.set];
   if (s && got.end === "unknown") {
-    if (got.detail.startsWith("model:")) fail("the model reached a state its rules exclude", job.node);
-    else if (!same(job.node.out.slice(0, got.out.length), got.out))
-      fail("differs from Node before the unknown code", job.node);
-    else s.unknown++;
+    // Already checked against this attempt's Node run before deciding whether to retry.
+    s.unknown++;
     continue;
   }
   checkCompletion(job);

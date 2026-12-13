@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 
 // Only deliberately sliced generator jobs may encounter an unplanned boundary.
-export function checkStop({ label, result, node, expectedStop }) {
+function checkStop({ label, result, node, expectedStop }) {
   const { detail, out, region, left } = result;
   assert.equal(result.end, "unknown", label);
   assert(detail && !/^(model|world):/.test(detail), `${label}: invalid stop: ${detail}`);
@@ -26,4 +26,12 @@ export function checkCompletion(job) {
   assert.equal(result.end, node.end, label);
   assert.equal(result.detail, node.detail, label);
   assert.deepEqual(result.out, node.out, label);
+}
+
+// Called before the slicer can replace a failed attempt with a smaller job.
+export function checkSliceStop(job) {
+  checkStop(job);
+  const { label, cut, result } = job;
+  const marker = cut.markers[result.region - 1];
+  assert(marker && result.out.includes(marker), `${label}: no progress into region ${result.region}: ${result.detail}`);
 }
