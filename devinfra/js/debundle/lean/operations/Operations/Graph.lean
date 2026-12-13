@@ -654,8 +654,9 @@ structure GraphState where
   bindings : Thunk BindingCache
   layout : CheckedLayout promises installed before.modules
   upgrades : List BatchUpgrade := []
-  /-- Offsets of weak batches for which some suffixes were outside the retry budget. -/
-  limitedBatches : List Nat := []
+  /-- Move offset and skipped suffix count for each limited weak batch.
+  Authored keep-going reports split a batch into one row per owner. -/
+  limitedBatches : List (Nat × Nat) := []
 
 /-- The source file, local ordinal, and node for a graph-wide unit. -/
 structure GraphUnitSource where
@@ -1143,9 +1144,9 @@ private def GraphState.planAll (state : GraphState) (parts : Array GraphPart) (e
 /-- Maximum number of mixed suffixes to plan after the uniform layouts. -/
 def batchSuffixLimit : Nat := 8
 
-private def GraphState.batchLimits (state : GraphState) (strength : Strength) (size : Nat) : List Nat :=
+private def GraphState.batchLimits (state : GraphState) (strength : Strength) (size : Nat) : List (Nat × Nat) :=
   if strength ≠ .runs ∧ batchSuffixLimit < size - 1 then
-    state.layout.moves.length :: state.limitedBatches
+    (state.layout.moves.length, size - 1 - batchSuffixLimit) :: state.limitedBatches
   else state.limitedBatches
 
 /-- A uniform batch failure still reports both attempts. Only upgrade a weak

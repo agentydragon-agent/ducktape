@@ -266,10 +266,10 @@ private def GraphState.report (state : GraphState) (sink : ReportSink) (levels :
   for (operation, _, moves) in levels do
     if let some note := state.upgrades.find? (·.afterMoves == count) then
       upgrades := upgrades.push (note.toJson operation sink.reportExchanges)
-    if state.limitedBatches.contains count then
+    if let some skipped := state.limitedBatches.lookup count then
       limited := limited.push (Json.mkObj [
         ("operation", Lean.toJson operation), ("suffixesTried", Lean.toJson batchSuffixLimit),
-        ("suffixesSkipped", Lean.toJson (moves.length - 1 - batchSuffixLimit))])
+        ("suffixesSkipped", Lean.toJson skipped)])
     count := count + moves.length
   let ⟨matched⟩ ← sink.check state.layout.strength state.layout.holds (state.originalLink.map (·.link)) state.locate
     state.unitIds levels state.layout.allOutcomesFailure upgrades.toList limited.toList
