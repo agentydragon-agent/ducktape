@@ -160,6 +160,35 @@ test("single-unit replacements expand dollars and whole matches once in input or
   assert.equal(wrong.certificateStartup, undefined);
 });
 
+test("global capture replacement commits to the first matching alternative and resets the slot", () => {
+  const flags = ["--host-promise", "ecmascript"];
+  const body = String.raw`
+    const r = /pre(x)end|y/g;
+    if ("yprexendy".replace(r, "[$1/$&]") !== "[/y][x/prexend][/y]" || r.lastIndex !== 0) throw 1;
+    if ("ab".replace(/a|(ab)/g, "<$1>") !== "<>b") throw 2;
+    if ("ab".replace(/(ab)|a/g, "<$1>") !== "<ab>") throw 3;
+    if ("ax".replace(/(x)/g, "$1!") !== "ax!") throw 4;
+    if ("xx".replace(/(x)/g, "$$1-$$$1") !== "$1-$x$1-$x") throw 5;
+    if ("(a|b)\\".replace(/\((a\|b)\)|\\/g, "<$1>") !== "<a|b><>") throw 6;
+    if ("$\ud800x".replace(/(\$)|x/g, "$1$1") !== "$$\ud800") throw 7;
+    if ("ababa".replace(/(ab)/g, "") !== "a" || "ax".replace(r, "$1") !== "ax") throw 8;
+    if ("xy".replace(/(x)|y/g, "x$1") !== "xxx") throw 9;
+  `;
+  runInNewContext(body);
+  assert.equal(run(exact + body, { flags, status: 0 }).certificateStartup.candidateCertifiedNormal, true);
+  const stale = run(exact + 'if ("xy".replace(/(x)|y/g, "$1") !== "xx") throw 1;', { flags, status: 1 });
+  assert.equal(stale.reference.end, "threw");
+  assert.equal(stale.certificateStartup, undefined);
+});
+
+test("a dangling pattern escape fails at construction", () => {
+  const body = String.raw`new RegExp("(x)\\", "g");`;
+  assert.throws(() => runInNewContext(body), { name: "SyntaxError" });
+  const verdict = run(exact + body, { flags: ["--host-promise", "ecmascript"], status: 1 });
+  assert.equal(verdict.reference.end, "stopped");
+  assert.equal(verdict.reference.reason, "unsupported or invalid RegExp constructor pattern");
+});
+
 test("replacement declines other matchers, substitutions and observable dispatch", () => {
   const flags = ["--host-promise", "ecmascript"];
   for (const [body, expected] of [
@@ -169,7 +198,26 @@ test("replacement declines other matchers, substitutions and observable dispatch
     ['"ax".replace(/[^x]/g, "[$&]")', "[a]x"],
     ['"ax".replace(/[a-z]/g, "[$&]")', "[a][x]"],
     [String.raw`"a1".replace(/[\d]/g, "[$&]")`, "a[1]"],
-    ['"ax".replace(/(x)/g, "$1!")', "ax!"],
+    ['"ax".replace(/(x)/g, "$")', "a$"],
+    ['"ax".replace(/(x)/g, "$0")', "a$0"],
+    ['"ax".replace(/(x)/g, "$01")', "ax"],
+    ['"ax".replace(/(x)/g, "$10")', "ax0"],
+    ['"ax".replace(/(x)/g, "$12")', "ax2"],
+    ['"ax".replace(/(x)/g, "$2")', "a$2"],
+    ['"ax".replace(/(x)/g, "$<name>")', "a$<name>"],
+    ['"none".replace(/(x)/g, "$1$")', "none"],
+    ['"ax".replace(/(x)|/g, "<$1>")', "<>a<x><>"],
+    ['"ax".replace(/()x/g, "<$1>")', "a<>"],
+    ['"ax".replace(/((x))/g, "$1")', "ax"],
+    ['"ax".replace(/(a)|(x)/g, "$1")', "a"],
+    ['"ax".replace(/(a)|[x]/g, "$1")', "a"],
+    [String.raw`"ax".replace(/(\x78)/g, "<$1>")`, "a<x>"],
+    [String.raw`"xx".replace(/(x)\1/g, "$1")`, "x"],
+    [String.raw`"a1".replace(/(a)|\d/g, "<$1>")`, "<a><>"],
+    ['"ax".replace(/(x)/i, "$1")', "ax"],
+    ['const r = /(x)/g; r.exec = () => null; "ax".replace(r, "$1!")', "ax"],
+    ['const r = /(x)/g; r[Symbol.replace] = () => "hook"; "ax".replace(r, "$1")', "hook"],
+    ['const r = /(x)/g; r.lastIndex = 1; "xx".replace(r, "$1!") + r.lastIndex', "x!x!0"],
     ['"ax".replace(/x/g, "$1")', "a$1"],
     ['"none".replace(/x/g, "$1")', "none"],
     ['"ax".replace(/x/g, "$`")', "aa"],
