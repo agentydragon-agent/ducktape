@@ -33,11 +33,16 @@ async function checkMove(body, expected, stop) {
     assert.equal(verdict.status, "rejected");
     assert.equal(verdict.certificateStartup, undefined);
     assert.equal(verdict.reference.end, "stopped", JSON.stringify(verdict.reference));
+    assert.equal(verdict.reference.module, "provider.mjs");
+    assert.equal(verdict.reference.ordinal, 0);
+    assert.equal(verdict.reference.position, 0);
+    assert.deepEqual(verdict.guarantees, [{ operation: 1, level: "all-outcomes", coverage: "after-stop" }]);
     assert.equal(verdict.reference.cause, stop.cause);
     assert.match(verdict.reference.reason, stop.reason);
     assert.equal(existsSync(out), false);
     return;
   }
+  assert.equal(verdict.status, "accepted");
   assert.equal(verdict.reference.end, "normal");
   assert.deepEqual(verdict.guarantees, [{ operation: 1, level: "all-outcomes", coverage: "covered" }]);
   assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
@@ -174,5 +179,131 @@ test("an over-budget backing store stops before a JavaScript catch can run", asy
   `,
     4194308,
     { cause: "reference-world", reason: /4194308 bytes.*4194304-byte buffer budget/ }
+  );
+});
+
+test("typed-array own keys put indices before stored strings and symbols", async () => {
+  await checkMove(
+    `
+    const view = new Uint8Array(3);
+    const first = Symbol("tag");
+    const second = Symbol("tag");
+    view[first] = 1;
+    view.z = 2;
+    view[second] = 3;
+    view["01"] = 4;
+    view.a = 5;
+    const keys = Reflect.ownKeys(view);
+    if (keys.length !== 8 || keys[6] !== first || keys[7] !== second) throw 1;
+    const names = Object.getOwnPropertyNames(view);
+    if (names.length !== 6 || names.join() !== "0,1,2,z,01,a") throw 2;
+    for (let i = 0; i < names.length; i++) {
+      if (keys[i] !== names[i]) throw 3;
+    }
+    return Object.keys(view).join();
+  `,
+    "0,1,2,z,01,a"
+  );
+});
+
+test("a typed-array key list may use the entire allowance", async () => {
+  await checkMove("return Reflect.ownKeys(new Uint8Array(100000)).length;", 100000);
+});
+
+for (const query of ["Reflect.ownKeys", "Object.getOwnPropertyNames", "Object.keys"]) {
+  test(`${query} stops before expanding an over-budget typed-array key list`, async () => {
+    await checkMove(
+      `
+      const view = new Uint8Array(100000);
+      view.extra = 1;
+      try { return ${query}(view).length; }
+      catch (e) { return -1; }
+    `,
+      100001,
+      { cause: "fuel", reason: /evaluation bound ran out/ }
+    );
+  });
+}
+
+test("a throwing ownKeys lookup keeps its effects on both sides of the key budget", async () => {
+  await checkMove(
+    `
+    let trace = "";
+    function probe(size) {
+      const view = new Uint8Array(size);
+      const marker = {};
+      const proxy = new Proxy(view, { get ownKeys() {
+        trace += "g";
+        view[0] = 7;
+        throw marker;
+      } });
+      try { Reflect.ownKeys(proxy); trace += "bad"; }
+      catch (e) {
+        if (e !== marker || view[0] !== 7) throw 18;
+        trace += "c";
+      }
+    }
+    probe(99999);
+    probe(100000);
+    probe(100001);
+    return trace;
+  `,
+    "gcgcgc"
+  );
+});
+
+for (const size of [99999, 100000]) {
+  test(`a forwarding getter adds the last key to a ${size}-element view before the budget check`, async () => {
+    // Native JS always reaches the finalizer. At one key over the allowance,
+    // running it in the checker would let its throw replace exhaustion.
+    await checkMove(
+      `
+      let trace = "";
+      const view = new Uint8Array(${size});
+      const proxy = new Proxy(view, { get ownKeys() {
+        trace += "g";
+        view.extra = 1;
+        return null;
+      } });
+      try {
+        try {
+          const keys = Reflect.ownKeys(proxy);
+          trace += keys.length + ":" + keys[${size}];
+        } finally {
+          trace += "f";
+          throw 31;
+        }
+      } catch (e) {
+        if (e !== 31) throw e;
+        return trace;
+      }
+    `,
+      `g${size + 1}:extraf`,
+      size === 100000 ? { cause: "fuel", reason: /evaluation bound ran out/ } : undefined
+    );
+  });
+}
+
+test("a forwarding Proxy cannot bypass the typed-array key budget", async () => {
+  await checkMove(
+    `
+    const proxy = new Proxy(new Uint8Array(100001), {});
+    try { return Reflect.ownKeys(proxy).length; } catch (e) { return -1; }
+  `,
+    100001,
+    { cause: "fuel", reason: /evaluation bound ran out/ }
+  );
+});
+
+test("a symbol-only query on a large typed array needs no index keys", async () => {
+  await checkMove(
+    `
+    const view = new Uint8Array(1048577);
+    const token = Symbol("tag");
+    view[token] = 1;
+    const symbols = Object.getOwnPropertySymbols(view);
+    return symbols.length === 1 && symbols[0] === token;
+  `,
+    true
   );
 });
