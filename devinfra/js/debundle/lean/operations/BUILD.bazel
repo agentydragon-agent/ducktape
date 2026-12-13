@@ -1397,6 +1397,25 @@ lean_proof_test(
 )
 
 lean_library(
+    name = "operations_callback_startup",
+    testonly = False,
+    srcs = ["Operations/CallbackStartup.lean"],
+    module_system = True,
+    deps = [":operations_display_derived"],
+)
+
+lean_proof_test(
+    name = "callback_startup_axioms_test",
+    modules = ["Operations.CallbackStartup"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.CallbackStartup.dispatchOnly",
+        "EsmSplit.Approaches.Operations.CallbackStartup.Validated.completed",
+        "EsmSplit.Approaches.Operations.CallbackStartup.lookupOnly",
+    ],
+    deps = [":operations_callback_startup"],
+)
+
+lean_library(
     name = "operations_ordered_publication",
     testonly = False,
     srcs = ["Operations/OrderedPublication.lean"],
@@ -1631,6 +1650,7 @@ lean_library(
     srcs = ["Operations/Main.lean"],
     module_system = True,
     deps = [
+        ":operations_callback_startup",
         ":operations_deployment",
         ":operations_deployment_startup",
         ":operations_discover",
@@ -1796,7 +1816,7 @@ test_runner(
     src = "Operations/DisplayMoveTest.lean",
     module_system = True,
     deps = [
-        ":operations_display_derived",
+        ":operations_callback_startup",
         "//devinfra/js/debundle/lean:corejs_constructed_output",
         "//devinfra/js/debundle/lean:estree_emit",
         "//devinfra/js/debundle/lean:estree_output_check",
