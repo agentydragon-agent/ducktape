@@ -25,7 +25,9 @@ function check(body, flags, reason) {
     assert.equal(existsSync(out), false);
   } else {
     const keys = flags.filter((_, i) => flags[i - 1] === "--reference-fresh-global");
-    assert.deepEqual(result.referenceFreshGlobals, keys);
+    assert.deepEqual(result.referenceFreshGlobals, keys.length ? keys : undefined);
+    const absent = flags.filter((_, i) => flags[i - 1] === "--reference-absent-global");
+    assert.deepEqual(result.referenceAbsentGlobals, absent.length ? absent : undefined);
     assert.equal(result.reference.end, "normal");
     assert.equal(result.certificateStartup.candidateCertifiedNormal, true);
     assert.equal(result.referenceStringCompilation, undefined);
@@ -124,4 +126,45 @@ test("a selected property gives no evidence about unknown names or global protot
   const change = "Object.setPrototypeOf(globalThis, { __cache: 9 }); if (globalThis.__cache !== 9) throw 1;";
   runInNewContext(change);
   check(change, [...fresh, "--host-promise", "ecmascript"], /prototype|setPrototypeOf|host/i);
+});
+
+const absent = ["--reference-absent-global", "navigator"];
+
+test("only the selected host name is missing in the isolated reference realm", () => {
+  const body = `
+    if (typeof navigator !== "undefined" || "navigator" in globalThis) throw 1;
+    if (globalThis.navigator !== undefined) throw 2;
+    globalThis.__cache = () => 6;
+    if (typeof __cache !== "function" || globalThis.__cache() !== 6) throw 3;
+    if (typeof navigator !== "undefined") throw 4;
+  `;
+  runInNewContext(body);
+  check(body, [...fresh, ...absent]);
+  check(body, fresh, /typeof navigator/);
+  check(body, [...fresh, "--reference-absent-global", "document"], /typeof navigator/);
+  assert.throws(() => runInNewContext("void navigator;"), { name: "ReferenceError" });
+  check("void navigator;", absent, /host reference navigator/);
+  for (const key of ["JSON", "globalThis", "__cache", "toString", "anotherName"]) {
+    check(body, [...fresh, "--reference-absent-global", key], /optional host global/);
+  }
+  check(body, [...absent, "--reference-fresh-global", "navigator"], /private fresh global/);
+  check(body, [...absent, "--host-promise", "typeof-undefined:navigator"], /isolated reference/);
+});
+
+test("writes cannot hide behind an absent host observation", () => {
+  for (const value of ["undefined", "0", "{}", "() => 7"]) {
+    const body = `const root = globalThis; root.navigator = ${value}; if (!("navigator" in root)) throw 1;`;
+    runInNewContext(body);
+    check(body, absent, /property of host value globalThis/);
+  }
+  const bare = '"use strict"; navigator = 1;';
+  assert.throws(() => runInNewContext(bare), { name: "ReferenceError" });
+  // Assigning to an unresolved identifier is opaque to the evaluator.
+  check(bare, absent, /opaque code/);
+  const define = 'Object.defineProperty(globalThis, "navigator", { value: 1 }); if (navigator !== 1) throw 1;';
+  runInNewContext(define);
+  check(define, [...absent, "--host-promise", "ecmascript"], /host|defineProperty|object/i);
+  const inherited = 'Object.prototype.navigator = 1; if (typeof navigator !== "number") throw 1;';
+  runInNewContext(inherited);
+  check(inherited, [...absent, "--host-promise", "ecmascript"], /absent global prototype/);
 });

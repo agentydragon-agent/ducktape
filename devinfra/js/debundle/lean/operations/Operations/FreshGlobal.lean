@@ -94,6 +94,52 @@ def world (base : World) (keys : List String) : World where
     if owns keys owner key then some ((s.2.lookup key).isSome, s)
     else (base.hostIn owner key s.1).map fun (v, next) => (v, next, s.2)
 
+/-- Optional host names absent in a clean ECMAScript realm. No intrinsic,
+inherited key or writable scratch slot belongs to this set. -/
+def optionalHost (name : String) : Bool :=
+  !eligible name && ["navigator", "document", "window", "process"].contains name
+
+/-- A separate reference condition, not an ambient binding promise.
+Reject writes through aliases as well as assignments of handed objects.
+Keep missing bare identifier reads unanswered, even though typeof succeeds. -/
+def without (base : World) (names : List String) : World :=
+  let absent := fun name => optionalHost name && names.contains name
+  { base with
+    absentRootKeys := (names.filter optionalHost).map (fun name =>
+      (.str name, "absent global prototype:" ++ name)) ++ base.absentRootKeys
+    globalTypeof := fun name s =>
+      if absent name then some (.ret (.str "undefined"), s) else base.globalTypeof name s
+    hostRef := fun ref s =>
+      match ref with
+      | .binding name => if absent name then none else base.hostRef ref s
+      | .property "globalThis" key => if absent key then some (.undef, s) else base.hostRef ref s
+      | _ => base.hostRef ref s
+    hostIn := fun owner key s =>
+      if owner == "globalThis" && absent key then some (false, s) else base.hostIn owner key s
+    hostSet := fun owner key value s =>
+      if owner == "globalThis" && absent key then none else base.hostSet owner key value s
+    hostSetHandle := fun owner key handle callable s =>
+      if owner == "globalThis" && absent key then none else base.hostSetHandle owner key handle callable s }
+
+/-- In every host state, typeof observes absence without resolving a value.
+No ordinary write, including a callable handle, can preserve a stale answer. -/
+theorem absent_integrity (base : World) (names : List String) (name : String)
+    (valid : optionalHost name = true) (mem : name ∈ names)
+    (s : (without base names).σ) (value : Primitive) (handle : Nat) (callable : Bool) :
+    let w := without base names
+    eligible name = false ∧
+      w.hostRef (.binding name) s = none ∧
+      w.globalTypeof name s = some (.ret (.str "undefined"), s) ∧
+      w.observeRef (.property "globalThis" name) s = some (.inl .undef, s) ∧
+      w.hostIn "globalThis" name s = some (false, s) ∧
+      w.hostSet "globalThis" name value s = none ∧
+      w.hostSetHandle "globalThis" name handle callable s = none ∧
+      (.str name, "absent global prototype:" ++ name) ∈ w.absentRootKeys := by
+  have disjoint : eligible name = false := by
+    simp [optionalHost] at valid
+    exact valid.1
+  simp [World.observeRef, without, disjoint, valid, mem]
+
 theorem initial_absence (base : World) (keys : List String) (key : String)
     (valid : eligible key = true) (mem : key ∈ keys) :
     let w := world base keys

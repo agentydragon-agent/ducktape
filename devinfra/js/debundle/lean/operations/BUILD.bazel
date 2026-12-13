@@ -2011,6 +2011,7 @@ lean_proof_test(
     name = "fresh_global_axioms_test",
     modules = ["Operations.FreshGlobal"],
     required_theorems = [
+        "EsmSplit.Approaches.Operations.FreshGlobal.absent_integrity",
         "EsmSplit.Approaches.Operations.FreshGlobal.handle_readback",
         "EsmSplit.Approaches.Operations.FreshGlobal.initial_absence",
     ],
