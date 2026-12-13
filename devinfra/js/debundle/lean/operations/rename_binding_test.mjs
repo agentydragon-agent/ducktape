@@ -198,45 +198,73 @@ test("a retained batch rename reaches the host and public callback-name export",
   }
 });
 
-test("a renamed callback in a local registrar receives certified startup and live exports", async () => {
-  const tmp = mkdtempSync(path.join(process.env.TEST_TMPDIR, "rename-local-registrar-"));
+test("configured registration certifies a callback write through a renamed live export", async () => {
+  const tmp = mkdtempSync(path.join(process.env.TEST_TMPDIR, "rename-configured-registrar-"));
   const entry = path.join(tmp, "entry.mjs");
   const ops = path.join(tmp, "operations.json");
+  const settings = path.join(tmp, "registration.json");
   const out = path.join(tmp, "out");
   writeFileSync(
     entry,
-    "export let live = false; export let callbackName = '';\n" +
-      "function read(next) { callbackName = read.name; live = next; }\n" +
-      "function register(callback) { callback(true); return true; }\n" +
-      "const savedRegister = register; const spare = 1; const result = savedRegister(read);\n" +
-      "export const seen = live; export const observed = live;\n" +
-      "if (result) live; else throw 'false reply';\n"
+    "let live = false;\n" +
+      "function read(next) { live = next; return snapshot; }\n" +
+      "register(read); let snapshot = live;\n" +
+      "export { live, read as callback, snapshot };\n"
   );
+  writeFileSync(settings, JSON.stringify({ binding: "register", callback: "callback", first: true, late: "snapshot" }));
   writeFileSync(
     ops,
     JSON.stringify([
-      {
-        op: "batch",
-        moves: [
-          { source: "entry.mjs", target: "callback.mjs", units: [0, 1, 2] },
-          { source: "entry.mjs", target: "saved.mjs", units: [3, 4] },
-        ],
-      },
-      { op: "rename", module: "callback.mjs", binding: "read", to: "reader" },
+      { source: "entry.mjs", target: "callback.mjs", units: [0, 1, 2, 3] },
+      { op: "rename", module: "callback.mjs", binding: "live", to: "active" },
     ])
   );
-  const run = operations(entry, ops, out);
+  const run = spawnSync(process.env.OPERATIONS, ["--callback-registration", settings, entry, ops, out], {
+    encoding: "utf8",
+  });
+  assert.ifError(run.error);
   assert.equal(run.status, 0, run.stdout + run.stderr);
   const verdict = JSON.parse(run.stdout);
   assert.equal(verdict.mode, "certified-startup");
   assert.equal(verdict.reference.end, "normal");
   assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
-  assert.deepEqual(verdict.modules.toSorted(), ["callback.mjs", "entry.mjs", "saved.mjs"]);
-  const api = await import(path.join(out, "entry.mjs"));
-  assert.deepEqual(
-    { live: api.live, callbackName: api.callbackName, seen: api.seen, observed: api.observed },
-    { live: true, callbackName: "reader", seen: true, observed: true }
-  );
+  assert.deepEqual(verdict.certificateStartup, {
+    world: "callback-registration",
+    end: "normal",
+    candidateCertifiedNormal: true,
+  });
+  assert.deepEqual(verdict.modules.toSorted(), ["callback.mjs", "entry.mjs"]);
+  assert.deepEqual(verdict.callbackRegistration, {
+    binding: "register",
+    callback: "callback",
+    late: "snapshot",
+    first: true,
+  });
+  const emitted = ["callback.mjs", "entry.mjs"]
+    .map((module) => readFileSync(path.join(out, module), "utf8"))
+    .join("\n");
+  assert.match(emitted, /active = next/);
+  assert.match(emitted, /active as live/);
+  const history = [];
+  globalThis.register = (callback) => {
+    history.push(`register:${callback.name}`);
+    assert.throws(() => callback(true), { name: "ReferenceError", message: /snapshot/ });
+    history.push("callback-threw");
+  };
+  try {
+    const api = await import(path.join(out, "entry.mjs"));
+    assert.deepEqual(
+      {
+        live: api.live,
+        snapshot: api.snapshot,
+        callback: api.callback.name,
+      },
+      { live: true, snapshot: true, callback: "read" }
+    );
+    assert.deepEqual(history, ["register:read", "callback-threw"]);
+  } finally {
+    delete globalThis.register;
+  }
 });
 
 test("a moved default export keeps its public key but an anonymous class takes the binding name", async () => {
