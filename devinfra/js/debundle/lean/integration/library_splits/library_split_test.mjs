@@ -90,9 +90,13 @@ if (library === "zod") {
 
 // Zod's positive entry/API checks still exercise the placement preview.
 // They do not establish startup for the strict run above.
-const verdict = split(library === "semver" ? isolatedHost : ["--placement-only"], out, 0);
+const preview = library === "lodash" || library === "zod";
+const flags = library === "semver" ? isolatedHost : ["--host-promise", "ecmascript"];
+const verdict = split(preview ? ["--placement-only"] : flags, out, 0);
 const entry = path.join(out, path.basename(input));
-if (library === "semver") {
+if (!preview) {
+  assert.equal(verdict.status, "accepted");
+  assert.deepEqual(verdict.guarantees, [{ operation: 1, level: "all-outcomes", coverage: "covered" }]);
   assert.equal(verdict.mode, "certified-startup");
   assert.equal(verdict.guarantee, "all-outcomes");
   assert.equal(verdict.reference.end, "normal");

@@ -127,16 +127,17 @@ body and begins expiring existing bodies on the next maintenance pass. Expiring 
 its receipt position, digest, identity, compact fact and subject links. Each pass expires up to 1000
 bodies without backfilling. Matching skips receipts that predate compact facts. Their `fact`
 column contains JSON null. The same body and fact retention settings apply to them.
-Fact cleanup deletes the whole receipt and its links. Setting `fact_retention_hours: null`
-disables that cleanup while the body setting still applies independently. Mailbox payload copies keep
-their independent 30-day retention.
+Fact cleanup skips receipts awaiting [publication](docs/transactions.md#github-receipt-and-publication).
+Once published, an expired receipt and its links are eligible for deletion even if a subscription
+has yet to match it. Setting `fact_retention_hours: null` disables that cleanup while the body
+setting still applies independently. Neither setting deletes
+[Dispatcher mailbox entries](../session_dispatcher/dispatcher/SPEC.md#dispatcher-owned-mailboxes).
 
 The fact setting also deletes up to 1000 expired generated pull-request mergeability transitions,
 1000 generated CI transitions and 1000 generated review/lifecycle transitions per pass, including
 transitions not consumed by a mailbox. Current pull-request snapshots remain. Old CI heads without
-active PR followers are pruned in bounded batches; current facts for an actively followed head and
-copied mailbox payloads retain their independent lifetimes. These settings do not enable the GitHub
-provider.
+active PR followers are pruned in bounded batches. Current facts for an actively followed head
+remain. These settings do not enable the GitHub provider.
 
 For a rollback across the [hourly settings change](https://github.com/agentydragon/ducktape/pull/20054),
 omit both retention keys to use defaults with either binary. Older binaries reject hour keys and
@@ -164,10 +165,14 @@ The service exports these reconciliation metrics through the shared OTLP metrics
   time to when processing starts, for reads with a scheduled time. It describes worker delay for a claimed
   subscription; it does not measure webhook delivery gaps or branch-head recovery.
 
-Only the fixed `outcome` values are metric attributes. The service enables cumulative OTLP metric export in its
-Deployment. Failed reads also produce a structured warning with the error type and duration; the log excludes the
-error text, webhook body, repository, branch, commit SHA and credentials. There is no backlog count metric: the
-current scheduler read returns the earliest scheduled or lease deadline, not a faithful count of queued work.
+Only the fixed `outcome` values are metric attributes. The service exports cumulative OTLP metrics.
+A failed read counts toward `error` even if cancellation or renewal prevents a retry. Look for
+`notification source retry` to see which retries committed. Each warning identifies the subscription,
+provider, failure kind, safe cause and retry delay. A [closed mailbox](#mailbox-retries) can cause
+a retry even when webhook receipt and publication succeeded.
+
+The earliest scheduled or lease deadline cannot tell you how many subscriptions await processing.
+The [receipt queue](#github-webhook-troubleshooting) measures a separate stage.
 
 The `agentplane_notifications_github_lock_wait_seconds` histogram measures time waiting to acquire the shared
 GitHub-state advisory lock, including deadline and canceled attempts. The lock wait and hold histograms

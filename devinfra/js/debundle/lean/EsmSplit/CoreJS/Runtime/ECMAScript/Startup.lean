@@ -143,7 +143,8 @@ def call? : String → Option Call
   | _ => none
 
 def callable (name : String) : Bool :=
-  (call? name).isSome || ArrayHostCalls.recognizes name ||
+  (call? name).isSome || name == Object.hasOwnHandle ||
+    name == Array.isArrayHandle || ArrayHostCalls.recognizes name ||
     name == IntrinsicName.stringFromCharCode || name == IntrinsicName.mathRandom ||
     name == IntrinsicName.numberPrototypeToString ||
     name == RegExpTest.identity || name == regexpSplitHandle || PromiseSetup.recognizes name ||
@@ -164,8 +165,8 @@ def hostRef (config : Config) : HostRef → State → Option (HostValue × State
   | .binding name, s => (errorConstructor config name).map (·, s)
   | _, _ => none
 
-def integerElement (backing : String) (index : Nat) (s : State) : Float :=
-  TypedArrays.element s.memory backing index
+def integerElement (view : IntegerView) (index : Nat) (s : State) : Option Float :=
+  TypedArrays.element s.memory view index
 
 def boundIdentities (s : State) : List String :=
   BoundFunctions.identities s.boundFunctions

@@ -55,7 +55,15 @@ test("Error layout is explicit evidence, including absence, descriptors and inhe
       if (!("captureStackTrace" in Error) || Error.captureStackTrace !== 17) throw 6;
     `,
   };
-  for (const [realm, probe] of Object.entries(probes)) {
+  for (const [realm, layout] of Object.entries(probes)) {
+    const probe =
+      layout +
+      `
+      const inherited = new Error();
+      const own = Error("own");
+      Error.prototype.message = "changed";
+      if (inherited.message !== "changed" || own.message !== "own") throw 7;
+    `;
     const flags = [...host, "--reference-error-realm", realm];
     const setup = realm === "standard" ? "delete Error.captureStackTrace; delete Error.stackTraceLimit;" : "";
     const file = path.join(process.env.TEST_TMPDIR, `error-${realm}.mjs`);
@@ -290,6 +298,35 @@ test("RegExp split keeps edge fields, consumes runs, and respects the limit", ()
   assert.equal(rejected.reference.end, "stopped");
   assert.match(rejected.reason, /unsupported RegExp separator/);
   assert.equal(rejected.certificateStartup, undefined);
+});
+
+test("global RegExp replacement matches individual literal code units", () => {
+  const flags = ["--host-promise", "ecmascript"];
+  const body = `
+    const spaces = / /g;
+    if ("a  b ".replace(spaces, "|") !== "a||b|" || spaces.lastIndex !== 0) throw 1;
+    if ("😀éé".replace(/é/g, "xy") !== "😀xyxy") throw 2;
+    if ("a-b-c".replace(/-/g, "") !== "abc") throw 3;
+  `;
+  runInNewContext(body);
+  const verdict = run(exact + body, { flags, status: 0 });
+  assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+});
+
+test("literal replacement rejects other match widths, syntax, substitutions and hooks", () => {
+  const flags = ["--host-promise", "ecmascript"];
+  for (const [body, expected] of [
+    ['"ab".replace(/./g, "_")', "__"],
+    ['"😀".replace(/😀/g, "_")', "_"],
+    ['"ax".replace(/x/g, "[$&]")', "a[x]"],
+    ['const r = /x/g; r[Symbol.replace] = () => "hook"; "ax".replace(r, "_")', "hook"],
+  ]) {
+    assert.equal(runInNewContext(body), expected);
+    const verdict = run(exact + body, { flags, status: 1 });
+    assert.equal(verdict.reference.end, "stopped", body);
+    assert.equal(verdict.reference.reason, "unimplemented host function String.prototype.replace", body);
+    assert.equal(verdict.certificateStartup, undefined);
+  }
 });
 
 test("anchored RegExp captures follow ordered choices, greedy repeats and backtracking", () => {

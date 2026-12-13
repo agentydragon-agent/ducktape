@@ -97,13 +97,13 @@ move. A source with tagged template sites, or a log with a batch, takes the
 one-file graph route. `nodes` are the units of the input at path `name`; units with
 nonrelocatable `import()` or `import.meta` uses stay in it. -/
 private def standalone? (name : String) (nodes : Array ESTree.TopLevel) (requests : List Operation)
-    (absentKeys : List String) (emptyMap : Bool) :
+    (absentKeys : List String) (emptyMap : Bool) (profile : CoreJS.HostProfile) :
     Except String (Option (CoreJS.LinkedInput.DecodedSource × LocationUses)) := do
   let some module := requests.head?.bind (·.modules.head?) | throw "expected at least one operation"
   let uses ← LocationUses.scan [(name, nodes)]
   if uses.dependent && module != name then
     throw s!"the operation module `{module}` must name the input `{name}`, which uses import() or import.meta"
-  let source ← CoreJS.LinkedInput.decodeOperationsSourceNodes nodes module absentKeys emptyMap
+  let source ← CoreJS.LinkedInput.decodeOperationsSourceNodes nodes module absentKeys emptyMap profile
   return if source.hasTemplates || requests.any (· matches .batch .. | .phases ..) then none else some (source, uses)
 
 /-- Record a refused operation in `refusal` before failing. -/
@@ -166,6 +166,43 @@ private def GraphState.unitIds (state : GraphState) (move : MoveOperation) : Lis
 private def GraphState.locate (state : GraphState) (id : Nat) : Option (String × Nat) :=
   (state.locateUnit (GraphUnitId.ofNat id)).map fun (source, ordinal) => (source, ordinal.toNat)
 
+/-- A deployment chooses both the reference world and how to lower ambient
+names. The default and Window retain open-world binding observations. -/
+private inductive Deployment where
+  | reference (errorRealm : Option CoreJS.ErrorRealmSnapshot) (freshGlobals : List String)
+  | standalone
+  | window (configured : WindowDeployment)
+
+private def standaloneJson : Json :=
+  Json.mkObj [("version", .num 1), ("profile", .str CoreJS.HostProfile.standaloneECMAScript.label)]
+
+private def Deployment.parse (json : Json) : Except String Deployment := do
+  let name ← (json.getObjValAs? String "profile").mapError fun error => s!"deployment.profile: {error}"
+  if name == "window" then return .window (← WindowDeployment.parse json)
+  unless name == CoreJS.HostProfile.standaloneECMAScript.label do
+    throw s!"unsupported deployment.profile {repr name} (expected window or standalone-ecmascript)"
+  unless json == standaloneJson do
+    throw "standalone-ecmascript requires exactly version 1 and profile"
+  return .standalone
+
+private def Deployment.profile : Deployment → CoreJS.HostProfile
+  | .standalone => .standaloneECMAScript
+  | _ => .openWorldReferences
+
+private def Deployment.world : Deployment → CoreJS.World
+  | .window d => d.world
+  | .reference errorRealm keys => CoreJS.ECMAScriptStartup.referenceWorld {errorRealm} keys
+  | .standalone => referenceWorld
+
+private def Deployment.json? : Deployment → Option Json
+  | .reference _ _ => none
+  | .standalone => some standaloneJson
+  | .window d => some d.json
+
+private def Deployment.startup? : Deployment → Option WindowDeployment
+  | .window d => if d.checkStartup then some d else none
+  | _ => none
+
 /-- Where the guarantee report goes, and the reference run's wall-clock budget. -/
 private structure ReportSink where
   budgetMs : UInt32
@@ -174,9 +211,7 @@ private structure ReportSink where
   placementOnly : Bool
   reportExchanges : Bool
   startup : IO.Ref (Option Json)
-  referenceDeployment : Option WindowDeployment
-  errorRealm : Option CoreJS.ErrorRealmSnapshot
-  freshGlobals : List String
+  deployment : Deployment
 
 private def normalEvidence {ps before after}
     (_ : ∃ w n s, CoreJS.HostPromise.Worlds ps w ∧ StartupMatch before after w [] n s)
@@ -189,9 +224,8 @@ private def ReportSink.check {ps before after} (sink : ReportSink) (strength : S
     (locate : Nat → Option (String × Nat)) (ids : MoveOperation → List Nat) (levels : List (Nat × Level))
     (allOutcomesFailure : Option (Thunk AllOutcomesFailure) := none) : IO Unit := do
   let original ← IO.ofExcept link
-  let base := (sink.referenceDeployment.map WindowDeployment.world).getD
-    (CoreJS.ECMAScriptStartup.referenceWorld {errorRealm := sink.errorRealm} sink.freshGlobals)
-  let world := if sink.referenceDeployment.isSome then "deployment" else "reference"
+  let base := sink.deployment.world
+  let world := if sink.deployment.json?.isSome then "deployment" else "reference"
   let run ← ReferenceRun.bounded original sink.budgetMs ps base
   let report := guaranteeReport run strength locate ids levels world
   sink.report.set (some { report with
@@ -221,7 +255,7 @@ private def checkedStep (uses : LocationUses) (facts : RenameFacts) (existing : 
   | .move request => do
     (uses.checkTarget existing request.target).mapError Refusal.ofReason
     let next ← (applyCheckedNaming state.1 request).mapError fun why =>
-      { reason := why.reason, scheduleFailure := why.scheduleFailure }
+      { reason := why.reason, scheduleFailure := why.scheduleFailure, retainedFailure := why.retainedFailure }
     return (next, state.2)
   | .rename op => do
     let some current := state.1.program.find op.module |
@@ -278,6 +312,7 @@ private def checkImportDepth (program : CoreJS.Program) : Option Nat → Except 
 
 /-- The program to print and the original source data required for readback. -/
 private structure OutputLayout where
+  profile : CoreJS.HostProfile
   program : CoreJS.Program
   parts : List OutputPart
   nodes : CoreJS.LinkedInput.OriginalUnits
@@ -289,7 +324,7 @@ private structure OutputLayout where
 
 private def OutputLayout.decode (layout : OutputLayout) (absentKeys : List String) (emptyMap : Bool)
     (files : ESTree.Files) : Except String CoreJS.Program :=
-  CoreJS.ConstructedOutput.decodeConstructedOutput files layout.program .openWorldReferences
+  CoreJS.ConstructedOutput.decodeConstructedOutput files layout.program layout.profile
     (some layout.nodes) layout.pinned layout.standIns absentKeys emptyMap
 
 private def publish (layout : OutputLayout) (out work : System.FilePath)
@@ -313,7 +348,7 @@ private def publish (layout : OutputLayout) (out work : System.FilePath)
         files.insert name (restore name p)
       let verified : Except String (PLift (∃ files, post (layout.decode absentKeys emptyMap files))) := do
         CoreJS.ConstructedOutput.checkNoWrittenImports readback.writtenImports
-        let ⟨same⟩ ← CoreJS.ConstructedOutput.checkConstructedOutput files program .openWorldReferences
+        let ⟨same⟩ ← CoreJS.ConstructedOutput.checkConstructedOutput files program layout.profile
           (sourceNodes := some nodes) (pinned := pinned) (standIns := standIns) (absentKeys := absentKeys) (emptyMap := emptyMap)
         let ⟨evidence⟩ ← checkReadback _ same
         return ⟨files, evidence⟩
@@ -322,7 +357,7 @@ private def publish (layout : OutputLayout) (out work : System.FilePath)
       pure verified
   IO.ofExcept result
 
-private def graphOutput (graph : CheckedGraph)
+private def graphOutput (graph : CheckedGraph) (profile : CoreJS.HostProfile)
     (parsed : Option NativeJs.ResolvedProgram := none) :
     IO OutputLayout := do
   let mut parts := #[]
@@ -353,6 +388,7 @@ private def graphOutput (graph : CheckedGraph)
         (fun name => name != part.file.name && part.modules.any (·.name == name)) module p
     | none => p
   return {
+    profile
     program := graph.program
     parts := parts.toList
     nodes := { nodes := graph.nodes, paths }
@@ -360,12 +396,13 @@ private def graphOutput (graph : CheckedGraph)
     pinned := graph.parts.map (·.file.name)
     standIns := graph.parts.filterMap fun part => if part.standIn then some part.original else none }
 
-private def standaloneOutput (entry : GraphModule)
+private def standaloneOutput (entry : GraphModule) (profile : CoreJS.HostProfile)
     (program : CoreJS.Program) (renames : Renames) : IO { layout : OutputLayout // layout.program = program } := do
   let name := entry.name
   let programs ← IO.ofExcept (ESTreeEmit.corePrograms program entry.nodes entry.source (some name) renames.display)
   let worker (module : String) := module != name && (program.find module).isSome
   return ⟨{
+    profile
     program
     parts := [{
       programs
@@ -391,21 +428,22 @@ private def runSource (promises : List CoreJS.HostPromise) (emptyMap : Bool) (pa
   let root := path.parent.getD "."
   let existing ← (requests.flatMap (·.targets)).filterM fun (target : String) => (root / target).pathExists
   let absentKeys := CoreJS.HostPromise.importMetaAbsentKeys promises
+  let profile := guarantees.deployment.profile
   if deps.isEmpty then
-    if let some decoded ← IO.ofExcept (standalone? name entry.nodes requests absentKeys emptyMap) then
+    if let some decoded ← IO.ofExcept (standalone? name entry.nodes requests absentKeys emptyMap profile) then
       let ((state, renames), refused) ← checked promises emptyMap decoded requests existing keepGoing refusal guarantees
       record refused
-      let ⟨layout, prepared⟩ ← standaloneOutput entry state.program renames
+      let ⟨layout, prepared⟩ ← standaloneOutput entry profile state.program renames
       let _ ← publish layout out work maxImportDepth absentKeys emptyMap guarantees.frameMap
         (StandaloneStartup state) fun _ read =>
           .ok ⟨standaloneStartup_readback state (read.trans (congrArg Except.ok prepared))⟩
       return layout.program
   IO.ofExcept (validateModulePaths [name])
   let files ← discover entry deps root standIns (requests.flatMap (·.modules))
-    absentKeys emptyMap guarantees.frameMap.isSome
+    absentKeys emptyMap guarantees.frameMap.isSome profile
   let (graph, refused) ← checkedGraphLog promises name files requests existing keepGoing refusal guarantees
   record refused
-  let layout ← graphOutput graph
+  let layout ← graphOutput graph files.profile
   let _ ← publish layout out work maxImportDepth absentKeys emptyMap guarantees.frameMap
     (· = .ok layout.program) (fun _ same => .ok ⟨same⟩)
   return layout.program
@@ -477,11 +515,11 @@ private def applyResolved (promises : List CoreJS.HostPromise) (name : String)
   let existing ← (resolved.map (·.operation.target)).filterM fun (target : String) => (root / target).pathExists
   let init ← IO.ofExcept (GraphState.init promises name files)
   let publish (state : GraphState) := do
-    let layout ← graphOutput state.checked originalParse
+    let layout ← graphOutput state.checked files.profile originalParse
     let absentKeys := CoreJS.HostPromise.importMetaAbsentKeys promises
     let stage := EsmSplit.Approaches.Operations.publish layout out work maxImportDepth
       absentKeys files.emptyMap guarantees.frameMap
-    if let some d := guarantees.referenceDeployment.filter (·.checkStartup) then
+    if let some d := guarantees.deployment.startup? then
       let startup ← state.boundedDeploymentStartup d guarantees.budgetMs
       let ⟨published⟩ ← stage startup.Verified fun _ read => do
         let some ⟨same⟩ := CoreJS.SyntaxMatch.programEq layout.program state.checked.program |
@@ -616,7 +654,7 @@ private def runAuthored (promises : List CoreJS.HostPromise) (emptyMap : Bool) (
     pure file
   unless boundSources.Nodup do throw (IO.userError "multiple authored chunks are bound to the same module")
   let files ← discover entry deps root standIns boundSources
-    (CoreJS.HostPromise.importMetaAbsentKeys promises) emptyMap guarantees.frameMap.isSome
+    (CoreJS.HostPromise.importMetaAbsentKeys promises) emptyMap guarantees.frameMap.isSome guarantees.deployment.profile
   let mut chunks : List Resolved.ChunkPlacement := []
   for chunk in sources do
     let some file := Resolved.ChunkModule.lookup chunkModules chunk | throw (IO.userError s!"chunk {chunk} has no --chunk binding")
@@ -771,10 +809,12 @@ def main (args : List String) : IO UInt32 := do
   if flagged.errorRealm.isSome && flagged.deployment.isSome then
     IO.println (verdict "rejected" [("reason", .str "--reference-error-realm conflicts with --deployment")]).compress
     return 1
-  let referenceDeployment ← try
-    flagged.deployment.mapM fun file => do
+  let deployment ← try
+    match flagged.deployment with
+    | none => pure (Deployment.reference flagged.errorRealm flagged.freshGlobals)
+    | some file =>
       let json ← readJson file
-      IO.ofExcept ((WindowDeployment.parse json).mapError fun error => s!"{file}: {error}")
+      IO.ofExcept ((Deployment.parse json).mapError fun error => s!"{file}: {error}")
     catch e =>
       IO.println (verdict "rejected" [("reason", .str e.toString)]).compress
       return 1
@@ -784,8 +824,7 @@ def main (args : List String) : IO UInt32 := do
   let guarantees : ReportSink :=
     { budgetMs := flagged.referenceBudgetMs, report := reported
       frameMap := if flagged.frameMap then some frameMap else none
-      placementOnly := flagged.placementOnly, reportExchanges := flagged.reportExchanges, startup, referenceDeployment,
-      errorRealm := flagged.errorRealm, freshGlobals := flagged.freshGlobals }
+      placementOnly := flagged.placementOnly, reportExchanges := flagged.reportExchanges, startup, deployment }
   let promises := host.given
   let report (fields : List (String × Json)) : IO (List (String × Json)) := do
     let fields := fields ++ [("mode", .str (if flagged.placementOnly then "placement-only" else "certified-startup"))]
@@ -795,7 +834,7 @@ def main (args : List String) : IO UInt32 := do
     let fields := fields ++ flagged.errorRealm.toList.map fun snapshot =>
       ("referenceErrorRealm", Json.str (match snapshot with
         | .node => "node" | .standard => "standard" | .chromium => "chromium"))
-    let fields := fields ++ referenceDeployment.toList.map fun d => ("deployment", d.json)
+    let fields := fields ++ deployment.json?.toList.map fun json => ("deployment", json)
     let fields := if emptyMap then fields ++ [("browserEmptyImportMap", .bool true)] else fields
     let converted ← moves.get
     let refusalField (name : String) (refused : Option LogRefusal) : List (String × Json) :=
@@ -830,11 +869,16 @@ def main (args : List String) : IO UInt32 := do
     IO.println (verdict (if refusedAny then "partial" else "accepted") (← report (fields ++ evidence))).compress
     return if refusedAny then 2 else 0
   try
+    if let .standalone := deployment then
+      unless host.entries.isEmpty do
+        throw (IO.userError "standalone-ecmascript has writable globals and does not accept --host-promise")
+      if emptyMap then throw (IO.userError "standalone-ecmascript does not assume a browser import map")
+      if flagged.placementOnly then throw (IO.userError "standalone-ecmascript requires certified startup")
     if args.head? == some "--spec-config" then
       let (rawOptions, rest) ← IO.ofExcept (resolvedArgs {} args)
       let [entry, out] := rest | throw (IO.userError usage)
       let options ← IO.ofExcept (ResolvedArgs.validate rawOptions)
-      if referenceDeployment.any (·.checkStartup) && (standIns || keepGoing) then
+      if deployment.startup?.isSome && (standIns || keepGoing) then
         throw (IO.userError "deployment startup requires --lower-all and an atomic authored placement")
       let mut bound : Std.HashMap String String := {}
       for pair in options.chunks do
@@ -850,7 +894,7 @@ def main (args : List String) : IO UInt32 := do
         runAuthored promises emptyMap entry outDir work tree chunkModules options standIns keepGoing
           flagged.maxImportDepth renameMembers moves renamed kept refusal batchRefusal selectorFailure guarantees
       return ← finish [("modules", Lean.toJson (program.modules.map (·.name)))]
-    if referenceDeployment.any (·.checkStartup) then
+    if deployment.startup?.isSome then
       throw (IO.userError "deployment startup replay requires an authored selector spec")
     if flagged.renames.isSome then throw (IO.userError "--renames requires --spec-config")
     let (sourcePath, operationPath, output) ←
@@ -878,12 +922,17 @@ def main (args : List String) : IO UInt32 := do
         let nodes ← IO.ofExcept (ESTreeUnits.nodes ast)
         let some module := requests.head?.bind (·.modules.head?) |
           throw (IO.userError "expected at least one operation")
-        -- Without a deployment, the first operation's module names the input.
-        match ← IO.ofExcept (standalone? module nodes requests (CoreJS.HostPromise.importMetaAbsentKeys promises) emptyMap) with
+        -- The AST has no file path. The first operation's module names the input.
+        match ← IO.ofExcept (standalone? module nodes requests
+            (CoreJS.HostPromise.importMetaAbsentKeys promises) emptyMap deployment.profile) with
         | some decoded => return (← checked promises emptyMap decoded requests [] false refusal guarantees).1.1.program
         | none =>
           let file ← IO.ofExcept (GraphModule.fromAST module ast)
-          let input ← IO.ofExcept (({ absentKeys := CoreJS.HostPromise.importMetaAbsentKeys promises, emptyMap } : GraphInput).push file)
+          let graph : GraphInput := {
+            absentKeys := CoreJS.HostPromise.importMetaAbsentKeys promises
+            emptyMap
+            profile := deployment.profile }
+          let input ← IO.ofExcept (graph.push file)
           let (graph, _) ← checkedGraphLog promises module input requests [] false refusal guarantees
           return graph.program
       | some path =>
