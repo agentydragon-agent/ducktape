@@ -767,6 +767,37 @@ test("a saved method observes the original arguments through an Object alias", a
   assert.equal(installed.api.result, api.result);
 });
 
+test("a saved arguments tag method survives replacement and a changed prototype", async () => {
+  const file = input(`
+    const inspect = Object.prototype.toString;
+    function capture() { return arguments; }
+    const original = capture(1);
+    const alias = Object(original);
+    Object.setPrototypeOf(alias, null);
+    alias.toString = function toString() { return "replacement"; };
+    if (alias.toString() !== "replacement") throw 1;
+    export const result = inspect.call(alias);
+    if (result !== "[object Arguments]") throw 2;
+  `);
+  const { api } = await entryGraph(file, { observe: toStringCall });
+  assert.equal(api.result, "[object Arguments]");
+  const { entry, verdict } = move(file, callOnly, 0);
+  assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+  assert.equal((await entryGraph(entry, { observe: toStringCall })).api.result, api.result);
+});
+
+test("a tag getter can abort the saved call before publication", async () => {
+  const file = input(`
+    const inspect = Object.prototype.toString;
+    function capture() { return arguments; }
+    const value = capture();
+    Object.defineProperty(value, Symbol.toStringTag, { get() { throw 37; } });
+    inspect.call(value);
+  `);
+  await assert.rejects(entryGraph(file), (error) => error === 37);
+  assert.equal(move(file, callOnly, 1).verdict.reference.end, "threw");
+});
+
 test("method tag absence and a constructor's builtin result do not authorize the method call", async () => {
   const file = input(`
     const fn = Object(Object.defineProperty);
