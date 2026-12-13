@@ -3,6 +3,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
+import vm from "node:vm";
 
 function run(source, { flags = [], units = [0], status, batch = false }) {
   const root = mkdtempSync(path.join(process.env.TEST_TMPDIR, "startup-"));
@@ -123,6 +124,58 @@ test("RegExp split keeps edge fields, consumes runs, and respects the limit", ()
   assert.match(rejected.reason, /unsupported RegExp separator/);
   assert.equal(rejected.certificateStartup, undefined);
 });
+
+// Keep mutations of the shared prototypes local to each native control.
+function splitStartup(body, thrown, status) {
+  const source = String.raw`"use strict"; const sep = /\s+/; ` + body;
+  if (thrown === undefined) vm.runInNewContext(source);
+  else
+    assert.throws(
+      () => vm.runInNewContext(source),
+      (error) => error === thrown
+    );
+  return run(exact + source, { flags: ["--host-promise", "ecmascript"], status });
+}
+
+test("RegExp instances share a callable @@split that masks an inherited hook", () => {
+  const verdict = splitStartup(
+    `Object.prototype[Symbol.split] = () => { throw 19; };
+     if (sep[Symbol.split] === Object.prototype[Symbol.split]) throw 16;
+     if (typeof sep[Symbol.split] !== "function" || sep[Symbol.split] !== /other/[Symbol.split]) throw 18;
+     if ("a b".split(sep).join("|") !== "a|b") throw 17;`,
+    undefined,
+    0
+  );
+  assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+});
+
+test("direct observation of RegExp @@split cannot certify the wrong branch", () => {
+  const verdict = splitStartup('if (typeof sep[Symbol.split] === "function") throw 18;', 18, 1);
+  assert.equal(verdict.reference.end, "threw");
+  assert.equal(verdict.certificateStartup, undefined);
+});
+
+test("a direct intrinsic @@split call stops outside the String.split fast path", () => {
+  const verdict = splitStartup('if (sep[Symbol.split]("a b").length !== 2) throw 17;', undefined, 1);
+  assert.equal(verdict.reference.end, "stopped");
+  assert.match(verdict.reason, /RegExp\.prototype\[Symbol\.split\]/);
+  assert.equal(verdict.certificateStartup, undefined);
+});
+
+const deleteSplit = "delete Object.getPrototypeOf(/other/)[Symbol.split];";
+for (const [label, change, thrown] of [
+  ["deleted", deleteSplit, 17],
+  ["inherited", "Object.prototype[Symbol.split] = () => { throw 19; };" + deleteSplit, 19],
+  ["own override", "sep[Symbol.split] = () => { throw 20; };", 20],
+  ["shared override", "Object.getPrototypeOf(/other/)[Symbol.split] = () => { throw 21; };", 21],
+]) {
+  test(`RegExp split refuses a non-intrinsic @@split: ${label}`, () => {
+    const verdict = splitStartup(change + 'if ("a b".split(sep).length !== 2) throw 17;', thrown, 1);
+    assert.equal(verdict.reference.end, "stopped");
+    assert.match(verdict.reason, /unsupported RegExp separator or prototype/);
+    assert.equal(verdict.certificateStartup, undefined);
+  });
+}
 
 test("an ambient RegExp call cannot use the literal exchange proof", () => {
   const source = `

@@ -38,6 +38,9 @@ def splitFields (fields : List JSString) (limit : Val) : M W Val := do
   let max ← stringSplitLimit limit
   .obj <$> alloc (sparseArrayObject [] ((fields.take max).map Val.str))
 
+/-- With only lastIndex on the instance, lookup reaches the prototype's
+own @@split data property. Comparing the entire descriptor list also rejects
+deletion, which could expose an inherited hook or string fallback. -/
 def spaceSeparator (obj proto : Obj) : Bool := Id.run do
   let some rx := obj.regexp | return false
   let [(PropertyKey.str "lastIndex", Property.data (.num index) true false false)] := obj.props
