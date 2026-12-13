@@ -134,13 +134,17 @@ private def scheduleTest : IO Unit := do
   if (checkMoveSchedule [] source retargeted true).isOk then
     throw (IO.userError "allowing exchanges admitted a changed capture")
 
-private def throwTest : IO Unit := do
+private def throwTest (throughGetter : Bool) : IO Unit := do
   let a : Nat × CoreJS.Stmt := (0, .decl .const "a" (.num 7))
   let b : Nat × CoreJS.Stmt := (1, .decl .const "b" (.num 8))
   let write (n : Float) : CoreJS.Stmt := .expr (.assign (.var "progress") (.num n))
+  let getter := CoreJS.Func.mk (.fixed "") .normal true [] [write 1, .throw (.var "token")]
+  let fail : List (Nat × CoreJS.Stmt) := if throughGetter then
+    [(4, .decl .const "box" (.obj [.getter (.str "feature") getter])),
+     (5, .expr (.get (.var "box") (.str "feature")))]
+    else [(4, write 1), (5, .throw (.var "token"))]
   let tail : List (Nat × CoreJS.Stmt) :=
-    [(2, .decl .let_ "progress" (.num 0)), (3, .decl .const "token" (.obj [])),
-     (4, write 1), (5, .throw (.var "token")), (6, write 2)]
+    [(2, .decl .let_ "progress" (.num 0)), (3, .decl .const "token" (.obj []))] ++ fail ++ [(6, write 2)]
   let names := [("progress", "progress"), ("token", "token")]
   let source : CoreJS.Program := ⟨"entry", [⟨"entry", [], a :: b :: tail, names⟩]⟩
   let candidate : CoreJS.Program := ⟨"entry", [
@@ -474,7 +478,8 @@ end EsmSplit.Approaches.Operations
 public def main : IO Unit := do
   EsmSplit.Approaches.Operations.test
   EsmSplit.Approaches.Operations.scheduleTest
-  EsmSplit.Approaches.Operations.throwTest
+  EsmSplit.Approaches.Operations.throwTest false
+  EsmSplit.Approaches.Operations.throwTest true
   EsmSplit.Approaches.Operations.endingReadTest false
   EsmSplit.Approaches.Operations.endingReadTest true
   EsmSplit.Approaches.Operations.publicationTest

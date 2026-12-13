@@ -47,7 +47,37 @@ private def preservesInteractionOrder : Bool :=
       decide ((show List HostEvent from s.world.state) = expectedEvents)
   | _ => false
 
+-- A host-owned value has its own reply stream. Presence is still true
+-- after exhaustion; it cannot replace the next missing reply.
+private def synthetic : World where
+  σ := List Bool
+  init := [true, false]
+  step := fun _ _ _ s => (.unknown "unexpected call", s)
+  talk := fun _ s => (.unknown "unexpected request", s)
+  hostInObject := (· == "box")
+  hostIn := fun
+    | "box", "feature", s => some (true, s)
+    | _, _, _ => none
+  hostGetValue := fun
+    | "box", "feature", reply :: rest => some (.prim (.bool reply), rest)
+    | _, _, _ => none
+
+private def finiteReads : Bool := Id.run do
+  let env : Env := ⟨[], .undef, none⟩
+  let read (owner key : String) := evalExpr (W := synthetic) 20 env (.get (.host owner) (.str (.text key)))
+  let present := evalExpr (W := synthetic) 20 env (.hasProp (.str "feature") (.host "box"))
+  let .ok (.bool true) a := present (initialState synthetic 0 []) | return false
+  let .unknown (.unansweredHostRef (.property "other" "feature")) b := read "other" "feature" a | return false
+  let .unknown (.unansweredHostRef (.property "box" "other")) c := read "box" "other" b | return false
+  let .ok (.bool true) d := read "box" "feature" c | return false
+  let .ok (.bool false) e := read "box" "feature" d | return false
+  let .ok (.bool true) f := present e | return false
+  let .unknown (.unansweredHostRef (.property "box" "feature")) g := read "box" "feature" f | return false
+  return (show List Bool from g.world.state).isEmpty
+
 def main : IO Unit := do
+  unless finiteReads do
+    throw (IO.userError "wrong receiver, property, or consumption of a synthetic host reply")
   unless preservesInteractionOrder do
     throw (IO.userError "the evaluator did not preserve property, host-call, and throw order")
 

@@ -1620,6 +1620,23 @@ executable_test(
     ],
 )
 
+lean_proof_test(
+    name = "startup_transfer_axioms_test",
+    modules = [
+        "Operations.GraphTrace",
+        "Operations.UnitTrace",
+    ],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.Checked.startupTraceRead",
+        "EsmSplit.Approaches.Operations.certifiedStartup",
+        "EsmSplit.Approaches.Operations.certifiedThrow",
+    ],
+    deps = [
+        ":operations_graph_trace",
+        ":operations_unit_trace",
+    ],
+)
+
 executable_test(
     name = "operations_graph_trace_test",
     src = "Operations/GraphTraceTest.lean",

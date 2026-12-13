@@ -19,6 +19,21 @@ behavior.
 
 By default the CLI lowers the static dependency graph, checks the final layout against the original at every fuel bound and simulates the original entry through normal return. The proof transfers that execution to the candidate in the same world with the same complete state. Ordinary success requires an `all-outcomes` proof and a startup witness for a world satisfying the selected host promises. A declined host request, unsupported operation, uncaught exception, exhausted fuel or timeout returns `rejected` before publishing.
 
+The [synthetic getter fixture](synthetic_getter_test.mjs) distinguishes property
+membership from a read. Node and the strict checker exercise an accessor through
+`Object.assign`: the third read writes before throwing, and the target keeps the
+second value. The getter belongs to the program. A host-owned property instead
+needs a reply for that receiver, key and state. The finite world in
+[HostInteractionOrderTest](../model/HostInteractionOrderTest.lean) still answers
+membership after its last reply, but the next read stops.
+
+`startup_transfer_axioms_test` audits `certifiedStartup`, `certifiedThrow` and
+`Checked.startupTraceRead`. For an admitted world and equal runs, transfer
+preserves the ending and complete state at the same fuel bound, including the
+thrown value and writes before it. It need not preserve the failing unit's
+schedule position. A missing host reply supplies neither a normal ending nor
+a throw. In particular, Navigator membership cannot justify a property read.
+
 The verdict reports `mode: "certified-startup"`. The CLI runs the shared CoreJS startup world, which a deployment file can configure for a Window. On success, `certificateStartup` identifies the completed execution. The checkpoint covers synchronous module initialization, including calls made during it. Later client calls and queued jobs need their own checkpoints.
 
 When a layout has a weaker certificate, the publication refusal includes `allOutcomesFailure`. It gives the first reason the exact check could not establish the layout and any associated units with their zero-based positions in both linked schedules.
