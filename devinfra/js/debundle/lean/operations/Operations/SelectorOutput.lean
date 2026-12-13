@@ -158,6 +158,7 @@ private structure BindingClaim where
 
 private structure SettledChunk where
   candidates : ChunkCandidates
+  generated : ∃ input chunks, generate #[input] = .ok chunks ∧ chunks[0]? = some candidates
   sourceSha256 : String
   sourceEntities : Array Selector.Resolution.Entity
   sourceInfos : Array Selector.Export.EntityInfo
@@ -305,10 +306,14 @@ private def settledResults (settled : SettledChunk) : Array Selector.Resolution.
   settled.sourceResults ++ settled.pinResults
 
 private def settleChunk (input : ChunkProgram) : Except String SettledChunk := do
-  let chunks ← SelectorCandidates.generate #[input]
-  let candidates ← match chunks[0]? with
-    | some chunk => pure chunk
-    | none => throw "selector candidate generation returned no chunk"
+  let ⟨chunks, generated⟩ ← (show Except String { cs // generate #[input] = .ok cs } from
+    match generate #[input] with
+    | .ok cs => .ok ⟨cs, rfl⟩
+    | .error why => .error why)
+  let ⟨candidates, first⟩ ← (show Except String { c // chunks[0]? = some c } from
+    match chunks[0]? with
+    | some c => .ok ⟨c, rfl⟩
+    | none => .error "selector candidate generation returned no chunk")
   let sourceSha256 ← match candidates.sourceSha256 with
     | some digest => pure digest
     | none => throw s!"chunk {candidates.chunk} has no source fingerprint"
@@ -324,6 +329,7 @@ private def settleChunk (input : ChunkProgram) : Except String SettledChunk := d
   let pinResults := Selector.Resolution.settle pinEntities
   return {
     candidates
+    generated := ⟨input, chunks, generated, first⟩
     sourceSha256
     sourceEntities
     sourceInfos
@@ -472,7 +478,12 @@ theorem Projected.backed {cs es rs hits} (proof : Projected cs es rs hits) {hit 
 
 structure Receipt where
   hits : List Matched
-  settled : ∃ chunk entities results, settleWithEntities chunk = .ok (entities, results) ∧
+  chunkId : String
+  source : Option String
+  settled : ∃ chunk entities results,
+    (∃ input chunks, generate #[input] = .ok chunks ∧ chunks[0]? = some chunk) ∧
+    chunk.chunk = chunkId ∧ chunk.program.sourceText = source ∧
+    settleWithEntities chunk = .ok (entities, results) ∧
     Projected chunk.entities.toList entities.toList results.toList hits
 
 /-- Resolve placement while retaining selector outcomes for the Operations
@@ -486,7 +497,8 @@ def resolveChunkWithDiagnostics (input : ChunkProgram) :
   let ⟨hits, projected⟩ ← (projectAll settled.candidates.entities.toList settled.sourceEntities.toList
     settled.sourceResults.toList).mapError fun reason => { reason }
   return (EsmSplit.Approaches.Operations.Resolved.Placement.fromSelector placement,
-    ⟨hits, settled.candidates, _, _, settled.resolved, projected⟩)
+    ⟨hits, settled.candidates.chunk, settled.candidates.program.sourceText,
+      settled.candidates, _, _, settled.generated, rfl, rfl, settled.resolved, projected⟩)
 
 /-- Return a typed placement suitable for direct move construction. -/
 def resolveChunk (input : ChunkProgram) :

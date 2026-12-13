@@ -48,6 +48,17 @@ private def structuralWitness : IO Unit := do
   if swapped.all (SelectorResolution.witnessed input entry) then
     throw (IO.userError "accepted binding b at ordinal 0 which declares a")
 
+private def anonymousWitness : IO Unit := do
+  let modules : Array SelectorCandidates.ModuleSpec := #[{
+    path := "part"
+    spec := { sourceMatches := #[{ matchSource := "5;", kind := .claimStatement true none none }] }
+  }]
+  let (input, chunk, receipt) ← IO.ofExcept (resolve "5; 9;" modules)
+  let _ ← IO.ofExcept (SelectorResolution.certify input modules chunk receipt)
+  let (_, other, different) ← IO.ofExcept (resolve "9; 5;" modules)
+  if (SelectorResolution.certify input modules other different).isOk then
+    throw (IO.userError "accepted an anonymous claim from another source at a real ordinal")
+
 private def omissions : IO Unit := do
   let structural : SelectorCandidates.ModuleSpec := {
     path := "left"
@@ -233,6 +244,7 @@ end EsmSplit.Approaches.Operations
 
 public def main : IO Unit := do
   EsmSplit.Approaches.Operations.structuralWitness
+  EsmSplit.Approaches.Operations.anonymousWitness
   EsmSplit.Approaches.Operations.omissions
   EsmSplit.Approaches.Operations.controls
   EsmSplit.Approaches.Operations.renamedOwners

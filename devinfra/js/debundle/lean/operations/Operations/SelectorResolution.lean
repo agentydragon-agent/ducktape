@@ -86,10 +86,14 @@ def witnesses (hit : Matched) (node : ESTree.TopLevel) : Bool :=
 def witnessed (input : GraphInput) (file : String) (hit : Matched) :=
   (sourceNode input file hit.ordinal).any (witnesses hit)
 
+def graphSource (input : GraphInput) (file : String) : Option String :=
+  (input.files.find? (·.1.name == file)).map (·.1.source)
+
 structure Checked (input : GraphInput) where
   chunk : ChunkPlacement
   modules : Array SelectorCandidates.ModuleSpec
   receipt : Receipt
+  origin : receipt.chunkId = chunk.chunk ∧ receipt.source = graphSource input chunk.file
   complete : receipt.hits.map (·.target) = targets modules
   structural : receipt.hits.all (placed chunk) = true
   observed : receipt.hits.all (witnessed input chunk.file) = true
@@ -101,6 +105,9 @@ structure Checked (input : GraphInput) where
 The resolver cannot redirect a name by changing both the rows and the log. -/
 def certify (input : GraphInput) (modules : Array SelectorCandidates.ModuleSpec) (chunk : ChunkPlacement)
     (receipt : Receipt) : Except String (Checked input) := do
+  let .isTrue origin := (inferInstance : Decidable
+    (receipt.chunkId = chunk.chunk ∧ receipt.source = graphSource input chunk.file)) |
+    throw s!"{chunk.chunk}: selector decisions belong to another source"
   let hits := receipt.hits
   let index := declarations input chunk.file
   let direct := pins modules
@@ -108,7 +115,7 @@ def certify (input : GraphInput) (modules : Array SelectorCandidates.ModuleSpec)
     if complete : hits.map (·.target) = targets modules then
       if placedAll : hits.all (placed chunk) = true then
         if observed : hits.all (witnessed input chunk.file) = true then
-          return ⟨chunk, modules, receipt, complete, placedAll, observed, index, rfl, h⟩
+          return ⟨chunk, modules, receipt, origin, complete, placedAll, observed, index, rfl, h⟩
         throw s!"{chunk.chunk}: structural decision lacks a matching source node"
       throw s!"{chunk.chunk}: resolved ownership or alias differs from structural decisions"
     throw s!"{chunk.chunk}: structural decisions differ from authored targets"
