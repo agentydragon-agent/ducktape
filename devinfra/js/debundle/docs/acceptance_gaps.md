@@ -1,5 +1,27 @@
 # Debundle acceptance gaps
 
+## Current status
+
+[Trunk at c972bcb379](https://github.com/agentydragon/ducktape/commit/c972bcb379). The review candidates are outside this pin. Earlier runs retain their original revisions and counts.
+
+- **P1 · False startup certificate.** [#24449](https://github.com/agentydragon/ducktape/pull/24449) permits `.name` to change. The baseline is the input respelled by the accepted renames. Startup still uses the original spelling. The [probe below](#startup-and-loader-recheck-at-5840740c5b) must refuse when the respelled input throws and accept the reverse case. Keep refused renames out of the display.
+- **P2 · Changed lazy load.** Query, fragment and percent-encoded aliases can turn a missing import into a load. Reserve the resolved resource even when cache keys differ. **P3** was specific to the retired standalone path.
+- **Q1–Q3 · Inputs and imports.** [#24464](https://github.com/agentydragon/ducktape/pull/24464) catches missing ordered selectors. The loader can still skip a sole `.yml` without an order, and the parser ignores `imports` on a batch child. [#24368](https://github.com/agentydragon/ducktape/pull/24368) demonstrates a [physical back edge](../lean/operations/README.md#no-back-edges) through an existing export. Preserving the public cell does not enforce the no-back-edge policy.
+- **Q4–Q6 · History.** [Pinned callback replay](../lean/operations/Operations/RegistrationConfig.lean) checks accepted IDs. General request logs still need history on startup failure, one row per actual check and replayable final imports.
+- **E4, Q7–Q9 · Retries and receipts.** [Retaining requests](../lean/operations/Operations/Move.lean) can improve a weak result. [#24323](https://github.com/agentydragon/ducktape/pull/24323) reports a second blocker when both attempts fail. Trace the remaining pivot alternatives, align CLI and Bazel rename defaults and test failed receipt writes after publication.
+- **E1–E2 · Same files.** [Installed readback](../lean/operations/Operations/GraphTrace.lean) ties startup to the staged graph. [Selector readback](../lean/operations/Operations/SelectorReadback.lean) and [placement replay](../lean/operations/Operations/PlacementIntent.lean) check accepted intent. The [ordered proof](../lean/operations/PLAN.md#next-milestone) still needs the same accepted batch, display, host continuations and live cells on that output. A successful replay alone cannot rule out a different reply.
+- **E6 · Host evidence.** [Observation admission](../lean/EsmSplit/CoreJS/HostPromise.lean) rejects `native-array-iteration` and `object-prototype-own-absent:*`. For admitted premises, [syntactic checks](https://github.com/agentydragon/ducktape/pull/24452) can miss writes through aliases. A stable method identity does not exclude throws or reentry.
+
+### Review candidates and diagnostics
+
+- [#24490](https://github.com/agentydragon/ducktape/pull/24490) derives one display from the final accepted graph, keyed by original declaring unit and spelling. It carries that display through reference execution, startup transfer, deployment replay and readback. Exercise rename-only, batch and authored cases with and without replay.
+- [#24265](https://github.com/agentydragon/ducktape/pull/24265) includes earlier URL and child-import controls. Recheck them on the graph route. [#24279](https://github.com/agentydragon/ducktape/pull/24279) checks declared selectors and a small strict Bazel consumer. Editor deployment forwarding (I1) needs its own test.
+- The [Q4–Q6 candidate](https://github.com/agentydragon-agent/ducktape/commit/be72920570c878ffee6ece2d161a4e0e83cf82e9) builds on [early decision recording](https://github.com/agentydragon-agent/ducktape/commit/6a333131821913292d6a73f5c735a911dcba72b7) and [stable owner IDs](https://github.com/agentydragon-agent/ducktape/commit/3e3f514d1a5beecc1b1e001c0ab320ff89b49955). Replay the verdict alone after a refused owner and a later import change.
+- [#24493](https://github.com/agentydragon/ducktape/pull/24493) certifies batch, phase and replay examples under a modeled console. A retained entry reads and writes the same live counter in Node. Missing-provider refusal is a guard.
+- [#24494](https://github.com/agentydragon/ducktape/pull/24494) keeps the logs and excludes the text owner to preserve order. Four reduced authored cases certify (batch, sequential, partial rename collision and ordered chunks). Their full layouts still yield `up-to-stop` despite normal Window startup. The refusal checks protect the gate.
+- [#24495](https://github.com/agentydragon/ducktape/pull/24495) gives a [two-unit counterexample](https://github.com/agentydragon/ducktape/blob/2f8268912b9ff9c30c847e79939cbf1d901fead9/devinfra/js/debundle/lean/operations/Operations/LiteralHostCrossing.lean). With no host promises, both runs stop at an unanswered `console` lookup. Moving the literal first leaves `tag` initialized to `"y"` instead of uninitialized. That disproves `all-outcomes` for this pair. Moving the logger instead certifies. In a separate Node example a reentrant logger distinguishes a TDZ error from `"y"`.
+- **E3.** A [candidate separation proof](https://github.com/agentydragon-agent/ducktape/blob/a2a8d20a296f53ec01c84574a14037e5937729f5/devinfra/js/debundle/lean/debug/guarantee_audit/GuaranteeAudit/Separation.lean) pairs an immediate missing import with a loop exhausting every bound, then with a log before the same stop. Both pairs satisfy `endings` and fail `up-to-stop`. This distinguishes the [relations](../lean/EsmSplit/CoreJS/ThrowEquivalent.lean); it does not show the CLI selected that fallback (E4).
+
 ## Startup and loader recheck at [5840740c5b](https://github.com/agentydragon/ducktape/commit/5840740c5b)
 
 **P1 gives a false normal-startup certificate for a legal [rename](../lean/SPEC.md#acceptance).** Rename the function `choose` to `deliver` in a module that runs `if (choose.name === "deliver") throw 41`. In Node the original started normally. The respelled input and the emitted entry both threw 41, consistent with [the rename contract](https://github.com/agentydragon/ducktape/commit/e74b45ddd8). The CLI published with `candidateCertifiedNormal: true`. Changing the literal to `"choose"` made the respelled input succeed, yet the CLI refused because the original threw. An unrelated literal passed.
@@ -55,7 +77,7 @@ if (handler.name !== "handler") throw 7;
 export { handler as run };
 ```
 
-Original and move-only imports succeeded. The renamed import threw 7 although the CLI exited 0 with `candidateCertifiedNormal: true`. [The existing test](../lean/operations/rename_binding_test.mjs) even expects a boolean export to flip. The proof uses one common display; startup uses `[]`. Check observable names with the actual two presentations, including inferred class names and same-spelled locals. Until then block such renames. See `Operations/Graph.lean:728` and `Main.lean:184`.
+Original and move-only imports succeeded. The renamed import threw 7 although the CLI exited 0 with `candidateCertifiedNormal: true`. [The existing test](../lean/operations/rename_binding_test.mjs) even expects a boolean export to flip. The error was certifying normal startup under `[]` instead of the accepted display. Keep the rename legal. Check inferred class names and same-spelled locals in different declaring units.
 
 **P2 · A missing import becomes a real module.**
 
@@ -69,7 +91,7 @@ export { value };
 
 `await load()` changed from `ERR_MODULE_NOT_FOUND` to a namespace exporting `value`. Same for `?v`. Both certified normal. Plain `./worker.mjs` correctly blocked the move; `worker.mjs%20` stayed missing. This is a deployment collision, beyond the startup observation. `Operations/Graph.lean:291–329` loses failed path conversions (see `ModuleInput.lean:12–37`). Reserve the resolved resource path independently of the module cache key, which **does** include search and fragment. Cover percent encodings and reject aliases we cannot rule out.
 
-**P3 · Unloadable output.** In single-entry mode move `const x=1; export {x};` to `worker.json`. Original import succeeded; the emitted entry got `ERR_IMPORT_ATTRIBUTE_MISSING` even though it certified normal. Apply the graph route's JS module target restriction to every entry point (or prove the loader contract for that suffix). Test Node import from the final tree.
+**P3 · Unloadable output.** In single-entry mode move `const x=1; export {x};` to `worker.json`. Original import succeeded; the emitted entry got `ERR_IMPORT_ATTRIBUTE_MISSING` even though it certified normal. The [later graph-only recheck](#startup-and-loader-recheck-at-5840740c5b) supersedes this finding.
 
 **P4 · Inconsistent evidence.** [Deployment probe](https://app.buildbuddy.io/invocation/4a08c6ea-f836-424e-acf1-38f4a8106a6e): move to `marker.mjs` with `--deployment` containing `{"version":1,"profile":"window","features":{"workerType":"function"}}`.
 
