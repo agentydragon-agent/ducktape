@@ -60,12 +60,12 @@ export function assertCoreJSResult(file, result) {
   }
 }
 
-function runJsonTool(file, phase, executable, args, { nonzeroMeansUnsupported = false } = {}) {
+export function runJsonTool(file, phase, executable, args, { parser = false } = {}) {
   let stdout;
   try {
     stdout = execFileSync(executable, args, { encoding: "utf8" });
   } catch (error) {
-    if (nonzeroMeansUnsupported && error.status !== null && error.status !== undefined) {
+    if (parser && error.status === 1 && error.stderr?.startsWith("native-js: source rejected: ")) {
       throw comparisonError(
         file,
         "unsupported",
@@ -116,7 +116,7 @@ export function runTest262Conformance(expectedFiles) {
       throw harnessError(file, "write parser input", error);
     }
     const program = runJsonTool(file, "Lean parser", process.env.TEST262_NATIVE_JS, ["parse", input], {
-      nonzeroMeansUnsupported: true,
+      parser: true,
     });
     const ast = path.join(tmpdir, `${path.basename(input)}.jsonl`);
     try {

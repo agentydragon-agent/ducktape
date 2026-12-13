@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
+import path from "node:path";
 import vm from "node:vm";
-import { assertCoreJSResult, harness, harnessError } from "./test262_conformance.mjs";
+import { assertCoreJSResult, harness, harnessError, runJsonTool } from "./test262_conformance.mjs";
 
 const file = "selected-case.js";
 
@@ -38,3 +39,19 @@ for (const setup of [reference, harness]) {
   ])
     assert.throws(() => check(bad), bad);
 }
+
+// Only a parser rejection is a feature boundary. Other failures are broken controls.
+const parse = (args, executable = process.env.TEST262_NATIVE_JS) =>
+  runJsonTool(file, "Lean parser", executable, args, { parser: true });
+const input = path.join(process.env.TEST_TMPDIR, "invalid.js");
+assert.throws(() => parse(["parse", input]), /harness error/);
+writeFileSync(input, "const x = ;");
+assert.throws(() => parse(["parse", input]), /unsupported: Lean parser rejected/);
+assert.throws(() => parse([]), /harness error/);
+for (const script of [
+  "process.exit(1)",
+  "process.exit(70)",
+  "process.kill(process.pid, 'SIGTERM')",
+  "console.log('not JSON')",
+])
+  assert.throws(() => parse(["-e", script], process.execPath), /harness error/);
