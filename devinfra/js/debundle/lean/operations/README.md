@@ -1704,6 +1704,31 @@ Each `guarantees` entry gets a `coverage`: `covered` when the run returns normal
 does, `unknown` when the run exceeded its budget, else `straddles-stop`. A move `after-stop` has no modeled behavior in this
 world after the stop, whatever its level. A completed run supplies the stock startup witness only when its world also establishes the selected premises. The [reference stop test](reference_stop_test.mjs) shows each cause.
 
+### Fresh global properties in the reference run
+
+Use `--reference-fresh-global KEY` (repeatable) to exercise startup in a
+fresh ECMAScript realm with writable scratch properties on `globalThis`.
+For example, `--reference-fresh-global __cache` lets startup observe that
+`"__cache" in globalThis` is false, install an object and read the same
+object back. Assigning `undefined` leaves the property present. The verdict
+lists these keys in `referenceFreshGlobals`. This selects a startup witness;
+it does not promise that the property stays absent or describe a preloaded
+host. Check initial absence in the intended realm before using this witness.
+
+Keys must start with `__`, contain only ASCII letters, digits and underscores,
+and end in a letter or digit. These names exclude standard globals and legacy
+Object.prototype accessors. Adding a selected key to Object.prototype stops
+startup. Other global properties still need independent evidence. This option
+cannot be combined with deployment or callback profiles and grants no string
+compilation permission.
+
+A bare identifier read can return a stored number or an explicitly stored
+`undefined`. Missing identifiers and values the binding protocol cannot
+represent stop the run. Read objects and functions through `globalThis` to
+preserve their identity. For selected names, `typeof` follows the latest
+write, including whether an object is callable. The option accepts only
+`ecmascript` and `native-object-freeze` as additional host promises.
+
 ## Host promises
 
 Without promises, every guarantee holds in every modeled host: ambient names
