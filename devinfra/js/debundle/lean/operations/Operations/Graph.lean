@@ -1878,6 +1878,16 @@ theorem GraphState.applyKeepGoing_accepted {state next : GraphState} {ops : List
     applyAll (·.apply · existing) state (acceptedOperations ops refused) = .ok next :=
   applyAll_accepted (applyKeepGoing_replay run)
 
+/-- Accepted keep-going operations change the checked layout, but not the
+initialized graph's baseline program. -/
+theorem GraphState.applyKeepGoing_baselines {state next : GraphState} {ops : List Operation}
+    {existing : List String} {levels : Array (Option Level)} {refused : List LogRefusal}
+    (run : applyKeepGoing (leveled (·.layout.strength) (·.apply · existing)) (state, #[]) ops =
+      ((next, levels), refused)) :
+    next.installed = state.installed ∧ next.before = state.before := by
+  obtain ⟨installed, before, _⟩ := applyAll_installed (applyKeepGoing_accepted run)
+  exact ⟨installed, before⟩
+
 /-- Installation of the final raw graph follows from the accepted log,
 including exchanges, empty logs and a final display-only operation. -/
 theorem GraphState.applyAll_installation {ps entry input} {state next : GraphState}
