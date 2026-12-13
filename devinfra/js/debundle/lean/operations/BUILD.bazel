@@ -98,6 +98,7 @@ js_test(
 js_test(
     name = "closure_test",
     data = [
+        "exchange_checks.mjs",
         "fixtures/arrow_closure/entry.mjs",
         "fixtures/arrow_closure/operations.json",
         "fixtures/crossed_capture/consumer.mjs",

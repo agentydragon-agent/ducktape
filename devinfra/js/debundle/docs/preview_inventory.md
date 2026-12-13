@@ -76,6 +76,13 @@ class and enum previews require an explicit weak-proof refusal and a
 reference stop at console, Error or Symbol. They still need exact exchange
 proofs and modeled host reads.
 
+[closure](../lean/operations/closure_test.mjs)
+[certifies the reentrant loader and deferred capture](https://app.buildbuddy.io/invocation/14dfca7e-a80b-4ca3-987b-bb47ee8e2ff9).
+The consumer observes both the reader and the direct export change when
+only the published provider changes. Three previews still need console:
+the hoisted function already has an exact proof, but the crossed reader
+and alias also need stronger exchange proofs. All three test strict refusal first.
+
 ## Integration and frontend
 
 - [library_splits](../lean/integration/library_splits/BUILD.bazel):
