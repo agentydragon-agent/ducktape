@@ -114,6 +114,8 @@ def ReferenceRun.bounded {p : Program} (link : CheckedLink p World.probe []) (bu
 
 /-- How much of a move the reference run covers. -/
 inductive Coverage where
+  /-- An import-only operation has no moved units. -/
+  | notApplicable
   /-- The run did not stop. -/
   | covered
   /-- Every moved unit completes before the stop. -/
@@ -125,6 +127,7 @@ inductive Coverage where
   | unknown
 
 def Coverage.label : Coverage → String
+  | .notApplicable => "not-applicable"
   | .covered => "covered"
   | .before => "before-stop"
   | .after => "after-stop"
@@ -133,6 +136,9 @@ def Coverage.label : Coverage → String
 
 /-- Classify the moved linked units `ids`. -/
 def ReferenceRun.coverage (run : ReferenceRun promises original) (ids : List Nat) : Coverage :=
+  if ids.isEmpty then .notApplicable
+  else if ids.any (fun id => !run.positions.contains id) then .unknown
+  else
   match run.ending with
   | .stopped _ _ stop | .threw _ stop =>
     let positions := ids.filterMap run.positions.get?

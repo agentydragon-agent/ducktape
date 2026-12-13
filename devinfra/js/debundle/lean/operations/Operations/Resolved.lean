@@ -365,15 +365,21 @@ def steps (input : GraphInput) (chunks : List ChunkPlacement) (chunkModules : Li
 
 /-- All steps as one batch: every move, each declaring its target's list after the last step,
 and each chunk's list after its last step. -/
-def Step.batch (steps : List Step) : Operation :=
+def Step.batch (steps : List Step) : Step :=
   let imports := steps.foldl (init := []) fun acc step =>
     step.imports.foldl (init := acc) fun acc (m, order) => (acc.filter (·.1 != m)) ++ [(m, order)]
   let moves := steps.flatMap fun step => step.moves.map fun move =>
     match imports.lookup move.operation.target with
-    | some order => { move.operation with importOrder := .declared order }
-    | none => move.operation
-  let targets := moves.map (·.target)
-  .batch moves (imports.filter fun (m, _) => !targets.contains m)
+    | some order => { move with operation := { move.operation with importOrder := .declared order } }
+    | none => move
+  let targets := moves.map (·.operation.target)
+  { moves, imports := imports.filter fun (m, _) => !targets.contains m }
+
+/-- Replay through the ordinary operation-log parser, including earlier targets
+whose imports changed when a later owner moved. -/
+def Step.request (step : Step) : Json :=
+  Json.mkObj [("op", .str "batch"), ("moves", .arr (step.moves.map Move.toJson).toArray),
+    ("imports", Json.mkObj (step.imports.map fun (m, order) => (m, Lean.toJson order)))]
 
 end EsmSplit.Approaches.Operations.Resolved
 

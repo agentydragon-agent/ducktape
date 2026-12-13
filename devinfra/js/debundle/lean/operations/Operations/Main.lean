@@ -69,8 +69,8 @@ private def operation (json : Json) : Except String Operation := do
     return .phases source phases
   | some "batch" =>
     let moves ← json.getObjValAs? (Array Json) "moves"
-    if moves.isEmpty then throw "a batch needs at least one move"
     let imports ← declaredImports json
+    if moves.isEmpty && imports.isEmpty then throw "a batch needs at least one move or import declaration"
     let moves ← moves.toList.zipIdx.mapM fun (move, k) => do
       if let .ok op := move.getObjVal? "op" then
         unless op == .str "move" do throw s!"move {k + 1}: a batch holds only moves"
@@ -468,7 +468,7 @@ private structure KeepGoingReport where
   /-- What the check of each accepted move or batch established, by operation number. -/
   levels : List (Nat × Level) := []
   /-- The original request IDs participating in each accepted layout check. -/
-  checks : List (List Nat) := []
+  checks : List (List Nat × Resolved.Step) := []
   batchMoves : List Resolved.Move := []
 
 /-- Validated authored-spec options. -/
@@ -544,8 +544,10 @@ private def applyResolved (promises : List CoreJS.HostPromise) (name : String)
       Except RenameRefusal GraphState := do
     Resolved.distinct claims rename
     state.rename facts rename.operation
-  let operations := if sequentialMode then steps.map (·.operation)
-    else if steps.isEmpty then [] else [Resolved.Step.batch steps]
+  let batch := Resolved.Step.batch steps
+  let checks := if sequentialMode then steps.map (fun step => (step.ids, step))
+    else if steps.isEmpty then [] else [(ids, batch)]
+  let operations := checks.map (·.2.operation)
   -- Diagnostics only: explain a refusal's back edges with the resolver's ownership.
   let explain (refused : List (ChunkOwner × String)) (why : Refusal) :=
     ({ excluded, refused } : Resolved.Progress).explainRefusal chunks resolved why
@@ -558,7 +560,7 @@ private def applyResolved (promises : List CoreJS.HostPromise) (name : String)
       let why ← explain [] r.refusal
       return .error { r with refusal := ({ moves := refused, imports := [] } : Resolved.Step).hint why }
   unless keepGoing do
-    moves.set resolved
+    moves.set batch.moves
     let renames := renamesOf resolved
     renamed.set renames
     let (state, found) ← ofLog refusal
@@ -568,9 +570,8 @@ private def applyResolved (promises : List CoreJS.HostPromise) (name : String)
     let state ← ofLog refusal (renames.zipIdx.foldlM (init := state) fun state (next, i) =>
       (rename claims state next).mapError fun (why : RenameRefusal) =>
         { operation := ids.length + i + 1, refusal := Refusal.ofReason why.reason })
-    let checks := if sequentialMode then steps.map (·.ids) else if ids.isEmpty then [] else [ids]
     report.set { checks }
-    state.report guarantees (numberLevels (checks.map (·.head!)) found)
+    state.report guarantees (numberLevels (checks.map (·.1.head!)) found)
     return ← publish state
   -- The state also holds each refused owner and its refusal, for later explanations.
   let step (step : Resolved.Step) (known : Option Refusal) :
@@ -585,7 +586,7 @@ private def applyResolved (promises : List CoreJS.HostPromise) (name : String)
     | .ok next =>
       set (next, accepted ++ step.moves.toArray,
         { report with accepted := report.accepted ++ step.ids
-                      checks := report.checks ++ [step.ids]
+                      checks := report.checks ++ [(step.ids, step)]
                       levels := report.levels ++ [(number, next.layout.strength, step.operation.moveOps)] }, owners)
       return none
     | .error raw =>
@@ -609,13 +610,12 @@ private def applyResolved (promises : List CoreJS.HostPromise) (name : String)
   let (state, accepted, checked) ← if sequentialMode then sequential else
     match ← IO.ofExcept (explainLog (applyAll (·.apply · existing) init operations)) with
     | .ok state =>
-      let checks := if ids.isEmpty then [] else [ids]
       pure (state, resolved.toArray,
         { accepted := ids, checks, levels := operations.map fun op => (1, state.layout.strength, op.moveOps) })
     | .error refused => do
       batchRefusal.set (some refused)
       let (state, accepted, checked) ← sequential
-      pure (state, accepted, { checked with batchMoves := resolved })
+      pure (state, accepted, { checked with batchMoves := batch.moves })
   if checked.accepted.isEmpty && !checked.refused.isEmpty then
     report.set checked
     throw (IO.userError "every operation was refused")
@@ -632,7 +632,7 @@ private def applyResolved (promises : List CoreJS.HostPromise) (name : String)
       kept := kept.push request
       checked := { checked with accepted := checked.accepted ++ [number] }
     | .error why => checked := { checked with refused := checked.refused ++ [renameRefusal number request why] }
-  moves.set accepted.toList
+  moves.set (Resolved.Step.batch (checked.checks.map (·.2))).moves
   renamed.set kept.toList
   report.set checked
   state.report guarantees checked.levels
@@ -828,7 +828,8 @@ def main (args : List String) : IO UInt32 := do
     let fields := if renames.isEmpty then fields else fields ++ [("renames", .arr (renames.map (·.toJson)).toArray)]
     let checked ← kept.get
     let fields := if checked.checks.isEmpty then fields else fields ++ [("checks", .arr (
-      checked.checks.map fun ids => Json.mkObj [("operation", Lean.toJson ids.head!), ("ids", Lean.toJson ids)]).toArray)]
+      checked.checks.map fun (ids, step) => Json.mkObj [("operation", Lean.toJson ids.head!),
+        ("ids", Lean.toJson ids), ("request", step.request)]).toArray)]
     let fields := if checked.batchMoves.isEmpty then fields else fields ++
       [("batchMoves", .arr (checked.batchMoves.map (·.toJson)).toArray)]
     let cycleSteps := checked.cycleSteps.map fun (members, reason) => Json.mkObj [
