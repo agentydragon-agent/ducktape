@@ -61,7 +61,7 @@ def OwnKeyKind.keys (kind : OwnKeyKind) (object : Obj) : M W (List PropertyKey) 
   -- For the symbol suffix, indexes do not affect the answer. In particular,
   -- no synthetic typed-array indexes need to be materialized.
   if kind matches .symbols then pure (object.props.map Prod.fst)
-  else object.orderedOwnKeys defaultEvaluationFuel
+  else object.orderedOwnKeys
 
 /-- The three reflection intrinsics share Proxy dispatch. Ordinary calls,
 primitive boxing and opaque arguments keep their existing routes. -/

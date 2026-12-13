@@ -63,33 +63,44 @@ theorem ownPropertyKeys_length (props : List (PropertyKey × Property)) :
 /-- Integer-indexed keys are implicit in the heap. Reserve the full snapshot
 before generating any of them. Exhaustion cannot expose a partial list or be
 caught by JavaScript. Ordinary objects already store all their keys. -/
-def Obj.orderedOwnKeys (o : Obj) (budget : Nat) : M W (List PropertyKey) :=
+def Obj.orderedOwnKeys (o : Obj) : M W (List PropertyKey) :=
   match o.integerView with
-  | some view =>
-    if view.length + o.props.length ≤ budget then
-      pure ((List.range view.length).map (fun i => .str (toString i)) ++ ownPropertyKeys o.props)
-    else outOfFuel
+  | some view => fun s =>
+    let count := view.length + o.props.length
+    if count ≤ s.typedKeysLeft then
+      .ok ((List.range view.length).map (fun i => .str (toString i)) ++ ownPropertyKeys o.props)
+        { s with typedKeysLeft := s.typedKeysLeft - count }
+    else .fuel
   | none => pure (ownPropertyKeys o.props)
 
 theorem Obj.orderedOwnKeys_view {o : Obj} {view : IntegerView} (typed : o.integerView = some view)
-    {budget : Nat} {keys : List PropertyKey} {s t : State W}
-    (run : o.orderedOwnKeys budget s = .ok keys t) :
-    keys.length ≤ budget ∧
+    {keys : List PropertyKey} {s t : State W} (run : o.orderedOwnKeys s = .ok keys t) :
+    keys.length + t.typedKeysLeft = s.typedKeysLeft ∧
     keys = (List.range view.length).map (fun i => .str (toString i)) ++ ownPropertyKeys o.props ∧
-    t = s := by
+    t = { s with typedKeysLeft := s.typedKeysLeft - keys.length } := by
   simp only [Obj.orderedOwnKeys, typed] at run
   split at run
-  · rename_i fits
-    cases run
-    refine ⟨?_, rfl, rfl⟩
-    simpa only [List.length_append, List.length_map, List.length_range, ownPropertyKeys_length] using fits
+  · cases run
+    simp only [List.length_append, List.length_map, List.length_range, ownPropertyKeys_length, and_true]
+    omega
   · cases run
 
 theorem Obj.orderedOwnKeys_exhausted {o : Obj} {view : IntegerView} (typed : o.integerView = some view)
-    {budget : Nat} (over : budget < view.length + o.props.length) (s : State W) :
-    o.orderedOwnKeys budget s = .fuel := by
+    {s : State W} (over : s.typedKeysLeft < view.length + o.props.length) :
+    o.orderedOwnKeys s = .fuel := by
   simp only [Obj.orderedOwnKeys, typed, ite_eq_right (Nat.not_le.mpr over)]
-  rfl
+
+/-- Two individually affordable snapshots cannot spend the same allowance.
+The second may include new stored keys. Exhaustion skips the continuation. -/
+theorem Obj.orderedOwnKeys_next_exhausted {first second : Obj} {v w : IntegerView}
+    (typed : first.integerView = some v) (typed' : second.integerView = some w)
+    {s t : State W} {keys : List PropertyKey} (run : first.orderedOwnKeys s = .ok keys t)
+    (over : s.typedKeysLeft < keys.length + (w.length + second.props.length))
+    {α : Type} (next : Except Val (List PropertyKey) → M W α) :
+    (attempt second.orderedOwnKeys >>= next) t = .fuel := by
+  have charged := (Obj.orderedOwnKeys_view typed run).1
+  have stop : second.orderedOwnKeys t = .fuel := Obj.orderedOwnKeys_exhausted typed' (by omega)
+  simp only [M.bind_apply, attempt, stop]
 
 def setOwn (props : List (PropertyKey × Property)) (k : PropertyKey) (p : Property) :
     List (PropertyKey × Property) :=
@@ -768,7 +779,7 @@ def getForKeyOrder (a : Addr) (forInLoop : Bool := false) : M W Obj := do
 /-- Low-level [[OwnPropertyKeys]] for non-Proxy objects. -/
 def ownKeys : Val → M W (List PropertyKey)
   | .obj a => do
-    (← getForKeyOrder a).orderedOwnKeys defaultEvaluationFuel
+    (← getForKeyOrder a).orderedOwnKeys
   | _ => unknown "the own keys of a value that is not an object of the program"
 
 /-- Copy enumerable own properties in key order. A getter can delete or redefine later keys,
@@ -845,7 +856,7 @@ theorem proxyOwnKeys_forward_exhausted {call : Call W} {proxy : ProxySlots} {s t
     (forward : answer = .undef ∨ answer = .null)
     (target : getForKeyOrder proxy.target false t = .ok o u)
     (typed : o.integerView = some view)
-    (over : defaultEvaluationFuel < view.length + o.props.length)
+    (over : u.typedKeysLeft < view.length + o.props.length)
     {α : Type} (next : Except Val (List PropertyKey) → M W α) :
     (attempt (proxyOwnKeys call proxy) >>= next) s = .fuel := by
   have stop : proxyOwnKeys call proxy s = .fuel := by

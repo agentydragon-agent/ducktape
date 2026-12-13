@@ -20,6 +20,7 @@ def linkState (w : World) (display : Display) (s : State World.probe) : State w 
   out := s.out
   world := { state := w.init, handed := s.world.handed }
   display
+  typedKeysLeft := s.typedKeysLeft
 
 variable {display : Display}
 

@@ -18,6 +18,9 @@ structure Host (W : World) where
   state : W.σ
   handed : Array Addr
 
+/-- Default evaluation depth and initial allowance for eager typed-array keys. -/
+def defaultEvaluationFuel : Nat := 100000
+
 structure State (W : World) where
   heap : Array (Array Obj)
   cells : Array (Array Binding)
@@ -29,6 +32,8 @@ structure State (W : World) where
   world : Host W
   /-- How binding-derived names read, fixed when the run starts (`initialState`). Nothing writes it. -/
   display : Display
+  /-- Shared across all eager typed-array key snapshots in this run. -/
+  typedKeysLeft : Nat := defaultEvaluationFuel
 
 /-- Which side of the model boundary stopped evaluation. -/
 inductive UnknownReason where
@@ -111,10 +116,6 @@ def unknown {α : Type} (why : String) : M W α := fun s => .unknown (.model why
 def worldUnknown {α : Type} (why : String) : M W α := fun s => .unknown (.world why) s
 
 def outOfFuel {α : Type} : M W α := fun _ => .fuel
-
-/-- Default depth for startup evaluation and independent work allowance for
-one eager typed-array key snapshot. -/
-def defaultEvaluationFuel : Nat := 100000
 
 def violate {α : Type} (promise : String) : M W α := fun _ => .violated promise
 
