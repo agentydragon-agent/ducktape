@@ -161,10 +161,31 @@ private def audit (source settings : String) (originalBits emittedBits : List Bo
       let some ⟨none, _⟩ := s.cellAt e.snapshot.delayed | throw "initialized after throw"
     else
       let some ⟨some (.bool snapshot), _⟩ := s.cellAt e.snapshot.delayed | throw "no snapshot"
+      -- Each invocation allocates one parameter in the active region. Read
+      -- those arguments independently of return values and live writes.
+      let some initial := s.cells[s.region]? | throw "missing startup region"
+      let observe (t : CoreJS.State w) : Except String (List Lean.Json) := do
+        let some ⟨some (.obj saved), _⟩ := t.cellAt addr | throw "lost callback"
+        unless saved == fn && t.world.handed == #[fn] do throw "callback identity changed"
+        let .ok (.str label) _ := CoreJS.getProp (CoreJS.callFn referenceFuel) (.obj fn) (.str "name") t
+          | throw "missing callback name"
+        unless label == .text e.checked.key.spelling do throw "callback name changed"
+        let some ⟨some (.bool kept), _⟩ := t.cellAt e.snapshot.delayed | throw "lost snapshot"
+        unless kept == snapshot && t.region == s.region do throw "snapshot or region changed"
+        let some row := t.cells[t.region]? | throw "missing delivery region"
+        (row.extract initial.size row.size).toList.mapM fun cell => do
+          match cell.value with
+          | some (.bool bit) => return .bool bit
+          | some (.str text) =>
+            let some value := text.toString? | throw "non-scalar string argument"
+            return .str value
+          | _ => throw "unexpected callback parameter"
       let .ok trace after := DisplayMove.record referenceFuel e.checked.cell bits s
         | throw "late delivery failed"
       let some ⟨some (.bool last), _⟩ := after.cellAt e.checked.cell | throw "missing final write"
-      unless trace.all (·.1 == snapshot) && snapshot == first do throw "snapshot changed"
+      let prior ← observe after
+      unless prior == bits.map Lean.Json.bool && trace.map Prod.snd == bits do throw "wrong delivery or write"
+      unless trace.all (·.1 == snapshot) && snapshot == first && first == spec.first do throw "snapshot changed"
       if let some f := failure then
         -- Run the whole list independently, including the suffix. Each invocation
         -- allocates exactly one parameter, even when the guard throws.
@@ -176,15 +197,13 @@ private def audit (source settings : String) (originalBits emittedBits : List Bo
             (CoreJS.attempt (DisplayMove.issue referenceFuel (.str (.text f.reason))) >>= CoreJS.toldOf) after
           | throw "missing observed throw"
         unless pending == .text f.reason && caught == pending do throw "wrong thrown value"
-        let some row := after.cells[after.region]? | throw "missing prefix region"
-        let some done := final.cells[after.region]? | throw "missing final region"
-        unless done.size == row.size + 1 do throw "unexpected delivery count"
+        let calls ← observe final
+        unless calls == prior ++ [.str f.reason] do throw "unexpected delivery after prefix"
         let some ⟨some (.bool current), _⟩ := final.cellAt e.checked.cell | throw "lost live export"
-        let some ⟨some (.bool kept), _⟩ := final.cellAt e.snapshot.delayed | throw "lost snapshot"
-        unless current == last && kept == snapshot do throw "failed call changed a capture"
-        let calls := (trace.map fun pair => Lean.Json.bool pair.2) ++ [.str f.reason]
+        unless current == last do throw "failed call changed the live export"
+        let some reason := pending.toString? | throw "non-scalar pending string"
         return Lean.Json.mkObj [("calls", Lean.toJson calls), ("trace", Lean.toJson trace),
-          ("pending", .str f.reason), ("last", .bool current)]
+          ("pending", .str reason), ("last", .bool current)]
       fields := [("trace", Lean.toJson trace), ("last", .bool last)] ++ fields
     return Lean.Json.mkObj fields
   let original ← run [] state.installed originalBits

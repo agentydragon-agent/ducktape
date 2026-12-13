@@ -335,6 +335,8 @@ const observeRecord = `
   } else {
     observations.trace = JSON.parse(later).map(bit => [saved(bit), ns.current]);
     observations.last = ns.current;
+    assert.equal(saved, ns[spec.callback]);
+    assert.equal(saved.name, "update");
     assert.equal(ns.snapshot, spec.first);
   }
   console.log(JSON.stringify(observations));
@@ -418,6 +420,9 @@ for (const propagate of [false, true]) {
       ]);
       assert.deepEqual(observed, audit.trace);
       assert.equal(mod.current, audit.last);
+      assert.equal(retained, mod[spec.callback]);
+      assert.equal(retained.name, "update");
+      assert.equal(mod.snapshot, spec.first);
     } finally {
       delete globalThis[spec.binding];
     }
@@ -462,6 +467,8 @@ async function deliverNative(entryFile, label, schedule, resume = false) {
       }
     }
     assert.equal(mod.snapshot, host.first);
+    assert.equal(retained, mod[host.callback]);
+    assert.equal(retained.name, "update");
     return { calls, trace, pending, last: mod.current };
   } finally {
     delete globalThis.listen;
@@ -494,6 +501,9 @@ for (const [label, prior, later] of [
   assert.equal(result.status, 0, result.stdout + result.stderr);
   if (label === "middle") {
     for (const wrong of [
+      // Change just the reported throw, then just the attempted arguments.
+      { ...native, pending: "other" },
+      { ...native, calls: [...prior, "other"] },
       await deliverNative(file, "different", [...prior, "other", ...later]),
       await deliverNative(file, "resumed", schedule, true),
     ]) {
