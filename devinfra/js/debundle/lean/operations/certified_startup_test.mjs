@@ -539,6 +539,23 @@ test("a record initializer cannot exchange with a declaration it reads", () => {
   assert.notEqual(verdict.guarantee, "all-outcomes");
 });
 
+test("WeakSet construction cannot skip a replaced adder or iterator", () => {
+  const flags = ["--host-promise", "ecmascript"];
+  const construct = "new WeakSet(xs);";
+  const init = "const xs = [{}];";
+  runInNewContext(init + construct);
+  for (const target of ["WeakSet.prototype.add", "xs[Symbol.iterator]"]) {
+    const body = init + `${target} = () => { throw 42; };` + construct;
+    assert.throws(
+      () => runInNewContext(body),
+      (e) => e === 42
+    );
+    const refused = run(exact + body, { flags, status: 1 });
+    assert.notEqual(refused.reference.end, "normal");
+    assert.equal(refused.certificateStartup, undefined);
+  }
+});
+
 test("a weaker layout refuses even when the source finishes", () => {
   const source = "const a = new WeakMap([]); const b = { k: 2 }; export const result = [a, b];";
   const host = ["--host-promise", "ecmascript"];
