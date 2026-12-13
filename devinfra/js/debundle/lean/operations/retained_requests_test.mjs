@@ -135,7 +135,7 @@ for (const [name, options] of [
   });
 }
 
-function mixedBatch({ providers, keep = false, prefix = false, tableFirst = false, padding = 0 } = {}) {
+function mixedBatch({ providers, keep = false, prefix = false, tableFirst = false, padding = 0, repair = false } = {}) {
   const root = mkdtempSync(path.join(process.env.TEST_TMPDIR, "mixed-"));
   const entry = path.join(root, "entry.mjs");
   const operations = path.join(root, "operations.json");
@@ -150,7 +150,8 @@ function mixedBatch({ providers, keep = false, prefix = false, tableFirst = fals
     const k = key;
     const t = table;
     ${tail.map((name, i) => "const " + name + " = " + i + ";").join("\n")}
-    export const pair = [k, t${prefix ? ", seed, lead" : ""}${tail.map((name) => ", " + name).join("")}];
+    ${repair ? "const end = true;" : ""}
+    export const pair = [k, t${repair ? ", end" : ""}${prefix ? ", seed, lead" : ""}${tail.map((name) => ", " + name).join("")}];
   `
   );
   const move = (target, unit, importOrder) => ({ source: "entry.mjs", target, units: [unit], importOrder });
@@ -174,6 +175,15 @@ function mixedBatch({ providers, keep = false, prefix = false, tableFirst = fals
       ...(prefix && keep ? [{ op: "rename", module: "seed.mjs", binding: "seed", to: "initial" }] : []),
       ...(keep ? [move("missing.mjs", 99)] : []),
       { op: "batch", moves, imports },
+      ...(repair
+        ? [
+            {
+              op: "batch",
+              moves: [move("end.mjs", start + 4 + padding, [])],
+              imports: { "entry.mjs": ["table.mjs", "key.mjs", ...moves.slice(2).map((m) => m.target), "end.mjs"] },
+            },
+          ]
+        : []),
     ])
   );
   const result = spawnSync(
@@ -334,5 +344,37 @@ test("upgrade and cutoff name the original batch after two moves, a rename and a
     } else {
       assert.equal(verdict.batchUpgrades[0].operation, 4);
     }
+  }
+});
+
+// Nine moves have exactly eight mixed suffixes. The tenth adds one
+// untried cut. A later explicit repair must not erase that distinction.
+test("a later exact batch preserves the earlier search at the budget boundary", async () => {
+  for (const padding of [5, 6]) {
+    const options = { padding, providers: ["key.mjs", "table.mjs"] };
+    const weak = mixedBatch(options);
+    const repaired = mixedBatch({ ...options, repair: true });
+    assert.equal(weak.status, 1, weak.verdict.reason);
+    assert.equal(weak.verdict.guarantee, "up-to-stop");
+    assert.equal(existsSync(weak.out), false);
+    assert.equal(repaired.status, 0, repaired.verdict.reason);
+    assert.deepEqual(
+      repaired.verdict.guarantees.map(({ operation, level }) => [operation, level]),
+      [
+        [1, "up-to-stop"],
+        [2, "all-outcomes"],
+      ]
+    );
+    for (const { verdict } of [weak, repaired]) {
+      assert.equal(verdict.batchUpgrades, undefined);
+      assert.deepEqual(
+        verdict.incompleteBatchSearches,
+        padding === 5 ? undefined : [{ operation: 1, suffixesTried: 8, suffixesSkipped: 1 }]
+      );
+    }
+    assert.equal(repaired.verdict.certificateStartup.candidateCertifiedNormal, true);
+    const { pair } = await import(path.join(repaired.out, "entry.mjs"));
+    assert.equal(pair[1].has(pair[0]), false);
+    assert.equal(pair[2], true);
   }
 });
