@@ -591,14 +591,20 @@ async def smoke(
                 const at = (state) => editor.Ij([rect], {selectedElementIds:state}, x+w/2,y+h/2,zoom,"mouse",map,device);
                 const hit = at({box:true});
                 const fromCoords = (sx,sy) => editor.Jj([0,0,100,80],sx,sy,zoom,"mouse",device);
-                const same = Object.values(editor);
-                return [same.includes(editor.Fj), same.includes(editor.Gj), same.includes(editor.Hj), w,h,
+                // The coordinate API defaults to a different margin than Gj.
+                // A dummy returning the right initial handle must fail on translation.
+                const matches = api => [0, 23].every(dx => {
+                    const nw = api.Fj([dx,0,100+dx,80,50+dx,40], 0, zoom, "mouse", {}).nw;
+                    return nw?.length === 4 && nw.every((v,i) => v === [dx-10,-10,8,8][i]);
+                });
+                const dummy = {Fj: () => ({nw:[-10,-10,8,8]})};
+                return [matches(editor), matches(dummy), editor.Hj([rect],{editingLinearElement:true}), w,h,
                     hit?.transformHandleType,hit?.element === rect,at({}) === null,fromCoords(x+w/2,y+h/2),
                     fromCoords(50,40),fromCoords(104,40),editor.Ij([rect],{selectedElementIds:{box:true}},104,40,zoom,"mouse",map,device)?.transformHandleType,editor.Hj([rect],{editingLinearElement:false})];
             }""",
             f"/{editor}",
         )
-        assert probe == [True, True, True, 8, 8, "nw", True, True, "nw", False, "e", "e", True]
+        assert probe == [True, False, False, 8, 8, "nw", True, True, "nw", False, "e", "e", True]
 
         # App writes the space state on keydown and reads it before panning.
         await page.keyboard.down("Space")
