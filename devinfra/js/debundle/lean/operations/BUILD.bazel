@@ -1606,6 +1606,7 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.GraphState.apply_retainedReplies",
         "EsmSplit.Approaches.Operations.GraphState.applyAll_retainedReplies",
         "EsmSplit.Approaches.Operations.GraphState.applyAll_twoPrefixReplies",
+        "EsmSplit.Approaches.Operations.GraphState.applyAll_successfulReplyPrefix",
         "EsmSplit.Approaches.Operations.GraphState.applyKeepGoing_retainedReplies",
     ],
     deps = [":operations_graph_retained_reply"],

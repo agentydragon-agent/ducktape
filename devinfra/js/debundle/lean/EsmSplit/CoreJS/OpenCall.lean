@@ -282,6 +282,78 @@ theorem OrderedLinks.prefixReplies (proof : OrderedLinks source candidate)
   · intro e next h
     simp [OpenCall.invoke, TerminalCall.withRest, M.bind_apply, h]
 
+/-- A request reached in a successful evaluator prefix. The cursor and
+checked initializer tie the reply contract to the actual linked schedule. -/
+structure ReplyCheckpoint (p : Program) (display : Display)
+    (dispatch : Nat → Call w) (n : Nat) where
+  unit : LinkedUnit
+  rest : List LinkedUnit
+  state : State w
+  site : TerminalCall
+  before : AfterPrefix p display dispatch n (unit :: rest) state
+  checked : directInitializer? state unit = some site
+
+/-- Every possible response at one reached request preserves both linked
+programs. A normal response resumes the checked continuation and exposes the
+same actual suffix; a throw preserves the handler's state and stops there. -/
+abbrev ReplyCheckpointContract (source candidate : Program) (display : Display)
+    (dispatch : Nat → Call w) (n : Nat)
+    (checkpoint : ReplyCheckpoint source display dispatch n) : Prop :=
+  let reply := dispatch (n + 2) checkpoint.site.callee .undef [checkpoint.site.argument]
+    { checkpoint.state with region := checkpoint.site.id + 1 }
+  let full := fun p => ((link p >>= fun linked => run dispatch (n + 4) (unitsOf linked))
+    (initialState w p.regions display))
+  let both := fun outcome => full source = outcome ∧ full candidate = outcome
+  (∀ v next, reply = .ok v next → ∃ after,
+    checkpoint.site.pending.resume v next = .ok () after ∧
+    AfterPrefix source display dispatch n checkpoint.rest after ∧
+    both (run dispatch (n + 4) checkpoint.rest after)) ∧
+  (∀ e next, reply = .throw e next → both (.throw e next))
+
+/-- A finite successful prefix of direct initializer requests, with any number
+of completed evaluator units between them. Each request records its actual
+cursor and reply; the untouched tail is left for its caller. -/
+inductive SuccessfulReplyPrefix (p : Program) (display : Display)
+    (dispatch : Nat → Call w) (n : Nat) :
+    List LinkedUnit → State w → List LinkedUnit → State w →
+      List (ReplyCheckpoint p display dispatch n) → Prop where
+  | stop {units s} (cursor : AfterPrefix p display dispatch n units s) :
+      SuccessfulReplyPrefix p display dispatch n units s units s []
+  | runUnit {u rest s next finalUnits finalState checkpoints}
+      (cursor : AfterPrefix p display dispatch n (u :: rest) s)
+      (ran : run dispatch (n + 4) [u] s = .ok () next)
+      (tail : SuccessfulReplyPrefix p display dispatch n rest next finalUnits finalState checkpoints) :
+      SuccessfulReplyPrefix p display dispatch n (u :: rest) s finalUnits finalState checkpoints
+  | reply {u rest s site v next after finalUnits finalState checkpoints}
+      (cursor : AfterPrefix p display dispatch n (u :: rest) s)
+      (checked : directInitializer? s u = some site)
+      (response : dispatch (n + 2) site.callee .undef [site.argument]
+        { s with region := site.id + 1 } = .ok v next)
+      (resumed : site.pending.resume v next = .ok () after)
+      (tail : SuccessfulReplyPrefix p display dispatch n rest after finalUnits finalState checkpoints) :
+      SuccessfulReplyPrefix p display dispatch n (u :: rest) s finalUnits finalState
+        (⟨u, rest, s, site, cursor, checked⟩ :: checkpoints)
+
+/-- Ordered links preserve the response contract at every request in an
+arbitrary finite successful prefix. The prefix may interleave ordinary
+evaluator units; each later checkpoint therefore uses the state left by all
+earlier callbacks and units. -/
+theorem OrderedLinks.successfulReplyPrefix (proof : OrderedLinks source candidate)
+    (trace : SuccessfulReplyPrefix source display dispatch n units s rest finalState checkpoints) :
+    (∀ checkpoint, checkpoint ∈ checkpoints →
+      ReplyCheckpointContract source candidate display dispatch n checkpoint) ∧
+    AfterPrefix candidate display dispatch n rest finalState := by
+  induction trace with
+  | stop cursor => exact ⟨by simp, proof.afterPrefix cursor⟩
+  | runUnit _ _ _ ih => exact ih
+  | @reply u rest s site v next after finalUnits finalState checkpoints cursor checked response resumed tail ih =>
+    have current := proof.prefixReplies cursor checked
+    refine ⟨?_, ih.2⟩
+    intro checkpoint member
+    cases member with
+    | head => exact current
+    | tail _ member => exact ih.1 checkpoint member
+
 /-- Outcomes and next cursors for two consecutive direct initializer requests.
 The second request's state is the first reply's resumed state. -/
 abbrev TwoPrefixReplyResult (source candidate : Program) (display : Display)
@@ -320,18 +392,20 @@ theorem OrderedLinks.twoPrefixReplies (proof : OrderedLinks source candidate)
     (checked₂ : directInitializer? after₁ u₂ = some site₂) :
     TwoPrefixReplyResult source candidate display dispatch n u₂ rest s site₁ after₁ site₂ := by
   dsimp only [TwoPrefixReplyResult]
-  have first := proof.prefixReplies before checked₁
-  dsimp only at first
-  obtain ⟨after, resume, cursor, _⟩ := first.1 v₁ next₁ firstReply
-  have sameAfter : after = after₁ := by
-    have same := resume.symm.trans firstResume
-    cases same
-    rfl
-  cases sameAfter
-  have candidateCursor := proof.afterPrefix cursor
-  have second := proof.prefixReplies cursor checked₂
+  have firstCursor : AfterPrefix source display dispatch n (u₂ :: rest) after₁ := by
+    apply before.resume checked₁
+    simp only [OpenCall.invoke, TerminalCall.pending, M.bind_apply, firstReply]
+    exact firstResume
+  let firstCheckpoint : ReplyCheckpoint source display dispatch n :=
+    ⟨u₁, u₂ :: rest, s, site₁, before, checked₁⟩
+  let firstTrace : SuccessfulReplyPrefix source display dispatch n
+      (u₁ :: u₂ :: rest) s (u₂ :: rest) after₁ [firstCheckpoint] :=
+    .reply before checked₁ firstReply firstResume (.stop firstCursor)
+  have generalized := proof.successfulReplyPrefix firstTrace
+  have firstContract := generalized.1 firstCheckpoint (by simp)
+  have second := proof.prefixReplies firstCursor checked₂
   dsimp only at second
-  refine ⟨first.2, cursor, candidateCursor, second.2, ?_⟩
+  refine ⟨firstContract.2, firstCursor, generalized.2, second.2, ?_⟩
   intro v next reply
   obtain ⟨final, resume, sourceCursor, run⟩ := second.1 v next reply
   exact ⟨final, resume, sourceCursor, proof.afterPrefix sourceCursor, run⟩
