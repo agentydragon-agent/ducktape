@@ -713,6 +713,55 @@ test("replacing the method with a same-named function still runs its body", asyn
 
 const unsupportedTagCall = "unimplemented host function Object.prototype.toString";
 
+test("matching the prototype and every own descriptor does not copy the arguments brand", async () => {
+  const file = input(`
+    const inspect = Object.prototype.toString;
+    function capture() { return arguments; }
+    const original = capture();
+    const copy = Object.create(Object.getPrototypeOf(original));
+    Object.defineProperties(copy, Object.getOwnPropertyDescriptors(original));
+    export const genuine = inspect.call(original);
+    export const imitation = inspect.call(copy);
+  `);
+  const { api } = await entryGraph(file, { observe: toStringCall });
+  assert.equal(api.genuine, "[object Arguments]");
+  assert.equal(api.imitation, "[object Object]");
+  // Reinstalling the strict callee's host accessors requires a separate capability.
+  assert.equal(move(file, callOnly, 1).verdict.reference.reason, "host value %ThrowTypeError% is inspected");
+});
+
+test("the verified call method supplies no tag for an unbranded receiver", async () => {
+  for (const [receiver, expected] of [
+    ["Object.create(original)", "[object Object]"],
+    ["new Proxy(original, {})", "[object Object]"],
+    ["Math", "[object Math]"],
+  ]) {
+    const file = input(`
+      const inspect = Object.prototype.toString;
+      function capture() { return arguments; }
+      const original = capture();
+      export const result = inspect.call(${receiver});
+    `);
+    assert.equal((await entryGraph(file, { observe: toStringCall })).api.result, expected);
+    assert.equal(move(file, callOnly, 1).verdict.reference.reason, unsupportedTagCall);
+  }
+});
+
+test("a saved method observes the original arguments through an Object alias", async () => {
+  const file = input(`
+    const inspect = Object.prototype.toString;
+    function capture() { return arguments; }
+    const original = capture();
+    const alias = Object(original);
+    export const result = inspect.call(alias);
+    if (result !== "[object Arguments]" || alias !== original) throw 1;
+  `);
+  const { api } = await entryGraph(file, { observe: toStringCall });
+  assert.equal(api.result, "[object Arguments]");
+  assert.equal(move(file, undefined, 1).verdict.reference.unansweredHostRef.key, "call");
+  assert.equal(move(file, callOnly, 1).verdict.reference.reason, unsupportedTagCall);
+});
+
 test("method tag absence and a constructor's builtin result do not authorize the method call", async () => {
   const file = input(`
     const fn = Object(Object.defineProperty);
