@@ -349,7 +349,9 @@ async def deployed_dispatcher_waits_for_ready_then_records_runner_admission(
         identities = await stack.enter_async_context(AsyncExitStack())
         identity = await identities.enter_async_context(scenario_identity(cluster, sandbox, policies))
         target_handle = await environment.create_environment(
-            environments_pb.CreateEnvironmentRequest(name=sandbox, template=POD_TEMPLATE, identity=identity["name"])
+            environments_pb.CreateEnvironmentRequest(
+                name=sandbox, template=POD_TEMPLATE, identity=identity["name"], identity_uid=identity["uid"]
+            )
         )
         uid = target_handle.uid
         evidence["sandbox_uid"] = uid
@@ -746,6 +748,7 @@ async def _wakes_only_opted_in_sandbox(
             name=sandbox,
             template=POD_TEMPLATE,
             identity=identity["name"],
+            identity_uid=identity["uid"],
             wake_on_send=True,
             idle_suspend_after=Duration(seconds=60),
         )
