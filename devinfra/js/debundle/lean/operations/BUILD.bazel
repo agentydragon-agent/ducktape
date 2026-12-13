@@ -3,6 +3,7 @@ load("@rules_lean//lean:defs.bzl", "lean_binary", "lean_library", "lean_proof_te
 load("//devinfra/js/debundle/lean:executable_test.bzl", "executable_test", "test_runner")
 load("//devinfra/lint:linters.bzl", "eslint_test")
 load("//devinfra/python:defs.bzl", "py_binary", "py_library", "py_test")
+load(":materialize.bzl", "lean_debundle")
 
 package(
     default_testonly = True,
@@ -25,11 +26,34 @@ py_binary(
     deps = [":materialize"],
 )
 
+lean_debundle(
+    name = "verdict_tree",
+    srcs = ["fixtures/resolved/js-files.txt"],
+    chunk_modules = {"main": "main.js"},
+    entry = "fixtures/verdict/main.js",
+    modules = glob(["fixtures/resolved/modules/**/*.yaml"]),
+    modules_root = "fixtures/resolved/modules",
+    report = "verdict_tree.json",
+    spec_config = "fixtures/resolved/config.yaml",
+)
+
 py_test(
     name = "materialize_publication_test",
+    size = "medium",
     srcs = ["materialize_publication_test.py"],
-    data = ["//devinfra/js/debundle/lean:operations_core"],
-    env = {"OPERATIONS_CORE": "$(rlocationpath //devinfra/js/debundle/lean:operations_core)"},
+    data = [
+        ":stage_fixture",
+        ":verdict_tree",
+        ":verdict_tree.json",
+        "//devinfra/js/debundle/lean:operations_core",
+    ],
+    env = {
+        "MIMALLOC_ALLOW_THP": "0",
+        "OPERATIONS_CORE": "$(rlocationpath //devinfra/js/debundle/lean:operations_core)",
+        "STAGE_FIXTURE": "$(rlocationpath :stage_fixture)",
+        "VERDICT_REPORT": "$(rlocationpath :verdict_tree.json)",
+        "VERDICT_TREE": "$(rlocationpath :verdict_tree)",
+    },
     deps = [
         ":materialize",
         "//:conftest",
@@ -1557,6 +1581,26 @@ lean_library(
         "//devinfra/js/debundle/lean:corejs_runtime_web_window_environment",
         "//devinfra/js/debundle/lean:corejs_runtime_web_window_premises",
     ],
+)
+
+lean_library(
+    name = "operations_cli",
+    testonly = False,
+    srcs = ["Operations/CLI.lean"],
+    module_system = True,
+    deps = [":operations_main"],
+)
+
+lean_library(
+    name = "operations_stage_fixture",
+    srcs = ["Operations/StageFixture.lean"],
+    module_system = True,
+    deps = [":operations_main"],
+)
+
+lean_binary(
+    name = "stage_fixture",
+    deps = [":operations_stage_fixture"],
 )
 
 lean_library(

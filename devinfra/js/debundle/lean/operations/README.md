@@ -34,6 +34,22 @@ uses only a complete proof.
 
 For placement development, pass `--placement-only` before the input arguments. This mode can emit a preview of checked moves with incomplete startup or a weaker proof. Its verdict reports `mode: "placement-only"`. The same mode is available to an explicitly configured preview materialization. [CLI regressions](certified_startup_test.mjs)
 
+## Materialization completion
+
+The `lean_debundle` Bazel action produces a module tree and a required JSON
+verdict (output group `report`). When running `materialize.py` outside Bazel,
+provide a dedicated `--report` path in an existing directory outside `--out`.
+Wait for a successful driver exit and require a complete verdict for this run
+before using the tree (`accepted`, or `partial` with `--keep-going`).
+Serialize retries that share output paths.
+
+The driver removes the previous verdict before starting Operations. It
+publishes the new verdict by renaming a completed file into place. The
+tree and verdict are separate renames: a failed verdict write can leave a
+new tree without its completion marker. The driver never deletes the tree
+on failure, since it may belong to an earlier run. Use fresh output paths
+for a retry or inspect the unmarked tree before moving it aside.
+
 ## Standalone ECMAScript deployment
 
 Pass `--deployment deployment.json` with this complete JSON object to check

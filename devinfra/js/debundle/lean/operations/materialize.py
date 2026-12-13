@@ -4,6 +4,7 @@ import argparse
 import json
 import subprocess
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 
 def source_aliases(roster: Path | None) -> dict[str, str]:
@@ -35,8 +36,23 @@ def main() -> None:
     parser.add_argument("--placement-only", action="store_true")
     args = parser.parse_args()
 
-    # A failed retry must not leave an earlier success verdict beside the output tree.
+    # A retry invalidates the completion marker. Never unlink part of a caller's tree.
+    report = args.report.parent.resolve() / args.report.name
+    out = args.out.resolve()
+    if report.is_relative_to(out) or out.is_relative_to(report):
+        raise ValueError("--report must be outside the output tree")
     args.report.unlink(missing_ok=True)
+    # Reserve space beside the marker before Operations can publish its tree.
+    # Only a complete, closed verdict becomes visible at the declared path.
+    with TemporaryDirectory(dir=args.report.parent, prefix=".verdict-") as staging:
+        data = run_operations(args)
+        pending = Path(staging) / "verdict.json"
+        if pending.write_bytes(data) != len(data):
+            raise OSError("Incomplete Operations verdict write")
+        pending.replace(args.report)
+
+
+def run_operations(args: argparse.Namespace) -> bytes:
     command = [str(args.operations), f"--renames={args.renames}"]
     if args.frame_map:
         command.append("--frame-map")
@@ -64,7 +80,7 @@ def main() -> None:
         raise RuntimeError(f"Operations exited {result.returncode} with verdict {verdict['status']!r}")
     if not (args.out / args.entry.name).is_file():
         raise RuntimeError(f"Operations did not publish {args.entry.name}")
-    args.report.write_bytes(result.stdout)
+    return result.stdout
 
 
 if __name__ == "__main__":
