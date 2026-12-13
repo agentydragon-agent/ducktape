@@ -27,13 +27,35 @@ def modeledRealmAddr? (value : Val) : Option Addr :=
   if value == .host IntrinsicName.functionPrototypeToString then some functionToString
   else (integerViewRealmAddr? value).orElse fun _ => errorRealmAddr? value
 
+/-- Route observed constructor identities to the selected family. Keep
+the default Chromium addresses for the web snapshot. -/
+def snapshotConstructor (snapshot : Option ErrorRealmSnapshot) (a : Addr) : Addr :=
+  let family := fun node =>
+    if a == chromiumErrorConstructor then errorFamilyCtor node none
+    else match NativeErrorKind.all.find? (fun k => a == nativeErrorConstructor k) with
+      | some k => errorFamilyCtor node (some k)
+      | none => a
+  match snapshot with
+  | some .node => family true
+  | some .standard => family false
+  | _ => a
+
+theorem snapshotConstructor_region (snapshot : Option ErrorRealmSnapshot) (a : Addr)
+    (root : a.region = 0) : (snapshotConstructor snapshot a).region = 0 := by
+  unfold snapshotConstructor
+  cases snapshot with
+  | none => exact root
+  | some s =>
+    cases s <;> simp only <;> repeat' split
+    all_goals first | rfl | exact root
+
 /-- Global bindings and host properties can both name the same realm object.
 Raw observations are also used to check host premises and keep their original form. -/
 def readObservedRef (ref : HostRef) : M W Val := do
   let value ← readHostRef ref
   if value == .host IntrinsicName.functionPrototypeToString then return .obj functionToString
   return (integerViewRealmAddr? value).elim
-    (if W.errorRealm.isSome then (errorRealmAddr? value).elim value .obj else value) .obj
+    (if W.errorRealm.isSome then (errorRealmAddr? value).elim value (fun a => .obj (snapshotConstructor W.errorRealm a)) else value) .obj
 
 /-- A successful evaluator-facing reference read came from a legal world
 reply. Value conversion after the read cannot manufacture a reply. -/

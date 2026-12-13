@@ -176,7 +176,8 @@ def hostGetValue (owner key : String) (s : State) : Option (WVal × State) :=
   ).map (·, s)
 
 def hostObject (name : String) : Option HostObjectIdentity :=
-  if callable name || BoundFunctions.isIdentity name || name == Array.prototypeAtHandle ||
+  if callable name || BoundFunctions.isIdentity name || name == "Error.captureStackTrace" ||
+      name == Array.prototypeAtHandle ||
       name == IntrinsicName.object || (CollectionKind.ofHostHandle? name).isSome ||
       FinalizationRegistry.isIdentity name || name == IntrinsicName.finalizationRegistry ||
       name.startsWith "callable proxy " || name.startsWith "object proxy " then
