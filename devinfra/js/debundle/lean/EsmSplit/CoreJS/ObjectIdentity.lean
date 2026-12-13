@@ -8,13 +8,14 @@ namespace CoreJS
 
 variable {W : World}
 
-/-- Only the intrinsic function catalog or a non-proxy object with code
-can authorize the identity path. A primitive, a dangling address or an
+/-- A heap argument needs a live non-proxy object, either callable or
+ordinary without Promise slots. A primitive, dangling address or
 unclassified host handle cannot supply this evidence. -/
 theorem objectIdentityEligible_iff (s : State W) (arg : Val) :
     objectIdentityEligible s arg = true ↔
       (∃ name, arg = .host name ∧ intrinsicType? name = some .function) ∨
-      (∃ a o, arg = .obj a ∧ s.objAt a = some o ∧ o.proxy = none ∧ o.code.isSome = true) := by
+      (∃ a o, arg = .obj a ∧ s.objAt a = some o ∧ o.proxy = none ∧
+        (o.code.isSome = true ∨ (o.kind = .ordinary ∧ o.promise = none))) := by
   cases arg with
   | obj a =>
     cases found : s.objAt a <;> simp [objectIdentityEligible, found]

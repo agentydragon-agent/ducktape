@@ -48,6 +48,29 @@ test("Object returns its first callable argument without invoking or coercing it
   `);
 });
 
+test("Object preserves the original heap alias without reading conversion hooks", () => {
+  check(
+    `
+    const value = { count: 1 };
+    let reads = 0;
+    function fail() { reads++; throw 1; }
+    Object.defineProperties(value, {
+      valueOf: { get: fail },
+      toString: { get: fail },
+      extra: { get: fail },
+    });
+    const alias = convert(value);
+    if (alias !== value || reads !== 0) throw 2;
+    alias.count++;
+    if (value.count !== 2) throw 3;
+    value.count = 7;
+    if (alias.count !== 7) throw 4;
+    export const result = [alias === value, alias.count, reads];
+  `,
+    { expected: { result: [true, 7, 0] } }
+  );
+});
+
 test("a saved defineProperty works directly and through Object", () => {
   const use = `
     const target = {};
@@ -131,7 +154,7 @@ test("converting defineProperty preserves identity without answering symbol pres
   }
 });
 
-test("boxing, allocation, unknown objects, proxies and construction stay outside the identity path", () => {
+test("boxing, allocation, proxies and construction stay outside the identity path", () => {
   const call = "unimplemented host function %Object%";
   for (const body of [
     "if (typeof convert() !== 'object') throw 1;",
@@ -139,7 +162,6 @@ test("boxing, allocation, unknown objects, proxies and construction stay outside
     "if (typeof convert(undefined) !== 'object') throw 1;",
     "if (convert(42) === 42) throw 1;",
     "if (convert('WeakMap') === 'WeakMap') throw 1;",
-    "const value = {}; if (convert(value) !== value) throw 1;",
     "const f = new Proxy(() => 0, { get() { throw 1; } }); if (convert(f) !== f) throw 2;",
   ]) {
     check(body, { refusal: call });
