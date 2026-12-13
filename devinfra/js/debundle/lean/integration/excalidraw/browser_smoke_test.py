@@ -73,6 +73,31 @@ def editor_routes(bundle: Path, index: Path, fonts: Path) -> Starlette:
     )
 
 
+async def test_window_deployment(playwright_driver: Playwright, runfiles: Runfiles) -> None:
+    """Check eager observations in a fresh realm at the standalone runner's loopback origin."""
+    deployment = json.loads(bundled_file(runfiles, "SPEC_INPUTS", "spec/deployment.json").read_text())
+    async with deterministic_browser_context(
+        playwright_driver, viewport={"width": 1280, "height": 800}, frozen_now_ms=None
+    ) as context:
+        page = await context.new_page()
+        await page.route("**/*", lambda route: route.fulfill(content_type="text/html", body="<!doctype html>"))
+        await page.goto("http://127.0.0.1/")
+        observed = await page.evaluate("""() => ({
+            origin: location.origin,
+            devicePixelRatio,
+            navigator: {platform: navigator.platform, userAgent: navigator.userAgent},
+            features: {
+                workerType: typeof Worker,
+                topLevel: "top" in window && window.top === self && top === self,
+                openFilePicker: "showOpenFilePicker" in window,
+                windowPresence: {netscape: "netscape" in window, ResizeObserver: "ResizeObserver" in window}
+            }
+        })""")
+        assert await page.evaluate("window.devicePixelRatio") == observed["devicePixelRatio"]
+    for key, value in observed.items():
+        assert deployment[key] == value
+
+
 @pytest.fixture
 def editor_app(runfiles: Runfiles, editor_source: Path) -> Starlette:
     return editor_routes(
