@@ -23,6 +23,15 @@ function invoke(args, status) {
   return verdict;
 }
 
+export function certifyMove(entry, operation, out) {
+  const verdict = invoke([entry, operation, out], 0);
+  assert.equal(verdict.mode, "certified-startup");
+  assert.equal(verdict.guarantee, "all-outcomes");
+  assert.deepEqual(verdict.guarantees, [{ operation: 1, level: "all-outcomes", coverage: "covered" }]);
+  assert.equal(verdict.reference.end, "normal");
+  assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+}
+
 export function strictRefusal(args) {
   const verdict = invoke(args, 1);
   assert.equal(verdict.mode, "certified-startup");
@@ -38,7 +47,13 @@ export function refuseMove(source, units, flags = []) {
 }
 
 export function refuseSchedule(source, units, flags = []) {
-  const verdict = refuseMove(source, units, flags);
+  const { entry, operation, out } = stageMove(source, units);
+  return refuseStagedSchedule([...flags, entry, operation, out]);
+}
+
+export function refuseStagedSchedule(args) {
+  const verdict = strictRefusal(args);
+  assert.equal(verdict.refusal?.operation, 1, verdict.reason);
   assert.ok(verdict.refusal.scheduleFailure, verdict.reason);
   return verdict;
 }

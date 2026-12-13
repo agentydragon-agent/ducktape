@@ -1,25 +1,20 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
 import { runInNewContext } from "node:vm";
 import { copyFileSync, mkdtempSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { observeModule } from "../TestSupport/observe_module.mjs";
-import { previewMove, refuseSchedule } from "./check_move.mjs";
+import { previewAfterRefusal, previewMove, refuseSchedule } from "./check_move.mjs";
 
 const fixture = path.join(import.meta.dirname, "fixtures", "stable_member_read");
 const host = path.join(import.meta.dirname, "fixtures", "computed_initializer", "host.mjs");
 
-function run(args, expectedExit) {
-  const result = spawnSync(process.env.OPERATIONS, ["--placement-only", ...args], { encoding: "utf8" });
-  assert.ifError(result.error);
-  assert.equal(result.status, expectedExit, result.stdout + result.stderr);
-  return JSON.parse(result.stdout);
-}
-
 test("move reads of a record literal's own data properties ahead of a host call", () => {
   const out = path.join(process.env.TEST_TMPDIR, "stable-member-read");
-  const verdict = run([path.join(fixture, "entry.mjs"), path.join(fixture, "operations.json"), out], 0);
+  const verdict = previewAfterRefusal([path.join(fixture, "entry.mjs"), path.join(fixture, "operations.json"), out], {
+    level: "up-to-stop",
+    stop: "report",
+  });
   assert.equal(verdict.status, "accepted");
   const consumer = path.join(fixture, "consumer.mjs");
   const original = observeModule(consumer, host);
@@ -165,7 +160,7 @@ test("move a missing property read under the matching prototype-key promise", ()
   const out = path.join(dir, "split");
   writeFileSync(entry, source + " export const missing = chosen === undefined;");
   writeFileSync(operation, JSON.stringify([{ source: "entry.mjs", target: "worker.mjs", units: [1, 2] }]));
-  assert.equal(run([...promise, entry, operation, out], 0).status, "accepted");
+  previewAfterRefusal([...promise, entry, operation, out], { level: "up-to-stop", stop: "report" });
   const original = observeModule(entry, host);
   assert.deepEqual(original.exports, { missing: true });
   assert.deepEqual(observeModule(path.join(out, "entry.mjs"), host), original);
@@ -220,7 +215,7 @@ test("move Number arithmetic when a retained read projects in only one schedule"
     ].join("\n")
   );
   writeFileSync(operation, JSON.stringify([{ source: "entry.mjs", target: "constants.mjs", units: [0, 2, 3, 4] }]));
-  assert.equal(run(["--host-promise", "ecmascript", entry, operation, out], 0).status, "accepted");
+  previewAfterRefusal(["--host-promise", "ecmascript", entry, operation, out], { level: "up-to-stop" });
   const expected = { output: "", exports: { angle: Math.PI, label: "short", threshold: 6 } };
   assert.deepEqual(observeModule(entry), expected);
   assert.deepEqual(observeModule(path.join(out, "entry.mjs")), expected);
@@ -248,7 +243,7 @@ test("move a template and a concatenation of initialized const strings", () => {
     ].join("\n")
   );
   writeFileSync(operation, JSON.stringify([{ source: "entry.mjs", target: "labels.mjs", units: [1, 2, 3] }]));
-  assert.equal(run([entry, operation, out], 0).status, "accepted");
+  previewAfterRefusal([entry, operation, out], { level: "up-to-stop", stop: "report" });
   const original = observeModule(entry, host);
   assert.deepEqual(original, { output: '["before"]\n', exports: { label: "[item]:item" } });
   assert.deepEqual(observeModule(path.join(out, "entry.mjs"), host), original);

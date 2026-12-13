@@ -1,20 +1,19 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, writeFileSync } from "node:fs";
+import { mkdtempSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { observeModule } from "../TestSupport/observe_module.mjs";
 import { parseModule } from "../native_js/parse_module.mjs";
-import { previewMove, refuseMove, stageMove } from "./check_move.mjs";
+import {
+  previewAfterRefusal,
+  previewMove,
+  refuseMove,
+  refuseStagedSchedule,
+  stageMove,
+  strictRefusal,
+} from "./check_move.mjs";
 
 const fixture = path.join(import.meta.dirname, "fixtures", "opaque_initializer");
-
-function run(args, expectedExit) {
-  const result = spawnSync(process.env.OPERATIONS, ["--placement-only", ...args], { encoding: "utf8" });
-  assert.ifError(result.error);
-  assert.equal(result.status, expectedExit, result.stdout + result.stderr);
-  return JSON.parse(result.stdout);
-}
 
 function importsOf(file) {
   return parseModule(file)
@@ -26,7 +25,10 @@ test("move a factory call and a getter, preserving order, receiver, and object i
   const source = path.join(fixture, "entry.mjs");
   const host = path.join(fixture, "host.mjs");
   const out = path.join(process.env.TEST_TMPDIR, "opaque-initializer-split");
-  const verdict = run([source, path.join(fixture, "operation.json"), out], 0);
+  const verdict = previewAfterRefusal([source, path.join(fixture, "operation.json"), out], {
+    level: "all-outcomes",
+    stop: "registry",
+  });
   assert.equal(verdict.status, "accepted");
   assert.deepEqual(verdict.modules.toSorted(), ["entry.mjs", "seed.mjs", "token.mjs"]);
 
@@ -50,9 +52,8 @@ test("refuse to evaluate the getter before the factory and publish no files", ()
   const request = path.join(tmp, "move.json");
   writeFileSync(request, JSON.stringify([operation([2])]));
   const out = path.join(tmp, "out");
-  const verdict = run([path.join(fixture, "entry.mjs"), request, out], 1);
+  const verdict = refuseStagedSchedule([path.join(fixture, "entry.mjs"), request, out]);
   assert.match(verdict.reason, /operation 1: .*source order/);
-  assert.equal(existsSync(out), false);
 });
 
 test("allow a deferred write co-located with its binding and reject a cross-module write", () => {
@@ -75,6 +76,5 @@ test("refuse opaque initializers requiring the original module context", () => {
 
 test("refuse direct eval in a factory argument before checking the move", () => {
   const { entry, operation, out } = stageMove('const value = factory(eval("x")); export const result = value;', [0]);
-  assert.match(run([entry, operation, out], 1).reason, /direct `eval`/);
-  assert.equal(existsSync(out), false);
+  assert.match(strictRefusal([entry, operation, out]).reason, /direct `eval`/);
 });

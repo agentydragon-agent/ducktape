@@ -1,24 +1,19 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
 import { copyFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { observeModule } from "../TestSupport/observe_module.mjs";
-import { refuseMove } from "./check_move.mjs";
+import { previewAfterRefusal, refuseMove } from "./check_move.mjs";
 
 const fixture = path.join(import.meta.dirname, "fixtures", "computed_keys");
 const host = path.join(import.meta.dirname, "fixtures", "computed_initializer", "host.mjs");
 
-function run(args, expectedExit) {
-  const result = spawnSync(process.env.OPERATIONS, ["--placement-only", ...args], { encoding: "utf8" });
-  assert.ifError(result.error);
-  assert.equal(result.status, expectedExit, result.stdout + result.stderr);
-  return JSON.parse(result.stdout);
-}
-
 test("move an object literal with computed primitive keys ahead of a host call", () => {
   const out = path.join(process.env.TEST_TMPDIR, "computed-keys");
-  const verdict = run([path.join(fixture, "entry.mjs"), path.join(fixture, "operations.json"), out], 0);
+  const verdict = previewAfterRefusal([path.join(fixture, "entry.mjs"), path.join(fixture, "operations.json"), out], {
+    level: "up-to-stop",
+    stop: "report",
+  });
   assert.equal(verdict.status, "accepted");
   const consumer = path.join(fixture, "consumer.mjs");
   const original = observeModule(consumer, host);
