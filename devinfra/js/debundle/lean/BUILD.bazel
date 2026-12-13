@@ -3451,6 +3451,16 @@ lean_proof_test(
 )
 
 lean_proof_test(
+    name = "corejs_fresh_global_axioms_test",
+    modules = ["EsmSplit.CoreJS.Runtime.ECMAScript.Startup"],
+    required_theorems = [
+        "CoreJS.ECMAScriptStartup.fresh_global_handle",
+        "CoreJS.ECMAScriptStartup.fresh_global_initial",
+    ],
+    deps = [":corejs_runtime_ecmascript_startup"],
+)
+
+lean_proof_test(
     name = "corejs_error_dispatch_axioms_test",
     modules = ["EsmSplit.CoreJS.Runtime.ECMAScript.Startup"],
     required_theorems = [
