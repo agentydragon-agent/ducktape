@@ -3753,6 +3753,8 @@ lean_proof_test(
         "CoreJS.ownPropertyKeys_length",
         "CoreJS.Obj.orderedOwnKeys_view",
         "CoreJS.Obj.orderedOwnKeys_exhausted",
+        "CoreJS.proxyOwnKeys_lookup_throw",
+        "CoreJS.proxyOwnKeys_forward_exhausted",
         "CoreJS.reachFrame_orderedOwnKeys",
         "CoreJS.reachFrame_collectionCall",
         "CoreJS.reachFrame_fromWList",

@@ -830,6 +830,29 @@ def proxyOwnKeys (call : Call W) (proxy : ProxySlots) : M W (List PropertyKey) :
     let result ← call trap (.obj proxy.handler) [.obj proxy.target]
     activeProxyKeys call proxy.target result
 
+/-- Trap lookup can throw before any target keys are requested. Preserve
+both the thrown value and the effects of the getter. -/
+theorem proxyOwnKeys_lookup_throw {call : Call W} {proxy : ProxySlots} {s t : State W} {error : Val}
+    (lookup : getFrom call proxy.handler (.obj proxy.handler) (.str "ownKeys") s = .throw error t) :
+    proxyOwnKeys call proxy s = .throw error t := by
+  simp only [proxyOwnKeys, M.bind_apply, lookup]
+
+/-- A forwarding getter may have changed the target. Count its keys in the
+post-lookup state. Exhaustion bypasses even a catch or finally continuation. -/
+theorem proxyOwnKeys_forward_exhausted {call : Call W} {proxy : ProxySlots} {s t u : State W}
+    {answer : Val} {o : Obj} {view : IntegerView}
+    (lookup : getFrom call proxy.handler (.obj proxy.handler) (.str "ownKeys") s = .ok answer t)
+    (forward : answer = .undef ∨ answer = .null)
+    (target : getForKeyOrder proxy.target false t = .ok o u)
+    (typed : o.integerView = some view)
+    (over : defaultEvaluationFuel < view.length + o.props.length)
+    {α : Type} (next : Except Val (List PropertyKey) → M W α) :
+    (attempt (proxyOwnKeys call proxy) >>= next) s = .fuel := by
+  have stop : proxyOwnKeys call proxy s = .fuel := by
+    rcases forward with rfl | rfl <;>
+      simp only [proxyOwnKeys, M.bind_apply, lookup, ownKeys, target, Obj.orderedOwnKeys_exhausted typed over]
+  simp only [M.bind_apply, attempt, stop]
+
 /-- CopyDataProperties for spread and static-key object rest. Filter the key snapshot before
 reading any descriptors or getters. Symbols never equal an excluded string. -/
 def copySpread (call : Call W) (target : Addr) (excluded : List Name) : Val → M W Unit

@@ -92,8 +92,11 @@ def main : IO Unit := do
     match eval (.callMethod (.arr [.str "sentinel"]) (.str name) [fail]) initial with
     | .throw (.str "sentinel") _ => IO.println "sentinel"
     | _ => throw (IO.userError s!"{name} lost the callback exception")
-    match eval (.callMethod (.arr []) (.str name) [.null]) initial with
-    | .unknown .. => pure ()
-    | _ => throw (IO.userError s!"{name} accepted a non-callable predicate")
+  for name in ["some", "every", "map", "filter", "forEach", "reduce"] do
+    for args in [[], [Expr.null], [.obj []]] do
+      let eval := evalExpr 500 ⟨[], .undef, none⟩
+      match eval (.callMethod (.arr []) (.str name) args) initial with
+      | .throw (.error .type "array callback is not callable") _ => IO.println "TypeError"
+      | _ => throw (IO.userError s!"{name} did not throw for a non-callable callback")
 
 end

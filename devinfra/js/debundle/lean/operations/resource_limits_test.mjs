@@ -1,47 +1,16 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, writeFileSync } from "node:fs";
-import path from "node:path";
 import { test } from "node:test";
-import { pathToFileURL } from "node:url";
+import { checkMovedResult } from "./moved_result.mjs";
 
-// The importer checks the moved initializer's result inside certified startup.
-// Node separately executes the original and any published graph.
-async function checkMove(body, expected, stop) {
-  const root = mkdtempSync(path.join(process.env.TEST_TMPDIR, "resources-"));
-  const entry = path.join(root, "entry.mjs");
-  const log = path.join(root, "move.json");
-  const out = path.join(root, "out");
-  writeFileSync(path.join(root, "provider.mjs"), `export const result = (() => { ${body} })();`);
-  writeFileSync(
-    entry,
-    `import { result } from "./provider.mjs";
-    if (result !== ${JSON.stringify(expected)}) throw "wrong result";
-    export { result };`
-  );
-  writeFileSync(log, JSON.stringify([{ source: "provider.mjs", target: "worker.mjs", units: [0] }]));
-  const run = spawnSync(process.env.OPERATIONS, ["--host-promise", "ecmascript", entry, log, out], {
-    encoding: "utf8",
+function checkMove(body, expected, stop) {
+  return checkMovedResult({
+    provider: `export const result = (() => { ${body} })();`,
+    entry: `import { result } from "./provider.mjs";
+      if (result !== ${JSON.stringify(expected)}) throw "wrong result";
+      export { result };`,
+    observe: async (url) => assert.equal((await import(url)).result, expected),
+    failure: stop && { end: "stopped", ...stop },
   });
-  assert.ifError(run.error);
-  assert.equal(run.status, stop ? 1 : 0, run.stdout + run.stderr);
-  const verdict = JSON.parse(run.stdout);
-  assert.equal(verdict.mode, "certified-startup");
-  assert.equal(verdict.guarantee, "all-outcomes", verdict.reason);
-  assert.equal((await import(pathToFileURL(entry))).result, expected);
-  if (stop) {
-    assert.equal(verdict.status, "rejected");
-    assert.equal(verdict.certificateStartup, undefined);
-    assert.equal(verdict.reference.end, "stopped", JSON.stringify(verdict.reference));
-    assert.equal(verdict.reference.cause, stop.cause);
-    assert.match(verdict.reference.reason, stop.reason);
-    assert.equal(existsSync(out), false);
-    return;
-  }
-  assert.equal(verdict.reference.end, "normal");
-  assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
-  assert.deepEqual(verdict.modules.toSorted(), ["entry.mjs", "provider.mjs", "worker.mjs"]);
-  assert.equal((await import(pathToFileURL(path.join(out, "entry.mjs")))).result, expected);
 }
 
 test("apply visits a throwing index before spending fuel on the rest of a sparse list", async () => {
@@ -212,16 +181,64 @@ for (const query of ["Reflect.ownKeys", "Object.getOwnPropertyNames", "Object.ke
   });
 }
 
-test("a throwing Proxy trap lookup precedes the target's key budget check", async () => {
+test("a throwing ownKeys lookup keeps its effects on both sides of the key budget", async () => {
   await checkMove(
     `
-    const view = new Uint8Array(100001);
-    const proxy = new Proxy(view, { get ownKeys() { throw 17; } });
-    try { Reflect.ownKeys(proxy); } catch (e) { return e; }
+    let trace = "";
+    function probe(size) {
+      const view = new Uint8Array(size);
+      const marker = {};
+      const proxy = new Proxy(view, { get ownKeys() {
+        trace += "g";
+        view[0] = 7;
+        throw marker;
+      } });
+      try { Reflect.ownKeys(proxy); trace += "bad"; }
+      catch (e) {
+        if (e !== marker || view[0] !== 7) throw 18;
+        trace += "c";
+      }
+    }
+    probe(99999);
+    probe(100000);
+    probe(100001);
+    return trace;
   `,
-    17
+    "gcgcgc"
   );
 });
+
+for (const size of [99999, 100000]) {
+  test(`a forwarding getter adds the last key to a ${size}-element view before the budget check`, async () => {
+    // Native JS always reaches the finalizer. At one key over the allowance,
+    // running it in the checker would let its throw replace exhaustion.
+    await checkMove(
+      `
+      let trace = "";
+      const view = new Uint8Array(${size});
+      const proxy = new Proxy(view, { get ownKeys() {
+        trace += "g";
+        view.extra = 1;
+        return null;
+      } });
+      try {
+        try {
+          const keys = Reflect.ownKeys(proxy);
+          trace += keys.length + ":" + keys[${size}];
+        } finally {
+          trace += "f";
+          throw 31;
+        }
+      } catch (e) {
+        if (e !== 31) throw e;
+        return trace;
+      }
+    `,
+      `g${size + 1}:extraf`,
+      size === 100000 ? { cause: "fuel", reason: /evaluation bound ran out/ } : undefined
+    );
+  });
+}
 
 test("a forwarding Proxy cannot bypass the typed-array key budget", async () => {
   await checkMove(

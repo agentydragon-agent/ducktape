@@ -5,6 +5,7 @@ public import EsmSplit.CoreJS.Runtime
 @[expose] public section
 
 /-! Callback traversal for map, filter, reduce, forEach, some and every on modeled Arrays.
+LengthOfArrayLike and callback validation also apply to borrowed methods.
 The conversation runs callbacks and property operations in the CoreJS evaluator. -/
 
 namespace CoreJS.ArrayCallbacks
@@ -52,18 +53,24 @@ def method? : String → Option Method
   | _ => none
 
 def start (fn : String) (array : WVal) (args : List WVal) : Option Next := do
-  let callback :: rest := args | none
   let method ← method? fn
-  let thisArg := rest.headD (.prim .undef)
+  let callback := args.headD (.prim .undef)
+  let thisArg := args[1]?.getD (.prim .undef)
   let op : Operation := match method with
     | .filter => .filter thisArg
     | .map => .map thisArg
-    | .reduce => .reduce rest.head?
+    | .reduce => .reduce args[1]?
     | .forEach => .forEach thisArg
     | .some => .quantify thisArg true
     | .every => .quantify thisArg false
   let traversal : Traversal := { op, array, callback }
-  return (.call (.host Array.isArrayHandle) (.prim .undef) [array], some (.brand traversal))
+  -- ToObject is identity for objects. Reading length can run a getter,
+  -- even when the callback is absent or the eventual length is zero.
+  match array with
+  | .prim .null | .prim .undef => return (.throw (.error .type "nullish array method receiver"), none)
+  | .handle _ | .host _ | .error .. | .prim (.str _) =>
+    return (.get array (.prim (.str "length")), some (.length traversal))
+  | _ => return (.unknown "array method receiver requires boxing", none)
 
 def key (t : Traversal) : WVal := .prim (.str (toString t.index))
 
@@ -80,15 +87,23 @@ def next (t : Traversal) : Next :=
 
 def resume (pending : Pending) (value : WVal) : Next :=
   match pending, value with
-  | .brand t, .prim (.bool true) => (.get t.array (.prim (.str "length")), some (.length t))
-  | .length t, .prim (.num n) =>
-    if n == Float.ofNat n.toUInt64.toNat && n >= 0 && n <= 4294967295 then
-      let t := {t with length := n.toUInt64.toNat}
-      (.prim .valueTypeof [t.callback], some (.callable t))
-    else (.unknown "unsupported array length", none)
+  | .length t, .prim p =>
+    match toLength p with
+    | .ok length => (.prim .valueTypeof [t.callback], some (.callable {t with length}))
+    | .error (.error kind message) => (.throw (.error kind message), none)
+    | .error (.unknown reason) => (.unknown reason, none)
+  | .length _, .wellKnownSymbol _ => (.throw (.error .type "cannot convert a symbol to a number"), none)
+  | .length _, _ => (.unknown "array method requires primitive length conversion", none)
+  | .callable t, .prim (.str "function") =>
+    -- The modeled traversal requires an Array. Only check that restriction
+    -- after the generic receiver and callback checks have succeeded.
+    (.call (.host Array.isArrayHandle) (.prim .undef) [t.array], some (.brand t))
   | .callable t, .prim (.str kind) =>
-    if kind != "function" then (.unknown "array callback is not callable", none)
-    else match t.op with
+    if kind == "undefined" && (t.callback matches .host _) then
+      (.unknown "ambiguous host callback callability", none)
+    else (.throw (.error .type "array callback is not callable"), none)
+  | .brand t, .prim (.bool true) =>
+    match t.op with
     | .filter _ | .map _ => (.get t.array (.prim (.str "constructor")), some (.constructor t))
     | _ => next t
   | .constructor t, .host IntrinsicName.array
