@@ -3,7 +3,7 @@ import { spawnSync } from "node:child_process";
 import { copyFileSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import vm from "node:vm";
-import { absentGlobalProperty, entryGraph, isolatedHost } from "./entry_graph.mjs";
+import { absentGlobalProperty, entryGraph, isolatedHost, nativeSource } from "./entry_graph.mjs";
 import { exercise, smoke } from "./smoke.mjs";
 
 const input = path.resolve(process.argv[2]);
@@ -36,14 +36,14 @@ const target = `main/${moduleName}.mjs`;
 
 const sharedKey = "__core-js_shared__";
 
-function lodashHost(context) {
+function lodashHost(context, previous) {
   const types = vm.runInContext("({ global: typeof global, self: typeof self })", context);
   const base = ["ecmascript"];
   for (const [name, type] of Object.entries(types)) {
     assert.equal(type, "undefined", name);
     base.push(`typeof-undefined:${name}`);
   }
-  return { base, property: absentGlobalProperty(context, sharedKey) };
+  return { base, property: absentGlobalProperty(context, sharedKey), native: nativeSource(context, previous?.native) };
 }
 
 const load = (file) => entryGraph(file, { errorRealm, observe: library === "lodash" ? lodashHost : undefined });
@@ -113,13 +113,17 @@ assert.deepEqual(Object.values(verdict.moves[0].members).flatMap(Object.keys).so
 
 if (library === "zod") assert.deepEqual(verdict.moves[0].units, [17, 54]);
 
-function checkLodashStop(promises, position, diagnostic, coverage = "after-stop") {
-  const destination = path.join(process.env.TEST_TMPDIR, `strict-${position}`);
-  const result = split(
-    promises.flatMap((id) => ["--host-promise", id]),
-    destination,
-    1
-  );
+function checkLodashStop(promises, position, diagnostic, coverage = "after-stop", deployment) {
+  const label = deployment ? deployment.profile : "reference";
+  const destination = path.join(process.env.TEST_TMPDIR, `strict-${label}-${position}`);
+  const args = promises.flatMap((id) => ["--host-promise", id]);
+  if (deployment) {
+    const file = path.join(process.env.TEST_TMPDIR, "source.json");
+    writeFileSync(file, JSON.stringify(deployment));
+    args.push("--deployment", file);
+  }
+  const result = split(args, destination, 1);
+  assert.deepEqual(result.deployment, deployment);
   assert.equal(result.status, "rejected");
   assert.equal(result.mode, "certified-startup");
   assert.equal(result.certificateStartup, undefined);
@@ -134,7 +138,7 @@ function checkLodashStop(promises, position, diagnostic, coverage = "after-stop"
   );
   assert.deepEqual(result.guarantees, [{ operation: 1, level: "all-outcomes", coverage }]);
   assert.deepEqual(result.reference, {
-    world: "reference",
+    world: deployment ? "deployment" : "reference",
     end: "stopped",
     module: "lodash.mjs",
     units: 669,
@@ -166,6 +170,13 @@ if (library === "lodash") {
     { cause: "reference-world", reason: "unimplemented host function %Function.prototype.toString%" },
     "straddles-stop"
   );
+  checkLodashStop(
+    [...isolated, property],
+    80,
+    { cause: "reference-world", reason: "unimplemented host function String.prototype.replace" },
+    "straddles-stop",
+    original.observations.native.deployment
+  );
 }
 
 function checkLinks({ api, modules }) {
@@ -181,6 +192,8 @@ function checkLinks({ api, modules }) {
 }
 const graph = await load(entry);
 checkLinks(graph);
+if (library === "lodash")
+  assert.deepEqual(graph.observations.native.deployment, original.observations.native.deployment);
 assert.deepEqual(Object.keys(graph.api), Object.keys(original.api));
 assert.deepEqual(exercise(library, graph.api), baseline.value);
 assert.deepEqual(await smoke(library, entry), baseline);
