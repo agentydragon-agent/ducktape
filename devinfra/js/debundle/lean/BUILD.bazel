@@ -3357,6 +3357,17 @@ lean_library(
     deps = [":corejs_runtime"],
 )
 
+lean_proof_test(
+    name = "corejs_function_bind_axioms_test",
+    modules = ["EsmSplit.CoreJS.Runtime.ECMAScript.Function.Bind"],
+    required_theorems = [
+        "CoreJS.BoundFunctions.forward_entry",
+        "CoreJS.BoundFunctions.method_metadata",
+        "CoreJS.BoundFunctions.reject_unallocated",
+    ],
+    deps = [":corejs_runtime_ecmascript_function_bind"],
+)
+
 lean_library(
     name = "corejs_runtime_ecmascript_function_apply",
     srcs = ["EsmSplit/CoreJS/Runtime/ECMAScript/Function/Apply.lean"],

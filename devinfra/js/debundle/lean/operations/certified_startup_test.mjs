@@ -822,3 +822,58 @@ test("reference startup propagates a throw from an array callback", () => {
   assert.equal(verdict.reference.end, "threw");
   assert.equal(verdict.certificateStartup, undefined);
 });
+
+test("bound methods snapshot metadata, receiver and arguments; new uses the target", () => {
+  const flags = ["--host-promise", "ecmascript"];
+  const file = path.join(process.env.TEST_TMPDIR, "bind.mjs");
+  const source =
+    exact +
+    `
+    const receiver = { value: 10 };
+    const methods = {
+      sum(...args) { return this.value + args[0] + args[1]; }
+    };
+    const sum = methods.sum;
+    const first = sum.bind(receiver, 11);
+    if (first.name !== "bound sum" || first.length !== 0 || first === sum.bind(receiver, 11)) throw 1;
+    methods.sum = () => 0;
+    if ({ value: 0, first }.first(21) !== 42) throw 2;
+    let log = "";
+    Object.defineProperty(sum, "length", { get() { log += "l"; return 3; } });
+    Object.defineProperty(sum, "name", { get() { log += "n"; return "total"; } });
+    const other = sum.bind({ value: 1 }, 2);
+    if (log !== "ln" || other.length !== 2 || other.name !== "bound total" || other(3) !== 6) throw 3;
+    if (first.name !== "bound sum" || first(21) !== 42) throw 4;
+    Object.defineProperty(sum, "length", { get() { log += "!"; throw receiver; } });
+    let caught = false;
+    try { sum.bind(receiver); } catch (e) { caught = e === receiver; }
+    if (!caught || log !== "ln!") throw 5;
+    function Pair(a, b) { this.value = a + b; }
+    const Bound = Pair.bind(receiver, 20);
+    const pair = new Bound(22);
+    if (pair.value !== 42 || receiver.value !== 10 || Object.getPrototypeOf(pair) !== Pair.prototype) throw 6;
+  `;
+  writeFileSync(file, source);
+  const native = spawnSync(process.execPath, [file], { encoding: "utf8" });
+  assert.ifError(native.error);
+  assert.equal(native.status, 0, native.stderr);
+  assert.equal(run(source, { flags, status: 0 }).certificateStartup.candidateCertifiedNormal, true);
+
+  for (const statement of [
+    "const f = { m() {} }.m; const Bound = f.bind({}); new Bound();",
+    "const fake = { bind: (function() {}).bind, get length() { throw 7; } }; fake.bind(null);",
+    "const bind = (function() {}).bind; bind(null);",
+  ]) {
+    writeFileSync(file, exact + statement);
+    const control = spawnSync(process.execPath, [file], { encoding: "utf8" });
+    assert.ifError(control.error);
+    assert.equal(control.status, 1);
+    assert.match(control.stderr, /TypeError:/);
+    const rejected = run(exact + statement, { flags, status: 1 });
+    assert.equal(rejected.reference.end, "threw", statement + ": " + rejected.reason);
+    assert.equal(rejected.certificateStartup, undefined);
+  }
+  const missing = run(exact + "const f = { m() {} }.m; delete f.name; f.bind(null);", { flags, status: 1 });
+  assert.equal(missing.reference.reason, "Function.prototype.bind unsupported own keys");
+  assert.equal(missing.certificateStartup, undefined);
+});
