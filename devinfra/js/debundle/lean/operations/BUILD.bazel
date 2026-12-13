@@ -1703,6 +1703,8 @@ lean_proof_test(
     required_theorems = [
         "EsmSplit.Approaches.Operations.SelectorCoverage.check",
         "EsmSplit.Approaches.Operations.SelectorCoverage.Covers.required",
+        "EsmSplit.Approaches.Operations.SelectorCoverage.Covers.strict",
+        "EsmSplit.Approaches.Operations.SelectorCoverage.Covers.skipped",
         "EsmSplit.Approaches.Operations.SelectorCoverage.Refusals.record",
         "EsmSplit.Approaches.Operations.SelectorCoverage.Refusals.advance",
     ],

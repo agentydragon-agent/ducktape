@@ -58,6 +58,28 @@ private def omissions : IO Unit := do
     let _ ← IO.ofExcept (verify exclude run.moves)
     if (verify [] run.moves).isOk || (verify [] all).isOk || (verify exclude all).isOk then
       throw (IO.userError s!"accepted lost or excluded attempt for {omitted}")
+  -- Force a real refusal, but on a different declaration under the
+  -- requested owner's key. A key-only partition would accept this.
+  let [first, second] := all | throw (IO.userError "expected two requests")
+  let start := empty initial []
+  let noMoves := fun skipped =>
+    SelectorCoverage.check [checked] skipped [] start (SelectorCoverage.noneRefused start)
+  let _ ← IO.ofExcept (noMoves [⟨"main", "left"⟩, ⟨"main", "right"⟩])
+  if (noMoves []).isOk then throw (IO.userError "empty run without exclusions passed")
+  let wrong := { first with operation := { first.operation with units := [99] } }
+  let bad : Step := ⟨[wrong], []⟩
+  let [remaining] ← IO.ofExcept (Resolved.steps input [chunk] [] [⟨"main", first.owner⟩]) |
+    throw (IO.userError "expected one surviving step")
+  match rejected : start.push bad with
+  | .ok _ => throw (IO.userError "expected invalid ordinal to fail")
+  | .error _ =>
+    let failed := (SelectorCoverage.noneRefused start).record rejected
+    match accepted : start.push remaining with
+    | .error why => throw (IO.userError why.reason)
+    | .ok kept =>
+      unless kept.moves.map (·.owner) == [second.owner] do throw (IO.userError "wrong survivor")
+      if (SelectorCoverage.check [checked] [] all kept (failed.advance accepted)).isOk then
+        throw (IO.userError "refusal on a different selection excused a required owner")
   let (_, partialChunk, _) ← IO.ofExcept (resolve source #[direct])
   if (SelectorResolution.certify input modules partialChunk hits).isOk then
     throw (IO.userError "lost structural owner while retaining the direct pin")
