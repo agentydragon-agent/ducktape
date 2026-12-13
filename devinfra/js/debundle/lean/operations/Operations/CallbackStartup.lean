@@ -303,6 +303,40 @@ theorem Validated.sequence (v : Validated state spec) (n : Nat) (bits : List Boo
   refine ⟨?_, run _ [] rfl source, run _ d stable output⟩
   simpa [Display.render, d] using v.evidence.checked.changed
 
+/-- The observable prefix ends at the real failing call. Its final state
+differs from the last successful state only by the string parameter. -/
+def Validated.Abrupt (v : Validated state spec) (p : Program) (d : Display) (n : Nat)
+    (prior : List Bool) (reason : JSString) (later : List Primitive) : Prop :=
+  let e := v.evidence
+  let s := e.derived.done v.delivery d
+  let current := prior.foldl (fun _ bit => bit) spec.first
+  runProgram (world spec) d (n + 8 + 2) p = .ok () s ∧
+  ∃ before, record (n + 6) e.checked.cell prior s =
+      .ok (prior.map fun bit => (spec.first, bit)) before ∧
+    ∃ ready : Ready e.snapshot before spec.first current,
+      let final := frameValue before (getElem before.cells before.region ready.valid) (.str reason)
+      (attempt (issue (n + 6) (.str reason)) >>= toldOf) before =
+        .ok (.threw (.prim (.str reason))) final ∧
+      deliverValues (n + 6) (prior.map Primitive.bool ++ .str reason :: later) s =
+        .throw (.str reason) final ∧
+      Ready e.snapshot final spec.first current
+
+theorem Validated.abrupt (v : Validated state spec) (guard : v.evidence.checked.guarded = true)
+    (n : Nat) (prior : List Bool) (reason : JSString) (later : List Primitive) :
+    let d : Display := [(v.evidence.checked.scalar, v.evidence.checked.printed)]
+    v.Abrupt state.installed [] n prior reason later ∧
+    v.Abrupt state.layout.installed d n prior reason later := by
+  intro d
+  have stop (p : Program) (display : Display) (run : v.Run p display n prior) :
+      v.Abrupt p display n prior reason later := by
+    obtain ⟨start, _, before, prefixRun, steps, ready⟩ := run
+    rw [start] at prefixRun
+    obtain ⟨failed, pending, kept⟩ := ready.failure guard reason n
+    exact ⟨start, before, steps.recorded, ready, pending,
+      deliver_stops (prior := prior.map Primitive.bool) prefixRun failed later, kept⟩
+  obtain ⟨_, source, output⟩ := v.sequence n prior
+  exact ⟨stop _ [] source, stop _ d output⟩
+
 /-- Equal measured traces force equal argument lists, even when their
 last writes and all of their return values agree. -/
 theorem Validated.sameArguments (v : Validated state spec) (n : Nat) (left right : List Bool)

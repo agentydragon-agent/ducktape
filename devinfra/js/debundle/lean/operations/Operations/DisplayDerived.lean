@@ -43,9 +43,11 @@ theorem survives (region : s.cells[s.region]? = some row)
   · intro a b ne bound
     rw [store, State.cellAt_assign_other _ _ _ _ ne, frame, frameValue_keeps region bound]
 
-def request (n : Nat) (bit : Bool) : M w Told :=
+def issue (n : Nat) (arg : Primitive) : M w Told :=
   perform (callFn n) (construct n) hostCode []
-    (.call (.handle 0) (.prim .undef) [.prim (.bool bit)])
+    (.call (.handle 0) (.prim .undef) [.prim arg])
+
+def request (n : Nat) (bit : Bool) : M w Told := issue n (.bool bit)
 
 variable {state : GraphState} {valueName callback late param : Name} {k : Nat}
   {c : Checked state valueName callback (.tdz late) (some k) (some param)} {r : Registration c}
@@ -351,35 +353,61 @@ theorem Derived.step (e : Derived copy) (ready : Ready copy s first old) (bit : 
 
 /-- Use the real host request at each step. A throw stops the bind and
 carries its store out of the sequence. -/
-def deliver (fuel : Nat) : List Bool → M w (List Told)
+def deliverValues (fuel : Nat) : List Primitive → M w (List Told)
   | [] => pure []
-  | bit :: rest => do
-    let reply ← request fuel bit
-    let replies ← deliver fuel rest
+  | arg :: rest => do
+    let reply ← issue fuel arg
+    let replies ← deliverValues fuel rest
     pure (reply :: replies)
 
 /-- A failing request after any successful prefix receives the exact
 prefix store. No suffix can roll it back or replace the thrown state. -/
-theorem deliver_stops {fuel : Nat} {prior : List Bool} {replies : List Told}
-    {before final : State w} {reason : Val} {bit : Bool}
-    (completed : deliver fuel prior s = .ok replies before)
-    (raised : request fuel bit before = .throw reason final) (later : List Bool) :
-    deliver fuel (prior ++ bit :: later) s = .throw reason final := by
+theorem deliver_stops {fuel : Nat} {prior : List Primitive} {replies : List Told}
+    {before final : State w} {reason : Val} {arg : Primitive}
+    (completed : deliverValues fuel prior s = .ok replies before)
+    (raised : issue fuel arg before = .throw reason final) (later : List Primitive) :
+    deliverValues fuel (prior ++ arg :: later) s = .throw reason final := by
   induction prior generalizing s replies with
   | nil =>
     change Res.ok [] s = _ at completed
     cases completed
-    simp only [List.nil_append, deliver, M.bind_apply, raised]
+    simp only [List.nil_append, deliverValues, M.bind_apply, raised]
   | cons x xs ih =>
-    cases call : request fuel x s <;> simp only [deliver, M.bind_apply, call] at completed
+    cases call : issue fuel x s <;> simp only [deliverValues, M.bind_apply, call] at completed
     case ok reply next =>
-      cases rest : deliver fuel xs next <;> rw [rest] at completed
+      cases rest : deliverValues fuel xs next <;> rw [rest] at completed
       case ok values t =>
         change Res.ok (reply :: values) t = _ at completed
         cases completed
-        simp only [List.cons_append, deliver, M.bind_apply, call, ih rest]
+        simp only [List.cons_append, deliverValues, M.bind_apply, call, ih rest]
       all_goals contradiction
     all_goals contradiction
+
+def deliver (fuel : Nat) (bits : List Bool) : M w (List Told) :=
+  deliverValues fuel (bits.map Primitive.bool)
+
+/-- The failed request pushes one parameter, preserving the whole prefix
+store. The host sees that exact exception through the normal catch boundary. -/
+theorem Ready.failure (ready : Ready copy s first old) (guard : c.guarded = true)
+    (reason : JSString) (n : Nat) :
+    let final := frameValue s (getElem s.cells s.region ready.valid) (.str reason)
+    issue (n + 6) (.str reason) s = .throw (.str reason) final ∧
+    (attempt (issue (n + 6) (.str reason)) >>= toldOf) s =
+      .ok (.threw (.prim (.str reason))) final ∧
+    Ready copy final first old := by
+  intro final
+  have region := Array.getElem?_eq_getElem ready.valid
+  have resolve : fromW (.handle 0) s = .ok (.obj c.fn) s := by simp [fromW, ready.held]
+  have failed : issue (n + 6) (.str reason) s = .throw (.str reason) final := by
+    change ((fromW (.handle 0) >>= fun fn => callFn (n + 6) fn .undef [.str reason] >>= fun v =>
+      toW v >>= fun out => pure (Told.value out)) s) = _
+    simp only [M.bind_apply, resolve, Checked.raise (c := c) guard ready.obj region]
+    rfl
+  refine ⟨failed, ?_, frameValue_keeps region ready.live _, frameValue_keeps region ready.snapshot _,
+    frameValue_keeps region ready.saved _, ready.held, ready.obj, ready.label, ?_⟩
+  · rw [M.attempt_bind_apply, failed]
+    rfl
+  · simpa [final, frameValue, Array.set!_eq_setIfInBounds] using ready.valid
 
 /-- The state on each edge is the starting state of the next call. -/
 def Steps (copy : LateCopy r) (first : Bool) (n : Nat) :
@@ -429,7 +457,9 @@ theorem Derived.sequence (e : Derived copy) (ready : Ready copy s first old)
     obtain ⟨after, call, next, written, label⟩ := e.step ready bit n
     obtain ⟨final, run, steps, last⟩ := ih next
     refine ⟨final, ?_, ⟨after, call, next, written, label, steps⟩, last⟩
-    simp only [deliver, M.bind_apply, call, run]
+    change ((request (n + 6) bit >>= fun reply =>
+      deliver (n + 6) rest >>= fun replies => pure (reply :: replies)) s) = _
+    simp only [M.bind_apply, call, run]
     rfl
 
 theorem Derived.observe (e : Derived copy) (h : Delivery r w [.prim (.bool first)])
