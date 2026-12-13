@@ -227,6 +227,40 @@ test("two individually affordable snapshots share the typed-array key allowance"
   );
 });
 
+// The callback adds the 50,001st key. Its write and its exact reply must
+// survive host dispatch before the next snapshot can use the remaining keys.
+for (const throws of [false, true]) {
+  for (const first of [49999, 50000]) {
+    test(`typed-array snapshots total ${first + 50001} keys across a ${throws ? "caught throw" : "return"}`, async () => {
+      await checkMove(
+        `
+        const count = Reflect.ownKeys(new Uint8Array(${first})).length;
+        const view = new Uint8Array(50000);
+        const marker = {};
+        let written, caught = false;
+        try {
+          const match = [marker].some(item => {
+            written = item;
+            view.saved = item;
+            ${throws ? "throw item;" : "return true;"}
+          });
+          if (!match) throw 1;
+        } catch (e) {
+          if (e !== marker) throw e;
+          caught = true;
+        }
+        if (caught !== ${throws} || written !== marker || view.saved !== marker) throw 2;
+        const keys = Object.getOwnPropertyNames(view);
+        if (keys[50000] !== "saved") throw 3;
+        return count + keys.length;
+      `,
+        first + 50001,
+        first === 50000 ? { cause: "fuel", reason: /evaluation bound ran out/ } : undefined
+      );
+    });
+  }
+}
+
 for (const extra of [false, true]) {
   test(`a forwarding getter spends keys before the outer snapshot (extra key: ${extra})`, async () => {
     await checkMove(
