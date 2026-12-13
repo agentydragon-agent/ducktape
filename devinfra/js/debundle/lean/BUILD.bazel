@@ -3441,6 +3441,16 @@ lean_library(
 )
 
 lean_proof_test(
+    name = "corejs_dynamic_function_empty_axioms_test",
+    modules = ["EsmSplit.CoreJS.Runtime.ECMAScript.Function.Dynamic"],
+    required_theorems = [
+        "CoreJS.DynamicFunction.empty_call",
+        "CoreJS.DynamicFunction.empty_compile",
+    ],
+    deps = [":corejs_runtime_ecmascript_function_dynamic"],
+)
+
+lean_proof_test(
     name = "corejs_dynamic_function_axioms_test",
     modules = [
         "EsmSplit.CoreJS.Runtime.ECMAScript.Function.Dynamic",

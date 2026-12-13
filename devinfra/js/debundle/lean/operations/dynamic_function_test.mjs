@@ -48,6 +48,20 @@ test("a closed return body binds this at the call and creates a fresh function e
   `);
 });
 
+test("empty Function calls and construction through the original alias allocate fresh functions", () => {
+  check(`
+    const F = compile;
+    if (F !== Function || F !== globalThis.Function) throw 1;
+    const first = F("");
+    const second = new F("");
+    const third = new F("");
+    if (first === second || second === third || first === F || typeof second !== "function") throw 2;
+    const owner = { first };
+    let effects = 0;
+    if (owner.first(++effects) !== undefined || second(++effects) !== undefined || effects !== 2) throw 3;
+  `);
+});
+
 const unsupported = "unimplemented host function %Function%";
 
 test("the accepted spelling selects the Function body but cannot grant compilation", () => {

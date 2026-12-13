@@ -1771,11 +1771,13 @@ above and appears as `referenceStringCompilation: true` in the verdict.
 This is an explicit choice of startup witness, not a claim about other hosts.
 The
 [Function constructor](../EsmSplit/CoreJS/Runtime/ECMAScript/Function/Dynamic.lean)
-lexes one string argument and accepts a single non-strict return statement
-whose expression is `this`, `true`, `false` or `null`. Each call of the constructor
-produces a fresh function. A plain call of that function binds `this` to the
-realm's global object. Parameters, effectful source conversions, extra
-statements and construction through the result remain unsupported.
+accepts exactly one primitive string: `""` or a single non-strict return
+statement whose expression is `this`, `true`, `false` or `null`. Calling or
+constructing the original `Function` creates a fresh function. An empty
+body returns `undefined` when called. A plain call of a function with
+`return this` returns the realm's global object. Omitted bodies, parameters,
+effectful source conversions, extra statements and construction through the
+result remain unsupported.
 
 With `ecmascript-global`, add `--host-promise global-property-undefined:<key>`
 only when reading that property of the global object has no effects and

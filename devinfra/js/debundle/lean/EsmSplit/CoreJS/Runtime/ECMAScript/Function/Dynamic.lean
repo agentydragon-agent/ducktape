@@ -7,9 +7,10 @@ public section
 
 namespace CoreJS.DynamicFunction
 
-/-- Closed expressions in a single non-strict
+/-- The empty body or a single non-strict
 [ReturnStatement](https://tc39.es/ecma262/#sec-return-statement). -/
 inductive Body where
+  | empty
   | thisValue
   | boolean (value : Bool)
   | null
@@ -20,6 +21,7 @@ line break after `return`, directive prologues and any trailing statement.
 No supplied source is executed or interpolated into another program. -/
 private def parse (source : JSString) : Option Body := do
   let text ← source.toString?
+  if text.isEmpty then return .empty
   guard (!text.startsWith "#!")
   let (keyword, cursor) ← (NativeJs.scan (.start text) false).toOption
   guard (keyword.kind == .word "return" && !keyword.escaped)
@@ -38,9 +40,9 @@ private def parse (source : JSString) : Option Body := do
   else guard (endToken.kind == .eof)
   return body
 
-private def identity (index : Nat) : String := s!"CoreJS.dynamicFunction.{index}"
+def identity (index : Nat) : String := s!"CoreJS.dynamicFunction.{index}"
 
-private def index? (name : String) : Option Nat := do
+def index? (name : String) : Option Nat := do
   let index ← (← name.dropPrefix? "CoreJS.dynamicFunction.").toString.toNat?
   guard (name == identity index)
   return index
@@ -53,6 +55,7 @@ object already has the required identity. Decline primitive boxing and
 opaque receivers. The closed literals cannot observe the receiver. -/
 private def applyBody (body : Body) (receiver : WVal) : Request :=
   match body, receiver with
+  | .empty, _ => .done (.prim .undef)
   | .boolean value, _ => .done (.prim (.bool value))
   | .null, _ => .done (.prim .null)
   | .thisValue, .prim .undef | .thisValue, .prim .null => .done (.host "globalThis")
@@ -79,6 +82,23 @@ def start (msg : Told) (bodies : Array Body) : Option (Request × Array Body) :=
   let body ← bodies[← index? name]?
   return (applyBody body receiver, bodies)
 
+/-- A call and construction with the intrinsic new target each allocate the
+next registry slot for exactly one empty source string. -/
+theorem empty_compile (before : Array Body) (receiver : WVal) :
+    let allocated := some (Request.done (.host (identity before.size)), before.push .empty)
+    start (.host IntrinsicName.function receiver [.prim (.str (.text ""))] false) before = allocated ∧
+    start (.host IntrinsicName.function (.host IntrinsicName.function) [.prim (.str (.text ""))] true)
+      before = allocated := by
+  exact ⟨rfl, rfl⟩
+
+/-- Calling a registered empty body ignores the receiver and already
+evaluated arguments, returns undefined, and leaves every slot intact. -/
+theorem empty_call {name : String} {i : Nat} {bodies : Array Body}
+    (call : name ≠ IntrinsicName.function) (index : index? name = some i)
+    (found : bodies[i]? = some .empty) (receiver : WVal) (args : List WVal) :
+    start (.host name receiver args false) bodies = some (.done (.prim .undef), bodies) := by
+  simp [start, call, index, found, guard, applyBody]
+
 /-- A successful invocation cannot select a different program object,
 expose a capture or change the function registry. A returned global object
 requires a nullish receiver. This is a property of the host dispatcher,
@@ -87,7 +107,7 @@ theorem call_result {name receiver args before after value}
     (call : name ≠ IntrinsicName.function)
     (ok : start (.host name receiver args false) before = some (.done value, after)) :
     after = before ∧
-      (value = .prim .null ∨ (∃ b, value = .prim (.bool b)) ∨
+      (value = .prim .undef ∨ value = .prim .null ∨ (∃ b, value = .prim (.bool b)) ∨
        (value = .host "globalThis" ∧ (receiver = .prim .undef ∨ receiver = .prim .null)) ∨
        (∃ k, receiver = .handle k ∧ value = .handle k)) := by
   cases index : index? name with
