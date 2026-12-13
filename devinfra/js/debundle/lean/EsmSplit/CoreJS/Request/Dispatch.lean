@@ -23,7 +23,7 @@ private theorem reachFrame_logLine {r R cells A} (line : List String) :
     rfl
   · intro s _ _
     exact ⟨rfl, rfl, fun _ _ => rfl, rfl, fun _ h => h, fun _ _ _ => rfl, fun _ _ _ _ h => h,
-      fun _ h => h, ⟨rfl, rfl⟩⟩
+      fun _ h => h, ⟨rfl, rfl⟩, Nat.le_refl _⟩
   · intro s hs _
     exact
       ⟨(fun _ h => by cases h), hs.handed, hs.supplied, fun n b hn edge => by

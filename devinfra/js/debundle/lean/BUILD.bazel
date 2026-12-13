@@ -3750,6 +3750,8 @@ lean_proof_test(
     required_theorems = [
         "CoreJS.evaluatorFrames",
         "CoreJS.evaluatorFramesIn",
+        "CoreJS.callFn_typedKeysLeft_le",
+        "CoreJS.execStmt_typedKeysLeft_le",
         "CoreJS.execStmt_preservesLiveAndSealed",
         "CoreJS.execStmt_preservesRootOwnAbsent",
         "CoreJS.Local.rootOwnAbsent_of_ok",
@@ -3771,6 +3773,7 @@ lean_proof_test(
         "CoreJS.Obj.orderedOwnKeys_view",
         "CoreJS.Obj.orderedOwnKeys_exhausted",
         "CoreJS.Obj.orderedOwnKeys_next_exhausted",
+        "CoreJS.Obj.orderedOwnKeys_after_call_exhausted",
         "CoreJS.proxyOwnKeys_lookup_throw",
         "CoreJS.proxyOwnKeys_forward_exhausted",
         "CoreJS.reachFrame_orderedOwnKeys",
