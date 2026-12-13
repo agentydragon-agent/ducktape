@@ -665,6 +665,62 @@ test("Map construction declines unknown host keys, iterator changes and effectfu
   }
 });
 
+test("WeakSet.add returns the branded receiver and retains identity across repeated additions", () => {
+  const flags = ["--host-promise", "ecmascript"];
+  const source =
+    exact +
+    `
+    function Schema() {}
+    const set = new WeakSet();
+    const key = Schema.prototype;
+    const alias = key;
+    const other = { toString() { throw 5; } };
+    if (set.has(key) || set.add(key) !== set || !set.has(alias)) throw 1;
+    if (set.add(alias) !== set || !set.has(key) || set.has(other)) throw 2;
+    if (set.add(other).add(other) !== set || !set.has(other) || set.has({})) throw 3;
+    if (new WeakSet().has(key) || set.has(1) || set.has(null)) throw 4;
+    if (set.values !== undefined || set.size !== undefined || set[Symbol.iterator] !== undefined) throw 6;
+  `;
+  const file = path.join(process.env.TEST_TMPDIR, "weak-add.mjs");
+  writeFileSync(file, source);
+  const native = spawnSync(process.execPath, [file], { encoding: "utf8" });
+  assert.ifError(native.error);
+  assert.equal(native.status, 0, native.stderr);
+  assert.equal(run(source, { flags, status: 0 }).certificateStartup.candidateCertifiedNormal, true);
+});
+
+test("WeakSet methods check branding before eligibility and decline unrepresented keys", () => {
+  const flags = ["--host-promise", "ecmascript"];
+  const setup = exact + "const s = new WeakSet();";
+  const file = path.join(process.env.TEST_TMPDIR, "weak-errors.mjs");
+  for (const statement of [
+    "s.add();",
+    "s.add(null);",
+    "s.add(0);",
+    's.add(Symbol.for("shared"));',
+    "const fake = { add: s.add }; fake.add({});",
+    "const fake = { has: s.has }; fake.has({});",
+    "const fake = { add: s.add }; fake.add(Object);",
+    "const add = s.add; add({});",
+  ]) {
+    const source = setup + statement;
+    writeFileSync(file, source);
+    const native = spawnSync(process.execPath, [file], { encoding: "utf8" });
+    assert.ifError(native.error);
+    assert.equal(native.status, 1, statement);
+    assert.match(native.stderr, /TypeError:/, statement);
+    const rejected = run(source, { flags, status: 1 });
+    assert.equal(rejected.reference.end, "threw", statement + ": " + rejected.reason);
+    assert.equal(rejected.certificateStartup, undefined);
+  }
+  for (const statement of ["s.add(Object);", "s.add(Symbol.iterator);", "s.add(Symbol());"]) {
+    const stopped = run(setup + statement, { flags, status: 1 });
+    assert.equal(stopped.reference.end, "stopped", statement);
+    assert.equal(stopped.reference.reason, "WeakSet.add requires a modeled object key", statement);
+    assert.equal(stopped.certificateStartup, undefined);
+  }
+});
+
 test("WeakSet construction checks the native adder and dense object iteration", () => {
   const flags = ["--host-promise", "ecmascript"];
   const source =

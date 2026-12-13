@@ -3769,6 +3769,8 @@ lean_proof_test(
         "CoreJS.reachFrame_objectHasOwn",
         "CoreJS.reachFrame_readSet",
         "CoreJS.reachFrame_collectionCall",
+        "CoreJS.reachFrame_weakSetAdd",
+        "CoreJS.weakSetAdd_dispatch",
         "CoreJS.reachFrame_fromWList",
         "CoreJS.reachFrame_toWList",
         "CoreJS.reachFrame_replayArraySort",

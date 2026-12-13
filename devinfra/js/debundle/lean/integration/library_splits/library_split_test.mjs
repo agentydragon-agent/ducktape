@@ -83,7 +83,10 @@ if (library === "zod") {
   );
   assert.equal(refusal.reference.end, "stopped");
   assert.equal(refusal.reference.position, 1070);
-  assert.equal(refusal.reference.reason, "unimplemented host function WeakSet.prototype.add");
+  assert.equal(
+    refusal.reference.reason,
+    "Function.prototype.bind requires an ordinary function with own prototype, name, and length"
+  );
   assert.equal(refusal.certificateStartup, undefined);
   assert.equal(existsSync(strict), false);
 }
