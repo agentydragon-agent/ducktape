@@ -1505,6 +1505,17 @@ whole [stand-ins](#untouched-modules-as-opaque-stand-ins) and individual
 initializers in a selectively lowered field-helper provider. Running stand-ins
 as JavaScript would need a world that executes their source.
 
+`--reference-fresh-global KEY` (repeatable) selects an explicit reference
+world for ordinary reads and assignments to the named properties of
+`globalThis`. The caller must establish that the global object is extensible,
+that these keys are absent along its entire prototype chain at startup, and
+that no host hooks intercept these operations. The CLI checks conflicts with
+known bindings and guards writes to the corresponding `Object.prototype`
+keys. It cannot inspect the caller's realm. The verdict records the keys in
+`referenceFreshGlobals`. This option supplies no ambient binding for a key
+and cannot accompany a deployment or callback registration. Omitting it
+leaves the default reference world unchanged.
+
 Coverage follows the stand-in premise's reading (i) ([SPEC § Acceptance](../SPEC.md#acceptance)):
 a faithful world runs a stand-in as its JavaScript and calls back the lowered
 functions it is handed, so it stops no later than the first stop on that path.
