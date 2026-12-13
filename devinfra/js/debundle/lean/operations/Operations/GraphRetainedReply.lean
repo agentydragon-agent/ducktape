@@ -65,6 +65,43 @@ theorem GraphState.applyAll_retainedReplies {state next : GraphState} {ops : Lis
   exact (GraphState.applyAll_orderedLinks accepted ordered).retainedReplies
     hit callee arg route atObj
 
+/-- A checked two-request prefix transfers through a strict operation
+sequence. The second request is checked in the state left by the first reply
+and continuation, and both normal and abrupt outcomes keep the same suffix. -/
+theorem GraphState.applyAll_twoPrefixReplies {state next : GraphState} {ops : List Operation}
+    {existing : List String} {w : World} {display : Display} {n : Nat}
+    {u₁ u₂ : LinkedUnit} {rest : List LinkedUnit} {s : State w} {site₁ : TerminalCall}
+    {v₁ : Val} {next₁ after₁ : State w} {site₂ : TerminalCall}
+    (accepted : applyAll (·.apply · existing) state ops = .ok next)
+    (ordered : (next.layout.proof matches .ordered _) = true)
+    (before : CoreJS.HoistedFunctionLink.AfterPrefix state.installed display callFn n
+      (u₁ :: u₂ :: rest) s)
+    (checked₁ : CoreJS.HoistedFunctionLink.directInitializer? s u₁ = some site₁)
+    (firstReply : callFn (n + 2) site₁.callee .undef [site₁.argument]
+      { s with region := site₁.id + 1 } = .ok v₁ next₁)
+    (firstResume : site₁.pending.resume v₁ next₁ = .ok () after₁)
+    (checked₂ : CoreJS.HoistedFunctionLink.directInitializer? after₁ u₂ = some site₂) :
+    CoreJS.HoistedFunctionLink.TwoPrefixReplyResult state.installed next.layout.installed display
+      callFn n u₂ rest s site₁ after₁ site₂ := by
+  exact (GraphState.applyAll_orderedLinks accepted ordered).twoPrefixReplies
+    before checked₁ firstReply firstResume checked₂
+
+/-- Strict graph operations transfer every response contract along a finite
+prefix of successful request resumptions and completed evaluator units. -/
+theorem GraphState.applyAll_successfulReplyPrefix {state next : GraphState} {ops : List Operation}
+    {existing : List String} {w : World} {display : Display} {n : Nat}
+    {units rest : List LinkedUnit} {s finalState : State w}
+    {checkpoints : List (CoreJS.HoistedFunctionLink.ReplyCheckpoint state.installed display callFn n)}
+    (accepted : applyAll (·.apply · existing) state ops = .ok next)
+    (ordered : (next.layout.proof matches .ordered _) = true)
+    (trace : CoreJS.HoistedFunctionLink.SuccessfulReplyPrefix state.installed display callFn n
+      units s rest finalState checkpoints) :
+    (∀ checkpoint, checkpoint ∈ checkpoints →
+      CoreJS.HoistedFunctionLink.ReplyCheckpointContract state.installed next.layout.installed
+        display callFn n checkpoint) ∧
+    CoreJS.HoistedFunctionLink.AfterPrefix next.layout.installed display callFn n rest finalState := by
+  exact (GraphState.applyAll_orderedLinks accepted ordered).successfulReplyPrefix trace
+
 /-- Keep-going transfers the same universal reply contract over precisely its
 accepted subset. Refused requests contribute no operation to the final layout;
 the fixed `display` remains the one used by the reached continuation. -/
