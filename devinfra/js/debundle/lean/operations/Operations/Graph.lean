@@ -28,7 +28,7 @@ still use `Nat` at their public boundaries; the graph planner keeps file-local
 ordinals distinct from graph-wide identities while translating between them. -/
 structure FileUnitOrdinal where
   value : Nat
-  deriving Repr, BEq, Hashable, Inhabited
+  deriving Repr, BEq, DecidableEq, Hashable, Inhabited
 
 def FileUnitOrdinal.ofNat (value : Nat) : FileUnitOrdinal := ⟨value⟩
 
@@ -1796,13 +1796,56 @@ private theorem GraphState.replayLevels {state next : GraphState} {ops : List Op
       rw [Array.toList_push, List.append_assoc] at recorded
       exact ⟨fun start => ran (start + 1), _, recorded, by simp [len]⟩
 
-private theorem GraphState.applyKeepGoing_accepted {state next : GraphState} {ops : List Operation}
+/-- Execute once, retaining the equation for the same result whose levels
+and refusal numbers are reported. -/
+structure LogRun {σ : Type} (step : σ → Operation → Except Refusal σ)
+    (initial : σ) (requests : List Operation) (keepGoing : Bool) where
+  final : σ
+  refused : List LogRefusal
+  ran : if keepGoing then applyKeepGoing step initial requests = (final, refused)
+    else applyAll step initial requests = .ok final ∧ refused = []
+
+def runLog {σ : Type} (step : σ → Operation → Except Refusal σ)
+    (initial : σ) (requests : List Operation) (keepGoing : Bool) :
+    Except LogRefusal (LogRun step initial requests keepGoing) :=
+  if h : keepGoing then
+    match ran : applyKeepGoing step initial requests with
+    | (final, refused) => .ok ⟨final, refused, by rw [ite_eq_left h]; exact ran⟩
+  else
+    match ran : applyAll step initial requests with
+    | .error why => .error why
+    | .ok final => .ok ⟨final, [], by rw [ite_eq_right h]; exact ⟨ran, rfl⟩⟩
+
+@[expose] def LogRun.accepted {σ : Type} {step : σ → Operation → Except Refusal σ}
+    {initial requests keepGoing} (log : LogRun step initial requests keepGoing) : List Operation :=
+  if keepGoing then acceptedOperations requests log.refused else requests
+
+abbrev GraphRun (state : GraphState) (ops : List Operation) (existing : List String) (keepGoing : Bool) :=
+  LogRun (leveled (fun s : GraphState => s.layout.strength) (·.apply · existing)) (state, #[]) ops keepGoing
+
+theorem GraphState.applyAll_accepted {state next : GraphState} {ops : List Operation}
+    {existing : List String} {levels : Array (Option Level)}
+    (run : applyAll (leveled (·.layout.strength) (·.apply · existing)) (state, #[]) ops =
+      .ok (next, levels)) :
+    applyAll (·.apply · existing) state ops = .ok next :=
+  (replayLevels (ops := ops) (offset := 0) (existing := existing)
+    (state := state) (initial := #[]) run).1 0
+
+theorem GraphState.applyKeepGoing_accepted {state next : GraphState} {ops : List Operation}
     {existing : List String} {levels : Array (Option Level)} {refused : List LogRefusal}
     (run : applyKeepGoing (leveled (·.layout.strength) (·.apply · existing)) (state, #[]) ops =
       ((next, levels), refused)) :
     applyAll (·.apply · existing) state (acceptedOperations ops refused) = .ok next :=
-  (replayLevels (ops := acceptedOperations ops refused) (offset := 0) (existing := existing)
-    (state := state) (initial := #[]) (applyKeepGoing_replay run)).1 0
+  applyAll_accepted (applyKeepGoing_replay run)
+
+/-- Installation of the final raw graph follows from the accepted log,
+including exchanges, empty logs and a final display-only operation. -/
+theorem GraphState.applyAll_installation {ps entry input} {state next : GraphState}
+    {ops : List Operation} {existing : List String}
+    (initialized : GraphState.init ps entry input = .ok state)
+    (accepted : applyAll (·.apply · existing) state ops = .ok next) :
+    LinkedInput.installTemplates next.checked.program next.templates = .ok next.layout.installed :=
+  ((applyAll_installed accepted).2.2.1 (init_installed initialized).1).1
 
 /-- Strict execution enforces the complete replay on the final graph.
 Each successful batch contributes its requests once, even on retry. -/
