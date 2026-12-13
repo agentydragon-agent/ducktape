@@ -2058,6 +2058,7 @@ lean_library(
     srcs = ["EsmSplit/CoreJS/ExactProjectedSwap.lean"],
     module_system = True,
     deps = [
+        ":corejs_caught_allocation",
         ":corejs_cell_footprint",
         ":corejs_evaluator_frame",
         ":corejs_linked_pivot_check",

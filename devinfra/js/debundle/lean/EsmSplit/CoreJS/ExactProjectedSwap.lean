@@ -1,5 +1,6 @@
 module
 
+public import EsmSplit.CoreJS.CaughtAllocation
 public import EsmSplit.CoreJS.CellFootprint
 public import EsmSplit.CoreJS.EvaluatorFrame
 public import EsmSplit.CoreJS.LinkedPivotReads
@@ -947,7 +948,7 @@ private def replay (ready : State World.probe) (units : List LinkedUnit) :
     match restEq : units.drop index with
     | a :: b :: tail =>
       let pre := units.take index
-      let some ⟨step⟩ := checkExchange ready pre a b |
+      let some ⟨step⟩ := checkExchange ready pre a b <|> CaughtAllocation.check? ready pre a b |
         throw { reason := s!"move changes executable source order: cannot exchange units {a.id} and {b.id}"
                 units := [a.id, b.id] }
       let next := pre ++ b :: a :: tail
