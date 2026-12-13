@@ -97,6 +97,17 @@ The live entry export still reads `8.19.0`, but `Parser.acorn.version` captured
 `undefined`. The [run](https://app.buildbuddy.io/invocation/28b7937c-2ca8-4e66-8ebf-b6cd8d9cce16)
 retains both recipes as `moves.json` and `early-index.json`.
 
+### SemVer refusal before publication
+
+The [recipe](operations_ladder/semver.json) explicitly lists Comparator's
+remaining imports after Range moves out, including Range itself. This keeps
+the same dependencies when the [test](operations_ladder/semver_test.mjs)
+declares one extra import on move 48: the runtime requests constants.
+Operations refuses to exchange units 1 and 2, with no output or startup
+certificate. Adding just that import to a copy of the successful split makes
+Node throw `TypeError: __commonJS is not a function` during initialization.
+Constants calls the helper before the runtime assigns it.
+
 ### Mutation controls after publication
 
 These edits affect copies of accepted output. They test the readback and
