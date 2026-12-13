@@ -156,9 +156,9 @@ def check (input : GraphInput) (initial final : GraphState) (tree : Readback) :
 check can reach the optional frame-map collector or promote the directory. -/
 def stage (input : GraphInput) (initial final : GraphState) (parts : List OutputPart)
     (out work : System.FilePath) (collectConstructorOffsets := false)
-    (collect : Readback → IO Unit := fun _ => pure ()) :
+    (collect : Readback → IO Unit := fun _ => pure ()) (candidate : Option System.FilePath := none) :
     IO (Except String (Σ tree : Readback, PLift (Checked input initial final tree))) :=
-  certifyOutput parts out work (collectConstructorOffsets := collectConstructorOffsets) fun tree => do
+  certifyOutput parts out work (collectConstructorOffsets := collectConstructorOffsets) (candidate := candidate) fun tree => do
     match check input initial final tree with
     | .error why => return .error why
     | .ok checked =>

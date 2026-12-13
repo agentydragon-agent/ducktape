@@ -58,7 +58,11 @@ private def selectorTest (root : System.FilePath) (input : GraphInput) (initial 
   let ⟨_, evidence⟩ ← IO.ofExcept (← publish root "requested" input initial names.state names.state)
   have _published := SelectorReadback.published start requested names agree evidence.down
   let _ ← IO.ofExcept (SelectorReadback.check redirected.moves other redirected.state)
-  let _ ← IO.ofExcept (← publish root "redirected" input initial redirected.state redirected.state)
+  let ⟨otherTree, _⟩ ← IO.ofExcept (← publish root "redirected" input initial redirected.state redirected.state)
+  -- Even after the other split passes its own staged ESTree comparison,
+  -- its physical readback cannot witness the requested selection.
+  if (check input initial names.state otherTree).isOk then
+    throw (IO.userError "accepted another selector's physical readback")
   if (SelectorReadback.check requested.moves other redirected.state).isOk ||
       (SelectorReadback.check requested.moves ops redirected.state).isOk then
     throw (IO.userError "accepted a redirected selector batch or final graph")

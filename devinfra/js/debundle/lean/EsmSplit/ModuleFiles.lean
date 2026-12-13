@@ -197,10 +197,12 @@ private def stageModule (stage : System.FilePath) (name text : String) : IO Unit
   IO.FS.createDirAll (file.parent.getD stage)
   IO.FS.writeFile file text
 
-/-- Verify every staged module before publishing the directory by rename. -/
+/-- Verify every staged module before publishing the directory by rename.
+An existing candidate tree can supply the bytes instead of the printer. Copy
+it in full so that unexpected files are checked too. -/
 def certifyOutput {α : Type} (parts : List OutputPart) (out work : System.FilePath)
     (check : Readback → IO (Except String α))
-    (collectConstructorOffsets := false) :
+    (collectConstructorOffsets := false) (candidate : Option System.FilePath := none) :
     IO (Except String α) := do
   let names := parts.flatMap (·.programs.keys)
   IO.ofExcept (EsmSplit.validateModulePaths names)
@@ -230,17 +232,23 @@ def certifyOutput {α : Type} (parts : List OutputPart) (out work : System.FileP
   IO.FS.createDir stage
   let promoted ← IO.mkRef false
   try
-    for (part, original) in originals do
-      if part.verbatim then
-        let [name] := part.programs.keys |
-          throw (IO.userError "expected one module for a verbatim source")
-        stageModule stage name part.source
-      else
-        let original ← IO.ofExcept original.get
-        for (name, program) in part.programs.toList do
-          let text ← IO.ofExcept ((ESTree.Print.program original program).mapError fun why =>
-            s!"printing {name}: {why}")
-          stageModule stage name text
+    if let some dir := candidate then
+      for name in ← modulePaths dir "" do
+        let file := stage / name
+        IO.FS.createDirAll (file.parent.getD stage)
+        IO.FS.writeBinFile file (← IO.FS.readBinFile (dir / name))
+    else
+      for (part, original) in originals do
+        if part.verbatim then
+          let [name] := part.programs.keys |
+            throw (IO.userError "expected one module for a verbatim source")
+          stageModule stage name part.source
+        else
+          let original ← IO.ofExcept original.get
+          for (name, program) in part.programs.toList do
+            let text ← IO.ofExcept ((ESTree.Print.program original program).mapError fun why =>
+              s!"printing {name}: {why}")
+            stageModule stage name text
     let result ← compareDirectory originals stage collectConstructorOffsets >>= check
     if result.isOk then
       IO.FS.rename stage out
