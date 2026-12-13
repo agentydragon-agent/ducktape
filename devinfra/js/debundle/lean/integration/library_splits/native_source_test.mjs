@@ -4,6 +4,7 @@ import { existsSync, mkdtempSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { isArgumentsObject, isProxy } from "node:util/types";
+import { createContext, runInContext } from "node:vm";
 import { entryGraph, nativeSource, toStringCall, weakMapTag } from "./entry_graph.mjs";
 
 const intrinsics = ["--host-promise", "ecmascript"];
@@ -88,13 +89,49 @@ test("the source observation alone supplies no bindings or string compilation", 
   assert.equal(move(compile, deployment, 1).verdict.reference.reason, "unimplemented host function %Function%");
 });
 
-test("no startup profile combines string compilation with native source", async () => {
-  const file = input(`
-    const root = Function("return this")();
-    export const result = Function.prototype.toString.call(root.Object.prototype.hasOwnProperty);
-  `);
-  const { api, observations } = await entryGraph(file, { observe: nativeSource });
-  assert.equal(api.result, observations.deployment.source);
+// Run only in a fresh realm or with the original identities from that realm.
+// Matching source text in a second realm cannot identify the Function constructor.
+function observeNodeVm(context, previous) {
+  const native = nativeSource(context, previous?.native);
+  const global = runInContext("this", context);
+  assert.ok(Reflect.getOwnPropertyDescriptor(global, "globalThis")?.value === global);
+  const getGlobal = Reflect.apply(native.fn, undefined, ["return this"]);
+  assert.ok(Reflect.apply(getGlobal, undefined, []) === global, "compiled function belongs to another realm");
+  const deployment = { ...native.deployment, profile: "node-isolated-vm", codeGeneration: { strings: true } };
+  return { native, deployment };
+}
+
+test("the same VM must supply both the native source and the compiled function's global", () => {
+  const allowed = createContext({}, { codeGeneration: { strings: true } });
+  const denied = createContext({}, { codeGeneration: { strings: false } });
+  const observed = observeNodeVm(allowed);
+  assert.equal(observed.deployment.source, deployment.source);
+  assert.equal(nativeSource(denied).deployment.source, observed.deployment.source);
+  assert.throws(() => observeNodeVm(denied), { name: "EvalError" });
+
+  const other = createContext({});
+  assert.deepEqual(observeNodeVm(other).deployment, observed.deployment);
+  assert.throws(() => observeNodeVm(other, observed), /changed intrinsic Object/);
+  other.Function = observed.native.fn;
+  assert.throws(() => observeNodeVm(other), /belongs to another realm/);
+  runInContext("Function.prototype.toString = function toString() { throw 7; }", allowed);
+  assert.throws(() => observeNodeVm(allowed, observed), /changed intrinsic toString/);
+});
+
+const combined = input(`
+  const compile = Function;
+  const inspect = Function.prototype.toString;
+  const getGlobal = compile("return this");
+  const root = getGlobal();
+  if (root !== globalThis || root.Function !== compile) throw 1;
+  export const result = inspect.call(root.Object.prototype.hasOwnProperty);
+  if (result !== "function hasOwnProperty() { [native code] }" || getGlobal() !== root) throw 2;
+`);
+const measuredVm = await entryGraph(combined, { observe: observeNodeVm });
+
+test("the standalone observations do not authorize the combined program", () => {
+  const file = combined;
+  assert.equal(measuredVm.api.result, measuredVm.observations.deployment.source);
   const isolated = ["--host-promise", "ecmascript-global"];
   const permit = "--reference-string-compilation";
   assert.equal(move(file, deployment, 1).verdict.reference.reason, "unimplemented host function %Function%");
