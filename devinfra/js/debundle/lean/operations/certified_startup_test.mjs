@@ -86,6 +86,20 @@ test("RegExp treats explicit undefined flags as omitted for string patterns", ()
   assert.equal(rejected.certificateStartup, undefined);
 });
 
+test("trim strips ECMAScript whitespace at the edges and preserves UTF-16 inside", () => {
+  const flags = ["--host-promise", "ecmascript"];
+  const source =
+    exact +
+    String.raw`
+    const value = "\ufeff\t\ud800 a\u200b\u2028\u00a0".trim();
+    if (value !== "\ud800 a\u200b" || "\n\r ".trim() !== "") throw 1;
+  `;
+  assert.equal(run(source, { flags, status: 0 }).certificateStartup.candidateCertifiedNormal, true);
+  const rejected = run(exact + 'if ("a b".trim() !== "ab") throw 1;', { flags, status: 1 });
+  assert.equal(rejected.reference.end, "threw");
+  assert.equal(rejected.certificateStartup, undefined);
+});
+
 test("an ambient RegExp call cannot use the literal exchange proof", () => {
   const source = `
     var pattern = new RegExp("needle", "gi");
