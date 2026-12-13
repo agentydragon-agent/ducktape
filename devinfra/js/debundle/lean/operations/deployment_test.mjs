@@ -360,6 +360,26 @@ test("an omitted file picker feature leaves the presence query unanswered", () =
   assert.match(verdict.reference.reason, /showOpenFilePicker/);
 });
 
+test("Navigator membership is specific to the receiver and key", () => {
+  const profile = { version: 1, profile: "window" };
+  const source = (expr) => `const marker = 1; const result = ${expr}; export { marker, result };`;
+  const guard = '"clipboard" in navigator';
+  for (const clipboardPresent of [true, false]) {
+    const deployment = { ...profile, navigator: { clipboardPresent } };
+    const control = split(deployment, [], source(`(${guard}) === ${clipboardPresent} ? true : missing`));
+    assert.equal(control.status, 0, JSON.stringify(control.verdict));
+    for (const expr of ['"other" in navigator', '"clipboard" in window']) {
+      const { status, verdict, out } = split(deployment, [], source(expr));
+      assert.equal(status, 1);
+      assert.match(verdict.reference.reason, /host in/);
+      assert.equal(existsSync(out), false);
+    }
+  }
+  const missing = split(profile, [], source(guard));
+  assert.equal(missing.status, 1);
+  assert.match(missing.verdict.reference.reason, /unclassified host in clipboard in navigator/);
+});
+
 test("an omitted navigator string leaves only that read unanswered", () => {
   const { status, verdict } = split({ ...first, navigator: { userAgent: "Agent A" } });
   assert.equal(status, 1);
@@ -381,6 +401,8 @@ test("invalid and unknown deployment fields are refused before publication", () 
     [{ ...first, devicePixelRatio: 0 }, /deployment\.devicePixelRatio/],
     [{ ...first, devicePixelRatio: "2" }, /deployment\.devicePixelRatio/],
     [{ ...first, navigator: { platform: 42 } }, /navigator\.platform/],
+    [{ ...first, navigator: { clipboardPresent: "true" } }, /navigator\.clipboardPresent/],
+    [{ ...first, navigator: { clipboardPresent: true } }, /navigator\.clipboardPresent/],
     [{ ...first, features: { workerType: "missing" } }, /features\.workerType/],
     [{ ...first, features: { clipboard: null } }, /features\.clipboard/],
     [{ ...first, features: { topLevel: "true" } }, /features\.topLevel/],

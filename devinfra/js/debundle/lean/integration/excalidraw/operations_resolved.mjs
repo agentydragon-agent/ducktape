@@ -30,6 +30,7 @@ if (publication) assert(template, "missing Window deployment");
 let deployment = template;
 let measuredRatio;
 let clock = [];
+let measuredPresence;
 const resolvedOptions = [];
 const leading = [];
 for (let i = publication ? 3 : 2; i < process.argv.length; i++) {
@@ -37,7 +38,12 @@ for (let i = publication ? 3 : 2; i < process.argv.length; i++) {
   if (publication && arg === "--served-deployment") {
     deployment = process.argv[++i];
     const declared = JSON.parse(readFileSync(template, "utf8"));
-    const { origin, devicePixelRatio, startup, ...rest } = JSON.parse(readFileSync(deployment, "utf8"));
+    const { origin, devicePixelRatio, startup, navigator, ...rest } = JSON.parse(readFileSync(deployment, "utf8"));
+    const { clipboardPresent, ...strings } = navigator;
+    if (clipboardPresent !== undefined) {
+      assert.equal(clipboardPresent, true, "expected the measured Chromium presence");
+      measuredPresence = clipboardPresent;
+    }
     if (startup !== undefined) {
       assert.deepEqual(Object.keys(startup), ["now"]);
       assert(Array.isArray(startup.now) && startup.now.length <= 1);
@@ -49,7 +55,7 @@ for (let i = publication ? 3 : 2; i < process.argv.length; i++) {
       measuredRatio = devicePixelRatio;
     }
     assert.equal(typeof origin, "string");
-    assert.deepEqual(rest, declared);
+    assert.deepEqual({ ...rest, navigator: strings }, declared);
   } else if (arg === "--sequential") resolvedOptions.push(arg);
   else if (arg === "--exclude") resolvedOptions.push(arg, process.argv[++i]);
   else leading.push(arg);
@@ -115,13 +121,20 @@ if (publication) {
       };
     } else if (clock.length === 0) {
       blocker = { ordinal: 1428, position: 1553, reason: "Date.now exhausted the deployment input" };
-    } else {
+    } else if (measuredPresence === undefined) {
       blocker = { ordinal: 1620, position: 1745, reason: "unclassified host in clipboard in navigator" };
+    } else {
+      blocker = {
+        ordinal: 1620,
+        position: 1745,
+        reason: "unsupported host reference navigator.clipboard",
+        unansweredHostRef: { kind: "property", receiver: "navigator", key: "clipboard" },
+      };
     }
     assert.deepEqual(verdict.reference, {
       world: "deployment",
       end: "stopped",
-      cause: clock.length ? "model" : "reference-world",
+      cause: clock.length && measuredPresence === undefined ? "model" : "reference-world",
       nowConsumed: clock.length,
       module: original.get("editor"),
       units: 3531,

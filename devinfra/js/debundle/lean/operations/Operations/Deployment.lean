@@ -80,9 +80,10 @@ private def optionalField (path : String) (json : Json) (key : String)
   | .error _ => pure none
 
 private def parseNavigator (json : Json) : Except String NavigatorData := do
-  checkFields "navigator" ["platform", "userAgent"] json
+  checkFields "navigator" ["platform", "userAgent", "clipboardPresent"] json
   return {
     platform := ← optionalField "navigator" json "platform" Json.getStr?
+    clipboardPresent := ← optionalField "navigator" json "clipboardPresent" Json.getBool?
     userAgent := ← optionalField "navigator" json "userAgent" Json.getStr? }
 
 private def parsePresence (json : Json) : Except String (List (String × Bool)) := do
@@ -292,6 +293,8 @@ def WindowDeployment.parse (json : Json) : Except String WindowDeployment := do
   let navigator ← optionalField "deployment" json "navigator" parseNavigator
   let features ← optionalField "deployment" json "features" parseFeatures
   let window := { features.getD {} with origin, devicePixelRatioBits, navigator := navigator.getD {} }
+  if window.navigator.clipboardPresent.isSome && window.clipboard.isSome then
+    throw "navigator.clipboardPresent: cannot combine presence-only evidence with features.clipboard"
   if devicePixelRatioBits.isSome && window.windowPresence.lookup "devicePixelRatio" == some false then
     throw "features.windowPresence.devicePixelRatio: conflicts with deployment.devicePixelRatio"
   let dom ← optionalField "deployment" json "dom" (parseDom window)

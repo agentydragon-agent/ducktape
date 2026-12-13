@@ -176,21 +176,11 @@ def startup_script(replay_startup_inputs: StartupInputs | None) -> str:
                 const handlers = globalThis.__debundlePortHandlers = [];
                 const removals = globalThis.__debundleStartupRemovals = [];
                 const apply = Reflect.apply;
-                const api = navigator.clipboard;
-                if ('clipboard' in navigator && (api === null || typeof api !== 'object' || navigator.clipboard !== api))
-                    throw new Error('Expected navigator.clipboard to return a stable object');
                 globalThis.__debundleStartupFeatures = {
                     platform: navigator.platform,
                     userAgent: navigator.userAgent,
                     workerType: typeof Worker,
-                    clipboard: {
-                        available: 'clipboard' in navigator,
-                        readText: !!api && 'readText' in api,
-                        writeText: !!api && 'writeText' in api,
-                        write: !!api && 'write' in api,
-                        item: 'ClipboardItem' in window,
-                        toBlob: 'toBlob' in HTMLCanvasElement.prototype,
-                    },
+                    clipboardPresent: 'clipboard' in navigator,
                 };
                 const nativeStatics = [[Object, ['setPrototypeOf']], [Math, ['clz32', 'floor', 'log', 'max', 'min', 'random', 'round']],
                     [String, ['fromCharCode']]].flatMap(([owner, keys]) => keys.map(key => {
@@ -1296,7 +1286,7 @@ async def test_operations_split_editor(
     check_clock(split_startup, served)
     assert features["userAgent"]
     assert features["workerType"] == "function"
-    assert features["clipboard"]["available"]
+    assert features["clipboardPresent"]
     assert startup["startedPorts"] == 1
     assert startup["rootChildren"] > 0
     assert startup["contexts"] == [{"canvas": 0, "kind": "2d", "filter": True}]
@@ -1368,6 +1358,73 @@ _MAP_SITE_PROBE = """(() => {
         return map;
     };
 })()"""
+
+
+def check_navigator_presence(record: dict[str, object], navigator: dict[str, object]) -> None:
+    assert navigator.get("clipboardPresent") is record["present"], "deployment Navigator presence"
+
+
+async def test_navigator_presence(
+    playwright_driver: Playwright, editor_app: Starlette, editor_source: Path, runfiles: Runfiles, tmp_path: Path
+) -> None:
+    """Stop inside the original guard, before && can evaluate the property read."""
+    report = json.loads(resolve(runfiles, os.environ["EXCALIDRAW_OPERATIONS_REPORT"]).read_text())
+    (move,) = (m for m in report["moves"] if m["chunk"] == "editor" and 1620 in m["units"])
+    assert move["source"] == editor_source.name
+    overlay, replacements, _ = operations_preview(editor_source, runfiles, eager_chunks(runfiles))
+    records = {}
+    output = undeclared_outputs_dir()
+    async with serve_app_in_loop(editor_app) as origin:
+        for label, file, files in [("original", move["source"], {}), ("preview", move["target"], overlay)]:
+            source = files.get(file, editor_source.parent / file).read_text()
+            pattern = r"""["']clipboard["']\s*in\s+navigator\b"""
+            observed, count = re.subn(pattern, r"globalThis.__stopAtPresence(\g<0>)", source)
+            assert count == 3, (file, count)
+            instrumented = tmp_path / f"{label}.js"
+            instrumented.write_text(observed)
+            install_editor_overlay(editor_app, editor_source, {**files, file: instrumented}, replacements=replacements)
+            async with deterministic_browser_context(
+                playwright_driver, viewport={"width": 1280, "height": 800}, frozen_now_ms=None
+            ) as context:
+                page = await context.new_page()
+                await page.add_init_script("""(() => {
+                    const now = Date.now, times = [];
+                    Date.now = () => { const value = now(); times.push(value); return value; };
+                    globalThis.__stopAtPresence = present => {
+                        Date.now = now;
+                        globalThis.__presence = {present, times, origin: location.origin, devicePixelRatio,
+                            windowRatio: window.devicePixelRatio, platform: navigator.platform, userAgent: navigator.userAgent};
+                        throw new Error('stopped at Navigator presence');
+                    };
+                })()""")
+                async with page.expect_event("pageerror") as stopped:
+                    await page.goto(origin)
+                assert (await stopped.value).message == "stopped at Navigator presence"
+                record = await page.evaluate("globalThis.__presence")
+                assert record["present"] is True
+                assert record["origin"] == origin
+                assert record["devicePixelRatio"] == record["windowRatio"] == 1
+                assert len(record["times"]) == 1
+                records[label] = record
+        await asyncio.to_thread((output / "navigator-presence.json").write_text, json.dumps(records))
+        original = records["original"]
+        assert records["preview"]["present"] is original["present"]
+        template = json.loads(bundled_file(runfiles, "EXCALIDRAW_SPEC_FILES", "spec/deployment.json").read_text())
+        assert template["navigator"] == {key: original[key] for key in ("platform", "userAgent")}
+        served = {
+            **template,
+            "origin": origin,
+            "devicePixelRatio": original["devicePixelRatio"],
+            "startup": {"now": original["times"]},
+        }
+        await check_publication(runfiles, original, served, output / "without-presence")
+        served["navigator"] = {**template["navigator"], "clipboardPresent": original["present"]}
+        for record in records.values():
+            check_navigator_presence(record, served["navigator"])
+            for invalid in (template["navigator"], {**served["navigator"], "clipboardPresent": not record["present"]}):
+                with pytest.raises(AssertionError, match="deployment Navigator presence"):
+                    check_navigator_presence(record, invalid)
+        await check_publication(runfiles, original, served, output / "with-presence")
 
 
 async def test_video_state_map_constructor_site(

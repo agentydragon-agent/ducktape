@@ -8,6 +8,19 @@ import EsmSplit.CoreJS.Runtime.Web.Window.Environment
 public section
 open CoreJS
 
+private theorem navigatorDispatch (base : World) (present : Bool)
+    (s : State (({ clipboardPresent := some present } : NavigatorData).withPresence base)) :
+    observeHostIn "navigator" "clipboard" s = .ok (.bool present) s := by
+  simp [observeHostIn, NavigatorData.withPresence, worldAnswer, pure]
+  rfl
+
+private theorem navigatorFrame (base : World) (data : NavigatorData) (owner key : String)
+    (other : owner ≠ "navigator" ∨ key ≠ "clipboard") :
+    (data.withPresence base).hostIn owner key = base.hostIn owner key ∧
+    (data.withPresence base).hostRef = base.hostRef ∧
+    (data.withPresence base).hostGetValue = base.hostGetValue := by
+  rcases other with h | h <;> simp [NavigatorData.withPresence, h]
+
 private def read (world : World) (ref : HostRef) : Option HostValue :=
   (world.hostRef ref world.init).map Prod.fst
 

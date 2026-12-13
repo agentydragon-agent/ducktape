@@ -18,6 +18,17 @@ def TypeofTag.ofText? (text : String) : Option TypeofTag :=
 structure NavigatorData where
   platform : Option String := none
   userAgent : Option String := none
+  clipboardPresent : Option Bool := none
+
+/-- A single Navigator membership test. This supplies neither a property read
+nor a host identity for the value behind the property. -/
+def NavigatorData.withPresence (data : NavigatorData) (base : World) : World :=
+  { base with
+    hostInObject := fun owner => (owner == "navigator" && data.clipboardPresent.isSome) || base.hostInObject owner
+    hostIn := fun owner key s =>
+      if owner == "navigator" && key == "clipboard" then
+        (data.clipboardPresent.map (·, s)).orElse fun _ => base.hostIn owner key s
+      else base.hostIn owner key s }
 
 /-- Presence checks in the Clipboard API and the associated HTML interfaces. -/
 structure ClipboardFeatures where
@@ -76,7 +87,7 @@ def WindowEnvironment.text (env : WindowEnvironment) : String → String → Opt
 executable world. String-valued reads and property presence are separate host
 operations; neither a missing observation nor a false presence produces a value. -/
 def WindowEnvironment.specialize (env : WindowEnvironment) (base : World) : World :=
-  env.premises.specialize { base with
+  env.premises.specialize (env.navigator.withPresence { base with
     hostObject := fun name => (base.hostObject name).orElse fun _ => do
       guard ((env.topWindow.any fun top => name == top || name == "window") ||
         (name == "clipboard" && env.clipboard.any (·.available)))
@@ -97,7 +108,7 @@ def WindowEnvironment.specialize (env : WindowEnvironment) (base : World) : Worl
           else env.clipboard.bind (·.has owner key)
         (observed.map (·, s)).orElse fun _ =>
           ((if owner == "window" then env.windowPresence.lookup key else none).map (·, s)).orElse fun _ =>
-            base.hostIn owner key s }
+            base.hostIn owner key s })
 
 theorem WindowEnvironment.satisfied_specialize (env : WindowEnvironment) (base : World) :
     env.premises.Satisfied (env.specialize base) :=
