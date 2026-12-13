@@ -13,6 +13,7 @@ public import Operations.Resolved
 public import Operations.SelectorCandidates
 public import Operations.SelectorOutput
 public import Operations.SelectorReadback
+public import Operations.SelectorResolution
 public import Operations.SelectorSpecTree
 public import Operations.UnitTrace
 public import Hash.Sha256.Fast
@@ -543,13 +544,14 @@ private def ResolvedArgs.validate (raw : RawResolvedArgs) : Except String Resolv
 
 /-- Apply selector placements derived from the exact `GraphInput` the caller supplies. -/
 private def applyResolved (promises : List CoreJS.HostPromise) (name : String)
-    (root out work : System.FilePath) (files : GraphInput) (chunks : List Resolved.ChunkPlacement)
+    (root out work : System.FilePath) (files : GraphInput) (authored : List (SelectorResolution.Checked files))
     (chunkModules : List Resolved.ChunkModule) (excluded : List ChunkOwner)
     (sequentialMode keepGoing : Bool) (maxImportDepth : Option Nat) (renameMembers : Bool)
     (originalParse : Option NativeJs.ResolvedProgram)
     (moves : IO.Ref (List Resolved.Move)) (renamed : IO.Ref (List Resolved.Rename))
     (report : IO.Ref KeepGoingReport) (refusal batchRefusal : IO.Ref (Option LogRefusal))
     (guarantees : ReportSink) : IO CoreJS.Program := do
+  let chunks := authored.map (·.chunk)
   let steps ← IO.ofExcept (Resolved.steps files chunks chunkModules excluded)
   let resolved := steps.flatMap (·.moves)
   -- Targets do not depend on which earlier moves were applied.
@@ -573,11 +575,13 @@ private def applyResolved (promises : List CoreJS.HostPromise) (name : String)
       (names : SelectorReadback.Names run.state facts claims) (levels : List (Nat × Level)) := do
     let ⟨agree⟩ ← IO.ofExcept (SelectorReadback.check chunks run.moves
       (SelectorReadback.operations mode run.steps.toList) names.state)
+    let .isTrue kept := (inferInstance : Decidable (SelectorResolution.retained authored run.moves = true)) |
+      throw (IO.userError "accepted move differs from the authored binding or alias")
     let ⟨matched⟩ ← names.state.report guarantees levels
     publishGraph guarantees ⟨names.state, matched⟩ out work maxImportDepth
       (CoreJS.HostPromise.importMetaAbsentKeys promises) files.emptyMap originalParse
-      (SelectorReadback.Published files chunks run names)
-      (fun _ read => SelectorReadback.published initResult.property run names agree read)
+      (SelectorResolution.Published authored run names)
+      (fun _ read => SelectorResolution.published initResult.property run names agree kept read)
   -- Diagnostics only: explain a refusal's back edges with the resolver's ownership.
   let explain (refused : List (ChunkOwner × String)) (why : Refusal) :=
     ({ excluded, refused } : Resolved.Progress).explainRefusal chunks resolved why
@@ -687,7 +691,7 @@ private def runAuthored (promises : List CoreJS.HostPromise) (emptyMap : Bool) (
   unless boundSources.Nodup do throw (IO.userError "multiple authored chunks are bound to the same module")
   let files ← discover entry deps root standIns boundSources
     (CoreJS.HostPromise.importMetaAbsentKeys promises) emptyMap guarantees.frameMap.isSome guarantees.deployment.profile
-  let mut chunks : List Resolved.ChunkPlacement := []
+  let mut chunks : List (SelectorResolution.Checked files) := []
   for chunk in sources do
     let some file := Resolved.ChunkModule.lookup chunkModules chunk | throw (IO.userError s!"chunk {chunk} has no --chunk binding")
     let some (source, _, _) := files.files.find? (fun (source, _, _) => source.name == file)
@@ -716,7 +720,8 @@ private def runAuthored (promises : List CoreJS.HostPromise) (emptyMap : Bool) (
       | .error failure => do
         selectorFailure.set failure.selectorFailure
         throw (IO.userError failure.reason)
-    chunks := chunks ++ [{ chunk, file, placement := resolved }]
+    let checked ← IO.ofExcept (SelectorResolution.certify files modules { chunk, file, placement := resolved })
+    chunks := chunks ++ [checked]
   applyResolved promises name root out work files chunks chunkModules options.excluded.toList options.sequential keepGoing
     maxImportDepth renameMembers parsed.resolvedWithSpans moves renamed report refusal batchRefusal guarantees
 
