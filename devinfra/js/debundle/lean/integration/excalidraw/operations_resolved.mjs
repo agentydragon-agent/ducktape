@@ -29,6 +29,7 @@ const template = specFiles.find((file) => file.endsWith("/spec/deployment.json")
 if (publication) assert(template, "missing Window deployment");
 let deployment = template;
 let picker;
+let navigatorData;
 const resolvedOptions = [];
 const leading = [];
 for (let i = publication ? 3 : 2; i < process.argv.length; i++) {
@@ -39,9 +40,19 @@ for (let i = publication ? 3 : 2; i < process.argv.length; i++) {
     const measured = JSON.parse(readFileSync(deployment, "utf8"));
     picker = measured.features.openFilePicker;
     if (picker !== undefined) assert.equal(picker, true);
+    navigatorData = measured.navigator;
+    const features = { ...base.features, topLevel: true };
+    if (picker !== undefined) features.openFilePicker = picker;
+    if (navigatorData !== undefined) {
+      assert.equal(picker, true);
+      assert.deepEqual(Object.keys(navigatorData).sort(), ["platform", "userAgent"]);
+      assert(Object.values(navigatorData).every((value) => typeof value === "string" && value.length > 0));
+      features.windowPresence = { netscape: false, ResizeObserver: true };
+    }
     assert.deepEqual(measured, {
       ...base,
-      features: { ...base.features, topLevel: true, ...(picker === undefined ? {} : { openFilePicker: picker }) },
+      features,
+      ...(navigatorData === undefined ? {} : { navigator: navigatorData }),
     });
   } else if (arg === "--sequential") resolvedOptions.push(arg);
   else if (arg === "--exclude") resolvedOptions.push(arg, process.argv[++i]);
@@ -88,24 +99,34 @@ if (publication) {
     assert.equal(verdict.status, "rejected");
     assert.equal(verdict.guarantee, "up-to-stop");
     assert.equal(verdict.reason, "startup requires all-outcomes equivalence; the final layout proves up-to-stop");
-    const blocker =
-      picker === undefined
-        ? {
-            cause: "model",
-            ordinal: 353,
-            position: 478,
-            reason:
-              deployment === template
-                ? "unsupported host in top in window"
-                : "unsupported host in showOpenFilePicker in window",
-          }
-        : {
-            cause: "reference-world",
-            ordinal: 376,
-            position: 501,
-            reason: "unsupported host reference navigator.platform",
-            unansweredHostRef: { kind: "property", receiver: "navigator", key: "platform" },
-          };
+    let blocker;
+    if (picker === undefined) {
+      blocker = {
+        cause: "model",
+        ordinal: 353,
+        position: 478,
+        reason:
+          deployment === template
+            ? "unsupported host in top in window"
+            : "unsupported host in showOpenFilePicker in window",
+      };
+    } else if (navigatorData === undefined) {
+      blocker = {
+        cause: "reference-world",
+        ordinal: 376,
+        position: 501,
+        reason: "unsupported host reference navigator.platform",
+        unansweredHostRef: { kind: "property", receiver: "navigator", key: "platform" },
+      };
+    } else {
+      blocker = {
+        cause: "reference-world",
+        ordinal: 426,
+        position: 551,
+        reason: "unsupported host reference location.origin",
+        unansweredHostRef: { kind: "property", receiver: "location", key: "origin" },
+      };
+    }
     assert.deepEqual(verdict.reference, {
       world: "deployment",
       end: "stopped",

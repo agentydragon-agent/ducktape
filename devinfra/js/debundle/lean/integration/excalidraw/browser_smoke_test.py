@@ -987,6 +987,9 @@ async def publish_frame(
         assert frame["topLevel"] is deployment["features"]["topLevel"], "deployment topLevel"
         if stage != "frame":
             assert frame["openFilePicker"] is deployment["features"]["openFilePicker"], "deployment picker"
+        if "navigator" in deployment:
+            assert frame["navigator"] == deployment["navigator"], "deployment navigator"
+            assert frame["windowPresence"] == deployment["features"]["windowPresence"], "deployment windowPresence"
     output = undeclared_outputs_dir() / stage
     await asyncio.to_thread(output.mkdir)
     config = output / "frame-deployment.json"
@@ -1036,14 +1039,21 @@ async def test_window_frame(
                 ) as context:
                     page = await context.new_page()
                     await page.add_init_script("""globalThis.__stopAtFrame = (present, openFilePicker) => {
-                        globalThis.__frame = {present, topLevel: self === window.top, ratio: devicePixelRatio, openFilePicker};
+                        globalThis.__frame = {
+                            present, topLevel: self === window.top, ratio: devicePixelRatio, openFilePicker,
+                            navigator: {platform: navigator.platform, userAgent: navigator.userAgent},
+                            windowPresence: {netscape: "netscape" in window, ResizeObserver: "ResizeObserver" in window},
+                        };
                         throw new Error("stopped at frame guard");
                     };""")
                     async with page.expect_event("pageerror") as stopped:
                         await page.goto(origin)
                     assert (await stopped.value).message == "stopped at frame guard"
                     frame = await page.evaluate("globalThis.__frame")
-                    assert frame == {"present": True, "topLevel": True, "ratio": scale, "openFilePicker": True}
+                    assert frame["ratio"] == scale
+                    assert frame["topLevel"] is True
+                    assert frame["openFilePicker"] is True
+                    assert frame["windowPresence"] == {"netscape": False, "ResizeObserver": True}
                     records[f"{label}-{scale}x"] = frame
                     await page.set_content("<iframe></iframe>")
                     (child,) = page.main_frame.child_frames
@@ -1063,6 +1073,21 @@ async def test_window_frame(
         await publish_frame(runfiles, frames, wrong, "picker")
     measured["features"]["openFilePicker"] = picker
     await publish_frame(runfiles, frames, measured, "picker")
+    measured["navigator"] = frames[0]["navigator"]
+    measured["features"]["windowPresence"] = frames[0]["windowPresence"]
+    for key in measured["navigator"]:
+        wrong = {**measured, "navigator": {**measured["navigator"], key: ""}}
+        with pytest.raises(AssertionError, match="deployment navigator"):
+            await publish_frame(runfiles, frames, wrong, "window")
+    presence = measured["features"]["windowPresence"]
+    for key in presence:
+        wrong = {
+            **measured,
+            "features": {**measured["features"], "windowPresence": {**presence, key: not presence[key]}},
+        }
+        with pytest.raises(AssertionError, match="deployment windowPresence"):
+            await publish_frame(runfiles, frames, wrong, "window")
+    await publish_frame(runfiles, frames, measured, "window")
 
 
 async def test_video_state_map_constructor_site(
