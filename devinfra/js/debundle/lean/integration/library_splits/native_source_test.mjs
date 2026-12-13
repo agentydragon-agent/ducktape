@@ -1372,3 +1372,19 @@ test("a loader type observation neither reads the value nor overrides a local bi
   const refused = move(early, deployment, 1, flags).verdict;
   assert.equal(refused.reference?.cause, "engine-error", refused.reason);
 });
+
+const createProbe = input(`
+  const inspect = Function.prototype.toString;
+  const saved = Object(Object.create);
+  if (Symbol.toStringTag in saved) throw 1;
+  if (Object.prototype.toString.call(saved) !== "[object Function]") throw 2;
+  export const source = inspect.call(saved);
+  if (source !== "function create() { [native code] }") throw 3;
+`);
+const missingCreateTag = "a symbol property of host value %Object.create%";
+
+test("observations on other methods cannot answer the create probe", async () => {
+  const { api, observations } = await entryGraph(createProbe, { observe: observeVmIntrinsics });
+  assert.equal(api.source, "function create() { [native code] }");
+  assert.equal(move(createProbe, observations.deployment, 1, vmFlags).verdict.reference.reason, missingCreateTag);
+});
