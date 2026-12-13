@@ -39,11 +39,11 @@ and test the precise strict outcome separately.
 
 [BUILD](../lean/operations/BUILD.bazel) maps these stems to test programs.
 [check_move.mjs](../lean/operations/check_move.mjs) injects the flag for
-`computed_initializer`, `computed_keys`, `constructor_identity`,
+`computed_keys`, `constructor_identity`,
 `nested_member_read`, `opaque_initializer` and `stable_member_read`.
 Only `constructor_identity` has no direct flag: it uses the helper for a
 refused exchange. Its separate `stageMove` call does not select preview.
-The [six callers](https://app.buildbuddy.io/invocation/a5822960-b0c1-4544-9498-43614671f5da)
+The [original six callers](https://app.buildbuddy.io/invocation/a5822960-b0c1-4544-9498-43614671f5da)
 exercise the helper's mode and absent-certificate checks.
 
 | First obstacle or purpose                                   | Targets                                                                                                                                                                                                                                                   |
@@ -57,6 +57,16 @@ exercise the helper's mode and absent-certificate checks.
 | W despite normal reference                                  | `fresh_symbol`                                                                                                                                                                                                                                            |
 | Intentional contrasts                                       | `certified_startup` (W vs strict refusal, including normal reference), `reference_stop` (stop cause and budget), `unresolved_dynamic_import` (console before later requests)                                                                              |
 | Only refused preview calls                                  | `constructor_identity` (cycle/order), `deployment` (contradictory Worker promise)                                                                                                                                                                         |
+
+### Strict conversions since the trace
+
+[computed_initializer](../lean/operations/computed_initializer_test.mjs)
+now uses only `stageMove` from the old helper. The [strict run](https://app.buildbuddy.io/invocation/1a9f22ee-87ba-4b8e-ae23-5af32b438c3c)
+certifies the boolean and long-prefix examples and three closure exchanges.
+Node compares the published entries and witnesses four refused reorderings.
+Only three `report` stops and the weaker `operand` exchange retain previews,
+each after its strict refusal. Model the calls and prove the coercion exchange
+at every bound to retire them.
 
 ## Integration and frontend
 
