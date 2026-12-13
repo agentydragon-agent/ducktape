@@ -148,6 +148,8 @@ private def parseDom (window : WindowEnvironment) (json : Json) : Except String 
   let interfaces := interfaces.getD []
   let features := window.specialize World.probe
   for name in interfaces do
+    if name == "devicePixelRatio" && window.devicePixelRatioBits.isSome then
+      throw "dom.windowInterfaces: devicePixelRatio is a number in this deployment"
     if let some (false, _) := features.hostIn "window" name features.init then
       throw s!"dom.windowInterfaces: {name} conflicts with features.windowPresence or a feature probe"
     if let some tag := window.premises.typeofBindings.lookup name then
@@ -290,6 +292,8 @@ def WindowDeployment.parse (json : Json) : Except String WindowDeployment := do
   let navigator ← optionalField "deployment" json "navigator" parseNavigator
   let features ← optionalField "deployment" json "features" parseFeatures
   let window := { features.getD {} with origin, devicePixelRatioBits, navigator := navigator.getD {} }
+  if devicePixelRatioBits.isSome && window.windowPresence.lookup "devicePixelRatio" == some false then
+    throw "features.windowPresence.devicePixelRatio: conflicts with deployment.devicePixelRatio"
   let dom ← optionalField "deployment" json "dom" (parseDom window)
   let dom := dom.getD {}
   let startup ← optionalField "deployment" json "startup" (parseStartup window dom)

@@ -414,6 +414,21 @@ test("Window presence observations distinguish absent, present and omitted prope
   assert.match(omitted.verdict.reference.reason, /netscape/);
 });
 
+test("a measured pixel ratio cannot also be absent, undefined or an interface", () => {
+  for (const [fields, reason] of [
+    [{ features: { windowPresence: { devicePixelRatio: false } } }, /features\.windowPresence\.devicePixelRatio/],
+    [{ dom: { windowInterfaces: ["devicePixelRatio"] } }, /dom\.windowInterfaces: devicePixelRatio/],
+    [{ startup: { undefinedGlobals: ["devicePixelRatio"] } }, /startup\.undefinedGlobals: devicePixelRatio/],
+    [{ startup: { windowUndefined: ["devicePixelRatio"] } }, /startup\.windowUndefined: devicePixelRatio/],
+    [{ startup: { windowStrings: { devicePixelRatio: "2" } } }, /startup\.windowStrings: devicePixelRatio/],
+  ]) {
+    const { status, verdict, out } = split({ version: 1, profile: "window", devicePixelRatio: 2, ...fields });
+    assert.equal(status, 1);
+    assert.match(verdict.reason, reason);
+    assert.equal(existsSync(out), false);
+  }
+});
+
 test("feature probes and DOM interfaces must agree on presence and global type", () => {
   const clipboard = { available: true, item: false };
   const interfaces = (name) => ({ windowInterfaces: [name] });

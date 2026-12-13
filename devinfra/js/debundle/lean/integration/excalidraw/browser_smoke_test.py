@@ -243,6 +243,19 @@ def startup_script(replay_startup_inputs: StartupInputs | None) -> str:
                     });
                     return proxy;
                 };
+                const viewportReads = [];
+                const viewportDescriptors = [];
+                globalThis.__traceViewport = () => {
+                    for (const key of ['devicePixelRatio', 'innerWidth', 'innerHeight', 'outerWidth', 'outerHeight',
+                                       'visualViewport']) {
+                        viewportDescriptors.push([key, Object.getOwnPropertyDescriptor(window, key)]);
+                        wrap(window, key, 'get', {apply(target, receiver, args) {
+                            const value = apply(target, receiver, args);
+                            viewportReads.push([key, typeof value === 'number' ? value : typeof value]);
+                            return value;
+                        }});
+                    }
+                };
                 const canvases = [];
                 const contexts = [];
                 const images = [];
@@ -376,6 +389,12 @@ def startup_script(replay_startup_inputs: StartupInputs | None) -> str:
                         Object.getOwnPropertyDescriptor(Array.prototype, 'sort'), observedSortDescriptor
                     );
                     for (const undo of restore) undo();
+                    globalThis.__debundleViewportReads = viewportReads;
+                    for (const [key, original] of viewportDescriptors) {
+                        if (!sameDescriptor(Object.getOwnPropertyDescriptor(window, key), original)) {
+                            throw new Error('Window descriptor was not restored: ' + key);
+                        }
+                    }
                     for (const [method, original] of listenerDescriptors) {
                         if (!sameDescriptor(Object.getOwnPropertyDescriptor(EventTarget.prototype, method), original)) {
                             throw new Error(`EventTarget.prototype.${method} descriptor was not restored`);
@@ -470,10 +489,11 @@ async def smoke(
     trace_startup: bool = False,
     replay_startup_inputs: StartupInputs | None = None,
     stock_index: Path | None = None,
+    scale: int = 1,
 ) -> dict[str, object]:
     editor = source.name
     async with deterministic_browser_context(
-        playwright_driver, viewport={"width": 1280, "height": 800}, frozen_now_ms=None
+        playwright_driver, viewport={"width": 1280, "height": 800}, frozen_now_ms=None, device_scale_factor=scale
     ) as context:
         page = await context.new_page()
         if trace_startup:
@@ -519,6 +539,10 @@ async def smoke(
             """async () => ({
                 calls: globalThis.__debundleStartupCalls ?? null,
                 origin: location.origin,
+                devicePixelRatio,
+                windowRatio: window.devicePixelRatio,
+                viewportReads: globalThis.__debundleViewportReads ?? null,
+                innerWidth, innerHeight,
                 workerType: typeof Worker,
                 topPresent: "top" in window,
                 platform: navigator.platform,
@@ -791,8 +815,10 @@ def operations_preview(
     return overlay, replacement_inputs, eager_owners
 
 
-def save_startup_observations(original: object, split: object) -> None:
-    output = undeclared_outputs_dir() / "startup-observations.json"
+def save_startup_observations(original: object, split: object, scale: int) -> None:
+    output = undeclared_outputs_dir() / (
+        "startup-observations.json" if scale == 1 else f"startup-observations-{scale}x.json"
+    )
     output.write_text(json.dumps({"original": original, "split": split}, indent=2) + "\n")
 
 
@@ -912,7 +938,7 @@ def install_startup_wrapper(app: Starlette, runfiles: Runfiles, tmp_path: Path) 
         const probedStyle = document.createElement("div").style;
         check(["animation", "transition", "WebkitAnimation", "WebkitTransition"].every(key => key in probedStyle) &&
             ["MozAnimation", "MozTransition"].every(key => !(key in probedStyle)), "inline style properties");
-        check(window.devicePixelRatio === 1, "devicePixelRatio");
+        check(devicePixelRatio === window.devicePixelRatio, "devicePixelRatio");
         check(Set.prototype.constructor === Set && typeof Object.getOwnPropertyDescriptor(Set.prototype, "add")?.value
             === "function" && new Set(["a", "a"]).size === 1, "Set prototype and duplicate keys");
         check(Array.prototype.constructor === Array && Array[Symbol.species] === Array &&
@@ -938,6 +964,7 @@ def install_startup_wrapper(app: Starlette, runfiles: Runfiles, tmp_path: Path) 
         check(typeof Object.getOwnPropertyDescriptor(RegExp.prototype, Symbol.replace)?.value === "function" &&
             Object.getOwnPropertyDescriptor(String.prototype, Symbol.split) === undefined, "string and regexp hooks");
         check(new Uint8Array(new Uint32Array([1]).buffer)[0] === 1, "little-endian typed arrays");
+        globalThis.__traceViewport();
     })()</script>"""
     wrapper = tmp_path / "index.html"
     wrapper.write_text(
@@ -1065,11 +1092,35 @@ async def test_operations_split_editor_nested_window(playwright_driver: Playwrig
         assert await child.evaluate("['top' in window, top === window.top, self === top]") == [True, True, False]
 
 
-def check_served_origin(startup: dict[str, object], deployment: dict[str, object]) -> None:
+def check_served_window(startup: dict[str, object], deployment: dict[str, object]) -> None:
     assert startup["origin"] == deployment["origin"], "deployment origin"
+    if "devicePixelRatio" in deployment:
+        ratio = deployment["devicePixelRatio"]
+        assert type(ratio) in (int, float), "deployment devicePixelRatio"
+        assert ratio == startup["devicePixelRatio"] == startup["windowRatio"], "deployment devicePixelRatio"
 
 
+async def check_publication(
+    runfiles: Runfiles, startup: dict[str, object], served: dict[str, object], output: Path
+) -> None:
+    check_served_window(startup, served)
+    await asyncio.to_thread(output.mkdir, exist_ok=True)
+    config = output / "served-deployment.json"
+    await asyncio.to_thread(config.write_text, json.dumps(served, indent=2) + "\n")
+    runner = resolve(runfiles, os.environ["SERVED_PUBLICATION"])
+    process = await asyncio.create_subprocess_exec(
+        runner, config, env={**os.environ, "TEST_UNDECLARED_OUTPUTS_DIR": str(output)}
+    )
+    assert await process.wait() == 0
+    report = output / "publication-verdict.json"
+    verdict = json.loads(await asyncio.to_thread(report.read_text))
+    assert verdict["deployment"] == served
+    check_served_window(startup, verdict["deployment"])
+
+
+@pytest.mark.parametrize("scale", [1, 2])
 async def test_operations_split_editor_stock_index(
+    scale: int,
     playwright_driver: Playwright,
     editor_app: Starlette,
     editor_source: Path,
@@ -1081,32 +1132,33 @@ async def test_operations_split_editor_stock_index(
     deployment = json.loads(bundled_file(runfiles, "EXCALIDRAW_SPEC_FILES", "spec/deployment.json").read_text())
     assert deployment["profile"] == "window"
     assert "origin" not in deployment
+    assert "devicePixelRatio" not in deployment
     eager = eager_chunks(runfiles)
     overlay, replacements, owners = operations_preview(editor_source, runfiles, eager)
     async with serve_app_in_loop(editor_app) as origin:
         original = await smoke(
-            playwright_driver, origin, editor_source, editor_providers, stock_index=index, eager=eager
+            playwright_driver, origin, editor_source, editor_providers, stock_index=index, eager=eager, scale=scale
         )
         startup = original["startup"]
         assert isinstance(startup, dict)
+        assert startup["viewportReads"] is None
+        assert startup["devicePixelRatio"] == startup["windowRatio"] == scale
+        assert (startup["innerWidth"], startup["innerHeight"]) == (1280, 800)
         served = {**deployment, "origin": origin}
-        check_served_origin(startup, served)
+        output = undeclared_outputs_dir()
+        if scale == 1:
+            await check_publication(runfiles, startup, served, output / "origin-only")
+        served["devicePixelRatio"] = startup["devicePixelRatio"]
+        with pytest.raises(AssertionError, match="deployment devicePixelRatio"):
+            check_served_window(startup, {**served, "devicePixelRatio": 2 if scale == 1 else 1})
         # A different live port and a URL with a path are both the wrong
         # serialized origin. Do not canonicalize either to make it match.
         async with serve_app_in_loop(Starlette()) as other:
             assert other != origin
             for mismatch in (other, origin + "/"):
                 with pytest.raises(AssertionError, match="deployment origin"):
-                    check_served_origin(startup, {**deployment, "origin": mismatch})
-        config = undeclared_outputs_dir() / "served-deployment.json"
-        await asyncio.to_thread(config.write_text, json.dumps(served, indent=2) + "\n")
-        runner = resolve(runfiles, os.environ["SERVED_PUBLICATION"])
-        process = await asyncio.create_subprocess_exec(runner, config)
-        assert await process.wait() == 0
-        report = undeclared_outputs_dir() / "publication-verdict.json"
-        verdict = json.loads(await asyncio.to_thread(report.read_text))
-        assert verdict["deployment"] == served
-        check_served_origin(startup, verdict["deployment"])
+                    check_served_window(startup, {**served, "origin": mismatch})
+        await check_publication(runfiles, startup, served, output if scale == 1 else output / "2x")
         install_editor_overlay(editor_app, editor_source, overlay, replacements=replacements)
         split = await smoke(
             playwright_driver,
@@ -1114,6 +1166,7 @@ async def test_operations_split_editor_stock_index(
             editor_source,
             editor_providers,
             stock_index=index,
+            scale=scale,
             served_files=overlay,
             eager=eager | owners,
         )
@@ -1133,7 +1186,9 @@ async def test_operations_split_editor_stock_index(
     assert split["probe"] == original["probe"]
 
 
+@pytest.mark.parametrize("scale", [1, 2])
 async def test_operations_split_editor(
+    scale: int,
     playwright_driver: Playwright,
     editor_app: Starlette,
     editor_source: Path,
@@ -1148,7 +1203,7 @@ async def test_operations_split_editor(
 
     async with serve_app_in_loop(editor_app) as origin:
         original = await smoke(
-            playwright_driver, origin, editor_source, editor_providers, trace_startup=True, eager=eager
+            playwright_driver, origin, editor_source, editor_providers, trace_startup=True, eager=eager, scale=scale
         )
         original_startup = original["startup"]
         assert isinstance(original_startup, dict)
@@ -1183,10 +1238,13 @@ async def test_operations_split_editor(
             eager=eager | eager_owners,
             trace_startup=True,
             replay_startup_inputs=startup_inputs,
+            scale=scale,
         )
     assert split["namespace"] == original["namespace"]
     assert split["probe"] == original["probe"]
-    save_startup_observations(original["startup"], split["startup"])
+    save_startup_observations(original["startup"], split["startup"], scale)
+    assert original_startup["devicePixelRatio"] == original_startup["windowRatio"] == scale
+    assert original_startup["viewportReads"] == [["devicePixelRatio", scale]] * 2
     startup = original_startup
     array_sorts = startup["arraySorts"]
     assert isinstance(array_sorts, list)

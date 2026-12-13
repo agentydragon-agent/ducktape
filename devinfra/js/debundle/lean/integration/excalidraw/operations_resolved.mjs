@@ -28,6 +28,7 @@ const publication = process.argv[2] === "--check-publication";
 const template = specFiles.find((file) => file.endsWith("/spec/deployment.json"));
 if (publication) assert(template, "missing Window deployment");
 let deployment = template;
+let measuredRatio;
 const resolvedOptions = [];
 const leading = [];
 for (let i = publication ? 3 : 2; i < process.argv.length; i++) {
@@ -35,7 +36,11 @@ for (let i = publication ? 3 : 2; i < process.argv.length; i++) {
   if (publication && arg === "--served-deployment") {
     deployment = process.argv[++i];
     const declared = JSON.parse(readFileSync(template, "utf8"));
-    const { origin, ...rest } = JSON.parse(readFileSync(deployment, "utf8"));
+    const { origin, devicePixelRatio, ...rest } = JSON.parse(readFileSync(deployment, "utf8"));
+    if (devicePixelRatio !== undefined) {
+      assert(Number.isFinite(devicePixelRatio) && devicePixelRatio > 0);
+      measuredRatio = devicePixelRatio;
+    }
     assert.equal(typeof origin, "string");
     assert.deepEqual(rest, declared);
   } else if (arg === "--sequential") resolvedOptions.push(arg);
@@ -86,20 +91,24 @@ if (publication) {
     assert.equal(verdict.reason, "startup requires all-outcomes equivalence; the final layout proves up-to-stop");
     // Review a new blocker explicitly: neither a weak proof alone nor a
     // different failure later in the deployment establishes this progress.
-    const blocker =
-      deployment === template
-        ? {
-            ordinal: 426,
-            position: 551,
-            reason: "unsupported host reference location.origin",
-            unansweredHostRef: { kind: "property", receiver: "location", key: "origin" },
-          }
-        : {
-            ordinal: 474,
-            position: 599,
-            reason: "unsupported host reference devicePixelRatio",
-            unansweredHostRef: { kind: "binding", name: "devicePixelRatio" },
-          };
+    let blocker;
+    if (deployment === template) {
+      blocker = {
+        ordinal: 426,
+        position: 551,
+        reason: "unsupported host reference location.origin",
+        unansweredHostRef: { kind: "property", receiver: "location", key: "origin" },
+      };
+    } else if (measuredRatio === undefined) {
+      blocker = {
+        ordinal: 474,
+        position: 599,
+        reason: "unsupported host reference devicePixelRatio",
+        unansweredHostRef: { kind: "binding", name: "devicePixelRatio" },
+      };
+    } else {
+      blocker = { ordinal: 1428, position: 1553, reason: "Date.now exhausted the deployment input" };
+    }
     assert.deepEqual(verdict.reference, {
       world: "deployment",
       end: "stopped",
