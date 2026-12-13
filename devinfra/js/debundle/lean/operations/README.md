@@ -21,6 +21,17 @@ By default the CLI lowers the static dependency graph, checks the final layout a
 
 The verdict reports `mode: "certified-startup"`. The CLI runs the shared CoreJS startup world, which a deployment file can configure for a Window. On success, `certificateStartup` identifies the completed execution. The checkpoint covers synchronous module initialization, including calls made during it. Later client calls and queued jobs need their own checkpoints.
 
+Application-defined host callbacks do not have a configurable reply script in
+the CLI startup world: an unmodeled host call stops the reference run. The
+finite-reply regression in
+[`GraphRetainedReplyTest.lean`](Operations/GraphRetainedReplyTest.lean) uses a
+checked graph driver with an explicit Lean `World` instead. It runs the parsed
+source and accepted CoreJS candidate through three ordered requests, checks
+mutation and throw behavior, and requires the checker to refuse a changed
+request argument. This test does not claim a strict CLI startup certificate or
+execute the printer's output in Node; it isolates the checked-graph proof from
+those separate publication and runtime checks.
+
 When a layout has a weaker certificate, the publication refusal includes `allOutcomesFailure`. It gives the first reason the exact check could not establish the layout and any associated units with their zero-based positions in both linked schedules.
 
 Pass `--report-exchanges` to replay the entire adjacent exchange script when the
