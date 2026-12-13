@@ -135,7 +135,7 @@ for (const [name, options] of [
   });
 }
 
-function mixedBatch({ providers, keep = false } = {}) {
+function mixedBatch({ providers, keep = false, prefix = false, tableFirst = false } = {}) {
   const root = mkdtempSync(path.join(process.env.TEST_TMPDIR, "mixed-"));
   const entry = path.join(root, "entry.mjs");
   const operations = path.join(root, "operations.json");
@@ -143,21 +143,31 @@ function mixedBatch({ providers, keep = false } = {}) {
   writeFileSync(
     entry,
     `
+    ${prefix ? "const seed = 1; const lead = 2;" : ""}
     const table = new WeakMap([]);
     const key = { id: 7 };
     const k = key;
     const t = table;
-    export const pair = [k, t];
+    export const pair = [k, t${prefix ? ", seed, lead" : ""}];
   `
   );
-  const move = (target, unit, importOrder = []) => ({ source: "entry.mjs", target, units: [unit], importOrder });
-  const first = move("key.mjs", 1);
-  const moves = [first, move("table.mjs", 0), move("k.mjs", 2, ["key.mjs"]), move("t.mjs", 3, ["table.mjs"])];
+  const move = (target, unit, importOrder) => ({ source: "entry.mjs", target, units: [unit], importOrder });
+  const start = prefix ? 2 : 0;
+  const key = move("key.mjs", start + 1, prefix ? undefined : []);
+  const table = move("table.mjs", start, []);
+  const moves = [
+    ...(tableFirst ? [table, key] : [key, table]),
+    move("k.mjs", start + 2, ["key.mjs"]),
+    move("t.mjs", start + 3, ["table.mjs"]),
+  ];
+  const earlier = prefix ? [move("seed.mjs", 0), move("lead.mjs", 1, ["seed.mjs"])] : [];
+  const imports = providers && { "entry.mjs": [...earlier.map((m) => m.target), ...providers, "k.mjs", "t.mjs"] };
   writeFileSync(
     operations,
     JSON.stringify([
+      ...(prefix ? [{ op: "batch", moves: earlier }] : []),
       ...(keep ? [move("missing.mjs", 99)] : []),
-      { op: "batch", moves, imports: providers && { "entry.mjs": [...providers, "k.mjs", "t.mjs"] } },
+      { op: "batch", moves, imports },
     ])
   );
   const result = spawnSync(
@@ -229,5 +239,38 @@ test("a mixed batch restores source order without overriding authored imports", 
     assert.equal(key.id, 7);
     table.set(key, 42);
     assert.equal(table.get(key), 42);
+  }
+});
+
+test("mixed retries preserve existing declarations and cannot reorder a pinned entry", async () => {
+  // lead has no named use of seed: only the earlier declaration keeps this edge.
+  const pinned = mixedBatch({ prefix: true, providers: ["key.mjs", "table.mjs"] });
+  assert.equal(pinned.status, 1, pinned.verdict.reason);
+  assert.deepEqual(
+    pinned.verdict.guarantees.map((g) => g.level),
+    ["all-outcomes", "up-to-stop"]
+  );
+  assert.match(pinned.verdict.allOutcomesFailure.reason, /cannot exchange units 2 and 3/);
+  assert.equal(pinned.verdict.batchUpgrades, undefined);
+  assert.equal(pinned.verdict.certificateStartup, undefined);
+  assert.equal(existsSync(pinned.out), false);
+
+  // Only swap the two providers. The original plain layout now proves exact.
+  for (const [options, upgraded] of [
+    [{ providers: ["table.mjs", "key.mjs"] }, false],
+    [{ tableFirst: true }, false], // Uniform retention already proves exact.
+    [{}, true],
+  ]) {
+    const { status, verdict, out } = mixedBatch({ prefix: true, ...options });
+    assert.equal(status, 0, verdict.reason);
+    assert.deepEqual(
+      verdict.guarantees.map((g) => g.level),
+      ["all-outcomes", "all-outcomes"]
+    );
+    assert.equal(verdict.batchUpgrades?.[0].operation, upgraded ? 2 : undefined);
+    assert.match(readFileSync(path.join(out, "lead.mjs"), "utf8"), /["']\.\/seed\.mjs["']/);
+    const { pair } = await import(path.join(out, "entry.mjs"));
+    assert.deepEqual(pair.slice(2), [1, 2]);
+    assert.equal(pair[1].has(pair[0]), false);
   }
 });
