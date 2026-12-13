@@ -64,6 +64,90 @@ test("empty Function calls and construction through the original alias allocate 
 
 const unsupported = "unimplemented host function %Function%";
 
+const unsupportedConstructor = "unimplemented host constructor %Function%";
+
+test("catching a denied empty compilation cannot authorize startup", () => {
+  for (const [make, refusal] of [
+    ['F((++effects, ""))', unsupported],
+    ['new F((++effects, ""))', unsupportedConstructor],
+  ]) {
+    const source = `
+      const F = compile;
+      let effects = 0;
+      let caught = false;
+      try {
+        const fn = ${make};
+        if (fn(++effects) !== undefined) throw 1;
+      } catch (error) {
+        caught = error.name;
+      }
+    `;
+    for (const strings of [false, true]) {
+      const realm = createContext({}, { codeGeneration: { strings } });
+      const result = runInContext(`const compile = Function; ${source} [caught, effects]`, realm);
+      assert.deepEqual(Array.from(result), strings ? [false, 2] : ["EvalError", 1]);
+    }
+    const checked = source + "if (caught !== false || effects !== 2) throw 2;";
+    check(checked);
+    check(checked, { compilation: false, refusal });
+  }
+});
+
+test("a replacement constructor runs its own code even without compilation permission", () => {
+  check(
+    `
+    let F = compile;
+    let effects = 0;
+    F = function (body) {
+      if (body !== "") throw 1;
+      effects++;
+      return () => 7;
+    };
+    const made = new F("");
+    if (made() !== 7 || F("")() !== 7 || effects !== 2) throw 2;
+  `,
+    { compilation: false }
+  );
+});
+
+test("an empty body still requires one primitive string", () => {
+  for (const source of [
+    "compile()",
+    'compile(" ")',
+    'compile("/* comment */")',
+    'compile(";")',
+    'compile("return;")',
+  ]) {
+    check(source, { refusal: unsupported });
+  }
+  check('new compile("x", "");', { refusal: unsupportedConstructor });
+  check(
+    `
+    let calls = 0;
+    const fn = new compile({ toString() { calls++; return ""; } });
+    if (calls !== 1 || fn() !== undefined) throw 1;
+  `,
+    { refusal: unsupportedConstructor }
+  );
+  check(
+    `
+    let caught = false;
+    try { compile({ toString() { throw 42; } }); }
+    catch (error) { caught = error === 42; }
+    if (!caught) throw 1;
+  `,
+    { refusal: unsupported }
+  );
+});
+
+test("an empty function body does not supply source text for reflection", () => {
+  for (const fn of ['compile("")', "function local() {}"]) {
+    check(`const fn = ${fn}; Function.prototype.toString.call(fn);`, {
+      refusal: "unimplemented host function %Function.prototype.toString%",
+    });
+  }
+});
+
 test("the accepted spelling selects the Function body but cannot grant compilation", () => {
   for (const trigger of ["original", "printed"]) {
     const root = mkdtempSync(path.join(process.env.TEST_TMPDIR, "dynamic-display-"));
@@ -138,14 +222,14 @@ test("saving or rebinding the constructor cannot bypass compilation policy", () 
   check(source, { compilation: false, flags: ["--reference-error-realm", "node"], refusal: unsupported });
   check('const alias = compile; new alias("return true");', {
     compilation: false,
-    refusal: "unimplemented host constructor %Function%",
+    refusal: unsupportedConstructor,
   });
   check('const fn = compile("return true"); Function.prototype.toString.call(fn);', {
     refusal: "unimplemented host function %Function.prototype.toString%",
   });
 });
 
-test("a function body must be one closed non-strict return statement", () => {
+test("a nonempty function body must be one closed non-strict return statement", () => {
   for (const body of [
     'if (compile("return\\nthis")() !== undefined) throw 1;',
     'if (compile("return /*\\n*/ true")() !== undefined) throw 1;',
