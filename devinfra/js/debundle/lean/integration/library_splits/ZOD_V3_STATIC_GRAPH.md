@@ -4,8 +4,9 @@ This fixture uses the complete published `v3/locales/en.js` from `zod@4.6.7`,
 pinned in the [split-proof npm lock](../../pnpm-lock.yaml). It checks the
 source SHA-256
 `51a6dcc5d4bd52a64da127c012c6c963395c1d9a343ad75d4a8eca662fc8b205`.
-The CLI receives that file byte-for-byte as shipped, with no flattening or
-rewriting. The other nine original modules are fixed.
+The Node test reads the shipped file byte-for-byte and assembles the reference
+tree itself. It does not run the Operations CLI. The other nine original
+modules are fixed.
 
 The [authored placement](zod_v3_static_graph/split.json) moves rows `#0` and
 `#1` (the two static imports) and `#2` (the private `const errorMap`
