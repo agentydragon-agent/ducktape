@@ -157,7 +157,7 @@ private def traceSuccessfulRequests {p : Program} {w : World} (units : List Link
         match ran : DirectCallSchedule.run callFn 100 [unit] state with
         | .ok () next => do
           let tail ← traceSuccessfulRequests rest next (cursor.runUnit ran) (remaining + 1)
-          pure ⟨tail.rest, tail.finalState, tail.checkpoints, .runUnit cursor ran tail.trace⟩
+          pure ⟨tail.rest, tail.finalState, tail.checkpoints, .runUnit cursor checked ran tail.trace⟩
         | .throw _ _ => throw (IO.userError "an ordinary evaluator unit threw in the prefix")
         | .unknown _ _ => throw (IO.userError "an ordinary evaluator unit became unknown")
         | .fuel => throw (IO.userError "an ordinary evaluator unit exhausted evaluator fuel")

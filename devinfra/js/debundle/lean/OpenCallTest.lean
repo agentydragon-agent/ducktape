@@ -68,7 +68,7 @@ private def checkPrefix (abrupt tdz : Bool) : IO Unit := do
     let some (.num 7) := linkedValue s env "live" | throw (IO.userError "observer lost first result")
 
 -- A single successful, effectful registration is recognized as a request.
--- Can the prefix witness nevertheless omit it?
+-- Crossing it must record a checkpoint even when its effects are preserved.
 private def checkRegistrationTrace : IO Unit := do
   let p := Program.single (registration false (.var "callback"))
   let linked ← IO.ofExcept (checkLink p)
@@ -87,8 +87,10 @@ private def checkRegistrationTrace : IO Unit := do
         match ran : DirectCallSchedule.run callFn 102 [u] linked.ready with
         | .ok () next =>
           let some (.bool true) := linkedValue next env "live" | throw (IO.userError "captured call lost write")
-          have _omitted : SuccessfulReplyPrefix p [] callFn 98 [u] linked.ready [] next [] :=
-            .runUnit cursor ran (.stop (cursor.runUnit ran))
+          have _required : ¬ SuccessfulReplyPrefix p [] callFn 98 [u] linked.ready [] next [] := by
+            intro trace
+            cases trace with
+            | runUnit _ ordinary => rw [checked] at ordinary; contradiction
           pure ()
         | _ => throw (IO.userError "captured call failed")
       | none => throw (IO.userError "missing direct registration")

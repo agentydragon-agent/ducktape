@@ -321,6 +321,7 @@ inductive SuccessfulReplyPrefix (p : Program) (display : Display)
       SuccessfulReplyPrefix p display dispatch n units s units s []
   | runUnit {u rest s next finalUnits finalState checkpoints}
       (cursor : AfterPrefix p display dispatch n (u :: rest) s)
+      (ordinary : directInitializer? s u = none)
       (ran : run dispatch (n + 4) [u] s = .ok () next)
       (tail : SuccessfulReplyPrefix p display dispatch n rest next finalUnits finalState checkpoints) :
       SuccessfulReplyPrefix p display dispatch n (u :: rest) s finalUnits finalState checkpoints
@@ -345,7 +346,7 @@ theorem OrderedLinks.successfulReplyPrefix (proof : OrderedLinks source candidat
     AfterPrefix candidate display dispatch n rest finalState := by
   induction trace with
   | stop cursor => exact ⟨by simp, proof.afterPrefix cursor⟩
-  | runUnit _ _ _ ih => exact ih
+  | runUnit _ _ _ _ ih => exact ih
   | @reply u rest s site v next after finalUnits finalState checkpoints cursor checked response resumed tail ih =>
     have current := proof.prefixReplies cursor checked
     refine ⟨?_, ih.2⟩
