@@ -590,12 +590,21 @@ theorem reachFrame_getForKeyOrder {r R cells A} (away : Away r R A) {a : Addr} (
   · exact reachFrame_unknown r R cells A _ _
   · exact reachFrame_pure r R cells A o safe
 
+theorem reachFrame_orderedOwnKeys (r R cells A) (o : Obj) (budget : Nat) :
+    ReachFrame G r R cells A (fun _ => True) (o.orderedOwnKeys budget : M W (List PropertyKey)) := by
+  unfold Obj.orderedOwnKeys
+  split
+  · split
+    · exact reachFrame_pure r R cells A _ trivial
+    · exact ReachFrame.of_frames (frames_outOfFuel r R) fun _ _ _ => trivial
+  · exact reachFrame_pure r R cells A _ trivial
+
 theorem reachFrame_ownKeys {r R cells A} (away : Away r R A) (v : Val) (hv : SafeVal A v) :
     ReachFrame G r R cells A (fun _ => True) (ownKeys v : M W (List PropertyKey)) := by
   cases v <;> try exact reachFrame_unknown r R cells A _ _
   case obj a =>
     exact (reachFrame_getForKeyOrder away (safeVal_obj.1 hv)).bind fun o _ =>
-      reachFrame_pure r R cells A o.orderedOwnKeys trivial
+      reachFrame_orderedOwnKeys r R cells A o _
 
 /-- The currently proved request family: binding reads and writes, initialization, and own-key enumeration. -/
 def Request.bindingOrKeys : Request → Bool

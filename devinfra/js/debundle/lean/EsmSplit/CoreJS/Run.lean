@@ -686,7 +686,7 @@ def main (args : List String) : IO UInt32 := do
       IO.eprintln msg;
       pure 1
   | [file] | [file, "--fuel", _] =>
-    let fuel := (args[2]?.bind String.toNat?).getD 100000
+    let fuel := (args[2]?.bind String.toNat?).getD defaultEvaluationFuel
     for line in (← IO.FS.lines file) do
       IO.println (runLine fuel line)
     pure 0

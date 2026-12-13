@@ -168,3 +168,81 @@ test("an over-budget backing store stops before a JavaScript catch can run", asy
     { cause: "reference-world", reason: /4194308 bytes.*4194304-byte buffer budget/ }
   );
 });
+
+test("typed-array own keys put indices before stored strings and symbols", async () => {
+  await checkMove(
+    `
+    const view = new Uint8Array(3);
+    const first = Symbol("tag");
+    const second = Symbol("tag");
+    view[first] = 1;
+    view.z = 2;
+    view[second] = 3;
+    view["01"] = 4;
+    view.a = 5;
+    const keys = Reflect.ownKeys(view);
+    if (keys.length !== 8 || keys[6] !== first || keys[7] !== second) throw 1;
+    const names = Object.getOwnPropertyNames(view);
+    if (names.length !== 6 || names.join() !== "0,1,2,z,01,a") throw 2;
+    for (let i = 0; i < names.length; i++) {
+      if (keys[i] !== names[i]) throw 3;
+    }
+    return Object.keys(view).join();
+  `,
+    "0,1,2,z,01,a"
+  );
+});
+
+test("a typed-array key list may use the entire allowance", async () => {
+  await checkMove("return Reflect.ownKeys(new Uint8Array(100000)).length;", 100000);
+});
+
+for (const query of ["Reflect.ownKeys", "Object.getOwnPropertyNames", "Object.keys"]) {
+  test(`${query} stops before expanding an over-budget typed-array key list`, async () => {
+    await checkMove(
+      `
+      const view = new Uint8Array(100000);
+      view.extra = 1;
+      try { return ${query}(view).length; }
+      catch (e) { return -1; }
+    `,
+      100001,
+      { cause: "fuel", reason: /evaluation bound ran out/ }
+    );
+  });
+}
+
+test("a throwing Proxy trap lookup precedes the target's key budget check", async () => {
+  await checkMove(
+    `
+    const view = new Uint8Array(100001);
+    const proxy = new Proxy(view, { get ownKeys() { throw 17; } });
+    try { Reflect.ownKeys(proxy); } catch (e) { return e; }
+  `,
+    17
+  );
+});
+
+test("a forwarding Proxy cannot bypass the typed-array key budget", async () => {
+  await checkMove(
+    `
+    const proxy = new Proxy(new Uint8Array(100001), {});
+    try { return Reflect.ownKeys(proxy).length; } catch (e) { return -1; }
+  `,
+    100001,
+    { cause: "fuel", reason: /evaluation bound ran out/ }
+  );
+});
+
+test("a symbol-only query on a large typed array needs no index keys", async () => {
+  await checkMove(
+    `
+    const view = new Uint8Array(1048577);
+    const token = Symbol("tag");
+    view[token] = 1;
+    const symbols = Object.getOwnPropertySymbols(view);
+    return symbols.length === 1 && symbols[0] === token;
+  `,
+    true
+  );
+});

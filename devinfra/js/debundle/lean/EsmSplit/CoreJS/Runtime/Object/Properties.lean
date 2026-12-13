@@ -46,11 +46,50 @@ def ownPropertyKeys (props : List (PropertyKey × Property)) : List PropertyKey 
         if key.string?.any (fun name => (arrayIndex? name).isNone) then some key else none) ++
     props.filterMap fun (key, _) => if key.string?.isNone then some key else none
 
-def Obj.orderedOwnKeys (o : Obj) : List PropertyKey :=
-  let ordinary := ownPropertyKeys o.props
+/-- Every stored key contributes to exactly one of the three groups. -/
+theorem ownPropertyKeys_length (props : List (PropertyKey × Property)) :
+    (ownPropertyKeys props).length = props.length := by
+  unfold ownPropertyKeys
+  simp only [List.length_append, List.length_map, (List.mergeSort_perm _ _).length_eq]
+  induction props with
+  | nil => rfl
+  | cons entry rest ih =>
+    obtain ⟨key, property⟩ := entry
+    simp at ih
+    cases kind : key.string? with
+    | none => simp [kind] <;> omega
+    | some name => cases index : arrayIndex? name <;> simp [kind, index] <;> omega
+
+/-- Integer-indexed keys are implicit in the heap. Reserve the full snapshot
+before generating any of them. Exhaustion cannot expose a partial list or be
+caught by JavaScript. Ordinary objects already store all their keys. -/
+def Obj.orderedOwnKeys (o : Obj) (budget : Nat) : M W (List PropertyKey) :=
   match o.integerView with
-  | some view => (List.range view.length).map (fun i => .str (toString i)) ++ ordinary
-  | none => ordinary
+  | some view =>
+    if view.length + o.props.length ≤ budget then
+      pure ((List.range view.length).map (fun i => .str (toString i)) ++ ownPropertyKeys o.props)
+    else outOfFuel
+  | none => pure (ownPropertyKeys o.props)
+
+theorem Obj.orderedOwnKeys_view {o : Obj} {view : IntegerView} (typed : o.integerView = some view)
+    {budget : Nat} {keys : List PropertyKey} {s t : State W}
+    (run : o.orderedOwnKeys budget s = .ok keys t) :
+    keys.length ≤ budget ∧
+    keys = (List.range view.length).map (fun i => .str (toString i)) ++ ownPropertyKeys o.props ∧
+    t = s := by
+  simp only [Obj.orderedOwnKeys, typed] at run
+  split at run
+  · rename_i fits
+    cases run
+    refine ⟨?_, rfl, rfl⟩
+    simpa only [List.length_append, List.length_map, List.length_range, ownPropertyKeys_length] using fits
+  · cases run
+
+theorem Obj.orderedOwnKeys_exhausted {o : Obj} {view : IntegerView} (typed : o.integerView = some view)
+    {budget : Nat} (over : budget < view.length + o.props.length) (s : State W) :
+    o.orderedOwnKeys budget s = .fuel := by
+  simp only [Obj.orderedOwnKeys, typed, ite_eq_right (Nat.not_le.mpr over)]
+  rfl
 
 def setOwn (props : List (PropertyKey × Property)) (k : PropertyKey) (p : Property) :
     List (PropertyKey × Property) :=
@@ -729,7 +768,7 @@ def getForKeyOrder (a : Addr) (forInLoop : Bool := false) : M W Obj := do
 /-- Low-level [[OwnPropertyKeys]] for non-Proxy objects. -/
 def ownKeys : Val → M W (List PropertyKey)
   | .obj a => do
-    pure (← getForKeyOrder a).orderedOwnKeys
+    (← getForKeyOrder a).orderedOwnKeys defaultEvaluationFuel
   | _ => unknown "the own keys of a value that is not an object of the program"
 
 /-- Copy enumerable own properties in key order. A getter can delete or redefine later keys,
