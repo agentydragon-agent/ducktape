@@ -83,7 +83,7 @@ all-outcomes proof and a normal startup certificate.
 ## Pinned Node function source
 
 The default reference realm declines `Function.prototype.toString`. Its result
-for a builtin is implementation-defined. To use the one observation checked
+for a builtin is implementation-defined. To use the base observation checked
 by the [isolated Node tests](../integration/library_splits/native_source_test.mjs),
 pass `--deployment deployment.json` with the exact record below.
 
@@ -110,6 +110,24 @@ emitted entries. They check the own data descriptors and identities again
 after evaluation and compare the results. The CLI checks the supplied record
 against the pinned observation and reports it in the verdict. It does not run
 Node or validate other deployments.
+
+The optional `weakMapSource` field supplies a second measurement in the same
+realm. It applies only to the original WeakMap constructor.
+
+```json
+{
+  "callee": "%Function.prototype.toString%",
+  "receiver": "%WeakMap%",
+  "arguments": [],
+  "source": "function WeakMap() { [native code] }"
+}
+```
+
+The [evaluator proof](../EsmSplit/CoreJS/NativeSourceCall.lean) follows the
+saved method's heap object through dispatch and reply decoding. Calling the
+original method reads no `Symbol.toStringTag` getter. A replacement method
+runs its own code. Neither source record supplies a tag observation, and
+the tag observations below supply no constructor source.
 
 The record can also include this exact `tagLookup` field.
 

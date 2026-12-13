@@ -536,3 +536,74 @@ test("neither another builtin's source nor the Function tag identifies the const
     assert.equal(move(constructorSource, profile, 1).verdict.reference.reason, unsupported);
   }
 });
+
+// Revalidate the constructor and source method before each observation.
+// Only pass the two native source records to Operations.
+function observeSources(context, previous) {
+  const tag = weakMapTag(context, previous?.tag);
+  const { native, ctor } = tag;
+  const weakMapSource = {
+    callee: native.deployment.callee,
+    receiver: "%WeakMap%",
+    arguments: [],
+    source: Reflect.apply(native.method, ctor, []),
+  };
+  return { tag, deployment: { ...native.deployment, weakMapSource } };
+}
+
+const sources = (await entryGraph(constructorSource, { observe: observeSources })).observations.deployment;
+
+test("both measured sources survive a move independently of tag lookup", async () => {
+  const saved = input(`
+    const inspect = Function.prototype.toString;
+    const key = Symbol.toStringTag;
+    Object.defineProperties(Function.prototype, { [key]: { configurable: true, get() { throw 1; } } });
+    Function.prototype.toString = function toString() { throw 2; };
+    export const result = inspect.call(WeakMap);
+    export const other = inspect.call(Object.prototype.hasOwnProperty);
+    Function.prototype.toString = inspect;
+    delete Function.prototype[key];
+    if (result !== "function WeakMap() { [native code] }" || other !== "function hasOwnProperty() { [native code] }") throw 3;
+  `);
+  for (const file of [constructorSource, saved]) {
+    const original = await entryGraph(file, { observe: observeSources });
+    const { entry, verdict } = move(file, sources, 0);
+    assert.deepEqual(verdict.deployment, sources);
+    assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+    const installed = await entryGraph(entry, { observe: observeSources });
+    assert.ok(installed.modules.has("inspect.mjs"));
+    assert.deepEqual(installed.observations.deployment, sources);
+    assert.deepEqual({ ...installed.api }, { ...original.api });
+  }
+  assert.equal(move(tagFile, sources, 1).verdict.reference.reason, missingTag);
+});
+
+test("a source record cannot be transferred to another request", async () => {
+  for (const change of [
+    { callee: "Object.prototype.toString" },
+    { receiver: "%Map%" },
+    { arguments: [1] },
+    { source: deployment.source },
+  ]) {
+    const profile = { ...sources, weakMapSource: { ...sources.weakMapSource, ...change } };
+    const { verdict } = move(constructorSource, profile, 1);
+    assert.equal(verdict.reference, undefined);
+    assert.match(verdict.reason, /exact pinned Node/);
+  }
+  for (const args of ["Map", "function WeakMap() {}", "WeakMap, 1"]) {
+    const file = input(`const inspect = Function.prototype.toString; export const result = inspect.call(${args});`);
+    const { api } = await entryGraph(file);
+    assert.equal(api.result === sources.weakMapSource.source, args === "WeakMap, 1");
+    assert.equal(move(file, sources, 1).verdict.reference.reason, unsupported);
+  }
+});
+
+test("an invocation through a replaced source method runs the replacement", async () => {
+  const file = input(`
+    const ctor = WeakMap;
+    Function.prototype.toString = function toString() { throw 17; };
+    Function.prototype.toString.call(ctor);
+  `);
+  await assert.rejects(entryGraph(file), (error) => error === 17);
+  assert.equal(move(file, sources, 1).verdict.reference.end, "threw");
+});

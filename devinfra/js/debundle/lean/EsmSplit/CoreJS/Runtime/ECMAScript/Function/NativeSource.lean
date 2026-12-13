@@ -9,22 +9,31 @@ public import EsmSplit.CoreJS.Runtime.Host.Interaction
 
 namespace CoreJS.NativeSource
 
-/-- The pinned Node realm's observed result of
-[Function.prototype.toString](https://tc39.es/ecma262/#sec-function.prototype.tostring)
-on the original %Object.prototype.hasOwnProperty%. This is an implementation
-choice. No source is synthesized from a function's name. -/
-def source : String := "function hasOwnProperty() { [native code] }"
+/-- [Function.prototype.toString](https://tc39.es/ecma262/#sec-function.prototype.tostring)
+returns implementation-defined source for builtins. Each pinned Node
+measurement is for one intrinsic. Never synthesize source from a name. -/
+inductive Receiver where
+  | hasOwnProperty
+  | weakMap
 
-def recognizes : Told → Bool
+def Receiver.identity : Receiver → String
+  | .hasOwnProperty => IntrinsicName.objectHasOwnProperty
+  | .weakMap => CollectionKind.weakMap.identity
+
+def Receiver.source : Receiver → String
+  | .hasOwnProperty => "function hasOwnProperty() { [native code] }"
+  | .weakMap => "function WeakMap() { [native code] }"
+
+def recognizes (observed : Receiver) : Told → Bool
   | .host fn (.host receiver) [] false =>
-    fn == IntrinsicName.functionPrototypeToString && receiver == IntrinsicName.objectHasOwnProperty
+    fn == IntrinsicName.functionPrototypeToString && receiver == observed.identity
   | _ => false
 
-/-- Only the explicitly selected reference realm has this observation.
-Retain the existing dispatcher for all other calls and pending replies. -/
-def world (base : World) : World :=
+/-- Each observation changes at most one request. All other calls and
+pending replies pass to the previous dispatcher, including earlier observations. -/
+def world (base : World) (observed : Receiver) : World :=
   { base with talk := fun msg s =>
-      if recognizes msg then (.done (.prim (.str source)), s) else base.talk msg s }
+      if recognizes observed msg then (.done (.prim (.str observed.source)), s) else base.talk msg s }
 
 /-- Record the constructor link and, if measured separately, its builtin
 tag. Neither fact supplies a result for the mutable inherited lookup. -/
@@ -83,9 +92,9 @@ theorem withToStringCall_changed {base : World} {facts : HostPremises} {ref : Ho
       simp [HostPremises.specialize, found, withToStringCall]
     · exact False.elim (changed (by simp [HostPremises.specialize, found, withToStringCall, hit]))
 
-theorem recognizes_iff (msg : Told) :
-    recognizes msg = true ↔ msg = .host IntrinsicName.functionPrototypeToString
-      (.host IntrinsicName.objectHasOwnProperty) [] false := by
+theorem recognizes_iff (observed : Receiver) (msg : Told) :
+    recognizes observed msg = true ↔ msg = .host IntrinsicName.functionPrototypeToString
+      (.host observed.identity) [] false := by
   unfold recognizes
   split
   · simp
@@ -97,20 +106,21 @@ theorem recognizes_iff (msg : Told) :
 /-- A change to a host reply after specializing the ambient read promises
 requires both original identities, an ordinary call and zero arguments.
 In particular no constructor, program handle or reentrant reply is intercepted. -/
-theorem dispatch {base : World} {facts : HostPremises} {msg : Told} {s : base.σ}
-    (changed : (facts.specialize (world base)).talk msg s ≠ (facts.specialize base).talk msg s) :
-    msg = .host IntrinsicName.functionPrototypeToString (.host IntrinsicName.objectHasOwnProperty) [] false := by
-  by_cases hit : recognizes msg = true
-  · exact (recognizes_iff msg).mp hit
+theorem dispatch {observed : Receiver} {base : World} {facts : HostPremises} {msg : Told} {s : base.σ}
+    (changed : (facts.specialize (world base observed)).talk msg s ≠ (facts.specialize base).talk msg s) :
+    msg = .host IntrinsicName.functionPrototypeToString (.host observed.identity) [] false := by
+  by_cases hit : recognizes observed msg = true
+  · exact (recognizes_iff observed msg).mp hit
   · exact False.elim (changed (by simp [HostPremises.specialize, world, hit]))
 
 /-- On the observed call the evaluator receives the exact primitive string.
 The entire state including handed handles and any caller's pending frames
 is unchanged, even when the caller installed other ambient observations. -/
-theorem talk_frame {base : World} {facts : HostPremises} (s : State (facts.specialize (world base))) :
-    talk (.host IntrinsicName.functionPrototypeToString (.host IntrinsicName.objectHasOwnProperty) [] false) s =
-      .ok (.done (.prim (.str source))) s := by
-  rfl
+theorem talk_frame {observed : Receiver} {base : World} {facts : HostPremises}
+    (s : State (facts.specialize (world base observed))) :
+    talk (.host IntrinsicName.functionPrototypeToString (.host observed.identity) [] false) s =
+      .ok (.done (.prim (.str observed.source))) s := by
+  cases observed <;> rfl
 
 end CoreJS.NativeSource
 
