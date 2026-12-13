@@ -94,7 +94,7 @@ test("Error layout is explicit evidence, including absence, descriptors and inhe
   }
 });
 
-test("fresh global slots require evidence and retain the exact handed object", () => {
+test("fresh global diagnostics retain object identity without certifying the caller realm", () => {
   const flags = ["--host-promise", "ecmascript", "--reference-fresh-global", "cache"];
   const body = `
     const root = globalThis;
@@ -112,9 +112,14 @@ test("fresh global slots require evidence and retain the exact handed object", (
   const missing = run(source, { flags: flags.slice(0, 2), status: 1 });
   assert.equal(missing.reference.end, "stopped");
   assert.equal(missing.certificateStartup, undefined);
-  const verdict = run(source, { flags, status: 0 });
-  assert.deepEqual(verdict.referenceFreshGlobals, ["cache"]);
-  assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+  for (const preview of [false, true]) {
+    const verdict = run(source, { flags: preview ? [...flags, "--placement-only"] : flags, status: 1, batch: preview });
+    assert.equal(verdict.reference.end, "normal");
+    assert.equal(verdict.reference.world, "fresh-global-diagnostic");
+    assert.deepEqual(verdict.referenceFreshGlobals, ["cache"]);
+    assert.equal(verdict.freshGlobalAssumptions.verified, false);
+    assert.equal(verdict.certificateStartup, undefined);
+  }
   for (const op of ["globalThis.other", "globalThis.other = {}", "Object.prototype.cache = 3"]) {
     const refused = run(exact + op + ";", { flags, status: 1 });
     assert.equal(refused.certificateStartup, undefined);
@@ -126,6 +131,19 @@ test("fresh global slots require evidence and retain the exact handed object", (
     const invalid = run(exact, { flags: [...flags, "--reference-fresh-global", key], status: 1 });
     assert.equal(invalid.guarantee, undefined);
   }
+});
+
+test("an existing global can make the fresh-slot model miss a startup throw", () => {
+  const body = "if (globalThis.JSON !== undefined) throw 1;";
+  assert.throws(
+    () => runInNewContext(body),
+    (error) => error === 1
+  );
+  const flags = ["--reference-fresh-global", "JSON"];
+  const rejected = run(exact + body, { flags, status: 1 });
+  assert.equal(rejected.certificateStartup, undefined);
+  assert.equal(rejected.freshGlobalAssumptions.verified, false);
+  assert.deepEqual(rejected.referenceFreshGlobals, ["JSON"]);
 });
 
 test("fresh global slots cannot override a deployment or retain a stale handle", () => {

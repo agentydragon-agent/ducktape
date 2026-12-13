@@ -1505,16 +1505,21 @@ whole [stand-ins](#untouched-modules-as-opaque-stand-ins) and individual
 initializers in a selectively lowered field-helper provider. Running stand-ins
 as JavaScript would need a world that executes their source.
 
-`--reference-fresh-global KEY` (repeatable) selects an explicit reference
-world for ordinary reads and assignments to the named properties of
-`globalThis`. The caller must establish that the global object is extensible,
-that these keys are absent along its entire prototype chain at startup, and
-that no host hooks intercept these operations. The CLI checks conflicts with
-known bindings and guards writes to the corresponding `Object.prototype`
-keys. It cannot inspect the caller's realm. The verdict records the keys in
-`referenceFreshGlobals`. This option supplies no ambient binding for a key
-and cannot accompany a deployment or callback registration. Omitting it
-leaves the default reference world unchanged.
+`--reference-fresh-global KEY` (repeatable) runs a **nonpublishing diagnostic**.
+The verdict records the keys in `referenceFreshGlobals` and the unverified
+requirements in `freshGlobalAssumptions`. Even a normal reference run exits
+with a refusal, without a startup certificate or output tree, including
+with `--placement-only`. Deployment and callback registration are incompatible.
+
+The synthetic object models ordinary property reads and assignments.
+A caller would need a trusted handle to the realm's global object, a stable,
+effect-free `globalThis` binding to that same object, extensibility, and
+absence of each key along the whole prototype chain. The caller must also
+exclude interceptors, inherited setters and outside writes during startup.
+A list of keys cannot establish these facts. For example, assuming `JSON`
+absent makes `if (globalThis.JSON !== undefined) throw 1` complete normally
+in the model but throw in a fresh Node realm. Bare binding reads after writes
+and deletion are unsupported. Omitting the flag leaves startup unchanged.
 
 Coverage follows the stand-in premise's reading (i) ([SPEC § Acceptance](../SPEC.md#acceptance)):
 a faithful world runs a stand-in as its JavaScript and calls back the lowered

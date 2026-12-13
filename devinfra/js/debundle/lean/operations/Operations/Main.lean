@@ -230,7 +230,10 @@ private structure ReportSink where
 
 private def ReportSink.worldName (sink : ReportSink) : String :=
   if sink.callback.isSome then "callback-registration"
-  else if sink.deployment.json?.isSome then "deployment" else "reference"
+  else match sink.deployment with
+    | .reference _ (_ :: _) => "fresh-global-diagnostic"
+    | .reference _ [] => "reference"
+    | _ => "deployment"
 
 private def ReportSink.recordStartup {ps before after} (sink : ReportSink)
     (_ : sink.placementOnly = false → MatchedStartup ps before after) : IO Unit := do
@@ -255,6 +258,10 @@ private def ReportSink.check {ps before after} (sink : ReportSink) (strength : S
   let report := guaranteeReport run strength locate ids levels sink.worldName
   sink.report.set (some { report with
     allOutcomesFailure := if sink.placementOnly && !sink.reportExchanges then none else allOutcomesFailure.map Thunk.get })
+  -- A normal run in the synthetic object does not establish its premises
+  -- in the caller's realm. Refuse before either preview or certification.
+  if sink.deployment matches .reference _ (_ :: _) then
+    throw (IO.userError "fresh global assumptions are unverified; diagnostic only")
   if preview : sink.placementOnly then return ⟨fun h => by simp [preview] at h⟩
   let .isTrue exactProof := (inferInstance : Decidable (strength = .allOutcomes)) |
     throw (IO.userError s!"startup requires all-outcomes equivalence; the final layout proves {strength.label}")
@@ -796,6 +803,17 @@ private def hostPromisesJson (a : CoreJS.HostPromises) : Json :=
     Json.mkObj [("id", .str p.id), ("text", .str p.text),
       ("impliedBy", match impliedBy with | some id => .str id | none => .null)]).toArray
 
+/-- These are requirements on the embedding, not evidence from the model. -/
+private def freshGlobalFields (keys : List String) : List (String × Json) :=
+  if keys.isEmpty then [] else [
+    ("referenceFreshGlobals", Lean.toJson keys),
+    ("freshGlobalAssumptions", Json.mkObj [
+      ("verified", .bool false),
+      ("identity", .str "globalThis stably resolves to this realm's global object without effects"),
+      ("object", .str "ordinary extensible global object with no host interception"),
+      ("slots", .str "initially absent on the object and its entire prototype chain"),
+      ("writes", .str "ordinary data properties; no inherited setter or external mutation during startup")])]
+
 /-- Leading flags. -/
 private structure Flags where
   placementOnly : Bool := false
@@ -894,11 +912,14 @@ def main (args : List String) : IO UInt32 := do
     if flagged.callback.isSome || flagged.deployment.isSome ||
         ("globalThis" :: flagged.freshGlobals).any (fun key =>
           (facts.typeofBindings.lookup key).isSome || (facts.refs.lookup (.binding key)).isSome ||
+          (facts.refs.lookup (.property "window" key)).isSome ||
           !(CoreJS.HostProfile.openWorldReferences.observesAmbient key) ||
           (reserved.typeofBindings.lookup key).isSome || (reserved.refs.lookup (.binding key)).isSome ||
           (CoreJS.objectPrototype.props.lookup (.str key)).isSome ||
           (CoreJS.ECMAScriptStartup.errorConstructor {errorRealm := flagged.errorRealm} key).isSome) then
-      IO.println (verdict "rejected" [("reason", .str "--reference-fresh-global conflicts with deployment or ambient premises")]).compress
+      IO.println (verdict "rejected" (freshGlobalFields flagged.freshGlobals ++ [
+        ("hostPromises", hostPromisesJson flagged.host),
+        ("reason", .str "--reference-fresh-global conflicts with deployment or ambient premises")])).compress
       return 1
   let callback ← try
     flagged.callback.mapM fun file => do
@@ -937,8 +958,7 @@ def main (args : List String) : IO UInt32 := do
     let fields := fields ++ [("mode", .str (if flagged.placementOnly then "placement-only" else "certified-startup"))]
     let fields := if host.entries.isEmpty then fields else fields ++ [("hostPromises", hostPromisesJson host)]
     let fields := fields ++ callback.toList.map fun spec => ("callbackRegistration", Lean.toJson spec)
-    let fields := if flagged.freshGlobals.isEmpty then fields else
-      fields ++ [("referenceFreshGlobals", Lean.toJson flagged.freshGlobals)]
+    let fields := fields ++ freshGlobalFields flagged.freshGlobals
     let fields := fields ++ flagged.errorRealm.toList.map fun snapshot =>
       ("referenceErrorRealm", Json.str (match snapshot with
         | .node => "node" | .standard => "standard" | .chromium => "chromium"))
