@@ -349,3 +349,77 @@ test("only the exact inherited call observation is accepted", () => {
     assert.match(verdict.reason, /exact pinned Node/);
   }
 });
+
+const unsupportedTagCall = "unimplemented host function Object.prototype.toString";
+
+// The same getter observes a different receiver when read from a prototype.
+// A presence check does not run it. Returning undefined still has effects.
+function accessorCase(owner, expression) {
+  return input(`
+    const inspect = Object.prototype.toString;
+    const key = Symbol.toStringTag;
+    let reads = 0;
+    let receiver;
+    Object.defineProperties(${owner}, { [key]: { configurable: true, get() {
+      reads++;
+      receiver = this;
+      return undefined;
+    } } });
+    if (!(key in WeakMap) || reads !== 0) throw 1;
+    export const result = ${expression};
+    if (reads !== 1) throw 2;
+    delete ${owner}[key];
+    export const onConstructor = receiver === WeakMap;
+    export { reads };
+  `);
+}
+
+test("presence, a prototype read, direct access and the builtin's Get have distinct effects", async () => {
+  for (const owner of ["Function.prototype", "Object.prototype"]) {
+    for (const [expression, expected, onConstructor, stop] of [
+      ["Function.prototype[key]", undefined, false, null],
+      ["WeakMap[key]", undefined, true, missingTag],
+      ["inspect.call(WeakMap)", "[object Function]", true, unsupportedTagCall],
+    ]) {
+      const file = accessorCase(owner, expression);
+      const { api } = await entryGraph(file, { observe: toStringCall });
+      assert.deepEqual([api.result, api.onConstructor, api.reads], [expected, onConstructor, 1]);
+      if (stop) {
+        assert.equal(move(file, withCall, 1).verdict.reference.reason, stop);
+      } else {
+        const { entry, verdict } = move(file, withCall, 0);
+        assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+        const installed = await entryGraph(entry, { observe: toStringCall });
+        assert.deepEqual({ ...installed.api }, { ...api });
+      }
+    }
+  }
+});
+
+test("the zero-argument builtin reads a live tag and propagates an inherited throw", async () => {
+  for (const [descriptor, expected] of [
+    ['value: "Custom"', "[object Custom]"],
+    ['get() { return this === WeakMap ? "Constructor" : "Other"; }', "[object Constructor]"],
+    ["get() { throw 42; }", 42],
+  ]) {
+    const file = input(`
+      const inspect = Object.prototype.toString;
+      const key = Symbol.toStringTag;
+      if (key in WeakMap) throw 1;
+      Object.defineProperties(Function.prototype, { [key]: { configurable: true, ${descriptor} } });
+      export const result = inspect.call(WeakMap);
+      delete Function.prototype[key];
+    `);
+    if (expected === 42) await assert.rejects(entryGraph(file), (error) => error === 42);
+    else assert.equal((await entryGraph(file, { observe: toStringCall })).api.result, expected);
+    assert.equal(move(file, withCall, 1).verdict.reference.reason, unsupportedTagCall);
+  }
+});
+
+test("matching native results for another receiver or an extra argument give no call evidence", async () => {
+  for (const args of ["Map", "function WeakMap() {}", "WeakMap, 0"]) {
+    const file = input(`const inspect = Object.prototype.toString; export const result = inspect.call(${args});`);
+    assert.equal((await entryGraph(file, { observe: toStringCall })).api.result, "[object Function]");
+    assert.equal(move(file, withCall, 1).verdict.reference.reason, unsupportedTagCall);
+  }
+});
