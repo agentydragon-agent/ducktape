@@ -371,7 +371,12 @@ function registration(label, spec, success) {
   });
   assert.equal(run.status, success ? 0 : 1, run.stdout + run.stderr);
   const verdict = JSON.parse(run.stdout);
-  if (!success) {
+  if (success) {
+    assert.equal(verdict.mode, "certified-startup");
+    assert.equal(verdict.guarantee, "all-outcomes");
+    assert.equal(verdict.reference.end, "normal");
+    assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+  } else {
     assert.equal(verdict.certificateStartup, undefined);
     assert.equal(existsSync(target), false);
   }
@@ -384,8 +389,9 @@ for (const propagate of [false, true]) {
   assert.equal(verdict.reference.end, propagate ? "threw" : "normal");
   assert.deepEqual(verdict.callbackRegistration, propagate ? spec : host);
   if (propagate) assert.equal(verdict.reference.position, 4);
-  else assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
-  const later = [false, true];
+  // A writer toggling the live cell instead of reading its parameter
+  // would also pass a strictly alternating sequence.
+  const later = [false, false, true];
   const auditArgs = [file, settings, "audit", JSON.stringify(later)];
   const audit = JSON.parse(execFileSync(process.env.DISPLAY_MOVE_RUNNER, [...auditArgs, JSON.stringify(later)]));
   const native = JSON.parse(
@@ -401,8 +407,7 @@ for (const propagate of [false, true]) {
   );
   assert.deepEqual(audit, native);
   if (!propagate) {
-    // Exercise the real files published by certified startup, including the
-    // third write, which hides the middle write from a final-state check.
+    // The last write hides the intermediate observations from a final-state check.
     let retained;
     globalThis[spec.binding] = (fn) => {
       assert.equal(retained, undefined);
@@ -415,6 +420,7 @@ for (const propagate of [false, true]) {
       assert.equal(mod.current, audit.first);
       const observed = later.map((bit) => [retained(bit), mod.current]);
       assert.deepEqual(observed, [
+        [true, false],
         [true, false],
         [true, true],
       ]);
@@ -429,7 +435,7 @@ for (const propagate of [false, true]) {
 
     // Only the middle argument differs. Both final values and every
     // callback return still agree; the intermediate live export does not.
-    const changed = spawnSync(process.env.DISPLAY_MOVE_RUNNER, [...auditArgs, JSON.stringify([true, true])], {
+    const changed = spawnSync(process.env.DISPLAY_MOVE_RUNNER, [...auditArgs, JSON.stringify([false, true, true])], {
       encoding: "utf8",
     });
     assert.equal(changed.status, 1);
@@ -443,17 +449,17 @@ for (const propagate of [false, true]) {
 // registration and keep the native thrown value, even for a failing first call.
 const guarded = program.replace("update(bit) {", 'update(bit) { if (typeof bit === "string") throw bit;');
 writeFileSync(file, guarded);
-async function deliverNative(entryFile, label, schedule, resume = false) {
+async function deliverNative(entryFile, label, first, schedule, resume = false) {
   let retained;
   globalThis.listen = (fn) => {
     assert.equal(retained, undefined);
     retained = fn;
-    assert.throws(() => fn(host.first), { name: "ReferenceError", message: /snapshot/ });
+    assert.throws(() => fn(first), { name: "ReferenceError", message: /snapshot/ });
   };
   try {
     const mod = await import(pathToFileURL(entryFile).href + "?" + label);
     assert.equal(retained, mod.alias);
-    assert.equal(mod.current, host.first);
+    assert.equal(mod.current, first);
     const calls = [];
     const trace = [];
     let pending;
@@ -466,7 +472,7 @@ async function deliverNative(entryFile, label, schedule, resume = false) {
         if (!resume) break;
       }
     }
-    assert.equal(mod.snapshot, host.first);
+    assert.equal(mod.snapshot, first);
     assert.equal(retained, mod[host.callback]);
     assert.equal(retained.name, "update");
     return { calls, trace, pending, last: mod.current };
@@ -475,25 +481,25 @@ async function deliverNative(entryFile, label, schedule, resume = false) {
   }
 }
 
-for (const [label, prior, later] of [
-  ["first", [], [false, true]],
-  ["middle", [false, true, false], [false]],
-  ["last", [false, true], []],
+// Vary the snapshot and repeat an argument before the throw.
+for (const [label, first, prior, later] of [
+  ["first", true, [], [false, true]],
+  ["middle", true, [false, false, true, false], [false]],
+  ["last", false, [false, true], []],
 ]) {
-  const verdict = registration(label, host, true);
-  assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+  registration(label, { ...host, first }, true);
   const reason = "halt:" + label;
   const schedule = [...prior, reason, ...later];
   const audit = [file, settings, "abrupt-audit", JSON.stringify({ prior, reason, later })];
-  const native = await deliverNative(file, label, schedule);
-  const emitted = await deliverNative(path.join(reentry, label, "entry.mjs"), label, schedule);
+  const native = await deliverNative(file, label, first, schedule);
+  const emitted = await deliverNative(path.join(reentry, label, "entry.mjs"), label, first, schedule);
   assert.deepEqual(emitted, native);
   assert.deepEqual(native.calls, [...prior, reason]);
   assert.equal(native.pending, reason);
-  assert.equal(native.last, prior.at(-1) ?? host.first);
+  assert.equal(native.last, prior.at(-1) ?? first);
   assert.deepEqual(
     native.trace,
-    prior.map((bit) => [host.first, bit])
+    prior.map((bit) => [first, bit])
   );
   const run = (observed) =>
     spawnSync(process.env.DISPLAY_MOVE_RUNNER, [...audit, JSON.stringify(observed)], { encoding: "utf8" });
@@ -501,11 +507,13 @@ for (const [label, prior, later] of [
   assert.equal(result.status, 0, result.stdout + result.stderr);
   if (label === "middle") {
     for (const wrong of [
-      // Change just the reported throw, then just the attempted arguments.
+      // Perturb one observation at a time without changing the final live value.
+      { ...native, trace: native.trace.toReversed() },
+      { ...native, calls: [...native.calls, ...later] },
       { ...native, pending: "other" },
       { ...native, calls: [...prior, "other"] },
-      await deliverNative(file, "different", [...prior, "other", ...later]),
-      await deliverNative(file, "resumed", schedule, true),
+      await deliverNative(file, "different", first, [...prior, "other", ...later]),
+      await deliverNative(file, "resumed", first, schedule, true),
     ]) {
       assert.equal(wrong.last, native.last);
       const rejected = run(wrong);
