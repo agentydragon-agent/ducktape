@@ -138,18 +138,69 @@ test("global RegExp replacement matches individual literal code units", () => {
   assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
 });
 
-test("literal replacement rejects other match widths, syntax, substitutions and hooks", () => {
+test("single-unit replacements expand dollars and whole matches once in input order", () => {
+  const body = String.raw`
+    const punctuation = /[\\^$.[\]]/g;
+    if ("a^$.[b]\\c".replace(punctuation, "\\$&") !== "a\\^\\$\\.\\[b\\]\\\\c") throw 1;
+    if (punctuation.lastIndex !== 0 || "none".replace(punctuation, "$&!") !== "none") throw 2;
+    if ("aab".replace(/[ab]/g, "$&-$$-$&") !== "a-$-aa-$-ab-$-b") throw 3;
+    if ("ax".replace(/x/g, "[$&]") !== "a[x]") throw 4;
+    if ("$$".replace(/\$/g, "$$$&") !== "$$$$") throw 5;
+    if ("aa".replace(/a/g, "aa$&") !== "aaaaaa") throw 6;
+    if ("x".replace(/x/g, "$$&") !== "$&") throw 7;
+    if ("-^-".replace(/[\-\^]/g, "$&.") !== "-.^.-.") throw 8;
+    if ("\ud800x😀x".replace(/x/g, "\udc00$&") !== "\ud800\udc00x😀\udc00x") throw 9;
+    if ("".replace(/x/g, "$&!") !== "") throw 10;
+  `;
+  runInNewContext(body);
+  const flags = ["--host-promise", "ecmascript"];
+  assert.equal(run(exact + body, { flags, status: 0 }).certificateStartup.candidateCertifiedNormal, true);
+  const wrong = run(exact + 'if ("ax".replace(/x/g, "$$&") !== "ax") throw 1;', { flags, status: 1 });
+  assert.equal(wrong.reference.end, "threw");
+  assert.equal(wrong.certificateStartup, undefined);
+});
+
+test("replacement declines other matchers, substitutions and observable dispatch", () => {
   const flags = ["--host-promise", "ecmascript"];
   for (const [body, expected] of [
     ['"ab".replace(/./g, "_")', "__"],
     ['"😀".replace(/😀/g, "_")', "_"],
-    ['"ax".replace(/x/g, "[$&]")', "a[x]"],
+    ['"ax".replace(/(?:)/g, "[$&]")', "[]a[]x[]"],
+    ['"ax".replace(/[^x]/g, "[$&]")', "[a]x"],
+    ['"ax".replace(/[a-z]/g, "[$&]")', "[a][x]"],
+    [String.raw`"a1".replace(/[\d]/g, "[$&]")`, "a[1]"],
+    ['"ax".replace(/(x)/g, "$1!")', "ax!"],
+    ['"ax".replace(/x/g, "$1")', "a$1"],
+    ['"none".replace(/x/g, "$1")', "none"],
+    ['"ax".replace(/x/g, "$`")', "aa"],
+    [`"xa".replace(/x/g, "$'")`, "aa"],
+    ['"ax".replace(/x/g, "$<name>")', "a$<name>"],
+    ['"xx".replace(/x/, "[$&]")', "[x]x"],
+    ['const r = /x/g; r.lastIndex = 1; "xx".replace(r, "$&!") + r.lastIndex', "x!x!0"],
     ['const r = /x/g; r[Symbol.replace] = () => "hook"; "ax".replace(r, "_")', "hook"],
+    ['const r = /x/g; r.exec = () => null; "ax".replace(r, "$&!")', "ax"],
+    ['const r = /x/g; Object.getPrototypeOf(r).exec = () => null; "ax".replace(r, "$&!")', "ax"],
+    ['"ax".replace(/x/g, () => "called")', "acalled"],
   ]) {
     assert.equal(runInNewContext(body), expected);
     const verdict = run(exact + body, { flags, status: 1 });
     assert.equal(verdict.reference.end, "stopped", body);
     assert.equal(verdict.reference.reason, "unimplemented host function String.prototype.replace", body);
+    assert.equal(verdict.certificateStartup, undefined);
+  }
+});
+
+test("even a miss cannot hide a non-writable lastIndex or a throwing exec getter", () => {
+  const flags = ["--host-promise", "ecmascript"];
+  for (const setup of [
+    'Object.defineProperty(r, "lastIndex", { writable: false });',
+    'Object.defineProperty(r, "exec", { get() { throw new TypeError(); } });',
+  ]) {
+    const body = `const r = /x/g; ${setup} "none".replace(r, "$&");`;
+    assert.throws(() => runInNewContext(body), { name: "TypeError" });
+    const verdict = run(exact + body, { flags, status: 1 });
+    assert.equal(verdict.reference.end, "stopped");
+    assert.equal(verdict.reference.reason, "unimplemented host function String.prototype.replace");
     assert.equal(verdict.certificateStartup, undefined);
   }
 });
