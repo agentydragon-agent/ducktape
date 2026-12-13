@@ -45,6 +45,11 @@ js_test(
     entry_point = "differential_oracle_test.mjs",
 )
 
+js_test(
+    name = "weak_set_console_test",
+    entry_point = "weak_set_console_test.mjs",
+)
+
 _DIFFERENTIAL_ENV = {
     "COREJS": "$(rootpath //devinfra/js/debundle/lean:corejs)",
     "EVALORDER": "$(rootpath //devinfra/js/debundle/lean/x/es_order:evalorder)",
