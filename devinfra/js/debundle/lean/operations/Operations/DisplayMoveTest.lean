@@ -227,11 +227,13 @@ public def main (args : List String) : IO Unit := do
     return
   let (input, dir, validate) ← match args with
     | [input, dir] => pure (input, dir, checked)
+    | [input, dir, "readback"] => pure (input, dir, fun source => plan source "flag" [0, 1, 2, 3, 4, 5] "changed")
     | [input, dir, "tdz"] => pure (input, dir, duringStartup)
     | [input, dir, "derived", binding, printed] => pure (input, dir, derived binding printed)
     | [input, dir, "two"] => pure (input, dir, twoDeliveries)
     | [input, dir, "throw"] => pure (input, dir, abrupt)
     | _ => throw (IO.userError "expected source and output directory")
+  let reread := args == [input, dir, "readback"]
   let source ← IO.FS.readFile input
   let state ← IO.ofExcept (validate source)
   let graph := state.checked
@@ -242,9 +244,13 @@ public def main (args : List String) : IO Unit := do
   let mut files : ESTree.Files := ∅
   for (name, ast) in planned.toList do
     let path := System.FilePath.mk dir / name
-    let text ← IO.ofExcept (ESTree.Print.program original ast)
-    IO.FS.writeFile path text
+    unless reread do
+      let text ← IO.ofExcept (ESTree.Print.program original ast)
+      IO.FS.writeFile path text
     let read ← IO.ofExcept (NativeJs.resolveSource (← IO.FS.readFile path))
-    let verified ← IO.ofExcept (ESTree.OutputCheck.compare original ast read.program)
+    let verified ← IO.ofExcept ((ESTree.OutputCheck.compare original ast read.program).mapError
+      fun why => s!"readback mismatch in {name}: {why}")
     files := files.insert name (restoreProgram part.renames.restore (· == "cells.mjs") name verified)
-  discard <| IO.ofExcept (CoreJS.ConstructedOutput.checkConstructedOutput files graph.program .openWorldReferences)
+  let actual := CoreJS.ConstructedOutput.decodeConstructedOutput files graph.program .openWorldReferences
+  discard <| IO.ofExcept (CoreJS.ConstructedOutput.checkDecodedOutput actual graph.program)
+  if reread then discard <| IO.ofExcept (state.checkInstallation actual)

@@ -248,17 +248,27 @@ private def ReportSink.check {ps before after} (sink : ReportSink) (strength : S
   let ⟨completed⟩ ← IO.ofExcept run.certificate
   return ⟨fun _ => completed.transfer holds exactProof⟩
 
-private abbrev ReportedGraph (sink : ReportSink) :=
-  { state : GraphState // sink.placementOnly = false →
-    MatchedStartup state.promises state.installed state.layout.installed }
+private structure ReportedGraph (sink : ReportSink) where
+  state : GraphState
+  matched : sink.placementOnly = false → MatchedStartup state.promises state.installed state.layout.installed
+  registered : ∀ config, sink.callback = some config → Nonempty (CallbackStartup.Validated state config.spec)
 
-/-- Record the guarantee report for `levels` checked against `state`'s original graph. -/
+/-- Preserve the registration used for the reference run until output readback. -/
 private def GraphState.report (state : GraphState) (sink : ReportSink) (levels : List (Nat × Level)) :
     IO (ReportedGraph sink) := do
-  let registration ← sink.callback.mapM fun spec => IO.ofExcept (CallbackStartup.checkHost state spec)
-  let ⟨matched⟩ ← sink.check state.layout.strength state.layout.holds (state.originalLink.map (·.link)) state.locate
-    state.unitIds levels state.layout.allOutcomesFailure registration
-  return ⟨state, matched⟩
+  let check registration := sink.check state.layout.strength state.layout.holds
+    (state.originalLink.map (·.link)) state.locate state.unitIds levels state.layout.allOutcomesFailure registration
+  match h : sink.callback with
+  | none =>
+    let ⟨matched⟩ ← check none
+    return ⟨state, matched, by simp [h]⟩
+  | some config =>
+    let v ← IO.ofExcept (CallbackStartup.validate state config.spec)
+    let ⟨matched⟩ ← check (some (v.host config))
+    return ⟨state, matched, by
+      intro other same
+      cases Option.some.inj (same.symm.trans h)
+      exact ⟨v⟩⟩
 
 /-- One operation on an import-free input. `existing` is as for `GraphState.apply`.
 Renames change only the display table of the input's bindings, which is kept
@@ -414,7 +424,7 @@ installed layout passed the publication gate. -/
 private def publishGraph (sink : ReportSink) (checked : ReportedGraph sink)
     (out work : System.FilePath) (maxImportDepth : Option Nat) (absentKeys : List String)
     (emptyMap : Bool) (parsed : Option NativeJs.ResolvedProgram := none) : IO CoreJS.Program := do
-  let ⟨state, matched⟩ := checked
+  let ⟨state, matched, registered⟩ := checked
   let ⟨layout, prepared⟩ ← graphOutput state sink.deployment.profile parsed
   let stage := publish layout out work maxImportDepth absentKeys emptyMap sink.frameMap
   if let some d := sink.deployment.startup? then
@@ -423,12 +433,19 @@ private def publishGraph (sink : ReportSink) (checked : ReportedGraph sink)
       .ok ⟨startup.readback (read.trans (congrArg Except.ok prepared))⟩
     sink.startup.set (some (startup.report (layout.decode absentKeys emptyMap) published))
   else
-    let ⟨published⟩ ← stage (state.Readback sink.placementOnly) fun actual read => do
+    let post := fun actual => state.Readback sink.placementOnly actual ∧
+      (sink.placementOnly = false → ∀ config, sink.callback = some config → config.propagate = false →
+        ∃ v : CallbackStartup.Validated state config.spec, v.Output actual)
+    let ⟨published⟩ ← stage post fun actual read => do
       let ⟨installed⟩ ← state.checkInstallation actual
-      return ⟨state.readback (read.trans (congrArg Except.ok prepared)) installed matched⟩
+      let verified := state.readback (read.trans (congrArg Except.ok prepared)) installed matched
+      return ⟨verified, by
+        intro certified config selected _
+        obtain ⟨v⟩ := registered config selected
+        exact ⟨v, v.readback (certified ▸ verified)⟩⟩
     sink.recordStartup (ps := state.promises) (before := state.installed) (after := state.layout.installed)
       fun certified => by
-        obtain ⟨_, verified⟩ := published
+        obtain ⟨_, verified, _⟩ := published
         exact verified.startup certified _ verified.installed
   return layout.program
 
@@ -961,7 +978,7 @@ def main (args : List String) : IO UInt32 := do
             emptyMap
             profile := deployment.profile }
           let input ← IO.ofExcept (graph.push file)
-          let (⟨state, matched⟩, _) ← checkedGraphLog promises module input requests [] false refusal guarantees
+          let (⟨state, matched, _⟩, _) ← checkedGraphLog promises module input requests [] false refusal guarantees
           guarantees.recordStartup matched
           return state.checked.program
       | some path =>
