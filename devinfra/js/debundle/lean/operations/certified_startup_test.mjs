@@ -244,6 +244,38 @@ test("a closure can move ahead of a regular-expression literal", () => {
   assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
 });
 
+test("RegExp constructors preserve slashes within classes and respect escaped brackets", () => {
+  const flags = ["--host-promise", "ecmascript"];
+  for (const pattern of ["^[a-z+/]{3}$", "[^/]", "[\\]/]", "[[/]", "[/][x/]", "[/]\\/"]) {
+    const spelling = JSON.stringify(pattern);
+    const body = `
+      const pattern = ${spelling};
+      const r = new RegExp(pattern, "i");
+      if (r.source !== pattern || r.flags !== "i" || r.lastIndex !== 0) throw 1;
+      if (RegExp(pattern).source !== pattern) throw 2;
+    `;
+    runInNewContext(body);
+    const result = run(exact + body, { flags, status: 0 });
+    assert.equal(result.certificateStartup.candidateCertifiedNormal, true);
+  }
+});
+
+test("RegExp construction still declines changed spelling, invalid classes and coercion", () => {
+  const flags = ["--host-promise", "ecmascript"];
+  for (const pattern of ["[/]/", "\\[/", "[/\n]", "[/z-a]", "[/"]) {
+    if (pattern === "[/z-a]" || pattern === "[/") assert.throws(() => new RegExp(pattern), SyntaxError);
+    else assert.notEqual(new RegExp(pattern).source, pattern);
+    const result = run(exact + `new RegExp(${JSON.stringify(pattern)});`, { flags, status: 1 });
+    assert.equal(result.reference.reason, "unsupported or invalid RegExp constructor pattern");
+    assert.equal(result.certificateStartup, undefined);
+  }
+  for (const args of ['"[/]", "gi"', "{ toString() { throw 1; } }", '"[/]", { toString() { throw 2; } }']) {
+    const result = run(exact + `new RegExp(${args});`, { flags, status: 1 });
+    assert.equal(result.reference.end, "stopped");
+    assert.equal(result.certificateStartup, undefined);
+  }
+});
+
 test("RegExp treats explicit undefined flags as omitted for string patterns", () => {
   const flags = ["--host-promise", "ecmascript"];
   const source =
