@@ -20,12 +20,13 @@ An unknown outcome still requires inspecting effects before requesting another e
 
 ## Identity claims
 
-With `identity_claims.mode: "on"`, each Connection's `bound_identity` holds a claim in PolicyService
-(owner kind `connection`, from the edge's `spiffe://agentplane/mcp-edge` SVID; key = Connection ID, fenced by the
-Identity UID), so PolicyService refuses to delete an Identity a Connection is bound to. Only `bound_identity` pins
-an incarnation. A grant's `original_identity` is consent history and an enrollment's `caller_identity` a consent not
-yet exchanged (`Activate` re-checks it); neither is claimed. A Connection whose grants are all revoked stays bound,
-so it keeps its claim until an unbind.
+With `identity_claims.mode: "on"`, each Connection's typed `bound_identity_name` and `bound_identity_uid` identify
+the claim held in PolicyService (owner kind `connection`, from the edge's `spiffe://agentplane/mcp-edge` SVID; key =
+Connection ID, fenced by the Identity UID), so PolicyService refuses to delete an Identity a Connection is bound to.
+Only the Connection's typed binding pair creates a deletion claim. `external_connection_grant.original_identity_name` and
+`original_identity_uid` retain consent history; `connection_enrollment.caller_identity_name` and
+`caller_identity_uid` retain an approved consent until exchange (`Activate` re-checks it). Neither history pair is
+claimed. A Connection whose grants are all revoked stays bound, so it keeps its claim until an unbind.
 
 - Register before the row commits: consent activation (new Connection, or reconnect to another Identity) and
   operator rebind. A dead incarnation refuses the bind (`Identity is missing or no longer current`); an unreachable
@@ -40,6 +41,26 @@ so it keeps its claim until an unbind.
 - Roll: the manifest and the image roll separately. A new pod with the new manifest on the old image crash-loops
   (unknown key), and one with the new image on the old manifest fails validation (required key); the rolling update
   keeps the old pods serving until the image carrying the setting rolls, which the operator accepts.
+
+## Identity storage rollout
+
+The three Identity references use nullable text name and UUID columns, with database checks requiring both halves
+or neither. The migration backfills only from each row's stored Identity name and UID; it never looks up an Identity
+by name. During the rollback window, database triggers mirror the typed pairs to the former JSONB columns and mirror
+old-writer JSONB updates back to the typed columns. New MCP Edge code reads and writes only the typed pairs.
+
+The migration fails if it finds legacy ServiceAccount state in `legacy_bound_caller`,
+`external_connection_grant.original_caller` or `connection_enrollment.caller`. It does not discard that history or
+guess an Identity from an account name. The retired `external_connection.bound_caller` column is constrained to
+SQL NULL.
+
+After old binaries can no longer be used for rollback, a separate migration can drop the three JSONB compatibility
+columns (`external_connection.bound_identity`, `external_connection_grant.original_identity`, and
+`connection_enrollment.caller_identity`), their three synchronization triggers, and
+`mcp_edge_sync_identity_reference()`. Remove the retained caller columns (`bound_caller`, `legacy_bound_caller`,
+`original_caller`, and `caller`) only in a separately gated cleanup after another inventory confirms they are empty
+and no rollback reader needs them. If any historical ServiceAccount consent is found, preserve its namespace and
+account name before removing its source column.
 
 ## Agent guides
 

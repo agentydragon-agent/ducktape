@@ -149,9 +149,6 @@ func connectionView(c connection) (*pb.Connection, error) {
 			CreatedAt:   timestamppb.New(g.createdAt),
 			ActivatedAt: timestamp(g.activatedAt), RevokedAt: timestamp(g.revokedAt),
 		}
-		if g.caller != nil {
-			apiGrant.Caller = serviceAccount(*g.caller)
-		}
 		if g.identity != nil {
 			apiGrant.Identity = identityRef(*g.identity)
 		}
