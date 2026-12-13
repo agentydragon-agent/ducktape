@@ -233,6 +233,10 @@ export { ${binding} as current, spare, update as send };`;
     refused("realm", spec, text, 5, atomic, ["--reference-error-realm", "node"]);
     refused("partial", spec, text, 5, atomic, ["--keep-going"]);
     refused("promise", spec, text, 5, atomic, ["--host-promise", "ecmascript"]);
+    // The browser premise would let the move relocate this deferred bare request.
+    const bare = text.replace("subscribe(update);", 'function load() { return import("library"); } subscribe(update);');
+    refused("pinned", spec, bare, 6, /unit 3 uses import\(\) or import.meta and must stay/);
+    refused("browser", spec, bare, 6, atomic, ["--browser-empty-import-map"]);
     refused("deployment", spec, text, 5, atomic, ["--deployment", config]);
     refused("duplicate", spec, text, 5, /can be specified only once/, ["--callback-registration", config]);
     refused("renames", spec, text, 5, /requires --spec-config/, ["--renames=on"]);
