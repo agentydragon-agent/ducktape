@@ -262,6 +262,7 @@ _OWNERSHIP_SOURCES = [":real_bundles/" + variant + ".mjs" for variant in _LIBRAR
 _OWNERSHIP_TEST_DATA = _NATIVE_PARSE_DATA + [
     "results/acorn-8.19.0-rollup-map.json.gz",
     "results/full-blocker-census.json.gz",
+    "ownership_verdict.mjs",
     "smoke.mjs",
     "source_ownership.mjs",
     "source_pins.json",
@@ -294,7 +295,12 @@ js_test(
     ] + _OWNERSHIP_TEST_DATA,
     entry_point = "source_ownership_test.mjs",
     env = _OWNERSHIP_TEST_ENV | _NATIVE_PARSE_ENV,
-    tags = ["manual"],
+)
+
+js_test(
+    name = "ownership_verdict_test",
+    data = ["ownership_verdict.mjs"],
+    entry_point = "ownership_verdict_test.mjs",
 )
 
 js_test(

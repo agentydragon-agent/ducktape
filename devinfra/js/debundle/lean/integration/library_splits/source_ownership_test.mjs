@@ -8,6 +8,7 @@ import ts from "typescript";
 import { topLevelStatements } from "../../frontend/scope_metadata.mjs";
 import { parseModule } from "../../native_js/parse_module.mjs";
 import { attribute, composeAcorn, sha256 } from "./source_ownership.mjs";
+import { verdict } from "./ownership_verdict.mjs";
 import { smoke } from "./smoke.mjs";
 
 const json = (file) => JSON.parse(readFileSync(file));
@@ -198,14 +199,7 @@ async function replayRust(source, parsed, units, rows, placement, owners, work, 
   writeFileSync(spec, JSON.stringify(rustSpec, null, 2));
   const resolvedFile = path.join(work, "resolved.json");
   const resolver = run(process.env.DEBUNDLE_RESOLVER, ["--spec", spec, "--chunk", "main", "--out", resolvedFile]);
-  if (resolver.error) return { status: "timeout", phase: "resolution", output: null };
-  if (resolver.status !== 0) {
-    return {
-      status: "unresolved",
-      diagnostic: resolver.stderr.trim().replaceAll(work, "<work>").slice(0, 2000),
-      output: null,
-    };
-  }
+  verdict("resolution", resolver);
   const resolved = json(resolvedFile);
   assert.equal(resolved.source_sha256, pins[library].sha256);
   assert.deepEqual(
@@ -219,13 +213,9 @@ async function replayRust(source, parsed, units, rows, placement, owners, work, 
   );
   if (mismatches.length) return { status: "different_assignment", mismatches, output: null };
   const result = run(process.env.DEBUNDLE_RUN, ["--spec", spec]);
-  if (result.error) return { status: "timeout", phase: "run", routes: Object.fromEntries(expected), output: null };
+  const refusal = verdict("run", result, path.join(work, "reports", "main"));
   const out = rustSpec.write_js_tree.out_dir;
   const paths = files(out);
-  const refused =
-    result.status !== 0 &&
-    ["cycles.json", "atomic_group_conflicts.json"].some((file) => existsSync(path.join(work, "reports", "main", file)));
-  assert(result.status === 0 || refused, result.stderr);
   assert.equal(paths.length, result.status === 0 ? placement.order.length + 1 : 0);
   const output = resultFiles(out, paths, units, rows);
   const entry = "app/main/entry.js";
@@ -234,6 +224,7 @@ async function replayRust(source, parsed, units, rows, placement, owners, work, 
   return {
     status: result.status === 0 ? "emitted" : "refused",
     exitCode: result.status,
+    refusal,
     ...(result.status !== 0 && { diagnostic: result.stderr.trim().replaceAll(work, "<work>").slice(0, 2000) }),
     routes: Object.fromEntries([
       [placement.entry, entry],
@@ -346,7 +337,14 @@ for (const sourceArg of process.argv.slice(2)) {
       requestedGrouping: grouping(rows, ({ ordinal }) => owners.get(ordinal), placement.entry),
       rust: { ...rust, grouping: outputGrouping(rust.output, rust.routes?.[placement.entry]) },
     };
-    if (rust.status === "emitted") assert(rust.smokeMatches, library + "/" + id);
+    const label = library + "/" + id;
+    const expected = library === "zod" ? "atomic_group_conflicts" : label === "semver/source_files" ? "cycles" : null;
+    assert.equal(rust.status, expected ? "refused" : "emitted", label + ": " + rust.status);
+    assert.equal(rust.refusal, expected, label);
+    if (rust.status === "emitted") {
+      assert(rust.smokeMatches, label);
+      assert(rust.output.matches.length > 0, label + ": no original units recovered");
+    }
     placements.push(row);
     console.log(
       JSON.stringify({
@@ -369,7 +367,11 @@ for (const sourceArg of process.argv.slice(2)) {
     );
   }
 }
-assert.equal(sources.length, Object.keys(pins).length);
+assert.deepEqual(sources.map((s) => s.library).sort(), Object.keys(pins).sort());
+assert(
+  placements.some((p) => p.rust.status === "emitted"),
+  "no successful Rust emission"
+);
 writeFileSync(
   path.join(process.env.TEST_UNDECLARED_OUTPUTS_DIR, "source-ownership.json.gz"),
   gzipSync(JSON.stringify({ sources, placements }) + "\n", { level: 9 })
