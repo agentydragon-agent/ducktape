@@ -40,6 +40,11 @@ py_test(
 )
 
 js_test(
+    name = "denied_compilation_test",
+    entry_point = "denied_compilation_test.mjs",
+)
+
+js_test(
     name = "adjacent_exchange_test",
     data = [
         "exchange_checks.mjs",
