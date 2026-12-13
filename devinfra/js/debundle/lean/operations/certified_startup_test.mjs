@@ -72,6 +72,16 @@ test("Error layout is explicit evidence, including absence, descriptors and inhe
   }
 });
 
+test("reference BigInt identity does not authorize approximating an integer with a Number", () => {
+  const flags = ["--host-promise", "ecmascript"];
+  const source = exact + 'const convert = BigInt; if (typeof convert !== "function" || convert !== BigInt) throw 1;';
+  assert.equal(run(source, { flags, status: 0 }).certificateStartup.candidateCertifiedNormal, true);
+  const conversion = run(source + 'convert("9007199254740993");', { flags, status: 1 });
+  assert.equal(conversion.reference.end, "stopped");
+  assert.match(conversion.reason, /unimplemented host function %BigInt%/);
+  assert.equal(conversion.certificateStartup, undefined);
+});
+
 test("single move and one-move batch require the same startup evidence", () => {
   for (const [source, status] of [
     [exact, 0],
