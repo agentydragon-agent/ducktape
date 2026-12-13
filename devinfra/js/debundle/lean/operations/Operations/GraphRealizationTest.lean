@@ -27,9 +27,9 @@ private def first : Operation := .move ⟨library, pair, [0, 2], .exact []⟩
 private def renameScalar : Operation := .rename ⟨pair, "c", "forwarded"⟩
 private def forward (ordinal : Nat) : Operation := .move ⟨pair, last, [ordinal], .exact []⟩
 
-/-- Print modules and run the checker inside the staging callback, before
-promotion. A mismatched tree is itself checked against its own author first. -/
-private def stage (root : System.FilePath) (name : String) (input : GraphInput)
+/-- Use the CLI staging gate even when the printer is supplied a different
+accepted graph from the one whose publication was requested. -/
+private def publish (root : System.FilePath) (name : String) (input : GraphInput)
     (initial author expected : GraphState) :
     IO (Except String (Σ tree : Readback, PLift (Checked input initial expected tree))) := do
   let parts ← author.checked.parts.mapM fun part => do
@@ -37,11 +37,7 @@ private def stage (root : System.FilePath) (name : String) (input : GraphInput)
       author.nodes part.file.source (some part.file.name) part.renames.display)
     pure ({ programs, source := part.file.source, sourceNodes := part.file.nodes,
             renames := part.renames } : OutputPart)
-  certifyOutput parts (root / name) (root / "work") fun tree => do
-    let _ ← IO.ofExcept (check input initial author tree)
-    pure <| do
-      let evidence ← check input initial expected tree
-      return ⟨tree, evidence⟩
+  stage input initial expected parts (root / name) (root / "work")
 
 private def test (root : System.FilePath) : IO Unit := do
   let input ← IO.ofExcept inputGraph
@@ -52,7 +48,7 @@ private def test (root : System.FilePath) : IO Unit := do
     match accepted : applyAll (fun s op => GraphState.apply s op []) initial ops with
     | .error why => throw (IO.userError (toString why))
     | .ok final =>
-      let ⟨tree, checked⟩ ← IO.ofExcept (← stage root "strict" input initial final final)
+      let ⟨tree, checked⟩ ← IO.ofExcept (← publish root "strict" input initial final final)
       have result : Realized input initial final ops tree := checked.down.strict start accepted
       have _installed := result.installed
       let decoded ← IO.ofExcept (decode input final tree)
@@ -75,19 +71,21 @@ private def test (root : System.FilePath) : IO Unit := do
       match run : applyKeepGoing step (initial, #[]) retained with
       | ((kept, _levels), refused) =>
         unless refused.map (·.operation) == [2] do throw (IO.userError "wrong retained log")
-        let ⟨_, evidence⟩ ← IO.ofExcept (← stage root "kept" input initial kept kept)
+        let ⟨_, evidence⟩ ← IO.ofExcept (← publish root "kept" input initial kept kept)
         have _realized := evidence.down.keepGoing (existing := []) start run
       -- Same filenames and equal-valued declarations, but the other
       -- declaration is forwarded. This is valid under its own accepted log.
       let other ← IO.ofExcept ((applyAll (·.apply · []) initial
         [first, renameScalar, forward 0]).mapError toString)
-      let rejected ← stage root "wrong-owner" input initial other final
+      let _ ← IO.ofExcept (← publish root "other" input initial other other)
+      let rejected ← publish root "wrong-owner" input initial other final
       if rejected.isOk || (← (root / "wrong-owner").pathExists) then
         throw (IO.userError "published an equal-valued declaration under the wrong owner")
       -- Same IDs, owners and restored CoreJS, but the accepted rename was
       -- silently dropped. Require failure at the physical spelling check.
       let unrenamed ← IO.ofExcept ((applyAll (·.apply · []) initial [first, forward 2]).mapError toString)
-      let .error why ← stage root "stale-spelling" input initial unrenamed final |
+      let _ ← IO.ofExcept (← publish root "unrenamed" input initial unrenamed unrenamed)
+      let .error why ← publish root "stale-spelling" input initial unrenamed final |
         throw (IO.userError "published an unrenamed tree for a renamed log")
       unless why.contains "requested display" && !(← (root / "stale-spelling").pathExists) do
         throw (IO.userError s!"expected a display refusal before promotion, got {why}")

@@ -5,6 +5,7 @@ public import Operations.Deployment
 public import Operations.DeploymentStartup
 public import Operations.Discover
 public import Operations.Graph
+public import Operations.GraphRealization
 public import Operations.GraphTrace
 public import Operations.FrameMap
 public import Operations.Move
@@ -246,11 +247,12 @@ private def checked (promises : List CoreJS.HostPromise) (emptyMap : Bool)
 
 private def checkedGraphLog (promises : List CoreJS.HostPromise) (entry : String) (input : GraphInput)
     (requests : List Operation) (existing : List String) (keepGoing : Bool) (refusal : IO.Ref (Option LogRefusal))
-    (guarantees : ReportSink) : IO (CheckedGraph × List LogRefusal) := do
+    (guarantees : ReportSink) : IO (GraphState × GraphState × List LogRefusal) := do
+  let initial ← IO.ofExcept (GraphState.init promises entry input)
   let (state, levels, refused) ← checkLog keepGoing refusal (·.layout.strength) (·.apply · existing)
-    (← IO.ofExcept (GraphState.init promises entry input)) requests
+    initial requests
   state.report guarantees levels
-  return (state.checked, refused)
+  return (initial, state, refused)
 
 /-- The modules on the ES module linker's depth-first stack at its deepest, entry first
 (the walk of `Program.evalOrder`). Linking and evaluating need host stack for this many
@@ -319,9 +321,10 @@ private def publish (layout : OutputLayout) (out work : System.FilePath)
       pure verified
   IO.ofExcept result
 
-private def graphOutput (graph : CheckedGraph)
+private def graphOutput (state : GraphState)
     (parsed : Option NativeJs.ResolvedProgram := none) :
     IO OutputLayout := do
+  let graph := state.checked
   let mut parts := #[]
   for part in graph.parts do
     let file := part.file
@@ -343,19 +346,22 @@ private def graphOutput (graph : CheckedGraph)
         parsed := parsed }
     parts := parts.push output
   let paths := graph.parts.toArray.flatMap fun part => part.file.nodes.map fun _ => part.file.name
-  let restore (module : String) (p : ESTree.Program) : ESTree.Program :=
-    match graph.parts.find? (·.modules.any (·.name == module)) with
-    | some part =>
-      restoreProgram part.renames.restore
-        (fun name => name != part.file.name && part.modules.any (·.name == name)) module p
-    | none => p
   return {
     program := graph.program
     parts := parts.toList
     nodes := { nodes := graph.nodes, paths }
-    restore
+    restore := GraphRealization.restore state
     pinned := graph.parts.map (·.file.name)
     standIns := graph.parts.filterMap fun part => if part.standIn then some part.original else none }
+
+private def publishFull (input : GraphInput) (initial state : GraphState) (parts : List OutputPart)
+    (out work : System.FilePath) (maxImportDepth : Option Nat) (sink : ReportSink) :
+    IO (Σ tree : Readback, PLift (GraphRealization.Checked input initial state tree)) := do
+  IO.ofExcept (checkImportDepth state.checked.program maxImportDepth)
+  IO.ofExcept (← GraphRealization.stage input initial state parts out work sink.frameMap.isSome fun tree => do
+    if let some ref := sink.frameMap then
+      ref.set (some (← FrameMap.build parts (GraphRealization.originals input) (GraphRealization.pinned input)
+        state.checked.program tree (GraphRealization.restoredFiles state tree))))
 
 private def standaloneOutput (entry : GraphModule)
     (program : CoreJS.Program) (renames : Renames) : IO { layout : OutputLayout // layout.program = program } := do
@@ -400,12 +406,15 @@ private def runSource (promises : List CoreJS.HostPromise) (emptyMap : Bool) (pa
   IO.ofExcept (validateModulePaths [name])
   let files ← discover entry deps root standIns (requests.flatMap (·.modules))
     absentKeys emptyMap guarantees.frameMap.isSome
-  let (graph, refused) ← checkedGraphLog promises name files requests existing keepGoing refusal guarantees
+  let (initial, state, refused) ← checkedGraphLog promises name files requests existing keepGoing refusal guarantees
   record refused
-  let layout ← graphOutput graph
-  let _ ← publish layout out work maxImportDepth absentKeys emptyMap guarantees.frameMap
-    (· = .ok layout.program) (fun _ same => .ok ⟨same⟩)
-  return layout.program
+  let layout ← graphOutput state
+  if files.standIns.isEmpty then
+    let _ ← publishFull files initial state layout.parts out work maxImportDepth guarantees
+  else
+    let _ ← publish layout out work maxImportDepth absentKeys emptyMap guarantees.frameMap
+      (· = .ok layout.program) (fun _ same => .ok ⟨same⟩)
+  return state.checked.program
 
 /-- A refusal: the operation's number (from 1), its request, why it was
 refused and, for a batch, the implicated moves. -/
@@ -474,20 +483,20 @@ private def applyResolved (promises : List CoreJS.HostPromise) (name : String)
   let existing ← (resolved.map (·.operation.target)).filterM fun (target : String) => (root / target).pathExists
   let init ← IO.ofExcept (GraphState.init promises name files)
   let publish (state : GraphState) := do
-    let layout ← graphOutput state.checked originalParse
+    let layout ← graphOutput state originalParse
     let absentKeys := CoreJS.HostPromise.importMetaAbsentKeys promises
-    let stage := EsmSplit.Approaches.Operations.publish layout out work maxImportDepth
-      absentKeys files.emptyMap guarantees.frameMap
+    let full := publishFull files init state layout.parts out work maxImportDepth guarantees
     if let some d := guarantees.referenceDeployment.filter (·.checkStartup) then
       let startup ← state.boundedDeploymentStartup d guarantees.budgetMs
-      let ⟨published⟩ ← stage startup.Verified fun _ read => do
-        let some ⟨same⟩ := CoreJS.SyntaxMatch.programEq layout.program state.checked.program |
-          throw "deployment startup witness is for a different output program"
-        return ⟨startup.readback (read.trans (congrArg Except.ok same))⟩
-      guarantees.startup.set (some (startup.report (layout.decode absentKeys files.emptyMap) published))
+      let ⟨tree, evidence⟩ ← full
+      guarantees.startup.set (some (startup.report (GraphRealization.decode files state)
+        ⟨tree, startup.readback evidence.down.decoded⟩))
+    else if files.standIns.isEmpty then
+      let _ ← full
     else
-      let _ ← stage (· = .ok layout.program) (fun _ same => .ok ⟨same⟩)
-    return layout.program
+      let _ ← EsmSplit.Approaches.Operations.publish layout out work maxImportDepth
+        absentKeys files.emptyMap guarantees.frameMap (· = .ok layout.program) (fun _ same => .ok ⟨same⟩)
+    return state.checked.program
   -- Every rename names a chunk's binding, so scan each chunk once.
   let chunkFacts : Std.HashMap String RenameFacts := Std.HashMap.ofList <| files.files.toList.filterMap
     fun (file, _, _) => if chunks.any (·.file == file.name) then some (file.name, RenameFacts.ofNodes file.nodes)
@@ -853,8 +862,8 @@ def main (args : List String) : IO UInt32 := do
         | none =>
           let file ← IO.ofExcept (GraphModule.fromAST module ast)
           let input ← IO.ofExcept (({ absentKeys := CoreJS.HostPromise.importMetaAbsentKeys promises, emptyMap } : GraphInput).push file)
-          let (graph, _) ← checkedGraphLog promises module input requests [] false refusal guarantees
-          return graph.program
+          let (_, state, _) ← checkedGraphLog promises module input requests [] false refusal guarantees
+          return state.checked.program
       | some path =>
         let out ← IO.ofExcept (outputDirectory path)
         runSource promises emptyMap sourcePath out work requests standIns keepGoing flagged.maxImportDepth refusal guarantees

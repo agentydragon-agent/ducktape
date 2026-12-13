@@ -149,6 +149,19 @@ def check (input : GraphInput) (initial final : GraphState) (tree : Readback) :
   let ⟨sites⟩ ← checkEach (p := Scanned initial final tree) (scan initial final tree) final.checked.program.modules
   return ⟨⟨decoded, sites⟩⟩
 
+/-- Verify the physical files in the staging directory. Only a successful
+check can reach the optional frame-map collector or promote the directory. -/
+def stage (input : GraphInput) (initial final : GraphState) (parts : List OutputPart)
+    (out work : System.FilePath) (collectConstructorOffsets := false)
+    (collect : Readback → IO Unit := fun _ => pure ()) :
+    IO (Except String (Σ tree : Readback, PLift (Checked input initial final tree))) :=
+  certifyOutput parts out work (collectConstructorOffsets := collectConstructorOffsets) fun tree => do
+    match check input initial final tree with
+    | .error why => return .error why
+    | .ok checked =>
+      collect tree
+      return .ok ⟨tree, checked⟩
+
 /-- Placement, physical locations and reinstallation all concern one
 decoder result and the exact moves retained from this run. -/
 structure Realized (input : GraphInput) (initial final : GraphState) (accepted : List Operation)
