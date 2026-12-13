@@ -94,6 +94,66 @@ test("Error layout is explicit evidence, including absence, descriptors and inhe
   }
 });
 
+test("fresh global slots require evidence and retain the exact handed object", () => {
+  const flags = ["--host-promise", "ecmascript", "--reference-fresh-global", "cache"];
+  const body = `
+    const root = globalThis;
+    if (root !== globalThis || typeof root !== "object" || root.cache !== undefined) throw 1;
+    const obj = { value: 3 };
+    root.cache ?? (root.cache = obj);
+    if (globalThis.cache !== obj) throw 2;
+    globalThis.cache.value = 4;
+    if (obj.value !== 4) throw 3;
+    root.cache = 5;
+    if (globalThis.cache !== 5) throw 4;
+  `;
+  runInNewContext(body);
+  const source = exact + body;
+  const missing = run(source, { flags: flags.slice(0, 2), status: 1 });
+  assert.equal(missing.reference.end, "stopped");
+  assert.equal(missing.certificateStartup, undefined);
+  const verdict = run(source, { flags, status: 0 });
+  assert.deepEqual(verdict.referenceFreshGlobals, ["cache"]);
+  assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+  for (const op of ["globalThis.other", "globalThis.other = {}", "Object.prototype.cache = 3"]) {
+    const refused = run(exact + op + ";", { flags, status: 1 });
+    assert.equal(refused.certificateStartup, undefined);
+    assert.notEqual(refused.reference.end, "normal");
+  }
+  const conflict = run(source, { flags: [...flags, "--host-promise", "typeof-undefined:cache"], status: 1 });
+  assert.match(conflict.reason, /conflicts/);
+  for (const key of ["Object", "constructor", "__proto__", "globalThis", "cache"]) {
+    const invalid = run(exact, { flags: [...flags, "--reference-fresh-global", key], status: 1 });
+    assert.equal(invalid.guarantee, undefined);
+  }
+});
+
+test("fresh global slots cannot override a deployment or retain a stale handle", () => {
+  const flags = ["--reference-fresh-global", "cache"];
+  const file = path.join(process.env.TEST_TMPDIR, "standalone.json");
+  writeFileSync(file, JSON.stringify({ version: 1, profile: "standalone-ecmascript" }));
+  const deployment = ["--deployment", file];
+  run(exact, { flags: deployment, status: 0 });
+  const rejected = run(exact, { flags: [...deployment, ...flags], status: 1 });
+  assert.match(rejected.reason, /conflicts with deployment/);
+  assert.equal(rejected.certificateStartup, undefined);
+
+  const body = `
+    const saved = {};
+    globalThis.cache = saved;
+    const alias = globalThis;
+    alias.cache = {};
+    if (globalThis.cache !== saved) throw 42;
+  `;
+  assert.throws(
+    () => runInNewContext(body),
+    (error) => error === 42
+  );
+  const changed = run(exact + body, { flags, status: 1 });
+  assert.equal(changed.reference.end, "threw", changed.reason);
+  assert.equal(changed.certificateStartup, undefined);
+});
+
 test("BigInt calls preserve precision, identity, type and truthiness", () => {
   const flags = ["--host-promise", "ecmascript"];
   const source =
