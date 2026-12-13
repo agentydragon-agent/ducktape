@@ -172,8 +172,8 @@ if (library === "lodash") {
   );
   checkLodashStop(
     [...isolated, property],
-    80,
-    { cause: "reference-world", reason: "unimplemented host function String.prototype.replace" },
+    87,
+    { cause: "reference-world", reason: "unimplemented host function %Object%" },
     "straddles-stop",
     original.observations.native.deployment
   );
