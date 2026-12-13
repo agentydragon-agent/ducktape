@@ -28,11 +28,17 @@ const recipes = {
     ],
     aliases: [],
   },
-  zod: { errorRealm: "node", moduleName: "format", names: ["joinValues", "stringifyPrimitive"], aliases: [] },
+  zod: {
+    freshGlobals: ["__zod_globalConfig", "__zod_globalRegistry"],
+    errorRealm: "node",
+    moduleName: "format",
+    names: ["joinValues", "stringifyPrimitive"],
+    aliases: [],
+  },
 };
-const { moduleName, names, aliases, errorRealm } = recipes[library];
+const { moduleName, names, aliases, errorRealm, freshGlobals } = recipes[library];
 const target = `main/${moduleName}.mjs`;
-const load = (file) => entryGraph(file, { errorRealm });
+const load = (file) => entryGraph(file, { errorRealm, freshGlobals });
 const original = await load(input);
 assert.deepEqual(exercise(library, original.api), baseline.value);
 
@@ -59,7 +65,14 @@ function split(flags, output, status) {
 
 if (library === "zod") {
   const strict = path.join(process.env.TEST_TMPDIR, "certified");
-  const refusal = split([...isolatedHost, "--reference-error-realm", errorRealm], strict, 1);
+  const flags = [...isolatedHost, "--reference-error-realm", errorRealm];
+  const missing = split(flags, strict, 1);
+  assert.equal(missing.reference.position, 110);
+  assert.equal(missing.reference.reason, "unsupported host reference globalThis");
+  assert.equal(missing.certificateStartup, undefined);
+  assert.equal(existsSync(strict), false);
+  const refusal = split([...flags, ...freshGlobals.flatMap((key) => ["--reference-fresh-global", key])], strict, 1);
+  assert.deepEqual(refusal.referenceFreshGlobals, freshGlobals);
   assert.equal(refusal.mode, "certified-startup");
   assert.equal(refusal.status, "rejected");
   assert.equal(refusal.referenceErrorRealm, errorRealm);
@@ -69,8 +82,8 @@ if (library === "zod") {
     [[target, [17, 54]]]
   );
   assert.equal(refusal.reference.end, "stopped");
-  assert.equal(refusal.reference.position, 57);
-  assert.equal(refusal.reference.reason, "unimplemented host function %BigInt%");
+  assert.equal(refusal.reference.position, 216);
+  assert.equal(refusal.reference.reason, "unsupported or invalid RegExp constructor pattern");
   assert.equal(refusal.certificateStartup, undefined);
   assert.equal(existsSync(strict), false);
 }

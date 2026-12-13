@@ -21,6 +21,14 @@ By default the CLI lowers the static dependency graph, checks the final layout a
 
 The verdict reports `mode: "certified-startup"`. The CLI runs the shared CoreJS startup world, which a deployment file can configure for a Window. On success, `certificateStartup` identifies the completed execution. The checkpoint covers synchronous module initialization, including calls made during it. Later client calls and queued jobs need their own checkpoints.
 
+For a fresh reference realm, `--reference-fresh-global KEY` (repeatable) attests that
+`globalThis` names an extensible global with ordinary reads and writes for that key,
+initially absent throughout the prototype chain. Check these conditions on the actual
+realm before executing either graph. The verdict lists the keys in `referenceFreshGlobals`.
+The model retains assigned primitives and object identities, rejects changes to the
+corresponding Object.prototype slots, and declines unclassified global properties.
+This option does not configure a Window deployment or supply a bare binding.
+
 When a layout has a weaker certificate, the publication refusal includes `allOutcomesFailure`. It gives the first reason the exact check could not establish the layout and any associated units with their zero-based positions in both linked schedules.
 
 Pass `--report-exchanges` to replay the entire adjacent exchange script when the

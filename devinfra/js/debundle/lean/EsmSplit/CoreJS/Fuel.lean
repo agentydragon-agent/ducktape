@@ -151,6 +151,7 @@ theorem reflectedGetWith_le {call call' : Call W} (h : Call.le call call') (args
     | undef => exact M.le_refl _
     | null => exact M.le_refl _
     | bool _ => exact M.le_refl _
+    | bigint _ => exact M.le_refl _
     | num _ => exact M.le_refl _
     | str _ => exact M.le_refl _
     | wellKnownSymbol _ => exact M.le_refl _
@@ -802,7 +803,13 @@ theorem Mono.call_succ (callee this : Val) (args : List Val) :
         · subst name
           change prim (callFn n) .defineProperties args ⊑ prim (callFn m) .defineProperties args
           exact prim_le ih.callLe .defineProperties args
-        · simpa [callFn, reflectSet, reflectGet, special] using
+        · by_cases define : name = Object.definePropertyHandle
+          · subst name
+            exact prim_le ih.callLe .defineProperty args
+          by_cases read : name = IntrinsicName.objectGetOwnPropertyDescriptor
+          · subst name
+            exact prim_le ih.callLe .getOwnPropertyDescriptor args
+          simpa [callFn, reflectSet, reflectGet, special, define, read] using
             withKeyReflection_le ih.callLe (.host name) (args.headD .undef) (regular (.host name))
   | _ => exact regular _
 

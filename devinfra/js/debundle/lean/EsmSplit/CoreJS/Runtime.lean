@@ -95,12 +95,15 @@ def constructHost (other : M W Val) (name : String) (newTarget : Val) (args : Li
       if target == name then constructPrimitiveSet iterable else other
     | some .map, .host target, iterable :: _ =>
       if target == name then constructPrimitiveMap iterable else other
+    | some .weakSet, .host target, iterable :: _ =>
+      if target == name then constructWeakSet iterable else other
     | some .weakMap, .host target, iterable :: _ =>
       if target == name then constructEmptyWeakMap iterable else other
     | _, _, _ => other
 
 /-- How `console.log` writes a primitive. An object is written by the host. -/
 def logArg : Val → Except Abort String
+  | .bigint n => pure (toString n ++ "n")
   | .num n => pure (if Num.isNegZero n then "-0" else Num.toString n)
   | .wellKnownSymbol _ | .symbol _ | .registeredSymbol _ => .error (.unknown "console.log writes a symbol")
   | .obj _ | .error .. => .error (.unknown "console.log writes an object")

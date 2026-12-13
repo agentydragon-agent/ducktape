@@ -1,6 +1,7 @@
 module
 
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Array.HostCalls
+import EsmSplit.CoreJS.Runtime.ECMAScript.BigInt
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Collections.SetForEach
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Error.Calls
 public import EsmSplit.CoreJS.Runtime.ECMAScript.FinalizationRegistry
@@ -196,8 +197,29 @@ def hostTypeof (name : String) : Option String :=
 
 open HostDispatch (continueWith)
 
+/-- BigInt() on primitive arguments. Object conversion would need a
+ToPrimitive call and can run user code. -/
+private def bigIntCall (arg : WVal) : Request :=
+  match arg with
+  | .prim (.bigint i) => .done (.prim (.bigint i))
+  | .prim (.bool b) => .done (.prim (.bigint (if b then 1 else 0)))
+  | .prim (.num n) =>
+    match BigInt.ofNumber? n with
+    | some i => .done (.prim (.bigint i))
+    | none => .throw (.error .range "BigInt requires an integral Number")
+  | .prim (.str text) =>
+    match BigInt.ofString? text with
+    | some i => .done (.prim (.bigint i))
+    | none => .throw (.error .syntax "invalid BigInt string")
+  | .prim .undef | .prim .null | .wellKnownSymbol _ =>
+    .throw (.error .type "cannot convert to BigInt")
+  | _ => .unknown "BigInt requires primitive conversion"
+
 def startNative (platformCallable : String → Bool) (msg : Told) (s : State) : Option Next := do
   let .host fn receiver args construct := msg | none
+  if fn == "%BigInt%" then
+    if construct then return ⟨.throw (.error .type "BigInt is not a constructor"), s, none⟩
+    return ⟨bigIntCall (args.headD (.prim .undef)), s, none⟩
   if let some next := PromiseSetup.start fn receiver args construct s.promises then
     return promiseStep s next
   if let some (next, memory) := TypedArrays.talk msg s.memory then
@@ -312,6 +334,7 @@ def resume (frame : Frame) (reply : Told) (s : State) : Next :=
   | _, _ => ⟨.unknown "unexpected host response", s, none⟩
 
 structure RealmState extends State where
+  globals : List (String × WVal) := []
   pending : List Frame := []
 
 /-- The bare ECMAScript host model; Web adds its own start/resume handlers to
@@ -336,6 +359,35 @@ the same driver. Neither model supplies the ambient binding premises. -/
       next.map (fun (js, _) => {s with toState := js}) id)
     (fun frame msg s => (resume frame msg s.toState).map (fun js => {s with toState := js}) id)
     (·.pending) (fun s pending => {s with pending})
+
+private def globalIdentity := "%GlobalThis%"
+
+/-- A fresh, extensible global object for explicitly attested string slots.
+The embedding must check initial absence along the prototype chain. Guard
+the corresponding root keys against later inherited setters. Only the
+declared properties may be read or written; no ambient binding is inferred
+from a property assignment. This layer does not apply to Web's Window. -/
+def referenceWorld (config : Config) (keys : List String) : World :=
+  let base := world config
+  if keys.isEmpty then base else
+    let slot := fun owner key => owner == globalIdentity && keys.contains key
+    let put := fun (key : String) (value : WVal) (s : RealmState) =>
+      some (HostResult.ret .undef, {s with globals := (key, value) :: s.globals.filter (·.1 != key)})
+    { base with
+      absentRootKeys := keys.map (fun key => (.str key, "reference-fresh-global:" ++ key)) ++ base.absentRootKeys
+      hostRef := fun ref s =>
+        if ref == .binding "globalThis" then some (.identity globalIdentity, s) else base.hostRef ref s
+      hostObject := fun name =>
+        if name == globalIdentity then some {identity := name} else base.hostObject name
+      hostTypeof := fun name =>
+        if name == globalIdentity then some "object" else base.hostTypeof name
+      hostGetValue := fun owner key s =>
+        if slot owner key then some ((s.globals.lookup key).getD (.prim .undef), s)
+        else base.hostGetValue owner key s
+      hostSet := fun owner key v s =>
+        if slot owner key then put key (.prim v) s else base.hostSet owner key v s
+      hostSetHandle := fun owner key h callable s =>
+        if slot owner key then put key (.handle h) s else base.hostSetHandle owner key h callable s }
 
 end CoreJS.ECMAScriptStartup
 

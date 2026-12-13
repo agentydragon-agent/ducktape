@@ -352,10 +352,10 @@ theorem callFn_reachFrame_of_steps {r R cells A n} (away : Away r R A)
       ∀ args, (∀ value ∈ args, SafeVal A value) →
         ReachFrame G r R cells A (SafeVal A)
           (reflectedSetWith (W := W) (m := M W) (fun run => run) (callFn (W := W) n) args))
-    (defineProperties :
-      ∀ args, (∀ value ∈ args, SafeVal A value) →
+    (primitive :
+      ∀ op args, (∀ value ∈ args, SafeVal A value) →
         ReachFrame G r R cells A (SafeVal A)
-          (prim (W := W) (callFn (W := W) n) .defineProperties args))
+          (prim (W := W) (callFn (W := W) n) op args))
     (run :
       ∀ f closed this args,
         Env.Safe A closed →
@@ -375,7 +375,13 @@ theorem callFn_reachFrame_of_steps {r R cells A n} (away : Away r R A)
     exact reflectSet args ha
   by_cases native : callee = .host Object.definePropertiesHandle
   · subst callee
-    exact defineProperties args ha
+    exact primitive .defineProperties args ha
+  by_cases define : callee = .host Object.definePropertyHandle
+  · subst callee
+    exact primitive .defineProperty args ha
+  by_cases read : callee = .host IntrinsicName.objectGetOwnPropertyDescriptor
+  · subst callee
+    exact primitive .getOwnPropertyDescriptor args ha
   have regular : callFn (W := W) (n + 1) callee this args =
       withKeyReflection (callFn n) callee (args.headD .undef)
         (dispatchCall (fun run => run) (runLocalCall (execStmts n)) (converse n) callee this args) := by
@@ -387,7 +393,11 @@ theorem callFn_reachFrame_of_steps {r R cells A n} (away : Away r R A)
         fun same => reflectedSet (congrArg Val.host same)
       have different : name ≠ Object.definePropertiesHandle :=
         fun same => native (congrArg Val.host same)
-      simp [callFn, notReflectGet, notReflectSet, different]
+      have notDefine : name ≠ Object.definePropertyHandle :=
+        fun same => define (congrArg Val.host same)
+      have notRead : name ≠ IntrinsicName.objectGetOwnPropertyDescriptor :=
+        fun same => read (congrArg Val.host same)
+      simp [callFn, notReflectGet, notReflectSet, different, notDefine, notRead]
     | _ => rfl
   rw [regular]
   apply reachFrame_withKeyReflection away arrayRoot outside (callFn n) prev
@@ -619,7 +629,7 @@ private theorem reachFrame_readPrimitiveMapPair {r R cells A} (away : Away r R A
   | error kind message =>
     unfold readPrimitiveMapPair
     exact reachFrame_unknown r R cells A _ _
-  | undef | null | bool _ | num _ | str _ | wellKnownSymbol _ | symbol _ | registeredSymbol _ =>
+  | undef | null | bool _ | bigint _ | num _ | str _ | wellKnownSymbol _ | symbol _ | registeredSymbol _ =>
     unfold readPrimitiveMapPair
     exact reachFrame_unknown r R cells A _ _
 
@@ -655,6 +665,22 @@ private theorem reachFrame_constructPrimitiveMap {r R cells A} (away : Away r R 
       rcases member with rfl | ⟨key, value, mem, edge⟩
       · exact mapRoot
       · exact hs (key, value) mem node edge
+    intro address found
+    exact reachFrame_pure r R cells A _ (safeVal_obj.2 found)
+
+private theorem reachFrame_constructWeakSet {r R cells A} (away : Away r R A)
+    (root : A (.obj (collectionProto .weakSet))) (iteratorRoot : A (.obj arrayIteratorProto))
+    (allocate : ∀ o : Obj, (∀ node ∈ o.nodes, A node) →
+      ReachFrame G r R cells A (fun a => A (.obj a)) (alloc o : M W Addr))
+    (iterable : Val) (safe : SafeVal A iterable) :
+    ReachFrame G r R cells A (SafeVal A) (constructWeakSet iterable : M W Val) := by
+  unfold constructWeakSet
+  refine ReachFrame.bind (P := fun _ => True) ?_ fun _ _ => ?_
+  · apply reachFrame_guardCollectionInput away root trivial
+    exact reachFrame_readDenseArray away iteratorRoot _ _ _ iterable safe
+  · refine (allocate _ ?_).bind ?_
+    · change ∀ node ∈ [HeapNode.obj (collectionProto .weakSet)], A node
+      simpa using root
     intro address found
     exact reachFrame_pure r R cells A _ (safeVal_obj.2 found)
 
@@ -774,6 +800,10 @@ theorem reachFrame_constructHost {r R cells A} (away : Away r R A)
     · exact hother
   · split
     · exact reachFrame_constructPrimitiveMap away (collectionRoot .map) iteratorRoot allocate _
+        (safeArgs _ (by simp))
+    · exact hother
+  · split
+    · exact reachFrame_constructWeakSet away (collectionRoot .weakSet) iteratorRoot allocate _
         (safeArgs _ (by simp))
     · exact hother
   · split

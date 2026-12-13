@@ -80,14 +80,129 @@ test("Error layout is explicit evidence, including absence, descriptors and inhe
   }
 });
 
-test("reference BigInt identity does not authorize approximating an integer with a Number", () => {
+test("native descriptor methods preserve symbol keys, aliases and getter order", () => {
   const flags = ["--host-promise", "ecmascript"];
-  const source = exact + 'const convert = BigInt; if (typeof convert !== "function" || convert !== BigInt) throw 1;';
+  const source =
+    exact +
+    `
+    const define = Object.defineProperty;
+    const read = Object.getOwnPropertyDescriptor;
+    const key = Symbol.hasInstance;
+    const target = {};
+    let order = "";
+    define(target, "Symbol.hasInstance", { value: "string" });
+    const result = define(target, key, {
+      get enumerable() { order += "e"; return true; },
+      get configurable() { order += "c"; return true; },
+      get value() { order += "v"; return 17; },
+      get writable() { order += "w"; return false; }
+    });
+    if (result !== target || order !== "ecvw") throw 1;
+    if (read(target, "Symbol.hasInstance").value !== "string" || target[key] !== 17) throw 2;
+    const desc = read(target, Symbol.hasInstance);
+    if (!desc.enumerable || !desc.configurable || desc.writable || desc.value !== 17) throw 3;
+    if (read(target, Symbol.iterator) !== undefined) throw 4;
+  `;
+  const file = path.join(process.env.TEST_TMPDIR, "descriptors.mjs");
+  writeFileSync(file, source);
+  const native = spawnSync(process.execPath, [file], { encoding: "utf8" });
+  assert.ifError(native.error);
+  assert.equal(native.status, 0, native.stderr);
   assert.equal(run(source, { flags, status: 0 }).certificateStartup.candidateCertifiedNormal, true);
-  const conversion = run(source + 'convert("9007199254740993");', { flags, status: 1 });
-  assert.equal(conversion.reference.end, "stopped");
-  assert.match(conversion.reason, /unimplemented host function %BigInt%/);
-  assert.equal(conversion.certificateStartup, undefined);
+});
+
+test("descriptor targets precede key conversion, then descriptor reads; other calls remain opaque", () => {
+  const flags = ["--host-promise", "ecmascript"];
+  const key = "{ toString() { throw 42; } }";
+  const desc = "{ get value() { throw 43; } }";
+  for (const call of [
+    `Object.defineProperty(null, ${key}, ${desc})`,
+    `Object.getOwnPropertyDescriptor(null, ${key})`,
+    `Object.defineProperty({}, Symbol.iterator, ${desc})`,
+  ]) {
+    const verdict = run(exact + call + ";", { flags, status: 1 });
+    assert.equal(verdict.reference.end, "threw", verdict.reason);
+    assert.equal(verdict.certificateStartup, undefined);
+  }
+  for (const [call, reason] of [
+    [`Object.defineProperty({}, ${key}, ${desc})`, "an object is converted to a primitive"],
+    [`Object.getOwnPropertyDescriptor({}, ${key})`, "an object is converted to a primitive"],
+    ["Object.is(Symbol.iterator, Symbol.iterator)", "Symbol.iterator crosses the opaque host boundary"],
+    ["Object.is(Symbol.hasInstance, Symbol.hasInstance)", "Symbol.hasInstance crosses the opaque host boundary"],
+  ]) {
+    const verdict = run(exact + call + ";", { flags, status: 1 });
+    assert.equal(verdict.reference.end, "stopped", verdict.reason);
+    assert.equal(verdict.reference.reason, reason);
+    assert.equal(verdict.certificateStartup, undefined);
+  }
+});
+
+test("fresh global slots require evidence and retain the exact handed object", () => {
+  const flags = ["--host-promise", "ecmascript", "--reference-fresh-global", "cache"];
+  const source =
+    exact +
+    `
+    const root = globalThis;
+    if (root !== globalThis || typeof root !== "object" || root.cache !== undefined) throw 1;
+    const obj = { value: 3 };
+    root.cache ?? (root.cache = obj);
+    if (globalThis.cache !== obj) throw 2;
+    globalThis.cache.value = 4;
+    if (obj.value !== 4) throw 3;
+    root.cache = 5;
+    if (globalThis.cache !== 5) throw 4;
+  `;
+  const file = path.join(process.env.TEST_TMPDIR, "cache.mjs");
+  writeFileSync(file, source);
+  const native = spawnSync(process.execPath, [file], { encoding: "utf8" });
+  assert.ifError(native.error);
+  assert.equal(native.status, 0, native.stderr);
+  const verdict = run(source, { flags, status: 0 });
+  assert.deepEqual(verdict.referenceFreshGlobals, ["cache"]);
+  assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+  for (const op of ["globalThis.other", "globalThis.other = {}", "Object.prototype.cache = 3"]) {
+    const refused = run(exact + op + ";", { flags, status: 1 });
+    assert.equal(refused.certificateStartup, undefined);
+    assert.notEqual(refused.reference.end, "normal");
+  }
+  const conflict = run(source, { flags: [...flags, "--host-promise", "typeof-undefined:cache"], status: 1 });
+  assert.match(conflict.reason, /conflicts/);
+});
+
+test("BigInt calls preserve precision, identity, type and truthiness", () => {
+  const flags = ["--host-promise", "ecmascript"];
+  const source =
+    exact +
+    `
+    const convert = BigInt;
+    if (typeof convert !== "function" || convert !== BigInt) throw 1;
+    const n = convert("9007199254740993");
+    if (typeof n !== "bigint" || !n || convert(0) || n === convert(9007199254740992)) throw 2;
+    if (convert(1) === 1 || convert(n) !== n || convert(true) !== convert("1")) throw 3;
+    if (n !== convert("0x20000000000001") || "" + n !== "9007199254740993") throw 4;
+    if (convert("-18446744073709551617") >= convert("-18446744073709551616")) throw 5;
+    if (Object.is(convert("2"), 2) || !Object.is(convert(1), convert("1"))) throw 6;
+  `;
+  const file = path.join(process.env.TEST_TMPDIR, "bigint.mjs");
+  writeFileSync(file, source);
+  const native = spawnSync(process.execPath, [file], { encoding: "utf8" });
+  assert.ifError(native.error);
+  assert.equal(native.status, 0, native.stderr);
+  assert.equal(run(source, { flags, status: 0 }).certificateStartup.candidateCertifiedNormal, true);
+});
+
+test("BigInt conversion throws for invalid primitives and refuses effectful or unsupported operations", () => {
+  const flags = ["--host-promise", "ecmascript"];
+  for (const call of ['BigInt("1.0")', "BigInt(3.5)", "BigInt(null)", "BigInt()", "new BigInt(1)"]) {
+    const result = run(exact + call + ";", { flags, status: 1 });
+    assert.equal(result.reference.end, "threw", call + ": " + result.reason);
+    assert.equal(result.certificateStartup, undefined);
+  }
+  for (const call of ["BigInt({ valueOf() { throw 1; } })", "BigInt(1) + BigInt(2)"]) {
+    const refused = run(exact + call + ";", { flags, status: 1 });
+    assert.equal(refused.reference.end, "stopped", call + ": " + refused.reason);
+    assert.equal(refused.certificateStartup, undefined);
+  }
 });
 
 test("single move and one-move batch require the same startup evidence", () => {
@@ -463,6 +578,35 @@ test("a record initializer cannot exchange with a declaration it reads", () => {
   const verdict = run(source, { units: [1], status: 1 });
   assert.equal(verdict.status, "rejected");
   assert.notEqual(verdict.guarantee, "all-outcomes");
+});
+
+test("WeakSet construction checks the native adder and dense object iteration", () => {
+  const flags = ["--host-promise", "ecmascript"];
+  const source =
+    exact +
+    `
+    const key = {};
+    const s = new WeakSet([key, Object.prototype, key]);
+    if (s === new WeakSet(null)) throw 1;
+    if (!s.has(key) || !s.has(Object.prototype) || s.has({}) || s.has(1)) throw 2;
+    if (new WeakSet().has(key)) throw 3;
+  `;
+  const file = path.join(process.env.TEST_TMPDIR, "weak-set.mjs");
+  writeFileSync(file, source);
+  const native = spawnSync(process.execPath, [file], { encoding: "utf8" });
+  assert.ifError(native.error);
+  assert.equal(native.status, 0, native.stderr);
+  assert.equal(run(source, { flags, status: 0 }).certificateStartup.candidateCertifiedNormal, true);
+  for (const op of [
+    "new WeakSet([3]);",
+    "new WeakSet(new Array(4294967295));",
+    "const xs = [{}]; xs[Symbol.iterator] = () => { throw 1; }; new WeakSet(xs);",
+    "const xs = [{}]; Object.defineProperty(xs, '0', {get() { throw 2; }}); new WeakSet(xs);",
+  ]) {
+    const verdict = run(exact + op, { flags, status: 1 });
+    assert.equal(verdict.reference.end, "stopped", verdict.reason);
+    assert.equal(verdict.certificateStartup, undefined);
+  }
 });
 
 test("a weaker layout refuses even when the source finishes", () => {

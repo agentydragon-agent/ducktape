@@ -26,6 +26,7 @@ inductive Val where
   | undef
   | null
   | bool (b : Bool)
+  | bigint (n : Int)
   | num (n : Float)
   | str (s : JSString)
   | wellKnownSymbol (sym : WellKnownSymbol)
@@ -161,6 +162,7 @@ inductive Primitive where
   | undef
   | null
   | bool (b : Bool)
+  | bigint (n : Int)
   | num (n : Float)
   | str (s : JSString)
   deriving DecidableEq
@@ -223,6 +225,9 @@ structure Obj where
   promise : Option PromiseSlot := none
   /-- The [[SetData]] internal slot is present only on Sets. -/
   setData : Option (List SetKey) := none
+  /-- Weak keys are identity tests, never edges in Obj.nodes: no operation
+  can retrieve a key from this slot. Addresses are not recycled. -/
+  weakSetData : Option (List Addr) := none
   /-- Present on Maps with represented primitive keys and modeled values. -/
   mapData : Option (List (Primitive × Val)) := none
   mapValueCursor : Option MapValueCursor := none
@@ -282,6 +287,7 @@ def Primitive.val : Primitive → Val
   | .undef => .undef
   | .null => .null
   | .bool b => .bool b
+  | .bigint n => .bigint n
   | .num n => .num n
   | .str s => .str s
 
@@ -293,6 +299,7 @@ def Val.primitive? : Val → Option Primitive
   | .undef => some .undef
   | .null => some .null
   | .bool b => some (.bool b)
+  | .bigint n => some (.bigint n)
   | .num n => some (.num n)
   | .str s => some (.str s)
   | .wellKnownSymbol _ | .symbol _ | .registeredSymbol _ | .obj _ | .error .. | .host _ => none
