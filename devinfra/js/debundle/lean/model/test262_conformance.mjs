@@ -4,10 +4,10 @@ import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import vm from "node:vm";
 
-const harness = `
+export const harness = `
 function Test262Error() {}
 function assert(condition, message) {
-  if (condition) return;
+  if (condition === true) return;
   throw message;
 }
 assert.sameValue = function(left, right, message) {
@@ -15,10 +15,11 @@ assert.sameValue = function(left, right, message) {
   throw message;
 };
 assert.throws = function(expected, thunk) {
+  if (typeof thunk !== "function") throw "expected a function";
   try {
     thunk();
   } catch (error) {
-    if (error instanceof expected) return;
+    if (error !== null && typeof error === "object" && error.constructor === expected) return;
     throw error;
   }
   throw "expected an exception";

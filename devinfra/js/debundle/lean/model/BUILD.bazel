@@ -170,7 +170,16 @@ js_test(
 
 js_test(
     name = "test262_conformance_diagnostics_test",
-    data = [":test262_conformance"],
+    args = [
+        "$(rootpath @test262//:harness/sta.js)",
+        "$(rootpath @test262//:harness/assert.js)",
+    ],
+    copy_data_to_bin = False,
+    data = [
+        ":test262_conformance",
+        "@test262//:harness/assert.js",
+        "@test262//:harness/sta.js",
+    ],
     entry_point = "test262_conformance_diagnostics_test.mjs",
 )
 
