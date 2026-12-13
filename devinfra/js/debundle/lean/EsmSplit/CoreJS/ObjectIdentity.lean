@@ -10,13 +10,13 @@ namespace CoreJS
 variable {W : World}
 
 /-- A heap argument needs a live non-proxy object, either callable or
-ordinary without Promise slots. A primitive, dangling address or
+ordinary or strict arguments without Promise slots. A primitive, dangling address or
 unclassified host handle cannot supply this evidence. -/
 theorem objectIdentityEligible_iff (s : State W) (arg : Val) :
     objectIdentityEligible s arg = true ↔
       (∃ name, arg = .host name ∧ intrinsicType? name = some .function) ∨
       (∃ a o, arg = .obj a ∧ s.objAt a = some o ∧ o.proxy = none ∧
-        (o.code.isSome = true ∨ (o.kind = .ordinary ∧ o.promise = none))) := by
+        (o.code.isSome = true ∨ ((o.kind = .ordinary ∨ o.strictArguments = true) ∧ o.promise = none))) := by
   cases arg with
   | obj a =>
     cases found : s.objAt a <;> simp [objectIdentityEligible, found]

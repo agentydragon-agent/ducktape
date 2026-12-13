@@ -759,7 +759,12 @@ test("a saved method observes the original arguments through an Object alias", a
   const { api } = await entryGraph(file, { observe: toStringCall });
   assert.equal(api.result, "[object Arguments]");
   assert.equal(move(file, undefined, 1).verdict.reference.unansweredHostRef.key, "call");
-  assert.equal(move(file, callOnly, 1).verdict.reference.reason, unsupportedTagCall);
+  const { entry, verdict } = move(file, callOnly, 0);
+  assert.equal(verdict.reference.end, "normal");
+  assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+  const installed = await entryGraph(entry, { observe: toStringCall });
+  assert.ok(installed.modules.has("inspect.mjs"));
+  assert.equal(installed.api.result, api.result);
 });
 
 test("method tag absence and a constructor's builtin result do not authorize the method call", async () => {
