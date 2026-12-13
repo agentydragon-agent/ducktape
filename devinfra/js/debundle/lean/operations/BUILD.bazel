@@ -42,15 +42,28 @@ py_test(
     size = "medium",
     srcs = ["materialize_publication_test.py"],
     data = [
+        ":materialize_empty_import_map_fixture",
+        ":materialize_empty_import_map_verdict.json",
         ":stage_fixture",
+        ":strict_split",
+        ":strict_split.json",
         ":verdict_tree",
         ":verdict_tree.json",
         "//devinfra/js/debundle/lean:operations_core",
-    ],
+    ] + glob([
+        "fixtures/materialize_empty_import_map/**",
+        "fixtures/strict_action/**",
+    ]),
     env = {
+        "EMPTY_IMPORT_MAP_CONFIG": "$(rlocationpath fixtures/materialize_empty_import_map/config.yaml)",
+        "EMPTY_IMPORT_MAP_REPORT": "$(rlocationpath :materialize_empty_import_map_verdict.json)",
+        "EMPTY_IMPORT_MAP_TREE": "$(rlocationpath :materialize_empty_import_map_fixture)",
         "MIMALLOC_ALLOW_THP": "0",
         "OPERATIONS_CORE": "$(rlocationpath //devinfra/js/debundle/lean:operations_core)",
         "STAGE_FIXTURE": "$(rlocationpath :stage_fixture)",
+        "STRICT_CONFIG": "$(rlocationpath fixtures/strict_action/config.yaml)",
+        "STRICT_REPORT": "$(rlocationpath :strict_split.json)",
+        "STRICT_TREE": "$(rlocationpath :strict_split)",
         "VERDICT_REPORT": "$(rlocationpath :verdict_tree.json)",
         "VERDICT_TREE": "$(rlocationpath :verdict_tree)",
     },
@@ -61,6 +74,40 @@ py_test(
         "@pypi//pytest_bazel",
         "@rules_python//python/runfiles",
     ],
+)
+
+lean_debundle(
+    name = "strict_split",
+    srcs = ["fixtures/strict_action/js-files.txt"],
+    chunk_modules = {"main": "entry.mjs"},
+    deployment = "fixtures/strict_action/deployment.json",
+    entry = "fixtures/strict_action/entry.mjs",
+    modules = ["fixtures/strict_action/modules/input/math/offset.yaml"],
+    modules_root = "fixtures/strict_action/modules",
+    report = "strict_split.json",
+    spec_config = "fixtures/strict_action/config.yaml",
+)
+
+js_test(
+    name = "materialize_action_test",
+    data = [
+        "fixtures/strict_action/deployment.json",
+        "fixtures/strict_action/entry.mjs",
+        ":strict_split",
+        ":strict_split.json",
+    ],
+    entry_point = "materialize_action_test.mjs",
+)
+
+lean_debundle(
+    name = "materialize_empty_import_map_fixture",
+    browser_empty_import_map = True,
+    chunk_modules = {"main": "main.js"},
+    entry = "fixtures/materialize_empty_import_map/main.js",
+    modules = ["fixtures/materialize_empty_import_map/modules/main/loader.yaml"],
+    modules_root = "fixtures/materialize_empty_import_map/modules",
+    report = "materialize_empty_import_map_verdict.json",
+    spec_config = "fixtures/materialize_empty_import_map/config.yaml",
 )
 
 js_test(
