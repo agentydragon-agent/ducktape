@@ -1,6 +1,7 @@
 module
 
 import Operations.GraphRealization
+import Operations.SelectorReadback
 import EsmSplit.CoreJS.SyntaxMatch
 import EsmSplit.ESTreeEmit
 import EsmSplit.ModuleFiles
@@ -40,11 +41,37 @@ private def publish (root : System.FilePath) (name : String) (input : GraphInput
             renames := part.renames } : OutputPart)
   stage input initial expected parts (root / name) (root / "work")
 
+private def selectorTest (root : System.FilePath) (input : GraphInput) (initial : GraphState)
+    (start : GraphState.init [] entry input = .ok initial) : IO Unit := do
+  let select (ordinal : Nat) : Resolved.Step :=
+    { moves := [{ chunk := "main", owner := "pair", operation := ⟨library, pair, [ordinal], .declared []⟩,
+                  members := [], derived := [], authored := false }], imports := [] }
+  let execute (ordinal : Nat) := SelectorReadback.execute initial [] false [select ordinal]
+  let (requested, _) ← IO.ofExcept ((execute 0).mapError toString)
+  let (redirected, _) ← IO.ofExcept ((execute 1).mapError toString)
+  let ops := SelectorReadback.operations false requested.steps.toList
+  let other := SelectorReadback.operations false redirected.steps.toList
+  -- Both accepted batches publish on their own. Only the original
+  -- ordinal differs; both declarations have the same initializer.
+  let names := SelectorReadback.unchanged requested.state (fun file => RenameFacts.ofNodes file.nodes) {}
+  let ⟨agree⟩ ← IO.ofExcept (SelectorReadback.check requested.moves ops names.state)
+  let ⟨_, evidence⟩ ← IO.ofExcept (← publish root "requested" input initial names.state names.state)
+  have _published := SelectorReadback.published start requested names agree evidence.down
+  let _ ← IO.ofExcept (SelectorReadback.check redirected.moves other redirected.state)
+  let _ ← IO.ofExcept (← publish root "redirected" input initial redirected.state redirected.state)
+  if (SelectorReadback.check requested.moves other redirected.state).isOk ||
+      (SelectorReadback.check requested.moves ops redirected.state).isOk then
+    throw (IO.userError "accepted a redirected selector batch or final graph")
+  let wrong ← publish root "wrong-selection" input initial redirected.state names.state
+  if wrong.isOk || (← (root / "wrong-selection").pathExists) then
+    throw (IO.userError "promoted a different same-sized selector output")
+
 private def test (root : System.FilePath) : IO Unit := do
   let input ← IO.ofExcept inputGraph
   match start : GraphState.init [] entry input with
   | .error why => throw (IO.userError why)
   | .ok initial =>
+    selectorTest root input initial start
     let ops := [first, renameScalar, forward 2]
     let step := leveled (fun s : GraphState => s.layout.strength) (·.apply · [])
     match runLog step (initial, #[]) ops false with

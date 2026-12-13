@@ -1453,6 +1453,17 @@ private theorem modules_set {parts : Array GraphPart} {part : GraphPart} {i : Na
     simp [Array.set!, bound]
   · simp [Array.set!, h]
 
+/-- A checked display edit preserves the entire pre-installation program,
+also when the resolver supplies cached facts for each source chunk. -/
+theorem GraphState.rename_checked {state next : GraphState} {facts : GraphModule → RenameFacts}
+    {op : RenameOperation} (accepted : state.rename facts op = .ok next) :
+    next.checked.program = state.checked.program := by
+  simp only [GraphState.rename, bind, Except.bind] at accepted
+  repeat' first | contradiction | split at accepted
+  cases accepted
+  simp only [checked, together]
+  rw [modules_set (by assumption)]
+
 /-- The moves an operation makes. -/
 def Operation.moveOps : Operation → List MoveOperation
   | .phases source stages => stages.map (StartupPhase.move source)
@@ -1596,6 +1607,18 @@ def applyAll {σ α : Type} (step : σ → α → Except Refusal σ) (init : σ)
     Except LogRefusal σ :=
   operations.zipIdx.foldlM (init := init) fun state (operation, i) =>
     (step state operation).mapError fun refusal => { operation := i + 1, refusal }
+
+theorem applyAll_nil {σ α : Type} (step : σ → α → Except Refusal σ) (initial : σ) :
+    applyAll step initial [] = .ok initial := by
+  simp [applyAll, pure, Except.pure]
+
+theorem applyAll_snoc {σ α : Type} {step : σ → α → Except Refusal σ}
+    {initial state next : σ} {ops : List α} {op : α}
+    (prior : applyAll step initial ops = .ok state) (accepted : step state op = .ok next) :
+    applyAll step initial (ops ++ [op]) = .ok next := by
+  unfold applyAll at prior ⊢
+  rw [List.zipIdx_append, List.foldlM_append, prior]
+  simp [List.zipIdx_cons, accepted, Except.mapError, bind, Except.bind, pure, Except.pure]
 
 private theorem GraphState.applyAll_installed {state next : GraphState} {ops : List Operation}
     {existing : List String} (accepted : applyAll (·.apply · existing) state ops = .ok next) :

@@ -94,6 +94,93 @@ import_order: {main: [right]}
   }
 });
 
+test("certified selector publication keeps accepted owners and their renamed captures", async () => {
+  const root = path.join(tmp, "selector-publication");
+  const owners = path.join(root, "modules");
+  mkdirSync(path.join(owners, "main"), { recursive: true });
+  const entry = path.join(root, "main.js");
+  writeFileSync(entry, "const seed = 7; const read = () => seed; const copy = seed; export { read, copy };");
+  const spec = path.join(root, "config.yaml");
+  writeFileSync(
+    spec,
+    `main_chunk_id: main
+module_roots: {main: main}
+inputs: {root: ., js_list_path: js-files.txt}
+unassigned_mode: {main: {kind: inline_in_entry}}
+import_order: {main: [seed, reader, copy]}
+`
+  );
+  writeFileSync(path.join(root, "js-files.txt"), "main.js\n");
+  function owner(id, binding, name, imports = "") {
+    writeFileSync(
+      path.join(owners, "main", id + ".yaml"),
+      `${imports}members:\n  - name: ${name}\n    selector: {binding: {name: ${binding}, kind: variable_declarator}}\n`
+    );
+  }
+  owner("seed", "seed", "renamedSeed");
+  owner("reader", "read", "read");
+  owner("copy", "copy", "copy");
+  const original = await load(root, "main.js");
+  function invoke(name, ...flags) {
+    const out = path.join(root, name);
+    const result = spawnSync(
+      process.env.OPERATIONS,
+      [
+        "--renames=on",
+        ...flags,
+        "--spec-config",
+        spec,
+        "--modules-root",
+        owners,
+        "--chunk",
+        "main=main.js",
+        entry,
+        out,
+      ],
+      { encoding: "utf8" }
+    );
+    assert.ifError(result.error);
+    assert.equal(result.signal, null, result.stderr);
+    return { out, status: result.status, verdict: JSON.parse(result.stdout) };
+  }
+  async function verify({ out, status, verdict }, partial) {
+    assert.equal(status, partial ? 2 : 0, JSON.stringify(verdict));
+    assert.equal(verdict.mode, "certified-startup");
+    assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+    const ids = partial ? ["seed", "reader"] : ["seed", "reader", "copy"];
+    assert.deepEqual(
+      verdict.moves.map(({ chunk, owner, units }) => [chunk, owner, units]),
+      ids.map((id, i) => ["main", id, [i]])
+    );
+    assert.deepEqual(verdict.renames, [
+      { op: "rename", chunk: "main", owner: "seed", module: "main/seed.mjs", binding: "seed", to: "renamedSeed" },
+    ]);
+    const files = tree(out);
+    assert.deepEqual(Object.keys(files).sort(), ["main.js", ...ids.map((id) => `main/${id}.mjs`)].sort());
+    assert.match(files["main/reader.mjs"], /=>\s*renamedSeed/);
+    const output = await load(out, "main.js");
+    assert.equal(output.read(), original.read());
+    assert.equal(output.copy, original.copy);
+  }
+  await verify(invoke("strict"), false);
+  const atomic = invoke("atomic", "--keep-going");
+  await verify(atomic, false);
+  assert.deepEqual(atomic.verdict.accepted, [1, 2, 3, 4]);
+  // Valid selector, but its declared imports omit the actual provider.
+  owner("copy", "copy", "copy", "imports: [{module: reader}]\n");
+  const strict = invoke("rejected");
+  assert.equal(strict.status, 1, JSON.stringify(strict.verdict));
+  assert.equal(existsSync(strict.out), false);
+  const retained = invoke("retained", "--keep-going");
+  await verify(retained, true);
+  assert.ok(retained.verdict.batchRefusal);
+  assert.deepEqual(retained.verdict.accepted, [1, 2, 4]);
+  assert.deepEqual(
+    retained.verdict.refused.map((r) => [r.operation, r.request.owner]),
+    [[3, "copy"]]
+  );
+});
+
 test("authored selectors resolve in Lean and preserve the input module's behavior", async () => {
   const { out, status, verdict } = run("authored");
   assert.equal(status, 0, JSON.stringify(verdict));

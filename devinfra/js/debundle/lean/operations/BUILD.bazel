@@ -1544,6 +1544,44 @@ lean_library(
 )
 
 lean_library(
+    name = "operations_selector_readback",
+    testonly = False,
+    srcs = ["Operations/SelectorReadback.lean"],
+    module_system = True,
+    deps = [
+        ":operations_graph_realization",
+        ":operations_resolved",
+    ],
+)
+
+lean_proof_test(
+    name = "selector_readback_axioms_test",
+    modules = [
+        "Operations.Graph",
+        "Operations.PlacementIntent",
+        "Operations.SelectorReadback",
+    ],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.PlacementIntent.Realizes.of_selections",
+        "EsmSplit.Approaches.Operations.applyAll_nil",
+        "EsmSplit.Approaches.Operations.applyAll_snoc",
+        "EsmSplit.Approaches.Operations.GraphState.rename_checked",
+        "EsmSplit.Approaches.Operations.SelectorReadback.execute",
+        "EsmSplit.Approaches.Operations.SelectorReadback.empty",
+        "EsmSplit.Approaches.Operations.SelectorReadback.Selection.push",
+        "EsmSplit.Approaches.Operations.SelectorReadback.unchanged",
+        "EsmSplit.Approaches.Operations.SelectorReadback.Names.push",
+        "EsmSplit.Approaches.Operations.SelectorReadback.check",
+        "EsmSplit.Approaches.Operations.SelectorReadback.published",
+    ],
+    deps = [
+        ":operations_graph",
+        ":operations_placement_intent",
+        ":operations_selector_readback",
+    ],
+)
+
+lean_library(
     name = "operations_main",
     testonly = False,
     srcs = ["Operations/Main.lean"],
@@ -1562,6 +1600,7 @@ lean_library(
         ":operations_schedule_report",
         ":operations_selector_candidates",
         ":operations_selector_output",
+        ":operations_selector_readback",
         ":operations_selector_spec_tree",
         ":operations_unit_trace",
         "//devinfra/js/debundle/lean:corejs_constructed_output",
@@ -1593,6 +1632,7 @@ executable_test(
     module_system = True,
     deps = [
         ":operations_graph_realization",
+        ":operations_selector_readback",
         "//devinfra/js/debundle/lean:corejs_syntax_match",
         "//devinfra/js/debundle/lean:estree_emit",
         "//devinfra/js/debundle/lean:module_files",
