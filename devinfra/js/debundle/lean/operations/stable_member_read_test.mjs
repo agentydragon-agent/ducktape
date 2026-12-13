@@ -58,14 +58,24 @@ test("an aliased write cannot cross the capture in either direction", () => {
   }
 });
 
-test("a literal initializer can cross the capture", () => {
+test("a literal initializer can cross the capture", async () => {
   const source = "const marker = 1; var saved = Object.defineProperty; export { marker, saved };";
-  assert.equal(previewMove(source, [1], ["--host-promise", "ecmascript"]).status, "accepted");
+  const { entry, emitted } = previewMove(source, [1], { level: "up-to-stop" }, ["--host-promise", "ecmascript"]);
+  for (const file of [entry, emitted]) {
+    const api = await import(file);
+    assert.equal(api.saved, Object.defineProperty);
+    assert.equal(api.marker, 1);
+  }
 });
 
-test("a fresh record can move without assuming the method is stable", () => {
+test("a fresh record can move without assuming the method is stable", async () => {
   const source = "var saved = Object.defineProperty; const record = { size: 1 }; export { record, saved };";
-  assert.equal(previewMove(source, [1]).status, "accepted");
+  const { entry, emitted } = previewMove(source, [1], { level: "up-to-stop", stop: "Object" });
+  for (const file of [entry, emitted]) {
+    const api = await import(file);
+    assert.equal(api.saved, Object.defineProperty);
+    assert.deepEqual(api.record, { size: 1 });
+  }
 });
 
 test("the stable Object.defineProperty read promise does not make calls pure", () => {
@@ -104,6 +114,15 @@ test("without the promise, an accessor makes the property read observably reorde
 // is allocation-only, so the read is what the check judges.
 const read = "var chosen = sizes.large; export { chosen };";
 
+function observeRead(source, flags = []) {
+  const { entry, emitted } = previewMove(source, [1, 2], { level: "up-to-stop", stop: "report" }, flags);
+  const original = observeModule(entry, host);
+  assert.equal(original.output, "[0]\n");
+  assert.ok(original.exports);
+  assert.deepEqual(observeModule(emitted, host), original);
+  return original.exports;
+}
+
 const accepted = {
   "a Number field": "{ small: 1, large: 2 }",
   "a string field": '{ small: 1, large: "wide" }',
@@ -116,7 +135,7 @@ const accepted = {
 
 for (const [name, record] of Object.entries(accepted)) {
   test(`move a record and its read past a host call: ${name}`, () => {
-    assert.equal(previewMove(`report(0); var sizes = ${record}; ${read}`, [1, 2]).status, "accepted");
+    observeRead(`report(0); var sizes = ${record}; ${read}`);
   });
 }
 
@@ -181,7 +200,7 @@ test("refuse a getter record ahead of a host call", () => {
 const scaled = "var threshold = 2 * spacing; export { threshold };";
 
 test("move Number arithmetic over a known binding past a host call", () => {
-  assert.equal(previewMove(`report(0); var spacing = 2; ${scaled}`, [1, 2]).status, "accepted");
+  assert.deepEqual(observeRead(`report(0); var spacing = 2; ${scaled}`), { threshold: 4 });
 });
 
 test("move Number arithmetic when a retained read projects in only one schedule", () => {
@@ -254,7 +273,7 @@ for (const [label, fields, branch, args] of [
 ]) {
   test(`move a membership check past a host call: ${label}`, () => {
     const source = `report(0); var props = { ${fields} }; var chosen = ${branch}; export { chosen };`;
-    assert.equal(previewMove(source, [1, 2], args).status, "accepted");
+    observeRead(source, args);
   });
 }
 

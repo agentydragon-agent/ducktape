@@ -13,17 +13,27 @@ export function stageMove(source, units) {
   return { entry, operation, out };
 }
 
+function invoke(args, status) {
+  const result = spawnSync(process.env.OPERATIONS, args, { encoding: "utf8" });
+  assert.ifError(result.error);
+  assert.equal(result.status, status, result.stdout + result.stderr);
+  const verdict = JSON.parse(result.stdout);
+  assert.equal(verdict.status, status === 0 ? "accepted" : "rejected");
+  assert.equal(existsSync(args.at(-1)), status === 0);
+  return verdict;
+}
+
+export function strictRefusal(args) {
+  const verdict = invoke(args, 1);
+  assert.equal(verdict.mode, "certified-startup");
+  assert.equal(verdict.certificateStartup, undefined);
+  return verdict;
+}
+
 export function refuseMove(source, units, flags = []) {
   const { entry, operation, out } = stageMove(source, units);
-  const result = spawnSync(process.env.OPERATIONS, [...flags, entry, operation, out], { encoding: "utf8" });
-  assert.ifError(result.error);
-  assert.equal(result.status, 1, result.stdout + result.stderr);
-  const verdict = JSON.parse(result.stdout);
-  assert.equal(verdict.mode, "certified-startup");
-  assert.equal(verdict.status, "rejected");
-  assert.equal(verdict.refusal?.operation, 1, result.stdout);
-  assert.equal(verdict.certificateStartup, undefined);
-  assert.equal(existsSync(out), false);
+  const verdict = strictRefusal([...flags, entry, operation, out]);
+  assert.equal(verdict.refusal?.operation, 1, verdict.reason);
   return verdict;
 }
 
@@ -33,17 +43,27 @@ export function refuseSchedule(source, units, flags = []) {
   return verdict;
 }
 
-export function previewMove(source, units, flags = []) {
-  const { entry, operation, out } = stageMove(source, units);
-  const result = spawnSync(process.env.OPERATIONS, ["--placement-only", ...flags, entry, operation, out], {
-    encoding: "utf8",
-  });
-  assert.ifError(result.error);
-  assert.equal(result.status, 0, result.stdout + result.stderr);
-  const verdict = JSON.parse(result.stdout);
-  assert.equal(verdict.status, "accepted");
+// Use the same recipe and host promises in both modes, with distinct output paths.
+export function previewAfterRefusal(args, { level, stop }) {
+  const strict = strictRefusal([...args.slice(0, -1), args.at(-1) + "-strict"]);
+  assert.equal(strict.guarantee, level);
+  assert.equal(strict.reference.end, stop ? "stopped" : "normal");
+  if (stop) assert.equal(strict.reference.reason, "unsupported host reference " + stop);
+  if (level === "up-to-stop") {
+    assert.equal(strict.reason, "startup requires all-outcomes equivalence; the final layout proves up-to-stop");
+  } else {
+    assert.equal(level, "all-outcomes");
+    assert.match(strict.reason, /^reference startup stopped at schedule position /);
+  }
+  const verdict = invoke(["--placement-only", ...args], 0);
   assert.equal(verdict.mode, "placement-only");
   assert.equal(verdict.certificateStartup, undefined);
-  assert.equal(existsSync(out), true);
+  assert.equal(verdict.guarantee, level);
   return verdict;
+}
+
+export function previewMove(source, units, blocker, flags = []) {
+  const { entry, operation, out } = stageMove(source, units);
+  previewAfterRefusal([...flags, entry, operation, out], blocker);
+  return { entry, emitted: path.join(out, "entry.mjs") };
 }

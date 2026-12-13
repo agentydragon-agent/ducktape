@@ -136,7 +136,11 @@ for (const [name, [declaration, literal]] of Object.entries({
 })) {
   test(`move ${name} literal reading a record past a host call`, () => {
     const source = `report(0); ${declaration} var chosen = ${literal}; export { chosen };`;
-    assert.equal(previewMove(source, [1, 2]).status, "accepted");
+    const { entry, emitted } = previewMove(source, [1, 2], { level: "up-to-stop", stop: "report" });
+    const original = observeModule(entry, host);
+    assert.equal(original.output, "[0]\n");
+    assert.ok(original.exports.chosen);
+    assert.deepEqual(observeModule(emitted, host), original);
   });
 }
 

@@ -57,7 +57,12 @@ test("refuse to evaluate the getter before the factory and publish no files", ()
 
 test("allow a deferred write co-located with its binding and reject a cross-module write", () => {
   const source = "const n = 7; const value = factory(() => n++); export const result = value;";
-  assert.equal(previewMove(source, [0, 1]).status, "accepted");
+  const { entry, emitted } = previewMove(source, [0, 1], { level: "all-outcomes", stop: "factory" });
+  const host = path.join(path.dirname(entry), "factory.mjs");
+  writeFileSync(host, "globalThis.factory = callback => { try { callback(); } catch (error) { return error.name; } };");
+  const original = observeModule(entry, host);
+  assert.deepEqual(original, { output: "", exports: { result: "TypeError" } });
+  assert.deepEqual(observeModule(emitted, host), original);
   assert.match(refuseMove(source, [0]).reason, /assignment to imported binding n/);
 });
 
