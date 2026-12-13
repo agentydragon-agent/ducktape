@@ -916,6 +916,16 @@ js_test(
 )
 
 js_test(
+    name = "var_call_sequence_test",
+    data = [
+        "//devinfra/js/debundle/lean:observe_module",
+        "//devinfra/js/debundle/lean:operations",
+    ],
+    entry_point = "var_call_sequence_test.mjs",
+    env = {"OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)"},
+)
+
+js_test(
     name = "opaque_var_blocks_test",
     data = [
         "fixtures/opaque_var_blocks/consumer.mjs",
