@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { copyFileSync, mkdirSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { entryGraph, isolatedHost } from "./entry_graph.mjs";
+import vm from "node:vm";
+import { absentGlobalProperty, entryGraph, isolatedHost } from "./entry_graph.mjs";
 import { exercise, smoke } from "./smoke.mjs";
 
 const input = path.resolve(process.argv[2]);
@@ -32,45 +33,112 @@ const recipes = {
 };
 const { moduleName, names, aliases } = recipes[library];
 const target = `main/${moduleName}.mjs`;
-const original = await entryGraph(input);
+
+const sharedKey = "__core-js_shared__";
+
+function lodashHost(context) {
+  const types = vm.runInContext("({ global: typeof global, self: typeof self })", context);
+  const base = ["ecmascript", "ecmascript-global"];
+  for (const [name, type] of Object.entries(types)) {
+    assert.equal(type, "undefined", name);
+    base.push(`typeof-undefined:${name}`);
+  }
+  return { base, property: absentGlobalProperty(context, sharedKey) };
+}
+
+const observe = library === "lodash" ? lodashHost : undefined;
+const original = await entryGraph(input, observe);
 assert.deepEqual(exercise(library, original.api), baseline.value);
+
+function split(flags, destination, expectedExit) {
+  const run = spawnSync(
+    process.env.OPERATIONS,
+    [
+      ...flags,
+      "--spec-config",
+      path.join(spec, "config.yaml"),
+      "--modules-root",
+      path.join(spec, "modules"),
+      "--chunk",
+      `main=${library}.mjs`,
+      input,
+      destination,
+    ],
+    { encoding: "utf8" }
+  );
+  assert.ifError(run.error);
+  assert.equal(run.status, expectedExit, run.stdout + run.stderr);
+  const verdict = JSON.parse(run.stdout);
+  assert.deepEqual(
+    verdict.moves.map((m) => m.target),
+    [target]
+  );
+  assert.deepEqual(Object.values(verdict.moves[0].members).flatMap(Object.keys).sort(), names);
+  return verdict;
+}
+
+function checkLodashStop(promises, position, diagnostic) {
+  const destination = path.join(process.env.TEST_TMPDIR, `strict-${position}`);
+  const result = split(
+    promises.flatMap((id) => ["--host-promise", id]),
+    destination,
+    1
+  );
+  assert.equal(result.status, "rejected");
+  assert.equal(result.mode, "certified-startup");
+  assert.equal(result.certificateStartup, undefined);
+  assert.equal(existsSync(destination), false);
+  assert.deepEqual(
+    result.hostPromises
+      .filter((p) => p.impliedBy === null)
+      .map((p) => p.id)
+      .sort(),
+    promises.toSorted()
+  );
+  assert.deepEqual(result.guarantees, [{ operation: 1, level: "all-outcomes", coverage: "straddles-stop" }]);
+  assert.deepEqual(result.reference, {
+    world: "reference",
+    end: "stopped",
+    module: "lodash.mjs",
+    units: 669,
+    ordinal: position,
+    position,
+    ...diagnostic,
+  });
+  return result.moves;
+}
 
 const preview = library === "lodash" || library === "zod";
 const flags = library === "semver" ? isolatedHost : ["--host-promise", "ecmascript"];
-
-const run = spawnSync(
-  process.env.OPERATIONS,
-  [
-    ...(preview ? ["--placement-only"] : flags),
-    "--spec-config",
-    path.join(spec, "config.yaml"),
-    "--modules-root",
-    path.join(spec, "modules"),
-    "--chunk",
-    `main=${library}.mjs`,
-    input,
-    out,
-  ],
-  { encoding: "utf8" }
-);
-assert.ifError(run.error);
-assert.equal(run.status, 0, run.stdout + run.stderr);
-
+const verdict = split(preview ? ["--placement-only"] : flags, out, 0);
 const entry = path.join(out, path.basename(input));
-const verdict = JSON.parse(run.stdout);
-if (!preview) {
-  assert.equal(verdict.status, "accepted");
+assert.equal(verdict.status, "accepted");
+if (preview) {
+  assert.equal(verdict.mode, "placement-only");
+  assert.equal(verdict.certificateStartup, undefined);
+} else {
   assert.deepEqual(verdict.guarantees, [{ operation: 1, level: "all-outcomes", coverage: "covered" }]);
   assert.equal(verdict.mode, "certified-startup");
   assert.equal(verdict.guarantee, "all-outcomes");
   assert.equal(verdict.reference.end, "normal");
   assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
 }
-assert.deepEqual(
-  verdict.moves.map((m) => m.target),
-  [target]
-);
-assert.deepEqual(Object.values(verdict.moves[0].members).flatMap(Object.keys).sort(), names);
+
+if (library === "lodash") {
+  // Use the same complete recipe in both strict runs and the executable preview.
+  const { base, property } = original.observations;
+  const missing = checkLodashStop(base, 65, {
+    cause: "reference-world",
+    reason: `unsupported host reference globalThis.${sharedKey}`,
+    unansweredHostRef: { kind: "property", receiver: "globalThis", key: sharedKey },
+  });
+  assert.deepEqual(missing, verdict.moves);
+  const observed = checkLodashStop([...base, property], 80, {
+    cause: "reference-world",
+    reason: "unimplemented host function %Function.prototype.toString%",
+  });
+  assert.deepEqual(observed, verdict.moves);
+}
 
 function checkLinks({ api, modules }) {
   const moved = modules.get(target);
@@ -83,7 +151,7 @@ function checkLinks({ api, modules }) {
   );
   for (const name of aliases) assert.equal(api[name], moved.namespace[name], name);
 }
-const graph = await entryGraph(entry);
+const graph = await entryGraph(entry, observe);
 checkLinks(graph);
 assert.deepEqual(Object.keys(graph.api), Object.keys(original.api));
 assert.deepEqual(exercise(library, graph.api), baseline.value);

@@ -33,6 +33,14 @@ js_test(
 )
 
 js_test(
+    name = "isolated_global_test",
+    size = "small",
+    data = ["entry_graph.mjs"],
+    entry_point = "isolated_global_test.mjs",
+    env = {"NODE_OPTIONS": "--experimental-vm-modules"},
+)
+
+js_test(
     name = "static_star_exports_test",
     size = "small",
     entry_point = "static_star_exports_test.mjs",
