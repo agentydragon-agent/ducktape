@@ -1516,6 +1516,21 @@ lean_library(
 )
 
 lean_library(
+    name = "corejs_inherited_call",
+    testonly = True,
+    srcs = ["EsmSplit/CoreJS/InheritedCall.lean"],
+    module_system = True,
+    deps = [":corejs_runtime_object_access"],
+)
+
+lean_proof_test(
+    name = "corejs_inherited_call_axioms_test",
+    modules = ["EsmSplit.CoreJS.InheritedCall"],
+    required_theorems = ["CoreJS.getProp_toString_call_iff"],
+    deps = [":corejs_inherited_call"],
+)
+
+lean_library(
     name = "corejs_weak_map_tag",
     testonly = True,
     srcs = ["EsmSplit/CoreJS/WeakMapTag.lean"],
@@ -3549,6 +3564,7 @@ lean_library(
     deps = [
         ":corejs_host_premises",
         ":corejs_runtime_ecmascript_collections",
+        ":corejs_runtime_ecmascript_object_prototype",
         ":corejs_runtime_host",
     ],
 )
@@ -3559,6 +3575,7 @@ lean_proof_test(
     required_theorems = [
         "CoreJS.NativeSource.dispatch",
         "CoreJS.NativeSource.talk_frame",
+        "CoreJS.NativeSource.withToStringCall_changed",
         "CoreJS.NativeSource.withWeakMapTag_changed",
     ],
     deps = [":corejs_runtime_ecmascript_function_native_source"],

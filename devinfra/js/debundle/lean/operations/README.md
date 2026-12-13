@@ -130,6 +130,25 @@ the live Function and Object prototypes on every lookup. An inherited
 getter counts as present without running. A changed chain stops the check.
 The field supplies no answer for a direct symbol read or another receiver.
 
+The independent `inheritedCall` field records one other prototype link.
+
+```json
+{
+  "receiver": "Object.prototype.toString",
+  "key": "call",
+  "prototype": "%Function.prototype%",
+  "own": false,
+  "value": "Function.prototype.call"
+}
+```
+
+The original `Object.prototype.toString` must inherit directly from
+`Function.prototype` with no own `call` throughout startup. CoreJS resolves
+this read only while the live prototype has the original `call` data
+property. Deleting it, replacing it or installing a getter stops the read.
+The observation does not model the subsequent invocation of
+`Object.prototype.toString`.
+
 ## Window deployment configuration
 
 Pass a versioned JSON file as a leading flag to run the startup check in a configured Window.
