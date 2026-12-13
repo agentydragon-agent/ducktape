@@ -132,7 +132,7 @@ def mapSet (receiver key value : Val) : M W Val :=
   | _ => throwErr .type "incompatible Map receiver"
 
 /-- Weak keys can be compared with a supplied address, never retrieved.
-Only modeled object keys can be inserted by the supported constructor. -/
+The constructor and adder support only modeled object keys. -/
 def weakSetHas (receiver value : Val) : M W Val :=
   match receiver with
   | .obj address => do
@@ -144,10 +144,29 @@ def weakSetHas (receiver value : Val) : M W Val :=
   | .host _ => unknown "cannot determine the WeakSet brand of a host value"
   | _ => throwErr .type "incompatible WeakSet receiver"
 
+/-- Finite synchronous startup only: addresses are stable, and membership
+can be observed only by supplying the key again. Do not turn a weak key
+into a strong heap edge. Check the receiver brand before key eligibility. -/
+def weakSetAdd (receiver value : Val) : M W Val :=
+  match receiver with
+  | .obj address => do
+    let some keys := (← getNonProxyObj address).weakSetData | throwErr .type "incompatible WeakSet receiver"
+    match value with
+    | .obj key =>
+      if keys.contains key then pure receiver
+      else
+        writeObj address fun o => {o with weakSetData := some (key :: keys)}
+        pure receiver
+    | .host _ | .error .. | .symbol _ | .wellKnownSymbol _ =>
+      unknown "WeakSet.add requires a modeled object key"
+    | _ => throwErr .type "invalid WeakSet key"
+  | .host _ | .error .. => unknown "cannot determine the WeakSet brand of an opaque receiver"
+  | _ => throwErr .type "incompatible WeakSet receiver"
+
 /-- Synchronous methods of the modeled collections, identified by the function
 value read from the heap, independent of the property used to reach it. -/
 inductive CollectionCall where
-  | setAdd | setHas | setSize | mapHas | mapGet | mapSet | weakSetHas
+  | setAdd | setHas | setSize | mapHas | mapGet | mapSet | weakSetHas | weakSetAdd
 
 /-- Opaque host receivers and unrepresented Set additions go to the world.
 The operations themselves check collection brands and supported keys. -/
@@ -164,6 +183,7 @@ def CollectionCall.local? (name : String) (receiver : Val) (args : List Val) : O
     | "Map.prototype.get" => return .mapGet
     | "Map.prototype.set" => return .mapSet
     | "WeakSet.prototype.has" => return .weakSetHas
+    | "WeakSet.prototype.add" => return .weakSetAdd
     | _ => none
 
 def CollectionCall.run (op : CollectionCall) (receiver : Val) (args : List Val) : M W Val :=
@@ -175,6 +195,7 @@ def CollectionCall.run (op : CollectionCall) (receiver : Val) (args : List Val) 
   | .mapGet => CoreJS.mapGet receiver (args.headD .undef)
   | .mapSet => CoreJS.mapSet receiver (args.headD .undef) (args[1]?.getD .undef)
   | .weakSetHas => CoreJS.weakSetHas receiver (args.headD .undef)
+  | .weakSetAdd => CoreJS.weakSetAdd receiver (args.headD .undef)
 
 /-- A nullish input skips the adder lookup. Otherwise validate it before reading the iterable. -/
 def guardCollectionInput (kind : CollectionKind) (method : String) (iterable : Val)
