@@ -15,10 +15,11 @@ export const isolatedHost = [
 ];
 
 // Evaluate only the entry. All other modules must be reached through its imports.
-export async function entryGraph(file) {
+export async function entryGraph(file, { observe } = {}) {
   const root = path.dirname(file);
   const context = vm.createContext({});
   assert.equal(vm.runInContext("typeof process", context), "undefined");
+  const observations = observe?.(context);
   const modules = new Map();
   function load(route) {
     assert(route !== ".." && !route.startsWith("../") && !path.isAbsolute(route), route);
@@ -37,5 +38,6 @@ export async function entryGraph(file) {
   });
   await entry.evaluate();
   for (const module of modules.values()) assert.equal(module.status, "evaluated", module.identifier);
-  return { api: entry.namespace, modules };
+  if (observe) assert.deepEqual(observe(context, observations), observations);
+  return { api: entry.namespace, modules, observations };
 }
