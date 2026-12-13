@@ -98,6 +98,33 @@ theorem live_reachable {k a o} (h : live s k = some (a, o)) :
 def window (config : Startup.Config) : World :=
   HostPremises.windowStartup.specialize (Startup.world {config with observeConsole := true})
 
+/-- Stable Window identities and types do not imply an effect-free logger.
+Even a world that throws for every direct log can satisfy all these reads. -/
+theorem identities_allow_throw :
+    ∃ w : World, HostPremises.windowStartup.Satisfied w ∧
+      ∀ args st, w.talk (.host WebName.consoleLog (.host "console") args false) st =
+        (.throw (.error .range "replacement"), st) := by
+  let replacement : World := { Startup.world {} with
+    talk := fun _ st => (.throw (.error .range "replacement"), st) }
+  exact ⟨_, HostPremises.windowStartup.satisfied_specialize replacement, fun _ _ => rfl⟩
+
+/-- Final coverage is checked independently of call-time fields. A write
+can change the row or add a new outgoing edge after the log. -/
+def retained {config : Startup.Config} (s : State (window config)) : Bool :=
+  s.world.state.console.all fun call => call.all fun
+    | .scalar _ => true
+    | .reference k .. => (live s k).isSome
+
+theorem retained_ok {config : Startup.Config} {final : State (window config)}
+    (checked : retained final) {call k array data}
+    (logged : call ∈ final.world.state.console) (member : .reference k array data ∈ call) :
+    ∃ a o, live final k = some (a, o) ∧ Reachable final [] (.obj a) ∧
+      ∀ n ∈ o.nodes, Reachable final [] n := by
+  have valid : (live final k).isSome :=
+    List.all_eq_true.mp (Array.all_eq_true_iff_forall_mem.mp checked call logged) _ member
+  obtain ⟨⟨a, o⟩, h⟩ := Option.isSome_iff_exists.mp valid
+  exact ⟨a, o, h, live_reachable h⟩
+
 /-- The normal source and candidate agree on each complete event and
 on every later inspection of a retained handle, including new edges. -/
 theorem transfer {source candidate : Program} {worlds : World → Prop}
@@ -108,9 +135,10 @@ theorem transfer {source candidate : Program} {worlds : World → Prop}
     (original : runProgram (window config) display fuel source = .ok () before) :
     ∃ after, runProgram (window config) display fuel candidate = .ok () after ∧
     before.world.state.console = after.world.state.console ∧
+    retained before = retained after ∧
     (∀ k, live before k = live after k) ∧
     (∀ n, Reachable before [] n ↔ Reachable after [] n) := by
-  exact ⟨before, (proof _ admitted display fuel).symm.trans original, rfl, fun _ => rfl, fun _ => Iff.rfl⟩
+  exact ⟨before, (proof _ admitted display fuel).symm.trans original, rfl, rfl, fun _ => rfl, fun _ => Iff.rfl⟩
 
 end CoreJS.Console
 

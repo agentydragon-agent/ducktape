@@ -3495,6 +3495,8 @@ lean_proof_test(
         "CoreJS.Console.observe_ok",
         "CoreJS.Startup.append_call",
         "CoreJS.Console.live_reachable",
+        "CoreJS.Console.identities_allow_throw",
+        "CoreJS.Console.retained_ok",
         "CoreJS.Console.transfer",
         "CoreJS.reachFrame_console",
     ],

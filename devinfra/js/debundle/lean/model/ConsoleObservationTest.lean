@@ -35,6 +35,9 @@ private def check (o : Obj) (key : String) : IO Unit := do
     throw (IO.userError "lost event, argument order or alias")
   let some (x, liveX) := Console.live s 0 | throw (IO.userError "lost x")
   let some (y, liveY) := Console.live s 1 | throw (IO.userError "lost y")
+  unless Console.retained s do throw (IO.userError "missing live slot coverage")
+  let broken := {s with world := {s.world with handed := #[x]}}
+  if Console.retained broken then throw (IO.userError "snapshot covered a lost live reference")
   unless x != y && a == o.array && one == [(key, .num 1)] && one' == one && other == one &&
       two == [(key, .num 2)] && three == [(key, .num 3)] &&
       Console.fields liveX == some three && Console.fields liveY == some one do
@@ -54,6 +57,7 @@ def main : IO Unit := do
   refuse {record with props := [("n", .accessor (.host "getter") .undef true true)]}
   refuse {record with props := [("n", data (.obj objectProto))]}
   refuse {record with proto := none}
+  refuse {record with proxy := some ⟨objectProto, objectProto, false⟩}
   refuse {record with props := [("n", data (.num 1)), ("n", data (.num 2))]}
   refuse {record with
     array := true
