@@ -122,8 +122,30 @@ The original `Object.prototype.toString` must inherit directly from
 `Function.prototype` with no own `call` throughout startup. CoreJS resolves
 this read only while the live prototype has the original `call` data
 property. Deleting it, replacing it or installing a getter stops the read.
-The observation does not model the subsequent invocation of
+This observation alone does not model the subsequent invocation of
 `Object.prototype.toString`.
+
+With `tagLookup`, the optional `weakMapToString` field records the result
+of a separate zero-argument call in a realm with no tag descriptor on
+the constructor or either prototype.
+
+```json
+{
+  "callee": "Object.prototype.toString",
+  "receiver": "%WeakMap%",
+  "arguments": [],
+  "result": "[object Function]"
+}
+```
+
+This supplies the builtin tag before the method reads `Symbol.toStringTag`.
+CoreJS rechecks the chain at the call. A descriptor on either prototype
+leaves the call to the world, even if a getter would return `undefined`.
+A changed parent, another receiver or an extra argument also falls outside
+this case. Direct symbol access on the constructor remains unsupported.
+The [lookup proof](../EsmSplit/CoreJS/WeakMapTag.lean) and
+[dispatch proof](../EsmSplit/CoreJS/WeakMapToString.lean) relate the
+guard to the actual inherited read and the ordinary evaluator call.
 
 ## Window deployment configuration
 
