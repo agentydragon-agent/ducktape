@@ -212,10 +212,19 @@ graph route.
 the same output: the batch's one check is the last check of the sequence. The
 converse fails. A batch may pass through a layout that would be refused on its
 own, e.g. a move that reads a binding left in the entry before the next move
-takes that binding too ([batch test](batch_move_test.mjs)). A batch tries the
-retained-requests layout for all its moves together, never per move, so it can
-refuse a sequence that needs it for some moves only. On the Excalidraw pilots
-(below) both ways accepted the same owners.
+takes that binding too ([batch test](batch_move_test.mjs)).
+
+The checker first tries plain requests and, if needed, retaining prior
+requests throughout the batch. If the best success is weaker than
+all-outcomes, it also tries retaining requests for just the last move,
+then the last two, up to eight moves. This bounded search keeps declared
+imports fixed and replaces the original result only if a full batch check
+proves all-outcomes. If both original attempts fail, their refusal stands.
+
+For example, [the mixed batch](retained_requests_test.mjs) needs to drop
+the entry's bare request for `key.mjs` but keep `table.mjs` on the last move.
+The verdict records the original operation number, the first move retaining
+requests (from 1), and the superseded attempts in `batchUpgrades`.
 
 **Refusals.** A refused batch is one refusal of its operation, with
 `implicated`: the positions (from 1) of the moves that select a unit the

@@ -625,6 +625,14 @@ structure OriginalLink (p : Program) where
   link : CheckedLink p World.probe []
   incoming : Thunk (Option (IncomingRegions link.ready))
 
+/-- Uniform attempts superseded by a source-checked mixed batch. Positions
+count moves in the accepted layout, independent of skipped log entries. -/
+structure BatchUpgrade where
+  afterMoves : Nat
+  plainMoves : Nat
+  plain : Except Refusal (Strength × Option (Thunk AllOutcomesFailure))
+  retained : Option (Except Refusal (Strength × Option (Thunk AllOutcomesFailure)))
+
 /-- The graph between operations. Every check compares the current layout,
 `parts`, with the original one, `before` (`installed` with template objects),
 so a state depends only on the operations that were applied to it. `layout`
@@ -645,6 +653,7 @@ structure GraphState where
   /-- Source declarations shared by candidate links. Each link allocates its own cells. -/
   bindings : Thunk BindingCache
   layout : CheckedLayout promises installed before.modules
+  upgrades : List BatchUpgrade := []
 
 /-- The source file, local ordinal, and node for a graph-wide unit. -/
 structure GraphUnitSource where
@@ -1117,56 +1126,108 @@ private def GraphState.planDeclared? (state : GraphState) (parts : Array GraphPa
 /-- Apply `moves` to `parts` in order without checking any layout. A planning
 refusal names the position (from 1) of its move. -/
 private def GraphState.planAll (state : GraphState) (parts : Array GraphPart) (existing : List String)
-    (moves : List MoveOperation) (retainRequests : Bool) :
+    (moves : List MoveOperation) (retainFrom : Nat) :
     Except (Nat × String) (Array GraphPart × List (List GraphUnitId)) := do
   if let some planned := state.planDeclared? parts existing moves then
     return planned
   let mut parts := parts
   let mut selected := #[]
   for (request, k) in moves.zipIdx do
-    let (next, units) ← (state.plan parts existing request retainRequests).mapError fun why => (k + 1, why)
+    let (next, units) ← (state.plan parts existing request (k >= retainFrom)).mapError fun why => (k + 1, why)
     parts := next
     selected := selected.push units
   return (parts, selected.toList)
 
-/-- Check `moves` as one transition: plan every move, then check the final
-layout once. A plain layout is tried first; the layout in which every move
-keeps its modules' earlier requests (`GraphPart.move`) is tried only when the
-plain one lacks an all-outcomes proof and the module order changes. -/
+/-- A uniform batch failure still reports both attempts. Only upgrade a weak
+success, and only with a checked all-outcomes layout. -/
+private def tryMixed (uniform : Except Refusal GraphState) (check : Nat → Option GraphState) :
+    List Nat → Except Refusal GraphState
+  | [] => uniform
+  | cut :: rest =>
+    match check cut with
+    | some next => if next.layout.strength = .runs then .ok next else tryMixed uniform check rest
+    | none => tryMixed uniform check rest
+
+private theorem toOption_ok {α ε : Type} {r : Except ε α} {x} (h : r.toOption = some x) : r = .ok x := by
+  cases r <;> simp_all [Except.toOption]
+
+private theorem tryMixed_checked {uniform : Except Refusal GraphState} {check cuts next}
+    (done : tryMixed uniform check cuts = .ok next) :
+    uniform = .ok next ∨ ∃ cut, check cut = some next ∧ next.layout.strength = .runs := by
+  induction cuts with
+  | nil => exact .inl done
+  | cons cut rest ih =>
+    simp only [tryMixed] at done
+    split at done
+    · split at done
+      · cases done; exact .inr ⟨cut, by assumption, by assumption⟩
+      · exact ih done
+    · exact ih done
+
+/-- Keep the two uniform attempts first. If the better one is weak, drop
+earlier requests through a prefix of moves, then retain them on a suffix.
+Each attempt checks the entire batch, with exactly the same declared imports. -/
 private def GraphState.batch (state : GraphState) (existing : List String) (moves : List MoveOperation)
     (imports : List (String × List String)) : Except Refusal GraphState := do
   let declared ← (declare state.parts imports).mapError Refusal.ofReason
   let implicate (selected : List (List GraphUnitId)) (kind : RefusalKind) (refused : Refused) : Refusal :=
     let implicated := (selected.zipIdx.filter fun (units, _) => units.any refused.units.contains).map (·.2 + 1)
     { refused.toRefusal kind with implicated := if implicated.isEmpty then none else some implicated }
-  let attempt (retainRequests : Bool) : Except Refusal (Array GraphPart × List (List GraphUnitId)) := do
-    let (parts, selected) ← (state.planAll declared existing moves retainRequests).mapError
+  let attempt (retainFrom : Nat) : Except Refusal (Array GraphPart × List (List GraphUnitId)) := do
+    let (parts, selected) ← (state.planAll declared existing moves retainFrom).mapError
       fun (k, why) => ({ reason := s!"move {k}: {why}", implicated := some [k], planned := true } : Refusal)
     return (← (state.settle parts).mapError (implicate selected .importList), selected)
-  let (plain, selected) ← attempt false
-  let check (parts : Array GraphPart) (units : List (List GraphUnitId)) : Except Refusal GraphState := do
+  let (plain, selected) ← attempt moves.length
+  let check (parts : Array GraphPart) (units : List (List GraphUnitId)) (upgrades : List BatchUpgrade) :
+      Except Refusal GraphState := do
     let layout ← (state.check parts moves).mapError (implicate units .other)
-    return { state with parts, layout }
-  preferRequests (·.layout.strength) Refusal.bothFailed (check plain selected) fun _ =>
-    match attempt true with
+    return { state with parts, layout, upgrades }
+  let first := check plain selected state.upgrades
+  let order := Thunk.mk fun _ => (state.together plain).evalOrder
+  let retry := Thunk.mk fun _ =>
+    match attempt 0 with
     | .error refusal => some (.error refusal)
     | .ok (kept, units) =>
-      if (state.together kept).evalOrder == (state.together plain).evalOrder then none
-      else some (check kept units)
+      if (state.together kept).evalOrder == order.get then none
+      else some (check kept units state.upgrades)
+  let uniform := preferRequests (·.layout.strength) Refusal.bothFailed first fun _ => retry.get
+  let cuts := match uniform with
+    | .ok best => if best.layout.strength = .runs then [] else
+        -- Short suffixes first. Bound replanning on large inferred logs.
+        (List.range (min 8 (moves.length - 1))).map fun i => moves.length - 1 - i
+    | .error _ => []
+  let evidence (result : Except Refusal GraphState) :=
+    result.map fun s => (s.layout.strength, s.layout.allOutcomesFailure)
+  let mixed (cut : Nat) : Option GraphState := do
+    let (parts, units) ← (attempt cut).toOption
+    guard ((state.together parts).evalOrder != order.get)
+    let note : BatchUpgrade := {
+      afterMoves := state.layout.moves.length, plainMoves := cut,
+      plain := evidence first, retained := retry.get.map evidence }
+    (check parts units (note :: state.upgrades)).toOption
+  tryMixed uniform mixed cuts
 
 /-- The successful attempt, including a retry that retained prior requests,
 checked the entire settled batch in one layout. No intermediate move needs
 to pass the graph checker by itself. -/
 private theorem GraphState.batch_checked {state next : GraphState} {existing moves imports}
     (accepted : state.batch existing moves imports = .ok next) :
-    ∃ parts layout, state.check parts moves = .ok layout ∧ next = { state with parts, layout } := by
+    ∃ parts layout upgrades, state.check parts moves = .ok layout ∧ next = { state with parts, layout, upgrades } := by
   simp only [GraphState.batch, bind, Except.bind, pure, Except.pure] at accepted
   split at accepted <;> try contradiction
   split at accepted <;> try contradiction
-  rcases preferRequests_checked accepted with accepted | accepted
+  rcases tryMixed_checked accepted with accepted | ⟨cut, accepted, _⟩
+  · rcases preferRequests_checked accepted with accepted | accepted
+    all_goals try simp only [Thunk.get_mk] at accepted
+    all_goals repeat' first | contradiction | split at accepted
+    all_goals cases accepted
+    all_goals exact ⟨_, _, _, of_mapError_ok (by assumption), rfl⟩
+  simp only [Option.bind_eq_some_iff] at accepted
+  obtain ⟨_, _, _, _, chosen⟩ := accepted
+  have accepted := toOption_ok chosen
   all_goals repeat' first | contradiction | split at accepted
   all_goals cases accepted
-  all_goals exact ⟨_, _, of_mapError_ok (by assumption), rfl⟩
+  all_goals exact ⟨_, _, _, of_mapError_ok (by assumption), rfl⟩
 
 /-- Evaluation visits providers first; the globally unique IDs distinguish units
 from different source modules even when their local ordinals coincide. -/
@@ -1187,7 +1248,7 @@ def GraphState.extractPhases (state : GraphState) (existing : List String) (sour
   let some fromModule := before.find source |
     throw (Refusal.ofReason s!"the phase source `{source}` does not name a current module")
   let requests := phases.map (StartupPhase.move source)
-  let (planned, _) ← (state.planAll state.parts existing requests false).mapError
+  let (planned, _) ← (state.planAll state.parts existing requests requests.length).mapError
     fun (k, why) => ({ reason := s!"phase {k}: {why}", implicated := some [k], planned := true } : Refusal)
   let graph := state.together planned
   let dependencies := fun (name : String) =>
@@ -1415,7 +1476,22 @@ private theorem GraphState.batch_sources {state next : GraphState} {existing mov
   have kept := (settle_sources (of_mapError_ok settled)).trans
     ((planAll_sources (of_mapError_ok planned)).trans start)
   cases plain
-  rcases preferRequests_checked done with done | done
+  replace done := tryMixed_checked done
+  rcases done with done | ⟨cut, done, _⟩
+  case inr =>
+    simp only [Option.bind_eq_some_iff] at done
+    obtain ⟨_, tried, _, _, chosen⟩ := done
+    have retry := toOption_ok tried
+    have done := toOption_ok chosen
+    split at done <;> try contradiction
+    cases done
+    repeat' first | contradiction | split at retry
+    cases retry
+    exact (settle_sources (of_mapError_ok (by assumption))).trans
+      ((planAll_sources (of_mapError_ok (by assumption))).trans start)
+  replace done := preferRequests_checked done
+  rcases done with done | done
+  all_goals try simp only [Thunk.get_mk] at done
   all_goals repeat' first | contradiction | split at done
   all_goals cases done
   · exact kept
@@ -1486,7 +1562,7 @@ private theorem GraphState.apply_installed {state next : GraphState} {op : Opera
     rw [modules_set (by assumption)]
     exact id
   | batch moves imports =>
-    obtain ⟨parts, layout, checked, rfl⟩ := batch_checked (moves := moves) (imports := imports)
+    obtain ⟨parts, layout, _, checked, rfl⟩ := batch_checked (moves := moves) (imports := imports)
       (existing := existing) (state := state) accepted
     exact ⟨rfl, rfl, check_advances checked⟩
   | move =>
@@ -1569,7 +1645,7 @@ theorem GraphState.applyBatch_orderedLayouts {state next : GraphState} {existing
     LinkedInput.installTemplates next.checked.program state.templates = .ok next.layout.installed ∧
       HoistedFunctionLink.OrderedLinks state.layout.installed next.layout.installed := by
   refine ⟨?_, orderedLinks_of_common (state.orderedLinks prior) (apply_orderedLinks accepted ordered)⟩
-  obtain ⟨parts, layout, checked, rfl⟩ := batch_checked (moves := moves) (imports := imports)
+  obtain ⟨parts, layout, _, checked, rfl⟩ := batch_checked (moves := moves) (imports := imports)
     (existing := existing) (state := state) accepted
   exact (check_installed checked).1.1
 

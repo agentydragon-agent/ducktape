@@ -171,9 +171,9 @@ function mixedBatch({ providers, keep = false } = {}) {
 
 // Moving k drops the last named use of key. Moving t then drops the
 // last named use of table. The entry needs only the latter bare import.
-test("only retaining table restores source order in a single batch", async () => {
+test("a mixed batch restores source order without overriding authored imports", async () => {
+  const failures = [];
   for (const [providers, position] of [
-    [undefined, 2],
     [[], 2],
     [["key.mjs", "table.mjs"], 1],
   ]) {
@@ -185,6 +185,8 @@ test("only retaining table restores source order in a single batch", async () =>
       [[1, "up-to-stop"]]
     );
     assert.match(verdict.allOutcomesFailure.reason, /cannot exchange units 0 and 1/);
+    failures.push({ level: verdict.guarantee, allOutcomesFailure: verdict.allOutcomesFailure });
+    assert.equal(verdict.batchUpgrades, undefined);
     assert.deepEqual(
       verdict.allOutcomesFailure.namedUnits.map(({ id, candidate }) => [id, candidate.position]),
       [
@@ -198,7 +200,29 @@ test("only retaining table restores source order in a single batch", async () =>
   assert.equal(status, 0, verdict.reason);
   assert.equal(verdict.guarantee, "all-outcomes");
   assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
-  for (const file of [entry, path.join(out, "entry.mjs")]) {
+  const files = [entry, path.join(out, "entry.mjs")];
+  for (const keep of [false, true]) {
+    const inferred = mixedBatch({ keep });
+    const operation = keep ? 2 : 1;
+    assert.equal(inferred.status, keep ? 2 : 0, inferred.verdict.reason);
+    assert.deepEqual(inferred.verdict.batchUpgrades, [
+      { operation, retainFromMove: 4, plain: failures[0], retained: failures[1] },
+    ]);
+    assert.equal(inferred.verdict.guarantee, "all-outcomes");
+    assert.equal(inferred.verdict.allOutcomesFailure, undefined);
+    assert.equal(inferred.verdict.certificateStartup.candidateCertifiedNormal, true);
+    if (keep) {
+      assert.deepEqual(inferred.verdict.accepted, [2]);
+      assert.deepEqual(
+        inferred.verdict.refused.map((r) => r.operation),
+        [1]
+      );
+    }
+    const emitted = path.join(inferred.out, "entry.mjs");
+    assert.equal(readFileSync(emitted, "utf8"), readFileSync(files[1], "utf8"));
+    files.push(emitted);
+  }
+  for (const file of files) {
     const {
       pair: [key, table],
     } = await import(file);
