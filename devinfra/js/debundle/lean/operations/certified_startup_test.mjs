@@ -72,6 +72,63 @@ test("Error layout is explicit evidence, including absence, descriptors and inhe
   }
 });
 
+test("native descriptor methods preserve symbol keys, aliases and getter order", () => {
+  const flags = ["--host-promise", "ecmascript"];
+  const source =
+    exact +
+    `
+    const define = Object.defineProperty;
+    const read = Object.getOwnPropertyDescriptor;
+    const key = Symbol.hasInstance;
+    const target = {};
+    let order = "";
+    define(target, "Symbol.hasInstance", { value: "string" });
+    const result = define(target, key, {
+      get enumerable() { order += "e"; return true; },
+      get configurable() { order += "c"; return true; },
+      get value() { order += "v"; return 17; },
+      get writable() { order += "w"; return false; }
+    });
+    if (result !== target || order !== "ecvw") throw 1;
+    if (read(target, "Symbol.hasInstance").value !== "string" || target[key] !== 17) throw 2;
+    const desc = read(target, Symbol.hasInstance);
+    if (!desc.enumerable || !desc.configurable || desc.writable || desc.value !== 17) throw 3;
+    if (read(target, Symbol.iterator) !== undefined) throw 4;
+  `;
+  const file = path.join(process.env.TEST_TMPDIR, "descriptors.mjs");
+  writeFileSync(file, source);
+  const native = spawnSync(process.execPath, [file], { encoding: "utf8" });
+  assert.ifError(native.error);
+  assert.equal(native.status, 0, native.stderr);
+  assert.equal(run(source, { flags, status: 0 }).certificateStartup.candidateCertifiedNormal, true);
+});
+
+test("descriptor targets precede key conversion, then descriptor reads; other calls remain opaque", () => {
+  const flags = ["--host-promise", "ecmascript"];
+  const key = "{ toString() { throw 42; } }";
+  const desc = "{ get value() { throw 43; } }";
+  for (const call of [
+    `Object.defineProperty(null, ${key}, ${desc})`,
+    `Object.getOwnPropertyDescriptor(null, ${key})`,
+    `Object.defineProperty({}, Symbol.iterator, ${desc})`,
+  ]) {
+    const verdict = run(exact + call + ";", { flags, status: 1 });
+    assert.equal(verdict.reference.end, "threw", verdict.reason);
+    assert.equal(verdict.certificateStartup, undefined);
+  }
+  for (const [call, reason] of [
+    [`Object.defineProperty({}, ${key}, ${desc})`, "an object is converted to a primitive"],
+    [`Object.getOwnPropertyDescriptor({}, ${key})`, "an object is converted to a primitive"],
+    ["Object.is(Symbol.iterator, Symbol.iterator)", "Symbol.iterator crosses the opaque host boundary"],
+    ["Object.is(Symbol.hasInstance, Symbol.hasInstance)", "Symbol.hasInstance crosses the opaque host boundary"],
+  ]) {
+    const verdict = run(exact + call + ";", { flags, status: 1 });
+    assert.equal(verdict.reference.end, "stopped", verdict.reason);
+    assert.equal(verdict.reference.reason, reason);
+    assert.equal(verdict.certificateStartup, undefined);
+  }
+});
+
 test("fresh global slots require evidence and retain the exact handed object", () => {
   const flags = ["--host-promise", "ecmascript", "--reference-fresh-global", "cache"];
   const source =
