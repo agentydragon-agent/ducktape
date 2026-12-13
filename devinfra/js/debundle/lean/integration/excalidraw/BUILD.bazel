@@ -482,6 +482,19 @@ py_test(
 )
 
 py_test(
+    name = "navigator_descriptor_test",
+    srcs = [_EXCALIDRAW_BROWSER_PY],
+    args = [
+        "-k",
+        "test_navigator_descriptor",
+    ],
+    data = _EXCALIDRAW_BROWSER_DATA,
+    env = _EXCALIDRAW_BROWSER_ENV,
+    main = _EXCALIDRAW_BROWSER_PY,
+    deps = _EXCALIDRAW_BROWSER_DEPS,
+)
+
+py_test(
     name = "navigator_presence_test",
     size = "medium",
     srcs = [_EXCALIDRAW_BROWSER_PY],

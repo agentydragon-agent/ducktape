@@ -1360,6 +1360,45 @@ _MAP_SITE_PROBE = """(() => {
 })()"""
 
 
+async def test_navigator_descriptor(playwright_driver: Playwright, editor_source: Path, tmp_path: Path) -> None:
+    """Read the original as text only. The browser gets a script-free secure context."""
+    # In editor unit 1620, each second 'in' needs an object from a separate
+    # property read. None of these tests calls the method it names.
+    source = await asyncio.to_thread(editor_source.read_text)
+    guards = re.findall(
+        r"""["']clipboard["']\s*in\s+navigator\s*&&\s*["'](\w+)["']\s*in\s+navigator\.clipboard\b""", source
+    )
+    assert guards == ["readText", "writeText", "write"]
+    blank = tmp_path / "blank.html"
+    await asyncio.to_thread(blank.write_text, "<!doctype html><title>Navigator descriptor</title>")
+    async with (
+        serve_app_in_loop(Starlette(routes=[serve_file("", blank)])) as origin,
+        deterministic_browser_context(
+            playwright_driver, viewport={"width": 800, "height": 600}, frozen_now_ms=None
+        ) as context,
+    ):
+        page = await context.new_page()
+        await page.goto(origin)
+        descriptor = await page.evaluate("""() => {
+            const proto = Object.getPrototypeOf(navigator);
+            const d = Object.getOwnPropertyDescriptor(proto, "clipboard");
+            return {secure: isSecureContext, present: "clipboard" in navigator,
+                    own: Object.hasOwn(navigator, "clipboard"), onNavigatorPrototype: proto === Navigator.prototype,
+                    getter: typeof d.get, setter: typeof d.set, data: Object.hasOwn(d, "value")};
+        }""")
+    assert descriptor == {
+        "secure": True,
+        "present": True,
+        "own": False,
+        "onNavigatorPrototype": True,
+        "getter": "function",
+        "setter": "undefined",
+        "data": False,
+    }
+    evidence = {"descriptor": descriptor, "dependentKeys": guards}
+    await asyncio.to_thread((undeclared_outputs_dir() / "navigator-descriptor.json").write_text, json.dumps(evidence))
+
+
 def check_navigator_presence(record: dict[str, object], navigator: dict[str, object]) -> None:
     assert navigator.get("clipboardPresent") is record["present"], "deployment Navigator presence"
 

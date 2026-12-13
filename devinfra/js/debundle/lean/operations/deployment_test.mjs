@@ -360,6 +360,23 @@ test("an omitted file picker feature leaves the presence query unanswered", () =
   assert.match(verdict.reference.reason, /showOpenFilePicker/);
 });
 
+test("an inherited accessor can change the outcome of successive membership guards", () => {
+  let reads = 0;
+  const proto = {
+    get feature() {
+      return ++reads === 1 ? { method: true } : {};
+    },
+  };
+  const receiver = Object.create(proto);
+  const descriptor = Object.getOwnPropertyDescriptor(proto, "feature");
+  assert.equal("feature" in receiver, true);
+  assert.equal(reads, 0);
+  const guard = () => "feature" in receiver && "method" in receiver.feature;
+  assert.deepEqual([guard(), guard()], [true, false]);
+  assert.equal(reads, 2);
+  assert.deepEqual(Object.getOwnPropertyDescriptor(proto, "feature"), descriptor);
+});
+
 test("Navigator membership is specific to the receiver and key", () => {
   const profile = { version: 1, profile: "window" };
   const source = (expr) => `const marker = 1; const result = ${expr}; export { marker, result };`;

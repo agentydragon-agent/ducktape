@@ -21,6 +21,18 @@ private theorem navigatorFrame (base : World) (data : NavigatorData) (owner key 
     (data.withPresence base).hostGetValue = base.hostGetValue := by
   rcases other with h | h <;> simp [NavigatorData.withPresence, h]
 
+/-- Even a positive membership observation cannot supply a missing getter reply. -/
+private theorem navigatorReadUnanswered (base : World)
+    (s : State (({ clipboardPresent := some true } : NavigatorData).withPresence base))
+    (direct : base.hostRef (.property "navigator" "clipboard") s.world.state = none)
+    (getter : base.hostGetValue "navigator" "clipboard" s.world.state = none) :
+    readHostRef (.property "navigator" "clipboard") s =
+      .unknown (.unansweredHostRef (.property "navigator" "clipboard")) s := by
+  have absent : (({ clipboardPresent := some true } : NavigatorData).withPresence base).observeRef
+      (.property "navigator" "clipboard") s.world.state = none := by
+    simp [World.observeRef, NavigatorData.withPresence, direct, getter]
+  simp [readHostRef, worldAnswer, absent]
+
 private def read (world : World) (ref : HostRef) : Option HostValue :=
   (world.hostRef ref world.init).map Prod.fst
 
