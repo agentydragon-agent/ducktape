@@ -12,7 +12,7 @@ public section
 private def runAst (file : String) (runtime : Option CoreJS.World) : IO UInt32 := do
   for line in (← IO.FS.lines file) do
     IO.println
-      (CoreJS.runLine 100000 line (runtime := runtime) fun j scripts => do
+      (CoreJS.runLine CoreJS.defaultEvaluationFuel line (runtime := runtime) fun j scripts => do
         -- Each AST line is the entry Program with optional `providers` and `entry` fields beside its own.
         let providers ←
           match j.getObjVal? "providers" with
