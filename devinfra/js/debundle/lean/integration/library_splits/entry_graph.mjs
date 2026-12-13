@@ -15,10 +15,15 @@ export const isolatedHost = [
 ];
 
 // Evaluate only the entry. All other modules must be reached through its imports.
-export async function entryGraph(file, { errorRealm, freshGlobals = [] } = {}) {
+export async function entryGraph(file, { errorRealm, freshGlobals = [], navigatorAbsent = false } = {}) {
   const root = path.dirname(file);
   const context = vm.createContext({});
   assert.equal(vm.runInContext("typeof process", context), "undefined");
+  if (navigatorAbsent) {
+    // Node's outer global can expose navigator even when these VM realms do not.
+    assert.equal(vm.runInContext("typeof navigator", context), "undefined");
+    assert.equal(vm.runInContext('"navigator" in globalThis', context), false);
+  }
   if (freshGlobals.length) {
     const global = vm.runInContext("globalThis", context);
     assert.equal(Object.isExtensible(global), true);

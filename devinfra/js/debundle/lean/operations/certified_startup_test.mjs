@@ -915,3 +915,18 @@ test("bound methods snapshot metadata, receiver and arguments; new uses the targ
   assert.equal(missing.reference.reason, "Function.prototype.bind unsupported own keys");
   assert.equal(missing.certificateStartup, undefined);
 });
+
+test("a measured typeof navigator does not supply a navigator binding", () => {
+  const probe = 'if (typeof navigator !== "undefined") throw 1;';
+  runInNewContext(probe);
+  const flags = ["--host-promise", "ecmascript"];
+  const missing = run(exact + probe, { flags, status: 1 });
+  assert.equal(missing.reference.reason, "typeof navigator");
+  assert.equal(missing.certificateStartup, undefined);
+  const observed = [...flags, "--host-promise", "typeof-undefined:navigator"];
+  assert.equal(run(exact + probe, { flags: observed, status: 0 }).certificateStartup.candidateCertifiedNormal, true);
+  const read = run(exact + "navigator;", { flags: observed, status: 1 });
+  assert.equal(read.reference.end, "stopped");
+  assert.equal(read.reference.reason, "unsupported host reference navigator");
+  assert.equal(read.certificateStartup, undefined);
+});

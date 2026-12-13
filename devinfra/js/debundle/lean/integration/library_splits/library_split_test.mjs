@@ -29,6 +29,7 @@ const recipes = {
     aliases: [],
   },
   zod: {
+    navigatorAbsent: true,
     freshGlobals: ["__zod_globalConfig", "__zod_globalRegistry"],
     errorRealm: "node",
     moduleName: "format",
@@ -36,9 +37,9 @@ const recipes = {
     aliases: [],
   },
 };
-const { moduleName, names, aliases, errorRealm, freshGlobals } = recipes[library];
+const { moduleName, names, aliases, errorRealm, freshGlobals, navigatorAbsent } = recipes[library];
 const target = `main/${moduleName}.mjs`;
-const load = (file) => entryGraph(file, { errorRealm, freshGlobals });
+const load = (file) => entryGraph(file, { errorRealm, freshGlobals, navigatorAbsent });
 const original = await load(input);
 assert.deepEqual(exercise(library, original.api), baseline.value);
 
@@ -71,21 +72,31 @@ if (library === "zod") {
   assert.equal(missing.reference.reason, "unsupported host reference globalThis");
   assert.equal(missing.certificateStartup, undefined);
   assert.equal(existsSync(strict), false);
-  const refusal = split([...flags, ...freshGlobals.flatMap((key) => ["--reference-fresh-global", key])], strict, 1);
-  assert.deepEqual(refusal.referenceFreshGlobals, freshGlobals);
-  assert.equal(refusal.mode, "certified-startup");
-  assert.equal(refusal.status, "rejected");
-  assert.equal(refusal.referenceErrorRealm, errorRealm);
-  assert.equal(refusal.guarantee, "all-outcomes");
-  assert.deepEqual(
-    refusal.moves.map(({ target, units }) => [target, units]),
-    [[target, [17, 54]]]
-  );
-  assert.equal(refusal.reference.end, "stopped");
-  assert.equal(refusal.reference.position, 1070);
-  assert.equal(refusal.reference.reason, "typeof navigator");
-  assert.equal(refusal.certificateStartup, undefined);
-  assert.equal(existsSync(strict), false);
+  const configured = [...flags, ...freshGlobals.flatMap((key) => ["--reference-fresh-global", key])];
+  function checkStop(extraFlags, reason) {
+    const refusal = split([...configured, ...extraFlags], strict, 1);
+    assert.deepEqual(refusal.referenceFreshGlobals, freshGlobals);
+    assert.equal(refusal.mode, "certified-startup");
+    assert.equal(refusal.status, "rejected");
+    assert.equal(refusal.referenceErrorRealm, errorRealm);
+    assert.equal(refusal.guarantee, "all-outcomes");
+    assert.deepEqual(
+      refusal.moves.map(({ target, units }) => [target, units]),
+      [[target, [17, 54]]]
+    );
+    assert.equal(refusal.reference.end, "stopped");
+    assert.equal(refusal.reference.position, 1070);
+    assert.equal(refusal.reference.reason, reason);
+    assert.equal(refusal.certificateStartup, undefined);
+    assert.equal(existsSync(strict), false);
+    return refusal;
+  }
+  const promise = "typeof-undefined:navigator";
+  const unanswered = checkStop([], "typeof navigator");
+  assert.ok(!unanswered.hostPromises.some(({ id }) => id === promise));
+  assert.equal(navigatorAbsent, true);
+  const measured = checkStop(["--host-promise", promise], "unimplemented host constructor %Function%");
+  assert.ok(measured.hostPromises.some(({ id }) => id === promise));
 }
 
 // Zod's positive entry/API checks still exercise the placement preview.
