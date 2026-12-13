@@ -40,6 +40,52 @@ test("a block updates its local and reads the moved binding again outside", () =
   );
 });
 
+test("escaped closures keep the same nested cell after the block moves", () => {
+  check(
+    `const n = 7;
+     const callbacks = [];
+     { let n = 1;
+       { callbacks.push(() => ++n, () => n); }
+     }
+     export const result = [callbacks[0](), callbacks[1](), n];`,
+    [0, 1, 2],
+    { result: [2, 2, 7] }
+  );
+});
+
+test("catch and finally keep separate bindings for escaping readers", () => {
+  check(
+    `const n = 7;
+     const readers = [];
+     try { throw 3; }
+     catch (n) { readers.push(() => n); }
+     finally { readers.push(() => n); }
+     export const result = [readers[0](), readers[1]()];`,
+    [0],
+    { result: [3, 7] }
+  );
+});
+
+test("each iteration captures its own loop and body cells", () => {
+  check(
+    `const i = 7;
+     const readers = [];
+     for (let i = 0; i < 2; i++) {
+       let n = i + 10;
+       readers.push(() => [i, n]);
+     }
+     export const result = [readers[0](), readers[1](), i];`,
+    [0],
+    { result: [[0, 10], [1, 11], 7] }
+  );
+});
+
+test("a closure invoked before the local declaration cannot read the outer binding", () => {
+  const args = stage("const n = 7; { const read = () => n; { read(); } let n = 1; } export { n };", [0]);
+  assert.deepEqual(observeModule(args[0]), { output: "", error: "ReferenceError" });
+  assert.equal(strictRefusal(args).reference.end, "threw");
+});
+
 test("a premature read sees the uninitialized local, not the moved binding", () => {
   const args = stage("const tag = 7; { tag; let tag = 1; } export { tag };", [0]);
   assert.deepEqual(observeModule(args[0]), { output: "", error: "ReferenceError" });
