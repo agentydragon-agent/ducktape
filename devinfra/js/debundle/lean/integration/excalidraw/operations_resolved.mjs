@@ -32,6 +32,7 @@ let picker;
 let navigatorData;
 let origin;
 let ratio;
+let clock = [];
 const resolvedOptions = [];
 const leading = [];
 for (let i = publication ? 3 : 2; i < process.argv.length; i++) {
@@ -45,6 +46,11 @@ for (let i = publication ? 3 : 2; i < process.argv.length; i++) {
     navigatorData = measured.navigator;
     origin = measured.origin;
     ratio = measured.devicePixelRatio;
+    if (measured.startup !== undefined) {
+      assert(ratio);
+      clock = measured.startup.now;
+      assert(Array.isArray(clock) && clock.every(Number.isSafeInteger));
+    }
     if (origin !== undefined) {
       assert(navigatorData);
       assert.equal(typeof origin, "string");
@@ -67,6 +73,7 @@ for (let i = publication ? 3 : 2; i < process.argv.length; i++) {
       ...(navigatorData === undefined ? {} : { navigator: navigatorData }),
       ...(origin === undefined ? {} : { origin }),
       ...(ratio === undefined ? {} : { devicePixelRatio: ratio }),
+      ...(measured.startup === undefined ? {} : { startup: { now: clock } }),
     });
   } else if (arg === "--sequential") resolvedOptions.push(arg);
   else if (arg === "--exclude") resolvedOptions.push(arg, process.argv[++i]);
@@ -148,17 +155,25 @@ if (publication) {
         reason: "unsupported host reference devicePixelRatio",
         unansweredHostRef: { kind: "binding", name: "devicePixelRatio" },
       };
-    } else {
+    } else if (!clock.length) {
       blocker = {
         cause: "reference-world",
         ordinal: 1428,
         position: 1553,
         reason: "Date.now exhausted the deployment input",
       };
+    } else {
+      blocker = {
+        cause: "model",
+        ordinal: 1620,
+        position: 1745,
+        reason: "unclassified host in clipboard in navigator",
+      };
     }
     assert.deepEqual(verdict.reference, {
       world: "deployment",
       end: "stopped",
+      nowConsumed: clock.length,
       module: original.get("editor"),
       units: 3531,
       ...blocker,

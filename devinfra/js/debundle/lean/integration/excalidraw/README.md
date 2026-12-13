@@ -197,6 +197,20 @@ the full spec with the [Window deployment](../../../excalidraw/spec/deployment.j
 and checks that refusal leaves no output tree. The browser comparison supplies
 no startup certificate.
 
+`window_clock_test` runs the editor prefix in fresh Chromium contexts at 1×
+and 2×. At each density the original recorded one live `Date.now()` sample
+and the generated placement preview replayed it exactly. A second original
+provided an independent wrong recording. The harness rejects missing, surplus
+and changed samples at their first differing index. `clock-{1,2}x.json` records
+the source digests, observations and control for that run; the served probe
+bytes are checked separately. These are per-run inputs, not clock defaults.
+
+The full strict graph uses the unmodified bundle. Without a clock, it stops
+at editor ordinal 1428 (position 1553/3531), consuming zero samples. With the
+recording, it consumes one and stops at Navigator membership at ordinal 1620
+(1745/3531). The per-density `missing-*` and `clock-*` outputs contain the exact
+deployment and verdict. The browser prefix stops before this membership test.
+
 ```sh
 bbr test //devinfra/js/debundle/lean/integration/excalidraw:excalidraw_operations_split_browser_smoke
 ```

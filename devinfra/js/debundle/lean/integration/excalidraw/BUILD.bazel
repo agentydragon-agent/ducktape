@@ -453,6 +453,23 @@ py_test(
     deps = _EXCALIDRAW_BROWSER_DEPS,
 )
 
+_FRAME_BROWSER_DATA = _EXCALIDRAW_BROWSER_DATA + [
+    "operations_accepted_placements.json",
+    ":frame_publication",
+    "//devinfra/js/debundle/excalidraw:operations_placement_preview",
+    "//devinfra/js/debundle/excalidraw:operations_placement_preview.json",
+    "//devinfra/js/debundle/excalidraw:selector_spec_inputs",
+]
+
+_FRAME_BROWSER_ENV = dict(
+    _EXCALIDRAW_BROWSER_ENV,
+    EXCALIDRAW_ACCEPTED_PLACEMENTS = "$(rlocationpath operations_accepted_placements.json)",
+    EXCALIDRAW_OPERATIONS_REPORT = "$(rlocationpath //devinfra/js/debundle/excalidraw:operations_placement_preview.json)",
+    EXCALIDRAW_OPERATIONS_TREE = "$(rlocationpath //devinfra/js/debundle/excalidraw:operations_placement_preview)",
+    EXCALIDRAW_SPEC_FILES = "$(rlocationpaths //devinfra/js/debundle/excalidraw:selector_spec_inputs)",
+    FRAME_PUBLICATION = "$(rlocationpath :frame_publication)",
+)
+
 py_test(
     name = "window_frame_test",
     size = "medium",
@@ -461,21 +478,22 @@ py_test(
         "-k",
         "test_window_frame",
     ],
-    data = _EXCALIDRAW_BROWSER_DATA + [
-        "operations_accepted_placements.json",
-        ":frame_publication",
-        "//devinfra/js/debundle/excalidraw:operations_placement_preview",
-        "//devinfra/js/debundle/excalidraw:operations_placement_preview.json",
-        "//devinfra/js/debundle/excalidraw:selector_spec_inputs",
+    data = _FRAME_BROWSER_DATA,
+    env = _FRAME_BROWSER_ENV,
+    main = _EXCALIDRAW_BROWSER_PY,
+    deps = _EXCALIDRAW_BROWSER_DEPS,
+)
+
+py_test(
+    name = "window_clock_test",
+    size = "medium",
+    srcs = [_EXCALIDRAW_BROWSER_PY],
+    args = [
+        "-k",
+        "test_window_clock",
     ],
-    env = dict(
-        _EXCALIDRAW_BROWSER_ENV,
-        EXCALIDRAW_ACCEPTED_PLACEMENTS = "$(rlocationpath operations_accepted_placements.json)",
-        EXCALIDRAW_OPERATIONS_REPORT = "$(rlocationpath //devinfra/js/debundle/excalidraw:operations_placement_preview.json)",
-        EXCALIDRAW_OPERATIONS_TREE = "$(rlocationpath //devinfra/js/debundle/excalidraw:operations_placement_preview)",
-        EXCALIDRAW_SPEC_FILES = "$(rlocationpaths //devinfra/js/debundle/excalidraw:selector_spec_inputs)",
-        FRAME_PUBLICATION = "$(rlocationpath :frame_publication)",
-    ),
+    data = _FRAME_BROWSER_DATA,
+    env = _FRAME_BROWSER_ENV,
     main = _EXCALIDRAW_BROWSER_PY,
     deps = _EXCALIDRAW_BROWSER_DEPS,
 )

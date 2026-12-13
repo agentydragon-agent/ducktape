@@ -3,6 +3,7 @@
 # gazelle:include_dep //testing/frontend_visual:fixtures
 
 import asyncio
+import hashlib
 import json
 import os
 import re
@@ -996,6 +997,10 @@ async def publish_frame(
             ratio = deployment["devicePixelRatio"]
             assert type(ratio) in (int, float), "deployment ratio"
             assert frame["ratio"] == frame["windowRatio"] == ratio, "deployment ratio"
+        if "startup" in deployment:
+            observed = frame["now"]
+            assert isinstance(observed, list)
+            check_clock_recording(observed, deployment["startup"]["now"])
     output = undeclared_outputs_dir() / stage
     await asyncio.to_thread(output.mkdir)
     config = output / "frame-deployment.json"
@@ -1112,6 +1117,117 @@ async def test_window_frame(
         with pytest.raises(AssertionError, match="deployment ratio"):
             await publish_frame(runfiles, pair, {**measured, "devicePixelRatio": different["ratio"]}, stage)
         await publish_frame(runfiles, pair, {**measured, "devicePixelRatio": pair[0]["ratio"]}, stage)
+
+
+_CLOCK_PROBE = """(tape => {
+    const native = Date.now, values = [];
+    Date.now = () => {
+        if (tape && values.length >= tape.length) throw Error("missing clock sample " + values.length);
+        const value = tape ? tape[values.length] : native();
+        if (!Number.isSafeInteger(value)) throw Error("invalid clock sample");
+        values.push(value);
+        return value;
+    };
+    globalThis.__clockStop = () => {
+        Date.now = native;
+        if (tape && values.length !== tape.length) throw Error("unused clock sample " + values.length);
+        globalThis.__record = {
+            now: values, origin: location.origin, ratio: devicePixelRatio, windowRatio: window.devicePixelRatio,
+            present: "top" in window, topLevel: self === window.top, openFilePicker: "showOpenFilePicker" in window,
+            workerType: typeof Worker, navigator: {platform: navigator.platform, userAgent: navigator.userAgent},
+            windowPresence: {netscape: "netscape" in window, ResizeObserver: "ResizeObserver" in window},
+        };
+        throw Error("end of clock prefix");
+    };
+})"""
+
+
+def check_clock_recording(expected: list[int], actual: list[int]) -> None:
+    for index, value in enumerate(expected):
+        assert index < len(actual), f"missing clock sample {index}"
+        assert actual[index] == value, f"wrong clock sample {index}"
+    assert len(actual) == len(expected), f"unused clock sample {len(expected)}"
+
+
+async def clock_prefix(
+    driver: Playwright, origin: str, scale: int, file: str, instrumented: Path, tape: list[int] | None
+) -> dict:
+    async with deterministic_browser_context(
+        driver, viewport={"width": 1280, "height": 800}, device_scale_factor=scale, frozen_now_ms=None
+    ) as context:
+        page = await context.new_page()
+        await page.route(
+            "**/*", lambda route: route.continue_() if route.request.url.startswith(origin + "/") else route.abort()
+        )
+        await page.add_init_script(_CLOCK_PROBE + "(" + json.dumps(tape) + ");")
+        async with page.expect_response(f"{origin}/{file}") as script, page.expect_event("pageerror") as stopped:
+            await page.goto(origin)
+        assert (await stopped.value).message == "end of clock prefix"
+        body = await (await script.value).body()
+        assert body == await asyncio.to_thread(instrumented.read_bytes)
+        record = await page.evaluate("globalThis.__record")
+        assert isinstance(record, dict)
+        assert record["origin"] == origin
+        assert record["ratio"] == record["windowRatio"] == scale
+        assert len(record["now"]) == 1
+        return record
+
+
+@pytest.mark.parametrize("scale", [1, 2])
+async def test_window_clock(
+    playwright_driver: Playwright,
+    editor_app: Starlette,
+    editor_source: Path,
+    runfiles: Runfiles,
+    tmp_path: Path,
+    scale: int,
+) -> None:
+    report = json.loads(resolve(runfiles, os.environ["EXCALIDRAW_OPERATIONS_REPORT"]).read_text())
+    (move,) = (m for m in report["moves"] if m["chunk"] == "editor" and 1620 in m["units"])
+    assert move["source"] == editor_source.name
+    preview, replacements = operations_preview(editor_source, runfiles)
+    records: dict[str, dict] = {}
+    hashes = {}
+    async with serve_app_in_loop(editor_app) as origin:
+        for label, file, files in [("original", move["source"], {}), ("preview", move["target"], preview)]:
+            source = files.get(file, editor_source.parent / file).read_bytes()
+            hashes[file] = hashlib.sha256(source).hexdigest()
+            # End the browser prefix before even testing Navigator membership.
+            observed, count = re.subn(rb"""["']clipboard["']\s*in\s+navigator\b""", b"globalThis.__clockStop()", source)
+            assert count == 3
+            instrumented = tmp_path / f"{label}.js"
+            instrumented.write_bytes(observed)
+            install_editor_overlay(editor_app, editor_source, {**files, file: instrumented}, replacements=replacements)
+            tape = None if label == "original" else records["original"]["now"]
+            records[label] = await clock_prefix(playwright_driver, origin, scale, file, instrumented, tape)
+            if label == "original":
+                control = await clock_prefix(playwright_driver, origin, scale, file, instrumented, None)
+    original = records["original"]
+    assert records["preview"] == original
+    evidence = {"sourceSHA256": hashes, **records, "independent": control}
+    output = undeclared_outputs_dir() / f"clock-{scale}x.json"
+    await asyncio.to_thread(output.write_text, json.dumps(evidence, indent=2))
+    base = json.loads(bundled_file(runfiles, "EXCALIDRAW_SPEC_FILES", "spec/deployment.json").read_text())
+    assert original["workerType"] == base["features"]["workerType"]
+    deployment = {
+        **base,
+        "features": {**base["features"], **{k: original[k] for k in ("topLevel", "openFilePicker", "windowPresence")}},
+        "origin": origin,
+        "navigator": original["navigator"],
+        "devicePixelRatio": original["ratio"],
+    }
+    frames = list(records.values())
+    now = original["now"]
+    for bad, error in [
+        ([], "missing clock sample 0"),
+        (now + now, "unused clock sample 1"),
+        (control["now"], "wrong clock sample 0"),
+    ]:
+        with pytest.raises(AssertionError, match=error):
+            await publish_frame(runfiles, frames, {**deployment, "startup": {"now": bad}}, "invalid")
+    await publish_frame(runfiles, frames, deployment, f"missing-{scale}x")
+    deployment["startup"] = {"now": now.copy()}
+    await publish_frame(runfiles, frames, deployment, f"clock-{scale}x")
 
 
 async def test_video_state_map_constructor_site(
