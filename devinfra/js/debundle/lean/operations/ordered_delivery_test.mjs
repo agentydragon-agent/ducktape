@@ -81,7 +81,7 @@ check("different-writer", source.replace("listen(update)", "listen(other)"), {
   reason: /argument is not the configured export/,
 });
 check("different-write", source.replace("flag = bit", "spare = bit"), { reason: /unexpected callback body/ });
-check("observable-name", source, { binding: "update", reason: /renamed declaration does not own the export/ });
+check("observable-name", source, { binding: "update", reason: /operation 2: `update` supplies the observable name/ });
 // Both deliveries still succeed if only the observable function name changes.
 const renamed = path.join(root, "renamed.mjs");
 writeFileSync(renamed, source.replaceAll("update", "changed"));
