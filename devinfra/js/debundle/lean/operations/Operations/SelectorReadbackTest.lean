@@ -1,9 +1,14 @@
 module
 
+import Operations.GraphTrace
+import Operations.Reference
 import Operations.SelectorReadback
 import Operations.SelectorOutput
 import Hash.Sha256.Fast
 import Hash.Sha256.Hex
+import EsmSplit.CoreJS.ConstructedOutput
+import EsmSplit.ESTreeEmit
+import EsmSplit.ModuleFiles
 import NativeJs.Input
 
 namespace EsmSplit.Approaches.Operations
@@ -64,6 +69,85 @@ private def controls : IO Unit := do
   if (check [retry] batch.moves ops kept.state).isOk then
     throw (IO.userError "refused batch took credit for the retry")
 
+open CoreJS CoreJS.LinkedBehavior
+
+/-- Read the printed and restored modules, including their generated export
+names. A different graph with its own valid startup and syntax must still
+answer to the original resolver rows before the directory is promoted. -/
+private def physical (root : System.FilePath) (expected chosen : ChunkPlacement)
+    (input : GraphInput) (label : String) (shouldPass : Bool) : IO Unit := do
+  let steps ← IO.ofExcept (Resolved.steps input [chosen] [] [])
+  let initial ← IO.ofExcept (GraphState.init [] entry input)
+  let (run, _) ← IO.ofExcept ((execute initial [] false steps).mapError (·.refusal.reason))
+  let edits := renames run.moves
+  let facts (file : GraphModule) := RenameFacts.ofNodes file.nodes
+  let names ← IO.ofExcept ((edits.foldlM Names.push (unchanged run.state facts (renameClaims edits))).mapError
+    (·.reason))
+  let state := names.state
+  let [part] := state.checked.parts | throw (IO.userError "expected one source")
+  unless names.kept.size == 2 && steps.length == 2 do
+    throw (IO.userError "expected two renamed exports from two batched steps")
+  let programs ← IO.ofExcept (ESTreeEmit.corePrograms ⟨entry, part.modules⟩ state.checked.nodes
+    part.file.source (some entry) part.renames.display)
+  let output : ModuleFiles.OutputPart :=
+    { programs, source := part.file.source, sourceNodes := part.file.nodes, renames := part.renames }
+  let out := root / label
+  let verdict ← ModuleFiles.certifyOutput [output] out (root / (label ++ "-work")) fun tree => do
+    let restored := tree.files.foldl (init := {}) fun (acc : ESTree.Files) name p =>
+      acc.insert name (restoreProgram part.renames.restore (· != entry) name p)
+    let actual := ConstructedOutput.decodeConstructedOutput restored state.checked.program
+    let ⟨read⟩ ← IO.ofExcept (ConstructedOutput.checkDecodedOutput actual state.checked.program)
+    let ⟨installed⟩ ← IO.ofExcept (state.checkInstallation actual)
+    if exactRun : state.layout.strength = .runs then
+      let .ok link := checkLink state.installed | throw (IO.userError "original did not link")
+      let ⟨completed⟩ ← IO.ofExcept (ReferenceRun.of link state.promises).certificate
+      have matched := completed.transfer state.layout.holds exactRun
+      have _startup := state.readback (placementOnly := false) read installed (fun _ => matched)
+      let ops := operations false steps
+      let _ ← IO.ofExcept (check [chosen] run.moves ops state)
+      return (check [expected] run.moves ops state).map fun _ => ()
+    else
+      throw (IO.userError "expected exact startup evidence")
+  match verdict with
+  | .ok () => unless shouldPass do throw (IO.userError "swapped owners were published")
+  | .error reason =>
+    unless !shouldPass && reason == "accepted selector moves differ from resolved ownership" do
+      throw (IO.userError reason)
+  unless (← out.pathExists) == shouldPass do throw (IO.userError "unexpected publication result")
+
+private def renamedOwners : IO Unit := do
+  let some tmp ← IO.getEnv "TEST_TMPDIR" | throw (IO.userError "missing test directory")
+  let root := System.FilePath.mk tmp
+  let source := "const a = 7; const b = 7; export const result = a + b;"
+  let (input, expected) ← IO.ofExcept (resolve source #[member "left" "a" "first", member "right" "b" "second"])
+  let (_, swapped) ← IO.ofExcept (resolve source #[member "left" "b" "first", member "right" "a" "second"])
+  physical root expected expected input "requested" true
+  physical root expected swapped input "swapped" false
+
+/-- Both statements have exactly the same syntax. In one atomic batch the
+second move selects from the module just created by the first move. -/
+private def nested : IO Unit := do
+  let parsed ← IO.ofExcept (NativeJs.resolveSource "7; 7; export const result = 7;")
+  let file ← IO.ofExcept (GraphModule.fromAST entry parsed.program)
+  let input ← IO.ofExcept (({} : GraphInput).push file)
+  let initial ← IO.ofExcept (GraphState.init [] entry input)
+  let group : MoveOperation := ⟨entry, "pair.mjs", [0, 1], .exact []⟩
+  let takeOne (ordinal : Nat) : MoveOperation := ⟨group.target, "single.mjs", [ordinal], .exact []⟩
+  let split (ordinal : Nat) := do
+    -- Keep both schedules in original order, regardless of which file runs first.
+    let targets := [group.target, (takeOne ordinal).target]
+    let order := if ordinal == 0 then targets.reverse else targets
+    IO.ofExcept ((initial.apply (.batch [group, takeOne ordinal] [(entry, order)]) []).mapError (·.reason))
+  let left ← split 0
+  let right ← split 1
+  let verify := PlacementIntent.check initial.before input.widths [group, takeOne 0]
+  let _ ← IO.ofExcept (verify left.checked.program)
+  if (verify right.checked.program).isOk then
+    throw (IO.userError "nested batch exchanged identical statements at different original ordinals")
+
 end EsmSplit.Approaches.Operations
 
-public def main : IO Unit := EsmSplit.Approaches.Operations.controls
+public def main : IO Unit := do
+  EsmSplit.Approaches.Operations.controls
+  EsmSplit.Approaches.Operations.renamedOwners
+  EsmSplit.Approaches.Operations.nested

@@ -1655,8 +1655,13 @@ executable_test(
     src = "Operations/SelectorReadbackTest.lean",
     module_system = True,
     deps = [
+        ":operations_graph_trace",
+        ":operations_reference",
         ":operations_selector_output",
         ":operations_selector_readback",
+        "//devinfra/js/debundle/lean:corejs_constructed_output",
+        "//devinfra/js/debundle/lean:estree_emit",
+        "//devinfra/js/debundle/lean:module_files",
         "//devinfra/js/debundle/lean/native_js:input",
         "@lean4_hash//:fast",
         "@lean4_hash//:hex",
