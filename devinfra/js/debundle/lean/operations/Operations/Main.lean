@@ -596,7 +596,6 @@ private def applyResolved (promises : List CoreJS.HostPromise) (name : String)
   unless keepGoing do
     moves.set resolved
     let renames := renamesOf resolved
-    renamed.set renames
     let (run, found) ← ofLog refusal
       (← IO.ofExcept (explainLog (SelectorReadback.execute init existing sequentialMode steps)))
     -- Renames are numbered after the moves, one per move even in a batch.
@@ -604,6 +603,7 @@ private def applyResolved (promises : List CoreJS.HostPromise) (name : String)
     let names ← ofLog refusal (renames.zipIdx.foldlM (init := SelectorReadback.unchanged run.state facts claims)
       fun names (next, i) => (names.push next).mapError fun (why : RenameRefusal) =>
         { operation := resolved.length + i + 1, refusal := Refusal.ofReason why.reason })
+    renamed.set names.kept.toList
     return ← publish run names (numberLevels (acceptedNumbers found.size []) found)
   -- The state also holds each refused owner and its refusal, for later explanations.
   let step (step : Resolved.Step) (known : Option Refusal) :

@@ -81,6 +81,20 @@ function rejected({ out, status, verdict }, reason) {
   assert.equal(existsSync(out), false);
 }
 
+test("a strict alias collision must not report refused or unattempted renames", async () => {
+  const result = await run("alias-collision", "const b = 9, a = 5; export const result = a + b;", [
+    ["left", "a", "shared"],
+    ["right", "b", "shared"],
+  ]);
+  rejected(result, /shared.*readable name of 2 bindings/);
+  assert.equal(result.verdict.refusal.operation, 3);
+  assert.deepEqual(
+    result.verdict.moves.map((move) => move.units),
+    [[1], [0]]
+  );
+  assert.equal(result.verdict.renames, undefined);
+});
+
 test("two legal declarations of one spelling cannot pin the first ordinal", async () => {
   const source = "var a = 7; var a = 7; export const result = a + a;";
   const result = await run("duplicate", source, [pins[0]]);
