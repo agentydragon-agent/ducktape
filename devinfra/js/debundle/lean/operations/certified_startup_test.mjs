@@ -612,6 +612,59 @@ test("a record initializer cannot exchange with a declaration it reads", () => {
   assert.notEqual(verdict.guarantee, "all-outcomes");
 });
 
+test("Map keys retain object identity and SameValueZero order across aliases", () => {
+  const flags = ["--host-promise", "ecmascript"];
+  const source =
+    exact +
+    `
+    const first = /same/;
+    const alias = first;
+    const other = /same/;
+    const key = { toString() { throw 10; } };
+    const payload = { n: 1 };
+    const m = new Map([[first, "old"], [other, "second"], [alias, payload], [0/0, "nan"], [-0, "zero"]]);
+    if (m.get(alias) !== payload || m.get(other) !== "second" || m.has(/same/)) throw 1;
+    if (m.get(0/0) !== "nan" || !m.has(0) || m.get(0) !== "zero") throw 2;
+    const copy = m;
+    const values = m.values();
+    if (copy.set(alias, "new") !== m || m.get(first) !== "new") throw 3;
+    m.set(0, "updated zero");
+    m.set(0/0, "updated nan");
+    m.set(key, payload);
+    if (m.get(key) !== payload || m.has({}) || m.get({}) !== undefined) throw 4;
+    if (values.next().value !== "new" || values.next().value !== "second") throw 5;
+    if (values.next().value !== "updated nan" || values.next().value !== "updated zero") throw 6;
+    if (values.next().value !== payload || !values.next().done) throw 7;
+  `;
+  const file = path.join(process.env.TEST_TMPDIR, "map-identity.mjs");
+  writeFileSync(file, source);
+  const native = spawnSync(process.execPath, [file], { encoding: "utf8" });
+  assert.ifError(native.error);
+  assert.equal(native.status, 0, native.stderr);
+  assert.equal(run(source, { flags, status: 0 }).certificateStartup.candidateCertifiedNormal, true);
+});
+
+test("Map construction declines unknown host keys, iterator changes and effectful entry reads", () => {
+  const flags = ["--host-promise", "ecmascript"];
+  for (const [body, reason] of [
+    ["new Map([[Object, 1]]);", "Map entries require represented keys"],
+    ["new Map().set(Object, 1);", "Map.set requires a represented key"],
+    ["new Map().get(Object);", "Map.get requires a represented key"],
+    ["new Map().has(Object);", "Map.has requires a represented key"],
+    [
+      "const a = [[{}, 1]]; a[Symbol.iterator] = () => { throw 1; }; new Map(a);",
+      "expected the intrinsic Array iterator",
+    ],
+    ["new Map([{get 0() { throw 1; }, 1: 2}]);", "Map entry Get requires an effectful accessor call"],
+    ["new Map([{0: {}, get 1() { throw 1; }}]);", "Map entry Get requires an effectful accessor call"],
+  ]) {
+    const verdict = run(exact + body, { flags, status: 1 });
+    assert.equal(verdict.reference.end, "stopped", body);
+    assert.equal(verdict.reference.reason, reason, body);
+    assert.equal(verdict.certificateStartup, undefined);
+  }
+});
+
 test("WeakSet construction checks the native adder and dense object iteration", () => {
   const flags = ["--host-promise", "ecmascript"];
   const source =

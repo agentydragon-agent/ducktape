@@ -82,8 +82,8 @@ if (library === "zod") {
     [[target, [17, 54]]]
   );
   assert.equal(refusal.reference.end, "stopped");
-  assert.equal(refusal.reference.position, 777);
-  assert.equal(refusal.reference.reason, "Map entries require primitive keys");
+  assert.equal(refusal.reference.position, 1070);
+  assert.equal(refusal.reference.reason, "unimplemented host function WeakSet.prototype.add");
   assert.equal(refusal.certificateStartup, undefined);
   assert.equal(existsSync(strict), false);
 }
