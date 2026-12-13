@@ -519,3 +519,20 @@ test("a changed chain or an instance cannot use the constructor's builtin tag", 
     assert.equal(move(file, withBuiltin, 1).verdict.reference.reason, unsupportedTagCall);
   }
 });
+
+const constructorSource = input(`
+  const inspect = Function.prototype.toString;
+  export const result = inspect.call(WeakMap);
+  if (result !== "function WeakMap() { [native code] }") throw 1;
+`);
+
+test("neither another builtin's source nor the Function tag identifies the constructor source", async () => {
+  const original = await entryGraph(constructorSource, { observe: observeBuiltin });
+  const { tag } = original.observations.methods;
+  const measured = Reflect.apply(tag.native.method, tag.ctor, []);
+  assert.equal(original.api.result, measured);
+  assert.notEqual(measured, deployment.source);
+  for (const profile of [deployment, withBuiltin]) {
+    assert.equal(move(constructorSource, profile, 1).verdict.reference.reason, unsupported);
+  }
+});

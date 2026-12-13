@@ -3601,16 +3601,36 @@ lean_library(
     ],
 )
 
+lean_library(
+    name = "corejs_native_source_call",
+    testonly = True,
+    srcs = ["EsmSplit/CoreJS/NativeSourceCall.lean"],
+    module_system = True,
+    deps = [
+        ":corejs_eval",
+        ":corejs_runtime_ecmascript_function_native_source",
+    ],
+)
+
 lean_proof_test(
     name = "corejs_native_source_axioms_test",
-    modules = ["EsmSplit.CoreJS.Runtime.ECMAScript.Function.NativeSource"],
+    modules = [
+        "EsmSplit.CoreJS.NativeSourceCall",
+        "EsmSplit.CoreJS.Runtime.ECMAScript.Function.NativeSource",
+    ],
     required_theorems = [
+        "CoreJS.NativeSource.callFn_measured",
+        "CoreJS.NativeSource.callFn_toString",
         "CoreJS.NativeSource.dispatch",
+        "CoreJS.NativeSource.recognizes_iff",
         "CoreJS.NativeSource.talk_frame",
         "CoreJS.NativeSource.withToStringCall_changed",
         "CoreJS.NativeSource.withWeakMapTag_changed",
     ],
-    deps = [":corejs_runtime_ecmascript_function_native_source"],
+    deps = [
+        ":corejs_native_source_call",
+        ":corejs_runtime_ecmascript_function_native_source",
+    ],
 )
 
 lean_library(
