@@ -1543,6 +1543,22 @@ whole [stand-ins](#untouched-modules-as-opaque-stand-ins) and individual
 initializers in a selectively lowered field-helper provider. Running stand-ins
 as JavaScript would need a world that executes their source.
 
+Use `--reference-fresh-global KEY` (repeatable) to exercise startup in a
+fresh ECMAScript realm with writable scratch properties on `globalThis`.
+For example, `--reference-fresh-global __cache` lets startup observe that
+`"__cache" in globalThis` is false, install an object and read the same
+object back. Assigning `undefined` leaves the property present. The verdict
+lists these keys in `referenceFreshGlobals`. This selects a startup witness;
+it does not promise that the property stays absent or describe a preloaded
+host. Check initial absence in the intended realm before using this witness.
+
+Keys must start with `__`, contain only ASCII letters, digits and underscores,
+and end in a letter or digit. These names exclude standard globals and legacy
+Object.prototype accessors. Adding a selected key to Object.prototype stops
+startup. Other global properties still need independent evidence. This option
+cannot be combined with deployment or callback profiles and grants no string
+compilation permission.
+
 Coverage follows the stand-in premise's reading (i) ([SPEC § Acceptance](../SPEC.md#acceptance)):
 a faithful world runs a stand-in as its JavaScript and calls back the lowered
 functions it is handed, so it stops no later than the first stop on that path.

@@ -7,6 +7,7 @@ public import Operations.Discover
 public import Operations.Graph
 public import Operations.GraphTrace
 public import Operations.FrameMap
+public import Operations.FreshGlobal
 public import Operations.Move
 public import Operations.OrderedDelivery
 public import Operations.Reference
@@ -213,6 +214,7 @@ private structure ReportSink where
   startup : IO.Ref (Option Json)
   deployment : Deployment
   callback : Option RegistrationConfig.Config
+  freshGlobals : List String
 
 private def ReportSink.worldName (sink : ReportSink) : String :=
   if sink.callback.isSome then "callback-registration"
@@ -237,6 +239,7 @@ private def ReportSink.check {ps before after} (sink : ReportSink) (strength : S
   let base := match registration with
     | some ⟨host, _⟩ => host.runtime
     | none => sink.deployment.world
+  let base := if sink.freshGlobals.isEmpty then base else FreshGlobal.world base sink.freshGlobals
   let run ← ReferenceRun.bounded original sink.budgetMs ps base
   let report := guaranteeReport run strength locate ids levels sink.worldName
   sink.report.set (some { report with
@@ -761,7 +764,7 @@ private def usage : String :=
     "--spec-config CONFIG.yaml --modules-root DIR " ++
     "(--chunk ID=MODULE)+ (--exclude ID::OWNER)* [--sequential] ENTRY.js OUT; " ++
     "FLAGS are --placement-only, --frame-map, --lower-all, --keep-going, --host-promise ID (repeatable), --browser-empty-import-map, " ++
-      "--deployment FILE.json, --callback-registration FILE.json, --reference-error-realm node|standard, " ++
+      "--deployment FILE.json, --callback-registration FILE.json, --reference-fresh-global KEY, --reference-error-realm node|standard, " ++
       "--max-import-depth N, --reference-budget-ms N and --report-exchanges"
 
 /-- The verdict field listing every host promise in force: the given ones and what they imply. -/
@@ -781,6 +784,7 @@ private structure Flags where
   renames : Option Bool := none
   host : CoreJS.HostPromises := {}
   deployment : Option System.FilePath := none
+  freshGlobals : List String := []
   errorRealm : Option CoreJS.ErrorRealmSnapshot := none
   callback : Option System.FilePath := none
   /-- `--browser-empty-import-map`: require a native browser without effective import mappings. -/
@@ -804,6 +808,10 @@ private partial def flags (acc : Flags) : List String → Except String (Flags �
   | "--renames=off" :: rest => flags { acc with renames := some false } rest
   | "--host-promise" :: id :: rest => do
     flags { acc with host := ← acc.host.add (← CoreJS.HostPromise.ofId id) } rest
+  | "--reference-fresh-global" :: key :: rest => do
+    unless FreshGlobal.eligible key do throw "expected a private fresh global name"
+    if acc.freshGlobals.contains key then throw "duplicate fresh global name"
+    flags { acc with freshGlobals := acc.freshGlobals ++ [key] } rest
   | "--reference-error-realm" :: name :: rest => do
     if acc.errorRealm.isSome then throw "--reference-error-realm can be specified only once"
     let snapshot ← match name with
@@ -884,16 +892,23 @@ def main (args : List String) : IO UInt32 := do
     catch e =>
       IO.println (verdict "rejected" [("reason", .str e.toString)]).compress
       return 1
+  unless flagged.freshGlobals.isEmpty do
+    if flagged.deployment.isSome || flagged.callback.isSome || flagged.host.given.any (fun p =>
+        !["ecmascript", "ecmascript-global", "native-object-freeze"].contains p.id) then
+      IO.println (verdict "rejected" [("reason", .str "fresh globals require an isolated reference world")]).compress
+      return 1
   let { keepGoing, host, emptyMap, .. } := flagged
   let standIns := flagged.placementOnly && flagged.standIns
   let frameMap ← IO.mkRef (none : Option Json)
   let guarantees : ReportSink :=
-    { budgetMs := flagged.referenceBudgetMs, report := reported
+    { budgetMs := flagged.referenceBudgetMs, report := reported, freshGlobals := flagged.freshGlobals
       frameMap := if flagged.frameMap then some frameMap else none
       placementOnly := flagged.placementOnly, reportExchanges := flagged.reportExchanges, startup, deployment, callback }
   let promises := host.given
   let report (fields : List (String × Json)) : IO (List (String × Json)) := do
     let fields := fields ++ [("mode", .str (if flagged.placementOnly then "placement-only" else "certified-startup"))]
+    let fields := if flagged.freshGlobals.isEmpty then fields else
+        fields ++ [("referenceFreshGlobals", Lean.toJson flagged.freshGlobals)]
     let fields := if host.entries.isEmpty then fields else fields ++ [("hostPromises", hostPromisesJson host)]
     let fields := fields ++ callback.toList.map fun spec => ("callbackRegistration", Lean.toJson spec)
     let fields := fields ++ flagged.errorRealm.toList.map fun snapshot =>
