@@ -359,53 +359,42 @@ theorem OrderedLinks.successfulReplyPrefix (proof : OrderedLinks source candidat
 The second request's state is the first reply's resumed state. -/
 abbrev TwoPrefixReplyResult (source candidate : Program) (display : Display)
     (dispatch : Nat → Call w) (n : Nat) (u₂ : LinkedUnit) (rest : List LinkedUnit)
-    (s : State w) (site₁ : TerminalCall) (after₁ : State w) (site₂ : TerminalCall) : Prop :=
-  let reply₂ := dispatch (n + 2) site₂.callee .undef [site₂.argument]
-    { after₁ with region := site₂.id + 1 }
+    (s : State w) (site₁ : TerminalCall) : Prop :=
+  let reply₁ := dispatch (n + 2) site₁.callee .undef [site₁.argument]
+    { s with region := site₁.id + 1 }
   let full := fun p => ((link p >>= fun linked => DirectCallSchedule.run dispatch (n + 4)
     (unitsOf linked)) (initialState w p.regions display))
   let both := fun outcome => full source = outcome ∧ full candidate = outcome
-  (∀ e next, dispatch (n + 2) site₁.callee .undef [site₁.argument]
-    { s with region := site₁.id + 1 } = .throw e next → both (.throw e next)) ∧
-  AfterPrefix source display dispatch n (u₂ :: rest) after₁ ∧
-  AfterPrefix candidate display dispatch n (u₂ :: rest) after₁ ∧
-  (∀ e next, reply₂ = .throw e next → both (.throw e next)) ∧
-  (∀ v next, reply₂ = .ok v next → ∃ final,
-    site₂.pending.resume v next = .ok () final ∧
-    AfterPrefix source display dispatch n rest final ∧
-    AfterPrefix candidate display dispatch n rest final ∧
-    both (DirectCallSchedule.run dispatch (n + 4) rest final))
+  (∀ e next, reply₁ = .throw e next → both (.throw e next)) ∧
+  (∀ v₁ next₁, reply₁ = .ok v₁ next₁ → ∃ after₁,
+    site₁.pending.resume v₁ next₁ = .ok () after₁ ∧
+    AfterPrefix source display dispatch n (u₂ :: rest) after₁ ∧
+    AfterPrefix candidate display dispatch n (u₂ :: rest) after₁ ∧
+    ∀ site₂, directInitializer? after₁ u₂ = some site₂ →
+      let reply₂ := dispatch (n + 2) site₂.callee .undef [site₂.argument]
+        { after₁ with region := site₂.id + 1 }
+      (∀ e next, reply₂ = .throw e next → both (.throw e next)) ∧
+      (∀ v next, reply₂ = .ok v next → ∃ final,
+        site₂.pending.resume v next = .ok () final ∧
+        AfterPrefix source display dispatch n rest final ∧
+        AfterPrefix candidate display dispatch n rest final ∧
+        both (DirectCallSchedule.run dispatch (n + 4) rest final)))
 
-/-- Compose two direct initializer requests. The second site is resolved in
-the state produced by the first successful reply and continuation. A throw at
-either request returns both complete schedules immediately; a normal second
-reply exposes the shared cursor after that request and the actual suffix. -/
+/-- A first throw needs no evidence of reaching the second call. Only a
+successful reply supplies the cursor at which to check the next operands. -/
 theorem OrderedLinks.twoPrefixReplies (proof : OrderedLinks source candidate)
     {u₁ u₂ : LinkedUnit} {rest : List LinkedUnit} {s : State w} {site₁ : TerminalCall}
     (before : AfterPrefix source display dispatch n (u₁ :: u₂ :: rest) s)
-    (checked₁ : directInitializer? s u₁ = some site₁)
-    {v₁ : Val} {next₁ after₁ : State w}
-    (firstReply : dispatch (n + 2) site₁.callee .undef [site₁.argument]
-      { s with region := site₁.id + 1 } = .ok v₁ next₁)
-    (firstResume : site₁.pending.resume v₁ next₁ = .ok () after₁)
-    {site₂ : TerminalCall}
-    (checked₂ : directInitializer? after₁ u₂ = some site₂) :
-    TwoPrefixReplyResult source candidate display dispatch n u₂ rest s site₁ after₁ site₂ := by
-  dsimp only [TwoPrefixReplyResult]
-  have firstCursor : AfterPrefix source display dispatch n (u₂ :: rest) after₁ := by
-    apply before.resume checked₁
-    simp only [OpenCall.invoke, TerminalCall.pending, M.bind_apply, firstReply]
-    exact firstResume
-  let firstCheckpoint : ReplyCheckpoint source display dispatch n :=
-    ⟨u₁, u₂ :: rest, s, site₁, before, checked₁⟩
-  let firstTrace : SuccessfulReplyPrefix source display dispatch n
-      (u₁ :: u₂ :: rest) s (u₂ :: rest) after₁ [firstCheckpoint] :=
-    .reply before checked₁ firstReply firstResume (.stop firstCursor)
-  have generalized := proof.successfulReplyPrefix firstTrace
-  have firstContract := generalized.1 firstCheckpoint (by simp)
-  have second := proof.prefixReplies firstCursor checked₂
-  dsimp only at second
-  refine ⟨firstContract.2, firstCursor, generalized.2, second.2, ?_⟩
+    (checked₁ : directInitializer? s u₁ = some site₁) :
+    TwoPrefixReplyResult source candidate display dispatch n u₂ rest s site₁ := by
+  have first := proof.prefixReplies before checked₁
+  refine ⟨first.2, ?_⟩
+  intro v₁ next₁ reply₁
+  obtain ⟨after₁, resumed, cursor, _⟩ := first.1 v₁ next₁ reply₁
+  refine ⟨after₁, resumed, cursor, proof.afterPrefix cursor, ?_⟩
+  intro site₂ checked₂
+  have second := proof.prefixReplies cursor checked₂
+  refine ⟨second.2, ?_⟩
   intro v next reply
   obtain ⟨final, resume, sourceCursor, run⟩ := second.1 v next reply
   exact ⟨final, resume, sourceCursor, proof.afterPrefix sourceCursor, run⟩
