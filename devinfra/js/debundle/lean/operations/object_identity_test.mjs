@@ -47,6 +47,16 @@ test("Object returns its first callable argument without invoking or coercing it
   `);
 });
 
+test("a saved defineProperty works directly but passing it through Object stops startup", () => {
+  const use = `
+    const target = {};
+    if (define(target, "key", { value: 7 }) !== target || target.key !== 7) throw 1;
+  `;
+  check(`const define = convert.defineProperty;${use}`);
+  check("if (convert(Object.defineProperties) !== Object.defineProperties) throw 1;");
+  check(`const define = convert(convert.defineProperty);${use}`, "unimplemented host function %Object%");
+});
+
 test("boxing, allocation, unknown objects, proxies and construction stay outside the identity path", () => {
   const call = "unimplemented host function %Object%";
   for (const body of [
