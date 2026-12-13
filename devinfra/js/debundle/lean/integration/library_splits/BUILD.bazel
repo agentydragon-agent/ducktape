@@ -146,12 +146,16 @@ js_test(
         data = [
             library + "/config.yaml",
             library + "/js-files.txt",
+            "entry_graph.mjs",
             "smoke.mjs",
             ":real_bundles/" + library + ".mjs",
             "//devinfra/js/debundle/lean:operations",
         ] + glob([library + "/modules/**/*.yaml"]),
         entry_point = "library_split_test.mjs",
-        env = {"OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)"},
+        env = {
+            "NODE_OPTIONS": "--experimental-vm-modules",
+            "OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)",
+        },
     )
     for library in _LIBRARY_VARIANTS
 ]
