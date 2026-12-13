@@ -979,15 +979,22 @@ _MAP_SITE_PROBE = """(() => {
 })()"""
 
 
-async def publish_frame(runfiles: Runfiles, observations: list[dict[str, object]], deployment: dict) -> None:
+async def publish_frame(
+    runfiles: Runfiles, observations: list[dict[str, object]], deployment: dict, stage: str
+) -> None:
     for frame in observations:
         assert frame["present"] is True
         assert frame["topLevel"] is deployment["features"]["topLevel"], "deployment topLevel"
-    output = undeclared_outputs_dir()
+        if stage != "frame":
+            assert frame["openFilePicker"] is deployment["features"]["openFilePicker"], "deployment picker"
+    output = undeclared_outputs_dir() / stage
+    await asyncio.to_thread(output.mkdir)
     config = output / "frame-deployment.json"
     await asyncio.to_thread(config.write_text, json.dumps(deployment))
     runner = resolve(runfiles, os.environ["FRAME_PUBLICATION"])
-    process = await asyncio.create_subprocess_exec(runner, config)
+    process = await asyncio.create_subprocess_exec(
+        runner, config, env={**os.environ, "TEST_UNDECLARED_OUTPUTS_DIR": str(output)}
+    )
     assert await process.wait() == 0
     verdict = json.loads(await asyncio.to_thread((output / "publication-verdict.json").read_text))
     assert verdict["deployment"] == deployment
@@ -1010,13 +1017,14 @@ async def test_window_frame(
             source = files.get(file, editor_source.parent / file).read_text()
             pattern = rf"(?<![\w$]){re.escape(name)}\s*=\s*"
             (start,) = re.finditer(pattern, source)
-            guard = source[start.end() : source.index("showOpenFilePicker", start.end())]
+            guard = source[start.end() : source.index("import(", start.end())]
             (probe,) = re.findall(r"""["']top["']\s*in\s+[\w$]+""", guard)
+            (picker,) = re.findall(r"""["']showOpenFilePicker["']\s*in\s+[\w$]+""", guard)
             # Evaluate the actual membership expression in its own lexical scope.
             # Stop outside the initializer's try/catch so no later module runs.
             instrumented = tmp_path / f"{label}.js"
             instrumented.write_text(
-                source[: start.end()] + f"globalThis.__stopAtFrame({probe}) || " + source[start.end() :]
+                source[: start.end()] + f"globalThis.__stopAtFrame({probe}, {picker}) || " + source[start.end() :]
             )
             install_editor_overlay(editor_app, editor_source, {**files, file: instrumented}, replacements=replacements)
             for scale in (1, 2):
@@ -1027,15 +1035,15 @@ async def test_window_frame(
                     device_scale_factor=scale,
                 ) as context:
                     page = await context.new_page()
-                    await page.add_init_script("""globalThis.__stopAtFrame = present => {
-                        globalThis.__frame = {present, topLevel: self === window.top, ratio: devicePixelRatio};
+                    await page.add_init_script("""globalThis.__stopAtFrame = (present, openFilePicker) => {
+                        globalThis.__frame = {present, topLevel: self === window.top, ratio: devicePixelRatio, openFilePicker};
                         throw new Error("stopped at frame guard");
                     };""")
                     async with page.expect_event("pageerror") as stopped:
                         await page.goto(origin)
                     assert (await stopped.value).message == "stopped at frame guard"
                     frame = await page.evaluate("globalThis.__frame")
-                    assert frame == {"present": True, "topLevel": True, "ratio": scale}
+                    assert frame == {"present": True, "topLevel": True, "ratio": scale, "openFilePicker": True}
                     records[f"{label}-{scale}x"] = frame
                     await page.set_content("<iframe></iframe>")
                     (child,) = page.main_frame.child_frames
@@ -1047,8 +1055,14 @@ async def test_window_frame(
     frames = list(records.values())
     measured = {**base, "features": {**base["features"], "topLevel": frames[0]["topLevel"]}}
     with pytest.raises(AssertionError, match="deployment topLevel"):
-        await publish_frame(runfiles, [nested], measured)
-    await publish_frame(runfiles, frames, measured)
+        await publish_frame(runfiles, [nested], measured, "frame")
+    await publish_frame(runfiles, frames, measured, "frame")
+    picker = frames[0]["openFilePicker"]
+    wrong = {**measured, "features": {**measured["features"], "openFilePicker": not picker}}
+    with pytest.raises(AssertionError, match="deployment picker"):
+        await publish_frame(runfiles, frames, wrong, "picker")
+    measured["features"]["openFilePicker"] = picker
+    await publish_frame(runfiles, frames, measured, "picker")
 
 
 async def test_video_state_map_constructor_site(

@@ -28,6 +28,7 @@ const publication = process.argv[2] === "--check-publication";
 const template = specFiles.find((file) => file.endsWith("/spec/deployment.json"));
 if (publication) assert(template, "missing Window deployment");
 let deployment = template;
+let picker;
 const resolvedOptions = [];
 const leading = [];
 for (let i = publication ? 3 : 2; i < process.argv.length; i++) {
@@ -35,9 +36,12 @@ for (let i = publication ? 3 : 2; i < process.argv.length; i++) {
   if (publication && arg === "--frame-deployment") {
     deployment = process.argv[++i];
     const base = JSON.parse(readFileSync(template, "utf8"));
-    assert.deepEqual(JSON.parse(readFileSync(deployment, "utf8")), {
+    const measured = JSON.parse(readFileSync(deployment, "utf8"));
+    picker = measured.features.openFilePicker;
+    if (picker !== undefined) assert.equal(picker, true);
+    assert.deepEqual(measured, {
       ...base,
-      features: { ...base.features, topLevel: true },
+      features: { ...base.features, topLevel: true, ...(picker === undefined ? {} : { openFilePicker: picker }) },
     });
   } else if (arg === "--sequential") resolvedOptions.push(arg);
   else if (arg === "--exclude") resolvedOptions.push(arg, process.argv[++i]);
@@ -84,18 +88,30 @@ if (publication) {
     assert.equal(verdict.status, "rejected");
     assert.equal(verdict.guarantee, "up-to-stop");
     assert.equal(verdict.reason, "startup requires all-outcomes equivalence; the final layout proves up-to-stop");
+    const blocker =
+      picker === undefined
+        ? {
+            cause: "model",
+            ordinal: 353,
+            position: 478,
+            reason:
+              deployment === template
+                ? "unsupported host in top in window"
+                : "unsupported host in showOpenFilePicker in window",
+          }
+        : {
+            cause: "reference-world",
+            ordinal: 376,
+            position: 501,
+            reason: "unsupported host reference navigator.platform",
+            unansweredHostRef: { kind: "property", receiver: "navigator", key: "platform" },
+          };
     assert.deepEqual(verdict.reference, {
       world: "deployment",
       end: "stopped",
-      cause: "model",
       module: original.get("editor"),
-      ordinal: 353,
-      position: 478,
       units: 3531,
-      reason:
-        deployment === template
-          ? "unsupported host in top in window"
-          : "unsupported host in showOpenFilePicker in window",
+      ...blocker,
     });
     assert.equal(existsSync(output), false);
     assert.equal(verdict.certificateStartup, undefined);
