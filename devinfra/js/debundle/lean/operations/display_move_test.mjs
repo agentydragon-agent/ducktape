@@ -276,7 +276,7 @@ const observeRecord = `
   import assert from "node:assert/strict";
   import { readFileSync } from "node:fs";
   import { SourceTextModule } from "node:vm";
-  const [, input, settings] = process.argv;
+  const [, input, settings, later] = process.argv;
   const spec = JSON.parse(readFileSync(settings, "utf8"));
   const record = new SourceTextModule(readFileSync(input, "utf8"));
   await record.link(() => assert.fail("unexpected import"));
@@ -305,8 +305,8 @@ const observeRecord = `
   if (spec.propagate) {
     assert.throws(() => ns.snapshot, ReferenceError);
   } else {
-    observations.result = saved(!spec.first);
-    observations.second = ns.current;
+    observations.trace = JSON.parse(later).map(bit => [saved(bit), ns.current]);
+    observations.last = ns.current;
     assert.equal(ns.snapshot, spec.first);
   }
   console.log(JSON.stringify(observations));
@@ -354,7 +354,9 @@ for (const propagate of [false, true]) {
   assert.equal(verdict.reference.end, propagate ? "threw" : "normal");
   if (propagate) assert.equal(verdict.reference.position, 4);
   else assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
-  const audit = JSON.parse(execFileSync(process.env.DISPLAY_MOVE_RUNNER, [file, settings, "audit"]));
+  const later = [false, true];
+  const auditArgs = [file, settings, "audit", JSON.stringify(later)];
+  const audit = JSON.parse(execFileSync(process.env.DISPLAY_MOVE_RUNNER, [...auditArgs, JSON.stringify(later)]));
   const native = JSON.parse(
     execFileSync(process.execPath, [
       "--experimental-vm-modules",
@@ -363,9 +365,42 @@ for (const propagate of [false, true]) {
       observeRecord,
       file,
       settings,
+      JSON.stringify(later),
     ])
   );
   assert.deepEqual(audit, native);
+  if (!propagate) {
+    // Exercise the real files published by certified startup, including the
+    // third write, which hides the middle write from a final-state check.
+    let retained;
+    globalThis[spec.binding] = (fn) => {
+      assert.equal(retained, undefined);
+      retained = fn;
+      assert.throws(() => fn(spec.first), { name: "ReferenceError", message: /snapshot/ });
+    };
+    try {
+      const mod = await load(path.join(reentry, "caught", "entry.mjs"));
+      assert.equal(retained, mod[spec.callback]);
+      assert.equal(mod.current, audit.first);
+      const observed = later.map((bit) => [retained(bit), mod.current]);
+      assert.deepEqual(observed, [
+        [true, false],
+        [true, true],
+      ]);
+      assert.deepEqual(observed, audit.trace);
+      assert.equal(mod.current, audit.last);
+    } finally {
+      delete globalThis[spec.binding];
+    }
+
+    // Only the middle argument differs. Both final values and every
+    // callback return still agree; the intermediate live export does not.
+    const changed = spawnSync(process.env.DISPLAY_MOVE_RUNNER, [...auditArgs, JSON.stringify([true, true])], {
+      encoding: "utf8",
+    });
+    assert.equal(changed.status, 1);
+    assert.match(changed.stderr, /different reentry observations/);
+  }
   const wrong = registration("wrong-" + propagate, { ...spec, callback: "other" }, false);
   assert.match(wrong.reason, /argument is not the configured export/);
 }

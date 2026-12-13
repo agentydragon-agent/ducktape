@@ -328,6 +328,31 @@ def Steps (copy : LateCopy r) (first : Bool) (n : Nat) :
     getProp (callFn n) (.obj c.fn) (.str "name") after = .ok (.str c.key.spelling) after ∧
     Steps copy first n rest after final
 
+/-- Measure each returned snapshot and the live export after the call.
+Comparing only the final state would miss overwritten arguments. -/
+def record (fuel : Nat) (cell : Addr) : List Bool → M w (List (Bool × Bool))
+  | [] => pure []
+  | bit :: rest => do
+    let .value (.prim (.bool result)) ← request fuel bit
+      | unknown "expected a Boolean callback result"
+    let .bool current ← readCell cell | unknown "expected a Boolean export"
+    let more ← record fuel cell rest
+    pure ((result, current) :: more)
+
+theorem Steps.recorded {n : Nat} {bits : List Bool} {final : State w}
+    (steps : Steps copy first n bits s final) :
+    record (n + 5) c.cell bits s = .ok (bits.map fun bit => (first, bit)) final := by
+  induction bits generalizing s with
+  | nil =>
+    change final = s at steps
+    cases steps
+    rfl
+  | cons bit rest ih =>
+    obtain ⟨after, call, _, written, _, tail⟩ := steps
+    rw [record]
+    simp only [M.bind_apply, call, written, ih tail]
+    rfl
+
 theorem Derived.sequence (e : Derived copy) (ready : Ready copy s first old)
     (bits : List Bool) (n : Nat) :
     ∃ final, deliver (n + 5) bits s =

@@ -303,6 +303,22 @@ theorem Validated.sequence (v : Validated state spec) (n : Nat) (bits : List Boo
   refine ⟨?_, run _ [] rfl source, run _ d stable output⟩
   simpa [Display.render, d] using v.evidence.checked.changed
 
+/-- Equal measured traces force equal argument lists, even when their
+last writes and all of their return values agree. -/
+theorem Validated.sameArguments (v : Validated state spec) (n : Nat) (left right : List Bool)
+    {a b : State (world spec)} {observed : List (Bool × Bool)}
+    (source : record (n + 5) v.evidence.checked.cell left
+      (v.evidence.derived.done v.delivery []) = .ok observed a)
+    (output : record (n + 5) v.evidence.checked.cell right
+      (v.evidence.derived.done v.delivery [(v.evidence.checked.scalar, v.evidence.checked.printed)]) =
+        .ok observed b) : left = right := by
+  obtain ⟨_, _, _, _, ls, _⟩ := (v.sequence n left).2.1
+  obtain ⟨_, _, _, _, rs, _⟩ := (v.sequence n right).2.2
+  have l := (ls.recorded.symm.trans source)
+  have r := (rs.recorded.symm.trans output)
+  have eq := (Res.ok.inj l).1.trans (Res.ok.inj r).1.symm
+  simpa [List.map_map, Function.comp_def] using congrArg (List.map Prod.snd) eq
+
 theorem Validated.lastWrite (v : Validated state spec) (n : Nat)
     (prior : List Bool) (bit : Bool) (p : Program) (d : Display)
     (run : v.Run p d n (prior ++ [bit])) :
