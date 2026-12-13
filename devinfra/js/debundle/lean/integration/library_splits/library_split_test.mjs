@@ -82,8 +82,8 @@ if (library === "zod") {
     [[target, [17, 54]]]
   );
   assert.equal(refusal.reference.end, "stopped");
-  assert.equal(refusal.reference.position, 117);
-  assert.equal(refusal.reference.reason, "unimplemented host constructor %WeakSet%");
+  assert.equal(refusal.reference.position, 119);
+  assert.equal(refusal.reference.reason, "Symbol.hasInstance crosses the opaque host boundary");
   assert.equal(refusal.certificateStartup, undefined);
   assert.equal(existsSync(strict), false);
 }

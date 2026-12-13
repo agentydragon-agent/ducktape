@@ -486,6 +486,35 @@ test("a record initializer cannot exchange with a declaration it reads", () => {
   assert.notEqual(verdict.guarantee, "all-outcomes");
 });
 
+test("WeakSet construction checks the native adder and dense object iteration", () => {
+  const flags = ["--host-promise", "ecmascript"];
+  const source =
+    exact +
+    `
+    const key = {};
+    const s = new WeakSet([key, Object.prototype, key]);
+    if (s === new WeakSet(null)) throw 1;
+    if (!s.has(key) || !s.has(Object.prototype) || s.has({}) || s.has(1)) throw 2;
+    if (new WeakSet().has(key)) throw 3;
+  `;
+  const file = path.join(process.env.TEST_TMPDIR, "weak-set.mjs");
+  writeFileSync(file, source);
+  const native = spawnSync(process.execPath, [file], { encoding: "utf8" });
+  assert.ifError(native.error);
+  assert.equal(native.status, 0, native.stderr);
+  assert.equal(run(source, { flags, status: 0 }).certificateStartup.candidateCertifiedNormal, true);
+  for (const op of [
+    "new WeakSet([3]);",
+    "new WeakSet(new Array(4294967295));",
+    "const xs = [{}]; xs[Symbol.iterator] = () => { throw 1; }; new WeakSet(xs);",
+    "const xs = [{}]; Object.defineProperty(xs, '0', {get() { throw 2; }}); new WeakSet(xs);",
+  ]) {
+    const verdict = run(exact + op, { flags, status: 1 });
+    assert.equal(verdict.reference.end, "stopped", verdict.reason);
+    assert.equal(verdict.certificateStartup, undefined);
+  }
+});
+
 test("a weaker layout refuses even when the source finishes", () => {
   const source = "const a = new WeakMap([]); const b = { k: 2 }; export const result = [a, b];";
   const host = ["--host-promise", "ecmascript"];

@@ -23,7 +23,9 @@ def denseArrayIndices (bound : Nat) (why : String) (o : Obj) : Except Abort (Lis
   unless o.array do throw reason
   let some (.data (.num size) ..) := o.props.lookup (.str "length") | throw reason
   let length := size.toUInt64.toNat
-  unless size == Float.ofNat length && length ≤ bound do throw reason
+  -- Dense own indices require at least that many stored properties. Reject
+  -- a sparse length before materializing a potentially enormous range.
+  unless size == Float.ofNat length && length ≤ bound && length ≤ o.props.length do throw reason
   pure (List.range length)
 
 /-- Read a snapshot of own array elements under the native iterator guards.
