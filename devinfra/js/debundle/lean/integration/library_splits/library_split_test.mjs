@@ -3,7 +3,7 @@ import { spawnSync } from "node:child_process";
 import { copyFileSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import vm from "node:vm";
-import { entryGraph, isolatedHost } from "./entry_graph.mjs";
+import { absentGlobalProperty, entryGraph, isolatedHost } from "./entry_graph.mjs";
 import { exercise, smoke } from "./smoke.mjs";
 
 const input = path.resolve(process.argv[2]);
@@ -43,7 +43,7 @@ function lodashHost(context) {
     assert.equal(type, "undefined", name);
     base.push(`typeof-undefined:${name}`);
   }
-  return { base };
+  return { base, property: absentGlobalProperty(context, sharedKey) };
 }
 
 const load = (file) => entryGraph(file, { errorRealm, observe: library === "lodash" ? lodashHost : undefined });
@@ -146,7 +146,7 @@ function checkLodashStop(promises, position, diagnostic, coverage = "after-stop"
 
 if (library === "lodash") {
   // Every strict run checks the same complete recipe as the executable preview.
-  const { base } = original.observations;
+  const { base, property } = original.observations;
   checkLodashStop(["ecmascript"], 0, { cause: "reference-world", reason: "typeof global" });
   checkLodashStop(base, 3, { cause: "reference-world", reason: "unimplemented host function %Function%" });
   const isolated = [...base, "ecmascript-global"];
@@ -158,6 +158,12 @@ if (library === "lodash") {
       reason: `unsupported host reference globalThis.${sharedKey}`,
       unansweredHostRef: { kind: "property", receiver: "globalThis", key: sharedKey },
     },
+    "straddles-stop"
+  );
+  checkLodashStop(
+    [...isolated, property],
+    67,
+    { cause: "reference-world", reason: "unimplemented host function RegExp.prototype.exec" },
     "straddles-stop"
   );
 }

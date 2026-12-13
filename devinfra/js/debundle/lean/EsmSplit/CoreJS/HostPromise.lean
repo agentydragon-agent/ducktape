@@ -231,6 +231,18 @@ def windowStartup := HostPromise.observations "window-startup" HostPremises.wind
 def typeofUndefined (binding : String) : HostPromise :=
   .observations s!"typeof-undefined:{binding}" { typeofBindings := [(binding, .undefined)] }
 
+/-- A stable, effect-free property read on the isolated global object.
+This gives no answer for an ambient binding or a presence check. -/
+def globalPropertyUndefined (key : String) : HostPromise :=
+  .observations s!"global-property-undefined:{key}" { refs := [(.property "globalThis" key, .undef)] }
+
+/-- Prevent a stable read from hiding a write to the modeled prototype
+that would introduce an inherited property during startup. -/
+def globalAbsentRootKeys (ps : List HostPromise) : List (PropertyKey × String) :=
+  ps.flatMap fun p => p.reads.filterMap fun
+    | (.property "globalThis" key, .undef) => some (.str key, p.id)
+    | _ => none
+
 /-- An effect-free read of a Window property that evaluates to undefined. -/
 def windowPropertyUndefined (key : String) : HostPromise :=
   .observations s!"window-property-undefined:{key}" { refs := [(.property "window" key, .undef)] }
@@ -249,12 +261,21 @@ def ofId (name : String) : Except String HostPromise :=
   let keyPrefix := "object-prototype-own-absent:"
   let typeofPrefix := "typeof-undefined:"
   let windowPrefix := "window-property-undefined:"
+  let globalPrefix := "global-property-undefined:"
   if name.startsWith keyPrefix then
     pure (.objectPrototypeOwnAbsent (name.drop keyPrefix.length).toString)
   else if name.startsWith typeofPrefix then do
     let binding := (name.drop typeofPrefix.length).toString
     if binding.isEmpty then throw s!"host promise `{name}` requires an ambient binding name"
     pure (typeofUndefined binding)
+  else if name.startsWith globalPrefix then do
+    let key := (name.drop globalPrefix.length).toString
+    if key.isEmpty then throw s!"host promise `{name}` requires a global property name"
+    if ["NaN", "Infinity"].contains key then
+      throw s!"host promise `{name}` contradicts an immutable global property"
+    if (objectPrototype.props.lookup (.str key)).isSome then
+      throw s!"host promise `{name}` names an inherited Object.prototype property"
+    pure (globalPropertyUndefined key)
   else if name.startsWith windowPrefix then do
     let key := (name.drop windowPrefix.length).toString
     if key.isEmpty then throw s!"host promise `{name}` requires a Window property name"
@@ -262,7 +283,7 @@ def ofId (name : String) : Except String HostPromise :=
   else
     match catalog.find? (·.id == name) with
     | some p => pure p
-    | none => throw s!"unknown host promise `{name}` (known: {", ".intercalate (catalog.map (·.id))}, {keyPrefix}<key>, {typeofPrefix}<name>, {windowPrefix}<name>)"
+    | none => throw s!"unknown host promise `{name}` (known: {", ".intercalate (catalog.map (·.id))}, {keyPrefix}<key>, {typeofPrefix}<name>, {windowPrefix}<name>, {globalPrefix}<name>)"
 
 end HostPromise
 

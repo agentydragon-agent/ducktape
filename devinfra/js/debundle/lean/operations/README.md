@@ -1515,6 +1515,14 @@ statements and construction through the result remain unsupported.
 The startup witness covers this one realm. A host that disables string
 compilation can reject the same code.
 
+With `ecmascript-global`, add `--host-promise global-property-undefined:<key>`
+only when reading that property of the global object has no effects and
+returns `undefined` throughout startup. This gives no answer for an identifier
+lookup or an `in` check. The reference run guards against adding the key to
+`Object.prototype`. The [isolated VM tests](../integration/library_splits/entry_graph.mjs)
+check absence along the prototype chain before and after initialization without
+invoking getters. Those checks alone cannot rule out a temporary mutation.
+
 The value of `%Math%.PI` is not a premise. ECMAScript defines it as a
 non-writable, non-configurable data property holding π, so CoreJS defines that
 read (`intrinsicConstant?` in [`Runtime/Host/Properties.lean`](../EsmSplit/CoreJS/Runtime/Host/Properties.lean)):

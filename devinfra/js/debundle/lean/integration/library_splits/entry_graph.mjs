@@ -14,6 +14,15 @@ export const isolatedHost = [
   "native-object-freeze",
 ];
 
+// An own-property check misses inherited data and accessors. Checking presence
+// also avoids reading a getter whose return value happens to be undefined.
+export function absentGlobalProperty(context, key) {
+  const root = vm.runInContext("this", context);
+  assert.equal(Object.getOwnPropertyDescriptor(root, "globalThis")?.value, root, "changed globalThis binding");
+  assert.equal(Reflect.has(root, key), false, `globalThis already has ${key}`);
+  return `global-property-undefined:${key}`;
+}
+
 // Evaluate only the entry. All other modules must be reached through its imports.
 export async function entryGraph(file, { errorRealm, observe } = {}) {
   const root = path.dirname(file);

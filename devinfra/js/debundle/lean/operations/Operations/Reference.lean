@@ -23,7 +23,8 @@ open CoreJS.LinkedBehavior (CheckedLink)
 /-- The ordinary isolated global profile selects a reference realm that
 allows string compilation. Window deployments supply their own world. -/
 def referenceWorld (promises : List HostPromise) (errorRealm : Option ErrorRealmSnapshot := none) : World :=
-  ECMAScriptStartup.world {errorRealm} (allowCompilation := promises.contains HostPromise.ecmascriptGlobal)
+  let base := ECMAScriptStartup.world {errorRealm} (allowCompilation := promises.contains HostPromise.ecmascriptGlobal)
+  { base with absentRootKeys := HostPromise.globalAbsentRootKeys promises ++ base.absentRootKeys }
 
 inductive Stop where
   /-- The evaluator reached unsupported code or the reference world declined a request. -/
