@@ -2159,6 +2159,7 @@ executable_test(
     src = "Operations/GraphRetainedReplyTest.lean",
     module_system = True,
     deps = [
+        ":operations_graph_realization",
         ":operations_graph_retained_reply_readback",
         "//devinfra/js/debundle/lean:corejs_constructed_output",
         "//devinfra/js/debundle/lean:corejs_linked_behavior",
@@ -2175,6 +2176,7 @@ test_runner(
     src = "Operations/GraphRetainedReplyTest.lean",
     module_system = True,
     deps = [
+        ":operations_graph_realization",
         ":operations_graph_retained_reply_readback",
         "//devinfra/js/debundle/lean:corejs_constructed_output",
         "//devinfra/js/debundle/lean:corejs_linked_behavior",
