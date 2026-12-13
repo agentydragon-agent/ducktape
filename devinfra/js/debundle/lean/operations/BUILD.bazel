@@ -203,6 +203,16 @@ js_test(
 )
 
 js_test(
+    name = "getter_budget_test",
+    data = [
+        "moved_result.mjs",
+        "//devinfra/js/debundle/lean:operations",
+    ],
+    entry_point = "getter_budget_test.mjs",
+    env = {"OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)"},
+)
+
+js_test(
     name = "promise_resolve_test",
     data = [
         "moved_result.mjs",
