@@ -14,11 +14,21 @@ export const isolatedHost = [
   "native-object-freeze",
 ];
 
+// An own-property check misses inherited data and accessors. Checking presence
+// also avoids reading a getter whose return value happens to be undefined.
+export function absentGlobalProperty(context, key) {
+  const root = vm.runInContext("this", context);
+  assert.equal(Object.getOwnPropertyDescriptor(root, "globalThis")?.value, root, "changed globalThis binding");
+  assert.equal(Reflect.has(root, key), false, `globalThis already has ${key}`);
+  return `global-property-undefined:${key}`;
+}
+
 // Evaluate only the entry. All other modules must be reached through its imports.
-export async function entryGraph(file) {
+export async function entryGraph(file, { observe } = {}) {
   const root = path.dirname(file);
   const context = vm.createContext({});
   assert.equal(vm.runInContext("typeof process", context), "undefined");
+  const observations = observe?.(context);
   const modules = new Map();
   function load(route) {
     assert(route !== ".." && !route.startsWith("../") && !path.isAbsolute(route), route);
@@ -37,5 +47,6 @@ export async function entryGraph(file) {
   });
   await entry.evaluate();
   for (const module of modules.values()) assert.equal(module.status, "evaluated", module.identifier);
-  return { api: entry.namespace, modules };
+  if (observe) assert.deepEqual(observe(context, observations), observations);
+  return { api: entry.namespace, modules, observations };
 }

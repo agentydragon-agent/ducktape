@@ -190,10 +190,11 @@ private def Deployment.profile : Deployment → CoreJS.HostProfile
   | .standalone => .standaloneECMAScript
   | _ => .openWorldReferences
 
-private def Deployment.world : Deployment → CoreJS.World
+private def Deployment.world (d : Deployment) (ps : List CoreJS.HostPromise) : CoreJS.World :=
+  match d with
   | .window d => d.world
-  | .reference errorRealm => CoreJS.ECMAScriptStartup.world {errorRealm}
-  | .standalone => referenceWorld
+  | .reference errorRealm => referenceWorld ps errorRealm
+  | .standalone => referenceWorld ps
 
 private def Deployment.json? : Deployment → Option Json
   | .reference _ => none
@@ -237,7 +238,7 @@ private def ReportSink.check {ps before after} (sink : ReportSink) (strength : S
     throw (IO.userError "callback registration requires a checked graph")
   let base := match registration with
     | some host => CallbackStartup.world host.spec
-    | none => sink.deployment.world
+    | none => sink.deployment.world ps
   let run ← ReferenceRun.bounded original sink.budgetMs ps base
   let report := guaranteeReport run strength locate ids levels sink.worldName
   sink.report.set (some { report with
@@ -841,6 +842,8 @@ def main (args : List String) : IO UInt32 := do
       let json ← readJson file
       let deployment ← IO.ofExcept ((Deployment.parse json).mapError fun error => s!"{file}: {error}")
       if let .window window := deployment then
+        if flagged.host.given.contains CoreJS.HostPromise.ecmascriptGlobal then
+          throw (IO.userError "ecmascript-global conflicts with the Window deployment globalThis binding")
         let facts := CoreJS.HostPromise.premisesFor (flagged.host.entries.map Prod.fst)
         IO.ofExcept (window.checkPromises facts)
       pure deployment
@@ -902,6 +905,8 @@ def main (args : List String) : IO UInt32 := do
         throw (IO.userError "standalone-ecmascript has writable globals and does not accept --host-promise")
       if emptyMap then throw (IO.userError "standalone-ecmascript does not assume a browser import map")
       if flagged.placementOnly then throw (IO.userError "standalone-ecmascript requires certified startup")
+    unless (CoreJS.HostPromise.globalAbsentRootKeys promises).isEmpty || promises.contains .ecmascriptGlobal do
+      throw (IO.userError "global-property-undefined requires --host-promise ecmascript-global")
     if args.head? == some "--spec-config" then
       let (rawOptions, rest) ← IO.ofExcept (resolvedArgs {} args)
       let [entry, out] := rest | throw (IO.userError usage)
