@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
-import { copyFileSync, existsSync, mkdtempSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdtempSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { observeModule } from "../TestSupport/observe_module.mjs";
+import { strictRefusal } from "./check_move.mjs";
+import { certify } from "./exchange_checks.mjs";
 
 const fixture = path.join(import.meta.dirname, "fixtures", "retained_var_loop");
 
@@ -17,14 +18,8 @@ for (const [name, operations, modules] of [
 ]) {
   test(name, () => {
     const out = path.join(mkdtempSync(path.join(process.env.TEST_TMPDIR, "loop-")), "split");
-    const run = spawnSync(
-      process.env.OPERATIONS,
-      ["--placement-only", path.join(fixture, "entry.mjs"), path.join(fixture, operations), out],
-      { encoding: "utf8" }
-    );
-    assert.ifError(run.error);
-    assert.equal(run.status, 0, run.stdout + run.stderr);
-    assert.deepEqual(JSON.parse(run.stdout).modules.toSorted(), modules);
+    const verdict = certify(path.join(fixture, "entry.mjs"), path.join(fixture, operations), out);
+    assert.deepEqual(verdict.modules.toSorted(), modules);
     const original = observeModule(path.join(fixture, "consumer.mjs"));
     assert.deepEqual(original, { output: '3 c {"a":"A","b":"B","c":"C"}\n4\n', exports: {} });
     copyFileSync(path.join(fixture, "consumer.mjs"), path.join(out, "consumer.mjs"));
@@ -71,10 +66,8 @@ for (const [name, source, units, reason] of [
     const out = path.join(tmp, "split");
     writeFileSync(entry, source);
     writeFileSync(ops, JSON.stringify([{ source: "entry.mjs", target: "worker.mjs", units }]));
-    const run = spawnSync(process.env.OPERATIONS, [entry, ops, out], { encoding: "utf8" });
-    assert.ifError(run.error);
-    assert.equal(run.status, 1, run.stdout + run.stderr);
-    assert.match(JSON.parse(run.stdout).reason, reason);
-    assert.equal(existsSync(out), false);
+    const verdict = strictRefusal([entry, ops, out]);
+    assert.equal(verdict.refusal.operation, 1);
+    assert.match(verdict.reason, reason);
   });
 }

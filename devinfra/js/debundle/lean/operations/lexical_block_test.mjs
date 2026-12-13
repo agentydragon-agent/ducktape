@@ -106,7 +106,47 @@ test("refuse to move a block past an earlier write to the same array", () => {
   assert.deepEqual(observeModule(args[0]).exports, { trace: ["block", "before"] });
 });
 
-for (const block of ["{ var x = 1; }", "{ function f() {} f(); }"]) {
+test("a moved block sees its hoisted var, then initializes it in order", () => {
+  check(
+    `const trace = [x === undefined];
+    { let n = 2; var x = n; trace.push(x); }
+    export { trace, x };`,
+    [0, 1],
+    { trace: [true, 2], x: 2 }
+  );
+});
+
+test("a skipped branch still declares its var and a bare var preserves an early write", () => {
+  check(
+    `x = 3; { var x; } if (false) { var y = 1; }
+    export const result = [x, y === undefined];`,
+    [0, 1, 2],
+    { result: [3, true] }
+  );
+});
+
+test("refuse to move the block away from its var writer", () => {
+  const args = stage("{ var x = 1; } x++; export { x };", [0]);
+  assert.deepEqual(observeModule(args[0]).exports, { x: 2 });
+  const verdict = strictRefusal(args);
+  assert.equal(verdict.refusal.operation, 1);
+  assert.match(verdict.reason, /assignment to imported binding x/);
+});
+
+test("a catch parameter redirects the initializer write away from the module cell", () => {
+  const args = stage(
+    `const trace=[];
+    try { throw 4; } catch (x) { var x=5; trace.push(x); }
+    trace.push(x === undefined); export {trace};`,
+    [0]
+  );
+  assert.deepEqual(observeModule(args[0]).exports, { trace: [5, true] });
+  const verdict = strictRefusal(args);
+  assert.equal(verdict.reference.end, "stopped");
+  assert.equal(verdict.reference.reason, "opaque code");
+});
+
+for (const block of ["{ { var x = 1; } }", "{ function f() {} f(); }"]) {
   test("retain unsupported block: " + block, () => {
     const verdict = strictRefusal(stage("const tag = 7; " + block + " export { tag };", [0]));
     assert.equal(verdict.reference.end, "stopped");

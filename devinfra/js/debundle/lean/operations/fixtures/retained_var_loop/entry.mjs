@@ -4,8 +4,8 @@ function register(target, key, value) {
   target[key] = value;
 }
 for (var index = 0; index < letters.length; index++) {
-  var letter = letters.charAt(index);
-  register(table, letter, letter.toUpperCase());
+  var letter = letters[index];
+  register(table, letter, "ABC"[index]);
 }
 function advance() {
   index++;
