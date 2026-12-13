@@ -278,7 +278,7 @@ private def parseStringMap (value : Yaml) : Except String (Array (String × Stri
 
 private def parseStringListMap (value : Yaml) : Except String (Array (String × Array String)) := do
   (← Yaml.entries value).mapM fun (key, item) => do
-    let paths ← Yaml.strings item
+    let paths ← (Yaml.strings item).mapError fun why => s!"import_order.{key}: {why}"
     return (key, ← paths.mapM canonicalModulePath)
 
 private def validateUnassignedModes (value : Yaml) : Except String Unit := do
