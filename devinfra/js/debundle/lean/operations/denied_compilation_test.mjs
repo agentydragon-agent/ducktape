@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
+import path from "node:path";
 import { test } from "node:test";
 import { createContext, runInContext } from "node:vm";
+import { certifyMove, stageMove, strictRefusal } from "./check_move.mjs";
 
 // Keep all constructors, arguments and catch clauses in the measured realm.
 function observe(strings, body) {
@@ -74,4 +76,29 @@ test("replacing the global changes the constructor, not the saved intrinsic", ()
   `
   );
   assert.equal(result, true);
+});
+
+test("catch cannot supply missing policy, but can handle an actual constructor throw", async () => {
+  const probe = `
+    let caught = false;
+    try { new C(""); } catch { caught = true; }
+    export { caught };
+  `;
+  const intrinsic = stageMove("const C = Function;" + probe, [0]);
+  const stopped = strictRefusal([
+    "--host-promise",
+    "ecmascript",
+    "--host-promise",
+    "ecmascript-global",
+    intrinsic.entry,
+    intrinsic.operation,
+    intrinsic.out,
+  ]);
+  assert.equal(stopped.reference.end, "stopped");
+  assert.match(stopped.reference.reason, /%Function%/);
+
+  const { entry, operation, out } = stageMove("function C() { throw 1; }" + probe, [0]);
+  certifyMove(entry, operation, out);
+  assert.equal((await import(entry)).caught, true);
+  assert.equal((await import(path.join(out, "entry.mjs"))).caught, true);
 });

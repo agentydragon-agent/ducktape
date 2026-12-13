@@ -41,7 +41,12 @@ py_test(
 
 js_test(
     name = "denied_compilation_test",
+    data = [
+        "check_move.mjs",
+        "//devinfra/js/debundle/lean:operations",
+    ],
     entry_point = "denied_compilation_test.mjs",
+    env = {"OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)"},
 )
 
 js_test(
