@@ -4,6 +4,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
+import { pathToFileURL } from "node:url";
 
 const fixture = path.join(import.meta.dirname, "fixtures/batch_moves");
 const entry = path.join(fixture, "entry.mjs");
@@ -67,6 +68,74 @@ test("moving a statement twice preserves its original ordinal and bindings", () 
     );
   }
   assert.equal(observe(path.join(accepted.out, source)), observe(input));
+});
+
+test("strict and retained publication preserve a forwarded rename and tagged template", async () => {
+  const source = "tagged-entry.mjs";
+  const input = path.join(tmp, source);
+  writeFileSync(
+    input,
+    "const a = 7; const b = 7; const c = 7; function tag(strings) { return strings; } " +
+      "export const result = a + b + c; export const site = tag`\\x41`;"
+  );
+  const pair = { op: "batch", moves: [{ source, target: "pair.mjs", units: [0, 2], importOrder: [] }] };
+  const rename = { op: "rename", module: "pair.mjs", binding: "c", to: "forwarded" };
+  const forward = { source: "pair.mjs", target: "last.mjs", units: [2], importOrder: [] };
+  const strict = split("tagged-strict", [pair, rename, forward], input);
+  assert.equal(strict.status, 0, JSON.stringify(strict.verdict));
+  const kept = split("tagged-kept", [pair, { ...forward, units: [1] }, rename, forward], input, ["--keep-going"]);
+  assert.equal(kept.status, 2, JSON.stringify(kept.verdict));
+  assert.deepEqual(kept.verdict.accepted, [1, 3, 4]);
+  assert.deepEqual(tree(kept.out), tree(strict.out));
+  const original = await import(pathToFileURL(input));
+  for (const { out, verdict } of [strict, kept]) {
+    assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+    const emitted = await import(pathToFileURL(path.join(out, source)));
+    const worker = await import(pathToFileURL(path.join(out, "last.mjs")));
+    assert.deepEqual({ ...worker }, { forwarded: 7 });
+    assert.equal(emitted.result, original.result);
+    assert.deepEqual(emitted.site, original.site);
+    assert.deepEqual(emitted.site.raw, original.site.raw);
+  }
+});
+
+test("late publication failure preserves the original checks but no success receipt", () => {
+  const source = "depth.mjs";
+  const input = path.join(tmp, source);
+  writeFileSync(input, "const seed = 7; const answer = seed + 1; export { answer };");
+  const first = { op: "batch", moves: [{ source, target: "seed.mjs", units: [0] }] };
+  const second = { source, target: "answer.mjs", units: [1], importOrder: ["seed.mjs"] };
+  const duplicate = { ...second, target: "seed.mjs" };
+  for (const keep of [false, true]) {
+    const rows = keep ? [first, duplicate, second] : [first, second];
+    const { out, status, verdict } = split("depth-" + keep, rows, input, [
+      ...(keep ? ["--keep-going"] : []),
+      "--frame-map",
+      "--max-import-depth",
+      "1",
+    ]);
+    assert.equal(status, 1, JSON.stringify(verdict));
+    assert.equal(verdict.status, "rejected");
+    assert.match(verdict.reason, /output import depth .* exceeds/);
+    assert.equal(verdict.reference.end, "normal");
+    assert.deepEqual(
+      verdict.guarantees.map(({ operation }) => operation),
+      keep ? [1, 3] : [1, 2]
+    );
+    if (keep) {
+      assert.deepEqual(verdict.accepted, [1, 3]);
+      assert.deepEqual(
+        verdict.refused.map(({ operation, request }) => [operation, request]),
+        [[2, duplicate]]
+      );
+    } else {
+      assert.equal(verdict.accepted, undefined);
+      assert.equal(verdict.refused, undefined);
+    }
+    assert.equal(verdict.certificateStartup, undefined);
+    assert.equal(verdict.frameMap, undefined);
+    assert.equal(existsSync(out), false);
+  }
 });
 
 test("only the successful occurrence of a repeated batch has a level in the final log", () => {

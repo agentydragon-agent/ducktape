@@ -173,10 +173,13 @@ private def sourceStatement (nodes : Array TopLevel) (origin : Option String) (i
 
 /-- Spell the module-scope bindings of a unit through `display`, with a class declaration's references to
 itself (`ESTree.ClassSelf`). -/
-private def displayItem (display : String → String) (item : ModuleItem) : ModuleItem :=
+def displayItem (display : String → String) (item : ModuleItem) : ModuleItem :=
   let classSelf := ClassSelf.ofItem item
   Id.run <| ESTree.Map.moduleItem {
-    function := pure, taggedQuasi := pure
+    -- The reader records captures in the printed vocabulary as well.
+    -- Keep them aligned with the identifiers that restoreItem maps back.
+    function := fun f => pure { f with opaqueCaptures := f.opaqueCaptures.map (·.map display) }
+    taggedQuasi := pure
     identifier := displayIdentifier display classSelf } item
 
 /-- `display` spells the bindings of the original module's lexical scope. A
