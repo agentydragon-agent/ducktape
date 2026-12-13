@@ -19,10 +19,10 @@ def windowStartup : HostPremises := Id.run do
   let functions := sameNames ["reportError", "setTimeout", "clearTimeout", WebName.queueMicrotask, WebName.messageChannel,
     WebName.abortController, WebName.requestAnimationFrame, "HTMLCanvasElement"] ++ sameNames windowFeatureFunctions ++
       [("DOMException", DOMException.identity)]
-  let objects := sameNames ["document", "location", "navigator", "performance"]
+  let objects := sameNames ["document", "location", "navigator", "performance", "console"]
   let aliases := BrowserGlobals.aliases.map fun name => (name, "window")
   let globals := aliases ++ objects ++ functions
-  let windowKeys := BrowserGlobals.aliases ++ ["document", "location", "navigator", WebName.queueMicrotask,
+  let windowKeys := BrowserGlobals.aliases ++ ["document", "location", "navigator", "console", WebName.queueMicrotask,
     WebName.abortController, WebName.requestAnimationFrame] ++ windowFeatureFunctions ++ ["DOMException"]
   let windowMembers := globals.filter (fun (name, _) => windowKeys.contains name) ++
     ecmascriptBindings.filter (fun (name, _) => ["Object", "Error", "Promise"].contains name)
@@ -30,11 +30,12 @@ def windowStartup : HostPremises := Id.run do
   return {
     typeofBindings := types .function windowFeatureFunctions
     typeofIdentities := types .object ("window" :: objects.map Prod.snd) ++
-      types .function (functions.map Prod.snd ++ [MutationObserver.observe, performanceNow] ++
+      types .function (functions.map Prod.snd ++ [MutationObserver.observe, performanceNow, WebName.consoleLog] ++
         DOMException.getters.map Prod.snd)
     refs := bindings globals ++ (windowMembers.map fun (k,id) => (.property "window" k, .identity id)) ++
       [(.property "document" "getElementById", .identity WebName.documentGetElementById),
        (.property "document" "nodeType", .number 0x4022000000000000),
+       (.property "console" "log", .identity WebName.consoleLog),
        (.property "performance" "now", .identity performanceNow),
        (.property "HTMLCanvasElement" "prototype", .identity "HTMLCanvasElement.prototype"),
        (.property DOMException.identity "prototype", .identity DOMException.prototypeHandle)] ++

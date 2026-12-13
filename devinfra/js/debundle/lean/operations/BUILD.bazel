@@ -1016,6 +1016,7 @@ js_test(
 js_test(
     name = "retained_requests_test",
     data = [
+        "exchange_checks.mjs",
         "fixtures/retained_requests/entry.mjs",
         "fixtures/retained_requests/operations.json",
         "fixtures/retained_requests/shared.mjs",

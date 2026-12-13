@@ -60,6 +60,21 @@ function split(deployment, flags = [], sourceText = entry) {
   return { status: run.status, verdict: JSON.parse(run.stdout), out };
 }
 
+for (const [call, reason] of [
+  ["console.log(marker)", "console.log requires primitive arguments"],
+  ['console.log("%s", 1)', "console.log with a format string"],
+  ["(0, console.log)(1)", "unimplemented host function console.log"],
+]) {
+  test("Window stops at " + call, () => {
+    const { status, verdict, out } = split(first, [], `const marker = [1]; ${call}; export { marker };`);
+    assert.equal(status, 1, JSON.stringify(verdict));
+    assert.equal(verdict.reference.end, "stopped");
+    assert.equal(verdict.reference.reason, reason);
+    assert.equal(verdict.certificateStartup, undefined);
+    assert.equal(existsSync(out), false);
+  });
+}
+
 test("the same bundle completes in two configured Windows", () => {
   for (const deployment of [first, second]) {
     const { status, verdict, out } = split(deployment);
