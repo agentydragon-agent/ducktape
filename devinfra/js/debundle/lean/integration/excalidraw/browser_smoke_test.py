@@ -518,6 +518,7 @@ async def smoke(
         startup = await page.evaluate(
             """async () => ({
                 calls: globalThis.__debundleStartupCalls ?? null,
+                origin: location.origin,
                 workerType: typeof Worker,
                 topPresent: "top" in window,
                 platform: navigator.platform,
@@ -1064,6 +1065,10 @@ async def test_operations_split_editor_nested_window(playwright_driver: Playwrig
         assert await child.evaluate("['top' in window, top === window.top, self === top]") == [True, True, False]
 
 
+def check_served_origin(startup: dict[str, object], deployment: dict[str, object]) -> None:
+    assert startup["origin"] == deployment["origin"], "deployment origin"
+
+
 async def test_operations_split_editor_stock_index(
     playwright_driver: Playwright,
     editor_app: Starlette,
@@ -1075,12 +1080,33 @@ async def test_operations_split_editor_stock_index(
     index = bundled_file(runfiles, "EXCALIDRAW_INPUTS", "chunks") / "index.html"
     deployment = json.loads(bundled_file(runfiles, "EXCALIDRAW_SPEC_FILES", "spec/deployment.json").read_text())
     assert deployment["profile"] == "window"
+    assert "origin" not in deployment
     eager = eager_chunks(runfiles)
     overlay, replacements, owners = operations_preview(editor_source, runfiles, eager)
     async with serve_app_in_loop(editor_app) as origin:
         original = await smoke(
             playwright_driver, origin, editor_source, editor_providers, stock_index=index, eager=eager
         )
+        startup = original["startup"]
+        assert isinstance(startup, dict)
+        served = {**deployment, "origin": origin}
+        check_served_origin(startup, served)
+        # A different live port and a URL with a path are both the wrong
+        # serialized origin. Do not canonicalize either to make it match.
+        async with serve_app_in_loop(Starlette()) as other:
+            assert other != origin
+            for mismatch in (other, origin + "/"):
+                with pytest.raises(AssertionError, match="deployment origin"):
+                    check_served_origin(startup, {**deployment, "origin": mismatch})
+        config = undeclared_outputs_dir() / "served-deployment.json"
+        await asyncio.to_thread(config.write_text, json.dumps(served, indent=2) + "\n")
+        runner = resolve(runfiles, os.environ["SERVED_PUBLICATION"])
+        process = await asyncio.create_subprocess_exec(runner, config)
+        assert await process.wait() == 0
+        report = undeclared_outputs_dir() / "publication-verdict.json"
+        verdict = json.loads(await asyncio.to_thread(report.read_text))
+        assert verdict["deployment"] == served
+        check_served_origin(startup, verdict["deployment"])
         install_editor_overlay(editor_app, editor_source, overlay, replacements=replacements)
         split = await smoke(
             playwright_driver,
@@ -1091,8 +1117,6 @@ async def test_operations_split_editor_stock_index(
             served_files=overlay,
             eager=eager | owners,
         )
-    startup = original["startup"]
-    assert isinstance(startup, dict)
     assert startup["calls"] is None
     assert startup["inputs"] is None
     assert startup["platform"] == deployment["navigator"]["platform"]

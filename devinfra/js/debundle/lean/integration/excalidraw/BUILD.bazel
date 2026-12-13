@@ -217,49 +217,65 @@ js_test(
     tags = ["manual"],
 )
 
-# Exercise default publication against the complete authored placement.
+_PUBLICATION_ARGS = [
+    "--check-publication",
+    "--host-promise",
+    "ecmascript",
+    "--host-promise",
+    "import-meta-absent-env",
+    "--host-promise",
+    "window-startup",
+    "--host-promise",
+    "typeof-require-undefined",
+    "--host-promise",
+    "typeof-undefined:DO_NOT_EXPORT_CRC",
+    "--host-promise",
+    "typeof-undefined:Buffer",
+    "--host-promise",
+    "window-property-undefined:EXCALIDRAW_EXPORT_SOURCE",
+    "--host-promise",
+    "typeof-undefined:global",
+    "--host-promise",
+    "typeof-undefined:define",
+    "--host-promise",
+    "typeof-undefined:__REACT_DEVTOOLS_GLOBAL_HOOK__",
+]
+
+_PUBLICATION_DATA = [
+    "chunk_paths.mjs",
+    "operations_accepted_placements.json",
+    "//:node_modules/yaml",
+    "//devinfra/js/debundle/excalidraw:bundle",
+    "//devinfra/js/debundle/excalidraw:inputs",
+    "//devinfra/js/debundle/excalidraw:selector_spec_inputs",
+    "//devinfra/js/debundle/lean:operations",
+]
+
+_PUBLICATION_ENV = {
+    "EXCALIDRAW_INPUTS": "$(rootpaths //devinfra/js/debundle/excalidraw:inputs)",
+    "EXCALIDRAW_OUTPUTS": "$(rootpaths //devinfra/js/debundle/excalidraw:bundle)",
+    "OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)",
+    "EXCALIDRAW_SPEC_FILES": "$(rootpaths //devinfra/js/debundle/excalidraw:selector_spec_inputs)",
+}
+
+# Keep the unbound deployment as the missing-origin control.
 js_test(
     name = "operations_publication_test",
     size = "large",
-    args = [
-        "--check-publication",
-        "--host-promise",
-        "ecmascript",
-        "--host-promise",
-        "import-meta-absent-env",
-        "--host-promise",
-        "window-startup",
-        "--host-promise",
-        "typeof-require-undefined",
-        "--host-promise",
-        "typeof-undefined:DO_NOT_EXPORT_CRC",
-        "--host-promise",
-        "typeof-undefined:Buffer",
-        "--host-promise",
-        "window-property-undefined:EXCALIDRAW_EXPORT_SOURCE",
-        "--host-promise",
-        "typeof-undefined:global",
-        "--host-promise",
-        "typeof-undefined:define",
-        "--host-promise",
-        "typeof-undefined:__REACT_DEVTOOLS_GLOBAL_HOOK__",
-    ],
-    data = [
-        "chunk_paths.mjs",
-        "operations_accepted_placements.json",
-        "//:node_modules/yaml",
-        "//devinfra/js/debundle/excalidraw:bundle",
-        "//devinfra/js/debundle/excalidraw:inputs",
-        "//devinfra/js/debundle/excalidraw:selector_spec_inputs",
-        "//devinfra/js/debundle/lean:operations",
-    ],
+    args = _PUBLICATION_ARGS,
+    data = _PUBLICATION_DATA,
     entry_point = "operations_resolved.mjs",
-    env = {
-        "EXCALIDRAW_INPUTS": "$(rootpaths //devinfra/js/debundle/excalidraw:inputs)",
-        "EXCALIDRAW_OUTPUTS": "$(rootpaths //devinfra/js/debundle/excalidraw:bundle)",
-        "OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)",
-        "EXCALIDRAW_SPEC_FILES": "$(rootpaths //devinfra/js/debundle/excalidraw:selector_spec_inputs)",
-    },
+    env = _PUBLICATION_ENV,
+)
+
+# The stock Chromium test supplies a deployment file for its live server.
+js_binary(
+    name = "served_publication",
+    testonly = True,
+    data = _PUBLICATION_DATA,
+    entry_point = "operations_resolved.mjs",
+    env = _PUBLICATION_ENV,
+    fixed_args = _PUBLICATION_ARGS + ["--served-deployment"],
 )
 
 # The same run, timed: `elapsedMs` in the test log and `report.json`. Run it before and
@@ -444,6 +460,7 @@ py_test(
     ],
     data = _EXCALIDRAW_BROWSER_DATA + [
         "operations_accepted_placements.json",
+        ":served_publication",
         "//devinfra/js/debundle/excalidraw:operations_placement_preview",
         "//devinfra/js/debundle/excalidraw:operations_placement_preview.json",
         "//devinfra/js/debundle/excalidraw:selector_spec_inputs",
@@ -454,6 +471,7 @@ py_test(
         EXCALIDRAW_OPERATIONS_REPORT = "$(rlocationpath //devinfra/js/debundle/excalidraw:operations_placement_preview.json)",
         EXCALIDRAW_OPERATIONS_TREE = "$(rlocationpath //devinfra/js/debundle/excalidraw:operations_placement_preview)",
         EXCALIDRAW_SPEC_FILES = "$(rlocationpaths //devinfra/js/debundle/excalidraw:selector_spec_inputs)",
+        SERVED_PUBLICATION = "$(rlocationpath :served_publication)",
     ),
     main = _EXCALIDRAW_BROWSER_PY,
     deps = _EXCALIDRAW_BROWSER_DEPS,
