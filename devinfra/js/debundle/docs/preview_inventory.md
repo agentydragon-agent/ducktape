@@ -74,9 +74,13 @@ exercise the helper's mode and absent-certificate checks.
   Keep the Node receiver, draw order and eager static-field counterexample.
   Certification needs an exact exchange plus a modeled startup environment.
 - [frontend:import_binding_readback_test](../lean/frontend/import_binding_readback_test.mjs):
-  the old T was the deliberate imported-cell update. The valid shadowing
-  and object-property case already passed a strict retry. Separate its
-  publication check from the assignment diagnostics.
+  the [strict test](https://app.buildbuddy.io/invocation/83667f71-3049-4e21-9425-78f82aaacd03)
+  now certifies the valid shadowing and property update and compares both
+  entries in Node. Deferred writes fail strict binding checks. Only two
+  refusals still need preview to reach the same assignment diagnostic:
+  the top-level update throws at position 2, and the loop stops there at
+  opaque code. Node throws TypeError for both. Retire those extra calls
+  when the strict gate reports the binding error alongside startup failure.
 
 [Excalidraw integration](../lean/integration/excalidraw/BUILD.bazel) contributes ten:
 
