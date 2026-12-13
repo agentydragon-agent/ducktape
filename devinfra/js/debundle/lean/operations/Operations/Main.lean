@@ -186,18 +186,23 @@ private def nodeSourceFields : List (String × Json) :=
    ("receiver", .str CoreJS.NativeSource.Receiver.hasOwnProperty.identity),
    ("source", .str CoreJS.NativeSource.Receiver.hasOwnProperty.source)]
 
+/-- The JSON key selects a candidate receiver. The whole observation
+must still match its canonical record before installing any evidence. -/
+private def optionalNodeSources : List (String × CoreJS.NativeSource.Receiver) :=
+  [("weakMapSource", .weakMap)]
+
 /-- Optional observations apply only within the selected Node realm. -/
 private def nodeJson (observations : NodeObservations) (isolated : Bool) : Json :=
   let fields := if isolated then
       ("profile", Json.str "node-isolated-vm") ::
         ("codeGeneration", Json.mkObj [("strings", .bool true)]) :: nodeSourceFields
     else ("profile", Json.str "node-native-source") :: nodeSourceFields
-  let fields := if observations.weakMapSource then
+  let fields := optionalNodeSources.foldl (fun fields (key, receiver) =>
+    if observations.extraSources.contains receiver then
       let observation := Json.mkObj [("callee", .str CoreJS.IntrinsicName.functionPrototypeToString),
-        ("receiver", .str CoreJS.NativeSource.Receiver.weakMap.identity), ("arguments", .arr #[]),
-        ("source", .str CoreJS.NativeSource.Receiver.weakMap.source)]
-      ("weakMapSource", observation) :: fields
-    else fields
+        ("receiver", .str receiver.identity), ("arguments", .arr #[]), ("source", .str receiver.source)]
+      (key, observation) :: fields
+    else fields) fields
   let lookup := fun (receiver key : String) (own : Bool) =>
     [("receiver", Json.str receiver), ("key", .str key),
      ("prototype", .str CoreJS.Function.prototypeHandle), ("own", .bool own)]
@@ -235,7 +240,8 @@ private def Deployment.parse (json : Json) : Except String Deployment := do
       definePropertyTag
       inheritedCall := (json.getObjVal? "inheritedCall").isOk
       weakMapToString := (json.getObjVal? "weakMapToString").isOk
-      weakMapSource := (json.getObjVal? "weakMapSource").isOk }
+      extraSources := optionalNodeSources.filterMap fun (key, receiver) =>
+        if (json.getObjVal? key).isOk then some receiver else none }
     if observations.weakMapToString && !observations.weakMapTag then
       throw "weakMapToString requires the constructor's tagLookup observation"
     if name == "node-isolated-vm" then
