@@ -68,6 +68,14 @@ Only three `report` stops and the weaker `operand` exchange retain previews,
 each after its strict refusal. Model the calls and prove the coercion exchange
 at every bound to retire them.
 
+[adjacent_exchange](../lean/operations/adjacent_exchange_test.mjs)
+[certifies both initialized alias exchanges](https://app.buildbuddy.io/invocation/a748dca8-7fdb-4e28-921f-1f66a18d5fe0).
+The unsafe alias reads undefined before the literal; reversing the order
+makes it a string. All seven refused exchanges use strict mode. The nine
+class and enum previews require an explicit weak-proof refusal and a
+reference stop at console, Error or Symbol. They still need exact exchange
+proofs and modeled host reads.
+
 ## Integration and frontend
 
 - [library_splits](../lean/integration/library_splits/BUILD.bazel):
