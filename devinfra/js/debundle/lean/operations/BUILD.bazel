@@ -1810,6 +1810,19 @@ lean_library(
 )
 
 lean_proof_test(
+    name = "batch_retry_axioms_test",
+    modules = ["Operations.Graph"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.batchCuts_spec",
+        "EsmSplit.Approaches.Operations.tryMixed_checked",
+        "EsmSplit.Approaches.Operations.tryMixed_preserves",
+        "EsmSplit.Approaches.Operations.tryMixed_weak",
+        "EsmSplit.Approaches.Operations.GraphState.applyBatch_limits",
+    ],
+    deps = [":operations_graph"],
+)
+
+lean_proof_test(
     name = "operations_graph_retained_reply_axioms_test",
     modules = ["Operations.GraphRetainedReply"],
     required_theorems = [

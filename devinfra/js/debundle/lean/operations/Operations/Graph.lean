@@ -1145,11 +1145,11 @@ private def GraphState.planAll (state : GraphState) (parts : Array GraphPart) (e
 def batchSuffixLimit : Nat := 8
 
 /-- Prefix lengths: retain just the last move first, then the last two, etc. -/
-private def batchCuts (size : Nat) : List Nat :=
+def batchCuts (size : Nat) : List Nat :=
   (List.range (min batchSuffixLimit (size - 1))).map fun i => size - 1 - i
 
 /-- The bound counts planning attempts. Different cuts may link the same schedule. -/
-private theorem batchCuts_spec (size : Nat) :
+theorem batchCuts_spec (size : Nat) :
     (batchCuts size).length = min batchSuffixLimit (size - 1) ∧
     ∀ cut, cut ∈ batchCuts size ↔ 0 < cut ∧ cut < size ∧ size - cut ≤ batchSuffixLimit := by
   constructor
@@ -1170,7 +1170,7 @@ private def GraphState.batchLimits (state : GraphState) (strength : Strength) (s
 
 /-- A uniform batch failure still reports both attempts. Only upgrade a weak
 success, and only with a checked all-outcomes layout. -/
-private def tryMixed (uniform : Except Refusal GraphState) (check : Nat → Option GraphState) :
+def tryMixed (uniform : Except Refusal GraphState) (check : Nat → Option GraphState) :
     List Nat → Except Refusal GraphState
   | [] => uniform
   | cut :: rest =>
@@ -1181,21 +1181,40 @@ private def tryMixed (uniform : Except Refusal GraphState) (check : Nat → Opti
 private theorem toOption_ok {α ε : Type} {r : Except ε α} {x} (h : r.toOption = some x) : r = .ok x := by
   cases r <;> simp_all [Except.toOption]
 
-private theorem tryMixed_checked {uniform : Except Refusal GraphState} {check cuts next}
+theorem tryMixed_checked {uniform : Except Refusal GraphState} {check cuts next}
     (done : tryMixed uniform check cuts = .ok next) :
-    uniform = .ok next ∨ ∃ cut, check cut = some next ∧ next.layout.strength = .runs := by
+    uniform = .ok next ∨ ∃ cut ∈ cuts, check cut = some next ∧ next.layout.strength = .runs := by
   induction cuts with
   | nil => exact .inl done
   | cons cut rest ih =>
+    have tail (h : tryMixed uniform check rest = .ok next) :
+        uniform = .ok next ∨ ∃ i ∈ cut :: rest, check i = some next ∧ next.layout.strength = .runs := by
+      rcases ih h with same | ⟨i, mem, found⟩
+      · exact .inl same
+      · exact .inr ⟨i, List.mem_cons_of_mem _ mem, found⟩
     simp only [tryMixed] at done
     split at done
     · split at done
-      · cases done; exact .inr ⟨cut, by assumption, by assumption⟩
-      · exact ih done
-    · exact ih done
+      · cases done; exact .inr ⟨cut, by simp, by assumption, by assumption⟩
+      · exact tail done
+    · exact tail done
+
+/-- Exhausting the alternatives preserves the entire uniform result, including
+the layout, previous cutoffs and failure evidence, even on a tie. -/
+theorem tryMixed_preserves (uniform : Except Refusal GraphState) (check : Nat → Option GraphState)
+    (cuts : List Nat)
+    (miss : ∀ cut ∈ cuts, ∀ candidate, check cut = some candidate → candidate.layout.strength ≠ .runs) :
+    tryMixed uniform check cuts = uniform := by
+  induction cuts with
+  | nil => rfl
+  | cons cut rest ih =>
+    have tail := ih fun i mem => miss i (List.mem_cons_of_mem _ mem)
+    cases h : check cut with
+    | none => simp only [tryMixed, h, tail]
+    | some s => simp only [tryMixed, h, ite_eq_right (miss cut (by simp) s h), tail]
 
 /-- If the result is still weak, no checked alternative in this list was exact. -/
-private theorem tryMixed_weak {uniform : Except Refusal GraphState} {check cuts next}
+theorem tryMixed_weak {uniform : Except Refusal GraphState} {check cuts next}
     (done : tryMixed uniform check cuts = .ok next) (weak : next.layout.strength ≠ .runs) :
     ∀ cut ∈ cuts, ∀ candidate, check cut = some candidate → candidate.layout.strength ≠ .runs := by
   induction cuts with
@@ -1275,7 +1294,7 @@ private theorem GraphState.batch_checked {state next : GraphState} {existing mov
   simp only [GraphState.batch, bind, Except.bind, pure, Except.pure] at accepted
   split at accepted <;> try contradiction
   split at accepted <;> try contradiction
-  rcases tryMixed_checked accepted with accepted | ⟨cut, accepted, _⟩
+  rcases tryMixed_checked accepted with accepted | ⟨cut, _, accepted, _⟩
   · rcases preferRequests_checked accepted with accepted | accepted
     all_goals try simp only [Thunk.get_mk] at accepted
     all_goals repeat' first | contradiction | split at accepted
@@ -1357,6 +1376,21 @@ def GraphState.apply (state : GraphState) (operation : Operation) (existing : Li
         (state.plan state.parts existing request retainRequests).toOption.map
           fun (planned : Array GraphPart × List GraphUnitId) => (state.together planned.1).evalOrder
       if order false == order true then none else some (attempt true)
+
+/-- A batch never discards a pending cutoff. Only a weak result with
+untried suffixes adds a receipt, at the pre-batch move offset. -/
+theorem GraphState.applyBatch_limits {state next : GraphState} {existing moves imports}
+    (accepted : state.apply (.batch moves imports) existing = .ok next) :
+    next.limitedBatches =
+      if next.layout.strength ≠ .runs ∧ batchSuffixLimit < moves.length - 1 then
+        (state.layout.moves.length, moves.length - 1 - batchSuffixLimit) :: state.limitedBatches
+      else state.limitedBatches := by
+  obtain ⟨parts, layout, _, _, rfl⟩ := batch_checked (moves := moves) (imports := imports)
+    (existing := existing) (state := state) accepted
+  simp only [batchLimits, (batchCuts_spec moves.length).1]
+  simp only [show moves.length - 1 - min batchSuffixLimit (moves.length - 1) =
+    moves.length - 1 - batchSuffixLimit by omega,
+    show 0 < moves.length - 1 - batchSuffixLimit ↔ batchSuffixLimit < moves.length - 1 by omega]
 
 private def sourceRows (parts : Array GraphPart) :=
   parts.toList.map fun p => (p.file.name, p.original, p.standIn)
@@ -1536,7 +1570,7 @@ private theorem GraphState.batch_sources {state next : GraphState} {existing mov
     ((planAll_sources (of_mapError_ok planned)).trans start)
   cases plain
   replace done := tryMixed_checked done
-  rcases done with done | ⟨cut, done, _⟩
+  rcases done with done | ⟨cut, _, done, _⟩
   case inr =>
     simp only [Option.bind_eq_some_iff] at done
     obtain ⟨_, tried, _, _, chosen⟩ := done
