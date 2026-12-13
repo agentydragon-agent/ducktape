@@ -30,6 +30,8 @@ if (publication) assert(template, "missing Window deployment");
 let deployment = template;
 let picker;
 let navigatorData;
+let origin;
+let ratio;
 const resolvedOptions = [];
 const leading = [];
 for (let i = publication ? 3 : 2; i < process.argv.length; i++) {
@@ -41,6 +43,16 @@ for (let i = publication ? 3 : 2; i < process.argv.length; i++) {
     picker = measured.features.openFilePicker;
     if (picker !== undefined) assert.equal(picker, true);
     navigatorData = measured.navigator;
+    origin = measured.origin;
+    ratio = measured.devicePixelRatio;
+    if (origin !== undefined) {
+      assert(navigatorData);
+      assert.equal(typeof origin, "string");
+    }
+    if (ratio !== undefined) {
+      assert(origin);
+      assert(Number.isFinite(ratio) && ratio > 0);
+    }
     const features = { ...base.features, topLevel: true };
     if (picker !== undefined) features.openFilePicker = picker;
     if (navigatorData !== undefined) {
@@ -53,6 +65,8 @@ for (let i = publication ? 3 : 2; i < process.argv.length; i++) {
       ...base,
       features,
       ...(navigatorData === undefined ? {} : { navigator: navigatorData }),
+      ...(origin === undefined ? {} : { origin }),
+      ...(ratio === undefined ? {} : { devicePixelRatio: ratio }),
     });
   } else if (arg === "--sequential") resolvedOptions.push(arg);
   else if (arg === "--exclude") resolvedOptions.push(arg, process.argv[++i]);
@@ -118,13 +132,28 @@ if (publication) {
         reason: "unsupported host reference navigator.platform",
         unansweredHostRef: { kind: "property", receiver: "navigator", key: "platform" },
       };
-    } else {
+    } else if (origin === undefined) {
       blocker = {
         cause: "reference-world",
         ordinal: 426,
         position: 551,
         reason: "unsupported host reference location.origin",
         unansweredHostRef: { kind: "property", receiver: "location", key: "origin" },
+      };
+    } else if (ratio === undefined) {
+      blocker = {
+        cause: "reference-world",
+        ordinal: 474,
+        position: 599,
+        reason: "unsupported host reference devicePixelRatio",
+        unansweredHostRef: { kind: "binding", name: "devicePixelRatio" },
+      };
+    } else {
+      blocker = {
+        cause: "reference-world",
+        ordinal: 1428,
+        position: 1553,
+        reason: "Date.now exhausted the deployment input",
       };
     }
     assert.deepEqual(verdict.reference, {

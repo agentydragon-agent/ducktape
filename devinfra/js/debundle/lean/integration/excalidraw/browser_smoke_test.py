@@ -990,6 +990,12 @@ async def publish_frame(
         if "navigator" in deployment:
             assert frame["navigator"] == deployment["navigator"], "deployment navigator"
             assert frame["windowPresence"] == deployment["features"]["windowPresence"], "deployment windowPresence"
+        if "origin" in deployment:
+            assert frame["origin"] == deployment["origin"], "deployment origin"
+        if "devicePixelRatio" in deployment:
+            ratio = deployment["devicePixelRatio"]
+            assert type(ratio) in (int, float), "deployment ratio"
+            assert frame["ratio"] == frame["windowRatio"] == ratio, "deployment ratio"
     output = undeclared_outputs_dir() / stage
     await asyncio.to_thread(output.mkdir)
     config = output / "frame-deployment.json"
@@ -1041,6 +1047,8 @@ async def test_window_frame(
                     await page.add_init_script("""globalThis.__stopAtFrame = (present, openFilePicker) => {
                         globalThis.__frame = {
                             present, topLevel: self === window.top, ratio: devicePixelRatio, openFilePicker,
+                            origin: location.origin, windowRatio: window.devicePixelRatio,
+                            width: innerWidth, height: innerHeight,
                             navigator: {platform: navigator.platform, userAgent: navigator.userAgent},
                             windowPresence: {netscape: "netscape" in window, ResizeObserver: "ResizeObserver" in window},
                         };
@@ -1050,7 +1058,9 @@ async def test_window_frame(
                         await page.goto(origin)
                     assert (await stopped.value).message == "stopped at frame guard"
                     frame = await page.evaluate("globalThis.__frame")
-                    assert frame["ratio"] == scale
+                    assert frame["origin"] == origin
+                    assert frame["ratio"] == frame["windowRatio"] == scale
+                    assert (frame["width"], frame["height"]) == (1280, 800)
                     assert frame["topLevel"] is True
                     assert frame["openFilePicker"] is True
                     assert frame["windowPresence"] == {"netscape": False, "ResizeObserver": True}
@@ -1059,6 +1069,8 @@ async def test_window_frame(
                     (child,) = page.main_frame.child_frames
                     nested = await child.evaluate("({present: 'top' in window, topLevel: self === window.top})")
                     assert nested == {"present": True, "topLevel": False}
+        async with serve_app_in_loop(Starlette()) as other:
+            assert other != origin
     await asyncio.to_thread((undeclared_outputs_dir() / "frames.json").write_text, json.dumps(records))
     base = json.loads(bundled_file(runfiles, "EXCALIDRAW_SPEC_FILES", "spec/deployment.json").read_text())
     assert "topLevel" not in base["features"]
@@ -1088,6 +1100,18 @@ async def test_window_frame(
         with pytest.raises(AssertionError, match="deployment windowPresence"):
             await publish_frame(runfiles, frames, wrong, "window")
     await publish_frame(runfiles, frames, measured, "window")
+    for mismatch in (other, origin + "/"):
+        with pytest.raises(AssertionError, match="deployment origin"):
+            await publish_frame(runfiles, frames, {**measured, "origin": mismatch}, "origin")
+    measured["origin"] = origin
+    await publish_frame(runfiles, frames, measured, "origin")
+    for scale in (1, 2):
+        pair = [records[f"{label}-{scale}x"] for label in ("original", "preview")]
+        stage = f"ratio-{scale}x"
+        different = records["original-2x" if scale == 1 else "original-1x"]
+        with pytest.raises(AssertionError, match="deployment ratio"):
+            await publish_frame(runfiles, pair, {**measured, "devicePixelRatio": different["ratio"]}, stage)
+        await publish_frame(runfiles, pair, {**measured, "devicePixelRatio": pair[0]["ratio"]}, stage)
 
 
 async def test_video_state_map_constructor_site(
