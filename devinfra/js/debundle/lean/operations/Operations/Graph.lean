@@ -1565,6 +1565,36 @@ private theorem GraphState.apply_installed {state next : GraphState} {op : Opera
         | split at result
     all_goals first | assumption | apply of_mapError_ok; assumption
 
+private theorem GraphState.apply_promises {state next : GraphState} {op : Operation} {existing : List String}
+    (accepted : state.apply op existing = .ok next) : next.promises = state.promises := by
+  cases op with
+  | rename _ =>
+    unfold GraphState.apply at accepted
+    have result := of_mapError_ok accepted
+    simp only [GraphState.rename, bind, Except.bind] at result
+    repeat' first | contradiction | split at result
+    cases result
+    rfl
+  | batch moves imports =>
+    obtain ⟨parts, layout, checked, rfl⟩ := batch_checked (moves := moves) (imports := imports)
+      (existing := existing) (state := state) accepted
+    rfl
+  | move =>
+    replace accepted := GraphState.apply_move accepted
+    simp only [GraphState.applyMove, bind, Except.bind, pure, Except.pure] at accepted
+    rcases preferRequests_checked accepted with accepted | accepted
+    all_goals repeat' first | contradiction | split at accepted
+    all_goals cases accepted
+    all_goals rfl
+  | phases =>
+    simp only [GraphState.apply, GraphState.extractPhases,
+      Except.mapError, Functor.map, Except.map, bind, Except.bind, pure, Except.pure] at accepted
+    repeat' first
+      | cases accepted
+      | split at accepted
+    all_goals try cases accepted
+    all_goals rfl
+
 theorem GraphState.orderedLinks (state : GraphState)
     (ordered : (state.layout.proof matches .ordered _) = true) :
     HoistedFunctionLink.OrderedLinks state.installed state.layout.installed := by
@@ -1685,6 +1715,22 @@ private theorem GraphState.applyAll_installed {state next : GraphState} {ops : L
       refine ⟨base'.trans base, original'.trans original, install'.1 ∘ install.1, ?_,
         install'.2.2.trans install.2.2⟩
       rw [install'.2.1, install.2.1, List.flatMap_cons, List.append_assoc]
+
+private theorem GraphState.applyAll_promises {state next : GraphState} {ops : List Operation}
+    {existing : List String}
+    (accepted : applyAll (·.apply · existing) state ops = .ok next) :
+    next.promises = state.promises := by
+  unfold applyAll at accepted
+  generalize 0 = offset at accepted
+  induction ops generalizing state offset with
+  | nil => cases accepted; rfl
+  | cons op rest ih =>
+    rw [List.zipIdx_cons] at accepted
+    cases h : state.apply op existing with
+    | error => simp [List.foldlM_cons, h, Except.mapError, bind, Except.bind] at accepted
+    | ok intermediate =>
+      simp only [List.foldlM_cons, h, Except.mapError, bind, Except.bind] at accepted
+      exact (ih accepted).trans (GraphState.apply_promises h)
 
 /-- Each check compares with the original installation. Only the last
 layout needs ordered evidence, even if an earlier step used an exchange. -/
@@ -1884,9 +1930,10 @@ theorem GraphState.applyKeepGoing_baselines {state next : GraphState} {ops : Lis
     {existing : List String} {levels : Array (Option Level)} {refused : List LogRefusal}
     (run : applyKeepGoing (leveled (·.layout.strength) (·.apply · existing)) (state, #[]) ops =
       ((next, levels), refused)) :
-    next.installed = state.installed ∧ next.before = state.before := by
-  obtain ⟨installed, before, _⟩ := applyAll_installed (applyKeepGoing_accepted run)
-  exact ⟨installed, before⟩
+    next.installed = state.installed ∧ next.before = state.before ∧ next.promises = state.promises := by
+  have accepted := applyKeepGoing_accepted run
+  obtain ⟨installed, before, _⟩ := applyAll_installed accepted
+  exact ⟨installed, before, applyAll_promises accepted⟩
 
 /-- Installation of the final raw graph follows from the accepted log,
 including exchanges, empty logs and a final display-only operation. -/
