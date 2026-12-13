@@ -2,66 +2,118 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { pathToFileURL } from "node:url";
 import { test } from "node:test";
-import { observeModule } from "../TestSupport/observe_module.mjs";
 
-function source(secondReadsMoved) {
+function source({ throwMiddle = false, callbackReadsMoved = false } = {}) {
   return [
     "export let live = false;",
-    "function first() { live = true; return live; }",
-    secondReadsMoved
-      ? "function second() { live = moved; return live; }"
-      : "function second() { live = false; return live; }",
-    "function oracle(callback) { return callback(); }",
+    "export let prefix = false;",
+    "let calls = 0;",
+    "function first() { prefix = true; live = true; return live; }",
+    callbackReadsMoved
+      ? "function middle() { live = moved; return live; }"
+      : "function middle() { live = false; return live; }",
+    throwMiddle ? 'function last() { throw "last call reached"; }' : "function last() { live = true; return live; }",
+    `function oracle(callback) { const n = ++calls; ${
+      throwMiddle ? 'if (n === 2) { if (!prefix) throw "prefix missing"; throw "middle"; }' : ""
+    } return callback(); }`,
     "export const firstResult = oracle(first);",
-    "export const secondResult = oracle(second);",
+    "export const middleResult = oracle(middle);",
+    "export const lastResult = oracle(last);",
     "var moved = undefined;",
-    "export const seen = live;",
-    'export const snapshot = [firstResult, live, secondResult, seen].map((value) => value === undefined ? "undefined" : value);',
+    throwMiddle ? 'throw "suffix reached";' : "export const seen = live;",
   ].join("\n");
 }
 
-function move(secondReadsMoved) {
+function run(sourceText) {
   const root = mkdtempSync(path.join(process.env.TEST_TMPDIR, "var-call-sequence-"));
   const entry = path.join(root, "entry.mjs");
   const operations = path.join(root, "operations.json");
   const out = path.join(root, "out");
-  writeFileSync(entry, source(secondReadsMoved));
-  writeFileSync(operations, JSON.stringify([{ source: "entry.mjs", target: "moved.mjs", units: [6] }]));
-  const run = spawnSync(process.env.OPERATIONS, [entry, operations, out], { encoding: "utf8" });
-  assert.ifError(run.error);
-  return { entry, out, run, verdict: JSON.parse(run.stdout) };
+  writeFileSync(entry, sourceText);
+  // Statement 10 is `var moved = undefined` in the fixture above.
+  writeFileSync(operations, JSON.stringify([{ source: "entry.mjs", target: "moved.mjs", units: [10] }]));
+  const result = spawnSync(process.env.OPERATIONS, [entry, operations, out], { encoding: "utf8" });
+  assert.ifError(result.error);
+  return { entry, out, result, verdict: JSON.parse(result.stdout) };
 }
 
-test("strictly accept a var exchange across two consecutive callback calls", () => {
-  const { entry, out, run, verdict } = move(false);
-  assert.equal(run.status, 0, run.stdout + run.stderr);
+function observe(file) {
+  const probe = [
+    "try {",
+    "  const namespace = await import(process.argv[1]);",
+    '  process.stderr.write(JSON.stringify({ outcome: "normal", exports: { ...namespace } }));',
+    "} catch (error) {",
+    '  process.stderr.write(JSON.stringify({ outcome: "throw", value: String(error) }));',
+    "}",
+  ].join("\n");
+  const result = spawnSync(process.execPath, ["--input-type=module", "-e", probe, pathToFileURL(file).href], {
+    encoding: "utf8",
+  });
+  assert.ifError(result.error);
+  assert.equal(result.status, 0, result.stderr);
+  return { output: result.stdout, ...JSON.parse(result.stderr) };
+}
+
+function movedBeforeCalls(sourceText, root) {
+  const rows = sourceText.split("\n");
+  const moved = rows.splice(rows.indexOf("var moved = undefined;"), 1)[0];
+  const firstCall = rows.findIndex((row) => row.startsWith("export const firstResult ="));
+  assert.notEqual(firstCall, -1);
+  rows.splice(firstCall, 0, moved);
+  const candidate = path.join(root, "candidate.mjs");
+  writeFileSync(candidate, rows.join("\n"));
+  return candidate;
+}
+
+test("strictly accept a var exchange across a three-call chain after an effectful prefix", () => {
+  const { entry, out, result, verdict } = run(source());
+  assert.equal(result.status, 0, result.stdout + result.stderr);
   assert.equal(verdict.status, "accepted");
   assert.equal(verdict.guarantee, "all-outcomes");
 
-  const original = observeModule(entry);
+  const original = observe(entry);
   assert.deepEqual(original, {
     output: "",
+    outcome: "normal",
     exports: {
       firstResult: true,
-      live: false,
-      secondResult: false,
-      seen: false,
-      snapshot: [true, false, false, false],
+      live: true,
+      lastResult: true,
+      middleResult: false,
+      prefix: true,
+      seen: true,
     },
   });
-  assert.deepEqual(observeModule(path.join(out, "entry.mjs")), original);
+  assert.deepEqual(observe(path.join(out, "entry.mjs")), original);
 });
 
-test("refuse when only the second callback reads the moved var", () => {
-  const { entry, out, run, verdict } = move(true);
-  assert.equal(run.status, 1, run.stdout + run.stderr);
+test("keep the strict startup refusal for a middle throw and compare its skipped suffix with Node", () => {
+  const throwingSource = source({ throwMiddle: true });
+  const { entry, out, result, verdict } = run(throwingSource);
+  assert.equal(result.status, 1, result.stdout + result.stderr);
   assert.equal(verdict.status, "rejected");
-  assert.ok(verdict.reason.includes("cannot exchange units 5 and 6;"), verdict.reason);
-  assert.ok(verdict.reason.includes("moved.mjs"), verdict.reason);
+  assert.equal(verdict.reference.end, "threw");
+  assert.match(verdict.reason, /reference startup threw/);
   assert.equal(existsSync(out), false);
-  assert.deepEqual(observeModule(entry).exports, {
-    firstResult: true,
-    snapshot: [true, "undefined", "undefined", "undefined"],
+
+  // These sentinels would replace "middle" if the third call or suffix ran.
+  const original = observe(entry);
+  const candidate = movedBeforeCalls(throwingSource, path.dirname(entry));
+  assert.deepEqual(original, {
+    output: "",
+    outcome: "throw",
+    value: "middle",
   });
+  assert.deepEqual(observe(candidate), original);
+});
+
+test("refuse when a callback in the call chain reads the moved var", () => {
+  const { entry, out, result, verdict } = run(source({ callbackReadsMoved: true }));
+  assert.equal(result.status, 1, result.stdout + result.stderr);
+  assert.equal(verdict.status, "rejected");
+  assert.match(verdict.reason, /cannot exchange units/);
+  assert.equal(existsSync(out), false);
+  assert.equal(observe(entry).exports.middleResult, undefined);
 });
