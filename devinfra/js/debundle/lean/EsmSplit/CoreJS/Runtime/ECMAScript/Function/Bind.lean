@@ -4,10 +4,10 @@ public import EsmSplit.CoreJS.Runtime
 
 public section
 
-/-! Modeled bound functions forward ordinary calls to a modeled function
-with the remembered receiver and arguments. Ordinary targets require own
-prototype, name, and length keys. The supported native target, Object.setPrototypeOf,
-uses observed length and name metadata. The model declines constructing bound functions. -/
+/-! A callable program object with just length and name (including concise methods
+and arrows) needs no own prototype to bind. The keys request excludes proxies;
+neither keys nor metadata decide constructibility. The result is opaque except for
+name, length, identity and forwarding calls or direct construction. -/
 
 open CoreJS
 
@@ -46,7 +46,7 @@ private def index? (name : String) : Option Nat := do
 namespace. Call and property observations also check the allocated index. -/
 def isIdentity (name : String) : Bool := (index? name).isSome
 
-private def find? (state : State) (name : String) : Option Entry :=
+def find? (state : State) (name : String) : Option Entry :=
   index? name >>= fun index => state.entries[index]?
 
 /-- The allocated identities that a world may retain. -/
@@ -64,6 +64,19 @@ def call? (state : State) (name : String) (args : List WVal) : Option Request :=
   let bound ← find? state name
   return .call bound.target bound.thisArg (bound.prefixArgs ++ args)
 
+/-- Direct `new bound(...)` substitutes the target for newTarget, ignores bound
+this and lets the evaluator check the target's actual constructor capability.
+A different newTarget or an opaque native target needs separate evidence. -/
+def construct? (state : State) (name : String) (newTarget : WVal) (args : List WVal) : Option Request := do
+  let .host actual := newTarget | none
+  guard (actual == name)
+  let bound ← find? state name
+  let .handle _ := bound.target | none
+  return .construct bound.target (bound.prefixArgs ++ args)
+
+private def notCallable (state : State) : Next :=
+  (.throw (.error .type "Function.prototype.bind target is not callable"), none, state)
+
 def start (state : State) (target : WVal) (args : List WVal) : Next :=
   let call : Call := ⟨target, args.headD (.prim .undef), args.drop 1⟩
   match target with
@@ -71,6 +84,7 @@ def start (state : State) (target : WVal) (args : List WVal) : Next :=
     (.prim .valueTypeof [target], some (.targetType call), state)
   | .host Object.setPrototypeOfHandle =>
     (.get target (.prim (.str "length")), some (.targetLength call), state)
+  | .prim _ | .wellKnownSymbol _ | .error .. => notCallable state
   | _ => (.unknown "Function.prototype.bind requires a modeled function", none, state)
 
 private def boundLength (value : WVal) (prefixLength : Nat) : Option Nat := do
@@ -90,11 +104,11 @@ def resume (state : State) (pending : Pending) (reply : Told) : Next :=
   | .targetType call, .value (.prim (.str "function")) =>
     (.keys call.target, some (.targetKeys call), state)
   | .targetType _, .value _ =>
-    (.unknown "Function.prototype.bind target is not a modeled ordinary function", none, state)
+    notCallable state
   | .targetKeys call, .keys keys =>
-    if ["prototype", "name", "length"].all keys.contains then
+    if keys == ["length", "name"] || ["prototype", "name", "length"].all keys.contains then
       (.get call.target (.prim (.str "length")), some (.targetLength call), state)
-    else (.unknown "Function.prototype.bind requires an ordinary function with own prototype, name, and length",
+    else (.unknown "Function.prototype.bind unsupported own keys",
       none, state)
   | .targetLength call, .value value =>
     match boundLength value call.prefixArgs.length with
@@ -104,6 +118,27 @@ def resume (state : State) (pending : Pending) (reply : Told) : Next :=
     let entry : Entry := {toCall := call, name := boundName name, length}
     (.done (.host (identity state.entries.size)), none, {entries := state.entries.push entry})
   | _, _ => (.unknown "unexpected Function.prototype.bind observation", none, state)
+
+/-- Both dispatch paths require the allocated entry. Only an ordinary call can
+use the stored receiver; direct construction preserves prefix order. -/
+theorem forward_entry (s : State) (name : String) (entry : Entry) (args : List WVal)
+    (found : find? s name = some entry) (target : entry.target = .handle k) :
+    call? s name args = some (.call (.handle k) entry.thisArg (entry.prefixArgs ++ args)) ∧
+    construct? s name (.host name) args = some (.construct (.handle k) (entry.prefixArgs ++ args)) := by
+  simp [call?, construct?, found, target, guard]
+
+theorem reject_unallocated (s : State) (name : String) (args : List WVal)
+    (missing : find? s name = none) :
+    call? s name args = none ∧ construct? s name (.host name) args = none := by
+  simp [call?, construct?, missing, guard]
+
+/-- There is no prototype read and no allocation before the two ordered Gets.
+An abrupt completion cannot install a partial binding. -/
+theorem method_metadata (s : State) (c : Call) (pending : Pending) (err : WVal) :
+    resume s (.targetKeys c) (.keys ["length", "name"]) =
+      (.get c.target (.prim (.str "length")), some (.targetLength c), s) ∧
+    resume s pending (.threw err) = (.throw err, none, s) := by
+  exact ⟨rfl, by cases pending <;> rfl⟩
 
 end CoreJS.BoundFunctions
 

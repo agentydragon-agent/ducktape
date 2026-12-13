@@ -266,6 +266,8 @@ def startNative (platformCallable : String → Bool) (msg : Told) (s : State) : 
   | some .mapValues, receiver, _, false => return request s (.prim .mapValues [receiver])
   | some .mapNext, receiver, _, false => return request s (.prim .mapIteratorNext [receiver])
   | some .iterator, receiver, _, false => return ⟨.done receiver, s, none⟩
+  | _, newTarget, args, true =>
+    return request s (← BoundFunctions.construct? s.boundFunctions fn newTarget args)
   | _, self, args, false =>
     if let some next := BoundFunctions.call? s.boundFunctions fn args then return request s next
     if BoundFunctions.isIdentity fn then return ⟨.unknown "unknown bound function identity", s, none⟩
@@ -275,7 +277,6 @@ def startNative (platformCallable : String → Bool) (msg : Told) (s : State) : 
       | none => return ⟨.unknown s!"{fn} needs a modeled object", s, none⟩
     if let some next := ArrayHostCalls.start fn self args then return continueWith .array s next
     return request s (← NativeCalls.request? fn self args)
-  | _, _, _, _ => none
 
 def start (services : Services Input) (platformCallable : String → Bool) (msg : Told)
     (s : State) (input : Input) : Option (HostDispatch.Next (State × Input) Frame) :=

@@ -54,8 +54,16 @@ const expected = [
 assert.deepEqual(native(source), expected);
 assert.deepEqual(model(source), { out: expected });
 
+const arrow = `"use strict";
+  function capture() { return (x) => this.value + x; }
+  const add = { value: 40, capture }.capture().bind({ value: 0 }, 2);
+  console.log(add(), add.length);
+`;
+assert.deepEqual(native(arrow), ["42 0"]);
+assert.deepEqual(model(arrow), { out: ["42 0"] });
+
 for (const [fixture, output, refusal] of [
-  ["console.log(typeof (() => {}).bind(null));", ["function"], /requires an ordinary function with own prototype/],
+  ["const f = { m() {} }.m; delete f.length; console.log(f.bind(null).length);", ["0"], /unsupported own keys/],
   [
     'function f() {} Object.defineProperty(f, "length", { value: 1 / 0 }); console.log(f.bind(null).length);',
     ["Infinity"],
