@@ -1399,6 +1399,7 @@ lean_library(
         ":corejs_runtime_ecmascript_function_prototypes",
         ":corejs_runtime_ecmascript_object_prototype",
         ":corejs_runtime_ecmascript_promise_intrinsics",
+        ":corejs_runtime_ecmascript_symbol",
         ":corejs_runtime_ecmascript_typed_array_prototypes",
     ],
 )
@@ -3120,6 +3121,7 @@ lean_library(
         ":corejs_runtime_ecmascript_collections",
         ":corejs_runtime_ecmascript_function_prototypes",
         ":corejs_runtime_ecmascript_object_prototype",
+        ":corejs_runtime_ecmascript_symbol",
         ":corejs_runtime_ecmascript_typed_array_prototypes",
         ":corejs_runtime_host",
         ":corejs_runtime_object_properties",

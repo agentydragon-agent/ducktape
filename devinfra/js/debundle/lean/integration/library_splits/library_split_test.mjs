@@ -34,6 +34,8 @@ const recipes = {
 const { moduleName, names, aliases, errorRealm } = recipes[library];
 const target = `main/${moduleName}.mjs`;
 
+const sharedKey = "__core-js_shared__";
+
 function lodashHost(context) {
   const types = vm.runInContext("({ global: typeof global, self: typeof self })", context);
   const base = ["ecmascript"];
@@ -111,7 +113,7 @@ assert.deepEqual(Object.values(verdict.moves[0].members).flatMap(Object.keys).so
 
 if (library === "zod") assert.deepEqual(verdict.moves[0].units, [17, 54]);
 
-function checkLodashStop(promises, position, diagnostic) {
+function checkLodashStop(promises, position, diagnostic, coverage = "after-stop") {
   const destination = path.join(process.env.TEST_TMPDIR, `strict-${position}`);
   const result = split(
     promises.flatMap((id) => ["--host-promise", id]),
@@ -130,7 +132,7 @@ function checkLodashStop(promises, position, diagnostic) {
       .sort(),
     promises.toSorted()
   );
-  assert.deepEqual(result.guarantees, [{ operation: 1, level: "all-outcomes", coverage: "after-stop" }]);
+  assert.deepEqual(result.guarantees, [{ operation: 1, level: "all-outcomes", coverage }]);
   assert.deepEqual(result.reference, {
     world: "reference",
     end: "stopped",
@@ -147,7 +149,17 @@ if (library === "lodash") {
   const { base } = original.observations;
   checkLodashStop(["ecmascript"], 0, { cause: "reference-world", reason: "typeof global" });
   checkLodashStop(base, 3, { cause: "reference-world", reason: "unimplemented host function %Function%" });
-  checkLodashStop([...base, "ecmascript-global"], 10, { cause: "model", reason: "host value %Symbol% is inspected" });
+  const isolated = [...base, "ecmascript-global"];
+  checkLodashStop(
+    isolated,
+    65,
+    {
+      cause: "reference-world",
+      reason: `unsupported host reference globalThis.${sharedKey}`,
+      unansweredHostRef: { kind: "property", receiver: "globalThis", key: sharedKey },
+    },
+    "straddles-stop"
+  );
 }
 
 function checkLinks({ api, modules }) {

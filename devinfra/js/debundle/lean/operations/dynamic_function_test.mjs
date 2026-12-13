@@ -70,3 +70,39 @@ test("a function body must be one closed non-strict return statement", () => {
   check('compile("retu\\\\u0072n this");', { refusal: unsupported, error: "SyntaxError" });
   check("compile({ toString() { throw new RangeError(); } });", { refusal: unsupported, error: "RangeError" });
 });
+
+test("the observed Symbol constructor is truthy in a global feature probe", () => {
+  check(`
+    const root = compile("return this")();
+    function tag(ctor) { return ctor && ctor.toStringTag; }
+    if (tag(root.Symbol) !== Symbol.toStringTag || tag(null) !== null) throw 1;
+  `);
+});
+
+test("the Symbol prototype is stable through the global object", () => {
+  check(`
+    const root = compile("return this")();
+    const proto = root.Symbol && root.Symbol.prototype;
+    if (!proto || proto !== Symbol.prototype || typeof proto.toString !== "function") throw 1;
+    if (proto.valueOf !== Symbol.prototype.valueOf || proto.valueOf === proto.toString) throw 2;
+  `);
+});
+
+test("observing a Symbol prototype method does not justify invoking or replacing it", () => {
+  check("Symbol.prototype.valueOf();", {
+    error: "TypeError",
+    refusal: "unimplemented host function Symbol.prototype.valueOf",
+  });
+  check("Symbol.prototype.valueOf = () => 17;", {
+    refusal: "an object is written to a property of host value %Symbol.prototype%",
+  });
+});
+
+test("the bare realm supplies neither arbitrary globals nor native function source", () => {
+  check('const root = compile("return this")(); if (root.optionalService !== undefined) throw 1;', {
+    refusal: "unsupported host reference globalThis.optionalService",
+  });
+  check('if (typeof Function.prototype.toString.call(Object.prototype.hasOwnProperty) !== "string") throw 1;', {
+    refusal: "unimplemented host function %Function.prototype.toString%",
+  });
+});
