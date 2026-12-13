@@ -937,12 +937,32 @@ js_test(
 )
 
 js_test(
+    name = "dynamic_function_test",
+    data = [
+        "//devinfra/js/debundle/lean:observe_module",
+        "//devinfra/js/debundle/lean:operations",
+    ],
+    entry_point = "dynamic_function_test.mjs",
+    env = {"OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)"},
+)
+
+js_test(
     name = "object_has_own_test",
     data = [
         "//devinfra/js/debundle/lean:observe_module",
         "//devinfra/js/debundle/lean:operations",
     ],
     entry_point = "object_has_own_test.mjs",
+    env = {"OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)"},
+)
+
+js_test(
+    name = "object_identity_test",
+    data = [
+        "//devinfra/js/debundle/lean:observe_module",
+        "//devinfra/js/debundle/lean:operations",
+    ],
+    entry_point = "object_identity_test.mjs",
     env = {"OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)"},
 )
 
@@ -1765,6 +1785,23 @@ lean_library(
     ],
 )
 
+lean_proof_test(
+    name = "startup_display_axioms_test",
+    modules = [
+        "Operations.DeploymentStartup",
+        "Operations.GraphTrace",
+    ],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.DeploymentStartup.readback",
+        "EsmSplit.Approaches.Operations.GraphState.readback",
+        "EsmSplit.Approaches.Operations.StartupCompletes.transfer",
+    ],
+    deps = [
+        ":operations_deployment_startup",
+        ":operations_graph_trace",
+    ],
+)
+
 lean_library(
     name = "operations_deployment_startup",
     testonly = False,
@@ -1982,6 +2019,7 @@ lean_library(
         ":operations_unit_trace",
         "//devinfra/js/debundle/lean:corejs_constructed_output",
         "//devinfra/js/debundle/lean:corejs_linked_input",
+        "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_function_native_source",
         "//devinfra/js/debundle/lean:estree_emit",
         "//devinfra/js/debundle/lean:estree_units",
         "//devinfra/js/debundle/lean:module_files",
