@@ -32,6 +32,21 @@ private def resolve (source : String) (modules : Array SelectorCandidates.Module
     { chunk := "main", program, modules, importOrder := modules.map (·.path), sourceSha256 := some digest }).mapError (·.reason)
   return (input, ⟨"main", entry, placement⟩, hits)
 
+private def structuralWitness : IO Unit := do
+  let pattern : SelectorCandidates.ModuleSpec := {
+    path := "part"
+    spec := { sourceMatches := #[{
+      matchSource := "const local = 5;"
+      kind := .bindings ⟨.detailed "local" (some "first"), #[]⟩ }] }
+  }
+  let (input, chunk, hits) ← IO.ofExcept (resolve "const a = 5; const b = 9;" #[pattern])
+  let _ ← IO.ofExcept (SelectorResolution.certify input #[pattern] chunk hits)
+  -- Preserve the target and ordinal; change both dependent records together.
+  let wrong := { chunk with placement := { chunk.placement with members := #[[("b", "first")], []] } }
+  let swapped := hits.map fun hit => { hit with binding := some "b" }
+  if (SelectorResolution.certify input #[pattern] wrong swapped).isOk then
+    throw (IO.userError "accepted binding b at ordinal 0 which declares a")
+
 private def omissions : IO Unit := do
   let structural : SelectorCandidates.ModuleSpec := {
     path := "left"
@@ -216,6 +231,7 @@ private def nested : IO Unit := do
 end EsmSplit.Approaches.Operations
 
 public def main : IO Unit := do
+  EsmSplit.Approaches.Operations.structuralWitness
   EsmSplit.Approaches.Operations.omissions
   EsmSplit.Approaches.Operations.controls
   EsmSplit.Approaches.Operations.renamedOwners

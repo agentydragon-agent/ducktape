@@ -1687,6 +1687,7 @@ lean_proof_test(
     required_theorems = [
         "EsmSplit.Approaches.Operations.SelectorResolution.Checked.binding",
         "EsmSplit.Approaches.Operations.SelectorResolution.Checked.matched",
+        "EsmSplit.Approaches.Operations.SelectorResolution.Checked.witness",
         "EsmSplit.Approaches.Operations.SelectorResolution.certify",
         "EsmSplit.Approaches.Operations.SelectorResolution.published",
         "EsmSplit.Approaches.Operations.SelectorResolution.Published.selected",
