@@ -13,6 +13,14 @@ export function stageMove(source, units) {
   return { entry, operation, out };
 }
 
+// Observe exports that a JSON namespace snapshot would omit (undefined,
+// constructors) or turn into an empty object (Set). Only for staged inputs.
+export function stageConsumer(entry, body) {
+  const consumer = path.join(path.dirname(entry), "consumer.mjs");
+  writeFileSync(consumer, 'import * as api from "./entry.mjs";\n' + body);
+  return consumer;
+}
+
 function invoke(args, status) {
   const result = spawnSync(process.env.OPERATIONS, args, { encoding: "utf8" });
   assert.ifError(result.error);

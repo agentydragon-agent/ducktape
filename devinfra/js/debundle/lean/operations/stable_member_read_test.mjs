@@ -4,7 +4,7 @@ import { copyFileSync, mkdtempSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { observeModule } from "../TestSupport/observe_module.mjs";
-import { previewAfterRefusal, previewMove, refuseSchedule } from "./check_move.mjs";
+import { previewAfterRefusal, previewMove, refuseSchedule, stageConsumer } from "./check_move.mjs";
 
 const fixture = path.join(import.meta.dirname, "fixtures", "stable_member_read");
 const host = path.join(import.meta.dirname, "fixtures", "computed_initializer", "host.mjs");
@@ -116,28 +116,37 @@ test("without the promise, an accessor makes the property read observably reorde
 // is allocation-only, so the read is what the check judges.
 const read = "var chosen = sizes.large; export { chosen };";
 
-function observeRead(source, flags = []) {
+function observeRead(source, flags = [], key = "chosen") {
   const { entry, emitted } = previewMove(source, [1, 2], { level: "up-to-stop", stop: "report" }, flags);
-  const original = observeModule(entry, host);
+  const observe = (file) =>
+    observeModule(
+      stageConsumer(
+        file,
+        `export const present = Object.hasOwn(api, "${key}"); export const value = api.${key}; export const kind = typeof value;`
+      ),
+      host
+    );
+  const original = observe(entry);
   assert.equal(original.output, "[0]\n");
-  assert.ok(original.exports);
-  assert.deepEqual(observeModule(emitted, host), original);
-  return original.exports;
+  assert.equal(original.exports.present, true);
+  assert.equal(original.exports.kind, typeof original.exports.value);
+  assert.deepEqual(observe(emitted), original);
+  return original.exports.value;
 }
 
 const accepted = {
-  "a Number field": "{ small: 1, large: 2 }",
-  "a string field": '{ small: 1, large: "wide" }',
-  "a boolean field": "{ small: 1, large: false }",
-  "a null field": "{ large: null }",
-  "an undefined field": "{ large: undefined }",
+  "a Number field": ["{ small: 1, large: 2 }", 2],
+  "a string field": ['{ small: 1, large: "wide" }', "wide"],
+  "a boolean field": ["{ small: 1, large: false }", false],
+  "a null field": ["{ large: null }", null],
+  "an undefined field": ["{ large: undefined }", undefined],
   // Fields that are not primitive literals get no fact but may sit beside the read one.
-  "a mixed record": '{ small: { inner: 1 }, large: "wide", pick: () => sizes.small }',
+  "a mixed record": ['{ small: { inner: 1 }, large: "wide", pick: () => sizes.small }', "wide"],
 };
 
-for (const [name, record] of Object.entries(accepted)) {
+for (const [name, [record, expected]] of Object.entries(accepted)) {
   test(`move a record and its read past a host call: ${name}`, () => {
-    observeRead(`report(0); var sizes = ${record}; ${read}`);
+    assert.equal(observeRead(`report(0); var sizes = ${record}; ${read}`), expected);
   });
 }
 
@@ -202,7 +211,7 @@ test("refuse a getter record ahead of a host call", () => {
 const scaled = "var threshold = 2 * spacing; export { threshold };";
 
 test("move Number arithmetic over a known binding past a host call", () => {
-  assert.deepEqual(observeRead(`report(0); var spacing = 2; ${scaled}`), { threshold: 4 });
+  assert.equal(observeRead(`report(0); var spacing = 2; ${scaled}`, [], "threshold"), 4);
 });
 
 test("move Number arithmetic when a retained read projects in only one schedule", () => {
@@ -268,14 +277,14 @@ for (const [name, source, units] of [
 
 const absentKey = ["--host-promise", "object-prototype-own-absent:key"];
 
-for (const [label, fields, branch, args] of [
-  ["branch on an own undefined field", "key: undefined", '("key" in props) ? 7 : fail()', []],
-  ["branch on an absent field", "size: 24", '("key" in props) ? fail() : 7', absentKey],
-  ["test for an absent field", "size: 24", '"key" in props', absentKey],
+for (const [label, fields, branch, args, expected] of [
+  ["branch on an own undefined field", "key: undefined", '("key" in props) ? 7 : fail()', [], 7],
+  ["branch on an absent field", "size: 24", '("key" in props) ? fail() : 7', absentKey, 7],
+  ["test for an absent field", "size: 24", '"key" in props', absentKey, false],
 ]) {
   test(`move a membership check past a host call: ${label}`, () => {
     const source = `report(0); var props = { ${fields} }; var chosen = ${branch}; export { chosen };`;
-    observeRead(source, args);
+    assert.equal(observeRead(source, args), expected);
   });
 }
 

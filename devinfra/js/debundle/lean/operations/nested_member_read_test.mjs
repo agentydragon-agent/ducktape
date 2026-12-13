@@ -9,6 +9,7 @@ import {
   previewMove,
   refuseSchedule,
   refuseStagedSchedule,
+  stageConsumer,
   stageMove,
 } from "./check_move.mjs";
 
@@ -126,10 +127,16 @@ for (const [name, [declaration, literal]] of Object.entries({
   test(`move ${name} literal reading a record past a host call`, () => {
     const source = `report(0); ${declaration} var chosen = ${literal}; export { chosen };`;
     const { entry, emitted } = previewMove(source, [1, 2], { level: "up-to-stop", stop: "report" });
-    const original = observeModule(entry, host);
+    const observe = (file) =>
+      observeModule(
+        stageConsumer(file, "export const chosen = api.chosen; export const keys = Object.keys(chosen);"),
+        host
+      );
+    const original = observe(entry);
     assert.equal(original.output, "[0]\n");
     assert.ok(original.exports.chosen);
-    assert.deepEqual(observeModule(emitted, host), original);
+    if (name === "a primitive-field") assert.ok(original.exports.keys.includes("gone"));
+    assert.deepEqual(observe(emitted), original);
   });
 }
 
@@ -187,12 +194,16 @@ const choose = "const chosen = [[table.large]]; export { chosen };";
 const stableSet = ["--host-promise", "ecmascript"];
 
 test("keep own data facts across a retained intrinsic Set constructor", () => {
-  const { entry, operation, out } = stageMove(`${setInput} ${construct} ${choose}`, [0, 2]);
+  const { entry, operation, out } = stageMove(`${setInput} ${construct} ${choose} export { seen };`, [0, 2]);
   const verdict = previewAfterRefusal([...stableSet, entry, operation, out], { level: "up-to-stop" });
   assert.equal(verdict.status, "accepted");
-  const original = observeModule(entry);
-  assert.deepEqual(original, { output: "", exports: { chosen: [["l"]] } });
-  assert.deepEqual(observeModule(path.join(out, "entry.mjs")), original);
+  for (const file of [entry, path.join(out, "entry.mjs")]) {
+    const consumer = stageConsumer(
+      file,
+      "export const chosen = api.chosen; export const values = [...Set.prototype.values.call(api.seen)];"
+    );
+    assert.deepEqual(observeModule(consumer), { output: "", exports: { chosen: [["l"]], values: ["s", "l"] } });
+  }
 });
 
 test("a replacement constructor receives the original primitive array and cannot reach the table", () => {
@@ -307,9 +318,13 @@ test("creating a class with a deferred reader keeps the record inaccessible to a
     export { Reader };`;
   const { entry, operation, out } = stageMove(source, [0, 3]);
   previewAfterRefusal([entry, operation, out], { level: "up-to-stop", stop: "report" });
-  const original = observeModule(entry, host);
-  assert.deepEqual(original, { output: "[0]\n", exports: { rows: [["one"], ["two"]] } });
-  assert.deepEqual(observeModule(path.join(out, "entry.mjs"), host), original);
+  for (const file of [entry, path.join(out, "entry.mjs")]) {
+    const consumer = stageConsumer(file, "export const rows = api.rows; export const value = new api.Reader().read();");
+    assert.deepEqual(observeModule(consumer, host), {
+      output: "[0]\n",
+      exports: { rows: [["one"], ["two"]], value: "two" },
+    });
+  }
 });
 
 const readerClass = "class Reader { static mode() { return 'reader'; } read() { return table.second; } }";
@@ -321,9 +336,16 @@ test("subclasses can read the base class's own prototype across calls isolated f
     report(1); ${readRows} export { Child, OtherChild };`;
   const { entry, operation, out } = stageMove(source, [0, 6]);
   previewAfterRefusal([entry, operation, out], { level: "up-to-stop", stop: "report" });
-  const original = observeModule(entry, host);
-  assert.deepEqual(original, { output: "[0]\n[1]\n", exports: { rows: [["one"], ["two"]] } });
-  assert.deepEqual(observeModule(path.join(out, "entry.mjs"), host), original);
+  for (const file of [entry, path.join(out, "entry.mjs")]) {
+    const consumer = stageConsumer(
+      file,
+      "export const rows = api.rows; export const values = [new api.Child().read(), new api.OtherChild().read()];"
+    );
+    assert.deepEqual(observeModule(consumer, host), {
+      output: "[0]\n[1]\n",
+      exports: { rows: [["one"], ["two"]], values: ["two", "two"] },
+    });
+  }
 });
 
 const fieldReaderClass = "class FieldReader { value = table.second; }";
