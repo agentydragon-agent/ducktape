@@ -4,6 +4,11 @@ import Operations.GraphRetainedReply
 import EsmSplit.CoreJS.LinkedBehavior
 import EsmSplit.CoreJS.OpenCall
 import EsmSplit.CoreJS.Run
+import EsmSplit.CoreJS.ConstructedOutput
+import EsmSplit.ESTree.OutputCheck
+import EsmSplit.ESTree.Print
+import EsmSplit.ESTreeEmit
+import Lean.Data.Json
 import NativeJs.Input
 
 namespace EsmSplit.Approaches.Operations
@@ -36,6 +41,7 @@ private abbrev finiteReplyWorld (throwMiddle : Bool) : World where
     | .binding "first", state => some (.identity "first", state)
     | .binding "middle", state => some (.identity "middle", state)
     | .binding "last", state => some (.identity "last", state)
+    | .binding "record", state => some (.identity "record", state)
     | _, _ => none
   talk := fun
     | .host "first" _ [.handle k] false, state =>
@@ -44,6 +50,8 @@ private abbrev finiteReplyWorld (throwMiddle : Bool) : World where
       (.call (.handle k) (.prim .undef) [.prim (.bool true)], state ++ ["middle"])
     | .host "last" _ [.prim (.bool value)] false, state =>
       (.done (.prim (.bool value)), state ++ [if value then "last:true" else "last:false"])
+    | .host "record" _ [.prim (.bool value)] false, state =>
+      (.done (.prim .undef), state ++ [if value then "argument:true" else "argument:false"])
     | .threw _, state =>
       if throwMiddle && state.contains "middle" then
         (.throw (.prim (.str "middle failed")), state ++ ["middle-callback-threw"])
@@ -74,6 +82,37 @@ private def changedThirdArgument (candidate : Program) : Program :=
         | .decl .const name (.call callee [_]) =>
           if name == "lastResult" then (id, .decl .const name (.call callee [.bool false])) else (id, stmt)
         | _ => (id, stmt) } }
+
+private def finiteReplySource : String :=
+  "export let firstState = false; " ++
+    "function firstCallback(next) { firstState = next; return firstLater; let firstLater = false; } " ++
+    "const savedFirst = first; const spare = 1; export let argument = false; " ++
+    "function middleCallback(next) { argument = next; record(argument); return middleLater; let middleLater = false; } " ++
+    "const savedMiddle = middle; const spareTwo = 2; const savedLast = last; " ++
+    "const firstResult = savedFirst(firstCallback); const betweenFirst = firstState; " ++
+    "const middleResult = savedMiddle(middleCallback); const betweenMiddle = argument; " ++
+    "export const lastResult = savedLast(argument); export const finalArgument = argument;"
+
+private def finiteReplyOperations (entry : String) : List Operation :=
+  [.move ⟨entry, "callback.mjs", [0, 1], .exact []⟩,
+   .move ⟨entry, "saved.mjs", [2], .exact []⟩]
+
+private def finiteReplyNormalHistory : List String :=
+  ["first", "first-callback-threw", "middle", "argument:true", "middle-callback-threw", "last:true"]
+
+private def finiteReplyThrowHistory : List String :=
+  ["first", "first-callback-threw", "middle", "argument:true", "middle-callback-threw"]
+
+private def finiteReplyObservationJson : Lean.Json :=
+  Lean.Json.mkObj [
+    ("normalHistory", .arr (finiteReplyNormalHistory.map Lean.Json.str).toArray),
+    ("throwHistory", .arr (finiteReplyThrowHistory.map Lean.Json.str).toArray),
+    ("normalExports", Lean.Json.mkObj [
+      ("firstState", .bool true), ("argument", .bool true),
+      ("lastResult", .bool true), ("finalArgument", .bool true)]),
+    ("throwArgumentMutation", .bool true),
+    ("throwLastResultInitialized", .bool false),
+    ("throwReachedLastRequest", .bool false)]
 
 private structure SuccessfulTraceResult (p : Program) (w : World) (units : List LinkedUnit)
     (state : State w) where
@@ -247,18 +286,8 @@ private def checkKeepGoingWorld (graph moved : GraphState) {ops : List Operation
   checkActualWorld graph moved throwReply reached
 
 private def checkFiniteReplyPrefix : IO Unit := do
-  let graph ← parseGraph
-    ("export let firstState = false; " ++
-      "function firstCallback(next) { firstState = next; return firstLater; let firstLater = false; } " ++
-      "const savedFirst = first; const spare = 1; export let argument = false; " ++
-      "function middleCallback(next) { argument = next; return middleLater; let middleLater = false; } " ++
-      "const savedMiddle = middle; const spareTwo = 2; const savedLast = last; " ++
-      "const firstResult = savedFirst(firstCallback); const betweenFirst = firstState; " ++
-      "const middleResult = savedMiddle(middleCallback); const betweenMiddle = argument; " ++
-      "export const lastResult = savedLast(argument); export const finalArgument = argument;")
-  let callbackMove : Operation := .move ⟨graph.entry, "callback.mjs", [0, 1], .exact []⟩
-  let savedMove : Operation := .move ⟨graph.entry, "saved.mjs", [2], .exact []⟩
-  let ops := [callbackMove, savedMove]
+  let graph ← parseGraph finiteReplySource
+  let ops := finiteReplyOperations graph.entry
   match accepted : applyAll (·.apply · []) graph ops with
   | .error refusal => throw (IO.userError (toString refusal))
   | .ok moved =>
@@ -293,15 +322,17 @@ private def checkFiniteReplyPrefix : IO Unit := do
             | throw (IO.userError "the original finite-reply graph did not complete")
           let .ok () movedFinal := runProgram normalWorld [] 100 output
             | throw (IO.userError "the moved finite-reply graph did not complete")
-          let expectedLog := ["first", "first-callback-threw", "middle", "middle-callback-threw", "last:true"]
+          let expectedLog := finiteReplyNormalHistory
           unless (sourceFinal.world.state : List String) == expectedLog &&
               (movedFinal.world.state : List String) == expectedLog do
             throw (IO.userError "the normal three-request run lost ordered callback effects")
           let some cells := exports normalWorld output | throw (IO.userError "missing finite-reply exports")
+          let some firstStateCell := cells.lookup "firstState" | throw (IO.userError "missing first callback state")
           let some argumentCell := cells.lookup "argument" | throw (IO.userError "missing live argument export")
           let some lastResultCell := cells.lookup "lastResult" | throw (IO.userError "missing last result export")
           let some finalArgumentCell := cells.lookup "finalArgument" | throw (IO.userError "missing final argument export")
-          unless movedFinal.cellAt argumentCell == some ⟨some (.bool true), true⟩ &&
+          unless movedFinal.cellAt firstStateCell == some ⟨some (.bool true), true⟩ &&
+              movedFinal.cellAt argumentCell == some ⟨some (.bool true), true⟩ &&
               movedFinal.cellAt lastResultCell == some ⟨some (.bool true), false⟩ &&
               movedFinal.cellAt finalArgumentCell == some ⟨some (.bool true), false⟩ do
             throw (IO.userError "the normal run lost the middle mutation or last reply")
@@ -310,7 +341,7 @@ private def checkFiniteReplyPrefix : IO Unit := do
           match runProgram throwingWorld [] 100 graph.installed,
               runProgram throwingWorld [] 100 output with
           | .throw (.str "middle failed") sourceThrow, .throw (.str "middle failed") movedThrow =>
-            let expectedThrowLog := ["first", "first-callback-threw", "middle", "middle-callback-threw"]
+            let expectedThrowLog := finiteReplyThrowHistory
             unless (sourceThrow.world.state : List String) == expectedThrowLog &&
                 (movedThrow.world.state : List String) == expectedThrowLog do
               throw (IO.userError "the middle throw changed host history or reached the third request")
@@ -337,6 +368,35 @@ private def checkFiniteReplyPrefix : IO Unit := do
         | _ => throw (IO.userError "the finite prefix had the wrong checkpoint count")
       else throw (IO.userError "the finite-reply source did not link at its root")
     else throw (IO.userError "the strict finite-reply moves lost ordered links")
+
+private def emitFiniteReplyEvidence (outputDir : String) : IO Unit := do
+  checkFiniteReplyPrefix
+  let graph ← parseGraph finiteReplySource
+  let moved ← IO.ofExcept
+    ((applyAll (·.apply · []) graph (finiteReplyOperations graph.entry)).mapError (·.refusal.reason))
+  unless moved.layout.proof matches .ordered _ do
+    throw (IO.userError "the finite-reply graph did not retain its ordered check")
+  let checkedGraph := moved.checked
+  let [part] := checkedGraph.parts | throw (IO.userError "expected one checked source part")
+  let planned ← IO.ofExcept (EsmSplit.ESTreeEmit.corePrograms checkedGraph.program checkedGraph.nodes
+    finiteReplySource (some graph.entry) part.renames.display)
+  let original ← IO.ofExcept (ESTree.OutputCheck.original finiteReplySource part.renames)
+  let root := System.FilePath.mk outputDir
+  let originalEntry := root / "original" / graph.entry
+  IO.FS.createDirAll (originalEntry.parent.getD root)
+  IO.FS.writeFile originalEntry finiteReplySource
+  let mut files : ESTree.Files := ∅
+  for (name, ast) in planned.toList do
+    let text ← IO.ofExcept (ESTree.Print.program original ast)
+    let output := root / "emitted" / name
+    IO.FS.createDirAll (output.parent.getD (root / "emitted"))
+    IO.FS.writeFile output text
+    let read ← IO.ofExcept (NativeJs.resolveSource text)
+    let verified ← IO.ofExcept (ESTree.OutputCheck.compare original ast read.program)
+    files := files.insert name (restoreProgram part.renames.restore (fun _ => true) name verified)
+  discard <| IO.ofExcept
+    (CoreJS.ConstructedOutput.checkConstructedOutput files checkedGraph.program .openWorldReferences)
+  IO.FS.writeFile (root / "observations.json") finiteReplyObservationJson.compress
 
 def test : IO Unit := do
   let graph ← parseGraph
@@ -382,4 +442,8 @@ def test : IO Unit := do
 
 end EsmSplit.Approaches.Operations
 
-public def main : IO Unit := EsmSplit.Approaches.Operations.test
+public def main (args : List String) : IO Unit := do
+  match args with
+  | [] => EsmSplit.Approaches.Operations.test
+  | [outputDir] => EsmSplit.Approaches.Operations.emitFiniteReplyEvidence outputDir
+  | _ => throw (IO.userError "expected no arguments or one evidence output directory")
