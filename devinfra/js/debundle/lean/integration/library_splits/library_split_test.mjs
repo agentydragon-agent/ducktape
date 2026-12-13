@@ -3,7 +3,7 @@ import { spawnSync } from "node:child_process";
 import { copyFileSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import vm from "node:vm";
-import { absentGlobalProperty, entryGraph, isolatedHost } from "./entry_graph.mjs";
+import { absentGlobalProperty, entryGraph, isolatedHost, nativeSource } from "./entry_graph.mjs";
 import { exercise, smoke } from "./smoke.mjs";
 
 const input = path.resolve(process.argv[2]);
@@ -36,14 +36,14 @@ const target = `main/${moduleName}.mjs`;
 
 const sharedKey = "__core-js_shared__";
 
-function lodashHost(context) {
+function lodashHost(context, previous) {
   const types = vm.runInContext("({ global: typeof global, self: typeof self })", context);
   const base = ["ecmascript", "ecmascript-global"];
   for (const [name, type] of Object.entries(types)) {
     assert.equal(type, "undefined", name);
     base.push(`typeof-undefined:${name}`);
   }
-  return { base, property: absentGlobalProperty(context, sharedKey) };
+  return { base, property: absentGlobalProperty(context, sharedKey), native: nativeSource(context, previous?.native) };
 }
 
 const observe = library === "lodash" ? lodashHost : undefined;
@@ -77,13 +77,17 @@ function split(flags, destination, expectedExit) {
   return verdict;
 }
 
-function checkLodashStop(promises, position, diagnostic) {
-  const destination = path.join(process.env.TEST_TMPDIR, `strict-${position}`);
-  const result = split(
-    promises.flatMap((id) => ["--host-promise", id]),
-    destination,
-    1
-  );
+function checkLodashStop(promises, position, diagnostic, deployment) {
+  const label = deployment ? deployment.profile : "reference";
+  const destination = path.join(process.env.TEST_TMPDIR, `strict-${label}-${position}`);
+  const args = promises.flatMap((id) => ["--host-promise", id]);
+  if (deployment) {
+    const file = path.join(process.env.TEST_TMPDIR, "source.json");
+    writeFileSync(file, JSON.stringify(deployment));
+    args.push("--deployment", file);
+  }
+  const result = split(args, destination, 1);
+  assert.deepEqual(result.deployment, deployment);
   assert.equal(result.status, "rejected");
   assert.equal(result.mode, "certified-startup");
   assert.equal(result.certificateStartup, undefined);
@@ -97,7 +101,7 @@ function checkLodashStop(promises, position, diagnostic) {
   );
   assert.deepEqual(result.guarantees, [{ operation: 1, level: "all-outcomes", coverage: "straddles-stop" }]);
   assert.deepEqual(result.reference, {
-    world: "reference",
+    world: deployment ? "deployment" : "reference",
     end: "stopped",
     module: "lodash.mjs",
     units: 669,
@@ -125,7 +129,7 @@ if (preview) {
 }
 
 if (library === "lodash") {
-  // Use the same complete recipe in both strict runs and the executable preview.
+  // Use the same complete recipe in all strict runs and the executable preview.
   const { base, property } = original.observations;
   const missing = checkLodashStop(base, 65, {
     cause: "reference-world",
@@ -138,6 +142,13 @@ if (library === "lodash") {
     reason: "unimplemented host function %Function.prototype.toString%",
   });
   assert.deepEqual(observed, verdict.moves);
+  const withSource = checkLodashStop(
+    [...base, property],
+    80,
+    { cause: "reference-world", reason: "unimplemented host function String.prototype.replace" },
+    original.observations.native.deployment
+  );
+  assert.deepEqual(withSource, verdict.moves);
 }
 
 function checkLinks({ api, modules }) {
@@ -153,6 +164,8 @@ function checkLinks({ api, modules }) {
 }
 const graph = await entryGraph(entry, observe);
 checkLinks(graph);
+if (library === "lodash")
+  assert.deepEqual(graph.observations.native.deployment, original.observations.native.deployment);
 assert.deepEqual(Object.keys(graph.api), Object.keys(original.api));
 assert.deepEqual(exercise(library, graph.api), baseline.value);
 assert.deepEqual(await smoke(library, entry), baseline);
