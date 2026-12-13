@@ -7,7 +7,9 @@ import { pathToFileURL } from "node:url";
 
 const root = path.join(process.env.TEST_TMPDIR, "retained-reply-emitted");
 execFileSync(process.env.GRAPH_RETAINED_REPLY_EMITTER, [root], { stdio: "inherit" });
-const model = JSON.parse(readFileSync(path.join(root, "observations.json"), "utf8"));
+function verify() {
+  execFileSync(process.env.GRAPH_RETAINED_REPLY_EMITTER, ["--verify", root], { stdio: "pipe" });
+}
 
 function collectModules(directory) {
   return readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
@@ -95,8 +97,6 @@ test("printed finite-reply graph matches checked source observations", async () 
   // Force graph planning on this import-free input. The CLI cannot supply
   // the test's callback world; use its real readback gate, then run in Node.
   const log = path.join(root, "moves.json");
-  const batch = (target, units) => ({ op: "batch", moves: [{ source: "entry.mjs", target, units }] });
-  writeFileSync(log, JSON.stringify([batch("callback.mjs", [0, 1]), batch("saved.mjs", [2])]));
   const verdict = JSON.parse(
     execFileSync(
       process.env.OPERATIONS,
@@ -105,6 +105,8 @@ test("printed finite-reply graph matches checked source observations", async () 
     )
   );
   assert.equal(verdict.guarantee, "all-outcomes");
+  verify();
+  const model = JSON.parse(readFileSync(path.join(root, "observations.json"), "utf8"));
   for (const tree of ["original", "emitted", "published"]) {
     const normal = await observe(tree, false);
     assert.deepEqual(normal.history, model.normalHistory, `${tree}: normal request history`);
@@ -117,6 +119,27 @@ test("printed finite-reply graph matches checked source observations", async () 
     assert.equal(model.throwLastResultInitialized, false);
     assert.equal(model.throwReachedLastRequest, false);
     assert.ok(!throwing.history.some((event) => event.startsWith("last:")), `${tree}: skipped suffix call`);
+  }
+
+  // Both cells hold true on success; a middle throw never reaches this call.
+  // Neither observed history nor the export values identify which cell was read.
+  for (const [tree, mismatch] of [
+    ["original", /finite-reply source differs/],
+    ["published", /module syntax differs/],
+  ]) {
+    const entry = path.join(root, tree, "entry.mjs");
+    const text = readFileSync(entry, "utf8");
+    assert.ok(text.includes("savedLast(argument)"));
+    writeFileSync(entry, text.replace("savedLast(argument)", "savedLast(firstState)"));
+    try {
+      const normal = await observe(tree, false);
+      assert.deepEqual(normal.history, model.normalHistory);
+      assert.deepEqual(exportedValues(normal.namespace), model.normalExports);
+      assert.deepEqual((await observe(tree, true)).history, model.throwHistory);
+      assert.throws(verify, mismatch);
+    } finally {
+      writeFileSync(entry, text);
+    }
   }
 
   const negative = await observe("emitted", false, true);

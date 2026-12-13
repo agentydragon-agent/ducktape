@@ -93,9 +93,15 @@ private def finiteReplySource : String :=
     "const middleResult = savedMiddle(middleCallback); const betweenMiddle = argument; " ++
     "export const lastResult = savedLast(argument); export const finalArgument = argument;"
 
-private def finiteReplyOperations (entry : String) : List Operation :=
-  [.move ⟨entry, "callback.mjs", [0, 1], .exact []⟩,
-   .move ⟨entry, "saved.mjs", [2], .exact []⟩]
+-- Singleton batches force the CLI down the graph path even on this import-free source.
+private def finiteReplyMoves : List MoveOperation :=
+  [⟨"entry.mjs", "callback.mjs", [0, 1], .exact []⟩,
+   ⟨"entry.mjs", "saved.mjs", [2], .exact []⟩]
+
+private def finiteReplyLog : String :=
+  (Lean.Json.arr (finiteReplyMoves.map fun move =>
+    Lean.Json.mkObj [("op", .str "batch"), ("moves", .arr #[Lean.Json.mkObj [
+      ("source", .str move.source), ("target", .str move.target), ("units", Lean.toJson move.units)]])]).toArray).compress
 
 private def finiteReplyNormalHistory : List String :=
   ["first", "first-callback-threw", "middle", "argument:true", "middle-callback-threw", "last:true"]
@@ -285,9 +291,34 @@ private def checkKeepGoingWorld (graph moved : GraphState) {ops : List Operation
     reached.callee reached.argument reached.route reached.allocated
   checkActualWorld graph moved throwReply reached
 
-private def checkFiniteReplyPrefix : IO Unit := do
-  let graph ← parseGraph finiteReplySource
-  let ops := finiteReplyOperations graph.entry
+-- This fixture has neither templates nor renames. Require the physical reread
+-- itself to equal the installed candidate used by the OpenCall transfer.
+private def readFiniteReply (root : System.FilePath) (source : String) (moved : GraphState)
+    (publish : Bool) : IO { p : Program // p = moved.layout.installed } := do
+  let checkedGraph := moved.checked
+  let [part] := checkedGraph.parts | throw (IO.userError "expected one checked source part")
+  let planned ← IO.ofExcept (EsmSplit.ESTreeEmit.corePrograms checkedGraph.program checkedGraph.nodes
+    source (some moved.entry) part.renames.display)
+  let original ← IO.ofExcept (ESTree.OutputCheck.original source part.renames)
+  let directory := root / (if publish then "published" else "emitted")
+  if !publish then IO.FS.createDirAll directory
+  let mut files : ESTree.Files := ∅
+  for (name, ast) in planned.toList do
+    let output := directory / name
+    if !publish then IO.FS.writeFile output (← IO.ofExcept (ESTree.Print.program original ast))
+    let text ← IO.FS.readFile output
+    let read ← IO.ofExcept (NativeJs.resolveSource text)
+    let verified ← IO.ofExcept (ESTree.OutputCheck.compare original ast read.program)
+    files := files.insert name (restoreProgram part.renames.restore (fun _ => true) name verified)
+  let decoded := ConstructedOutput.decodeConstructedOutput files checkedGraph.program .openWorldReferences
+  let ⟨same⟩ ← IO.ofExcept (ConstructedOutput.checkDecodedOutput decoded moved.layout.installed)
+  match h : decoded with
+  | .ok actual => return ⟨actual, Except.ok.inj (h.symm.trans same)⟩
+  | .error why => throw (IO.userError why)
+
+private def checkFiniteReplyPrefix (source : String) (artifacts : Option System.FilePath := none) : IO Unit := do
+  let graph ← parseGraph source
+  let ops := finiteReplyMoves.map fun move => Operation.batch [move] []
   match accepted : applyAll (·.apply · []) graph ops with
   | .error refusal => throw (IO.userError (toString refusal))
   | .ok moved =>
@@ -312,12 +343,20 @@ private def checkFiniteReplyPrefix : IO Unit := do
           unless firstCheckpoint.site.id + 1 < middleCheckpoint.site.id &&
               middleCheckpoint.site.id + 1 < lastCheckpoint.site.id do
             throw (IO.userError "ordinary evaluator units were not interspersed between the requests")
-          let transferred := GraphState.applyAll_successfulReplyPrefix accepted ordered traceResult.trace
-          let _firstContract := transferred.1 firstCheckpoint (by rw [checkpointOrder]; simp)
-          let _middleContract := transferred.1 middleCheckpoint (by rw [checkpointOrder]; simp)
-          let _lastContract := transferred.1 lastCheckpoint (by rw [checkpointOrder]; simp)
+          let ⟨output, same⟩ ← match artifacts with
+            | none => pure (⟨moved.layout.installed, rfl⟩ : { p // p = moved.layout.installed })
+            | some dir => do
+              let published ← readFiniteReply dir source moved true
+              discard <| readFiniteReply dir source moved false
+              pure published
+          have transferred : ∀ checkpoint, checkpoint ∈ traceResult.checkpoints →
+              ReplyCheckpointContract graph.installed output [] callFn 96 checkpoint := by
+            rw [same]
+            exact (GraphState.applyAll_successfulReplyPrefix accepted ordered traceResult.trace).1
+          let _firstContract := transferred firstCheckpoint (by rw [checkpointOrder]; simp)
+          let _middleContract := transferred middleCheckpoint (by rw [checkpointOrder]; simp)
+          let _lastContract := transferred lastCheckpoint (by rw [checkpointOrder]; simp)
 
-          let output := moved.layout.installed
           let .ok () sourceFinal := runProgram normalWorld [] 100 graph.installed
             | throw (IO.userError "the original finite-reply graph did not complete")
           let .ok () movedFinal := runProgram normalWorld [] 100 output
@@ -369,35 +408,6 @@ private def checkFiniteReplyPrefix : IO Unit := do
       else throw (IO.userError "the finite-reply source did not link at its root")
     else throw (IO.userError "the strict finite-reply moves lost ordered links")
 
-private def emitFiniteReplyEvidence (outputDir : String) : IO Unit := do
-  checkFiniteReplyPrefix
-  let graph ← parseGraph finiteReplySource
-  let moved ← IO.ofExcept
-    ((applyAll (·.apply · []) graph (finiteReplyOperations graph.entry)).mapError (·.refusal.reason))
-  unless moved.layout.proof matches .ordered _ do
-    throw (IO.userError "the finite-reply graph did not retain its ordered check")
-  let checkedGraph := moved.checked
-  let [part] := checkedGraph.parts | throw (IO.userError "expected one checked source part")
-  let planned ← IO.ofExcept (EsmSplit.ESTreeEmit.corePrograms checkedGraph.program checkedGraph.nodes
-    finiteReplySource (some graph.entry) part.renames.display)
-  let original ← IO.ofExcept (ESTree.OutputCheck.original finiteReplySource part.renames)
-  let root := System.FilePath.mk outputDir
-  let originalEntry := root / "original" / graph.entry
-  IO.FS.createDirAll (originalEntry.parent.getD root)
-  IO.FS.writeFile originalEntry finiteReplySource
-  let mut files : ESTree.Files := ∅
-  for (name, ast) in planned.toList do
-    let text ← IO.ofExcept (ESTree.Print.program original ast)
-    let output := root / "emitted" / name
-    IO.FS.createDirAll (output.parent.getD (root / "emitted"))
-    IO.FS.writeFile output text
-    let read ← IO.ofExcept (NativeJs.resolveSource text)
-    let verified ← IO.ofExcept (ESTree.OutputCheck.compare original ast read.program)
-    files := files.insert name (restoreProgram part.renames.restore (fun _ => true) name verified)
-  discard <| IO.ofExcept
-    (CoreJS.ConstructedOutput.checkConstructedOutput files checkedGraph.program .openWorldReferences)
-  IO.FS.writeFile (root / "observations.json") finiteReplyObservationJson.compress
-
 def test : IO Unit := do
   let graph ← parseGraph
     ("export let live = false; " ++
@@ -438,12 +448,26 @@ def test : IO Unit := do
       checkKeepGoingWorld graph moved run ordered true
     else throw (IO.userError "the keep-going accepted subset lost ordered links")
 
-  checkFiniteReplyPrefix
+  checkFiniteReplyPrefix finiteReplySource
+
+private def prepareFiniteReply (root : System.FilePath) : IO Unit := do
+  IO.FS.createDirAll (root / "original")
+  IO.FS.writeFile (root / "original" / "entry.mjs") finiteReplySource
+  IO.FS.writeFile (root / "moves.json") finiteReplyLog
+
+private def verifyFiniteReply (root : System.FilePath) : IO Unit := do
+  let source ← IO.FS.readFile (root / "original" / "entry.mjs")
+  unless source == finiteReplySource do throw (IO.userError "finite-reply source differs")
+  unless (← IO.FS.readFile (root / "moves.json")) == finiteReplyLog do
+    throw (IO.userError "finite-reply operations differ")
+  checkFiniteReplyPrefix source (some root)
+  IO.FS.writeFile (root / "observations.json") finiteReplyObservationJson.compress
 
 end EsmSplit.Approaches.Operations
 
 public def main (args : List String) : IO Unit := do
   match args with
   | [] => EsmSplit.Approaches.Operations.test
-  | [outputDir] => EsmSplit.Approaches.Operations.emitFiniteReplyEvidence outputDir
-  | _ => throw (IO.userError "expected no arguments or one evidence output directory")
+  | [outputDir] => EsmSplit.Approaches.Operations.prepareFiniteReply outputDir
+  | ["--verify", outputDir] => EsmSplit.Approaches.Operations.verifyFiniteReply outputDir
+  | _ => throw (IO.userError "expected no arguments or [--verify] directory")
