@@ -152,6 +152,13 @@ async def check_modules(origin: str, responses: dict[str, Response], required: d
         assert actual == file.read_bytes(), f"unexpected module bytes: {name}"
 
 
+def filesystem_requests(requests: list[str], selected: dict[str, Path]) -> list[str]:
+    """Select request starts in Chromium event order, independent of response order."""
+    starts = [name for name in requests if name in selected]
+    assert sorted(starts) == sorted(selected), starts
+    return starts
+
+
 def startup_script(replay_startup_inputs: StartupInputs | None) -> str:
     return (
         r"""(replay => {
@@ -529,8 +536,8 @@ async def smoke(
         imported_files: dict[str, Path] = {}
         if trace_startup:
             await page.wait_for_load_state("networkidle")
-            # The pinned bundle ships two implementations per operation. Capture the
-            # selected routes before the first interaction, in operation order.
+            # Each family has two implementations. Identify the selected files
+            # by membership, then compare their actual request starts.
             for prefix in FILE_SYSTEM_FAMILIES:
                 candidates = list(source.parent.glob(f"{prefix}*.js"))
                 assert len(candidates) == 2, (prefix, candidates)
@@ -538,9 +545,8 @@ async def smoke(
                 assert len(fetched) == 1, (prefix, fetched)
                 (selected,) = fetched
                 imported_files[selected.name] = selected
-            startup["fileSystemFetches"] = list(imported_files)
-            file_system_requests = [name for name in requested_files if name in imported_files]
-            assert sorted(file_system_requests) == sorted(imported_files), file_system_requests
+            startup["fileSystemMembers"] = sorted(imported_files)
+            startup["fileSystemRequestStarts"] = filesystem_requests(requested_files, imported_files)
 
         # Exercise the editor through its normal entry, then call its scroll export.
         rectangle = page.get_by_test_id("toolbar-rectangle")
@@ -961,6 +967,34 @@ async def test_operations_split_editor_provider_control(
         failure = "unexpected module bytes" if stale else "missing eager modules"
         with pytest.raises(AssertionError, match=f"{failure}.*second.mjs"):
             await check_modules(origin, responses, {live.name: live, second.name: expected if stale else second})
+
+
+async def test_operations_split_editor_lazy_order(playwright_driver: Playwright, tmp_path: Path) -> None:
+    index = tmp_path / "index.html"
+    index.write_text('<script type="module" src="./main.js"></script>')
+    files = {prefix + "chosen.js": tmp_path / (prefix + "chosen.js") for prefix in FILE_SYSTEM_FAMILIES}
+    for file in files.values():
+        file.write_text("export const ready = true;")
+    app = replay_app(tmp_path, index, tmp_path)
+    async with serve_app_in_loop(app) as origin:
+        traces = []
+        for order in (list(files), list(reversed(files))):
+            imports = ",".join(f'import("./{name}")' for name in order)
+            (tmp_path / "main.js").write_text(f"globalThis.loaded = Promise.all([{imports}]);")
+            async with deterministic_browser_context(
+                playwright_driver, viewport={"width": 800, "height": 600}, frozen_now_ms=None
+            ) as context:
+                page = await context.new_page()
+                starts: list[str] = []
+
+                def record(request: BrowserRequest, log: list[str] = starts) -> None:
+                    log.append(request.url.removeprefix(f"{origin}/"))
+
+                page.on("request", record)
+                await page.goto(origin)
+                assert await page.evaluate("async () => (await loaded).every(m => m.ready)")
+                traces.append(filesystem_requests(starts, files))
+        assert traces == [list(files), list(reversed(files))]
 
 
 async def test_operations_split_editor_listener_identity(playwright_driver: Playwright) -> None:
