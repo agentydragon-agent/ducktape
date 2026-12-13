@@ -80,6 +80,16 @@ The positive certifies constructor and prototype installation together.
 Moving the assignment alone fails the exchange check without publication
 or a certificate. Node throws TypeError when the write precedes initialization.
 
+A [strict probe](https://app.buildbuddy.io/invocation/89a97b2e-e270-48b2-8c94-0bd123e02bb5)
+retried the 15 remaining positive `checkMove` calls with no flags at
+`193ba57c34`. Fourteen stopped on host reads (12 report, one Object, one
+factory). Only the caught throw in [nested_member_read](../lean/operations/nested_member_read_test.mjs)
+completed normally. The [regression](https://app.buildbuddy.io/invocation/68cad8b4-86bd-480a-82cf-5b11166d778b)
+now checks that strict publication fails without output or certificate
+even though the move is covered. The explicit preview and original both
+export `labels: ["ready"]` in Node. Retire this preview when the allocation
+exchange proves `all-outcomes` instead of `up-to-stop`.
+
 ## Integration and frontend
 
 - [library_splits](../lean/integration/library_splits/BUILD.bazel):
