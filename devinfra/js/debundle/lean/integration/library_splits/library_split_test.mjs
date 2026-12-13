@@ -69,8 +69,8 @@ if (library === "zod") {
     [[target, [17, 54]]]
   );
   assert.equal(refusal.reference.end, "stopped");
-  assert.equal(refusal.reference.position, 57);
-  assert.equal(refusal.reference.reason, "unimplemented host function %BigInt%");
+  assert.equal(refusal.reference.position, 110);
+  assert.equal(refusal.reference.reason, "unsupported host reference globalThis");
   assert.equal(refusal.certificateStartup, undefined);
   assert.equal(existsSync(strict), false);
 }

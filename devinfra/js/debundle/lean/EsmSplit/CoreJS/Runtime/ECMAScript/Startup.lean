@@ -1,6 +1,7 @@
 module
 
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Array.HostCalls
+import EsmSplit.CoreJS.Runtime.ECMAScript.BigInt
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Collections.SetForEach
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Error.Calls
 public import EsmSplit.CoreJS.Runtime.ECMAScript.FinalizationRegistry
@@ -195,8 +196,29 @@ def hostTypeof (name : String) : Option String :=
 
 open HostDispatch (continueWith)
 
+/-- BigInt() on primitive arguments. Object conversion would need a
+ToPrimitive call and can run user code. -/
+private def bigIntCall (arg : WVal) : Request :=
+  match arg with
+  | .prim (.bigint i) => .done (.prim (.bigint i))
+  | .prim (.bool b) => .done (.prim (.bigint (if b then 1 else 0)))
+  | .prim (.num n) =>
+    match BigInt.ofNumber? n with
+    | some i => .done (.prim (.bigint i))
+    | none => .throw (.error .range "BigInt requires an integral Number")
+  | .prim (.str text) =>
+    match BigInt.ofString? text with
+    | some i => .done (.prim (.bigint i))
+    | none => .throw (.error .syntax "invalid BigInt string")
+  | .prim .undef | .prim .null | .wellKnownSymbol _ =>
+    .throw (.error .type "cannot convert to BigInt")
+  | _ => .unknown "BigInt requires primitive conversion"
+
 def startNative (platformCallable : String → Bool) (msg : Told) (s : State) : Option Next := do
   let .host fn receiver args construct := msg | none
+  if fn == "%BigInt%" then
+    if construct then return ⟨.throw (.error .type "BigInt is not a constructor"), s, none⟩
+    return ⟨bigIntCall (args.headD (.prim .undef)), s, none⟩
   if let some next := PromiseSetup.start fn receiver args construct s.promises then
     return promiseStep s next
   if let some (next, memory) := TypedArrays.talk msg s.memory then
