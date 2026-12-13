@@ -2,6 +2,7 @@ module
 
 import Operations.GraphTrace
 import Operations.Reference
+import Operations.SelectorCoverage
 import Operations.SelectorReadback
 import Operations.SelectorResolution
 import Operations.SelectorOutput
@@ -40,7 +41,23 @@ private def omissions : IO Unit := do
   let modules := #[structural, direct]
   let source := "const a = 5; const b = 9; export const result = a + b;"
   let (input, chunk, hits) ← IO.ofExcept (resolve source modules)
-  let _ ← IO.ofExcept (SelectorResolution.certify input modules chunk hits)
+  let checked ← IO.ofExcept (SelectorResolution.certify input modules chunk hits)
+  let initial ← IO.ofExcept (GraphState.init [] entry input)
+  let all := (← IO.ofExcept (Resolved.steps input [chunk] [] [])).flatMap (·.moves)
+  -- Build an independently valid subset. Neither the accepted rows nor
+  -- the graph tells us whether the caller authorized this exclusion.
+  for omitted in ["left", "right"] do
+    let exclude : List ChunkOwner := [⟨"main", omitted⟩]
+    let steps ← IO.ofExcept (Resolved.steps input [chunk] [] exclude)
+    let (run, _) ← IO.ofExcept ((execute initial [] false steps).mapError (·.refusal.reason))
+    let _ ← IO.ofExcept (check [chunk] run.moves (operations false steps) run.state)
+    unless run.moves.length == 1 && SelectorResolution.retained [checked] run.moves do
+      throw (IO.userError "expected one valid surviving move")
+    let verify := fun skipped attempted =>
+      SelectorCoverage.check [checked] skipped attempted run (SelectorCoverage.noneRefused run)
+    let _ ← IO.ofExcept (verify exclude run.moves)
+    if (verify [] run.moves).isOk || (verify [] all).isOk || (verify exclude all).isOk then
+      throw (IO.userError s!"accepted lost or excluded attempt for {omitted}")
   let (_, partialChunk, _) ← IO.ofExcept (resolve source #[direct])
   if (SelectorResolution.certify input modules partialChunk hits).isOk then
     throw (IO.userError "lost structural owner while retaining the direct pin")
@@ -72,9 +89,8 @@ private def controls : IO Unit := do
   let attempts ← IO.ofExcept (Resolved.steps input [retry] [] [])
   if (execute initial [] false attempts).isOk then
     throw (IO.userError "missing provider should refuse the batch")
-  let attempt (step : Step) (known : Option Refusal) :
+  let attempt (step : Step) :
       StateT (Selection initial [] true) (Except String) (Option Refusal) := do
-    if known.isSome then return known
     match (← get).push step with
     | .error why => return some why
     | .ok next => set next; return none
