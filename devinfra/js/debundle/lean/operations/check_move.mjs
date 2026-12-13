@@ -13,19 +13,37 @@ export function stageMove(source, units) {
   return { entry, operation, out };
 }
 
-export function checkMove(source, units, expectedExit, flags = []) {
+export function refuseMove(source, units, flags = []) {
+  const { entry, operation, out } = stageMove(source, units);
+  const result = spawnSync(process.env.OPERATIONS, [...flags, entry, operation, out], { encoding: "utf8" });
+  assert.ifError(result.error);
+  assert.equal(result.status, 1, result.stdout + result.stderr);
+  const verdict = JSON.parse(result.stdout);
+  assert.equal(verdict.mode, "certified-startup");
+  assert.equal(verdict.status, "rejected");
+  assert.equal(verdict.refusal?.operation, 1, result.stdout);
+  assert.equal(verdict.certificateStartup, undefined);
+  assert.equal(existsSync(out), false);
+  return verdict;
+}
+
+export function refuseSchedule(source, units, flags = []) {
+  const verdict = refuseMove(source, units, flags);
+  assert.ok(verdict.refusal.scheduleFailure, verdict.reason);
+  return verdict;
+}
+
+export function previewMove(source, units, flags = []) {
   const { entry, operation, out } = stageMove(source, units);
   const result = spawnSync(process.env.OPERATIONS, ["--placement-only", ...flags, entry, operation, out], {
     encoding: "utf8",
   });
   assert.ifError(result.error);
-  assert.equal(result.status, expectedExit, result.stdout + result.stderr);
+  assert.equal(result.status, 0, result.stdout + result.stderr);
   const verdict = JSON.parse(result.stdout);
-  assert.equal(verdict.status, expectedExit === 0 ? "accepted" : "rejected", result.stdout);
-  assert.equal(existsSync(out), expectedExit === 0);
-  // Even normal completion here is diagnostic: this helper requests a preview.
+  assert.equal(verdict.status, "accepted");
+  assert.equal(verdict.mode, "placement-only");
   assert.equal(verdict.certificateStartup, undefined);
-  if (expectedExit === 0) assert.equal(verdict.mode, "placement-only");
-  if (expectedExit === 1) assert.equal(verdict.refusal?.operation, 1, result.stdout);
+  assert.equal(existsSync(out), true);
   return verdict;
 }

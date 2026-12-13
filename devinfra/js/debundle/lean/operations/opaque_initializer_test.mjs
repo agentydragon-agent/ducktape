@@ -5,7 +5,7 @@ import path from "node:path";
 import { test } from "node:test";
 import { observeModule } from "../TestSupport/observe_module.mjs";
 import { parseModule } from "../native_js/parse_module.mjs";
-import { checkMove, stageMove } from "./check_move.mjs";
+import { previewMove, refuseMove, stageMove } from "./check_move.mjs";
 
 const fixture = path.join(import.meta.dirname, "fixtures", "opaque_initializer");
 
@@ -57,13 +57,13 @@ test("refuse to evaluate the getter before the factory and publish no files", ()
 
 test("allow a deferred write co-located with its binding and reject a cross-module write", () => {
   const source = "const n = 7; const value = factory(() => n++); export const result = value;";
-  assert.equal(checkMove(source, [0, 1], 0).status, "accepted");
-  assert.match(checkMove(source, [0], 1).reason, /assignment to imported binding n/);
+  assert.equal(previewMove(source, [0, 1]).status, "accepted");
+  assert.match(refuseMove(source, [0]).reason, /assignment to imported binding n/);
 });
 
 test("refuse opaque initializers requiring the original module context", () => {
   assert.match(
-    checkMove("const value = factory(import.meta.url); export const result = value;", [0], 1).reason,
+    refuseMove("const value = factory(import.meta.url); export const result = value;", [0]).reason,
     /unit 0 uses import\(\) or import\.meta and must stay/
   );
 });

@@ -4,7 +4,7 @@ import { copyFileSync, existsSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { observeModule } from "../TestSupport/observe_module.mjs";
-import { checkMove, stageMove } from "./check_move.mjs";
+import { previewMove, refuseSchedule, stageMove } from "./check_move.mjs";
 
 const fixture = path.join(import.meta.dirname, "fixtures", "nested_member_read");
 const twoHop = path.join(import.meta.dirname, "fixtures", "two_hop_member_read");
@@ -136,24 +136,24 @@ for (const [name, [declaration, literal]] of Object.entries({
 })) {
   test(`move ${name} literal reading a record past a host call`, () => {
     const source = `report(0); ${declaration} var chosen = ${literal}; export { chosen };`;
-    assert.equal(checkMove(source, [1, 2], 0).status, "accepted");
+    assert.equal(previewMove(source, [1, 2]).status, "accepted");
   });
 }
 
 // Moving the literal ahead of the write would read 2 instead of 3.
 test("refuse a nested read after a write to the record", () => {
   const source = `report(0); ${record} sizes.large = 3; var chosen = { pick: sizes.large }; export { chosen };`;
-  assert.match(checkMove(source, [1, 3], 1).reason, /unit 3 is not a local allocating declaration/);
+  assert.match(refuseSchedule(source, [1, 3]).reason, /unit 3 is not a local allocating declaration/);
 });
 
 test("refuse a nested array read ahead of a write to the record", () => {
   const source = `report(0); ${record} sizes.large = 3; const chosen = [[sizes.small, [sizes.large]]]; export { chosen };`;
-  assert.equal(checkMove(source, [1, 3], 1).status, "rejected");
+  refuseSchedule(source, [1, 3]);
 });
 
 test("refuse a second hop on a Number, whose prototype the host may change", () => {
   const source = `report(0); ${record} var chosen = { pick: sizes.large.value }; export { chosen };`;
-  assert.equal(checkMove(source, [1, 2], 1).status, "rejected");
+  refuseSchedule(source, [1, 2]);
 });
 
 const variants = "const variants = { large: { file: 'loud' } };";
@@ -168,7 +168,7 @@ for (const [name, declaration, between] of [
 ]) {
   test(`refuse a two-hop read with ${name}`, () => {
     const source = `${declaration} report("setup"); ${between} ${labels}`;
-    assert.equal(checkMove(source, [0, between ? 3 : 2], 1).status, "rejected");
+    refuseSchedule(source, [0, between ? 3 : 2]);
   });
 }
 
@@ -186,7 +186,7 @@ test("refuse to move a two-hop read ahead of a call that mutates the child", () 
 
 test("refuse an inherited property on the child", () => {
   const source = `${variants} report("setup"); const labels = ['plain', variants.large.toString]; export { labels };`;
-  assert.equal(checkMove(source, [0, 2], 1).status, "rejected");
+  refuseSchedule(source, [0, 2]);
 });
 
 const setInput = "const table = { small: 's', large: 'l' };";
@@ -237,12 +237,12 @@ test("an unrestricted Set can invoke an escaped callback that changes the record
 
 test("a promised Set retains the effect of an input getter", () => {
   const source = `const table = { get small() { this.large = 'changed'; }, large: 'l' }; ${construct} ${choose}`;
-  assert.equal(checkMove(source, [0, 2], 1, stableSet).status, "rejected");
+  refuseSchedule(source, [0, 2], stableSet);
 });
 
 test("forget the record after its data descriptor is replaced following a promised Set", () => {
   const source = `${setInput} ${construct} Object.defineProperty(table, 'large', { get() { return 'changed'; } }); ${choose}`;
-  assert.equal(checkMove(source, [0, 3], 1, stableSet).status, "rejected");
+  refuseSchedule(source, [0, 3], stableSet);
 });
 
 const flatTable = "const table = { first: 'one', second: 'two' };";
@@ -274,7 +274,7 @@ test("keep record facts through a retained object with computed own string keys"
 
 test("refuse computed keys after a write invalidates the own string fact", () => {
   const source = `${computedTable} report(0); table.first = 'changed'; ${keyIndex} export { index };`;
-  assert.equal(checkMove(source, [0, 3], 1).status, "rejected");
+  refuseSchedule(source, [0, 3]);
 });
 
 test("a hoisted reader outside the host call's reach does not invalidate the table fact", () => {
@@ -451,5 +451,5 @@ test("retain both records needed by a moved array past unrelated declarations", 
 
 test("refuse to move the array ahead of a write to a record it reads", () => {
   const source = `${records} right.label = "changed"; ${readBoth}`;
-  assert.equal(checkMove(source, [1, 2, 36], 1).status, "rejected");
+  refuseSchedule(source, [1, 2, 36]);
 });

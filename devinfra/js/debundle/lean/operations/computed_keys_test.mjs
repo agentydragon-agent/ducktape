@@ -4,7 +4,7 @@ import { copyFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { observeModule } from "../TestSupport/observe_module.mjs";
-import { checkMove } from "./check_move.mjs";
+import { refuseMove } from "./check_move.mjs";
 
 const fixture = path.join(import.meta.dirname, "fixtures", "computed_keys");
 const host = path.join(import.meta.dirname, "fixtures", "computed_initializer", "host.mjs");
@@ -35,14 +35,14 @@ test("refuse a computed key that reads a binding before its initialization", () 
   // The worker runs first and reads `key` before the entry declares it.
   const source =
     '!(function () { globalThis.seen = "prologue"; })(); const key = "k"; const table = { [key]: 1 }; export { table, key };';
-  const verdict = checkMove(source, [2], 1);
+  const verdict = refuseMove(source, [2]);
   assert.match(verdict.reason, /unit 2 may read a binding before its initialization \(TDZ\)/);
 });
 
 for (const kind of ["const", "var"]) {
   test(`refuse a computed key whose ${kind} binding holds an object with toString`, () => {
     const source = `${kind} key = { toString() { return "k"; } }; report(0); const table = { [key]: 1 }; export { table };`;
-    const verdict = checkMove(source, [0, 2], 1);
+    const verdict = refuseMove(source, [0, 2]);
     assert.match(verdict.reason, /units 1 and 2/);
   });
 }
