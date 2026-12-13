@@ -8,6 +8,10 @@ public import EsmSplit.CoreJS.Runtime.Coercion
 
 namespace CoreJS
 
+@[match_pattern] abbrev Symbol.prototypeHandle : String := "%Symbol.prototype%"
+@[match_pattern] abbrev Symbol.toStringHandle : String := "%Symbol.prototype.toString%"
+@[match_pattern] abbrev Symbol.valueOfHandle : String := "%Symbol.prototype.valueOf%"
+
 variable {W : World}
 
 /-- Allocate an identity for an unregistered symbol in the current unit's region. -/

@@ -7,6 +7,7 @@ public import EsmSplit.CoreJS.Runtime.ECMAScript.Error
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Function.Prototypes
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Object.Prototype
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Promise.Intrinsics
+public import EsmSplit.CoreJS.Runtime.ECMAScript.Symbol
 public import EsmSplit.CoreJS.Runtime.ECMAScript.TypedArrays.Prototypes
 
 @[expose] public section
@@ -72,6 +73,7 @@ def ecmascript : HostPremises := Id.run do
         ("entries", (IntrinsicIdentity.member "Object" "entries").handle), ("keys", (IntrinsicIdentity.member "Object" "keys").handle),
         ("setPrototypeOf", Object.setPrototypeOfHandle), ("values", (IntrinsicIdentity.member "Object" "values").handle),
         ("prototype", Object.prototypeHandle)] ++
+      members Symbol.prototypeHandle [("toString", Symbol.toStringHandle), ("valueOf", Symbol.valueOfHandle)] ++
       members IntrinsicName.array [("isArray", Array.isArrayHandle), ("prototype", Array.prototypeHandle)] ++
       [member Error.identity "prototype" Error.prototypeHandle] ++
       [member IntrinsicName.function "prototype" Function.prototypeHandle] ++

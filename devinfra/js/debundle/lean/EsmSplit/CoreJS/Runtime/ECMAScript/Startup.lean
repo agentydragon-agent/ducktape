@@ -144,6 +144,7 @@ def call? : String → Option Call
 
 def callable (name : String) : Bool :=
   (call? name).isSome || name == Object.hasOwnHandle || name == IntrinsicName.symbol ||
+    name == Symbol.toStringHandle || name == Symbol.valueOfHandle ||
     name == Array.isArrayHandle || ArrayHostCalls.recognizes name ||
     name == IntrinsicName.stringFromCharCode || name == IntrinsicName.mathRandom ||
     name == IntrinsicName.numberPrototypeToString ||
@@ -179,7 +180,7 @@ def hostGetValue (owner key : String) (s : State) : Option (WVal × State) :=
 
 def hostObject (name : String) : Option HostObjectIdentity :=
   if callable name || BoundFunctions.isIdentity name || name == Array.prototypeAtHandle ||
-      name == IntrinsicName.object || (CollectionKind.ofHostHandle? name).isSome ||
+      name == IntrinsicName.object || name == Symbol.prototypeHandle || (CollectionKind.ofHostHandle? name).isSome ||
       FinalizationRegistry.isIdentity name || name == IntrinsicName.finalizationRegistry ||
       name.startsWith "callable proxy " || name.startsWith "object proxy " then
     some { identity := name }
@@ -188,7 +189,7 @@ def hostObject (name : String) : Option HostObjectIdentity :=
 def hostTypeof (name : String) : Option String :=
   if callable name || BoundFunctions.isIdentity name || name.startsWith "callable proxy " ||
       name == "Error.captureStackTrace" || (errorRealmConstructor? name).isSome then some "function"
-  else if FinalizationRegistry.isIdentity name || name.startsWith "object proxy " ||
+  else if name == Symbol.prototypeHandle || FinalizationRegistry.isIdentity name || name.startsWith "object proxy " ||
       (HostErrors.identity? name).isSome then some "object"
   else none
 
