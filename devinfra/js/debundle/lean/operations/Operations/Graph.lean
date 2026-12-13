@@ -530,9 +530,12 @@ structure GraphInput where
   decodes with those its own code cannot add (`ModuleLocation.absentImportMetaKeys`). -/
   absentKeys : List String := []
   emptyMap : Bool := false
+  /-- Shared by every concrete module and the staged output decoder. -/
+  profile : HostProfile := .openWorldReferences
 
 def GraphInput.push (input : GraphInput) (file : GraphModule) : Except String GraphInput := do
-  let (original, sites) ← (LinkedInput.decodeOperationsModule file.name file.nodes input.nextUnit.toNat input.absentKeys input.emptyMap).mapError
+  let (original, sites) ← (LinkedInput.decodeOperationsModule file.name file.nodes input.nextUnit.toNat
+    input.absentKeys input.emptyMap input.profile).mapError
     fun why => s!"{file.name}: {why}"
   return { input with
     files := input.files.push (file, original, sites),
@@ -749,8 +752,8 @@ private theorem GraphState.init_installed {ps entry input state}
 /-- Apply a rename to the part that holds its module. `facts` gives an
 original module's rename facts, so a caller renaming many bindings can scan
 each module once. -/
-def GraphState.rename (state : GraphState) (facts : GraphModule → RenameFacts) (op : RenameOperation) :
-    Except RenameRefusal GraphState := do
+def GraphState.rename (state : GraphState) (facts : GraphModule → RenameFacts) (op : RenameOperation)
+    (previewNames := false) : Except RenameRefusal GraphState := do
   let refuse {α : Type} (reason : String) : Except RenameRefusal α := throw { category := .module, reason }
   let parts := state.parts
   let some (part, index) := parts.toList.zipIdx.find? (fun (pair : GraphPart × Nat) =>
@@ -762,7 +765,7 @@ def GraphState.rename (state : GraphState) (facts : GraphModule → RenameFacts)
     refuse s!"the rename module `{op.module}` does not name a current module"
   let identity ← op.check (facts part.file) part.renames
     (fun unit => current.body.any (·.1 ==
-      (GraphUnitId.forOrdinal part.base (FileUnitOrdinal.ofNat unit)).toNat)) (opaqueMeans part.modules)
+      (GraphUnitId.forOrdinal part.base (FileUnitOrdinal.ofNat unit)).toNat)) (opaqueMeans part.modules) previewNames
   return { state with parts := parts.set! index { part with renames := part.renames.set identity op.to } }
 
 /-- A successful graph rename leaves both checked CoreJS programs intact.
@@ -796,7 +799,7 @@ theorem GraphState.rename_sequence {state next : GraphState} {facts : GraphModul
 private def GraphState.SafeNames (state : GraphState) (facts : GraphModule → RenameFacts) : Prop :=
   ∀ (i : Nat) (part : GraphPart), state.parts[i]? = some part →
     part.renames.Separated (facts part.file) ∧
-    ∀ x, (facts part.file).namedInBody.contains x → part.renames.display x = x
+    ∀ x, (facts part.file).suppliesName x → part.renames.display x = x
 
 private theorem GraphState.rename_safeNames {state next : GraphState} {facts : GraphModule → RenameFacts}
     {op : RenameOperation} (initial : state.SafeNames facts) (accepted : state.rename facts op = .ok next) :
@@ -815,20 +818,20 @@ private theorem GraphState.rename_safeNames {state next : GraphState} {facts : G
     simp [Array.set!, bound] at member
     subst other
     exact ⟨op.check_separated separated checked,
-      fun x hx => (RenameOperation.check_preserves_body_name checked hx).trans (named x hx)⟩
+      fun x hx => (RenameOperation.check_preserves_name checked hx).trans (named x hx)⟩
   · apply initial j other
     simpa [Array.set!, same] using member
 
 /-- Starting with fresh tables, renames may interleave parts and use intermediate
 spellings. Each final table restores resolved identities and leaves targets that
-the body scan flagged for inferred names unchanged. -/
+the scan flagged for observable names unchanged. -/
 theorem GraphState.rename_readback {state next : GraphState} {facts : GraphModule → RenameFacts}
     {ops : List RenameOperation}
     (fresh : ∀ (i : Nat) (part : GraphPart), state.parts[i]? = some part → part.renames = [])
     (accepted : ops.foldlM (fun s op => s.rename facts op) state = .ok next)
     {i : Nat} {part : GraphPart} (member : next.parts[i]? = some part) :
     (∀ x, (facts part.file).resolved.contains x → part.renames.restore (part.renames.display x) = x) ∧
-    ∀ x, (facts part.file).namedInBody.contains x → part.renames.display x = x := by
+    ∀ x, (facts part.file).suppliesName x → part.renames.display x = x := by
   have initial : state.SafeNames facts := by
     intro j p hp
     rw [fresh j p hp]
@@ -846,6 +849,20 @@ theorem GraphState.rename_readback {state next : GraphState} {facts : GraphModul
         exact ih accepted (rename_safeNames initial step)
   obtain ⟨separated, named⟩ := final _ _ member
   exact ⟨fun _ hx => separated.restore_display hx, named⟩
+
+/-- The emitter's identifier callback leaves each scanned source of an
+observable name intact, including when printing a class self-reference. -/
+theorem GraphState.rename_printed_name {state next : GraphState} {ops : List RenameOperation}
+    (fresh : ∀ (i : Nat) (part : GraphPart), state.parts[i]? = some part → part.renames = [])
+    (accepted : ops.foldlM (fun s op => s.rename (RenameFacts.ofNodes ·.nodes) op) state = .ok next)
+    {i : Nat} {part : GraphPart} (member : next.parts[i]? = some part)
+    (id : ESTree.Identifier) (classSelf : Option ESTree.ClassSelf.Binding)
+    (named : (RenameFacts.ofNodes part.file.nodes).suppliesName id.name) :
+    ESTreeEmit.displayIdentifier part.renames.display classSelf id = id := by
+  have unchanged := (rename_readback (facts := fun file => RenameFacts.ofNodes file.nodes)
+    fresh accepted member).2 id.name named
+  unfold ESTreeEmit.displayIdentifier
+  split <;> simp [unchanged]
 
 /-- A layout refusal. `units` are graph-wide (`exportUnits`). -/
 private structure Refused where

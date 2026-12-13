@@ -45,6 +45,7 @@ py_test(
         name = "rename_" + mode,
         srcs = ["fixtures/rename_mode/js-files.txt"],
         chunk_modules = {"main": "entry.mjs"},
+        deployment = "fixtures/rename_mode/deployment.json",
         entry = "fixtures/rename_mode/entry.mjs",
         keep_going = True,
         modules = ["fixtures/rename_mode/modules/answer.yaml"],
@@ -882,6 +883,16 @@ js_test(
 )
 
 js_test(
+    name = "object_has_own_test",
+    data = [
+        "//devinfra/js/debundle/lean:observe_module",
+        "//devinfra/js/debundle/lean:operations",
+    ],
+    entry_point = "object_has_own_test.mjs",
+    env = {"OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)"},
+)
+
+js_test(
     name = "fresh_symbol_test",
     data = [
         "fixtures/fresh_symbol/consumer.mjs",
@@ -1699,6 +1710,7 @@ test_runner(
     deps = [
         ":operations_move",
         ":operations_reference",
+        "//devinfra/js/debundle/lean:corejs_constructed_output",
         "//devinfra/js/debundle/lean:corejs_linked_input",
         "//devinfra/js/debundle/lean:estree_units",
         "//devinfra/js/debundle/lean/native_js:input",
