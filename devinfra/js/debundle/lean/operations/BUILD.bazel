@@ -1734,9 +1734,15 @@ test_runner(
 
 js_test(
     name = "operations_graph_retained_reply_emitted_test",
-    data = [":operations_graph_retained_reply_emitter"],
+    data = [
+        ":operations_graph_retained_reply_emitter",
+        "//devinfra/js/debundle/lean:operations",
+    ],
     entry_point = "graph_retained_reply_emitted_test.mjs",
-    env = {"GRAPH_RETAINED_REPLY_EMITTER": "$(rootpath :operations_graph_retained_reply_emitter)"},
+    env = {
+        "GRAPH_RETAINED_REPLY_EMITTER": "$(rootpath :operations_graph_retained_reply_emitter)",
+        "OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)",
+    },
 )
 
 executable_test(

@@ -33,7 +33,9 @@ async function observe(tree, throwMiddle, corrupt = false) {
   cpSync(source, directory, { recursive: true });
   if (corrupt) corruptRecordedArgument(directory);
   const history = [];
-  globalThis.record = (value) => history.push(`argument:${value}`);
+  globalThis.record = (value) => {
+    history.push(`argument:${value}`);
+  };
   globalThis.first = (callback) => {
     history.push("first");
     try {
@@ -51,7 +53,7 @@ async function observe(tree, throwMiddle, corrupt = false) {
     } catch (error) {
       assert.equal(error.name, "ReferenceError");
       history.push("middle-callback-threw");
-      if (throwMiddle) throw new Error("middle failed");
+      if (throwMiddle) throw "middle failed";
     }
     return true;
   };
@@ -73,7 +75,7 @@ async function observe(tree, throwMiddle, corrupt = false) {
     rmSync(directory, { recursive: true, force: true });
   }
   if (throwMiddle) {
-    assert.equal(error?.message, "middle failed");
+    assert.equal(error, "middle failed");
   } else if (error) {
     throw error;
   }
@@ -90,7 +92,20 @@ function exportedValues(namespace) {
 }
 
 test("printed finite-reply graph matches checked source observations", async () => {
-  for (const tree of ["original", "emitted"]) {
+  // Force graph planning on this import-free input. The CLI cannot supply
+  // the test's callback world; use its real readback gate, then run in Node.
+  const log = path.join(root, "moves.json");
+  const batch = (target, units) => ({ op: "batch", moves: [{ source: "entry.mjs", target, units }] });
+  writeFileSync(log, JSON.stringify([batch("callback.mjs", [0, 1]), batch("saved.mjs", [2])]));
+  const verdict = JSON.parse(
+    execFileSync(
+      process.env.OPERATIONS,
+      ["--placement-only", path.join(root, "original", "entry.mjs"), log, path.join(root, "published")],
+      { encoding: "utf8" }
+    )
+  );
+  assert.equal(verdict.guarantee, "all-outcomes");
+  for (const tree of ["original", "emitted", "published"]) {
     const normal = await observe(tree, false);
     assert.deepEqual(normal.history, model.normalHistory, `${tree}: normal request history`);
     assert.deepEqual(exportedValues(normal.namespace), model.normalExports, `${tree}: normal exports`);
