@@ -7,7 +7,7 @@ import { gunzipSync, gzipSync } from "node:zlib";
 import ts from "typescript";
 import { topLevelStatements } from "../../frontend/scope_metadata.mjs";
 import { parseModule } from "../../native_js/parse_module.mjs";
-import { attribute, composeAcorn, sha256 } from "./source_ownership.mjs";
+import { attribute, composeAcorn, sha256, requestedOwners, sourceFilePlacement } from "./source_ownership.mjs";
 import { verdict } from "./ownership_verdict.mjs";
 import { smoke } from "./smoke.mjs";
 
@@ -64,30 +64,6 @@ function summarize(rows, ownerFor) {
     total.inputBytes += bytes;
   }
   return [...totals.values()];
-}
-
-function requestedOwners(placement, rows) {
-  const owners = new Map();
-  for (const [owner, selectors] of Object.entries(placement.modules)) {
-    for (const selector of selectors) {
-      assert.match(selector, /^#\d+$/);
-      const ordinal = Number(selector.slice(1));
-      assert(rows[ordinal] && !owners.has(ordinal));
-      owners.set(ordinal, owner);
-    }
-  }
-  assert.equal(owners.size, rows.length);
-  return owners;
-}
-
-function sourceFilePlacement(rows) {
-  const entry = "entry.mjs";
-  const modules = {};
-  for (const row of rows) {
-    const owner = row.classification === "source_file" ? row.originals[0].file + ".mjs" : entry;
-    (modules[owner] ??= []).push("#" + row.ordinal);
-  }
-  return { entry, modules, order: Object.keys(modules).filter((key) => key !== entry), sequential: true };
 }
 
 // Lean marks module declarations even when a var is hoisted out of a nested block.

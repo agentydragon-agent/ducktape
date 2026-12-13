@@ -408,3 +408,32 @@ filegroup(
         "acorn",
     ]
 ]
+
+[
+    js_test(
+        name = library + "_source_files_test",
+        size = "medium",
+        args = ["$(rootpath :real_bundles/" + library + ".mjs)"],
+        data = [
+            "entry_graph.mjs",
+            "results/acorn-8.19.0-rollup-map.json.gz",
+            "smoke.mjs",
+            "source_ownership.mjs",
+            "source_pins.json",
+            ":real_bundles/" + library + ".mjs",
+            ":real_bundles/" + library + ".map",
+            ":real_bundles/" + library + ".meta.json",
+            "//devinfra/js/debundle/lean:operations",
+            "//devinfra/js/debundle/lean/frontend:scope_metadata",
+        ] + _NATIVE_PARSE_DATA,
+        entry_point = "source_files_test.mjs",
+        env = _NATIVE_PARSE_ENV | {
+            "NODE_OPTIONS": "--experimental-vm-modules",
+            "OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)",
+        },
+    )
+    for library in [
+        "acorn",
+        "semver",
+    ]
+]

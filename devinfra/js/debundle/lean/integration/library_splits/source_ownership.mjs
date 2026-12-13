@@ -244,3 +244,27 @@ function rowsBeforeFirstInput(code, start, inputFiles) {
     Array.from(inputFiles.keys()).some((file) => code.startsWith("// " + file + "\n", first + 1))
   );
 }
+
+export function requestedOwners(placement, rows) {
+  const owners = new Map();
+  for (const [owner, selectors] of Object.entries(placement.modules)) {
+    for (const selector of selectors) {
+      assert.match(selector, /^#\d+$/);
+      const ordinal = Number(selector.slice(1));
+      assert(rows[ordinal] && !owners.has(ordinal));
+      owners.set(ordinal, owner);
+    }
+  }
+  assert.equal(owners.size, rows.length);
+  return owners;
+}
+
+export function sourceFilePlacement(rows) {
+  const entry = "entry.mjs";
+  const modules = {};
+  for (const row of rows) {
+    const owner = row.classification === "source_file" ? row.originals[0].file + ".mjs" : entry;
+    (modules[owner] ??= []).push("#" + row.ordinal);
+  }
+  return { entry, modules, order: Object.keys(modules).filter((key) => key !== entry), sequential: true };
+}
