@@ -145,7 +145,7 @@ if (library === "lodash") {
   const withSource = checkLodashStop(
     [...base, property],
     87,
-    { cause: "reference-world", reason: "unimplemented host function %Object%" },
+    { cause: "model", reason: "a symbol property of host value %WeakMap%" },
     original.observations.native.deployment
   );
   assert.deepEqual(withSource, verdict.moves);
