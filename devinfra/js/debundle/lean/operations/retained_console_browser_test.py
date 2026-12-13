@@ -2,11 +2,16 @@
 
 # gazelle:include_dep //testing/frontend_visual:fixtures
 
+import json
+import os
+import subprocess
+from pathlib import Path
 from typing import Any
 
 import pytest
 import pytest_bazel
-from playwright.async_api import ConsoleMessage, Playwright
+from playwright.async_api import BrowserContext, ConsoleMessage, Playwright, Route
+from python.runfiles import Runfiles
 
 from testing.frontend_visual.context import deterministic_browser_context
 
@@ -61,6 +66,58 @@ async def test_retained_arguments(playwright_driver: Playwright, literal: str, k
         assert await page.evaluate(
             "([rows, key]) => rows.map(row => row.map(v => v[key]))", [[m.args for m in messages], key]
         ) == [[3, 3, 1], [3, 1, 1], [3, 1, 1]]
+
+
+async def observe(context: BrowserContext, directory: Path) -> list[Any]:
+    async def serve(route: Route) -> None:
+        path = route.request.url.removeprefix("http://localhost")
+        if path == "/":
+            await route.fulfill(content_type="text/html", body="<!doctype html>")
+        elif path in ("/entry.mjs", "/moved.mjs"):
+            await route.fulfill(content_type="text/javascript", path=directory / path[1:])
+        else:
+            await route.abort()
+
+    page = await context.new_page()
+    await page.route("**/*", serve)
+    await page.goto("http://localhost/")
+    messages: list[ConsoleMessage] = []
+
+    def record(message: ConsoleMessage) -> None:
+        messages.append(message)
+
+    page.on("console", record)
+    await page.evaluate("import('./entry.mjs').then(() => true)")
+    assert [m.type for m in messages] == ["log"]
+    # Only these eight flat, data-only fixtures; identity is checked separately.
+    args = [await handle.json_value() for handle in messages[0].args]
+    await page.close()
+    return args
+
+
+@pytest.fixture
+def declarations(runfiles: Runfiles, tmp_path: Path) -> list[dict[str, str]]:
+    runner = runfiles.Rlocation(os.environ["RETAINED_DECLARATIONS"])
+    assert runner
+    manifest = tmp_path / "cases.jsonl"
+    subprocess.run([runner], check=True, env={**os.environ, "RETAINED_CONSOLE_CASES": str(manifest)})
+    return [json.loads(line) for line in manifest.read_text().splitlines()]
+
+
+async def test_retained_declarations(playwright_driver: Playwright, declarations: list[dict[str, str]]) -> None:
+    assert len(declarations) == 8
+    async with deterministic_browser_context(
+        playwright_driver, viewport={"width": 800, "height": 600}, frozen_now_ms=None
+    ) as context:
+        originals = []
+        for case in declarations:
+            original = await observe(context, Path(case["entry"]).parent)
+            assert await observe(context, Path(case["out"])) == original
+            originals.append(original)
+        assert originals.count([[2, 2]]) == 4
+        assert originals.count([{"x": 2, "y": "2"}]) == 2
+        assert [["new 1", "new 2"], 1, 2] in originals
+        assert [["note 1", "new 2"], 1, 2] in originals
 
 
 if __name__ == "__main__":

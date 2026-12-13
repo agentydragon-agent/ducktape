@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { appendFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { observeModule } from "../TestSupport/observe_module.mjs";
@@ -18,6 +19,10 @@ function accept(source, units, { reason, flags = [] } = {}) {
   const original = observeModule(entry);
   assert.equal(original.error, undefined);
   assert.deepEqual(observeModule(path.join(out, "entry.mjs")), original);
+  // The Chromium test imports these exact files after the Node checks.
+  if (reason === objectLog.reason && process.env.RETAINED_CONSOLE_CASES) {
+    appendFileSync(process.env.RETAINED_CONSOLE_CASES, JSON.stringify({ entry, out }) + "\n");
+  }
 }
 
 function refuse(source, units, reason) {
