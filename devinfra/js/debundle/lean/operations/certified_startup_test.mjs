@@ -94,6 +94,33 @@ test("Error layout is explicit evidence, including absence, descriptors and inhe
   }
 });
 
+test("native descriptor aliases keep symbol keys distinct and read descriptor fields in order", () => {
+  const flags = ["--host-promise", "ecmascript"];
+  const body = `
+    const define = Object.defineProperty;
+    const read = Object.getOwnPropertyDescriptor;
+    const key = Symbol.hasInstance;
+    const target = { "Symbol.hasInstance": 4 };
+    let order = "";
+    const result = define(target, key, {
+      get enumerable() { order += "e"; return true; },
+      get configurable() { order += "c"; return true; },
+      get value() { order += "v"; return 17; },
+      get writable() { order += "w"; return false; }
+    });
+    if (result !== target || order !== "ecvw") throw 1;
+    if (read(target, "Symbol.hasInstance").value !== 4 || target[key] !== 17) throw 2;
+    const desc = read(target, key);
+    if (!desc.enumerable || !desc.configurable || desc.writable || desc.value !== 17) throw 3;
+  `;
+  runInNewContext(body);
+  const verdict = run(exact + body, { flags, status: 0 });
+  assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+  const opaque = run(exact + "Object.is(Symbol.hasInstance, Symbol.hasInstance);", { flags, status: 1 });
+  assert.equal(opaque.reference.end, "stopped");
+  assert.equal(opaque.certificateStartup, undefined);
+});
+
 test("fresh global slots require evidence and retain the exact handed object", () => {
   const flags = ["--host-promise", "ecmascript", "--reference-fresh-global", "cache"];
   const body = `
