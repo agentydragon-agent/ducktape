@@ -8,6 +8,7 @@ public import Operations.Graph
 public import Operations.GraphTrace
 public import Operations.FrameMap
 public import Operations.Move
+public import Operations.NodeVm
 public import Operations.OrderedDelivery
 public import Operations.Reference
 public import Operations.RegistrationConfig
@@ -167,24 +168,13 @@ private def GraphState.unitIds (state : GraphState) (move : MoveOperation) : Lis
 private def GraphState.locate (state : GraphState) (id : Nat) : Option (String × Nat) :=
   (state.locateUnit (GraphUnitId.ofNat id)).map fun (source, ordinal) => (source, ordinal.toNat)
 
-private structure MethodTag where
-  own : Bool
-  ordinaryCallable : Bool
-
-private structure NodeObservations where
-  weakMapTag : Bool
-  definePropertyTag : Option MethodTag
-  inheritedCall : Bool
-  weakMapToString : Bool
-  weakMapSource : Bool
-
 /-- A deployment chooses both the reference world and how to lower ambient
 names. The default and Window retain open-world binding observations. -/
 private inductive Deployment where
   | reference (errorRealm : Option CoreJS.ErrorRealmSnapshot) (allowCompilation : Bool)
   | standalone
   | nodeNativeSource (observations : NodeObservations)
-  | nodeVm
+  | nodeVm (observations : NodeObservations)
   | window (configured : WindowDeployment)
 
 private def standaloneJson : Json :=
@@ -196,14 +186,12 @@ private def nodeSourceFields : List (String × Json) :=
    ("receiver", .str CoreJS.NativeSource.Receiver.hasOwnProperty.identity),
    ("source", .str CoreJS.NativeSource.Receiver.hasOwnProperty.source)]
 
-private def nodeVmJson : Json :=
-  Json.mkObj (("profile", .str "node-isolated-vm") ::
-    ("codeGeneration", Json.mkObj [("strings", .bool true)]) :: nodeSourceFields)
-
-/-- The pinned function sources and any supplied prototype observations.
-The Node tests compare the reported record with both isolated realms. -/
-private def nodeNativeSourceJson (observations : NodeObservations) : Json :=
-  let fields := ("profile", Json.str "node-native-source") :: nodeSourceFields
+/-- Optional observations apply only within the selected Node realm. -/
+private def nodeJson (observations : NodeObservations) (isolated : Bool) : Json :=
+  let fields := if isolated then
+      ("profile", Json.str "node-isolated-vm") ::
+        ("codeGeneration", Json.mkObj [("strings", .bool true)]) :: nodeSourceFields
+    else ("profile", Json.str "node-native-source") :: nodeSourceFields
   let fields := if observations.weakMapSource then
       let observation := Json.mkObj [("callee", .str CoreJS.IntrinsicName.functionPrototypeToString),
         ("receiver", .str CoreJS.NativeSource.Receiver.weakMap.identity), ("arguments", .arr #[]),
@@ -237,11 +225,7 @@ private def nodeNativeSourceJson (observations : NodeObservations) : Json :=
 private def Deployment.parse (json : Json) : Except String Deployment := do
   let name ← (json.getObjValAs? String "profile").mapError fun error => s!"deployment.profile: {error}"
   if name == "window" then return .window (← WindowDeployment.parse json)
-  if name == "node-isolated-vm" then
-    unless json == nodeVmJson do
-      throw "node-isolated-vm requires the exact Node source and codeGeneration.strings set to true"
-    return .nodeVm
-  if name == "node-native-source" then
+  if name == "node-native-source" || name == "node-isolated-vm" then
     let definePropertyTag : Option MethodTag := do
       let tag ← (json.getObjVal? "definePropertyTag").toOption
       let own ← (tag.getObjValAs? Bool "own").toOption
@@ -254,7 +238,11 @@ private def Deployment.parse (json : Json) : Except String Deployment := do
       weakMapSource := (json.getObjVal? "weakMapSource").isOk }
     if observations.weakMapToString && !observations.weakMapTag then
       throw "weakMapToString requires the constructor's tagLookup observation"
-    unless json == nodeNativeSourceJson observations do
+    if name == "node-isolated-vm" then
+      unless json == nodeJson observations true do
+        throw "node-isolated-vm requires exact Node observations and codeGeneration.strings set to true"
+      return .nodeVm observations
+    unless json == nodeJson observations false do
       throw "node-native-source requires the exact pinned Node source and prototype observations"
     return .nodeNativeSource observations
   unless name == CoreJS.HostProfile.standaloneECMAScript.label do
@@ -270,26 +258,16 @@ private def Deployment.profile : Deployment → CoreJS.HostProfile
 private def Deployment.world (d : Deployment) (ps : List CoreJS.HostPromise) : CoreJS.World :=
   match d with
   | .window d => d.world
-  | .nodeVm => nodeVmWorld ps
-  | .nodeNativeSource observations =>
-    let base := referenceWorld []
-    let base := if observations.weakMapTag then
-        CoreJS.NativeSource.withWeakMapTag base observations.weakMapToString
-      else base
-    let base := if let some method := observations.definePropertyTag then
-        CoreJS.NativeSource.withFunctionTag base CoreJS.Object.definePropertyHandle method.own method.ordinaryCallable
-      else base
-    let base := if observations.inheritedCall then CoreJS.NativeSource.withToStringCall base else base
-    let base := CoreJS.NativeSource.world base .hasOwnProperty
-    if observations.weakMapSource then CoreJS.NativeSource.world base .weakMap else base
+  | .nodeVm observations => nodeVmWorld ps observations
+  | .nodeNativeSource observations => observations.world (referenceWorld [])
   | .reference errorRealm allowCompilation => referenceWorld ps errorRealm allowCompilation
   | .standalone => referenceWorld []
 
 private def Deployment.json? : Deployment → Option Json
   | .reference .. => none
   | .standalone => some standaloneJson
-  | .nodeNativeSource observations => some (nodeNativeSourceJson observations)
-  | .nodeVm => some nodeVmJson
+  | .nodeNativeSource observations => some (nodeJson observations false)
+  | .nodeVm observations => some (nodeJson observations true)
   | .window d => some d.json
 
 private def Deployment.startup? : Deployment → Option WindowDeployment
@@ -1040,7 +1018,7 @@ def main (args : List String) : IO UInt32 := do
     IO.println (verdict (if refusedAny then "partial" else "accepted") (← report (fields ++ evidence))).compress
     return if refusedAny then 2 else 0
   try
-    if let .nodeVm := deployment then
+    if let .nodeVm _ := deployment then
       unless promises.contains .ecmascript && promises.contains .ecmascriptGlobal do
         throw (IO.userError "node-isolated-vm requires ecmascript and ecmascript-global")
       if flagged.allowCompilation || promises.contains .windowStartup || emptyMap then

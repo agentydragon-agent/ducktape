@@ -3,7 +3,6 @@ module
 import Operations.UnitTrace
 public import EsmSplit.CoreJS.HostPromise
 public import EsmSplit.CoreJS.LinkWorld
-public import EsmSplit.CoreJS.Runtime.ECMAScript.Function.NativeSource
 public import EsmSplit.CoreJS.Runtime.Web.Startup
 public import Lean.Data.Json
 
@@ -31,12 +30,6 @@ def referenceWorld (promises : List HostPromise) (errorRealm : Option ErrorRealm
     { base with
       hostObject := fun name => if name == "globalThis" then some { identity := name } else base.hostObject name
       absentRootKeys := HostPromise.globalAbsentRootKeys promises ++ base.absentRootKeys }
-
-/-- One isolated VM with permission to compile strings and the measured
-zero-argument call on its original hasOwnProperty. The ordinary reference
-world still requires both isolated binding and global-property promises. -/
-@[expose] def nodeVmWorld (ps : List HostPromise) : World :=
-  NativeSource.world (referenceWorld ps none true) .hasOwnProperty
 
 inductive Stop where
   /-- The evaluator reached unsupported code or the reference world declined a request. -/

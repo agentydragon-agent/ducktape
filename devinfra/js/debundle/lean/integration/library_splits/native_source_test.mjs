@@ -1004,3 +1004,80 @@ test("an invocation through a replaced source method runs the replacement", asyn
   await assert.rejects(entryGraph(file), (error) => error === 17);
   assert.equal(move(file, sources, 1).verdict.reference.end, "threw");
 });
+
+// All observers run in the entry's own VM. Do not reuse the earlier records
+// from independent constructor, method or compilation fixtures.
+function observeVmIntrinsics(context, previous) {
+  const vm = observeNodeVm(context, previous?.vm);
+  const builtin = observeBuiltin(context, previous?.builtin);
+  const method = observeMethodCall()(context, previous?.method);
+  const sources = observeSources(context, previous?.sources);
+  assert.ok(vm.native.fn === sources.tag.native.fn && builtin.methods.tag.ctor === sources.tag.ctor);
+  const deployment = {
+    ...vm.deployment,
+    tagLookup: builtin.deployment.tagLookup,
+    inheritedCall: builtin.deployment.inheritedCall,
+    weakMapToString: builtin.deployment.weakMapToString,
+    weakMapSource: sources.deployment.weakMapSource,
+    definePropertyTag: method.deployment.definePropertyTag,
+  };
+  return { vm, builtin, method, sources, deployment };
+}
+
+const vmIntrinsics = input(`
+  const getGlobal = Function("return this");
+  const inspect = Function.prototype.toString;
+  const ctor = getGlobal().WeakMap;
+  const method = Object(Object.defineProperty);
+  if (Symbol.toStringTag in ctor || Symbol.toStringTag in method) throw 1;
+  if (Object.prototype.toString.call(ctor) !== "[object Function]") throw 2;
+  if (Object.prototype.toString.call(method) !== "[object Function]") throw 3;
+  export const source = inspect.call(ctor);
+  if (source !== "function WeakMap() { [native code] }" || getGlobal() !== globalThis) throw 4;
+`);
+const vmBaseline = await entryGraph(vmIntrinsics, { observe: observeVmIntrinsics });
+
+test("an isolated VM source record alone cannot answer the constructor tag probe", () => {
+  assert.equal(vmBaseline.api.source, vmBaseline.observations.deployment.weakMapSource.source);
+  assert.equal(move(vmIntrinsics, vmProfile, 1, vmFlags).verdict.reference.reason, missingTag);
+});
+
+test("the same VM uses each supplied observation independently", async () => {
+  const profile = vmBaseline.observations.deployment;
+  const { entry, verdict } = move(vmIntrinsics, profile, 0, vmFlags);
+  assert.deepEqual(verdict.deployment, profile);
+  assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+  const installed = await entryGraph(entry, { observe: observeVmIntrinsics });
+  assert.ok(installed.modules.has("inspect.mjs"));
+  assert.deepEqual(installed.observations.deployment, profile);
+  assert.equal(installed.api.source, vmBaseline.api.source);
+
+  for (const [field, reason] of [
+    ["definePropertyTag", missingMethodTag],
+    ["weakMapToString", unsupportedTagCall],
+    ["weakMapSource", unsupported],
+  ]) {
+    const partial = { ...profile };
+    delete partial[field];
+    assert.equal(move(vmIntrinsics, partial, 1, vmFlags).verdict.reference.reason, reason);
+  }
+  const wrong = { ...profile, weakMapSource: { ...profile.weakMapSource, source: profile.source } };
+  assert.equal(move(vmIntrinsics, wrong, 1, vmFlags).verdict.reference, undefined);
+  const dynamic = input('const inspect = Function.prototype.toString; inspect.call(Function("return true"));');
+  assert.equal(move(dynamic, profile, 1, vmFlags).verdict.reference.reason, unsupported);
+});
+
+test("the original method's Function tag supplies no Function.prototype.toString source", async () => {
+  const file = input(`
+    const inspect = Function.prototype.toString;
+    const method = Function("return this")().Object.defineProperty;
+    if (Object.prototype.toString.call(method) !== "[object Function]") throw 1;
+    export const source = inspect.call(method);
+  `);
+  const { api, observations } = await entryGraph(file, { observe: observeVmIntrinsics });
+  const { deployment: profile, vm, method } = observations;
+  assert.equal(api.source, Reflect.apply(vm.native.method, method.method.fn, []));
+  assert.notEqual(api.source, profile.source);
+  assert.notEqual(api.source, profile.weakMapSource.source);
+  assert.equal(move(file, profile, 1, vmFlags).verdict.reference.reason, unsupported);
+});

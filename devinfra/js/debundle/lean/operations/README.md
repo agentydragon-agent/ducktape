@@ -300,13 +300,17 @@ identities and compilation policy throughout initialization. Before and after
 observations cannot rule out a temporary replacement.
 
 Only the [closed bodies](../EsmSplit/CoreJS/Runtime/ECMAScript/Function/Dynamic.lean)
-supported in the isolated reference world can compile. Only an ordinary
-zero-argument source call on the specified builtin gets the recorded string.
-The [proof](Operations/NodeVmSource.lean) shows that the call preserves the
-state used for the next request, including previously compiled functions.
-The deployment supplies no source for JavaScript functions or other builtins
-and no absent globals or tag observations. Declare a missing binding or
-property separately only with evidence for that exact read.
+supported in the isolated reference world can compile. Each source record
+covers an ordinary zero-argument call on its own builtin. No source is
+supplied for JavaScript functions. The [proof](Operations/NodeVmSource.lean)
+shows that reading the first source preserves the compilation state for the
+next unobserved request, including calls to previously compiled functions.
+
+The [optional Node observations](#pinned-node-function-source) above can be
+included when measured in this same VM. For example, the constructor's
+`tagLookup` is independent of its `weakMapSource`. Omitting either leaves
+that operation unsupported. The base record supplies neither. Declare a
+missing binding or property separately only with evidence for that exact read.
 
 ## Window deployment configuration
 
