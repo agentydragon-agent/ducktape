@@ -56,6 +56,45 @@ theorem hasProp_host_symbol {s t : State W} {name : String} {key : WellKnownSymb
       exact ⟨rfl, (weakMapTag?_evidence result).1, ok.2.symm, present, rfl, ok.1.symm⟩
   · simp [hasHostSymbol, same] at ok
 
+/-- A negative presence check justifies the actual inherited read at
+the same state. Starting on Function.prototype with the constructor as
+receiver returns undefined without invoking any getter or changing state. -/
+theorem weakMapTag?_absent_getFrom {s : State W} {name : String} (call : Call W)
+    (absent : weakMapTag? s name = some false) :
+    getFrom call functionProto (.host name) (.wellKnownSymbol .toStringTag) s = .ok .undef s := by
+  obtain ⟨_, _, fn, root, _, _, _, _, f, plain, parent, r, ordinary, last, missing⟩ :=
+    weakMapTag?_evidence absent
+  obtain ⟨noFn, noRoot⟩ := missing.mp rfl
+  let key := PropertyKey.wellKnownSymbol .toStringTag
+  have noSlot (o : Obj) (h : o.props.lookup key = none) : propertyAt s o key = none := by
+    unfold propertyAt
+    rw [h]
+    cases o.integerView <;> rfl
+  have skip := noSlot fn noFn
+  have finish := noSlot root noRoot
+  have walk : proxyLookup s functionProto key = none ∧
+      hostConstructorLookup s functionProto key = false ∧
+      findProp s s.objectCount functionProto key = .known none := by
+    have distinct : objectProto ≠ functionProto := by decide
+    unfold proxyLookup hostConstructorLookup findProp
+    match s.objectCount with
+    | 0 => exact ⟨rfl, rfl, rfl⟩
+    | 1 | _ + 2 =>
+      simp [findOnPrototype, proxyLookupStep, hostConstructorLookupStep, f, plain, skip,
+        parent, r, ordinary, finish, last, distinct]
+  obtain ⟨noProxy, noHost, notFound⟩ := walk
+  have lookup : lookupProp functionProto key s = .ok none s := by
+    simp only [lookupProp, noProxy, noHost, Bool.false_eq_true, ↓reduceIte, notFound]
+  rw [getFrom_of_noProxy call _ noProxy]
+  simp only [getOrdinaryFromWith, M.bind_apply, lookup]
+  rfl
+
+/-- A fact about the inherited lookup never licenses a direct read on a
+host value. This remains a separate operation at the evaluator boundary. -/
+theorem getProp_host_tag (s : State W) (name : String) (call : Call W) :
+    getProp call (.host name) (.wellKnownSymbol .toStringTag) s =
+      .unknown (.model s!"a symbol property of host value {name}") s := rfl
+
 end CoreJS
 
 end

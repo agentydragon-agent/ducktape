@@ -1539,10 +1539,12 @@ lean_proof_test(
         "EsmSplit.CoreJS.WeakMapTag",
     ],
     required_theorems = [
+        "CoreJS.getProp_host_tag",
         "CoreJS.hasProp_host_symbol",
         "CoreJS.perform_has",
         "CoreJS.reachFrame_hasHostSymbol",
         "CoreJS.reachFrame_hasProp",
+        "CoreJS.weakMapTag?_absent_getFrom",
         "CoreJS.weakMapTag?_evidence",
         "CoreJS.weakMapTag?_put",
     ],
