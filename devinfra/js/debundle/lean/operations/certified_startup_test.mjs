@@ -94,6 +94,21 @@ test("Error layout is explicit evidence, including absence, descriptors and inhe
   }
 });
 
+test("Map lookup through an alias survives key mutation without coercion", () => {
+  const body = `
+    const key = { n: 0, toString() { throw 1; } };
+    const alias = key;
+    const value = { n: 1 };
+    const m = new Map([[key, value]]);
+    alias.n = 2;
+    if (m.get(alias) !== value || !m.has(key) || m.has({ n: 2 })) throw 2;
+  `;
+  runInNewContext(body);
+  const verdict = run(exact + body, { flags: ["--host-promise", "ecmascript"], status: 1 });
+  assert.equal(verdict.reference.reason, "Map entries require primitive keys");
+  assert.equal(verdict.certificateStartup, undefined);
+});
+
 test("BigInt calls preserve precision, identity, type and truthiness", () => {
   const flags = ["--host-promise", "ecmascript"];
   const source =
