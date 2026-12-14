@@ -305,6 +305,46 @@ test("a parent can enter through the continuation while the opener keeps its own
   assert.match(early.verdict.reason, /source order|before its initialization|may throw ahead/);
 });
 
+test("a continuation cannot expose a URL-bound dependency's private writer chain", async () => {
+  const source = "store.mjs";
+  const input = path.join(tmp, "consumer.mjs");
+  writeFileSync(input, 'import { result } from "./store.mjs"; export const value = result;');
+  writeFileSync(
+    path.join(tmp, source),
+    `
+    const token = { url: () => import.meta.url };
+    let current;
+    export function refresh() { current = token; return token; }
+    export const label = 1;
+    export const read = () => current;
+    export const result = 42;
+  `
+  );
+  const graph = phaseGraph(input);
+  const tail = { source, target: "result.mjs", units: [5] };
+  const safe = locationBatch(graph, [tail]);
+  const { out } = certified("store-tail", [safe.batch], input);
+  for (const dir of [tmp, out]) {
+    const client = await import(path.join(dir, "consumer.mjs"));
+    assert.equal(client.value, 42);
+    const file = path.join(dir, source);
+    const api = await import(file);
+    assert.deepEqual(Object.keys(api), ["label", "read", "refresh", "result"]);
+    assert.equal(api.read(), undefined);
+    assert.equal(api.refresh(), api.read());
+    assert.equal(api.read().url(), pathToFileURL(file).href);
+  }
+
+  const middle = { source, target: "label.mjs", units: [3] };
+  const unsafe = locationBatch(graph, [middle, tail]);
+  const rejected = split("store-gap", [unsafe.batch], input);
+  assert.equal(rejected.status, 1, JSON.stringify(rejected.verdict));
+  const [edge] = rejected.verdict.refusal.missingDependencies;
+  assert.equal(edge.module, source);
+  assert.equal(edge.binding, "current");
+  assert.deepEqual(edge.readers[0].units, [4]);
+});
+
 test("a reader cannot publish its private provider through the entry", async () => {
   const source = "private-entry.mjs";
   const input = path.join(tmp, source);
