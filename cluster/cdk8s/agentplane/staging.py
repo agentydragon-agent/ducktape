@@ -772,6 +772,7 @@ def environment(*, identity_catalog: bool) -> Environment:
         central_sampler=CentralSamplerProps(
             context_source_writes=True,
             event_block_v2_writes=True,
+            keep_http_bodies_after_export=False,
             # Staging Responses terminal events can exceed 400 KiB. Each raw
             # read commits separately, so let buffered events fit in one read.
             provider_read_buffer_bytes=512 * 1024,
@@ -898,6 +899,7 @@ def environment(*, identity_catalog: bool) -> Environment:
         ),
         settle_deltas=True,
         history_event_block_writes=True,
+        history_http_body_retention="7d",
         notifications_github=GitHubAppProps(app_id=5188971, secret_name="agentplane-github-app"),
         kubernetes_binding_cleanup_namespaces=frozenset(agent_access_profiles.cleanup_namespaces()),
         llm_ingress=LlmIngressProps(
