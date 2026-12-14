@@ -49,6 +49,24 @@ public def main (args : List String) : IO Unit := do
   IO.FS.writeFile (root / "original.mjs") src
   let run := fun (q : CallableReceiver.Plan) tree display input fuel =>
     MeasuredSchedule.check q tree display ps obs input fuel
+  let apiSource := fun (tag : String) =>
+    "const api = { read: function(){ /* " ++ tag ++ " */ return 7; } }; export const read = api.read;"
+  let apiPlan := fun tag => CallableReceiver.prepare [(entry, apiSource tag)] entry
+    [.move ⟨entry, target, [0], .exact []⟩]
+  let api ← IO.ofExcept (apiPlan "left")
+  let stale ← IO.ofExcept (apiPlan "edit")
+  IO.FS.writeFile (root / "api.mjs") (apiSource "left")
+  stage root "api" api (fun tree => do
+    let c ← IO.ofExcept (run api tree api.final.startupDisplay empty 200)
+    have _ := c.both
+    unless c.rows == [((0, 1), "function(){ /* left */ return 7; }")] do
+      throw (IO.userError "missing source for escaped data-property callback")
+    return .ok ()) none
+  -- Same code, spans, and public return value. Only the comment differs.
+  stage root "altered" stale (fun tree => do
+    let _ ← IO.ofExcept (GraphRealization.check api.input api.initial api.final tree)
+    return (run api tree api.final.startupDisplay empty 200).map fun _ => ())
+    (some "physical callable mismatch")
   let test := fun (q : CallableReceiver.Plan) tree =>
     pure ((run q tree q.final.startupDisplay tape 200).map fun _ => ())
   stage root "normal" p (fun tree => do

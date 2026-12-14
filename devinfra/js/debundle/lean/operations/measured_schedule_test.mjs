@@ -7,6 +7,13 @@ import { pathToFileURL } from "node:url";
 const root = process.env.TEST_TMPDIR;
 // Deployment inputs only; neither Node run is expected to reproduce them.
 execFileSync(process.env.SCHEDULE_RUNNER, [root, JSON.stringify([Date.now(), Date.now()])], { stdio: "inherit" });
+for (const file of ["api.mjs", "api/entry.mjs"]) {
+  const { read } = await import(pathToFileURL(path.join(root, file)));
+  assert.equal(read(), 7);
+  assert.equal(String(read), "function(){ /* left */ return 7; }");
+}
+assert(existsSync(path.join(root, "api/part.mjs")));
+assert.equal(existsSync(path.join(root, "altered")), false);
 for (const [file, label] of [
   ["original.mjs", "marker"],
   ["normal/entry.mjs", "shown"],
