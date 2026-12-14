@@ -79,6 +79,11 @@ History committed the retention decision through the acknowledged cursor. Set
 minutes, hours or days such as `24h` or `7d`. Omission retains digest-bearing bodies indefinitely
 and leaves older boundaries without a digest inline. See the [sampler policy matrix](../sampler/README.md#provider-http-diagnostics).
 
+Newly retained nonempty body fragments are zstd-compressed with their original byte count. Reads
+decompress and verify the exact fragment against its journal SHA-256; Follow budgets use the
+original size. Existing rows remain unchanged: a NULL original byte count identifies an older raw
+fragment and uses its stored byte length for Follow accounting.
+
 The first successful append fixes each fragment's deadline. A duration runs from the event's
 capture time. History discards bodies that arrive late or without a capture timestamp under a
 timed policy. With `none`, it always discards the body. The cursor and SHA-256 reference remain

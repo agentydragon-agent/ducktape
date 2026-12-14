@@ -36,6 +36,11 @@ inline event against its hash reference is equivalent only for the authenticated
 writer, and a replay never restores an expired or previously released body. Other boundary kinds
 and runner-authored events keep their existing representation.
 
+Newly retained fragments are zstd-compressed and record their original byte count. Readers decode
+and verify the exact bytes against the journal digest, and Follow accounts for the original size.
+Older raw body rows have a NULL byte count, are read as-is, and use their stored size in Follow;
+they are not rewritten.
+
 History writes use `ingress.event_block_writes` and the APB v1 zstd profile. Every concrete event kind may be packed once the writer is enabled; readers always decode the same versioned block format. The setting affects new writes only and does not rewrite existing Sessions. Disabling it leaves existing APB blocks readable and stores later eligible entries as ordinary rows.
 
 APB blocks contain at most 256 entries and 8 MiB of decoded event bodies. Larger
