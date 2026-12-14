@@ -13,7 +13,7 @@ variable {w : World}
 
 /-- Resume a real read on two stacks. Even an abrupt answer carries the
 post-read state into unwinding. A decline, violation or exhaustion stops both. -/
-private theorem resumeRead (m : M w Val) (k l : List Frame) (n : Nat)
+theorem resumeRead (m : M w Val) (k l : List Frame) (n : Nat)
     (value : ∀ v, (Machine.run true n (.ret (.val v), k) : M w Ret) =
       Machine.run true n (.ret (.val v), l))
     (raised : ∀ v, (Machine.run true n (.raise v, k) : M w Ret) =
@@ -78,7 +78,7 @@ private theorem single {u v : LinkedUnit} (same : SameUnit u v)
     · contradiction
   · exact OrderedMachine.run_same (.cons same .nil) known (n+2)
 
-private theorem cons (u : LinkedUnit) (us : List LinkedUnit) (fuel : Nat) :
+theorem cons (u : LinkedUnit) (us : List LinkedUnit) (fuel : Nat) :
     (Machine.runUnits true fuel (u :: us) : M w Unit) =
       (Machine.runUnits true fuel [u] >>= fun _ => Machine.runUnits true fuel us) := by
   obtain ⟨id, stmt, env⟩ := u
