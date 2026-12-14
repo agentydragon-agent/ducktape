@@ -232,6 +232,13 @@ js_test(
     entry_point = "proxy_set_node_test.mjs",
 )
 
+executable_test(
+    name = "data_view_storage_test",
+    src = "DataViewStorageTest.lean",
+    module_system = True,
+    deps = ["//devinfra/js/debundle/lean:corejs_runtime_ecmascript_data_view"],
+)
+
 test_runner(
     name = "typed_arrays_test_runner",
     src = "TypedArraysTest.lean",
