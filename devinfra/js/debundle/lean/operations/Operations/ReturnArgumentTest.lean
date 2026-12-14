@@ -1,5 +1,6 @@
 module
 
+import Operations.InlineArgumentCall
 import Operations.LiveArgumentCall
 import Operations.ReturnArgument
 import Operations.SourceAllocation
@@ -105,8 +106,43 @@ private def wrongCell {p tree} (cert : SourceReplayWorld.Certified p tree) (prog
   unless direct.valid s a && a != b do throw (IO.userError "unexpected instance identity")
   return result
 
+private def inlineCall {p tree} (cert : SourceReplayWorld.Certified p tree) (program : Program)
+    (checked : program = p.initial.installed ∨ program = cert.candidate) : IO (Res World.probe Unit) := do
+  let .ok linked _ := link program (initialState World.probe program.regions p.final.startupDisplay)
+    | throw (IO.userError "link failed")
+  let index := (unitsOf linked).findIdx fun u => match u.stmt with
+    | .decl .const "result" _ => true
+    | _ => false
+  let some first := InlineArgument.derive? cert checked 120 index 1
+    | throw (IO.userError "missing inline argument")
+  let some second := InlineArgument.derive? cert checked 120 index 2
+    | throw (IO.userError "missing sibling")
+  unless first.addr != second.addr && first.text == second.text do
+    throw (IO.userError "expected distinct objects with identical text")
+  let events ← exported linked first.before "events"
+  unless events == .str "p" do throw (IO.userError "missing earlier effect")
+  let run := InlineArgument.run cert program 120 index
+  let .unknown (.world _) _ := run none | throw (IO.userError "expected stock stop")
+  let .unknown (.model _) stopped := run (some second) | throw (IO.userError "wrong receiver accepted")
+  let events ← exported linked stopped "events"
+  unless events == .str "ps" do throw (IO.userError "wrong argument order")
+  let result := run (some first)
+  let .ok () s := result | throw (IO.userError "inline read failed")
+  let text ← exported linked s "result"
+  unless text == .str first.text do throw (IO.userError "wrong source")
+  return result
+
 private def inspect {p tree} (cert : SourceReplayWorld.Certified p tree)
     (control : String) : IO (Except String String) := do
+  if control == "inline" then
+    let a ← inlineCall cert p.initial.installed (.inl rfl)
+    let b ← inlineCall cert cert.candidate (.inr rfl)
+    let ⟨s, _, _⟩ ← IO.ofExcept (SourceEvidenceReplay.agree a b)
+    let .ok linked _ := link cert.candidate (initialState World.probe cert.candidate.regions p.final.startupDisplay)
+      | throw (IO.userError "link failed")
+    let .str (.text result) ← exported linked s "result" | throw (IO.userError "missing result")
+    let .str (.text events) ← exported linked s "events" | throw (IO.userError "missing events")
+    return .ok (result ++ "|" ++ events)
   if control == "alias" then
     let a ← wrongCell cert p.initial.installed (.inl rfl)
     let b ← wrongCell cert cert.candidate (.inr rfl)
@@ -166,7 +202,7 @@ public def main (args : List String) : IO Unit := do
       IO.FS.writeFile (root / "result") result
       return .ok ()
     | .error why => return .error why
-  if control == "normal" || control == "swap" || control == "alias" then IO.ofExcept verdict
+  if ["normal", "swap", "alias", "inline"].contains control then IO.ofExcept verdict
   else
     let .error reason := verdict | throw (IO.userError "unexpected promotion")
     IO.FS.writeFile (root / "result") reason

@@ -90,3 +90,25 @@ for (const dir of ["", "split"]) {
   assert.deepEqual([mod.direct(), mod.viaAlias()], [7, 7]);
   assert.equal(String(mod.viaAlias), spelling);
 }
+
+const inlineRoot = mkdtempSync(path.join(process.env.TEST_TMPDIR, "inline"));
+const callback = "function (arg) { /* same spelling */ events += arg; throw events; }";
+writeFileSync(
+  path.join(inlineRoot, "entry.mjs"),
+  `
+  function marker() {}
+  function show(value) { /* live */ return value.toString(); }
+  export let events = "";
+  function mark(label) { events += label; return label; }
+  function select(left, first, second, right) { return show(first); }
+  export const result = select(mark("p"), ${callback}, ${callback}, mark("s"));
+`
+);
+execFileSync(process.env.RETURN_ARGUMENT_RUNNER, [inlineRoot, "inline"], { stdio: "inherit" });
+const observed = readFileSync(path.join(inlineRoot, "result"), "utf8");
+for (const dir of ["", "split"]) {
+  const mod = await import(pathToFileURL(path.join(inlineRoot, dir, "entry.mjs")).href);
+  assert.equal(mod.result, callback);
+  assert.equal(mod.events, "ps");
+  assert.equal(mod.result + "|" + mod.events, observed);
+}
