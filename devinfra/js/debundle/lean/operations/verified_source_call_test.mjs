@@ -14,6 +14,8 @@ for (const name of [
   "var-call",
   "nested",
   "nested-throw",
+  "binary",
+  "binary-throw",
   "sequence",
   "sequence-throw",
 ]) {
@@ -24,9 +26,12 @@ for (const name of [
     const mod = await import(pathToFileURL(path.join(root, file)).href);
     assert.equal(mod.label, label);
     if (name === "var-call") assert.equal(mod.prior, "before");
-    if (name === "nested-throw" || name === "sequence-throw") {
+    if (name === "binary-throw" || name === "nested-throw" || name === "sequence-throw") {
       assert.equal(mod.phase, "first");
       assert.equal(mod.text, "first");
+    } else if (name === "binary") {
+      assert.equal(mod.phase, "called");
+      assert.equal(mod.text, "function value() { /* 🌱 */ return 7; }!");
     } else {
       if (name === "sequence") assert.equal(mod.phase, "selected");
       if (name === "nested") assert.equal(mod.phase, "called");
@@ -40,6 +45,7 @@ await assert.rejects(import(pathToFileURL(path.join(root, "var-throw.mjs")).href
 const wrong = await import(pathToFileURL(path.join(root, "wrong.mjs")).href);
 assert.equal(wrong.text, "[object Object]");
 for (const name of [
+  "binary-missing",
   "sequence-missing",
   "nested-missing",
   "var-throw",

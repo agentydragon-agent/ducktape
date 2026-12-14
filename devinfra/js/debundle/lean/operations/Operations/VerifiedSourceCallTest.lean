@@ -23,6 +23,7 @@ private inductive Case where
   | direct | guarded | varCall | varMissing | varThrow | fallback | wrong | edited | absent | noView | stale
   | nested | nestedThrow | nestedMissing
   | sequence | sequenceThrow | sequenceMissing
+  | binary | binaryThrow | binaryMissing
   deriving BEq
 
 private def statementsCase (shouldThrow : Bool) :=
@@ -36,6 +37,19 @@ private def statementsCase (shouldThrow : Bool) :=
   "export var text = guarded(); export const label = marker.name;" ++
   "if (text !== '" ++ expected ++ "' || phase !== '" ++
   (if shouldThrow then "first" else "selected") ++ "') throw 'wrong sequence';"
+
+-- The callee is captured before first() replaces it. The later operand
+-- must instead observe the new selection, including across the split.
+private def binaryCase (shouldThrow : Bool) :=
+  let expected := if shouldThrow then "first" else raw ++ "!"
+  let phase := if shouldThrow then "first" else "called"
+  raw ++ "function marker(){} export let phase = 'start'; let selected = marker;" ++
+  "function pick(a,b){phase = 'called'; return b;} let dispatch = pick;" ++
+  "function first(){phase = 'first'; selected = value; dispatch = marker;" ++
+  (if shouldThrow then "throw phase;" else "") ++
+  "} function read(){try {return dispatch(first(), selected + '!');} catch (err) {return err;}}" ++
+  "export var text = read(); export const label = marker.name;" ++
+  "if (text !== '" ++ expected ++ "' || phase !== '" ++ phase ++ "') throw 'wrong binary order';"
 
 private def argumentsCase (shouldThrow : Bool) :=
   let middle := if shouldThrow then "fail()" else "inspectValue(value)"
@@ -91,6 +105,8 @@ private def checkStored (program : Program) (stopped : State realm) (key expecte
 
 private def stage (root : System.FilePath) (name : String) (kind : Case) : IO Unit := do
   let src := match kind with
+    | .binary | .binaryMissing => binaryCase false
+    | .binaryThrow => binaryCase true
     | .nested | .nestedMissing => argumentsCase false
     | .nestedThrow => argumentsCase true
     | .sequence | .sequenceMissing => statementsCase false
@@ -118,7 +134,10 @@ private def stage (root : System.FilePath) (name : String) (kind : Case) : IO Un
     let display := p.final.startupDisplay
     let some moved := cert.candidate.find target | throw (IO.userError "missing split")
     if moved.body.isEmpty || display.isEmpty then throw (IO.userError "missing move or rename")
-    let missing := kind == .absent || kind == .varMissing || kind == .nestedMissing || kind == .sequenceMissing
+    -- The throw must succeed even without a single source row: a premature
+    -- conversion would be an uncatchable model stop.
+    let missing := kind == .absent || kind == .varMissing || kind == .nestedMissing ||
+      kind == .sequenceMissing || kind == .binaryMissing || kind == .binaryThrow
     let source ← if missing then do
         let some empty := LiveClosureSource.view? p tree [] | throw (IO.userError "missing empty view")
         pure (some empty)
@@ -139,14 +158,14 @@ private def stage (root : System.FilePath) (name : String) (kind : Case) : IO Un
         throw (IO.userError "expected RHS to throw the old binding")
       checkStored p.initial.installed sa "text" "before"
       checkStored cert.candidate sb "text" "before"
-    | .absent | .wrong | .varMissing | .nestedMissing | .sequenceMissing =>
+    | .absent | .wrong | .varMissing | .nestedMissing | .sequenceMissing | .binaryMissing =>
       let (.unknown (.model "unverified ordinary callable source") sa,
            .unknown (.model "unverified ordinary callable source") sb) := (a, b) |
         throw (IO.userError "expected unverified receiver stop")
       if kind == .sequenceMissing then
         checkStored p.initial.installed sa "phase" "selected"
         checkStored cert.candidate sb "phase" "selected"
-      if kind == .nestedMissing then
+      if kind == .nestedMissing || kind == .binaryMissing then
         checkStored p.initial.installed sa "phase" "first"
         checkStored cert.candidate sb "phase" "first"
       if kind == .varMissing then
@@ -156,7 +175,8 @@ private def stage (root : System.FilePath) (name : String) (kind : Case) : IO Un
       let .error "different startup states" := result | throw (IO.userError "expected display mismatch")
     | _ => pure ()
     return result
-  let accepted := kind == .sequence || kind == .sequenceThrow || kind == .nested || kind == .nestedThrow ||
+  let accepted := kind == .binary || kind == .binaryThrow ||
+    kind == .sequence || kind == .sequenceThrow || kind == .nested || kind == .nestedThrow ||
     kind == .varCall || kind == .direct || kind == .guarded || kind == .fallback
   unless verdict.isOk == accepted && (← out.pathExists) == accepted do
     throw (IO.userError s!"{name}: unexpected promotion {repr verdict}")
@@ -167,6 +187,7 @@ public def main (args : List String) : IO Unit := do
   for (name, kind) in [("direct", Case.direct), ("guarded", .guarded), ("fallback", .fallback),
                        ("var-call", .varCall), ("var-missing", .varMissing), ("var-throw", .varThrow),
                        ("nested", .nested), ("nested-throw", .nestedThrow), ("nested-missing", .nestedMissing),
+                       ("binary", .binary), ("binary-throw", .binaryThrow), ("binary-missing", .binaryMissing),
                        ("sequence", .sequence), ("sequence-throw", .sequenceThrow),
                        ("sequence-missing", .sequenceMissing), ("wrong", .wrong),
                        ("edited", .edited), ("absent", .absent), ("no-view", .noView), ("stale", .stale)] do
