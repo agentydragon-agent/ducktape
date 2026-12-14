@@ -4158,6 +4158,7 @@ test_runner(
     src = "Operations/ReturnArgumentTest.lean",
     module_system = True,
     deps = [
+        ":operations_live_argument_call",
         ":operations_return_argument",
         ":operations_source_allocation",
         ":operations_source_evidence_replay",
