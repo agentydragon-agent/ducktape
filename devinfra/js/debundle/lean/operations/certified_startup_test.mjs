@@ -1006,9 +1006,24 @@ test("report every refused adjacent exchange after an exact schedule refusal", (
       [0, 2],
     ],
     units: [
-      { id: 1, source: { module: "entry.mjs", position: 1 }, candidate: { module: "entry.mjs", position: 2 } },
-      { id: 2, source: { module: "entry.mjs", position: 2 }, candidate: { module: "moved.mjs", position: 0 } },
-      { id: 0, source: { module: "entry.mjs", position: 0 }, candidate: { module: "entry.mjs", position: 1 } },
+      {
+        id: 1,
+        shape: "new",
+        source: { module: "entry.mjs", position: 1 },
+        candidate: { module: "entry.mjs", position: 2 },
+      },
+      {
+        id: 2,
+        shape: "object",
+        source: { module: "entry.mjs", position: 2 },
+        candidate: { module: "moved.mjs", position: 0 },
+      },
+      {
+        id: 0,
+        shape: "new",
+        source: { module: "entry.mjs", position: 0 },
+        candidate: { module: "entry.mjs", position: 1 },
+      },
     ],
   });
 });

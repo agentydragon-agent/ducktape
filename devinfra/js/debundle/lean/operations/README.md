@@ -27,7 +27,8 @@ Pass `--report-exchanges` to replay the entire adjacent exchange script when the
 layout reached that check and earned a weaker guarantee. In
 `allOutcomesFailure.exchangeInventory`, `checked` counts attempted exchanges and
 `refusals` lists unit ID pairs in the order the checker tried them. `units` gives
-those IDs' locations in the original and final schedules. Each step after the
+those IDs' locations in the original and final schedules, plus a coarse
+linked syntax `shape` for grouping refusals without source text. Each step after the
 first refusal assumes the earlier requested exchanges, so a later refusal can
 change when one of those exchanges is repaired. The strict publication gate
 uses only a complete proof.

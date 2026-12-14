@@ -50,7 +50,7 @@ after the first refusal, its prefix assumes the earlier requested exchanges. -/
 structure ExchangeInventory where
   checked : Nat
   refusals : Array (Nat × Nat)
-  units : List ScheduleUnit
+  units : List (ScheduleUnit × String)
 
 /-- Why the exact check could not establish a layout that passed a weaker rule. -/
 structure AllOutcomesFailure where

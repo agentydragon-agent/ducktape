@@ -231,6 +231,23 @@ private def captureConflict? (source candidate : List LinkedUnit) : Option Nat :
       return some id
   return none
 
+/-- Group missed exchanges by linked syntax without exposing source text.
+These labels describe the operands, not a proof of independence. -/
+private def exchangeShape : CoreJS.Stmt → String
+  | .decl _ _ (.func _) => "function"
+  | .decl _ _ (.obj _) => "object"
+  | .decl _ _ (.arr _) => "array"
+  | .decl _ _ (.regexp _) => "regexp"
+  | .decl _ _ (.var _) => "alias"
+  | .decl _ _ (.new ..) => "new"
+  | .decl _ _ (.call ..) => "call"
+  | .decl _ _ (.callMethod ..) => "method-call"
+  | .decl _ _ (.get ..) => "property"
+  | .decl _ _ (.cls ..) => "class"
+  | .decl _ _ e => if e.isLiteral then "literal" else "other-initializer"
+  | .expr _ => "expression"
+  | _ => "other-statement"
+
 /-- Prove the move by exact adjacent exchanges when possible. Otherwise run
 allocation-only declarations ahead of crossed units by the linked pivot rule:
 each moved initializer writes only its own region, the linked heap holds no
@@ -290,7 +307,10 @@ private def checkUnder (promises : List HostPromise) {source candidate : Program
               let (checked, refusals) ← ExactProjectedSwap.diagnoseExchanges pair.before.ready
                 (before.filter fun u => !u.stmt.inert) (after.filter fun u => !u.stmt.inert)
               let ids := refusals.toList.flatMap fun (earlier, later) => [earlier, later]
-              return { checked, refusals, units := ids.eraseDups.map locate } })
+              let units ← ids.eraseDups.mapM fun id => do
+                let u ← before.find? (·.id == id)
+                return (locate id, exchangeShape u.stmt)
+              return { checked, refusals, units } })
       return .exchanged allowed ⟨strength, exports, holds⟩ allOutcomesFailure
     | .error pivot => throw (located refusal.units s!"{exact}; {pivot.reason}" pivot.reason exact
         (StructuralRefusal.reasonCode pivot) (StructuralRefusal.regionWitness? pivot)

@@ -26,7 +26,8 @@ private def ExchangeInventory.toJson (inventory : ExchangeInventory) : Lean.Json
   Lean.Json.mkObj [
     ("checked", Lean.toJson inventory.checked),
     ("refusals", Lean.toJson inventory.refusals),
-    ("units", Lean.toJson (inventory.units.map ScheduleUnit.toJson))]
+    ("units", Lean.toJson (inventory.units.map fun (unit, shape) =>
+      unit.toJson.setObjVal! "shape" (.str shape)))]
 
 def AllOutcomesFailure.toJson (failure : AllOutcomesFailure) (reportExchanges := false) : Lean.Json :=
   Lean.Json.mkObj <|
