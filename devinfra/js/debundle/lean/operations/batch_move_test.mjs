@@ -6,7 +6,7 @@ import path from "node:path";
 import { test } from "node:test";
 import { pathToFileURL } from "node:url";
 import { parseModule } from "../native_js/parse_module.mjs";
-import { locationBatch, ownerPhases, phaseGraph } from "./owner_phases.mjs";
+import { checkPrivateInterval, privateInterval, locationBatch, ownerPhases, phaseGraph } from "./owner_phases.mjs";
 
 const fixture = path.join(import.meta.dirname, "fixtures/batch_moves");
 const entry = path.join(fixture, "entry.mjs");
@@ -322,7 +322,11 @@ test("a continuation cannot expose a URL-bound dependency's private writer chain
   );
   const graph = phaseGraph(input);
   const tail = { source, target: "result.mjs", units: [5] };
+  const interval = privateInterval(graph, [tail], source);
+  checkPrivateInterval(graph, [tail], interval);
+  assert.equal(interval.conflict, null);
   const safe = locationBatch(graph, [tail]);
+  assert.equal(safe.plans.find((p) => p.source === source).continuation, tail.target);
   const { out } = certified("store-tail", [safe.batch], input);
   for (const dir of [tmp, out]) {
     const client = await import(path.join(dir, "consumer.mjs"));
@@ -336,7 +340,14 @@ test("a continuation cannot expose a URL-bound dependency's private writer chain
   }
 
   const middle = { source, target: "label.mjs", units: [3] };
-  const unsafe = locationBatch(graph, [middle, tail]);
+  const moves = [middle, tail];
+  const witness = privateInterval(graph, moves, source);
+  checkPrivateInterval(graph, moves, witness);
+  assert.deepEqual(witness.conflict, { id: 3, owner: middle.target });
+  const forged = structuredClone(witness);
+  forged.steps.find((s) => s.id === 4).from = 0;
+  assert.throws(() => checkPrivateInterval(graph, moves, forged), assert.AssertionError);
+  const unsafe = locationBatch(graph, moves);
   const rejected = split("store-gap", [unsafe.batch], input);
   assert.equal(rejected.status, 1, JSON.stringify(rejected.verdict));
   const [edge] = rejected.verdict.refusal.missingDependencies;

@@ -67,6 +67,88 @@ function writerSpans(ordinals, writes, selected, fixed) {
   return { carried, conflicts };
 }
 
+// A continuation may run after the original dependency, but it cannot
+// interrupt that module's one contiguous body. The entry has no parent
+// to enter a continuation, so its body must also be a suffix.
+// Record implications before filling gaps: only the former hold if a
+// different execution order is allowed.
+export function privateInterval(files, moves, source) {
+  const { units } = files.find((f) => f.source === source);
+  const edges = new Map(units.map((u) => [u.id, []]));
+  for (const { id, privateNeeds, writes } of units) {
+    for (const cell of privateNeeds) edges.get(cell).push({ id, kind: "reader", from: cell });
+    for (const cell of writes) {
+      edges.get(cell).push({ id, kind: "writer", from: cell });
+      edges.get(id).push({ id: cell, kind: "cell", from: id });
+    }
+  }
+  const steps = [];
+  const home = new Set();
+  function add(step) {
+    if (home.has(step.id)) return;
+    steps.push(step);
+    home.add(step.id);
+  }
+  for (const u of units) if (u.fixed) add({ id: u.id, kind: "fixed" });
+  if (!steps.length) return null;
+  let next = 0;
+  let start = Infinity;
+  let end = -Infinity;
+  while (next < steps.length) {
+    while (next < steps.length) {
+      const { id } = steps[next++];
+      start = Math.min(start, id);
+      end = Math.max(end, id);
+      for (const edge of edges.get(id)) add(edge);
+    }
+    for (const { id } of units) {
+      if (id < start) continue;
+      if (id <= end) add({ id, kind: "between", left: start, right: end });
+      else if (source === files[0].source) add({ id, kind: "suffix", from: start });
+    }
+  }
+  const requested = new Map();
+  for (const move of moves) if (move.source === source) for (const id of move.units) requested.set(id, move.target);
+  const first = units.find((u) => home.has(u.id) && requested.has(u.id));
+  const conflict = first ? { id: first.id, owner: requested.get(first.id) } : null;
+  return { source, start, end, steps, conflict };
+}
+
+// Replay each cause from the parsed graph, then check closure independently.
+// This proves a least forced interval, not that a layout can be published.
+export function checkPrivateInterval(files, moves, { source, start, end, steps, conflict }) {
+  const { units } = files.find((f) => f.source === source);
+  const rows = new Map(units.map((u) => [u.id, u]));
+  const entry = files[0].source === source;
+  const seen = new Set();
+  for (const { id, kind, from, left, right } of steps) {
+    const u = rows.get(id);
+    assert(u && !seen.has(id));
+    if (kind === "fixed") assert(u.fixed);
+    else if (kind === "between") assert(seen.has(left) && seen.has(right) && left < id && id < right);
+    else {
+      assert(seen.has(from));
+      if (kind === "reader") assert(u.privateNeeds.includes(from));
+      else if (kind === "writer") assert(u.writes.includes(from));
+      else if (kind === "cell") assert(rows.get(from).writes.includes(id));
+      else assert(kind === "suffix" && entry && from < id);
+    }
+    seen.add(id);
+  }
+  assert(seen.has(start) && seen.has(end));
+  if (entry) assert.equal(end, units.at(-1).id);
+  for (const u of units) {
+    const home = seen.has(u.id);
+    assert.equal(home, start <= u.id && u.id <= end);
+    if (!home) assert(!u.fixed && !u.privateNeeds.some((id) => seen.has(id)));
+    for (const cell of u.writes) assert.equal(home, seen.has(cell));
+  }
+  const requests = moves.filter((m) => m.source === source);
+  const first = units.find((u) => seen.has(u.id) && requests.some((m) => m.units.includes(u.id)));
+  const owner = first && requests.find((m) => m.units.includes(first.id)).target;
+  assert.deepEqual(conflict, first ? { id: first.id, owner } : null);
+}
+
 // An outside reader needs its private provider outside too. Conversely,
 // a private provider pinned to the entry pins its readers there. Follow
 // writes in both directions: imports cannot be assignment targets.
