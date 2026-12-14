@@ -53,11 +53,11 @@ theorem arguments_frame {next : Nat → Call W}
             (List.mem_append.mp h).elim (hs x) (hr x)
 
 /-- The outer call and its argument calls use their own remaining fuel. -/
-theorem body_frame {next : Nat → Call W} (framed : ∀ k, CallFramed G r R cells A (next k))
-    (fuel : Nat) (env : Env) (safe : Env.Safe A env) (ss : List CoreJS.Stmt) :
-    ReachFrame G r R cells A (FlowSafe A) (body next fuel env ss) := by
+theorem statement_frame {next : Nat → Call W} (framed : ∀ k, CallFramed G r R cells A (next k))
+    (fuel : Nat) (env : Env) (safe : Env.Safe A env) (st : CoreJS.Stmt) :
+    ReachFrame G r R cells A (FlowSafe A) (statement next fuel env st) := by
   have stock := evaluatorFramesIn W away fresh roots
-  unfold body
+  unfold statement
   split
   · rename_i e
     split
@@ -73,10 +73,24 @@ theorem body_frame {next : Nat → Call W} (framed : ∀ k, CallFramed G r R cel
           exact ((stock n).expr cells env f safe).bind fun v hv =>
             (arguments_frame away fresh roots framed n env safe es).bind fun vs hs =>
               framed n v .undef vs hv (fun _ hn => by cases hn) hs
-      simp only [continueBody, ← bind_pure_comp, bind_assoc, pure_bind]
+      simp only [← bind_pure_comp]
       exact site.bind fun v hv => reachFrame_pure r R cells A (Flow.ret v) (FlowSafe.ret hv)
-    · exact (stock _).stmts cells env _ safe
-  · exact (stock _).stmts cells env _ safe
+    · exact (stock _).stmt cells env _ safe
+  · exact (stock _).stmt cells env _ safe
+
+theorem body_frame {next : Nat → Call W} (framed : ∀ k, CallFramed G r R cells A (next k))
+    (fuel : Nat) (env : Env) (safe : Env.Safe A env) (ss : List CoreJS.Stmt) :
+    ReachFrame G r R cells A (FlowSafe A) (body next fuel env ss) := by
+  induction fuel generalizing ss with
+  | zero => exact reachFrame_fuel
+  | succ n ih =>
+    cases ss with
+    | nil => exact reachFrame_pure r R cells A Flow.normal (FlowSafe.normal A)
+    | cons st rest =>
+      simp only [body, continueBody]
+      apply (statement_frame away fresh roots framed n env safe st).bind
+      intro flow h
+      cases flow <;> first | exact ih rest | exact reachFrame_pure _ _ _ _ _ h
 
 theorem guarded_frame {next : Nat → Call W}
     (framed : ∀ k, CallFramed G r R cells A (next k))

@@ -39,24 +39,38 @@ private theorem returned_stock (n : Nat) (env : Env) (e : Expr) :
     returned (W := W) callFn n env e = evalExpr (n+1) env e := by
   cases e <;> simp only [returned, arguments_stock, callSite_stock] <;> rfl
 
-/-- Enter the existing expression rule only for a single returned expression.
-Three ticks pay for the statement list, return and root expression. -/
-@[expose] def body (next : Nat → Call W) (fuel : Nat) (env : Env) : List CoreJS.Stmt → M W Flow
-  | [.ret e] =>
+/-- The statement list already paid one tick. A return pays for the
+statement and the root expression; all other statements stay stock. -/
+@[expose] def statement (next : Nat → Call W) (fuel : Nat) (env : Env) : CoreJS.Stmt → M W Flow
+  | .ret e =>
     match fuel with
-    | n + 3 => continueBody (Flow.ret <$> returned next n env e) (execStmts (n + 2) env [])
-    | _ => execStmts fuel env [.ret e]
-  | ss => execStmts fuel env ss
+    | n + 2 => Flow.ret <$> returned next n env e
+    | _ => execStmt fuel env (.ret e)
+  | st => execStmt fuel env st
 
-private theorem body_stock (n : Nat) :
-    body (W := W) callFn n = execStmts n := by
-  funext env ss
-  unfold body
+/-- As in execStmts, only normal fallthrough reaches the tail. Both
+computations get the predecessor bound and use the same local scope. -/
+@[expose] def body (next : Nat → Call W) : Nat → Env → List CoreJS.Stmt → M W Flow
+  | 0, _, _ => outOfFuel
+  | _ + 1, _, [] => pure .normal
+  | n + 1, env, st :: rest => continueBody (statement next n env st) (body next n env rest)
+
+private theorem statement_stock (n : Nat) (env : Env) (st : CoreJS.Stmt) :
+    statement (W := W) callFn n env st = execStmt n env st := by
+  unfold statement
   split
   · split
-    · simp only [returned_stock, execStmts, execStmt]
+    · simp only [returned_stock, execStmt]
     · rfl
   · rfl
+
+theorem body_stock (n : Nat) :
+    body (W := W) callFn n = execStmts n := by
+  induction n with
+  | zero => rfl
+  | succ n ih =>
+    funext env ss
+    cases ss <;> simp only [body, execStmts, statement_stock, ih]
 
 /-- The reply in execStmt_tryCatch. Only an actual throw binds the catch
 parameter. The handler and the remainder of the enclosing list stay stock. -/
@@ -242,24 +256,38 @@ private theorem returned_le {n m : Nat} (le : n ≤ m) {a b : Nat → Call W}
     exact M.le_bind ((mono n m le).expr env f) fun _ =>
       M.le_bind (arguments_le le calls env es) fun _ => finalCall _ _ _
 
-private theorem body_le {n m : Nat} (le : n ≤ m) {a b : Nat → Call W}
+private theorem statement_le {n m : Nat} (le : n ≤ m) {a b : Nat → Call W}
+    (calls : CallsThrough a b n m) (env : Env) (st : CoreJS.Stmt) :
+    statement a n env st ⊑ statement b m env st := by
+  unfold statement
+  split
+  · rename_i e
+    match n, m with
+    | 0, _ | 1, _ => exact M.le_outOfFuel _
+    | n + 2, m + 2 =>
+      exact M.le_map Flow.ret
+        (returned_le (by omega) (fun i j hi hj => calls i j (by omega) (by omega)) env e)
+    | _ + 2, 0 | _ + 2, 1 => omega
+  · exact (mono n m le).stmt env st
+
+theorem body_le {n m : Nat} (le : n ≤ m) {a b : Nat → Call W}
     (calls : CallsThrough a b n m) (env : Env) (ss : List CoreJS.Stmt) :
     body a n env ss ⊑ body b m env ss := by
-  have stock := (mono (W := W) n m le).stmts env ss
-  cases ss with
-  | nil => exact stock
-  | cons s rest =>
-    cases rest with
-    | cons => cases s <;> exact stock
-    | nil =>
-      cases s <;> try exact stock
-      case ret e =>
-        match n, m with
-        | 0, _ | 1, _ | 2, _ => exact M.le_outOfFuel _
-        | n + 3, m + 3 =>
-          simp only [body, continueBody, execStmts]
-          exact M.le_bind (M.le_map _ (returned_le (by omega) (fun i j hi hj => calls i j (by omega) (by omega)) env e)) fun _ => M.le_refl _
-        | _ + 3, 0 | _ + 3, 1 | _ + 3, 2 => omega
+  induction n generalizing m ss with
+  | zero => exact M.le_outOfFuel _
+  | succ n ih =>
+    cases m with
+    | zero => omega
+    | succ m =>
+      cases ss with
+      | nil => exact M.le_refl _
+      | cons st rest =>
+        have h : n ≤ m := by omega
+        have smaller : CallsThrough a b n m := fun i j hi hj => calls i j (by omega) (by omega)
+        simp only [body, continueBody]
+        apply M.le_bind (statement_le h smaller env st)
+        intro flow
+        cases flow <;> first | exact ih h smaller rest | exact M.le_refl _
 
 private theorem guarded_le {n m : Nat} (le : n ≤ m) {a b : Nat → Call W}
     (calls : CallsThrough a b n m) (env : Env) (ss : List CoreJS.Stmt) :

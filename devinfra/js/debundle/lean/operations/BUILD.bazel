@@ -2388,6 +2388,8 @@ lean_proof_test(
     required_theorems = [
         "EsmSplit.Approaches.Operations.RecursiveSource.arguments_le",
         "EsmSplit.Approaches.Operations.RecursiveSource.arguments_stock",
+        "EsmSplit.Approaches.Operations.RecursiveSource.body_le",
+        "EsmSplit.Approaches.Operations.RecursiveSource.body_stock",
         "EsmSplit.Approaches.Operations.RecursiveSource.call_le",
         "EsmSplit.Approaches.Operations.RecursiveSource.call_stock",
         "EsmSplit.Approaches.Operations.RecursiveSource.site_frame",
@@ -2429,6 +2431,7 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.RecursiveSource.guarded_frame",
         "EsmSplit.Approaches.Operations.RecursiveSource.local_frame",
         "EsmSplit.Approaches.Operations.RecursiveSource.route_frame",
+        "EsmSplit.Approaches.Operations.RecursiveSource.statement_frame",
     ],
     deps = [
         ":operations_live_closure_source",
