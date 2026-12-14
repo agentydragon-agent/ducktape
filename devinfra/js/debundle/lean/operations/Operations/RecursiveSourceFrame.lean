@@ -1,0 +1,69 @@
+module
+
+public import Operations.RecursiveSource
+public import EsmSplit.CoreJS.EvaluatorFrame
+
+public section
+
+namespace EsmSplit.Approaches.Operations.RecursiveSource
+
+open CoreJS LiveClosureSource
+
+variable {W : World} {G : Nat → Prop} {r : Nat} {R : Addr → Prop}
+    {cells : List (Option Addr)} {A : HeapNode → Prop}
+    (away : Away r R A)
+    (fresh : ∀ a : Addr, Runs G r a.region → A (.obj a) ∧ A (.cell a))
+    (roots : ∀ i, A (.obj ⟨0, i⟩))
+
+include away fresh roots
+
+/-- Only the root of a single return can use the continuation. The three
+ticks and every other statement shape keep the stock evaluator's bound. -/
+theorem body_frame {next : Call W} (framed : CallFramed G r R cells A next)
+    (fuel : Nat) (env : Env) (safe : Env.Safe A env) (ss : List CoreJS.Stmt) :
+    ReachFrame G r R cells A (FlowSafe A) (body next fuel env ss) := by
+  have stock := evaluatorFramesIn W away fresh roots
+  unfold body
+  split
+  · rename_i e
+    split
+    · rename_i n
+      have site := site_frame framed
+        (fun e => (stock n).expr cells env e safe)
+        (fun es => (stock n).args cells env es safe)
+        (reachFrame_getProp away (callFn n) ((stock n).call cells) (roots _) (roots _) roots)
+        (fun e => (stock (n + 1)).expr cells env e safe) e
+      simp only [continueBody, ← bind_pure_comp, bind_assoc, pure_bind]
+      exact site.bind fun v hv => reachFrame_pure r R cells A (Flow.ret v) (FlowSafe.ret hv)
+    · exact (stock _).stmts cells env _ safe
+  · exact (stock _).stmts cells env _ safe
+
+/-- Apply the ordinary entry and return rules to the selected body. -/
+theorem local_frame {next : Call W} (framed : CallFramed G r R cells A next)
+    (n : Nat) (f : Func) (closed : Env) (this : Val) (args : List Val)
+    (safe : Env.Safe A closed) (ht : SafeVal A this) (ha : ∀ v ∈ args, SafeVal A v) :
+    ReachFrame G r R cells A (SafeVal A)
+      (ordinaryCallBody (m := M W) (fun x => x)
+        (if f.kind = .normal then body next n else execStmts n) f closed this args) := by
+  have proto (k : FuncKind) : A (.obj k.instanceProto) := by cases k <;> exact roots _
+  have root (fn : Func) : A (.obj fn.intrinsicProto) := by
+    unfold Func.intrinsicProto
+    cases fn.kind <;> exact roots _
+  apply (reachFrame_enterFunction away (fun a h => (fresh a h).2) proto root (roots _)
+    (fun o ho => reachFrame_alloc o ho (fun a h => (fresh a h).1))
+    f closed safe this ht args ha .undef (fun _ h => by cases h)).bind
+  intro env henv
+  have selected : ReachFrame G r R cells A (FlowSafe A)
+      ((if f.kind = .normal then body next n else execStmts n) env f.body) := by
+    split
+    · exact body_frame away fresh roots framed n env henv f.body
+    · exact (evaluatorFramesIn W away fresh roots n).stmts cells env f.body henv
+  apply selected.bind
+  intro flow hs
+  cases flow
+  case ret v => exact reachFrame_pure r R cells A v (hs v rfl)
+  all_goals exact reachFrame_pure r R cells A Val.undef (fun _ h => by cases h)
+
+end EsmSplit.Approaches.Operations.RecursiveSource
+
+end
