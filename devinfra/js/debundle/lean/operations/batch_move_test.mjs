@@ -432,33 +432,49 @@ test("a phase preserves the current order even for otherwise exchangeable litera
   );
 });
 
-test("a residual writer must stay with its cell across an intervening owner", async () => {
+test("writers and intervening snapshots stay ordered on a single live binding", async () => {
   const source = "balance.mjs";
   const input = path.join(tmp, source);
   const cell = "export let balance = 3;";
-  const scale = "export const factor = 2;";
-  const writer = "export function grow() { return balance *= factor; }";
-  writeFileSync(input, [cell, scale, writer].join("\n"));
-  const graph = phaseGraph(input);
-  const plan = (units) => locationBatch(graph, [{ source, target: "account.mjs", units }]);
-  const safe = plan([0, 1, 2]);
-  assert.deepEqual(safe.plans[0].splitWrites, []);
-  const { out } = certified("whole-cell", [safe.batch], input);
+  const before = "export const before = balance;";
+  const update = "balance += 2;";
+  const after = "export const after = balance;";
+  const writer = "export function grow() { return balance *= 2; }";
+  const reader = "export function read() { return balance; }";
+  writeFileSync(input, [cell, before, update, after, writer, reader].join("\n"));
+  const target = "account.mjs";
+  const move = (units) => ({ op: "batch", moves: [{ source, target, units }] });
+  const { out } = certified("whole-cell", [move([0, 1, 2, 3, 4])], input);
   const account = await import(path.join(out, source));
-  assert.deepEqual([account.balance, account.grow(), account.balance], [3, 6, 6]);
+  const observeUpdates = (api) => [api.before, api.after, api.read(), api.grow(), api.balance, api.read()];
+  assert.deepEqual(observeUpdates(account), [3, 5, 5, 10, 10, 10]);
+  assert.deepEqual(observeUpdates(await import(input)), [3, 5, 5, 10, 10, 10]);
 
-  const unsafe = plan([1]);
-  assert.deepEqual(unsafe.plans[0].splitWrites, [{ cell: 0, writer: 2 }]);
-  const refused = split("split-cell", [unsafe.batch], input);
-  assert.equal(refused.status, 1);
-  assert.match(refused.verdict.reason, /assignment to imported binding balance/);
+  // A contiguous cut before either writer makes its assignment illegal.
+  for (const units of [
+    [0, 1],
+    [0, 1, 2, 3],
+  ]) {
+    const refused = split("split-cell-" + units.length, [move(units)], input);
+    assert.equal(refused.status, 1);
+    assert.match(refused.verdict.reason, /assignment to imported binding balance/);
+  }
+  // Keeping just the writers together moves the snapshot past the update.
+  const reordered = split("late-snapshot", [move([0, 2, 4])], input);
+  assert.equal(reordered.status, 1);
 
-  // The unsafe layout links and loads, but its first write fails.
-  writeFileSync(path.join(tmp, "cell.mjs"), cell);
+  const file = path.join(tmp, "cell.mjs");
+  writeFileSync(file, cell);
   const late = path.join(tmp, "late-writer.mjs");
-  writeFileSync(late, ['import { balance } from "./cell.mjs";', scale, writer].join("\n"));
+  writeFileSync(late, ['import { balance } from "./cell.mjs";', writer].join("\n"));
   const broken = await import(late);
   assert.throws(broken.grow, TypeError);
+  const early = path.join(tmp, "early-writer.mjs");
+  writeFileSync(early, ['import { balance } from "./cell.mjs";', update].join("\n"));
+  await assert.rejects(import(early), TypeError);
+  const wrong = path.join(tmp, "late-snapshot.mjs");
+  writeFileSync(wrong, [cell, update, writer, before, after, reader].join("\n"));
+  assert.equal((await import(wrong)).before, 5);
 });
 
 test("batch and phase splits keep retained readers and writers on the exported cell", async () => {
