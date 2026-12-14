@@ -206,6 +206,9 @@ compaction. Parsed provider events, model context, usage and tool outcomes remai
 Without a History target, `false` skips capture. With an independently configured target, set
 `omit_http_body_capture` only when History also discards bodies. An outage never disables capture.
 Pending bodies can outlive History's retention period while the sampler waits for handoff.
+`http_body_gc_batch_size` bounds each acknowledgement-driven deletion batch and defaults to
+`history_export_page_entries`. When body release is enabled, `http_body_gc_interval_s` also rescans
+the existing pending export queue for missed notifications; it does not delete rows independently.
 Changing the settings leaves existing inline evidence and backups intact. The separate
 [LLM ingress debug log](../llm_ingress/README.md) is governed by `log_llm_requests`.
 

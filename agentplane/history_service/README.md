@@ -85,9 +85,11 @@ timed policy. With `none`, it always discards the body. The cursor and SHA-256 r
 available in both cases. A policy change leaves existing rows and deadlines intact.
 
 Reads exclude expired bodies immediately. The cleanup worker deletes at most `fold_page_size`
-expired rows per transaction and waits `fold_interval_s` between scans when caught up.
-It resumes on restart even if the policy has changed. A backlog or outage can delay physical
-deletion. PostgreSQL vacuum makes freed space reusable. Backups keep their own retention period.
+expired rows per transaction and waits `fold_interval_s` between scans when caught up. Set
+`ingress.http_body_gc_batch_size` and `ingress.http_body_gc_interval_s` to tune those bounds
+independently; each omitted value keeps the corresponding existing fold setting. The worker resumes
+on restart even if the policy has changed. A backlog or outage can delay physical deletion.
+PostgreSQL vacuum makes freed space reusable. Backups keep their own retention period.
 
 An admitted Push stream does not retain writer authority for its lifetime. Before binding or
 reopening a journal, each durable entry batch or attached-snapshot write, and the final seal write,
