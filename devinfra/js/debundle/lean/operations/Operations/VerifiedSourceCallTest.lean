@@ -20,16 +20,20 @@ private def realm : World :=
       | _, _ => none }
 
 private inductive Case where
-  | direct | guarded | wrong | edited | absent | noView | stale
+  | direct | guarded | fallback | wrong | edited | absent | noView | stale
   deriving BEq
 
 private def specimen (kind : Case) (fn := raw) :=
+  let expected := if kind == .fallback then "fallback" else if kind == .wrong then "[object Object]" else raw
+  let body := match kind with
+    | .direct => "return inspect.call(value);"
+    | .fallback => "try { return fail(); } catch (err) { if (err !== 'caught') throw err; } return 'fallback';"
+    | _ => "try { return inspect.call(value); } catch (err) {} return value + '';"
   fn ++ "function marker(){} const inspect = Function.prototype.toString;" ++
-  "function toSource(value) {" ++
-  (if kind == .guarded then "try { return inspect.call(value); } catch (err) {} return value + '';"
-   else "return inspect.call(value);") ++
+  (if kind == .fallback then "function fail(){throw 'caught';}" else "") ++
+  "function toSource(value) {" ++ body ++
   "} export const text = toSource(" ++ (if kind == .wrong then "{}" else "value") ++ ");" ++
-  "if (text !== '" ++ raw ++ "') throw 'wrong text'; export const label = marker.name;"
+  "if (text !== '" ++ expected ++ "') throw 'wrong text'; export const label = marker.name;"
 
 private def plan (src : String) :=
   CallableReceiver.prepare [(entry, src)] entry
@@ -74,8 +78,8 @@ private def stage (root : System.FilePath) (name : String) (kind : Case) : IO Un
     let b := start (if kind == .stale then [] else display) 200 cert.candidate
     let result := compareRuns a b
     match kind with
-    | .guarded | .noView =>
-      -- A try body still uses stock execStmts. A model stop never enters catch.
+    | .noView =>
+      -- No view leaves the host call stock; catch cannot recover a model stop.
       let (.unknown (.world x) _, .unknown (.world y) _) := (a, b) |
         throw (IO.userError "expected stock call stop")
       unless x == "host function Function.prototype.call is called" && x == y do
@@ -88,13 +92,14 @@ private def stage (root : System.FilePath) (name : String) (kind : Case) : IO Un
       let .error "different startup states" := result | throw (IO.userError "expected display mismatch")
     | _ => pure ()
     return result
-  let accepted := kind == .direct
+  let accepted := kind == .direct || kind == .guarded || kind == .fallback
   unless verdict.isOk == accepted && (← out.pathExists) == accepted do
     throw (IO.userError s!"{name}: unexpected promotion {repr verdict}")
 
 public def main (args : List String) : IO Unit := do
   let [dir] := args | throw (IO.userError "expected test output directory")
   let root := System.FilePath.mk dir
-  for (name, kind) in [("direct", Case.direct), ("guarded", .guarded), ("wrong", .wrong),
+  for (name, kind) in [("direct", Case.direct), ("guarded", .guarded), ("fallback", .fallback),
+                       ("wrong", .wrong),
                        ("edited", .edited), ("absent", .absent), ("no-view", .noView), ("stale", .stale)] do
     stage root name kind
