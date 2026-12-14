@@ -4172,3 +4172,21 @@ js_test(
     entry_point = "return_argument_test.mjs",
     env = {"RETURN_ARGUMENT_RUNNER": "$(rootpath :return_argument_runner)"},
 )
+
+lean_library(
+    name = "operations_live_argument_origin",
+    testonly = True,
+    srcs = ["Operations/LiveArgumentOrigin.lean"],
+    module_system = True,
+    deps = [":operations_source_allocation"],
+)
+
+lean_proof_test(
+    name = "live_argument_origin_axioms_test",
+    modules = ["Operations.LiveArgumentOrigin"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.LiveArgumentOrigin.derive?",
+        "EsmSplit.Approaches.Operations.LiveArgumentOrigin.exact_read",
+    ],
+    deps = [":operations_live_argument_origin"],
+)
