@@ -13,7 +13,12 @@ open CoreJS CoreJS.TypedArrays
 theorem buffer_unmeasured (ps : List HostPromise) (o : NodeObservations)
     (off : o.globals.contains .arrayBuffer = false) (msg : Told) (s : ECMAScriptStartup.RealmState) :
     (nodeVmBase ps o).talk msg s = (referenceWorld ps none true).talk msg s := by
-  simp only [nodeVmBase, off, Bool.false_and, Bool.false_eq_true, ↓reduceIte]
+  have skip : o.storageIdentity s msg = none := by
+    have dead (name : String) : o.liveStorage s name = false := by
+      simp only [NodeObservations.liveStorage, off, Bool.false_and]
+    unfold NodeObservations.storageIdentity
+    split <;> simp [dead, guard, failure]
+  simp only [nodeVmBase, skip, off, Bool.false_and, Bool.false_eq_true, ↓reduceIte]
 
 /-- A contradictory typeof guard disables the buffer dispatcher even when
 the caller builds the world directly and the raw observation is present. -/
@@ -83,7 +88,8 @@ theorem buffer_construct {ps : List HostPromise} {o : NodeObservations} {facts :
         (base := (o.guarded ps).install (nodeVmBase ps (o.guarded ps))) (facts := facts) (s := s.world.state) changed
       simp [msg] at eq
     have skipped : DataView.talk msg realm.dataViews m = none := by rfl
-    simp only [CoreJS.talk, keep, nodeVmBase, enabled, ↓reduceIte, show realm.memory = m from rfl,
+    have noWrap : (o.guarded ps).storageIdentity realm msg = none := by rfl
+    simp only [CoreJS.talk, keep, nodeVmBase, noWrap, enabled, ↓reduceIte, show realm.memory = m from rfl,
       skipped, ite_self, alloc]
   change (converse (fuel + 1) hostCode [] msg >>= hostConstructed ArrayBuffer.identity) s = _
   rw [converse]
