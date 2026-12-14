@@ -80,3 +80,49 @@ test("refuse to move right ahead of the initializer it reads", () => {
   writeFileSync(values, provider(right, middle));
   assert.deepEqual(observeModule(entry), { output: "", error: "ReferenceError" });
 });
+
+const scaleDecl = "const scale = 3;";
+const offsetDecl = "const offset = 5;";
+const scaledArray = "const values = [scale, 4];";
+const sum = "export const total = values[0] * scale + values[1] * offset;";
+
+for (const [first, second] of [
+  [offsetDecl, scaledArray],
+  [scaledArray, offsetDecl],
+]) {
+  test(`exchange after initializing scale: move ${second} before ${first}`, () => {
+    const { entry, operation, out } = stageMove([scaleDecl, first, second, sum].join("\n"), [0, 2]);
+    const original = observeModule(entry);
+    assert.deepEqual(original, { exports: { total: 29 }, output: "" });
+    certify(entry, operation, out);
+    assert.deepEqual(observeModule(path.join(out, "entry.mjs")), original);
+  });
+}
+
+test("exchange an array reading an imported numeric alias across an independent scalar", () => {
+  const imported = 'import { factor as scale } from "./provider.mjs";';
+  const { entry, operation, out } = stageMove([imported, offsetDecl, scaledArray, sum].join("\n"), [2]);
+  writeFileSync(path.join(path.dirname(entry), "provider.mjs"), "export const factor = 3;");
+  writeFileSync(
+    operation,
+    JSON.stringify([{ source: "entry.mjs", target: "moved.mjs", units: [2], importOrder: ["provider.mjs"] }])
+  );
+  const original = observeModule(entry);
+  assert.deepEqual(original, { exports: { total: 29 }, output: "" });
+  certify(entry, operation, out);
+  assert.deepEqual(observeModule(path.join(out, "entry.mjs")), original);
+});
+
+for (const [prefix, supplier, values, total] of [
+  [offsetDecl, scaleDecl, scaledArray, 29],
+  [scaleDecl, offsetDecl, "const values = [scale, offset];", 34],
+]) {
+  test(`refuse to advance ${values} across its supplier ${supplier}`, () => {
+    const { entry, operation, out } = stageMove([prefix, supplier, values, sum].join("\n"), [0, 2]);
+    assert.deepEqual(observeModule(entry), { exports: { total }, output: "" });
+    const verdict = strictRefusal([entry, operation, out]);
+    assert.notEqual(verdict.guarantee, "all-outcomes");
+    writeFileSync(entry, [prefix, values, supplier, sum].join("\n"));
+    assert.deepEqual(observeModule(entry), { output: "", error: "ReferenceError" });
+  });
+}
