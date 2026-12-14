@@ -2630,6 +2630,12 @@ lean_library(
     ],
 )
 
+js_test(
+    name = "clock_contract_test",
+    entry_point = "clock_contract_test.mjs",
+    env = {"NODE_OPTIONS": "--experimental-vm-modules"},
+)
+
 test_runner(
     name = "measured_clock_runner",
     src = "Operations/MeasuredClockTest.lean",
