@@ -47,6 +47,17 @@ theorem step_frame (fuel : Nat) (env : Env) (safe : Env.Safe A env) (st : CoreJS
     intro v hv
     exact (reachFrame_initVar away env name v safe hv).bind fun _ _ =>
       reachFrame_pure r R cells A Flow.normal (FlowSafe.normal A)
+  · rename_i n name e
+    cases n with
+    | zero => exact reachFrame_fuel
+    | succ n =>
+      have prev := evaluatorFramesIn W away fresh roots n
+      have site := site_frame (call_frame away fresh roots source n)
+        (fun x => prev.expr cells env x safe) (fun es => prev.args cells env es safe)
+        (reachFrame_getProp away (callFn n) (prev.call cells) (roots _) (roots _) roots)
+        (fun x => (evaluatorFramesIn W away fresh roots (n+1)).expr cells env x safe) e
+      exact site.bind fun v hv => (reachFrame_writeVar away env name v safe hv).bind fun _ _ =>
+        reachFrame_pure r R cells A Flow.normal (FlowSafe.normal A)
   · exact (evaluatorFramesIn W away fresh roots _).stmt cells env _ safe
 
 /-- A block changes allocation regions, so we track the rows and reads

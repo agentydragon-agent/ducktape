@@ -43,6 +43,16 @@ private theorem step_same (n : Nat) (s : CoreJS.Stmt) {a b : Env} (h : Agree s.f
     simp only [CoreJS.Stmt.free] at h
     rw [rhs_same call n e (h.mono fun _ mem => by simp [mem])]
     exact M.bind_congr rfl fun v => by rw [initVar_agree (h.vars x (by simp)) v]
+  next n x e =>
+    simp only [CoreJS.Stmt.free] at h
+    have agree : Agree e.free a b := h.mono fun _ mem => by simp [mem]
+    have sameRhs : varRhs call n a e = varRhs call n b e := by
+      cases n with
+      | zero => rfl
+      | succ n =>
+        cases e <;> first | exact rhs_same call (n+1) _ agree | exact (same (n+1)).expr _ _ _ agree
+    rw [sameRhs]
+    exact M.bind_congr rfl fun v => by rw [writeVar_agree (h.vars x (by simp)) v]
   next => exact (same _).stmt _ _ _ h
 
 theorem units_same (n : Nat) {xs ys : List LinkedUnit} (h : SameUnits xs ys) :
@@ -69,6 +79,7 @@ private theorem active (n : Nat) (xs : List LinkedUnit) (s : State W) (root : s.
       have idle : step call (n+1) env stmt = execStmt (n+1) env stmt := by
         unfold step
         split
+        · cases inert
         · cases inert
         · rfl
       have skip : inRegion id (step call (n+1) env stmt) s = .ok .normal s := by

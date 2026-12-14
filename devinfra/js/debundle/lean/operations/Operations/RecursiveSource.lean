@@ -258,6 +258,20 @@ theorem call_le (source : Option (View p tree)) (n m : Nat) (le : n ≤ m) :
         exact route_le source (by omega) (ih (n - 3) (by omega) (m - 3) (by omega))
           (ih (n - 6) (by omega) (m - 6) (by omega))
 
+/-- Increasing fuel preserves the RHS and its completion. The subsequent
+write uses the resulting state and does not consume expression fuel. -/
+theorem var_le (source : Option (View p tree)) {n m : Nat} (le : n ≤ m)
+    (env : Env) (x : CoreJS.Name) (e : Expr) :
+    step (call (W := W) source) n env (.decl .var x e) ⊑
+      step (call source) m env (.decl .var x e) := by
+  match n, m with
+  | 0, _ | 1, _ => exact M.le_outOfFuel _
+  | n + 2, m + 2 =>
+    simp only [step, varRhs]
+    have h : n ≤ m := by omega
+    exact M.le_bind (site_le h (call_le source n m h) env e) fun _ => M.le_refl _
+  | _ + 2, 0 | _ + 2, 1 => omega
+
 end EsmSplit.Approaches.Operations.RecursiveSource
 
 end

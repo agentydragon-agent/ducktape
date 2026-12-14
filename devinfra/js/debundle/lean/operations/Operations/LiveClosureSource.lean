@@ -194,11 +194,32 @@ theorem callSite_stock {W : World} (n : Nat) (env : Env) (e : Expr) :
   | n + 1, env, e => callSite (call n) n env e
   | 0, env, e => evalExpr 0 env e
 
+/-- A var initializer gets just the final call. Subexpressions, including
+binary conversions, keep ordinary evaluation. -/
+@[expose] def varRhs {W : World} (call : Nat → Call W) : Nat → Env → Expr → M W Val
+  | 0, env, e => evalExpr 0 env e
+  | n + 1, env, e => callSite (call n) n env e
+
 @[expose] def step {W : World} (call : Nat → Call W) : Nat → Env → CoreJS.Stmt → M W Flow
   | n + 1, env, .decl .const name e => do
     initVar env name (← rhs call n env e)
     pure .normal
+  | n + 1, env, .decl .var name e => do
+    writeVar env name (← varRhs call n env e)
+    pure .normal
   | n, env, stmt => execStmt n env stmt
+
+/-- Propagate abrupt completion with the effects of the initializer,
+without even looking up the write target. -/
+theorem var_throw {W : World} {call : Nat → Call W} {n env e s v t}
+    (stop : varRhs call n env e s = .throw v t) (x : CoreJS.Name) :
+    step call (n+1) env (.decl .var x e) s = .throw v t := by
+  simp only [step, M.bind_apply, stop]
+
+theorem var_unknown {W : World} {call : Nat → Call W} {n env e s why t}
+    (stop : varRhs call n env e s = .unknown why t) (x : CoreJS.Name) :
+    step call (n+1) env (.decl .var x e) s = .unknown why t := by
+  simp only [step, M.bind_apply, stop]
 
 @[expose] def units {W : World} (call : Nat → Call W) (fuel : Nat) : List LinkedUnit → M W Unit
   | [] => pure ()
@@ -217,11 +238,14 @@ theorem run_stock (W : World) (display : Display) (n : Nat) (p : Program) :
   have hr : rhs (W := W) callFn = evalExpr := by
     funext fuel env e
     cases fuel <;> cases e <;> rfl
+  have hv : varRhs (W := W) callFn = evalExpr := by
+    funext fuel env e
+    cases fuel <;> first | rfl | exact callSite_stock _ _ _
   have hs : step (W := W) callFn = execStmt := by
     funext fuel env stmt
     cases fuel <;> cases stmt <;> try rfl
     case decl k x e =>
-      cases k <;> simp only [step, hr, execStmt]
+      cases k <;> simp only [step, hr, hv, execStmt]
   have hu : units (W := W) callFn n = runUnits n := by
     funext us
     induction us with

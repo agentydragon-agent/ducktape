@@ -2320,6 +2320,8 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.LiveClosureSource.dispatch_lookup",
         "EsmSplit.Approaches.Operations.LiveClosureSource.replay_installed",
         "EsmSplit.Approaches.Operations.LiveClosureSource.run_stock",
+        "EsmSplit.Approaches.Operations.LiveClosureSource.var_throw",
+        "EsmSplit.Approaches.Operations.LiveClosureSource.var_unknown",
     ],
     deps = [":operations_live_closure_source"],
 )
@@ -2344,6 +2346,7 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.RecursiveSource.stopped",
         "EsmSplit.Approaches.Operations.RecursiveSource.intrinsic",
         "EsmSplit.Approaches.Operations.RecursiveSource.run_stock",
+        "EsmSplit.Approaches.Operations.RecursiveSource.var_le",
     ],
     deps = [":operations_recursive_source"],
 )
