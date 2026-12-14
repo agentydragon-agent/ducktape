@@ -63,6 +63,19 @@ theorem keeps_cell {s t : State W} {m : M W Unit} {a : Addr}
   unfold State.cellAt
   rw [kept.bindings]
 
+/-- A source string already stored at block entry stays in that exact
+binding. The resulting heap still satisfies the same reachability bound. -/
+theorem keeps_source {s t : State W} {m : M W Unit} {a : Addr} {text : String}
+    (frame : BlockFrame a.region (fun _ => False) [] (Outside a.region) m s)
+    (stored : (s.cellAt a).bind Binding.value = some (.str text))
+    (ran : m s = .ok () t) :
+    t.cellAt a = s.cellAt a ∧ (t.cellAt a).bind Binding.value = some (.str text) ∧
+      Access [] (Outside a.region) t := by
+  have kept := keeps_cell (a := a) frame ran
+  have access := frame.accessible
+  rw [ran] at access
+  exact ⟨kept, by rw [kept, stored], access.2⟩
+
 end EsmSplit.Approaches.Operations.SourceExchangeFrame
 
 end
