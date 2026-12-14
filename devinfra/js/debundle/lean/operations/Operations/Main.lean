@@ -224,6 +224,12 @@ private def nodeJson (observations : NodeObservations) (isolated : Bool) : Json 
   let fields := if isolated && !bindings.isEmpty then
       ("constructorBindings", Json.mkObj bindings) :: fields
     else fields
+  let fields := if isolated && observations.dataViewPrototypeTag then
+      let tag := Json.mkObj [("receiver", .str CoreJS.DataView.prototype),
+        ("key", .str CoreJS.WellKnownSymbol.toStringTag.description), ("value", .str "DataView"),
+        ("writable", .bool false), ("enumerable", .bool false), ("configurable", .bool true)]
+      ("dataViewPrototypeTag", tag) :: fields
+    else fields
   let fields := (optionalNodeSources isolated).foldl (fun fields (key, receiver) =>
     if observations.extraSources.contains receiver then
       let observation := Json.mkObj [("callee", .str CoreJS.IntrinsicName.functionPrototypeToString),
@@ -273,13 +279,15 @@ private def Deployment.parse (json : Json) : Except String Deployment := do
         | .binding key => bindings.any fun g => (g.getObjVal? key).isOk
         | _ => false
       weakMapTag := (json.getObjVal? "tagLookup").isOk
+      dataViewPrototypeTag := (json.getObjVal? "dataViewPrototypeTag").isOk
       tags := (optionalNodeTags isolated).filterMap fun (key, receiver) =>
         (methodTag (key ++ "Tag")).map (receiver, ·)
       inheritedCall := (json.getObjVal? "inheritedCall").isOk
       weakMapToString := (json.getObjVal? "weakMapToString").isOk
       extraSources := (optionalNodeSources isolated).filterMap fun (key, receiver) =>
         if (json.getObjVal? key).isOk then some receiver else none }
-    if (observations.tags.lookup .dataView).isSome || observations.extraSources.contains .dataView then
+    if observations.dataViewPrototypeTag || (observations.tags.lookup .dataView).isSome ||
+        observations.extraSources.contains .dataView then
       unless observations.globals.contains .dataView do
         throw "DataView observations require the measured globalConstructors.DataView property"
     if observations.weakMapToString && !observations.weakMapTag then

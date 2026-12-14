@@ -2083,3 +2083,84 @@ test("unknown ArrayBuffer effects and over-budget allocation cannot become a cau
     assert.ok(reference.reason.includes(reason), reference.reason);
   }
 });
+
+test("Object preserves live buffer and view aliases in the measured VM", async () => {
+  const observe = (context, previous) => {
+    const view = observeDataView(context, previous?.view);
+    const buffer = observeBuffer(context, previous?.buffer);
+    return { view, buffer, deployment: { ...view.deployment, ...buffer.deployment } };
+  };
+  const file = input(`
+    const wrap = Object;
+    const original = new ArrayBuffer(3);
+    const buffer = wrap(original);
+    const view = new globalThis.DataView(buffer, 1, 2);
+    const alias = wrap(view);
+    if (buffer !== original || alias !== view || alias.buffer !== buffer) throw 1;
+    if (alias === wrap(new globalThis.DataView(buffer, 1, 2))) throw 2;
+    if (buffer === wrap(new ArrayBuffer(3))) throw 3;
+    const bytes = new Uint8Array(original);
+    alias.setUint8(0, 25);
+    if (bytes[1] !== 25 || view.getUint8(0) !== 25) throw 4;
+    bytes[1] = 79;
+    export const result = Object(alias).getUint8(0);
+    if (result !== 79) throw 5;
+  `);
+  const { api, observations } = await entryGraph(file, { observe });
+  const { entry, verdict } = move(file, observations.deployment, 0, vmFlags);
+  assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+  assert.equal(api.result, 79);
+  assert.equal((await entryGraph(entry, { observe })).api.result, api.result);
+  for (const expression of [
+    "Object(1)",
+    'Object("data view 0")',
+    "Object(globalThis.DataView.prototype)",
+    "new Object(new ArrayBuffer(1))",
+  ]) {
+    const refused = move(input("const value = " + expression + ";"), observations.deployment, 1, vmFlags);
+    assert.equal(refused.verdict.reference.end, "stopped");
+  }
+});
+
+function observeViewTag(context, previous) {
+  const view = observeDataView(context, previous?.view);
+  const buffer = observeBuffer(context, previous?.buffer);
+  const prototype = Reflect.getOwnPropertyDescriptor(view.ctor, "prototype").value;
+  const fresh = runInContext("new DataView(new ArrayBuffer(1))", context);
+  assert.equal(Object.getPrototypeOf(fresh), prototype);
+  assert.ok(!isProxy(prototype) && !Object.hasOwn(fresh, Symbol.toStringTag));
+  const descriptor = Reflect.getOwnPropertyDescriptor(prototype, Symbol.toStringTag);
+  assert.deepEqual(descriptor, { value: "DataView", writable: false, enumerable: false, configurable: true });
+  const dataViewPrototypeTag = { receiver: "%DataView.prototype%", key: "Symbol.toStringTag", ...descriptor };
+  return { view, buffer, deployment: { ...view.deployment, ...buffer.deployment, dataViewPrototypeTag } };
+}
+
+test("a live DataView inherits a tag independently of the constructor", async () => {
+  const observe = observeViewTag;
+  const source = "const view = new globalThis.DataView(new ArrayBuffer(1));";
+  const file = input(source + "export const result = Symbol.toStringTag in Object(view); if (!result) throw 1;");
+  const { observations, api } = await entryGraph(file, { observe });
+  const { deployment } = observations;
+  const { entry, verdict } = move(file, deployment, 0, vmFlags);
+  assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+  assert.equal(api.result, true);
+  assert.equal((await entryGraph(entry, { observe })).api.result, true);
+  const { dataViewPrototypeTag, ...missing } = deployment;
+  assert.match(move(file, missing, 1, vmFlags).verdict.reference.reason, /unmeasured DataView.prototype/);
+  const wrong = { ...deployment, dataViewPrototypeTag: { ...dataViewPrototypeTag, writable: true } };
+  assert.equal(move(file, wrong, 1, vmFlags).verdict.reference, undefined);
+  for (const expr of [
+    "Symbol.iterator in view",
+    "view[Symbol.toStringTag]",
+    "Symbol.toStringTag in view.buffer",
+    "Symbol.toStringTag in globalThis.DataView.prototype",
+    "delete globalThis.DataView.prototype[Symbol.toStringTag]; Symbol.toStringTag in view",
+  ]) {
+    assert.equal(move(input(source + expr + ";"), deployment, 1, vmFlags).verdict.reference.end, "stopped");
+  }
+  const context = createContext({});
+  const before = observe(context);
+  assert.equal(runInContext("delete DataView.prototype[Symbol.toStringTag]", context), true);
+  assert.equal(runInContext("Symbol.toStringTag in new DataView(new ArrayBuffer(1))", context), false);
+  assert.throws(() => observe(context, before), assert.AssertionError);
+});

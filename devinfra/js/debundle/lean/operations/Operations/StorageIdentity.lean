@@ -1,0 +1,92 @@
+module
+
+public import Operations.NodeVm
+public import EsmSplit.CoreJS.ObjectIdentity
+
+public section
+
+namespace EsmSplit.Approaches.Operations
+
+open CoreJS
+
+/-- Only a measured storage allocation can take the new identity path.
+A view also requires a current buffer containing the whole window. -/
+theorem storageIdentity_sound {o : NodeObservations} {s : ECMAScriptStartup.RealmState}
+    {msg : Told} {name : String} (hit : o.storageIdentity s msg = some name) :
+    (∃ receiver, msg = .host IntrinsicName.object receiver [.host name] false) ∧
+    .arrayBuffer ∈ o.globals ∧
+    ((∃ i b, TypedArrays.backing? s.memory name = some (i, b)) ∨
+     (.dataView ∈ o.globals ∧ ∃ v b, DataView.lookup s.dataViews name = some v ∧
+       s.memory.buffers[v.buffer]? = some b ∧ v.byteOffset + v.byteLength ≤ b.size)) := by
+  unfold NodeObservations.storageIdentity at hit
+  split at hit
+  · rename_i fn receiver arg
+    by_cases accepted : fn == IntrinsicName.object && o.liveStorage s arg
+    case neg => simp [accepted, guard, failure] at hit
+    simp [accepted, guard] at hit
+    subst arg
+    simp [NodeObservations.liveStorage] at accepted
+    obtain ⟨rfl, h, live⟩ := accepted
+    refine ⟨⟨_, rfl⟩, h, ?_⟩
+    rcases live with found | ⟨view, found⟩
+    · left
+      obtain ⟨⟨i,b⟩, ok⟩ := Option.isSome_iff_exists.mp found
+      exact ⟨i, b, ok⟩
+    · right
+      obtain ⟨b, ok⟩ := Option.isSome_iff_exists.mp found
+      obtain ⟨v, id, storage⟩ := Option.bind_eq_some_iff.mp ok
+      exact ⟨view, v, b, id, DataView.storage_iff.mp storage⟩
+  · contradiction
+
+/-- One unit enters the call and another enters the host conversation.
+The return preserves the entire state, including pending frames and bytes. -/
+theorem callFn_storageIdentity {ps : List HostPromise} {o : NodeObservations} {facts : HostPremises}
+    (s : State (facts.specialize (nodeVmWorld ps o))) (name : String)
+    (live : o.liveStorage s.world.state name = true) (n : Nat) :
+    callFn (n + 2) (.host IntrinsicName.object) .undef [.host name] s = .ok (.host name) s := by
+  let msg := Told.host IntrinsicName.object (.prim .undef) [.host name] false
+  have keep : (facts.specialize (nodeVmWorld ps o)).talk msg s.world.state =
+      (nodeVmBase ps o).talk msg s.world.state := by
+    apply Classical.byContradiction
+    intro changed
+    obtain ⟨_, _, eq⟩ := NativeSource.dispatch (observed := o.sources)
+      (base := o.install (nodeVmBase ps o)) (facts := facts) (s := s.world.state) changed
+    simp [msg] at eq
+  have hit : o.storageIdentity s.world.state msg = some name := by
+    simp [msg, NodeObservations.storageIdentity, live, guard]
+  have answer : talk msg s = .ok (.done (.host name)) s := by
+    simp only [talk, keep, nodeVmBase, hit]
+  rw [callFn_object]
+  split
+  · rfl
+  · change converse (n + 1) hostCode [] msg s = _
+    rw [converse]
+    simp only [conversationStep, M.bind_apply, answer]
+    rfl
+
+/-- An inherited tag answer needs a separate prototype observation
+and a window backed by the current realm at the time of the query. -/
+theorem viewTag_present {o : NodeObservations} {s : ECMAScriptStartup.RealmState} {name : String}
+    (hit : o.viewTag s name = some .present) :
+    o.dataViewPrototypeTag = true ∧ .arrayBuffer ∈ o.globals ∧ .dataView ∈ o.globals ∧
+      ∃ v b, DataView.lookup s.dataViews name = some v ∧
+        s.memory.buffers[v.buffer]? = some b ∧ v.byteOffset + v.byteLength ≤ b.size := by
+  by_cases enabled : o.globals.contains .arrayBuffer && o.globals.contains .dataView
+  case neg =>
+    simp only [NodeObservations.viewTag, guard, enabled] at hit
+    cases hit
+  simp only [NodeObservations.viewTag, enabled, guard, ↓reduceIte] at hit
+  cases id : DataView.lookup s.dataViews name with
+  | none => simp [id] at hit
+  | some v =>
+    cases storage : v.storage s.memory with
+    | none => simp [id, storage] at hit
+    | some b =>
+      have measured : o.dataViewPrototypeTag = true := by
+        cases tag : o.dataViewPrototypeTag <;> simp [id, storage, tag] at hit ⊢
+      simp at enabled
+      exact ⟨measured, enabled.1, enabled.2, v, b, rfl, DataView.storage_iff.mp storage⟩
+
+end EsmSplit.Approaches.Operations
+
+end

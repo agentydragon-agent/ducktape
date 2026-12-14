@@ -533,14 +533,12 @@ theorem reachFrame_hasHostSymbol {r R cells A} (away : Away r R A) (root : A (.o
   unfold hasHostSymbol
   constructor
   · intro s H C _ _
-    rw [functionTag?_put outside]
-    split <;> rfl
+    rw [functionTag?_put outside, show (s.put r H C).world.state = s.world.state from rfl]
+    split <;> repeat' first | rfl | split
   · intro s _ _
-    split <;> exact Preserves.refl r R s
+    split <;> repeat' first | exact Preserves.refl r R s | split
   · intro s hs _
-    split
-    · exact ⟨by simp [SafeVal, Val.nodes], hs⟩
-    · exact hs
+    split <;> repeat' first | exact hs | exact ⟨by simp [SafeVal, Val.nodes], hs⟩ | split
 
 /-- Reachable arguments keep their identity evidence when replacing
 an unrelated region, including the choice to leave a call to the world. -/

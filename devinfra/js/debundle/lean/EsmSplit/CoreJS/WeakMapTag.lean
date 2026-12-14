@@ -52,15 +52,22 @@ theorem weakMapTag?_evidence {s : State W} {name : String} {present : Bool}
 is unchanged, including when an inherited descriptor has a getter. -/
 theorem hasProp_host_symbol {s t : State W} {name : String} {key : SymbolId} {v : Val}
     (ok : hasProp (.symbol key) (.host name) s = .ok v t) :
-    key = .wellKnown .toStringTag ∧ t = s ∧ ∃ found, v = .bool found ∧ FunctionTagResult s name found := by
+    key = .wellKnown .toStringTag ∧ t = s ∧
+      ((v = .bool true ∧ W.dataViewTag name s.world.state = some .present) ∨
+       (W.dataViewTag name s.world.state = none ∧ ∃ found, v = .bool found ∧ FunctionTagResult s name found)) := by
   change hasHostSymbol name (.symbol key) s = .ok v t at ok
   by_cases same : key = .wellKnown .toStringTag
   · subst key
-    cases result : functionTag? s name with
-    | none => simp [hasHostSymbol, result] at ok
-    | some present =>
-      simp [hasHostSymbol, result] at ok
-      exact ⟨rfl, ok.2.symm, present, ok.1.symm, functionTag?_evidence result⟩
+    cases tag : W.dataViewTag name s.world.state with
+    | some observed =>
+      cases observed <;> simp [hasHostSymbol, tag] at ok
+      exact ⟨rfl, ok.2.symm, .inl ⟨ok.1.symm, rfl⟩⟩
+    | none =>
+      cases result : functionTag? s name with
+      | none => simp [hasHostSymbol, tag, result] at ok
+      | some present =>
+        simp [hasHostSymbol, tag, result] at ok
+        exact ⟨rfl, ok.2.symm, .inr ⟨rfl, present, ok.1.symm, functionTag?_evidence result⟩⟩
   · simp [hasHostSymbol, same] at ok
 
 /-- A negative presence check justifies the actual inherited read at

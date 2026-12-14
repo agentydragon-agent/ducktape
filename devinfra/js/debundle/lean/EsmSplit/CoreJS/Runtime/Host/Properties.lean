@@ -106,9 +106,15 @@ def weakMapTag? (s : State W) (name : String) : Option Bool :=
   if name == CollectionKind.weakMap.identity then functionTag? s name else none
 
 def hasHostSymbol (name : String) (key : PropertyKey) : M W Val := fun s =>
-  match if key == .symbol (.wellKnown .toStringTag) then functionTag? s name else none with
-  | some found => .ok (.bool found) s
-  | none => .unknown (.model s!"a symbol property of host value {name}") s
+  if key == .symbol (.wellKnown .toStringTag) then
+    match W.dataViewTag name s.world.state with
+    | some .present => .ok (.bool true) s
+    | some .unobserved => .unknown (.model "unmeasured DataView.prototype Symbol.toStringTag presence") s
+    | none =>
+      match functionTag? s name with
+      | some found => .ok (.bool found) s
+      | none => .unknown (.model s!"a symbol property of host value {name}") s
+  else .unknown (.model s!"a symbol property of host value {name}") s
 
 /-- A well-known symbol read from the intrinsic `Symbol`. One in every realm needs no host
 observation. The host answers whether its intrinsic has a newer one. -/

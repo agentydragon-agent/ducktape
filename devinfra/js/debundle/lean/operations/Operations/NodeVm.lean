@@ -49,6 +49,7 @@ structure MethodTag where
 
 structure NodeObservations where
   globals : List VmConstructor
+  dataViewPrototypeTag : Bool := false
   weakMapTag : Bool
   tags : List (NativeSource.Receiver × MethodTag)
   inheritedCall : Bool
@@ -86,6 +87,33 @@ def nodeVmTypeofGuards (ps : List HostPromise) : List (PropertyKey × String) :=
       | _ => none
     | _ => []
 
+/-- A canonical name alone supplies no object. Check the slot in this
+realm and, for a view, the entire window against the live backing store. -/
+def NodeObservations.liveStorage (o : NodeObservations) (s : ECMAScriptStartup.RealmState)
+    (name : String) : Bool :=
+  o.globals.contains .arrayBuffer &&
+    ((TypedArrays.backing? s.memory name).isSome ||
+     (o.globals.contains .dataView &&
+       ((DataView.lookup s.dataViews name).bind (·.storage s.memory)).isSome))
+
+/-- Object(value) on a live storage object preserves its identity. This
+case does not implement construction or primitive conversion. -/
+def NodeObservations.storageIdentity (o : NodeObservations) (s : ECMAScriptStartup.RealmState)
+    (msg : Told) : Option String := do
+  let .host fn _ [.host name] false := msg | none
+  guard (fn == IntrinsicName.object && o.liveStorage s name)
+  return name
+
+/-- Fresh intrinsic windows inherit the measured descriptor. Prototype
+changes, symbol writes and property definitions on these opaque host
+objects are unsupported, so none can silently invalidate the evidence. -/
+def NodeObservations.viewTag (o : NodeObservations) (s : ECMAScriptStartup.RealmState)
+    (name : String) : Option DataViewTag := do
+  guard (o.globals.contains .arrayBuffer && o.globals.contains .dataView)
+  let v ← DataView.lookup s.dataViews name
+  let _ ← v.storage s.memory
+  return if o.dataViewPrototypeTag then .present else .unobserved
+
 /-- The isolated VM uses its own native observations and compilation
 permission. Reference startup still requires both ambient promises. -/
 def nodeVmBase (ps : List HostPromise) (o : NodeObservations) : World :=
@@ -96,6 +124,7 @@ def nodeVmBase (ps : List HostPromise) (o : NodeObservations) : World :=
   let method := fun name => dataView && (name == DataView.getter || name == DataView.setter)
   { base with
     absentRootKeys := base.absentRootKeys ++ nodeVmTypeofGuards ps
+    dataViewTag := fun name s => o.viewTag s name
     hostObject := fun name =>
       if object name || method name then some { identity := name } else base.hostObject name
     hostTypeof := fun name =>
@@ -107,6 +136,7 @@ def nodeVmBase (ps : List HostPromise) (o : NodeObservations) : World :=
         ((ArrayBuffer.ref s.memory ref).map (·, s)).orElse fun _ => base.hostRef ref s
       else base.hostRef ref s
     talk := fun msg (s : ECMAScriptStartup.RealmState) =>
+      if let some name := o.storageIdentity s msg then (.done (.host name), s) else
       match if dataView then DataView.talk msg s.dataViews s.memory else none with
       | some (reply, dataViews, memory) => (reply, {s with dataViews, memory})
       | none =>
