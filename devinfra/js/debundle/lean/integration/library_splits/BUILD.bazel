@@ -130,6 +130,27 @@ js_test(
     for library in _LIBRARY_VARIANTS
 ]
 
+js_test(
+    name = "lodash_whole_view_test",
+    size = "medium",
+    args = ["$(rootpath :real_bundles/lodash.mjs)"],
+    data = [
+        "entry_graph.mjs",
+        "lodash/config.yaml",
+        "lodash/js-files.txt",
+        "smoke.mjs",
+        ":real_bundles/lodash.mjs",
+        "//devinfra/js/debundle/lean:operations",
+        "//devinfra/js/debundle/lean/operations:whole_view_runner",
+    ] + glob(["lodash/modules/**/*.yaml"]),
+    entry_point = "lodash_whole_view_test.mjs",
+    env = {
+        "NODE_OPTIONS": "--experimental-vm-modules",
+        "OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)",
+        "WHOLE_VIEW": "$(rootpath //devinfra/js/debundle/lean/operations:whole_view_runner)",
+    },
+)
+
 js_library(
     name = "lint_sources",
     testonly = True,
