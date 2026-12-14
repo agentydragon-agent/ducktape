@@ -17,6 +17,6 @@ for (const [file, label] of [
   assert(Number.isSafeInteger(mod.stamp));
 }
 assert(existsSync(path.join(root, "normal/part.mjs")));
-for (const name of ["text", "omitted", "display", "order", "missing", "extra", "fuel", "throw"]) {
+for (const name of ["text", "omitted", "reversed", "display", "order", "missing", "extra", "fuel", "throw"]) {
   assert.equal(existsSync(path.join(root, name)), false, name);
 }

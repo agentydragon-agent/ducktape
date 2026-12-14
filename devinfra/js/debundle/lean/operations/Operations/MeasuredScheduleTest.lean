@@ -57,6 +57,26 @@ public def main (args : List String) : IO Unit := do
     unless c.jobs == ⟨0, 1, 0, 0, false⟩ && c.state.world.state.1.2.nowConsumed == 1 do
       throw (IO.userError s!"unexpected residual {repr c.jobs}")
     return .ok ()) none
+  -- Same two-read program and checked view. Both tapes complete on their
+  -- own. Cross only the service and expected order, keeping the count fixed.
+  let pair ← IO.ofExcept (plan (src ++ "export const later = Date.now();"))
+  let forward ← IO.ofExcept (MeasuredClock.parse (Lean.toJson #[17, 35]))
+  let backward ← IO.ofExcept (MeasuredClock.parse (Lean.toJson #[35, 17]))
+  stage root "reversed" pair (fun tree => pure do
+    let checked ← run pair tree pair.final.startupDisplay forward 200
+    discard <| run pair tree pair.final.startupDisplay backward 200
+    let vm := ClockContract.monitor (MeasuredClock.base ps obs backward) (ClockContract.bits forward)
+    let w := (HostPromise.premisesFor ps).specialize vm
+    let view := CallableCache.view pair tree checked.rows checked.joined
+    let start := LiveClosureSource.run (W := w) (RecursiveSource.call (some view))
+      pair.final.startupDisplay 200
+    let .unknown (.world why) state := start pair.initial.installed |
+      throw "accepted reversed replies"
+    unless state.world.state.1.2.nowConsumed == 1 && state.world.state.2.seen.isEmpty do
+      throw "failed to reject the first reversed reply"
+    have _both := SourceReplayWorld.ordered (RecursiveSource.call (W := w) (some view))
+      checked.ordered pair.final.startupDisplay 200
+    throw why) (some "unexpected Date.now reply")
   stage root "display" p (fun tree => pure ((run p tree [] tape 200).map fun _ => ()))
     (some "wrong startup display")
   stage root "missing" p (fun tree => pure ((run p tree p.final.startupDisplay empty 200).map fun _ => ()))
