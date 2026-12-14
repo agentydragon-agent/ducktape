@@ -10,6 +10,7 @@ go_library(
         "compact_history.go",
         "delta_templates.go",
         "follow.go",
+        "http_body.go",
         "pack.go",
         "preview_repack.go",
         "repack_blocks.go",

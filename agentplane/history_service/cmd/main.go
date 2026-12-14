@@ -233,18 +233,32 @@ func serve(ctx context.Context, c config, rpcListener net.Listener, policyClient
 	stopGate := identitycache.GateHealth(ctx, healthServer, identities.WaitCurrent)
 	defer stopGate()
 	healthpb.RegisterHealthServer(server, healthServer)
-	ingressOptions := storage.Options{SettleDeltas: c.Ingress.SettleDeltas}
+	ingressOptions := storage.Options{
+		SettleDeltas:         c.Ingress.SettleDeltas,
+		HTTPBodySamplerActor: c.Ingress.SamplerServiceActor,
+	}
+	if c.Ingress.HTTPBodyRetention != nil {
+		policy, err := storage.ParseHTTPBodyRetention(*c.Ingress.HTTPBodyRetention)
+		if err != nil {
+			return fmt.Errorf("configure History HTTP body retention: %w", err)
+		}
+		ingressOptions.HTTPBodyRetention = &policy
+	}
 	if c.Ingress.EventBlockWrites {
 		ingressOptions.EventPackers, err = c.Ingress.packers()
 		if err != nil {
 			return fmt.Errorf("configure History event blocks: %w", err)
 		}
 	}
+	ingressHistory := storage.NewStore(ingressDB, ingressOptions)
 	session_ingresspb.RegisterSessionJournalIngressServer(server, &ingress.Service{
-		History:             storage.NewStore(ingressDB, ingressOptions),
+		History:             ingressHistory,
 		SamplerServiceActor: c.Ingress.SamplerServiceActor,
 		SilenceLimit:        ingressSilenceLimit,
 	})
+	expiryContext, stopExpiry := context.WithCancel(ctx)
+	defer stopExpiry()
+	go ingressHistory.RunHTTPBodyExpiry(expiryContext, seconds(c.FoldIntervalSeconds), c.FoldPageSize)
 	changes, unsubscribe, err := hub.Subscribe(storage.ChannelHistory)
 	if err != nil {
 		return err
