@@ -1,4 +1,7 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { readFileSync, writeFileSync } from "node:fs";
+import path from "node:path";
 import { mock, test } from "node:test";
 import vm from "node:vm";
 
@@ -60,4 +63,48 @@ test("the parent timer mock does not supply the isolated realm's native clock", 
   } finally {
     mock.timers.reset();
   }
+});
+
+// The fixture publishes every reading. These are two independent native
+// traces; wall time can differ even in length. Neither supplies timestamps
+// for a program that doesn't expose its reads.
+async function capture(file) {
+  const context = vm.createContext({});
+  const before = nativeClock(context);
+  const load = (p) => new vm.SourceTextModule(readFileSync(p, "utf8"), { context, identifier: p });
+  const entry = load(file);
+  let imported = false;
+  await entry.link((specifier, parent) => {
+    imported = true;
+    return load(path.resolve(path.dirname(parent.identifier), specifier));
+  });
+  await entry.evaluate();
+  assert.deepEqual(nativeClock(context), before);
+  const { first, second, extra, last } = entry.namespace;
+  assert.equal(extra, second - first >= 10);
+  if (!extra) assert.equal(last, second);
+  const rows = extra ? [first, second, last] : [first, second];
+  assert.ok(rows.every(Number.isSafeInteger));
+  return { rows, imported };
+}
+
+test("supply observable native readings and challenge both clock branches after splitting", async () => {
+  const root = process.env.TEST_TMPDIR;
+  const file = path.join(root, "entry.mjs");
+  const split = path.join(root, "out", "entry.mjs");
+  writeFileSync(
+    file,
+    `function sample() { return Date.now(); }
+     export const first = sample();
+     export const second = sample();
+     export const extra = second - first >= 10;
+     export const last = extra ? sample() : second;`
+  );
+  const native = await capture(file);
+  const check = (phase, rows) =>
+    execFileSync(process.env.CLOCK_CONTRACT, [root, phase, JSON.stringify(rows)], { stdio: "inherit" });
+  check("source", native.rows);
+  const emitted = await capture(split);
+  assert.ok(emitted.imported);
+  check("split", emitted.rows);
 });

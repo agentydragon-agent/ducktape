@@ -2653,10 +2653,25 @@ lean_proof_test(
     deps = [":operations_clock_contract"],
 )
 
+test_runner(
+    name = "clock_contract_runner",
+    src = "Operations/ClockContractTest.lean",
+    module_system = True,
+    deps = [
+        ":operations_clock_contract",
+        "//devinfra/js/debundle/lean:estree_emit",
+        "//devinfra/js/debundle/lean:module_files",
+    ],
+)
+
 js_test(
     name = "clock_contract_test",
+    data = [":clock_contract_runner"],
     entry_point = "clock_contract_test.mjs",
-    env = {"NODE_OPTIONS": "--experimental-vm-modules"},
+    env = {
+        "CLOCK_CONTRACT": "$(rootpath :clock_contract_runner)",
+        "NODE_OPTIONS": "--experimental-vm-modules",
+    },
 )
 
 test_runner(
