@@ -8,11 +8,16 @@ const root = process.env.TEST_TMPDIR;
 // Deployment inputs only; neither Node run is expected to reproduce them.
 execFileSync(process.env.SCHEDULE_RUNNER, [root, JSON.stringify([Date.now(), Date.now()])], { stdio: "inherit" });
 for (const file of ["api.mjs", "api/entry.mjs"]) {
-  const { read } = await import(pathToFileURL(path.join(root, file)));
+  const { read, text } = await import(pathToFileURL(path.join(root, file)));
+  assert.equal(text, "function kept(){ return 3; }");
   assert.equal(read(), 7);
   assert.equal(String(read), "function(){ /* left */ return 7; }");
 }
 assert(existsSync(path.join(root, "api/part.mjs")));
+const changed = await import(pathToFileURL(path.join(root, "edited/entry.mjs")));
+assert.equal(changed.text, "function kept(){ return 3; }");
+assert.equal(changed.read(), 7);
+assert.equal(String(changed.read), "function(){ /* edit */ return 7; }");
 assert.equal(existsSync(path.join(root, "altered")), false);
 for (const [file, label] of [
   ["original.mjs", "marker"],
