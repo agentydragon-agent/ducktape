@@ -472,7 +472,7 @@ theorem perform_has {r R cells A} (away : Away r R A) (root : A (.obj objectProt
           reachFrame_pure r R cells A (Told.value w) trivial
 
 /-- A property read either returns a reachable data value or invokes a reachable getter. -/
-private theorem reachFrame_getOrdinaryFrom {r R cells A} (away : Away r R A) (call : Call W)
+theorem reachFrame_getOrdinaryFrom {r R cells A} (away : Away r R A) (call : Call W)
     (framed :
       ∀ f base, SafeVal A f → SafeVal A base → ReachFrame G r R cells A (SafeVal A) (call f base []))
     {a} (ha : A (.obj a)) (base : Val) (hb : SafeVal A base) (key : PropertyKey) :

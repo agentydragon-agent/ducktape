@@ -61,6 +61,26 @@ def argumentsTagResult : Val → M W Val
   | .host name => lift (inspectsHost name)
   | _ => pure (.str "[object Arguments]")
 
+/-- Collections have builtin tag Object. Only an actual string from Get
+can supply a more specific name, even on a branded receiver. -/
+def collectionTagResult : Val → M W Val
+  | .str tag => pure (.str (("[object " : JSString) ++ tag ++ ("]" : JSString)))
+  | .host name => lift (inspectsHost name)
+  | _ => pure (.str "[object Object]")
+
+def collectionReceiver (s : State W) (a : Addr) : Bool :=
+  (s.objAt a).any fun o => o.mapData.isSome || o.setData.isSome || o.weakSetData.isSome
+
+/-- Resolve the live descriptor once. Ordinary lookup stops on a proxy;
+a getter runs with the original receiver and may mutate or throw. -/
+def withCollectionTag (call : Call W) (this : Val) (fallback : M W Val) : M W Val :=
+  match this with
+  | .obj a => do
+    if ← (fun s => .ok (collectionReceiver s a) s : M W Bool) then
+      getOrdinaryFromWith (fun x => x) call a this (.symbol (.wellKnown .toStringTag)) >>= collectionTagResult
+    else fallback
+  | _ => fallback
+
 /-- [Object.prototype.toString](https://tc39.es/ecma262/#sec-object.prototype.tostring)
 reads @@toStringTag *after* determining the builtin tag. A getter can
 call back into the evaluator, mutate the receiver, throw or stop. -/
@@ -68,7 +88,7 @@ def withArgumentsTag (call : Call W) (callee this : Val) (fallback : M W Val) : 
   if callee == .host Object.prototypeToStringHandle then
     (fun s => .ok (strictArgumentsReceiver s this) s : M W (Option Addr)) >>= fun
       | some a => getFrom call a this (.symbol (.wellKnown .toStringTag)) >>= argumentsTagResult
-      | none => fallback
+      | none => withCollectionTag call this fallback
   else fallback
 
 /-- [Object.prototype.toString](https://tc39.es/ecma262/#sec-object.prototype.tostring)

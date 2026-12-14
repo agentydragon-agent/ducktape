@@ -528,6 +528,46 @@ const measured = await entryGraph(callFile, { observe: toStringCall });
 const withCall = measured.observations.deployment;
 const callOnly = { ...deployment, inheritedCall: withCall.inheritedCall };
 
+for (const kind of ["Map", "Set", "WeakSet"]) {
+  test(`Object.prototype.toString reads the live ${kind} tag once with the original receiver`, async () => {
+    const file = input(`
+      const value = new ${kind}();
+      const alias = Object(value);
+      const proto = Object.getPrototypeOf(value);
+      const key = Symbol.toStringTag;
+      const name = Object.prototype.toString;
+      if (name.call(alias) !== "[object ${kind}]") throw 1;
+      delete proto[key];
+      if (name.call(value) !== "[object Object]") throw 2;
+      let reads = 0;
+      Object.defineProperty(proto, key, {
+        get() { if (this !== value) throw 3; reads++; return "live"; },
+      });
+      if (name.call(alias) !== "[object live]" || reads !== 1) throw 4;
+      Object.defineProperty(alias, key, { value: 12, configurable: true });
+      if (name.call(value) !== "[object Object]" || reads !== 1) throw 5;
+      Object.defineProperty(value, key, { get() { reads++; throw 6; } });
+      let reason;
+      try { name.call(alias); } catch (e) { reason = e; }
+      if (reason !== 6 || reads !== 2) throw 7;
+      export const result = reads;
+    `);
+    const { entry, verdict } = move(file, callOnly, 0);
+    assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+    for (const module of [file, entry]) {
+      assert.equal((await entryGraph(module, { observe: toStringCall })).api.result, 2);
+    }
+    assert.equal(move(file, deployment, 1).verdict.reference.end, "stopped");
+  });
+}
+
+test("unclassified and proxy tag lookups cannot be hidden by catch", () => {
+  for (const expr of ["new Proxy(new Map(), {})", "{}", "new Map().values()"]) {
+    const file = input(`try { Object.prototype.toString.call(${expr}); } catch {}`);
+    assert.equal(move(file, callOnly, 1).verdict.reference.end, "stopped");
+  }
+});
+
 test("only the measured method inherits the verified call identity", async () => {
   assert.equal(measured.api.result, true);
   for (const profile of [undefined, deployment, tagged]) {

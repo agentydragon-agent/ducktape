@@ -57,7 +57,7 @@ theorem hostAnswers_objectToString (s : State W) (this : Val) (args : List Val) 
   rw [untyped, skipped]
   cases callableToStringEligible s this args <;> rfl
 
-/-- The evaluator reads the live tag on a branded arguments object.
+/-- The evaluator reads the live tag on a branded arguments object or collection.
 Otherwise it retains the guarded callable case and the complete fallback
 conversation, including the original receiver and evaluated arguments. -/
 theorem callFn_objectToString (s : State W) (n : Nat) (this : Val) (args : List Val) :
@@ -65,16 +65,20 @@ theorem callFn_objectToString (s : State W) (n : Nat) (this : Val) (args : List 
       match strictArgumentsReceiver s this with
       | some a => (getFrom (callFn n) a this (.symbol (.wellKnown .toStringTag)) >>= argumentsTagResult) s
       | none =>
-        if callableToStringEligible s this args then .ok (.str "[object Function]") s
-        else (do
-          let receiver ← toW this
-          let argv ← args.mapM toW
-          converse n hostCode [] (.host Object.prototypeToStringHandle receiver argv false)) s := by
+        withCollectionTag (callFn n) this (fun t =>
+          if callableToStringEligible t this args then .ok (.str "[object Function]") t
+          else (do
+            let receiver ← toW this
+            let argv ← args.mapM toW
+            converse n hostCode [] (.host Object.prototypeToStringHandle receiver argv false)) t) s := by
   change (match strictArgumentsReceiver s this with
     | some a => getFrom (callFn n) a this (.symbol (.wellKnown .toStringTag)) >>= argumentsTagResult
-    | none => hostInvoke (fun run => run) (converse n) Object.prototypeToStringHandle this args) s = _
+    | none => withCollectionTag (callFn n) this
+        (hostInvoke (fun run => run) (converse n) Object.prototypeToStringHandle this args)) s = _
   cases strictArgumentsReceiver s this
   case some => rfl
+  apply congrArg (fun fallback => withCollectionTag (callFn n) this fallback s)
+  funext s
   have other : CollectionCall.local? Object.prototypeToStringHandle this args = none := by cases this <;> rfl
   change hostInvoke (fun run => run) (converse n) Object.prototypeToStringHandle this args s = _
   simp only [hostInvoke, other, M.bind_apply, getState, hostAnswers_objectToString,
@@ -85,6 +89,31 @@ theorem callFn_objectToString (s : State W) (n : Nat) (this : Val) (args : List 
   change (if callableToStringEligible s this args then callableToString this args else _) s = _
   cases h : callableToStringEligible s this args <;>
     simp only [Bool.false_eq_true, ↓reduceIte, callableToString, h, M.bind_apply]
+
+theorem withCollectionTag_obj (s : State W) (a : Addr) (call : Call W) (fallback : M W Val) :
+    withCollectionTag call (.obj a) fallback s =
+      (if collectionReceiver s a then
+        getOrdinaryFromWith (fun x => x) call a (.obj a) (.symbol (.wellKnown .toStringTag)) >>=
+          collectionTagResult
+       else fallback) s := rfl
+
+/-- Exact reduction to one live Get. A getter's receiver, effects and
+exceptions are preserved; no name is inferred from the slots. -/
+theorem callFn_collectionTag {s : State W} {a : Addr} {o : Obj}
+    (found : s.objAt a = some o) (plain : o.strictArguments = false)
+    (slots : (o.mapData.isSome || o.setData.isSome || o.weakSetData.isSome) = true)
+    (n : Nat) (args : List Val) :
+    callFn (n + 1) (.host Object.prototypeToStringHandle) (.obj a) args s =
+      (getOrdinaryFromWith (fun x => x) (callFn n) a (.obj a) (.symbol (.wellKnown .toStringTag)) >>=
+        collectionTagResult) s := by
+  rw [callFn_objectToString]
+  have skip : strictArgumentsReceiver s (.obj a) = none := by
+    simp [strictArgumentsReceiver, found, plain]
+  have hit : collectionReceiver s a = true := by
+    simp only [collectionReceiver, found, Option.any, slots]
+  simp only [skip]
+  erw [withCollectionTag_obj s a (callFn n)]
+  erw [ite_eq_left hit]
 
 end CoreJS
 

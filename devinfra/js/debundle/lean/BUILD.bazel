@@ -1440,6 +1440,7 @@ lean_proof_test(
     ],
     required_theorems = [
         "CoreJS.callFn_objectToString",
+        "CoreJS.callFn_collectionTag",
         "CoreJS.hostAnswers_objectToString",
         "CoreJS.reachFrame_weakMapToString",
         "CoreJS.weakMapToStringEligible_put",

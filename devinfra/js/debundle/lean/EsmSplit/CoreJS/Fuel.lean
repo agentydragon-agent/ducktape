@@ -765,7 +765,15 @@ private theorem withArgumentsTag_le {call call' : Call W} (h : Call.le call call
   · refine M.le_bind (M.le_refl _) ?_
     intro result
     cases result with
-    | none => exact regular
+    | none =>
+      cases this <;> try exact regular
+      case obj a =>
+        unfold withCollectionTag
+        refine M.le_bind (M.le_refl _) ?_
+        intro yes
+        split
+        · exact M.le_bind (getOrdinaryFromWith_le h a (.obj a) _) fun _ => M.le_refl _
+        · exact regular
     | some a => exact M.le_bind (getFrom_le h a this _) fun _ => M.le_refl _
   · exact regular
 

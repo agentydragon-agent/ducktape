@@ -202,7 +202,7 @@ theorem callFn_viewToString {ps : List HostPromise} {o : NodeObservations} {fact
     have skip : o.storageIdentity s.world.state msg = none := rfl
     simp only [talk, keep, nodeVmBase, skip, hit]
   rw [callFn_objectToString]
-  simp only [strictArgumentsReceiver, delegates, Bool.false_eq_true, ↓reduceIte]
+  simp only [strictArgumentsReceiver, withCollectionTag, delegates, Bool.false_eq_true, ↓reduceIte]
   change converse (n + 1) hostCode [] msg s = _
   rw [converse]
   simp only [conversationStep, M.bind_apply, answer]

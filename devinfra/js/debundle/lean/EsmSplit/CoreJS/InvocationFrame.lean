@@ -401,7 +401,31 @@ theorem reachFrame_withArgumentsTag {r R cells A} (away : Away r R A)
     apply inspect.bind
     intro result reachable
     cases result with
-    | none => exact regular
+    | none =>
+      cases this <;> try exact regular
+      case obj a =>
+        have ha := safeVal_obj.mp safe
+        have check : ReachFrame G r R cells A (fun _ => True)
+            (fun s => .ok (collectionReceiver s a) s : M W Bool) := by
+          constructor
+          · intro s H C _ _
+            have ne : a.region ≠ r := away.region _ ha
+            change Res.ok (collectionReceiver (s.put r H C) a) _ = Res.ok (collectionReceiver s a) _
+            simp [collectionReceiver, State.objAt_put, ne]
+          · intro s _ _
+            exact Preserves.refl r R s
+          · intro s hs _
+            exact ⟨trivial, hs⟩
+        apply check.bind
+        intro yes _
+        split
+        · apply (reachFrame_getOrdinaryFrom away call
+            (fun f base hf hb => framed f base [] hf hb (by simp)) ha (.obj a) safe _).bind
+          intro tag _
+          cases tag <;> first
+            | exact reachFrame_pure r R cells A _ (by simp [SafeVal, Val.nodes])
+            | exact reachFrame_unknown r R cells A _ _
+        · exact regular
     | some a =>
       apply (reachFrame_getFrom away call framed (reachable a rfl) this safe _).bind
       intro tag _
