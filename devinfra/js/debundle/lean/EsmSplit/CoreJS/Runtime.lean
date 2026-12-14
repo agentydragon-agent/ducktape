@@ -35,13 +35,12 @@ call on an object returns it unchanged via [ToObject](https://tc39.es/ecma262/#s
 All arguments have already run. No conversion hooks, getters or prototype
 lookups occur. Keep the intrinsic and non-proxy function cases and also
 recognize ordinary objects (including represented Promises), strict arguments and keyed collections.
-WeakMap instances already have ordinary kind. Construction
-uses the separate new-target dispatcher. -/
+Construction uses the separate new-target dispatcher. -/
 def objectIdentityEligible (s : State W) : Val → Bool
   | .host name => knownHostFunction W name
   | .obj a => (s.objAt a).any fun o =>
       o.proxy.isNone && (o.code.isSome || o.kind == .ordinary || ((o.strictArguments ||
-        o.mapData.isSome || o.setData.isSome || o.weakSetData.isSome) && o.promise.isNone))
+        o.mapData.isSome || o.setData.isSome || o.weakSetData.isSome || o.kind == .weakMap) && o.promise.isNone))
   | _ => false
 
 def objectIdentity (arg : Val) : M W Val := fun s =>
@@ -71,7 +70,7 @@ def collectionTagResult : Val → M W Val
 /-- Only the represented slots authorize these two tag operations. A
 prototype or a tag copied from a Promise supplies no such evidence. -/
 def Obj.supportsObjectTag (o : Obj) : Bool :=
-  o.mapData.isSome || o.setData.isSome || o.weakSetData.isSome ||
+  o.mapData.isSome || o.setData.isSome || o.weakSetData.isSome || o.kind == .weakMap ||
     (o.kind == .ordinary && o.code.isNone && o.promise.isSome)
 
 def collectionReceiver (s : State W) (a : Addr) : Bool :=

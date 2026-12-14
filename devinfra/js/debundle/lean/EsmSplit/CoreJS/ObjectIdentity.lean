@@ -18,7 +18,8 @@ theorem objectIdentityEligible_iff (s : State W) (arg : Val) :
       (∃ name, arg = .host name ∧ knownHostFunction W name = true) ∨
       (∃ a o, arg = .obj a ∧ s.objAt a = some o ∧ o.proxy = none ∧
         (o.code.isSome = true ∨ o.kind = .ordinary ∨ ((o.strictArguments = true ∨
-          o.mapData.isSome = true ∨ o.setData.isSome = true ∨ o.weakSetData.isSome = true) ∧ o.promise = none))) := by
+          o.mapData.isSome = true ∨ o.setData.isSome = true ∨ o.weakSetData.isSome = true ∨
+          o.kind = .weakMap) ∧ o.promise = none))) := by
   cases arg with
   | obj a =>
     cases found : s.objAt a <;> simp [objectIdentityEligible, found, or_assoc]
@@ -81,8 +82,7 @@ theorem callFn_object_promise {s : State W} {a : Addr} {o : Obj} {slot : Promise
   exact ⟨same, by simp [found, live], by simp only [M.bind_apply, same]⟩
 
 /-- All represented collection slots, including populated ones, keep
-the original address and the entire post-argument state. A WeakMap has
-ordinary kind, so it is already covered by callFn_object_ordinary. -/
+the original address and the entire post-argument state. -/
 theorem callFn_object_collection {s : State W} {a : Addr} {o : Obj}
     (found : s.objAt a = some o) (noPromise : o.promise = none)
     (slots : (∃ entries, o.kind = .map entries) ∨ (∃ keys, o.kind = .set keys) ∨
@@ -93,6 +93,22 @@ theorem callFn_object_collection {s : State W} {a : Addr} {o : Obj}
   rcases slots with ⟨_, h⟩ | ⟨_, h⟩ | ⟨_, h⟩ <;>
     simp [objectIdentityEligible, found, h, noPromise, Obj.proxy, ObjKind.proxy?,
       Obj.mapData, Obj.setData, Obj.weakSetData]
+
+/-- The empty intrinsic constructor installs the marker in the heap.
+Neither copying its prototype nor defining a tag on an ordinary object
+can supply that slot. No WeakMap entries are exposed. -/
+theorem weakMap_allocated {s t : State W} {a : Addr}
+    (allocated : alloc (collectionObject .weakMap) s = .ok a t) :
+    constructEmptyWeakMap .undef s = .ok (.obj a) t ∧
+    t.objAt a = some (collectionObject .weakMap) ∧
+    (collectionObject .weakMap).kind = .weakMap := by
+  refine ⟨?_, alloc_objAt allocated, rfl⟩
+  change (alloc (collectionObject .weakMap) >>= fun addr => pure (Val.obj addr)) s = _
+  rw [M.bind_apply, allocated]
+  rfl
+
+theorem ordinary_tag_copy {proto : Option Addr} {props : List (PropertyKey × Property)} :
+    ({proto, props} : Obj).supportsObjectTag = false := rfl
 
 /-- A subsequent operation (including mutating the private slots) runs
 exactly as on the original. Unknown operations remain unknown. -/
@@ -240,6 +256,21 @@ theorem callFn_collectionOwnTag {s : State W} {a : Addr} {o : Obj}
       [.obj a, .symbol (.wellKnown .toStringTag)] s =
       .ok (.bool (o.props.lookup (.symbol (.wellKnown .toStringTag))).isSome) s :=
   callFn_slotOwnTag found plain (by simp only [Obj.supportsObjectTag, slots, Bool.true_or]) n
+
+/-- Even after a change of prototype, conversion returns the same WeakMap
+and the original ownership method inspects only the current own keys. -/
+theorem callFn_weakMapOwnTag {s : State W} {a : Addr} {o : Obj}
+    (found : s.objAt a = some o) (brand : o.kind = .weakMap)
+    (noPromise : o.promise = none) (n : Nat) :
+    callFn (n + 1) (.host IntrinsicName.object) .undef [.obj a] s = .ok (.obj a) s ∧
+    callFn (n + 1) (.host IntrinsicName.functionCall) (.host IntrinsicName.objectHasOwnProperty)
+      [.obj a, .symbol (.wellKnown .toStringTag)] s =
+      .ok (.bool (o.props.lookup (.symbol (.wellKnown .toStringTag))).isSome) s := by
+  constructor
+  · rw [callFn_object]
+    simp [objectIdentityEligible, found, brand, noPromise, Obj.proxy, ObjKind.proxy?]
+  · exact callFn_slotOwnTag found (by simp [Obj.proxy, brand, ObjKind.proxy?])
+      (by simp [Obj.supportsObjectTag, brand]) n
 
 /-- A Promise slot authorizes the lookup, not a fixed own-property answer. -/
 theorem callFn_promiseOwnTag {s : State W} {a : Addr} {o : Obj} {slot : PromiseSlot}

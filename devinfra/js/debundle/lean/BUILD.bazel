@@ -1441,6 +1441,7 @@ lean_proof_test(
     required_theorems = [
         "CoreJS.callFn_objectToString",
         "CoreJS.callFn_collectionTag",
+        "CoreJS.callFn_weakMapInstanceTag",
         "CoreJS.callFn_promiseTag",
         "CoreJS.hostAnswers_objectToString",
         "CoreJS.reachFrame_weakMapToString",
@@ -1505,6 +1506,9 @@ lean_proof_test(
         "CoreJS.callFn_object_promise",
         "CoreJS.object_collection_alias",
         "CoreJS.callFn_collectionOwnTag",
+        "CoreJS.weakMap_allocated",
+        "CoreJS.ordinary_tag_copy",
+        "CoreJS.callFn_weakMapOwnTag",
         "CoreJS.callFn_promiseOwnTag",
         "CoreJS.promiseTag_readOnly",
         "CoreJS.collectionTag_readOnly",

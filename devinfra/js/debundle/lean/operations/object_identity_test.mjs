@@ -58,7 +58,7 @@ test("Map and Set updates through the returned alias reach the original private 
   `);
 });
 
-for (const kind of ["Map", "Set", "WeakSet"]) {
+for (const kind of ["Map", "Set", "WeakMap", "WeakSet"]) {
   test(`the live ${kind} tag distinguishes an inherited descriptor from an own override`, () => {
     check(`
       const value = new ${kind}();
@@ -85,6 +85,25 @@ for (const kind of ["Map", "Set", "WeakSet"]) {
     `);
   });
 }
+
+test("strict WeakMap writes consult the descriptor after the right-hand side", () => {
+  check(`
+    const map = new WeakMap();
+    const alias = convert(map);
+    const key = Symbol.toStringTag;
+    const has = Object.prototype.hasOwnProperty;
+    function replace() {
+      Object.defineProperty(alias, key, { value: "first", writable: true });
+      return "second";
+    }
+    function fail() { map.count = 1; throw 7; }
+    let reason;
+    try { alias[key] = fail(); } catch (error) { reason = error; }
+    if (reason !== 7 || map.count !== 1 || has.call(map, key)) throw 1;
+    map[key] = replace();
+    if (!has.call(map, key) || alias[key] !== "second") throw 2;
+  `);
+});
 
 test("unsupported collection tag inspections still stop inside catch", () => {
   const has = "const has = Object.prototype.hasOwnProperty;";

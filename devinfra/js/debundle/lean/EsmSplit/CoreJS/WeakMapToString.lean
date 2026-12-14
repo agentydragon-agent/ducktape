@@ -115,6 +115,21 @@ theorem callFn_collectionTag {s : State W} {a : Addr} {o : Obj}
   erw [withCollectionTag_obj s a (callFn n)]
   erw [ite_eq_left hit]
 
+/-- The WeakMap marker selects ordinary Get, never a fixed tag string.
+Changing or removing the prototype affects this very lookup. -/
+theorem callFn_weakMapInstanceTag {s : State W} {a : Addr} {o : Obj}
+    (found : s.objAt a = some o) (brand : o.kind = .weakMap) (n : Nat) (args : List Val) :
+    callFn (n + 1) (.host Object.prototypeToStringHandle) (.obj a) args s =
+      (getOrdinaryFromWith (fun x => x) (callFn n) a (.obj a) (.symbol (.wellKnown .toStringTag)) >>=
+        collectionTagResult) s := by
+  rw [callFn_objectToString]
+  have skip : strictArgumentsReceiver s (.obj a) = none := by
+    simp [strictArgumentsReceiver, found, Obj.strictArguments, brand]
+  have hit : collectionReceiver s a = true := by
+    simp [collectionReceiver, found, Obj.supportsObjectTag, brand]
+  simp only [skip]
+  erw [withCollectionTag_obj s a (callFn n), ite_eq_left hit]
+
 /-- All three Promise states use Get on the live chain. Deletion, a getter
 or a non-string override can change the result without changing the slot. -/
 theorem callFn_promiseTag {s : State W} {a : Addr} {o : Obj} {slot : PromiseSlot}

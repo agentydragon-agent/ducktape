@@ -240,6 +240,9 @@ inductive ObjKind where
   /-- WeakSet members. Weak keys are identity tests, never edges in `Obj.nodes`: no operation can retrieve a key
   from this slot. Addresses are not recycled. -/
   | weakSet (members : List Addr)
+  /-- [[WeakMapData]] is present. Entries remain opaque; this marker
+  retains no keys and cannot be obtained by copying properties. -/
+  | weakMap
   | mapValueCursor (cursor : MapValueCursor)
   | proxy (slots : ProxySlots)
   /-- A generator object suspended at its start. -/

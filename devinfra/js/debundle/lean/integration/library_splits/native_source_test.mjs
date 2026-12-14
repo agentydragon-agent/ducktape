@@ -528,6 +528,60 @@ const measured = await entryGraph(callFile, { observe: toStringCall });
 const withCall = measured.observations.deployment;
 const callOnly = { ...deployment, inheritedCall: withCall.inheritedCall };
 
+test("a real WeakMap follows a changed prototype and its live tag setter", async () => {
+  const file = input(`
+    const map = new WeakMap();
+    const alias = Object(map);
+    const key = Symbol.toStringTag;
+    const own = Object.prototype.hasOwnProperty;
+    const label = Object.prototype.toString;
+    if (own.call(map, key) || label.call(map) !== "[object WeakMap]") throw 1;
+    const parent = {};
+    let writes = 0;
+    Object.defineProperty(parent, key, {
+      set(value) { if (this !== map) throw 2; writes += value; },
+      get() { return "custom"; },
+    });
+    Object.setPrototypeOf(alias, parent);
+    map[key] = 7;
+    if (own.call(alias, key) || label.call(alias) !== "[object custom]") throw 3;
+    Object.setPrototypeOf(map, null);
+    if (key in alias || label.call(alias) !== "[object Object]") throw 4;
+    alias[key] = "local";
+    if (!own.call(map, key) || label.call(map) !== "[object local]") throw 5;
+    export const result = writes;
+    if (result !== 7) throw 6;
+  `);
+  const { entry, verdict } = move(file, callOnly, 0);
+  assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+  for (const module of [file, entry]) {
+    assert.equal((await entryGraph(module, { observe: toStringCall })).api.result, 7);
+  }
+});
+
+test("copying a WeakMap prototype, name or tag cannot supply collection slots", () => {
+  for (const receiver of [
+    "Object.create(Object.getPrototypeOf(map))",
+    '{ name: "WeakMap", [key]: "WeakMap" }',
+    "new Proxy(map, {})",
+  ]) {
+    const setup = `const map = new WeakMap(); const key = Symbol.toStringTag; const value = ${receiver};`;
+    for (const expr of ["Object.prototype.hasOwnProperty.call(value, key)", "Object.prototype.toString.call(value)"]) {
+      const file = input(setup + `try { ${expr}; } catch {}`);
+      assert.equal(move(file, callOnly, 1).verdict.reference.end, "stopped");
+    }
+  }
+});
+
+test("the WeakMap tag does not authorize entry access", () => {
+  const file = input(`
+    const map = new WeakMap();
+    if (Object.prototype.toString.call(map) !== "[object WeakMap]") throw 1;
+    try { map.get({}); } catch {}
+  `);
+  assert.equal(move(file, callOnly, 1).verdict.reference.end, "stopped");
+});
+
 test("Promise aliases read the current tag and keep their settlement after a rejected write", async () => {
   const file = input(`
     const p = Promise.resolve(42);
@@ -581,7 +635,7 @@ test("a copied Promise prototype or proxy does not authorize tag operations", ()
   }
 });
 
-for (const kind of ["Map", "Set", "WeakSet"]) {
+for (const kind of ["Map", "Set", "WeakMap", "WeakSet"]) {
   test(`Object.prototype.toString reads the live ${kind} tag once with the original receiver`, async () => {
     const file = input(`
       const value = new ${kind}();
@@ -1083,16 +1137,17 @@ test("a changed chain or an instance cannot use the constructor's builtin tag", 
     Object.setPrototypeOf(Function.prototype, { [Symbol.toStringTag]: "Other" });
     export const result = inspect.call(WeakMap);
   `);
-  const instance = input(
-    "const inspect = Object.prototype.toString; export const result = inspect.call(new WeakMap());"
-  );
-  for (const [file, expected] of [
-    [changed, "[object Other]"],
-    [instance, "[object WeakMap]"],
-  ]) {
-    assert.equal((await entryGraph(file)).api.result, expected);
-    assert.equal(move(file, withBuiltin, 1).verdict.reference.reason, unsupportedTagCall);
-  }
+  assert.equal((await entryGraph(changed)).api.result, "[object Other]");
+  assert.equal(move(changed, withBuiltin, 1).verdict.reference.reason, unsupportedTagCall);
+  const instance = input(`
+    const inspect = Object.prototype.toString;
+    export const result = inspect.call(new WeakMap());
+    if (result !== "[object WeakMap]") throw 1;
+  `);
+  assert.equal((await entryGraph(instance)).api.result, "[object WeakMap]");
+  const { entry, verdict } = move(instance, withBuiltin, 0);
+  assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+  assert.equal((await entryGraph(entry)).api.result, "[object WeakMap]");
 });
 
 const constructorSource = input(`

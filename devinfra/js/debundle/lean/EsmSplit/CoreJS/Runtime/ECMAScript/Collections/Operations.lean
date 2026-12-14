@@ -18,7 +18,7 @@ def collectionObject (k : CollectionKind) : Obj :=
       | .set => .set []
       | .map => .map []
       | .weakSet => .weakSet []
-      | .weakMap => .ordinary }
+      | .weakMap => .weakMap }
 
 def canonicalCollectionKey : Primitive → Primitive
   | .num n => .num (if n == 0 then 0 else n)
