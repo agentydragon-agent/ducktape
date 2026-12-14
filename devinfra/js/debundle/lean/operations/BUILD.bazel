@@ -4179,7 +4179,11 @@ lean_library(
     testonly = True,
     srcs = ["Operations/LiveArgumentOrigin.lean"],
     module_system = True,
-    deps = [":operations_source_link_origin"],
+    deps = [
+        ":operations_source_link_origin",
+        "//devinfra/js/debundle/lean:corejs_fuel",
+        "//devinfra/js/debundle/lean:corejs_schedule",
+    ],
 )
 
 lean_proof_test(
@@ -4187,6 +4191,7 @@ lean_proof_test(
     modules = ["Operations.LiveArgumentOrigin"],
     required_theorems = [
         "EsmSplit.Approaches.Operations.LiveArgumentOrigin.derive?",
+        "EsmSplit.Approaches.Operations.LiveArgumentOrigin.Row.initialized",
         "EsmSplit.Approaches.Operations.LiveArgumentOrigin.exact_read",
     ],
     deps = [":operations_live_argument_origin"],

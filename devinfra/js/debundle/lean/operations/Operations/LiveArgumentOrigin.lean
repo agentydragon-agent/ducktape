@@ -1,6 +1,8 @@
 module
 
 public import Operations.SourceLinkOrigin
+import EsmSplit.CoreJS.Fuel
+import EsmSplit.CoreJS.Schedule
 
 public section
 
@@ -12,7 +14,8 @@ variable {p : CallableReceiver.Plan} {tree : Readback} {c : SourceReplayWorld.Ce
     {program : Program}
 
 /-- Evidence for a factory initializer in one of the two checked programs.
-Replay the stock prefix before the selected declaration. Its identity,
+The prefix must complete in the stock interpreter: an earlier conversion
+requiring guarded source dispatch is outside this rule. The unit identity,
 rather than its position in the schedule, determines the allocation region. -/
 structure Row (c : SourceReplayWorld.Certified p tree) (program : Program) where
   origin : Origin c
@@ -29,24 +32,72 @@ structure Row (c : SourceReplayWorld.Certified p tree) (program : Program) where
   reached : runUnits fuel ((unitsOf hoist.linked.linked).take index) hoist.linked.ready = .ok () prior
   resolved : Resolved hoist { prior with region := id + 1 } env factory
   allocation : Allocation origin { prior with region := id + 1 } hoist.fn (.num value)
+  enough : 6 ≤ fuel
+  saved : State World.probe
+  wrote : initVar env name (.obj allocation.addr) allocation.state = .ok () saved
+  stored : readVar env name { saved with region := 0 } =
+    .ok (.obj allocation.addr) { saved with region := 0 }
+
+/-- Six levels pay for the declaration, direct call expression and four-level
+factory call. A longer stock run executes the very same allocation. -/
+theorem Row.initialized (r : Row c program) :
+    runUnits r.fuel ((unitsOf r.hoist.linked.linked).take (r.index + 1)) r.hoist.linked.ready =
+      .ok () { r.saved with region := 0 } := by
+  have takeNext {α : Type} (xs : List α) (i : Nat) (x : α) (h : xs[i]? = some x) :
+      xs.take (i + 1) = xs.take i ++ [x] := by
+    induction i generalizing xs with
+    | zero => cases xs <;> simp_all
+    | succ i ih =>
+      cases xs with
+      | nil => contradiction
+      | cons y ys => exact congrArg (List.cons y) (ih ys h)
+  have step : runUnit r.fuel r.env r.id (.decl .const r.name (.call (.var r.factory) [.num r.value]))
+      r.prior = .ok .normal { r.saved with region := 0 } := by
+    obtain ⟨n, fuel⟩ : ∃ n, r.fuel = n + 6 := ⟨r.fuel - 6, by have := r.enough; omega⟩
+    have call := (mono (W := World.probe) 4 (n + 4) (by omega)).call
+      (.obj r.hoist.fn) .undef [.num r.value] { r.prior with region := r.id + 1 }
+    unfold Res.le at call
+    rw [r.allocation.call] at call
+    rcases call with fail | call
+    · contradiction
+    rw [fuel]
+    have args : evalArgs (n + 4) r.env [.num r.value] (W := World.probe) = pure [.num r.value] := rfl
+    simp only [runUnit, inRegion, execStmt, evalExpr, directExprCall, M.bind_apply, modifyState,
+      r.resolved.callee, args, pure_bind, ← call, r.wrote]
+    rfl
+  rw [takeNext _ _ _ r.unitAt, runUnits_append]
+  simp only [M.bind_apply, r.reached, runUnits, step]
+  rfl
 
 def derive? (c : SourceReplayWorld.Certified p tree)
     (checked : program = p.initial.installed ∨ program = c.candidate)
     (fuel index : Nat) : Option (Row c program) := do
-  (program.modules.flatMap (·.body)).findSome? fun unit => do
-    let origin ← origin? c unit.1
-    let hoist ← hoist? origin program checked
-    let units := unitsOf hoist.linked.linked
-    match hu : units[index]? with
-    | some (id, .decl .const name (.call (.var factory) [.num value]), env) =>
-      match hr : runUnits fuel (units.take index) hoist.linked.ready with
-      | .ok () prior =>
-        let start := {prior with region := id + 1}
-        let ⟨resolved⟩ ← resolve? hoist start env factory
-        let allocation ← allocate? origin start hoist.fn (.num value)
-        return ⟨origin, hoist, index, id, env, name, factory, value, hu, fuel, prior, hr, resolved, allocation⟩
+  if enough : 6 ≤ fuel then
+    (program.modules.flatMap (·.body)).findSome? fun unit => do
+      let origin ← origin? c unit.1
+      let hoist ← hoist? origin program checked
+      let units := unitsOf hoist.linked.linked
+      match hu : units[index]? with
+      | some (id, .decl .const name (.call (.var factory) [.num value]), env) =>
+        match hr : runUnits fuel (units.take index) hoist.linked.ready with
+        | .ok () prior =>
+          let start := {prior with region := id + 1}
+          let ⟨resolved⟩ ← resolve? hoist start env factory
+          let allocation ← allocate? origin start hoist.fn (.num value)
+          match hw : initVar env name (.obj allocation.addr) allocation.state with
+          | .ok () saved =>
+            let done := { saved with region := 0 }
+            match hs : readVar env name done with
+            | .ok v after =>
+              let ⟨addr⟩ ← SyntaxMatch.scalarEq v (.obj allocation.addr)
+              let ⟨same⟩ ← StateMatch.probe after done
+              return ⟨origin, hoist, index, id, env, name, factory, value, hu, fuel, prior, hr,
+                resolved, allocation, enough, saved, hw, by rw [addr, same] at hs; exact hs⟩
+            | _ => none
+          | _ => none
+        | _ => none
       | _ => none
-    | _ => none
+  else none
 
 def Row.valid (r : Row c program) (s : State World.probe) (a : Addr) : Bool :=
   (r.allocation.check? s a 0).isSome && (r.allocation.observe? s a 0).isSome
@@ -61,6 +112,8 @@ theorem exact_read {rows : List (Row c program)} {a s t v}
     (ok : read rows a s = .ok v t) :
     ∃ r ∈ rows, a = r.allocation.addr ∧
       r.allocation.closed = captured r.hoist.scope r.origin.d.factory ∧
+      (∃ done, runUnits r.fuel ((unitsOf r.hoist.linked.linked).take (r.index + 1))
+        r.hoist.linked.ready = .ok () done ∧ readVar r.env r.name done = .ok (.obj a) done) ∧
       Live s a r.allocation.env r.origin.d.child ∧
       callFn 4 (.obj a) .undef [] s = .ok (.num r.value) s ∧
       v = .str r.origin.text ∧ t = s := by
@@ -75,7 +128,8 @@ theorem exact_read {rows : List (Row c program)} {a s t v}
     change LiveClosureSource.read c.view a s = _ at dispatch
     rw [dispatch] at ok
     cases ok
-    exact ⟨r, mem, addr, r.resolved.scope r.allocation, live, capture, rfl, rfl⟩
+    exact ⟨r, mem, addr, r.resolved.scope r.allocation,
+      ⟨_, r.initialized, by rw [addr]; exact r.stored⟩, live, capture, rfl, rfl⟩
   · contradiction
 
 end EsmSplit.Approaches.Operations.LiveArgumentOrigin
