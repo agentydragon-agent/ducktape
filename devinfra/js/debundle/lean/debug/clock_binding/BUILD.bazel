@@ -20,3 +20,19 @@ lean_proof_test(
     ],
     deps = [":witness"],
 )
+
+lean_proof_test(
+    name = "dispatch_axioms_test",
+    modules = [
+        "EsmSplit.CoreJS.Runtime.ECMAScript.Startup",
+        "EsmSplit.CoreJS.Runtime.Web.Startup",
+    ],
+    required_theorems = [
+        "CoreJS.ECMAScriptStartup.start_dateNow",
+        "CoreJS.Startup.talk_dateNow",
+    ],
+    deps = [
+        "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_startup",
+        "//devinfra/js/debundle/lean:corejs_runtime_web_startup",
+    ],
+)

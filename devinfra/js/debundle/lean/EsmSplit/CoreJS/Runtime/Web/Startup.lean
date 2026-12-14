@@ -304,6 +304,18 @@ continuation stack, so calls can cross the boundary in either direction. -/
       | .inr web => (resume config web msg s.toWindow).map (fun window => {s with toWindow := window}) Sum.inr)
     (·.pending) (fun s pending => {s with pending})
 
+/-- A clock answer leaves pending host frames intact. The function handler,
+which has priority in this world, must decline the call. -/
+theorem talk_dateNow (config : Config) (services : ECMAScriptStartup.Services Input)
+    (receiver : WVal) (s : RealmState Input) {next : Input} {ms : Float}
+    (declined : startFunction config (.host IntrinsicName.dateNow receiver [] false) s.toWindow = none)
+    (answer : services.clock s.input = some (ms, next)) :
+    (worldWith config services).talk (.host IntrinsicName.dateNow receiver [] false) s =
+      (.done (.prim (.num ms)), {s with input := next, calls := s.calls.push "Date.now"}) := by
+  simp only [worldWith, HostDispatch.talk, declined,
+    ECMAScriptStartup.start_dateNow services callable receiver s.toWindow.toState answer]
+  rfl
+
 @[expose] def world (config : Config := {}) : World :=
   worldWith config ECMAScriptStartup.Services.empty
 

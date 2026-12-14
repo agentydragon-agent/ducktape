@@ -367,6 +367,13 @@ def start (services : Services Input) (platformCallable : String → Bool) (msg 
     | _, _, _, _ => startOther ()
   | _ => startOther ()
 
+/-- A successful clock request records one call and advances only the service input. -/
+theorem start_dateNow (services : Services Input) (platform : String → Bool) (receiver : WVal)
+    (s : State) {input next : Input} {ms : Float} (answer : services.clock input = some (ms, next)) :
+    start services platform (.host IntrinsicName.dateNow receiver [] false) s input =
+      some ⟨.done (.prim (.num ms)), ({s with calls := s.calls.push "Date.now"}, next), none⟩ := by
+  simp only [start, show call? IntrinsicName.dateNow = some .dateNow from rfl, answer]
+
 def resume (frame : Frame) (reply : Told) (s : State) : Next :=
   let forwarded := match reply with
     | .value v => .done v
