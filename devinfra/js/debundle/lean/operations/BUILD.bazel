@@ -2378,6 +2378,24 @@ lean_proof_test(
     deps = [":operations_source_evidence_replay"],
 )
 
+test_runner(
+    name = "source_evidence_replay_runner",
+    src = "Operations/SourceEvidenceReplayTest.lean",
+    module_system = True,
+    deps = [
+        ":operations_source_evidence_replay",
+        "//devinfra/js/debundle/lean:estree_emit",
+        "//devinfra/js/debundle/lean:module_files",
+    ],
+)
+
+js_test(
+    name = "source_evidence_replay_test",
+    data = [":source_evidence_replay_runner"],
+    entry_point = "source_evidence_replay_test.mjs",
+    env = {"SOURCE_REPLAY_RUNNER": "$(rootpath :source_evidence_replay_runner)"},
+)
+
 executable_test(
     name = "live_closure_source_test",
     src = "Operations/LiveClosureSourceTest.lean",
