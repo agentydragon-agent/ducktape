@@ -70,9 +70,8 @@ function writerSpans(ordinals, writes, selected, fixed) {
 // An outside reader needs its private provider outside too. Conversely,
 // a private provider pinned to the entry pins its readers there. Follow
 // writes in both directions: imports cannot be assignment targets.
-function privateBoundary(ordinals, fixed, writes, selected, carried, { units, exports }) {
-  const publicUnits = new Set(exports);
-  const needs = new Map(units.map(({ id, needs }) => [id, needs.filter((n) => !publicUnits.has(n))]));
+function privateBoundary(ordinals, fixed, writes, selected, carried, units) {
+  const needs = new Map(units.map(({ id, privateNeeds }) => [id, [...privateNeeds]]));
   for (const { cell, writer } of writes) {
     needs.get(cell).push(writer);
     needs.get(writer).push(cell);
@@ -202,7 +201,7 @@ export function locationBatch(files, moves, { exchangeEntry = false, privateEntr
       fixed,
       writes,
       exchangeEntry && source === files[0].source,
-      privateEntry && source === files[0].source ? { units, exports } : null
+      privateEntry && source === files[0].source ? units : null
     );
     selected.delete(source);
     const physical = new Map();

@@ -16,6 +16,10 @@ private def describe (part : GraphPart) : Except String Json := do
   let decl := UnitSummaries.declIdx summaries.toList
   let needs := fun (names : List String) =>
     (names.filterMap fun name => (decl.getD name []).head?).eraseDups
+  -- Classify local bindings before projecting to ordinals: an alias
+  -- publishes only its own local, even in a destructuring declaration.
+  let exported := part.original.exports.map Prod.snd
+  let published : Std.TreeSet String := exported.foldl (·.insert ·) ∅
   let mut units := #[]
   for (ordinal, stmt) in ← graphUnitsToFileOrdinals part.base part.file.nodes.size part.original.body do
     let i := ordinal.toNat
@@ -25,15 +29,17 @@ private def describe (part : GraphPart) : Except String Json := do
     let dependent := ModuleLocation.dependent part.absent node
     let fixed := dependent && !(ModuleLocation.relocatable part.absent origin node && !stmt matches .opaque ..)
     let summary := summaries[i]!
+    let reads := summary.eager ++ summary.lazy
     let foreign := part.original.imports.filter fun req => req.names.any (stmt.free.contains ·.2)
     units := units.push <| Json.mkObj [
       ("id", toJson i), ("dependent", toJson dependent), ("fixed", toJson fixed),
-      ("needs", toJson (needs (summary.eager ++ summary.lazy))),
+      ("needs", toJson (needs reads)),
+      ("privateNeeds", toJson (needs (reads.filter fun name => !published.contains name))),
       ("writes", toJson (needs summary.assigns)),
       ("external", toJson ((foreign.map (·.source)).eraseDups))]
   return Json.mkObj [
     ("source", toJson part.file.name), ("imports", toJson ((part.original.imports.map (·.source)).eraseDups)),
-    ("exports", toJson (needs (part.original.exports.map Prod.snd))), ("units", Json.arr units)]
+    ("exports", toJson (needs exported)), ("units", Json.arr units)]
 
 public def main (args : List String) : IO Unit := do
   let file :: ids := args | throw (IO.userError "expected entry and promise IDs")
