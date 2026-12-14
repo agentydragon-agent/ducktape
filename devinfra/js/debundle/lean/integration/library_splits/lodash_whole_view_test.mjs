@@ -108,6 +108,9 @@ console.log("Strict refusal", report.reason, report.reference?.end, report.refer
 assert.equal(report.mode, "certified-startup");
 assert.equal(report.status, "rejected");
 assert.equal(report.reference.end, "stopped");
+assert.equal(report.reference.position, 404);
+assert.equal(report.reference.reason, "unsupported host reference globalThis.DataView");
+assert(!Object.hasOwn(report, "certificateStartup"));
 assert.deepEqual(report.deployment, deployment);
 assert.deepEqual(report.moves, receipt.moves);
 assert.deepEqual(
