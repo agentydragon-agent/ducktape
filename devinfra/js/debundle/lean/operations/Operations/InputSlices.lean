@@ -43,6 +43,14 @@ private partial def inStatement : CoreJS.Stmt → List Key
   | _ => []
 end
 
+/-- Compare the actual declaration and expression IDs in both installations.
+This is a filter, never an authority for untrusted CoreJS programs. -/
+def commonSites? (unit : Nat) (original final : CoreJS.Stmt) : Option (List Key) := do
+  let keys := inStatement original
+  guard (!keys.isEmpty && keys == inStatement final && decide keys.Nodup &&
+    keys.all fun (u, k) => u == unit && k > 0)
+  return keys
+
 /-- Postorder over the same tree that the printer visits. An edit spoils
 the complete containing interval, even across several function boundaries.
 Reject all dynamic requests in relocated code, including ones that might
@@ -89,8 +97,7 @@ private def resolve (p : CallableReceiver.Plan) (before after : Owners) (unit : 
     Option (Origin p unit) := do
   let [(source, original)] ← before[unit]? | none
   let [(owner, final)] ← after[unit]? | none
-  let keys := inStatement original
-  guard (!keys.isEmpty && keys == inStatement final && decide keys.Nodup && keys.all (·.1 == unit))
+  let keys ← commonSites? unit original final
   let ⟨src, h⟩ ← (match found : p.initial.locateUnitSource (.ofNat unit) with
     | .ok src => some (⟨src, found⟩ : {x // p.initial.locateUnitSource (.ofNat unit) = .ok x})
     | .error _ => none)
@@ -106,7 +113,7 @@ private def resolve (p : CallableReceiver.Plan) (before after : Owners) (unit : 
   let (_, clean) := inspect unit part.renames (source != owner) (LinkedInput.numberedSyntax unit src.node.item) {}
   let mut eligible := ∅
   for (_, k) in keys do
-    guard (0 < k && k ≤ spans.size)
+    guard (k ≤ spans.size)
     if clean.contains k then eligible := Std.HashSet.insert eligible k
   return ⟨src, text, h, kept, by rw [← named]; exact raw.property, eligible⟩
 
@@ -119,6 +126,11 @@ private def unitEntries {p : CallableReceiver.Plan} (unit : Nat) (src : Option (
   | some row => row.eligible.toList.filterMap fun part =>
     (CallableSource.raw? ⟨row.text, row.src.node⟩ unit part).map fun text => ((unit, part), text)
 
+/-- Construct once, before startup. No evaluator fuel, receiver lookup or
+per-site parse. Share the two ownership indexes across graph units.
+This test path still pays for raw? (UTF-16 conversion of the original
+file and numbering of the unit per selected site), and quadratic Nodup
+on keys. Cache validated file offsets and unit spans before broad use. -/
 def projection (p : CallableReceiver.Plan) : List (Key × String) :=
   let find := origin? p
   (List.range p.input.nextUnit.toNat).flatMap fun unit => unitEntries unit (find unit)
