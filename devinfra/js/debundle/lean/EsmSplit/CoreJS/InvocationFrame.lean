@@ -227,6 +227,7 @@ private theorem reachFrame_hostInvoke {r R cells A n} (away : Away r R A)
   simp only [getState, bind]
   let worldCall := hostWorldCall (W := W) (converse n) name this args
   have hostFrame := reachFrame_hostCall (W := W) r R cells A name this args
+    (reachFrame_hasOwnProperty away)
     (fun ha => reachFrame_defaultProxyTarget away ha "ownKeys") outside arrayRoot regexpRoot away ht ha
   have worldFrame := reachFrame_hostWorldCall (cells := cells) conversation name this args ht ha
   have answersPut (s : State W) (H : Array Obj) (C : Array Binding) :

@@ -619,6 +619,8 @@ theorem reachFrame_weakMapToString {r R cells A} (outside : 0 ≠ r) (this : Val
     · exact hs
 
 theorem reachFrame_hostCall (r R cells A) (name : String) (this : Val) (args : List Val)
+    (own : ∀ receiver key, SafeVal A receiver →
+      ReachFrame G r R cells A (SafeVal A) (hasOwnProperty receiver key : M W Val))
     (forward : ∀ {a}, A (.obj a) → ReachFrame G r R cells A (fun b => A (.obj b))
       (defaultProxyTarget a "ownKeys" : M W Addr))
     (outside : ∀ a : Addr, Runs G r a.region → A (.obj a))
@@ -680,6 +682,11 @@ theorem reachFrame_hostCall (r R cells A) (name : String) (this : Val) (args : L
         split
         · exact ⟨by simp [SafeVal, Val.nodes], hs⟩
         · exact hs
+    split
+    · apply own
+      cases args with
+      | nil => simp [SafeVal, Val.nodes]
+      | cons a rest => exact safe a (by simp)
     split
     · apply reachFrame_objectCreate args _ outside
       cases args with

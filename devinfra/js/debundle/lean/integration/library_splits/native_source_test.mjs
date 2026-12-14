@@ -2464,16 +2464,67 @@ test("the same saved own check distinguishes an inherited view tag from a heap s
       return owns.call(target, key);
     }
   `;
-  for (const [receiver, own, exit] of [
-    ["new globalThis.DataView(new ArrayBuffer(1))", false, 0],
-    ["new Map()", false, 1],
-    ["{ [key]: 42 }", true, 1],
+  for (const [receiver, own] of [
+    ["new globalThis.DataView(new ArrayBuffer(1))", false],
+    ["new Map()", false],
+    ["{ [key]: 42 }", true],
+    ["{ get [key]() { throw 3; } }", true],
   ]) {
     const file = input(setup + `export const result = check(${receiver}); if (result !== ${own}) throw 2;`);
     const { api, observations } = await entryGraph(file, { observe });
     assert.equal(api.result, own);
-    const { entry, verdict } = move(file, observations.deployment, exit, vmFlags);
-    if (exit) assert.equal(verdict.reference.reason, "Symbol.toStringTag crosses the opaque host boundary");
-    else assert.equal((await entryGraph(entry, { observe })).api.result, own);
+    const { entry, verdict } = move(file, observations.deployment, 0, vmFlags);
+    assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+    assert.equal((await entryGraph(entry, { observe })).api.result, own);
+  }
+});
+
+test("own tag checks use the resolved functions even after replacements are restored", async () => {
+  for (const [owner, name] of [
+    ["Object.prototype", "hasOwnProperty"],
+    ["Function.prototype", "call"],
+  ]) {
+    const file = input(`
+      const proto = ${owner};
+      const original = proto.${name};
+      proto.${name} = function ${name}() { return 17; };
+      const value = Object.prototype.hasOwnProperty.call({}, Symbol.toStringTag);
+      proto.${name} = original;
+      export const result = value;
+      if (result !== 17) throw 1;
+    `);
+    const { api, observations } = await entryGraph(file, { observe: observeNodeVm });
+    assert.equal(api.result, 17);
+    const { verdict } = move(file, observations.deployment, 1, vmFlags);
+    assert.equal(verdict.reference.end, "stopped");
+    assert.equal(
+      verdict.reference.reason,
+      name === "call"
+        ? "cannot verify Object.prototype.hasOwnProperty.call after Function.prototype.call changed"
+        : "Symbol.toStringTag crosses the opaque host boundary"
+    );
+  }
+});
+
+test("other symbol calls stay opaque and active own-descriptor traps still stop", async () => {
+  const setup = `
+    const owns = Object.prototype.hasOwnProperty;
+    const key = Symbol.toStringTag;
+    const target = {};
+  `;
+  for (const [expr, reason] of [
+    ["owns.call(target, Symbol.iterator)", "Symbol.iterator crosses the opaque host boundary"],
+    ['owns.call(target, Symbol("Symbol.toStringTag"))', "a fresh symbol crosses the opaque host boundary"],
+    ['owns.call(target, Symbol.for("Symbol.toStringTag"))', "a registered symbol crosses the opaque host boundary"],
+    ["owns.call(target, key, 1)", "Symbol.toStringTag crosses the opaque host boundary"],
+    [
+      "owns.call(new Proxy(target, { getOwnPropertyDescriptor() { return undefined; } }), key)",
+      "unsupported Proxy getOwnPropertyDescriptor trap",
+    ],
+  ]) {
+    const file = input(setup + `export const result = ${expr};`);
+    const { api, observations } = await entryGraph(file, { observe: observeNodeVm });
+    assert.equal(api.result, false);
+    assert.equal(move(file, observations.deployment, 1, vmFlags).verdict.reference.reason, reason);
   }
 });
