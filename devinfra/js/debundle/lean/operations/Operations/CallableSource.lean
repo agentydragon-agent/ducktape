@@ -21,7 +21,7 @@ private partial def collect (unit : Nat) (node : ESTree.Node)
       let site ← f.site
       let span ← f.span
       guard (f.opaqueCaptures.isSome && site.unit == unit && !site.scripted && !f.async && !f.generator)
-      return acc.push (site.part, span)
+      pure (acc.push (site.part, span))
     | .property p => do
       guard (!p.method && p.kind == .init)
       pure acc

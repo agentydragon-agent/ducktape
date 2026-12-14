@@ -2184,6 +2184,16 @@ lean_proof_test(
 )
 
 executable_test(
+    name = "callable_source_test",
+    src = "Operations/CallableSourceTest.lean",
+    module_system = True,
+    deps = [
+        ":operations_callable_source",
+        "//devinfra/js/debundle/lean:estree_map",
+    ],
+)
+
+executable_test(
     name = "operations_graph_realization_test",
     src = "Operations/GraphRealizationTest.lean",
     module_system = True,
