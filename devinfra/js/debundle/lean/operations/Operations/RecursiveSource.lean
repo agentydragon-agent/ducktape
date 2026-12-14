@@ -41,6 +41,16 @@ deferred calls and conversations. Only a normal local body gets the next call. -
       match source, this with
       | some view, .obj addr => if a = functionToString then LiveClosureSource.read view addr else regular
       | _, _ => regular
+    | .host name =>
+      -- Function.prototype.call takes its target from this, and the
+      -- receiver from the first argument. Property lookup and all argument
+      -- effects have already happened; toString ignores the remaining args.
+      match source, this, args with
+      | some view, .obj target, .obj addr :: _ =>
+        if name = IntrinsicName.functionCall ∧ target = functionToString then
+          LiveClosureSource.read view addr
+        else callFn (n + 1) callee this args
+      | _, _, _ => callFn (n + 1) callee this args
     | _ => callFn (n + 1) callee this args
 
 @[expose] def call (source : Option (View p tree)) : Nat → Call W
@@ -69,6 +79,15 @@ theorem intrinsic (view : View p tree) (n : Nat) (addr : Addr) (args : List Val)
       dispatch view (n + 1) (.obj functionToString) (.obj addr) args := by
   rw [call]
   simp only [route, dispatch, ↓reduceIte]
+
+/-- Forward to exactly the same authenticated read as a direct intrinsic
+invocation. No source is obtained from the host or from the property key. -/
+theorem forwarded (view : View p tree) (n : Nat) (addr : Addr) (rest : List Val) :
+    call (W := W) (some view) (n + 1) (.host IntrinsicName.functionCall)
+        (.obj functionToString) (.obj addr :: rest) =
+      call (some view) (n + 1) (.obj functionToString) (.obj addr) rest := by
+  rw [call]
+  simp only [route, and_self, ↓reduceIte]
 
 theorem site_frame {G r R cells A n env} {next : Call W}
     (framed : CallFramed G r R cells A next)
@@ -143,6 +162,11 @@ private theorem route_le (source : Option (View p tree)) {n m : Nat} (le : n ≤
       split <;> repeat' first | exact body_le le calls _ _ | mono_part h | mono_step
   have stock := (mono (W := W) _ _ (Nat.succ_le_succ le)).call callee this args
   cases callee <;> try exact stock
+  case host name =>
+    simp only [route]
+    split
+    · split <;> first | exact M.le_refl _ | exact stock
+    · exact stock
   cases source <;> cases this <;> try exact regular
   simp only [route]
   split <;> first | exact M.le_refl _ | exact regular

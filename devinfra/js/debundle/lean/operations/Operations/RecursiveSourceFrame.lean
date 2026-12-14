@@ -74,6 +74,20 @@ theorem route_frame (source : Option (View p tree)) (n : Nat) {next : Call W}
   intro callee this args hc ht ha
   have stock := (evaluatorFramesIn W away fresh roots (n + 1)).call cells callee this args hc ht ha
   cases callee <;> try exact stock
+  case host name =>
+    cases source <;> cases this <;> try exact stock
+    rename_i view target
+    cases args with
+    | nil => exact stock
+    | cons v rest =>
+      cases v <;> try exact stock
+      rename_i addr
+      simp only [route]
+      split
+      · next h =>
+          obtain ⟨_, rfl⟩ := h
+          exact read_frame view away (safeVal_obj.mp ht) (safeVal_obj.mp (ha _ (by simp)))
+      · exact stock
   rename_i a
   have regular := dispatchCall_reachFrame away (roots _) (roots _) (roots _) (roots _)
     (fun a h => (fresh a h).1)
