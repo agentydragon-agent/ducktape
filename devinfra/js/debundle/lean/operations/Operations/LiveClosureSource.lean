@@ -119,6 +119,26 @@ theorem dispatch_exact {n addr args s v t}
           exact ⟨result.2.symm, method, receiver, f, closed, fields, k, e, found, plain, auth, atAddr,
             ordinary, h, key.1, key.2, row, result.1.symm⟩
 
+theorem read_frame {W : World} {G r R cells A addr} (away : Away r R A)
+    (methodSafe : A (.obj functionToString)) (receiverSafe : A (.obj addr)) :
+    ReachFrame G r R cells A (SafeVal A) (read (W := W) view addr) := by
+  unfold read
+  have display : ReachFrame G r R cells A (fun _ => True) (current (W := W)) :=
+    ⟨fun _ _ _ _ _ => rfl, fun s _ _ => Preserves.refl r R s, fun _ hs _ => ⟨trivial, hs⟩⟩
+  apply display.bind
+  intro d _
+  split
+  · exact reachFrame_unknown _ _ _ _ _ _
+  apply (reachFrame_getNonProxyObj away methodSafe).bind
+  intro method _
+  split
+  case isFalse => exact reachFrame_unknown _ _ _ _ _ _
+  apply (reachFrame_getNonProxyObj away receiverSafe).bind
+  intro receiver _
+  split
+  · exact reachFrame_pure _ _ _ _ _ (fun _ h => by cases h)
+  · exact reachFrame_unknown _ _ _ _ _ _
+
 theorem dispatch_frame {G r R cells A n} (away : Away r R A)
     (base : CallFramed G r R cells A (callFn n : Call World.probe)) :
     CallFramed G r R cells A (dispatch view n) := by
@@ -129,22 +149,7 @@ theorem dispatch_frame {G r R cells A n} (away : Away r R A)
   simp only [dispatch]
   split
   · subst a
-    unfold read
-    have display : ReachFrame G r R cells A (fun _ => True) (current (W := World.probe)) :=
-      ⟨fun _ _ _ _ _ => rfl, fun s _ _ => Preserves.refl r R s, fun _ hs _ => ⟨trivial, hs⟩⟩
-    apply display.bind
-    intro d _
-    split
-    · exact reachFrame_unknown _ _ _ _ _ _
-    apply (reachFrame_getNonProxyObj away (safeVal_obj.mp hc)).bind
-    intro method _
-    split
-    case isFalse => exact reachFrame_unknown _ _ _ _ _ _
-    apply (reachFrame_getNonProxyObj away (safeVal_obj.mp ht)).bind
-    intro receiver _
-    split
-    · exact reachFrame_pure _ _ _ _ _ (fun _ h => by cases h)
-    · exact reachFrame_unknown _ _ _ _ _ _
+    exact read_frame view away (safeVal_obj.mp hc) (safeVal_obj.mp ht)
   · exact original
 
 theorem dispatch_le {n m : Nat} (le : n ≤ m) :
