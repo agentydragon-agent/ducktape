@@ -67,12 +67,43 @@ function writerSpans(ordinals, writes, selected, fixed) {
   return { carried, conflicts };
 }
 
+// An outside reader needs its private provider outside too. Conversely,
+// a private provider pinned to the entry pins its readers there. Follow
+// writes in both directions: imports cannot be assignment targets.
+function privateBoundary(ordinals, fixed, writes, selected, carried, { units, exports }) {
+  const publicUnits = new Set(exports);
+  const needs = new Map(units.map(({ id, needs }) => [id, needs.filter((n) => !publicUnits.has(n))]));
+  for (const { cell, writer } of writes) {
+    needs.get(cell).push(writer);
+    needs.get(writer).push(cell);
+  }
+  const readers = new Map(ordinals.map((i) => [i, []]));
+  for (const [id, deps] of needs) for (const dep of deps) readers.get(dep).push(id);
+  function closure(edges, roots) {
+    const reached = new Set(roots);
+    for (const id of reached) for (const next of edges.get(id)) reached.add(next);
+    return reached;
+  }
+
+  const pinned = closure(readers, fixed);
+  const requested = (id) => selected.has(id) || carried.has(id);
+  // In the absence of a fixed unit the ordinary residual suffix starts
+  // just after the last requested body. Preserve the earlier phase chain.
+  const start = pinned.size ? Math.min(...pinned) : ordinals.findLast(requested) + 1;
+  const outside = closure(
+    needs,
+    ordinals.filter((id) => id < start || requested(id))
+  );
+  for (const id of outside) assert(!pinned.has(id), "requested reader requires a private fixed entry binding");
+  return { start, outside };
+}
+
 // The entry executes last. In an exact schedule, its first fixed unit
 // forces the entire suffix home, including earlier endpoints of writes
 // crossing that boundary. Scan by descending right endpoint so each
 // extension is visible to every remaining edge.
-function entryWindow(ordinals, fixed, writes, selected, carried) {
-  let start = Math.min(...fixed);
+function entryWindow(ordinals, fixed, writes, selected, carried, boundary) {
+  let start = boundary?.start ?? Math.min(...fixed);
   const intervals = writes.map(({ cell, writer }) => [Math.min(cell, writer), Math.max(cell, writer)]);
   for (const [left, right] of intervals.sort((a, b) => b[1] - a[1])) {
     if (right < start) break;
@@ -84,7 +115,7 @@ function entryWindow(ordinals, fixed, writes, selected, carried) {
   const retained = [];
   let crossings = 0;
   for (const id of ordinals) {
-    if (id < start || selected.has(id) || carried.has(id)) {
+    if (id < start || selected.has(id) || carried.has(id) || boundary?.outside.has(id)) {
       assert(!fixed.has(id), "a requested entry unit requires its original URL");
       earlier.push(id);
       crossings += retained.length;
@@ -94,7 +125,7 @@ function entryWindow(ordinals, fixed, writes, selected, carried) {
   return { start, end: ordinals.at(-1), advanced, retained, crossings };
 }
 
-function partition(source, ordinals, moves, fixed = new Set(), writes = [], exchangeEntry = false) {
+function partition(source, ordinals, moves, fixed = new Set(), writes = [], exchangeEntry = false, entry) {
   const selected = new Map();
   const paths = new Set([source]);
   for (const { target, units } of moves) {
@@ -106,7 +137,11 @@ function partition(source, ordinals, moves, fixed = new Set(), writes = [], exch
     }
   }
   const { carried, conflicts } = writerSpans(ordinals, writes, selected, fixed);
-  const window = exchangeEntry && fixed.size ? entryWindow(ordinals, fixed, writes, selected, carried) : null;
+  const boundary = entry && moves.length ? privateBoundary(ordinals, fixed, writes, selected, carried, entry) : null;
+  const window =
+    boundary || (exchangeEntry && fixed.size)
+      ? entryWindow(ordinals, fixed, writes, selected, carried, boundary)
+      : null;
   const order = window
     ? [...ordinals.filter((id) => id < window.start), ...window.advanced, ...window.retained]
     : ordinals;
@@ -114,7 +149,9 @@ function partition(source, ordinals, moves, fixed = new Set(), writes = [], exch
   for (const unit of order) {
     const owner = selected.get(unit) ?? carried.get(unit) ?? source;
     selected.delete(unit);
-    if (runs.at(-1)?.owner !== owner) runs.push({ owner, units: [], carried: [] });
+    // A moved private provider and the retained suffix can both be residual.
+    if (runs.at(-1)?.owner !== owner || (boundary && unit === window.retained[0]))
+      runs.push({ owner, units: [], carried: [] });
     if (carried.has(unit)) runs.at(-1).carried.push(unit);
     runs.at(-1).units.push(unit);
   }
@@ -126,7 +163,7 @@ function partition(source, ordinals, moves, fixed = new Set(), writes = [], exch
   for (const run of runs) {
     if (run.owner !== source && run.units.length > (main.get(run.owner)?.units.length ?? 0)) main.set(run.owner, run);
   }
-  if (runs.at(-1)?.owner === source) main.set(source, runs.at(-1));
+  if (runs.at(-1)?.owner === source && (!boundary || window.retained.length)) main.set(source, runs.at(-1));
   const anchor = runs.find((r) => r.owner === source && r.units.some((i) => fixed.has(i)));
   if (anchor) main.set(source, anchor);
   for (const run of runs) {
@@ -153,7 +190,7 @@ export function phaseGraph(entry, promises = []) {
 // Plan one batch across the whole input. Each source keeps its original
 // requests, including side effects. A parent first requests the last
 // continuation of a provider that needs to keep an earlier body at home.
-export function locationBatch(files, moves, { exchangeEntry = false } = {}) {
+export function locationBatch(files, moves, { exchangeEntry = false, privateEntry = false } = {}) {
   const selected = Map.groupBy(moves, (m) => m.source);
   const plans = files.map(({ source, imports, exports, units }) => {
     const fixed = new Set(units.filter((u) => u.fixed).map((u) => u.id));
@@ -164,7 +201,8 @@ export function locationBatch(files, moves, { exchangeEntry = false } = {}) {
       selected.get(source) ?? [],
       fixed,
       writes,
-      exchangeEntry && source === files[0].source
+      exchangeEntry && source === files[0].source,
+      privateEntry && source === files[0].source ? { units, exports } : null
     );
     selected.delete(source);
     const physical = new Map();

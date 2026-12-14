@@ -326,7 +326,7 @@ test("a reader cannot publish its private provider through the entry", async () 
   assert.equal(edge.binding, "token");
   assert.deepEqual(edge.readers, [{ module: reader.target, units: [0] }]);
 
-  const safe = locationBatch(graph, [{ ...reader, units: [0, 1] }]);
+  const safe = locationBatch(graph, [reader], { privateEntry: true });
   const { out } = certified("private-provider", [safe.batch], input);
   for (const file of [input, path.join(out, source)]) {
     const api = await import(file);
@@ -335,6 +335,33 @@ test("a reader cannot publish its private provider through the entry", async () 
     api.first().value = 42;
     assert.equal(api.second().value, 42);
   }
+});
+
+test("a private URL-bound provider keeps its reader in the entry", async () => {
+  const source = "private-url.mjs";
+  const input = path.join(tmp, source);
+  writeFileSync(
+    input,
+    `
+    export const first = () => token;
+    export const other = () => 42;
+    const token = { url: () => import.meta.url };
+  `
+  );
+  const graph = phaseGraph(input);
+  const request = { source, target: "other.mjs", units: [1] };
+  const { batch } = locationBatch(graph, [request], { privateEntry: true });
+  const { out } = certified("private-url", [batch], input);
+  for (const file of [input, path.join(out, source)]) {
+    const api = await import(file);
+    assert.deepEqual(Object.keys(api), ["first", "other"]);
+    assert.equal(api.first().url(), pathToFileURL(file).href);
+    assert.equal(api.other(), 42);
+  }
+  assert.throws(
+    () => locationBatch(graph, [{ ...request, units: [0] }], { privateEntry: true }),
+    /private fixed entry binding/
+  );
 });
 
 test("an independent initializer can precede a URL-bound writer, but not a read of its cell", async () => {
