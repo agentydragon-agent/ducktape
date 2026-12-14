@@ -2077,3 +2077,46 @@ test("Object preserves live buffer and view aliases in the measured VM", async (
     assert.equal(refused.verdict.reference.end, "stopped");
   }
 });
+
+function observeViewTag(context, previous) {
+  const view = observeDataView(context, previous?.view);
+  const buffer = observeBuffer(context, previous?.buffer);
+  const prototype = Reflect.getOwnPropertyDescriptor(view.ctor, "prototype").value;
+  const fresh = runInContext("new DataView(new ArrayBuffer(1))", context);
+  assert.equal(Object.getPrototypeOf(fresh), prototype);
+  assert.ok(!isProxy(prototype) && !Object.hasOwn(fresh, Symbol.toStringTag));
+  const descriptor = Reflect.getOwnPropertyDescriptor(prototype, Symbol.toStringTag);
+  assert.deepEqual(descriptor, { value: "DataView", writable: false, enumerable: false, configurable: true });
+  const dataViewPrototypeTag = { receiver: "%DataView.prototype%", key: "Symbol.toStringTag", ...descriptor };
+  return { view, buffer, deployment: { ...view.deployment, ...buffer.deployment, dataViewPrototypeTag } };
+}
+
+test("a live DataView inherits a tag independently of the constructor", async () => {
+  const observe = observeViewTag;
+  const source = "const view = new globalThis.DataView(new ArrayBuffer(1));";
+  const file = input(source + "export const result = Symbol.toStringTag in Object(view); if (!result) throw 1;");
+  const { observations, api } = await entryGraph(file, { observe });
+  const { deployment } = observations;
+  const { entry, verdict } = move(file, deployment, 0, vmFlags);
+  assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+  assert.equal(api.result, true);
+  assert.equal((await entryGraph(entry, { observe })).api.result, true);
+  const { dataViewPrototypeTag, ...missing } = deployment;
+  assert.match(move(file, missing, 1, vmFlags).verdict.reference.reason, /unmeasured DataView.prototype/);
+  const wrong = { ...deployment, dataViewPrototypeTag: { ...dataViewPrototypeTag, writable: true } };
+  assert.equal(move(file, wrong, 1, vmFlags).verdict.reference, undefined);
+  for (const expr of [
+    "Symbol.iterator in view",
+    "view[Symbol.toStringTag]",
+    "Symbol.toStringTag in view.buffer",
+    "Symbol.toStringTag in globalThis.DataView.prototype",
+    "delete globalThis.DataView.prototype[Symbol.toStringTag]; Symbol.toStringTag in view",
+  ]) {
+    assert.equal(move(input(source + expr + ";"), deployment, 1, vmFlags).verdict.reference.end, "stopped");
+  }
+  const context = createContext({});
+  const before = observe(context);
+  assert.equal(runInContext("delete DataView.prototype[Symbol.toStringTag]", context), true);
+  assert.equal(runInContext("Symbol.toStringTag in new DataView(new ArrayBuffer(1))", context), false);
+  assert.throws(() => observe(context, before), assert.AssertionError);
+});

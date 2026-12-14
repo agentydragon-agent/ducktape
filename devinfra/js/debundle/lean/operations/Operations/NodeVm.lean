@@ -49,6 +49,7 @@ structure MethodTag where
 
 structure NodeObservations where
   globals : List VmConstructor
+  dataViewPrototypeTag : Bool := false
   weakMapTag : Bool
   tags : List (NativeSource.Receiver × MethodTag)
   inheritedCall : Bool
@@ -103,6 +104,16 @@ def NodeObservations.storageIdentity (o : NodeObservations) (s : ECMAScriptStart
   guard (fn == IntrinsicName.object && o.liveStorage s name)
   return name
 
+/-- Fresh intrinsic windows inherit the measured descriptor. Prototype
+changes, symbol writes and property definitions on these opaque host
+objects are unsupported, so none can silently invalidate the evidence. -/
+def NodeObservations.viewTag (o : NodeObservations) (s : ECMAScriptStartup.RealmState)
+    (name : String) : Option DataViewTag := do
+  guard (o.globals.contains .arrayBuffer && o.globals.contains .dataView)
+  let v ← DataView.lookup s.dataViews name
+  let _ ← v.storage s.memory
+  return if o.dataViewPrototypeTag then .present else .unobserved
+
 /-- The isolated VM uses its own native observations and compilation
 permission. Reference startup still requires both ambient promises. -/
 def nodeVmBase (ps : List HostPromise) (o : NodeObservations) : World :=
@@ -113,6 +124,7 @@ def nodeVmBase (ps : List HostPromise) (o : NodeObservations) : World :=
   let method := fun name => dataView && (name == DataView.getter || name == DataView.setter)
   { base with
     absentRootKeys := base.absentRootKeys ++ nodeVmTypeofGuards ps
+    dataViewTag := fun name s => o.viewTag s name
     hostObject := fun name =>
       if object name || method name then some { identity := name } else base.hostObject name
     hostTypeof := fun name =>

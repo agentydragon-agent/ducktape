@@ -404,6 +404,27 @@ replacement with the same name cannot use it. Each method's source and
 tag observations are independent. Neither authorizes an
 unmeasured key or an additional receiver.
 
+For `Symbol.toStringTag in view`, the isolated VM must also measure the
+own data descriptor on the original DataView prototype in that same VM:
+
+```json
+{
+  "dataViewPrototypeTag": {
+    "receiver": "%DataView.prototype%",
+    "key": "Symbol.toStringTag",
+    "value": "DataView",
+    "writable": false,
+    "enumerable": false,
+    "configurable": true
+  }
+}
+```
+
+Keep that descriptor in place throughout startup. The constructor's
+`dataViewTag` does not measure this configurable property. The presence
+check requires an allocated DataView with live backing storage. It does
+not authorize reading the symbol value or writing to the view's prototype.
+
 ## Window deployment configuration
 
 Pass a versioned JSON file as a leading flag to run the startup check in a configured Window.

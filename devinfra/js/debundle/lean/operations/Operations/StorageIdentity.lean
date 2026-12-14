@@ -64,6 +64,29 @@ theorem callFn_storageIdentity {ps : List HostPromise} {o : NodeObservations} {f
     simp only [conversationStep, M.bind_apply, answer]
     rfl
 
+/-- An inherited tag answer needs a separate prototype observation
+and a window backed by the current realm at the time of the query. -/
+theorem viewTag_present {o : NodeObservations} {s : ECMAScriptStartup.RealmState} {name : String}
+    (hit : o.viewTag s name = some .present) :
+    o.dataViewPrototypeTag = true ∧ .arrayBuffer ∈ o.globals ∧ .dataView ∈ o.globals ∧
+      ∃ v b, DataView.lookup s.dataViews name = some v ∧
+        s.memory.buffers[v.buffer]? = some b ∧ v.byteOffset + v.byteLength ≤ b.size := by
+  by_cases enabled : o.globals.contains .arrayBuffer && o.globals.contains .dataView
+  case neg =>
+    simp only [NodeObservations.viewTag, guard, enabled] at hit
+    cases hit
+  simp only [NodeObservations.viewTag, enabled, guard, ↓reduceIte] at hit
+  cases id : DataView.lookup s.dataViews name with
+  | none => simp [id] at hit
+  | some v =>
+    cases storage : v.storage s.memory with
+    | none => simp [id, storage] at hit
+    | some b =>
+      have measured : o.dataViewPrototypeTag = true := by
+        cases tag : o.dataViewPrototypeTag <;> simp [id, storage, tag] at hit ⊢
+      simp at enabled
+      exact ⟨measured, enabled.1, enabled.2, v, b, rfl, DataView.storage_iff.mp storage⟩
+
 end EsmSplit.Approaches.Operations
 
 end
