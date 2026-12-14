@@ -10,22 +10,51 @@ open CoreJS ModuleFiles LiveClosureSource
 
 variable {W : World} {p : CallableReceiver.Plan} {tree : Readback}
 
+/-- Follow evalArgs's left-to-right binds, including the decreasing fuel of
+the tail. Only the operand's root call is lifted; iteration remains stock. -/
+@[expose] def arguments (next : Nat → Call W) : Nat → Env → List Expr → M W (List Val)
+  | 0, _, _ => outOfFuel
+  | _ + 1, _, [] => pure []
+  | n + 1, env, e :: es => do
+    let (spread, operand) := e.argument
+    let value ← varRhs next n env operand
+    let values ← if spread then iteratorValues n (callFn n) value else pure [value]
+    return values ++ (← arguments next n env es)
+
+@[expose] def returned (next : Nat → Call W) (n : Nat) (env : Env) : Expr → M W Val
+  | .call f es => directExprCall (next n) (evalExpr n env f) (arguments next n env es)
+  | e => callSite (next n) n env e
+
+theorem arguments_stock (n : Nat) (env : Env) (es : List Expr) :
+    arguments (W := W) callFn n env es = evalArgs n env es := by
+  have stock : varRhs (W := W) callFn = evalExpr := by
+    funext k env e
+    cases k <;> first | rfl | exact callSite_stock _ _ _
+  induction n generalizing es with
+  | zero => rfl
+  | succ n ih =>
+    cases es <;> simp only [arguments, evalArgs, stock, ih]
+
+private theorem returned_stock (n : Nat) (env : Env) (e : Expr) :
+    returned (W := W) callFn n env e = evalExpr (n+1) env e := by
+  cases e <;> simp only [returned, arguments_stock, callSite_stock] <;> rfl
+
 /-- Enter the existing expression rule only for a single returned expression.
 Three ticks pay for the statement list, return and root expression. -/
-@[expose] def body (next : Call W) (fuel : Nat) (env : Env) : List CoreJS.Stmt → M W Flow
+@[expose] def body (next : Nat → Call W) (fuel : Nat) (env : Env) : List CoreJS.Stmt → M W Flow
   | [.ret e] =>
     match fuel with
-    | n + 3 => continueBody (Flow.ret <$> callSite next n env e) (execStmts (n + 2) env [])
+    | n + 3 => continueBody (Flow.ret <$> returned next n env e) (execStmts (n + 2) env [])
     | _ => execStmts fuel env [.ret e]
   | ss => execStmts fuel env ss
 
 private theorem body_stock (n : Nat) :
-    body (W := W) (callFn (n - 3)) n = execStmts n := by
+    body (W := W) callFn n = execStmts n := by
   funext env ss
   unfold body
   split
   · split
-    · simp only [Nat.succ_sub_succ_eq_sub, Nat.sub_zero, callSite_stock, execStmts, execStmt]
+    · simp only [returned_stock, execStmts, execStmt]
     · rfl
   · rfl
 
@@ -56,36 +85,36 @@ theorem stopped {n env param handler rest} {run : M W Flow} {s t why}
 
 /-- Pay for the outer list, try and block before entering the return rule.
 Both branches keep the original block scope and exact fuel. -/
-@[expose] def guarded (next inner : Call W) (fuel : Nat) (env : Env) (ss : List CoreJS.Stmt) :
+@[expose] def guarded (next : Nat → Call W) (fuel : Nat) (env : Env) (ss : List CoreJS.Stmt) :
     M W Flow :=
   match ss with
   | .tryCatch (.block block) param handler :: rest =>
     match fuel with
     | n + 3 => resume (n+1) env param handler rest
-        (enterBlock env block >>= fun localEnv => body inner n localEnv block)
+        (enterBlock env block >>= fun localEnv => body next n localEnv block)
     | _ => execStmts fuel env ss
   | _ => body next fuel env ss
 
 private theorem guarded_stock (n : Nat) :
-    guarded (W := W) (callFn (n - 3)) (callFn (n - 6)) n = execStmts n := by
+    guarded (W := W) callFn n = execStmts n := by
   funext env ss
   unfold guarded
   split
   · split
     · rename_i k
-      rw [show k + 3 - 6 = k - 3 by omega, body_stock, execStmts, execStmt_tryCatch]
+      rw [body_stock, execStmts, execStmt_tryCatch]
       rfl
     · rfl
   · rw [body_stock]
 
 /-- Keep ordinary dispatch in charge of proxy resolution, closure selection,
 deferred calls and conversations. Only a normal local body gets the next call. -/
-@[expose] def route (source : Option (View p tree)) (n : Nat) (next inner : Call W) : Call W :=
+@[expose] def route (source : Option (View p tree)) (n : Nat) (next : Nat → Call W) : Call W :=
   fun callee this args =>
     match callee with
     | .obj a =>
       let regular := dispatchCall (fun x => x)
-        (fun f => runLocalCall (if f.kind = .normal then guarded next inner n else execStmts n) f)
+        (fun f => runLocalCall (if f.kind = .normal then guarded next n else execStmts n) f)
         (converse n) callee this args
       match source, this with
       | some view, .obj addr => if a = functionToString then LiveClosureSource.read view addr else regular
@@ -104,7 +133,7 @@ deferred calls and conversations. Only a normal local body gets the next call. -
 
 @[expose] def call (source : Option (View p tree)) : Nat → Call W
   | 0 => callFn 0
-  | n + 1 => route source n (call source (n - 3)) (call source (n - 6))
+  | n + 1 => route source n (fun i => if _h : i ≤ n then call source i else callFn i)
 termination_by n => n
 
 theorem call_stock (n : Nat) :
@@ -114,7 +143,13 @@ theorem call_stock (n : Nat) :
     cases n with
     | zero => rw [call]
     | succ n =>
-      rw [call, ih (n - 3) (by omega), ih (n - 6) (by omega)]
+      rw [call]
+      have stock : (fun i => if _ : i ≤ n then call (W := W) (p := p) (tree := tree) none i else callFn i) = callFn := by
+        funext i
+        split
+        · exact ih i (by omega)
+        · rfl
+      rw [stock]
       funext callee this args
       cases callee <;> simp only [route, guarded_stock, ite_self] <;> rfl
 
@@ -165,8 +200,50 @@ private theorem site_le {n m : Nat} (le : n ≤ m) {a b : Call W}
     exact M.le_bind (h.expr env o) fun _ => M.le_bind (h.expr env k) fun _ =>
       M.le_bind (getProp_le h.callLe _ _) fun _ => M.le_bind (h.args env es) fun _ => calls _ _ _
 
-private theorem body_le {n m : Nat} (le : n ≤ m) {a b : Call W}
-    (calls : Call.le a b) (env : Env) (ss : List CoreJS.Stmt) :
+/-- Only smaller calls may be used by the given pair of evaluators. -/
+def CallsThrough (a b : Nat → Call W) (n m : Nat) : Prop :=
+  ∀ i j, i ≤ n → j ≤ m → i ≤ j → Call.le (a i) (b j)
+
+theorem arguments_le {n m : Nat} (le : n ≤ m) {a b : Nat → Call W}
+    (calls : CallsThrough a b n m) (env : Env) (es : List Expr) :
+    arguments a n env es ⊑ arguments b m env es := by
+  induction n generalizing m es with
+  | zero => exact M.le_outOfFuel _
+  | succ n ih =>
+    cases m with
+    | zero => omega
+    | succ m =>
+      have h : n ≤ m := by omega
+      cases es with
+      | nil => exact M.le_refl _
+      | cons e es =>
+        unfold arguments
+        generalize e.argument = arg
+        obtain ⟨spread, operand⟩ := arg
+        have first : varRhs a n env operand ⊑ varRhs b m env operand := by
+          match n, m with
+          | 0, _ => exact M.le_outOfFuel _
+          | i+1, j+1 => exact site_le (by omega) (calls i j (by omega) (by omega) (by omega)) env operand
+          | _+1, 0 => omega
+        apply M.le_bind first
+        intro v
+        have tail := ih h (fun i j hi hj => calls i j (by omega) (by omega)) es
+        cases spread
+        · exact M.le_bind (M.le_refl _) fun _ => M.le_bind tail fun _ => M.le_refl _
+        · exact M.le_bind (iteratorValues_le (mono n m h).callLe h v) fun _ =>
+            M.le_bind tail fun _ => M.le_refl _
+
+private theorem returned_le {n m : Nat} (le : n ≤ m) {a b : Nat → Call W}
+    (calls : CallsThrough a b n m) (env : Env) (e : Expr) :
+    returned a n env e ⊑ returned b m env e := by
+  have finalCall := calls n m (Nat.le_refl _) (Nat.le_refl _) le
+  cases e <;> simp only [returned] <;> try exact site_le le finalCall _ _
+  case call f es =>
+    exact M.le_bind ((mono n m le).expr env f) fun _ =>
+      M.le_bind (arguments_le le calls env es) fun _ => finalCall _ _ _
+
+private theorem body_le {n m : Nat} (le : n ≤ m) {a b : Nat → Call W}
+    (calls : CallsThrough a b n m) (env : Env) (ss : List CoreJS.Stmt) :
     body a n env ss ⊑ body b m env ss := by
   have stock := (mono (W := W) n m le).stmts env ss
   cases ss with
@@ -181,12 +258,12 @@ private theorem body_le {n m : Nat} (le : n ≤ m) {a b : Call W}
         | 0, _ | 1, _ | 2, _ => exact M.le_outOfFuel _
         | n + 3, m + 3 =>
           simp only [body, continueBody, execStmts]
-          exact M.le_bind (M.le_map _ (site_le (by omega) calls env e)) fun _ => M.le_refl _
+          exact M.le_bind (M.le_map _ (returned_le (by omega) (fun i j hi hj => calls i j (by omega) (by omega)) env e)) fun _ => M.le_refl _
         | _ + 3, 0 | _ + 3, 1 | _ + 3, 2 => omega
 
-private theorem guarded_le {n m : Nat} (le : n ≤ m) {a b c d : Call W}
-    (calls : Call.le a b) (inner : Call.le c d) (env : Env) (ss : List CoreJS.Stmt) :
-    guarded a c n env ss ⊑ guarded b d m env ss := by
+private theorem guarded_le {n m : Nat} (le : n ≤ m) {a b : Nat → Call W}
+    (calls : CallsThrough a b n m) (env : Env) (ss : List CoreJS.Stmt) :
+    guarded a n env ss ⊑ guarded b m env ss := by
   unfold guarded
   split
   · rename_i block param handler rest
@@ -196,7 +273,7 @@ private theorem guarded_le {n m : Nat} (le : n ≤ m) {a b c d : Call W}
       simp only [resume, continueBody]
       apply M.le_bind
       · apply M.le_bind
-        · exact attempt_le (M.le_bind (M.le_refl _) fun _ => body_le (by omega) inner _ _)
+        · exact attempt_le (M.le_bind (M.le_refl _) fun _ => body_le (by omega) (fun i j hi hj => calls i j (by omega) (by omega)) _ _)
         · intro result
           cases result with
           | ok => exact M.le_refl _
@@ -209,20 +286,20 @@ private theorem guarded_le {n m : Nat} (le : n ≤ m) {a b c d : Call W}
   · exact body_le le calls _ _
 
 private theorem route_le (source : Option (View p tree)) {n m : Nat} (le : n ≤ m)
-    {a b c d : Call W} (calls : Call.le a b) (inner : Call.le c d) :
-    Call.le (route source n a c) (route source m b d) := by
+    {a b : Nat → Call W} (calls : CallsThrough a b n m) :
+    Call.le (route source n a) (route source m b) := by
   intro callee this args
   have h := mono (W := W) n m le
   have regular :
       (dispatchCall (fun x => x)
-        (fun f => runLocalCall (if f.kind = .normal then guarded a c n else execStmts n) f)
+        (fun f => runLocalCall (if f.kind = .normal then guarded a n else execStmts n) f)
         (converse n) callee this args : M W Val) ⊑
       dispatchCall (fun x => x)
-        (fun f => runLocalCall (if f.kind = .normal then guarded b d m else execStmts m) f)
+        (fun f => runLocalCall (if f.kind = .normal then guarded b m else execStmts m) f)
         (converse m) callee this args := by
     unfold dispatchCall dispatchCallWithDeferred runLocalCall hostInvoke
     repeat' first
-      | exact guarded_le le calls inner _ _
+      | exact guarded_le le calls _ _
       | mono_part h
       | apply AsyncPrefix.invokeBody_le
       | mono_step
@@ -230,9 +307,9 @@ private theorem route_le (source : Option (View p tree)) {n m : Nat} (le : n ≤
     split
     · apply AsyncPrefix.invokeBody_le
       unfold ordinaryCallBody
-      split <;> repeat' first | exact guarded_le le calls inner _ _ | mono_part h | mono_step
+      split <;> repeat' first | exact guarded_le le calls _ _ | mono_part h | mono_step
     · unfold ordinaryCallBody
-      split <;> repeat' first | exact guarded_le le calls inner _ _ | mono_part h | mono_step
+      split <;> repeat' first | exact guarded_le le calls _ _ | mono_part h | mono_step
   have stock := (mono (W := W) _ _ (Nat.succ_le_succ le)).call callee this args
   cases callee <;> try exact stock
   case host name =>
@@ -255,8 +332,10 @@ theorem call_le (source : Option (View p tree)) (n m : Nat) (le : n ≤ m) :
       | zero => omega
       | succ m =>
         rw [call, call]
-        exact route_le source (by omega) (ih (n - 3) (by omega) (m - 3) (by omega))
-          (ih (n - 6) (by omega) (m - 6) (by omega))
+        apply route_le source (by omega)
+        intro i j hi hj hij
+        simp only [hi, hj, ↓reduceDIte]
+        exact ih i (by omega) j hij
 
 /-- Increasing fuel preserves the RHS and its completion. The subsequent
 write uses the resulting state and does not consume expression fuel. -/
