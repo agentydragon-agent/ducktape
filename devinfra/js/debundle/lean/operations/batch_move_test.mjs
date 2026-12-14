@@ -305,6 +305,38 @@ test("a parent can enter through the continuation while the opener keeps its own
   assert.match(early.verdict.reason, /source order|before its initialization|may throw ahead/);
 });
 
+test("a reader cannot publish its private provider through the entry", async () => {
+  const source = "private-entry.mjs";
+  const input = path.join(tmp, source);
+  writeFileSync(
+    input,
+    `
+    export const first = () => token;
+    const token = {};
+    export const second = () => token;
+  `
+  );
+  const graph = phaseGraph(input);
+  const reader = { source, target: "access.mjs", units: [0] };
+  const unsafe = locationBatch(graph, [reader]);
+  const rejected = split("private-edge", [unsafe.batch], input);
+  assert.equal(rejected.status, 1, JSON.stringify(rejected.verdict));
+  const [edge] = rejected.verdict.refusal.missingDependencies;
+  assert.equal(edge.module, source);
+  assert.equal(edge.binding, "token");
+  assert.deepEqual(edge.readers, [{ module: reader.target, units: [0] }]);
+
+  const safe = locationBatch(graph, [{ ...reader, units: [0, 1] }]);
+  const { out } = certified("private-provider", [safe.batch], input);
+  for (const file of [input, path.join(out, source)]) {
+    const api = await import(file);
+    assert.deepEqual(Object.keys(api), ["first", "second"]);
+    assert.equal(api.first(), api.second());
+    api.first().value = 42;
+    assert.equal(api.second().value, 42);
+  }
+});
+
 test("an independent initializer can precede a URL-bound writer, but not a read of its cell", async () => {
   const source = "entry-cell.mjs";
   const input = path.join(tmp, source);
