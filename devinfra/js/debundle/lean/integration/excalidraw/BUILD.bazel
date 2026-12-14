@@ -443,6 +443,13 @@ eslint_test(
     srcs = [":lint_sources"],
 )
 
+js_test(
+    name = "registration_order_test",
+    data = ["//devinfra/js/debundle/lean:operations"],
+    entry_point = "registration_order_test.mjs",
+    env = {"OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)"},
+)
+
 js_binary(
     name = "mapped_bindings",
     data = ["//devinfra/js/debundle/lean/frontend:parser"],
