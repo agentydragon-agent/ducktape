@@ -461,6 +461,20 @@ js_test(
     env = {"OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)"},
 )
 
+test_runner(
+    name = "phase_graph",
+    src = "Operations/PhaseGraph.lean",
+    module_system = True,
+    visibility = ["//devinfra/js/debundle/lean/integration/excalidraw:__pkg__"],
+    deps = [
+        ":operations_discover",
+        ":operations_graph",
+        "//devinfra/js/debundle/lean:corejs_host_promise",
+        "//devinfra/js/debundle/lean:corejs_module_location",
+        "//devinfra/js/debundle/lean:module_files",
+    ],
+)
+
 js_library(
     name = "owner_phases",
     testonly = True,
@@ -474,10 +488,14 @@ js_test(
         "fixtures/batch_moves/entry.mjs",
         "fixtures/batch_moves/operations.json",
         ":owner_phases",
+        ":phase_graph",
         "//devinfra/js/debundle/lean:operations",
     ] + _PARSE_DATA,
     entry_point = "batch_move_test.mjs",
-    env = _PARSE_ENV,
+    env = dict(
+        _PARSE_ENV,
+        PHASE_GRAPH = "$(rootpath :phase_graph)",
+    ),
 )
 
 js_test(

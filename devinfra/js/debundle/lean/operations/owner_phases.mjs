@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import path from "node:path";
+import { execFileSync } from "node:child_process";
 
 // Match ESTreeUnits.split and LinkedInput.executableSlots. Imports and
 // export lists consume ordinals, but aren't startup body instructions.
@@ -22,6 +23,13 @@ function executableNodes(program) {
 // bindings, the linked schedule and startup. The phase chain replaces
 // the placement's import order; it does not implement selector readback.
 export function ownerPhases(source, program, moves) {
+  const nodes = executableNodes(program);
+  const runs = partition(source, nodes.keys(), moves);
+  const phases = runs.filter((r) => r.target !== source).map(({ target, units }) => ({ target, units }));
+  return { nodes, runs, operation: { op: "phases", source, phases } };
+}
+
+function partition(source, ordinals, moves, fixed = new Set()) {
   const selected = new Map();
   const paths = new Set([source]);
   for (const { target, units } of moves) {
@@ -33,8 +41,7 @@ export function ownerPhases(source, program, moves) {
     }
   }
   const runs = [];
-  const nodes = executableNodes(program);
-  for (const unit of nodes.keys()) {
+  for (const unit of ordinals) {
     const owner = selected.get(unit) ?? source;
     selected.delete(unit);
     if (runs.at(-1)?.owner !== owner) runs.push({ owner, units: [] });
@@ -42,14 +49,15 @@ export function ownerPhases(source, program, moves) {
   }
   assert.equal(selected.size, 0, "unmatched executable units");
 
-  // Keep the largest run at each requested path. The original entry
-  // executes last, so it can only retain a trailing residual run.
+  // A physical module has one contiguous body. Preserve a location-bound
+  // residual there in preference to the tail. Report any conflicts below.
   const main = new Map();
   for (const run of runs) {
     if (run.owner !== source && run.units.length > (main.get(run.owner)?.units.length ?? 0)) main.set(run.owner, run);
   }
   if (runs.at(-1)?.owner === source) main.set(source, runs.at(-1));
-  const phases = [];
+  const anchor = runs.find((r) => r.owner === source && r.units.some((i) => fixed.has(i)));
+  if (anchor) main.set(source, anchor);
   for (const run of runs) {
     let target = run.owner;
     if (main.get(target) !== run) {
@@ -61,7 +69,70 @@ export function ownerPhases(source, program, moves) {
       paths.add(target);
     }
     run.target = target;
-    if (target !== source) phases.push({ target, units: run.units });
   }
-  return { nodes, runs, operation: { op: "phases", source, phases } };
+  return runs;
+}
+
+export function phaseGraph(entry, promises = []) {
+  return JSON.parse(
+    execFileSync(process.env.PHASE_GRAPH, [entry, ...promises], { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 })
+  );
+}
+
+// Plan one batch across the whole input. Each source keeps its original
+// requests, including side effects. A parent first requests the last
+// continuation of a provider that needs to keep an earlier body at home.
+export function locationBatch(files, moves) {
+  const selected = Map.groupBy(moves, (m) => m.source);
+  const plans = files.map(({ source, imports, exports, units }) => {
+    const fixed = new Set(units.filter((u) => u.fixed).map((u) => u.id));
+    const runs = partition(
+      source,
+      units.map((u) => u.id),
+      selected.get(source) ?? [],
+      fixed
+    );
+    selected.delete(source);
+    const physical = new Map();
+    for (const run of runs) {
+      run.fixed = run.units.filter((u) => fixed.has(u));
+      for (const i of run.units) physical.set(i, run.target);
+    }
+    const home = runs.find((r) => r.target === source);
+    const continuation = home && home !== runs.at(-1) ? runs.at(-1).target : null;
+    const parents = files.filter((f) => f.imports.includes(source)).map((f) => f.source);
+    const blockedEntry = !!continuation && source === files[0].source;
+    return { source, imports, exports, units, runs, physical, continuation, parents, blockedEntry };
+  });
+  assert.equal(selected.size, 0, "missing input module");
+  const first = new Map(plans.filter((p) => p.continuation && !p.blockedEntry).map((p) => [p.source, p.continuation]));
+  const batch = { op: "batch", imports: {}, moves: [] };
+  for (const { source, imports, exports, units, runs, physical } of plans) {
+    const slots = new Map(units.map((u) => [u.id, u]));
+    const parentsOrder = imports.flatMap((m) => (first.has(m) ? [first.get(m), m] : [m]));
+    const requests = (target, ids, previous) => {
+      const deps = new Set(target === source ? parentsOrder : []);
+      if (previous) deps.add(previous);
+      for (const i of ids) {
+        const row = slots.get(i);
+        for (const n of row.needs) deps.add(physical.get(n));
+        for (const ext of row.external) deps.add(ext);
+      }
+      if (target === source) for (const n of exports) deps.add(physical.get(n));
+      deps.delete(target);
+      assert(!deps.has(undefined));
+      return [...deps];
+    };
+    let previous;
+    for (const run of runs) {
+      const { target, units: ids } = run;
+      const order = requests(target, ids, previous);
+      if (target === source) batch.imports[source] = order;
+      else batch.moves.push({ source, target, units: ids, importOrder: order });
+      previous = target;
+    }
+    // A source with no remaining body still carries its original exports.
+    if (!runs.some((r) => r.target === source)) batch.imports[source] = requests(source, [], previous);
+  }
+  return { batch, plans };
 }

@@ -6,7 +6,7 @@ import path from "node:path";
 import { test } from "node:test";
 import { pathToFileURL } from "node:url";
 import { parseModule } from "../native_js/parse_module.mjs";
-import { ownerPhases } from "./owner_phases.mjs";
+import { locationBatch, ownerPhases, phaseGraph } from "./owner_phases.mjs";
 
 const fixture = path.join(import.meta.dirname, "fixtures/batch_moves");
 const entry = path.join(fixture, "entry.mjs");
@@ -285,7 +285,6 @@ test("a parent can enter through the continuation while the opener keeps its own
   `
   );
   const body = "record.mjs";
-  const tail = "registry.finish.mjs";
   const { operation } = ownerPhases(source, parseModule(original), [{ target: body, units: [1] }]);
   const moved = split("moved-url", [operation], input);
   assert.equal(moved.status, 1);
@@ -293,25 +292,59 @@ test("a parent can enter through the continuation while the opener keeps its own
 
   // Entering tail -> body -> source visits both dependencies of source
   // before it executes. Their evaluation then resumes in source order.
-  const batch = (order) => [
-    {
-      op: "batch",
-      moves: [
-        { source, target: body, units: [1], importOrder: [source] },
-        { source, target: tail, units: [2], importOrder: [body] },
-      ],
-      imports: { "client.mjs": order, [source]: [body, tail] },
-    },
-  ];
-  const { out } = certified("keep-url", batch([tail, source]), input);
+  const { batch } = locationBatch(phaseGraph(input), [{ source, target: body, units: [1] }]);
+  const { out } = certified("keep-url", [batch], input);
   const client = await import(path.join(out, "client.mjs"));
   assert.equal(client.label, "ABA");
   const api = await import(path.join(out, source));
   assert.equal(api.item.state, api.state);
   assert.equal(api.state.url(), pathToFileURL(path.join(out, source)).href);
-  const early = split("early-url", batch([source, tail]), input);
+  batch.imports["client.mjs"].reverse();
+  const early = split("early-url", [batch], input);
   assert.equal(early.status, 1);
   assert.match(early.verdict.reason, /source order|before its initialization|may throw ahead/);
+});
+
+test("a URL-sensitive entry cannot delegate the first visit to a parent", async () => {
+  const source = "root.mjs";
+  const input = path.join(tmp, source);
+  writeFileSync(
+    input,
+    `
+    export const first = {url: () => import.meta.url};
+    export const snapshot = first.url;
+    export const read = () => snapshot();
+  `
+  );
+  const original = await import(input);
+  assert.equal(original.read(), pathToFileURL(input).href);
+  const { batch, plans } = locationBatch(phaseGraph(input), [{ source, target: "snapshot.mjs", units: [1] }]);
+  assert(plans[0].blockedEntry);
+  const rejected = split("no-parent", [batch], input);
+  assert.equal(rejected.status, 1);
+  assert.match(rejected.verdict.reason, /source order|before its initialization|may throw ahead/);
+});
+
+test("a parent cannot give two separated URL reads the same original body", async () => {
+  const input = path.join(tmp, "reader.mjs");
+  const source = "settings.mjs";
+  writeFileSync(input, 'import { read } from "./settings.mjs"; export const inspect = read;');
+  writeFileSync(
+    path.join(tmp, source),
+    `
+    export const url = () => import.meta.url;
+    export const pair = { url };
+    export const read = () => [pair.url(), import.meta.url];
+  `
+  );
+  const original = await import(input);
+  const href = pathToFileURL(path.join(tmp, source)).href;
+  assert.deepEqual(original.inspect(), [href, href]);
+  const { batch, plans } = locationBatch(phaseGraph(input), [{ source, target: "pair.mjs", units: [1] }]);
+  assert.equal(plans.find((p) => p.source === source).runs.filter((r) => r.fixed.length).length, 2);
+  const blocked = split("separated", [batch], input);
+  assert.equal(blocked.status, 1);
+  assert.match(blocked.verdict.reason, /must stay in its original module/);
 });
 
 test("keep a repeated owner at its own path and account for its earlier fragment", async () => {
