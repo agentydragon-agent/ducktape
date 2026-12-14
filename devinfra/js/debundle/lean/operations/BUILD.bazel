@@ -2557,6 +2557,25 @@ lean_proof_test(
 )
 
 test_runner(
+    name = "verified_source_call_runner",
+    src = "Operations/VerifiedSourceCallTest.lean",
+    module_system = True,
+    deps = [
+        ":operations_source_replay_world",
+        "//devinfra/js/debundle/lean:corejs_state_match",
+        "//devinfra/js/debundle/lean:estree_emit",
+        "//devinfra/js/debundle/lean:module_files",
+    ],
+)
+
+js_test(
+    name = "verified_source_call_test",
+    data = [":verified_source_call_runner"],
+    entry_point = "verified_source_call_test.mjs",
+    env = {"VERIFIED_SOURCE_RUNNER": "$(rootpath :verified_source_call_runner)"},
+)
+
+test_runner(
     name = "source_evidence_replay_runner",
     src = "Operations/SourceEvidenceReplayTest.lean",
     module_system = True,
