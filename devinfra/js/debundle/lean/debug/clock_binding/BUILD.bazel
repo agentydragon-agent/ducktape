@@ -102,3 +102,17 @@ lean_proof_test(
     ],
     deps = [":ordered"],
 )
+
+lean_library(
+    name = "consumer",
+    srcs = ["ClockBinding/Consumer.lean"],
+    module_system = True,
+    deps = [":ordered"],
+)
+
+lean_proof_test(
+    name = "consumer_axioms_test",
+    modules = ["ClockBinding.Consumer"],
+    required_theorems = ["ClockBinding.consume"],
+    deps = [":consumer"],
+)
