@@ -2012,6 +2012,17 @@ executable_test(
     ],
 )
 
+executable_test(
+    name = "ordered_local_read_test",
+    src = "Operations/OrderedLocalReadTest.lean",
+    module_system = True,
+    deps = [
+        ":operations_ordered_global_read",
+        "//devinfra/js/debundle/lean:corejs_linked_pivot_check",
+        "//devinfra/js/debundle/lean/native_js:input",
+    ],
+)
+
 lean_library(
     name = "operations_ordered_machine",
     testonly = True,
