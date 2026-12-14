@@ -149,9 +149,16 @@ const out = path.join(root, "checked");
 const receipt = JSON.parse(
   execFileSync(process.env.MEASURED_REPLAY, [input, spec, strict, JSON.stringify(clocks), out], { encoding: "utf8" })
 );
+// Compare the actual dispatcher's numeric replies without rounding UInt64s through JSON.
+function numberBits(value) {
+  const view = new DataView(new ArrayBuffer(8));
+  view.setFloat64(0, value);
+  return view.getBigUint64(0).toString();
+}
 assert.equal(receipt.runs.length, clocks.length);
 for (const [i, run] of receipt.runs.entries()) {
   assert.deepEqual(run.clock, clocks[i]);
+  assert.deepEqual(run.replyBits, clocks[i].map(numberBits));
   assert.equal(run.consumed, run.clock.length);
   assert(run.sources > 0);
   assert.deepEqual([run.frames, run.reactions, run.resolvers, run.callbacks, run.pendingCopy], [0, 0, 0, 0, false]);

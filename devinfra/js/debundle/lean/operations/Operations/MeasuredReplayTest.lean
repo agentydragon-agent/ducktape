@@ -78,6 +78,7 @@ private def evidence (p : CallableReceiver.Plan) (tree : Readback)
   let jobs := checked.jobs
   return Json.mkObj [
     ("clock", rows), ("consumed", Lean.toJson checked.state.world.state.1.2.nowConsumed),
+    ("replyBits", Lean.toJson (checked.state.world.state.2.seen.reverse.map toString)),
     ("sources", Lean.toJson checked.rows.length), ("frames", Lean.toJson jobs.frames),
     ("reactions", Lean.toJson jobs.reactions), ("resolvers", Lean.toJson jobs.resolvers),
     ("callbacks", Lean.toJson jobs.callbacks), ("pendingCopy", .bool jobs.pendingCopy)]
