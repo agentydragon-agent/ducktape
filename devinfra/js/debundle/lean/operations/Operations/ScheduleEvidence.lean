@@ -68,7 +68,7 @@ structure ScheduleFailure where
   regionWitness : Option RegionWitness := none
   obligationCode : Option StructuralRefusalCode := none
   scheduleDifference : Option LinkedScheduleDifference := none
-  deriving Repr, BEq
+  exchangeInventory : Thunk (Option ExchangeInventory) := Thunk.mk fun _ => none
 
 /-- Build refusal diagnostics from one pass over each linked program and schedule. -/
 def scheduleFailure (source candidate : Program) (before after : List LinkedUnit)

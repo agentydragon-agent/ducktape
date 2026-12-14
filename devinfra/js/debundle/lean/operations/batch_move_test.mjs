@@ -472,6 +472,13 @@ test("an independent initializer can precede a URL-bound writer, but not a read 
   const unsafe = split("entry-early-read", [plan().batch], input);
   assert.equal(unsafe.status, 1);
   assert(unsafe.verdict.refusal.scheduleFailure, unsafe.verdict.reason);
+  assert.equal(unsafe.verdict.refusal.scheduleFailure.exchangeInventory, undefined);
+  const replay = split("entry-early-replay", [plan().batch], input, ["--report-exchanges"]);
+  assert.equal(replay.status, 1);
+  const { exchangeInventory, ...failure } = replay.verdict.refusal.scheduleFailure;
+  assert.deepEqual(failure, unsafe.verdict.refusal.scheduleFailure);
+  assert.equal(exchangeInventory.checked, 1);
+  assert.deepEqual(exchangeInventory.refusals, [[0, 1]]);
   const early = path.join(tmp, "entry-reversed.mjs");
   writeFileSync(early, [read, cell, writer].join("\n"));
   await assert.rejects(import(early), ReferenceError);

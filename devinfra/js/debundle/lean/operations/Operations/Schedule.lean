@@ -262,6 +262,13 @@ private def checkUnder (promises : List HostPromise) {source candidate : Program
   | .ok checked => return checked
   | .error refusal => do
     let exact := refusal.reason
+    let locate := locateScheduleUnit source candidate before after
+    let inventory : Thunk (Option ExchangeInventory) := Thunk.mk fun _ => do
+      guard (!refusal.units.isEmpty)
+      let (checked, refusals) ← ExactProjectedSwap.diagnoseExchanges pair.before.ready
+        (before.filter fun u => !u.stmt.inert) (after.filter fun u => !u.stmt.inert)
+      let ids := refusals.toList.flatMap fun (earlier, later) => [earlier, later]
+      return { checked, refusals, units := ids.eraseDups.map locate }
     -- Names the units in each refusal's schedules (a diagnostic suffix only).
     let located (ids : List Nat) (why obligation exactExchange : String)
         (obligationCode : Option StructuralRefusalCode := none)
@@ -269,7 +276,9 @@ private def checkUnder (promises : List HostPromise) {source candidate : Program
         (scheduleDifference : Option LinkedScheduleDifference := none) : MoveRefusal :=
       { reason := if ids.isEmpty then why else s!"{why} ({describeUnits source candidate before after ids})"
         units := ids.eraseDups
-        scheduleFailure := some (scheduleFailure source candidate before after ids obligation exactExchange obligationCode regionWitness scheduleDifference) }
+        scheduleFailure := some {
+          scheduleFailure source candidate before after ids obligation exactExchange obligationCode
+            regionWitness scheduleDifference with exchangeInventory := inventory } }
     let .isTrue allowed := (inferInstance : Decidable (allowInitializerSwap = true)) |
       throw (located refusal.units exact exact exact (scheduleDifference := refusal.scheduleDifference))
     if let some id := throwingAdvance? promises before after then
@@ -284,15 +293,9 @@ private def checkUnder (promises : List HostPromise) {source candidate : Program
       let allOutcomesFailure : Option (Thunk AllOutcomesFailure) := match strength with
         | .allOutcomes => none
         | .upToStop | .endings => some (Thunk.mk fun _ =>
-          let locate := locateScheduleUnit source candidate before after
           { reason := exact
             namedUnits := refusal.units.eraseDups.map locate
-            exchangeInventory := Thunk.mk fun _ => do
-              guard (!refusal.units.isEmpty)
-              let (checked, refusals) ← ExactProjectedSwap.diagnoseExchanges pair.before.ready
-                (before.filter fun u => !u.stmt.inert) (after.filter fun u => !u.stmt.inert)
-              let ids := refusals.toList.flatMap fun (earlier, later) => [earlier, later]
-              return { checked, refusals, units := ids.eraseDups.map locate } })
+            exchangeInventory := inventory })
       return .exchanged allowed ⟨strength, exports, holds⟩ allOutcomesFailure
     | .error pivot => throw (located refusal.units s!"{exact}; {pivot.reason}" pivot.reason exact
         (StructuralRefusal.reasonCode pivot) (StructuralRefusal.regionWitness? pivot)

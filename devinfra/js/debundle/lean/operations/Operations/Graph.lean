@@ -255,14 +255,14 @@ private def RetainedFailure.toJson (r : RetainedFailure) : Lean.Json :=
     (r.implicated.map fun moves => [("implicated", Lean.toJson moves)]).getD [] ++
     (r.scheduleFailure.map fun detail => [("scheduleFailure", detail.toJson)]).getD []
 
-def Refusal.fields (r : Refusal) : List (String × Lean.Json) :=
+def Refusal.fields (r : Refusal) (reportExchanges := false) : List (String × Lean.Json) :=
   let dependencies := r.missingDependencies.map (·.map DependencyRow.toJson) |>.getD (r.backEdges.map (·.toJson))
   ("reason", .str r.reason) ::
     (r.implicated.map fun moves => [("implicated", Lean.toJson moves)]).getD [] ++
     [("primaryCause", .str r.primaryCause.label)] ++
     (if dependencies.isEmpty then [] else [("missingDependencies", .arr dependencies.toArray)]) ++
     (r.retainedFailure.map fun detail => [("retainedRequestsFailure", detail.toJson)]).getD [] ++
-    (r.scheduleFailure.map fun detail => [("scheduleFailure", detail.toJson)]).getD []
+    (r.scheduleFailure.map fun detail => [("scheduleFailure", detail.toJson reportExchanges)]).getD []
 
 /-- A refused operation and its number (from 1) in the log. -/
 structure LogRefusal where

@@ -127,12 +127,15 @@ private def linkedScheduleDifferenceToJson : LinkedScheduleDifference → Lean.J
       ("kind", .str "scope-binding"), ("position", Lean.toJson position),
       ("unit", Lean.toJson unit), ("name", .str name)]
 
-def ScheduleFailure.toJson (failure : ScheduleFailure) : Lean.Json :=
+def ScheduleFailure.toJson (failure : ScheduleFailure) (reportExchanges := false) : Lean.Json :=
   Lean.Json.mkObj <|
     [("obligation", .str failure.obligation), ("exactExchange", .str failure.exactExchange),
      ("namedUnits", .arr (failure.namedUnits.map ScheduleUnit.toJson |>.toArray)),
      ("movedUnits", .arr (failure.movedUnits.map ScheduleUnit.toJson |>.toArray)),
      ("crossedUnits", .arr (failure.crossedUnits.map ScheduleUnit.toJson |>.toArray))] ++
+    (if reportExchanges then
+      failure.exchangeInventory.get.toList.map fun inventory => ("exchangeInventory", inventory.toJson)
+    else []) ++
     (failure.regionWitness.map fun witness => [("regionWitness", regionWitnessToJson witness)]).getD [] ++
     (failure.scheduleDifference.map fun difference =>
       [("scheduleDifference", linkedScheduleDifferenceToJson difference)]).getD [] ++
