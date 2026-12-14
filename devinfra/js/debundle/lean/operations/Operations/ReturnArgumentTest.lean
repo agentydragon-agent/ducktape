@@ -1,5 +1,6 @@
 module
 
+import Operations.LiveArgumentCall
 import Operations.ReturnArgument
 import Operations.SourceAllocation
 import Operations.SourceEvidenceReplay
@@ -45,8 +46,42 @@ private def origin {p tree} (cert : SourceReplayWorld.Certified p tree) (s : Sta
   unless text.contains site.text do throw (IO.userError "missing checked spelling")
   return text ++ "|" ++ events
 
+private def swap {p tree} (cert : SourceReplayWorld.Certified p tree) (program : Program)
+    (checked : program = p.initial.installed ∨ program = cert.candidate) : IO (Res World.probe Unit) := do
+  let .ok linked _ := link program (initialState World.probe program.regions p.final.startupDisplay)
+    | throw (IO.userError "link failed")
+  let rows := (List.range (unitsOf linked).length).filterMap (LiveArgumentOrigin.derive? cert checked 120)
+  let some first := rows.find? (·.name == "selected") | throw (IO.userError "missing first witness")
+  let some second := rows.find? (·.name == "other") | throw (IO.userError "missing second witness")
+  unless first.origin.d.key == second.origin.d.key && first.allocation.addr != second.allocation.addr &&
+      first.value != second.value do throw (IO.userError "expected distinct captures at one source site")
+  let run := fun evidence => LiveClosureSource.run
+    (LiveArgumentOrigin.invoke (c := cert) (program := program) evidence) p.final.startupDisplay 120 program
+  let .unknown (.world "host function %Function.prototype.toString% is called") _ := run none
+    | throw (IO.userError "stock accepted implicit source")
+  -- The first call sees the temporary receiver. Its suffix restores the
+  -- original before the returned call re-enters conversion.
+  for (claims, phase, actual) in [([first], "p", second), ([second], "ps", first), ([], "p", second)] do
+    let .unknown (.model "unverified live allocation") s := run (some claims)
+      | throw (IO.userError "wrong provenance accepted")
+    let events ← exported linked s "events"
+    let active ← exported linked s "active"
+    unless events == .str (.text phase) && active == .obj actual.allocation.addr &&
+        actual.valid s actual.allocation.addr do throw (IO.userError "wrong refusal state")
+  let full := run (some [second, first])
+  let .ok () s := full | throw (IO.userError "valid allocations refused")
+  let active ← exported linked s "active"
+  unless active == .obj first.allocation.addr && first.valid s first.allocation.addr do
+    throw (IO.userError "expected restored receiver")
+  return full
+
 private def inspect {p tree} (cert : SourceReplayWorld.Certified p tree)
     (control : String) : IO (Except String String) := do
+  if control == "swap" then
+    let a ← swap cert p.initial.installed (.inl rfl)
+    let b ← swap cert cert.candidate (.inr rfl)
+    let ⟨s, _, _⟩ ← IO.ofExcept (SourceEvidenceReplay.agree a b)
+    return .ok (← origin cert s cert.candidate)
   let invoke := fun view => ReturnArgument.call (W := World.probe) (p := p) (tree := tree) (some view)
   let (a, b) ← IO.ofExcept (LiveClosureSource.replay cert.view 120 invoke)
   if control == "missing" then
@@ -96,7 +131,7 @@ public def main (args : List String) : IO Unit := do
       IO.FS.writeFile (root / "result") result
       return .ok ()
     | .error why => return .error why
-  if control == "normal" then IO.ofExcept verdict
+  if control == "normal" || control == "swap" then IO.ofExcept verdict
   else
     let .error reason := verdict | throw (IO.userError "unexpected promotion")
     IO.FS.writeFile (root / "result") reason

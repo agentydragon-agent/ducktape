@@ -43,3 +43,31 @@ for (const [control, expected] of [
     assert.equal(String(mod.selected), spelling);
   }
 }
+
+const root = mkdtempSync(path.join(process.env.TEST_TMPDIR, "swap"));
+writeFileSync(
+  path.join(root, "entry.mjs"),
+  `
+  function marker() {}
+  function make(value){ return ${spelling}; }
+  export const selected = make(7);
+  export const other = make(9);
+  export let active = selected;
+  export let events = "";
+  function change(){ events += "p"; active = other; return active(); }
+  function restore(){ events += "s"; active = selected; return active(); }
+  function finish(a,b,c){ events += "f"; return a+b+c; }
+  function again(a,b,c){ return finish(a+b, active + "", c); }
+  function start(){ return again(change(), active + "", restore()); }
+  export const result = start();
+`
+);
+execFileSync(process.env.RETURN_ARGUMENT_RUNNER, [root, "swap"], { stdio: "inherit" });
+const expected = readFileSync(path.join(root, "result"), "utf8");
+for (const dir of ["", "split"]) {
+  const mod = await import(pathToFileURL(path.join(root, dir, "entry.mjs")).href);
+  assert.equal(mod.active, mod.selected);
+  assert.notEqual(mod.selected, mod.other);
+  assert.equal(mod.result, "9" + spelling + spelling + "7");
+  assert.equal(mod.result + "|" + mod.events, expected);
+}
