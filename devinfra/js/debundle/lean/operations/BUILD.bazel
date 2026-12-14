@@ -65,11 +65,15 @@ js_test(
         "fixtures/numeric_enum/operations.json",
         "fixtures/ordinary_enum/entry.mjs",
         "fixtures/ordinary_enum/operations.json",
+        "initial_slot_probe.mjs",
         "//devinfra/js/debundle/lean:observe_module",
         "//devinfra/js/debundle/lean:operations",
     ],
     entry_point = "initializer_effects_test.mjs",
-    env = {"OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)"},
+    env = {
+        "NODE_OPTIONS": "--experimental-vm-modules",
+        "OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)",
+    },
 )
 
 _PARSE_DATA = [

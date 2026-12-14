@@ -4,9 +4,11 @@ import assert from "node:assert/strict";
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
+import vm from "node:vm";
 import { observeModule } from "../TestSupport/observe_module.mjs";
 import { certifyMove, previewAfterRefusal, stageMove, strictRefusal } from "./check_move.mjs";
 import { certify, certifyWindow, windowFlags } from "./exchange_checks.mjs";
+import { isolatedRealm, observeInitialSlot, runWithSlot } from "./initial_slot_probe.mjs";
 
 const enumInitializer = 'var Kind = (e => (e.enumMember = "hook", e))(Kind || {});';
 const installEnumSetter = 'Object.defineProperty(Object.prototype, "enumMember", { set(v) { console.log(v); } });';
@@ -130,7 +132,40 @@ test("a Worker type probe can observe an initializer advanced before it", () => 
   assert.match(result.verdict.refusal.scheduleFailure.exactExchange, /cannot exchange units 1 and 2/);
 });
 
-test("public-field installation must precede an observable record initializer", () => {
+test("an application slot needs an extensible global and no property or lexical binding", () => {
+  const inherited = isolatedRealm();
+  vm.runInContext('Object.defineProperty(Object.prototype, "saveItem", {get(){throw 1}})', inherited);
+  assert.throws(() => observeInitialSlot(inherited, "saveItem"), /existing own or inherited/);
+  const locked = isolatedRealm();
+  Object.preventExtensions(locked);
+  assert.throws(() => observeInitialSlot(locked, "saveItem"), /nonextensible/);
+  const lexical = isolatedRealm();
+  vm.runInContext("let saveItem = undefined", lexical);
+  assert.throws(() => observeInitialSlot(lexical, "saveItem"), /existing lexical binding/);
+  assert.throws(() => observeInitialSlot(lexical, "Object"), /existing own or inherited/);
+  assert.throws(() => observeInitialSlot(lexical, "document"), /reserved host/);
+  assert.throws(() => observeInitialSlot(lexical, "class"), { name: "SyntaxError" });
+});
+
+test("temporary inherited setters can intercept a write between two clean observations", () => {
+  const context = isolatedRealm();
+  observeInitialSlot(context, "saveItem");
+  const result = vm.runInContext(
+    `
+    const alias = Object.getPrototypeOf(globalThis);
+    let captured;
+    Object.defineProperty(alias, "saveItem", { configurable: true, set(fn) { captured = fn; } });
+    globalThis.saveItem = () => 42;
+    delete alias.saveItem;
+    captured();
+  `,
+    context
+  );
+  assert.equal(result, 42);
+  observeInitialSlot(context, "saveItem");
+});
+
+test("public-field installation must precede an observable record initializer", async (t) => {
   const dir = mkdtempSync(path.join(process.env.TEST_TMPDIR, "public-field-order-"));
   const entry = path.join(dir, "entry.mjs");
   const reordered = path.join(dir, "reordered.mjs");
@@ -168,7 +203,7 @@ test("public-field installation must precede an observable record initializer", 
   function split(name, units) {
     const log = path.join(dir, name + ".json");
     const out = path.join(dir, name);
-    writeFileSync(log, JSON.stringify([{ source: "entry.mjs", target: "worker.mjs", units }]));
+    writeFileSync(log, JSON.stringify([{ source: "entry.mjs", target: "fields.mjs", units }]));
     return { out, args: ["--host-promise", "ecmascript", entry, log, out] };
   }
 
@@ -185,7 +220,38 @@ test("public-field installation must precede an observable record initializer", 
     level: "all-outcomes",
     reason: "an object is written to a property of host value window",
   });
-  assert.deepEqual(observeModule(path.join(ordered.out, "entry.mjs"), host), before);
+  const emitted = path.join(ordered.out, "entry.mjs");
+  await t.test("the original and ordered preview retain the same live record in fresh VMs", async () => {
+    for (const file of [entry, emitted]) {
+      const context = isolatedRealm();
+      const evidence = observeInitialSlot(context, "readCodes");
+      await runWithSlot(file, context, "readCodes", evidence);
+      const read = context.readCodes;
+      assert.equal(vm.runInContext("typeof readCodes", context), "function");
+      assert.equal(vm.runInContext("readCodes", context), read);
+      const codes = read();
+      assert.equal(codes.A, "KeyA");
+      codes.A = "edited";
+      assert.equal(context.readCodes(), codes);
+      assert.equal(read().A, "edited");
+    }
+  });
+
+  await t.test("the VM probe refuses missing, stale or mismatched evidence before evaluation", async () => {
+    const context = isolatedRealm();
+    const evidence = observeInitialSlot(context, "readCodes");
+    const run = (observation) => runWithSlot(emitted, context, "readCodes", observation);
+    await assert.rejects(run(), /missing or unsupported/);
+    await assert.rejects(run({ ...evidence, version: 2 }), /missing or unsupported/);
+    await assert.rejects(run({ ...evidence }), /unverified/);
+    await assert.rejects(run(observeInitialSlot(isolatedRealm(), "readCodes")), /different realm/);
+    await assert.rejects(run(observeInitialSlot(context, "other")), /different slot/);
+    context.readCodes = undefined;
+    await assert.rejects(run(evidence), /existing own or inherited/);
+    assert.equal(context.readCodes, undefined);
+  });
+
+  assert.deepEqual(observeModule(emitted, host), before);
 
   const early = split("early", [0, 1, 2, 4]);
   assert.match(strictRefusal(early.args).refusal.scheduleFailure.exactExchange, /cannot exchange units 3 and 4/);
