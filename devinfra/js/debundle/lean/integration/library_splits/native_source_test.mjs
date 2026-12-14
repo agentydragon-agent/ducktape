@@ -2204,3 +2204,63 @@ test("the live DataView tag is inherited, including through saved hasOwnProperty
     assert.equal(move(input(setup + expr), deployment, 1, vmFlags).verdict.reference.end, "stopped");
   }
 });
+
+test("strict DataView tag writes preserve RHS effects and reject without creating an own property", async () => {
+  const observe = observeViewTag;
+  const setup = `
+    const view = new globalThis.DataView(new ArrayBuffer(2));
+    const key = Symbol.toStringTag;
+    const alias = Object(view);
+  `;
+  const file = input(
+    setup +
+      `
+      let caught = false;
+      try { alias[key] = view.setUint8(0, 17); } catch { caught = true; }
+      function fail() { view.setUint8(1, 42); throw 7; }
+      let reason;
+      try { view[key] = fail(); } catch (e) { reason = e; }
+      export const result = caught && reason === 7 && alias.getUint8(1) === 42 &&
+        view.getUint8(0) === 17 && view[key] === "DataView" &&
+        !Object.prototype.hasOwnProperty.call(alias, key);
+      if (!result) throw 1;
+    `
+  );
+  const { observations, api } = await entryGraph(file, { observe });
+  assert.equal(api.result, true);
+  const { deployment } = observations;
+  const { entry, verdict } = move(file, deployment, 0, vmFlags);
+  assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+  assert.equal((await entryGraph(entry, { observe })).api.result, true);
+  const { dataViewPrototypeTag, ...missing } = deployment;
+  assert.equal(move(file, missing, 1, vmFlags).verdict.reference.end, "stopped");
+  const malformed = { ...deployment, dataViewPrototypeTag: { ...dataViewPrototypeTag, writable: true } };
+  assert.equal(move(file, malformed, 1, vmFlags).verdict.reference, undefined);
+  const uncaught = input(setup + 'view[key] = "DataView";');
+  let typeErrorPrototype;
+  await assert.rejects(
+    entryGraph(uncaught, {
+      observe(context) {
+        typeErrorPrototype = runInContext("TypeError.prototype", context);
+        return observe(context);
+      },
+    }),
+    (error) => Object.getPrototypeOf(error) === typeErrorPrototype
+  );
+  assert.equal(move(uncaught, deployment, 1, vmFlags).verdict.reference.cause, "engine-error");
+  assert.match(move(uncaught, missing, 1, vmFlags).verdict.reference.reason, /symbol property .* is written/);
+  for (const expr of [
+    "try { view.buffer[key] = 1; } catch {}",
+    "try { view[Symbol.iterator] = 1; } catch {}",
+    "try { globalThis.DataView.prototype[key] = 1; } catch {}",
+    "try { delete view[key]; } catch {}",
+    "try { view[key] = 1; } catch (e) { e.name; }",
+    "try { view[key] = 1; } catch (e) { e.message; }",
+  ]) {
+    assert.equal(move(input(setup + expr), deployment, 1, vmFlags).verdict.reference.end, "stopped");
+  }
+  // Sloppy script assignment fails silently, unlike assignment in a module.
+  const script = setup + 'view[key] = "changed"; view[key];';
+  assert.equal(runInContext(script, createContext({})), "DataView");
+  assert.throws(() => runInContext('"use strict";' + script, createContext({})), { name: "TypeError" });
+});

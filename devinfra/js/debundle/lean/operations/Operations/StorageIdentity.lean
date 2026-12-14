@@ -106,6 +106,62 @@ theorem callFn_viewOwnTag {W : World} (s : State W) (n : Nat) (name : String)
   change viewOwnTag receiver args s = _
   simp [viewOwnTag, receiver, args, viewOwnTagCall, measured]
 
+/-- A catch block cannot turn missing descriptor evidence, a different
+receiver or another symbol into a normal execution. -/
+theorem strictHostSymbolWrite_refused {W : World} (s : State W) (call : Call W)
+    (name : String) (key : SymbolId) (v : Val)
+    (unmatched : ¬ (key = .wellKnown .toStringTag ∧ W.dataViewTag name s.world.state = some .present)) :
+    attempt (setProp call (.host name) (.symbol key) v) s =
+      .unknown (.model s!"a symbol property of host value {name} is written") s := by
+  change attempt (strictHostSymbolWrite name key) s = _
+  have refused : strictHostSymbolWrite name key s =
+      .unknown (.model s!"a symbol property of host value {name} is written") s := by
+    unfold strictHostSymbolWrite
+    split
+    · exact absurd ⟨rfl, by assumption⟩ unmatched
+    · rfl
+  simp only [attempt, refused]
+
+/-- Catching the failed strict write leaves the entire post-RHS state in
+place. Aliases still see the inherited value and no own property. -/
+theorem strictViewTag_frame {W : World} (s : State W) (n : Nat) (name : String) (v : Val)
+    (measured : W.dataViewTag name s.world.state = some .present) :
+    attempt (setProp (callFn n) (.host name) (.symbol (.wellKnown .toStringTag)) v) s =
+        .ok (.error (.error .type "cannot assign to read only property Symbol.toStringTag")) s ∧
+    getProp (callFn n) (.host name) (.symbol (.wellKnown .toStringTag)) s = .ok (.str "DataView") s ∧
+    callFn (n + 1) (.host IntrinsicName.functionCall) (.host IntrinsicName.objectHasOwnProperty)
+      [.host name, .symbol (.wellKnown .toStringTag)] s = .ok (.bool false) s := by
+  refine ⟨?_, ?_, callFn_viewOwnTag s n name measured⟩
+  · change attempt (strictHostSymbolWrite name (.wellKnown .toStringTag)) s = _
+    simp [attempt, strictHostSymbolWrite, measured, throwErr, throwVal]
+  · change readHostSymbol name (.wellKnown .toStringTag) s = _
+    simp [readHostSymbol, measured]
+
+/-- PutValue consults the descriptor *after* the RHS and preserves every
+effect up to that point, including writes through other views. -/
+theorem assign_viewTag {W : World} {s mid post : State W} {env : Env} {n : Nat}
+    {target : Target} {rhs : Expr} {name : String} {v : Val}
+    (ref : evalTarget n env target s = .ok (.prop (.host name) (.symbol (.wellKnown .toStringTag))) mid)
+    (value : evalExpr n env rhs mid = .ok v post)
+    (measured : W.dataViewTag name post.world.state = some .present) :
+    evalExpr (n + 1) env (.assign target rhs) s =
+      .throw (.error .type "cannot assign to read only property Symbol.toStringTag") post := by
+  have put : putRef (callFn n) env (.prop (.host name) (.symbol (.wellKnown .toStringTag))) v post =
+      .throw (.error .type "cannot assign to read only property Symbol.toStringTag") post := by
+    change strictHostSymbolWrite name (.wellKnown .toStringTag) post = _
+    simp [strictHostSymbolWrite, measured, throwErr, throwVal]
+  rw [evalExpr]
+  simp only [M.bind_apply, ref, value, put]
+
+/-- A throwing RHS bypasses descriptor checks and the assignment error. -/
+theorem assign_viewTag_rhs_throw {W : World} {s mid post : State W} {env : Env} {n : Nat}
+    {target : Target} {rhs : Expr} {name : String} {reason : Val}
+    (ref : evalTarget n env target s = .ok (.prop (.host name) (.symbol (.wellKnown .toStringTag))) mid)
+    (abrupt : evalExpr n env rhs mid = .throw reason post) :
+    evalExpr (n + 1) env (.assign target rhs) s = .throw reason post := by
+  rw [evalExpr]
+  simp only [M.bind_apply, ref, abrupt]
+
 end EsmSplit.Approaches.Operations
 
 end

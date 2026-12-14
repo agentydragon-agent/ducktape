@@ -435,7 +435,15 @@ DataView with live backing storage, the descriptor establishes presence,
 the inherited value `"DataView"`, and a negative own-property answer for
 the original `Object.prototype.hasOwnProperty.call(view, Symbol.toStringTag)`.
 Checking the descriptor before and after evaluation cannot exclude a
-temporary replacement. Writes and other symbol reads remain unsupported.
+temporary replacement.
+
+In strict module code, assignment to that inherited non-writable tag
+throws a catchable `TypeError`, even for the same value. The write checks
+the live view after the right-hand side finishes. Its effects and any
+exception it throws survive; no own property appears. Inspecting the
+engine error's properties or leaving it uncaught stops the check. This
+rule does not describe sloppy scripts, where rejection is silent. Other
+host symbol writes and other symbol reads remain unsupported.
 
 ## Window deployment configuration
 

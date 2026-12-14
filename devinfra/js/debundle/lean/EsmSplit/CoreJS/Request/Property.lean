@@ -1645,8 +1645,21 @@ theorem reachFrame_setProp {r R cells A} (away : Away r R A) (call : Call W)
   case host owner =>
     apply (reachFrame_toKey r R cells A key).bind
     intro prop _
-    cases prop <;> try exact reachFrame_unknown r R cells A _ _
-    case str key => exact reachFrame_setHostProperty away owner key value safeValue
+    cases prop with
+    | str key => exact reachFrame_setHostProperty away owner key value safeValue
+    | symbol id =>
+      change ReachFrame G r R cells A (fun _ => True) (strictHostSymbolWrite owner id : M W Unit)
+      unfold strictHostSymbolWrite
+      constructor
+      · intro s H C _ _
+        rw [show (s.put r H C).world.state = s.world.state from rfl]
+        split <;> rfl
+      · intro s _ _
+        split <;> exact Preserves.refl r R s
+      · intro s hs _
+        split
+        · exact ⟨by simp [SafeVal, Val.nodes], hs⟩
+        · exact hs
 
 /-- Setting a property keeps reachable edges local, provided invoking an accessible setter does. -/
 theorem perform_set {r R cells A} (away : Away r R A) (call : Call W)

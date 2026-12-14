@@ -65,6 +65,15 @@ abbrev getPropWith {m : Type → Type} [Monad m] (sync : {α : Type} → M W α 
 def getProp (call : Call W) (base key : Val) : M W Val :=
   getPropWith (fun x => x) call base key
 
+/-- Strict PutValue after evaluating the RHS. OrdinarySetWithOwnDescriptor
+rejects the inherited non-writable DataView tag even for an identical
+value. There is no setter, own property creation or storage write. -/
+def strictHostSymbolWrite (name : String) (key : SymbolId) : M W Unit := fun s =>
+  match key, W.dataViewTag name s.world.state with
+  | .wellKnown .toStringTag, some .present =>
+    throwErr .type "cannot assign to read only property Symbol.toStringTag" s
+  | _, _ => unknown s!"a symbol property of host value {name} is written" s
+
 /-- `base[key] = v` in strict code. A setter runs with `base` as `this`. -/
 def setProp (call : Call W) (base key v : Val) : M W Unit := do
   match base with
@@ -95,7 +104,7 @@ def setProp (call : Call W) (base key v : Val) : M W Unit := do
   | .host name =>
     match ← toKey key with
     | .str key => setHostProperty name key v
-    | _ => unknown s!"a symbol property of host value {name} is written"
+    | .symbol id => strictHostSymbolWrite name id
 
 /-- `key in base`. -/
 def hasProp (key base : Val) : M W Val := do
