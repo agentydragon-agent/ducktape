@@ -55,7 +55,7 @@ theorem write_bytes (bytes : Buffer) (i j : Nat) (value : UInt8) (inside : i < b
     change i < size at inside
     by_cases same : i = j
     · subst j
-      by_cases zero : value = 0 <;> simp [Buffer.write, Buffer.read, inside, zero, Std.HashMap.getD_erase]
+      by_cases zero : value = 0 <;> simp [Buffer.write, Buffer.read, inside, zero]
     · by_cases zero : value = 0 <;>
         simp [Buffer.write, Buffer.read, same, zero, Std.HashMap.getD_insert, Std.HashMap.getD_erase]
   | copied bytes =>
@@ -84,9 +84,51 @@ theorem write_frame {view : Window} {memory next : Memory} {index : Nat} {value 
         cases bytes <;> simp [Buffer.write, Buffer.size, Array.set!]
       refine ⟨inside, bytes, bytes.write (view.byteOffset + index) value, rfl, storage_iff.mpr ⟨?_, ?_⟩,
         rfl, size, fun j => write_bytes _ _ _ _ (by omega)⟩
-      · simp [Array.set!, Array.getElem?_setIfInBounds, existsSlot]
+      · simp [existsSlot]
       · rwa [size]
     · simp [Window.write, h, inside, guard, failure] at wrote
+
+/-- The DataView brand is an allocated slot in a separate namespace. It
+cannot be acquired by setting a prototype or reusing a typed-array ID. -/
+def identity (index : Nat) := s!"data view {index}"
+
+def lookup (views : Array Window) (receiver : String) : Option Window := do
+  let id ← identityIndex "data view " receiver
+  guard (receiver == identity id)
+  views[id]?
+
+/-- Offset precedes length, including the check against the current byte length.
+Nonprimitive conversions can run code, so decline before bypassing an effect. -/
+def indexOf : WVal → Except Abort Nat
+  | .prim p => toIndex p
+  | _ => .error (.unknown "DataView index conversion requires a primitive")
+
+def window (buffer : Nat) (bytes : Buffer) (args : List WVal) : Except Abort Window := do
+  let offset ← indexOf (args[0]?.getD (.prim .undef))
+  if offset > bytes.size then throw (.error .range "DataView offset exceeds the buffer")
+  let length ← match args[1]? with
+    | none | some (WVal.prim .undef) => pure (bytes.size - offset)
+    | some value => indexOf value
+  if offset + length > bytes.size then throw (.error .range "DataView length exceeds the buffer")
+  return ⟨buffer, offset, length⟩
+
+/-- Explicit conversion before checking the index is observable even for
+an out-of-bounds store (e.g. a BigInt value). -/
+def Window.setUint8 (view : Window) (memory : Memory) (offset value : WVal) : Except Abort Memory := do
+  let index ← indexOf offset
+  let .prim p := value | throw (.unknown "DataView byte conversion requires a primitive")
+  let n ← toNumber p.val
+  if (view.storage memory).isNone then throw (.unknown "unavailable DataView storage")
+  let some next := view.write memory index (Num.toUint32 n).toUInt8
+    | throw (.error .range "DataView index exceeds the view")
+  return next
+
+def Window.getUint8 (view : Window) (memory : Memory) (offset : WVal) : Except Abort UInt8 := do
+  let index ← indexOf offset
+  if (view.storage memory).isNone then throw (.unknown "unavailable DataView storage")
+  if index ≥ view.byteLength then throw (.error .range "DataView index exceeds the view")
+  let some byte := view.read memory index | throw (.unknown "unavailable DataView byte")
+  return byte
 
 end CoreJS.DataView
 
