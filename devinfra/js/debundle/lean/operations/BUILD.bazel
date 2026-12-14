@@ -2630,6 +2630,29 @@ lean_library(
     ],
 )
 
+lean_library(
+    name = "operations_clock_contract",
+    testonly = True,
+    srcs = ["Operations/ClockContract.lean"],
+    module_system = True,
+    deps = [
+        ":operations_measured_clock",
+        ":operations_source_replay_world",
+    ],
+)
+
+lean_proof_test(
+    name = "clock_contract_axioms_test",
+    modules = ["Operations.ClockContract"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.ClockContract.complete_exact",
+        "EsmSplit.Approaches.Operations.ClockContract.next_read",
+        "EsmSplit.Approaches.Operations.ClockContract.physical",
+        "EsmSplit.Approaches.Operations.ClockContract.reply",
+    ],
+    deps = [":operations_clock_contract"],
+)
+
 js_test(
     name = "clock_contract_test",
     entry_point = "clock_contract_test.mjs",
