@@ -238,3 +238,39 @@ test("a moved initializer cannot cross a write to a binding it reads", () => {
   const verdict = refuseExchange(entry, ops, out);
   assert.match(verdict.reason, /cannot exchange units 1 and 2\b/);
 });
+
+// A registrar can observe a later var through a callback even when the
+// adjacent initializers do not mention each other's bindings.
+for (const mode of ["independent", "stored", "eager"]) {
+  test(`registration before a closure initializer: ${mode}`, () => {
+    const eager = mode === "eager";
+    const setup = `
+       function register(item) { return ${eager ? "item.read()" : "item"}; }
+       function inspect() { return ${mode === "independent" ? '"ready"' : "typeof compute"}; }
+     `;
+    const registration = "var record = register({read: inspect});";
+    const closure = "var compute = () => 7;";
+    const result = `export const observed = [${eager ? "record" : "record.read()"}, compute()];`;
+    const source = [setup, registration, closure, result].join("\n");
+    const { entry, ops, out } = split(source, [3]);
+    const earlier = path.join(path.dirname(entry), "earlier.mjs");
+    writeFileSync(earlier, [setup, closure, registration, result].join("\n"));
+    const original = observeModule(entry);
+    const after = mode === "independent" ? "ready" : "function";
+    assert.deepEqual(original.exports.observed, [eager ? "undefined" : after, 7]);
+    assert.deepEqual(observeModule(earlier).exports.observed, [after, 7]);
+
+    const verdict = strictRefusal(["--report-exchanges", entry, ops, out]);
+    if (mode === "independent") {
+      assert.equal(verdict.reference.end, "normal");
+      assert.equal(verdict.guarantee, "up-to-stop");
+      assert.deepEqual(verdict.allOutcomesFailure.exchangeInventory.refusals, [[2, 3]]);
+    } else {
+      assert.match(verdict.refusal.scheduleFailure.exactExchange, /cannot exchange units 2 and 3/);
+    }
+
+    const ordered = split(source, [0, 1, 2, 3]);
+    certify(ordered.entry, ordered.ops, ordered.out);
+    assert.deepEqual(observeModule(path.join(ordered.out, "entry.mjs")), original);
+  });
+}
