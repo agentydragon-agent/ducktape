@@ -46,6 +46,7 @@ lean_library(
     deps = [
         "//devinfra/js/debundle/lean:corejs_runtime_web_startup",
         "//devinfra/js/debundle/lean:corejs_schedule",
+        "//devinfra/js/debundle/lean:corejs_stable_intrinsic",
     ],
 )
 
@@ -54,6 +55,8 @@ lean_proof_test(
     modules = ["ClockBinding.Production"],
     required_theorems = [
         "ClockBinding.checkedRead_iff",
+        "ClockBinding.Live.reads",
+        "ClockBinding.contractReads",
         "ClockBinding.evaluate",
         "ClockBinding.continueWithSeed",
     ],

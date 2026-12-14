@@ -29,7 +29,7 @@ theorem store {s : State w} {own : Own w} {env : Env} {x : Name} {id : Nat}
     unitStep (n + 4) (id, .decl .const x now, env) s = .ok .normal (stored s a ms next) ∧
     readVar env x (stored s a ms next) = .ok (.num ms) (stored s a ms next) := by
   constructor
-  · have step := evaluate env n live reply
+  · have step := evaluate env n live.reads reply
     change ((evalExpr (n + 3) env now >>= fun value => do
       initVar env x value
       pure Flow.normal) >>= fun flow => do

@@ -1,6 +1,7 @@
 module
 
 public import EsmSplit.CoreJS.Schedule
+public import EsmSplit.CoreJS.StableIntrinsic
 public import EsmSplit.CoreJS.Runtime.Web.Startup
 
 @[expose] public section
@@ -46,21 +47,48 @@ structure Live (own : Own w) (s : State w) : Prop where
     some (.ok (.host IntrinsicName.dateNow) s)
   route : hostAnswers s IntrinsicName.dateNow (.host "Date") [] = false
 
-theorem evaluate (env : Env) (n : Nat) {s : State w} {own : Own w} (live : Live own s)
+/-- What evaluation uses. These equations say nothing about the descriptors
+that produced the values. -/
+structure Reads (s : State w) : Prop where
+  binding : readObservedRef (.binding "Date") s = .ok (.host "Date") s
+  member : hostMember "Date" "now" s = .ok (.host IntrinsicName.dateNow) s
+  route : hostAnswers s IntrinsicName.dateNow (.host "Date") [] = false
+
+theorem Live.reads {own : Own w} {s : State w} (live : Live own s) : Reads s :=
+  ⟨((checkedRead_iff ..).mp live.binding).2, ((checkedRead_iff ..).mp live.member).2, live.route⟩
+
+theorem contractReads (h : HostPremises.ecmascript.Satisfied w) (s : State w)
+    (route : hostAnswers s IntrinsicName.dateNow (.host "Date") [] = false) : Reads s := by
+  have binding := h.2.1 (.binding "Date") (.identity "Date") (by rfl)
+  have member := h.2.1 (.property "Date" "now") (.identity IntrinsicName.dateNow) (by rfl)
+  refine ⟨congrFun (binding.readObservedRef_eq_pure (by rfl)) s, ?_, route⟩
+  have read := member.readObservedRef_eq_pure (by rfl)
+  by_cases obs : observedHostProperty "Date" "now" = true
+  · simp only [hostMember, obs, ↓reduceIte, read]
+    rfl
+  rw [hostMember, if_neg obs]
+  change readHostMember "Date" "now" s = _
+  have err : errorOwnString "Date" (.str "now") s = .ok none s := by
+    unfold errorOwnString
+    cases w.errorInstance "Date" s.world.state <;> rfl
+  simp only [readHostMember, M.bind_apply, err, read]
+  rfl
+
+theorem evaluate (env : Env) (n : Nat) {s : State w} (reads : Reads s)
     {ms : Float} {next : w.σ} (answer : w.talk message s.world.state = (.done (.prim (.num ms)), next)) :
     evalExpr (n + 3) env now s = .ok (.num ms) {s with world := {s.world with state := next}} := by
   change ((readObservedRef (.binding "Date") >>= fun base =>
     getProp (callFn (n+2)) base (.str "now") >>= fun callee =>
       callFn (n+2) callee base []) : M w Val) s = _
-  simp only [M.bind_apply, ((checkedRead_iff ..).mp live.binding).2]
+  simp only [M.bind_apply, reads.binding]
   change ((hostMember "Date" "now" >>= fun callee =>
     callFn (n+2) callee (.host "Date") []) : M w Val) s = _
-  simp only [M.bind_apply, ((checkedRead_iff ..).mp live.member).2]
+  simp only [M.bind_apply, reads.member]
   change hostInvoke (fun run => run) (converse (n+1)) IntrinsicName.dateNow (.host "Date") [] s = _
   simp only [hostInvoke, show CollectionCall.local? IntrinsicName.dateNow (.host "Date") [] = none from rfl,
     show (IntrinsicName.dateNow == Object.getOwnPropertyDescriptorsHandle) = false from rfl,
     show (IntrinsicName.dateNow == Object.hasOwnHandle) = false from rfl,
-    M.bind_apply, getState, live.route, State.programGenerator, Bool.false_and, Bool.false_eq_true, ↓reduceIte]
+    M.bind_apply, getState, reads.route, State.programGenerator, Bool.false_and, Bool.false_eq_true, ↓reduceIte]
   change converse (n+1) hostCode [] message s = _
   simp only [converse, conversationStep, M.bind_apply, talk, answer]
   rfl
@@ -92,7 +120,7 @@ theorem continueWithSeed (cfg : Startup.Config) (services : ECMAScriptStartup.Se
         {s.world.state with
           input := s.world.state.input + 1,
           calls := s.world.state.calls.push "Date.now"}) := by
-  have step := evaluate seedEnv n live
+  have step := evaluate seedEnv n live.reads
     (Startup.talk_dateNow cfg services (.host "Date") s.world.state declined indexed)
   rw [runUnits_cons_apply]
   have unit : unitStep (n + 4) seed (before s) = .ok .normal
