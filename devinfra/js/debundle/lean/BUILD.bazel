@@ -3170,6 +3170,7 @@ lean_library(
         ":corejs_host_premises",
         ":corejs_runtime_ecmascript_collections",
         ":corejs_runtime_ecmascript_object_prototype",
+        ":corejs_runtime_ecmascript_promise_intrinsics",
         ":corejs_runtime_host",
     ],
 )

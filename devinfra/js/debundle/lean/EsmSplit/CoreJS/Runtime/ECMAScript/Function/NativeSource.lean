@@ -3,6 +3,7 @@ module
 public import EsmSplit.CoreJS.HostPremises
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Collections.Intrinsics
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Object.Prototype
+public import EsmSplit.CoreJS.Runtime.ECMAScript.Promise.Intrinsics
 public import EsmSplit.CoreJS.Runtime.Host.Interaction
 
 @[expose] public section
@@ -21,6 +22,7 @@ inductive Receiver where
   | defineProperty
   | create
   | dataView
+  | promise
   deriving DecidableEq
 
 def Receiver.identity : Receiver → String
@@ -32,6 +34,7 @@ def Receiver.identity : Receiver → String
   | .defineProperty => Object.definePropertyHandle
   | .create => Object.createHandle
   | .dataView => IntrinsicName.ofPath "DataView"
+  | .promise => Promise.identity
 
 def Receiver.source : Receiver → String
   | .hasOwnProperty => "function hasOwnProperty() { [native code] }"
@@ -42,6 +45,7 @@ def Receiver.source : Receiver → String
   | .defineProperty => "function defineProperty() { [native code] }"
   | .create => "function create() { [native code] }"
   | .dataView => "function DataView() { [native code] }"
+  | .promise => "function Promise() { [native code] }"
 
 def recognizes (observed : Receiver) : Told → Bool
   | .host fn (.host receiver) [] false =>
