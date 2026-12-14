@@ -2344,6 +2344,17 @@ lean_proof_test(
 )
 
 executable_test(
+    name = "source_evidence_test",
+    src = "Operations/SourceEvidenceTest.lean",
+    module_system = True,
+    deps = [
+        ":operations_source_evidence",
+        "//devinfra/js/debundle/lean:estree_emit",
+        "//devinfra/js/debundle/lean:module_files",
+    ],
+)
+
+executable_test(
     name = "operations_graph_realization_test",
     src = "Operations/GraphRealizationTest.lean",
     module_system = True,
