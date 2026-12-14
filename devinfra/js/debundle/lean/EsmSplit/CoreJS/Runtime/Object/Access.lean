@@ -58,8 +58,8 @@ abbrev getPropWith {m : Type → Type} [Monad m] (sync : {α : Type} → M W α 
     match ← sync (toKey key) with
     | .str k =>
       sync (hostMember name k)
-    | .symbol _ =>
-      sync (unknown s!"a symbol property of host value {name}")
+    | .symbol id =>
+      sync (readHostSymbol name id)
 
 /-- State-only instantiation for existing callers. -/
 def getProp (call : Call W) (base key : Val) : M W Val :=

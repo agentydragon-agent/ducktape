@@ -430,9 +430,12 @@ own data descriptor on the original DataView prototype in that same VM:
 ```
 
 Keep that descriptor in place throughout startup. The constructor's
-`dataViewTag` does not measure this configurable property. The presence
-check requires an allocated DataView with live backing storage. It does
-not authorize reading the symbol value or writing to the view's prototype.
+`dataViewTag` does not measure this configurable property. For an allocated
+DataView with live backing storage, the descriptor establishes presence,
+the inherited value `"DataView"`, and a negative own-property answer for
+the original `Object.prototype.hasOwnProperty.call(view, Symbol.toStringTag)`.
+Checking the descriptor before and after evaluation cannot exclude a
+temporary replacement. Writes and other symbol reads remain unsupported.
 
 ## Window deployment configuration
 

@@ -87,6 +87,25 @@ theorem viewTag_present {o : NodeObservations} {s : ECMAScriptStartup.RealmState
       simp at enabled
       exact ⟨measured, enabled.1, enabled.2, v, b, rfl, DataView.storage_iff.mp storage⟩
 
+/-- The original method and exact symbol use the live descriptor without
+exporting a symbol, invoking a getter, or handing out another handle. -/
+theorem callFn_viewOwnTag {W : World} (s : State W) (n : Nat) (name : String)
+    (measured : W.dataViewTag name s.world.state = some .present) :
+    callFn (n + 1) (.host IntrinsicName.functionCall) (.host IntrinsicName.objectHasOwnProperty)
+      [.host name, .symbol (.wellKnown .toStringTag)] s = .ok (.bool false) s := by
+  let receiver := Val.host IntrinsicName.objectHasOwnProperty
+  let args := [Val.host name, .symbol (.wellKnown .toStringTag)]
+  have answer : hostAnswers s IntrinsicName.functionCall receiver args = true := by
+    simp [hostAnswers, receiver, args, viewOwnTagCall]
+  change hostInvoke (fun run => run) (converse n) IntrinsicName.functionCall receiver args s = _
+  have localCall : CollectionCall.local? IntrinsicName.functionCall receiver args = none := rfl
+  simp only [hostInvoke, localCall, M.bind_apply, getState, answer,
+    show IntrinsicName.resumesGenerator IntrinsicName.functionCall = false from rfl, Bool.and_false,
+    show (IntrinsicName.functionCall == Object.getOwnPropertyDescriptorsHandle) = false from rfl,
+    show (IntrinsicName.functionCall == Object.hasOwnHandle) = false from rfl, Bool.false_eq_true, ↓reduceIte]
+  change viewOwnTag receiver args s = _
+  simp [viewOwnTag, receiver, args, viewOwnTagCall, measured]
+
 end EsmSplit.Approaches.Operations
 
 end

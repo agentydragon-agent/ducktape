@@ -105,6 +105,13 @@ def functionTag? (s : State W) (name : String) : Option Bool := do
 def weakMapTag? (s : State W) (name : String) : Option Bool :=
   if name == CollectionKind.weakMap.identity then functionTag? s name else none
 
+/-- Only a live instance inheriting the measured data descriptor can
+answer Get. Neither a callable presence check nor a spelling is enough. -/
+def readHostSymbol (name : String) (key : SymbolId) : M W Val := fun s =>
+  match key, W.dataViewTag name s.world.state with
+  | .wellKnown .toStringTag, some .present => .ok (.str "DataView") s
+  | _, _ => .unknown (.model s!"a symbol property of host value {name}") s
+
 def hasHostSymbol (name : String) (key : PropertyKey) : M W Val := fun s =>
   if key == .symbol (.wellKnown .toStringTag) then
     match W.dataViewTag name s.world.state with

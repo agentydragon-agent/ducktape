@@ -612,10 +612,14 @@ theorem reachFrame_hostCall (r R cells A) (name : String) (this : Val) (args : L
       · exact (reachFrame_lift (P := fun _ => True) _ (fun _ _ => trivial)).bind fun _ _ =>
           reachFrame_allocSymbol outside
     rw [ite_eq_right isSymbol]
-    split
-    · exact reachFrame_symbolFor r R cells A _
-    split
-    · exact reachFrame_symbolKeyFor r R cells A _
+    by_cases isFor : name == IntrinsicName.symbolFor
+    · rw [ite_eq_left isFor]
+      exact reachFrame_symbolFor r R cells A _
+    rw [ite_eq_right isFor]
+    by_cases isKeyFor : name == IntrinsicName.symbolKeyFor
+    · rw [ite_eq_left isKeyFor]
+      exact reachFrame_symbolKeyFor r R cells A _
+    rw [ite_eq_right isKeyFor]
     split
     · exact (reachFrame_lift (P := fun _ => True) _ (fun _ _ => trivial)).bind fun _ _ =>
         reachFrame_pure r R cells A _ (by simp [SafeVal, Val.nodes])
@@ -635,6 +639,18 @@ theorem reachFrame_hostCall (r R cells A) (name : String) (this : Val) (args : L
       | cons a rest => exact safe a (by simp)
     split
     · exact reachFrame_weakMapToString (away.region (.obj arrayProto) arrayRoot) this args
+    split
+    · unfold viewOwnTag
+      constructor
+      · intro s H C _ _
+        rw [show (s.put r H C).world.state = s.world.state from rfl]
+        split <;> rfl
+      · intro s _ _
+        split <;> exact Preserves.refl r R s
+      · intro s hs _
+        split
+        · exact ⟨by simp [SafeVal, Val.nodes], hs⟩
+        · exact hs
     split
     · apply reachFrame_objectCreate args _ outside
       cases args with

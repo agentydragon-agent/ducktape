@@ -2104,6 +2104,7 @@ lean_proof_test(
     required_theorems = [
         "EsmSplit.Approaches.Operations.storageIdentity_sound",
         "EsmSplit.Approaches.Operations.callFn_storageIdentity",
+        "EsmSplit.Approaches.Operations.callFn_viewOwnTag",
         "EsmSplit.Approaches.Operations.viewTag_present",
     ],
     deps = [":operations_storage_identity"],

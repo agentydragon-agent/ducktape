@@ -2151,7 +2151,7 @@ test("a live DataView inherits a tag independently of the constructor", async ()
   assert.equal(move(file, wrong, 1, vmFlags).verdict.reference, undefined);
   for (const expr of [
     "Symbol.iterator in view",
-    "view[Symbol.toStringTag]",
+    "view[Symbol.iterator]",
     "Symbol.toStringTag in view.buffer",
     "Symbol.toStringTag in globalThis.DataView.prototype",
     "delete globalThis.DataView.prototype[Symbol.toStringTag]; Symbol.toStringTag in view",
@@ -2163,4 +2163,44 @@ test("a live DataView inherits a tag independently of the constructor", async ()
   assert.equal(runInContext("delete DataView.prototype[Symbol.toStringTag]", context), true);
   assert.equal(runInContext("Symbol.toStringTag in new DataView(new ArrayBuffer(1))", context), false);
   assert.throws(() => observe(context, before), assert.AssertionError);
+});
+
+test("the live DataView tag is inherited, including through saved hasOwnProperty", async () => {
+  const observe = observeViewTag;
+  const setup = `
+    const view = new globalThis.DataView(new ArrayBuffer(2));
+    const owns = Object.prototype.hasOwnProperty;
+    const key = Symbol.toStringTag;
+  `;
+  const file = input(
+    setup +
+      `
+    const alias = Object(view);
+    alias.setUint8(0, 9);
+    export const own = owns.call(alias, key);
+    export const value = view[key];
+    if (own || value !== "DataView" || view.getUint8(0) !== 9) throw 1;
+  `
+  );
+  const { observations, api } = await entryGraph(file, { observe });
+  const { deployment } = observations;
+  const { entry, verdict } = move(file, deployment, 0, vmFlags);
+  assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+  assert.equal(api.own, false);
+  assert.equal(api.value, "DataView");
+  const emitted = await entryGraph(entry, { observe });
+  assert.equal(emitted.api.own, api.own);
+  assert.equal(emitted.api.value, api.value);
+  const { dataViewPrototypeTag, ...missing } = deployment;
+  for (const expr of ["view[key]", "owns.call(view, key)"]) {
+    assert.equal(move(input(setup + expr), missing, 1, vmFlags).verdict.reference.end, "stopped");
+  }
+  for (const expr of [
+    "owns.call(view.buffer, key)",
+    "owns.call(view, Symbol.iterator)",
+    "owns.call(globalThis.DataView.prototype, key)",
+    "view[key] = 'override'",
+  ]) {
+    assert.equal(move(input(setup + expr), deployment, 1, vmFlags).verdict.reference.end, "stopped");
+  }
 });
