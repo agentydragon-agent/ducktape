@@ -33,6 +33,31 @@ function check(body, { refusal, expected = {}, promise = "ecmascript" } = {}) {
   }
 }
 
+for (const kind of ["Map", "Set", "WeakMap", "WeakSet"]) {
+  test(`Object preserves the identity of a live ${kind}`, () => {
+    check(`
+      const value = new ${kind}();
+      const other = new ${kind}();
+      const alias = convert(value);
+      if (alias !== value || alias === other) throw 1;
+      alias.count = 7;
+      if (value.count !== 7 || other.count !== undefined) throw 2;
+    `);
+  });
+}
+
+test("Map and Set updates through the returned alias reach the original private slots", () => {
+  check(`
+    const map = new Map();
+    const set = new Set();
+    const key = {};
+    const alias = convert(map);
+    if (alias.set(key, set) !== map || map.get(key) !== set) throw 1;
+    if (convert(set).add(map) !== set || !set.has(alias)) throw 2;
+    if (map.set(key, 42) !== alias || alias.get(key) !== 42) throw 3;
+  `);
+});
+
 test("Object returns its first callable argument without invoking or coercing it", () => {
   check(`
     const receiver = { convert };
@@ -301,6 +326,8 @@ test("boxing, allocation, other host objects and exotic objects stay on the host
     "if (convert('WeakMap') === 'WeakMap') throw 1;",
     "if (convert(Math) !== Math) throw 1;",
     "const array = []; if (convert(array) !== array) throw 1;",
+    "const proxy = new Proxy(new Map(), {}); try { convert(proxy); } catch {}",
+    "const cursor = new Map().values(); if (convert(cursor) !== cursor) throw 1;",
     "const promise = Promise.resolve(42); if (convert(promise) !== promise) throw 1;",
     "const pattern = /example/; if (convert(pattern) !== pattern) throw 1;",
     "const proxy = new Proxy({}, { get() { throw 1; }, getPrototypeOf() { throw 2; } }); if (convert(proxy) !== proxy) throw 3;",
@@ -314,6 +341,7 @@ test("the constructor path keeps the new target even with an ordinary argument",
   const refusal = "unimplemented host constructor %Object%";
   check("if (new convert(WeakMap) !== WeakMap) throw 1;", { refusal });
   check("const value = {}; if (new convert(value) !== value) throw 1;", { refusal });
+  check("const value = new Set(); if (new convert(value) !== value) throw 1;", { refusal });
   check(
     `
     class Base extends convert {}

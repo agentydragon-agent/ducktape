@@ -10,16 +10,17 @@ namespace CoreJS
 variable {W : World}
 
 /-- A heap argument needs a live non-proxy object, either callable or
-ordinary or strict arguments without Promise slots. A primitive, dangling address or
+ordinary, strict arguments or a keyed collection without Promise slots. A primitive, dangling address or
 unclassified host handle cannot supply this evidence. -/
 theorem objectIdentityEligible_iff (s : State W) (arg : Val) :
     objectIdentityEligible s arg = true ↔
       (∃ name, arg = .host name ∧ knownHostFunction W name = true) ∨
       (∃ a o, arg = .obj a ∧ s.objAt a = some o ∧ o.proxy = none ∧
-        (o.code.isSome = true ∨ ((o.kind = .ordinary ∨ o.strictArguments = true) ∧ o.promise = none))) := by
+        (o.code.isSome = true ∨ ((o.kind = .ordinary ∨ o.strictArguments = true ∨
+          o.mapData.isSome = true ∨ o.setData.isSome = true ∨ o.weakSetData.isSome = true) ∧ o.promise = none))) := by
   cases arg with
   | obj a =>
-    cases found : s.objAt a <;> simp [objectIdentityEligible, found]
+    cases found : s.objAt a <;> simp [objectIdentityEligible, found, or_assoc]
   | _ => simp [objectIdentityEligible]
 
 theorem hostAnswers_object (s : State W) (this : Val) (args : List Val) :
@@ -62,6 +63,32 @@ theorem callFn_object_ordinary {s : State W} {a : Addr} {o : Obj}
     callFn (n + 1) (.host IntrinsicName.object) this (.obj a :: rest) s = .ok (.obj a) s := by
   rw [callFn_object]
   simp [objectIdentityEligible, found, ordinary, noPromise, Obj.proxy, ObjKind.proxy?]
+
+/-- All represented collection slots, including populated ones, keep
+the original address and the entire post-argument state. A WeakMap has
+ordinary kind, so it is already covered by callFn_object_ordinary. -/
+theorem callFn_object_collection {s : State W} {a : Addr} {o : Obj}
+    (found : s.objAt a = some o) (noPromise : o.promise = none)
+    (slots : (∃ entries, o.kind = .map entries) ∨ (∃ keys, o.kind = .set keys) ∨
+      (∃ members, o.kind = .weakSet members))
+    (n : Nat) (this : Val) (rest : List Val) :
+    callFn (n + 1) (.host IntrinsicName.object) this (.obj a :: rest) s = .ok (.obj a) s := by
+  rw [callFn_object]
+  rcases slots with ⟨_, h⟩ | ⟨_, h⟩ | ⟨_, h⟩ <;>
+    simp [objectIdentityEligible, found, h, noPromise, Obj.proxy, ObjKind.proxy?,
+      Obj.mapData, Obj.setData, Obj.weakSetData]
+
+/-- A subsequent operation (including mutating the private slots) runs
+exactly as on the original. Unknown operations remain unknown. -/
+theorem object_collection_alias {s : State W} {a : Addr} {o : Obj}
+    (found : s.objAt a = some o) (noPromise : o.promise = none)
+    (slots : (∃ entries, o.kind = .map entries) ∨ (∃ keys, o.kind = .set keys) ∨
+      (∃ members, o.kind = .weakSet members))
+    (n : Nat) (this : Val) (rest : List Val) (op : CollectionCall) (args : List Val) :
+    (do
+      let alias ← callFn (n + 1) (.host IntrinsicName.object) this (.obj a :: rest)
+      op.run alias args : M W Val) s = op.run (.obj a) args s := by
+  simp only [M.bind_apply, callFn_object_collection found noPromise slots]
 
 /-- Resolve the original operations first. Preventing extensions through
 the returned alias changes the object at the original address. Reading
