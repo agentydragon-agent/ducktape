@@ -4190,3 +4190,25 @@ lean_proof_test(
     ],
     deps = [":operations_live_argument_origin"],
 )
+
+lean_library(
+    name = "operations_live_argument_call",
+    testonly = True,
+    srcs = ["Operations/LiveArgumentCall.lean"],
+    module_system = True,
+    deps = [
+        ":operations_live_argument_origin",
+        ":operations_return_argument",
+    ],
+)
+
+lean_proof_test(
+    name = "live_argument_call_axioms_test",
+    modules = ["Operations.LiveArgumentCall"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.LiveArgumentOrigin.intrinsic",
+        "EsmSplit.Approaches.Operations.LiveArgumentOrigin.refused",
+        "EsmSplit.Approaches.Operations.LiveArgumentOrigin.run_stock",
+    ],
+    deps = [":operations_live_argument_call"],
+)

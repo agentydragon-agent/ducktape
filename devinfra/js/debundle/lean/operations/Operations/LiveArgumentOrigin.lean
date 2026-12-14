@@ -63,7 +63,7 @@ def Row.valid (r : Row c program) (s : State World.probe) (a : Addr) : Bool :=
 
 /-- Supply a set of allocation witnesses, not a single expected address.
 Only the live receiver selects the row. Dispatch still produces the text. -/
-def read (rows : List (Row c program)) (a : Addr) : M World.probe Val := fun s =>
+@[expose] def read (rows : List (Row c program)) (a : Addr) : M World.probe Val := fun s =>
   if rows.any (fun r => r.valid s a) then LiveClosureSource.read c.view a s
   else .unknown (.model "unverified live allocation") s
 
