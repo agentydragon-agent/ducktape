@@ -1,0 +1,22 @@
+load("@rules_lean//lean:defs.bzl", "lean_library", "lean_proof_test")
+
+package(default_testonly = True)
+
+lean_library(
+    name = "witness",
+    srcs = ["ClockBinding/Witness.lean"],
+    module_system = True,
+    deps = ["//devinfra/js/debundle/lean:corejs_direct_call_schedule"],
+)
+
+lean_proof_test(
+    name = "witness_axioms_test",
+    modules = ["ClockBinding.Witness"],
+    required_theorems = [
+        "ClockBinding.split",
+        "ClockBinding.ordered",
+        "ClockBinding.reversed",
+        "ClockBinding.swap_iff",
+    ],
+    deps = [":witness"],
+)
