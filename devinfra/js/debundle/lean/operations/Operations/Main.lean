@@ -192,7 +192,7 @@ private def nodeSourceFields : List (String × Json) :=
 /-- Only the isolated VM accepts additional callable observations. WeakMap
 keeps its existing tagLookup and weakMapToString records. -/
 private def vmCallables : List (String × CoreJS.NativeSource.Receiver) :=
-  [("create", .create), ("map", .map), ("set", .set)]
+  [("create", .create), ("map", .map), ("set", .set), ("dataView", .dataView)]
 
 private def optionalNodeSources (isolated : Bool) : List (String × CoreJS.NativeSource.Receiver) :=
   [("weakMapSource", .weakMap)] ++
@@ -208,6 +208,13 @@ private def nodeJson (observations : NodeObservations) (isolated : Bool) : Json 
       ("profile", Json.str "node-isolated-vm") ::
         ("codeGeneration", Json.mkObj [("strings", .bool true)]) :: nodeSourceFields
     else ("profile", Json.str "node-native-source") :: nodeSourceFields
+  let fields := if isolated && !observations.globals.isEmpty then
+      let properties := observations.globals.map fun c =>
+        (c.key, Json.mkObj [("receiver", .str "globalThis"), ("value", .str c.identity),
+          ("writable", .bool true), ("enumerable", .bool false), ("configurable", .bool true),
+          ("prototype", .str CoreJS.Function.prototypeHandle)])
+      ("globalConstructors", Json.mkObj properties) :: fields
+    else fields
   let fields := (optionalNodeSources isolated).foldl (fun fields (key, receiver) =>
     if observations.extraSources.contains receiver then
       let observation := Json.mkObj [("callee", .str CoreJS.IntrinsicName.functionPrototypeToString),
@@ -248,7 +255,9 @@ private def Deployment.parse (json : Json) : Except String Deployment := do
       let own ← (tag.getObjValAs? Bool "own").toOption
       return { own, ordinaryCallable := (tag.getObjValAs? Bool "ordinaryCallable").toOption.getD false : MethodTag }
     let isolated := name == "node-isolated-vm"
+    let globals := (json.getObjVal? "globalConstructors").toOption
     let observations : NodeObservations := {
+      globals := VmConstructor.all.filter fun c => globals.any fun g => (g.getObjVal? c.key).isOk
       weakMapTag := (json.getObjVal? "tagLookup").isOk
       tags := (optionalNodeTags isolated).filterMap fun (key, receiver) =>
         (methodTag (key ++ "Tag")).map (receiver, ·)
@@ -256,6 +265,9 @@ private def Deployment.parse (json : Json) : Except String Deployment := do
       weakMapToString := (json.getObjVal? "weakMapToString").isOk
       extraSources := (optionalNodeSources isolated).filterMap fun (key, receiver) =>
         if (json.getObjVal? key).isOk then some receiver else none }
+    if (observations.tags.lookup .dataView).isSome || observations.extraSources.contains .dataView then
+      unless observations.globals.contains .dataView do
+        throw "DataView observations require the measured globalConstructors.DataView property"
     if observations.weakMapToString && !observations.weakMapTag then
       throw "weakMapToString requires the constructor's tagLookup observation"
     if isolated then
@@ -1057,6 +1069,9 @@ def main (args : List String) : IO UInt32 := do
     return if refusedAny then 2 else 0
   try
     if let .nodeVm _ := deployment then
+      for c in VmConstructor.all do
+        if (CoreJS.HostPromise.globalAbsentRootKeys promises).any (·.1 == .str c.key) then
+          throw (IO.userError s!"node-isolated-vm cannot assume globalThis.{c.key} is undefined")
       unless promises.contains .ecmascript && promises.contains .ecmascriptGlobal do
         throw (IO.userError "node-isolated-vm requires ecmascript and ecmascript-global")
       if flagged.allowCompilation || promises.contains .windowStartup || emptyMap then

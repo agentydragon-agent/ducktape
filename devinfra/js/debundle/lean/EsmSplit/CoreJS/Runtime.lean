@@ -36,7 +36,7 @@ All arguments have already run. No conversion hooks, getters, proxy traps or
 prototype lookups occur, so every live heap object qualifies, whatever its
 kind. Construction has a separate dispatcher. -/
 def objectIdentityEligible (s : State W) : Val → Bool
-  | .host name => intrinsicType? name == some .function
+  | .host name => knownHostFunction W name
   | .obj a => (s.objAt a).isSome
   | _ => false
 
