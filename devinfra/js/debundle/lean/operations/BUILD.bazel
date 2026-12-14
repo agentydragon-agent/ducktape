@@ -2518,6 +2518,18 @@ lean_proof_test(
     deps = [":operations_source_exchange_frame"],
 )
 
+executable_test(
+    name = "source_exchange_frame_test",
+    src = "Operations/SourceExchangeFrameTest.lean",
+    module_system = True,
+    deps = [
+        ":operations_source_exchange_frame",
+        ":operations_source_scalar_exchange",
+        "//devinfra/js/debundle/lean:estree_emit",
+        "//devinfra/js/debundle/lean:module_files",
+    ],
+)
+
 lean_library(
     name = "operations_source_evidence_replay",
     testonly = True,
