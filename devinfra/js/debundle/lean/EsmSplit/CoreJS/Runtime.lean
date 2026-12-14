@@ -37,7 +37,7 @@ lookups occur. Keep the intrinsic and non-proxy function cases and also
 recognize ordinary objects and strict arguments without Promise slots. Construction
 uses the separate new-target dispatcher. -/
 def objectIdentityEligible (s : State W) : Val → Bool
-  | .host name => intrinsicType? name == some .function
+  | .host name => knownHostFunction W name
   | .obj a => (s.objAt a).any fun o =>
       o.proxy.isNone && (o.code.isSome || ((o.kind == .ordinary || o.strictArguments) && o.promise.isNone))
   | _ => false
