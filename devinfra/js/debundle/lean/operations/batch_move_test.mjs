@@ -337,6 +337,37 @@ test("a reader cannot publish its private provider through the entry", async () 
   }
 });
 
+test("an aliased export does not publish a sibling destructured binding", async () => {
+  const source = "private-sibling.mjs";
+  const input = path.join(tmp, source);
+  writeFileSync(
+    input,
+    `
+    export const read = () => hidden;
+    const { shown, hidden } = { shown: {}, hidden: {} };
+    export { shown as visible };
+    export const again = () => hidden;
+  `
+  );
+  const graph = phaseGraph(input);
+  const reader = { source, target: "read.mjs", units: [0] };
+  const unsafe = locationBatch(graph, [reader], { privateEntry: true });
+  const rejected = split("pair-edge", [unsafe.batch], input);
+  assert.equal(rejected.status, 1, JSON.stringify(rejected.verdict));
+  const [edge] = rejected.verdict.refusal.missingDependencies;
+  assert.equal(edge.binding, "hidden");
+  assert.deepEqual(edge.readers, [{ module: reader.target, units: [0] }]);
+
+  const safe = locationBatch(graph, [{ ...reader, units: [0, 1] }]);
+  const { out } = certified("pair-safe", [safe.batch], input);
+  for (const file of [input, path.join(out, source)]) {
+    const api = await import(file);
+    assert.deepEqual(Object.keys(api), ["again", "read", "visible"]);
+    assert.equal(api.read(), api.again());
+    assert.notEqual(api.read(), api.visible);
+  }
+});
+
 test("a private URL-bound provider keeps its reader in the entry", async () => {
   const source = "private-url.mjs";
   const input = path.join(tmp, source);
