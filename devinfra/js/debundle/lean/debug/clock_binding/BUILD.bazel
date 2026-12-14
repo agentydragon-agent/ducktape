@@ -1,3 +1,4 @@
+load("@aspect_rules_js//js:defs.bzl", "js_test")
 load("@rules_lean//lean:defs.bzl", "lean_library", "lean_proof_test")
 
 package(default_testonly = True)
@@ -51,8 +52,14 @@ lean_proof_test(
     name = "production_axioms_test",
     modules = ["ClockBinding.Production"],
     required_theorems = [
+        "ClockBinding.checkedRead_iff",
         "ClockBinding.evaluate",
         "ClockBinding.continueWithSeed",
     ],
     deps = [":production"],
+)
+
+js_test(
+    name = "live_clock_test",
+    entry_point = "live_clock_test.mjs",
 )

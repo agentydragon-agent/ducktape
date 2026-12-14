@@ -15,22 +15,47 @@ def message : Told := .host IntrinsicName.dateNow (.host "Date") [] false
 
 variable {w : World}
 
-/-- Pointwise evidence at this particular call, not a promise of stability. -/
-structure Live (s : State w) : Prop where
-  binding : readObservedRef (.binding "Date") s = .ok (.host "Date") s
-  member : hostMember "Date" "now" s = .ok (.host IntrinsicName.dateNow) s
+/-- Own descriptors have to come from the caller at this state. CoreJS
+host values alone do not distinguish a getter from a data property. -/
+abbrev Own (w : World) := State w → HostRef → Option Property
+
+def checkedRead (desc : Option Property) (expected : String) (read : M w Val) (s : State w) :
+    Option (Res w Val) :=
+  match desc with
+  | some (.data (.host id) true false true) => if id = expected then some (read s) else none
+  | _ => none
+
+theorem checkedRead_iff (d : Option Property) (id : String) (read : M w Val) (s : State w) :
+    checkedRead d id read s = some (.ok (.host id) s) ↔
+    d = some (.data (.host id) true false true) ∧ read s = .ok (.host id) s := by
+  unfold checkedRead
+  split
+  · split <;> simp_all
+  · rename_i other
+    constructor
+    · intro h; contradiction
+    · rintro ⟨rfl, _⟩
+      exact False.elim (other id rfl)
+
+/-- Both actual evaluations must agree with the own descriptors and
+preserve state. Missing evidence and replacements cannot justify a call. -/
+structure Live (own : Own w) (s : State w) : Prop where
+  binding : checkedRead (own s (.binding "Date")) "Date" (readObservedRef (.binding "Date")) s =
+    some (.ok (.host "Date") s)
+  member : checkedRead (own s (.property "Date" "now")) IntrinsicName.dateNow (hostMember "Date" "now") s =
+    some (.ok (.host IntrinsicName.dateNow) s)
   route : hostAnswers s IntrinsicName.dateNow (.host "Date") [] = false
 
-theorem evaluate (env : Env) (n : Nat) {s : State w} (live : Live s)
+theorem evaluate (env : Env) (n : Nat) {s : State w} {own : Own w} (live : Live own s)
     {ms : Float} {next : w.σ} (answer : w.talk message s.world.state = (.done (.prim (.num ms)), next)) :
     evalExpr (n + 3) env now s = .ok (.num ms) {s with world := {s.world with state := next}} := by
   change ((readObservedRef (.binding "Date") >>= fun base =>
     getProp (callFn (n+2)) base (.str "now") >>= fun callee =>
       callFn (n+2) callee base []) : M w Val) s = _
-  simp only [M.bind_apply, live.binding]
+  simp only [M.bind_apply, ((checkedRead_iff ..).mp live.binding).2]
   change ((hostMember "Date" "now" >>= fun callee =>
     callFn (n+2) callee (.host "Date") []) : M w Val) s = _
-  simp only [M.bind_apply, live.member]
+  simp only [M.bind_apply, ((checkedRead_iff ..).mp live.member).2]
   change hostInvoke (fun run => run) (converse (n+1)) IntrinsicName.dateNow (.host "Date") [] s = _
   simp only [hostInvoke, show CollectionCall.local? IntrinsicName.dateNow (.host "Date") [] = none from rfl,
     show (IntrinsicName.dateNow == Object.getOwnPropertyDescriptorsHandle) = false from rfl,
@@ -57,7 +82,8 @@ with the initialized cell and all other Window state, including pending frames. 
 theorem continueWithSeed (cfg : Startup.Config) (services : ECMAScriptStartup.Services Nat)
     (answer : Nat → Float) (s : State (Startup.worldWith cfg services))
     (n : Nat) (rest : List LinkedUnit)
-    (live : Live {(before s) with region := 1})
+    {own : Own (Startup.worldWith cfg services)}
+    (live : Live own {(before s) with region := 1})
     (declined : Startup.startFunction cfg message s.world.state.toWindow = none)
     (indexed : services.clock s.world.state.input =
       some (answer s.world.state.input, s.world.state.input + 1)) :
