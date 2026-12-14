@@ -3462,6 +3462,9 @@ lean_proof_test(
         "CoreJS.DataView.storage_iff",
         "CoreJS.DataView.write_bytes",
         "CoreJS.DataView.write_frame",
+        "CoreJS.DataView.construct_frame",
+        "CoreJS.DataView.get_frame",
+        "CoreJS.DataView.set_frame",
     ],
     deps = [":corejs_runtime_ecmascript_data_view"],
 )

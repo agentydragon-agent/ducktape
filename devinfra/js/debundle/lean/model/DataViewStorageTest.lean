@@ -46,3 +46,15 @@ public def main : IO Unit := do
       (DataView.lookup #[view] "data view 00").isNone &&
       (DataView.lookup #[view] s!"{viewPrefix}0").isNone do
     throw (IO.userError "invalid DataView metadata or brand")
+  let views := #[view]
+  for receiver in [DataView.prototype, s!"{viewPrefix}0", DataView.identity 1] do
+    let some (.throw (.error .type _), _, _) :=
+      DataView.talk (.host DataView.getter (.host receiver) [] false) views memory
+      | throw (IO.userError "a non-view borrowed DataView.prototype.getUint8")
+  let some (.unknown _, _, _) :=
+    DataView.talk (.host DataView.ctor (.host DataView.ctor) [.host (bufferName 1)] true) views memory
+    | throw (IO.userError "an unallocated backing store supplied a view")
+  let some (.unknown _, _, _) :=
+    DataView.talk (.host DataView.getter (.host (DataView.identity 0)) [] false) views
+      {memory with buffers := #[]}
+    | throw (IO.userError "an absent backing store supplied a byte")

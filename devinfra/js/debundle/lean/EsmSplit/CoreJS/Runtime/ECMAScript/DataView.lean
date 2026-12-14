@@ -193,6 +193,39 @@ def talk (msg : Told) (views : Array Window) (memory : Memory) :
   | .error why => return (failureReply why, views, memory)
   | .ok next => return (.done (.prim .undef), views, next)
 
+/-- A successful construction over a checked backing slot only appends
+the new descriptor. The memory and every existing view are retained. -/
+theorem construct_frame {memory : Memory} {source : String} {buffer : Nat} {bytes : Buffer}
+    {args : List WVal} {view : Window} (views : Array Window)
+    (found : backing? memory source = some (buffer, bytes))
+    (ready : window buffer bytes args = .ok view) :
+    talk (.host ctor (.host ctor) (.host source :: args) true) views memory =
+      some (.done (.host (identity views.size)), views.push view, memory) := by
+  simp [talk, found, ready, guard]
+
+/-- A read through any valid alias is a snapshot of the current store,
+with no state change at the host boundary. -/
+theorem get_frame {memory : Memory} {views : Array Window} {name : String}
+    {view : Window} {offset : WVal} {byte : UInt8}
+    (brand : lookup views name = some view)
+    (read : view.getUint8 memory offset = .ok byte) :
+    talk (.host getter (.host name) [offset] false) views memory =
+      some (.done (.prim (.num (Float.ofNat byte.toNat))), views, memory) := by
+  have notCtor : (getter == ctor) = false := by decide
+  have notProto : (getter == IntrinsicName.objectGetPrototypeOf) = false := by decide
+  simp [talk, notCtor, notProto, brand, read, guard]
+
+theorem set_frame {memory next : Memory} {views : Array Window} {name : String}
+    {view : Window} {offset value : WVal}
+    (brand : lookup views name = some view)
+    (write : view.setUint8 memory offset value = .ok next) :
+    talk (.host setter (.host name) [offset, value] false) views memory =
+      some (.done (.prim .undef), views, next) := by
+  have notCtor : (setter == ctor) = false := by decide
+  have notProto : (setter == IntrinsicName.objectGetPrototypeOf) = false := by decide
+  have notGet : (setter == getter) = false := by decide
+  simp [talk, notCtor, notProto, notGet, brand, write, guard]
+
 end CoreJS.DataView
 
 end
