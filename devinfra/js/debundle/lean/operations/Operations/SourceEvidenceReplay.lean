@@ -21,7 +21,7 @@ def agree (original staged : Res World.probe Unit) :
   | _, _ => throw "startup did not finish normally"
 
 /-- Both sides close over the same joined view, including on re-entry. -/
-def invoke {p : CallableReceiver.Plan} {tree : Readback} (view : LiveClosureSource.View p tree) :
+@[expose] def invoke {p : CallableReceiver.Plan} {tree : Readback} (view : LiveClosureSource.View p tree) :
     Nat → Call World.probe := RecursiveSource.call (some view)
 
 /-- One finite diagnostic, conditional on the checked physical tree. This
