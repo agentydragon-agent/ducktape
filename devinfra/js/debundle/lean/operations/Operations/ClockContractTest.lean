@@ -18,9 +18,13 @@ private def stored {w : World} (program : Program) (s : State w) (key : String)
   let .ok value _ := readCell cell s | throw s!"uninitialized {key}"
   unless value == expected do throw s!"wrong {key}"
 
+private inductive Expect where
+  | complete | exhausted | surplus
+  deriving DecidableEq
+
 private def replay {p : CallableReceiver.Plan} {tree : Readback}
     (cert : SourceReplayWorld.Certified p tree) (ps : List HostPromise)
-    (rows : Array Nat) (expected : Option Bool) : Except String Unit := do
+    (rows : Array Nat) (expected : Expect) : Except String Unit := do
   let t ← MeasuredClock.parse (Lean.toJson rows)
   let base := ClockContract.monitor (MeasuredClock.base ps observations t) (ClockContract.bits t)
   discard <| HostPromise.admitObservations ((HostPromise.premisesFor ps).satisfied_specialize base) ps
@@ -30,17 +34,18 @@ private def replay {p : CallableReceiver.Plan} {tree : Readback}
   let original := start p.initial.installed
   if accepted : ClockContract.complete original = true then
     have _both := ClockContract.physical cert ps observations t 200 accepted
-    unless expected == some true do throw "accepted a short or surplus input"
-  else if expected == some true then
+    unless expected == .complete do throw "accepted a short or surplus input"
+  else if expected == .complete then
     throw "refused an exact input"
   for program in [p.initial.installed, cert.candidate] do
     let result := start program
     match expected, result with
-    | none, .unknown (.world "Date.now exhausted the deployment input") s =>
+    | .exhausted, .unknown (.world "Date.now exhausted the deployment input") s =>
       unless s.world.state.2.seen.reverse == ClockContract.bits t && !ClockContract.complete result do
         throw "exhaustion lost the delivered prefix or counted as completion"
-    | some exact, .ok () s =>
-      unless ClockContract.complete result == exact do throw "wrong clock consumption"
+    | want, .ok () s =>
+      if want == .exhausted then throw "expected clock exhaustion"
+      unless ClockContract.complete result == (want == .complete) do throw "wrong clock consumption"
       let some a := rows[0]? | throw "no first value"
       let some b := rows[1]? | throw "no second value"
       let extra := decide (a + 10 ≤ b)
@@ -51,6 +56,21 @@ private def replay {p : CallableReceiver.Plan} {tree : Readback}
       stored program s "last" (.num (Float.ofNat last))
     | _, .unknown why _ => throw why.message
     | _, _ => throw "unexpected termination"
+
+/-- Both inputs take the same path with the same number of reads.
+Only the order differs. Supply the real service one and the monitor the other. -/
+private def wrongOrder {p : CallableReceiver.Plan} {tree : Readback}
+    (cert : SourceReplayWorld.Certified p tree) (ps : List HostPromise) : Except String Unit := do
+  let supplied ← MeasuredClock.parse (Lean.toJson [100, 109])
+  let reversed ← MeasuredClock.parse (Lean.toJson [109, 100])
+  let base := ClockContract.monitor (MeasuredClock.base ps observations supplied) (ClockContract.bits reversed)
+  let w := (HostPromise.premisesFor ps).specialize base
+  for program in [p.initial.installed, cert.candidate] do
+    let .unknown (.world "unexpected Date.now reply") s :=
+        LiveClosureSource.run (RecursiveSource.call (W := w) (some cert.joined.view))
+          p.final.startupDisplay 200 program | throw "accepted reordered readings"
+    unless s.world.state.1.2.nowConsumed == 1 && s.world.state.2.seen.isEmpty do
+      throw "expected rejection on the first mismatched reply"
 
 public def main (args : List String) : IO Unit := do
   let [dir, phase, json] := args | throw (IO.userError "expected root, phase and input")
@@ -72,10 +92,11 @@ public def main (args : List String) : IO Unit := do
   let verdict ← certifyOutput parts (root / out) (root / "work") fun tree => pure do
     let cert ← SourceReplayWorld.check p tree
     let check := replay cert host.given
-    check native.replay.now (some true)
+    check native.replay.now .complete
     if phase == "source" then
       for rows in [#[0, 0], #[100, 109], #[109, 100], #[100, 110, 1], #[0, 8640000000000000, 0]] do
-        check rows (some true)
-      check #[100, 110] none
-      check #[110, 100, 1] (some false)
+        check rows .complete
+      check #[100, 110] .exhausted
+      check #[110, 100, 1] .surplus
+      wrongOrder cert host.given
   IO.ofExcept verdict
