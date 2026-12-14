@@ -39,7 +39,7 @@ variable {plan : CallableReceiver.Plan} {tree : Readback} {entries : Entries}
 
 /-- A supplied entry is discharged only by the exact result of physical
 checking for its own lexical coordinate on this strict replay. -/
-def Valid (plan : CallableReceiver.Plan) (tree : Readback)
+@[expose] def Valid (plan : CallableReceiver.Plan) (tree : Readback)
     (physical : GraphRealization.Realized plan.input plan.initial plan.final plan.ops tree)
     (e : Entry) : Prop :=
   ∃ evidence, CallableSource.check? physical.toChecked e.1.1 e.1.2 = some evidence ∧
