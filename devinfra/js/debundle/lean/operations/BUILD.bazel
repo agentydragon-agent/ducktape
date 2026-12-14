@@ -4080,3 +4080,26 @@ lean_proof_test(
     ],
     deps = [":operations_inline_argument"],
 )
+
+lean_library(
+    name = "operations_inline_argument_call",
+    testonly = True,
+    srcs = ["Operations/InlineArgumentCall.lean"],
+    module_system = True,
+    deps = [
+        ":operations_inline_argument",
+        ":operations_return_argument",
+        "//devinfra/js/debundle/lean:corejs_schedule",
+    ],
+)
+
+lean_proof_test(
+    name = "inline_argument_call_axioms_test",
+    modules = ["Operations.InlineArgumentCall"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.InlineArgument.exact_read",
+        "EsmSplit.Approaches.Operations.InlineArgument.intrinsic",
+        "EsmSplit.Approaches.Operations.InlineArgument.run_stock",
+    ],
+    deps = [":operations_inline_argument_call"],
+)
