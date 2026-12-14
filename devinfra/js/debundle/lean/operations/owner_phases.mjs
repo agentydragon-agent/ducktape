@@ -67,7 +67,34 @@ function writerSpans(ordinals, writes, selected, fixed) {
   return { carried, conflicts };
 }
 
-function partition(source, ordinals, moves, fixed = new Set(), writes = []) {
+// The entry executes last. In an exact schedule, its first fixed unit
+// forces the entire suffix home, including earlier endpoints of writes
+// crossing that boundary. Scan by descending right endpoint so each
+// extension is visible to every remaining edge.
+function entryWindow(ordinals, fixed, writes, selected, carried) {
+  let start = Math.min(...fixed);
+  const intervals = writes.map(({ cell, writer }) => [Math.min(cell, writer), Math.max(cell, writer)]);
+  for (const [left, right] of intervals.sort((a, b) => b[1] - a[1])) {
+    if (right < start) break;
+    start = Math.min(start, left);
+  }
+  // This stable partition proposes exchanges; only the CLI can justify
+  // them. Never move a fixed unit, or split an assignment to make it fit.
+  const earlier = [];
+  const retained = [];
+  let crossings = 0;
+  for (const id of ordinals) {
+    if (id < start || selected.has(id) || carried.has(id)) {
+      assert(!fixed.has(id), "a requested entry unit requires its original URL");
+      earlier.push(id);
+      crossings += retained.length;
+    } else retained.push(id);
+  }
+  const advanced = earlier.filter((id) => id >= start);
+  return { start, end: ordinals.at(-1), advanced, retained, crossings };
+}
+
+function partition(source, ordinals, moves, fixed = new Set(), writes = [], exchangeEntry = false) {
   const selected = new Map();
   const paths = new Set([source]);
   for (const { target, units } of moves) {
@@ -79,8 +106,12 @@ function partition(source, ordinals, moves, fixed = new Set(), writes = []) {
     }
   }
   const { carried, conflicts } = writerSpans(ordinals, writes, selected, fixed);
+  const window = exchangeEntry && fixed.size ? entryWindow(ordinals, fixed, writes, selected, carried) : null;
+  const order = window
+    ? [...ordinals.filter((id) => id < window.start), ...window.advanced, ...window.retained]
+    : ordinals;
   const runs = [];
-  for (const unit of ordinals) {
+  for (const unit of order) {
     const owner = selected.get(unit) ?? carried.get(unit) ?? source;
     selected.delete(unit);
     if (runs.at(-1)?.owner !== owner) runs.push({ owner, units: [], carried: [] });
@@ -110,7 +141,7 @@ function partition(source, ordinals, moves, fixed = new Set(), writes = []) {
     }
     run.target = target;
   }
-  return { runs, conflicts };
+  return { runs, conflicts, window };
 }
 
 export function phaseGraph(entry, promises = []) {
@@ -122,17 +153,18 @@ export function phaseGraph(entry, promises = []) {
 // Plan one batch across the whole input. Each source keeps its original
 // requests, including side effects. A parent first requests the last
 // continuation of a provider that needs to keep an earlier body at home.
-export function locationBatch(files, moves) {
+export function locationBatch(files, moves, { exchangeEntry = false } = {}) {
   const selected = Map.groupBy(moves, (m) => m.source);
   const plans = files.map(({ source, imports, exports, units }) => {
     const fixed = new Set(units.filter((u) => u.fixed).map((u) => u.id));
     const writes = units.flatMap(({ id, writes }) => writes.map((cell) => ({ cell, writer: id })));
-    const { runs, conflicts } = partition(
+    const { runs, conflicts, window } = partition(
       source,
       units.map((u) => u.id),
       selected.get(source) ?? [],
       fixed,
-      writes
+      writes,
+      exchangeEntry && source === files[0].source
     );
     selected.delete(source);
     const physical = new Map();
@@ -145,7 +177,9 @@ export function locationBatch(files, moves) {
     const parents = files.filter((f) => f.imports.includes(source)).map((f) => f.source);
     const blockedEntry = !!continuation && source === files[0].source;
     const splitWrites = writes.filter(({ cell, writer }) => physical.get(cell) !== physical.get(writer));
+    if (window) assert(!splitWrites.length, "entry placement separates a writer from its cell");
     return {
+      window,
       source,
       imports,
       exports,

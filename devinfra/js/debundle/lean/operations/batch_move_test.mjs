@@ -311,9 +311,11 @@ test("an independent initializer can precede a URL-bound writer, but not a read 
   const cell = "export let count = 3;";
   const writer = "export function step() { count *= factor; return [count, import.meta.url]; }";
   const target = "factor.mjs";
-  const operation = { op: "batch", moves: [{ source, target, units: [1] }] };
+  const plan = () => locationBatch(phaseGraph(input), [{ source, target, units: [1] }], { exchangeEntry: true });
   writeFileSync(input, [cell, "export const factor = 2;", writer].join("\n"));
-  const { out } = certified("entry-exchange", [operation], input);
+  const { batch, plans } = plan();
+  assert.equal(plans[0].window.start, 0);
+  const { out } = certified("entry-exchange", [batch], input);
   const published = path.join(out, source);
   const api = await import(published);
   assert.deepEqual(api.step(), [6, pathToFileURL(published).href]);
@@ -323,8 +325,7 @@ test("an independent initializer can precede a URL-bound writer, but not a read 
   writeFileSync(input, [cell, read, writer].join("\n"));
   const original = await import(input);
   assert.deepEqual(original.step(), [9, pathToFileURL(input).href]);
-  operation.moves[0].importOrder = [source];
-  const unsafe = split("entry-early-read", [operation], input);
+  const unsafe = split("entry-early-read", [plan().batch], input);
   assert.equal(unsafe.status, 1);
   assert(unsafe.verdict.refusal.scheduleFailure, unsafe.verdict.reason);
   const early = path.join(tmp, "entry-reversed.mjs");
