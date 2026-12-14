@@ -2265,6 +2265,8 @@ lean_library(
     deps = [
         ":operations_callable_promotion",
         ":operations_callable_source",
+        ":operations_input_slices",
+        ":operations_live_closure_source",
     ],
 )
 
@@ -2276,12 +2278,29 @@ lean_proof_test(
     ],
     required_theorems = [
         "EsmSplit.Approaches.Operations.CallableCache.check",
+        "EsmSplit.Approaches.Operations.CallableCache.Joined.exact",
+        "EsmSplit.Approaches.Operations.CallableCache.Joined.whole",
+        "EsmSplit.Approaches.Operations.CallableCache.join",
+        "EsmSplit.Approaches.Operations.CallableCache.view",
         "EsmSplit.Approaches.Operations.CallableSource.Evidence.checked",
         "EsmSplit.Approaches.Operations.CallableSource.locations_of_files",
     ],
     deps = [
         ":operations_callable_cache",
         ":operations_callable_source",
+    ],
+)
+
+executable_test(
+    name = "callable_cache_test",
+    src = "Operations/CallableCacheTest.lean",
+    module_system = True,
+    deps = [
+        ":operations_callable_cache",
+        ":operations_callable_promotion",
+        ":operations_input_slices",
+        "//devinfra/js/debundle/lean:estree_emit",
+        "//devinfra/js/debundle/lean:module_files",
     ],
 )
 
