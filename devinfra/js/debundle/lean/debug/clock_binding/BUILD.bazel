@@ -1,5 +1,6 @@
 load("@aspect_rules_js//js:defs.bzl", "js_test")
 load("@rules_lean//lean:defs.bzl", "lean_library", "lean_proof_test")
+load("//devinfra/js/debundle/lean:executable_test.bzl", "executable_test")
 
 package(default_testonly = True)
 
@@ -115,4 +116,16 @@ lean_proof_test(
     modules = ["ClockBinding.Consumer"],
     required_theorems = ["ClockBinding.consume"],
     deps = [":consumer"],
+)
+
+executable_test(
+    name = "checked_site_test",
+    src = "ClockBinding/CheckedSiteTest.lean",
+    module_system = True,
+    deps = [
+        ":consumer",
+        "//devinfra/js/debundle/lean:corejs_syntax_match",
+        "//devinfra/js/debundle/lean:module_files",
+        "//devinfra/js/debundle/lean/operations:operations_graph",
+    ],
 )
