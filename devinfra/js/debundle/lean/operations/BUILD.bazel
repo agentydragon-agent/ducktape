@@ -286,6 +286,8 @@ lean_library(
     srcs = ["Operations/RegistrationFrame.lean"],
     module_system = True,
     deps = [
+        "//devinfra/js/debundle/lean:corejs_frame",
+        "//devinfra/js/debundle/lean:corejs_guarded_property_write",
         "//devinfra/js/debundle/lean:corejs_kept_pivot",
         "//devinfra/js/debundle/lean:corejs_linked_pivot_check",
         "//devinfra/js/debundle/lean:corejs_move_local",

@@ -1,5 +1,7 @@
 module
 
+public import EsmSplit.CoreJS.Frame
+public import EsmSplit.CoreJS.GuardedPropertyWrite
 public import EsmSplit.CoreJS.KeptPivot
 public import EsmSplit.CoreJS.LinkedPivotCheck
 public import EsmSplit.CoreJS.MoveLocal
@@ -14,6 +16,38 @@ namespace EsmSplit.Approaches.Operations.RegistrationFrame
 open CoreJS CoreJS.LinkedBehavior
 
 variable {w : World}
+
+/-- A fresh ordinary field at this exact point in evaluation. Resolve
+the receiver through the live environment, including closure captures.
+The evidence cannot be reused after a change to the prototype chain. -/
+structure LiveField (s : State w) (env : Env) (base : Name) (key : String) where
+  receiver : Addr
+  bound : readVar env base s = .ok (.obj receiver) s
+  write : ∀ call v, setProp call (.obj receiver) (.str key) v s =
+    .ok () (s.withOwnData receiver key v)
+
+/-- Only an actual negative lookup counts. In particular an inaccessible
+proxy, host stop or inherited accessor is not an absent descriptor. -/
+def liveField? (s : State w) (env : Env) (base : Name) (key : String) :
+    Option (LiveField s env base key) := do
+  match read : readVar env base s with
+  | .ok (.obj a) t =>
+    have bound : readVar env base s = .ok (.obj a) s := by
+      rw [read, (inert_readVar env base).ok read]
+    match obj : s.objAt a, found : lookupProp a (.str key) s with
+    | some o, .ok none u =>
+      have miss : lookupProp a (.str key) s = .ok none s := by
+        rw [found, (inert_lookupProp a (.str key)).ok found]
+      if ok : a.region ≠ 0 ∧ o.array = false ∧ o.integerView = none ∧ o.extensible = true ∧
+          missingIntegerIndexOwner s a (.str key) = none then
+        have absent : hasProp (.str key) (.obj a) s = .ok (.bool false) s := by
+          simp only [hasProp, M.bind_apply, show toKey (.str key) s = .ok (.str key) s from rfl, miss]
+          rfl
+        return ⟨a, bound, fun call v => setProp_after_absent obj ok.2.1 ok.2.2.1 ok.2.2.2.1
+          (World.sealedBy_of_region ok.1) absent ok.2.2.2.2 call v (State.rootWriteViolation_of_region ok.1 _)⟩
+      none
+    | _, _ => none
+  | _ => none
 
 /-- A registration that exits early can strand the private write. In
 particular the throw carries exactly the original error and all effects,
@@ -82,6 +116,19 @@ def write? (ready : State World.probe) : (pivot : LinkedUnit) → Option (Write 
     none
   | _ => none
 
+/-- A failed prefix never reaches the exchange. Only a state-bearing
+exit between the two writes can strand a private initialization. -/
+def noStrand (s : State w) (pre : List LinkedUnit) (call : LinkedUnit) (fuel : Nat) : Bool :=
+  match runUnits fuel pre s with
+  | .ok _ t =>
+    match runUnits fuel [call] t with
+    | .throw .. | .unknown .. => false
+    | _ => true
+  | _ => true
+
+def Crossed (a : Addr) (v : Val) (settled : Bool) (early late : Res w Unit) : Prop :=
+  Matched a v early late ∧ (settled = true → early = late)
+
 /-- The suffix starts in the same state after a normal crossing. A
 throw or stop may instead expose the earlier write. -/
 theorem cross {ready : State World.probe} {pivot : LinkedUnit} (write : Write ready pivot)
@@ -91,11 +138,11 @@ theorem cross {ready : State World.probe} {pivot : LinkedUnit} (write : Write re
     (prefixSafe : pre.all (PrivateFrame.permits write.cell.region))
     (safe : PrivateFrame.permits write.cell.region call)
     (tail : List LinkedUnit) (n : Nat) :
-    Matched write.cell write.value
+    Crossed write.cell write.value (noStrand s pre call (n+2))
       (runUnits (n+2) (pre ++ [pivot] ++ [call] ++ tail) s)
       (runUnits (n+2) (pre ++ [call] ++ [pivot] ++ tail) s) := by
   obtain ⟨_, visible, kept⟩ := PrivateFrame.suffix nz access pre prefixSafe write.value (n+2)
-  simp only [List.append_assoc, runUnits_append, M.bind_apply]
+  simp only [List.append_assoc, runUnits_append, M.bind_apply, noStrand]
   cases hp : runUnits (n+2) pre s with
   | ok u t =>
     have root' := reset root hp
@@ -111,10 +158,10 @@ theorem cross {ready : State World.probe} {pivot : LinkedUnit} (write : Write re
       dsimp only [PrivateFrame.replay]
       rw [hr] at stays
       rw [write.step n r (reset root' hr) (Eq.trans stays cell)]
-      exact Or.inl rfl
-    | throw | unknown => exact Or.inr ⟨by intro t; simp, rfl⟩
-    | fuel | violated => exact Or.inl rfl
-  | throw | unknown | fuel | violated => exact Or.inl rfl
+      exact ⟨Or.inl rfl, fun _ => rfl⟩
+    | throw | unknown => exact ⟨Or.inr ⟨by intro t; simp, rfl⟩, by simp⟩
+    | fuel | violated => exact ⟨Or.inl rfl, fun _ => rfl⟩
+  | throw | unknown | fuel | violated => exact ⟨Or.inl rfl, fun _ => rfl⟩
 
 variable {p q : Program}
 
@@ -122,16 +169,19 @@ structure Certificate (p q : Program) where
   cell : Addr
   value : Val
   exports : SameExports p q
-  runs : ∀ w display n, Matched cell value
+  ready : State World.probe
+  pre : List LinkedUnit
+  call : LinkedUnit
+  runs : ∀ w display n, Crossed cell value (noStrand (linkState w display ready) pre call (n+2))
     (runProgram w display (n+2) p) (runProgram w display (n+2) q)
 
 theorem Certificate.normal (c : Certificate p q) : NormalEquivalent (fun _ => True) p q := by
   intro w _ d t
   constructor
   · rintro ⟨n, run, done⟩
-    exact ⟨n+2, ((c.runs w d n).normal t).mp (fuel_mono run done (by omega)), done⟩
+    exact ⟨n+2, ((c.runs w d n).1.normal t).mp (fuel_mono run done (by omega)), done⟩
   · rintro ⟨n, run, done⟩
-    exact ⟨n+2, ((c.runs w d n).normal t).mpr (fuel_mono run done (by omega)), done⟩
+    exact ⟨n+2, ((c.runs w d n).1.normal t).mpr (fuel_mono run done (by omega)), done⟩
 
 /-- The private cell must be pending at link time, outside the public
 roots, and absent from every reachable row and captured prefix binding.
@@ -150,11 +200,12 @@ def check? (pair : CheckedProbePair p q) (pre : List LinkedUnit) (pivot call : L
   if valid : exportsMatchFrom pair.before pair.after ∧
       cell.region ≠ 0 ∧ ready.region = 0 ∧ accessOk ready roots (outsideRegion cell.region) ∧
       pre.all (PrivateFrame.permits cell.region) ∧ PrivateFrame.permits cell.region call then
-    return ⟨cell, write.value, pair.sameExports valid.1, by
+    return ⟨cell, write.value, pair.sameExports valid.1,
+      ready, pre, call, by
       obtain ⟨_, nz, root, closed, preOk, callOk⟩ := valid
       intro w d n
       rw [run_after_link _ (pair.before.forWorld w d), run_after_link _ (pair.after.forWorld w d)]
-      change Matched _ _
+      change Crossed _ _ _
         (runUnits _ (unitsOf pair.before.linked) (linkState w d pair.before.ready))
         (runUnits _ (unitsOf pair.after.linked) (linkState w d pair.after.ready))
       rw [← same, runUnits_same _ first, runUnits_same _ second]

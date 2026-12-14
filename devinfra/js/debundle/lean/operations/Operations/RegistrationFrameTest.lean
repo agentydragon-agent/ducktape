@@ -227,7 +227,53 @@ private def numeric : IO Unit := do
   let some _ := NormalExport.refute? (admitted (host false)) [] a b "live" 100
     | throw (IO.userError "captured var did not change live")
 
+-- Run the linked prefix before resolving the helper's captured receiver.
+-- The key is absent on both receivers; the inherited descriptor differs.
+private def fieldCrossing (parent : String) (abrupt : Bool) : IO Unit := do
+  let parsed ← IO.ofExcept (NativeJs.resolveSource (
+    "const parent = " ++ parent ++ "; const record = { __proto__: parent }; " ++
+    "function label() { record.badge = 4; } var stamp = 7; label(); export const seen = stamp;"))
+  let file ← IO.ofExcept (GraphModule.fromAST "fields.mjs" parsed.program (some parsed.writtenImports.toList))
+  let input ← IO.ofExcept (({} : GraphInput).push file)
+  let graph ← IO.ofExcept (GraphState.init [] file.name input)
+  let p := graph.installed
+  let [m] := p.modules | throw (IO.userError "expected one module")
+  let [base, obj, helper, pivot, call, seen] := m.body | throw (IO.userError "unexpected field units")
+  let q := { p with modules := [{ m with body := [base, obj, helper, call, pivot, seen] }] }
+  let pair ← IO.ofExcept (checkProbePair p q)
+  let [base, obj, helper, pivot, call, seen] := unitsOf pair.before.linked
+    | throw (IO.userError "unexpected field schedule")
+  let pre := [base, obj, helper]
+  let some c := check? pair pre pivot call [seen] | throw (IO.userError "private marker rejected")
+  let initial := linkState World.probe [] c.ready
+  let .ok _ s := runUnits 100 pre initial | throw (IO.userError "prefix did not reach the helper")
+  let .ok (.obj fn) _ := readVar call.env "label" s | throw (IO.userError "missing helper")
+  let some (.closure _ closed _) := (s.objAt fn).bind (·.code) | throw (IO.userError "missing closure")
+  let field := liveField? s closed "record" "badge"
+  if abrupt then
+    if field.isSome || noStrand initial pre call 100 then
+      throw (IO.userError "missed inherited setter")
+    let failed := atThrow (w := World.probe) c.cell (.str "blocked")
+    if early : failed (runProgram World.probe [] 100 p) = some (some c.value) then
+      if late : failed (runProgram World.probe [] 100 q) = some (some .undef) then
+        if different : some c.value ≠ some Val.undef then
+          let _refuted := c.notAllOutcomes (admitted World.probe) early late different
+          return
+    throw (IO.userError "setter did not strand the write")
+  let some checked := field | throw (IO.userError "open chain rejected")
+  if settled : noStrand initial c.pre c.call 100 then
+    let _exact := (c.runs World.probe [] 98).2 settled
+    let .ok _ final := runProgram World.probe [] 100 q | throw (IO.userError "write did not return")
+    let a := checked.receiver
+    let some (.data (.num v) true true true) := (final.objAt a).bind (fun o => o.props.lookup (.str "badge"))
+      | throw (IO.userError "not a data property")
+    unless v == 4 do
+      throw (IO.userError "missing own field")
+  else throw (IO.userError "ordinary helper stopped")
+
 public def main : IO Unit := do
+  fieldCrossing "{}" false
+  fieldCrossing "{ set badge(x) { throw \"blocked\"; } }" true
   numeric
   stagedCrossing
   let decl := "const flag = true;"
