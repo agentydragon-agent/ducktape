@@ -242,7 +242,7 @@ test("startup phases infer both binding imports and effect-only predecessors", (
 });
 
 test("split a returning owner without running its middle dependency first", async () => {
-  const source = "catalog.mjs";
+  const source = "catalog.js";
   const input = path.join(tmp, source);
   const start = 'export const state = { trace: "A" };';
   const middle = 'export const item = { state, value: state.trace += "B" };';

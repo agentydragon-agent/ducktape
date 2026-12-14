@@ -217,6 +217,29 @@ js_test(
     },
 )
 
+# Measure the phase alternative separately from the authored publication gate.
+js_test(
+    name = "owner_phases_test",
+    size = "large",
+    data = [
+        "//devinfra/js/debundle/excalidraw:bundle",
+        "//devinfra/js/debundle/excalidraw:operations_placement_preview.json",
+        "//devinfra/js/debundle/excalidraw:selector_spec_inputs",
+        "//devinfra/js/debundle/lean:operations",
+        "//devinfra/js/debundle/lean/native_js",
+        "//devinfra/js/debundle/lean/native_js:parse_module",
+        "//devinfra/js/debundle/lean/operations:owner_phases",
+    ],
+    entry_point = "owner_phases_test.mjs",
+    env = {
+        "EXCALIDRAW_OUTPUTS": "$(rootpaths //devinfra/js/debundle/excalidraw:bundle)",
+        "INVENTORY": "$(rootpath //devinfra/js/debundle/excalidraw:operations_placement_preview.json)",
+        "NATIVE_JS": "$(rootpath //devinfra/js/debundle/lean/native_js:native_js)",
+        "OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)",
+        "SPEC_FILES": "$(rootpaths //devinfra/js/debundle/excalidraw:selector_spec_inputs)",
+    },
+)
+
 # The same run, timed: `elapsedMs` in the test log and `report.json`. Run it before and
 # after a change to the Operations checker (README § Timing).
 js_test(

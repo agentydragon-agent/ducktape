@@ -3,8 +3,8 @@ import path from "node:path";
 
 // Match ESTreeUnits.split and LinkedInput.executableSlots. Imports and
 // export lists consume ordinals, but aren't startup body instructions.
-function slots(program) {
-  const units = [];
+function executableNodes(program) {
+  const units = new Map();
   let i = 0;
   for (const node of program.body) {
     if (node.type === "ImportDeclaration" || (node.type === "ExportNamedDeclaration" && !node.declaration)) {
@@ -12,8 +12,8 @@ function slots(program) {
       continue;
     }
     const item = node.type === "ExportNamedDeclaration" ? node.declaration : node;
-    const width = item.type === "VariableDeclaration" ? item.declarations.length : 1;
-    for (let j = 0; j < width; j++) units.push(i++);
+    const rows = item.type === "VariableDeclaration" ? item.declarations : [item];
+    for (const row of rows) units.set(i++, row);
   }
   return units;
 }
@@ -33,7 +33,8 @@ export function ownerPhases(source, program, moves) {
     }
   }
   const runs = [];
-  for (const unit of slots(program)) {
+  const nodes = executableNodes(program);
+  for (const unit of nodes.keys()) {
     const owner = selected.get(unit) ?? source;
     selected.delete(unit);
     if (runs.at(-1)?.owner !== owner) runs.push({ owner, units: [] });
@@ -55,12 +56,12 @@ export function ownerPhases(source, program, moves) {
       const ext = path.posix.extname(target);
       const stem = target.slice(0, target.length - ext.length);
       let n = 1;
-      do target = stem + ".part-" + n++ + ext;
+      do target = stem + ".part-" + n++ + ".mjs";
       while (paths.has(target));
       paths.add(target);
     }
     run.target = target;
     if (target !== source) phases.push({ target, units: run.units });
   }
-  return { runs, operation: { op: "phases", source, phases } };
+  return { nodes, runs, operation: { op: "phases", source, phases } };
 }
