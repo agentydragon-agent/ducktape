@@ -24,6 +24,14 @@ private def plan (first : String) (edit := false) : Except String CallableReceiv
   let ops := if edit then ops ++ [.rename ⟨target, "make", "build"⟩] else ops
   CallableReceiver.prepare [(entry, source first ++ tail)] entry ops
 
+private def capture (readEdited : Bool) : Except String CallableReceiver.Plan :=
+  let first := "function () { return seed; }"
+  let source := "const seed = 7; function make(){return [" ++ first ++ "," ++ right ++ "];}" ++
+    "const pair = make(); export const read = pair[0]; export const sibling = pair[1].toString();" ++
+    (if readEdited then "const text = read.toString();" else "")
+  CallableReceiver.prepare [(entry, source)] entry
+    [.move ⟨entry, target, [0, 1], .exact []⟩, .rename ⟨target, "seed", "initial"⟩]
+
 private inductive Case where
   | normal | tamper | omitted | edited | fuel | stale
   deriving BEq
@@ -91,3 +99,7 @@ public def main (args : List String) : IO Unit := do
   stage root "tamper" altered original .tamper
   let edited ← IO.ofExcept (plan left true)
   stage root "edited" edited edited .edited
+  let captured ← IO.ofExcept (capture false)
+  stage root "capture" captured captured .normal
+  let requested ← IO.ofExcept (capture true)
+  stage root "capture-edited" requested requested .edited

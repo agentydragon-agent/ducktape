@@ -13,15 +13,14 @@ private def right := "function () { /* 🌱 R */ return 7; }"
 
 private def factory (a : String) := "function make() { return [" ++ a ++ ", " ++ right ++ "]; }"
 
-private def split (a : String) (rename := false) : Except String CallableReceiver.Plan :=
+private def split (a : String) (renames : List Operation := []) : Except String CallableReceiver.Plan :=
   let source := "const seed = 7; " ++ factory a ++ "\nexport const maker = make; " ++
     "const pair = make(); export const x = pair[0]; export const y = pair[1]; export const alias = x;"
   let ops : List Operation := [.move ⟨entry, target, [0, 1], .exact []⟩]
-  let ops := if rename then ops ++ [.rename ⟨target, "make", "build"⟩] else ops
-  CallableReceiver.prepare [(entry, source)] entry ops
+  CallableReceiver.prepare [(entry, source)] entry (ops ++ renames)
 
 private def answers {p tree} (j : SourceEvidence.Joined p tree) (program : Program)
-    (renamed : Bool) : IO Unit := do
+    (edited : List String) : IO Unit := do
   let some run := CallableReceiver.run? program p.final.startupDisplay 200
     | throw (IO.userError "graph did not finish")
   unless run.state.display == p.final.startupDisplay do throw (IO.userError "wrong startup display")
@@ -32,7 +31,7 @@ private def answers {p tree} (j : SourceEvidence.Joined p tree) (program : Progr
       | throw (IO.userError "lookup failed")
     unless method == .obj functionToString do throw (IO.userError "wrong intrinsic")
     let result := LiveClosureSource.dispatch j.view 20 method receiver [] state
-    if renamed && name == "maker" then
+    if edited.contains name then
       let .unknown (.model "unverified ordinary callable source") _ := result
         | throw (IO.userError "answered an edited site")
     else
@@ -41,7 +40,7 @@ private def answers {p tree} (j : SourceEvidence.Joined p tree) (program : Progr
         throw (IO.userError "wrong raw text")
 
 private inductive Case where
-  | unchanged | tampered | omitted | empty | renamed
+  | unchanged | tampered | omitted | empty | renamed | capture | stale
   deriving BEq
 
 private def stage (root : System.FilePath) (label : String) (author p : CallableReceiver.Plan)
@@ -53,6 +52,12 @@ private def stage (root : System.FilePath) (label : String) (author p : Callable
             renames := part.renames } : OutputPart)
   let out := root / label
   let verdict ← certifyOutput parts out (root / "work") fun tree => do
+    if kind == .stale then
+      discard <| IO.ofExcept (GraphRealization.check author.input author.initial author.final tree)
+      let stale := SourceEvidence.check p tree
+      let .error why := stale | throw (IO.userError "accepted a stale physical display")
+      unless why.contains "requested display" do throw (IO.userError why)
+      return stale.map fun _ => ()
     let _ ← IO.ofExcept <| (GraphRealization.check p.input p.initial p.final tree).mapError
       fun reason => s!"{label}: {reason}"
     let joined := SourceEvidence.check p tree
@@ -64,9 +69,13 @@ private def stage (root : System.FilePath) (label : String) (author p : Callable
       let fewer := if kind == .empty then [] else rows.drop 1
       let _ ← IO.ofExcept (CallablePromotion.check p tree fewer)
       return (CallablePromotion.checkView SourceEvidence.projection p tree fewer).map fun _ => ()
-    let renamed := kind == .renamed
-    if renamed then
-      unless rows.length == 2 && (SourceEvidence.projection p []).isNone do
+    let edited := match kind with
+      | .capture => ["maker", "x", "alias"]
+      | .renamed => ["maker"]
+      | _ => []
+    if !edited.isEmpty then
+      let expected := if kind == .capture then 1 else 2
+      unless rows.length == expected && (SourceEvidence.projection p []).isNone do
         throw (IO.userError "stale view after rename")
     else
       unless rows.length == 3 do throw (IO.userError "incomplete view")
@@ -74,10 +83,10 @@ private def stage (root : System.FilePath) (label : String) (author p : Callable
     let installed ← IO.ofExcept (LinkedInput.installTemplates decoded p.final.templates)
     let some owner := installed.find target | throw (IO.userError "missing moved module")
     unless !owner.body.isEmpty do throw (IO.userError "empty split")
-    answers j p.initial.installed renamed
-    answers j installed renamed
+    answers j p.initial.installed edited
+    answers j installed edited
     return .ok ()
-  let accept := kind == .unchanged || kind == .renamed
+  let accept := kind == .unchanged || kind == .renamed || kind == .capture
   unless verdict.isOk == accept && (← out.pathExists) == accept do
     throw (IO.userError s!"{label}: unexpected promotion {repr verdict}")
 
@@ -88,5 +97,8 @@ public def main : IO Unit := IO.FS.withTempDir fun root => do
   stage root "empty" original original .empty
   let edited ← IO.ofExcept (split (left.replace "🌱 L" "🌱 X"))
   stage root "tampered" edited original .tampered
-  let renamed ← IO.ofExcept (split left true)
+  let renamed ← IO.ofExcept (split left [.rename ⟨target, "make", "build"⟩])
   stage root "renamed" renamed renamed .renamed
+  let captured ← IO.ofExcept (split left [.rename ⟨target, "seed", "initial"⟩])
+  stage root "capture" captured captured .capture
+  stage root "stale" original captured .stale
