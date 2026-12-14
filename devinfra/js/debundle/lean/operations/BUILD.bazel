@@ -2656,6 +2656,21 @@ lean_proof_test(
 )
 
 test_runner(
+    name = "measured_replay_runner",
+    src = "Operations/MeasuredReplayTest.lean",
+    module_system = True,
+    deps = [
+        ":operations_measured_schedule",
+        ":operations_selector_resolution",
+        ":operations_selector_spec_tree",
+        "//devinfra/js/debundle/lean:estree_emit",
+        "//devinfra/js/debundle/lean:module_files",
+        "@lean4_hash//:fast",
+        "@lean4_hash//:hex",
+    ],
+)
+
+test_runner(
     name = "measured_schedule_runner",
     src = "Operations/MeasuredScheduleTest.lean",
     module_system = True,

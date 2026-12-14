@@ -130,6 +130,27 @@ js_test(
     for library in _LIBRARY_VARIANTS
 ]
 
+js_test(
+    name = "lodash_measured_replay_test",
+    size = "medium",
+    args = ["$(rootpath :real_bundles/lodash.mjs)"],
+    data = [
+        "entry_graph.mjs",
+        "lodash/config.yaml",
+        "lodash/js-files.txt",
+        "smoke.mjs",
+        ":real_bundles/lodash.mjs",
+        "//devinfra/js/debundle/lean:operations",
+        "//devinfra/js/debundle/lean/operations:measured_replay_runner",
+    ] + glob(["lodash/modules/**/*.yaml"]),
+    entry_point = "lodash_measured_replay_test.mjs",
+    env = {
+        "MEASURED_REPLAY": "$(rootpath //devinfra/js/debundle/lean/operations:measured_replay_runner)",
+        "NODE_OPTIONS": "--experimental-vm-modules",
+        "OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)",
+    },
+)
+
 js_library(
     name = "lint_sources",
     testonly = True,
