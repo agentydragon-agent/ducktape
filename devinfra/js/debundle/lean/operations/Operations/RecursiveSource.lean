@@ -12,7 +12,7 @@ variable {W : World} {p : CallableReceiver.Plan} {tree : Readback}
 
 /-- Enter the existing expression rule only for a single returned expression.
 Three ticks pay for the statement list, return and root expression. -/
-private def body (next : Call W) (fuel : Nat) (env : Env) : List CoreJS.Stmt → M W Flow
+@[expose] def body (next : Call W) (fuel : Nat) (env : Env) : List CoreJS.Stmt → M W Flow
   | [.ret e] =>
     match fuel with
     | n + 3 => continueBody (Flow.ret <$> callSite next n env e) (execStmts (n + 2) env [])

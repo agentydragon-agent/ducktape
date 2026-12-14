@@ -2345,14 +2345,36 @@ lean_proof_test(
     deps = [":operations_recursive_source"],
 )
 
+lean_library(
+    name = "operations_recursive_source_frame",
+    testonly = True,
+    srcs = ["Operations/RecursiveSourceFrame.lean"],
+    module_system = True,
+    deps = [
+        ":operations_recursive_source",
+        "//devinfra/js/debundle/lean:corejs_evaluator_frame",
+    ],
+)
+
 lean_proof_test(
     name = "recursive_source_frame_axioms_test",
-    modules = ["EsmSplit.CoreJS.InvocationFrame"],
+    modules = [
+        "EsmSplit.CoreJS.InvocationFrame",
+        "Operations.LiveClosureSource",
+        "Operations.RecursiveSourceFrame",
+    ],
     required_theorems = [
         "CoreJS.callFn_reachFrame_of_steps",
         "CoreJS.dispatchCall_reachFrame",
+        "EsmSplit.Approaches.Operations.LiveClosureSource.read_frame",
+        "EsmSplit.Approaches.Operations.RecursiveSource.body_frame",
+        "EsmSplit.Approaches.Operations.RecursiveSource.local_frame",
     ],
-    deps = ["//devinfra/js/debundle/lean:corejs_invocation_frame"],
+    deps = [
+        ":operations_live_closure_source",
+        ":operations_recursive_source_frame",
+        "//devinfra/js/debundle/lean:corejs_invocation_frame",
+    ],
 )
 
 lean_library(
