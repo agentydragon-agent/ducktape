@@ -2168,7 +2168,10 @@ executable_test(
     module_system = True,
     deps = [
         ":operations_graph_realization",
+        "//devinfra/js/debundle/lean:corejs_eval",
+        "//devinfra/js/debundle/lean:corejs_syntax_match",
         "//devinfra/js/debundle/lean:estree_emit",
+        "//devinfra/js/debundle/lean:estree_map",
         "//devinfra/js/debundle/lean:module_files",
         "//devinfra/js/debundle/lean/native_js:input",
     ],
