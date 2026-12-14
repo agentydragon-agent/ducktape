@@ -484,6 +484,42 @@ test("an independent initializer can precede a URL-bound writer, but not a read 
   await assert.rejects(import(early), ReferenceError);
 });
 
+test("an unresolved class exchange may capture a cell or read its old value", async () => {
+  for (const eager of [false, true]) {
+    const name = eager ? "snapshot" : "deferred";
+    const source = name + "-array.mjs";
+    const input = path.join(tmp, source);
+    const array = "export var items = [item];";
+    const member = eager
+      ? "static saved = items; static read() { return this.saved; }"
+      : "static read() { return items; }";
+    const reader = `export var View = class { ${member} };`;
+    const prefix = "const item = {};";
+    writeFileSync(input, [prefix, array, reader].join("\n"));
+    const graph = phaseGraph(input);
+    const move = { source, target: name + "-view.mjs", units: [2] };
+    const safe = locationBatch(graph, [move]);
+    const { out } = certified(name + "-ordered", [safe.batch], input);
+    for (const file of [input, path.join(out, source)]) {
+      const api = await import(file);
+      assert.equal(api.View.read(), api.items);
+    }
+
+    const early = { op: "batch", moves: [{ ...move, importOrder: [source] }] };
+    const rejected = split(name + "-advance", [early], input, ["--report-exchanges"]);
+    assert.equal(rejected.status, 1, JSON.stringify(rejected.verdict));
+    const evidence = rejected.verdict.refusal?.scheduleFailure ?? rejected.verdict.allOutcomesFailure;
+    assert(evidence?.exchangeInventory, JSON.stringify(rejected.verdict));
+    const { exchangeInventory } = evidence;
+    assert.deepEqual(exchangeInventory.refusals[0], [1, 2]);
+
+    const reversed = path.join(tmp, name + "-reversed.mjs");
+    writeFileSync(reversed, [reader, prefix, array].join("\n"));
+    const api = await import(reversed);
+    assert.equal(api.View.read(), eager ? undefined : api.items);
+  }
+});
+
 test("a URL-sensitive entry cannot delegate the first visit to a parent", async () => {
   const source = "root.mjs";
   const input = path.join(tmp, source);
