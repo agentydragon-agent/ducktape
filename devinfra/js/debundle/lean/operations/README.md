@@ -434,6 +434,9 @@ Keep that descriptor in place throughout startup. The constructor's
 DataView with live backing storage, the descriptor establishes presence,
 the inherited value `"DataView"`, and a negative own-property answer for
 the original `Object.prototype.hasOwnProperty.call(view, Symbol.toStringTag)`.
+The original `Object.prototype.toString.call(view)` reads that same
+string and returns `"[object DataView]"`. Looking up its inherited
+`call` still requires the separate `inheritedCall` observation.
 Checking the descriptor before and after evaluation cannot exclude a
 temporary replacement.
 

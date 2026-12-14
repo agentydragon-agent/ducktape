@@ -105,14 +105,24 @@ def NodeObservations.storageIdentity (o : NodeObservations) (s : ECMAScriptStart
   return name
 
 /-- Fresh intrinsic windows inherit the measured descriptor. Prototype
-changes, symbol writes and property definitions on these opaque host
-objects are unsupported, so none can silently invalidate the evidence. -/
+changes and property definitions are unsupported; failed strict writes
+do not invalidate the evidence. -/
 def NodeObservations.viewTag (o : NodeObservations) (s : ECMAScriptStartup.RealmState)
     (name : String) : Option DataViewTag := do
   guard (o.globals.contains .arrayBuffer && o.globals.contains .dataView)
   let v ← DataView.lookup s.dataViews name
   let _ ← v.storage s.memory
   return if o.dataViewPrototypeTag then .present else .unobserved
+
+/-- Object.prototype.toString reads the inherited string verbatim on a
+live, non-proxy view. No fallback brand can be inferred from its name.
+Method lookup and Function.prototype.call still use their own evidence. -/
+def NodeObservations.viewToString (o : NodeObservations) (s : ECMAScriptStartup.RealmState)
+    (msg : Told) : Option WVal := do
+  let .host fn (.host name) [] false := msg | none
+  guard (fn == Object.prototypeToStringHandle)
+  let .present ← o.viewTag s name | none
+  return .prim (.str "[object DataView]")
 
 /-- The isolated VM uses its own native observations and compilation
 permission. Reference startup still requires both ambient promises. -/
@@ -137,6 +147,7 @@ def nodeVmBase (ps : List HostPromise) (o : NodeObservations) : World :=
       else base.hostRef ref s
     talk := fun msg (s : ECMAScriptStartup.RealmState) =>
       if let some name := o.storageIdentity s msg then (.done (.host name), s) else
+      if let some result := o.viewToString s msg then (.done result, s) else
       match if dataView then DataView.talk msg s.dataViews s.memory else none with
       | some (reply, dataViews, memory) => (reply, {s with dataViews, memory})
       | none =>

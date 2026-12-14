@@ -2264,3 +2264,41 @@ test("strict DataView tag writes preserve RHS effects and reject without creatin
   assert.equal(runInContext(script, createContext({})), "DataView");
   assert.throws(() => runInContext('"use strict";' + script, createContext({})), { name: "TypeError" });
 });
+
+test("the original Object.prototype.toString reads the measured tag of a live DataView", async () => {
+  function observe(context, previous) {
+    const live = observeViewTag(context, previous?.live);
+    const methods = toStringCall(context, previous?.methods);
+    const deployment = { ...live.deployment, inheritedCall: methods.deployment.inheritedCall };
+    return { live, methods, deployment };
+  }
+  const setup = `
+    const view = new globalThis.DataView(new ArrayBuffer(2));
+    const stringify = Object.prototype.toString;
+  `;
+  const file = input(
+    setup +
+      `
+      const alias = Object(view);
+      try { alias[Symbol.toStringTag] = view.setUint8(1, 23); } catch {}
+      export const result = stringify.call(alias);
+      if (result !== "[object DataView]" || view.getUint8(1) !== 23) throw 1;
+    `
+  );
+  const { api, observations } = await entryGraph(file, { observe });
+  const { deployment } = observations;
+  const { entry, verdict } = move(file, deployment, 0, vmFlags);
+  assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+  assert.equal(api.result, "[object DataView]");
+  assert.equal((await entryGraph(entry, { observe })).api.result, api.result);
+  const simple = input(setup + "stringify.call(view);");
+  for (const key of ["inheritedCall", "dataViewPrototypeTag"]) {
+    const partial = { ...deployment };
+    delete partial[key];
+    assert.equal(move(simple, partial, 1, vmFlags).verdict.reference.end, "stopped");
+  }
+  for (const args of ["view.buffer", "globalThis.DataView.prototype", "view, 1"]) {
+    const other = input(setup + `stringify.call(${args});`);
+    assert.equal(move(other, deployment, 1, vmFlags).verdict.reference.end, "stopped");
+  }
+});

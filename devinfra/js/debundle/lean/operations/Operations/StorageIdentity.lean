@@ -2,6 +2,7 @@ module
 
 public import Operations.NodeVm
 public import EsmSplit.CoreJS.ObjectIdentity
+public import EsmSplit.CoreJS.WeakMapToString
 
 public section
 
@@ -161,6 +162,51 @@ theorem assign_viewTag_rhs_throw {W : World} {s mid post : State W} {env : Env} 
     evalExpr (n + 1) env (.assign target rhs) s = .throw reason post := by
   rw [evalExpr]
   simp only [M.bind_apply, ref, abrupt]
+
+/-- No other receiver, call shape or unchecked tag gets this reply. -/
+theorem viewToString_sound {o : NodeObservations} {s : ECMAScriptStartup.RealmState}
+    {msg : Told} {result : WVal} (hit : o.viewToString s msg = some result) :
+    result = .prim (.str "[object DataView]") ∧ ∃ name,
+      msg = .host Object.prototypeToStringHandle (.host name) [] false ∧ o.viewTag s name = some .present := by
+  unfold NodeObservations.viewToString at hit
+  split at hit
+  · rename_i fn name
+    by_cases method : fn == Object.prototypeToStringHandle
+    case neg => simp [guard, method, failure] at hit
+    cases tag : o.viewTag s name with
+    | none => simp [guard, method, tag] at hit
+    | some kind =>
+      cases kind <;> simp [guard, method, tag] at hit
+      exact ⟨hit.symm, name, by rw [eq_of_beq method], tag⟩
+  · contradiction
+
+/-- Once the evaluator delegates a non-callable receiver, the original
+method returns the inherited string without changing any frame or byte. -/
+theorem callFn_viewToString {ps : List HostPromise} {o : NodeObservations} {facts : HostPremises}
+    (s : State (facts.specialize (nodeVmWorld ps o))) (name : String) (n : Nat)
+    (delegates : callableToStringEligible s (.host name) [] = false)
+    (measured : o.viewTag s.world.state name = some .present) :
+    callFn (n + 2) (.host Object.prototypeToStringHandle) (.host name) [] s =
+      .ok (.str "[object DataView]") s := by
+  let msg := Told.host Object.prototypeToStringHandle (.host name) [] false
+  have keep : (facts.specialize (nodeVmWorld ps o)).talk msg s.world.state =
+      (nodeVmBase ps o).talk msg s.world.state := by
+    apply Classical.byContradiction
+    intro changed
+    obtain ⟨_, _, eq⟩ := NativeSource.dispatch (observed := o.sources)
+      (base := o.install (nodeVmBase ps o)) (facts := facts) (s := s.world.state) changed
+    simp [msg, show Object.prototypeToStringHandle ≠ IntrinsicName.functionPrototypeToString by decide] at eq
+  have hit : o.viewToString s.world.state msg = some (.prim (.str "[object DataView]")) := by
+    simp [msg, NodeObservations.viewToString, guard, measured]
+  have answer : talk msg s = .ok (.done (.prim (.str "[object DataView]"))) s := by
+    have skip : o.storageIdentity s.world.state msg = none := rfl
+    simp only [talk, keep, nodeVmBase, skip, hit]
+  rw [callFn_objectToString]
+  simp only [strictArgumentsReceiver, delegates, Bool.false_eq_true, ↓reduceIte]
+  change converse (n + 1) hostCode [] msg s = _
+  rw [converse]
+  simp only [conversationStep, M.bind_apply, answer]
+  rfl
 
 end EsmSplit.Approaches.Operations
 
