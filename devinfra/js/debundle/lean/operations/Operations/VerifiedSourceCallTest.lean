@@ -22,7 +22,20 @@ private def realm : World :=
 private inductive Case where
   | direct | guarded | varCall | varMissing | varThrow | fallback | wrong | edited | absent | noView | stale
   | nested | nestedThrow | nestedMissing
+  | sequence | sequenceThrow | sequenceMissing
   deriving BEq
+
+private def statementsCase (shouldThrow : Bool) :=
+  let expected := if shouldThrow then "first" else raw
+  raw ++ "function marker(){} const inspect = Function.prototype.toString;" ++
+  "export let phase = 'start'; let selected = marker;" ++
+  "function read(){phase = 'first';" ++
+  (if shouldThrow then "throw phase;" else "") ++
+  "selected = value; phase = 'selected'; return inspect.call(selected); phase = 'late';}" ++
+  "function guarded(){try {return read();} catch (err) {return err;}}" ++
+  "export var text = guarded(); export const label = marker.name;" ++
+  "if (text !== '" ++ expected ++ "' || phase !== '" ++
+  (if shouldThrow then "first" else "selected") ++ "') throw 'wrong sequence';"
 
 private def argumentsCase (shouldThrow : Bool) :=
   let middle := if shouldThrow then "fail()" else "inspectValue(value)"
@@ -80,6 +93,8 @@ private def stage (root : System.FilePath) (name : String) (kind : Case) : IO Un
   let src := match kind with
     | .nested | .nestedMissing => argumentsCase false
     | .nestedThrow => argumentsCase true
+    | .sequence | .sequenceMissing => statementsCase false
+    | .sequenceThrow => statementsCase true
     | _ => specimen kind
   IO.FS.writeFile (root / (name ++ ".mjs")) src
   let p ← IO.ofExcept (plan src)
@@ -103,7 +118,8 @@ private def stage (root : System.FilePath) (name : String) (kind : Case) : IO Un
     let display := p.final.startupDisplay
     let some moved := cert.candidate.find target | throw (IO.userError "missing split")
     if moved.body.isEmpty || display.isEmpty then throw (IO.userError "missing move or rename")
-    let source ← if kind == .absent || kind == .varMissing || kind == .nestedMissing then do
+    let missing := kind == .absent || kind == .varMissing || kind == .nestedMissing || kind == .sequenceMissing
+    let source ← if missing then do
         let some empty := LiveClosureSource.view? p tree [] | throw (IO.userError "missing empty view")
         pure (some empty)
       else pure (if kind == .noView then none else some view)
@@ -123,10 +139,13 @@ private def stage (root : System.FilePath) (name : String) (kind : Case) : IO Un
         throw (IO.userError "expected RHS to throw the old binding")
       checkStored p.initial.installed sa "text" "before"
       checkStored cert.candidate sb "text" "before"
-    | .absent | .wrong | .varMissing | .nestedMissing =>
+    | .absent | .wrong | .varMissing | .nestedMissing | .sequenceMissing =>
       let (.unknown (.model "unverified ordinary callable source") sa,
            .unknown (.model "unverified ordinary callable source") sb) := (a, b) |
         throw (IO.userError "expected unverified receiver stop")
+      if kind == .sequenceMissing then
+        checkStored p.initial.installed sa "phase" "selected"
+        checkStored cert.candidate sb "phase" "selected"
       if kind == .nestedMissing then
         checkStored p.initial.installed sa "phase" "first"
         checkStored cert.candidate sb "phase" "first"
@@ -137,7 +156,7 @@ private def stage (root : System.FilePath) (name : String) (kind : Case) : IO Un
       let .error "different startup states" := result | throw (IO.userError "expected display mismatch")
     | _ => pure ()
     return result
-  let accepted := kind == .nested || kind == .nestedThrow ||
+  let accepted := kind == .sequence || kind == .sequenceThrow || kind == .nested || kind == .nestedThrow ||
     kind == .varCall || kind == .direct || kind == .guarded || kind == .fallback
   unless verdict.isOk == accepted && (← out.pathExists) == accepted do
     throw (IO.userError s!"{name}: unexpected promotion {repr verdict}")
@@ -148,6 +167,7 @@ public def main (args : List String) : IO Unit := do
   for (name, kind) in [("direct", Case.direct), ("guarded", .guarded), ("fallback", .fallback),
                        ("var-call", .varCall), ("var-missing", .varMissing), ("var-throw", .varThrow),
                        ("nested", .nested), ("nested-throw", .nestedThrow), ("nested-missing", .nestedMissing),
-                       ("wrong", .wrong),
+                       ("sequence", .sequence), ("sequence-throw", .sequenceThrow),
+                       ("sequence-missing", .sequenceMissing), ("wrong", .wrong),
                        ("edited", .edited), ("absent", .absent), ("no-view", .noView), ("stale", .stale)] do
     stage root name kind
