@@ -2321,6 +2321,28 @@ lean_proof_test(
     deps = [":operations_live_closure_source"],
 )
 
+lean_library(
+    name = "operations_source_evidence",
+    testonly = True,
+    srcs = ["Operations/SourceEvidence.lean"],
+    module_system = True,
+    deps = [
+        ":operations_callable_promotion",
+        ":operations_input_slices",
+        ":operations_live_closure_source",
+    ],
+)
+
+lean_proof_test(
+    name = "source_evidence_axioms_test",
+    modules = ["Operations.SourceEvidence"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.SourceEvidence.Joined.dispatch_exact",
+        "EsmSplit.Approaches.Operations.SourceEvidence.Joined.rows",
+    ],
+    deps = [":operations_source_evidence"],
+)
+
 executable_test(
     name = "operations_graph_realization_test",
     src = "Operations/GraphRealizationTest.lean",
