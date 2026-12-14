@@ -21,7 +21,21 @@ private def realm : World :=
 
 private inductive Case where
   | direct | guarded | varCall | varMissing | varThrow | fallback | wrong | edited | absent | noView | stale
+  | nested | nestedThrow | nestedMissing
   deriving BEq
+
+private def argumentsCase (shouldThrow : Bool) :=
+  let middle := if shouldThrow then "fail()" else "inspectValue(value)"
+  let expected := if shouldThrow then "first" else raw
+  let phase := if shouldThrow then "first" else "called"
+  raw ++ "function marker(){} const inspect = Function.prototype.toString;" ++
+  "export let phase = 'start'; function first(){phase = 'first';}" ++
+  "function inspectValue(fn){try {return inspect.call(fn);} catch (err) {return 'wrong';}}" ++
+  "function fail(){throw phase;} function later(){phase = 'later';}" ++
+  "function pick(a,b,c){if (phase !== 'later') throw 'order'; phase = 'called'; return b;}" ++
+  "function read(){try {return pick(first()," ++ middle ++ ",later());} catch (err) {return err;}}" ++
+  "export var text = read(); export const label = marker.name;" ++
+  "if (text !== '" ++ expected ++ "' || phase !== '" ++ phase ++ "') throw 'wrong result';"
 
 private def specimen (kind : Case) (fn := raw) :=
   let expected := if kind == .fallback then "fallback" else if kind == .wrong then "[object Object]" else raw
@@ -52,18 +66,21 @@ private def compareRuns (a b : Res realm Unit) : Except String Unit := do
   let _ : DecidableEq realm.σ := inferInstanceAs (DecidableEq Unit)
   if (StateMatch.state sa sb).isSome then return () else throw "different startup states"
 
-private def unchanged (program : Program) (stopped : State realm) : IO Unit := do
+private def checkStored (program : Program) (stopped : State realm) (key expected : String) : IO Unit := do
   let .ok linked _ := link program (initialState realm program.regions stopped.display) |
     throw (IO.userError "failed to recover linked export")
   let some (m, env) := linked.find? fun (m, _) => m.name == program.entry |
     throw (IO.userError "missing entry")
-  let some cell := (m.exports.lookup "text").bind (fun x => env.vars.lookup x) |
-    throw (IO.userError "missing text cell")
-  let .ok (.str "before") _ := readCell cell stopped |
-    throw (IO.userError "abrupt initializer overwrote text")
+  let some cell := (m.exports.lookup key).bind (fun x => env.vars.lookup x) |
+    throw (IO.userError "missing export cell")
+  let .ok (.str value) _ := readCell cell stopped | throw (IO.userError "missing export value")
+  unless value == expected do throw (IO.userError s!"unexpected {key} after abrupt initializer")
 
 private def stage (root : System.FilePath) (name : String) (kind : Case) : IO Unit := do
-  let src := specimen kind
+  let src := match kind with
+    | .nested | .nestedMissing => argumentsCase false
+    | .nestedThrow => argumentsCase true
+    | _ => specimen kind
   IO.FS.writeFile (root / (name ++ ".mjs")) src
   let p ← IO.ofExcept (plan src)
   let author ← if kind == .edited then IO.ofExcept (plan (specimen kind (raw.replace "🌱" "🌵")))
@@ -86,7 +103,7 @@ private def stage (root : System.FilePath) (name : String) (kind : Case) : IO Un
     let display := p.final.startupDisplay
     let some moved := cert.candidate.find target | throw (IO.userError "missing split")
     if moved.body.isEmpty || display.isEmpty then throw (IO.userError "missing move or rename")
-    let source ← if kind == .absent || kind == .varMissing then do
+    let source ← if kind == .absent || kind == .varMissing || kind == .nestedMissing then do
         let some empty := LiveClosureSource.view? p tree [] | throw (IO.userError "missing empty view")
         pure (some empty)
       else pure (if kind == .noView then none else some view)
@@ -104,20 +121,24 @@ private def stage (root : System.FilePath) (name : String) (kind : Case) : IO Un
     | .varThrow =>
       let (.throw (.str "before") sa, .throw (.str "before") sb) := (a, b) |
         throw (IO.userError "expected RHS to throw the old binding")
-      unchanged p.initial.installed sa
-      unchanged cert.candidate sb
-    | .absent | .wrong | .varMissing =>
+      checkStored p.initial.installed sa "text" "before"
+      checkStored cert.candidate sb "text" "before"
+    | .absent | .wrong | .varMissing | .nestedMissing =>
       let (.unknown (.model "unverified ordinary callable source") sa,
            .unknown (.model "unverified ordinary callable source") sb) := (a, b) |
         throw (IO.userError "expected unverified receiver stop")
+      if kind == .nestedMissing then
+        checkStored p.initial.installed sa "phase" "first"
+        checkStored cert.candidate sb "phase" "first"
       if kind == .varMissing then
-        unchanged p.initial.installed sa
-        unchanged cert.candidate sb
+        checkStored p.initial.installed sa "text" "before"
+        checkStored cert.candidate sb "text" "before"
     | .stale =>
       let .error "different startup states" := result | throw (IO.userError "expected display mismatch")
     | _ => pure ()
     return result
-  let accepted := kind == .varCall || kind == .direct || kind == .guarded || kind == .fallback
+  let accepted := kind == .nested || kind == .nestedThrow ||
+    kind == .varCall || kind == .direct || kind == .guarded || kind == .fallback
   unless verdict.isOk == accepted && (← out.pathExists) == accepted do
     throw (IO.userError s!"{name}: unexpected promotion {repr verdict}")
 
@@ -126,6 +147,7 @@ public def main (args : List String) : IO Unit := do
   let root := System.FilePath.mk dir
   for (name, kind) in [("direct", Case.direct), ("guarded", .guarded), ("fallback", .fallback),
                        ("var-call", .varCall), ("var-missing", .varMissing), ("var-throw", .varThrow),
+                       ("nested", .nested), ("nested-throw", .nestedThrow), ("nested-missing", .nestedMissing),
                        ("wrong", .wrong),
                        ("edited", .edited), ("absent", .absent), ("no-view", .noView), ("stale", .stale)] do
     stage root name kind
