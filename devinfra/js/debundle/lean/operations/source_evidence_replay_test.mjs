@@ -18,6 +18,11 @@ for (const [dir, label] of [
   assert.equal(mod.a, "function () { /* 🌱 L */ return 7; }");
   assert.equal(mod.b, "function () { /* 🌱 R */ return 7; }!");
 }
-for (const refused of ["omitted", "fuel", "stale", "tamper", "edited", "wrong"]) {
+assert.ok(existsSync(path.join(root, "capture", "parts", "factory.mjs")));
+const captured = await import(pathToFileURL(path.join(root, "capture", "entry.mjs")).href);
+assert.equal(captured.read(), 7);
+assert.equal(Function.prototype.toString.call(captured.read), "function () { return initial; }");
+assert.equal(captured.sibling, "function () { /* 🌱 R */ return 7; }");
+for (const refused of ["omitted", "fuel", "stale", "tamper", "edited", "wrong", "capture-edited"]) {
   assert.equal(existsSync(path.join(root, refused)), false, refused);
 }

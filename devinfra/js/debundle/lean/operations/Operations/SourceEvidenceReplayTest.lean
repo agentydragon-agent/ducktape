@@ -11,11 +11,14 @@ private def target := "parts/factory.mjs"
 private def left := "function () { /* 🌱 L */ return 7; }"
 private def right := "function () { /* 🌱 R */ return 7; }"
 
+private def helpers :=
+  "function show(fn){return fn.toString();}" ++
+  "function read(fn, again){return (again ? read : show)(again ? fn[0] : fn, false);}"
+
 private def source (first : String) :=
   "function marker() {} function make(){return [" ++ first ++ "," ++ right ++ "];}" ++
   "const pair = make(); let current = pair[0]; const alias = current; current = pair[1];" ++
-  "function show(fn){return fn.toString();}" ++
-  "function read(fn, again){return (again ? read : show)(again ? fn[0] : fn, false);}" ++
+  helpers ++
   "export const a = read(pair, true); export const b = current + '!';" ++
   "if (a !== '" ++ left ++ "' || b !== '" ++ right ++ "!') throw 'wrong receiver';" ++
   "export const label = marker.name; export const answer = alias() + current();"
@@ -27,6 +30,16 @@ private def plan (first : String) (edit := false) (wrong := false) : Except Stri
               else ""
   let ops := if edit then ops ++ [.rename ⟨target, "make", "build"⟩] else ops
   CallableReceiver.prepare [(entry, source first ++ tail)] entry ops
+
+private def capture (readEdited : Bool) : Except String CallableReceiver.Plan :=
+  let first := "function () { return seed; }"
+  let source := "const seed = 7; function make(){return [" ++ first ++ "," ++ right ++ "];}" ++
+    helpers ++ "const pair = make(); const captured = pair[0]; export { captured as read };" ++
+    "export const sibling = read([pair[1]], true);" ++
+    "if (sibling !== '" ++ right ++ "') throw 'wrong sibling';" ++
+    (if readEdited then "const text = read(pair, true);" else "")
+  CallableReceiver.prepare [(entry, source)] entry
+    [.move ⟨entry, target, [0, 1], .exact []⟩, .rename ⟨target, "seed", "initial"⟩]
 
 private inductive Case where
   | normal | tamper | omitted | edited | wrong | fuel | stale
@@ -99,3 +112,7 @@ public def main (args : List String) : IO Unit := do
   stage root "edited" edited edited .edited
   let wrong ← IO.ofExcept (plan left (wrong := true))
   stage root "wrong" wrong wrong .wrong
+  let captured ← IO.ofExcept (capture false)
+  stage root "capture" captured captured .normal
+  let requested ← IO.ofExcept (capture true)
+  stage root "capture-edited" requested requested .edited
