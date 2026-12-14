@@ -36,3 +36,23 @@ lean_proof_test(
         "//devinfra/js/debundle/lean:corejs_runtime_web_startup",
     ],
 )
+
+lean_library(
+    name = "production",
+    srcs = ["ClockBinding/Production.lean"],
+    module_system = True,
+    deps = [
+        "//devinfra/js/debundle/lean:corejs_runtime_web_startup",
+        "//devinfra/js/debundle/lean:corejs_schedule",
+    ],
+)
+
+lean_proof_test(
+    name = "production_axioms_test",
+    modules = ["ClockBinding.Production"],
+    required_theorems = [
+        "ClockBinding.evaluate",
+        "ClockBinding.continueWithSeed",
+    ],
+    deps = [":production"],
+)
