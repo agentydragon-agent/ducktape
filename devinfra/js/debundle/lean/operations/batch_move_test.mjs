@@ -305,6 +305,33 @@ test("a parent can enter through the continuation while the opener keeps its own
   assert.match(early.verdict.reason, /source order|before its initialization|may throw ahead/);
 });
 
+test("an independent initializer can precede a URL-bound writer, but not a read of its cell", async () => {
+  const source = "entry-cell.mjs";
+  const input = path.join(tmp, source);
+  const cell = "export let count = 3;";
+  const writer = "export function step() { count *= factor; return [count, import.meta.url]; }";
+  const target = "factor.mjs";
+  const operation = { op: "batch", moves: [{ source, target, units: [1] }] };
+  writeFileSync(input, [cell, "export const factor = 2;", writer].join("\n"));
+  const { out } = certified("entry-exchange", [operation], input);
+  const published = path.join(out, source);
+  const api = await import(published);
+  assert.deepEqual(api.step(), [6, pathToFileURL(published).href]);
+  assert.equal(api.count, 6);
+
+  const read = "export const factor = count;";
+  writeFileSync(input, [cell, read, writer].join("\n"));
+  const original = await import(input);
+  assert.deepEqual(original.step(), [9, pathToFileURL(input).href]);
+  operation.moves[0].importOrder = [source];
+  const unsafe = split("entry-early-read", [operation], input);
+  assert.equal(unsafe.status, 1);
+  assert(unsafe.verdict.refusal.scheduleFailure, unsafe.verdict.reason);
+  const early = path.join(tmp, "entry-reversed.mjs");
+  writeFileSync(early, [read, cell, writer].join("\n"));
+  await assert.rejects(import(early), ReferenceError);
+});
+
 test("a URL-sensitive entry cannot delegate the first visit to a parent", async () => {
   const source = "root.mjs";
   const input = path.join(tmp, source);
