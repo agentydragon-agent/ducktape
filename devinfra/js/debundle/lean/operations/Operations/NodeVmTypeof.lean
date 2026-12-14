@@ -25,20 +25,20 @@ private theorem typeGuard {ps : List HostPromise} {name : String}
     exact ⟨id, List.mem_flatMap.mpr ⟨_, included, List.mem_filterMap.mpr ⟨_, row, rfl⟩⟩⟩
   | _ => contradiction
 
-/-- Measuring a global data property, method or source cannot supply
-an ambient binding, even for a constructor with the same name. -/
-private theorem nodeVm_binding (ps : List HostPromise) (o : NodeObservations) (name : String) :
+/-- Only an explicit, unguarded binding observation can change the
+reference reply. A property observation never supplies an identifier. -/
+private theorem nodeVm_binding (ps : List HostPromise) (o : NodeObservations) (name : String)
+    (unmeasured : ∀ c ∈ (o.guarded ps).globals, c.ref ≠ .binding name) :
     let facts := HostPromise.premisesFor ps
     (facts.specialize (nodeVmWorld ps o)).hostRef (.binding name) =
       (facts.specialize (referenceWorld ps none true)).hostRef (.binding name) := by
-  have absent : o.globals.find? (fun c => c.ref == .binding name) = none := by
+  have absent : (o.guarded ps).globals.find? (fun c => c.ref == .binding name) = none := by
     apply List.find?_eq_none.mpr
-    intro c _ same
-    have eq : c.ref = .binding name := by simpa using same
-    cases eq
+    intro c mem same
+    exact unmeasured c mem (by simpa using same)
   simp only [HostPremises.specialize, nodeVmWorld, NodeObservations.world, NativeSource.world,
     NodeObservations.install, NativeSource.withToStringCall, withVmConstructors]
-  cases o.inheritedCall <;> simp [absent, nodeVmBase]
+  cases (o.guarded ps).inheritedCall <;> simp [absent, nodeVmBase]
 
 /-- At any linked prefix, including an abrupt exit, the initially missing
 prototype key is still absent. The ambient type probe leaves the whole
@@ -58,13 +58,19 @@ theorem nodeVm_typeof_prefix {ps : List HostPromise} {o : NodeObservations} {nam
   let w := (HostPromise.premisesFor ps).specialize (nodeVmWorld ps o)
   let reference := (HostPromise.premisesFor ps).specialize (referenceWorld ps none true)
   obtain ⟨id, guard⟩ := typeGuard observed
+  have unmeasured : ∀ c ∈ (o.guarded ps).globals, c.ref ≠ .binding name := by
+    intro c mem eq
+    have hit : (nodeVmTypeofGuards ps).any (·.1 == .str name) = true :=
+      List.any_eq_true.mpr ⟨_, guard, by simp⟩
+    have allowed : (!c.conflicts ps) = true := (List.mem_filter.mp mem).2
+    simp [VmConstructor.conflicts, eq, hit] at allowed
   have offered : (.str name, id) ∈ w.absentRootKeys :=
     List.mem_append_right _ guard
   have probe (t : State w) (miss : reference.hostRef (.binding name) t.world.state = none) (env : Env) :
       evalExpr 2 env (.prim (.globalTypeof name) []) t = .ok (.str "undefined") t ∧
       evalExpr 2 env (.prim (.globalRef name) []) t = .unknown (.unansweredHostRef (.binding name)) t := by
     have unanswered : w.hostRef (.binding name) t.world.state = none :=
-      (congrFun (nodeVm_binding ps o name) t.world.state).trans miss
+      (congrFun (nodeVm_binding ps o name unmeasured) t.world.state).trans miss
     refine ⟨?_, GlobalResolution.readBinding_unanswered (callFn 2) env name t unanswered⟩
     have tag : w.globalTypeof name t.world.state = some (.ret (.str "undefined"), t.world.state) :=
       ((HostPromise.premisesFor ps).satisfied_specialize (nodeVmWorld ps o)).1

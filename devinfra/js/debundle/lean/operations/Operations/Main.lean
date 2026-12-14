@@ -206,12 +206,22 @@ private def nodeJson (observations : NodeObservations) (isolated : Bool) : Json 
       ("profile", Json.str "node-isolated-vm") ::
         ("codeGeneration", Json.mkObj [("strings", .bool true)]) :: nodeSourceFields
     else ("profile", Json.str "node-native-source") :: nodeSourceFields
-  let fields := if isolated && !observations.globals.isEmpty then
-      let properties := observations.globals.map fun c =>
-        (c.key, Json.mkObj [("receiver", .str "globalThis"), ("value", .str c.identity),
-          ("writable", .bool true), ("enumerable", .bool false), ("configurable", .bool true),
-          ("prototype", .str CoreJS.Function.prototypeHandle)])
+  let identity := fun (c : VmConstructor) =>
+    [("value", Json.str c.identity), ("prototype", .str CoreJS.Function.prototypeHandle)]
+  let properties := observations.globals.filterMap fun c =>
+    match c.ref with
+    | .property receiver key => some (key, Json.mkObj ([("receiver", .str receiver),
+        ("writable", .bool true), ("enumerable", .bool false), ("configurable", .bool true)] ++ identity c))
+    | _ => none
+  let bindings := observations.globals.filterMap fun c =>
+    match c.ref with
+    | .binding key => some (key, Json.mkObj (identity c))
+    | _ => none
+  let fields := if isolated && !properties.isEmpty then
       ("globalConstructors", Json.mkObj properties) :: fields
+    else fields
+  let fields := if isolated && !bindings.isEmpty then
+      ("constructorBindings", Json.mkObj bindings) :: fields
     else fields
   let fields := (optionalNodeSources isolated).foldl (fun fields (key, receiver) =>
     if observations.extraSources.contains receiver then
@@ -253,9 +263,14 @@ private def Deployment.parse (json : Json) : Except String Deployment := do
       let own ← (tag.getObjValAs? Bool "own").toOption
       return { own, ordinaryCallable := (tag.getObjValAs? Bool "ordinaryCallable").toOption.getD false : MethodTag }
     let isolated := name == "node-isolated-vm"
-    let globals := (json.getObjVal? "globalConstructors").toOption
+    let properties := (json.getObjVal? "globalConstructors").toOption
+    let bindings := (json.getObjVal? "constructorBindings").toOption
     let observations : NodeObservations := {
-      globals := VmConstructor.all.filter fun c => globals.any fun g => (g.getObjVal? c.key).isOk
+      globals := VmConstructor.all.filter fun c =>
+        match c.ref with
+        | .property _ key => properties.any fun g => (g.getObjVal? key).isOk
+        | .binding key => bindings.any fun g => (g.getObjVal? key).isOk
+        | _ => false
       weakMapTag := (json.getObjVal? "tagLookup").isOk
       tags := (optionalNodeTags isolated).filterMap fun (key, receiver) =>
         (methodTag (key ++ "Tag")).map (receiver, ·)
@@ -1066,10 +1081,13 @@ def main (args : List String) : IO UInt32 := do
     IO.println (verdict (if refusedAny then "partial" else "accepted") (← report (fields ++ evidence))).compress
     return if refusedAny then 2 else 0
   try
-    if let .nodeVm _ := deployment then
+    if let .nodeVm observations := deployment then
       for c in VmConstructor.all do
         if (CoreJS.HostPromise.globalAbsentRootKeys promises).any (·.1 == .str c.key) then
           throw (IO.userError s!"node-isolated-vm cannot assume globalThis.{c.key} is undefined")
+      for c in observations.globals do
+        if c.conflicts promises then
+          throw (IO.userError s!"the measured {c.key} binding conflicts with typeof-undefined:{c.key}")
       unless promises.contains .ecmascript && promises.contains .ecmascriptGlobal do
         throw (IO.userError "node-isolated-vm requires ecmascript and ecmascript-global")
       if flagged.allowCompilation || promises.contains .windowStartup || emptyMap then

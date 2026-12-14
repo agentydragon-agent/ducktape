@@ -9,23 +9,27 @@ namespace EsmSplit.Approaches.Operations
 
 open CoreJS
 
-/-- A closed set of original constructors that may be observed as
-own data properties of the isolated VM's global object. -/
+/-- Only these exact reads can supply additional constructor identities.
+Measuring a global property never grants its same-named binding, or vice versa. -/
 inductive VmConstructor where
   | dataView
+  | arrayBuffer
   deriving DecidableEq
 
-def VmConstructor.all : List VmConstructor := [.dataView]
+def VmConstructor.all : List VmConstructor := [.dataView, .arrayBuffer]
 
 def VmConstructor.key : VmConstructor → String
   | .dataView => "DataView"
+  | .arrayBuffer => "ArrayBuffer"
 
 def VmConstructor.identity (c : VmConstructor) : String := IntrinsicName.ofPath c.key
 
-def VmConstructor.ref (c : VmConstructor) : HostRef := .property "globalThis" c.key
+def VmConstructor.ref (c : VmConstructor) : HostRef :=
+  match c with
+  | .dataView => .property "globalThis" c.key
+  | .arrayBuffer => .binding c.key
 
-/-- A global property measurement grants neither an ambient binding nor
-a call. Record only that exact read and the identity of its result. -/
+/-- Record only that exact read and the identity of its result. -/
 def withVmConstructors (base : World) (measured : List VmConstructor) : World :=
   { base with
     hostRef := fun ref state =>
@@ -86,8 +90,18 @@ def nodeVmBase (ps : List HostPromise) : World :=
   let base := referenceWorld ps none true
   { base with absentRootKeys := base.absentRootKeys ++ nodeVmTypeofGuards ps }
 
+/-- The CLI rejects a measured binding that contradicts a type guard.
+Keep the guard effective even for a world built directly from observations. -/
+def VmConstructor.conflicts (c : VmConstructor) (ps : List HostPromise) : Bool :=
+  match c.ref with
+  | .binding key => (nodeVmTypeofGuards ps).any (·.1 == .str key)
+  | _ => false
+
+def NodeObservations.guarded (o : NodeObservations) (ps : List HostPromise) : NodeObservations :=
+  { o with globals := o.globals.filter fun c => !c.conflicts ps }
+
 def nodeVmWorld (ps : List HostPromise) (o : NodeObservations) : World :=
-  o.world (nodeVmBase ps)
+  (o.guarded ps).world (nodeVmBase ps)
 
 end EsmSplit.Approaches.Operations
 
