@@ -2002,3 +2002,40 @@ test("ArrayBuffer construction shares live bytes with integer views and keeps fr
   assert.equal((await entryGraph(entry, { observe: observeBuffer })).api.result, api.result);
   assert.equal(move(file, vmProfile, 1, vmFlags).verdict.reference.end, "stopped");
 });
+
+test("fixed DataViews and integer views read the same live bytes in the measured realm", async () => {
+  const file = input(`
+    const View = globalThis.DataView;
+    const buffer = new ArrayBuffer(5);
+    const bytes = new Uint8Array(buffer);
+    const view = new View(buffer, 1, 3);
+    const alias = new View(buffer, 1, 3);
+    if (typeof view !== "object" || view === alias || view.buffer !== buffer) throw 1;
+    if (Object.getPrototypeOf(view) !== View.prototype || view.constructor !== View) throw 2;
+    if (view.byteOffset !== 1 || view.byteLength !== 3) throw 3;
+    bytes[2] = 41;
+    if (view.getUint8(1) !== 41) throw 4;
+    alias.setUint8(1, 258);
+    if (view.getUint8(1) !== 2 || bytes[2] !== 2 || bytes[1] !== 0) throw 5;
+    bytes[2] = 91;
+    export const result = alias.getUint8(1);
+    if (result !== 91) throw 6;
+  `);
+  const observe = (context, previous) => {
+    const view = observeDataView(context, previous?.view);
+    const buffer = observeBuffer(context, previous?.buffer);
+    return { view, buffer, deployment: { ...view.deployment, ...buffer.deployment } };
+  };
+  const { api, observations } = await entryGraph(file, { observe });
+  const { entry, verdict } = move(file, observations.deployment, 0, vmFlags);
+  assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+  assert.equal(api.result, 91);
+  assert.equal((await entryGraph(entry, { observe })).api.result, api.result);
+  for (const source of [
+    "const View = globalThis.DataView; new View(new ArrayBuffer(4), {valueOf() {return 1;}});",
+    "const View = globalThis.DataView; new View(new ArrayBuffer(4)).getUint16(0);",
+  ]) {
+    const refused = move(input(source), observations.deployment, 1, vmFlags);
+    assert.equal(refused.verdict.reference.end, "stopped");
+  }
+});

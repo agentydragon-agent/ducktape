@@ -17,6 +17,7 @@ public import EsmSplit.CoreJS.Runtime.ECMAScript.Promise.Setup
 public import EsmSplit.CoreJS.Runtime.ECMAScript.RegExp.Prototype
 public import EsmSplit.CoreJS.Runtime.ECMAScript.RegExp.Test
 public import EsmSplit.CoreJS.Runtime.ECMAScript.RegExpMatch
+public import EsmSplit.CoreJS.Runtime.ECMAScript.DataView
 public import EsmSplit.CoreJS.Runtime.ECMAScript.TypedArrays.Operations
 public import EsmSplit.CoreJS.Runtime.Host.Dispatch
 public import Lean.Data.Json
@@ -399,6 +400,7 @@ def resume (frame : Frame) (reply : Told) (s : State) : Next :=
   | _, _ => ⟨.unknown "unexpected host response", s, none⟩
 
 structure RealmState extends State where
+  dataViews : Array DataView.Window := #[]
   pending : List Frame := []
   functions : Array DynamicFunction.Body := #[]
 
