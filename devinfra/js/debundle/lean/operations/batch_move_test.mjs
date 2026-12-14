@@ -305,6 +305,26 @@ test("a parent can enter through the continuation while the opener keeps its own
   assert.match(early.verdict.reason, /source order|before its initialization|may throw ahead/);
 });
 
+test("a callback can distinguish advancing an otherwise independent numeric var", async () => {
+  const source = "observe.mjs";
+  const input = path.join(tmp, source);
+  const invoke = "function invoke(fn) { return fn(); }";
+  const call = "export const result = invoke(() => level);";
+  const marker = "var level = 7;";
+  const read = "export const later = level;";
+  const operation = (units) => ({ op: "batch", moves: [{ source, target: "number.mjs", units }] });
+  writeFileSync(input, [invoke, call, marker, read].join("\n"));
+  const { out } = certified("callback-order", [operation([0, 1, 2])], input);
+  const original = await import(path.join(out, source));
+  assert.deepEqual([original.result, original.later], [undefined, 7]);
+  const early = split("callback-changed", [operation([2])], input);
+  assert.equal(early.status, 1);
+  assert(early.verdict.refusal.scheduleFailure, early.verdict.reason);
+  const changed = path.join(tmp, "early-number.mjs");
+  writeFileSync(changed, [invoke, marker, call, read].join("\n"));
+  assert.equal((await import(changed)).result, 7);
+});
+
 test("an independent initializer can precede a URL-bound writer, but not a read of its cell", async () => {
   const source = "entry-cell.mjs";
   const input = path.join(tmp, source);
