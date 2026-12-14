@@ -1844,15 +1844,20 @@ test("only the measured original Object constructor has its source, without tag 
   );
 });
 
-function observeDataView(context, previous) {
+function observeConstructor(name, context, previous) {
   const vm = observeNodeVm(context, previous?.vm);
   const root = runInContext("this", context);
-  const descriptor = Reflect.getOwnPropertyDescriptor(root, "DataView");
-  assert.ok(descriptor && Object.hasOwn(descriptor, "value"), "expected own DataView data property");
+  const descriptor = Reflect.getOwnPropertyDescriptor(root, name);
+  assert.ok(descriptor && Object.hasOwn(descriptor, "value"), `expected own ${name} data property`);
   const ctor = descriptor.value;
-  assert.ok(typeof ctor === "function" && !isProxy(ctor) && (!previous || previous.ctor === ctor), "changed DataView");
-  assert.ok(descriptor.writable && !descriptor.enumerable && descriptor.configurable, "changed DataView descriptor");
-  assert.ok(Reflect.getPrototypeOf(ctor) === vm.native.functionProto, "changed DataView prototype");
+  assert.ok(typeof ctor === "function" && !isProxy(ctor) && (!previous || previous.ctor === ctor), `changed ${name}`);
+  assert.ok(descriptor.writable && !descriptor.enumerable && descriptor.configurable, `changed ${name} descriptor`);
+  assert.ok(Reflect.getPrototypeOf(ctor) === vm.native.functionProto, `changed ${name} prototype`);
+  return { vm, ctor, descriptor };
+}
+
+function observeDataView(context, previous) {
+  const { vm, ctor, descriptor } = observeConstructor("DataView", context, previous);
   const { writable, enumerable, configurable } = descriptor;
   const DataView = {
     receiver: "globalThis",
@@ -2037,4 +2042,89 @@ test("Promise tag presence and source are independent of the global binding and 
   );
   const wrong = { ...profile, promiseSource: other.mapSource };
   assert.equal(move(file, wrong, 1, vmFlags).verdict.reference, undefined);
+});
+
+function observeBuffer(context, previous) {
+  const { vm, ctor } = observeConstructor("ArrayBuffer", context, previous);
+  assert.ok(runInContext('"use strict"; ArrayBuffer', context) === ctor, "shadowed ArrayBuffer binding");
+  const constructorBindings = { ArrayBuffer: { value: "%ArrayBuffer%", prototype: "%Function.prototype%" } };
+  return { vm, ctor, deployment: { ...vm.deployment, constructorBindings } };
+}
+
+test("only an unshadowed ArrayBuffer binding identifies the measured VM constructor", async () => {
+  const context = createContext({});
+  const original = observeBuffer(context);
+  runInContext("let ArrayBuffer = 7;", context);
+  assert.equal(runInContext("globalThis.ArrayBuffer", context), original.ctor);
+  assert.throws(() => observeBuffer(context, original), /shadowed ArrayBuffer binding/);
+  const accessor = createContext({});
+  runInContext("Object.defineProperty(this, 'ArrayBuffer', {get(){ throw 37; }});", accessor);
+  assert.throws(() => observeBuffer(accessor), /expected own ArrayBuffer data property/);
+  const file = input(`
+    const saved = ArrayBuffer;
+    function local(ArrayBuffer) { return ArrayBuffer; }
+    if (saved !== ArrayBuffer || local(7) !== 7) throw 1;
+    export const result = typeof saved;
+  `);
+  const { api, observations } = await entryGraph(file, { observe: observeBuffer });
+  assert.equal(api.result, "function");
+  const profile = observations.deployment;
+  assert.equal(move(file, vmProfile, 1, vmFlags).verdict.reference.end, "stopped");
+  const { entry, verdict } = move(file, profile, 0, vmFlags);
+  assert.deepEqual(verdict.deployment, profile);
+  assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+  const installed = await entryGraph(entry, { observe: observeBuffer });
+  assert.equal(installed.api.result, api.result);
+  assert.deepEqual(installed.observations.deployment, profile);
+  const property = input("const value = globalThis.ArrayBuffer; if (!value) throw 1;");
+  assert.equal(move(property, profile, 1, vmFlags).verdict.reference.end, "stopped");
+  const construct = input("const value = new ArrayBuffer(8); if (!value) throw 1;");
+  await entryGraph(construct, { observe: observeBuffer });
+  assert.equal(
+    move(construct, profile, 1, vmFlags).verdict.reference.reason,
+    "unimplemented host constructor %ArrayBuffer%"
+  );
+  const { constructorBindings } = profile;
+  const wrong = { ArrayBuffer: { ...constructorBindings.ArrayBuffer, value: "%DataView%" } };
+  assert.equal(move(file, { ...profile, constructorBindings: wrong }, 1, vmFlags).verdict.reference, undefined);
+  assert.equal(move(file, { ...deployment, constructorBindings }, 1).verdict.reference, undefined);
+  for (const denial of ["global-property-undefined:ArrayBuffer", "typeof-undefined:ArrayBuffer"]) {
+    assert.equal(move(file, profile, 1, [...vmFlags, "--host-promise", denial]).verdict.reference, undefined);
+  }
+});
+
+test("a guarded DataView binding stays independent of the property and the ArrayBuffer binding", async () => {
+  function observe(context, previous) {
+    if (!previous) runInContext("let DataView;", context);
+    const view = observeDataView(context, previous?.view);
+    const buffer = observeBuffer(context, previous?.buffer);
+    assert.equal(runInContext('"use strict"; typeof DataView', context), "undefined");
+    const deployment = { ...view.deployment, constructorBindings: buffer.deployment.constructorBindings };
+    return { view, buffer, deployment };
+  }
+  const flags = [...vmFlags, "--host-promise", "typeof-undefined:DataView"];
+  const file = input(`
+    const view = globalThis.DataView;
+    const buffer = ArrayBuffer;
+    if (typeof DataView !== "undefined" || view === buffer) throw 1;
+    export const result = typeof view === "function" && typeof buffer === "function";
+  `);
+  const { api, observations } = await entryGraph(file, { observe });
+  assert.equal(api.result, true);
+  const profile = observations.deployment;
+  const { entry, verdict } = move(file, profile, 0, flags);
+  assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+  assert.deepEqual(verdict.deployment, profile);
+  assert.equal((await entryGraph(entry, { observe })).api.result, api.result);
+  const direct = input("const value = DataView; if (value) throw 1;");
+  assert.deepEqual(move(direct, profile, 1, flags).verdict.reference.unansweredHostRef, {
+    kind: "binding",
+    name: "DataView",
+  });
+  const allocate = input("const View = globalThis.DataView; new View(new ArrayBuffer(1));");
+  await entryGraph(allocate, { observe });
+  assert.equal(
+    move(allocate, profile, 1, flags).verdict.reference.reason,
+    "unimplemented host constructor %ArrayBuffer%"
+  );
 });
