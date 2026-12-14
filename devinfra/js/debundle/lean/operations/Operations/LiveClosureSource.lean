@@ -49,7 +49,7 @@ private def site? (o : Obj) : Option (Nat × Nat) := do
 /-- [Function.prototype.toString](https://tc39.es/ecma262/#sec-function.prototype.tostring)
 for a verified ordinary closure only. This read is after evaluation of the
 receiver, method and arguments. No conversion to a host handle occurs. -/
-private def read (view : View plan tree) (addr : Addr) : M World.probe Val := do
+def read {W : World} (view : View plan tree) (addr : Addr) : M W Val := do
   if authentic (← getNonProxyObj functionToString) then
     let receiver ← getNonProxyObj addr
     let some text := (site? receiver).bind (fun key => view.rows.lookup key) |
@@ -59,7 +59,7 @@ private def read (view : View plan tree) (addr : Addr) : M World.probe Val := do
 
 /-- Opt in only at an actual call of the intrinsic object. An override is
 ordinary code, even if obtained under the same property key. -/
-def dispatch (view : View plan tree) (fuel : Nat) : Call World.probe :=
+@[expose] def dispatch (view : View plan tree) (fuel : Nat) : Call World.probe :=
   fun callee this args =>
     match fuel, callee, this with
     | _ + 1, .obj a, .obj addr =>
@@ -166,49 +166,58 @@ theorem dispatch_le {n m : Nat} (le : n ≤ m) :
       simp only [dispatch]
       split <;> first | exact M.le_refl _ | exact original
 
-/-- Only the final method invocation or binary conversion in a top-level
-const initializer is extended. Subexpressions and getter bodies run with
-ordinary CoreJS fuel; a stop inside one stays a stop. -/
-private def rhs (call : Nat → Call World.probe) : Nat → Env → Expr → M World.probe Val
-  | n + 1, env, .callMethod o k args => do
+/-- A call at the root of an expression. Reuse ordinary subexpression
+evaluation, getter dispatch, and argument order even in recursive use. -/
+@[expose] def callSite {W : World} (call : Call W) (n : Nat) (env : Env) : Expr → M W Val
+  | .call f args => directExprCall call (evalExpr n env f) (evalArgs n env args)
+  | .callMethod o k args => do
     let base ← evalExpr n env o
     let key ← evalExpr n env k
     let callee ← getProp (callFn n) base key
-    call n callee base (← evalArgs n env args)
+    call callee base (← evalArgs n env args)
+  | e => evalExpr (n + 1) env e
+
+theorem callSite_stock {W : World} (n : Nat) (env : Env) (e : Expr) :
+    callSite (W := W) (callFn n) n env e = evalExpr (n + 1) env e := by
+  cases e <;> rfl
+
+/-- Extend the final call or conversion of a top-level const initializer. -/
+private def rhs {W : World} (call : Nat → Call W) : Nat → Env → Expr → M W Val
   | n + 1, env, .binary op a b => do
     let x ← evalExpr n env a
     applyBinary (call n) op x (← evalExpr n env b)
-  | n, env, e => evalExpr n env e
+  | n + 1, env, e => callSite (call n) n env e
+  | 0, env, e => evalExpr 0 env e
 
-private def step (call : Nat → Call World.probe) : Nat → Env → CoreJS.Stmt → M World.probe Flow
+private def step {W : World} (call : Nat → Call W) : Nat → Env → CoreJS.Stmt → M W Flow
   | n + 1, env, .decl .const name e => do
     initVar env name (← rhs call n env e)
     pure .normal
   | n, env, stmt => execStmt n env stmt
 
-private def units (call : Nat → Call World.probe) (fuel : Nat) : List LinkedUnit → M World.probe Unit
+private def units {W : World} (call : Nat → Call W) (fuel : Nat) : List LinkedUnit → M W Unit
   | [] => pure ()
   | (id, stmt, env) :: rest => do
     let _ ← inRegion id (step call fuel env stmt)
     units call fuel rest
 
-def run (call : Nat → Call World.probe) (display : Display) (n : Nat) (p : Program) :
-    Res World.probe Unit :=
-  (do units call n (unitsOf (← link p))) (initialState World.probe p.regions display)
+def run {W : World} (call : Nat → Call W) (display : Display) (n : Nat) (p : Program) :
+    Res W Unit :=
+  (do units call n (unitsOf (← link p))) (initialState W p.regions display)
 
 /-- Substituting the stock dispatcher recovers the ordinary evaluator at
 every fuel, including throws, model stops and resource exhaustion. -/
-theorem run_stock (display : Display) (n : Nat) (p : Program) :
-    run callFn display n p = runProgram World.probe display n p := by
-  have hr : rhs callFn = evalExpr := by
+theorem run_stock (W : World) (display : Display) (n : Nat) (p : Program) :
+    run callFn display n p = runProgram W display n p := by
+  have hr : rhs (W := W) callFn = evalExpr := by
     funext fuel env e
     cases fuel <;> cases e <;> rfl
-  have hs : step callFn = execStmt := by
+  have hs : step (W := W) callFn = execStmt := by
     funext fuel env stmt
     cases fuel <;> cases stmt <;> try rfl
     case decl k x e =>
       cases k <;> simp only [step, hr, execStmt]
-  have hu : units callFn n = runUnits n := by
+  have hu : units (W := W) callFn n = runUnits n := by
     funext us
     induction us with
     | nil => rfl
