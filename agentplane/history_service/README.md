@@ -73,6 +73,14 @@ follows its commit. The ingress queues at most 16 decoded frames and commits at 
 or 1 MiB of serialized entries per transaction (one oversized entry forms its own transaction).
 A full queue applies backpressure to the stream.
 
+For an authenticated central Sampler push, `Acknowledgement.http_body_handoff` advertises that
+History accepts separately retained HTTP bodies. `ingress.http_body_retention` accepts `none`,
+`indefinite`, or a positive integer duration in seconds, minutes, hours or days, such as `24h` or
+`7d`. When omitted, digest-bearing bodies are retained indefinitely; older boundaries without a
+digest remain inline. `none` keeps only the boundary's SHA-256 reference, and a duration expires
+from the boundary event's capture time. Expiry removes only the separate body row, not its journal
+entry or digest.
+
 An admitted Push stream does not retain writer authority for its lifetime. Before binding or
 reopening a journal, each durable entry batch or attached-snapshot write, and the final seal write,
 History revalidates the original proof through shared workload authentication and requires the same
