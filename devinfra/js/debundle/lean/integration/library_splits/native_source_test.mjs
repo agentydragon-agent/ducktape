@@ -2339,7 +2339,8 @@ test("the live DataView tag is inherited, including through saved hasOwnProperty
   const emitted = await entryGraph(entry, { observe });
   assert.equal(emitted.api.own, api.own);
   assert.equal(emitted.api.value, api.value);
-  const { dataViewPrototypeTag, ...missing } = deployment;
+  const missing = { ...deployment };
+  delete missing.dataViewPrototypeTag;
   for (const expr of ["view[key]", "owns.call(view, key)"]) {
     assert.equal(move(input(setup + expr), missing, 1, vmFlags).verdict.reference.end, "stopped");
   }
