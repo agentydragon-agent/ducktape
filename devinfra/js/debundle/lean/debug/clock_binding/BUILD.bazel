@@ -63,3 +63,20 @@ js_test(
     name = "live_clock_test",
     entry_point = "live_clock_test.mjs",
 )
+
+lean_library(
+    name = "store",
+    srcs = ["ClockBinding/Store.lean"],
+    module_system = True,
+    deps = [
+        ":production",
+        "//devinfra/js/debundle/lean:corejs_ready_initializer",
+    ],
+)
+
+lean_proof_test(
+    name = "store_axioms_test",
+    modules = ["ClockBinding.Store"],
+    required_theorems = ["ClockBinding.store"],
+    deps = [":store"],
+)
