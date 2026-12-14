@@ -4179,7 +4179,7 @@ lean_library(
     testonly = True,
     srcs = ["Operations/LiveArgumentOrigin.lean"],
     module_system = True,
-    deps = [":operations_source_allocation"],
+    deps = [":operations_source_link_origin"],
 )
 
 lean_proof_test(
