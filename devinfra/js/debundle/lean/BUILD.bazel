@@ -3431,6 +3431,28 @@ lean_library(
 )
 
 lean_library(
+    name = "corejs_array_buffer_proof",
+    testonly = True,
+    srcs = ["EsmSplit/CoreJS/ArrayBufferProof.lean"],
+    module_system = True,
+    deps = [":corejs_runtime_ecmascript_array_buffer"],
+)
+
+lean_proof_test(
+    name = "array_buffer_axioms_test",
+    modules = ["EsmSplit.CoreJS.ArrayBufferProof"],
+    required_theorems = [
+        "CoreJS.ArrayBuffer.allocate_budget",
+        "CoreJS.ArrayBuffer.allocate_frame",
+        "CoreJS.ArrayBuffer.allocate_storage",
+        "CoreJS.ArrayBuffer.allocate_view",
+        "CoreJS.ArrayBuffer.storage_denied",
+        "CoreJS.ArrayBuffer.storage_incomplete",
+    ],
+    deps = [":corejs_array_buffer_proof"],
+)
+
+lean_library(
     name = "corejs_runtime_ecmascript_array_buffer",
     srcs = ["EsmSplit/CoreJS/Runtime/ECMAScript/ArrayBuffer.lean"],
     module_system = True,
