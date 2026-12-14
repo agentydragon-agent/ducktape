@@ -2393,6 +2393,7 @@ lean_proof_test(
     required_theorems = [
         "EsmSplit.Approaches.Operations.RecursiveSource.rhs_frame",
         "EsmSplit.Approaches.Operations.RecursiveSource.step_frame",
+        "EsmSplit.Approaches.Operations.RecursiveSource.units_frame",
     ],
     deps = [":operations_recursive_caller_frame"],
 )
