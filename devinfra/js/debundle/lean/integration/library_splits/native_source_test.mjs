@@ -2143,3 +2143,47 @@ test("ArrayBuffer construction shares live bytes with integer views and keeps fr
   assert.equal((await entryGraph(entry, { observe: observeBuffer })).api.result, api.result);
   assert.equal(move(file, vmProfile, 1, vmFlags).verdict.reference.end, "stopped");
 });
+
+test("ArrayBuffer ToIndex and order of evaluated arguments match the VM", async () => {
+  const file = input(`
+    const C = ArrayBuffer;
+    if (new C().byteLength !== 0 || new C(undefined).byteLength !== 0) throw 1;
+    if (new C(" 3.8 ").byteLength !== 3 || new C(-0.5).byteLength !== 0) throw 2;
+    if (new C(null).byteLength !== 0 || new C(true, null).byteLength !== 1) throw 3;
+    if (new C(0 / 0).byteLength !== 0 || new C(4194304).byteLength !== 4194304) throw 4;
+    let trace = "";
+    function later() { trace += "a"; return { get maxByteLength() { trace += "b"; throw 9; } }; }
+    try { new C(-1, later()); trace += "c"; } catch (error) { trace += "d"; }
+    try { new C(1 / 0); } catch (error) { trace += "e"; }
+    try { new C(9007199254740992); } catch (error) { trace += "f"; }
+    try { C(1); } catch (error) { trace += "g"; }
+    export const result = trace;
+    if (trace !== "adefg") throw 5;
+  `);
+  const { api, observations } = await entryGraph(file, { observe: observeBuffer });
+  assert.equal(api.result, "adefg");
+  const { entry, verdict } = move(file, observations.deployment, 0, vmFlags);
+  assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+  assert.equal((await entryGraph(entry, { observe: observeBuffer })).api.result, api.result);
+});
+
+test("unknown ArrayBuffer effects and over-budget allocation cannot become a caught exception", async () => {
+  const { deployment: profile } = observeBuffer(createContext({}));
+  for (const [expression, expected, reason] of [
+    ["new C({ valueOf() { throw 37; } })", 37, "primitive conversion"],
+    ["new C(1, { get maxByteLength() { throw 38; } })", 38, "maxByteLength lookup"],
+    ["new C(1, { maxByteLength: 4 })", 1, "maxByteLength lookup"],
+    ["new C(4194305)", 4194305, "buffer budget"],
+  ]) {
+    const file = input(`
+      const C = ArrayBuffer;
+      let result;
+      try { result = (${expression}).byteLength; } catch (error) { result = error; }
+      export { result };
+    `);
+    assert.equal((await entryGraph(file, { observe: observeBuffer })).api.result, expected);
+    const { reference } = move(file, profile, 1, vmFlags).verdict;
+    assert.equal(reference.end, "stopped");
+    assert.ok(reference.reason.includes(reason), reference.reason);
+  }
+});

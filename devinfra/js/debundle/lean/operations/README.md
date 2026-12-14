@@ -363,11 +363,20 @@ For the bare `ArrayBuffer` identifier the isolated VM accepts
 `"constructorBindings": {"ArrayBuffer": {"value": "%ArrayBuffer%", "prototype": "%Function.prototype%"}}`.
 Check the original own data descriptor and prototype as above, then verify
 that the strict identifier read resolves to that same live function.
-A lexical binding can shadow the property. This record supplies neither
-a `globalThis.ArrayBuffer` read nor allocation, tag or source semantics.
+A lexical binding can shadow the property. This record supplies no
+`globalThis.ArrayBuffer` read, tag or source observation.
 The CLI rejects a conflicting `typeof-undefined:ArrayBuffer` promise.
 A shadowed `DataView` identifier can still have type `undefined` while
 the global property holds the original constructor.
+
+The measured constructor and its aliases support fixed-length allocation
+with the original new target. Primitive lengths follow ToIndex before
+options inspection. Object coercion, object options (including resizable
+buffers), other new targets and allocations beyond the typed-array byte
+budget stop checking. Resource limits do not become catchable exceptions.
+The buffer has the intrinsic prototype and a fresh zeroed slot in the
+same memory as integer views. Aliases of that slot share writes. A view
+needs its complete backing window even for a read of its first byte.
 
 Only `node-isolated-vm` accepts the optional `definePropertySource`,
 `createSource` and `createTag` records. For `definePropertySource`,
