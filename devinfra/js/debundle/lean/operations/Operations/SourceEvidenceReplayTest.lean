@@ -2,6 +2,7 @@ module
 
 import Operations.SourceEvidenceReplay
 import Operations.SourceReplayWorld
+import Operations.SourceScalarExchange
 import EsmSplit.ESTreeEmit
 import EsmSplit.ModuleFiles
 
@@ -42,8 +43,18 @@ private def capture (readEdited : Bool) : Except String CallableReceiver.Plan :=
   CallableReceiver.prepare [(entry, source)] entry
     [.move ⟨entry, target, [0, 1], .exact []⟩, .rename ⟨target, "seed", "initial"⟩]
 
+-- Moving base and y executes base, y, x before any source request.
+private def scalars :=
+  "const base = 5; const x = 2; const y = 3;" ++
+  "function make(){return [" ++ left ++ "];}" ++ helpers ++
+  "const pair = make(); export const text = read(pair, true);" ++
+  "if (text !== '" ++ left ++ "') throw 'wrong source'; export const answer = base + x * y;"
+
+private def constants (ids : List Nat) : Except String CallableReceiver.Plan :=
+  CallableReceiver.prepare [(entry, scalars)] entry [.move ⟨entry, target, ids, .exact []⟩]
+
 private inductive Case where
-  | normal | tamper | omitted | edited | wrong | fuel | stale | staleGraph
+  | normal | tamper | omitted | edited | wrong | fuel | stale | staleGraph | exchange | staleExchange
   deriving BEq
 
 private def stage (root : System.FilePath) (name : String) (author p : CallableReceiver.Plan)
@@ -55,7 +66,16 @@ private def stage (root : System.FilePath) (name : String) (author p : CallableR
             renames := part.renames } : OutputPart)
   let out := root / name
   let verdict ← certifyOutput parts out (root / "work") fun tree => do
-    let universal := SourceReplayWorld.check p tree
+    if kind == .staleExchange then
+      -- Same input and destination, but the staged split moved base and x.
+      discard <| IO.ofExcept (SourceReplayWorld.check author tree)
+      let .error "expected a changed schedule" := SourceScalarExchange.check author tree |
+        throw (IO.userError "ordered move counted as an exchange")
+      if (GraphRealization.check p.input p.initial p.final tree).isOk then
+        throw (IO.userError "stale scalar placement passed physical realization")
+      return (SourceScalarExchange.check p tree).map fun _ => ()
+    let universal := if kind == .exchange then SourceScalarExchange.check p tree
+                     else SourceReplayWorld.check p tree
     if kind == .staleGraph then
       -- A valid older graph lacks the newly requested source read.
       discard <| IO.ofExcept (SourceReplayWorld.check author tree)
@@ -92,6 +112,10 @@ private def stage (root : System.FilePath) (name : String) (author p : CallableR
     let (.unknown .., .unknown ..) ← IO.ofExcept (LiveClosureSource.replay joined.view 200) |
       throw (IO.userError "outer-only dispatch unexpectedly answered a returned call")
     let witness ← IO.ofExcept checked
+    if kind == .exchange then
+      if (SourceReplayWorld.check p tree).isOk then
+        throw (IO.userError "ordered certificate accepted exchanged units")
+      return accept
     if kind == .stale then
       -- Inject a stale display only into the negative control. Both runs
       -- finish; the actual comparison in the gate must refuse the mismatch.
@@ -103,7 +127,7 @@ private def stage (root : System.FilePath) (name : String) (author p : CallableR
     unless witness.state.display == p.final.startupDisplay && !p.final.startupDisplay.isEmpty do
       throw (IO.userError "expected a nonempty final display")
     return accept
-  let expected := kind == .normal
+  let expected := kind == .normal || kind == .exchange
   unless verdict.isOk == expected && (← out.pathExists) == expected do
     throw (IO.userError s!"{name}: unexpected promotion {repr verdict}")
 
@@ -129,3 +153,8 @@ public def main (args : List String) : IO Unit := do
   let requested ← IO.ofExcept (capture true)
   stage root "capture-edited" requested requested .edited
   stage root "stale-graph" captured requested .staleGraph
+  IO.FS.writeFile (root / "scalars.mjs") scalars
+  let exchanged ← IO.ofExcept (constants [0, 2])
+  stage root "exchange" exchanged exchanged .exchange
+  let ordered ← IO.ofExcept (constants [0, 1])
+  stage root "stale-exchange" ordered exchanged .staleExchange

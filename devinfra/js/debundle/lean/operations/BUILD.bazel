@@ -2453,6 +2453,7 @@ test_runner(
     deps = [
         ":operations_source_evidence_replay",
         ":operations_source_replay_world",
+        ":operations_source_scalar_exchange",
         "//devinfra/js/debundle/lean:estree_emit",
         "//devinfra/js/debundle/lean:module_files",
     ],

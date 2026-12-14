@@ -26,3 +26,10 @@ assert.equal(captured.sibling, "function () { /* 🌱 R */ return 7; }");
 for (const refused of ["omitted", "fuel", "stale", "tamper", "edited", "wrong", "capture-edited", "stale-graph"]) {
   assert.equal(existsSync(path.join(root, refused)), false, refused);
 }
+
+for (const file of ["scalars.mjs", "exchange/entry.mjs"]) {
+  const mod = await import(pathToFileURL(path.join(root, file)).href);
+  assert.equal(mod.text, "function () { /* 🌱 L */ return 7; }");
+  assert.equal(mod.answer, 11);
+}
+assert.equal(existsSync(path.join(root, "stale-exchange")), false);
