@@ -4,6 +4,8 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
+import { parseModule } from "../native_js/parse_module.mjs";
+import { ownerPhases } from "./owner_phases.mjs";
 
 const fixture = path.join(import.meta.dirname, "fixtures/batch_moves");
 const entry = path.join(fixture, "entry.mjs");
@@ -246,10 +248,9 @@ test("split a returning owner without running its middle dependency first", asyn
   const middle = 'export const item = { state, value: state.trace += "B" };';
   const finish = 'export const result = item.state.trace += "A";';
   writeFileSync(input, [start, middle, finish].join("\n"));
-  const opening = { target: "catalog.start.mjs", units: [0] };
-  const body = { target: "item.mjs", units: [1] };
-  const plan = (...phases) => [{ op: "phases", source, phases }];
-  const { out } = certified("returning", plan(opening, body), input);
+  const { operation } = ownerPhases(source, parseModule(input), [{ target: "item.mjs", units: [1] }]);
+  const [opening, body] = operation.phases;
+  const { out } = certified("returning", [operation], input);
   const api = await import(path.join(out, source));
   assert.equal(api.result, "ABA");
   assert.equal(api.item.value, "AB");
@@ -260,13 +261,39 @@ test("split a returning owner without running its middle dependency first", asyn
     ["early", [body]],
     ["backwards", [body, opening]],
   ]) {
-    const { status, verdict } = split(label, plan(...steps), input);
+    const { status, verdict } = split(label, [{ ...operation, phases: steps }], input);
     assert.equal(status, 1, JSON.stringify(verdict));
     assert.match(verdict.reason, /phases change startup order/);
   }
   const early = path.join(tmp, "early-read.mjs");
   writeFileSync(early, [middle, start, finish].join("\n"));
   await assert.rejects(import(early), { name: "ReferenceError" });
+});
+
+test("keep a repeated owner at its own path and account for its earlier fragment", async () => {
+  const source = "pipeline.mjs";
+  const input = path.join(tmp, source);
+  writeFileSync(
+    input,
+    `
+    const seed = { n: 2 }, offset = seed.n + 1;
+    export { seed };
+    const doubled = offset * 2, next = doubled + 1;
+    export const total = seed.n + next;
+  `
+  );
+  const program = parseModule(input);
+  const owner = { target: "scale.mjs", units: [0, 3, 4] };
+  const gap = { target: "offset.mjs", units: [1] };
+  const { operation, runs } = ownerPhases(source, program, [gap, owner]);
+  const { out } = certified("repeated", [operation], input);
+  const scale = await import(path.join(out, owner.target));
+  const api = await import(path.join(out, source));
+  assert.equal(scale.next, 7);
+  assert.equal(api.total, 9);
+  assert.equal(api.seed, (await import(path.join(out, runs[0].target))).seed);
+  assert.throws(() => ownerPhases(source, program, [owner, { ...gap, units: [0] }]), /overlapping/);
+  assert.throws(() => ownerPhases(source, program, [{ ...owner, units: [2] }]), /unmatched/);
 });
 
 test("extracting a reader before its provider leaves the reader's phase missing an import", () => {
