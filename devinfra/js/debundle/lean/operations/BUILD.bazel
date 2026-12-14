@@ -4058,3 +4058,25 @@ lean_proof_test(
     ],
     deps = [":operations_live_argument_call"],
 )
+
+lean_library(
+    name = "operations_inline_argument",
+    testonly = True,
+    srcs = ["Operations/InlineArgument.lean"],
+    module_system = True,
+    deps = [
+        ":operations_argument_source",
+        ":operations_source_allocation",
+    ],
+)
+
+lean_proof_test(
+    name = "inline_argument_axioms_test",
+    modules = ["Operations.InlineArgument"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.InlineArgument.Row.fresh",
+        "EsmSplit.Approaches.Operations.InlineArgument.Row.passed",
+        "EsmSplit.Approaches.Operations.InlineArgument.derive?",
+    ],
+    deps = [":operations_inline_argument"],
+)
