@@ -20,16 +20,16 @@ def stored (s : State w) (a : Addr) (ms : Float) (next : w.σ) : State w :=
     cells := s.cells.modify a.region (·.modify a.index fun b => {b with value := some (.num ms)})}
 
 /-- Use the linked declaration's real address, not a new singleton frame. -/
-theorem store {s : State w} {own : Own w} {env : Env} {x : Name} {id : Nat}
+theorem store {s : State w} {env : Env} {x : Name} {id : Nat}
     {a : Addr} {ms : Float} {next : w.σ} (n : Nat)
     (target : env.vars.lookup x = some a)
     (fresh : s.cellAt a = some ⟨none, false⟩)
-    (live : Live own {s with region := id + 1})
+    (reads : Reads {s with region := id + 1})
     (reply : w.talk message s.world.state = (.done (.prim (.num ms)), next)) :
     unitStep (n + 4) (id, .decl .const x now, env) s = .ok .normal (stored s a ms next) ∧
     readVar env x (stored s a ms next) = .ok (.num ms) (stored s a ms next) := by
   constructor
-  · have step := evaluate env n live.reads reply
+  · have step := evaluate env n reads reply
     change ((evalExpr (n + 3) env now >>= fun value => do
       initVar env x value
       pure Flow.normal) >>= fun flow => do

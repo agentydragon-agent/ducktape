@@ -65,17 +65,23 @@ private def check (p q : Program) (links : OrderedLinks p q) : IO Unit := do
     | [(id, .decl .const x init, env), (uid, .decl .const result (.var alias), consumer)] =>
       let some ⟨eq⟩ := SyntaxMatch.exprEq init ClockBinding.now
         | throw (IO.userError "the initializer did not lower to a direct Date.now call")
-      let units : List LinkedUnit := [(id, .decl .const x ClockBinding.now, env),
-        (uid, .decl .const result (.var alias), consumer)]
-      have hit : Reached p [] 0 units linked.ready :=
-        ⟨linked, [], root, by rw [cut, eq]; rfl, rfl⟩
-      have moved := hit.transfer links
-      have _sameRun := hit.run.trans moved.run.symm
-      let some a := env.vars.lookup x | throw (IO.userError "missing seed cell")
-      let some b := consumer.vars.lookup result | throw (IO.userError "missing consumer cell")
-      unless consumer.vars.lookup alias == some a && a.region != b.region &&
-          linked.ready.cellAt a == some ⟨none, false⟩ && linked.ready.cellAt b == some ⟨none, false⟩ do
-        throw (IO.userError "expected two fresh cells and a linked read of the seed")
+      match target : env.vars.lookup x, dest : consumer.vars.lookup result with
+      | some a, some b =>
+        match fresh : probe.ready.cellAt a, empty : probe.ready.cellAt b with
+        | some ⟨none, false⟩, some ⟨none, false⟩ =>
+          if cells : consumer.vars.lookup alias = some a ∧ b.region ≠ a.region then
+            match route : hostAnswers probe.ready IntrinsicName.dateNow (.host "Date") [],
+                declined : Startup.startFunction {} message {} with
+            | false, none =>
+              have _normalForEveryIndexedService := contracted links probe root
+                (env := env) (consumer := consumer) (id := id) (useId := uid)
+                (x := x) (alias := alias) (result := result)
+                (by rw [← eq]; exact cut) target fresh cells.1 dest empty cells.2 route declined
+              pure ()
+            | _, _ => throw (IO.userError "unexpected clock dispatch")
+          else throw (IO.userError "consumer must read the seed into a separate region")
+        | _, _ => throw (IO.userError "expected two fresh immutable cells")
+      | _, _ => throw (IO.userError "missing linked cells")
     | _ => throw (IO.userError "expected a clock initializer followed by its consumer")
   else throw (IO.userError "link did not reach the root region")
 

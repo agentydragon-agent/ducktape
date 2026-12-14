@@ -66,7 +66,7 @@ theorem contractReads (h : HostPremises.ecmascript.Satisfied w) (s : State w)
   by_cases obs : observedHostProperty "Date" "now" = true
   · simp only [hostMember, obs, ↓reduceIte, read]
     rfl
-  rw [hostMember, if_neg obs]
+  rw [hostMember, ite_eq_right obs]
   change readHostMember "Date" "now" s = _
   have err : errorOwnString "Date" (.str "now") s = .ok none s := by
     unfold errorOwnString

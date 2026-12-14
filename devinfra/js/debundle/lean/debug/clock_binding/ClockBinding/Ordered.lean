@@ -51,14 +51,14 @@ theorem Reached.advance {u : LinkedUnit} {t : State w}
 The result is another reached cut, so the rule applies again after any
 successful intervening units. No answer or normal result is postulated
 at a later site. -/
-theorem indexedClock (links : OrderedLinks p q) (cfg : Startup.Config)
+theorem indexedClock (links : OrderedLinks p q) (cfg : Startup.Config) (contract : HostPremises)
     (services : ECMAScriptStartup.Services Nat) (answer : Nat → Float)
     (indexed : ∀ i, services.clock i = some (answer i, i + 1))
-    {s : State (Startup.worldWith cfg services)} {own : Own (Startup.worldWith cfg services)}
+    {s : State (contract.specialize (Startup.worldWith cfg services))}
     {env : Env} {id : Nat} {x : Name} {a : Addr}
     (hit : Reached p display n ((id, .decl .const x now, env) :: rest) s)
     (target : env.vars.lookup x = some a) (fresh : s.cellAt a = some ⟨none, false⟩)
-    (live : Live own {s with region := id + 1})
+    (reads : Reads {s with region := id + 1})
     (declined : Startup.startFunction cfg message s.world.state.toWindow = none) :
     let i := s.world.state.input
     let next := stored s a (answer i)
@@ -66,10 +66,10 @@ theorem indexedClock (links : OrderedLinks p q) (cfg : Startup.Config)
     Reached q display n ((id, .decl .const x now, env) :: rest) s ∧
     readVar env x next = .ok (.num (answer i)) next ∧
     Reached p display n rest next ∧ Reached q display n rest next ∧
-    runProgram (Startup.worldWith cfg services) display (n + 4) p = runUnits (n + 4) rest next ∧
-    runProgram (Startup.worldWith cfg services) display (n + 4) q = runUnits (n + 4) rest next := by
+    runProgram (contract.specialize (Startup.worldWith cfg services)) display (n + 4) p = runUnits (n + 4) rest next ∧
+    runProgram (contract.specialize (Startup.worldWith cfg services)) display (n + 4) q = runUnits (n + 4) rest next := by
   have reply := Startup.talk_dateNow cfg services (.host "Date") s.world.state declined (indexed _)
-  obtain ⟨step, read⟩ := store n target fresh live reply
+  obtain ⟨step, read⟩ := store n target fresh reads reply
   have matched := hit.transfer links
   have original := hit.advance step
   have moved := matched.advance step
