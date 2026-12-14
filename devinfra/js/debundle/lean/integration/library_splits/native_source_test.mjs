@@ -2448,3 +2448,32 @@ test("the original Object.prototype.toString reads the measured tag of a live Da
     assert.equal(move(other, deployment, 1, vmFlags).verdict.reference.end, "stopped");
   }
 });
+
+test("the same saved own check distinguishes an inherited view tag from a heap symbol key", async () => {
+  function observe(context, previous) {
+    const live = observeViewTag(context, previous?.live);
+    const methods = toStringCall(context, previous?.methods);
+    const deployment = { ...live.deployment, inheritedCall: methods.deployment.inheritedCall };
+    return { live, methods, deployment };
+  }
+  const setup = `
+    const owns = Object.prototype.hasOwnProperty;
+    const key = Symbol.toStringTag;
+    function check(target) {
+      if (!(key in Object(target))) throw 1;
+      return owns.call(target, key);
+    }
+  `;
+  for (const [receiver, own, exit] of [
+    ["new globalThis.DataView(new ArrayBuffer(1))", false, 0],
+    ["new Map()", false, 1],
+    ["{ [key]: 42 }", true, 1],
+  ]) {
+    const file = input(setup + `export const result = check(${receiver}); if (result !== ${own}) throw 2;`);
+    const { api, observations } = await entryGraph(file, { observe });
+    assert.equal(api.result, own);
+    const { entry, verdict } = move(file, observations.deployment, exit, vmFlags);
+    if (exit) assert.equal(verdict.reference.reason, "Symbol.toStringTag crosses the opaque host boundary");
+    else assert.equal((await entryGraph(entry, { observe })).api.result, own);
+  }
+});
