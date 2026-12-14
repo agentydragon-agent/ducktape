@@ -27,9 +27,15 @@ for (const refused of ["omitted", "fuel", "stale", "tamper", "edited", "wrong", 
   assert.equal(existsSync(path.join(root, refused)), false, refused);
 }
 
-for (const file of ["scalars.mjs", "exchange/entry.mjs"]) {
+for (const [file, answer] of [
+  ["scalars.mjs", 11],
+  ["exchange/entry.mjs", 11],
+  ["read-first.mjs", 23],
+  ["read-first/entry.mjs", 23],
+]) {
   const mod = await import(pathToFileURL(path.join(root, file)).href);
   assert.equal(mod.text, "function () { /* 🌱 L */ return 7; }");
-  assert.equal(mod.answer, 11);
+  assert.equal(mod.answer, answer);
 }
 assert.equal(existsSync(path.join(root, "stale-exchange")), false);
+assert.equal(existsSync(path.join(root, "edited-prefix")), false);

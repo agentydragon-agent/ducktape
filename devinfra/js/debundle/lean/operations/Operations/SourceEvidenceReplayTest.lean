@@ -53,8 +53,19 @@ private def scalars :=
 private def constants (ids : List Nat) : Except String CallableReceiver.Plan :=
   CallableReceiver.prepare [(entry, scalars)] entry [.move ⟨entry, target, ids, .exact []⟩]
 
+-- The recursive read now runs in the split module before either scalar.
+private def readFirst (nested : String) :=
+  "function make(){return [" ++ nested ++ "];}" ++ helpers ++
+  "const pair = make(); export const text = read(pair, true);" ++
+  "const x = 2; const y = 3;" ++
+  "if (text !== '" ++ left ++ "') throw 'wrong source'; export const answer = x * 10 + y;"
+
+private def moveAfterRead (nested : String) : Except String CallableReceiver.Plan :=
+  CallableReceiver.prepare [(entry, readFirst nested)] entry
+    [.move ⟨entry, target, [0, 1, 2, 3, 4, 6], .exact []⟩]
+
 private inductive Case where
-  | normal | tamper | omitted | edited | wrong | fuel | stale | staleGraph | exchange | staleExchange
+  | normal | tamper | omitted | edited | wrong | fuel | stale | staleGraph | exchange | staleExchange | editedPrefix
   deriving BEq
 
 private def stage (root : System.FilePath) (name : String) (author p : CallableReceiver.Plan)
@@ -66,6 +77,13 @@ private def stage (root : System.FilePath) (name : String) (author p : CallableR
             renames := part.renames } : OutputPart)
   let out := root / name
   let verdict ← certifyOutput parts out (root / "work") fun tree => do
+    if kind == .editedPrefix then
+      -- Same lowered graph and same exchange, but the nested comment changed.
+      discard <| IO.ofExcept (GraphRealization.check p.input p.initial p.final tree)
+      let result := SourceScalarExchange.check p tree
+      let .error "missing or changed physical callable source" := result |
+        throw (IO.userError "expected refusal of edited prefix source")
+      return result.map fun _ => ()
     if kind == .staleExchange then
       -- Same input and destination, but the staged split moved base and x.
       discard <| IO.ofExcept (SourceReplayWorld.check author tree)
@@ -158,3 +176,8 @@ public def main (args : List String) : IO Unit := do
   stage root "exchange" exchanged exchanged .exchange
   let ordered ← IO.ofExcept (constants [0, 1])
   stage root "stale-exchange" ordered exchanged .staleExchange
+  IO.FS.writeFile (root / "read-first.mjs") (readFirst left)
+  let readFirstPlan ← IO.ofExcept (moveAfterRead left)
+  stage root "read-first" readFirstPlan readFirstPlan .exchange
+  let editedPrefix ← IO.ofExcept (moveAfterRead (left.replace "🌱 L" "🌱 X"))
+  stage root "edited-prefix" editedPrefix readFirstPlan .editedPrefix
