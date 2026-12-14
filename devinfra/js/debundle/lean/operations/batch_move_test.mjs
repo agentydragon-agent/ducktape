@@ -305,6 +305,36 @@ test("a parent can enter through the continuation while the opener keeps its own
   assert.match(early.verdict.reason, /source order|before its initialization|may throw ahead/);
 });
 
+test("an inherited setter can observe an early var write inside a helper", async () => {
+  const source = "labels.mjs";
+  const input = path.join(tmp, source);
+  const move = (units) => ({ op: "batch", moves: [{ source, target: "label.mjs", units }] });
+  const prefix = (parent) => [
+    'let seen = "quiet";',
+    "const parent = " + parent + ";",
+    "const record = { __proto__: parent };",
+    "function label(value) { record.badge = value; }",
+  ];
+  const call = "label(4);";
+  const marker = "var stamp = 7;";
+  const read = "export const result = [seen, record.badge, stamp];";
+  const script = (parent, early) => [...prefix(parent), ...(early ? [marker, call] : [call, marker]), read].join("\n");
+  writeFileSync(input, script("{}", false));
+  const { out } = certified("ordinary-label", [move([0, 1, 2, 3, 4])], input);
+  assert.deepEqual((await import(path.join(out, source))).result, ["quiet", 4, 7]);
+
+  const setter = "{ set badge(value) { seen = stamp; } }";
+  writeFileSync(input, script(setter, false));
+  const original = await import(input);
+  assert.deepEqual(original.result, [undefined, undefined, 7]);
+  const refused = split("inherited-observer", [move([5])], input);
+  assert.equal(refused.status, 1);
+  assert(refused.verdict.refusal.scheduleFailure, refused.verdict.reason);
+  const early = path.join(tmp, "early-stamp.mjs");
+  writeFileSync(early, script(setter, true));
+  assert.deepEqual((await import(early)).result, [7, undefined, 7]);
+});
+
 test("a callback can distinguish advancing an otherwise independent numeric var", async () => {
   const source = "observe.mjs";
   const input = path.join(tmp, source);
