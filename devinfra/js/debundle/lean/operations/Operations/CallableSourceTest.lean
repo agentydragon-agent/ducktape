@@ -41,8 +41,10 @@ private def stage (root : System.FilePath) (name : String) (author expected : Sp
     pure ({ programs, source := part.file.source, sourceNodes := part.file.nodes,
             renames := part.renames } : OutputPart)
   let verdict ← certifyOutput parts (root / name) (root / "work") fun tree => do
-    let _ ← IO.ofExcept ((GraphRealization.check author.input author.initial author.final tree).mapError fun why => s!"{name} author: {why}")
-    let ⟨valid⟩ ← IO.ofExcept ((GraphRealization.check expected.input expected.initial expected.final tree).mapError fun why => s!"{name} expected: {why}")
+    let _ ← IO.ofExcept <| (GraphRealization.check author.input author.initial author.final tree).mapError
+      fun why => s!"{name} author: {why}"
+    let ⟨valid⟩ ← IO.ofExcept <| (GraphRealization.check expected.input expected.initial expected.final tree).mapError
+      fun why => s!"{name} expected: {why}"
     let staged ← NativeJs.readSource (tree.directory / target)
     let some file := tree.files.get? target | throw (IO.userError "missing generated module")
     unless file.sourceText == some staged do throw (IO.userError "missing physical text")
@@ -50,6 +52,10 @@ private def stage (root : System.FilePath) (name : String) (author expected : Sp
     let some (_, dst) := locations? expected.input expected.initial expected.final tree 3
       | throw (IO.userError s!"{name}: cannot recover the relocated function")
     unless dst.text == staged do throw (IO.userError "wrong physical owner")
+    -- The swapped bodies have equal width and identical normalized syntax.
+    -- Supplying the other graph's original text must not authenticate them.
+    if name == "swapped" && (locations? author.input expected.initial expected.final tree 3).isSome then
+      throw (IO.userError "accepted text from a different input graph")
     for (want, index) in wanted.zipIdx do
       let part := index + 1
       let found := check? valid 3 part
@@ -68,6 +74,10 @@ private def malformed : IO Unit := do
     let bad := Id.run <| ESTree.Map.moduleItem { function := fun f => pure { f with span }, taggedQuasi := pure } unit.item
     if let some got := ranges? 3 bad then
       throw (IO.userError s!"accepted missing or duplicate ranges {repr span}: {repr got}")
+  let method ← IO.ofExcept (NativeJs.resolveSource "const o = { method() { return 1; } };")
+  let #[obj] := method.program.body | throw (IO.userError "expected one object unit")
+  if (raw? ⟨method.program.sourceText.getD "", obj⟩ 3 1).isSome then
+    throw (IO.userError "licensed a method's synthetic function node")
   if (slice? "a🌱b" ⟨1, 2⟩).isSome then throw (IO.userError "split a surrogate pair")
 
 public def main : IO Unit := IO.FS.withTempDir fun root => do
