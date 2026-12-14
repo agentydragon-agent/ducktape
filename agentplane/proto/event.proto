@@ -231,6 +231,9 @@ message BoundaryRecord {
   string record_id = 7;
   uint32 fragment_index = 8;
   uint32 fragment_count = 9;
+  // SHA-256 of this fragment's exact payload bytes when those bytes are stored separately.
+  // The digest remains in the immutable journal entry after the payload is released.
+  bytes http_body_sha256 = 10;
 }
 
 // Nested code-mode execution progress; parent_id links the operation to a cell or call. Its

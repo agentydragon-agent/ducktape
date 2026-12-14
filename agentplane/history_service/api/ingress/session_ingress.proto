@@ -40,6 +40,8 @@ message Acknowledgement {
   uint64 cursor = 1;
   // The seal at `cursor` is committed; the ingress accepts nothing more from this journal.
   bool sealed = 2;
+  // The ingress accepts sampler boundaries with payloads handed off separately by digest.
+  bool http_body_handoff = 3;
 }
 
 message SamplerAnnouncement {
