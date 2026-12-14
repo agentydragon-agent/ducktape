@@ -2243,6 +2243,17 @@ lean_library(
     ],
 )
 
+lean_proof_test(
+    name = "input_slices_axioms_test",
+    modules = ["Operations.InputSlices"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.InputSlices.exact",
+        "EsmSplit.Approaches.Operations.InputSlices.projected",
+        "EsmSplit.Approaches.Operations.InputSlices.unique",
+    ],
+    deps = [":operations_input_slices"],
+)
+
 executable_test(
     name = "input_slices_test",
     src = "Operations/InputSlicesTest.lean",
