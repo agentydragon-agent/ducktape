@@ -34,13 +34,13 @@ variable {W : World}
 call on an object returns it unchanged via [ToObject](https://tc39.es/ecma262/#sec-toobject).
 All arguments have already run. No conversion hooks, getters or prototype
 lookups occur. Keep the intrinsic and non-proxy function cases and also
-recognize ordinary objects, strict arguments and keyed collections without Promise slots.
+recognize ordinary objects (including represented Promises), strict arguments and keyed collections.
 WeakMap instances already have ordinary kind. Construction
 uses the separate new-target dispatcher. -/
 def objectIdentityEligible (s : State W) : Val → Bool
   | .host name => knownHostFunction W name
   | .obj a => (s.objAt a).any fun o =>
-      o.proxy.isNone && (o.code.isSome || ((o.kind == .ordinary || o.strictArguments ||
+      o.proxy.isNone && (o.code.isSome || o.kind == .ordinary || ((o.strictArguments ||
         o.mapData.isSome || o.setData.isSome || o.weakSetData.isSome) && o.promise.isNone))
   | _ => false
 

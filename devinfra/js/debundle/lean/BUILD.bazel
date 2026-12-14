@@ -1501,6 +1501,7 @@ lean_proof_test(
     required_theorems = [
         "CoreJS.callFn_object",
         "CoreJS.callFn_object_collection",
+        "CoreJS.callFn_object_promise",
         "CoreJS.object_collection_alias",
         "CoreJS.callFn_collectionOwnTag",
         "CoreJS.collectionTag_readOnly",

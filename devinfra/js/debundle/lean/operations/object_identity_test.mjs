@@ -99,6 +99,24 @@ test("unsupported collection tag inspections still stop inside catch", () => {
   });
 });
 
+test("Object returns a Promise without reading constructor, then or conversion hooks", () => {
+  check(`
+    const promise = Promise.resolve();
+    const other = Promise.resolve(42);
+    function fail() { throw 1; }
+    Object.defineProperties(promise, {
+      constructor: { get: fail },
+      then: { get: fail },
+      valueOf: { get: fail },
+    });
+    let calls = 0;
+    const alias = convert(promise, ++calls);
+    if (alias !== promise || calls !== 1 || convert(other) === alias) throw 2;
+    alias.count = 7;
+    if (promise.count !== 7) throw 3;
+  `);
+});
+
 test("Object returns its first callable argument without invoking or coercing it", () => {
   check(`
     const receiver = { convert };
@@ -369,7 +387,7 @@ test("boxing, allocation, other host objects and exotic objects stay on the host
     "const array = []; if (convert(array) !== array) throw 1;",
     "const proxy = new Proxy(new Map(), {}); try { convert(proxy); } catch {}",
     "const cursor = new Map().values(); if (convert(cursor) !== cursor) throw 1;",
-    "const promise = Promise.resolve(42); if (convert(promise) !== promise) throw 1;",
+    "const proxy = new Proxy(Promise.resolve(), {}); try { convert(proxy); } catch {}",
     "const pattern = /example/; if (convert(pattern) !== pattern) throw 1;",
     "const proxy = new Proxy({}, { get() { throw 1; }, getPrototypeOf() { throw 2; } }); if (convert(proxy) !== proxy) throw 3;",
     "const f = new Proxy(() => 0, { get() { throw 1; } }); if (convert(f) !== f) throw 2;",
@@ -383,6 +401,7 @@ test("the constructor path keeps the new target even with an ordinary argument",
   check("if (new convert(WeakMap) !== WeakMap) throw 1;", { refusal });
   check("const value = {}; if (new convert(value) !== value) throw 1;", { refusal });
   check("const value = new Set(); if (new convert(value) !== value) throw 1;", { refusal });
+  check("const value = Promise.resolve(); if (new convert(value) !== value) throw 1;", { refusal });
   check(
     `
     class Base extends convert {}

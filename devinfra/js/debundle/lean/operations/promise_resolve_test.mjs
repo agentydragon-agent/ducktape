@@ -14,6 +14,36 @@ function move(body, observe, failure, value = "Promise.resolve(42)") {
   });
 }
 
+test("Object preserves Promise aliases, settlement and registered reactions", async () => {
+  await move(
+    `
+    const before = p.then(value => value + 1);
+    const alias = Object(p);
+    const after = alias.then(value => value + 2);
+    if (alias !== p || Promise.resolve(alias) !== p) throw 1;
+    let settle;
+    const pending = new Promise(resolve => { settle = resolve; });
+    const saved = Object(pending);
+    const next = saved.then(value => value + 3);
+    settle(7);
+    if (saved !== pending || Object(saved) !== pending) throw 2;
+    const rejected = Promise.reject(11);
+    const reason = Object(rejected).catch(error => error);
+    if (Object(rejected) !== rejected) throw 3;
+    return { alias, before, after, pending, saved, next, reason };
+    `,
+    async (url) => {
+      const { p, result } = await import(url);
+      assert.equal(result.alias, p);
+      assert.equal(result.saved, result.pending);
+      assert.deepEqual(
+        await Promise.all([result.before, result.after, result.saved, result.next, result.reason]),
+        [43, 44, 7, 10, 11]
+      );
+    }
+  );
+});
+
 test("Promise.resolve reads constructor on each call and reuses the imported Promise", async () => {
   await move(
     `

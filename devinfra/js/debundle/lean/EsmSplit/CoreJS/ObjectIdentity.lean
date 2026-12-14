@@ -10,13 +10,14 @@ namespace CoreJS
 variable {W : World}
 
 /-- A heap argument needs a live non-proxy object, either callable or
-ordinary, strict arguments or a keyed collection without Promise slots. A primitive, dangling address or
+ordinary (with or without a Promise slot), or strict arguments or a keyed
+collection without Promise slots. A primitive, dangling address or
 unclassified host handle cannot supply this evidence. -/
 theorem objectIdentityEligible_iff (s : State W) (arg : Val) :
     objectIdentityEligible s arg = true ↔
       (∃ name, arg = .host name ∧ knownHostFunction W name = true) ∨
       (∃ a o, arg = .obj a ∧ s.objAt a = some o ∧ o.proxy = none ∧
-        (o.code.isSome = true ∨ ((o.kind = .ordinary ∨ o.strictArguments = true ∨
+        (o.code.isSome = true ∨ o.kind = .ordinary ∨ ((o.strictArguments = true ∨
           o.mapData.isSome = true ∨ o.setData.isSome = true ∨ o.weakSetData.isSome = true) ∧ o.promise = none))) := by
   cases arg with
   | obj a =>
@@ -58,11 +59,26 @@ theorem callFn_object (s : State W) (n : Nat) (this : Val) (args : List Val) :
 /-- The state is the one after evaluating every argument. No prototype,
 descriptor, getter, host handle or fresh object is needed for this call. -/
 theorem callFn_object_ordinary {s : State W} {a : Addr} {o : Obj}
-    (found : s.objAt a = some o) (ordinary : o.kind = .ordinary) (noPromise : o.promise = none)
+    (found : s.objAt a = some o) (ordinary : o.kind = .ordinary)
     (n : Nat) (this : Val) (rest : List Val) :
     callFn (n + 1) (.host IntrinsicName.object) this (.obj a :: rest) s = .ok (.obj a) s := by
   rw [callFn_object]
-  simp [objectIdentityEligible, found, ordinary, noPromise, Obj.proxy, ObjKind.proxy?]
+  simp [objectIdentityEligible, found, ordinary, Obj.proxy, ObjKind.proxy?]
+
+/-- Conversion preserves the entire post-argument state, including the
+world's reaction records and the exact pending, fulfilled or rejected
+slot. Settling through the alias has the original settlement semantics. -/
+theorem callFn_object_promise {s : State W} {a : Addr} {o : Obj} {slot : PromiseSlot}
+    (found : s.objAt a = some o) (ordinary : o.kind = .ordinary) (live : o.promise = some slot)
+    (n : Nat) (this : Val) (rest : List Val) (reject : Bool) (value : Val) :
+    callFn (n + 1) (.host IntrinsicName.object) this (.obj a :: rest) s = .ok (.obj a) s ∧
+    (s.objAt a).bind Obj.promise = some slot ∧
+    (do
+      let alias ← callFn (n + 1) (.host IntrinsicName.object) this (.obj a :: rest)
+      prim (callFn n) (.settlePromise reject) [alias, value] : M W Val) s =
+        prim (callFn n) (.settlePromise reject) [.obj a, value] s := by
+  have same := callFn_object_ordinary found ordinary n this rest
+  exact ⟨same, by simp [found, live], by simp only [M.bind_apply, same]⟩
 
 /-- All represented collection slots, including populated ones, keep
 the original address and the entire post-argument state. A WeakMap has
@@ -95,7 +111,7 @@ the returned alias changes the object at the original address. Reading
 through that address observes the change. The write is in a non-root
 region, so it cannot violate a sealed intrinsic or root-key promise. -/
 theorem callFn_object_preventExtensions {s : State W} {a : Addr} {o : Obj}
-    (found : s.objAt a = some o) (ordinary : o.kind = .ordinary) (noPromise : o.promise = none)
+    (found : s.objAt a = some o) (ordinary : o.kind = .ordinary)
     (outside : a.region ≠ 0) (n : Nat) (this : Val) (rest : List Val) :
     ∃ t, (do
       let alias ← callFn (n + 1) (.host IntrinsicName.object) this (.obj a :: rest)
@@ -110,7 +126,7 @@ theorem callFn_object_preventExtensions {s : State W} {a : Addr} {o : Obj}
   have after := modifyObj_self found write
   have plain : o.proxy = none := by simp [Obj.proxy, ordinary, ObjKind.proxy?]
   refine ⟨t, ?_, ?_, after, rfl, rfl, objAt_modify _ _ _⟩
-  · rw [M.bind_apply, callFn_object_ordinary found ordinary noPromise]
+  · rw [M.bind_apply, callFn_object_ordinary found ordinary]
     change integrityCall (.preventExtensions false) (.obj a) s = _
     simp only [integrityCall, M.bind_apply, getNonProxyObj, found, plain, Option.isSome_none,
       Bool.false_eq_true, ↓reduceIte, writeObj_of_region outside, write]
