@@ -61,6 +61,19 @@ def viewPrefix := "typed-array view "
 def identityIndex (stem name : String) : Option Nat :=
   (name.dropPrefix? stem).bind (·.toString.toNat?)
 
+def bufferName (id : Nat) : String := s!"{bufferPrefix}{id}"
+
+def bufferIndex? (name : String) : Option Nat := do
+  let i ← identityIndex bufferPrefix name
+  guard (name == bufferName i)
+  return i
+
+/-- A canonical, allocated backing identity. Views must additionally
+check their entire window against this live buffer. -/
+def backing? (memory : Memory) (name : String) : Option (Nat × Buffer) := do
+  let i ← bufferIndex? name
+  return (i, ← memory.buffers[i]?)
+
 def view (memory : Memory) (kind : Kind) (target : WVal) (buffer byteOffset length : Nat) : Request × Memory :=
   (.newIntegerView kind.name s!"{viewPrefix}{memory.views.size}" length target,
     { memory with views := memory.views.push { buffer, kind, byteOffset, length } })
@@ -113,8 +126,7 @@ def toIndex (value : Primitive) : Except Abort Nat := do
 
 def bufferView (memory : Memory) (kind : Kind) (target : WVal) (name : String)
     (offsetArg lengthArg : Option Primitive) : Request × Memory := Id.run do
-  let some buffer := identityIndex bufferPrefix name | return (.unknown "unsupported typed-array source", memory)
-  let some bytes := memory.buffers[buffer]? | return (.unknown "unknown typed-array backing buffer", memory)
+  let some (buffer, bytes) := backing? memory name | return (.unknown "unknown typed-array backing buffer", memory)
   let offset : Except Abort Nat := match offsetArg with
     | none => .ok 0
     | some value => toIndex value
@@ -190,12 +202,12 @@ def storage (memory : Memory) (name : String) : Option (View × Buffer) := do
   return (view, bytes)
 
 def read (memory : Memory) (receiver key : String) : Option HostValue := do
-  if let some buffer := identityIndex bufferPrefix receiver then
+  if let some (_, bytes) := backing? memory receiver then
     guard (key == "byteLength")
-    return number (← memory.buffers[buffer]?).size
+    return number bytes.size
   let (view, bytes) ← storage memory receiver
   match key with
-  | "buffer" => return .identity s!"{bufferPrefix}{view.buffer}"
+  | "buffer" => return .identity (bufferName view.buffer)
   | "byteLength" => return number (view.length * view.kind.width)
   | "byteOffset" => return number view.byteOffset
   | "length" => return number view.length

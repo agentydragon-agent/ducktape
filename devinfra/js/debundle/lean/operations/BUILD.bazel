@@ -2049,6 +2049,7 @@ lean_library(
     module_system = True,
     deps = [
         ":operations_reference",
+        "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_array_buffer",
         "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_function_native_source",
     ],
 )
