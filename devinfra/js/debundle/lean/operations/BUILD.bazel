@@ -2394,6 +2394,7 @@ lean_proof_test(
     name = "source_replay_world_axioms_test",
     modules = ["Operations.SourceReplayWorld"],
     required_theorems = [
+        "EsmSplit.Approaches.Operations.SourceReplayWorld.check",
         "EsmSplit.Approaches.Operations.SourceReplayWorld.ordered",
         "EsmSplit.Approaches.Operations.SourceReplayWorld.physical",
     ],
@@ -2428,6 +2429,7 @@ test_runner(
     module_system = True,
     deps = [
         ":operations_source_evidence_replay",
+        ":operations_source_replay_world",
         "//devinfra/js/debundle/lean:estree_emit",
         "//devinfra/js/debundle/lean:module_files",
     ],

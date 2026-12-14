@@ -124,6 +124,30 @@ theorem physical {p : CallableReceiver.Plan} {tree : Readback}
     cases h : p.final.layout.proof <;> simp [h] at tag ⊢)
   exact ⟨j.rows.1, links.sameExports, fun _ _ => ordered _ links _ _⟩
 
+/-- Evidence for the physical candidate, independent of any diagnostic
+execution. In particular it also covers programs that stop on both sides. -/
+structure Certified (p : CallableReceiver.Plan) (tree : Readback) where
+  joined : SourceEvidence.Joined p tree
+  candidate : Program
+  decoded : (GraphRealization.decode p.input p.final tree >>=
+    (LinkedInput.installTemplates · p.final.templates)) = .ok candidate
+  whole : SourceEvidence.projection p p.final.startupDisplay = some joined.view.rows
+  exports : SameExports p.initial.installed candidate
+  runs : ∀ (world : World) (fuel : Nat),
+    let start := run (RecursiveSource.call (W := world) (some joined.view)) p.final.startupDisplay fuel
+    start p.initial.installed = start candidate
+
+def check (p : CallableReceiver.Plan) (tree : Readback) : Except String (Certified p tree) := do
+  let joined ← SourceEvidence.check p tree
+  if tag : (p.final.layout.proof matches .ordered _) = true then
+    match decoded : GraphRealization.decode p.input p.final tree >>=
+        (LinkedInput.installTemplates · p.final.templates) with
+    | .error why => throw why
+    | .ok candidate =>
+      have facts := physical joined (by cases h : p.final.layout.proof <;> simp [h] at tag ⊢) decoded
+      return ⟨joined, candidate, decoded, facts.1, facts.2.1, facts.2.2⟩
+  else throw "source replay requires ordered links"
+
 end EsmSplit.Approaches.Operations.SourceReplayWorld
 
 end

@@ -1,6 +1,7 @@
 module
 
 import Operations.SourceEvidenceReplay
+import Operations.SourceReplayWorld
 import EsmSplit.ESTreeEmit
 import EsmSplit.ModuleFiles
 
@@ -42,7 +43,7 @@ private def capture (readEdited : Bool) : Except String CallableReceiver.Plan :=
     [.move ⟨entry, target, [0, 1], .exact []⟩, .rename ⟨target, "seed", "initial"⟩]
 
 private inductive Case where
-  | normal | tamper | omitted | edited | wrong | fuel | stale
+  | normal | tamper | omitted | edited | wrong | fuel | stale | staleGraph
   deriving BEq
 
 private def stage (root : System.FilePath) (name : String) (author p : CallableReceiver.Plan)
@@ -54,6 +55,13 @@ private def stage (root : System.FilePath) (name : String) (author p : CallableR
             renames := part.renames } : OutputPart)
   let out := root / name
   let verdict ← certifyOutput parts out (root / "work") fun tree => do
+    let universal := SourceReplayWorld.check p tree
+    if kind == .staleGraph then
+      -- A valid older graph lacks the newly requested source read.
+      discard <| IO.ofExcept (SourceReplayWorld.check author tree)
+      if (GraphRealization.check p.input p.initial p.final tree).isOk then
+        throw (IO.userError "stale graph passed physical realization")
+      return universal.map fun _ => ()
     let checked := SourceEvidenceReplay.check p tree (if kind == .fuel then 0 else 200)
     let accept := checked.map fun _ => ()
     if kind == .tamper then
@@ -62,7 +70,11 @@ private def stage (root : System.FilePath) (name : String) (author p : CallableR
       let .error "missing or changed physical callable source" := accept |
         throw (IO.userError "expected physical slice mismatch")
       return accept
-    let joined ← IO.ofExcept (SourceEvidence.check p tree)
+    -- Obtain the universal witness before requiring a normal probe outcome.
+    let certificate ← IO.ofExcept universal
+    let joined := certificate.joined
+    let some moved := certificate.candidate.find target | throw (IO.userError "missing split")
+    if moved.body.isEmpty then throw (IO.userError "empty split")
     if kind == .omitted then
       let fewer := joined.view.rows.drop 1
       discard <| IO.ofExcept (CallablePromotion.check p tree fewer)
@@ -116,3 +128,4 @@ public def main (args : List String) : IO Unit := do
   stage root "capture" captured captured .normal
   let requested ← IO.ofExcept (capture true)
   stage root "capture-edited" requested requested .edited
+  stage root "stale-graph" captured requested .staleGraph
