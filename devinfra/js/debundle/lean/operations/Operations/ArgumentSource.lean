@@ -36,13 +36,16 @@ structure Site where
 
 /-- The call and the selected argument-list step each consume a tick.
 The binary expression uses the remaining tick before its operands. -/
-def Site.invokeWith (c : Site) (next : Call W) (source : Option (View p tree)) (env : Env) (n : Nat) : M W Val :=
+def Site.invokeUsing (c : Site) (next : Call W) (convert : Nat → Call W) (env : Env) (n : Nat) : M W Val :=
   let fuel := n + 2 + c.pre.length
   directExprCall next (evalExpr fuel env c.callee) do
     let xs ← evalArgs fuel env c.pre
-    let x ← ImplicitSource.binary source n env c.op c.left c.right
+    let x ← ImplicitSource.binaryUsing convert n env c.op c.left c.right
     let ys ← evalArgs (n + 1) env c.rest
     pure (xs ++ x :: ys)
+
+abbrev Site.invokeWith (c : Site) (next : Call W) (source : Option (View p tree)) :=
+  c.invokeUsing next (RecursiveSource.call source)
 
 def Site.invoke (c : Site) (source : Option (View p tree)) (env : Env) (n : Nat) : M W Val :=
   c.invokeWith (callFn (n + 2 + c.pre.length)) source env n
@@ -50,9 +53,11 @@ def Site.invoke (c : Site) (source : Option (View p tree)) (env : Env) (n : Nat)
 theorem invokeWith_stock (c : Site) (next : Call W) (env : Env) (n : Nat) :
     c.invokeWith (p := p) (tree := tree) next none env n =
       callSite next (n + 2 + c.pre.length) env c.expr := by
-  unfold Site.invokeWith Site.expr
+  unfold Site.invokeWith Site.invokeUsing Site.expr
   rw [callSite, split_args env c.pre _ (n + 1)]
-  simp only [ImplicitSource.stock, evalArgs, Expr.argument, Bool.false_eq_true, ↓reduceIte,
+  have stock := ImplicitSource.stock (W := W) (p := p) (tree := tree) n env c.op c.left c.right
+  unfold ImplicitSource.binary at stock
+  simp only [stock, evalArgs, Expr.argument, Bool.false_eq_true, ↓reduceIte,
     pure_bind, List.cons_append, List.nil_append, bind_assoc]
 
 theorem invoke_stock (c : Site) (env : Env) (n : Nat) :
@@ -81,7 +86,8 @@ theorem conversion_throw (c : Site) (source : Option (View p tree)) (env : Env) 
     (earlier : evalArgs (n + 2 + c.pre.length) env c.pre t = .ok xs u)
     (raised : ImplicitSource.binary source n env c.op c.left c.right u = .throw error v) :
     c.invoke source env n s = .throw error v := by
-  simp only [Site.invoke, Site.invokeWith, directExprCall, M.bind_apply, callee, earlier, raised]
+  unfold ImplicitSource.binary at raised
+  simp only [Site.invoke, Site.invokeWith, Site.invokeUsing, directExprCall, M.bind_apply, callee, earlier, raised]
 
 theorem invoke_frame {G r R cells A} (away : Away r R A)
     (fresh : ∀ a : Addr, Runs G r a.region → A (.obj a) ∧ A (.cell a))
@@ -90,7 +96,7 @@ theorem invoke_frame {G r R cells A} (away : Away r R A)
     ReachFrame G r R cells A (SafeVal A) (c.invoke (W := W) source env n) := by
   have frames := evaluatorFramesIn W away fresh roots
   have h := frames (n + 2 + c.pre.length)
-  unfold Site.invoke Site.invokeWith directExprCall
+  unfold Site.invoke Site.invokeWith Site.invokeUsing directExprCall
   simp only [bind_assoc, pure_bind]
   apply (h.expr cells env c.callee safe).bind
   intro f hf

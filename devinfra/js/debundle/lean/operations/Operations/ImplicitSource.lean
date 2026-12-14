@@ -12,15 +12,18 @@ variable {W : World} {p : CallableReceiver.Plan} {tree : Readback}
 
 /-- The binary site consumes the same tick as evalExpr. Both operands
 use stock evaluation. Only calls made during conversion get the reader. -/
-def binary (source : Option (View p tree)) (n : Nat) (env : Env) (op : BinOp)
+def binaryUsing (convert : Nat → Call W) (n : Nat) (env : Env) (op : BinOp)
     (left right : Expr) : M W Val := do
   let x ← evalExpr n env left
-  applyBinary (RecursiveSource.call source n) op x (← evalExpr n env right)
+  applyBinary (convert n) op x (← evalExpr n env right)
+
+abbrev binary (source : Option (View p tree)) :=
+  binaryUsing (RecursiveSource.call (W := W) source)
 
 theorem stock (n : Nat) (env : Env) (op : BinOp) (left right : Expr) :
     binary (W := W) (p := p) (tree := tree) none n env op left right =
       evalExpr (n + 1) env (.binary op left right) := by
-  unfold binary
+  unfold binary binaryUsing
   rw [RecursiveSource.call_stock]
   rfl
 

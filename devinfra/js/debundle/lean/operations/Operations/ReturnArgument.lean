@@ -13,20 +13,26 @@ variable {W : World} {p : CallableReceiver.Plan} {tree : Readback}
 /-- At a returned direct call, one prefix expression and the binary
 argument use three ticks. The callee still gets the recursive dispatcher.
 Insufficient fuel or any other shape stays with the existing return rule. -/
-def site (source : Option (View p tree)) : RecursiveSource.ReturnSite W :=
+def siteUsing (convert : Nat → Call W) : RecursiveSource.ReturnSite W :=
   fun next fuel env expr =>
     match fuel, expr with
     | n + 3, .call f (first :: .binary op l r :: rest) =>
       let c : Site := ⟨f, [first], op, l, r, rest⟩
-      c.invokeWith next source env n
+      c.invokeUsing next convert env n
     | _, _ => callSite next fuel env expr
+
+abbrev site (source : Option (View p tree)) : RecursiveSource.ReturnSite W :=
+  siteUsing (RecursiveSource.call source)
 
 theorem site_stock :
     site (W := W) (p := p) (tree := tree) none = callSite := by
   funext next fuel env expr
-  unfold site
+  unfold site siteUsing
   split
-  · rw [invokeWith_stock]
+  · rename_i n f first op l r rest
+    have stock := invokeWith_stock (p := p) (tree := tree) ⟨f, [first], op, l, r, rest⟩ next env n
+    unfold Site.invokeWith at stock
+    rw [stock]
     rfl
   · rfl
 
