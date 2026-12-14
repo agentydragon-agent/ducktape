@@ -2497,6 +2497,28 @@ lean_proof_test(
 )
 
 lean_library(
+    name = "operations_source_exchange_frame",
+    testonly = True,
+    srcs = ["Operations/SourceExchangeFrame.lean"],
+    module_system = True,
+    deps = [
+        ":operations_recursive_caller_frame",
+        ":operations_source_replay_world",
+        "//devinfra/js/debundle/lean:corejs_linked_pivot_check",
+    ],
+)
+
+lean_proof_test(
+    name = "source_exchange_frame_axioms_test",
+    modules = ["Operations.SourceExchangeFrame"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.SourceExchangeFrame.keeps_cell",
+        "EsmSplit.Approaches.Operations.SourceExchangeFrame.outside_frame",
+    ],
+    deps = [":operations_source_exchange_frame"],
+)
+
+lean_library(
     name = "operations_source_evidence_replay",
     testonly = True,
     srcs = ["Operations/SourceEvidenceReplay.lean"],
