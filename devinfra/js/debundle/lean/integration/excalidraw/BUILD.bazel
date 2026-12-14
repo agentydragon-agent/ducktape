@@ -219,25 +219,25 @@ js_test(
 
 # Measure the phase alternative separately from the authored publication gate.
 js_test(
-    name = "owner_phases_test",
+    name = "owner_phases_report",
     size = "large",
     data = [
         "//devinfra/js/debundle/excalidraw:bundle",
         "//devinfra/js/debundle/excalidraw:operations_placement_preview.json",
         "//devinfra/js/debundle/excalidraw:selector_spec_inputs",
         "//devinfra/js/debundle/lean:operations",
-        "//devinfra/js/debundle/lean/native_js",
-        "//devinfra/js/debundle/lean/native_js:parse_module",
         "//devinfra/js/debundle/lean/operations:owner_phases",
+        "//devinfra/js/debundle/lean/operations:phase_graph",
     ],
-    entry_point = "owner_phases_test.mjs",
+    entry_point = "owner_phases_report.mjs",
     env = {
         "EXCALIDRAW_OUTPUTS": "$(rootpaths //devinfra/js/debundle/excalidraw:bundle)",
         "INVENTORY": "$(rootpath //devinfra/js/debundle/excalidraw:operations_placement_preview.json)",
-        "NATIVE_JS": "$(rootpath //devinfra/js/debundle/lean/native_js:native_js)",
+        "PHASE_GRAPH": "$(rootpath //devinfra/js/debundle/lean/operations:phase_graph)",
         "OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)",
         "SPEC_FILES": "$(rootpaths //devinfra/js/debundle/excalidraw:selector_spec_inputs)",
     },
+    tags = ["manual"],
 )
 
 # The same run, timed: `elapsedMs` in the test log and `report.json`. Run it before and
