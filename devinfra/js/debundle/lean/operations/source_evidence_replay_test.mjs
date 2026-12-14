@@ -18,6 +18,6 @@ for (const [dir, label] of [
   assert.equal(mod.a, "function () { /* 🌱 L */ return 7; }");
   assert.equal(mod.b, "function () { /* 🌱 R */ return 7; }!");
 }
-for (const refused of ["omitted", "fuel", "stale", "tamper", "edited"]) {
+for (const refused of ["omitted", "fuel", "stale", "tamper", "edited", "wrong"]) {
   assert.equal(existsSync(path.join(root, refused)), false, refused);
 }

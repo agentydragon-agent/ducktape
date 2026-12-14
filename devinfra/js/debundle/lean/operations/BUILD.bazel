@@ -2384,6 +2384,7 @@ lean_library(
     srcs = ["Operations/SourceEvidenceReplay.lean"],
     module_system = True,
     deps = [
+        ":operations_recursive_source",
         ":operations_source_evidence",
         "//devinfra/js/debundle/lean:corejs_state_match",
     ],
