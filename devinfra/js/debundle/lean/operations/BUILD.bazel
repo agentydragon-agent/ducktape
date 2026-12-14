@@ -867,6 +867,16 @@ js_test(
 )
 
 js_test(
+    name = "data_view_test",
+    data = [
+        "check_move.mjs",
+        "//devinfra/js/debundle/lean:operations",
+    ],
+    entry_point = "data_view_test.mjs",
+    env = {"OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)"},
+)
+
+js_test(
     name = "capture_group_test",
     data = [
         "check_move.mjs",
@@ -2587,6 +2597,7 @@ lean_library(
     deps = [
         ":operations_reference",
         "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_array_buffer",
+        "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_data_view",
         "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_function_native_source",
     ],
 )
