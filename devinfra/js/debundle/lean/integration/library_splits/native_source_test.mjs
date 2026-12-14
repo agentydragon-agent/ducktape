@@ -1970,12 +1970,6 @@ test("only an unshadowed ArrayBuffer binding identifies the measured VM construc
   assert.deepEqual(installed.observations.deployment, profile);
   const property = input("const value = globalThis.ArrayBuffer; if (!value) throw 1;");
   assert.equal(move(property, profile, 1, vmFlags).verdict.reference.end, "stopped");
-  const construct = input("const value = new ArrayBuffer(8); if (!value) throw 1;");
-  await entryGraph(construct, { observe: observeBuffer });
-  assert.equal(
-    move(construct, profile, 1, vmFlags).verdict.reference.reason,
-    "unimplemented host constructor %ArrayBuffer%"
-  );
   const { constructorBindings } = profile;
   const wrong = { ArrayBuffer: { ...constructorBindings.ArrayBuffer, value: "%DataView%" } };
   assert.equal(move(file, { ...profile, constructorBindings: wrong }, 1, vmFlags).verdict.reference, undefined);
@@ -1983,4 +1977,28 @@ test("only an unshadowed ArrayBuffer binding identifies the measured VM construc
   for (const denial of ["global-property-undefined:ArrayBuffer", "typeof-undefined:ArrayBuffer"]) {
     assert.equal(move(file, profile, 1, [...vmFlags, "--host-promise", denial]).verdict.reference, undefined);
   }
+});
+
+test("ArrayBuffer construction shares live bytes with integer views and keeps fresh identity", async () => {
+  const file = input(`
+    const BufferCtor = ArrayBuffer;
+    const first = new BufferCtor(8);
+    const second = new ArrayBuffer(8);
+    if (typeof first !== "object" || first === second || first.byteLength !== 8) throw 1;
+    if (Object.getPrototypeOf(first) !== BufferCtor.prototype || first.constructor !== BufferCtor) throw 2;
+    const bytes = new Uint8Array(first);
+    const tail = new Uint8Array(first, 2, 4);
+    if (bytes.buffer !== first || tail.buffer !== first || bytes[0] !== 0 || tail[1] !== 0) throw 3;
+    bytes[3] = 17;
+    if (tail[1] !== 17 || new Uint8Array(second)[3] !== 0) throw 4;
+    tail[0] = 255;
+    export const result = bytes[2];
+    if (result !== 255) throw 5;
+  `);
+  const { api, observations } = await entryGraph(file, { observe: observeBuffer });
+  assert.equal(api.result, 255);
+  const { entry, verdict } = move(file, observations.deployment, 0, vmFlags);
+  assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+  assert.equal((await entryGraph(entry, { observe: observeBuffer })).api.result, api.result);
+  assert.equal(move(file, vmProfile, 1, vmFlags).verdict.reference.end, "stopped");
 });

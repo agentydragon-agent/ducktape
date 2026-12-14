@@ -70,11 +70,11 @@ theorem nodeVm_source_then_request {ps : List HostPromise} {facts : HostPremises
       let result ← callFn (n + 2) (.obj functionToString) (.host r.identity) []
       let reply ← talk msg
       pure (result, reply) : M _ (Val × Request)) s =
-    let (reply, state) := (referenceWorld ps none true).talk msg s.world.state
+    let (reply, state) := (nodeVmBase ps o).talk msg s.world.state
     .ok (.str r.source, reply) { s with world := { s.world with state } } := by
-  let base := nodeVmBase ps
+  let base := nodeVmBase ps o
   have keep : (facts.specialize (nodeVmWorld ps o)).talk msg s.world.state =
-      (referenceWorld ps none true).talk msg s.world.state := by
+      (nodeVmBase ps o).talk msg s.world.state := by
     apply Classical.byContradiction
     intro changed
     obtain ⟨next, mem, request⟩ := NativeSource.dispatch (observed := o.sources) (base := o.install base)
