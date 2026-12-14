@@ -2039,3 +2039,41 @@ test("fixed DataViews and integer views read the same live bytes in the measured
     assert.equal(refused.verdict.reference.end, "stopped");
   }
 });
+
+test("Object preserves live buffer and view aliases in the measured VM", async () => {
+  const observe = (context, previous) => {
+    const view = observeDataView(context, previous?.view);
+    const buffer = observeBuffer(context, previous?.buffer);
+    return { view, buffer, deployment: { ...view.deployment, ...buffer.deployment } };
+  };
+  const file = input(`
+    const wrap = Object;
+    const original = new ArrayBuffer(3);
+    const buffer = wrap(original);
+    const view = new globalThis.DataView(buffer, 1, 2);
+    const alias = wrap(view);
+    if (buffer !== original || alias !== view || alias.buffer !== buffer) throw 1;
+    if (alias === wrap(new globalThis.DataView(buffer, 1, 2))) throw 2;
+    if (buffer === wrap(new ArrayBuffer(3))) throw 3;
+    const bytes = new Uint8Array(original);
+    alias.setUint8(0, 25);
+    if (bytes[1] !== 25 || view.getUint8(0) !== 25) throw 4;
+    bytes[1] = 79;
+    export const result = Object(alias).getUint8(0);
+    if (result !== 79) throw 5;
+  `);
+  const { api, observations } = await entryGraph(file, { observe });
+  const { entry, verdict } = move(file, observations.deployment, 0, vmFlags);
+  assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+  assert.equal(api.result, 79);
+  assert.equal((await entryGraph(entry, { observe })).api.result, api.result);
+  for (const expression of [
+    "Object(1)",
+    'Object("data view 0")',
+    "Object(globalThis.DataView.prototype)",
+    "new Object(new ArrayBuffer(1))",
+  ]) {
+    const refused = move(input("const value = " + expression + ";"), observations.deployment, 1, vmFlags);
+    assert.equal(refused.verdict.reference.end, "stopped");
+  }
+});
