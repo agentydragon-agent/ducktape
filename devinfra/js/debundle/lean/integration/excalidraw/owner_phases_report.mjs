@@ -23,7 +23,7 @@ for (const { source, target, units, members } of inventory.moves) {
   const plan = bySource.get(source);
   const pieces = plan.runs.filter((r) => r.owner === target);
   assert.deepEqual(
-    pieces.flatMap((r) => r.units),
+    pieces.flatMap((r) => r.units.filter((id) => !r.carried.includes(id))),
     units.toSorted((a, b) => a - b)
   );
   const names = new Map();
@@ -73,7 +73,9 @@ const after = schedule(requests, bodies);
 const mismatch = before.order.findIndex((u, i) => u !== after.order[i]);
 
 const count = (runs) => runs.reduce((sum, r) => sum + r.units.length, 0);
-const ledger = plans.map(({ source, imports, parents, units, runs, continuation, blockedEntry, splitWrites }) => {
+const carried = (runs) => runs.reduce((sum, r) => sum + r.carried.length, 0);
+const ledger = plans.map((plan) => {
+  const { source, imports, parents, units, runs, continuation, blockedEntry, splitWrites, conflicts } = plan;
   const requested = runs.filter((r) => r.owner !== source);
   const direct = requested.filter((r) => r.target === r.owner);
   const extra = requested.filter((r) => r.target !== r.owner);
@@ -84,9 +86,10 @@ const ledger = plans.map(({ source, imports, parents, units, runs, continuation,
     source,
     owners: direct.length,
     splitOwners: new Set(extra.map((r) => r.owner)).size,
-    direct: count(direct),
+    direct: count(direct) - carried(direct),
     namedFragments: extra.length,
-    fragmented: count(extra),
+    fragmented: count(extra) - carried(extra),
+    carried: carried(requested),
     residualFragments: residual.length,
     residualMoved: count(residual),
     retained: units.length - count(requested) - count(residual),
@@ -96,7 +99,9 @@ const ledger = plans.map(({ source, imports, parents, units, runs, continuation,
     fixed: fixed.map((r) => r.fixed),
     displaced: fixed.filter((r) => r.target !== source).length,
     runsAfterLastFixed: fixed.length ? runs.length - 1 - runs.indexOf(fixed.at(-1)) : 0,
+    writes: units.reduce((sum, u) => sum + u.writes.length, 0),
     splitWrites,
+    conflicts,
     continuation,
     parents,
     enteredBy: after.via.get(continuation),

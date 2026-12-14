@@ -444,11 +444,24 @@ test("writers and intervening snapshots stay ordered on a single live binding", 
   writeFileSync(input, [cell, before, update, after, writer, reader].join("\n"));
   const target = "account.mjs";
   const move = (units) => ({ op: "batch", moves: [{ source, target, units }] });
-  const { out } = certified("whole-cell", [move([0, 1, 2, 3, 4])], input);
+  // Only the first snapshot was requested. The deferred update forces
+  // the span to extend beyond the eager one, including the second snapshot.
+  const graph = phaseGraph(input);
+  const snapshot = { source, target, units: [1] };
+  const planned = locationBatch(graph, [snapshot]);
+  assert.deepEqual(planned.plans[0].splitWrites, []);
+  const { out } = certified("whole-cell", [planned.batch], input);
   const account = await import(path.join(out, source));
   const observeUpdates = (api) => [api.before, api.after, api.read(), api.grow(), api.balance, api.read()];
   assert.deepEqual(observeUpdates(account), [3, 5, 5, 10, 10, 10]);
   assert.deepEqual(observeUpdates(await import(input)), [3, 5, 5, 10, 10, 10]);
+
+  const other = { source, target: "summary.mjs", units: [3] };
+  const blocked = locationBatch(graph, [snapshot, other]);
+  assert.deepEqual(blocked.plans[0].conflicts[0].owners, [target, other.target]);
+  const conflict = split("conflicting-owners", [blocked.batch], input);
+  assert.equal(conflict.status, 1);
+  assert.match(conflict.verdict.reason, /assignment to imported binding balance/);
 
   // A contiguous cut before either writer makes its assignment illegal.
   for (const units of [
@@ -475,6 +488,45 @@ test("writers and intervening snapshots stay ordered on a single live binding", 
   const wrong = path.join(tmp, "late-snapshot.mjs");
   writeFileSync(wrong, [cell, update, writer, before, after, reader].join("\n"));
   assert.equal((await import(wrong)).before, 5);
+});
+
+test("overlapping write spans close across declarations in either direction", async () => {
+  const source = "pair.mjs";
+  const input = path.join(tmp, source);
+  writeFileSync(
+    input,
+    `
+    export function step() { return ++right; }
+    export let left = 1;
+    export const initial = left;
+    export let right = 2;
+    export function advance() { return ++left; }
+  `
+  );
+  const { batch } = locationBatch(phaseGraph(input), [{ source, target: "counts.mjs", units: [0] }]);
+  const { out } = certified("overlap", [batch], input);
+  const pair = await import(path.join(out, source));
+  assert.deepEqual([pair.step(), pair.advance(), pair.initial, pair.left, pair.right], [3, 2, 1, 2, 3]);
+});
+
+test("a fixed URL in a writer span cannot join a requested move", async () => {
+  const source = "local.mjs";
+  const input = path.join(tmp, source);
+  writeFileSync(
+    input,
+    `
+    export let calls = 0;
+    export const url = () => import.meta.url;
+    export function count() { return ++calls; }
+  `
+  );
+  const original = await import(input);
+  assert.deepEqual([original.url(), original.count(), original.calls], [pathToFileURL(input).href, 1, 1]);
+  const { batch, plans } = locationBatch(phaseGraph(input), [{ source, target: "calls.mjs", units: [0] }]);
+  assert.deepEqual(plans[0].conflicts[0].fixed, [1]);
+  const rejected = split("fixed-writer-span", [batch], input);
+  assert.equal(rejected.status, 1);
+  assert.match(rejected.verdict.reason, /assignment to imported binding calls/);
 });
 
 test("batch and phase splits keep retained readers and writers on the exported cell", async () => {

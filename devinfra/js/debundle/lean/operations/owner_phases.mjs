@@ -24,12 +24,50 @@ function executableNodes(program) {
 // the placement's import order; it does not implement selector readback.
 export function ownerPhases(source, program, moves) {
   const nodes = executableNodes(program);
-  const runs = partition(source, nodes.keys(), moves);
+  const { runs } = partition(source, [...nodes.keys()], moves);
   const phases = runs.filter((r) => r.target !== source).map(({ target, units }) => ({ target, units }));
   return { nodes, runs, operation: { op: "phases", source, phases } };
 }
 
-function partition(source, ordinals, moves, fixed = new Set()) {
+// One module evaluates one contiguous body. Joining a writer and its
+// declaration therefore joins every executable unit between them. Close
+// overlapping intervals before assigning any residual work: even a write
+// that was local in the original runs can extend the required interval.
+function writerSpans(ordinals, writes, selected, fixed) {
+  const ends = new Map();
+  for (const { cell, writer } of writes) {
+    const start = Math.min(cell, writer);
+    ends.set(start, Math.max(cell, writer, ends.get(start) ?? start));
+  }
+  const carried = new Map();
+  const conflicts = [];
+  for (let i = 0; i < ordinals.length; i++) {
+    const start = ordinals[i];
+    if (!ends.has(start)) continue;
+    let end = ends.get(start);
+    const first = i;
+    while (ordinals[i] < end) {
+      i++;
+      end = Math.max(end, ends.get(ordinals[i]) ?? end);
+    }
+    assert.equal(ordinals[i], end);
+    const span = ordinals.slice(first, i + 1);
+    const owners = new Set(span.filter((id) => selected.has(id)).map((id) => selected.get(id)));
+    if (!owners.size) continue;
+    const pinned = span.filter((id) => fixed.has(id));
+    if (owners.size > 1 || pinned.length) {
+      // Keep the full request for the strict checker, including both sides
+      // of any unsatisfied write. Never reassign a requested or fixed unit.
+      conflicts.push({ start, end, owners: [...owners], fixed: pinned });
+      continue;
+    }
+    const [owner] = owners;
+    for (const id of span) if (!selected.has(id)) carried.set(id, owner);
+  }
+  return { carried, conflicts };
+}
+
+function partition(source, ordinals, moves, fixed = new Set(), writes = []) {
   const selected = new Map();
   const paths = new Set([source]);
   for (const { target, units } of moves) {
@@ -40,11 +78,13 @@ function partition(source, ordinals, moves, fixed = new Set()) {
       selected.set(unit, target);
     }
   }
+  const { carried, conflicts } = writerSpans(ordinals, writes, selected, fixed);
   const runs = [];
   for (const unit of ordinals) {
-    const owner = selected.get(unit) ?? source;
+    const owner = selected.get(unit) ?? carried.get(unit) ?? source;
     selected.delete(unit);
-    if (runs.at(-1)?.owner !== owner) runs.push({ owner, units: [] });
+    if (runs.at(-1)?.owner !== owner) runs.push({ owner, units: [], carried: [] });
+    if (carried.has(unit)) runs.at(-1).carried.push(unit);
     runs.at(-1).units.push(unit);
   }
   assert.equal(selected.size, 0, "unmatched executable units");
@@ -70,7 +110,7 @@ function partition(source, ordinals, moves, fixed = new Set()) {
     }
     run.target = target;
   }
-  return runs;
+  return { runs, conflicts };
 }
 
 export function phaseGraph(entry, promises = []) {
@@ -86,11 +126,13 @@ export function locationBatch(files, moves) {
   const selected = Map.groupBy(moves, (m) => m.source);
   const plans = files.map(({ source, imports, exports, units }) => {
     const fixed = new Set(units.filter((u) => u.fixed).map((u) => u.id));
-    const runs = partition(
+    const writes = units.flatMap(({ id, writes }) => writes.map((cell) => ({ cell, writer: id })));
+    const { runs, conflicts } = partition(
       source,
       units.map((u) => u.id),
       selected.get(source) ?? [],
-      fixed
+      fixed,
+      writes
     );
     selected.delete(source);
     const physical = new Map();
@@ -102,10 +144,20 @@ export function locationBatch(files, moves) {
     const continuation = home && home !== runs.at(-1) ? runs.at(-1).target : null;
     const parents = files.filter((f) => f.imports.includes(source)).map((f) => f.source);
     const blockedEntry = !!continuation && source === files[0].source;
-    const splitWrites = units.flatMap(({ id, writes }) =>
-      writes.filter((cell) => physical.get(cell) !== physical.get(id)).map((cell) => ({ cell, writer: id }))
-    );
-    return { source, imports, exports, units, runs, physical, continuation, parents, blockedEntry, splitWrites };
+    const splitWrites = writes.filter(({ cell, writer }) => physical.get(cell) !== physical.get(writer));
+    return {
+      source,
+      imports,
+      exports,
+      units,
+      runs,
+      physical,
+      continuation,
+      parents,
+      blockedEntry,
+      splitWrites,
+      conflicts,
+    };
   });
   assert.equal(selected.size, 0, "missing input module");
   const first = new Map(plans.filter((p) => p.continuation && !p.blockedEntry).map((p) => [p.source, p.continuation]));
