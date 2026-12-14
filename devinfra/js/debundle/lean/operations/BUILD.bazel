@@ -2633,6 +2633,7 @@ lean_library(
     deps = [
         ":operations_node_vm",
         "//devinfra/js/debundle/lean:corejs_object_identity",
+        "//devinfra/js/debundle/lean:corejs_weak_map_to_string",
     ],
 )
 
@@ -2642,6 +2643,14 @@ lean_proof_test(
     required_theorems = [
         "EsmSplit.Approaches.Operations.storageIdentity_sound",
         "EsmSplit.Approaches.Operations.callFn_storageIdentity",
+        "EsmSplit.Approaches.Operations.callFn_viewOwnTag",
+        "EsmSplit.Approaches.Operations.strictHostSymbolWrite_refused",
+        "EsmSplit.Approaches.Operations.strictViewTag_frame",
+        "EsmSplit.Approaches.Operations.assign_viewTag",
+        "EsmSplit.Approaches.Operations.assign_viewTag_rhs_throw",
+        "EsmSplit.Approaches.Operations.viewTag_present",
+        "EsmSplit.Approaches.Operations.viewToString_sound",
+        "EsmSplit.Approaches.Operations.callFn_viewToString",
     ],
     deps = [":operations_storage_identity"],
 )

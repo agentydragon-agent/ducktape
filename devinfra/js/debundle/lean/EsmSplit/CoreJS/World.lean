@@ -139,6 +139,12 @@ inductive ErrorRealmSnapshot where
   | node
   | standard
 
+/-- A live DataView can have an independently measured prototype tag.
+Missing evidence is not evidence of absence. -/
+inductive DataViewTag where
+  | unobserved
+  | present
+
 /-- **The world**: the host functions that work on primitives, without their definitions. It has a state of its own
 and one deterministic step: the host function `fn`, called with the receiver `this` and the arguments `args` in a
 state, ends as `step` says and leaves the next state. The model says which functions it asks the world about
@@ -155,6 +161,8 @@ structure World where
   /-- Classify a host object handle without running JavaScript or changing state.
   Return `none` when the handle's value is unknown or is not a host-owned object. -/
   hostObject : String → Option HostObjectIdentity := fun _ => none
+  /-- Classify only a live DataView with its original prototype. -/
+  dataViewTag : String → σ → Option DataViewTag := fun _ _ => none
   /-- Inspect an allocated Error without invoking JavaScript. Unknown handles
   do not supply evidence about own properties. -/
   errorInstance : String → σ → Option ErrorInstance := fun _ _ => none

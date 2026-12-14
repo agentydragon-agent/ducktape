@@ -18,7 +18,13 @@ theorem buffer_unmeasured (ps : List HostPromise) (o : NodeObservations)
       simp only [NodeObservations.liveStorage, off, Bool.false_and]
     unfold NodeObservations.storageIdentity
     split <;> simp [dead, guard, failure]
-  simp only [nodeVmBase, skip, off, Bool.false_and, Bool.false_eq_true, ↓reduceIte]
+  have noView : o.viewToString s msg = none := by
+    have dead (name : String) : o.viewTag s name = none := by
+      simp only [NodeObservations.viewTag, off, Bool.false_and]
+      rfl
+    unfold NodeObservations.viewToString
+    split <;> simp [dead, guard, failure]
+  simp only [nodeVmBase, skip, noView, off, Bool.false_and, Bool.false_eq_true, ↓reduceIte]
 
 /-- A contradictory typeof guard disables the buffer dispatcher even when
 the caller builds the world directly and the raw observation is present. -/
@@ -89,7 +95,8 @@ theorem buffer_construct {ps : List HostPromise} {o : NodeObservations} {facts :
       simp [msg] at eq
     have skipped : DataView.talk msg realm.dataViews m = none := by rfl
     have noWrap : (o.guarded ps).storageIdentity realm msg = none := by rfl
-    simp only [CoreJS.talk, keep, nodeVmBase, noWrap, enabled, ↓reduceIte, show realm.memory = m from rfl,
+    have noView : (o.guarded ps).viewToString realm msg = none := by rfl
+    simp only [CoreJS.talk, keep, nodeVmBase, noWrap, noView, enabled, ↓reduceIte, show realm.memory = m from rfl,
       skipped, ite_self, alloc]
   change (converse (fuel + 1) hostCode [] msg >>= hostConstructed ArrayBuffer.identity) s = _
   rw [converse]

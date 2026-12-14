@@ -2266,3 +2266,185 @@ test("Object preserves live buffer and view aliases in the measured VM", async (
     assert.equal(refused.verdict.reference.end, "stopped");
   }
 });
+
+function observeViewTag(context, previous) {
+  const view = observeDataView(context, previous?.view);
+  const buffer = observeBuffer(context, previous?.buffer);
+  const prototype = Reflect.getOwnPropertyDescriptor(view.ctor, "prototype").value;
+  const fresh = runInContext("new DataView(new ArrayBuffer(1))", context);
+  assert.equal(Object.getPrototypeOf(fresh), prototype);
+  assert.ok(!isProxy(prototype) && !Object.hasOwn(fresh, Symbol.toStringTag));
+  const descriptor = Reflect.getOwnPropertyDescriptor(prototype, Symbol.toStringTag);
+  assert.deepEqual(descriptor, { value: "DataView", writable: false, enumerable: false, configurable: true });
+  const dataViewPrototypeTag = { receiver: "%DataView.prototype%", key: "Symbol.toStringTag", ...descriptor };
+  return { view, buffer, deployment: { ...view.deployment, ...buffer.deployment, dataViewPrototypeTag } };
+}
+
+test("a live DataView inherits a tag independently of the constructor", async () => {
+  const observe = observeViewTag;
+  const source = "const view = new globalThis.DataView(new ArrayBuffer(1));";
+  const file = input(source + "export const result = Symbol.toStringTag in Object(view); if (!result) throw 1;");
+  const { observations, api } = await entryGraph(file, { observe });
+  const { deployment } = observations;
+  const { entry, verdict } = move(file, deployment, 0, vmFlags);
+  assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+  assert.equal(api.result, true);
+  assert.equal((await entryGraph(entry, { observe })).api.result, true);
+  const { dataViewPrototypeTag, ...missing } = deployment;
+  assert.match(move(file, missing, 1, vmFlags).verdict.reference.reason, /unmeasured DataView.prototype/);
+  const wrong = { ...deployment, dataViewPrototypeTag: { ...dataViewPrototypeTag, writable: true } };
+  assert.equal(move(file, wrong, 1, vmFlags).verdict.reference, undefined);
+  for (const expr of [
+    "Symbol.iterator in view",
+    "view[Symbol.iterator]",
+    "Symbol.toStringTag in view.buffer",
+    "Symbol.toStringTag in globalThis.DataView.prototype",
+    "delete globalThis.DataView.prototype[Symbol.toStringTag]; Symbol.toStringTag in view",
+  ]) {
+    assert.equal(move(input(source + expr + ";"), deployment, 1, vmFlags).verdict.reference.end, "stopped");
+  }
+  const context = createContext({});
+  const before = observe(context);
+  assert.equal(runInContext("delete DataView.prototype[Symbol.toStringTag]", context), true);
+  assert.equal(runInContext("Symbol.toStringTag in new DataView(new ArrayBuffer(1))", context), false);
+  assert.throws(() => observe(context, before), assert.AssertionError);
+});
+
+test("the live DataView tag is inherited, including through saved hasOwnProperty", async () => {
+  const observe = observeViewTag;
+  const setup = `
+    const view = new globalThis.DataView(new ArrayBuffer(2));
+    const owns = Object.prototype.hasOwnProperty;
+    const key = Symbol.toStringTag;
+  `;
+  const file = input(
+    setup +
+      `
+    const alias = Object(view);
+    alias.setUint8(0, 9);
+    export const own = owns.call(alias, key);
+    export const value = view[key];
+    if (own || value !== "DataView" || view.getUint8(0) !== 9) throw 1;
+  `
+  );
+  const { observations, api } = await entryGraph(file, { observe });
+  const { deployment } = observations;
+  const { entry, verdict } = move(file, deployment, 0, vmFlags);
+  assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+  assert.equal(api.own, false);
+  assert.equal(api.value, "DataView");
+  const emitted = await entryGraph(entry, { observe });
+  assert.equal(emitted.api.own, api.own);
+  assert.equal(emitted.api.value, api.value);
+  const missing = { ...deployment };
+  delete missing.dataViewPrototypeTag;
+  for (const expr of ["view[key]", "owns.call(view, key)"]) {
+    assert.equal(move(input(setup + expr), missing, 1, vmFlags).verdict.reference.end, "stopped");
+  }
+  for (const expr of [
+    "owns.call(view.buffer, key)",
+    "owns.call(view, Symbol.iterator)",
+    "owns.call(globalThis.DataView.prototype, key)",
+    "view[key] = 'override'",
+  ]) {
+    assert.equal(move(input(setup + expr), deployment, 1, vmFlags).verdict.reference.end, "stopped");
+  }
+});
+
+test("strict DataView tag writes preserve RHS effects and reject without creating an own property", async () => {
+  const observe = observeViewTag;
+  const setup = `
+    const view = new globalThis.DataView(new ArrayBuffer(2));
+    const key = Symbol.toStringTag;
+    const alias = Object(view);
+  `;
+  const file = input(
+    setup +
+      `
+      let caught = false;
+      try { alias[key] = view.setUint8(0, 17); } catch { caught = true; }
+      function fail() { view.setUint8(1, 42); throw 7; }
+      let reason;
+      try { view[key] = fail(); } catch (e) { reason = e; }
+      export const result = caught && reason === 7 && alias.getUint8(1) === 42 &&
+        view.getUint8(0) === 17 && view[key] === "DataView" &&
+        !Object.prototype.hasOwnProperty.call(alias, key);
+      if (!result) throw 1;
+    `
+  );
+  const { observations, api } = await entryGraph(file, { observe });
+  assert.equal(api.result, true);
+  const { deployment } = observations;
+  const { entry, verdict } = move(file, deployment, 0, vmFlags);
+  assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+  assert.equal((await entryGraph(entry, { observe })).api.result, true);
+  const { dataViewPrototypeTag, ...missing } = deployment;
+  assert.equal(move(file, missing, 1, vmFlags).verdict.reference.end, "stopped");
+  const malformed = { ...deployment, dataViewPrototypeTag: { ...dataViewPrototypeTag, writable: true } };
+  assert.equal(move(file, malformed, 1, vmFlags).verdict.reference, undefined);
+  const uncaught = input(setup + 'view[key] = "DataView";');
+  let typeErrorPrototype;
+  await assert.rejects(
+    entryGraph(uncaught, {
+      observe(context) {
+        typeErrorPrototype = runInContext("TypeError.prototype", context);
+        return observe(context);
+      },
+    }),
+    (error) => Object.getPrototypeOf(error) === typeErrorPrototype
+  );
+  assert.equal(move(uncaught, deployment, 1, vmFlags).verdict.reference.cause, "engine-error");
+  assert.match(move(uncaught, missing, 1, vmFlags).verdict.reference.reason, /symbol property .* is written/);
+  for (const expr of [
+    "try { view.buffer[key] = 1; } catch {}",
+    "try { view[Symbol.iterator] = 1; } catch {}",
+    "try { globalThis.DataView.prototype[key] = 1; } catch {}",
+    "try { delete view[key]; } catch {}",
+    "try { view[key] = 1; } catch (e) { e.name; }",
+    "try { view[key] = 1; } catch (e) { e.message; }",
+  ]) {
+    assert.equal(move(input(setup + expr), deployment, 1, vmFlags).verdict.reference.end, "stopped");
+  }
+  // Sloppy script assignment fails silently, unlike assignment in a module.
+  const script = setup + 'view[key] = "changed"; view[key];';
+  assert.equal(runInContext(script, createContext({})), "DataView");
+  assert.throws(() => runInContext('"use strict";' + script, createContext({})), { name: "TypeError" });
+});
+
+test("the original Object.prototype.toString reads the measured tag of a live DataView", async () => {
+  function observe(context, previous) {
+    const live = observeViewTag(context, previous?.live);
+    const methods = toStringCall(context, previous?.methods);
+    const deployment = { ...live.deployment, inheritedCall: methods.deployment.inheritedCall };
+    return { live, methods, deployment };
+  }
+  const setup = `
+    const view = new globalThis.DataView(new ArrayBuffer(2));
+    const stringify = Object.prototype.toString;
+  `;
+  const file = input(
+    setup +
+      `
+      const alias = Object(view);
+      try { alias[Symbol.toStringTag] = view.setUint8(1, 23); } catch {}
+      export const result = stringify.call(alias);
+      if (result !== "[object DataView]" || view.getUint8(1) !== 23) throw 1;
+    `
+  );
+  const { api, observations } = await entryGraph(file, { observe });
+  const { deployment } = observations;
+  const { entry, verdict } = move(file, deployment, 0, vmFlags);
+  assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+  assert.equal(api.result, "[object DataView]");
+  assert.equal((await entryGraph(entry, { observe })).api.result, api.result);
+  const simple = input(setup + "stringify.call(view);");
+  for (const key of ["inheritedCall", "dataViewPrototypeTag"]) {
+    const partial = { ...deployment };
+    delete partial[key];
+    assert.equal(move(simple, partial, 1, vmFlags).verdict.reference.end, "stopped");
+  }
+  for (const args of ["view.buffer", "globalThis.DataView.prototype", "view, 1"]) {
+    const other = input(setup + `stringify.call(${args});`);
+    assert.equal(move(other, deployment, 1, vmFlags).verdict.reference.end, "stopped");
+  }
+});

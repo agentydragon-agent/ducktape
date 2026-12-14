@@ -81,6 +81,18 @@ def callableToString (this : Val) (args : List Val) : M W Val := fun s =>
   if callableToStringEligible s this args then .ok (.str "[object Function]") s
   else .unknown (.model "Object.prototype.toString needs a verified builtin tag and absent @@toStringTag") s
 
+/-- Resolve only the original hasOwnProperty.call on a live measured
+view. No symbol is handed to an opaque host or converted to a string. -/
+def viewOwnTagCall (this : Val) (args : List Val) : Option String :=
+  match this, args with
+  | .host IntrinsicName.objectHasOwnProperty, [.host name, .symbol (.wellKnown .toStringTag)] => some name
+  | _, _ => none
+
+def viewOwnTag (this : Val) (args : List Val) : M W Val := fun s =>
+  match (viewOwnTagCall this args).bind (fun name => W.dataViewTag name s.world.state) with
+  | some .present => .ok (.bool false) s
+  | _ => .unknown (.model "unmeasured receiver of hasOwnProperty.call with Symbol.toStringTag") s
+
 def hostCallRemaining (name : String) (this : Val) (args : List Val) : M W Val :=
   if let some key := name.dropPrefix? "get TypedArray.prototype." then
     integerViewGetter key.toString this
@@ -112,6 +124,7 @@ def hostCall (name : String) (this : Val) (args : List Val) : M W Val :=
   else if name == IntrinsicName.regExp then constructRegExp args
   else if name == IntrinsicName.object then objectIdentity (args.headD .undef)
   else if name == Object.prototypeToStringHandle then callableToString this args
+  else if name == IntrinsicName.functionCall && (viewOwnTagCall this args).isSome then viewOwnTag this args
   else if name == Object.createHandle then objectCreate args
   else if name == Object.freezeHandle then objectFreeze (args.headD .undef)
   else if let some call := IntegrityCall.ofIntrinsic? name then integrityCall call (args.headD .undef)
@@ -132,6 +145,7 @@ def hostAnswers (state : State W) (name : String) (this : Val) (args : List Val)
     ((OwnKeyKind.ofIntrinsic? name).isSome && !(args.headD .undef matches .host _ | .error ..)) ||
     name.startsWith "get TypedArray.prototype." ||
     regexpWordReplaceEligible state name this args ||
+    (name == IntrinsicName.functionCall && (viewOwnTagCall this args).isSome) ||
     (if name == IntrinsicName.object then objectIdentityEligible state (args.headD .undef)
      else if name == Object.prototypeToStringHandle then callableToStringEligible state this args
      else (worldArgs name this args).isSome)

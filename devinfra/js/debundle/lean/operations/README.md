@@ -420,6 +420,41 @@ replacement with the same name cannot use it. Each method's source and
 tag observations are independent. Neither authorizes an
 unmeasured key or an additional receiver.
 
+For `Symbol.toStringTag in view`, the isolated VM must also measure the
+own data descriptor on the original DataView prototype in that same VM:
+
+```json
+{
+  "dataViewPrototypeTag": {
+    "receiver": "%DataView.prototype%",
+    "key": "Symbol.toStringTag",
+    "value": "DataView",
+    "writable": false,
+    "enumerable": false,
+    "configurable": true
+  }
+}
+```
+
+Keep that descriptor in place throughout startup. The constructor's
+`dataViewTag` does not measure this configurable property. For an allocated
+DataView with live backing storage, the descriptor establishes presence,
+the inherited value `"DataView"`, and a negative own-property answer for
+the original `Object.prototype.hasOwnProperty.call(view, Symbol.toStringTag)`.
+The original `Object.prototype.toString.call(view)` reads that same
+string and returns `"[object DataView]"`. Looking up its inherited
+`call` still requires the separate `inheritedCall` observation.
+Checking the descriptor before and after evaluation cannot exclude a
+temporary replacement.
+
+In strict module code, assignment to that inherited non-writable tag
+throws a catchable `TypeError`, even for the same value. The write checks
+the live view after the right-hand side finishes. Its effects and any
+exception it throws survive; no own property appears. Inspecting the
+engine error's properties or leaving it uncaught stops the check. This
+rule does not describe sloppy scripts, where rejection is silent. Other
+host symbol writes and other symbol reads remain unsupported.
+
 ## Window deployment configuration
 
 Pass a versioned JSON file as a leading flag to run the startup check in a configured Window.

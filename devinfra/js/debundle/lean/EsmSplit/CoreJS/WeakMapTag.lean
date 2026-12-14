@@ -52,7 +52,9 @@ theorem weakMapTag?_evidence {s : State W} {name : String} {present : Bool}
 is unchanged, including when an inherited descriptor has a getter. -/
 theorem hasProp_host_symbol {s t : State W} {name : String} {key : SymbolId} {v : Val}
     (ok : hasProp (.symbol key) (.host name) s = .ok v t) :
-    key = .wellKnown .toStringTag ∧ t = s ∧ ∃ found, v = .bool found ∧ FunctionTagResult s name found := by
+    key = .wellKnown .toStringTag ∧ t = s ∧
+      ((v = .bool true ∧ W.dataViewTag name s.world.state = some .present) ∨
+       (W.dataViewTag name s.world.state = none ∧ ∃ found, v = .bool found ∧ FunctionTagResult s name found)) := by
   cases keyable : key.keyable
   · simp [hasProp, toKey, keyable, lift, bind, unknown] at ok
   change (do match ← toKey (.symbol key) with
@@ -62,11 +64,16 @@ theorem hasProp_host_symbol {s t : State W} {name : String} {key : SymbolId} {v 
   change hasHostSymbol name (.symbol key) s = .ok v t at ok
   by_cases same : key = .wellKnown .toStringTag
   · subst key
-    cases result : functionTag? s name with
-    | none => simp [hasHostSymbol, result] at ok
-    | some present =>
-      simp [hasHostSymbol, result] at ok
-      exact ⟨rfl, ok.2.symm, present, ok.1.symm, functionTag?_evidence result⟩
+    cases tag : W.dataViewTag name s.world.state with
+    | some observed =>
+      cases observed <;> simp [hasHostSymbol, tag] at ok
+      exact ⟨rfl, ok.2.symm, .inl ⟨ok.1.symm, rfl⟩⟩
+    | none =>
+      cases result : functionTag? s name with
+      | none => simp [hasHostSymbol, tag, result] at ok
+      | some present =>
+        simp [hasHostSymbol, tag, result] at ok
+        exact ⟨rfl, ok.2.symm, .inr ⟨rfl, present, ok.1.symm, functionTag?_evidence result⟩⟩
   · simp [hasHostSymbol, same] at ok
 
 /-- A negative presence check justifies the actual inherited read at
@@ -106,11 +113,18 @@ theorem weakMapTag?_absent_getFrom {s : State W} {name : String} (call : Call W)
     getFrom call functionProto (.host name) (.symbol (.wellKnown .toStringTag)) s = .ok .undef s :=
   (weakMapTag?_evidence absent).2.absent_getFrom call
 
-/-- A fact about the inherited lookup never licenses a direct read on a
-host value. This remains a separate operation at the evaluator boundary. -/
+/-- Function observations alone never license a direct read. Only the
+independent data descriptor on a live DataView supplies a value. -/
 theorem getProp_host_tag (s : State W) (name : String) (call : Call W) :
     getProp call (.host name) (.symbol (.wellKnown .toStringTag)) s =
-      .unknown (.model s!"a symbol property of host value {name}") s := rfl
+      match W.dataViewTag name s.world.state with
+      | some .present => .ok (.str "DataView") s
+      | _ => .unknown (.model s!"a symbol property of host value {name}") s := by
+  change readHostSymbol name (.wellKnown .toStringTag) s = _
+  unfold readHostSymbol
+  cases W.dataViewTag name s.world.state with
+  | none => rfl
+  | some tag => cases tag <;> rfl
 
 end CoreJS
 
