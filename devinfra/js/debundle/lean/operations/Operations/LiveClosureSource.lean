@@ -68,6 +68,22 @@ def dispatch (view : View plan tree) (fuel : Nat) : Call World.probe :=
 
 variable (view : View plan tree)
 
+/-- At the actual call boundary the ordinary receiver selects exactly one
+lookup. A missing row is an uncatchable stop, even if the function runs. -/
+theorem dispatch_lookup {s : State World.probe} {method addr receiver f closed fields key}
+    (found : s.objAt functionToString = some method) (plain : method.proxy = none)
+    (code : method.code = some (.host IntrinsicName.functionPrototypeToString))
+    (live : s.objAt addr = some receiver) (ordinary : receiver.proxy = none)
+    (closure : receiver.code = some (.closure f closed fields))
+    (kind : f.kind = .normal) (site : f.sourceSite = some key) (n : Nat) (args : List Val) :
+    dispatch view (n + 1) (.obj functionToString) (.obj addr) args s =
+      match view.rows.lookup key with
+      | some text => .ok (.str text) s
+      | none => .unknown (.model "unverified ordinary callable source") s := by
+  cases row : view.rows.lookup key <;>
+    simp [dispatch, read, getNonProxyObj, M.bind_apply, found, plain, authentic, code,
+      live, ordinary, site?, closure, kind, site, row, pure, unknown]
+
 /-- Every successful intrinsic answer came from the current method and receiver,
 and returns both the exact authenticated text and the unmodified dispatch state. -/
 theorem dispatch_exact {n addr args s v t}
