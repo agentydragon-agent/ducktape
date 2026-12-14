@@ -17,8 +17,47 @@ private def parse (source : String) : IO GraphState := do
 private def splitSeed : MoveOperation :=
   {source := "entry.mjs", target := "seed.mjs", units := [0]}
 
+/-- The initial realm heap and the opaque startup references are distinct
+sources of evidence. Do not turn a heap address into a host identity. -/
+private def boundary (p q : Program) : IO Unit := do
+  let w := HostPremises.ecmascript.specialize (Startup.world {})
+  let linked := (← IO.ofExcept (checkLink p)).forWorld w []
+  let s := linked.ready
+  let some global := s.objAt globalObject | throw (IO.userError "missing global object")
+  let some (.data (.obj date) true false true) := global.props.lookup (.str "Date")
+    | throw (IO.userError "missing Date own data descriptor")
+  let some owner := s.objAt date | throw (IO.userError "missing Date object")
+  let some (.data (.obj method) true false true) := owner.props.lookup (.str "now")
+    | throw (IO.userError "missing now own data descriptor")
+  unless s.objAt method |>.isSome do throw (IO.userError "missing clock object")
+  let .ok (.host receiver) bound := readObservedRef (.binding "Date") s
+    | throw (IO.userError "missing Date host binding")
+  let .ok (.host callee) atCall := hostMember receiver "now" bound
+    | throw (IO.userError "missing now host member")
+  unless receiver == "Date" && callee == IntrinsicName.dateNow do
+    throw (IO.userError "unexpected startup identities")
+  let msg := Told.host callee (.host receiver) [] false
+  unless !hostAnswers atCall callee (.host receiver) [] &&
+      (Startup.startFunction {} msg atCall.world.state.toWindow).isNone do
+    throw (IO.userError "clock did not reach the ECMAScript dispatcher")
+  let .unknown (.model _) _ := readHostOwnProperty receiver (.str "now") atCall
+    | throw (IO.userError "review whether the host can now supply a live descriptor")
+  for program in [p, q] do
+    let .unknown (.world reason) _ := runProgram w [] 4 program
+      | throw (IO.userError "expected a host stop at the clock, not a fuel stop")
+    unless reason == "Date.now exhausted the deployment input" do throw (IO.userError reason)
+
+private def rejectSwap : IO Unit := do
+  let state ← parse "const seed = Date.now(); export const stamp = Date.now();"
+  let p := state.installed
+  let swapped := {p with modules := p.modules.map fun m => {m with body := m.body.reverse}}
+  match checkMoveSchedule [] p swapped with
+  | .error _ => pure ()
+  | .ok _ => throw (IO.userError "accepted opposite clock order")
+
 private def check (p q : Program) (links : OrderedLinks p q) : IO Unit := do
   unless q.modules.length == 2 do throw (IO.userError "expected the seed module and its importing entry")
+  boundary p q
   let probe ← IO.ofExcept (checkLink p)
   let linked := probe.forWorld World.probe []
   if root : linked.ready.region = 0 then
@@ -41,6 +80,7 @@ private def check (p q : Program) (links : OrderedLinks p q) : IO Unit := do
   else throw (IO.userError "link did not reach the root region")
 
 public def main : IO Unit := do
+  rejectSwap
   let state ← parse "const seed = Date.now(); export const result = seed;"
   match accepted : state.apply (.move splitSeed) [] with
   | .error refusal => throw (IO.userError refusal.reason)
