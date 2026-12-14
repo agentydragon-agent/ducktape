@@ -1,7 +1,7 @@
 module
 
 public import Operations.CallableCache
-public import Operations.MeasuredClock
+public import Operations.ClockContract
 public import Operations.SourceReplayWorld
 public import EsmSplit.CoreJS.LinkedPivotCheck
 public import EsmSplit.CoreJS.StateMatch
@@ -52,33 +52,36 @@ structure Checked (p : CallableReceiver.Plan) (tree : Readback) (ps : List HostP
   rows : CallablePromotion.Entries
   joined : CallableCache.Joined p tree rows
   ordered : HoistedFunctionLink.OrderedLinks p.initial.installed p.final.layout.installed
-  admitted : HostPromise.Worlds ps (MeasuredClock.world ps o t)
-  state : State (MeasuredClock.world ps o t)
+  admitted : HostPromise.Worlds ps (ClockContract.world ps o t)
+  state : State (ClockContract.world ps o t)
   normal : run (RecursiveSource.call (some (CallableCache.view p tree rows joined)))
     p.final.startupDisplay fuel p.initial.installed = .ok () state
-  consumed : t.replay.checkConsumed state.world.state.2 = .ok ()
-  exactClock : state.world.state.2.nowConsumed = t.replay.now.size
+  consumed : t.replay.checkConsumed state.world.state.1.2 = .ok ()
+  exactClock : state.world.state.1.2.nowConsumed = t.replay.now.size
+  drained : state.world.state.2.remaining = []
 
 def Checked.jobs (c : Checked p tree ps o t fuel) : Residual :=
-  residual c.state.world.state.1
+  residual c.state.world.state.1.1
 
 /-- The two executions have the same whole final state. No decidable
 equality on the deployed host, snapshot comparison or second run is needed. -/
 theorem Checked.both (c : Checked p tree ps o t fuel) :
-    let start := run (W := MeasuredClock.world ps o t)
+    let start := run (W := ClockContract.world ps o t)
       (RecursiveSource.call (some (CallableCache.view p tree c.rows c.joined))) p.final.startupDisplay fuel
     c.rows = InputSliceCheck.projection p ∧
     (GraphRealization.decode p.input p.final tree >>=
       (LinkedInput.installTemplates · p.final.templates)) = .ok p.final.layout.installed ∧
     SameExports p.initial.installed p.final.layout.installed ∧
-    HostPromise.Worlds ps (MeasuredClock.world ps o t) ∧
+    HostPromise.Worlds ps (ClockContract.world ps o t) ∧
     start p.initial.installed = .ok () c.state ∧
     start p.final.layout.installed = .ok () c.state ∧
-    t.replay.checkConsumed c.state.world.state.2 = .ok () ∧
-    c.state.world.state.2.nowConsumed = t.replay.now.size ∧
-    residual c.state.world.state.1 = c.jobs := by
+    t.replay.checkConsumed c.state.world.state.1.2 = .ok () ∧
+    c.state.world.state.1.2.nowConsumed = t.replay.now.size ∧
+    c.state.world.state.2.seen.reverse = ClockContract.bits t ∧
+    residual c.state.world.state.1.1 = c.jobs := by
   exact ⟨c.joined.whole.1, c.joined.whole.2, c.ordered.sameExports, c.admitted, c.normal,
-    (SourceReplayWorld.ordered _ c.ordered _ _).symm.trans c.normal, c.consumed, c.exactClock, rfl⟩
+    (SourceReplayWorld.ordered _ c.ordered _ _).symm.trans c.normal, c.consumed, c.exactClock,
+    by simpa [c.drained] using c.state.world.state.2.ordered, rfl⟩
 
 /-- Deployment observations and the bounded tape are inputs, not inferred
 by the checker. The only execution here is in the admitted VM. -/
@@ -90,16 +93,18 @@ def check (p : CallableReceiver.Plan) (tree : Readback) (display : Display)
   let rows := input.entries
   let ⟨joined⟩ ← CallableCache.join p tree input rows
   let ⟨ordered⟩ ← links p.initial.installed p.final.layout.installed
-  let ⟨admitted⟩ ← MeasuredClock.admit ps o t
+  let ⟨admitted⟩ ← ClockContract.admit ps o t
   let view := CallableCache.view p tree rows joined
-  match normal : run (W := MeasuredClock.world ps o t) (RecursiveSource.call (some view))
+  match normal : run (W := ClockContract.world ps o t) (RecursiveSource.call (some view))
       p.final.startupDisplay fuel p.initial.installed with
   | .ok () state =>
-    match consumed : t.replay.checkConsumed state.world.state.2 with
+    match consumed : t.replay.checkConsumed state.world.state.1.2 with
     | .error why => throw why
     | .ok () =>
-      if exactClock : state.world.state.2.nowConsumed = t.replay.now.size then
-        return ⟨rows, joined, ordered, admitted, state, normal, consumed, exactClock⟩
+      if exactClock : state.world.state.1.2.nowConsumed = t.replay.now.size then
+        if drained : state.world.state.2.remaining = [] then
+          return ⟨rows, joined, ordered, admitted, state, normal, consumed, exactClock, drained⟩
+        else throw "incomplete Date.now reply log"
       else throw "clock count mismatch"
   | .unknown why _ => throw why.message
   | _ => throw "startup did not finish normally"

@@ -54,7 +54,7 @@ public def main (args : List String) : IO Unit := do
   stage root "normal" p (fun tree => do
     let c ← IO.ofExcept (run p tree p.final.startupDisplay tape 200)
     have _ := c.both
-    unless c.jobs == ⟨0, 1, 0, 0, false⟩ && c.state.world.state.2.nowConsumed == 1 do
+    unless c.jobs == ⟨0, 1, 0, 0, false⟩ && c.state.world.state.1.2.nowConsumed == 1 do
       throw (IO.userError s!"unexpected residual {repr c.jobs}")
     return .ok ()) none
   stage root "display" p (fun tree => pure ((run p tree [] tape 200).map fun _ => ()))

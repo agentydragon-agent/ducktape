@@ -2631,13 +2631,31 @@ lean_library(
 )
 
 lean_library(
+    name = "operations_clock_contract",
+    testonly = True,
+    srcs = ["Operations/ClockContract.lean"],
+    module_system = True,
+    deps = [":operations_measured_clock"],
+)
+
+lean_proof_test(
+    name = "clock_contract_axioms_test",
+    modules = ["Operations.ClockContract"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.ClockContract.next_read",
+        "EsmSplit.Approaches.Operations.ClockContract.reply",
+    ],
+    deps = [":operations_clock_contract"],
+)
+
+lean_library(
     name = "operations_measured_schedule",
     testonly = True,
     srcs = ["Operations/MeasuredSchedule.lean"],
     module_system = True,
     deps = [
         ":operations_callable_cache",
-        ":operations_measured_clock",
+        ":operations_clock_contract",
         ":operations_source_replay_world",
         "//devinfra/js/debundle/lean:corejs_linked_pivot_check",
         "//devinfra/js/debundle/lean:corejs_state_match",
