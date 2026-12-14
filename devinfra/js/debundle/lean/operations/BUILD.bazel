@@ -2386,7 +2386,9 @@ lean_proof_test(
     name = "recursive_source_axioms_test",
     modules = ["Operations.RecursiveSource"],
     required_theorems = [
+        "CoreJS.applyBinary_le",
         "EsmSplit.Approaches.Operations.RecursiveSource.arguments_le",
+        "EsmSplit.Approaches.Operations.RecursiveSource.rhs_le",
         "EsmSplit.Approaches.Operations.RecursiveSource.arguments_stock",
         "EsmSplit.Approaches.Operations.RecursiveSource.body_le",
         "EsmSplit.Approaches.Operations.RecursiveSource.body_stock",
@@ -2426,6 +2428,7 @@ lean_proof_test(
         "CoreJS.dispatchCall_reachFrame",
         "EsmSplit.Approaches.Operations.LiveClosureSource.read_frame",
         "EsmSplit.Approaches.Operations.RecursiveSource.arguments_frame",
+        "EsmSplit.Approaches.Operations.RecursiveSource.rhs_frame_of_calls",
         "EsmSplit.Approaches.Operations.RecursiveSource.body_frame",
         "EsmSplit.Approaches.Operations.RecursiveSource.call_frame",
         "EsmSplit.Approaches.Operations.RecursiveSource.guarded_frame",

@@ -18,23 +18,9 @@ variable {W : World} {G : Nat → Prop} {r : Nat} {R : Addr → Prop}
 
 include away fresh roots
 
-/-- Only a root call or the final binary conversion gets the recursive
-dispatcher. Operands, arguments and getter dispatch keep their stock fuel. -/
 theorem rhs_frame (fuel : Nat) (env : Env) (safe : Env.Safe A env) (e : Expr) :
-    ReachFrame G r R cells A (SafeVal A) (rhs (call (W := W) source) fuel env e) := by
-  cases fuel with
-  | zero => exact reachFrame_fuel
-  | succ n =>
-    have prev := evaluatorFramesIn W away fresh roots n
-    have eval := fun x => prev.expr cells env x safe
-    have framed := call_frame (W := W) (cells := cells) away fresh roots source n
-    have site := site_frame framed eval (fun es => prev.args cells env es safe)
-      (reachFrame_getProp away (callFn n) (prev.call cells) (roots _) (roots _) roots)
-      (fun x => (evaluatorFramesIn W away fresh roots (n + 1)).expr cells env x safe)
-    cases e <;> simp only [rhs] <;> try exact site _
-    case binary op a b =>
-      exact (eval a).bind fun x hx => (eval b).bind fun y hy =>
-        reachFrame_applyBinary away framed op x y hx hy
+    ReachFrame G r R cells A (SafeVal A) (rhs (call (W := W) source) fuel env e) :=
+  rhs_frame_of_calls away fresh roots (fun k => call_frame away fresh roots source k) fuel env safe e
 
 /-- Frame the actual initializer and binding write; every other statement
 uses the ordinary evaluator, including a declaration at zero fuel. -/

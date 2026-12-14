@@ -17,6 +17,26 @@ variable {W : World} {G : Nat → Prop} {r : Nat} {R : Addr → Prop}
 
 include away fresh roots
 
+/-- Only a root call or the final binary conversion gets the recursive
+dispatcher. Operands, arguments and getter dispatch keep their stock fuel. -/
+theorem rhs_frame_of_calls {next : Nat → Call W}
+    (calls : ∀ k, CallFramed G r R cells A (next k))
+    (fuel : Nat) (env : Env) (safe : Env.Safe A env) (e : Expr) :
+    ReachFrame G r R cells A (SafeVal A) (rhs next fuel env e) := by
+  cases fuel with
+  | zero => exact reachFrame_fuel
+  | succ n =>
+    have prev := evaluatorFramesIn W away fresh roots n
+    have eval := fun x => prev.expr cells env x safe
+    have framed := calls n
+    have site := site_frame framed eval (fun es => prev.args cells env es safe)
+      (reachFrame_getProp away (callFn n) (prev.call cells) (roots _) (roots _) roots)
+      (fun x => (evaluatorFramesIn W away fresh roots (n + 1)).expr cells env x safe)
+    cases e <;> simp only [rhs] <;> try exact site _
+    case binary op a b =>
+      exact (eval a).bind fun x hx => (eval b).bind fun y hy =>
+        reachFrame_applyBinary away framed op x y hx hy
+
 theorem arguments_frame {next : Nat → Call W}
     (framed : ∀ k, CallFramed G r R cells A (next k))
     (fuel : Nat) (env : Env) (safe : Env.Safe A env) (es : List Expr) :
@@ -31,15 +51,7 @@ theorem arguments_frame {next : Nat → Call W}
       unfold arguments
       generalize e.argument = arg
       obtain ⟨spread, operand⟩ := arg
-      have first : ReachFrame G r R cells A (SafeVal A) (varRhs next n env operand) := by
-        cases n with
-        | zero => exact reachFrame_fuel
-        | succ k =>
-          exact site_frame (framed k) (fun e => (stock k).expr cells env e safe)
-            (fun xs => (stock k).args cells env xs safe)
-            (reachFrame_getProp away (callFn k) ((stock k).call cells) (roots _) (roots _) roots)
-            (fun e => (stock (k+1)).expr cells env e safe) operand
-      apply first.bind
+      apply (rhs_frame_of_calls away fresh roots framed n env safe operand).bind
       intro v hv
       have expand : ReachFrame G r R cells A (fun vs => ∀ x ∈ vs, SafeVal A x)
           (if spread then iteratorValues n (callFn n) v else pure [v] : M W (List Val)) := by

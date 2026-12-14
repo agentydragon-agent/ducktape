@@ -11,13 +11,13 @@ open CoreJS ModuleFiles LiveClosureSource
 variable {W : World} {p : CallableReceiver.Plan} {tree : Readback}
 
 /-- Follow evalArgs's left-to-right binds, including the decreasing fuel of
-the tail. Only the operand's root call is lifted; iteration remains stock. -/
+the tail. Lift a root call or final binary conversion; iteration remains stock. -/
 @[expose] def arguments (next : Nat → Call W) : Nat → Env → List Expr → M W (List Val)
   | 0, _, _ => outOfFuel
   | _ + 1, _, [] => pure []
   | n + 1, env, e :: es => do
     let (spread, operand) := e.argument
-    let value ← varRhs next n env operand
+    let value ← rhs next n env operand
     let values ← if spread then iteratorValues n (callFn n) value else pure [value]
     return values ++ (← arguments next n env es)
 
@@ -27,9 +27,9 @@ the tail. Only the operand's root call is lifted; iteration remains stock. -/
 
 theorem arguments_stock (n : Nat) (env : Env) (es : List Expr) :
     arguments (W := W) callFn n env es = evalArgs n env es := by
-  have stock : varRhs (W := W) callFn = evalExpr := by
+  have stock : rhs (W := W) callFn = evalExpr := by
     funext k env e
-    cases k <;> first | rfl | exact callSite_stock _ _ _
+    cases k <;> cases e <;> rfl
   induction n generalizing es with
   | zero => rfl
   | succ n ih =>
@@ -218,6 +218,25 @@ private theorem site_le {n m : Nat} (le : n ≤ m) {a b : Call W}
 def CallsThrough (a b : Nat → Call W) (n m : Nat) : Prop :=
   ∀ i j, i ≤ n → j ≤ m → i ≤ j → Call.le (a i) (b j)
 
+theorem rhs_le {n m : Nat} (le : n ≤ m) {a b : Nat → Call W}
+    (calls : CallsThrough a b n m) (env : Env) (e : Expr) :
+    rhs a n env e ⊑ rhs b m env e := by
+  match n, m with
+  | 0, _ => exact M.le_outOfFuel _
+  | _+1, 0 => omega
+  | i+1, j+1 =>
+    have h : i ≤ j := by omega
+    have stock := mono (W := W) i j h
+    have conversion := calls i j (by omega) (by omega) h
+    have site := site_le h conversion env
+    cases e <;> simp only [rhs] <;> try exact site _
+    case binary op x y =>
+      apply M.le_bind (stock.expr env x)
+      intro vx
+      apply M.le_bind (stock.expr env y)
+      intro vy
+      exact applyBinary_le conversion op vx vy
+
 theorem arguments_le {n m : Nat} (le : n ≤ m) {a b : Nat → Call W}
     (calls : CallsThrough a b n m) (env : Env) (es : List Expr) :
     arguments a n env es ⊑ arguments b m env es := by
@@ -234,14 +253,10 @@ theorem arguments_le {n m : Nat} (le : n ≤ m) {a b : Nat → Call W}
         unfold arguments
         generalize e.argument = arg
         obtain ⟨spread, operand⟩ := arg
-        have first : varRhs a n env operand ⊑ varRhs b m env operand := by
-          match n, m with
-          | 0, _ => exact M.le_outOfFuel _
-          | i+1, j+1 => exact site_le (by omega) (calls i j (by omega) (by omega) (by omega)) env operand
-          | _+1, 0 => omega
-        apply M.le_bind first
+        have smaller : CallsThrough a b n m := fun i j hi hj => calls i j (by omega) (by omega)
+        apply M.le_bind (rhs_le h smaller env operand)
         intro v
-        have tail := ih h (fun i j hi hj => calls i j (by omega) (by omega)) es
+        have tail := ih h smaller es
         cases spread
         · exact M.le_bind (M.le_refl _) fun _ => M.le_bind tail fun _ => M.le_refl _
         · exact M.le_bind (iteratorValues_le (mono n m h).callLe h v) fun _ =>
