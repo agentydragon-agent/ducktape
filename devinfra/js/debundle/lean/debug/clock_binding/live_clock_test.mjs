@@ -62,3 +62,37 @@ test("refuse before invoking a replacement or an accessor", () => {
   }
   assert.throws(() => checkedSeed(scope, LocalDate), /missing live clock evidence/);
 });
+
+// A local producer distinguishes order without a clock sample or a global patch.
+function observe(schedule) {
+  let index = 0;
+  const next = () => 11 + 3 * index++;
+  const finish = schedule(next);
+  return { calls: index, result: finish() };
+}
+
+test("an ordered split retains the seed across a second read; a swap changes the continuation", () => {
+  const together = observe((next) => {
+    const seed = next();
+    const stamp = next();
+    return () => stamp - seed;
+  });
+  const retain = (next) => {
+    const seed = next();
+    return (stamp) => stamp - seed;
+  };
+  const split = observe((next) => {
+    const useSeed = retain(next);
+    const stamp = next();
+    return () => useSeed(stamp);
+  });
+  const swapped = observe((next) => {
+    const stamp = next();
+    const useSeed = retain(next);
+    return () => useSeed(stamp);
+  });
+
+  assert.deepEqual(together, { calls: 2, result: 3 });
+  assert.deepEqual(split, together);
+  assert.deepEqual(swapped, { calls: 2, result: -3 });
+});

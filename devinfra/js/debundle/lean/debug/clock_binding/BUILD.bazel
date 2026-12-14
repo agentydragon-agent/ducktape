@@ -80,3 +80,25 @@ lean_proof_test(
     required_theorems = ["ClockBinding.store"],
     deps = [":store"],
 )
+
+lean_library(
+    name = "ordered",
+    srcs = ["ClockBinding/Ordered.lean"],
+    module_system = True,
+    deps = [
+        ":store",
+        "//devinfra/js/debundle/lean:corejs_open_call",
+    ],
+)
+
+lean_proof_test(
+    name = "ordered_axioms_test",
+    modules = ["ClockBinding.Ordered"],
+    required_theorems = [
+        "ClockBinding.Reached.transfer",
+        "ClockBinding.Reached.run",
+        "ClockBinding.Reached.advance",
+        "ClockBinding.indexedClock",
+    ],
+    deps = [":ordered"],
+)
