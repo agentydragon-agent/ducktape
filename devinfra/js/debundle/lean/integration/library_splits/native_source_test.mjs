@@ -528,6 +528,59 @@ const measured = await entryGraph(callFile, { observe: toStringCall });
 const withCall = measured.observations.deployment;
 const callOnly = { ...deployment, inheritedCall: withCall.inheritedCall };
 
+test("Promise aliases read the current tag and keep their settlement after a rejected write", async () => {
+  const file = input(`
+    const p = Promise.resolve(42);
+    const alias = Object(p);
+    const key = Symbol.toStringTag;
+    const has = Object.prototype.hasOwnProperty;
+    const name = Object.prototype.toString;
+    if (!(key in p) || has.call(alias, key) || p[key] !== "Promise") throw 1;
+    let effects = 0;
+    let failed = false;
+    try { alias[key] = ++effects; } catch { failed = true; }
+    if (!failed || effects !== 1 || has.call(p, key) || name.call(alias) !== "[object Promise]") throw 2;
+    const proto = Object.getPrototypeOf(p);
+    delete proto[key];
+    if (key in p || name.call(p) !== "[object Object]") throw 3;
+    let reads = 0;
+    Object.defineProperty(proto, key, {
+      get() { if (this !== alias) throw 4; reads++; return "changed"; },
+    });
+    if (has.call(p, key) || name.call(p) !== "[object changed]" || reads !== 1) throw 5;
+    Object.defineProperty(p, key, { value: 0, writable: true, configurable: true });
+    if (!has.call(alias, key) || name.call(p) !== "[object Object]") throw 6;
+    alias[key] = "own";
+    if (name.call(p) !== "[object own]") throw 7;
+    Object.defineProperty(p, key, { get() { throw 8; } });
+    if (!has.call(alias, key)) throw 9;
+    let reason;
+    try { name.call(alias); } catch (e) { reason = e; }
+    if (reason !== 8 || Promise.resolve(alias) !== p) throw 10;
+    export const result = alias;
+  `);
+  const { entry, verdict } = move(file, callOnly, 0);
+  assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+  for (const module of [file, entry]) {
+    const { api } = await entryGraph(module, { observe: toStringCall });
+    assert.equal(await api.result, 42);
+  }
+  assert.equal(move(file, deployment, 1).verdict.reference.end, "stopped");
+});
+
+test("a copied Promise prototype or proxy does not authorize tag operations", () => {
+  for (const receiver of ["Object.create(Object.getPrototypeOf(p))", "new Proxy(p, {})"]) {
+    const setup = `const p = Promise.resolve(); const value = ${receiver};`;
+    for (const expr of [
+      "Object.prototype.toString.call(value)",
+      "Object.prototype.hasOwnProperty.call(value, Symbol.toStringTag)",
+    ]) {
+      const file = input(setup + `try { ${expr}; } catch {}`);
+      assert.equal(move(file, callOnly, 1).verdict.reference.end, "stopped");
+    }
+  }
+});
+
 for (const kind of ["Map", "Set", "WeakSet"]) {
   test(`Object.prototype.toString reads the live ${kind} tag once with the original receiver`, async () => {
     const file = input(`

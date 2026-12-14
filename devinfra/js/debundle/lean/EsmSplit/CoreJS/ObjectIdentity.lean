@@ -212,9 +212,9 @@ theorem callFn_object_unclassified (s : State W) (n : Nat) (this : Val) (rest : 
 
 /-- The exact original method checks the current descriptor, even an
 accessor, without calling it or handing any alias to the host. -/
-theorem callFn_collectionOwnTag {s : State W} {a : Addr} {o : Obj}
+private theorem callFn_slotOwnTag {s : State W} {a : Addr} {o : Obj}
     (found : s.objAt a = some o) (plain : o.proxy = none)
-    (slots : (o.mapData.isSome || o.setData.isSome || o.weakSetData.isSome) = true) (n : Nat) :
+    (slots : o.supportsObjectTag = true) (n : Nat) :
     callFn (n + 1) (.host IntrinsicName.functionCall) (.host IntrinsicName.objectHasOwnProperty)
       [.obj a, .symbol (.wellKnown .toStringTag)] s =
       .ok (.bool (o.props.lookup (.symbol (.wellKnown .toStringTag))).isSome) s := by
@@ -232,6 +232,24 @@ theorem callFn_collectionOwnTag {s : State W} {a : Addr} {o : Obj}
   have read : getNonProxyObj a s = .ok o s := by simp [getNonProxyObj, found, plain]
   simp only [collectionOwnTag, M.bind_apply, read, slots, ↓reduceIte]
   rfl
+
+theorem callFn_collectionOwnTag {s : State W} {a : Addr} {o : Obj}
+    (found : s.objAt a = some o) (plain : o.proxy = none)
+    (slots : (o.mapData.isSome || o.setData.isSome || o.weakSetData.isSome) = true) (n : Nat) :
+    callFn (n + 1) (.host IntrinsicName.functionCall) (.host IntrinsicName.objectHasOwnProperty)
+      [.obj a, .symbol (.wellKnown .toStringTag)] s =
+      .ok (.bool (o.props.lookup (.symbol (.wellKnown .toStringTag))).isSome) s :=
+  callFn_slotOwnTag found plain (by simp only [Obj.supportsObjectTag, slots, Bool.true_or]) n
+
+/-- A Promise slot authorizes the lookup, not a fixed own-property answer. -/
+theorem callFn_promiseOwnTag {s : State W} {a : Addr} {o : Obj} {slot : PromiseSlot}
+    (found : s.objAt a = some o) (ordinary : o.kind = .ordinary)
+    (noCode : o.code = none) (live : o.promise = some slot) (n : Nat) :
+    callFn (n + 1) (.host IntrinsicName.functionCall) (.host IntrinsicName.objectHasOwnProperty)
+      [.obj a, .symbol (.wellKnown .toStringTag)] s =
+      .ok (.bool (o.props.lookup (.symbol (.wellKnown .toStringTag))).isSome) s :=
+  callFn_slotOwnTag found (by simp [Obj.proxy, ordinary, ObjKind.proxy?])
+    (by simp [Obj.supportsObjectTag, ordinary, noCode, live]) n
 
 /-- Presence and strict rejection use the actual lookup in the state
 of the operation. An override with a writable descriptor or a setter
@@ -261,6 +279,25 @@ theorem collectionTag_readOnly {s : State W} {a : Addr} {o : Obj}
   rw [setFromWithFuel.eq_1, setFromWithOutcomeFuel.eq_1]
   simp only [M.bind_apply, path, receiver, ordinarySetOutcome, live]
   rfl
+
+/-- With the inherited Promise descriptor still in place, strict
+assignment preserves the post-RHS state, including the settlement and
+registered reactions. Presence does not imply an own property. -/
+theorem promiseTag_readOnly {s : State W} {a : Addr} {o : Obj} {slot : PromiseSlot}
+    (found : s.objAt a = some o) (ordinary : o.kind = .ordinary)
+    (noCode : o.code = none) (live : o.promise = some slot) (n : Nat) (v : Val)
+    (inherited : o.props.lookup (.symbol (.wellKnown .toStringTag)) = none)
+    (descriptor : lookupProp a (.symbol (.wellKnown .toStringTag)) s =
+      .ok (some (.data (.str "Promise") false false true)) s) :
+    hasProp (.symbol (.wellKnown .toStringTag)) (.obj a) s = .ok (.bool true) s ∧
+    setProp (callFn n) (.obj a) (.symbol (.wellKnown .toStringTag)) v s =
+      .throw (.error .type s!"cannot assign to read only property {PropertyKey.symbol (.wellKnown .toStringTag)}") s ∧
+    callFn (n + 1) (.host IntrinsicName.functionCall) (.host IntrinsicName.objectHasOwnProperty)
+      [.obj a, .symbol (.wellKnown .toStringTag)] s = .ok (.bool false) s := by
+  obtain ⟨present, rejected⟩ := collectionTag_readOnly found
+    (by simp [Obj.proxy, ordinary, ObjKind.proxy?])
+    (by simp [Obj.integerView, ordinary, ObjKind.integerView?]) "Promise" (callFn n) v descriptor
+  exact ⟨present, rejected, by simpa [inherited] using callFn_promiseOwnTag found ordinary noCode live n⟩
 
 end CoreJS
 

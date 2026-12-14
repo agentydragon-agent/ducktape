@@ -61,15 +61,21 @@ def argumentsTagResult : Val → M W Val
   | .host name => lift (inspectsHost name)
   | _ => pure (.str "[object Arguments]")
 
-/-- Collections have builtin tag Object. Only an actual string from Get
+/-- Collections and Promises have builtin tag Object. Only an actual string from Get
 can supply a more specific name, even on a branded receiver. -/
 def collectionTagResult : Val → M W Val
   | .str tag => pure (.str (("[object " : JSString) ++ tag ++ ("]" : JSString)))
   | .host name => lift (inspectsHost name)
   | _ => pure (.str "[object Object]")
 
+/-- Only the represented slots authorize these two tag operations. A
+prototype or a tag copied from a Promise supplies no such evidence. -/
+def Obj.supportsObjectTag (o : Obj) : Bool :=
+  o.mapData.isSome || o.setData.isSome || o.weakSetData.isSome ||
+    (o.kind == .ordinary && o.code.isNone && o.promise.isSome)
+
 def collectionReceiver (s : State W) (a : Addr) : Bool :=
-  (s.objAt a).any fun o => o.mapData.isSome || o.setData.isSome || o.weakSetData.isSome
+  (s.objAt a).any Obj.supportsObjectTag
 
 /-- Resolve the live descriptor once. Ordinary lookup stops on a proxy;
 a getter runs with the original receiver and may mutate or throw. -/
@@ -118,7 +124,7 @@ def viewOwnTag (this : Val) (args : List Val) : M W Val := fun s =>
   | _ => .unknown (.model "unmeasured receiver of hasOwnProperty.call with Symbol.toStringTag") s
 
 /-- Keep an exact symbol key inside the evaluator. Check the *own*
-descriptor on a live collection, without invoking an accessor, looking
+descriptor on a live collection or Promise, without invoking an accessor, looking
 at the prototype, or consulting a proxy. -/
 def collectionOwnTagCall (this : Val) (args : List Val) : Bool :=
   match this, args with
@@ -128,7 +134,7 @@ def collectionOwnTagCall (this : Val) (args : List Val) : Bool :=
 def collectionOwnTag (receiver : Val) : M W Val := do
   let .obj a := receiver | unknown "expected a collection receiver"
   let o ← getNonProxyObj a
-  if o.mapData.isSome || o.setData.isSome || o.weakSetData.isSome then
+  if o.supportsObjectTag then
     return .bool (o.props.lookup (.symbol (.wellKnown .toStringTag))).isSome
   else unknown "unmodeled collection tag receiver"
 

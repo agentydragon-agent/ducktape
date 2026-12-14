@@ -106,7 +106,7 @@ theorem callFn_strictArguments_copy {s : State W} {a : Addr} (values : List Val)
   simp [strictArgumentsReceiver, copy, Obj.strictArguments]
   erw [withCollectionTag_obj s a (callFn n)]
   have off : collectionReceiver s a = false := by
-    simp [collectionReceiver, copy, Obj.mapData, Obj.setData, Obj.weakSetData]
+    simp [collectionReceiver, copy, Obj.supportsObjectTag, Obj.mapData, Obj.setData, Obj.weakSetData]
   erw [ite_eq_right (by simp [off] : ¬ collectionReceiver s a = true)]
   rfl
 

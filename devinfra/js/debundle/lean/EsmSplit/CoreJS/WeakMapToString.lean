@@ -110,10 +110,26 @@ theorem callFn_collectionTag {s : State W} {a : Addr} {o : Obj}
   have skip : strictArgumentsReceiver s (.obj a) = none := by
     simp [strictArgumentsReceiver, found, plain]
   have hit : collectionReceiver s a = true := by
-    simp only [collectionReceiver, found, Option.any, slots]
+    simp only [collectionReceiver, found, Option.any, Obj.supportsObjectTag, slots, Bool.true_or]
   simp only [skip]
   erw [withCollectionTag_obj s a (callFn n)]
   erw [ite_eq_left hit]
+
+/-- All three Promise states use Get on the live chain. Deletion, a getter
+or a non-string override can change the result without changing the slot. -/
+theorem callFn_promiseTag {s : State W} {a : Addr} {o : Obj} {slot : PromiseSlot}
+    (found : s.objAt a = some o) (ordinary : o.kind = .ordinary)
+    (noCode : o.code = none) (live : o.promise = some slot) (n : Nat) (args : List Val) :
+    callFn (n + 1) (.host Object.prototypeToStringHandle) (.obj a) args s =
+      (getOrdinaryFromWith (fun x => x) (callFn n) a (.obj a) (.symbol (.wellKnown .toStringTag)) >>=
+        collectionTagResult) s := by
+  rw [callFn_objectToString]
+  have skip : strictArgumentsReceiver s (.obj a) = none := by
+    simp [strictArgumentsReceiver, found, Obj.strictArguments, ordinary]
+  have hit : collectionReceiver s a = true := by
+    simp [collectionReceiver, found, Obj.supportsObjectTag, ordinary, noCode, live]
+  simp only [skip]
+  erw [withCollectionTag_obj s a (callFn n), ite_eq_left hit]
 
 end CoreJS
 
