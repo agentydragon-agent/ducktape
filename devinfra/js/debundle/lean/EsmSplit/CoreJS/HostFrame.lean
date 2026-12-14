@@ -652,6 +652,19 @@ theorem reachFrame_hostCall (r R cells A) (name : String) (this : Val) (args : L
         · exact ⟨by simp [SafeVal, Val.nodes], hs⟩
         · exact hs
     split
+    · have head : SafeVal A (args.headD .undef) := by
+        cases args with
+        | nil => simp [SafeVal, Val.nodes]
+        | cons a rest => exact safe a (by simp)
+      generalize args.headD .undef = receiver at head ⊢
+      cases receiver <;> try exact reachFrame_unknown r R cells A _ _
+      case obj a =>
+        apply (reachFrame_getNonProxyObj away (safeVal_obj.mp head)).bind
+        intro o _
+        split
+        · exact reachFrame_pure r R cells A _ (by simp [SafeVal, Val.nodes])
+        · exact reachFrame_unknown r R cells A _ _
+    split
     · apply reachFrame_objectCreate args _ outside
       cases args with
       | nil => simp [SafeVal, Val.nodes]

@@ -58,6 +58,47 @@ test("Map and Set updates through the returned alias reach the original private 
   `);
 });
 
+for (const kind of ["Map", "Set", "WeakSet"]) {
+  test(`the live ${kind} tag distinguishes an inherited descriptor from an own override`, () => {
+    check(`
+      const value = new ${kind}();
+      const alias = convert(value);
+      const key = Symbol.toStringTag;
+      const has = Object.prototype.hasOwnProperty;
+      if (!(key in alias) || has.call(value, key)) throw 1;
+      let failed = false;
+      let effects = 0;
+      try { alias[key] = ++effects; } catch { failed = true; }
+      if (!failed || effects !== 1 || has.call(alias, key) || value[key] !== "${kind}") throw 2;
+      Object.defineProperty(value, key, { get() { throw 3; }, configurable: true });
+      if (!has.call(alias, key)) throw 4;
+      delete alias[key];
+      if (has.call(value, key)) throw 5;
+      const proto = Object.getPrototypeOf(value);
+      Object.defineProperty(proto, key, { value: "other", writable: true });
+      if (alias[key] !== "other") throw 6;
+      alias[key] = "own";
+      if (!has.call(value, key) || value[key] !== "own" || proto[key] !== "other") throw 7;
+      delete value[key];
+      delete proto[key];
+      if (key in value) throw 8;
+    `);
+  });
+}
+
+test("unsupported collection tag inspections still stop inside catch", () => {
+  const has = "const has = Object.prototype.hasOwnProperty;";
+  check(has + "try { has.call(new Map(), Symbol.iterator); } catch {}", {
+    refusal: "Symbol.iterator crosses the opaque host boundary",
+  });
+  check(has + "try { has.call(new Proxy(new Map(), {}), Symbol.toStringTag); } catch {}", {
+    refusal: "unsupported Proxy internal method",
+  });
+  check(has + "try { has.call({}, Symbol.toStringTag); } catch {}", {
+    refusal: "unmodeled collection tag receiver",
+  });
+});
+
 test("Object returns its first callable argument without invoking or coercing it", () => {
   check(`
     const receiver = { convert };

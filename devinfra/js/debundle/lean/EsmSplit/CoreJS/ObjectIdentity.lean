@@ -194,6 +194,58 @@ theorem callFn_object_unclassified (s : State W) (n : Nat) (this : Val) (rest : 
   rw [callFn_object]
   simp [objectIdentityEligible, unknown]
 
+/-- The exact original method checks the current descriptor, even an
+accessor, without calling it or handing any alias to the host. -/
+theorem callFn_collectionOwnTag {s : State W} {a : Addr} {o : Obj}
+    (found : s.objAt a = some o) (plain : o.proxy = none)
+    (slots : (o.mapData.isSome || o.setData.isSome || o.weakSetData.isSome) = true) (n : Nat) :
+    callFn (n + 1) (.host IntrinsicName.functionCall) (.host IntrinsicName.objectHasOwnProperty)
+      [.obj a, .symbol (.wellKnown .toStringTag)] s =
+      .ok (.bool (o.props.lookup (.symbol (.wellKnown .toStringTag))).isSome) s := by
+  let receiver := Val.host IntrinsicName.objectHasOwnProperty
+  let args := [Val.obj a, .symbol (.wellKnown .toStringTag)]
+  have answer : hostAnswers s IntrinsicName.functionCall receiver args = true := by
+    simp [hostAnswers, receiver, args, collectionOwnTagCall]
+  change hostInvoke (fun run => run) (converse n) IntrinsicName.functionCall receiver args s = _
+  have localCall : CollectionCall.local? IntrinsicName.functionCall receiver args = none := rfl
+  simp only [hostInvoke, localCall, M.bind_apply, getState, answer,
+    show IntrinsicName.resumesGenerator IntrinsicName.functionCall = false from rfl, Bool.and_false,
+    show (IntrinsicName.functionCall == Object.getOwnPropertyDescriptorsHandle) = false from rfl,
+    show (IntrinsicName.functionCall == Object.hasOwnHandle) = false from rfl, Bool.false_eq_true, ↓reduceIte]
+  change collectionOwnTag (.obj a) s = _
+  have read : getNonProxyObj a s = .ok o s := by simp [getNonProxyObj, found, plain]
+  simp only [collectionOwnTag, M.bind_apply, read, slots, ↓reduceIte]
+  rfl
+
+/-- Presence and strict rejection use the actual lookup in the state
+of the operation. An override with a writable descriptor or a setter
+cannot satisfy this premise. Neither operation changes the state. -/
+theorem collectionTag_readOnly {s : State W} {a : Addr} {o : Obj}
+    (found : s.objAt a = some o) (plain : o.proxy = none) (noView : o.integerView = none)
+    (tag : JSString) (call : Call W) (v : Val)
+    (live : lookupProp a (.symbol (.wellKnown .toStringTag)) s =
+      .ok (some (.data (.str tag) false false true)) s) :
+    hasProp (.symbol (.wellKnown .toStringTag)) (.obj a) s = .ok (.bool true) s ∧
+    setProp call (.obj a) (.symbol (.wellKnown .toStringTag)) v s =
+      .throw (.error .type s!"cannot assign to read only property {PropertyKey.symbol (.wellKnown .toStringTag)}") s := by
+  let k := PropertyKey.symbol (.wellKnown .toStringTag)
+  have key : toKey (.symbol (.wellKnown .toStringTag)) s = .ok k s := rfl
+  change lookupProp a k s = _ at live
+  constructor
+  · simp only [hasProp, M.bind_apply, key, live]
+    rfl
+  have read : getNonProxyObj a s = .ok o s := by simp [getNonProxyObj, found, plain]
+  have receiver : inspectProxy (.obj a) s = .ok none s := by
+    simp [inspectProxy, State.proxyOf, found, plain]
+  have path : inspectProxyLookup a k s = .ok none s := by
+    cases h : proxyLookup s a k with
+    | none => simp [inspectProxyLookup, h]
+    | some proxy => simp [lookupProp, h, unknown] at live
+  simp only [setProp, M.bind_apply, key, receiver, read, noView, setFromWith]
+  rw [setFromWithFuel.eq_1, setFromWithOutcomeFuel.eq_1]
+  simp only [M.bind_apply, path, receiver, ordinarySetOutcome, live]
+  rfl
+
 end CoreJS
 
 end

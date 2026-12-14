@@ -97,6 +97,21 @@ def viewOwnTag (this : Val) (args : List Val) : M W Val := fun s =>
   | some .present => .ok (.bool false) s
   | _ => .unknown (.model "unmeasured receiver of hasOwnProperty.call with Symbol.toStringTag") s
 
+/-- Keep an exact symbol key inside the evaluator. Check the *own*
+descriptor on a live collection, without invoking an accessor, looking
+at the prototype, or consulting a proxy. -/
+def collectionOwnTagCall (this : Val) (args : List Val) : Bool :=
+  match this, args with
+  | .host IntrinsicName.objectHasOwnProperty, [.obj _, .symbol (.wellKnown .toStringTag)] => true
+  | _, _ => false
+
+def collectionOwnTag (receiver : Val) : M W Val := do
+  let .obj a := receiver | unknown "expected a collection receiver"
+  let o ← getNonProxyObj a
+  if o.mapData.isSome || o.setData.isSome || o.weakSetData.isSome then
+    return .bool (o.props.lookup (.symbol (.wellKnown .toStringTag))).isSome
+  else unknown "unmodeled collection tag receiver"
+
 def hostCallRemaining (name : String) (this : Val) (args : List Val) : M W Val :=
   if let some key := name.dropPrefix? "get TypedArray.prototype." then
     integerViewGetter key.toString this
@@ -129,6 +144,8 @@ def hostCall (name : String) (this : Val) (args : List Val) : M W Val :=
   else if name == IntrinsicName.object then objectIdentity (args.headD .undef)
   else if name == Object.prototypeToStringHandle then callableToString this args
   else if name == IntrinsicName.functionCall && (viewOwnTagCall this args).isSome then viewOwnTag this args
+  else if name == IntrinsicName.functionCall && collectionOwnTagCall this args then
+    collectionOwnTag (args.headD .undef)
   else if name == Object.createHandle then objectCreate args
   else if name == Object.freezeHandle then objectFreeze (args.headD .undef)
   else if let some call := IntegrityCall.ofIntrinsic? name then integrityCall call (args.headD .undef)
@@ -150,6 +167,7 @@ def hostAnswers (state : State W) (name : String) (this : Val) (args : List Val)
     name.startsWith "get TypedArray.prototype." ||
     regexpWordReplaceEligible state name this args ||
     (name == IntrinsicName.functionCall && (viewOwnTagCall this args).isSome) ||
+    (name == IntrinsicName.functionCall && collectionOwnTagCall this args) ||
     (if name == IntrinsicName.object then objectIdentityEligible state (args.headD .undef)
      else if name == Object.prototypeToStringHandle then callableToStringEligible state this args
      else (worldArgs name this args).isSome)

@@ -1501,6 +1501,8 @@ lean_proof_test(
         "CoreJS.callFn_object",
         "CoreJS.callFn_object_collection",
         "CoreJS.object_collection_alias",
+        "CoreJS.callFn_collectionOwnTag",
+        "CoreJS.collectionTag_readOnly",
         "CoreJS.callFn_object_unclassified",
         "CoreJS.hostAnswers_object",
         "CoreJS.objectIdentityEligible_iff",
