@@ -64,6 +64,44 @@ theorem local_frame {next : Call W} (framed : CallFramed G r R cells A next)
   case ret v => exact reachFrame_pure r R cells A v (hs v rfl)
   all_goals exact reachFrame_pure r R cells A Val.undef (fun _ h => by cases h)
 
+variable {p : CallableReceiver.Plan} {tree : ModuleFiles.Readback}
+
+/-- Only an object call on the intrinsic with an object receiver and a view
+can take the source read. Other object calls retain ordinary dispatch. -/
+theorem route_frame (source : Option (View p tree)) (n : Nat) {next : Call W}
+    (framed : CallFramed G r R cells A next) :
+    CallFramed G r R cells A (route source n next) := by
+  intro callee this args hc ht ha
+  have stock := (evaluatorFramesIn W away fresh roots (n + 1)).call cells callee this args hc ht ha
+  cases callee <;> try exact stock
+  rename_i a
+  have regular := dispatchCall_reachFrame away (roots _) (roots _) (roots _) (roots _)
+    (fun a h => (fresh a h).1)
+    (fun code inner told _ => (evaluatorFramesIn W away fresh roots n).converse code inner told)
+    (fun f => if f.kind = .normal then body next n else execStmts n)
+    (local_frame away fresh roots framed n) (.obj a) this args hc ht ha
+  cases source <;> cases this <;> try exact regular
+  rename_i view addr
+  simp only [route]
+  split
+  · subst a
+    exact read_frame view away (safeVal_obj.mp hc) (safeVal_obj.mp ht)
+  · exact regular
+
+/-- The exact recursive loop frames every fuel, with or without a verified
+view. The continuation receives the remaining fuel after the return site. -/
+theorem call_frame (source : Option (View p tree)) (fuel : Nat) :
+    CallFramed G r R cells A (call (W := W) source fuel) := by
+  induction fuel using Nat.strongRecOn with
+  | ind fuel ih =>
+    cases fuel with
+    | zero =>
+      rw [call]
+      exact (evaluatorFramesIn W away fresh roots 0).call cells
+    | succ n =>
+      rw [call]
+      exact route_frame away fresh roots source n (ih (n - 3) (by omega))
+
 end EsmSplit.Approaches.Operations.RecursiveSource
 
 end
