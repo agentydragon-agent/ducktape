@@ -28,6 +28,7 @@ private abbrev host (fail : Bool) : World where
     | .value (.prim (.bool true)), s =>
       if fail then (.throw (.prim (.str "failed")), s ++ ["throw"])
       else (.done (.prim (.bool true)), s ++ ["return"])
+    | .value (.prim (.bool false)), s => (.done (.prim (.bool false)), s ++ ["false"])
     | .threw _, s => (.done (.prim (.bool false)), s ++ ["callback threw"])
     | _, s => (.unknown "unexpected reply", s)
 
@@ -202,7 +203,32 @@ private def stagedCrossing : IO Unit := do
       | _ => throw (IO.userError "normal startup failed")
     IO.ofExcept result
 
+private def numeric : IO Unit := do
+  let decl := "var flag = 7;"
+  let (p, q) ← exchange decl "next"
+  let pair ← IO.ofExcept (checkProbePair p q)
+  let some proof := check pair | throw (IO.userError "private numeric write rejected")
+  let _normal := proof.normal
+  for program in [p, q] do
+    observe program false
+    observe program true
+  let failed := atThrow (w := host true) proof.cell (.str "failed")
+  if early : failed (runProgram (host true) [] 100 p) = some (some proof.value) then
+    if late : failed (runProgram (host true) [] 100 q) = some (some .undef) then
+      if different : some proof.value ≠ some Val.undef then
+        let _refuted := proof.notAllOutcomes (admitted (host true)) early late different
+        pure ()
+      else throw (IO.userError "numeric write was idempotent")
+    else throw (IO.userError "delayed var was not undefined on throw")
+  else throw (IO.userError "advanced var had no value on throw")
+  let (a, b) ← exchange decl "flag === 7"
+  let captured ← IO.ofExcept (checkProbePair a b)
+  if (check captured).isSome then throw (IO.userError "numeric callback capture passed the frame check")
+  let some _ := NormalExport.refute? (admitted (host false)) [] a b "live" 100
+    | throw (IO.userError "captured var did not change live")
+
 public def main : IO Unit := do
+  numeric
   stagedCrossing
   let decl := "const flag = true;"
   let (p, q) ← exchange decl "next"
@@ -213,9 +239,9 @@ public def main : IO Unit := do
     observe program false
     observe program true
   let failed := atThrow (w := host true) proof.cell (.str "failed")
-  if early : failed (runProgram (host true) [] 100 p) = some (some (.bool proof.flag)) then
+  if early : failed (runProgram (host true) [] 100 p) = some (some proof.value) then
     if late : failed (runProgram (host true) [] 100 q) = some none then
-      let _refuted := proof.notAllOutcomes (admitted (host true)) early late
+      let _refuted := proof.notAllOutcomes (admitted (host true)) early late (by simp)
       pure ()
     else throw (IO.userError "the delayed cell was not in TDZ at throw")
   else throw (IO.userError "the early cell did not hold the literal at throw")
