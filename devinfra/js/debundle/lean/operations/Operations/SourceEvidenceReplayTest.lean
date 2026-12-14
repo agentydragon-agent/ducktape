@@ -1,6 +1,7 @@
 module
 
 import Operations.SourceEvidenceReplay
+import Operations.SourceExchangeFrame
 import Operations.SourceReplayWorld
 import Operations.SourceScalarExchange
 import EsmSplit.ESTreeEmit
@@ -64,8 +65,61 @@ private def moveAfterRead (nested : String) : Except String CallableReceiver.Pla
   CallableReceiver.prepare [(entry, readFirst nested)] entry
     [.move ⟨entry, target, [0, 1, 2, 3, 4, 6], .exact []⟩]
 
+/-- Give the host a real closure from outside the protected region. Only
+the extra edge from that closure to the text cell should cause refusal. -/
+private def checkCapture (s : State World.probe) (env : Env) (cell : Addr)
+    (check : State World.probe → Except String Unit) : IO Unit := do
+  let some binding := env.vars.lookup "show" | throw (IO.userError "missing show binding")
+  let .ok (.obj addr) _ := readCell binding s | throw (IO.userError "missing show function")
+  let some obj := s.objAt addr | throw (IO.userError "missing show object")
+  let some (.closure fn closed fields) := obj.code | throw (IO.userError "expected show closure")
+  let handed := { s with world := { s.world with handed := s.world.handed.push addr } }
+  IO.ofExcept (check handed)
+  let alias := { closed with vars := ("text", cell) :: closed.vars }
+  let changed := { obj with code := some (.closure fn alias fields) }
+  let forged := { handed with heap := handed.heap.modify addr.region (·.set! addr.index changed) }
+  let .error "protected region reachable from the entry heap" := check forged |
+    throw (IO.userError "accepted a handed closure capturing text")
+
+private def checkReadFirst {p : CallableReceiver.Plan} {tree : Readback}
+    (view : LiveClosureSource.View p tree) (program : Program) (first second : String) : IO Addr := do
+  let .ok linked ready := link program (initialState World.probe program.regions p.final.startupDisplay)
+    | throw (IO.userError "could not link the read-first program")
+  let some (m, env) := linked.find? (fun (m, _) => m.name == program.entry)
+    | throw (IO.userError "missing entry")
+  let some name := m.exports.lookup "text" | throw (IO.userError "missing text export")
+  let some cell := env.vars.lookup name | throw (IO.userError "missing text export cell")
+  let schedule := unitsOf linked
+  let some i := schedule.findIdx? (fun u => u.stmt matches .decl .const "text" _)
+    | throw (IO.userError "missing text initializer")
+  let decl :: a :: b :: useText :: rest := schedule.drop i
+    | throw (IO.userError "missing numeric exchange after the recursive read")
+  let .decl .const x (.num _) := a.stmt | throw (IO.userError "missing first scalar")
+  let .decl .const y (.num _) := b.stmt | throw (IO.userError "missing second scalar")
+  unless x == first && y == second && decl.env.vars.lookup "text" == some cell do
+    throw (IO.userError "wrong scalar order or detached text export")
+  let execute := LiveClosureSource.units (SourceEvidenceReplay.invoke view) 200
+  let .ok () before := execute (schedule.take (i + 1)) ready
+    | throw (IO.userError "recursive prefix failed")
+  let .isTrue stored := (inferInstance :
+      Decidable ((before.cellAt cell).bind Binding.value = some (.str left)))
+    | throw (IO.userError "missing exact recursive source at the exchange")
+  let check := SourceExchangeFrame.check view 200
+  let ⟨frame⟩ ← IO.ofExcept (check [a, b] before cell.region)
+  checkCapture before decl.env cell fun s => (check [a, b] s cell.region).map fun _ => ()
+  match ran : execute [a, b] before with
+  | .ok () after =>
+    have _protected := SourceExchangeFrame.keeps_source frame stored ran
+    let .ok (.str text) _ := readCell cell after | throw (IO.userError "lost text")
+    unless text == left do throw (IO.userError "changed text")
+    let .error "protected region in a statement capture" := check [useText] after cell.region |
+      throw (IO.userError "missed the suffix read of text")
+    let .ok () _ := execute (useText :: rest) after | throw (IO.userError "read-first suffix failed")
+    return cell
+  | _ => throw (IO.userError "scalar pair stopped")
+
 private inductive Case where
-  | normal | tamper | omitted | edited | wrong | fuel | stale | staleGraph | exchange | staleExchange | editedPrefix
+  | normal | tamper | omitted | edited | wrong | fuel | stale | staleGraph | exchange | staleExchange | editedPrefix | readExchange
   deriving BEq
 
 private def stage (root : System.FilePath) (name : String) (author p : CallableReceiver.Plan)
@@ -92,7 +146,8 @@ private def stage (root : System.FilePath) (name : String) (author p : CallableR
       if (GraphRealization.check p.input p.initial p.final tree).isOk then
         throw (IO.userError "stale scalar placement passed physical realization")
       return (SourceScalarExchange.check p tree).map fun _ => ()
-    let universal := if kind == .exchange then SourceScalarExchange.check p tree
+    let exchange := kind == .exchange || kind == .readExchange
+    let universal := if exchange then SourceScalarExchange.check p tree
                      else SourceReplayWorld.check p tree
     if kind == .staleGraph then
       -- A valid older graph lacks the newly requested source read.
@@ -130,7 +185,11 @@ private def stage (root : System.FilePath) (name : String) (author p : CallableR
     let (.unknown .., .unknown ..) ← IO.ofExcept (LiveClosureSource.replay joined.view 200) |
       throw (IO.userError "outer-only dispatch unexpectedly answered a returned call")
     let witness ← IO.ofExcept checked
-    if kind == .exchange then
+    if kind == .readExchange then
+      let original ← checkReadFirst joined.view p.initial.installed "x" "y"
+      let staged ← checkReadFirst joined.view certificate.candidate "y" "x"
+      unless original == staged do throw (IO.userError "text changed address across split")
+    if exchange then
       if (SourceReplayWorld.check p tree).isOk then
         throw (IO.userError "ordered certificate accepted exchanged units")
       return accept
@@ -145,7 +204,7 @@ private def stage (root : System.FilePath) (name : String) (author p : CallableR
     unless witness.state.display == p.final.startupDisplay && !p.final.startupDisplay.isEmpty do
       throw (IO.userError "expected a nonempty final display")
     return accept
-  let expected := kind == .normal || kind == .exchange
+  let expected := kind == .normal || kind == .exchange || kind == .readExchange
   unless verdict.isOk == expected && (← out.pathExists) == expected do
     throw (IO.userError s!"{name}: unexpected promotion {repr verdict}")
 
@@ -178,6 +237,6 @@ public def main (args : List String) : IO Unit := do
   stage root "stale-exchange" ordered exchanged .staleExchange
   IO.FS.writeFile (root / "read-first.mjs") (readFirst left)
   let readFirstPlan ← IO.ofExcept (moveAfterRead left)
-  stage root "read-first" readFirstPlan readFirstPlan .exchange
+  stage root "read-first" readFirstPlan readFirstPlan .readExchange
   let editedPrefix ← IO.ofExcept (moveAfterRead (left.replace "🌱 L" "🌱 X"))
   stage root "edited-prefix" editedPrefix readFirstPlan .editedPrefix
