@@ -356,6 +356,13 @@ and native source schemas with receiver `%DataView%` and the zero-argument
 source `function DataView() { [native code] }`. The tag still requires a
 live prototype check; neither record supplies a direct symbol read.
 
+For the bare `ArrayBuffer` identifier the isolated VM instead accepts
+`"constructorBindings": {"ArrayBuffer": {"value": "%ArrayBuffer%", "prototype": "%Function.prototype%"}}`.
+Check the original own data descriptor and prototype as above, then verify
+that the strict identifier read resolves to that same live function.
+A lexical binding can shadow the property. This record supplies neither
+a `globalThis.ArrayBuffer` read nor allocation, tag or source semantics.
+
 Only `node-isolated-vm` accepts the optional `definePropertySource`,
 `createSource` and `createTag` records. For `definePropertySource`,
 measure the source by applying the realm's original `Function.prototype.toString` to

@@ -9,23 +9,27 @@ namespace EsmSplit.Approaches.Operations
 
 open CoreJS
 
-/-- A closed set of original constructors that may be observed as
-own data properties of the isolated VM's global object. -/
+/-- Only these exact reads can supply additional constructor identities.
+Measuring a global property never grants its same-named binding, or vice versa. -/
 inductive VmConstructor where
   | dataView
+  | arrayBuffer
   deriving DecidableEq
 
-def VmConstructor.all : List VmConstructor := [.dataView]
+def VmConstructor.all : List VmConstructor := [.dataView, .arrayBuffer]
 
 def VmConstructor.key : VmConstructor → String
   | .dataView => "DataView"
+  | .arrayBuffer => "ArrayBuffer"
 
 def VmConstructor.identity (c : VmConstructor) : String := IntrinsicName.ofPath c.key
 
-def VmConstructor.ref (c : VmConstructor) : HostRef := .property "globalThis" c.key
+def VmConstructor.ref (c : VmConstructor) : HostRef :=
+  match c with
+  | .dataView => .property "globalThis" c.key
+  | .arrayBuffer => .binding c.key
 
-/-- A global property measurement grants neither an ambient binding nor
-a call. Record only that exact read and the identity of its result. -/
+/-- Record only that exact read and the identity of its result. -/
 def withVmConstructors (base : World) (measured : List VmConstructor) : World :=
   { base with
     hostRef := fun ref state =>

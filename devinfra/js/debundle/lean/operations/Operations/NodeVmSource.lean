@@ -9,18 +9,29 @@ namespace EsmSplit.Approaches.Operations
 
 open CoreJS
 
-/-- A changed reference reply is exactly a measured global property,
-without any change to host state. No identifier read can be changed. -/
+/-- A changed reference reply uses the exact measured reference kind
+and key without any change to host state. -/
 theorem vmConstructor_read {base : World} {globals : List VmConstructor}
     {ref : HostRef} {state : base.σ}
     (changed : (withVmConstructors base globals).hostRef ref state ≠ base.hostRef ref state) :
-    ∃ c ∈ globals, ref = .property "globalThis" c.key ∧
+    ∃ c ∈ globals, ref = c.ref ∧
       (withVmConstructors base globals).hostRef ref state = some (.identity c.identity, state) := by
   cases found : globals.find? (fun c => c.ref == ref) with
   | none => exact False.elim (changed (by simp [withVmConstructors, found]))
   | some c =>
     have eq : c.ref = ref := by simpa using List.find?_some found
     exact ⟨c, List.mem_of_find?_eq_some found, eq.symm, by simp only [withVmConstructors, found]⟩
+
+/-- Neither an ArrayBuffer property read nor a DataView identifier
+read can be answered by these measurements, even when both are present. -/
+theorem vmConstructor_other (base : World) (globals : List VmConstructor) (state : base.σ)
+    {ref : HostRef} (other : ref = .binding "DataView" ∨ ref = .property "globalThis" "ArrayBuffer") :
+    (withVmConstructors base globals).hostRef ref state = base.hostRef ref state := by
+  apply Classical.byContradiction
+  intro changed
+  obtain ⟨c, _, eq, _⟩ := vmConstructor_read (base := base) (globals := globals) changed
+  subst ref
+  cases c <;> revert other <;> decide
 
 /-- Adding any number of other observations leaves an unmeasured receiver
 unchanged, even if two measured functions have the same prototype. -/
