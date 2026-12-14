@@ -2402,6 +2402,29 @@ lean_proof_test(
 )
 
 lean_library(
+    name = "operations_source_scalar_exchange",
+    testonly = True,
+    srcs = ["Operations/SourceScalarExchange.lean"],
+    module_system = True,
+    deps = [
+        ":operations_source_replay_world",
+        "//devinfra/js/debundle/lean:corejs_exact_projected_swap",
+        "//devinfra/js/debundle/lean:corejs_linked_pivot_check",
+        "//devinfra/js/debundle/lean:corejs_state_match",
+    ],
+)
+
+lean_proof_test(
+    name = "source_scalar_exchange_axioms_test",
+    modules = ["Operations.SourceScalarExchange"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.SourceScalarExchange.check",
+        "EsmSplit.Approaches.Operations.SourceScalarExchange.exchange",
+    ],
+    deps = [":operations_source_scalar_exchange"],
+)
+
+lean_library(
     name = "operations_source_evidence_replay",
     testonly = True,
     srcs = ["Operations/SourceEvidenceReplay.lean"],

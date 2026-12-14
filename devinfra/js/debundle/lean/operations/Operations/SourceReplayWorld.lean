@@ -45,7 +45,7 @@ private theorem step_same (n : Nat) (s : CoreJS.Stmt) {a b : Env} (h : Agree s.f
     exact M.bind_congr rfl fun v => by rw [initVar_agree (h.vars x (by simp)) v]
   next => exact (same _).stmt _ _ _ h
 
-private theorem units_same (n : Nat) {xs ys : List LinkedUnit} (h : SameUnits xs ys) :
+theorem units_same (n : Nat) {xs ys : List LinkedUnit} (h : SameUnits xs ys) :
     units call n xs = units call n ys := by
   induction h with
   | nil => rfl
@@ -87,12 +87,18 @@ private theorem active (n : Nat) (xs : List LinkedUnit) (s : State W) (root : s.
         exact ih _ rfl
       | _ => rfl
 
-/-- Dispatch can consult or change any part of the machine. Both sides
-supply the same calls in the same state, including after abrupt effects. -/
-theorem ordered {source candidate : Program}
-    (links : HoistedFunctionLink.OrderedLinks source candidate) (d : Display) (fuel : Nat) :
+/-- Reduce the two runs to the active units. At zero fuel even an inert
+first row exhausts the evaluator, so compare emptiness before filtering. -/
+theorem linked {source candidate : Program} (pair : CheckedProbePair source candidate)
+    (ready : pair.before.ready = pair.after.ready) (root : pair.before.ready.region = 0)
+    (empty : (unitsOf pair.before.linked).isEmpty = (unitsOf pair.after.linked).isEmpty)
+    (d : Display) (fuel : Nat)
+    (schedule : ∀ n,
+      units call (n+1) ((unitsOf pair.before.linked).filter fun u => !u.stmt.inert)
+          (linkState W d pair.before.ready) =
+        units call (n+1) ((unitsOf pair.after.linked).filter fun u => !u.stmt.inert)
+          (linkState W d pair.before.ready)) :
     run call d fuel source = run call d fuel candidate := by
-  obtain ⟨pair, ready, root, empty, schedule, _⟩ := links
   simp only [run, M.bind_apply, link_from_probe pair.before W d, link_from_probe pair.after W d]
   rw [← ready]
   cases fuel with
@@ -103,7 +109,16 @@ theorem ordered {source candidate : Program}
     rw [zero, zero, empty]
   | succ n =>
     rw [active call n (unitsOf pair.before.linked) _ root,
-        active call n (unitsOf pair.after.linked) _ root, units_same call _ schedule]
+        active call n (unitsOf pair.after.linked) _ root]
+    exact schedule n
+
+/-- Dispatch can consult or change any part of the machine. Both sides
+supply the same calls in the same state, including after abrupt effects. -/
+theorem ordered {source candidate : Program}
+    (links : HoistedFunctionLink.OrderedLinks source candidate) (d : Display) (fuel : Nat) :
+    run call d fuel source = run call d fuel candidate := by
+  obtain ⟨pair, ready, root, empty, schedule, _⟩ := links
+  exact linked call pair ready root empty d fuel fun _ => congrFun (units_same call _ schedule) _
 
 /-- Physical readback fixes both the installed graph and the complete view.
 No reference run, termination assumption or post-run state comparison. -/
