@@ -18,6 +18,7 @@ inductive Receiver where
   | collection (kind : CollectionKind)
   | defineProperty
   | create
+  | dataView
   deriving DecidableEq
 
 def Receiver.identity : Receiver → String
@@ -26,6 +27,7 @@ def Receiver.identity : Receiver → String
   | .collection kind => kind.identity
   | .defineProperty => Object.definePropertyHandle
   | .create => Object.createHandle
+  | .dataView => IntrinsicName.ofPath "DataView"
 
 def Receiver.source : Receiver → String
   | .hasOwnProperty => "function hasOwnProperty() { [native code] }"
@@ -36,6 +38,7 @@ def Receiver.source : Receiver → String
   | .collection .weakSet => "function WeakSet() { [native code] }"
   | .defineProperty => "function defineProperty() { [native code] }"
   | .create => "function create() { [native code] }"
+  | .dataView => "function DataView() { [native code] }"
 
 def recognizes (observed : Receiver) : Told → Bool
   | .host fn (.host receiver) [] false =>
@@ -135,8 +138,8 @@ theorem recognizes_iff (observed : Receiver) (msg : Told) :
     exact different _ _ rfl
 
 theorem Receiver.identity_injective {a b : Receiver} (same : a.identity = b.identity) : a = b := by
-  rcases a with _ | _ | (_ | _ | _ | _) | _ | _ <;>
-    rcases b with _ | _ | (_ | _ | _ | _) | _ | _ <;> first | rfl | exact absurd same (by decide)
+  rcases a with _ | _ | (_ | _ | _ | _) | _ | _ | _ <;>
+    rcases b with _ | _ | (_ | _ | _ | _) | _ | _ | _ <;> first | rfl | exact absurd same (by decide)
 
 /-- The same request cannot select two different measurements, even if
 the observations are reordered. Each receiver has a distinct intrinsic handle. -/

@@ -1841,3 +1841,77 @@ test("Object returns the measured DataView constructor after evaluating all argu
     assert.equal(move(file, observations.deployment, 1, vmFlags).verdict.reference.reason, reason);
   }
 });
+
+const dataViewProbe = input(`
+  const saved = Object(globalThis.DataView);
+  if (Symbol.toStringTag in saved) throw 1;
+  if (Object.prototype.toString.call(saved) !== "[object Function]") throw 2;
+  export const source = Function.prototype.toString.call(saved);
+  if (source !== "function DataView() { [native code] }") throw 3;
+`);
+
+function observeDataViewProbes(context, previous) {
+  const view = observeDataView(context, previous?.view);
+  const methods = toStringCall(context, previous?.methods);
+  const { ctor, deployment: observed } = view;
+  assert.ok(!isArgumentsObject(ctor) && !Array.isArray(ctor));
+  assert.equal(Reflect.getOwnPropertyDescriptor(ctor, Symbol.toStringTag), undefined);
+  const receiver = observed.globalConstructors.DataView.value;
+  const deployment = {
+    ...observed,
+    inheritedCall: methods.deployment.inheritedCall,
+    dataViewTag: {
+      receiver,
+      key: "Symbol.toStringTag",
+      prototype: "%Function.prototype%",
+      own: false,
+      ordinaryCallable: true,
+    },
+    dataViewSource: measuredSource(view.vm.native, receiver, ctor),
+  };
+  return { view, methods, deployment };
+}
+
+test("property identity, live tag, inherited call and source are separate observations", async () => {
+  const observe = observeDataViewProbes;
+  const { api, observations } = await entryGraph(dataViewProbe, { observe });
+  const profile = observations.deployment;
+  const { entry, verdict } = move(dataViewProbe, profile, 0, vmFlags);
+  assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+  assert.deepEqual(verdict.deployment, profile);
+  const installed = await entryGraph(entry, { observe });
+  assert.deepEqual(installed.observations.deployment, profile);
+  assert.equal(installed.api.source, api.source);
+  for (const [key, reason] of [
+    ["dataViewTag", "a symbol property of host value %DataView%"],
+    ["dataViewSource", unsupported],
+    ["inheritedCall", "unsupported host reference Object.prototype.toString.call"],
+  ]) {
+    const incomplete = { ...profile };
+    delete incomplete[key];
+    assert.equal(move(dataViewProbe, incomplete, 1, vmFlags).verdict.reference.reason, reason);
+  }
+  const wrong = { ...profile, dataViewSource: { ...profile.dataViewSource, receiver: "%Map%" } };
+  assert.equal(move(dataViewProbe, wrong, 1, vmFlags).verdict.reference, undefined);
+  const noProperty = { ...profile };
+  delete noProperty.globalConstructors;
+  assert.equal(move(dataViewProbe, noProperty, 1, vmFlags).verdict.reference, undefined);
+  const setup = `
+    const saved = globalThis.DataView;
+    const key = Symbol.toStringTag;
+    Object.defineProperties(Function.prototype, { [key]: { configurable: true, get() { throw 37; } } });
+    if (!(key in saved)) throw 1;
+  `;
+  const changed = input(setup + "Object.prototype.toString.call(saved);");
+  await assert.rejects(entryGraph(changed), (error) => error === 37);
+  assert.equal(move(changed, profile, 1, vmFlags).verdict.reference.reason, unsupportedTagCall);
+  const restored = input(
+    setup +
+      `
+    delete Function.prototype[key];
+    if (key in saved || Object.prototype.toString.call(saved) !== "[object Function]") throw 2;
+  `
+  );
+  await entryGraph(restored, { observe });
+  move(restored, profile, 0, vmFlags);
+});
