@@ -71,3 +71,22 @@ for (const dir of ["", "split"]) {
   assert.equal(mod.result, "9" + spelling + spelling + "7");
   assert.equal(mod.result + "|" + mod.events, expected);
 }
+
+const aliasRoot = mkdtempSync(path.join(process.env.TEST_TMPDIR, "alias"));
+writeFileSync(
+  path.join(aliasRoot, "entry.mjs"),
+  `
+  function marker() {}
+  function make(value){ return ${spelling}; }
+  const alias = make;
+  export const direct = make(7);
+  export const viaAlias = alias(7);
+`
+);
+execFileSync(process.env.RETURN_ARGUMENT_RUNNER, [aliasRoot, "alias"], { stdio: "inherit" });
+for (const dir of ["", "split"]) {
+  const mod = await import(pathToFileURL(path.join(aliasRoot, dir, "entry.mjs")).href);
+  assert.notEqual(mod.direct, mod.viaAlias);
+  assert.deepEqual([mod.direct(), mod.viaAlias()], [7, 7]);
+  assert.equal(String(mod.viaAlias), spelling);
+}

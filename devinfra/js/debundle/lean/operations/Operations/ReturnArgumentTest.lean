@@ -75,8 +75,43 @@ private def swap {p tree} (cert : SourceReplayWorld.Certified p tree) (program :
     throw (IO.userError "expected restored receiver")
   return full
 
+/-- The alias holds the very same hoisted function, but through a different
+cell. Both ordinary calls succeed; only the direct one has this provenance. -/
+private def wrongCell {p tree} (cert : SourceReplayWorld.Certified p tree) (program : Program)
+    (checked : program = p.initial.installed ∨ program = cert.candidate) : IO (Res World.probe Unit) := do
+  let .ok linked ready := link program (initialState World.probe program.regions p.final.startupDisplay)
+    | throw (IO.userError "link failed")
+  let units := unitsOf linked
+  let rows := (List.range units.length).filterMap (LiveArgumentOrigin.derive? cert checked 120)
+  let [direct] := rows | throw (IO.userError "expected only the declared factory binding")
+  let through := units.take (direct.index + 1)
+  let .fuel := runUnits 5 through ready | throw (IO.userError "expected stock fuel exhaustion")
+  unless (LiveArgumentOrigin.derive? cert checked 5 direct.index).isNone &&
+      (LiveArgumentOrigin.derive? cert checked 6 direct.index).isSome do
+    throw (IO.userError "wrong initializer fuel boundary")
+  let i := units.findIdx fun u => match u.stmt with
+    | .decl .const "viaAlias" _ => true
+    | _ => false
+  let some (_, .decl .const _ (.call (.var alias) [.num _]), env) := units[i]?
+    | throw (IO.userError "missing alias call")
+  let .ok () prior := runUnits 120 (units.take i) ready | throw (IO.userError "alias prefix failed")
+  let .ok (.obj fn) _ := readVar env alias prior | throw (IO.userError "missing alias")
+  unless direct.name == "direct" && fn == direct.hoist.fn &&
+      env.vars.lookup alias != some direct.hoist.cell do throw (IO.userError "expected another cell for the same object")
+  let result := runUnits 120 units ready
+  let .ok () s := result | throw (IO.userError "stock alias call failed")
+  let .obj a ← exported linked s "direct" | throw (IO.userError "missing direct instance")
+  let .obj b ← exported linked s "viaAlias" | throw (IO.userError "missing alias instance")
+  unless direct.valid s a && a != b do throw (IO.userError "unexpected instance identity")
+  return result
+
 private def inspect {p tree} (cert : SourceReplayWorld.Certified p tree)
     (control : String) : IO (Except String String) := do
+  if control == "alias" then
+    let a ← wrongCell cert p.initial.installed (.inl rfl)
+    let b ← wrongCell cert cert.candidate (.inr rfl)
+    let _ ← IO.ofExcept (SourceEvidenceReplay.agree a b)
+    return .ok "alias"
   if control == "swap" then
     let a ← swap cert p.initial.installed (.inl rfl)
     let b ← swap cert cert.candidate (.inr rfl)
@@ -131,7 +166,7 @@ public def main (args : List String) : IO Unit := do
       IO.FS.writeFile (root / "result") result
       return .ok ()
     | .error why => return .error why
-  if control == "normal" || control == "swap" then IO.ofExcept verdict
+  if control == "normal" || control == "swap" || control == "alias" then IO.ofExcept verdict
   else
     let .error reason := verdict | throw (IO.userError "unexpected promotion")
     IO.FS.writeFile (root / "result") reason
