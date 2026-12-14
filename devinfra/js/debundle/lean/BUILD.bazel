@@ -3733,6 +3733,13 @@ lean_library(
 )
 
 lean_library(
+    name = "corejs_runtime_ecmascript_array_buffer",
+    srcs = ["EsmSplit/CoreJS/Runtime/ECMAScript/ArrayBuffer.lean"],
+    module_system = True,
+    deps = [":corejs_runtime_ecmascript_typed_arrays"],
+)
+
+lean_library(
     name = "corejs_runtime_ecmascript_typed_arrays",
     srcs = ["EsmSplit/CoreJS/Runtime/ECMAScript/TypedArrays/Operations.lean"],
     module_system = True,

@@ -38,7 +38,7 @@ private theorem nodeVm_binding (ps : List HostPromise) (o : NodeObservations) (n
     exact unmeasured c mem (by simpa using same)
   simp only [HostPremises.specialize, nodeVmWorld, NodeObservations.world, NativeSource.world,
     NodeObservations.install, NativeSource.withToStringCall, withVmConstructors]
-  cases (o.guarded ps).inheritedCall <;> simp [absent, nodeVmBase]
+  cases (o.guarded ps).inheritedCall <;> funext s <;> simp [absent, nodeVmBase, ArrayBuffer.ref, Option.orElse]
 
 /-- At any linked prefix, including an abrupt exit, the initially missing
 prototype key is still absent. The ambient type probe leaves the whole

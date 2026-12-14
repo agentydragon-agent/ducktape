@@ -23,14 +23,15 @@ open CoreJS.LinkedBehavior (CheckedLink)
 
 /-- Stable binding observations do not imply HostEnsureCanCompileStrings.
 Only a separately selected isolated reference world permits compilation. -/
-def referenceWorld (promises : List HostPromise) (errorRealm : Option ErrorRealmSnapshot := none)
+@[expose] def referenceWorld (promises : List HostPromise) (errorRealm : Option ErrorRealmSnapshot := none)
     (allowCompilation := false) : World :=
   let isolated := promises.contains .ecmascriptGlobal && promises.contains .ecmascript
   let base := ECMAScriptStartup.world {errorRealm} (allowCompilation && isolated)
-  if !isolated then base else
-    { base with
-      hostObject := fun name => if name == "globalThis" then some { identity := name } else base.hostObject name
-      absentRootKeys := HostPromise.globalAbsentRootKeys promises ++ base.absentRootKeys }
+  { base with
+    hostObject := fun name =>
+      if isolated && name == "globalThis" then some { identity := name } else base.hostObject name
+    absentRootKeys := if isolated then HostPromise.globalAbsentRootKeys promises ++ base.absentRootKeys
+      else base.absentRootKeys }
 
 inductive Stop where
   /-- The evaluator reached unsupported code or the reference world declined a request. -/

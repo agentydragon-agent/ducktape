@@ -1,6 +1,7 @@
 module
 
 public import Operations.Reference
+public import EsmSplit.CoreJS.Runtime.ECMAScript.ArrayBuffer
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Function.NativeSource
 
 @[expose] public section
@@ -86,9 +87,23 @@ def nodeVmTypeofGuards (ps : List HostPromise) : List (PropertyKey × String) :=
 
 /-- The isolated VM uses its own native observations and compilation
 permission. Reference startup still requires both ambient promises. -/
-def nodeVmBase (ps : List HostPromise) : World :=
+def nodeVmBase (ps : List HostPromise) (o : NodeObservations) : World :=
   let base := referenceWorld ps none true
-  { base with absentRootKeys := base.absentRootKeys ++ nodeVmTypeofGuards ps }
+  let enabled := o.globals.contains .arrayBuffer
+  { base with
+    absentRootKeys := base.absentRootKeys ++ nodeVmTypeofGuards ps
+    hostObject := fun name =>
+      if enabled && ArrayBuffer.isObject name then some { identity := name } else base.hostObject name
+    hostTypeof := fun name =>
+      if enabled && ArrayBuffer.isObject name then some "object" else base.hostTypeof name
+    hostRef := fun ref (s : ECMAScriptStartup.RealmState) =>
+      if enabled then
+        ((ArrayBuffer.ref s.memory ref).map (·, s)).orElse fun _ => base.hostRef ref s
+      else base.hostRef ref s
+    talk := fun msg (s : ECMAScriptStartup.RealmState) =>
+      match if enabled then ArrayBuffer.talk msg s.memory else none with
+      | some (reply, memory) => (reply, {s with memory})
+      | none => base.talk msg s }
 
 /-- The CLI rejects a measured binding that contradicts a type guard.
 Keep the guard effective even for a world built directly from observations. -/
@@ -101,7 +116,8 @@ def NodeObservations.guarded (o : NodeObservations) (ps : List HostPromise) : No
   { o with globals := o.globals.filter fun c => !c.conflicts ps }
 
 def nodeVmWorld (ps : List HostPromise) (o : NodeObservations) : World :=
-  (o.guarded ps).world (nodeVmBase ps)
+  let effective := o.guarded ps
+  effective.world (nodeVmBase ps effective)
 
 end EsmSplit.Approaches.Operations
 
