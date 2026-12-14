@@ -1,5 +1,6 @@
 module
 
+import Operations.CallableCache
 import Operations.CallablePromotion
 import EsmSplit.ESTreeEmit
 import EsmSplit.ModuleFiles
@@ -46,6 +47,8 @@ private def stage (root : System.FilePath) (label : String) (author plan : Calla
     -- Conversely, do not let a view mismatch mask a bad per-entry validator.
     unless (check plan tree entries).isOk == (outcome != .invalid) do
       throw (IO.userError s!"{label}: unexpected per-entry result")
+    unless (CallableCache.check plan tree entries).isOk == (outcome != .invalid) do
+      throw (IO.userError s!"{label}: unexpected cached result")
     if label == "edited" then
       let _ ← IO.ofExcept (check plan tree [((1, 1), used)])
     return (checkView fixtureView plan tree entries).map fun _ => ()

@@ -61,32 +61,65 @@ private def reparsed? (text : String) (nodes : Array ESTree.TopLevel) : Option U
   let actual ← (ESTreeUnits.checkedNodes parsed.program text).toOption
   guard (actual == nodes)
 
-/-- A unique actual executable unit, not an output file-local ordinal.
-Read the physical item before restoration; use restoration only to check
-correspondence. Require the parser to reproduce both sets of ranges. -/
-def locations? (input : GraphInput) (initial final : GraphState) (tree : Readback)
-    (unit : Nat) : Option (Location × Location) := do
+def position? (final : GraphState) (unit : Nat) : Option (String × Nat) := do
   let occurrences := final.checked.program.modules.flatMap fun m =>
     m.body.zipIdx.filterMap fun ((id, _), rank) => if id == unit then some (m.name, rank) else none
   let [(owner, rank)] := occurrences | none
+  return (owner, rank)
+
+structure Output where
+  text : String
+  physical : Array ESTree.TopLevel
+  restored : Array ESTree.TopLevel
+  slots : Array Nat
+
+def output? (final : GraphState) (tree : Readback) (owner : String) : Option Output := do
   let file ← tree.files.get? owner
   let text ← file.sourceText
   let physical ← (ESTreeUnits.nodes file).toOption
   reparsed? text physical
   let restored ← (ESTreeUnits.nodes (GraphRealization.restore final owner file)).toOption
-  let site ← (GraphRealization.locate initial final owner physical restored
-    (LinkedInput.executableSlots physical) unit rank).toOption
-  let [(source, _, _)] := input.files.toList.filter (fun f => f.1.name == site.val.source) | none
-  let [origin] := initial.parts.toList.filter (fun p => p.file.name == site.val.source) | none
+  return ⟨text, physical, restored, LinkedInput.executableSlots physical⟩
+
+def input? (input : GraphInput) (initial : GraphState) (name : String) : Option GraphModule := do
+  let [(source, _, _)] := input.files.toList.filter (fun f => f.1.name == name) | none
+  let [origin] := initial.parts.toList.filter (fun p => p.file.name == name) | none
   guard (source.source == origin.file.source)
   reparsed? source.source source.nodes
-  let original ← source.nodes[site.val.ordinal.toNat]?
+  return source
+
+def site? (initial final : GraphState) (owner : String) (out : Output) (unit rank : Nat) :
+    Option GraphRealization.Site :=
+  ((GraphRealization.locate initial final owner out.physical out.restored out.slots unit rank).toOption).map Subtype.val
+
+def pair? (initial : GraphState) (unit : Nat) (out : Output) (site : GraphRealization.Site)
+    (source : GraphModule) : Option (Location × Location) := do
+  let original ← source.nodes[site.ordinal.toNat]?
   let located ← (initial.locateUnitSource (.ofNat unit)).toOption
   guard (original == located.node)
-  let shown ← physical[site.val.slot]?
-  return (⟨source.source, original⟩, ⟨text, shown⟩)
+  let shown ← out.physical[site.slot]?
+  return (⟨source.source, original⟩, ⟨out.text, shown⟩)
+
+/-- A unique actual executable unit, not an output file-local ordinal.
+Read the physical item before restoration; use restoration only to check
+correspondence. Require the parser to reproduce both sets of ranges. -/
+def locations? (input : GraphInput) (initial final : GraphState) (tree : Readback)
+    (unit : Nat) : Option (Location × Location) := do
+  let (owner, rank) ← position? final unit
+  let out ← output? final tree owner
+  let site ← site? initial final owner out unit rank
+  let source ← input? input initial site.source
+  pair? initial unit out site source
 
 variable {input : GraphInput} {initial final : GraphState} {tree : Readback} {unit part : Nat}
+
+theorem locations_of_files {owner rank out site source}
+    (pos : position? final unit = some (owner, rank))
+    (output : output? final tree owner = some out)
+    (located : site? initial final owner out unit rank = some site)
+    (origin : input? input initial site.source = some source) :
+    locations? input initial final tree unit = pair? initial unit out site source := by
+  simp [locations?, pos, output, located, origin]
 
 structure Evidence (input : GraphInput) (initial final : GraphState) (tree : Readback)
     (unit part : Nat) where
@@ -124,6 +157,25 @@ def check? (checked : GraphRealization.Checked input initial final tree) (unit p
       if after : raw? dst unit part = some text then
         some ⟨checked, src, dst, found, text, before, after⟩
       else none
+
+theorem Evidence.checked (e : Evidence input initial final tree unit part) :
+    ∃ result, check? e.realization unit part = some result ∧ result.text = e.text := by
+  unfold check?
+  split
+  · rename_i h
+    rw [e.found] at h
+    contradiction
+  · rename_i src dst h
+    obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj (h.symm.trans e.found))
+    split
+    · rename_i h
+      rw [e.before] at h
+      contradiction
+    · rename_i text found
+      have eq := Option.some.inj (found.symm.trans e.before)
+      subst text
+      rw [dite_eq_left e.after]
+      exact ⟨_, rfl, rfl⟩
 
 end EsmSplit.Approaches.Operations.CallableSource
 

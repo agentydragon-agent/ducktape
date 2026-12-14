@@ -2257,11 +2257,40 @@ lean_proof_test(
     deps = [":operations_callable_promotion"],
 )
 
+lean_library(
+    name = "operations_callable_cache",
+    testonly = True,
+    srcs = ["Operations/CallableCache.lean"],
+    module_system = True,
+    deps = [
+        ":operations_callable_promotion",
+        ":operations_callable_source",
+    ],
+)
+
+lean_proof_test(
+    name = "callable_cache_axioms_test",
+    modules = [
+        "Operations.CallableCache",
+        "Operations.CallableSource",
+    ],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.CallableCache.check",
+        "EsmSplit.Approaches.Operations.CallableSource.Evidence.checked",
+        "EsmSplit.Approaches.Operations.CallableSource.locations_of_files",
+    ],
+    deps = [
+        ":operations_callable_cache",
+        ":operations_callable_source",
+    ],
+)
+
 executable_test(
     name = "callable_promotion_test",
     src = "Operations/CallablePromotionTest.lean",
     module_system = True,
     deps = [
+        ":operations_callable_cache",
         ":operations_callable_promotion",
         "//devinfra/js/debundle/lean:estree_emit",
         "//devinfra/js/debundle/lean:module_files",

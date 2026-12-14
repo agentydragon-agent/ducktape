@@ -45,6 +45,12 @@ def Valid (plan : CallableReceiver.Plan) (tree : Readback)
   ∃ evidence, CallableSource.check? physical.toChecked e.1.1 e.1.2 = some evidence ∧
     evidence.text = e.2
 
+theorem valid_of_evidence {physical : GraphRealization.Realized plan.input plan.initial plan.final plan.ops tree}
+    {e : Entry} (ev : CallableSource.Evidence plan.input plan.initial plan.final tree e.1.1 e.1.2)
+    (same : ev.text = e.2) : Valid plan tree physical e := by
+  obtain ⟨result, found, text⟩ := ev.checked
+  exact ⟨result, found, text.trans same⟩
+
 structure Checked (plan : CallableReceiver.Plan) (tree : Readback) (entries : Entries) : Prop where
   bounded : Bounded entries
   physical : GraphRealization.Realized plan.input plan.initial plan.final plan.ops tree
