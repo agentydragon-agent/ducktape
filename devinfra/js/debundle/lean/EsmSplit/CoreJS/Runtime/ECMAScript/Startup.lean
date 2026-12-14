@@ -124,7 +124,7 @@ inductive Call where
 
 /-- Resolve the calls owned by this dispatcher before inspecting the receiver
 or arguments. Other families supply their own identity lookup. -/
-def call? : String → Option Call
+@[expose] def call? : String → Option Call
   | IntrinsicName.object => some .object
   | Function.prototypeBindHandle => some .bind
   | "%TypedArray%" => some .typedArrayBase
@@ -347,7 +347,7 @@ theorem error_call_receiver (platform : String → Bool) (s : State) (args : Lis
       startNative platform (.host Error.identity (.host Error.identity) args true) s := by
   rfl
 
-def start (services : Services Input) (platformCallable : String → Bool) (msg : Told)
+@[expose] def start (services : Services Input) (platformCallable : String → Bool) (msg : Told)
     (s : State) (input : Input) : Option (HostDispatch.Next (State × Input) Frame) :=
   let startOther := fun (_ : Unit) => (startNative platformCallable msg s).map (·.map (·, input) id)
   match msg with
