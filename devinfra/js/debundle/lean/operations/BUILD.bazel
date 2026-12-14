@@ -2656,6 +2656,24 @@ lean_proof_test(
 )
 
 test_runner(
+    name = "measured_schedule_runner",
+    src = "Operations/MeasuredScheduleTest.lean",
+    module_system = True,
+    deps = [
+        ":operations_measured_schedule",
+        "//devinfra/js/debundle/lean:estree_emit",
+        "//devinfra/js/debundle/lean:module_files",
+    ],
+)
+
+js_test(
+    name = "measured_schedule_test",
+    data = [":measured_schedule_runner"],
+    entry_point = "measured_schedule_test.mjs",
+    env = {"SCHEDULE_RUNNER": "$(rootpath :measured_schedule_runner)"},
+)
+
+test_runner(
     name = "measured_clock_runner",
     src = "Operations/MeasuredClockTest.lean",
     module_system = True,
