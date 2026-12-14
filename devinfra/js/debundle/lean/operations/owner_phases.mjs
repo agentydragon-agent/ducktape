@@ -102,17 +102,23 @@ export function locationBatch(files, moves) {
     const continuation = home && home !== runs.at(-1) ? runs.at(-1).target : null;
     const parents = files.filter((f) => f.imports.includes(source)).map((f) => f.source);
     const blockedEntry = !!continuation && source === files[0].source;
-    return { source, imports, exports, units, runs, physical, continuation, parents, blockedEntry };
+    const splitWrites = units.flatMap(({ id, writes }) =>
+      writes.filter((cell) => physical.get(cell) !== physical.get(id)).map((cell) => ({ cell, writer: id }))
+    );
+    return { source, imports, exports, units, runs, physical, continuation, parents, blockedEntry, splitWrites };
   });
   assert.equal(selected.size, 0, "missing input module");
   const first = new Map(plans.filter((p) => p.continuation && !p.blockedEntry).map((p) => [p.source, p.continuation]));
   const batch = { op: "batch", imports: {}, moves: [] };
-  for (const { source, imports, exports, units, runs, physical } of plans) {
+  for (const { source, imports, exports, units, runs, physical, blockedEntry, continuation } of plans) {
     const slots = new Map(units.map((u) => [u.id, u]));
     const parentsOrder = imports.flatMap((m) => (first.has(m) ? [first.get(m), m] : [m]));
     const requests = (target, ids, previous) => {
       const deps = new Set(target === source ? parentsOrder : []);
       if (previous) deps.add(previous);
+      // Even an impossible entry must submit its whole suffix for checking.
+      // A direct request keeps it reachable but cannot make it run after us.
+      if (target === source && blockedEntry) deps.add(continuation);
       for (const i of ids) {
         const row = slots.get(i);
         for (const n of row.needs) deps.add(physical.get(n));

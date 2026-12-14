@@ -432,6 +432,35 @@ test("a phase preserves the current order even for otherwise exchangeable litera
   );
 });
 
+test("a residual writer must stay with its cell across an intervening owner", async () => {
+  const source = "balance.mjs";
+  const input = path.join(tmp, source);
+  const cell = "export let balance = 3;";
+  const scale = "export const factor = 2;";
+  const writer = "export function grow() { return balance *= factor; }";
+  writeFileSync(input, [cell, scale, writer].join("\n"));
+  const graph = phaseGraph(input);
+  const plan = (units) => locationBatch(graph, [{ source, target: "account.mjs", units }]);
+  const safe = plan([0, 1, 2]);
+  assert.deepEqual(safe.plans[0].splitWrites, []);
+  const { out } = certified("whole-cell", [safe.batch], input);
+  const account = await import(path.join(out, source));
+  assert.deepEqual([account.balance, account.grow(), account.balance], [3, 6, 6]);
+
+  const unsafe = plan([1]);
+  assert.deepEqual(unsafe.plans[0].splitWrites, [{ cell: 0, writer: 2 }]);
+  const refused = split("split-cell", [unsafe.batch], input);
+  assert.equal(refused.status, 1);
+  assert.match(refused.verdict.reason, /assignment to imported binding balance/);
+
+  // The unsafe layout links and loads, but its first write fails.
+  writeFileSync(path.join(tmp, "cell.mjs"), cell);
+  const late = path.join(tmp, "late-writer.mjs");
+  writeFileSync(late, ['import { balance } from "./cell.mjs";', scale, writer].join("\n"));
+  const broken = await import(late);
+  assert.throws(broken.grow, TypeError);
+});
+
 test("batch and phase splits keep retained readers and writers on the exported cell", async () => {
   const source = "counter-entry.mjs";
   const input = path.join(tmp, source);

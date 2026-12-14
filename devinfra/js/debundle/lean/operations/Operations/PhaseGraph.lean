@@ -29,6 +29,7 @@ private def describe (part : GraphPart) : Except String Json := do
     units := units.push <| Json.mkObj [
       ("id", toJson i), ("dependent", toJson dependent), ("fixed", toJson fixed),
       ("needs", toJson (needs (summary.eager ++ summary.lazy))),
+      ("writes", toJson (needs summary.assigns)),
       ("external", toJson ((foreign.map (·.source)).eraseDups))]
   return Json.mkObj [
     ("source", toJson part.file.name), ("imports", toJson ((part.original.imports.map (·.source)).eraseDups)),
