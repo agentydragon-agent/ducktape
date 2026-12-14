@@ -639,6 +639,16 @@ js_test(
 )
 
 js_test(
+    name = "data_view_test",
+    data = [
+        "check_move.mjs",
+        "//devinfra/js/debundle/lean:operations",
+    ],
+    entry_point = "data_view_test.mjs",
+    env = {"OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)"},
+)
+
+js_test(
     name = "capture_group_test",
     data = [
         "fixtures/prefix_and_crossed_capture/consumer.mjs",
