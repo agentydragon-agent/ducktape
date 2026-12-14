@@ -386,8 +386,9 @@ For the original `Object` constructor, `objectSource` records the separate
 zero-argument observation `function Object() { [native code] }` with receiver
 `%Object%`. It supplies no tag or symbol lookup.
 
-The isolated VM accepts `mapTag` and `mapSource` for `%Map%`, and `setTag`
-and `setSource` for `%Set%`. Measure each constructor from its own global
+The isolated VM accepts `mapTag` and `mapSource` for `%Map%`, `setTag`
+and `setSource` for `%Set%`, and `promiseTag` and `promiseSource` for
+`%Promise%`. Measure each constructor from its own global
 data property in the same realm. A source record and a tag record can
 each be supplied independently.
 For example, `mapSource` records the zero-argument result

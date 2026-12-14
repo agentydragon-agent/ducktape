@@ -192,7 +192,7 @@ private def nodeSourceFields : List (String × Json) :=
 /-- Only the isolated VM accepts additional callable observations. WeakMap
 keeps its existing tagLookup and weakMapToString records. -/
 private def vmCallables : List (String × CoreJS.NativeSource.Receiver) :=
-  [("create", .create), ("map", .map), ("set", .set), ("dataView", .dataView)]
+  [("create", .create), ("map", .map), ("set", .set), ("dataView", .dataView), ("promise", .promise)]
 
 private def optionalNodeSources (isolated : Bool) : List (String × CoreJS.NativeSource.Receiver) :=
   [("weakMapSource", .weakMap)] ++

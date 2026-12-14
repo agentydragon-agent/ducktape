@@ -1696,8 +1696,8 @@ function observeConstructors(names) {
   };
 }
 
-test("isolated collection constructors require their own measured tag and source", async () => {
-  for (const name of ["Map", "Set"]) {
+test("isolated constructors require their own measured tag and source", async () => {
+  for (const name of ["Map", "Set", "Promise"]) {
     const file = constructorProbe(name);
     const observe = observeConstructors([name]);
     const { api, observations } = await entryGraph(file, { observe });
@@ -2022,4 +2022,19 @@ test("property identity, live tag, inherited call and source are separate observ
   await entryGraph(restored, { observe });
   const restoredMove = move(restored, profile, 0, vmFlags);
   await entryGraph(restoredMove.entry, { observe });
+});
+
+test("Promise tag presence and source are independent of the global binding and collection records", () => {
+  const { deployment: profile } = observeConstructors(["Map", "Promise"])(createContext({}));
+  const file = constructorProbe("Promise");
+  const { promiseTag, promiseSource, ...other } = profile;
+  const tagOnly = { ...other, promiseTag };
+  assert.equal(move(file, tagOnly, 1, vmFlags).verdict.reference.reason, unsupported);
+  const sourceOnly = { ...other, promiseSource };
+  assert.equal(
+    move(file, sourceOnly, 1, vmFlags).verdict.reference.reason,
+    "a symbol property of host value %Promise%"
+  );
+  const wrong = { ...profile, promiseSource: other.mapSource };
+  assert.equal(move(file, wrong, 1, vmFlags).verdict.reference, undefined);
 });
