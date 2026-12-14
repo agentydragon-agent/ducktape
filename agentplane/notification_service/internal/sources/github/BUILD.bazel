@@ -7,6 +7,7 @@ go_library(
         "commit_resources.go",
         "failures.go",
         "maintenance.go",
+        "pr_refresh_metrics.go",
         "pr_repair.go",
         "pr_state_webhook.go",
         "provider.go",
@@ -39,6 +40,7 @@ go_library(
 go_test(
     name = "github_test",
     srcs = [
+        "pr_refresh_metrics_test.go",
         "pr_state_webhook_test.go",
         "provider_classify_test.go",
         "reconciliation_metrics_test.go",
@@ -72,6 +74,7 @@ go_test(
         "comments_provider_integration_test.go",
         "commit_resources_provider_integration_test.go",
         "maintenance_integration_test.go",
+        "pr_refresh_metrics_integration_test.go",
         "pr_repair_integration_test.go",
         "pr_state_provider_integration_test.go",
         "provider_harness_integration_test.go",
@@ -96,7 +99,10 @@ go_test(
         "//agentplane/notification_service/internal/transaction",
         "//agentplane/notification_service/migrations",
         "//agentplane/notification_service/model",
+        "//agentplane/testing/metrics",
         "//agentplane/testing/postgres",
         "@com_github_google_uuid//:uuid",
+        "@io_opentelemetry_go_otel//attribute",
+        "@io_opentelemetry_go_otel_sdk_metric//metricdata",
     ],
 )

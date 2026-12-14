@@ -142,6 +142,14 @@ func serve(ctx context.Context, c config, grpcListener, httpListener net.Listene
 		return fmt.Errorf("initialize GitHub receipt metrics: %w", err)
 	}
 	defer receiptMetrics.Unregister()
+	prRefreshMetrics, err := github.RegisterPRRefreshMetrics(
+		otel.Meter("agentplane/notification_service/github"), db,
+		time.Duration(c.GitHub.FreshnessSeconds)*time.Second,
+	)
+	if err != nil {
+		return fmt.Errorf("initialize GitHub PR refresh metrics: %w", err)
+	}
+	defer prRefreshMetrics.Unregister()
 	actionsSource := &actions.Source{
 		Service: actionpb.NewActionServiceClient(actionsConnection), Store: subscriptions,
 		Mailbox: dispatcher,
