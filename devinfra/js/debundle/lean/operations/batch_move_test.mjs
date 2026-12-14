@@ -4,6 +4,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
+import { pathToFileURL } from "node:url";
 import { parseModule } from "../native_js/parse_module.mjs";
 import { ownerPhases } from "./owner_phases.mjs";
 
@@ -268,6 +269,49 @@ test("split a returning owner without running its middle dependency first", asyn
   const early = path.join(tmp, "early-read.mjs");
   writeFileSync(early, [middle, start, finish].join("\n"));
   await assert.rejects(import(early), { name: "ReferenceError" });
+});
+
+test("a parent can enter through the continuation while the opener keeps its own URL", async () => {
+  const source = "registry.mjs";
+  const input = path.join(tmp, "client.mjs");
+  writeFileSync(input, 'import { result } from "./registry.mjs"; export const label = result;');
+  const original = path.join(tmp, source);
+  writeFileSync(
+    original,
+    `
+    export const state = { trace: "A", url: () => import.meta.url };
+    export const item = { state, value: state.trace += "B" };
+    export const result = item.state.trace += "A";
+  `
+  );
+  const body = "record.mjs";
+  const tail = "registry.finish.mjs";
+  const { operation } = ownerPhases(source, parseModule(original), [{ target: body, units: [1] }]);
+  const moved = split("moved-url", [operation], input);
+  assert.equal(moved.status, 1);
+  assert.match(moved.verdict.reason, /must stay in its original module/);
+
+  // Entering tail -> body -> source visits both dependencies of source
+  // before it executes. Their evaluation then resumes in source order.
+  const batch = (order) => [
+    {
+      op: "batch",
+      moves: [
+        { source, target: body, units: [1], importOrder: [source] },
+        { source, target: tail, units: [2], importOrder: [body] },
+      ],
+      imports: { "client.mjs": order, [source]: [body, tail] },
+    },
+  ];
+  const { out } = certified("keep-url", batch([tail, source]), input);
+  const client = await import(path.join(out, "client.mjs"));
+  assert.equal(client.label, "ABA");
+  const api = await import(path.join(out, source));
+  assert.equal(api.item.state, api.state);
+  assert.equal(api.state.url(), pathToFileURL(path.join(out, source)).href);
+  const early = split("early-url", batch([source, tail]), input);
+  assert.equal(early.status, 1);
+  assert.match(early.verdict.reason, /source order|before its initialization|may throw ahead/);
 });
 
 test("keep a repeated owner at its own path and account for its earlier fragment", async () => {
