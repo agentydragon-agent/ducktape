@@ -2317,6 +2317,8 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.LiveClosureSource.dispatch_exact",
         "EsmSplit.Approaches.Operations.LiveClosureSource.dispatch_frame",
         "EsmSplit.Approaches.Operations.LiveClosureSource.dispatch_le",
+        "EsmSplit.Approaches.Operations.LiveClosureSource.replay_installed",
+        "EsmSplit.Approaches.Operations.LiveClosureSource.run_stock",
     ],
     deps = [":operations_live_closure_source"],
 )
@@ -2349,6 +2351,17 @@ executable_test(
     module_system = True,
     deps = [
         ":operations_source_evidence",
+        "//devinfra/js/debundle/lean:estree_emit",
+        "//devinfra/js/debundle/lean:module_files",
+    ],
+)
+
+executable_test(
+    name = "live_closure_source_test",
+    src = "Operations/LiveClosureSourceTest.lean",
+    module_system = True,
+    deps = [
+        ":operations_live_closure_source",
         "//devinfra/js/debundle/lean:estree_emit",
         "//devinfra/js/debundle/lean:module_files",
     ],
