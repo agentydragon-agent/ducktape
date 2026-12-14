@@ -1995,6 +1995,7 @@ lean_proof_test(
     modules = ["Operations.OrderedGlobalRead"],
     required_theorems = [
         "EsmSplit.Approaches.Operations.OrderedGlobalRead.declaration",
+        "EsmSplit.Approaches.Operations.OrderedGlobalRead.aliasDeclaration",
         "EsmSplit.Approaches.Operations.OrderedGlobalRead.run_same",
         "EsmSplit.Approaches.Operations.OrderedGlobalRead.ordered",
     ],
