@@ -31,7 +31,7 @@ private theorem body_stock (n : Nat) :
 
 /-- Keep ordinary dispatch in charge of proxy resolution, closure selection,
 deferred calls and conversations. Only a normal local body gets the next call. -/
-private def route (source : Option (View p tree)) (n : Nat) (next : Call W) : Call W :=
+@[expose] def route (source : Option (View p tree)) (n : Nat) (next : Call W) : Call W :=
   fun callee this args =>
     match callee with
     | .obj a =>
@@ -43,7 +43,7 @@ private def route (source : Option (View p tree)) (n : Nat) (next : Call W) : Ca
       | _, _ => regular
     | _ => callFn (n + 1) callee this args
 
-def call (source : Option (View p tree)) : Nat → Call W
+@[expose] def call (source : Option (View p tree)) : Nat → Call W
   | 0 => callFn 0
   | n + 1 => route source n (call source (n - 3))
 termination_by n => n

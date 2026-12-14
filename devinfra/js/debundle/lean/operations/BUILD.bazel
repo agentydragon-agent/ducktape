@@ -2368,7 +2368,9 @@ lean_proof_test(
         "CoreJS.dispatchCall_reachFrame",
         "EsmSplit.Approaches.Operations.LiveClosureSource.read_frame",
         "EsmSplit.Approaches.Operations.RecursiveSource.body_frame",
+        "EsmSplit.Approaches.Operations.RecursiveSource.call_frame",
         "EsmSplit.Approaches.Operations.RecursiveSource.local_frame",
+        "EsmSplit.Approaches.Operations.RecursiveSource.route_frame",
     ],
     deps = [
         ":operations_live_closure_source",
