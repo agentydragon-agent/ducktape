@@ -23,15 +23,19 @@ test("function addition observes the default hint and the original receiver", ()
     "default!"
   ));
 
-test("inherited function stringification needs actual source text, even inside catch", () =>
-  check(
-    `
-      function f() { /* retained */ }
-      try { return f + "!"; } catch { return "caught"; }
-    `,
-    "function f() { /* retained */ }!",
-    "unimplemented host function %Function.prototype.toString%"
-  ));
+// Both declarations lower to the same function. A name and a lowered body
+// cannot determine which source string the inherited method must return.
+for (const source of ["function f() { /* retained */ }", "function f( ){\n}"]) {
+  test(`function addition needs the exact declaration even inside catch: ${JSON.stringify(source)}`, () =>
+    check(
+      `
+        ${source}
+        try { return f + "!"; } catch { return "caught"; }
+      `,
+      source + "!",
+      "unimplemented host function %Function.prototype.toString%"
+    ));
+}
 
 test("both operands run before left-to-right conversion and live getter lookup", () =>
   check(
