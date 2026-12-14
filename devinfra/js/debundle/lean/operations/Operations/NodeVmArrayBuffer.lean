@@ -13,7 +13,7 @@ open CoreJS CoreJS.TypedArrays
 theorem buffer_unmeasured (ps : List HostPromise) (o : NodeObservations)
     (off : o.globals.contains .arrayBuffer = false) (msg : Told) (s : ECMAScriptStartup.RealmState) :
     (nodeVmBase ps o).talk msg s = (referenceWorld ps none true).talk msg s := by
-  simp only [nodeVmBase, off, Bool.false_eq_true, ↓reduceIte]
+  simp only [nodeVmBase, off, Bool.false_and, Bool.false_eq_true, ↓reduceIte]
 
 /-- A different new target cannot acquire the intrinsic prototype or storage. -/
 theorem buffer_other_target (m : Memory) (target : WVal) (args : List WVal)
@@ -58,7 +58,9 @@ theorem buffer_construct {ps : List HostPromise} {o : NodeObservations} {facts :
       obtain ⟨next, _, eq⟩ := NativeSource.dispatch (observed := o.sources)
         (base := o.install (nodeVmBase ps o)) (facts := facts) (s := s.world.state) changed
       simp [msg] at eq
-    simp only [CoreJS.talk, keep, nodeVmBase, enabled, ↓reduceIte, show realm.memory = m from rfl, alloc]
+    have skipped : DataView.talk msg realm.dataViews m = none := by rfl
+    simp only [CoreJS.talk, keep, nodeVmBase, enabled, ↓reduceIte, show realm.memory = m from rfl,
+      skipped, ite_self, alloc]
   change (converse (fuel + 1) hostCode [] msg >>= hostConstructed ArrayBuffer.identity) s = _
   rw [converse]
   simp only [conversationStep, M.bind_apply, result]

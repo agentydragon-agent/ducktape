@@ -130,6 +130,69 @@ def Window.getUint8 (view : Window) (memory : Memory) (offset : WVal) : Except A
   let some byte := view.read memory index | throw (.unknown "unavailable DataView byte")
   return byte
 
+def ctor := IntrinsicName.ofPath "DataView"
+def prototype := IntrinsicName.ofPath "DataView.prototype"
+def getter := IntrinsicName.ofPath "DataView.prototype.getUint8"
+def setter := IntrinsicName.ofPath "DataView.prototype.setUint8"
+
+def isObject (name : String) : Bool :=
+  name == prototype || (identityIndex "data view " name).any fun id => name == identity id
+
+def ref (views : Array Window) (memory : Memory) : HostRef → Option HostValue
+  | .property owner key => do
+    if owner == ctor && key == "prototype" then return .identity prototype
+    if owner != prototype then
+      let view ← lookup views owner
+      let _ ← view.storage memory
+      match key with
+      | "buffer" => return .identity (bufferName view.buffer)
+      | "byteLength" => return number view.byteLength
+      | "byteOffset" => return number view.byteOffset
+      | _ => pure ()
+    match key with
+    | "constructor" => return .identity ctor
+    | "getUint8" => return .identity getter
+    | "setUint8" => return .identity setter
+    | _ => none
+  | _ => none
+
+def failureReply : Abort → Request
+  | .error kind msg => .throw (.error kind msg)
+  | .unknown why => .unknown why
+
+/-- Arguments have already been evaluated. Only the intrinsic new target
+uses this fixed prototype; proxies and other opaque sources stay unsupported. -/
+def talk (msg : Told) (views : Array Window) (memory : Memory) :
+    Option (Request × Array Window × Memory) := do
+  let .host fn target args constructCall := msg | none
+  if fn == ctor then
+    unless constructCall do return (.throw (.error .type "DataView requires new"), views, memory)
+    let .host name := target | return (.unknown "unsupported DataView new target", views, memory)
+    guard (name == ctor)
+    let .host source := args.headD (.prim .undef)
+      | return (.throw (.error .type "DataView requires an ArrayBuffer"), views, memory)
+    let some (buffer, bytes) := backing? memory source
+      | return (.unknown "unavailable DataView backing buffer", views, memory)
+    match window buffer bytes args.tail with
+    | .error why => return (failureReply why, views, memory)
+    | .ok view => return (.done (.host (identity views.size)), views.push view, memory)
+  guard (!constructCall)
+  if fn == IntrinsicName.objectGetPrototypeOf then
+    let [.host name] := args | none
+    let _ ← lookup views name
+    return (.done (.host prototype), views, memory)
+  guard (fn == getter || fn == setter)
+  let some view := (match target with | .host name => lookup views name | _ => none)
+    | return (.throw (.error .type "incompatible DataView receiver"), views, memory)
+  let offset := args.headD (.prim .undef)
+  if fn == getter then
+    match view.getUint8 memory offset with
+    | .error why => return (failureReply why, views, memory)
+    | .ok byte => return (.done (.prim (.num (Float.ofNat byte.toNat))), views, memory)
+  match view.setUint8 memory offset (args.getD 1 (.prim .undef)) with
+  | .error why => return (failureReply why, views, memory)
+  | .ok next => return (.done (.prim .undef), views, next)
+
 end CoreJS.DataView
 
 end

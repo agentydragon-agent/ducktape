@@ -2,6 +2,7 @@ module
 
 public import Operations.Reference
 public import EsmSplit.CoreJS.Runtime.ECMAScript.ArrayBuffer
+public import EsmSplit.CoreJS.Runtime.ECMAScript.DataView
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Function.NativeSource
 
 @[expose] public section
@@ -90,20 +91,28 @@ permission. Reference startup still requires both ambient promises. -/
 def nodeVmBase (ps : List HostPromise) (o : NodeObservations) : World :=
   let base := referenceWorld ps none true
   let enabled := o.globals.contains .arrayBuffer
+  let dataView := enabled && o.globals.contains .dataView
+  let object := fun name => (enabled && ArrayBuffer.isObject name) || (dataView && DataView.isObject name)
+  let method := fun name => dataView && (name == DataView.getter || name == DataView.setter)
   { base with
     absentRootKeys := base.absentRootKeys ++ nodeVmTypeofGuards ps
     hostObject := fun name =>
-      if enabled && ArrayBuffer.isObject name then some { identity := name } else base.hostObject name
+      if object name || method name then some { identity := name } else base.hostObject name
     hostTypeof := fun name =>
-      if enabled && ArrayBuffer.isObject name then some "object" else base.hostTypeof name
+      if object name then some "object" else if method name then some "function" else base.hostTypeof name
     hostRef := fun ref (s : ECMAScriptStartup.RealmState) =>
-      if enabled then
+      if let some value := (if dataView then DataView.ref s.dataViews s.memory ref else none) then
+        some (value, s)
+      else if enabled then
         ((ArrayBuffer.ref s.memory ref).map (·, s)).orElse fun _ => base.hostRef ref s
       else base.hostRef ref s
     talk := fun msg (s : ECMAScriptStartup.RealmState) =>
-      match if enabled then ArrayBuffer.talk msg s.memory else none with
-      | some (reply, memory) => (reply, {s with memory})
-      | none => base.talk msg s }
+      match if dataView then DataView.talk msg s.dataViews s.memory else none with
+      | some (reply, dataViews, memory) => (reply, {s with dataViews, memory})
+      | none =>
+        match if enabled then ArrayBuffer.talk msg s.memory else none with
+        | some (reply, memory) => (reply, {s with memory})
+        | none => base.talk msg s }
 
 def nodeVmWorld (ps : List HostPromise) (o : NodeObservations) : World :=
   o.world (nodeVmBase ps o)
