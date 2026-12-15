@@ -159,33 +159,44 @@ def patchByName (r : String) (ks : List String) (key : Option String) :
       | none => none
     else none
 
-/-- In skipped code keep direct local copies (`const O = Object`).
-The scan is flow-insensitive: matching a spelling can add a patch, never
-remove one. No assumption about code running in declaration order. -/
-private partial def copies (n : Node) : List (String × String) :=
+private abbrev Copies := List (String × String × List String)
+
+/-- Direct copies of constructors and prototypes in skipped code. Since this
+scan ignores scopes, keep *every* matching initializer, not just the first
+one with the same local spelling. -/
+private partial def copies (n : Node) : Copies :=
   let below := n.children.toList.flatMap copies
   match n with
-  | .declarator { id := .identifier id, init := some (.identifier rhs), .. } =>
-    if intrinsicGlobals.contains rhs.name then (id.name, rhs.name) :: below else below
+  | .declarator { id := .identifier id, init := some rhs, .. } =>
+    match memberChain rhs with
+    | some (root, keys) =>
+      if intrinsicGlobals.contains root && (keys.isEmpty || keys == ["prototype"]) then
+        (id.name, root, keys) :: below
+      else below
+    | none => below
   | _ => below
 
-private def namedTarget (aliases : List (String × String)) (e : Expr) (key : Option String) :
-    Option (String × Option String) := do
-  let (r, ks) ← memberChain e
-  patchByName r ks key <|> ((aliases.lookup r).bind fun root => patchByName root ks key)
+private abbrev Patches := Array (String × Option String)
 
-/-- The member an assignment, an update or a `delete` changes. -/
-def targetPatch (aliases : List (String × String)) (t : Expr) : Option (String × Option String) :=
+private def namedTargets (aliases : Copies) (e : Expr) (key : Option String) : Patches :=
+  match memberChain e with
+  | none => #[]
+  | some (r, ks) =>
+    aliases.foldl (init := (patchByName r ks key).toArray) fun out (name, root, path) =>
+      if name == r then out ++ (patchByName root (path ++ ks) key).toArray else out
+
+/-- The member an assignment, an update or a `delete` changes. Rebinding
+a local copy (as opposed to writing a property) does not patch its source. -/
+private def targetPatches (aliases : Copies) (t : Expr) : Patches :=
   match unwrap t with
-  | .identifier id => if intrinsicGlobals.contains id.name then some ("global", some id.name) else none
-  | .member m => namedTarget aliases m.object (memberName m.property)
-  | _ => none
+  | .identifier id => if intrinsicGlobals.contains id.name then #[("global", some id.name)] else #[]
+  | .member m => namedTargets aliases m.object (memberName m.property)
+  | _ => #[]
 
-/-- `targetPatch` of an assignment's left side. -/
-def patternPatch (aliases : List (String × String)) : Pattern → Option (String × Option String)
-  | .identifier id => targetPatch aliases (.identifier id)
-  | .member m => targetPatch aliases (.member m)
-  | _ => none
+private def patternPatches (aliases : Copies) : Pattern → Patches
+  | .identifier id => targetPatches aliases (.identifier id)
+  | .member m => targetPatches aliases (.member m)
+  | _ => #[]
 
 /-- The functions that change their first argument, called as `Object.f(…)` or `Reflect.f(…)`. -/
 def mutatorNames : List String :=
@@ -195,31 +206,27 @@ def mutatorNames : List String :=
 /-- The intrinsics a piece of code patches by name, read off its text: a store, an update, a `delete`, a call of
 `Object.defineProperty` and its kin on `Object.prototype`, `Math`, `globalThis.Array`, or a bare assignment to an
 intrinsic global. For code that is not run here (the world may run it at any time, or it is run but not looked into). -/
-private partial def scanPatches (aliases : List (String × String)) (n : Node) : Array (String × Option String) :=
-  let own : Option (String × Option String) :=
+private partial def scanPatches (aliases : Copies) (n : Node) : Patches :=
+  let own : Patches :=
     match n with
-    | .expr (.assign _ left _) => patternPatch aliases left
-    | .expr (.update _ _ argument) => targetPatch aliases argument
-    | .expr (.unary .delete argument) => targetPatch aliases argument
+    | .expr (.assign _ left _) => patternPatches aliases left
+    | .expr (.update _ _ argument) => targetPatches aliases argument
+    | .expr (.unary .delete argument) => targetPatches aliases argument
     | .expr (.call callee arguments _) =>
       match unwrap callee with
       | .member { object, property, .. } =>
-        (memberName property).bind fun m =>
-          let receiver := match unwrap object with | .identifier id => id.name | _ => ""
-          if mutatorNames.contains m && ["Object", "Reflect"].contains receiver then
-            match (arguments[0]? : Option Element) with
-            | some (.expr first) => namedTarget aliases first none
-            | _ => none
-          else
-            if m == "__defineGetter__" || m == "__defineSetter__" then
-              namedTarget aliases object none
-            else none
-      | _ => none
-    | _ => none
-  let below := n.children.foldl (fun acc c => acc ++ scanPatches aliases c) #[]
-  match own with
-  | some p => below.push p
-  | none => below
+        let m := (memberName property).getD ""
+        let receiver := match unwrap object with | .identifier id => id.name | _ => ""
+        if mutatorNames.contains m && ["Object", "Reflect"].contains receiver then
+          match (arguments[0]? : Option Element) with
+          | some (.expr first) => namedTargets aliases first none
+          | _ => #[]
+        else if m == "__defineGetter__" || m == "__defineSetter__" then
+          namedTargets aliases object none
+        else #[]
+      | _ => #[]
+    | _ => #[]
+  n.children.foldl (fun acc c => acc ++ scanPatches aliases c) own
 
 def textPatches (n : Node) : Array (String × Option String) :=
   scanPatches (copies n) n
@@ -280,7 +287,7 @@ def modObj (o : Nat) (f : Obj → Obj) : M Unit :=
 /-- The bundle changes an intrinsic, or replaces a global that names one: premise P1 does not hold for this program.
 A unit that reads what was changed may read either value, so `footprints` orders it like a call into the world: the
 units that read the member (`recBuiltinRead`), or, for a change that is not read by name (see `implicitKeys`), every
-unit that is not a function declaration. -/
+unit except hoisted declarations and independent literal constants. -/
 def patchIntrinsic (path : String) (key : Option String) (what : String) : M Unit :=
   modify fun s =>
     let path := canonPath path
@@ -2553,6 +2560,20 @@ def declaredNames (tops : Array Top) : Std.HashSet String :=
 def assignedNames (t : Top) (declared : Std.HashSet String) : List String :=
   (dedupeArr ((t.assignedEager ++ t.assignedLazy).filter declared.contains)).toList
 
+/-- [LexicalBinding evaluation](https://tc39.es/ecma262/#sec-let-and-const-declarations-runtime-semantics-evaluation)
+of a single module `const x = 3`: evaluating a primitive literal and
+initializing the already-created binding do not consult any prototype,
+convert an operand or invoke code. No patterns, regex literals or exported
+or captured bindings here. Direct eval is outside the model. Readers
+still depend on the definition through the ordinary footprint edges. -/
+private def independentLiteral (hidden : Std.HashSet String) : ModuleItem → Bool
+  | .statement (.declaration (.variable d)) =>
+    match d.kind, d.declarations.toList with
+    | .const, [{ id := .identifier id, init := some (.literal l), .. }] =>
+      !hidden.contains id.name && l.regex.isNone && !l.key.any (·.startsWith "r:")
+    | _, _ => false
+  | _ => false
+
 /-- What the checker needs from each statement. Reads are the names it mentions (`Lower`) and the names the run read
 through functions it called (`deps`); a unit that touches the world also counts what its own closures mention. Writes
 come from the run, and a unit that runs code the analysis cannot see writes every name that can reach an object the
@@ -2571,9 +2592,14 @@ def footprints (units : Array ModuleItem) (imports : Std.HashMap String (String 
   let declared := declaredNames tops
   -- what an import stands for is held by the world: unknown code may have changed it
   let importNames := imports.toArray.map (·.1)
-  let fps := (tops.zip r.units).map fun (t, e) =>
+  let hidden := if wide then
+      tops.foldl (fun names t => t.rawLazy.foldl (·.insert ·) names)
+        (Std.HashSet.ofList exported.toList)
+    else {}
+  let fps := (units.zip (tops.zip r.units)).map fun (unit, t, e) =>
     -- P1 does not hold when the bundle changes an intrinsic: a unit that reads what it changed may read either value
-    let patched := !t.hoisted && (wide || e.reads.any fun rd => rd.startsWith "%" && (named.contains rd || any.contains rd))
+    let patched := !t.hoisted && ((wide && !independentLiteral hidden unit) ||
+      e.reads.any fun rd => rd.startsWith "%" && (named.contains rd || any.contains rd))
     let world := e.world || patched
     -- the member it read may now be a function of the program, which the analysis did not run here: any code may have run
     let unk := e.unk || patched
@@ -2648,7 +2674,7 @@ def premiseLines (prem : Premises) (r : Result) : List String :=
    "    P5 no other chunk runs during evaluation except through callbacks this chunk gave the world",
    s!"    vendor: {r.used.size} imports assumed to only allocate{if r.used.isEmpty then "" else ": " ++ ", ".intercalate r.used.toList}"]
   ++ (if r.patches.isEmpty then [] else
-        [s!"  P1 does not hold: the bundle changes an intrinsic ({", ".intercalate (r.patches.toList.take 4 |>.map fun p => s!"unit {p.unit}: {p.what}")}); " ++ (if r.patches.any (!·.tracked) then "every unit that is not a function declaration counts as touching the world" else "the units that read what it changes count as touching the world")])
+        [s!"  P1 does not hold: the bundle changes an intrinsic ({", ".intercalate (r.patches.toList.take 4 |>.map fun p => s!"unit {p.unit}: {p.what}")}); " ++ (if r.patches.any (!·.tracked) then "all units except hoisted functions and independent literal constants count as touching the world" else "the units that read what it changes count as touching the world")])
   ++ (if r.unknown.isEmpty then [] else
         [s!"  node types the analysis did not understand (each made its unit touch the world): {", ".intercalate (dedupeArr r.unknown).toList}"])
   ++ [s!"  {r.objects} abstract objects; {r.gaveUp} units out of budget"]
