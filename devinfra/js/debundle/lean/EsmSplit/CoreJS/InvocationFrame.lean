@@ -1075,7 +1075,21 @@ theorem constructTarget_reachFrame_of_steps {r R cells A n} (away : Away r R A)
           · exact smaller target (.obj p) vs safeTarget parent hvs
       have active := reachFrame_getNonProxyObj (W := W) (G := G) (cells := cells) away (safeVal_obj.1 safeCallee)
       cases code with
-      | host name => exact reachFrame_hostNew conversation name target args safeTarget safeArgs
+      | host name =>
+        simp only []
+        split
+        · simp only [constructDirectObject]
+          split
+          · exact reachFrame_unknown r R cells A _ _
+          split
+          · refine (allocate _ ?_).bind fun a ha =>
+              reachFrame_pure r R cells A (Val.obj a) (safeVal_obj.2 ha)
+            simpa [Obj.nodes] using root
+          · apply reachFrame_objectIdentity away
+            cases args with
+            | nil => simp [SafeVal, Val.nodes]
+            | cons v rest => exact safeArgs v (by simp)
+        · exact reachFrame_hostNew conversation name target args safeTarget safeArgs
       | awaitResume | awaitContinuation => exact reachFrame_typeError "not a constructor"
       | derived =>
         exact active.bind fun original safeObj => parentRun original safeObj args safeArgs
