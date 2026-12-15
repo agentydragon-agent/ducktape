@@ -1,0 +1,21 @@
+source_matches:
+  - match: |
+      class $ZodRegistry {
+        constructor() {
+          this._map = new WeakMap();
+          this._idmap = new Map();
+        }
+        add(schema, ...meta) { STMT_LIST; return this; }
+        clear() { STMT_LIST; return this; }
+        remove(schema) { STMT_LIST; return this; }
+        get(schema) { STMT_LIST; }
+        has(schema) { return this._map.has(schema); }
+      }
+    bindings:
+      - local: $ZodRegistry
+        name: ZodRegistry
+  - match: |
+      function registry() {
+        return new ZodRegistry();
+      }
+    bindings: [registry]

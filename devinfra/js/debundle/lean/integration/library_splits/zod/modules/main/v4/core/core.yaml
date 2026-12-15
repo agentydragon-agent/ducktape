@@ -1,0 +1,41 @@
+source_matches:
+  - match: |
+      const NEVER = Object.freeze({ status: "aborted" });
+    bindings:
+      - local: NEVER
+        name: ZodNeverSentinel
+  - match: |
+      const $brand = Symbol("zod_brand");
+    bindings:
+      - local: $brand
+        name: zodBrandSymbol
+  - match: |
+      class $ZodAsyncError extends Error {
+        constructor() {
+          super(`Encountered Promise during synchronous parse. Use .parseAsync() instead.`);
+        }
+      }
+    bindings:
+      - local: $ZodAsyncError
+        name: ZodAsyncParseError
+  - match: |
+      class $ZodEncodeError extends Error {
+        constructor(name) {
+          super(`Encountered unidirectional transform during encode: ${name}`);
+          this.name = "ZodEncodeError";
+        }
+      }
+    bindings:
+      - local: $ZodEncodeError
+        name: ZodEncodeError
+  - match: |
+      const globalConfig = globalThis.__zod_globalConfig;
+      function config(newConfig) {
+        if (newConfig) Object.assign(globalConfig, newConfig);
+        return globalConfig;
+      }
+    bindings:
+      - local: globalConfig
+        name: coreGlobalConfig
+      - local: config
+        name: configureCore
