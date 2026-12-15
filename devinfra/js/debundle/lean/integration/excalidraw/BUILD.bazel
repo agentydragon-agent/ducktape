@@ -152,6 +152,30 @@ js_test(
     tags = ["manual"],
 )
 
+# Run the full authored spec on the real production bundle, then verify and
+# exercise its recovered geometry modules in the accepted placement-only tree.
+js_test(
+    name = "geometry_recovery_trial_test",
+    size = "large",
+    data = [
+        "chunk_paths.mjs",
+        "preview_inventory.mjs",
+        "//:node_modules/yaml",
+        "//devinfra/js/debundle/excalidraw:bundle",
+        "//devinfra/js/debundle/excalidraw:inputs",
+        "//devinfra/js/debundle/excalidraw:selector_spec_inputs",
+        "//devinfra/js/debundle/lean:operations",
+        "//devinfra/js/debundle/lean/frontend:parser",
+    ],
+    entry_point = "geometry_recovery_trial_test.mjs",
+    env = {
+        "EXCALIDRAW_INPUTS": "$(rootpaths //devinfra/js/debundle/excalidraw:inputs)",
+        "EXCALIDRAW_OUTPUTS": "$(rootpaths //devinfra/js/debundle/excalidraw:bundle)",
+        "EXCALIDRAW_SPEC_FILES": "$(rootpaths //devinfra/js/debundle/excalidraw:selector_spec_inputs)",
+        "OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)",
+    },
+)
+
 # Exercise default publication against the complete authored placement.
 js_test(
     name = "operations_publication_test",
