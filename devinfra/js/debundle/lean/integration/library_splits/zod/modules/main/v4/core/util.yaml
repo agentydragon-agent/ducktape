@@ -8,9 +8,7 @@ source_matches:
       function nullish(input) {
         return input == null;
       }
-    bindings:
-      - local: nullish
-        name: isNullish
+    bindings: [nullish]
   - match: |
       function cleanRegex(source) {
         let start = source.startsWith("^") ? 1 : 0, end = source.endsWith("$") ? source.length - 1 : source.length;
