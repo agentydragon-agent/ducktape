@@ -355,6 +355,8 @@ private theorem reachFrame_objectFreeze {r R cells A} (away : Away r R A)
   intro o _
   split
   · exact reachFrame_unknown r R cells A _ _
+  split
+  · exact reachFrame_unknown r R cells A _ _
   exact (reachFrame_writeObj away a (safeVal_obj.1 safe) Obj.freeze
     (fun o n edge => Or.inl (freeze_nodes o ▸ edge))).bind fun _ _ => reachFrame_pure r R cells A _ safe
 
@@ -379,10 +381,14 @@ private theorem reachFrame_integrityCall {r R cells A} (away : Away r R A)
       simp only
       split
       · exact reachFrame_unknown r R cells A _ _
+      split
+      · exact reachFrame_unknown r R cells A _ _
       exact (reachFrame_writeObj away a (safeVal_obj.1 safe) Obj.seal
         (fun o n edge => Or.inl (seal_nodes o ▸ edge))).bind fun _ _ => reachFrame_pure r R cells A _ safe
     | test =>
       simp only
+      split
+      · exact reachFrame_unknown r R cells A _ _
       split
       · exact reachFrame_unknown r R cells A _ _
       exact reachFrame_pure r R cells A _ (bool _)
