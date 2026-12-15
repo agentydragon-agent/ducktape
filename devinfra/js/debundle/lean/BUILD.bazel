@@ -3680,11 +3680,41 @@ lean_proof_test(
 )
 
 lean_library(
+    name = "corejs_runtime_ecmascript_regexp_literal",
+    srcs = ["EsmSplit/CoreJS/Runtime/ECMAScript/RegExp/Literal.lean"],
+    module_system = True,
+    deps = [":corejs_runtime_ecmascript_regexp_capture"],
+)
+
+lean_library(
+    name = "corejs_runtime_ecmascript_regexp_literal_proof",
+    testonly = True,
+    srcs = ["EsmSplit/CoreJS/Runtime/ECMAScript/RegExp/LiteralProof.lean"],
+    module_system = True,
+    deps = [
+        ":corejs_runtime_ecmascript_regexp_literal",
+        ":corejs_runtime_ecmascript_regexp_substitution_proof",
+    ],
+)
+
+lean_proof_test(
+    name = "corejs_regexp_literal_axioms_test",
+    modules = ["EsmSplit.CoreJS.Runtime.ECMAScript.RegExp.LiteralProof"],
+    required_theorems = [
+        "CoreJS.RegExpLiteral.declined_ineligible",
+        "CoreJS.RegExpLiteral.replace_correct",
+        "CoreJS.RegExpLiteral.scan_correct",
+    ],
+    deps = [":corejs_runtime_ecmascript_regexp_literal_proof"],
+)
+
+lean_library(
     name = "corejs_runtime_ecmascript_regexp",
     srcs = ["EsmSplit/CoreJS/Runtime/ECMAScript/RegExp/Pattern.lean"],
     module_system = True,
     deps = [
         ":corejs_runtime_ecmascript_regexp_capture",
+        ":corejs_runtime_ecmascript_regexp_literal",
         ":corejs_runtime_ecmascript_regexp_substitution",
         ":corejs_syntax",
         "//devinfra/js/debundle/lean/native_js:regexp",

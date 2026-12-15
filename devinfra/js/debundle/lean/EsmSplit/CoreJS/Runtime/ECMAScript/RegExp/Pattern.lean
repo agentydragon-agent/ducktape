@@ -3,6 +3,7 @@ module
 public import EsmSplit.CoreJS.Syntax
 public import EsmSplit.CoreJS.Runtime.ECMAScript.RegExp.Substitution
 public import EsmSplit.CoreJS.Runtime.ECMAScript.RegExp.Capture
+public import EsmSplit.CoreJS.Runtime.ECMAScript.RegExp.Literal
 public import NativeJs.RegExp
 
 public section
@@ -201,7 +202,7 @@ def literalMatchUnits (pattern : String) : Option (List UInt16) := do
   literalClassUnits body.toString.toList
 
 /-- Whole ASCII words support literal replacement only. -/
-private def RegExpData.replaceWords (rx : RegExpData) (text replacement : JSString) : Option JSString := do
+def RegExpData.replaceWords (rx : RegExpData) (text replacement : JSString) : Option JSString := do
   let input ← text.toString?
   let literal ← replacement.toString?
   guard (!literal.contains '$' && input.toList.all (·.toNat < 128))
@@ -223,7 +224,7 @@ private def RegExpData.replaceWords (rx : RegExpData) (text replacement : JSStri
         scan [] ((out ++ piece).push c) matched rest
   return scan [] "" false input.toList
 
-/-- Global unit and single-capture matchers support substitution. The caller checks
+/-- Try global unit and capture matchers, whole words, then fixed literals. The caller checks
 the instance, prototype, writable lastIndex and initial positive zero. -/
 def RegExpData.replaceString (rx : RegExpData) (text replacement : JSString) : Option JSString := do
   if rx.flags == "g" then
@@ -231,7 +232,7 @@ def RegExpData.replaceString (rx : RegExpData) (text replacement : JSString) : O
       return ← RegExpSubstitution.replace units text replacement
     if let some alternatives := RegExpCapture.compile rx.pattern then
       return ← RegExpCapture.replace alternatives text replacement
-  rx.replaceWords text replacement
+  rx.replaceWords text replacement <|> RegExpLiteral.replace rx.pattern rx.flags text replacement
 
 theorem RegExpData.replaceString_units {rx : RegExpData} {units : List UInt16}
     (global : rx.flags = "g") (matcher : literalMatchUnits rx.pattern = some units)
@@ -244,5 +245,13 @@ theorem RegExpData.replaceString_capture {rx : RegExpData} {choices : List RegEx
     (matcher : RegExpCapture.compile rx.pattern = some choices) (text replacement : JSString) :
     rx.replaceString text replacement = RegExpCapture.replace choices text replacement := by
   simp [RegExpData.replaceString, global, multi, matcher]
+
+theorem RegExpData.replaceString_literal {rx : RegExpData} {text replacement : JSString}
+    (prior : rx.flags = "g" → literalMatchUnits rx.pattern = none ∧ RegExpCapture.compile rx.pattern = none)
+    (words : rx.replaceWords text replacement = none) :
+    rx.replaceString text replacement = RegExpLiteral.replace rx.pattern rx.flags text replacement := by
+  by_cases global : rx.flags = "g"
+  · simp [RegExpData.replaceString, global, (prior global).1, (prior global).2, words]
+  · simp [RegExpData.replaceString, global, words]
 
 end CoreJS
