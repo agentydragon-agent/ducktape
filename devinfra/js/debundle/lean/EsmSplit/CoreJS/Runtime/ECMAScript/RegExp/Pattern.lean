@@ -200,6 +200,32 @@ def literalMatchUnits (pattern : String) : Option (List UInt16) := do
   guard (!body.isEmpty && !body.startsWith "^")
   literalClassUnits body.toString.toList
 
+/-- A captured start assertion or one unit outside a literal class,
+followed by a nonempty ASCII literal. Both parsers must consume their
+entire operand, so an escaped bracket cannot close the class early. -/
+def RegExpCapture.prefix? (pattern : String) : Option (Units × Units) := do
+  guard (pattern.length ≤ 256)
+  let body ← pattern.dropPrefix? "(^|[^"
+  let [excluded, suffix] := body.toString.splitOn "])" | none
+  let excluded ← literalClassUnits excluded.toList
+  let (fixed, []) ← literal suffix.toList | none
+  guard (!excluded.isEmpty && !fixed.isEmpty)
+  return (excluded, fixed)
+
+/-- At offset zero try the empty capture first. If its continuation
+fails, the class may still consume the first unit at the same position. -/
+@[expose] def RegExpCapture.prefixChoices (excluded fixed : Units) : Choices :=
+  fun initial c =>
+    let consuming := if excluded.contains c then [] else
+      [Branch.mk (c :: fixed) (some [c]) none]
+    if initial then Branch.mk fixed (some []) none :: consuming else consuming
+
+/-- At most one membership test and two literal comparisons per position. -/
+@[expose] def RegExpCapture.replacePrefix (excluded fixed : Units) (text replacement : JSString) :
+    Option JSString :=
+  replaceWith (prefixChoices excluded fixed)
+    (text.units.length * (excluded.length + 2 * fixed.length + 1)) text replacement
+
 /-- Whole ASCII words support literal replacement only. -/
 private def RegExpData.replaceWords (rx : RegExpData) (text replacement : JSString) : Option JSString := do
   let input ← text.toString?
@@ -231,6 +257,8 @@ def RegExpData.replaceString (rx : RegExpData) (text replacement : JSString) : O
       return ← RegExpSubstitution.replace units text replacement
     if let some alternatives := RegExpCapture.compile rx.pattern then
       return ← RegExpCapture.replace alternatives text replacement
+    if let some (excluded, fixed) := RegExpCapture.prefix? rx.pattern then
+      return ← RegExpCapture.replacePrefix excluded fixed text replacement
   rx.replaceWords text replacement
 
 theorem RegExpData.replaceString_units {rx : RegExpData} {units : List UInt16}
@@ -244,5 +272,12 @@ theorem RegExpData.replaceString_capture {rx : RegExpData} {choices : List RegEx
     (matcher : RegExpCapture.compile rx.pattern = some choices) (text replacement : JSString) :
     rx.replaceString text replacement = RegExpCapture.replace choices text replacement := by
   simp [RegExpData.replaceString, global, multi, matcher]
+
+theorem RegExpData.replaceString_prefix {rx : RegExpData} {excluded fixed}
+    (global : rx.flags = "g") (multi : literalMatchUnits rx.pattern = none)
+    (ordinary : RegExpCapture.compile rx.pattern = none)
+    (matcher : RegExpCapture.prefix? rx.pattern = some (excluded, fixed)) (text replacement : JSString) :
+    rx.replaceString text replacement = RegExpCapture.replacePrefix excluded fixed text replacement := by
+  simp [RegExpData.replaceString, global, multi, ordinary, matcher]
 
 end CoreJS
