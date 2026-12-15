@@ -614,6 +614,88 @@ cfg.mode = "b";
     expect: ["pure", "world", "world", "world writes cfg m"],
   },
   {
+    name: "a skipped installer upgrades a previously escaped prototype, but its counter stays plain under P3",
+    source: `
+const meter = { n: 0 };
+const base = {};
+const receiver = Object.create(base);
+const holder = { base };
+[0].values().forEach(() => Reflect.set(base, "data", holder.base));
+const before = base.n;
+[0].values().forEach(() => { const { base: dest } = holder; const { defineProperty: def } = Object; def(dest, "n", { set(v) { meter.n += v; } }); });
+receiver.n = 3;
+const seen = meter.n;
+console.log(before, seen);
+`,
+    expect: ["pure", "pure", "pure", "pure", "world", "pure", "world", "world", "pure", "world"],
+    reorders: [
+      { order: [1, 0, 2, 3, 4, 5, 6, 7, 8, 9], behavior: "same", accepted: true },
+      { order: [0, 1, 2, 3, 4, 5, 6, 8, 7, 9], behavior: "differs", stdoutDiffers: true },
+    ],
+  },
+  {
+    name: "a suspended generator can install a computed hook on a later binding of a captured cell",
+    source: `
+const meter = { n: 0 };
+let current;
+function* install() { current[Symbol.toPrimitive] = () => { meter.n++; return 1; }; }
+const pending = install();
+const box = {};
+current = box;
+pending.next();
++box;
+const seen = meter.n;
+console.log(seen);
+`,
+    expect: ["pure", "pure", "pure", "world", "pure", "writes current", "world", "world", "pure", "world"],
+    reorders: [{ order: [0, 1, 2, 3, 4, 5, 6, 8, 7, 9], behavior: "differs", stdoutDiffers: true }],
+  },
+  {
+    name: "a generator parameter can receive an escaped object even when it shadows a module binding",
+    source: `
+const subject = {};
+const box = {};
+const meter = { n: 0 };
+function* install(subject) { Object.defineProperty(subject, "g", { get() { meter.n++; } }); }
+install(box).next();
+box.g;
+const seen = meter.n;
+const untouched = subject.g;
+console.log(seen, untouched);
+`,
+    expect: ["pure", "pure", "pure", "pure", "world", "world", "world", "pure", "world"],
+    reorders: [{ order: [0, 1, 2, 3, 4, 6, 5, 7, 8], behavior: "differs", stdoutDiffers: true }],
+  },
+  {
+    name: "conversion finds the hook a skipped callback installed on a prototype",
+    source: `
+const meter = { n: 0 };
+const base = {};
+const derived = Object.create(base);
+[0].values().forEach(() => { base.valueOf = () => { meter.n++; return 1; }; });
++derived;
+const seen = meter.n;
+console.log(seen);
+`,
+    expect: ["pure", "pure", "pure", "world", "world", "pure", "world"],
+    reorders: [{ order: [0, 1, 2, 3, 5, 4, 6], behavior: "differs", stdoutDiffers: true }],
+  },
+  {
+    name: "a skipped Reflect.set can install a conversion hook on its explicit receiver",
+    source: `
+const meter = { n: 0 };
+const lookup = {};
+const receiver = {};
+function* install() { Reflect.set(lookup, "toString", () => { meter.n++; return "s"; }, receiver); }
+install().next();
+String(receiver);
+const seen = meter.n;
+console.log(seen);
+`,
+    expect: ["pure", "pure", "pure", "pure", "world", "world", "pure", "world"],
+    reorders: [{ order: [0, 1, 2, 3, 4, 6, 5, 7], behavior: "differs", stdoutDiffers: true }],
+  },
+  {
     name: "a getter the world made runs code the analysis cannot see",
     source: `
 import { mk } from "%VENDOR%";

@@ -237,11 +237,11 @@ private partial def collect (a : Aliases) (n : Node) : Aliases :=
 /-- All paths and all forwarded arguments of one candidate share this
 budget. In particular a cycle or an exponentially branching alias graph
 fails closed, rather than keeping just the candidates seen so far. -/
-private abbrev Scan := StateT Nat Option
+private abbrev Scan := StateT (Nat × Array (Option String)) Option
 
 private def step : Scan Unit := do
-  let n + 1 ← get | failure
-  set n
+  let (n + 1, roots) ← get | failure
+  set (n, roots)
 
 private partial def origins (a : Aliases) (e : Expr) : Scan (List Expr) := do
   step
@@ -266,8 +266,19 @@ private partial def origins (a : Aliases) (e : Expr) : Scan (List Expr) := do
 private def writes (a : Aliases) (obj : Expr) (key : Option String)
     (method : Option String := none) : Scan Patches := do
   let mut out := #[]
+  -- A descriptor, a prototype change, a copy or a computed store can
+  -- install a hook. Freezing an object and writing `hits.n` cannot.
+  let hookKey := key.all fun k => implicitKeys.contains k || k == "join"
+  let installs := match method with
+    | none => hookKey
+    | some name => table[name]?.all fun (row : Summary) =>
+      row.define || row.defineMap.isSome || row.setProto || row.copiesRest.isSome ||
+        (!row.store.isEmpty && hookKey)
   for origin in ← origins a obj do
-    match memberChain origin with
+    let chain := memberChain origin
+    if installs then
+      modify fun (budget, roots) => (budget, roots.push (chain.map Prod.fst))
+    match chain with
     | some (root, path) =>
       if let some name := method then
         if path.isEmpty && globalObjectName root then
@@ -354,6 +365,15 @@ private partial def calls (a : Aliases) (callee : Expr) (args : List Element) : 
         let (target, rest) ← takeArg args
         let key := match rest with | .expr k :: _ => litStr k | _ => none
         out := out ++ (← writes a target key (some method))
+        -- [Reflect.set](https://tc39.es/ecma262/#sec-reflect.set) may
+        -- install a data property on its separate fourth argument.
+        if method == "Reflect.set" || method == "Reflect.*" then
+          match rest with
+          | .expr _ :: .expr _ :: .expr recv :: _ =>
+            out := out ++ (← writes a recv key (some method))
+          | _ =>
+            if (rest.take 3).any (· matches .spread _) then
+              modify fun (budget, roots) => (budget, roots.push none)
       else if method == "Reflect.apply" then
         let (target, more) ← takeArg args
         let (_, more) ← takeArg more
@@ -382,29 +402,34 @@ private def candidate (a : Aliases) : Node → Scan Patches
   | .expr (.call fn args _) => calls a fn args.toList
   | _ => pure #[]
 
-private partial def scan (a : Aliases) (n : Node) : Patches :=
-  match candidate a n 64 with
-  | none => #[("global", none)]
-  | some (own, _) => n.children.foldl (fun acc c => acc ++ scan a c) own
+private partial def scan (a : Aliases) (acc : SkippedWrites) (n : Node) : SkippedWrites :=
+  match candidate a n (64, acc.hookRoots) with
+  | none => { patches := acc.patches.push ("global", none), hookRoots := acc.hookRoots.push none }
+  | some (own, _, roots) =>
+    n.children.foldl (scan a) { patches := acc.patches ++ own, hookRoots := roots }
+
+def writesOf (n : Node) : SkippedWrites := scan (collect {} n) {} n
 
 end Skipped
 
 def textPatches (n : Node) : Array (String × Option String) :=
-  Skipped.scan (Skipped.collect {} n) n
+  (Skipped.writesOf n).patches
 
-/-- `textPatches`, once per piece of code. -/
-unsafe def codePatchesImpl (code : Code) : M (Array (String × Option String)) := do
+/-- Cache both kinds of write together, once per piece of code. -/
+unsafe def codeWritesImpl (code : Code) : M SkippedWrites := do
   let a := code.addr
   match (← get).codePatchInfos[a]? with
-  | some r =>
-    return r
+  | some r => return r
   | none =>
-    let r := textPatches code.node
+    let r := Skipped.writesOf code.node
     modify fun s => { s with codePatchInfos := s.codePatchInfos.insert a r }
     return r
 
-@[implemented_by codePatchesImpl]
-opaque codePatches (code : Code) : M (Array (String × Option String))
+@[implemented_by codeWritesImpl]
+opaque codeWrites (code : Code) : M SkippedWrites
+
+def codePatches (code : Code) : M (Array (String × Option String)) := do
+  return (← codeWrites code).patches
 
 /-- How many nested calls are run. -/
 def maxDepth : Nat :=
@@ -627,18 +652,44 @@ def mentions (n : Node) : Array String :=
   let acc := (visitNode [] false n).run {} |>.2
   acc.eager ++ acc.lazy
 
+/-- P3 excludes hooks added by the environment. It says nothing about
+program code invoked by that environment, or a suspended generator. -/
+def Obj.unknownHooks (ob : Obj) (s : St) (includeHost : Bool := true) : Bool :=
+  ob.escaped && ((includeHost && !s.prem.noWorldHooks) || s.unknownHookTarget || ob.hiddenHooks)
+
+/-- Return a new mark only if the traversal must visit the children.
+An ordinary escape can be upgraded by a later installer, never downgraded. -/
+def Obj.markEscape (ob : Obj) (hooks : Bool) : Option Obj :=
+  if ob.escaped && (!hooks || ob.hiddenHooks) then none
+  else some { ob with escaped := true, hiddenHooks := ob.hiddenHooks || hooks }
+
+/-- The mark remembers every installation across any nonempty sequence
+of escapes, including revisits where the traversal stops. This holds
+both for checking just program hooks and for including the host. -/
+theorem Obj.unknownHooks_after_escapes (ob : Obj) (s : St) (includeHost first : Bool) (more : List Bool) :
+    ((first :: more).foldl (fun o h => (o.markEscape h).getD o) ob).unknownHooks s includeHost =
+      ((includeHost && !s.prem.noWorldHooks) || s.unknownHookTarget || ob.hiddenHooks || first || more.any id) := by
+  induction more generalizing ob first with
+  | nil =>
+    cases e : ob.escaped <;> cases h : ob.hiddenHooks <;> cases first <;>
+      simp [markEscape, unknownHooks, e, h]
+  | cons next rest ih =>
+    rw [List.foldl_cons, ih]
+    cases e : ob.escaped <;> cases h : ob.hiddenHooks <;> cases first <;>
+      simp [markEscape, e, h, Bool.or_assoc]
+
 mutual
 /-- Everything reachable from `o` may now be held, changed and called by the world. -/
-partial def escapeObj (o : Nat) : M Unit := do
+partial def escapeObj (o : Nat) (hooks : Bool := false) : M Unit := do
   let ob ← getObj o
-  if ob.escaped || ob.kind matches .builtin _ then
-    return
-  modObj o ({ · with escaped := true })
+  if ob.kind matches .builtin _ then return
+  let some marked := ob.markEscape hooks | return
+  modObj o (fun _ => marked)
   bump
   for v in ob.props.values do
-    escapeAV v
-  escapeAV ob.any
-  escapeAV ob.proto
+    escapeAV v marked.hiddenHooks
+  escapeAV ob.any marked.hiddenHooks
+  escapeAV ob.proto marked.hiddenHooks
   match ob.kind with
   | .func kind code scope this =>
     escapeAV this
@@ -652,10 +703,27 @@ partial def escapeObj (o : Nat) : M Unit := do
       escapeAV a
   | _ =>
     pure ()
-partial def escapeAV (v : AV) : M Unit := do
+partial def escapeAV (v : AV) (hooks : Bool := false) : M Unit := do
   for c in v do
     if c ≥ 1 then
-      escapeObj (c - 1)
+      escapeObj (c - 1) hooks
+/-- The scanned name is a root, not necessarily the target itself:
+`alias.child` can reach an object also held through another binding.
+A parameter, `this` or a failed scan can denote any escaped value. -/
+partial def escapeWrites (writes : SkippedWrites) (scope : Scope) (mentioned : Array String)
+    (what : String) : M Unit := do
+  for (p, k) in writes.patches do
+    patchIntrinsic p k what
+  for root in writes.hookRoots do
+    let mods := (← get).mods
+    -- Only a free name can identify an outer cell. A formal parameter
+    -- may have the same spelling as an unrelated module binding.
+    let target := root.filter (mentioned.contains ·)
+    if let some c := target.bind (fun n => (scope.findSome? (·[n]?)).orElse fun _ => mods[n]?) then
+      escapeObj c true
+    else unless (← get).unknownHookTarget do
+      modify fun s => { s with unknownHookTarget := true }
+      bump
 /-- The world may run the code at any time: what it can reach escapes, and what it assigns may be anything. (Code
 the world runs is not run here: every variable it may assign reads as anything from now on.) Also for code that is
 run but not looked into (a call deeper than the analysis follows, a generator that is advanced later). -/
@@ -663,10 +731,8 @@ partial def escapeCode (code : Code) (scope : Scope) : M Unit := do
   for fr in scope do
     for c in fr.values do
       escapeObj c
-  -- the code is not run here, and it may be run at any time: a patch its text names is made
-  for (p, k) in (← codePatches code) do
-    patchIntrinsic p k "a patch in code that is not run here"
   let (mentioned, assigned) ← codeInfo code
+  escapeWrites (← codeWrites code) scope mentioned "a patch in code that is not run here"
   for n in mentioned do
     if let some c := (← get).mods[n]? then
       escapeObj c
@@ -722,29 +788,33 @@ def hasFunction (v : AV) : M Bool := do
         pure ()
   return false
 
-/-- Add `v` to a field of an object; count a change when it grew. What is stored into an object the world holds is the
-world's too: `joinAny`, `joinProp` and `joinProto` are the only ways to store. -/
+/-- Propagate the current mark after installing the edge. Escaping a
+stored callback can itself upgrade the holder via a captured cell. -/
+private def escapeStored (o : Nat) (v : AV) : M Unit := do
+  let ob ← getObj o
+  if ob.escaped then escapeAV v ob.hiddenHooks
+
+/-- Add `v` to a field of an object and count a change when it grew.
+`joinAny`, `joinProp` and `joinProto` are the only ways to store. -/
 def joinAny (o : Nat) (v : AV) : M Unit := do
   let ob ← getObj o
-  if ob.escaped then
-    escapeAV v
   let nw ← widen (ob.any.join v)
   if nw != ob.any then
     modObj o ({ · with any := nw })
     bump
+  escapeStored o v
   unless ob.hook || ob.kind matches .array | .coll do
     if ← hasFunction v then
       modObj o ({ · with hook := true })
 
 def joinProp (o : Nat) (k : String) (v : AV) : M Unit := do
   let ob ← getObj o
-  if ob.escaped then
-    escapeAV v
   let old := ob.props.getD k #[]
   let nw ← widen (old.join v)
   if nw != old then
     modObj o fun x => { x with props := x.props.insert k nw }
     bump
+  escapeStored o v
   if
       !ob.hook && !v.isEmpty &&
         (k.endsWith "valueOf" || k.endsWith "toString" || k.startsWith "@@") then
@@ -752,12 +822,11 @@ def joinProp (o : Nat) (k : String) (v : AV) : M Unit := do
 
 def joinProto (o : Nat) (v : AV) : M Unit := do
   let ob ← getObj o
-  if ob.escaped then
-    escapeAV v
   let nw := ob.proto.join v
   if nw.size != ob.proto.size then
     modObj o ({ · with proto := nw })
     bump
+  escapeStored o v
   -- a prototype the program or the world made may hold what an array or a collection does not have: a `Symbol.iterator`,
   -- a `toString`
   if ob.kind matches .array | .coll then
@@ -789,9 +858,9 @@ def noteProps (target : AV) (v : AV) : M Unit := do
 def giveUp (why : String) (n : Node) : M Unit := do
   setWorld ("give up: " ++ why)
   modify fun s => { s with unknown := s.unknown.push why }
-  for (p, k) in textPatches n do
-    patchIntrinsic p k "a patch in code the analysis gave up on"
-  for name in mentions n do
+  let names := mentions n
+  escapeWrites (Skipped.writesOf n) (← get).cur.scope names "a patch in code the analysis gave up on"
+  for name in names do
     if let some c := (← get).mods[name]? then
       escapeObj c
 
@@ -945,12 +1014,12 @@ partial def runAccessors (recv : AV) (fns : AV) (args : List AV) (tag : String) 
   let cur := (← get).cur
   let r ← callHooks recv programs args cur (mixHash cur.site (hash tag))
   return if unknown then r.join AV.top else r
-/-- Reading, assigning or converting an object the world holds: the world may have added accessors and hooks to it,
-which run its code (unless the premise says it adds none). -/
-partial def worldMayHaveAccessors (recv : Nat) : M Unit := do
-  unless (← get).prem.noWorldHooks do
-    escapeObj recv
-    setWorld "a property of an object the world holds"
+/-- A hidden getter or conversion can retain the original receiver,
+including one supplied separately to Reflect.get. -/
+partial def noteUnknownHooks (ob : Obj) (recv : AV) : M Unit := do
+  if ob.unknownHooks (← get) then
+    escapeAV recv
+    setWorld "a possible hook on an escaped object"
 /-- An operation on a value the world made (a read of a property, a conversion, a query such as `in` or `Object.keys`)
 is unknown code. The analysis has one value for everything the world returns, and that may be a `Proxy` with a handler
 of the program, an object of the program with a getter or a `toString` that came back, or an instance the world made
@@ -1090,9 +1159,7 @@ partial def getVal (c : Nat) (key : Option String) (receiver : Option AV := none
     -- configurable
     if ob.escaped && !(key == some "prototype" && ob.kind matches .klass ..) then
       r := r.join AV.top
-      unless (← get).prem.noWorldHooks do
-        escapeAV recv
-        setWorld "a property of an object the world holds"
+      noteUnknownHooks ob recv
     -- a member of a vendor object: a method the premise lists allocates, anything else is unknown
     match ob.fam, key with
     | some f, some k =>
@@ -1136,6 +1203,11 @@ partial def accessorsOn (o : Nat) (key : Option String) (kind : String) (seen : 
     | some k => ob.acc.contains k || ob.acc.contains "*"
     | none => !ob.acc.isEmpty
   let mut fns : AV := if found then accessorFns ob key kind else #[]
+  -- Keep the host check on the original receiver. A skipped program
+  -- can also install a setter on a prototype of a fresh receiver.
+  if ob.unknownHooks (← get) (includeHost := seen.isEmpty) then
+    found := true
+    fns := fns.join AV.top
   for p in ob.proto do
     -- a prototype the world made may be a `Proxy` whose `set` trap runs
     if p == 1 then
@@ -1181,8 +1253,6 @@ partial def setAV (target : AV) (key : Option String) (v : AV) : M Unit := do
       let (hit, fns) ← accessorsOn o key "set"
       if hit then
         let _ ← runAccessors (AV.ofObj o) fns [v] ("set" ++ key.getD "*")
-      if ob.escaped then
-        worldMayHaveAccessors o
       match key with
       | some "__proto__" =>
         joinProto o v
@@ -1190,8 +1260,6 @@ partial def setAV (target : AV) (key : Option String) (v : AV) : M Unit := do
         joinProp o k v
       | none =>
         joinAny o v
-      if ob.escaped then
-        escapeAV v
 /-- Everything the objects of `a` hold: the values iterating them or copying their properties yields. -/
 partial def contentsOf (a : AV) : M AV := do
   let mut parts : Array AV := #[]
@@ -1210,7 +1278,7 @@ partial def contentsOf (a : AV) : M AV := do
         parts := parts.push (← runAccessors #[c] (accessorFns ob none "get") [] "get*")
       if ob.escaped then
         parts := parts.push AV.top
-        worldMayHaveAccessors (c - 1)
+        noteUnknownHooks ob #[c]
       match ob.kind with
       | .builtin p =>
         unless p.startsWith "env:" || p.startsWith "vendor" do
@@ -1859,7 +1927,7 @@ partial def convert (vs : List AV) (fr : Fr) (site : UInt64) : M Unit := do
       else if c ≥ 2 then
         let ob ← getObj (c - 1)
         if ob.escaped then
-          worldMayHaveAccessors (c - 1)
+          noteUnknownHooks ob #[c]
         match ob.kind with
         | .builtin _ =>
           pure ()
@@ -1891,7 +1959,7 @@ partial def convert (vs : List AV) (fr : Fr) (site : UInt64) : M Unit := do
     if seen.length > 10 then
       return true
     let ob ← getObj o
-    if ob.hook || !ob.acc.isEmpty then
+    if ob.hook || !ob.acc.isEmpty || ob.unknownHooks (← get) (includeHost := false) then
       return true
     for p in ob.proto do
       if p == 1 || (p ≥ 2 && (← chainHasHook (p - 1) (o :: seen))) then

@@ -31,13 +31,13 @@ in skipped code. Other limits: another script's patches and patches through valu
 The legacy RegExp dependency covers reads and possible matches visible in this analysis.
 
 **Premise P3: the world defines no hooks.** The world (the environment and every module outside the bundle) adds no
-accessor and no conversion hook (`valueOf`, `toString`, `Symbol.toPrimitive`) to an object the program made. So a
-property of an object the world holds is read and assigned like any other. `Premises.noWorldHooks` switches this
-premise; off, reading, assigning or converting an object the world holds is a call into the world. Code of the
-program that the world runs can break it (finding F7), so it is off for real inputs. Accessors and hooks
-the *program* defined are found and run like any call. The premise is about objects the analysis follows. A value the
-world *made* is not one: it may be a `Proxy` with a handler of the program, or an object of the program that came
-back, so every operation on it is unknown code (`Effects.worldValue`).
+accessor and no conversion hook (`valueOf`, `toString`, `Symbol.toPrimitive`) to an object the program made.
+With `Premises.noWorldHooks` off (the default), reading, assigning or converting an object the world holds
+is a call into the world. With it on, the program's own hooks still count. Known hooks are called, and
+the skipped-code scan marks possible installation targets even in callbacks and generators. The scan is
+limited by the same syntactic alias and forwarding analysis as P1. A value the world *made* may be a
+`Proxy` with a handler of the program or an object of the program that came back. Every operation on
+such a value is unknown code (`Effects.worldValue`).
 
 Every call of a row also converts the receiver and the arguments to primitives, as the standard functions do for
 numbers, strings and keys (`Math.floor(x)`, `String(x)`, `o.hasOwnProperty(k)`): a `valueOf` or `toString` the program

@@ -128,6 +128,9 @@ structure Obj where
   /-- the family of a vendor object: its members are the ones the premise lists -/
   fam : Option String := none
   escaped : Bool := false
+  /-- Reachable from a possible hook installation target in skipped program code.
+  A cell carries this mark through subsequent bindings too. -/
+  hiddenHooks : Bool := false
   /-- a variable that a function the world may call assigns: what it holds may be anything -/
   taint : Bool := false
   /-- a function was stored under `valueOf`, `toString`, a well-known symbol, or a key the analysis does not know:
@@ -182,6 +185,13 @@ def Patch.tracked (p : Patch) : Bool :=
     | some k => !implicitKeys.contains k
     | none => false)
 
+/-- One scan of skipped program code serves both intrinsic invalidation and P3.
+A missing root means the target might be any value held by the world. -/
+structure SkippedWrites where
+  patches : Array (String × Option String) := #[]
+  hookRoots : Array (Option String) := #[]
+  deriving Inhabited
+
 structure St where
   objs : Array Obj := #[{ kind := .world, escaped := true }]
   sites : Std.HashMap (Nat × UInt64) Nat := {}
@@ -191,6 +201,9 @@ structure St where
   /-- local name of an import -> (source, imported name) -/
   imports : Std.HashMap String (String × String) := {}
   prem : Premises := {}
+  /-- Skipped code may install a hook through an unresolved receiver (for
+  example, a callback parameter). Includes values that escape later. -/
+  unknownHookTarget : Bool := false
   usedVendor : Std.HashSet String := {}
   thrown : AV := #[]
   /-- how many `try` blocks with a `catch` are around the code that runs, through every call: a `throw` under one is
@@ -222,8 +235,8 @@ structure St where
   codeHashes : Std.HashMap USize UInt64 := {}
   /-- what each piece of code mentions and assigns, by address (see `codeInfo`) -/
   codeInfos : Std.HashMap USize (Array String × Array String) := {}
-  /-- what each piece of code patches by name, by address (see `codePatches`) -/
-  codePatchInfos : Std.HashMap USize (Array (String × Option String)) := {}
+  /-- Potential writes per piece of skipped code, by address. -/
+  codePatchInfos : Std.HashMap USize SkippedWrites := {}
   /-- why the unit being run touches the world: the first reason -/
   why : String := ""
   /-- why it runs unknown code: the first reason -/
