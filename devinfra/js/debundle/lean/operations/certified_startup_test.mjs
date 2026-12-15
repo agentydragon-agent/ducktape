@@ -352,6 +352,29 @@ test("RegExp constructors preserve slashes within classes and respect escaped br
   }
 });
 
+test("RegExp constructors decline syntax newer than the pinned Node dialect", () => {
+  const flags = ["--host-promise", "ecmascript"];
+  for (const [pattern, options] of [
+    ["(?i:x)", ""],
+    ["(?i:a/b)", "i"],
+    ["(?i:a\\/b)", "g"],
+    ["(?<n>a)|(?<n>b)", "g"],
+    ["(?:(?<n>a)|(?<\\u006e>b))", "i"],
+  ]) {
+    assert.throws(() => new RegExp(pattern, options), SyntaxError);
+    const body = `new RegExp(${JSON.stringify(pattern)}, ${JSON.stringify(options)});`;
+    const result = run(exact + body, { flags, status: 1 });
+    assert.equal(result.reference.end, "stopped");
+    assert.equal(result.reference.reason, "unsupported or invalid RegExp constructor pattern");
+    assert.equal(result.certificateStartup, undefined);
+  }
+  for (const pattern of ["(?<n>a)|(?<m>b)", "(?<=x)(?:y)", "[(?i:x)]", "\\(?i:x\\)"]) {
+    const body = `new RegExp(${JSON.stringify(pattern)});`;
+    runInNewContext(body);
+    assert.equal(run(exact + body, { flags, status: 0 }).certificateStartup.candidateCertifiedNormal, true);
+  }
+});
+
 test("RegExp construction still declines changed spelling, invalid classes and coercion", () => {
   const flags = ["--host-promise", "ecmascript"];
   for (const pattern of ["[/]/", "\\[/", "[/\n]", "[/z-a]", "[/"]) {
