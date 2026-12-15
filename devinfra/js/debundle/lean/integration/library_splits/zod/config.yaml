@@ -6,3 +6,5 @@ inputs:
   js_list_path: devinfra/js/debundle/lean/integration/library_splits/zod/js-files.txt
 unassigned_mode:
   main: { kind: inline_in_entry }
+import_order:
+  main: [runtime, v4/core/util]
