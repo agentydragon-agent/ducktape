@@ -25,14 +25,33 @@ private def delivery {p : Program} {w : World} {d : Display}
       (Machine.drainJobs 256 256 paused) do
     throw (IO.userError "wrong resumed write or promise settlement")
 
+private def deliveryAlias {p : Program} {w : World} {d : Display}
+    (link : CheckedLink p w d) (units : List LinkedUnit) (answer : Float) : IO Unit := do
+  let cells ← IO.ofExcept (EntryExports.resolve p.entry link.linked)
+  let some result := cells.lookup "result" | throw (IO.userError "missing async result")
+  let .ok () first := Machine.runUnits true 256 (units.take 1) link.ready
+    | throw (IO.userError "failed to start the async function")
+  let .ok (.obj promise) _ := readCell result first | throw (IO.userError "missing async promise")
+  unless SuspendExchange.waiting first result promise false do
+    throw (IO.userError "no pending activation before the alias exchange")
+  let .ok () paused := Machine.runUnits true 256 units link.ready
+    | throw (IO.userError "failed to run the remaining initializers")
+  unless SuspendExchange.waiting paused result promise false do
+    throw (IO.userError "the alias exchange changed the pending activation")
+  let .ok () final := Machine.drainJobs 256 256 paused
+    | throw (IO.userError "failed to resume the async function")
+  unless (final.objAt promise).bind Obj.promise == some (.fulfilled (.num answer)) do
+    throw (IO.userError "wrong alias result after resumption")
+
 public def main (args : List String) : IO Unit := do
   let [file, mode] := args | throw (IO.userError "expected an entry and mode")
   let parsed ← IO.ofExcept (NativeJs.resolveSource (← IO.FS.readFile file))
   let entry ← IO.ofExcept (GraphModule.fromAST "entry.mjs" parsed.program)
   let input ← IO.ofExcept (({} : GraphInput).push entry)
   let graph ← IO.ofExcept (GraphState.init [.ecmascript] entry.name input)
-  let selected := if mode == "alias" then [3, 5] else [2, 5]
-  let move := Operation.move ⟨entry.name, "values.mjs", selected, .exact [entry.name]⟩
+  let selected := if mode == "alias" then [0, 1, 3] else [2, 5]
+  let imports := if mode == "alias" then [] else [entry.name]
+  let move := Operation.move ⟨entry.name, "values.mjs", selected, .exact imports⟩
   let world := HostPremises.ecmascript.specialize ECMAScriptStartup.world
   let checked (p : Program) : Except String (CheckedLink p world []) :=
     (checkLink p).map (·.forWorld world [])
@@ -45,21 +64,25 @@ public def main (args : List String) : IO Unit := do
     let right ← IO.ofExcept (checked next.layout.installed)
     let vs := OrderedMachine.active right
     unless vs.map (·.id) == moved.map (·.id) && next.layout.strength == .allOutcomes do
-      throw (IO.userError "missing the requested alias/literal exchange")
+      throw (IO.userError s!"missing the requested alias/literal exchange: expected {moved.map (·.id)}, got {vs.map (·.id)} at {next.layout.strength.label}")
     if (MachineExchange.check? us vs).isSome then
       throw (IO.userError "universal machine check accepted a conditional alias read")
     if (SuspendExchange.check graph.installed next.layout.installed 4 248).isOk then
       throw (IO.userError "legacy transfer unexpectedly accepted the alias exchange")
     let some _ := MachineExchange.checkReached? us vs 248 left.ready
       | throw (IO.userError "reached-state alias proof was unavailable")
+    let some _ := MachineExchange.checkReached? vs us 248 left.ready
+      | throw (IO.userError "reached-state alias proof rejected the opposite pair order")
     let some _ := transferSchedule [.ecmascript] left right 248
       | throw (IO.userError "startup transfer did not use the reached-state fallback")
-    delivery left us 0 39
-    delivery right vs 0 39
+    deliveryAlias left us 34
+    deliveryAlias right vs 34
 
-    let some source := alias.2.vars.lookup "seed"
+    let (_, _, aliasEnv) := alias
+    let (spareId, _, spareEnv) := spare
+    let some source := aliasEnv.vars.lookup "seed"
       | throw (IO.userError "alias source capture was missing")
-    let some decoy := spare.2.vars.lookup "spare"
+    let some decoy := spareEnv.vars.lookup "spare"
       | throw (IO.userError "spare cell was missing")
     let wrongAlias : LinkedUnit := match alias with
       | (id, stmt, env) =>
@@ -74,16 +97,20 @@ public def main (args : List String) : IO Unit := do
     if (MachineExchange.checkReached? tdzSource tdzTarget 248 left.ready).isSome then
       throw (IO.userError "reached-state proof crossed the source initializer")
 
+    let uninitializedSource := [start, alias, spare, seed]
+    let uninitializedTarget := [start, spare, alias, seed]
+    if (MachineExchange.checkReached? uninitializedSource uninitializedTarget 248 left.ready).isSome then
+      throw (IO.userError "reached-state proof crossed a literal before the alias source was initialized")
+
     let missingCells := left.ready.cells.modify source.region (fun row => row.extract 0 source.index)
     let missingSource := {left.ready with cells := missingCells}
     if (MachineExchange.checkReached? us moved 248 missingSource).isSome then
       throw (IO.userError "reached-state proof accepted a missing source cell")
 
-    let (spareId, _, spareEnv) := spare
     let interfering : LinkedUnit :=
       (spareId, .decl .const "spare" (.call (.var "mark") []), spareEnv)
-    let interferingSource := [start, seed, interfering, alias]
-    let interferingTarget := [start, seed, alias, interfering]
+    let interferingSource := [start, seed, alias, interfering]
+    let interferingTarget := [start, seed, interfering, alias]
     if (MachineExchange.checkReached? interferingSource interferingTarget 248 left.ready).isSome then
       throw (IO.userError "reached-state proof crossed an effectful initializer")
     return

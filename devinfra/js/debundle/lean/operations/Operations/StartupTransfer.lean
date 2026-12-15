@@ -43,7 +43,7 @@ theorem sharedStartup {strength : Strength}
 swap when the universal static rule cannot apply. It checks the original and
 candidate links in the probe world, then runs only the common prefix from the
 actual linked start in this world and display. -/
-private def reachedTransferUnits? (l : CheckedLink p w d) (r : CheckedLink q w d)
+def reachedTransferUnits? (l : CheckedLink p w d) (r : CheckedLink q w d)
     (count n : Nat) :
     Option (PLift (Machine.runUnits true (n+8) (unitsOf l.linked) l.ready =
       Machine.runUnits true (n+8) (unitsOf r.linked) r.ready)) := do
@@ -54,10 +54,10 @@ private def reachedTransferUnits? (l : CheckedLink p w d) (r : CheckedLink q w d
   let vs := active pair.after
   let left := us.take count
   let right := vs.take count
-  let ⟨prefix⟩ ← MachineExchange.checkReached? left right n (linkState w d pair.before.ready)
+  let ⟨prefixEq⟩ ← MachineExchange.checkReached? left right n (linkState w d pair.before.ready)
   let ⟨tailSame⟩ ← sameUnits? (us.drop count) (vs.drop count)
   if tailOK : compatible (us.drop count) (vs.drop count) then
-    let tail := OrderedMachine.run_same n tailSame tailOK
+    let tail := OrderedMachine.run_same tailSame tailOK n
     let initial := linkState w d pair.before.ready
     have activeSame :
         (Machine.runUnits true (n+8) us : M w Unit) initial =
@@ -65,10 +65,10 @@ private def reachedTransferUnits? (l : CheckedLink p w d) (r : CheckedLink q w d
       rw [← List.take_append_drop count us, ← List.take_append_drop count vs]
       rw [MachineExchange.append (n+8) left (us.drop count),
         MachineExchange.append (n+8) right (vs.drop count)]
-      exact MachineExchange.bindAt initial prefix (fun _ state _ => congrFun tail state)
+      exact MachineExchange.bindAt initial prefixEq (fun _ state _ => congrFun tail state)
     have rootBefore : initial.region = 0 := root
     have rootAfter : (linkState w d pair.after.ready).region = 0 := by
-      rw [readySame]
+      rw [← readySame]
       exact rootBefore
     return ⟨by
       rw [OrderedMachine.unique l (pair.before.forWorld w d),
@@ -78,7 +78,7 @@ private def reachedTransferUnits? (l : CheckedLink p w d) (r : CheckedLink q w d
         filter_inert (n+6) (unitsOf pair.after.linked) (linkState w d pair.after.ready) rootAfter]
       change (Machine.runUnits true (n+8) (active pair.before) : M w Unit) initial =
         Machine.runUnits true (n+8) (active pair.after) (linkState w d pair.after.ready)
-      rw [readySame]
+      rw [← readySame]
       exact activeSame⟩
   else none
 

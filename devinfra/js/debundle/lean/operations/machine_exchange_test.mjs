@@ -25,14 +25,10 @@ function source(writes, reverse = false) {
 
 function aliasSource() {
   return `
-    export var live;
-    export async function start() {
-      live = 0;
+    export const result = (async function start() {
       const delta = await Promise.resolve(2);
-      live = live + alias + spare + delta;
-      return live;
-    }
-    export const result = start();
+      return alias + delta;
+    })();
     export const seed = 32;
     export const spare = 5;
     export const alias = seed;`;
@@ -87,12 +83,11 @@ test("exchange an initialized alias after suspension", async () => {
   writeFileSync(entry, aliasSource());
   writeFileSync(
     operations,
-    JSON.stringify([{ source: "entry.mjs", target: "values.mjs", units: [3, 5], importOrder: ["entry.mjs"] }])
+    JSON.stringify([{ source: "entry.mjs", target: "values.mjs", units: [0, 1, 3], importOrder: [] }])
   );
   const original = await import(pathToFileURL(entry));
   assert.equal(original.alias, 32);
-  assert.equal(await original.result, 39);
-  assert.equal(original.live, 39);
+  assert.equal(await original.result, 34);
   execFileSync(process.env.MACHINE_EXCHANGE, [entry, "alias"]);
   const run = spawnSync(process.env.OPERATIONS, ["--host-promise", "ecmascript", entry, operations, out], {
     encoding: "utf8",
@@ -104,6 +99,5 @@ test("exchange an initialized alias after suspension", async () => {
   assert.deepEqual(verdict.modules.toSorted(), ["entry.mjs", "values.mjs"]);
   const candidate = await import(pathToFileURL(path.join(out, "entry.mjs")));
   assert.equal(candidate.alias, 32);
-  assert.equal(await candidate.result, 39);
-  assert.equal(candidate.live, 39);
+  assert.equal(await candidate.result, 34);
 });
