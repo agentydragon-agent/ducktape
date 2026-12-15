@@ -629,7 +629,10 @@ theorem reachFrame_stringReplace {r R cells A} (outside : 0 ≠ r) (text search 
   constructor
   · intro s H C _ _
     have same : StringReplace.unhooked (s.put r H C) = StringReplace.unhooked s := by
-      simp [StringReplace.unhooked, State.objAt_put, objectProto, outside]
+      by_cases root : StringReplace.proto.region = 0
+      · have ne : StringReplace.proto.region ≠ r := fun h => outside (root.symm.trans h)
+        simp [StringReplace.unhooked, State.objAt_put, objectProto, ne, outside]
+      · simp [StringReplace.unhooked, beq_eq_false_iff_ne.mpr root]
     rw [same]
     split
     · split <;> rfl

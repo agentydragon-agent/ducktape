@@ -4254,6 +4254,7 @@ lean_library(
     srcs = ["EsmSplit/CoreJS/Runtime/ECMAScript/String/Replace.lean"],
     module_system = True,
     deps = [
+        ":corejs_runtime_ecmascript_spec_realm_heap",
         ":corejs_runtime_ecmascript_string_code_units",
         ":corejs_state",
     ],
@@ -4262,6 +4263,13 @@ lean_library(
 lean_library(
     name = "corejs_runtime_ecmascript_string_replace_proof",
     srcs = ["EsmSplit/CoreJS/Runtime/ECMAScript/String/ReplaceProof.lean"],
+    module_system = True,
+    deps = [":corejs_eval"],
+)
+
+executable_test(
+    name = "corejs_runtime_ecmascript_string_replace_test",
+    src = "EsmSplit/CoreJS/Runtime/ECMAScript/String/ReplaceTest.lean",
     module_system = True,
     deps = [":corejs_eval"],
 )

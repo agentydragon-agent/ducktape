@@ -1,5 +1,6 @@
 module
 
+public import EsmSplit.CoreJS.Runtime.ECMAScript.SpecRealm.Heap
 public import EsmSplit.CoreJS.Runtime.ECMAScript.String.CodeUnits
 public import EsmSplit.CoreJS.State
 
@@ -41,12 +42,18 @@ def replace (text search replacement : JSString) : Option JSString := do
   let piece ← expand before needle after template (65536 - before.length - after.length) []
   return JSString.ofUnits (before ++ piece ++ after)
 
-/-- String primitives have no own @@replace and the modeled String.prototype
-only supplies @@iterator. A descriptor on the live root can run user code. -/
+def proto := SpecRealm.addr "%String.prototype%"
+
+/-- GetMethod(search, @@replace) can reach a descriptor on either live
+prototype. Only bypass it when the complete lookup is an ordinary miss. -/
 def unhooked (s : State W) : Bool :=
-  (s.objAt objectProto).any fun o =>
-    o.proto.isNone && o.integerView.isNone && o.proxy.isNone &&
-      (o.props.lookup (.symbol (.wellKnown .replace))).isNone
+  proto.region == 0 &&
+    (s.objAt proto).any (fun o =>
+      o.proto == some objectProto && o.integerView.isNone && o.proxy.isNone &&
+        (o.props.lookup (.symbol (.wellKnown .replace))).isNone) &&
+    (s.objAt objectProto).any (fun o =>
+      o.proto.isNone && o.integerView.isNone && o.proxy.isNone &&
+        (o.props.lookup (.symbol (.wellKnown .replace))).isNone)
 
 def args? (name : String) (receiver : Val) (args : List Val) : Option (JSString × JSString × JSString) :=
   if name == "String.prototype.replace" then
