@@ -159,17 +159,32 @@ def patchByName (r : String) (ks : List String) (key : Option String) :
       | none => none
     else none
 
+/-- In skipped code keep direct local copies (`const O = Object`).
+The scan is flow-insensitive: matching a spelling can add a patch, never
+remove one. No assumption about code running in declaration order. -/
+private partial def copies (n : Node) : List (String × String) :=
+  let below := n.children.toList.flatMap copies
+  match n with
+  | .declarator { id := .identifier id, init := some (.identifier rhs), .. } =>
+    if intrinsicGlobals.contains rhs.name then (id.name, rhs.name) :: below else below
+  | _ => below
+
+private def namedTarget (aliases : List (String × String)) (e : Expr) (key : Option String) :
+    Option (String × Option String) := do
+  let (r, ks) ← memberChain e
+  patchByName r ks key <|> ((aliases.lookup r).bind fun root => patchByName root ks key)
+
 /-- The member an assignment, an update or a `delete` changes. -/
-def targetPatch (t : Expr) : Option (String × Option String) :=
+def targetPatch (aliases : List (String × String)) (t : Expr) : Option (String × Option String) :=
   match unwrap t with
   | .identifier id => if intrinsicGlobals.contains id.name then some ("global", some id.name) else none
-  | .member m => (memberChain m.object).bind fun (r, ks) => patchByName r ks (memberName m.property)
+  | .member m => namedTarget aliases m.object (memberName m.property)
   | _ => none
 
 /-- `targetPatch` of an assignment's left side. -/
-def patternPatch : Pattern → Option (String × Option String)
-  | .identifier id => targetPatch (.identifier id)
-  | .member m => targetPatch (.member m)
+def patternPatch (aliases : List (String × String)) : Pattern → Option (String × Option String)
+  | .identifier id => targetPatch aliases (.identifier id)
+  | .member m => targetPatch aliases (.member m)
   | _ => none
 
 /-- The functions that change their first argument, called as `Object.f(…)` or `Reflect.f(…)`. -/
@@ -179,14 +194,13 @@ def mutatorNames : List String :=
 
 /-- The intrinsics a piece of code patches by name, read off its text: a store, an update, a `delete`, a call of
 `Object.defineProperty` and its kin on `Object.prototype`, `Math`, `globalThis.Array`, or a bare assignment to an
-intrinsic global. For code that is not run here (the world may run it at any time, or it is run but not looked into). A
-patch through an alias is not found. -/
-partial def textPatches (n : Node) : Array (String × Option String) :=
+intrinsic global. For code that is not run here (the world may run it at any time, or it is run but not looked into). -/
+private partial def scanPatches (aliases : List (String × String)) (n : Node) : Array (String × Option String) :=
   let own : Option (String × Option String) :=
     match n with
-    | .expr (.assign _ left _) => patternPatch left
-    | .expr (.update _ _ argument) => targetPatch argument
-    | .expr (.unary .delete argument) => targetPatch argument
+    | .expr (.assign _ left _) => patternPatch aliases left
+    | .expr (.update _ _ argument) => targetPatch aliases argument
+    | .expr (.unary .delete argument) => targetPatch aliases argument
     | .expr (.call callee arguments _) =>
       match unwrap callee with
       | .member { object, property, .. } =>
@@ -194,18 +208,21 @@ partial def textPatches (n : Node) : Array (String × Option String) :=
           let receiver := match unwrap object with | .identifier id => id.name | _ => ""
           if mutatorNames.contains m && ["Object", "Reflect"].contains receiver then
             match (arguments[0]? : Option Element) with
-            | some (.expr first) => (memberChain first).bind fun (r, ks) => patchByName r ks none
+            | some (.expr first) => namedTarget aliases first none
             | _ => none
           else
             if m == "__defineGetter__" || m == "__defineSetter__" then
-              (memberChain object).bind fun (r, ks) => patchByName r ks none
+              namedTarget aliases object none
             else none
       | _ => none
     | _ => none
-  let below := n.children.foldl (fun acc c => acc ++ textPatches c) #[]
+  let below := n.children.foldl (fun acc c => acc ++ scanPatches aliases c) #[]
   match own with
   | some p => below.push p
   | none => below
+
+def textPatches (n : Node) : Array (String × Option String) :=
+  scanPatches (copies n) n
 
 /-- `textPatches`, once per piece of code. -/
 unsafe def codePatchesImpl (code : Code) : M (Array (String × Option String)) := do
@@ -298,6 +315,73 @@ def noteChange (v : AV) (what : String) : M Unit := do
       if c ≥ 2 then
         if let .builtin p := (← get).objs[c - 1]!.kind then
           patchIntrinsic p none s!"{what} {p}"
+
+/-- The first argument of these Object/Reflect methods can be a write target.
+An unknown member retains that possibility even if the function is copied.
+Only a definite defineProperty call can use its second argument as a key. -/
+def patchingMethod (path : String) : Bool :=
+  match path.splitOn "." with
+  | [namespaceName, method] =>
+    (namespaceName == "Object" || namespaceName == "Reflect") &&
+      (method == "*" || mutatorNames.contains method)
+  | _ => false
+
+/-- [Object.defineProperty](https://tc39.es/ecma262/#sec-object.defineproperty) and
+[Reflect.defineProperty](https://tc39.es/ecma262/#sec-reflect.defineproperty)
+both apply ToPropertyKey before inspecting the descriptor. A string literal
+needs no conversion. This only records a possible write, even if conversion or
+definition throws; it does not evaluate operands or skip descriptor effects. -/
+def callPatch (method target : String) (literal : Option String) :
+    Option (String × Option String) :=
+  if ["env:globalThis", "env:self", "env:window"].contains target then
+    if method == "Object.defineProperty" || method == "Reflect.defineProperty" then
+      match literal with
+      | some k => patchByName "globalThis" [] (some k)
+      | none => some ("global", none)
+    else some ("global", none)
+  else if target.startsWith "env:" || target.startsWith "vendor" then none
+  else some (target, none)
+
+/-- Possible patch targets in a single abstract argument. -/
+def callPatches (heap : Array Obj) (method : String) (first : AV) (literal : Option String) :
+    List (String × Option String) :=
+  first.toList.filterMap fun c => do
+    guard (c ≥ 2)
+    let ob ← heap[c - 1]?
+    let .builtin target := ob.kind | none
+    callPatch method target literal
+
+/-- Mixing non-intrinsics into the target (notably a rest array's key and
+descriptor) never masks a possible patch. The claim is local to argument
+sets the interpreter has computed; it does not assume a precise iterator. -/
+theorem callPatches_mono {heap : Array Obj} {method literal} {xs ys : AV}
+    (more : xs.toList ⊆ ys.toList) :
+    callPatches heap method xs literal ⊆ callPatches heap method ys literal := by
+  intro p hp
+  obtain ⟨c, h, hc⟩ := List.mem_filterMap.mp hp
+  exact List.mem_filterMap.mpr ⟨c, more h, hc⟩
+
+theorem callPatches_contains {heap : Array Obj} {method literal target p} {xs : AV}
+    {c : Nat} {ob : Obj} (mem : c ∈ xs.toList) (ref : c ≥ 2) (atCode : heap[c - 1]? = some ob)
+    (builtin : ob.kind = .builtin target) (patch : callPatch method target literal = some p) :
+    p ∈ callPatches heap method xs literal := by
+  apply List.mem_filterMap.mpr
+  refine ⟨c, mem, ?_⟩
+  simp [guard, ref, atCode, builtin, patch]
+
+/-- [ArgumentListEvaluation](https://tc39.es/ecma262/#sec-argument-lists-runtime-semantics-argumentlistevaluation):
+evalArgs has already evaluated and iterated spreads in order. The first slot
+can include *both* a prototype and a plain descriptor (including through
+a forwarded rest array). Unlike onlyIntrinsics, visit each possible target
+independently, but only for mutators, and never search the other slots. -/
+def noteCallPatches (callee : AV) (args : List AV) (literal : Option String) : M Unit := do
+  let first :: _ := args | return
+  for fn in callee do
+    if fn < 2 then continue
+    let .builtin path := (← getObj (fn - 1)).kind | continue
+    unless patchingMethod path do continue
+    for (root, k) in callPatches (← get).objs path first literal do
+      patchIntrinsic root k s!"{path} on {root}"
 
 /-- A read of a member of an intrinsic (`Symbol.dispose`), or of all of them: `footprints` compares what a unit read with
 what the bundle patches. The names start with `%`, which no variable does. -/
@@ -759,6 +843,10 @@ partial def getVal (c : Nat) (key : Option String) (receiver : Option AV := none
       recBuiltinRead path key
     match key with
     | none =>
+      -- Keep the world alternative. The extra unknown builtin follows copies
+      -- of a computed member and lets noteCallPatches see its possible targets.
+      if path == "Object" || path == "Reflect" then
+        return AV.top.join (AV.ofObj (← builtinObj (path ++ ".*")))
       return AV.top
     | some k =>
       let child := path ++ "." ++ k
@@ -1051,7 +1139,8 @@ partial def callVal (c : Nat) (thisV : AV) (args : List AV) (isNew : Bool) (fr :
   | _ =>
     return #[]
 partial def callAll (callee : AV) (thisV : AV) (args : List AV) (isNew : Bool) (fr : Fr)
-    (site : UInt64) : M AV := do
+    (site : UInt64) (literal : Option String := none) : M AV := do
+  noteCallPatches callee args literal
   let mut candidates := 0
   for c in callee do
     if c ≥ 2 then
@@ -2038,7 +2127,11 @@ partial def evalCall (fr : Fr) (node : Node) (callee : Expr) (arguments : Array 
   let args ← evalArgs fr arguments
   let label ← calleeLabel fr callee
   modify fun s => { s with callLabel := label }
-  callAll calleeV thisV args isNew fr site
+  -- The source position names the actual key only before the first spread.
+  let literal := match (arguments[0]? : Option Element), (arguments[1]? : Option Element) with
+    | some (.expr _), some (.expr key) => litStr key
+    | _, _ => none
+  callAll calleeV thisV args isNew fr site literal
 /-- Assign `v` to an identifier or a pattern. -/
 partial def assignTo (fr : Fr) (t : Pattern) (v : AV) : M Unit := do
   match t with

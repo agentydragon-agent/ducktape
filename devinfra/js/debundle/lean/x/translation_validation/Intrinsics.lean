@@ -23,10 +23,12 @@ that names an intrinsic (`Array = …`, `globalThis.Promise = …`). In code tha
 deeper than the analysis follows, a callback of a function without a row, a `Proxy` trap, a unit it gave up on) the
 text is read for the same shapes. Any unit may read what a patch changes, so then every unit that is not a function
 declaration is treated as touching the world (`Effects.footprints`); for a static member (`Math.max = …`) it is the
-units that read it. Not seen: a patch through an alias or a computed name in code that is not run, a standard
-function forwarded through a spread or called through a computed name, `Object.defineProperty(globalThis, …)`, a
-patch by another script loaded before or during the bundle, one through a value the world returned, and state the
-engine keeps (`RegExp.$1`). `effects/debug/p1_known_gaps` has a program for each.
+units that read it. For Object/Reflect mutators the first argument can include non-intrinsics too, e.g. after
+a spread. An unknown member of either retains this possibility through copies. A direct definition of a global
+with a literal name invalidates reads of the named intrinsic, even through a copy of the definer. The text
+scan recognizes direct local copies of intrinsic names. It can still miss indirect aliases and computed calls
+in skipped code. Other limits: another script's patches, patches through values the world returned, and engine
+state such as `RegExp.$1` (see `effects/debug/p1_known_gaps`).
 
 **Premise P3: the world defines no hooks.** The world (the environment and every module outside the bundle) adds no
 accessor and no conversion hook (`valueOf`, `toString`, `Symbol.toPrimitive`) to an object the program made. So a
