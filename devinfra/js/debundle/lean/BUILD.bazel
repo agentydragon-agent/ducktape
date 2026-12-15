@@ -4025,6 +4025,7 @@ lean_proof_test(
         "CoreJS.SpecRealm.HeapMap.placed",
         "CoreJS.SpecRealm.HeapMap.reserved",
         "CoreJS.SpecRealm.HeapMap.size",
+        "CoreJS.SpecRealm.HeapMap.stringPrototype_addr",
     ],
     deps = [":corejs_runtime_ecmascript_spec_realm_heap_map"],
 )
@@ -4142,6 +4143,7 @@ lean_library(
     srcs = ["EsmSplit/CoreJS/Runtime/Object/Access.lean"],
     module_system = True,
     deps = [
+        ":corejs_runtime_ecmascript_spec_realm_heap",
         ":corejs_runtime_host_properties",
         ":corejs_runtime_object_properties",
     ],

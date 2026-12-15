@@ -170,6 +170,13 @@ resolving the global does not guarantee support for every method.
 Operations decodes the source and rereads the emitted files under this same
 profile. The default and Window deployments still use ambient observations.
 
+A string primitive reads its own UTF-16 indices and `length` first, then
+looks up inherited properties on the original realm's live `String.prototype`.
+Replacing the global `String` does not redirect those reads. Reading
+`"".constructor` stops if it still resolves to the intrinsic String constructor.
+The ambient profile can identify that constructor by a separate host handle.
+A replacement such as `String.prototype.constructor = 7` remains observable.
+
 This profile assumes a private global record with no global object aliases.
 It supplies no Window, replay inputs or other host promises. An unanswered
 read such as `globalThis` stops startup. The CLI refuses extra fields,
