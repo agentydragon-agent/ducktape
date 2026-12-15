@@ -352,9 +352,25 @@ test("RegExp constructors preserve slashes within classes and respect escaped br
   }
 });
 
-test("RegExp construction still declines changed spelling, invalid classes and coercion", () => {
+test("RegExp constructors quote bare slashes once, respecting escapes and class boundaries", () => {
   const flags = ["--host-promise", "ecmascript"];
-  for (const pattern of ["[/]/", "\\[/", "[/\n]", "[/z-a]", "[/"]) {
+  for (const pattern of ["/", "a/b", "[/]/", "\\[/", "[\\]/]/", "\\\\/", "\\//", "///", "a/😀"]) {
+    const expected = new RegExp(pattern).source;
+    const body = `
+      const pattern = ${JSON.stringify(pattern)};
+      const re = new RegExp(pattern, "g");
+      if (re.source !== ${JSON.stringify(expected)} || re.flags !== "g" || re.lastIndex !== 0) throw 1;
+      if (RegExp(re.source).source !== re.source) throw 2;
+    `;
+    runInNewContext(body);
+    const result = run(exact + body, { flags, status: 0 });
+    assert.equal(result.certificateStartup.candidateCertifiedNormal, true);
+  }
+});
+
+test("RegExp construction still declines line terminators, invalid classes and coercion", () => {
+  const flags = ["--host-promise", "ecmascript"];
+  for (const pattern of ["[/\n]", "[/z-a]", "[/"]) {
     if (pattern === "[/z-a]" || pattern === "[/") assert.throws(() => new RegExp(pattern), SyntaxError);
     else assert.notEqual(new RegExp(pattern).source, pattern);
     const result = run(exact + `new RegExp(${JSON.stringify(pattern)});`, { flags, status: 1 });

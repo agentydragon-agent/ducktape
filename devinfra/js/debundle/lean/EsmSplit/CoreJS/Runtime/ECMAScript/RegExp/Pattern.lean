@@ -13,33 +13,37 @@ namespace CoreJS
 private def lineTerminator (c : Char) : Bool :=
   ['\n', '\r', Char.ofNat 0x2028, Char.ofNat 0x2029].contains c
 
-/-- EscapeRegExpPattern leaves a slash inside a character class unchanged.
-In the supported non-v grammar classes do not nest. Escapes consume the
-following character, including brackets, without changing class state. -/
-private def sourceSafe (inClass : Bool) : List Char → Bool
-  | [] => !inClass
-  | '\\' :: c :: rest => !lineTerminator c && sourceSafe inClass rest
-  | '[' :: rest => sourceSafe true rest
-  | ']' :: rest => sourceSafe false rest
-  | '/' :: rest => inClass && sourceSafe inClass rest
-  | c :: rest => !lineTerminator c && sourceSafe inClass rest
+/-- EscapeRegExpPattern for the constructor's supported non-v grammar.
+A slash needs a backslash only outside a character class. Copy an escape
+as a pair: a quoted bracket cannot open or close a class, and a quoted
+backslash does not protect the following slash. -/
+def quoteDelimiters (inClass : Bool) : List Char → List Char
+  | [] => []
+  | '\\' :: c :: rest => '\\' :: c :: quoteDelimiters inClass rest
+  | '[' :: rest => '[' :: quoteDelimiters true rest
+  | ']' :: rest => ']' :: quoteDelimiters false rest
+  | '/' :: rest =>
+    if inClass then '/' :: quoteDelimiters true rest
+    else '\\' :: '/' :: quoteDelimiters false rest
+  | c :: rest => c :: quoteDelimiters inClass rest
 
-/-- Validate construction independently of whether the evaluator can execute a
-match. Restrict to source text whose observable spelling is unchanged. -/
+/-- Check the original grammar before quoting. Empty patterns and line
+terminators require other spelling changes. -/
 def validConstructedSource (source flags : String) : Bool :=
-  !source.isEmpty && sourceSafe false source.toList && (NativeJs.RegExp.validate source flags).isOk
+  !source.isEmpty && !source.toList.any lineTerminator && (NativeJs.RegExp.validate source flags).isOk
 
-/-- The class slash passes the spelling check; validity still comes from
-the same grammar as every other constructor pattern. -/
 theorem classSlash_validation (flags : String) :
     validConstructedSource "[/]" flags = (NativeJs.RegExp.validate "[/]" flags).isOk := by
   rfl
 
-/-- A slash after a class closes must be escaped, whatever follows. -/
-theorem outsideSlash_rejected (source flags : String) (rest : List Char)
-    (starts : source.toList = '[' :: '/' :: ']' :: '/' :: rest) :
-    validConstructedSource source flags = false := by
-  simp [validConstructedSource, starts, sourceSafe]
+theorem outsideSlash_escaped (rest : List Char) :
+    quoteDelimiters false ('[' :: '/' :: ']' :: '/' :: rest) =
+      '[' :: '/' :: ']' :: '\\' :: '/' :: quoteDelimiters false rest := by
+  rfl
+
+theorem quotedEscape_preserved (inside : Bool) (c : Char) (rest : List Char) :
+    quoteDelimiters inside ('\\' :: c :: rest) = '\\' :: c :: quoteDelimiters inside rest := by
+  rfl
 
 private def classEndpoint (unit : UInt16) : Bool :=
   let n := unit.toNat

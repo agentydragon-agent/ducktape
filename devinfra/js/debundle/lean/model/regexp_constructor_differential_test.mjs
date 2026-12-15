@@ -23,10 +23,11 @@ const node = [
   ...observe(new RegExp("^(?:" + "cat|dog" + ")$", "i")),
   ...observe(new RegExp("[/]", "g")),
   ...observe(RegExp("[\\]/]", "i")),
+  ...observe(new RegExp("a/b", "i")),
 ];
 const model = execFileSync(process.env.REGEXP_CONSTRUCTOR_TEST, { encoding: "utf8" }).trimEnd().split("\n");
 assert.deepEqual(model.slice(0, node.length), node);
-assert.deepEqual(model.slice(node.length), ["unknown", "unknown", "unknown", "unknown", "unknown"]);
+assert.deepEqual(model.slice(node.length), ["unknown", "unknown", "unknown", "unknown"]);
 
 assert.throws(() => RegExp(String.raw`[\u036f-\u0300]`, "g"), SyntaxError);
 assert.throws(() => new RegExp(String.raw`[\u0300-\u036f`, "g"), SyntaxError);
