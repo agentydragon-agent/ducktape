@@ -39,6 +39,49 @@ theorem sharedStartup {strength : Strength}
   have eq : s = t := (Res.ok.inj same).2
   simp only [Machine.runProgram, M.bind_apply, l.equation, r.equation, hl, hr, eq]
 
+/-- A reached-state exchange is a fallback for a single adjacent alias/literal
+swap when the universal static rule cannot apply. It checks the original and
+candidate links in the probe world, then runs only the common prefix from the
+actual linked start in this world and display. -/
+private def reachedTransferUnits? (l : CheckedLink p w d) (r : CheckedLink q w d)
+    (count n : Nat) :
+    Option (PLift (Machine.runUnits true (n+8) (unitsOf l.linked) l.ready =
+      Machine.runUnits true (n+8) (unitsOf r.linked) r.ready)) := do
+  let pair ← (checkProbePair p q).toOption
+  let ⟨readySame⟩ ← StateMatch.probe pair.before.ready pair.after.ready
+  let .isTrue root := (inferInstance : Decidable (pair.before.ready.region = 0)) | none
+  let us := active pair.before
+  let vs := active pair.after
+  let left := us.take count
+  let right := vs.take count
+  let ⟨prefix⟩ ← MachineExchange.checkReached? left right n (linkState w d pair.before.ready)
+  let ⟨tailSame⟩ ← sameUnits? (us.drop count) (vs.drop count)
+  if tailOK : compatible (us.drop count) (vs.drop count) then
+    let tail := OrderedMachine.run_same n tailSame tailOK
+    let initial := linkState w d pair.before.ready
+    have activeSame :
+        (Machine.runUnits true (n+8) us : M w Unit) initial =
+          (Machine.runUnits true (n+8) vs : M w Unit) initial := by
+      rw [← List.take_append_drop count us, ← List.take_append_drop count vs]
+      rw [MachineExchange.append (n+8) left (us.drop count),
+        MachineExchange.append (n+8) right (vs.drop count)]
+      exact MachineExchange.bindAt initial prefix (fun _ state _ => congrFun tail state)
+    have rootBefore : initial.region = 0 := root
+    have rootAfter : (linkState w d pair.after.ready).region = 0 := by
+      rw [readySame]
+      exact rootBefore
+    return ⟨by
+      rw [OrderedMachine.unique l (pair.before.forWorld w d),
+        OrderedMachine.unique r (pair.after.forWorld w d)]
+      simp only [CheckedLink.forWorld]
+      rw [filter_inert (n+6) (unitsOf pair.before.linked) initial rootBefore,
+        filter_inert (n+6) (unitsOf pair.after.linked) (linkState w d pair.after.ready) rootAfter]
+      change (Machine.runUnits true (n+8) (active pair.before) : M w Unit) initial =
+        Machine.runUnits true (n+8) (active pair.after) (linkState w d pair.after.ready)
+      rw [readySame]
+      exact activeSame⟩
+  else none
+
 /-- A syntactic transfer works in every world, even when the run suspends.
 For an exchange check exactly through the last reordered executable unit. -/
 def transferUnits (ps : List HostPromise) (l : CheckedLink p w d)
@@ -53,12 +96,14 @@ def transferUnits (ps : List HostPromise) (l : CheckedLink p w d)
     let .isTrue ok := (inferInstance : Decidable (compatible (active l) (active r) = true)) | none
     return ⟨beforeDrain checked.orderedLinks l r ok n⟩
   else
-    let c ← (SuspendExchange.check p q count n).toOption
-    return ⟨by
-      have hit := c.beforeDrain w d
-      unfold SuspendExchange.startup at hit
-      rw [unique l (c.pair.before.forWorld w d), unique r (c.pair.after.forWorld w d)]
-      exact hit⟩
+    if let some c := (SuspendExchange.check p q count n).toOption then
+      return ⟨by
+        have hit := c.beforeDrain w d
+        unfold SuspendExchange.startup at hit
+        rw [unique l (c.pair.before.forWorld w d), unique r (c.pair.after.forWorld w d)]
+        exact hit⟩
+    else
+      reachedTransferUnits? l r count n
 
 /-- Agreement after draining does not imply agreement at the point where a
 job can first be observed. Prove the stronger statement on linked units.

@@ -2182,8 +2182,10 @@ lean_proof_test(
     modules = ["Operations.MachineExchange"],
     required_theorems = [
         "EsmSplit.Approaches.Operations.MachineExchange.append",
+        "EsmSplit.Approaches.Operations.MachineExchange.bindAt",
         "EsmSplit.Approaches.Operations.MachineExchange.commute",
         "EsmSplit.Approaches.Operations.MachineExchange.check?",
+        "EsmSplit.Approaches.Operations.MachineExchange.checkReached?",
     ],
     deps = [":operations_machine_exchange"],
 )
@@ -2255,6 +2257,7 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.checkBeforeJobs",
         "EsmSplit.Approaches.Operations.checkMachineTransfer",
         "EsmSplit.Approaches.Operations.checkStartup",
+        "EsmSplit.Approaches.Operations.transferUnits",
     ],
     deps = [":operations_startup_transfer"],
 )
