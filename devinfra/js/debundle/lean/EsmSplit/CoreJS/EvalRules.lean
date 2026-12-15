@@ -394,7 +394,9 @@ def Rule.construct (S : Sem W) : Val → Val → List Val → M W Val
               (.run code part (← toW callee) (← toW (.obj this)) (← args.mapM toW) true)
           baseConstructorResult (.obj this) result
       | some (.host name) =>
-        hostNew (S.converse) name newTarget args
+        if name == CollectionKind.map.identity || name == CollectionKind.set.identity then
+          constructCollectionParent S.call name newTarget args
+        else hostNew (S.converse) name newTarget args
       | some (.awaitResume ..) | some (.awaitContinuation ..) | none =>
         throwErr .type "not a constructor"
     | .host name => constructHost (hostNew (S.converse) name newTarget args) name newTarget args
