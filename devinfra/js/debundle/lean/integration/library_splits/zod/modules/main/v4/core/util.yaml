@@ -88,3 +88,63 @@ source_matches:
         return Array.isArray(input) ? "array" : typeof input == "string" ? "string" : "unknown";
       }
     bindings: [getLengthableOrigin]
+  - match: |
+      function assignProp(e, r, i) {
+        Object.defineProperty(e, r, {
+            value: i,
+            writable: !0,
+            enumerable: !0,
+            configurable: !0
+        });
+      }
+    bindings: [assignProp]
+  - match: |
+      function deferProp(e, r, i) {
+        Object.defineProperty(e, r, {
+            get () {
+                let o = i();
+                return assignProp(this, r, o), o;
+            },
+            enumerable: !0,
+            configurable: !0
+        });
+      }
+    bindings: [deferProp]
+  - match: |
+      function putProp(e, r, i) {
+        r in e ? assignProp(e, r, i) : e[r] = i;
+      }
+    bindings: [putProp]
+  - match: |
+      function mirrorShape(e, r, i, o) {
+        let t = sourceShape(r);
+        for (let n of i) {
+            let a = Object.getOwnPropertyDescriptor(t, n);
+            a.enumerable && (a.get ? deferProp(e, n, () => {
+                let u = r._zod.def.shape[n];
+                return o ? o(u, n) : u;
+            }) : putProp(e, n, o ? o(a.value, n) : a.value));
+        }
+      }
+    bindings: [mirrorShape]
+  - match: |
+      function mergeDefs(...e) {
+        let r = {};
+        for (let i of e) {
+            let o = Object.getOwnPropertyDescriptors(i);
+            Object.assign(r, o);
+        }
+        return Object.defineProperties({}, r);
+      }
+    bindings: [mergeDefs]
+  - match: |
+      function omit(e, r) {
+        let i = e._zod.def, o = i.checks;
+        if (o && o.length > 0) throw new Error(".omit() cannot be used on object schemas containing refinements");
+        let n = new Set(maskedKeys(e, r)), a = {};
+        return mirrorShape(a, e, Reflect.ownKeys(sourceShape(e)).filter((u)=>!n.has(u))), clone(e, mergeDefs(i, {
+            shape: a,
+            checks: []
+        }));
+      }
+    bindings: [omit]
