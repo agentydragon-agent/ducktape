@@ -3705,6 +3705,7 @@ lean_proof_test(
     required_theorems = [
         "CoreJS.classSlash_validation",
         "CoreJS.outsideSlash_rejected",
+        "CoreJS.unicodeConstructor_validation",
     ],
     deps = [":corejs_runtime_ecmascript_regexp"],
 )

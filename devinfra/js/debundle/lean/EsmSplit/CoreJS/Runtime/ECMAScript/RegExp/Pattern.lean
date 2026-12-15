@@ -23,15 +23,49 @@ private def sourceSafe (inClass : Bool) : List Char → Bool
   | '/' :: rest => inClass && sourceSafe inClass rest
   | c :: rest => !lineTerminator c && sourceSafe inClass rest
 
+/-- The pinned Node runtime lacks modifier groups and rejects duplicate
+named captures even in disjoint alternatives. Names are already decoded. -/
+def constructorGroupsSupported (names : List String) (hasModifiers : Bool) : Bool :=
+  !hasModifiers && decide names.Nodup
+
+/-- Bound nesting and capture count by source length. Two script aliases
+accepted by the literal parser have no matching Unicode script in Node;
+conservatively exclude their spellings even when escaped. -/
+def unicodeConstructorSyntax (source flags : String) : Bool :=
+  source.length ≤ 4096 && !source.contains "=Hrkt}" && !source.contains "=Katakana_Or_Hiragana}" &&
+    match NativeJs.RegExp.validateGroups source flags with
+    | .ok (names, modified) => constructorGroupsSupported names modified
+    | .error _ => false
+
+/-- A successful check implies ordinary grammar validation under the same
+flags and excludes duplicate names and modifiers in the parsed pattern. -/
+theorem unicodeConstructor_validation {source flags : String}
+    (valid : unicodeConstructorSyntax source flags = true) :
+    (NativeJs.RegExp.validate source flags).isOk = true ∧
+      ∃ names, NativeJs.RegExp.validateGroups source flags = .ok (names, false) ∧ names.Nodup := by
+  unfold unicodeConstructorSyntax at valid
+  cases parsed : NativeJs.RegExp.validateGroups source flags with
+  | error why => simp [parsed] at valid
+  | ok result =>
+    obtain ⟨names, modified⟩ := result
+    simp only [parsed, Bool.and_eq_true, constructorGroupsSupported, Bool.not_eq_true',
+      decide_eq_true_eq] at valid
+    obtain ⟨_, rfl, unique⟩ := valid
+    exact ⟨by unfold NativeJs.RegExp.validate; rw [parsed]; rfl, names, rfl, unique⟩
+
+def constructorSyntax (source flags : String) : Bool :=
+  if flags.contains 'u' then unicodeConstructorSyntax source flags
+  else (NativeJs.RegExp.validate source flags).isOk
+
 /-- Validate construction independently of whether the evaluator can execute a
 match. Restrict to source text whose observable spelling is unchanged. -/
 def validConstructedSource (source flags : String) : Bool :=
-  !source.isEmpty && sourceSafe false source.toList && (NativeJs.RegExp.validate source flags).isOk
+  !source.isEmpty && sourceSafe false source.toList && constructorSyntax source flags
 
 /-- The class slash passes the spelling check; validity still comes from
 the same grammar as every other constructor pattern. -/
 theorem classSlash_validation (flags : String) :
-    validConstructedSource "[/]" flags = (NativeJs.RegExp.validate "[/]" flags).isOk := by
+    validConstructedSource "[/]" flags = constructorSyntax "[/]" flags := by
   rfl
 
 /-- A slash after a class closes must be escaped, whatever follows. -/

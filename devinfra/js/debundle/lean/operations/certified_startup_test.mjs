@@ -391,6 +391,67 @@ test("constructing a class does not authorize unsupported execution", () => {
   assert.equal(result.certificateStartup, undefined);
 });
 
+test("Unicode RegExp construction reflects flags in native order", () => {
+  const flags = ["--host-promise", "ecmascript"];
+  for (const mode of ["u", "gu", "ug"]) {
+    const source = "^[\\p{L}\\P{scx=Grek}\\u{1F642}]+$";
+    const expected = new RegExp(source, mode);
+    const body = `
+      const source = ${JSON.stringify(source)};
+      const r = new RegExp(source, "${mode}");
+      if (r.source !== source || r.flags !== "${expected.flags}" || !r.unicode || r.unicodeSets) throw 1;
+      if (r.global !== ${expected.global} || r.lastIndex !== 0 || RegExp(source, "${mode}").flags !== r.flags) throw 2;
+    `;
+    runInNewContext(body);
+    const result = run(exact + body, { flags, status: 0 });
+    assert.equal(result.certificateStartup.candidateCertifiedNormal, true);
+  }
+});
+
+test("invalid Unicode patterns and unsupported flags do not certify", () => {
+  const flags = ["--host-promise", "ecmascript"];
+  for (const pattern of [
+    "\\p{letter}",
+    "\\P{RGI_Emoji}",
+    "\\p{sc=Hrkt}",
+    "\\p{Script_Extensions=Katakana_Or_Hiragana}",
+    "[\\p{L}-z]",
+    "\\u{110000}",
+    "\\a",
+    "(?i:a)",
+    "(?<x>a)|(?<x>b)",
+  ]) {
+    assert.throws(() => new RegExp(pattern, "ug"), SyntaxError);
+    const body = `RegExp(${JSON.stringify(pattern)}, "ug");`;
+    const result = run(exact + body, { flags, status: 1 });
+    assert.equal(result.reference.reason, "unsupported or invalid RegExp constructor pattern");
+    assert.equal(result.certificateStartup, undefined);
+  }
+  for (const mode of ["uu", "ugu", "uv", "v", "iu"]) {
+    const result = run(exact + `new RegExp("a", "${mode}");`, { flags, status: 1 });
+    assert.equal(result.reference.reason, "unsupported RegExp constructor flags");
+    assert.equal(result.certificateStartup, undefined);
+  }
+});
+
+test("Unicode flags keep otherwise supported matchers out of certified startup", () => {
+  const flags = ["--host-promise", "ecmascript"];
+  for (const body of [
+    'RegExp("cat", "u").test("cat");',
+    'new RegExp("[a-z]+", "gu").exec("cat");',
+    '"x=cat".match(RegExp("x=([^;]+)", "u"));',
+    '"cat".replace(RegExp("\\\\bcat\\\\b", "u"), "dog");',
+    '"cat".replace(RegExp("[a]", "ug"), "b");',
+    '"a b".split(RegExp("\\\\s+", "u"));',
+  ]) {
+    runInNewContext(body);
+    const result = run(exact + body, { flags, status: 1 });
+    assert.equal(result.reference.end, "stopped");
+    assert.doesNotMatch(result.reference.reason, /constructor/);
+    assert.equal(result.certificateStartup, undefined);
+  }
+});
+
 test("RegExp treats explicit undefined flags as omitted for string patterns", () => {
   const flags = ["--host-promise", "ecmascript"];
   const source =

@@ -23,6 +23,9 @@ const node = [
   ...observe(new RegExp("^(?:" + "cat|dog" + ")$", "i")),
   ...observe(new RegExp("[/]", "g")),
   ...observe(RegExp("[\\]/]", "i")),
+  ...observe(RegExp("^\\p{Letter}+$", "u")),
+  ...observe(new RegExp("[\\P{Script=Greek}\\u{1F642}]", "gu")),
+  ...observe(new RegExp("(?:猫|\\p{S})", "ug")),
 ];
 const model = execFileSync(process.env.REGEXP_CONSTRUCTOR_TEST, { encoding: "utf8" }).trimEnd().split("\n");
 assert.deepEqual(model.slice(0, node.length), node);

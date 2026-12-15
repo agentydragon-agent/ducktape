@@ -25,7 +25,8 @@ def regexpConstructorData (args : List Val) : Except String RegExpData := do
       pure (input, flags)
     | _ => throw "RegExp constructor requires a primitive source string and optional flags string"
   let some source := input.toString? | throw "ill-formed RegExp source"
-  unless flags.isEmpty || flags == "g" || flags == "i" do throw "unsupported RegExp constructor flags"
+  let flags := if flags == "ug" then "gu" else flags
+  unless ["", "g", "i", "u", "gu"].contains flags do throw "unsupported RegExp constructor flags"
   unless validConstructedSource source flags do throw "unsupported or invalid RegExp constructor pattern"
   return ⟨source, flags⟩
 
