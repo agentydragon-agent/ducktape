@@ -3,6 +3,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
+import { runInNewContext } from "node:vm";
 
 const deployment = { version: 1, profile: "standalone-ecmascript" };
 
@@ -79,3 +80,26 @@ assert.ok(refusal.refusal.scheduleFailure.crossedUnits.some((unit) => unit.id ==
 const stopped = split("const first = Math.PI; const outside = globalThis; export { first };", [0], null);
 assert.equal(stopped.reference.end, "stopped");
 assert.match(stopped.reason, /globalThis/);
+
+// The inherited constructor must be the same object even before any call.
+// A mixed heap/host representation would incorrectly finish normally.
+const identity = 'const saved = Object; if (({}).constructor === saved) throw "same constructor";';
+assert.throws(
+  () => runInNewContext(identity),
+  (error) => error === "same constructor"
+);
+const gated = split(identity + " export const result = false;", [0], null);
+assert.deepEqual(gated.reference.unansweredHostRef, { kind: "binding", name: "Object" });
+
+// Only the explicit write to the prototype redirects inherited reads.
+runInNewContext(`
+  const saved = Object;
+  const replacement = {};
+  Object = replacement;
+  if (Object !== replacement || ({}).constructor !== saved) throw "wrong binding";
+  if (({}).constructor(replacement) !== replacement || new saved(replacement) !== replacement) throw "wrong result";
+  class Child extends saved {}
+  if (new Child(replacement).constructor !== Child) throw "lost new target";
+  saved.prototype.constructor = replacement;
+  if (({}).constructor !== replacement) throw "stale prototype";
+`);
