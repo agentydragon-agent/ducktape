@@ -23,10 +23,37 @@ private def sourceSafe (inClass : Bool) : List Char → Bool
   | '/' :: rest => inClass && sourceSafe inClass rest
   | c :: rest => !lineTerminator c && sourceSafe inClass rest
 
+/-- Node 22 rejects two ES2025 extensions accepted by the literal parser:
+scoped modifiers and the same capture name in disjoint alternatives.
+Check real group heads only, using the parser's decoded names so escapes
+cannot disguise duplicates. The constructor supports only non-v classes. -/
+def constructorDialect (source : String) : Bool := Id.run do
+  unless source.toList.contains '(' do return true
+  let input := NativeJs.RegExp.codePoints source true
+  let mut inClass := false
+  let mut escaped := false
+  let mut names : Std.HashSet String := {}
+  for index in [:input.size] do
+    let c : NativeJs.RegExp.Cursor := { input, index, unicode := true, unicodeSets := false }
+    if escaped then escaped := false
+    else if c.at '\\' then escaped := true
+    else if inClass then inClass := !c.at ']'
+    else if c.at '[' then inClass := true
+    else if c.pair '(' '?' then
+      let .ok (head, _) := NativeJs.RegExp.groupHead c.skip | return false
+      match head with
+      | .matchGroup => unless (c.skip 2).at ':' do return false
+      | .capturing (some name) =>
+        if names.contains name then return false
+        names := names.insert name
+      | _ => pure ()
+  return true
+
 /-- Validate construction independently of whether the evaluator can execute a
 match. Restrict to source text whose observable spelling is unchanged. -/
 def validConstructedSource (source flags : String) : Bool :=
-  !source.isEmpty && sourceSafe false source.toList && (NativeJs.RegExp.validate source flags).isOk
+  !source.isEmpty && sourceSafe false source.toList && constructorDialect source &&
+    (NativeJs.RegExp.validate source flags).isOk
 
 /-- The class slash passes the spelling check; validity still comes from
 the same grammar as every other constructor pattern. -/
