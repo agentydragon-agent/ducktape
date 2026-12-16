@@ -1,6 +1,7 @@
 module
 
 public import Operations.GraphTrace
+public import Operations.MachineCheckpoint
 public import Operations.OrderedExecution
 
 @[expose] public section
@@ -9,7 +10,54 @@ namespace EsmSplit.Approaches.Operations.OrderedMachine
 
 open CoreJS CoreJS.LinkedBehavior CoreJS.HoistedFunctionLink
 
-variable {w : World}
+variable {w : World} {p q r : Program}
+
+/-- Compare the whole checkpoint, including suspended frames and pending jobs.
+An inert declaration can consume two ticks before the next statement runs. -/
+def SameSchedule (p q : Program) : Prop :=
+  ∀ w d (n : Nat), beforeJobs w d (n + 2) p = beforeJobs w d (n + 2) q
+
+/-- Two layouts checked against the same installation need no small-bound
+purity assumption on that installation to compare their checkpoints. -/
+theorem SameSchedule.ofCommon (left : SameSchedule p q) (right : SameSchedule p r) :
+    SameSchedule q r :=
+  fun w d n => (left w d n).symm.trans (right w d n)
+
+/-- Certify the linked schedules before specializing to a host world,
+presentation or budget. The probe fixes both starts without replay. -/
+theorem Evidence.schedule (ev : Evidence p q) (pair : CheckedProbePair p q) :
+    SameSchedule p q := by
+  intro w d n
+  let l := pair.before.forWorld w d
+  let r := pair.after.forWorld w d
+  simp only [beforeJobs, M.bind_apply, l.equation, r.equation]
+  exact ev.units l r (n + 2) (.inl (by omega))
+
+/-- The ordered link already accounts for empty schedules at zero fuel.
+Exactly the one-tick comparison remains for every-bound machine equality. -/
+theorem SameSchedule.allOutcomes_iff (same : SameSchedule p q)
+    (links : OrderedLinks p q) (worlds : World → Prop) :
+    Machine.Suspending.Equivalent .allOutcomes worlds p q ↔
+      ∀ w, worlds w → ∀ d, Machine.runProgram true w d 1 p = Machine.runProgram true w d 1 q := by
+  constructor
+  · exact fun h w hw d => h w hw d 1
+  intro one w hw d fuel
+  match fuel with
+  | 0 =>
+    apply MachineCheckpoint.transfer
+    obtain ⟨pair, ready, _, empty, _, _⟩ := links
+    have zero (us : List LinkedUnit) (s : State w) :
+        Machine.runUnits true 0 us s = if us.isEmpty then .ok () s else .fuel := by
+      cases us <;> rfl
+    simp only [beforeJobs, M.bind_apply, link_from_probe pair.before w d,
+      link_from_probe pair.after w d, zero, empty, ready]
+  | 1 => exact one w hw d
+  | n + 2 => exact MachineCheckpoint.transfer (same w d n)
+
+/-- Only a normal source run in an admitted world supplies startup progress. -/
+theorem SameSchedule.startup {ps w d n} (same : SameSchedule p q)
+    (completed : StartupCompletes ps p d w (n + 2)) : MatchedStartup ps p q d :=
+  completed.transfer (MachineCheckpoint.transfer (same w d n))
 
 /-- The graph supplies both checked starts, order and the export permutation.
 The extra executable check only inspects scopes and syntax. In particular

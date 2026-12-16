@@ -2,6 +2,7 @@ module
 
 public import Operations.GraphRealization
 public import Operations.GraphTrace
+public import Operations.OrderedMachine
 public import Operations.SelectorCoverage
 
 public section
@@ -312,6 +313,23 @@ theorem Installed.target {scan : Facts} {enabled : Bool} {plan : Plan run scan e
     (files : Installed sources excluded attempts run failed plan tree actual output) :
     output = plan.names.state.layout.installed :=
   Except.ok.inj (files.read.symm.trans (files.staged.installed files.full))
+
+/-- Transport the ordered proof to the actual reinstalled output. All
+worlds and displays share its checkpoints and nonfuel results. Only the
+separate normal run at the final display establishes startup. -/
+theorem Installed.ordered {scan : Facts} {enabled : Bool} {plan : Plan run scan enabled} {actual output}
+    (files : Installed sources excluded attempts run failed plan tree actual output)
+    (pair : LinkedBehavior.CheckedProbePair plan.names.state.installed plan.names.state.layout.installed)
+    (ev : OrderedMachine.Evidence plan.names.state.installed plan.names.state.layout.installed)
+    {w n} (completed : StartupCompletes plan.names.state.promises plan.names.state.installed
+      plan.names.state.startupDisplay w (n + 2)) :
+    plan.names.state.CertifiedOutput actual output ∧
+    OrderedMachine.SameSchedule plan.names.state.installed output ∧
+    ∀ world d result, Machine.Suspending.Ends world d plan.names.state.installed result ↔
+      Machine.Suspending.Ends world d output result := by
+  obtain rfl := files.target
+  have same := ev.schedule pair
+  exact ⟨(files.readback (fun _ => same.startup completed)).certified, same, ev.ends pair⟩
 
 /-- No two occurrences of a file unit, even under different owners, are possible. -/
 theorem Sound.once (proof : Sound sources excluded attempts run failed edits tree) :

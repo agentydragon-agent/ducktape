@@ -2625,6 +2625,7 @@ lean_library(
     module_system = True,
     deps = [
         ":operations_graph_trace",
+        ":operations_machine_checkpoint",
         ":operations_ordered_execution",
     ],
 )
@@ -2641,11 +2642,15 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.OrderedMachine.evidence",
         "EsmSplit.Approaches.Operations.OrderedMachine.Evidence.ends",
         "EsmSplit.Approaches.Operations.OrderedMachine.Evidence.run",
+        "EsmSplit.Approaches.Operations.OrderedMachine.Evidence.schedule",
         "EsmSplit.Approaches.Operations.OrderedMachine.filter_inert",
         "EsmSplit.Approaches.Operations.OrderedMachine.literal",
         "EsmSplit.Approaches.Operations.OrderedMachine.observed_success",
         "EsmSplit.Approaches.Operations.OrderedMachine.ordered",
         "EsmSplit.Approaches.Operations.OrderedMachine.run_same",
+        "EsmSplit.Approaches.Operations.OrderedMachine.SameSchedule.allOutcomes_iff",
+        "EsmSplit.Approaches.Operations.OrderedMachine.SameSchedule.ofCommon",
+        "EsmSplit.Approaches.Operations.OrderedMachine.SameSchedule.startup",
         "EsmSplit.Approaches.Operations.OrderedMachine.staged",
         "EsmSplit.Approaches.Operations.OrderedMachine.stagedEvidence",
     ],
@@ -3428,6 +3433,7 @@ lean_library(
     deps = [
         ":operations_graph_realization",
         ":operations_graph_trace",
+        ":operations_ordered_machine",
         ":operations_selector_coverage",
     ],
 )
@@ -3442,6 +3448,7 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.SelectorRealization.Staged.installed",
         "EsmSplit.Approaches.Operations.SelectorRealization.Staged.files",
         "EsmSplit.Approaches.Operations.SelectorRealization.Installed.readback",
+        "EsmSplit.Approaches.Operations.SelectorRealization.Installed.ordered",
         "EsmSplit.Approaches.Operations.SelectorReadback.Decided.exact",
         "EsmSplit.Approaches.Operations.SelectorRealization.Sound.pin",
         "EsmSplit.Approaches.Operations.SelectorRealization.Sound.once",
