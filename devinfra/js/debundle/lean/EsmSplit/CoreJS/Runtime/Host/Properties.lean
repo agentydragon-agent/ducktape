@@ -9,6 +9,7 @@ public import EsmSplit.CoreJS.Runtime.Web.DOMException
 public import EsmSplit.CoreJS.Runtime.Web.Realm
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Array.Prototype
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Object.Prototype
+public import EsmSplit.CoreJS.Runtime.ECMAScript.SpecRealm.Table
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Symbol
 public import EsmSplit.CoreJS.Runtime.ECMAScript.TypedArrays.Prototypes
 
@@ -120,11 +121,24 @@ def symbolMember (k : String) : M W Val :=
     if k == "prototype" then pure (.host Symbol.prototypeHandle)
     else unknown "a property of host value %Symbol%"
 
+/-- [OrdinaryGet](https://tc39.es/ecma262/#sec-ordinaryget) returns the value
+of an own data property. Only non-writable, non-configurable Number properties
+retain their initial value from [CreateIntrinsics](https://tc39.es/ecma262/#sec-createintrinsics). -/
+def SpecRealm.fixedNumber? (owner key : String) : Option HostValue := do
+  let receiver ← SpecRealm.objects.find? (·.id == owner)
+  receiver.properties.findSome? fun
+    | .data (.str name) (.number bits) false _ false => if name == key then some (.number bits) else none
+    | _ => none
+
+/-- [Math.PI](https://tc39.es/ecma262/#sec-math.pi) on the intrinsic receiver. -/
+def mathPI : HostValue :=
+  (SpecRealm.fixedNumber? IntrinsicName.math "PI").get (by decide +kernel)
+
 /-- Non-writable, non-configurable intrinsic data properties defined by
 ECMAScript. Their values are fixed once the intrinsic identity is known. -/
 def intrinsicConstant? (owner key : String) : Option HostValue :=
   match owner, key with
-  | IntrinsicName.math, "PI" => some (.number 0x400921fb54442d18)
+  | IntrinsicName.math, "PI" => some mathPI
   | "Number", "EPSILON" => some (.number 0x3cb0000000000000)
   | "Number", "MAX_SAFE_INTEGER" => some (.number 0x433fffffffffffff)
   | "Number", "MIN_SAFE_INTEGER" => some (.number 0xc33fffffffffffff)
