@@ -390,6 +390,7 @@ test_runner(
 executable_test(
     name = "world_interaction_history_test",
     src = "WorldInteractionHistoryTest.lean",
+    meta_deps = ["//devinfra/js/debundle/lean:corejs_machine"],
     module_system = True,
     deps = ["//devinfra/js/debundle/lean:corejs_machine"],
 )

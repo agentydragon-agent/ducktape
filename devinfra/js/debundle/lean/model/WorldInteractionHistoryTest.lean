@@ -1,6 +1,7 @@
 module
 
 public import EsmSplit.CoreJS.Machine
+meta import EsmSplit.CoreJS.Machine
 
 public section
 
@@ -44,7 +45,7 @@ following statement throws, constraining more than the final thrown value. -/
   | _ => false
 
 theorem property_replies_then_throw_records_order : preservesInteractionOrder = true := by
-  decide
+  native_decide
 
 def main : IO Unit := do
   unless preservesInteractionOrder do
