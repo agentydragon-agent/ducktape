@@ -5,6 +5,23 @@ proof, name the production caller and the property the caller consumes.
 For a regression, record the smallest failing case, the control and the
 remaining limitation. Link the library evaluation separately.
 
+## 2026-12-16: mixed initializers and conditional reads
+
+Compare [baseline previews](https://app.buildbuddy.io/invocation/1c4628ea-f36d-4a31-af8a-3586999b2bf7)
+with [projection removed](https://app.buildbuddy.io/invocation/3016d366-405d-4873-9403-eab000ac695c).
+Of 708 pairs, 102 lost all-outcomes placement and two became refusals.
+Among the 104 affected pairs, [24 passed strict mode](https://app.buildbuddy.io/invocation/2b3cb885-d189-4e3b-a8ce-7b1de3de2dff)
+and [none passed without projection](https://app.buildbuddy.io/invocation/5cce5d13-80c4-4e3c-8fa0-8b83732c24bd).
+Try `1; var y=[1,,2]; var x=new RegExp("x");` with the first and
+third statements together. A proof about two literal arrays alone
+will never cover this pair. Combine guarantees per initializer.
+
+The [conditional and frame checks](https://app.buildbuddy.io/invocation/5dc57060-fa0c-4a09-becc-18da641071ba)
+exercise the selected arm and its exact tick boundary. An unresolved
+name in the other arm need not be readable. Diagnostic replay now
+consumes the same exchange script. Reachability and region frame laws
+can be imported without bringing in the evaluator.
+
 ## 2026-12-16: exchange under host promises
 
 The [41 checks](https://app.buildbuddy.io/invocation/fbfe70f9-e087-4d9f-9f5e-e7d8200caee5)

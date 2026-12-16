@@ -1379,17 +1379,8 @@ private def checkExchange (ready : State World.probe) (pre : List LinkedUnit)
 /-- Diagnostic replay assumes the earlier requested swaps even after a refusal.
 The result supplies no proof about the requested schedule. -/
 def diagnoseExchanges (ready : State World.probe) (before : List LinkedUnit) (script : List Nat) :
-    Option (Nat × Array (Nat × Nat)) := do
-  let mut current := before.toArray
-  let mut failures := #[]
-  for index in script do
-    let a ← current[index]?
-    let b ← current[index + 1]?
-    let pre := (current.extract 0 index).toList
-    if (checkExchange ready pre a b).isNone then
-      failures := failures.push (a.id, b.id)
-    current := (current.set! index b).set! (index + 1) a
-  return (script.length, failures)
+    Option (Nat × Array (Nat × Nat)) :=
+  ExchangeScript.diagnoseWith (fun pre a b => (checkExchange ready pre a b).isSome) before script
 
 /-- Each step and the full schedule use the same class of admitted worlds. -/
 abbrev RunsFor (P : World → Prop) (ready : State World.probe) (a b : List LinkedUnit) :=

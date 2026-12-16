@@ -180,8 +180,10 @@ placement rules in this order:
    Simple and compound assignments share [PutValue](Operations/MachineAssignment.lean).
    [Class definitions](Operations/MachineClass.lean) reuse the actual
    constructor, method and field transitions. Check the admitted worlds for
-   intrinsic reads and RegExp construction. Next measure the remaining
-   computed keys, nested reads and branches. Compare snapshots only
+   intrinsic reads and RegExp construction. Conditional expressions and
+   statements use the same truth test. Evaluate only the selected arm.
+   Measure mixed pairs of allocating and nonallocating initializers under
+   the same promises, including mutable destinations. Compare snapshots only
    through the last displacement. Share the cost of reading a member
    whether its receiver is a saved binding or a newly allocated object.
 2. [Exchange replay](Operations/MachineWritableSwap.lean) tracks

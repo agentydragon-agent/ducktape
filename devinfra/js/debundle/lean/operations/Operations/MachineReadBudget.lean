@@ -16,6 +16,12 @@ structure Calculation {α : World → Type} (states : ∀ w, α w → State w) (
   cost : Nat
   run : ∀ w d, Reads (states w d) env e cost value
 
+/-- [ToBoolean](https://tc39.es/ecma262/#sec-toboolean) with no host observations.
+In particular a host value may have [[IsHTMLDDA]] and is not decided here. -/
+private theorem truth {v : Val} {b : Bool} (ok : toBoolean v = .ok b) (w : World) :
+    toBoolean v w.hostObject = .ok b := by
+  cases v <;> first | exact ok | cases ok
+
 /-- [ApplyStringOrNumericBinaryOperator](https://tc39.es/ecma262/#sec-applystringornumericbinaryoperator)
 restricted to successful Number results with no object conversion. Such a
 result is independent of the world's host object identities. Read operands
@@ -37,6 +43,18 @@ private def calculate? {α : World → Type} (s : State World.probe) (env : Env)
           Reads.directBinary (a.run w d) (b.run w d) direct (binop_numericResult hit w.hostObject)⟩
       | _ => none
     else none
+  | .cond test yes no => do
+    let condition ← calculate? s env states read test
+    match hit : toBoolean condition.value with
+    | .error _ => none
+    | .ok true => do
+      let arm ← calculate? s env states read yes
+      return ⟨arm.value, condition.cost + arm.cost + 2, fun w d =>
+        Reads.conditionalTrue (condition.run w d) (arm.run w d) (truth hit w)⟩
+    | .ok false => do
+      let arm ← calculate? s env states read no
+      return ⟨arm.value, condition.cost + arm.cost + 2, fun w d =>
+        Reads.conditionalFalse (condition.run w d) (arm.run w d) (truth hit w)⟩
   | e => do
     match lit : e.literalValue? with
     | some v => return ⟨v, 1, fun _ _ => Reads.literal lit⟩
@@ -47,12 +65,6 @@ state left by earlier calls. The probe only selects a checked unary rule. -/
 def closed? (s : State World.probe) (env : Env) (e : Expr) :
     Option (Calculation (α := State) (fun _ t => t) env e) :=
   calculate? s env _ (fun _ => none) e
-
-/-- [ToBoolean](https://tc39.es/ecma262/#sec-toboolean) with no host observations.
-In particular a host value may have [[IsHTMLDDA]] and is not decided here. -/
-private theorem truth {v : Val} {b : Bool} (ok : toBoolean v = .ok b) (w : World) :
-    toBoolean v w.hostObject = .ok b := by
-  cases v <;> first | exact ok | cases ok
 
 open CoreJS.Machine MachineDeclaration
 

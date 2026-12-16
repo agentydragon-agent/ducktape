@@ -1815,10 +1815,20 @@ lean_library(
 )
 
 lean_library(
+    name = "corejs_region_frame",
+    srcs = ["EsmSplit/CoreJS/RegionFrame.lean"],
+    module_system = True,
+    deps = [":corejs_region_local"],
+)
+
+lean_library(
     name = "corejs_opaque_frame",
     srcs = ["EsmSplit/CoreJS/OpaqueFrame.lean"],
     module_system = True,
-    deps = [":corejs_move_local"],
+    deps = [
+        ":corejs_move_local",
+        ":corejs_region_frame",
+    ],
 )
 
 lean_library(
@@ -1841,12 +1851,28 @@ lean_library(
 )
 
 lean_library(
+    name = "corejs_reach_frame",
+    srcs = ["EsmSplit/CoreJS/ReachFrame.lean"],
+    module_system = True,
+    deps = [
+        ":corejs_heap_graph",
+        ":corejs_region_frame",
+    ],
+)
+
+assert_no_deps(
+    name = "corejs_reach_frame_no_eval_test",
+    forbidden = ["//devinfra/js/debundle/lean:corejs_eval$"],
+    targets = ["//devinfra/js/debundle/lean:corejs_reach_frame"],
+)
+
+lean_library(
     name = "corejs_reachability",
     srcs = ["EsmSplit/CoreJS/Reachability.lean"],
     module_system = True,
     deps = [
-        ":corejs_heap_graph",
         ":corejs_opaque_frame",
+        ":corejs_reach_frame",
     ],
 )
 
@@ -2060,6 +2086,8 @@ lean_proof_test(
     allow_empty = True,
     modules = [
         "EsmSplit.CoreJS.OpaqueFrame",
+        "EsmSplit.CoreJS.ReachFrame",
+        "EsmSplit.CoreJS.RegionFrame",
         "EsmSplit.CoreJS.Request.Frame",
     ],
     required_theorems = [
@@ -2071,6 +2099,10 @@ lean_proof_test(
         "CoreJS.Res.Accessible.attempt",
         "CoreJS.ReachFrame.framesAt",
         "CoreJS.ReachFrame.request",
+        "CoreJS.ReachFrame.bind",
+        "CoreJS.Access.assign",
+        "CoreJS.Access.put",
+        "CoreJS.reachFrame_writeCell",
     ],
     deps = [":corejs_request_frame"],
 )
@@ -3386,6 +3418,13 @@ lean_library(
     srcs = ["EsmSplit/CoreJS/ExchangeScript.lean"],
     module_system = True,
     deps = [":corejs_program_link"],
+)
+
+executable_test(
+    name = "corejs_exchange_script_test",
+    src = "ExchangeScriptTest.lean",
+    module_system = True,
+    deps = [":corejs_exchange_script"],
 )
 
 assert_no_deps(
@@ -5894,6 +5933,8 @@ lean_proof_test(
         "EsmSplit.CoreJS.OpaqueFrame",
         "EsmSplit.CoreJS.QuietAhead",
         "EsmSplit.CoreJS.Reachability",
+        "EsmSplit.CoreJS.ReachFrame",
+        "EsmSplit.CoreJS.RegionFrame",
         "ReachabilityExamples",
         "EsmSplit.CoreJS.ReadyCompletion",
         "EsmSplit.CoreJS.ReadyInitializer",
@@ -6170,10 +6211,12 @@ lean_proof_test(
         ":corejs_opaque_closure_frame",
         ":corejs_opaque_frame",
         ":corejs_quiet_ahead",
+        ":corejs_reach_frame",
         ":corejs_reachability",
         ":corejs_reachability_examples",
         ":corejs_ready_completion",
         ":corejs_record_origin",
+        ":corejs_region_frame",
         ":corejs_request_allocation",
         ":corejs_request_dispatch",
         ":corejs_request_frame",
