@@ -42,34 +42,53 @@ private theorem ReturnsArgs.prepend (ret : ReturnsArgs w k l) (v : Val) :
     | zero => rfl
     | succ n => exact ret.raised n err
 
+/-- Fixed-environment agreement also covers operands such as variables
+which only need a lookup equality, without agreement on this or home. -/
+def SameExpr (w : World) (e e' : Env) (a : Expr) : Prop :=
+  ∀ {k l : List Frame}, Returns w k l → ∀ n,
+    (Machine.run true n (.expr e a, k) : M w Ret) = Machine.run true n (.expr e' a, l)
+
+def SameArgs (w : World) (e e' : Env) (es : List Expr) : Prop :=
+  ∀ {k l : List Frame}, ReturnsArgs w k l → ∀ n,
+    (Machine.run true n (.args e es, k) : M w Ret) = Machine.run true n (.args e' es, l)
+
+theorem SameArgs.nil : SameArgs w e e' [] := by
+  intro k l ret n
+  cases n with
+  | zero => rfl
+  | succ n => exact ret.values n []
+
+theorem SameArgs.cons {a : Expr} (plain : a.argument.1 = false)
+    (head : SameExpr w e e' a) (tail : SameArgs w e e' es) : SameArgs w e e' (a :: es) := by
+  intro k l ret n
+  cases n with
+  | zero => rfl
+  | succ n =>
+    have enter (env : Env) (stack : List Frame) :
+        (Machine.run true (n+1) (.args env (a :: es), stack) : M w Ret) =
+          Machine.run true n (.expr env a, .argHead env false es :: stack) := by
+      cases a <;> first | rfl | contradiction
+    rw [enter, enter]
+    apply head _ n
+    constructor
+    · intro m v
+      cases m with
+      | zero => rfl
+      | succ m => exact tail (ret.prepend v) m
+    · intro m err
+      cases m with
+      | zero => rfl
+      | succ m => exact ret.raised m err
+
 theorem Args.eval (args : Args es) (agree : Agree (freeExprs es) e e')
     (ret : ReturnsArgs w k l) (n : Nat) :
     (Machine.run true n (.args e es, k) : M w Ret) = Machine.run true n (.args e' es, l) := by
   induction args generalizing k l n with
-  | nil =>
-    cases n with
-    | zero => rfl
-    | succ n => exact ret.values n []
-  | @cons a tail plain head _ ih =>
-    cases n with
-    | zero => rfl
-    | succ n =>
-      have enter (env : Env) (stack : List Frame) :
-          (Machine.run true (n+1) (.args env (a :: tail), stack) : M w Ret) =
-            Machine.run true n (.expr env a, .argHead env false tail :: stack) := by
-        cases a <;> first | rfl | contradiction
-      rw [enter, enter]
-      simp only [freeExprs] at agree
-      apply head (agree.mono fun x hx => List.mem_append_left _ hx) _ n
-      constructor
-      · intro m v
-        cases m with
-        | zero => rfl
-        | succ m => exact ih (agree.mono fun x hx => List.mem_append_right _ hx) (ret.prepend v) m
-      · intro m err
-        cases m with
-        | zero => rfl
-        | succ m => exact ret.raised m err
+  | nil => exact SameArgs.nil ret n
+  | cons plain head _ ih =>
+    simp only [freeExprs] at agree
+    exact SameArgs.cons plain (head (agree.mono fun x hx => List.mem_append_left _ hx))
+      (fun ret => ih (agree.mono fun x hx => List.mem_append_right _ hx) ret) ret n
 
 /-- Consume the argument values at the remaining machine bound. A throw
 while evaluating an operand bypasses the frame and its effect. -/

@@ -32,11 +32,15 @@ Use the actual operation, including any state change or abrupt reply.
 For global [GetValue](https://tc39.es/ecma262/#sec-getvalue) and
 [typeof](https://tc39.es/ecma262/#sec-typeof-operator), CoreJS has already
 distinguished global observations from lexical name lookups. -/
-theorem Scoped.nullary (p : Prim) : Scoped (.prim p []) := by
-  intro w e e' agree k l ret n
+theorem SameExpr.nullary (p : Prim) : SameExpr w e e' (.prim p []) := by
+  intro k l ret n
   match n with
   | 0 | 1 | 2 => rfl
   | n+3 => exact resumeRead (prim (Machine.call true n) p []) k l n (ret.value n) (ret.raised n)
+
+theorem Scoped.nullary (p : Prim) : Scoped (.prim p []) := by
+  intro w e e' agree k l ret
+  exact SameExpr.nullary p ret
 
 mutual
 /-- Build evidence bottom up; no value, descriptor, or world is inspected. -/
