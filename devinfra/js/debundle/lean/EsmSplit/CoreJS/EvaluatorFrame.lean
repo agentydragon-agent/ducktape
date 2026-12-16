@@ -183,34 +183,15 @@ theorem evaluatorFramesIn (W : World) {G : Nat → Prop} {r : Nat} {R : Addr →
       · intro cells env t safe
         exact evalTarget_reachFrame_step away safe (fun e => prev.expr cells env e safe) t
       · intro cells env a ps safe ha
-        have makeMethod (home : Addr) (h : A (.obj home)) (key : PropertyKey) (affix : String)
-          (f : Func) :
-          ReachFrame G r R cells A (SafeVal A) (makeClassMethod env home key affix f : M W Val) := by
-          have available := safe.setHome (some home) (by simpa using h)
-          cases key with
-          | str name => exact make cells _ available f (.fixed (affix ++ name))
-          | symbol id =>
-            cases id with
-            | wellKnown sym => exact make cells _ available f (.fixed (affix ++ s!"[{sym.description}]"))
-            | registered | fresh => exact reachFrame_unknown r R cells A _ _
         exact
           evalProps_reachFrame_step away env ha (prev.call cells)
-            (fun e => prev.expr cells env e safe) makeMethod
+            (fun e => prev.expr cells env e safe) (reachFrame_makeClassMethod (fun e he f name => make cells e he f name) safe)
             (fun ps => prev.props cells env a ps safe ha) ps
       · intro cells env p c ms safe hp hc
-        have makeMethod (home : Addr) (h : A (.obj home)) (key : PropertyKey) (affix : String)
-          (f : Func) :
-          ReachFrame G r R cells A (SafeVal A) (makeClassMethod env home key affix f : M W Val) := by
-          have available := safe.setHome (some home) (by simpa using h)
-          cases key with
-          | str name => exact make cells _ available f (.fixed (affix ++ name))
-          | symbol id =>
-            cases id with
-            | wellKnown sym => exact make cells _ available f (.fixed (affix ++ s!"[{sym.description}]"))
-            | registered | fresh => exact reachFrame_unknown r R cells A _ _
         exact
           evalMembers_reachFrame_step away env hp hc (fun e => prev.expr cells env e safe)
-            makeMethod (fun ms => prev.members cells env p c ms safe hp hc) ms
+            (reachFrame_makeClassMethod (fun e he f name => make cells e he f name) safe)
+            (fun ms => prev.members cells env p c ms safe hp hc) ms
       · intro cells env a fs safe ha
         exact
           evalFields_reachFrame_step away env ha (fun e => prev.expr cells env e safe)
