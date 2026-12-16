@@ -37,9 +37,8 @@ private def resolve (source : String) (modules : Array SelectorCandidates.Module
 
 private def catchallWitness : IO Unit := do
   let modules := #[member "left" "a" "first"]
-  let target := some "rest"
-  let (input, chunk, receipt) ← IO.ofExcept (resolve "const a=1,b=2,c=3;" modules target)
-  let certify := fun candidate => SelectorResolution.certify input modules candidate receipt target
+  let (input, chunk, receipt) ← IO.ofExcept (resolve "const a=1,b=2,c=3;" modules (some "rest"))
+  let certify := fun candidate => SelectorResolution.certify input modules candidate receipt
   let _ ← IO.ofExcept (certify chunk)
   -- Both requested owners and the explicit claim survive. Only the unclaimed
   -- middle declarator has been redirected to the wrong owner.
