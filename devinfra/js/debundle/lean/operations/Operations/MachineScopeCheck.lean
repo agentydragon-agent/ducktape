@@ -144,6 +144,10 @@ def check : (a : Expr) → Option (PLift (Scoped a))
     let ⟨target⟩ ← checkTarget t
     let ⟨value⟩ ← check rhs
     return ⟨Scoped.assignOp target op value⟩
+  | .assignLogical t op rhs => do
+    let ⟨target⟩ ← checkTarget t
+    let ⟨value⟩ ← check rhs
+    return ⟨Scoped.assignLogical target op value⟩
   | .arr es => do
     let ⟨args⟩ ← Args.check es
     return ⟨Scoped.array args⟩

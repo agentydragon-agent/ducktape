@@ -34,9 +34,8 @@ private def observeSync {p : Program} {w : World} {d : Display} (link : CheckedL
   unless final.jobs.isEmpty do throw (IO.userError "unexpected synchronous job")
   let .ok (.num 42) _ := readCell live final | throw (IO.userError "wrong synchronous write")
 
-/-- The same unproved scope must fail with and without suspension, even
-when both runs finish with the expected live cell. -/
-private def check (seed : String) (direct := true) (suspend := true) : IO Unit := do
+/-- Require the ordered proof and verify the live cell through startup and readback. -/
+private def check (seed : String) (suspend := true) : IO Unit := do
   let body := if suspend then
       "export var live; async function start() { const delta = await Promise.resolve(2); " ++
       "live = seed + delta; return live; } export const result = start();"
@@ -83,25 +82,13 @@ private def check (seed : String) (direct := true) (suspend := true) : IO Unit :
             else
               observeSync source live
               observeSync target live
-            if !direct then
-              if schedule.ordered?.isSome then throw (IO.userError "expected unsupported scope")
-              let .error why := transferUnits allowed schedule next.startupDisplay 248
-                | throw (IO.userError "accepted unsupported ordered scope")
-              unless why == "unsupported ordered machine scope" do throw (IO.userError why)
-              let .error why := checkMachineTransfer allowed schedule next.startupDisplay 248
-                | throw (IO.userError "transferred unsupported startup")
-              unless why == "cannot transfer startup: unsupported ordered machine scope" do
-                throw (IO.userError why)
-              let deployment : WindowDeployment :=
-                {window := {}, startup := {}, checkStartup := true, json := .null}
-              let .error refused := next.checkDeploymentStartup deployment
-                | throw (IO.userError "deployment accepted without a machine proof")
-              unless refused == why do throw (IO.userError refused)
-              return ()
             let some _ := saved.allFuel? | throw (IO.userError "lost all-fuel ordered proof")
             let checkpoint := transferUnits allowed schedule next.startupDisplay 248
             let ⟨same⟩ ← IO.ofExcept checkpoint
             let _ ← IO.ofExcept (checkWorldStartup next exactRun allowed)
+            let deployment : WindowDeployment :=
+              {window := {}, startup := {}, checkStartup := true, json := .null}
+            let _ ← IO.ofExcept (next.checkDeploymentStartup deployment)
             match traced : machineTrace 256 0 (unitsOf source.linked) source.ready with
             | .stopped .. => throw (IO.userError "source stopped")
             | .normal _ paused =>
@@ -150,7 +137,7 @@ public def main : IO Unit := do
   -- The inherited setter writes to the derived receiver, not the parent.
   let setter := "(class extends (class { static set n(v) { this.value = v; } }) " ++
     "{ static value = 1; static seed = (super['n'] = 40) }).value"
-  -- Logical assignment still needs its own short-circuit proof.
+  -- Missing inherited property: write on the derived receiver.
   let logical := "(class extends (class {}) { static seed = (super.n ||= 40) }).seed"
   for suspend in [true, false] do
     check read (suspend := suspend)
@@ -159,4 +146,5 @@ public def main : IO Unit := do
     check computed (suspend := suspend)
     check write (suspend := suspend)
     check setter (suspend := suspend)
-    check logical (direct := false) (suspend := suspend)
+    check logical (suspend := suspend)
+    check "((x) => (x ||= 40))(0)" (suspend := suspend)
