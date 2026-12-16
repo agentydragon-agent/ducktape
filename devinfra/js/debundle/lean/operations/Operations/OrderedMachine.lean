@@ -12,27 +12,6 @@ open CoreJS CoreJS.LinkedBehavior CoreJS.HoistedFunctionLink
 
 variable {w : World} {p q r : Program}
 
-/-- Compare the whole checkpoint, including suspended frames and pending jobs.
-An inert declaration can consume two ticks before the next statement runs. -/
-def SameSchedule (p q : Program) : Prop :=
-  ∀ w d (n : Nat), beforeJobs w d (n + 2) p = beforeJobs w d (n + 2) q
-
-/-- Two layouts checked against the same installation need no small-bound
-purity assumption on that installation to compare their checkpoints. -/
-theorem SameSchedule.ofCommon (left : SameSchedule p q) (right : SameSchedule p r) :
-    SameSchedule q r :=
-  fun w d n => (left w d n).symm.trans (right w d n)
-
-/-- Certify the linked schedules before specializing to a host world,
-presentation or budget. The probe fixes both starts without replay. -/
-theorem Evidence.schedule (ev : Evidence p q) (pair : CheckedProbePair p q) :
-    SameSchedule p q := by
-  intro w d n
-  let l := pair.before.forWorld w d
-  let r := pair.after.forWorld w d
-  simp only [beforeJobs, M.bind_apply, l.equation, r.equation]
-  exact ev.units l r (n + 2) (.inl (by omega))
-
 /-- The ordered link already accounts for empty schedules at zero fuel.
 Exactly the one-tick comparison remains for every-bound machine equality. -/
 theorem SameSchedule.allOutcomes_iff (same : SameSchedule p q)

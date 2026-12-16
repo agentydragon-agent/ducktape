@@ -1,5 +1,6 @@
 module
 
+public import Operations.MachineCheckpoint
 public import Operations.MachineScopeCheck
 public import Operations.OrderedCall
 public import EsmSplit.CoreJS.PrimitiveLiteral
@@ -332,14 +333,32 @@ theorem Evidence.run {p q : Program} {d : Display} (ev : Evidence p q)
     Machine.runProgram true w d n p = Machine.runProgram true w d n q :=
   Machine.Suspending.run_eq_of_units l r (ev.units l r n bound)
 
+/-- Compare the whole checkpoint, including suspended frames and pending jobs.
+An inert declaration can consume two ticks before the next statement runs. -/
+abbrev SameSchedule (p q : Program) := SameScheduleFrom 2 p q
+
+/-- Two layouts checked against the same installation need no small-bound
+purity assumption on that installation to compare their checkpoints. -/
+theorem SameSchedule.ofCommon {p q r : Program} (left : SameSchedule p q) (right : SameSchedule p r) :
+    SameSchedule q r :=
+  SameScheduleFrom.ofCommon left right
+
+/-- Certify the linked schedules before specializing to a host world,
+presentation or budget. The probe fixes both starts without replay. -/
+theorem Evidence.schedule {p q : Program} (ev : Evidence p q) (pair : CheckedProbePair p q) :
+    SameSchedule p q := by
+  intro w d n
+  let l := pair.before.forWorld w d
+  let r := pair.after.forWorld w d
+  simp only [beforeJobs, M.bind_apply, l.equation, r.equation]
+  exact ev.units l r (n + 2) (.inl (by omega))
+
 /-- Even when the first tick differs, the complete result (including
 any abrupt outcome) is the same in every world and display. -/
 theorem Evidence.ends {p q : Program} (ev : Evidence p q) (pair : CheckedProbePair p q)
     (world : World) (display : Display) (result : Res world Unit) :
     Machine.Suspending.Ends world display p result ↔ Machine.Suspending.Ends world display q result :=
-  Machine.Suspending.ends_of_offset (worlds := fun _ => True) (k := 2)
-    (fun w _ d n => ev.run (pair.before.forWorld w d) (pair.after.forWorld w d) (n+2) (.inl (by omega)))
-    world trivial display result
+  (ev.schedule pair).ends world display result
 
 theorem ordered {p q : Program} {d : Display} (proof : OrderedLinks p q)
     (l : CheckedLink p w d) (r : CheckedLink q w d)

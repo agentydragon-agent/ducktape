@@ -34,6 +34,13 @@ structure Checked (p q : Program) (n : Nat) where
   pair : CheckedProbePair p q
   before : ∀ m, n ≤ m → ∀ w d, beforeJobs w d (m+8) p = beforeJobs w d (m+8) q
 
+/-- Retain a layout proof at an absolute cutoff. No re-linking or replay
+is needed to compare this exchange with an ordered or exchanged layout. -/
+theorem Checked.schedule {n : Nat} (c : Checked p q n) : SameScheduleFrom (n+8) p q := by
+  intro w d m
+  rw [← Nat.add_assoc]
+  exact c.before (m+n) (by omega) w d
+
 def checkPair (pair : CheckedProbePair p q) (count n : Nat)
     (plan : Option (List Nat) := ExchangeScript.scriptFor
       ((active pair.before).take count) ((active pair.after).take count)) :

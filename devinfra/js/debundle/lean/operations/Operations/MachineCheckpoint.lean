@@ -1,6 +1,7 @@
 module
 
 public import EsmSplit.CoreJS.Machine
+public import EsmSplit.CoreJS.SuspendingFuel
 public import EsmSplit.CoreJS.Transition
 
 @[expose] public section
@@ -57,6 +58,43 @@ theorem of_drain (hit : beforeJobs w d fuel p = ending error s s)
   | some => rfl
 
 end MachineCheckpoint
+
+/-- Both layouts reach the same pre-drain checkpoint at every fuel at or
+above the absolute cutoff. Index by excess fuel so the ordered case (2)
+and the exchange case (at least 8) can reuse their native offsets. -/
+def SameScheduleFrom (cutoff : Nat) (p q : Program) : Prop :=
+  ∀ w d n, beforeJobs w d (n + cutoff) p = beforeJobs w d (n + cutoff) q
+
+namespace SameScheduleFrom
+
+variable {a b fuel : Nat} {p q r : Program}
+
+theorem before (same : SameScheduleFrom a p q) (w : World) (d : Display) (le : a ≤ fuel) :
+    beforeJobs w d fuel p = beforeJobs w d fuel q := by
+  simpa only [Nat.sub_add_cancel le] using same w d (fuel - a)
+
+theorem run (same : SameScheduleFrom a p q) (w : World) (d : Display) (le : a ≤ fuel) :
+    Machine.runProgram true w d fuel p = Machine.runProgram true w d fuel q :=
+  MachineCheckpoint.transfer (same.before w d le)
+
+/-- A smaller bound can run out of fuel earlier on one side. Monotonicity
+transports every non-fuel result, including stops, with its exact state. -/
+theorem ends (same : SameScheduleFrom a p q) (w : World) (d : Display) (result : Res w Unit) :
+    Machine.Suspending.Ends w d p result ↔ Machine.Suspending.Ends w d q result :=
+  Machine.Suspending.ends_of_offset (worlds := fun _ => True) (k := a)
+    (fun v _ display n => MachineCheckpoint.transfer (same v display n)) w trivial d result
+
+theorem trans (left : SameScheduleFrom a p q) (right : SameScheduleFrom b q r) :
+    SameScheduleFrom (max a b) p r := by
+  intro w d n
+  exact (left.before w d (by omega)).trans (right.before w d (by omega))
+
+/-- Compare two layouts of the same source without rechecking either script. -/
+theorem ofCommon (left : SameScheduleFrom a p q) (right : SameScheduleFrom b p r) :
+    SameScheduleFrom (max a b) q r :=
+  trans (a := a) (fun w d n => (left w d n).symm) right
+
+end SameScheduleFrom
 
 end EsmSplit.Approaches.Operations
 

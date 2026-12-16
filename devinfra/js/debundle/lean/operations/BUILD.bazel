@@ -2923,6 +2923,7 @@ lean_library(
     srcs = ["Operations/OrderedExecution.lean"],
     module_system = True,
     deps = [
+        ":operations_machine_checkpoint",
         ":operations_machine_scope_check",
         ":operations_ordered_call",
         "//devinfra/js/debundle/lean:corejs_machine",
@@ -2979,6 +2980,7 @@ lean_library(
     module_system = True,
     deps = [
         "//devinfra/js/debundle/lean:corejs_machine",
+        "//devinfra/js/debundle/lean:corejs_suspending_fuel",
         "//devinfra/js/debundle/lean:corejs_transition",
     ],
 )
@@ -2991,6 +2993,11 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.MachineCheckpoint.transfer",
         "EsmSplit.Approaches.Operations.MachineCheckpoint.production",
         "EsmSplit.Approaches.Operations.MachineCheckpoint.of_drain",
+        "EsmSplit.Approaches.Operations.SameScheduleFrom.before",
+        "EsmSplit.Approaches.Operations.SameScheduleFrom.ends",
+        "EsmSplit.Approaches.Operations.SameScheduleFrom.ofCommon",
+        "EsmSplit.Approaches.Operations.SameScheduleFrom.run",
+        "EsmSplit.Approaches.Operations.SameScheduleFrom.trans",
     ],
     deps = [":operations_machine_checkpoint"],
 )
@@ -3364,6 +3371,7 @@ lean_proof_test(
     modules = ["Operations.SuspendExchange"],
     required_theorems = [
         "EsmSplit.Approaches.Operations.SuspendExchange.Checked.beforeDrain",
+        "EsmSplit.Approaches.Operations.SuspendExchange.Checked.schedule",
         "EsmSplit.Approaches.Operations.SuspendExchange.checkPrefix",
         "EsmSplit.Approaches.Operations.SuspendExchange.checkPair",
     ],
