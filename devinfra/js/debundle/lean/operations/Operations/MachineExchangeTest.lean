@@ -187,6 +187,18 @@ public def main (args : List String) : IO Unit := do
       if (MachineExchange.checkSchedule? pair pair.reverse 248 initialized).isSome then
         throw (IO.userError "accepted an initialized read/write or write/write conflict")
     return
+  if mode == "writer" || mode == "writer-read" then
+    let [call, label] := us | throw (IO.userError "unexpected writer schedule")
+    let expected := mode == "writer"
+    for (xs, ys) in [(us, [label, call]), ([label, call], us)] do
+      unless (MachineExchange.checkSchedule? xs ys 248 left.ready).isSome == expected do
+        throw (IO.userError "confused a captured label with the parameter shadowing it")
+      if (MachineExchange.checkSchedule? xs ys 0 left.ready).isSome then
+        throw (IO.userError "ignored the call budget")
+    if !expected then
+      let .throw _ _ := Machine.runUnits true 256 us left.ready
+        | throw (IO.userError "expected a read before initialization")
+    return
   if mode == "constant" then
     let [start, seed, spare, alias, marker, call] := us
       | throw (IO.userError "unexpected constant-call schedule")

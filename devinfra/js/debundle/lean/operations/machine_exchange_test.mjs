@@ -192,6 +192,20 @@ test("refuse moving the alias ahead of its lexical source", async () => {
   refuse();
 });
 
+test("a writer can cross a declaration shadowed by its parameter but not an eager read", () => {
+  for (const [mode, param] of [
+    ["writer", "label"],
+    ["writer-read", "item"],
+  ]) {
+    const { entry } = stageExchange(
+      `function collect(${param}) { log = (log || "") + label; }
+       collect("one"); const label = "two"; var log;`,
+      { units: [2], importOrder: [] }
+    );
+    execFileSync(process.env.MACHINE_EXCHANGE, [entry, mode]);
+  }
+});
+
 test("move a constant call and a live alias past independent markers after suspension", async () => {
   const { entry, certifiedEntry } = stageExchange(
     `

@@ -3106,6 +3106,27 @@ lean_library(
 )
 
 lean_library(
+    name = "operations_machine_writer",
+    testonly = False,
+    srcs = ["Operations/MachineWriter.lean"],
+    module_system = True,
+    deps = [
+        ":operations_shared_prefix",
+        "//devinfra/js/debundle/lean:corejs_cell_footprint",
+    ],
+)
+
+lean_proof_test(
+    name = "operations_machine_writer_axioms_test",
+    modules = ["Operations.MachineWriter"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.MachineWriter.stable?",
+        "EsmSplit.Approaches.Operations.MachineWriter.check?",
+    ],
+    deps = [":operations_machine_writer"],
+)
+
+lean_library(
     name = "operations_machine_exchange",
     testonly = False,
     srcs = ["Operations/MachineExchange.lean"],
@@ -3114,6 +3135,7 @@ lean_library(
         ":operations_effect_bridge",
         ":operations_machine_dense_spread",
         ":operations_machine_region",
+        ":operations_machine_writer",
         ":operations_ordered_machine",
         ":operations_shared_prefix",
         "//devinfra/js/debundle/lean:corejs_cell_footprint",
@@ -3142,6 +3164,7 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.MachineExchange.Scalar.check?",
         "EsmSplit.Approaches.Operations.MachineExchange.append",
         "EsmSplit.Approaches.Operations.MachineExchange.commute",
+        "EsmSplit.Approaches.Operations.MachineExchange.commuteWriter",
         "EsmSplit.Approaches.Operations.MachineExchange.commuteReached",
         "EsmSplit.Approaches.Operations.MachineExchange.commuteIndependent",
         "EsmSplit.Approaches.Operations.MachineExchange.commuteFootprints",

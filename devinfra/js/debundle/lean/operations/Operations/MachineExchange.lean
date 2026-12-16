@@ -3,6 +3,7 @@ module
 public import Operations.EffectBridge
 public import Operations.MachineDenseSpread
 public import Operations.MachineRegion
+public import Operations.MachineWriter
 public import Operations.OrderedMachine
 public import Operations.SharedPrefix
 public import EsmSplit.CoreJS.CellFootprint
@@ -407,6 +408,29 @@ private def regions? (n : Nat) (s : State w) (a b : LinkedUnit) :
     | _ => none
   else none
 
+/-- The call executes once in the proof of independence; its complete
+post-state, including the activation's bindings, commutes with the write. -/
+theorem commuteWriter (x : Write a)
+    (free : MachineWriter.Independent x.cell {s with region := b.id+1} n b.env b.stmt) :
+    Machine.runUnits true (n+8) [a,b] s = Machine.runUnits true (n+8) [b,a] s := by
+  obtain ⟨t, before, after⟩ := free x.value
+  have one := x.step w n s
+  have two := inRegion_of (s := s) (id := b.id) before
+  have left := inRegion_of (s := {s.assign x.cell x.value with region := 0}) (id := b.id) after
+  have right := x.step w n {t with region := 0}
+  obtain ⟨_, _, _⟩ := a
+  obtain ⟨_, _, _⟩ := b
+  simp only [LinkedUnit.id, LinkedUnit.env, LinkedUnit.stmt] at one two left right
+  simp only [Machine.runUnits, M.bind_apply, one, two, left, right]
+  rfl
+
+private def writerPair? (n : Nat) (s : State w) (a b : LinkedUnit) :
+    Option (PLift (Machine.runUnits true (n+8) [a,b] s =
+      Machine.runUnits true (n+8) [b,a] s)) := do
+  let x ← write? a
+  let ⟨free⟩ ← MachineWriter.check? x.cell {s with region := b.id+1} n b.env b.stmt
+  return ⟨commuteWriter x free⟩
+
 /-- At the reached state even the region reset must be a no-op. -/
 private def skipUndefined? (n : Nat) (s : State w) (u : LinkedUnit) :
     Option (PLift (Machine.runUnits true (n+8) [u] s = .ok () s)) := do
@@ -511,7 +535,9 @@ private def reachedStep? (rows : Option UnitSummaries) (n : Nat) (initial : Stat
   | .ok () reached =>
     let ⟨pair⟩ ← independent? rows a b n reached <|> (do
       guard rows.isNone
-      regions? n reached a b <|> skipAcrossCall? n reached a b <|>
+      regions? n reached a b <|> writerPair? n reached a b <|>
+        ((writerPair? n reached b a).map fun ⟨swap⟩ => ⟨swap.symm⟩) <|>
+        skipAcrossCall? n reached a b <|>
         (skipAcrossCall? n reached b a).map fun ⟨swap⟩ => ⟨swap.symm⟩)
     return ⟨by
       change Machine.runUnits true (n+8) (pre ++ ([a, b] ++ tail)) initial =
