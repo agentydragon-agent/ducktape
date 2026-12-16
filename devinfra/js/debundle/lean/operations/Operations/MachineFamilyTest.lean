@@ -1,5 +1,6 @@
 module
 
+import Operations.CheckpointSelection
 import Operations.StartupTransfer
 import NativeJs.Input
 
@@ -39,13 +40,22 @@ private def split (text : String) : IO GraphState := do
   let ops := [batch, .rename ⟨cell, "receive", "deliver"⟩]
   IO.ofExcept ((applyAll (·.apply · []) graph ops).mapError toString)
 
+/-- Select the expected normal return or user throw on the source. In the
+throw case, the explicit drain is a host checkpoint, not part of the run. -/
+private def branch {p q} (family : Checked p q) (w : World) (d : Display)
+    (n : Nat) (error : Option Val) : Except String (State w × State w) := do
+  let source ← MachineCheckpoint.select (beforeJobs w d (n+8) p) error
+  let target := (family.before w d n).symm.trans source.hit
+  match drain : Machine.drainJobs (n+8) (n+8) source.paused with
+  | .ok () final =>
+    have _production := MachineCheckpoint.of_drain target drain
+    return (source.paused, final)
+  | _ => throw "incomplete checkpoint"
+
 private def exercise {p q} (family : Checked p q) (d : Display) (reply : Request)
     (error : Option Val) (expected : Float) : IO Unit := do
   let w := world reply
-  let observed ← IO.ofExcept (family.branch w d 256 error)
-  have _production := observed.target.run
-  let s := observed.paused
-  let t := observed.final
+  let (s, t) ← IO.ofExcept (branch family w d 248 error)
   let some cells := exports w q | throw (IO.userError "target exports missing")
   let some live := cells.lookup "current" | throw (IO.userError "live cell missing")
   let some send := cells.lookup "send" | throw (IO.userError "callback missing")
@@ -115,11 +125,11 @@ public def main (args : List String) : IO Unit := do
   exercise family d grant none 7
   exercise family d denial none 2
   exercise family d refusal (some (.str "refused")) 7
-  if (family.branch (world grant) d 8 none).isOk ||
-      (family.branch (world (.unknown "no answer")) d 256 none).isOk ||
-      (family.branch (world refusal) d 256 none).isOk ||
-      (family.branch (world refusal) d 256 (some (.str "other"))).isOk ||
-      (family.branch (world grant false) d 256 none).isOk then
+  if (branch family (world grant) d 0 none).isOk ||
+      (branch family (world (.unknown "no answer")) d 248 none).isOk ||
+      (branch family (world refusal) d 248 none).isOk ||
+      (branch family (world refusal) d 248 (some (.str "other"))).isOk ||
+      (branch family (world grant false) d 248 none).isOk then
     throw (IO.userError "accepted an incomplete or unexpected ending")
   -- Check each alternative against the original installed program.
   -- On grant the denial-only mutation has no effect.

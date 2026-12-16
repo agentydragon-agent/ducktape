@@ -454,6 +454,14 @@ theorem commute {a b : LinkedUnit} (x : Write a) (y : Write b) (different : x.ce
 abbrev EqualRuns (us vs : List LinkedUnit) :=
   ∀ (w : World) n, (Machine.runUnits true (n+8) us : M w Unit) = Machine.runUnits true (n+8) vs
 
+/-- The unchanged suffix and the result of replaying a script must both
+agree with the target's captures and support its scope changes. -/
+def checkOrdered (us vs : List LinkedUnit) : Except String (PLift (EqualRuns us vs)) := do
+  let some ⟨same⟩ := sameUnits? us vs | throw "changed suffix"
+  if ok : OrderedMachine.compatible us vs then
+    return ⟨fun _ n => OrderedMachine.run_same same ok n⟩
+  else throw "unsupported suffix scope"
+
 /-- A literal exchange needs no execution of the prefix, even when
 the caller only wants equality at a particular state and bound. -/
 private def literalStep? (pre : List LinkedUnit) (a b : LinkedUnit) (tail : List LinkedUnit) :
@@ -476,10 +484,8 @@ private def replay.{u} {α : Type u} (observe : List LinkedUnit → α)
 where
   go (current : List LinkedUnit) : List Nat → Option (PLift (observe current = observe vs))
     | [] => do
-      let ⟨same⟩ ← sameUnits? current vs
-      if ok : OrderedMachine.compatible current vs then
-        return ⟨project (fun _ n => OrderedMachine.run_same same ok n)⟩
-      else none
+      let ⟨same⟩ ← (checkOrdered current vs).toOption
+      return ⟨project same⟩
     | index :: rest => do
       match split : current.drop index with
       | a :: b :: tail =>
@@ -537,10 +543,6 @@ def checkSchedule? (us vs : List LinkedUnit) (n : Nat) (initial : State w)
     (plan : Option (List Nat) := ExactProjectedSwap.scriptFor us vs) :=
   schedule? none us vs n initial plan
 
-/-- Backward-compatible name for a reached-state schedule check. -/
-def checkReached? (us vs : List LinkedUnit) (n : Nat) (initial : State w) :=
-  checkSchedule? us vs n initial
-
 /-- Universal literal exchange script, checked against final captures and
 suffix scopes. Conditional reads use `checkSchedule?` instead. -/
 def checkStatic? (us vs : List LinkedUnit) (plan : Option (List Nat) := ExactProjectedSwap.scriptFor us vs) :
@@ -552,9 +554,5 @@ def checkStatic? (us vs : List LinkedUnit) (plan : Option (List Nat) := ExactPro
       let ⟨step⟩ ← literalStep? pre a b tail
       return ⟨funext fun w => funext (step w)⟩) us vs (← plan)
   return ⟨fun w n => congrFun (congrFun same w) n⟩
-
-/-- Backward-compatible name for the universal literal checker. -/
-def check? (us vs : List LinkedUnit) : Option (PLift (EqualRuns us vs)) :=
-  checkStatic? us vs
 
 end EsmSplit.Approaches.Operations.MachineExchange

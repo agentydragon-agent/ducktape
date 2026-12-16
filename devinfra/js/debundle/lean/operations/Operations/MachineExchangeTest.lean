@@ -251,13 +251,13 @@ public def main (args : List String) : IO Unit := do
       throw (IO.userError "missing the requested alias/literal exchange")
     if mode == "alias" && next.layout.strength != .allOutcomes then
       throw (IO.userError "missing the exact layout proof for the linked var source")
-    if (MachineExchange.check? us vs).isSome then
+    if (MachineExchange.checkStatic? us vs).isSome then
       throw (IO.userError "universal machine check accepted a conditional alias read")
     if (SuspendExchange.check graph.installed next.layout.installed 4 248).isOk then
       throw (IO.userError "legacy transfer unexpectedly accepted the alias exchange")
-    let some _ := MachineExchange.checkReached? us vs 248 left.ready
+    let some _ := MachineExchange.checkSchedule? us vs 248 left.ready
       | throw (IO.userError "reached-state alias proof was unavailable")
-    let some _ := MachineExchange.checkReached? vs us 248 left.ready
+    let some _ := MachineExchange.checkSchedule? vs us 248 left.ready
       | throw (IO.userError "reached-state alias proof rejected the opposite pair order")
     let some _ := transferSchedule [.ecmascript] left right 248
       | throw (IO.userError "startup transfer did not use the reached-state fallback")
@@ -290,12 +290,12 @@ public def main (args : List String) : IO Unit := do
         (id, stmt, {env with vars := env.vars.map fun (name, cell) =>
           (name, if name == "seed" then decoy else cell)})
     let wrongMoved := [start, seed, wrongAlias, spare]
-    if (MachineExchange.checkReached? us wrongMoved 248 left.ready).isSome then
+    if (MachineExchange.checkSchedule? us wrongMoved 248 left.ready).isSome then
       throw (IO.userError "reached-state proof accepted a changed source capture")
 
     let tdzSource := [start, alias, seed, spare]
     let tdzTarget := [start, seed, alias, spare]
-    if (MachineExchange.checkReached? tdzSource tdzTarget 248 left.ready).isSome then
+    if (MachineExchange.checkSchedule? tdzSource tdzTarget 248 left.ready).isSome then
       throw (IO.userError "reached-state proof crossed the source initializer")
 
     let uninitializedSource := [start, alias, spare, seed]
@@ -303,19 +303,19 @@ public def main (args : List String) : IO Unit := do
     if mode == "lexical" then
       let some ⟨none, _⟩ := left.ready.cellAt source
         | throw (IO.userError "expected a lexical binding in the temporal dead zone")
-      if (MachineExchange.checkReached? uninitializedSource uninitializedTarget 248 left.ready).isSome then
+      if (MachineExchange.checkSchedule? uninitializedSource uninitializedTarget 248 left.ready).isSome then
         throw (IO.userError "accepted an alias with a source in the temporal dead zone")
 
     let missingCells := left.ready.cells.modify source.region (fun row => row.extract 0 source.index)
     let missingSource := {left.ready with cells := missingCells}
-    if (MachineExchange.checkReached? us moved 248 missingSource).isSome then
+    if (MachineExchange.checkSchedule? us moved 248 missingSource).isSome then
       throw (IO.userError "reached-state proof accepted a missing source cell")
 
     let interfering : LinkedUnit :=
       (spareId, .decl .const "spare" (.call (.var "mark") []), spareEnv)
     let interferingSource := [start, seed, alias, interfering]
     let interferingTarget := [start, seed, interfering, alias]
-    if (MachineExchange.checkReached? interferingSource interferingTarget 248 left.ready).isSome then
+    if (MachineExchange.checkSchedule? interferingSource interferingTarget 248 left.ready).isSome then
       throw (IO.userError "reached-state proof crossed an effectful initializer")
     return
   let [start, a, b, c, last] := us | throw (IO.userError "unexpected active schedule")
@@ -323,7 +323,7 @@ public def main (args : List String) : IO Unit := do
   if mode == "writes" then
     delivery left us 5 47
     delivery left moved 30 72
-    if (MachineExchange.check? us moved).isSome then
+    if (MachineExchange.checkStatic? us moved).isSome then
       throw (IO.userError "exchanged conflicting writes")
     let .error refusal := graph.apply move [] | throw (IO.userError "accepted reordered calls")
     unless refusal.scheduleFailure.isSome do throw (IO.userError refusal.reason)
@@ -333,7 +333,7 @@ public def main (args : List String) : IO Unit := do
     let vs := OrderedMachine.active right
     unless vs.map (·.id) == moved.map (·.id) && next.layout.strength == .allOutcomes do
       throw (IO.userError "missing the two requested exchanges")
-    let some _ := MachineExchange.check? us vs | throw (IO.userError "no direct machine proof")
+    let some _ := MachineExchange.checkStatic? us vs | throw (IO.userError "no direct machine proof")
     let some _ := transferSchedule [.ecmascript] left right 248
       | throw (IO.userError "production schedule transfer failed")
     delivery left us 0 42
