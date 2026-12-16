@@ -2,10 +2,7 @@ module
 
 public import Operations.SharedPrefix
 public import EsmSplit.CoreJS.Machine
-public import EsmSplit.CoreJS.ClassParents
-public import EsmSplit.CoreJS.HoistedFunctionLink
-public import EsmSplit.CoreJS.Reachability
-public import EsmSplit.CoreJS.RetainedCallback
+public import EsmSplit.CoreJS.OwnData
 
 @[expose] public section
 
