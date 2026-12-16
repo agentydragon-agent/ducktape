@@ -2605,7 +2605,11 @@ lean_library(
 lean_proof_test(
     name = "machine_scope_assign_axioms_test",
     modules = ["Operations.MachineScopeAssign"],
-    required_theorems = ["EsmSplit.Approaches.Operations.MachineScope.Scoped.assignMember"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.MachineScope.Scoped.assignMember",
+        "EsmSplit.Approaches.Operations.MachineScope.Scoped.assignName",
+        "EsmSplit.Approaches.Operations.MachineScope.Scoped.assignOpName",
+    ],
     deps = [":operations_machine_scope_assign"],
 )
 
@@ -2613,7 +2617,11 @@ executable_test(
     name = "machine_scope_assign_test",
     src = "Operations/MachineScopeAssignTest.lean",
     module_system = True,
-    deps = [":operations_machine_scope_assign"],
+    deps = [
+        ":operations_machine_scope_assign",
+        ":operations_machine_scope_check",
+        "//devinfra/js/debundle/lean:corejs_linked_pivot_check",
+    ],
 )
 
 lean_library(

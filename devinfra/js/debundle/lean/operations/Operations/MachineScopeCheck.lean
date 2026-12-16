@@ -71,6 +71,12 @@ def check : (a : Expr) → Option (PLift (Scoped a))
     let ⟨property⟩ ← check key
     let ⟨args⟩ ← Args.check es
     return ⟨receiver.callMethod property args⟩
+  | .assign (.var x) rhs => do
+    let ⟨value⟩ ← check rhs
+    return ⟨Scoped.assignName x value⟩
+  | .assignOp (.var x) op rhs => do
+    let ⟨value⟩ ← check rhs
+    return ⟨Scoped.assignOpName x op value⟩
   | .assign (.member base key) rhs => do
     let ⟨receiver⟩ ← check base
     let ⟨property⟩ ← check key
