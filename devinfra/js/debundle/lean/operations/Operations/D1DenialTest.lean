@@ -1,7 +1,7 @@
 module
 
 public import Operations.DecisionWorld
-public import Operations.Reference
+public import Operations.MachineCheckpoint
 import Operations.Graph
 import NativeJs.Input
 
@@ -54,7 +54,7 @@ def observe (p : Program) (fuel : Nat) (r : Reply) : Option Float := do
   readback p s t
 
 def ending {w} (r : Reply) (s t : State w) : Res w Unit :=
-  if r = .refuse then .throw (.str spec.refusal) s else .ok () t
+  MachineCheckpoint.ending (if r = .refuse then some (.str spec.refusal) else none) s t
 
 /-- On a synchronous exception the production machine returns the undrained
 state. Only the explicit host checkpoint below runs the pending observer then. -/
@@ -63,15 +63,6 @@ theorem machine_of_observe {p fuel r n} (seen : observe p fuel r = some n) :
       Machine.drainJobs fuel fuel s = .ok () t ∧
       Machine.runProgram (protocol r) [] fuel p = ending r s t ∧
       readback p s t = some n := by
-  have finish : Machine.runProgram (protocol r) [] fuel p =
-      match beforeJobs (protocol r) [] fuel p with
-      | .ok () s => Machine.drainJobs fuel fuel s
-      | other => other := by
-    simp only [Machine.runProgram, beforeJobs, M.bind_apply]
-    cases link p (initialState (protocol r) p.regions []) <;> try rfl
-    simp only
-    rename_i linked ready
-    cases Machine.runUnits fuel (unitsOf linked) ready <;> rfl
   unfold observe at seen
   cases h : checkpoint r (beforeJobs (protocol r) [] fuel p) with
   | none => simp [h] at seen
@@ -79,15 +70,11 @@ theorem machine_of_observe {p fuel r n} (seen : observe p fuel r = some n) :
     have ready : beforeJobs (protocol r) [] fuel p = ending r s s := by
       generalize beforeJobs (protocol r) [] fuel p = result at *
       cases result <;> simp [checkpoint] at h
-      · rw [h.2, ending, ite_eq_right h.1]
-      · rw [h.2, h.1.2, ending, ite_eq_left h.1.1]
+      · rw [h.2, ending, ite_eq_right h.1, MachineCheckpoint.ending]
+      · rw [h.2, h.1.2, ending, ite_eq_left h.1.1, MachineCheckpoint.ending]
     cases drain : Machine.drainJobs fuel fuel s <;> simp [h, drain] at seen
     refine ⟨s, _, ready, drain, ?_, seen⟩
-    rw [finish, ready]
-    by_cases refusal : r = .refuse
-    · rw [ending, ending, ite_eq_left refusal, ite_eq_left refusal]
-    · rw [ending, ending, ite_eq_right refusal, ite_eq_right refusal]
-      exact drain
+    exact MachineCheckpoint.of_drain (error := if r = .refuse then some (.str spec.refusal) else none) ready drain
 
 def Agrees (p q : Program) (fuel : Nat) : Prop :=
   ∀ r, ∃ n, observe p fuel r = some n ∧ observe q fuel r = some n

@@ -1,7 +1,6 @@
 module
 
 public import EsmSplit.CoreJS.HostObservation
-public import EsmSplit.CoreJS.ThrowEquivalent
 
 @[expose] public section
 

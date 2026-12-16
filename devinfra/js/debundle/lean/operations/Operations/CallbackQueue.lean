@@ -1,7 +1,7 @@
 module
 
 public import Operations.CallbackSimulation
-public import Operations.Reference
+public import Operations.MachineCheckpoint
 public import EsmSplit.CoreJS.JobSimulation
 
 @[expose] public section
@@ -72,14 +72,6 @@ def drain (fuel : Nat) (k : BindingSpec) (vs : List Val) (s : State w) :
     cases fuel - s.jobs.toList.length <;>
       simp [Machine.drainJobs, Machine.stepJob, Machine.finishCheckpoint, M.bind_apply, empty, clean]
   return ⟨t, ok, Machine.JobSimulation.of_success _ ok.ran, empty, done⟩
-
-/-- Plug the checked checkpoint back into the suspending evaluator. -/
-theorem machine (p : Program) (d : Display) :
-    Machine.runProgram w d fuel p =
-      (beforeJobs w d fuel p).bindM (fun _ => Machine.drainJobs fuel fuel) := by
-  simp only [Machine.runProgram, beforeJobs, M.bind_apply]
-  cases link p (initialState w p.regions d) <;> rfl
-
 
 structure Expect where
   later : String
@@ -195,7 +187,7 @@ inductive Ending (fuel : Nat) (k : BindingSpec) (e : Expect) :
 
 theorem Ending.run {r final : Res w Unit} {e : Expect} (endStep : Ending fuel k e r final)
     (pause : beforeJobs w d fuel p = r) : Machine.runProgram w d fuel p = final := by
-  rw [machine, pause]
+  rw [MachineCheckpoint.finish, pause]
   cases endStep with
   | returned _ done => exact done.drain
   | raised => rfl

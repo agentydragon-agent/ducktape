@@ -336,14 +336,14 @@ def checkLinkedInitializer? {source candidate : Program}
   let ⟨pivot⟩ ← checkUnitInRows? q row #[installedCell q] site.focus call.focus
   let ⟨⟨nonzero, access, safe⟩⟩ ← checkIsolated? pair.before.ready q
     (PreparedUnit.ofUnits (unitsOf pair.before.linked))
-  let ⟨sourceEmpty⟩ ← StateMatch.probe (pair.before.ready.put q #[] #[]) pair.before.ready
-  let ⟨ready⟩ ← StateMatch.probe pair.after.ready (pair.before.ready.put q #[] #[pendingCell])
-  let ⟨exports⟩ ←
-    if ok : originalModules.all (moduleExportsMatch pair.before.linked pair.after.linked) = true then
-      some (⟨checkedOriginalExports pair ok⟩ : PLift (PreservesOriginalExports source candidate originalModules))
-    else none
   if heap : q < pair.before.ready.heap.size then
     if cells : q < pair.before.ready.cells.size then
+      let ⟨sourceEmpty⟩ ← StateMatch.probe (pair.before.ready.put q #[] #[]) pair.before.ready
+      let ⟨ready⟩ ← StateMatch.probe pair.after.ready (pair.before.ready.put q #[] #[pendingCell])
+      let ⟨exports⟩ ←
+        if ok : originalModules.all (moduleExportsMatch pair.before.linked pair.after.linked) = true then
+          some (⟨checkedOriginalExports pair ok⟩ : PLift (PreservesOriginalExports source candidate originalModules))
+        else none
       if atZero : pair.before.ready.region = 0 then
         if sameExports : exportsMatchFrom pair.before pair.after = true then
           have safeSource : ∀ u ∈ unitsOf pair.before.linked, IsolatedUnit q u := by

@@ -12,10 +12,10 @@ public import NativeJs.Resolve
 
 public section
 
-
-/-! Authenticate the two reread modules of each terminal initializer extraction
-against the preceding checked layout. The caller authenticates the two changed
-source forms before using this linked check. -/
+/-! Test-only readback for a same-site initializer extraction. The CLI's
+`PlacementIntent.Realizes.units` preserves the original statements, whereas
+this experiment replaces one initializer and adds a helper declaration.
+The two changed source forms require a separate syntax check. -/
 
 namespace EsmSplit.Approaches.Operations.InitializerOutput
 

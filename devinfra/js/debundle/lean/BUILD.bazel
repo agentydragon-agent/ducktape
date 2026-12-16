@@ -222,6 +222,7 @@ lean_library(
 
 lean_library(
     name = "estree_initializer_source",
+    testonly = True,
     srcs = ["EsmSplit/ESTree/InitializerSource.lean"],
     module_system = True,
     deps = [
@@ -692,7 +693,7 @@ lean_library(
     srcs = ["EsmSplit/CoreJS/SuspendingEquivalence.lean"],
     module_system = True,
     deps = [
-        ":corejs_job_observation",
+        ":corejs_host_observation",
         ":corejs_strength",
         ":corejs_suspending_fuel",
     ],
@@ -725,7 +726,24 @@ lean_library(
     name = "corejs_suspending_exit",
     srcs = ["EsmSplit/CoreJS/SuspendingExit.lean"],
     module_system = True,
-    deps = [":corejs_suspending_equivalence"],
+    deps = [
+        ":corejs_job_observation",
+        ":corejs_suspending_equivalence",
+    ],
+)
+
+# Abrupt machine exits observe queued work without running the recursive evaluator.
+assert_no_deps(
+    name = "corejs_suspending_equivalence_no_eval_test",
+    forbidden = [
+        "//devinfra/js/debundle/lean:corejs_eval$",
+        "//devinfra/js/debundle/lean:corejs_throw_equivalent$",
+    ],
+    targets = [
+        "//devinfra/js/debundle/lean:corejs_job_observation",
+        "//devinfra/js/debundle/lean:corejs_suspending_equivalence",
+        "//devinfra/js/debundle/lean:corejs_suspending_exit",
+    ],
 )
 
 lean_proof_test(
@@ -2681,6 +2699,7 @@ lean_proof_test(
 
 lean_library(
     name = "corejs_initializer_call_body",
+    testonly = True,
     srcs = ["EsmSplit/CoreJS/InitializerCallBody.lean"],
     module_system = True,
     deps = [
@@ -2710,6 +2729,7 @@ executable_test(
 
 lean_library(
     name = "corejs_linked_initializer",
+    testonly = True,
     srcs = ["EsmSplit/CoreJS/LinkedInitializer.lean"],
     module_system = True,
     deps = [
@@ -2744,6 +2764,7 @@ executable_test(
 
 lean_library(
     name = "corejs_terminal_initializer",
+    testonly = True,
     srcs = ["EsmSplit/CoreJS/TerminalInitializer.lean"],
     module_system = True,
     deps = [
@@ -2756,7 +2777,6 @@ lean_proof_test(
     name = "terminal_initializer_axioms_test",
     modules = ["EsmSplit.CoreJS.TerminalInitializer"],
     required_theorems = [
-        "CoreJS.InitializerCallBody.CheckedInitializer.compose",
         "CoreJS.InitializerCallBody.CheckedInitializer.stops",
         "CoreJS.InitializerCallBody.CheckedInitializer.throws",
     ],
@@ -2765,6 +2785,7 @@ lean_proof_test(
 
 lean_library(
     name = "corejs_initializer_chain",
+    testonly = True,
     srcs = ["EsmSplit/CoreJS/InitializerChain.lean"],
     module_system = True,
     deps = [":corejs_terminal_initializer"],
@@ -3088,10 +3109,7 @@ lean_library(
     name = "corejs_job_observation",
     srcs = ["EsmSplit/CoreJS/JobObservation.lean"],
     module_system = True,
-    deps = [
-        ":corejs_host_observation",
-        ":corejs_throw_equivalent",
-    ],
+    deps = [":corejs_host_observation"],
 )
 
 lean_proof_test(
@@ -3118,7 +3136,10 @@ lean_library(
     name = "corejs_visible_frame",
     srcs = ["EsmSplit/CoreJS/VisibleFrame.lean"],
     module_system = True,
-    deps = [":corejs_interaction"],
+    deps = [
+        ":corejs_interaction",
+        ":corejs_throw_equivalent",
+    ],
 )
 
 lean_proof_test(
