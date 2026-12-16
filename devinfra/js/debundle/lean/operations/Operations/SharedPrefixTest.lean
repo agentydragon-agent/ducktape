@@ -178,6 +178,32 @@ private def literalAssignment : IO Unit := do
     if (MachinePrefix.unitBudget? s u).isSome then
       throw <| IO.userError "assignment through TDZ or immutable shadow"
 
+private def compoundAssignment : IO Unit := do
+  let append (suffix : String) := Stmt.expr (.assignOp (.var "trace") .add (.str suffix))
+  let reader := Expr.func (.mk (.fixed "read") .arrow false [] [.ret (.var "trace")])
+  let p := Program.single [.decl .let_ "trace" (.str "start"), append " middle",
+    .decl .const "read" reader, .decl .const "copy" (.var "trace"), append " end",
+    .decl .var "n" (.num 3), .expr (.assignOp (.var "n") .mul (.num 4))]
+  let .ok linked ready := link p (initialState World.probe p.regions [])
+    | throw <| IO.userError "compound assignment link"
+  let [seed, mid, fn, copy, last, num, mul] := unitsOf linked | throw <| IO.userError "compound units"
+  let us := [seed, mid, fn, copy, last]
+  checkBudget ready us 8
+  let some _ := MachinePrefix.checkBudget? ready us [seed, fn, mid, copy, last]
+    | throw <| IO.userError "deferred read crossed append"
+  for changed in [[seed, copy, fn, mid, last], [seed, last, fn, copy, mid]] do
+    if (MachinePrefix.checkBudget? ready us changed).isSome then
+      throw <| IO.userError "reordered dependent appends or eager read"
+  let some plan := MachinePrefix.prefixBudget? ready us | throw <| IO.userError "append budget"
+  let .ok (.str trace) _ := readVar seed.env "trace" plan.next | throw <| IO.userError "missing trace"
+  unless trace == "start middle end" do throw <| IO.userError "stale append"
+  let .throw _ _ := Machine.runUnits 8 [mid] ready | throw <| IO.userError "expected TDZ throw"
+  if (MachinePrefix.unitBudget? ready mid).isSome then throw <| IO.userError "append before initialization"
+  checkBudget ready [num, mul] 8
+  let mixed : LinkedUnit := (mid.id, .expr (.assignOp (.var "n") .add (.str " end")), mid.env)
+  if (MachinePrefix.prefixBudget? ready [num, mixed]).isSome then
+    throw <| IO.userError "treated a numeric binding as a string"
+
 private def declarations : IO Unit := do
   let f := Func.mk (.fixed "self") .normal true [] [.ret (.var "live")]
   let p := Program.single [.decl .let_ "live" (.num 7), .decl .var "copy" (.var "live"),
@@ -202,6 +228,7 @@ def main : IO Unit := do
   elisions
   indexedRead
   literalAssignment
+  compoundAssignment
   declarations
   let p := Program.single [.decl .const "seed" (.num 7), .decl .const "alias" (.var "seed"),
     .decl .const "marker" (.num 2)]

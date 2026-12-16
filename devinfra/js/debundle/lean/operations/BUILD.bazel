@@ -3174,18 +3174,36 @@ lean_proof_test(
 )
 
 lean_library(
+    name = "operations_machine_assignment",
+    testonly = False,
+    srcs = ["Operations/MachineAssignment.lean"],
+    module_system = True,
+    deps = [
+        ":operations_machine_declaration",
+        ":operations_machine_writer",
+    ],
+)
+
+lean_proof_test(
+    name = "operations_machine_assignment_axioms_test",
+    modules = ["Operations.MachineAssignment"],
+    required_theorems = ["EsmSplit.Approaches.Operations.MachineAssignment.check?"],
+    deps = [":operations_machine_assignment"],
+)
+
+lean_library(
     name = "operations_machine_prefix",
     testonly = False,
     srcs = ["Operations/MachinePrefix.lean"],
     module_system = True,
     deps = [
+        ":operations_machine_assignment",
         ":operations_machine_closure_step",
         ":operations_machine_constant_call",
         ":operations_machine_dense_spread",
         ":operations_machine_plain_object",
         ":operations_machine_read_budget",
         ":operations_machine_regexp_literal",
-        ":operations_machine_writer",
         "//devinfra/js/debundle/lean:corejs_state_match",
     ],
 )
