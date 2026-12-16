@@ -1,5 +1,6 @@
 module
 
+public import Operations.MachineExchange
 public import Operations.OrderedCheck
 public import Operations.OrderedExecution
 public import Operations.ScheduleEvidence
@@ -39,6 +40,7 @@ private theorem runUnits_zero {w : World} (units : List LinkedUnit) (s : State w
 every world, including worlds outside the host promises. -/
 inductive MoveProof (promises : List HostPromise) (source candidate : Program) where
   | ordered (links : HoistedFunctionLink.OrderedLinks source candidate)
+  | machine (same : SameScheduleFrom 0 source candidate)
   | behavioral (strength : Strength) (holds : strength.Holds (HostPromise.Worlds promises) source candidate)
       (plan : Option (List Nat))
   /-- Initialization precedes any move. This needs neither a successful
@@ -58,31 +60,42 @@ def CheckedSchedule.ordered? {ps p q} (schedule : CheckedSchedule ps p q) :
     Option (PLift (OrderedMachine.Evidence p q)) :=
   match schedule.proof with
   | .ordered links => OrderedMachine.certify links schedule.pair.before schedule.pair.after
-  | .behavioral .. | .unchanged _ => none
+  | .machine _ | .behavioral .. | .unchanged _ => none
 
 variable {ps : List HostPromise} {a b : Program} {allow : Bool}
 
 def MoveProof.strength : MoveProof ps a b → Strength
-  | .ordered _ | .unchanged _ => .allOutcomes
+  | .ordered _ | .machine _ | .unchanged _ => .allOutcomes
   | .behavioral level .. => level
 
-theorem MoveProof.holds (proof : MoveProof ps a b) :
-    proof.strength.Holds (HostPromise.Worlds ps) a b := by
+/-- Keep the statement tied to the semantics that supplied the evidence.
+In particular a machine proof covers the whole drain at every fuel. -/
+def MoveProof.Guarantee (proof : MoveProof ps a b) : Prop :=
+  match proof with
+  | .machine _ | .unchanged _ =>
+    ∀ w d n, Machine.runProgram w d n a = Machine.runProgram w d n b
+  | .ordered _ | .behavioral .. => proof.strength.Holds (HostPromise.Worlds ps) a b
+
+theorem MoveProof.holds (proof : MoveProof ps a b) : proof.Guarantee := by
   cases proof with
   | ordered links => exact fun w _ => links.equalRuns w
+  | machine same => exact fun w d n => same.run w d (Nat.zero_le n)
   | behavioral _ holds _ => exact holds
-  | unchanged same => subst b; exact Strength.Holds.refl .allOutcomes _ _
+  | unchanged same => subst b; exact fun _ _ _ => rfl
 
 /-- Only a check that permits exchanges can return a weaker schedule result.
 Both arms certify the entry's live export cells. -/
 inductive Checked (promises : List HostPromise) (source candidate : Program) (allowInitializerSwap : Bool) where
   | ordered (links : HoistedFunctionLink.OrderedLinks source candidate)
+  | machine (allowed : allowInitializerSwap = true) (exports : SameExports source candidate)
+      (same : SameScheduleFrom 0 source candidate)
   | exchanged (allowed : allowInitializerSwap = true) (result : ScheduleResult promises source candidate)
       (allOutcomesFailure : Option (Thunk AllOutcomesFailure))
       (plan : Option (List Nat))
 
 def Checked.proof : Checked ps a b allow → MoveProof ps a b
   | .ordered links => .ordered links
+  | .machine _ _ same => .machine same
   | .exchanged _ result _ plan => .behavioral result.strength result.holds plan
 
 theorem Checked.ordered_strength (links : HoistedFunctionLink.OrderedLinks a b) :
@@ -90,18 +103,19 @@ theorem Checked.ordered_strength (links : HoistedFunctionLink.OrderedLinks a b) 
   simp [Checked.proof, MoveProof.strength]
 
 def Checked.allOutcomesFailure : Checked ps a b allow → Option (Thunk AllOutcomesFailure)
-  | .ordered _ => none
+  | .ordered _ | .machine .. => none
   | .exchanged _ _ failure _ => failure
 
 theorem Checked.exports (checked : Checked ps a b allow) : SameExports a b := by
   cases checked with
   | ordered links => exact links.sameExports
+  | machine _ exports _ => exact exports
   | exchanged _ result _ _ => exact result.exports
 
 theorem Checked.orderedLinks (checked : Checked ps a b false) : HoistedFunctionLink.OrderedLinks a b := by
   cases checked with
   | ordered links => exact links
-  | exchanged allowed => contradiction
+  | exchanged allowed | machine allowed => contradiction
 
 /-- Check that both actual links start with the same captured hoisted
 functions and export cells. Once those are installed, only the non-inert
@@ -118,9 +132,19 @@ private def checkExactMove (promises : List HostPromise) {source candidate : Pro
   if swap : allowInitializerSwap = true ∧ !(first.isEqv second fun u v => u.id == v.id) then
     let some ⟨ready⟩ := initial |
       throw ({ reason := "hoisted link states differ" } : ExactProjectedSwap.ExchangeRefusal)
-    let ⟨runs⟩ ← StableRead.check promises pair.before.ready first second plan.get
-    let ⟨boundary⟩ ← (checkLinkBoundary pair).mapError fun reason =>
+    -- Diagnose the exchange before a secondary export mismatch. Force
+    -- the shared boundary check only after a successful replay.
+    let boundaryCheck := Thunk.mk fun _ => (checkLinkBoundary pair).mapError fun reason =>
       ({ reason } : ExactProjectedSwap.ExchangeRefusal)
+    if let some ⟨runs⟩ := MachineExchange.checkStatic? first second plan.get then
+      let ⟨boundary⟩ ← boundaryCheck.get
+      have same : OrderedMachine.SameSchedule source candidate := by
+        rw [← sourceActive, ← candidateActive] at runs
+        exact OrderedMachine.SameSchedule.ofActive pair ready boundary.root runs
+      if let some ⟨all⟩ := same.allFuel? pair ready boundary.empty then
+        return .machine swap.1 boundary.exports all
+    let ⟨runs⟩ ← StableRead.check promises pair.before.ready first second plan.get
+    let ⟨boundary⟩ ← boundaryCheck.get
     return .exchanged swap.1 ⟨.allOutcomes, boundary.exports, by
       intro w hw display fuel
       let before := pair.before.forWorld w display
@@ -323,6 +347,7 @@ def checkMoveNaming (promises : List HostPromise) {source candidate : Program}
     { refusal with reason := s!"cannot justify the Object.defineProperty capture across unit {id} without stable host reads: {refusal.reason}" }
   match checked with
   | .ordered links => return .ordered links
+  | .machine allowed exports same => return .machine allowed exports same
   | .exchanged allowed result failure plan =>
     return .exchanged allowed ⟨result.strength, result.exports,
       result.holds.mono (fun _ hw p hp => hw p (List.mem_filter.mp hp).1)⟩ failure plan

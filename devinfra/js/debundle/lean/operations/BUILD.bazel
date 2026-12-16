@@ -1898,6 +1898,7 @@ lean_library(
     srcs = ["Operations/Schedule.lean"],
     module_system = True,
     deps = [
+        ":operations_machine_exchange",
         ":operations_ordered_check",
         ":operations_ordered_execution",
         ":operations_schedule_evidence",
@@ -2003,11 +2004,26 @@ lean_library(
         "//devinfra/js/debundle/lean:corejs_linked_input",
         "//devinfra/js/debundle/lean:corejs_module_input",
         "//devinfra/js/debundle/lean:corejs_module_location",
-        "//devinfra/js/debundle/lean:corejs_open_call",
         "//devinfra/js/debundle/lean:corejs_reachability",
         "//devinfra/js/debundle/lean:corejs_stand_in",
         "//devinfra/js/debundle/lean:estree_stand_in_summary",
         "//devinfra/js/debundle/lean:estree_units",
+    ],
+)
+
+assert_no_deps(
+    name = "operations_graph_no_open_call_test",
+    forbidden = ["//devinfra/js/debundle/lean:corejs_open_call$"],
+    targets = ["//devinfra/js/debundle/lean/operations:operations_graph"],
+)
+
+lean_library(
+    name = "operations_graph_open_call",
+    srcs = ["Operations/GraphOpenCall.lean"],
+    module_system = True,
+    deps = [
+        ":operations_graph",
+        "//devinfra/js/debundle/lean:corejs_open_call",
     ],
 )
 
@@ -2926,6 +2942,7 @@ lean_library(
         "//devinfra/js/debundle/lean:corejs_ordered_links",
         "//devinfra/js/debundle/lean:corejs_primitive_literal",
         "//devinfra/js/debundle/lean:corejs_suspending_fuel",
+        "//devinfra/js/debundle/lean:corejs_syntax_match",
     ],
 )
 
@@ -2962,6 +2979,8 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.OrderedMachine.run_same",
         "EsmSplit.Approaches.Operations.OrderedMachine.lowFuel",
         "EsmSplit.Approaches.Operations.OrderedMachine.runUnits_lowFuel",
+        "EsmSplit.Approaches.Operations.OrderedMachine.runUnits_one_expr",
+        "EsmSplit.Approaches.Operations.OrderedMachine.SameSchedule.allFuel?",
         "EsmSplit.Approaches.Operations.OrderedMachine.SameSchedule.allFuel",
         "EsmSplit.Approaches.Operations.OrderedMachine.SameSchedule.ofActive",
         "EsmSplit.Approaches.Operations.OrderedMachine.SameSchedule.allOutcomes_iff",
@@ -5139,7 +5158,7 @@ lean_library(
     srcs = ["Operations/GraphRetainedReply.lean"],
     module_system = True,
     deps = [
-        ":operations_graph",
+        ":operations_graph_open_call",
         "//devinfra/js/debundle/lean:corejs_host_dispatch_client",
     ],
 )
@@ -5864,7 +5883,7 @@ executable_test(
     module_system = True,
     deps = [
         ":operations_deployment_startup",
-        ":operations_graph",
+        ":operations_graph_open_call",
         ":operations_graph_trace",
         ":operations_host_branch",
         ":operations_move",

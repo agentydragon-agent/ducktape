@@ -622,10 +622,12 @@ linked graph is checked once, after the last move.
 [`GraphState.check`](Operations/Graph.lean) calls
 [`checkMoveNaming`](Operations/Schedule.lean) for the schedule, then checks
 each original module's public cells. Every graph move is checked against the original
-program, not the previous state, so a batch has the guarantee of its moves one
-at a time: `Preserves` from the original graph to the final layout, in every
-world that satisfies the [host profile](#host-promises)'s stable intrinsics
-(`GraphState.preservesBaseline`). An import-free input with a batch takes the
+program, not the previous state. `GraphState.preservesBaseline` records
+which proof relates the original graph to the final layout. A static
+machine exchange proves equality through the job drain at every budget.
+The remaining placement rules prove `Strength.Holds` under the
+[host profile](#host-promises); startup still needs machine transfer
+and a normal source run. An import-free input with a batch takes the
 graph route.
 
 **Accepted sets.** Moves accepted one at a time are accepted as a batch with

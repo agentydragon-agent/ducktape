@@ -5,6 +5,32 @@ proof, name the production caller and the property the caller consumes.
 For a regression, record the smallest failing case, the control and the
 remaining limitation. Link the library evaluation separately.
 
+## 2026-12-16: exchange coverage
+
+Removing the non-suspending mode and using the production call hooks
+passed [205 checks](https://app.buildbuddy.io/invocation/d25265db-682c-49e2-9bf9-b1ad82feb9ea)
+and [24 startup and queue checks](https://app.buildbuddy.io/invocation/12424bf3-6d89-4daf-8a40-140c753afda0).
+Check test logs for invalid row accesses even when the runner exits zero.
+The reference now uses the machine for dense spread admission; the
+[26 focused checks](https://app.buildbuddy.io/invocation/cdb8b596-9bc2-47f7-9361-4308c5875411)
+also cover literal exchanges through the two-tick inert-row boundary.
+One tick can expose an initial await. Compare original heads before
+claiming equality at that budget.
+
+On the single-mode base, [instrumented strict CLI calls](https://app.buildbuddy.io/invocation/c8c768ad-7521-4272-ad9c-740847e336c0)
+included 142 accepted invocations with exact exchanges. The machine
+family covered 49 directly and 9 via the probe; 84 used a reached
+transfer. These are invocations, not Bazel targets or distinct programs.
+All 84 missed the source prefix. In a [second run](https://app.buildbuddy.io/invocation/af86bfe4-63c4-4597-94c6-68eb44a7f34c)
+the static and uniform checks also missed every first crossing. Of the
+121 individual swaps, 118 still failed when tested in isolation.
+
+Do not assume a binding is ready because it is linked. In 22 cases
+the first pair required the preceding effects even in the admitted world.
+Another trap: a hoisted var needs a live writable cell. If the write
+throws, a lexical declaration advanced across it changes the throw state.
+Track writability through the prefix; it need not preserve the old value.
+
 ## 2026-12-16: what still needs the placement evaluator
 
 [Removing shared replay](https://github.com/agentydragon-agent/ducktape/commit/8298132a50cdb35816f56c0af0dc53af0ce19ae9)

@@ -147,9 +147,9 @@ that use case, not a general interaction proof.
    separate obligation. [Global references](https://github.com/agentydragon/ducktape/pull/25229)
    now live in the runtime. [Site replay](https://github.com/agentydragon/ducktape/pull/25232)
    uses the same machine step as the reference trace.
-4. **In progress:** the shared replays, their bridge and evaluator rules
-   have been deleted. Remove the non-suspending mode and then the
-   recursive evaluator. Check the production import closure and the test
+4. **In progress:** the shared replays, their bridge, evaluator rules
+   and the non-suspending mode have been deleted. Remove the recursive
+   evaluator. Check the production import closure and the test
    runners for remaining uses. Run proof audits and the ordinary minified
    splits. A missing transfer rule must refuse the move; never promote a
    stop or a weaker placement to certified startup to recover coverage.
@@ -159,8 +159,20 @@ that use case, not a general interaction proof.
 links. [Exchange transfer](Operations/SuspendExchange.lean) proves the
 changed prefix and composes it with the unchanged suffix. Keep universal
 proofs for all worlds and displays distinct from a transfer at the
-reference state. Replace the remaining evaluator placement rules, starting
-with [native iteration](ENGINEERING_LOG.md#2026-12-16-what-still-needs-the-placement-evaluator).
+reference state. [Reference admission](Operations/Reference.lean) and
+literal exchanges now use the machine. Replace the remaining evaluator
+placement rules in this order:
+
+1. Prove the minimum successful budget for each declaration and take the
+   maximum for the prefix. Use that proof to retire the native iteration
+   depth estimate and to compose local and stable host reads.
+2. Track initialized, mutable destinations through the actual earlier
+   units. Cover closures and local allocations, then carry the invariant
+   through a suspension. Recheck the [exchange misses](ENGINEERING_LOG.md#2026-12-16-exchange-coverage)
+   with the same real schedules, host contracts and retained jobs.
+3. Separate preview diagnostics from the legacy pivot proof. Preserve
+   refusal locations, live exports and the independent startup gate.
+
 Agreement on free cells permits evaluating an expression in a changed
 scope at the same point. Moving it past another effect needs a separate
 exchange proof.

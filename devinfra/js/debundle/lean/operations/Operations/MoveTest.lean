@@ -2,7 +2,7 @@ module
 
 import Operations.Move
 import Operations.HostBranch
-import Operations.Graph
+import Operations.GraphOpenCall
 import Operations.GraphTrace
 import Operations.DeploymentStartup
 import EsmSplit.CoreJS.DirectCallSchedule

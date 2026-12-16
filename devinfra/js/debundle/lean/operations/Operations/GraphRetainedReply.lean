@@ -1,6 +1,6 @@
 module
 
-public import Operations.Graph
+public import Operations.GraphOpenCall
 public import EsmSplit.CoreJS.HostDispatchClient
 
 @[expose] public section

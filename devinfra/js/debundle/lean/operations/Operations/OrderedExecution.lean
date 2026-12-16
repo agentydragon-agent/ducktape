@@ -7,6 +7,7 @@ public import EsmSplit.CoreJS.PrimitiveLiteral
 public import EsmSplit.CoreJS.Machine
 public import EsmSplit.CoreJS.OrderedLinks
 public import EsmSplit.CoreJS.SuspendingFuel
+public import EsmSplit.CoreJS.SyntaxMatch
 
 @[expose] public section
 
@@ -327,6 +328,60 @@ theorem SameSchedule.ofActive {p q : Program} (pair : CheckedProbePair p q)
   rw [filter_inert n (unitsOf pair.before.linked) (linkState world display pair.before.ready) root,
     filter_inert n (unitsOf pair.after.linked) (linkState world display pair.before.ready) root]
   exact congrFun (runs world n) _
+
+/-- An expression statement cannot finish normally in one tick. A modeled
+[Await](https://tc39.es/ecma262/#sec-await) may read its operand and stop
+immediately; either way the rest of the schedule is never entered. -/
+theorem runUnits_one_expr (id : Nat) (e : Expr) (env : Env) (us vs : List LinkedUnit) :
+    (Machine.runUnits 1 ((id, .expr e, env) :: us) : M w Unit) =
+      Machine.runUnits 1 ((id, .expr e, env) :: vs) := by
+  funext s
+  simp only [Machine.runUnits, M.bind_apply]
+  cases hit : inRegion id (Machine.execStmt 1 env (.expr e)) s with
+  | ok flow t =>
+    obtain ⟨_, done, _⟩ := inRegion_ok_state hit
+    unfold Machine.execStmt at done
+    obtain ⟨r, _, ran, finish⟩ := bind_ok done
+    rw [Machine.run] at ran
+    simp only [Config.stop?, Config.finished?] at ran
+    cases pause : Config.pause? (W := w) (.stmt env (.expr e), []) with
+    | none =>
+      rw [pause] at ran
+      obtain ⟨_, _, _, impossible⟩ := bind_ok ran
+      cases impossible
+    | some action =>
+      obtain ⟨read, frames⟩ := action
+      simp only [pause, map_eq_pure_bind] at ran
+      obtain ⟨_, _, _, paused⟩ := bind_ok ran
+      cases paused
+      cases finish
+  | _ => rfl
+
+/-- Try the inexpensive first-step test before comparing the original
+expression heads. Both the active region and the operand scope matter
+when the first transition can report a stop. -/
+def SameSchedule.allFuel? {p q : Program} (same : SameSchedule p q)
+    (pair : CheckedProbePair p q) (ready : pair.before.ready = pair.after.ready)
+    (empty : (unitsOf pair.before.linked).isEmpty = (unitsOf pair.after.linked).isEmpty) :
+    Option (PLift (SameScheduleFrom 0 p q)) := do
+  if safe : (pureStart (unitsOf pair.before.linked) && pureStart (unitsOf pair.after.linked)) = true then
+    let ⟨a, b⟩ := Bool.and_eq_true_iff.mp safe
+    return ⟨same.allFuel pair ready empty a b⟩
+  match left : unitsOf pair.before.linked, right : unitsOf pair.after.linked with
+  | (i, .expr e, env) :: us, (j, .expr f, scope) :: vs =>
+    let ⟨id⟩ ← SyntaxMatch.scalarEq i j
+    let ⟨expr⟩ ← SyntaxMatch.exprEq e f
+    let ⟨vars⟩ ← SyntaxMatch.scalarEq env scope
+    return ⟨by
+      intro w d n
+      match n with
+      | 0 => exact lowFuel pair ready empty 0 (by decide) (by simp) (by simp) w d
+      | 1 =>
+        simp only [Nat.add_zero, beforeJobs, M.bind_apply, link_from_probe pair.before w d,
+          link_from_probe pair.after w d, left, right, ← ready, ← id, ← expr, ← vars]
+        rw [runUnits_one_expr i e env us vs]
+      | k + 2 => exact same w d k⟩
+  | _, _ => none
 
 /-- The machine agrees before the drain, including any captured continuations.
 For the first two budgets we also need to rule out effects on the first tick. -/

@@ -135,7 +135,8 @@ private def checkedTrace {p q allow} (pair : CheckedProbePair p q) (checked : Ch
 private def exchangedTrace (p q : CoreJS.Program) (n : Nat) : IO (GraphTrace World.probe) := do
   let pair ← IO.ofExcept (checkProbePair p q)
   let checked ← IO.ofExcept ((checkMoveNaming [] pair true).mapError (·.reason))
-  unless checked matches .exchanged _ _ none _ do throw (IO.userError "expected an exact exchange")
+  unless checked matches .machine .. | .exchanged _ _ none _ do
+    throw (IO.userError "expected an exact exchange")
   checkedTrace pair checked World.probe [] n
 
 /-- The same two providers can keep executable order, exchange independent
@@ -534,22 +535,16 @@ private def graphReadbackTest : IO Unit := do
     let pair : CheckedProbePair exchanged.installed exchanged.layout.installed := ⟨link, target⟩
     let layout : CheckedSchedule exchanged.promises exchanged.installed exchanged.layout.installed :=
       ⟨pair, exchanged.layout.proof⟩
-    let .uniform _ _ family _ ← IO.ofExcept (decideTransfer completed.1 layout exchanged.startupDisplay 0)
+    let .uniform 0 _ family _ ← IO.ofExcept (decideTransfer completed.1 layout exchanged.startupDisplay 0)
       | throw (IO.userError "lost the uniform literal exchange")
     have _larger := family World.probe [] 256
     let ⟨cert⟩ ← IO.ofExcept (checkStartup completed layout exactRun)
-    -- Keep both normally completing programs and the exact placement proof.
-    -- An empty script cannot witness their nonempty exchange.
-    let .behavioral .allOutcomes evidence (some (_ :: _)) := exchanged.layout.proof
-      | throw (IO.userError "expected a checked swap")
+    let .machine _ := exchanged.layout.proof
+      | throw (IO.userError "placement did not retain the machine family")
+    -- A missing script cannot produce this evidence from the checked links.
     for plan in [none, some []] do
-      let stale : CheckedSchedule exchanged.promises exchanged.installed exchanged.layout.installed :=
-        ⟨pair, .behavioral .allOutcomes evidence plan⟩
-      let .isTrue exactStale := (inferInstance : Decidable (stale.proof.strength = .allOutcomes))
-        | throw (IO.userError "changing the script changed the proof strength")
-      let .error why := checkStartup completed stale exactStale
-        | throw (IO.userError "accepted a missing or empty exchange script")
-      unless why == "cannot transfer startup: unsupported machine exchange" do throw (IO.userError why)
+      if (MachineExchange.checkStatic? (OrderedMachine.active link) (OrderedMachine.active target) plan).isSome then
+        throw (IO.userError "accepted a missing or empty exchange script")
     have checked := exchanged.readback (placementOnly := false) (actual := raw) rfl installed (fun _ => cert.matched)
     have _startup := checked.startup rfl _ installed
     pure ()

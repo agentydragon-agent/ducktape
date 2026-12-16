@@ -19,12 +19,21 @@ private def denseAdmission : IO Unit := do
   unless ok && [arrayProto, arrayIteratorProto].all (fun a =>
       sealed.lookup a.index == some "native-array-iteration") do
     throw (IO.userError "expected both native iterator seals")
+  let spread := Expr.spreadArg (.var "table")
+  let empty := Stmt.decl .const "table" (.arr [])
+  let wide := Stmt.decl .const "table" (.arr [.str "a", .str "b", .str "c"])
+  let combined := Stmt.decl .const "combined" (.arr [spread, spread])
+  for units in [[empty, copy, .decl .const "again" (.arr [spread])],
+      [wide, combined, .decl .const "again" (.arr [.spreadArg (.var "combined")])]] do
+    let link ← IO.ofExcept (checkLink (Program.single units))
+    discard <| IO.ofExcept (ReferenceRun.of link ps World.probe).certificate
   let (ordinary, _) ← select closed [] World.probe
   unless ordinary.isEmpty do throw (IO.userError "unrequested iterator seals")
   let busy := {World.probe with sealed := [(arrayProto.index, "existing")]}
   let (kept, _) ← select closed ps busy
   unless kept == busy.sealed do throw (IO.userError "overwrote a seal")
-  for units in [[table], [copy, table], [table, .expr (.arr [.spreadArg (.var "table")])],
+  for units in [[table], [copy, table], [.decl .const "table" (.str "scalar"), copy],
+      [table, .expr (.arr [.spreadArg (.var "table")])],
       [table, .decl .const "alias" (.var "table"), copy],
       [table, .expr (.get (.var "table") (.str "length")), copy],
       [table, .decl .const "other" (.bool true), copy]] do

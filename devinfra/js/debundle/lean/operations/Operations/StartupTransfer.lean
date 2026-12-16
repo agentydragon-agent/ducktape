@@ -73,6 +73,7 @@ def decideTransfer (hw : HostPromise.Worlds ps w) (layout : CheckedSchedule ps p
     | none => Except.error "unsupported ordered machine scope"
     | some ⟨ev⟩ => .ok (.uniform 2 (by omega) (ev.schedule schedule.pair) (fun _ => Nat.le_refl 2))
   match h : layout.proof with
+  | .machine same => return .uniform 0 (Nat.zero_le _) same (fun _ => Nat.zero_le _)
   | .unchanged same =>
     return .uniform 0 (Nat.zero_le _) (fun v display m => congrArg (beforeJobs v display (m+0)) same)
       (fun _ => Nat.zero_le _)
