@@ -2108,7 +2108,8 @@ executable_test(
     deps = [
         ":operations_deployment_startup",
         ":operations_graph",
-        "//devinfra/js/debundle/lean:corejs_eval",
+        ":operations_startup_transfer",
+        "//devinfra/js/debundle/lean:corejs_machine",
         "//devinfra/js/debundle/lean/native_js:input",
     ],
 )
@@ -3506,7 +3507,8 @@ lean_library(
     deps = [
         ":operations_deployment_startup",
         ":operations_graph",
-        "//devinfra/js/debundle/lean:corejs_direct_call_schedule",
+        ":operations_machine_checkpoint",
+        ":operations_ordered_execution",
         "//devinfra/js/debundle/lean:corejs_entry_exports",
     ],
 )
@@ -3550,8 +3552,9 @@ executable_test(
     src = "Operations/OrderedPublicationTest.lean",
     module_system = True,
     deps = [
+        ":operations_checkpoint_selection",
         ":operations_ordered_publication",
-        "//devinfra/js/debundle/lean:corejs_eval",
+        "//devinfra/js/debundle/lean:corejs_machine",
         "//devinfra/js/debundle/lean/native_js:input",
     ],
 )
@@ -3596,7 +3599,8 @@ executable_test(
     deps = [
         ":operations_graph",
         ":operations_initializer_output",
-        "//devinfra/js/debundle/lean:corejs_eval",
+        ":operations_startup_transfer",
+        "//devinfra/js/debundle/lean:corejs_machine",
         "//devinfra/js/debundle/lean:corejs_state_match",
         "//devinfra/js/debundle/lean/native_js:input",
     ],

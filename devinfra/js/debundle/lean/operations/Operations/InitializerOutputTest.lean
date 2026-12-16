@@ -1,7 +1,8 @@
 module
 
 import Operations.InitializerOutput
-import EsmSplit.CoreJS.Eval
+import Operations.StartupTransfer
+import EsmSplit.CoreJS.Machine
 import EsmSplit.CoreJS.StateMatch
 import NativeJs.Input
 
@@ -90,15 +91,31 @@ private def twoExtractions (shouldThrow : Bool) : IO Unit := do
   let some factory := second.next.physical.find "factory.mjs" | throw (IO.userError "lost the factory module")
   unless entry.body.map Prod.fst == [2, 4] && factory.body.map Prod.fst == [0, 1, 3] do
     throw (IO.userError "the second extraction changed earlier unit identities")
+  let pair ← IO.ofExcept state.savedLinks
+  let layout : CheckedSchedule state.promises state.installed state.layout.installed :=
+    ⟨pair, state.layout.proof⟩
+  let .isTrue empty := (inferInstance : Decidable (state.promises = []))
+    | throw (IO.userError "unexpected host promises")
+  have admitted : CoreJS.HostPromise.Worlds state.promises CoreJS.World.probe := by
+    simp [empty, CoreJS.HostPromise.Worlds]
+  let ⟨_placed⟩ ← IO.ofExcept (checkMachineTransfer admitted layout [] 248)
+  let before := CoreJS.Machine.runProgram true CoreJS.World.probe [] 256 state.installed
+  let after := CoreJS.Machine.runProgram true CoreJS.World.probe [] 256 second.next.installed
   if shouldThrow then
-    let .throw a before := CoreJS.runProgram CoreJS.World.probe [] 64 prior.installed |
-      throw (IO.userError "the original initializer did not throw")
-    let .throw b after := CoreJS.runProgram CoreJS.World.probe [] 80 second.next.installed |
-      throw (IO.userError "the first extracted initializer did not throw")
-    let projected := (after.put (second.helperId.toNat + 1) #[] #[]).put (first.helperId.toNat + 1) #[] #[]
-    unless a == .str "first" && a == b && after.region == 3 && (CoreJS.StateMatch.probe before projected).isSome do
+    let .throw a source := before | throw (IO.userError "the original initializer did not throw")
+    let .throw b target := after | throw (IO.userError "the first extracted initializer did not throw")
+    let projected := (target.put (second.helperId.toNat + 1) #[] #[]).put (first.helperId.toNat + 1) #[] #[]
+    unless a == .str "first" && a == b && target.region == 3 && (CoreJS.StateMatch.probe source projected).isSome do
       throw (IO.userError "the second extraction changed the first throw or its state")
   else
+    let .ok () source := before | throw (IO.userError "original startup failed")
+    let .ok () target := after | throw (IO.userError "extracted startup failed")
+    let some names := CoreJS.LinkedBehavior.exports CoreJS.World.probe second.next.installed
+      | throw (IO.userError "missing extracted exports")
+    for name in ["result", "second"] do
+      let some addr := names.lookup name | throw (IO.userError s!"missing {name}")
+      for final in [source, target] do
+        let .ok (.num 42) _ := CoreJS.readCell addr final | throw (IO.userError s!"wrong {name}")
     refuse first.next secondCaller (secondProvider.replace "initialize = () => factory()" "initialize = () => 0")
       "emitted syntax differs from original closure unit 1" 4 "initializeSecond"
     refuse first.next (secondCaller.replace "var result = initialize();" "var result = factory();") secondProvider
