@@ -78,6 +78,22 @@ private def local? (ready : State World.probe) (ps : List HostPromise) {P : (w :
       exact MachineUniform.safeDeclaration (dst reached v agree) dest.property arr m size.1⟩⟩
   | _ => none
 
+/-- The callee must not escape with a diagnostic before a reset can finish.
+A binding read needs prefix evidence; a primitive has not run yet. -/
+private def shortCall? (ready : State World.probe) (pre : List LinkedUnit)
+    (j : Nat) (k : DeclKind) (y : Name) (e : Env) (args : List Expr) :
+    (callee : Expr) → Option (PLift (∀ {w : World} {s : State w}, Reached ready pre w s →
+      Machine.runUnits 3 [(j, .decl k y (.call callee args), e)] s = .fuel))
+  | .prim .. => some ⟨fun _ => MachineResetShort.primitiveCallee⟩
+  | .var f => do
+    let some ⟨a, src⟩ := (e.vars.lookup f).attach | none
+    let ⟨_, live⟩ ← lookup ready pre a
+    return ⟨by
+      intro w s reached
+      obtain ⟨_, hit⟩ := live reached
+      exact MachineResetShort.liveCallee src hit⟩
+  | _ => none
+
 /-- [VariableStatement](https://tc39.es/ecma262/#sec-variable-statement).
 The reset is inert before and after a normal call, including after a
 prefix that could mutate other bindings. On abrupt exit, the call's
@@ -86,12 +102,11 @@ private def reset? (ready : State World.probe) (pre tail : List LinkedUnit) :
     (a b : LinkedUnit) → Option (PLift (∀ w d n,
       Machine.runUnits (n+2) (pre ++ a :: b :: tail) (linkState w d ready) =
       Machine.runUnits (n+2) (pre ++ b :: a :: tail) (linkState w d ready)))
-  | (i, .decl .var x .undef, env), (j, .decl k y (.call (.var f) args), e) => do
+  | (i, .decl .var x .undef, env), (j, .decl k y (.call callee args), e) => do
     let some ⟨c, dst⟩ := (env.vars.lookup x).attach | none
-    let some ⟨a, src⟩ := (e.vars.lookup f).attach | none
-    let calls : List LinkedUnit := [(j, .decl k y (.call (.var f) args), e)]
+    let calls : List LinkedUnit := [(j, .decl k y (.call callee args), e)]
     if initial : ready.region = 0 ∧ ready.cellAt c = some ⟨some .undef, true⟩ then
-      let ⟨_, live⟩ ← lookup ready pre a
+      let ⟨short⟩ ← shortCall? ready pre j k y e args callee
       if scope : (pre ++ calls).all fun u => MachineScope.supported u.stmt then
         let ⟨roots⟩ ← CoreJS.Machine.checkResetRoots? ready c (pre ++ calls)
         return ⟨by
@@ -103,8 +118,7 @@ private def reset? (ready : State World.probe) (pre tail : List LinkedUnit) :
           have frames := fun m => (CoreJS.Machine.allFrames (W := w) h.away h.objects h.cells h.intrinsic m).2
           obtain ⟨before, keep⟩ := MachineResetFrame.afterPrefix (pre := pre) (units := calls)
             frames scope (fun u hu => ⟨h.runs u hu, h.safe u hu⟩) h.access initial reached
-          obtain ⟨_, hit⟩ := live (w := w) (s := t) ⟨_, _, rfl, reached⟩
-          exact swapReset (calls := calls) dst before (MachineResetShort.liveCallee src hit) keep i (n+2)⟩
+          exact swapReset (calls := calls) dst before (short ⟨_, _, rfl, reached⟩) keep i (n+2)⟩
       else none
     else none
   | _, _ => none

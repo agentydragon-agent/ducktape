@@ -3878,6 +3878,7 @@ lean_proof_test(
     modules = ["Operations.MachineResetShort"],
     required_theorems = [
         "EsmSplit.Approaches.Operations.MachineResetShort.liveCallee",
+        "EsmSplit.Approaches.Operations.MachineResetShort.primitiveCallee",
         "EsmSplit.Approaches.Operations.MachineResetShort.completedCall",
         "EsmSplit.Approaches.Operations.MachineResetShort.check?",
     ],
@@ -6510,6 +6511,7 @@ executable_test(
     deps = [
         ":operations_graph",
         ":operations_machine_exchange",
+        ":operations_machine_writable_swap",
         "//devinfra/js/debundle/lean:corejs_linked_behavior",
         "//devinfra/js/debundle/lean:corejs_run",
         "//devinfra/js/debundle/lean/native_js:input",

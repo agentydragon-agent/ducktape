@@ -2,6 +2,7 @@ module
 
 import Operations.Graph
 import Operations.MachineExchange
+import Operations.MachineWritableSwap
 import EsmSplit.CoreJS.LinkedBehavior
 import EsmSplit.CoreJS.Run
 import NativeJs.Input
@@ -35,6 +36,18 @@ private def parseGraph (source : String) : IO GraphState := do
   let file ← IO.ofExcept (GraphModule.fromAST "entry.mjs" parsed.program)
   let input ← IO.ofExcept (({} : GraphInput).push file)
   IO.ofExcept (GraphState.init [] file.name input)
+
+/-- Check the machine directly, independently of any behavioral fallback.
+The reset moves to the front, crossing calls and their effectful prefix. -/
+private def checkMachineReset (graph : GraphState) (expected : Bool) : IO Unit := do
+  let linked ← IO.ofExcept (checkLink graph.installed)
+  let units := (unitsOf linked.linked).filter fun u => !u.stmt.inert
+  let some reset := units.find? (fun u => u.stmt matches .decl .var "moved" .undef)
+    | throw (IO.userError "missing reset")
+  let earlier := reset :: units.filter (·.id != reset.id)
+  for (before, after) in [(units, earlier), (earlier, units)] do
+    unless (MachineWritableSwap.schedule? linked.ready before after).isSome == expected do
+      throw (IO.userError "unexpected machine reset decision across callbacks")
 
 private def sourceText (callbackReadsMovedVar : Bool) : String :=
   "export let live = prepare(); " ++
@@ -95,6 +108,7 @@ private def checkReply (throwReply : Bool) (graph moved : GraphState) : IO Unit 
 
 def test : IO Unit := do
   let positive ← parseGraph (sourceText false)
+  checkMachineReset positive true
   match positive.apply (moveVar positive) [] with
   | .error why => throw (IO.userError s!"independent undefined var move refused: {why.reason}")
   | .ok moved =>
@@ -102,6 +116,7 @@ def test : IO Unit := do
     checkReply true positive moved
 
   let negative ← parseGraph (sourceText true)
+  checkMachineReset negative false
   match negative.apply (moveVar negative) [] with
   | .error why =>
     unless why.reason.contains "cannot exchange units 2 and 3" do
@@ -242,6 +257,7 @@ private def checkReply (throwReply : Bool) (graph moved : GraphState) : IO Unit 
 
 def test : IO Unit := do
   let positive ← parseGraph (sourceText false)
+  checkMachineReset positive true
   checkGroupedDirections positive
   match positive.apply (moveVar positive) [] with
   | .error why => throw (IO.userError s!"independent undefined var move refused: {why.reason}")
@@ -250,6 +266,7 @@ def test : IO Unit := do
     checkReply true positive moved
 
   let negative ← parseGraph (sourceText true)
+  checkMachineReset negative false
   match negative.apply (moveVar negative) [] with
   | .error why =>
     unless why.reason.contains "cannot exchange units" do
