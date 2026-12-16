@@ -67,14 +67,26 @@ public def main (args : List String) : IO Unit := do
       return
     unless accepts us swapped && accepts swapped us do
       throw (IO.userError "missing lexical array exchange")
+    let op := Operation.move ⟨entry.name, "values.mjs", [1, 2, 4], .exact [entry.name]⟩
+    let next ← IO.ofExcept ((graph.apply op []).mapError (·.reason))
+    let right ← IO.ofExcept (checked next.layout.installed)
+    let some _ := transferSchedule [.ecmascript] left right 248
+      | throw (IO.userError "missing direct array transfer across split scopes")
+    let some decoy := peer.env.vars.lookup "a" | throw (IO.userError "missing peer cell")
+    let redirected : LinkedUnit := (array.id, array.stmt,
+      {array.env with vars := ("seed", decoy) :: array.env.vars.filter (·.1 != "seed")})
+    if accepts us [start, seed, redirected, peer] then
+      throw (IO.userError "accepted a changed array element binding")
     if accepts [start, peer, array, seed] [start, array, peer, seed] then
       throw (IO.userError "accepted an array element in the temporal dead zone")
     if (MachineExchange.checkFootprintSchedule? [] us swapped 248 left.ready).isSome then
       throw (IO.userError "lexical array exchange bypassed supplied rows")
     -- Run just the declarations at the layout evaluator's array fuel boundary.
+    let .decl _ _ (.arr elems) := array.stmt | throw (IO.userError "expected array declaration")
+    let below := 2 + elems.length
     for order in [[seed, peer, array], [seed, array, peer]] do
-      let .fuel := runUnits 3 order left.ready | throw (IO.userError "array completed below its fuel bound")
-      let .ok () _ := runUnits 4 order left.ready | throw (IO.userError "array exhausted at its fuel bound")
+      let .fuel := runUnits below order left.ready | throw (IO.userError "array completed below its fuel bound")
+      let .ok () _ := runUnits (below+1) order left.ready | throw (IO.userError "array exhausted at its fuel bound")
     deliveryAlias left us 42
     deliveryAlias left swapped 42
     return
