@@ -193,7 +193,10 @@ def checkProps : (ps : List PropDef) → Option (PLift (Fields ps))
     let ⟨k⟩ ← check key
     let ⟨rest⟩ ← checkProps ps
     return ⟨.setter k rest⟩
-  | .proto _ :: _ => none
+  | .proto source :: ps => do
+    let ⟨operand⟩ ← check source
+    let ⟨rest⟩ ← checkProps ps
+    return ⟨.proto operand rest⟩
 
 def Chain.check : (steps : List (ChainStep Expr)) → Option (PLift (Chain steps))
   | [] => some ⟨Chain.nil⟩

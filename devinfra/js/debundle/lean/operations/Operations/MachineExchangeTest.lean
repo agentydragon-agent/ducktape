@@ -125,6 +125,20 @@ public def main (args : List String) : IO Unit := do
       throw (IO.userError "array exchange bypassed supplied rows")
     deliveryAlias left us 42
     return
+  if mode == "binding-write" then
+    let [seed, write, reader] := us | throw (IO.userError "unexpected binding write schedule")
+    let swaps (a b : LinkedUnit) := (MachineExchange.checkSchedule?
+      [seed, a, b] [seed, b, a] 248 left.ready).isSome
+    unless swaps write reader && swaps reader write do
+      throw (IO.userError "refused a deferred read across a binding write")
+    if (MachineExchange.checkSchedule? [write, reader] [reader, write] 248 left.ready).isSome then
+      throw (IO.userError "ignored a write in the temporal dead zone")
+    let some cell := write.env.vars.lookup "trace" | throw (IO.userError "missing trace")
+    let alias : LinkedUnit := (reader.id, .decl .const "read" (.var "alias"),
+      {reader.env with vars := ("alias", cell) :: reader.env.vars})
+    if swaps write alias || swaps alias write then
+      throw (IO.userError "moved an immediate read of the same binding")
+    return
   if mode == "noop" || mode == "overwrite" then
     let [call, pivot] := us | throw (IO.userError "unexpected var/call schedule")
     let swapped := [pivot, call]

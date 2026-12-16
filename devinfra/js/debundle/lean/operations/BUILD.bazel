@@ -2713,7 +2713,7 @@ executable_test(
     name = "ordered_object_test",
     src = "Operations/OrderedObjectTest.lean",
     module_system = True,
-    deps = [":operations_ordered_object"],
+    deps = [":operations_machine_scope_check"],
 )
 
 lean_library(
@@ -3142,6 +3142,7 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.MachineExchange.Scalar.check?",
         "EsmSplit.Approaches.Operations.MachineExchange.append",
         "EsmSplit.Approaches.Operations.MachineExchange.commute",
+        "EsmSplit.Approaches.Operations.MachineExchange.commuteBinding",
         "EsmSplit.Approaches.Operations.MachineExchange.commuteReached",
         "EsmSplit.Approaches.Operations.MachineExchange.commuteIndependent",
         "EsmSplit.Approaches.Operations.MachineExchange.commuteFootprints",

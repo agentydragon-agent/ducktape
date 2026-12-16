@@ -27,15 +27,14 @@ private abbrev Remaining (w : World) (e e' : Env) (a : Addr) (ps : List PropDef)
   ∀ n, (Machine.run true n (.props e a ps, .objectDone a :: k) : M w Ret) =
     Machine.run true n (.props e' a ps, .objectDone a :: l)
 
-/-- Both CreateDataPropertyOrThrow (#sec-createdatapropertyorthrow) and
-CopyDataProperties (#sec-copydataproperties) consume the operand before
-visiting the tail. The action may run getters. A throw skips the tail
-and unwinds with all effects up to that point. -/
+/-- CreateDataPropertyOrThrow (#sec-createdatapropertyorthrow),
+CopyDataProperties (#sec-copydataproperties) and the prototype setter
+consume the operand before visiting the tail. Use the frame's own action;
+a throw skips the tail and unwinds with all effects up to that point. -/
 private theorem write (ret : Returns w k l) {a : Addr} {ps : List PropDef}
-    (tail : Remaining w e e' a ps k l) (frame : Frame) (action : Nat → Val → M w Unit)
-    (value : ∀ stack n v,
-      (Machine.run true (n+1) (.ret (.val v), frame :: stack) : M w Ret) =
-        (Next.over stack <$> guarded (do action n v; give .unit) >>= Machine.run true n))
+    (tail : Remaining w e e' a ps k l) (frame : Frame)
+    (value : ∀ n v, ∃ action : M w Unit,
+      resume (hooks w n) (.val v) frame = (do action; give .unit))
     (raised : ∀ stack n v,
       (Machine.run true (n+1) (.raise v, frame :: stack) : M w Ret) =
         Machine.run true n (.raise v, stack)) :
@@ -45,7 +44,10 @@ private theorem write (ret : Returns w k l) {a : Addr} {ps : List PropDef}
     cases n with
     | zero => rfl
     | succ n =>
-      rw [value, value]
+      change advance (rest e a ps k) n (resume (hooks w n) (.val v) frame) =
+        advance (rest e' a ps l) n (resume (hooks w n) (.val v) frame)
+      obtain ⟨action, same⟩ := value n v
+      rw [same]
       refine advanceBind (unwindRest ret a ps n) rfl fun _ => ?_
       cases n with
       | zero => rfl
@@ -72,8 +74,8 @@ private theorem field {a : Addr} {ps : List PropDef} {key value : Expr}
         advance (rest e' a ps l) n (resume (hooks w n) (.val v) (.propKey e' a (.init key value)))
       simp only [resume, Ret.val?, pure_bind]
       refine advanceBind (unwindRest ret a ps n) rfl fun name => ?_
-      exact rhs agree (write ret tail (.propValue a name) (fun _ => createData a name)
-        (fun _ _ _ => rfl) (fun _ _ _ => rfl)) n
+      exact rhs agree (write ret tail (.propValue a name)
+        (fun _ v => ⟨createData a name v, rfl⟩) (fun _ _ _ => rfl)) n
   · intro n t
     cases n with
     | zero => rfl
@@ -87,6 +89,11 @@ makeClassMethod captures the free cells and applies SetFunctionName
 Keys may alias: the machine defines each descriptor in source order. -/
 inductive Fields : List PropDef → Prop where
   | nil : Fields []
+  /-- PropertyDefinitionEvaluation (#sec-runtime-semantics-propertydefinitionevaluation)
+  uses [[SetPrototypeOf]] on the fresh object for an object or null operand.
+  CoreJS ignores primitive operands and declines opaque host values.
+  A computed key named "__proto__" remains a data field. -/
+  | proto {source ps} : Scoped source → Fields ps → Fields (.proto source :: ps)
   | spread {source excluded ps} : Scoped source → Fields ps → Fields (.spread source excluded :: ps)
   | cons {key value ps} : Scoped key → Scoped value → Fields ps → Fields (.init key value :: ps)
   | method {key f ps} : Scoped key → Fields ps → Fields (.method key f :: ps)
@@ -102,16 +109,19 @@ private theorem visit {ps : List PropDef} (fields : Fields ps)
     match n with
     | 0 | 1 => rfl
     | n+2 => exact ret.value n (.obj a)
-  | @spread source excluded ps operand _ ih =>
+  | @spread source excluded ps operand _ ih | @proto source ps operand _ ih =>
     have tail := ih (agree.mono fun x hx => List.mem_append_right _ hx)
     have input : Agree source.free e e' := agree.mono fun x hx => List.mem_append_left _ hx
     intro n
     cases n with
     | zero => rfl
     | succ n =>
-      exact operand input (write ret tail (.propSpread a excluded)
-        (fun m => copySpread (Machine.call true m) a excluded)
-        (fun _ _ _ => rfl) (fun _ _ _ => rfl)) n
+      refine operand input (write ret tail _ ?_ (fun _ _ _ => rfl)) n
+      intro m v
+      simp only [resume, Ret.val?, pure_bind]
+      first
+      | exact ⟨_, rfl⟩
+      | cases v <;> first | exact ⟨_, rfl⟩ | exact ⟨pure (), rfl⟩
   | @cons key value ps sk sv _ ih =>
     have tail := ih (agree.mono fun x hx => List.mem_append_right _ hx)
     have hk : Agree key.free e e' := agree.mono fun x hx =>

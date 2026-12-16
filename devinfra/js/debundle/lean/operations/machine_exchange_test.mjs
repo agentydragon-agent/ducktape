@@ -167,6 +167,14 @@ for (const kind of ["const", "let", "var"]) {
   });
 }
 
+test("a binding write can cross a capture but not a read through an alias", () => {
+  const { entry } = stageExchange('let trace = "a"; trace += "b"; const read = () => trace;', {
+    units: [2],
+    importOrder: [],
+  });
+  execFileSync(process.env.MACHINE_EXCHANGE, [entry, "binding-write"]);
+});
+
 test("compose an initialized alias exchange with an independent literal exchange", async () => {
   const root = mkdtempSync(path.join(process.env.TEST_TMPDIR, "machine-exchange-mixed-"));
   const entry = path.join(root, "entry.mjs");

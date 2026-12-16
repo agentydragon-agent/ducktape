@@ -131,8 +131,9 @@ public def main : IO Unit := do
   check "true ? 40 : 41"
   check "((x) => x)(40)"
   check "((x) => x)(...[40])"
-  -- Setting an object's prototype during PropertyDefinitionEvaluation
-  -- needs a different proof from defining an own data property.
-  let prototype := "({__proto__: null, value: 40}).value"
-  check prototype (direct := false)
-  check prototype (direct := false) (suspend := false)
+  check "({__proto__: null, value: 40}).value"
+  check "({__proto__: {value: 40}}).value"
+  -- A static field reading super needs a lexical home-object proof.
+  let lexical := "(class extends (class { static value = 40 }) { static seed = super.value }).seed"
+  check lexical (direct := false)
+  check lexical (direct := false) (suspend := false)

@@ -1,6 +1,6 @@
 module
 
-import Operations.OrderedObject
+import Operations.MachineScopeCheck
 
 open CoreJS EsmSplit.Approaches.Operations
 open MachineScope
@@ -20,10 +20,26 @@ example : Scoped record :=
 
 example : Scoped (.obj []) := Scoped.obj .nil
 
--- A prototype setter is not a data field, even with an ordinary value.
-example (value : Expr) : ¬ Fields [.proto value] := by
-  intro fields
-  cases fields
+private def prototype (raises : Bool) : IO Unit := do
+  let getter := Func.mk (.fixed "") .normal false []
+    [.expr (.prim .log [.str "prototype"]),
+     if raises then .throw (.num 9) else .ret (.var "parent")]
+  let literal := Expr.obj [
+    .proto (.get (.var "source") (.str "base")),
+    .init (.str "__proto__") (.num 2),
+    .init (.str "after") (.prim .log [.str "tail"])]
+  unless (check literal).isSome do throw (IO.userError "rejected prototype setter")
+  let result := Expr.var "result"
+  let program := Program.single [
+    .decl .const "parent" (.obj [.init (.str "inherited") (.num 5)]),
+    .decl .const "source" (.obj [.getter (.str "base") getter]),
+    .decl .const "result" literal,
+    .throw (.binary .add (.get result (.str "inherited")) (.get result (.str "__proto__")))]
+  let .throw (.num v) final := Machine.runProgram true World.probe [] 128 program
+    | throw (IO.userError "lost prototype or computed data property")
+  unless final.out == (if raises then #["prototype"] else #["prototype", "tail"]) do
+    throw (IO.userError "wrong prototype getter order")
+  unless v == (if raises then 9 else 7) do throw (IO.userError "wrong prototype outcome")
 
 private def spread : Expr :=
   .obj [.init (.var "key") (.var "initial"), .spread (.var "source"),
@@ -48,6 +64,10 @@ private def exercise (raises : Bool) (copy : Bool) : IO Unit := do
     throw (IO.userError "lost the overwrite or swallowed the getter's exception")
 
 public def main : IO Unit := do
+  prototype false
+  prototype true
+  if (check (.obj [.proto (.prim .awaitValue [.var "p"])])).isSome then
+    throw (IO.userError "accepted a suspending prototype operand")
   for copy in [false, true] do
     exercise false copy
     exercise true copy

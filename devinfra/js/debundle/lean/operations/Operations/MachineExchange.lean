@@ -245,6 +245,122 @@ structure LocalEffect (u : LinkedUnit) (n : Nat) (s : State w) where
 
 variable {a b : LinkedUnit} {n : Nat} {s : State w}
 
+/-- A successful [PutValue](https://tc39.es/ecma262/#sec-putvalue) whose only
+dependency and only effect is the live target binding. -/
+structure BindingWrite (u : LinkedUnit) (n : Nat) (s : State w) where
+  cell : Addr
+  value : Val
+  step : ∀ t : State w, t.cellAt cell = s.cellAt cell →
+    inRegion u.id (Machine.execStmt true (n+8) u.env u.stmt) t =
+      .ok .normal {t.assign cell value with region := 0}
+
+/-- A local allocation may *capture* the written binding. It must neither
+read it nor allocate in its region. The value of the binding, heap identity
+of any new closures and pending jobs then agree after both orders. -/
+theorem commuteBinding (x : BindingWrite a n s)
+    (away : x.cell.region ≠ b.id + 1)
+    (localStep : Local (b.id+1) (fun c => c.region ≠ x.cell.region)
+      (Machine.execStmt true (n+8) b.env b.stmt : M w Flow))
+    {f t} (ran : inRegion b.id (Machine.execStmt true (n+8) b.env b.stmt) s = .ok f t) :
+    Machine.runUnits true (n+8) [a, b] s = Machine.runUnits true (n+8) [b, a] s := by
+  obtain ⟨u, ok, rfl⟩ := inRegion_ok_state ran
+  have sees : Sees (b.id+1) (fun c => c.region ≠ x.cell.region)
+      {s with region := b.id+1} {s.assign x.cell x.value with region := b.id+1} := by
+    refine ⟨rfl, rfl, rfl, ?_, fun c hc => (State.cellAt_assign_other s _ _ c (fun h => hc (h ▸ rfl))).symm⟩
+    simp only [State.assign, Array.getElem?_modify, Ne.symm away, away, ↓reduceIte]
+  obtain ⟨H, C, rfl, moved⟩ := localStep _ _ _ _ sees ok
+  have kept : (s.put (b.id+1) H C).cellAt x.cell = s.cellAt x.cell := by
+    simp only [State.cellAt_put, away, ↓reduceIte]
+  have first := x.step s rfl
+  have last := x.step {(s.put (b.id+1) H C) with region := 0} kept
+  change inRegion b.id _ s = .ok f {(s.put (b.id+1) H C) with region := 0} at ran
+  have after := inRegion_of (id := b.id) (s := {s.assign x.cell x.value with region := 0}) moved
+  have equal : ({(s.put (b.id+1) H C) with region := 0} : State w).assign x.cell x.value =
+      {((s.assign x.cell x.value).put (b.id+1) H C) with region := 0} :=
+    congrArg (fun u : State w => {u with region := 0}) (State.assign_put s _ _ away H C)
+  rw [equal] at last
+  obtain ⟨_, _, _⟩ := a
+  obtain ⟨_, _, _⟩ := b
+  simp only [LinkedUnit.id, LinkedUnit.env, LinkedUnit.stmt] at first last ran after
+  simp only [Machine.runUnits, M.bind_apply, first, ran, after, last]
+  rfl
+
+private theorem put {env : Env} {x : Name} {c : Addr} {old : Val} (linked : env.vars.lookup x = some c)
+    (live : s.cellAt c = some ⟨some old, true⟩) (v : Val) (n : Nat) :
+    (Machine.run true (n+3) (.ret (.val v), [.assignPut env (.name x), .exprStmt]) >>= Ret.flow?) s =
+      .ok .normal (s.assign c v) := by
+  change ((Next.over [.exprStmt] <$> guarded (do writeVar env x v; give (.val v))) >>=
+    Machine.run true (n+2) >>= Ret.flow?) s = _
+  simp only [map_eq_pure_bind, guarded, attempt, M.bind_apply, writeLive linked live v]
+  rfl
+
+private theorem assign {env : Env} {x : Name} {c : Addr} {old : Val} {rhs : Expr} {v : Val}
+    (linked : env.vars.lookup x = some c) (live : s.cellAt c = some ⟨some old, true⟩)
+    (lit : rhs.literalValue? = some v) (n : Nat) :
+    Machine.execStmt true (n+8) env (.expr (.assign (.var x) rhs)) s =
+      .ok .normal (s.assign c v) := by
+  cases rhs <;> simp only [Expr.literalValue?, Option.some.injEq, reduceCtorEq] at lit <;>
+    subst lit <;> exact put linked live _ n
+
+/-- [ApplyStringOrNumericBinaryOperator](https://tc39.es/ecma262/#sec-applystringornumericbinaryoperator)
+on two primitive strings has no conversion hooks. The read must see the
+same live binding that the assignment updates. -/
+private theorem appendString {env : Env} {x : Name} {c : Addr} {a : String}
+    (linked : env.vars.lookup x = some c) (live : s.cellAt c = some ⟨some (.str (.text a)), true⟩)
+    (b : String) (n : Nat) :
+    Machine.execStmt true (n+8) env (.expr (.assignOp (.var x) .add (.str (.text b)))) s =
+      .ok .normal (s.assign c (.str (.text (a ++ b)))) := by
+  have read : readVar env x s = .ok (.str (.text a)) s := by
+    simp only [readVar, linked, M.bind_apply, getState, live]
+    rfl
+  let next (old : Val) : Next :=
+    (.expr env (.str (.text b)), [.assignOpRhs env (.name x) .add old])
+  change ((Next.over [.exprStmt] <$> guarded (readVar env x >>= fun old => pure (next old))) >>=
+    Machine.run true (n+4) >>= Ret.flow?) s = _
+  simp only [map_eq_pure_bind, guarded, attempt, M.bind_apply, read]
+  have done := put linked live (.str (.text (a ++ b))) n
+  simp only [M.bind_apply] at done
+  exact done
+
+private def bindingWrite? (s : State w) : (n : Nat) → (u : LinkedUnit) → Option (BindingWrite u n s)
+  | n, (id, .expr (.assignOp (.var x) .add (.str (.text b))), env) => do
+    match linked : env.vars.lookup x with
+    | some c =>
+      match live : s.cellAt c with
+      | some ⟨some (.str (.text a)), true⟩ =>
+        return ⟨c, .str (.text (a ++ b)), fun t same =>
+          inRegion_of (id := id) (s := t)
+            (u := ({t with region := id+1} : State w).assign c (.str (.text (a ++ b))))
+            (appendString (s := {t with region := id+1}) linked (same.trans live) b n)⟩
+      | _ => none
+    | none => none
+  | n+3, (id, .ite (.bool true) (.expr (.assign (.var x) e)) _, env) => do
+    match linked : env.vars.lookup x, lit : e.literalValue? with
+    | some c, some v =>
+      match live : s.cellAt c with
+      | some ⟨some old, true⟩ =>
+        return ⟨c, v, by
+          intro t same
+          exact inRegion_of (id := id) (s := t)
+            (u := ({t with region := id+1} : State w).assign c v)
+            (assign (s := {t with region := id+1}) linked (same.trans live) lit n)⟩
+      | _ => none
+    | _, _ => none
+  | _, _ => none
+
+private def bindingPair? (n : Nat) (s : State w) (a b : LinkedUnit) :
+    Option (PLift (Machine.runUnits true (n+8) [a, b] s =
+      Machine.runUnits true (n+8) [b, a] s)) := do
+  let x ← bindingWrite? s n a
+  if ok : x.cell.region ≠ b.id+1 ∧ x.cell.region ≠ 0 then
+    let ⟨peer⟩ ← MachineRegion.local? w n (x.cell.region-1) b
+    match ran : inRegion b.id (Machine.execStmt true (n+8) b.env b.stmt) s with
+    | .ok _ _ => return ⟨by
+      rw [show x.cell.region-1+1 = x.cell.region by omega] at peer
+      exact commuteBinding x ok.1 peer ran⟩
+    | _ => none
+  else none
+
 /-- Read/read sharing is harmless, including two aliases of one object. -/
 abbrev Independent (x : LocalEffect a n s) (y : LocalEffect b n s) : Prop :=
   x.cell ≠ y.cell ∧ y.cell ∉ x.reads ∧ x.cell ∉ y.reads
@@ -511,7 +627,9 @@ private def reachedStep? (rows : Option UnitSummaries) (n : Nat) (initial : Stat
   | .ok () reached =>
     let ⟨pair⟩ ← independent? rows a b n reached <|> (do
       guard rows.isNone
-      regions? n reached a b <|> skipAcrossCall? n reached a b <|>
+      regions? n reached a b <|> bindingPair? n reached a b <|>
+        ((bindingPair? n reached b a).map fun ⟨swap⟩ => ⟨swap.symm⟩) <|>
+        skipAcrossCall? n reached a b <|>
         (skipAcrossCall? n reached b a).map fun ⟨swap⟩ => ⟨swap.symm⟩)
     return ⟨by
       change Machine.runUnits true (n+8) (pre ++ ([a, b] ++ tail)) initial =
