@@ -64,7 +64,7 @@ public def main (args : List String) : IO Unit := do
     if allFuel then
       let .uniform 0 _ _ _ := decision
         | throw (IO.userError "expected an all-budget exchange after suspension")
-    else if aliasCase || mode == "constant" then
+    else if mode == "constant" then
       let .reached .. := decision
         | throw (IO.userError "expected a reached-state transfer after suspension")
     have _run := decision.run
@@ -132,12 +132,13 @@ public def main (args : List String) : IO Unit := do
       throw (IO.userError "accepted an array element in the temporal dead zone")
     if (MachineExchange.checkFootprintSchedule? [] us swapped 248 left.ready).isSome then
       throw (IO.userError "lexical array exchange bypassed supplied rows")
-    -- Run just the declarations at the layout evaluator's array fuel boundary.
+    -- The machine takes four transitions per element and six for
+    -- declaration, array entry, empty tail, allocation, store and return.
     let .decl _ _ (.arr elems) := array.stmt | throw (IO.userError "expected array declaration")
-    let below := 2 + elems.length
+    let below := 5 + 4 * elems.length
     for order in [[seed, peer, array], [seed, array, peer]] do
-      let .fuel := runUnits below order left.ready | throw (IO.userError "array completed below its fuel bound")
-      let .ok () _ := runUnits (below+1) order left.ready | throw (IO.userError "array exhausted at its fuel bound")
+      let .fuel := Machine.runUnits below order left.ready | throw (IO.userError "array completed below its fuel bound")
+      let .ok () _ := Machine.runUnits (below+1) order left.ready | throw (IO.userError "array exhausted at its fuel bound")
     deliveryAlias left us 42
     deliveryAlias left swapped 42
     return
@@ -223,8 +224,9 @@ public def main (args : List String) : IO Unit := do
       throw (IO.userError "missing exact linked alias swap")
     let some _ := MachineWritableSwap.schedule? original.ready us vs (some [3])
       | throw (IO.userError "earlier async startup hid two successful var initializers")
-    if (MachineWritableSwap.check? original.ready [start, first] a b []).isSome then
-      throw (IO.userError "assumed the second binding stayed live across startup")
+    -- Even before its initializer, the second var is hoisted and live.
+    let some _ := MachineWritableSwap.check? original.ready [start, first] a b []
+      | throw (IO.userError "lost the hoisted second binding across startup")
     let some _ := MachineExchange.checkSchedule? vs us 248 left.ready
       | throw (IO.userError "reverse alias pair refused")
     deliveryAlias left us 42
@@ -357,15 +359,14 @@ public def main (args : List String) : IO Unit := do
     let [start, seed, spare, alias] := us | throw (IO.userError "unexpected alias schedule")
     let moved := [start, seed, alias, spare]
     let next ← IO.ofExcept ((graph.apply move []).mapError (·.reason))
-    let allFuel := mode == "alias" && !(spare.stmt matches .decl .var ..) && !(alias.stmt matches .decl .var ..)
-    let right ← transfer next allFuel
+    let right ← transfer next true
     let vs := OrderedMachine.active right
     unless vs.map (·.id) == moved.map (·.id) do
       throw (IO.userError "missing the requested alias exchange")
-    if mode == "alias" && next.layout.strength != .allOutcomes then
+    if next.layout.strength != .allOutcomes then
       throw (IO.userError "missing the exact layout proof for the linked var source")
-    if allFuel then
-      let some _ := MachineWritableSwap.schedule? original.ready us vs (some [2])
+    for (xs, ys) in [(us, vs), (vs, us)] do
+      let some _ := MachineWritableSwap.schedule? original.ready xs ys (some [2])
         | throw (IO.userError "failed to recover a live alias source after async startup")
     if (MachineExchange.checkStatic? us vs).isSome then
       throw (IO.userError "universal machine check accepted a conditional alias read")
@@ -392,6 +393,8 @@ public def main (args : List String) : IO Unit := do
       -- writing the spare const would throw both before and after its initialization.
       let wrongDest : LinkedUnit :=
         (alias.id, alias.stmt, {aliasEnv with vars := ("alias", decoy) :: aliasEnv.vars.filter (·.1 != "alias")})
+      if (MachineWritableSwap.check? original.ready [start, seed] spare wrongDest []).isSome then
+        throw (IO.userError "uniform exchange accepted a write to the peer destination")
       let .ok () initialized := Machine.runUnits 256 [spare] reached
         | throw (IO.userError "spare did not initialize")
       for state in [reached, initialized] do
@@ -418,6 +421,8 @@ public def main (args : List String) : IO Unit := do
 
     let tdzSource := [start, alias, seed, spare]
     let tdzTarget := [start, seed, alias, spare]
+    if (MachineWritableSwap.schedule? original.ready tdzSource tdzTarget).isSome then
+      throw (IO.userError "uniform proof crossed the source initializer")
     if (MachineExchange.checkSchedule? tdzSource tdzTarget 248 left.ready).isSome then
       throw (IO.userError "reached-state proof crossed the source initializer")
 
@@ -426,6 +431,8 @@ public def main (args : List String) : IO Unit := do
     if mode == "lexical" then
       let some ⟨none, _⟩ := left.ready.cellAt source
         | throw (IO.userError "expected a lexical binding in the temporal dead zone")
+      if (MachineWritableSwap.check? original.ready [start] alias spare [seed]).isSome then
+        throw (IO.userError "startup alone proved an uninitialized lexical source live")
       if (MachineExchange.checkSchedule? uninitializedSource uninitializedTarget 248 left.ready).isSome then
         throw (IO.userError "accepted an alias with a source in the temporal dead zone")
 

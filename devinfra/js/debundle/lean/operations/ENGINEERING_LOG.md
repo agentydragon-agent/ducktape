@@ -14,6 +14,21 @@ that the machine cannot remove a binding or return an initialized
 binding to the temporal dead zone. This includes throws caught before
 the next unit and callbacks that write through a captured cell.
 
+The [combined exchange checks](https://app.buildbuddy.io/invocation/b6454bad-a20f-4848-96b6-0d380033f2b6)
+use the binding fact at the reached prefix. A read can cross a peer
+allocation if the peer cannot change that cell. Exercise both directions
+with a suspended job, a live alias and a RegExp literal. Reject the same
+move before lexical initialization. Test the array boundary on the
+machine itself: four transitions per element and six for the declaration.
+
+Do not delete the projection retry just because the usual workflows
+pass. In 93 placement previews [with](https://app.buildbuddy.io/invocation/d4a7bcb1-f502-4e27-8b7c-c627fe7c88d4)
+and [without](https://app.buildbuddy.io/invocation/9da4ad00-3b7d-40ef-9944-e0ae8cdf4bfe)
+it, 20 lost exact placement. Swapping a stable intrinsic read or direct
+RegExp construction with a constant after an unchanged call should
+require no prediction of that call's effects. Establish the host
+premises and destination facts only if execution reaches the swap.
+
 ## 2026-12-16: nested calls and reached bindings
 
 The [25 checks](https://app.buildbuddy.io/invocation/bc6f8e81-6eb7-4495-aded-30040187b3a4)

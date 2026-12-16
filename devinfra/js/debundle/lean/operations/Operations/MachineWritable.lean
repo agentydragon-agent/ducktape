@@ -1,6 +1,7 @@
 module
 
 public import Operations.MachineUniform
+import EsmSplit.CoreJS.MachineExtentAll
 import Operations.MachineRead
 
 public section
@@ -9,8 +10,8 @@ namespace EsmSplit.Approaches.Operations.MachineWritable
 
 open CoreJS CoreJS.Machine MachineUniform
 
-/-- An unknown effect forgets the binding. A successful PutValue can
-establish its presence again, independently of the preceding code. -/
+/-- A bound slot has known mutability. The live bit is a lower bound:
+false leaves its current value (including possible initialization) open. -/
 inductive Fact where
   | unknown
   | bound (live mutable : Bool)
@@ -20,7 +21,7 @@ variable {c dst : Addr} {u : LinkedUnit} {before after : Fact} {w : World} {s t 
 @[expose] def Present (c : Addr) (fact : Fact) (s : State w) : Prop :=
   match fact with
   | .unknown => True
-  | .bound live mutable => ∃ old, s.cellAt c = some ⟨old, mutable⟩ ∧ old.isSome = live
+  | .bound live mutable => ∃ old, s.cellAt c = some ⟨old, mutable⟩ ∧ (live → old.isSome)
 
 /-- Only prefixes reaching the next unit need to leave a readable binding. -/
 @[expose] def Preserves (c : Addr) (pre : List LinkedUnit) (fact : Fact) (mutable : Bool) : Prop :=
@@ -45,17 +46,19 @@ theorem Step.cons {mutable : Bool} {us : List LinkedUnit} (head : Step c u befor
   obtain ⟨_, _, first, rest⟩ := bind_ok run
   exact tail rest (head first live)
 
-/-- A declaration confined to a different region may allocate or capture c. -/
-theorem Step.confined {peer : Nat} (frame : Confined peer u) (away : c.region ≠ u.id+1) :
-    Step c u before before := by
+/-- A successful prefix keeps existing cells, their mutability, and any
+already established initialization. No assumption on the stored value. -/
+theorem Step.persistent : Step c u before before := by
   intro w n s t f run live
   cases before
   · trivial
-  obtain ⟨v, ran, rfl⟩ := inRegion_ok_state run
-  obtain ⟨H, C, rfl, _⟩ := frame w (n+6) _ _ _ _ (Sees.refl rfl) ran
   obtain ⟨old, cell, bit⟩ := live
-  exact ⟨old, (State.cellAt_put {s with region := u.id+1} _ H C c).trans
-    ((ite_eq_right away).trans cell), bit⟩
+  have ran : Machine.runUnits (n+8) [u] s = .ok () t := by
+    change (action w (n+6) u >>= fun _ => pure ()) s = _
+    rw [M.bind_apply, run]
+    rfl
+  obtain ⟨v, stored, keeps⟩ := Extent.bindings ran cell
+  exact ⟨v, stored, fun h => keeps (bit h)⟩
 
 def Fact.store (before : Fact) (c dst : Addr) (put : Bool) : Fact :=
   if c = dst then
@@ -78,12 +81,12 @@ private theorem stored {put : Bool} (live : Present c before s) (v : Val)
     split
     · rename_i h
       obtain ⟨_, cell⟩ := writable h
-      exact ⟨some v, (s.cellAt_assign_self c v).trans (by rw [cell]; rfl), rfl⟩
+      exact ⟨some v, (s.cellAt_assign_self c v).trans (by rw [cell]; rfl), id⟩
     · cases before with
       | unknown => trivial
       | bound =>
         obtain ⟨old, cell, bit⟩ := live
-        exact ⟨some v, (s.cellAt_assign_self c v).trans (by rw [cell]; rfl), rfl⟩
+        exact ⟨some v, (s.cellAt_assign_self c v).trans (by rw [cell]; rfl), id⟩
   · rename_i away
     cases before with
     | unknown => trivial
@@ -127,14 +130,11 @@ theorem Step.assign {env : Env} {x : Name} {e : Expr} {v : Val} {id : Nat}
   obtain ⟨rfl, activeCell⟩ := write_ok linked put
   exact stored live v (fun _ => activeCell)
 
-theorem Step.declaration {env : Env} {x : Name} {e : Expr} {v : Val} {id : Nat} {kind : DeclKind}
-    (linked : env.vars.lookup x = some dst) (lit : e.literalValue? = some v) :
-    Step c (id, .decl kind x e, env) before (before.store c dst (kind == .var)) := by
-  intro w n s t f run live
-  obtain ⟨z, ran, rfl⟩ := inRegion_ok_state run
-  let active := {s with region := id+1}
-  change Machine.execStmt (n+8) env (.decl kind x e) active = .ok f z at ran
-  rw [OrderedMachine.literal lit, SharedPrefix.finish env kind x v (n+3)] at ran
+private theorem declarationStore {env : Env} {kind : DeclKind} {x : Name} {v : Val} {f : Flow}
+    (linked : env.vars.lookup x = some dst) (live : Present c before s)
+    (ran : ((if kind == .var then writeVar env x v else initVar env x v) >>=
+      fun _ => pure Flow.normal) s = .ok f t) :
+    Present c (before.store c dst (kind == .var)) t := by
   obtain ⟨_, mid, put, done⟩ := bind_ok ran
   cases done
   split at put
@@ -144,35 +144,74 @@ theorem Step.declaration {env : Env} {x : Name} {e : Expr} {v : Val} {id : Nat} 
     cases put
     exact stored live v (by intro; contradiction)
 
+theorem Step.declaration {env : Env} {x : Name} {e : Expr} {v : Val} {id : Nat} {kind : DeclKind}
+    (linked : env.vars.lookup x = some dst) (lit : e.literalValue? = some v) :
+    Step c (id, .decl kind x e, env) before (before.store c dst (kind == .var)) := by
+  intro w n s t f run live
+  obtain ⟨z, ran, rfl⟩ := inRegion_ok_state run
+  let active := {s with region := id+1}
+  change Machine.execStmt (n+8) env (.decl kind x e) active = .ok f z at ran
+  rw [OrderedMachine.literal lit, SharedPrefix.finish env kind x v (n+3)] at ran
+  exact declarationStore (t := z) linked (s := active) live ran
+
+/-- [ArrayAccumulation](https://tc39.es/ecma262/#sec-runtime-semantics-arrayaccumulation)
+for literal elements and elisions allocates an object without changing the
+binding table. The declaration then uses the same store as a scalar. -/
+theorem Step.array {env : Env} {x : Name} {e : Expr} {cost id : Nat} {o : Obj} {kind : DeclKind}
+    (linked : env.vars.lookup x = some dst) (arr : OrderedMachine.array? e = some (cost, o)) :
+    Step c (id, .decl kind x e, env) before (before.store c dst (kind == .var)) := by
+  intro w n s t f run live
+  obtain ⟨z, ran, rfl⟩ := inRegion_ok_state run
+  let active := {s with region := id+1}
+  change Machine.execStmt (n+8) env (.decl kind x e) active = .ok f z at ran
+  rw [OrderedMachine.arrayDecl arr env kind x (n+6)] at ran
+  cases remaining : n+6-cost with
+  | zero => rw [remaining] at ran; contradiction
+  | succ m =>
+    rw [remaining, OrderedMachine.arrayRun, bind_assoc] at ran
+    obtain ⟨a, mid, allocated, finish⟩ := bind_ok ran
+    have cells : mid.cells = s.cells := by
+      unfold alloc at allocated
+      split at allocated <;> cases allocated
+      rfl
+    have known : Present c before mid := by
+      simpa only [Present, State.cellAt, cells] using live
+    have more := M.le_bind ((Machine.Suspending.mono (W := w) m (m+3) (by omega)).run
+      (.ret (.val (.obj a)), [.declStmt env kind x])) (fun r => M.le_refl (Ret.flow? r)) mid
+    rw [finish, SharedPrefix.finish] at more
+    rcases more with bad | same
+    · contradiction
+    exact declarationStore (t := z) linked known same.symm
+
 private def step? (c : Addr) (live : Fact) :
     (u : LinkedUnit) → Option {next // Step c u live next}
   | (_, .expr (.assign (.var x) e), env) =>
     match linked : env.vars.lookup x, lit : e.literalValue? with
     | some _, some _ => some ⟨_, Step.assign linked lit⟩
     | _, _ => none
-  | (id, .decl kind x e, env) => do
-    match linked : env.vars.lookup x, lit : e.literalValue? with
-    | some _, some _ => return ⟨_, Step.declaration linked lit⟩
-    | _, _ =>
-      if away : c.region ≠ id+1 then
-        let ⟨frame⟩ ← MachineRegion.confined? id (id, .decl kind x e, env)
-        return ⟨_, Step.confined frame away⟩
-      else none
+  | (_, .decl _ x e, env) => do
+    let some dst := (env.vars.lookup x).attach | none
+    match lit : e.literalValue? with
+    | some _ => return ⟨_, Step.declaration dst.property lit⟩
+    | none =>
+      match arr : OrderedMachine.array? e with
+      | some (_, _) => return ⟨_, Step.array dst.property arr⟩
+      | none => none
   | _ => none
 
-/-- Check initialization without predicting a value. Unknown steps leave
-no guarantee; a later successful named store can establish a new one. -/
+/-- Successful effects preserve existing slots. A recognized store can
+also establish liveness without predicting a value. -/
 def check (c : Addr) : (us : List LinkedUnit) → (fact : Fact) →
     Option {mutable // Preserves c us fact mutable}
   | [], .bound true mutable => some ⟨mutable, by
     intro w n s t ok live
     cases ok
     obtain ⟨_ | v, cell, bit⟩ := live
-    · contradiction
+    · exact absurd (bit rfl) (by decide)
     exact ⟨v, cell⟩⟩
   | [], _ => none
   | u :: us, fact => do
-    let ⟨next, head⟩ := (step? c fact u).getD ⟨.unknown, fun _ _ => trivial⟩
+    let ⟨next, head⟩ := (step? c fact u).getD ⟨fact, Step.persistent⟩
     let ⟨mutable, tail⟩ ← check c us next
     return ⟨mutable, head.cons tail⟩
 

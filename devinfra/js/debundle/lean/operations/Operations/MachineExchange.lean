@@ -85,7 +85,7 @@ private def atom? (lookup : Lookup P) (env : Env) : (e : Expr) → Option (Atom 
         fun _ _ _ => MachineProjection.Reads.literal lit⟩
     | none => none
 
-private def write? (lookup : Lookup P) : (u : LinkedUnit) → Option (Write P u)
+def write? (lookup : Lookup P) : (u : LinkedUnit) → Option (Write P u)
   | (id, .decl kind x e, env) => do
     let some dest := (env.vars.lookup x).attach | none
     let rhs ← atom? lookup env e

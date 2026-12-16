@@ -100,8 +100,19 @@ three claims distinct:
 | Claim                         | Evidence in the ordinary authored CLI                                                                                                                                                                    |
 | ----------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Requested ownership and names | [Selector realization](Operations/SelectorRealization.lean) connects the retained operations to the staged tree. Check the reported exclusions and refusals too.                                         |
-| Synchronous equivalence       | [ScheduleEquivalent](../EsmSplit/CoreJS/LinkedBehavior.lean) at `all-outcomes` compares evaluator results at every bound in every admitted world under a common display. Both runs can stop.             |
+| Placement                     | [MoveProof.Guarantee](Operations/Schedule.lean) compares machine runs or, on legacy paths, evaluator results. Both sides can stop.                                                                       |
 | Completed startup             | [MatchedStartup](Operations/GraphTrace.lean) gives a world, bound and common normal final state on the suspending machine, including the job drain. It does not quantify over subsequent client actions. |
+
+The `all-outcomes` label alone does not say which semantics supplied the
+placement proof. Machine exchanges compare every bound, including the
+drain, either in every world or under the declared host promises.
+Ordered placements use this result when the saved machine evidence
+covers the first tick. Otherwise they use the ordered evaluator law.
+The [projected exchange](Operations/StableRead.lean) and the linked
+pivot check still depend on the evaluator. A weaker pivot can support
+a preview but fails the certified startup gate. Even an exact evaluator
+result needs [machine transfer](Operations/StartupTransfer.lean) before
+publication. Retire these alternatives as the machine covers them.
 
 Work in this order. Keep the acceptance gate while extending the proof.
 

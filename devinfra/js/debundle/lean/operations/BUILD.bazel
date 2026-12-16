@@ -3685,6 +3685,7 @@ lean_library(
     deps = [
         ":operations_machine_read",
         ":operations_machine_uniform",
+        "//devinfra/js/debundle/lean:corejs_machine_extent_all",
     ],
 )
 
@@ -3699,9 +3700,10 @@ lean_proof_test(
     modules = ["Operations.MachineWritable"],
     required_theorems = [
         "EsmSplit.Approaches.Operations.MachineWritable.Step.cons",
-        "EsmSplit.Approaches.Operations.MachineWritable.Step.confined",
+        "EsmSplit.Approaches.Operations.MachineWritable.Step.persistent",
         "EsmSplit.Approaches.Operations.MachineWritable.Step.assign",
         "EsmSplit.Approaches.Operations.MachineWritable.Step.declaration",
+        "EsmSplit.Approaches.Operations.MachineWritable.Step.array",
         "EsmSplit.Approaches.Operations.MachineWritable.check",
     ],
     deps = [":operations_machine_writable"],

@@ -21,7 +21,7 @@ private def lookup (ready : State World.probe) (pre : List LinkedUnit) : Lookup 
       let ⟨next, keep⟩ ← MachineWritable.check c pre (.bound old.isSome mutable)
       return ⟨next, by
         rintro w s ⟨start, n, cells, ran⟩
-        refine keep ran ⟨old, ?_, rfl⟩
+        refine keep ran ⟨old, ?_, id⟩
         simp only [State.cellAt, cells]
         exact live⟩
     | none => none
@@ -36,13 +36,32 @@ def checkAt? (ready : State World.probe) (pre : List LinkedUnit) (a b : LinkedUn
   let ⟨same⟩ ← atomSwap? (lookup ready pre) pre a b tail
   return ⟨fun w s n cells => same w n s fun _ ran => ⟨s, n+2, cells, ran⟩⟩
 
+/-- The actual value read from the prefix need not be predictable.
+Only the peer's region can change before the second declaration runs. -/
+private def available? (ready : State World.probe) (pre : List LinkedUnit) (u : LinkedUnit) (peer : Nat) :
+    Option (PLift (∀ {w : World} {s t : State w} {n : Nat},
+      s.cells = ready.cells → Machine.runUnits n pre s = .ok () t → MachineUniform.Available u peer t)) := do
+  if let some ⟨safe⟩ := MachineUniform.safe? u then
+    return ⟨fun _ _ m v _ size => safe _ m v size⟩
+  let write ← MachineExchange.write? (lookup ready pre) u
+  if away : ∀ c ∈ write.cell :: write.reads, c.region ≠ peer+1 then
+    return ⟨by
+      intro w s t n cells ran m v agree _
+      have reached : Reached ready pre w t := ⟨s, n, cells, ran⟩
+      unfold MachineUniform.action
+      rw [write.run reached m v (fun c mem => agree c (away c mem))]
+      split
+      · exact .inl rfl
+      · exact .inr ⟨_, rfl⟩⟩
+  else none
+
 def check? (ready : State World.probe) (pre : List LinkedUnit) (a b : LinkedUnit)
     (tail : List LinkedUnit) :
     Option (PLift (∀ w d n, Machine.runUnits (n+2) (pre ++ a :: b :: tail) (linkState w d ready) =
       Machine.runUnits (n+2) (pre ++ b :: a :: tail) (linkState w d ready))) := do
   if let some ⟨same⟩ := checkAt? ready pre a b tail then
     return ⟨fun w d n => same w (linkState w d ready) n rfl⟩
-  MachineUniform.step? ready pre a b tail
+  MachineUniform.step? ready pre a b tail (available? ready pre)
 
 /-- Recheck binding evidence after each change to the current prefix. -/
 def schedule? (ready : State World.probe) (us vs : List LinkedUnit)

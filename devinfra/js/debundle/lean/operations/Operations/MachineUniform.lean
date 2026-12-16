@@ -20,7 +20,7 @@ abbrev Confined (peer : Nat) (u : LinkedUnit) :=
     (Machine.execStmt (n+2) u.env u.stmt : M w Flow)
 
 /-- No observable abrupt exit. Fuel exhaustion carries no partial state. -/
-def Safe (u : LinkedUnit) : Prop :=
+@[expose] def Safe (u : LinkedUnit) : Prop :=
   ∀ w n (s : State w), u.id+1 < s.heap.size →
     action w n u s = .fuel ∨ ∃ t, action w n u s = .ok .normal t
 
@@ -105,18 +105,30 @@ def safe? : (u : LinkedUnit) → Option (PLift (Safe u))
 
 variable {a b : LinkedUnit}
 
-private theorem outcomes (x : Safe a) (y : Safe b)
+/-- A prefix can establish that a read will succeed. It must still succeed
+after the peer has changed its own region. -/
+@[expose] def Available (u : LinkedUnit) (peer : Nat) (s : State w) : Prop :=
+  ∀ n (t : State w), (∀ c : Addr, c.region ≠ peer+1 → t.cellAt c = s.cellAt c) →
+    u.id+1 < t.heap.size →
+    action w n u t = .fuel ∨ ∃ z, action w n u t = .ok .normal z
+
+private theorem outcomes (left : Confined b.id a)
+    (x : Available a b.id s) (y : Available b a.id s)
     (ha : a.id+1 < s.heap.size) (hb : b.id+1 < s.heap.size) (n : Nat) :
     Machine.runUnits (n+2) [a,b] s = .fuel ∨
       ∃ v t, action w n a s = .ok .normal v ∧ action w n b v = .ok .normal t := by
   change (action w n a >>= fun _ => action w n b >>= fun _ => pure ()) s = .fuel ∨ _
-  rcases x w n s ha with out | ⟨v, first⟩
+  rcases x n s (fun _ _ => rfl) ha with out | ⟨v, first⟩
   · left; simp only [M.bind_apply, out]
   have ran : Machine.runUnits (n+2) [a] s = .ok () v := by
     change (action w n a >>= fun _ => pure ()) s = _
     rw [bind_of_ok first]
     rfl
-  rcases y w n v (by rwa [(Extent.regions ran).1]) with out | ⟨t, second⟩
+  have stable (c : Addr) (away : c.region ≠ a.id+1) : v.cellAt c = s.cellAt c := by
+    obtain ⟨z, done, rfl⟩ := inRegion_ok_state first
+    obtain ⟨H, C, rfl, _⟩ := left w n _ _ _ _ (Sees.refl rfl) done
+    exact (State.cellAt_put {s with region := a.id+1} _ H C c).trans (ite_eq_right away)
+  rcases y n v stable (by rwa [(Extent.regions ran).1]) with out | ⟨t, second⟩
   · left; simp only [M.bind_apply, first, out]
   exact .inr ⟨v, t, first, second⟩
 
@@ -131,10 +143,10 @@ private theorem swap (left : Confined b.id a) (right : Confined a.id b)
   rw [bind_of_ok first, bind_of_ok second, bind_of_ok one, bind_of_ok two]
 
 theorem commute (left : Confined b.id a) (right : Confined a.id b) (diff : a.id ≠ b.id)
-    (x : Safe a) (y : Safe b) (ha : a.id+1 < s.heap.size) (hb : b.id+1 < s.heap.size) (n : Nat) :
+    (x : Available a b.id s) (y : Available b a.id s) (ha : a.id+1 < s.heap.size) (hb : b.id+1 < s.heap.size) (n : Nat) :
     Machine.runUnits (n+2) [a,b] s = Machine.runUnits (n+2) [b,a] s := by
-  rcases outcomes x y ha hb n with out | ⟨_, _, first, second⟩
-  · rcases outcomes y x hb ha n with out' | ⟨_, _, first, second⟩
+  rcases outcomes left x y ha hb n with out | ⟨_, _, first, second⟩
+  · rcases outcomes right y x hb ha n with out' | ⟨_, _, first, second⟩
     · exact out.trans out'.symm
     · exact (swap right left diff.symm first second).symm
   · exact swap left right diff first second
@@ -142,13 +154,14 @@ theorem commute (left : Confined b.id a) (right : Confined a.id b) (diff : a.id 
 /-- Check extent at link time. A prefix that throws, violates a contract or
 runs out of fuel never executes the exchanged units. -/
 def step? (ready : State World.probe) (pre : List LinkedUnit) (a b : LinkedUnit) (tail : List LinkedUnit)
-    :
+    (canRun : ∀ u peer, Option (PLift (∀ {w : World} {s t : State w} {n : Nat},
+      s.cells = ready.cells → Machine.runUnits n pre s = .ok () t → Available u peer t))) :
     Option (PLift (∀ w d n,
       Machine.runUnits (n+2) (pre ++ a :: b :: tail) (linkState w d ready) =
       Machine.runUnits (n+2) (pre ++ b :: a :: tail) (linkState w d ready))) := do
   if ok : a.id ≠ b.id ∧ a.id+1 < ready.heap.size ∧ b.id+1 < ready.heap.size then
-    let ⟨x⟩ ← safe? a
-    let ⟨y⟩ ← safe? b
+    let ⟨x⟩ ← canRun a b.id
+    let ⟨y⟩ ← canRun b a.id
     let ⟨left⟩ ← MachineRegion.confined? b.id a
     let ⟨right⟩ ← MachineRegion.confined? a.id b
     return ⟨by
@@ -156,8 +169,9 @@ def step? (ready : State World.probe) (pre : List LinkedUnit) (a b : LinkedUnit)
       rw [MachineExchange.append, MachineExchange.append, M.bind_apply, M.bind_apply]
       cases ran : Machine.runUnits (n+2) pre (linkState w d ready) with
       | ok v t =>
+        cases v
         have size : t.heap.size = ready.heap.size := (Extent.regions ran).1
-        have same := commute (s := t) left right ok.1 x y (size ▸ ok.2.1) (size ▸ ok.2.2) n
+        have same := commute (s := t) left right ok.1 (x rfl ran) (y rfl ran) (size ▸ ok.2.1) (size ▸ ok.2.2) n
         change Machine.runUnits (n+2) ([a,b] ++ tail) t =
           Machine.runUnits (n+2) ([b,a] ++ tail) t
         simp only [MachineExchange.append, M.bind_apply, same]
