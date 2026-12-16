@@ -175,6 +175,14 @@ test("a binding write can cross a capture but not a read through an alias", () =
   execFileSync(process.env.MACHINE_EXCHANGE, [entry, "binding-write"]);
 });
 
+test("a computed key can cross an independent write but must preserve reads, writes and throws", () => {
+  const { entry } = stageExchange("const seed = 6; var peer = 2; const table = { [seed * 7]: 1 };", {
+    units: [0, 2],
+    importOrder: [],
+  });
+  execFileSync(process.env.MACHINE_EXCHANGE, [entry, "computed-key"]);
+});
+
 test("compose an initialized alias exchange with an independent literal exchange", async () => {
   const root = mkdtempSync(path.join(process.env.TEST_TMPDIR, "machine-exchange-mixed-"));
   const entry = path.join(root, "entry.mjs");

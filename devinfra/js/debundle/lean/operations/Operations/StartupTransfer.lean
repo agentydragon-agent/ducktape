@@ -29,7 +29,7 @@ theorem sharedEnd (l : CheckedLink p w d) {r : Res w Unit}
 Check the links in the probe world, then establish each conditional pair at
 the end of its current prefix in the selected world and display. -/
 def reachedFrom (pair : CheckedProbePair p q) (l : CheckedLink p w d) (r : CheckedLink q w d)
-    (n : Nat) (plan : Option (List Nat)) :
+    (n : Nat) (plan : Option (List Nat)) (contract : MachineProjection.Contract w := .empty) :
     Option (PLift (Machine.runUnits true (n+8) (unitsOf l.linked) l.ready =
       Machine.runUnits true (n+8) (unitsOf r.linked) r.ready)) := do
   let ⟨readySame⟩ ← StateMatch.probe pair.before.ready pair.after.ready
@@ -37,7 +37,7 @@ def reachedFrom (pair : CheckedProbePair p q) (l : CheckedLink p w d) (r : Check
   let us := active pair.before
   let vs := active pair.after
   let initial := linkState w d pair.before.ready
-  let ⟨runs⟩ ← MachineExchange.checkSchedule? us vs n initial plan
+  let ⟨runs⟩ ← MachineExchange.checkSchedule? us vs n initial plan contract
   have rootBefore : initial.region = 0 := root
   return ⟨by
     rw [unique l (pair.before.forWorld w d), unique r (pair.after.forWorld w d)]
@@ -50,7 +50,8 @@ def reachedFrom (pair : CheckedProbePair p q) (l : CheckedLink p w d) (r : Check
 to complete synchronously. Return `none` only for a displaced unit whose
 exchange still needs a synchronous preservation proof. -/
 def transferUnits (ps : List HostPromise) (l : CheckedLink p w d)
-    (r : CheckedLink q w d) (n : Nat) (layout : Option (CheckedSchedule ps p q) := none) :
+    (r : CheckedLink q w d) (n : Nat) (layout : Option (CheckedSchedule ps p q) := none)
+    (contract : MachineProjection.Contract w := .empty) :
     Except String (Option (PLift (beforeJobs w d (n+8) p = beforeJobs w d (n+8) q))) := do
   let ordered (schedule : CheckedSchedule ps p q) :=
     match schedule.ordered? with
@@ -74,16 +75,17 @@ def transferUnits (ps : List HostPromise) (l : CheckedLink p w d)
       if let .ok ⟨prefixRuns⟩ := SuspendExchange.checkPrefix pair.before.ready n
           ((active pair.before).take count) ((active pair.after).take count) plan then
         return some ⟨checked.before prefixRuns w d⟩
-    let some ⟨same⟩ := reachedFrom pair l r n plan | return none
+    let some ⟨same⟩ := reachedFrom pair l r n plan contract | return none
     return some ⟨by simp only [beforeJobs, M.bind_apply, l.equation, r.equation, same]⟩
 
 /-- Only a remaining exchange may use the shared fragment. Both runs
 must stay in it, and the supplied guarantee must identify their endings. -/
 def beforeTransfer (ps : List HostPromise) (l : CheckedLink p w d) (r : CheckedLink q w d)
     (n : Nat) (layout : Option (CheckedSchedule ps p q))
-    (agree : ∀ a b, Ends w d p a → Ends w d q b → Except String (PLift (a = b))) :
+    (agree : ∀ a b, Ends w d p a → Ends w d q b → Except String (PLift (a = b)))
+    (contract : MachineProjection.Contract w := .empty) :
     Except String (PLift (beforeJobs w d (n+8) p = beforeJobs w d (n+8) q)) := do
-  if let some proof ← transferUnits ps l r n layout then return proof
+  if let some proof ← transferUnits ps l r n layout contract then return proof
   let left := Machine.runUnits .shared (n+8) (unitsOf l.linked) l.ready
   if a : left matches .fuel then throw "source leaves the shared machine fragment"
   else
@@ -102,8 +104,9 @@ bound, regardless of the world or the synchronous preservation guarantee. -/
 theorem beforeTransfer_ordered (pair : CheckedProbePair p q)
     (links : HoistedFunctionLink.OrderedLinks p q)
     (l : CheckedLink p w d) (r : CheckedLink q w d) (n : Nat)
+    (contract : MachineProjection.Contract w)
     (agree : ∀ a b, Ends w d p a → Ends w d q b → Except String (PLift (a = b))) :
-    (beforeTransfer ps l r n (some ⟨pair, .ordered links⟩) agree).isOk =
+    (beforeTransfer ps l r n (some ⟨pair, .ordered links⟩) agree contract).isOk =
       (CheckedSchedule.ordered? (ps := ps) ⟨pair, .ordered links⟩).isSome := by
   cases hit : CheckedSchedule.ordered? (ps := ps) ⟨pair, .ordered links⟩ <;>
     simp only [beforeTransfer, transferUnits, hit, ↓reduceIte] <;> rfl
@@ -113,7 +116,7 @@ def checkBeforeJobs (holds : Strength.Holds .allOutcomes (HostPromise.Worlds ps)
     (hw : HostPromise.Worlds ps w) (l : CheckedLink p w d) (r : CheckedLink q w d) (n : Nat)
     (layout : Option (CheckedSchedule ps p q) := none) :
     Except String (PLift (beforeJobs w d (n+8) p = beforeJobs w d (n+8) q)) :=
-  beforeTransfer ps l r n layout fun left _ hl hr => .ok ⟨by
+  beforeTransfer ps l r n layout (contract := .admitted hw) fun left _ hl hr => .ok ⟨by
     have transferred : Ends w d q left := by
       obtain ⟨k, hit, nf⟩ := hl
       exact ⟨k, (holds w hw d k).symm.trans hit, nf⟩
@@ -132,7 +135,7 @@ def checkMachineTransfer {strength : Strength}
     (l : CheckedLink p w d) (r : CheckedLink q w d) (n : Nat)
     (layout : Option (CheckedSchedule ps p q) := none) :
     Except String (PLift (Machine.runProgram true w d (n+8) p = Machine.runProgram true w d (n+8) q)) := do
-  let ⟨same⟩ ← (beforeTransfer ps l r n layout fun
+  let ⟨same⟩ ← (beforeTransfer ps l r n layout (contract := .admitted hw) fun
     | .ok () s, .ok () _, hl, hr => .ok ⟨((holds.preserves.1 w hw d s).mp hl).unique hr⟩
     | .ok .., _, _, _ => .error "candidate leaves the shared machine fragment"
     | _, _, _, _ => .error "source leaves the shared machine fragment").mapError ("cannot transfer startup: " ++ ·)
@@ -149,7 +152,8 @@ No further scope check or execution is needed. -/
 theorem ordered_of_transfer (layout : CheckedSchedule ps p q)
     (l : CheckedLink p w d) (r : CheckedLink q w d) (n : Nat)
     (agree : ∀ a b, Ends w d p a → Ends w d q b → Except String (PLift (a = b)))
-    (hit : (beforeTransfer ps l r n (some layout) agree).isOk = true)
+    (contract : MachineProjection.Contract w)
+    (hit : (beforeTransfer ps l r n (some layout) agree contract).isOk = true)
     (ordered : (layout.proof matches .ordered _) = true) : SameSchedule p q := by
   obtain ⟨pair, links | _⟩ := layout
   · rw [beforeTransfer_ordered] at hit
@@ -172,7 +176,7 @@ def checkStartup
   | .ok ⟨same⟩ =>
     return ⟨completed.transfer (MachineCheckpoint.transfer same), by
       unfold checkBeforeJobs at hit
-      exact ordered_of_transfer layout l r (referenceFuel - 8) _ (by rw [hit]; rfl)⟩
+      exact ordered_of_transfer layout l r (referenceFuel - 8) _ (.admitted completed.1) (by rw [hit]; rfl)⟩
 
 /-- Check a supplied admitted world, including the jobs it schedules. -/
 def checkWorldStartup {strength : Strength} (d : Display)

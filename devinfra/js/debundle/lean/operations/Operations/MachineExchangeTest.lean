@@ -83,6 +83,20 @@ public def main (args : List String) : IO Unit := do
     unless thrown == 7 do throw (IO.userError "wrong throw")
     if swap abrupt 248 then throw (IO.userError "advanced a throwing operand")
     return
+  if mode == "computed-key" then
+    let [seed, peer, table] := us | throw (IO.userError "unexpected computed key schedule")
+    let swapped := [seed, table, peer]
+    let accepts := fun xs ys => (MachineExchange.checkSchedule? xs ys 248 left.ready).isSome
+    unless accepts us swapped && accepts swapped us do
+      throw (IO.userError "refused an independent computed key")
+    if accepts [peer, table, seed] [table, peer, seed] then
+      throw (IO.userError "advanced a throwing key read in the temporal dead zone")
+    for operand in [Expr.var "peer", .assign (.var "peer") (.num 3)] do
+      let key := Expr.binary .mul (.var "seed") operand
+      let altered : LinkedUnit := (table.id, .decl .const "table" (.obj [.init key (.num 1)]), table.env)
+      if accepts [seed, peer, altered] [seed, altered, peer] then
+        throw (IO.userError "advanced a computed key across a conflicting read or write")
+    return
   if mode == "array-element" || mode == "array-dependency" then
     let [start, seed, peer, array] := us | throw (IO.userError "unexpected lexical array schedule")
     let swapped := [start, seed, array, peer]

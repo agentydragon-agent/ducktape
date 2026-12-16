@@ -3087,10 +3087,45 @@ lean_proof_test(
     modules = ["Operations.MachineRegion"],
     required_theorems = [
         "EsmSplit.Approaches.Operations.MachineRegion.advance",
+        "EsmSplit.Approaches.Operations.MachineRegion.Operand.binary",
         "EsmSplit.Approaches.Operations.MachineRegion.declaration",
         "EsmSplit.Approaches.Operations.MachineRegion.local?",
     ],
     deps = [":operations_machine_region"],
+)
+
+lean_library(
+    name = "operations_machine_reduction",
+    testonly = False,
+    srcs = ["Operations/MachineReduction.lean"],
+    module_system = True,
+    deps = [
+        "//devinfra/js/debundle/lean:corejs_machine",
+        "//devinfra/js/debundle/lean:corejs_move_local",
+    ],
+)
+
+lean_library(
+    name = "operations_machine_construction",
+    testonly = False,
+    srcs = ["Operations/MachineConstruction.lean"],
+    module_system = True,
+    deps = [
+        ":operations_machine_reduction",
+        ":operations_shared_prefix",
+        "//devinfra/js/debundle/lean:corejs_regexp_factory",
+    ],
+)
+
+lean_proof_test(
+    name = "operations_machine_construction_axioms_test",
+    modules = ["Operations.MachineConstruction"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.MachineConstruction.direct",
+        "EsmSplit.Approaches.Operations.MachineConstruction.callDecl",
+        "EsmSplit.Approaches.Operations.MachineConstruction.reduce?",
+    ],
+    deps = [":operations_machine_construction"],
 )
 
 lean_library(
@@ -3099,10 +3134,38 @@ lean_library(
     srcs = ["Operations/MachineDenseSpread.lean"],
     module_system = True,
     deps = [
+        ":operations_machine_reduction",
         ":operations_shared_prefix",
         "//devinfra/js/debundle/lean:corejs_dense_array_spread",
         "//devinfra/js/debundle/lean:corejs_linked_pivot_check",
     ],
+)
+
+lean_library(
+    name = "operations_machine_projection",
+    testonly = False,
+    srcs = ["Operations/MachineProjection.lean"],
+    module_system = True,
+    deps = [
+        ":operations_shared_prefix",
+        "//devinfra/js/debundle/lean:corejs_cell_footprint",
+        "//devinfra/js/debundle/lean:corejs_class_parents",
+        "//devinfra/js/debundle/lean:corejs_host_promise",
+        "//devinfra/js/debundle/lean:corejs_primitive_literal",
+    ],
+)
+
+lean_proof_test(
+    name = "operations_machine_projection_axioms_test",
+    modules = ["Operations.MachineProjection"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.MachineProjection.Reads.binary",
+        "EsmSplit.Approaches.Operations.MachineProjection.Reads.declaration",
+        "EsmSplit.Approaches.Operations.MachineProjection.Reads.intrinsic",
+        "EsmSplit.Approaches.Operations.MachineProjection.Reads.member",
+        "EsmSplit.Approaches.Operations.MachineProjection.project",
+    ],
+    deps = [":operations_machine_projection"],
 )
 
 lean_library(
@@ -3112,7 +3175,9 @@ lean_library(
     module_system = True,
     deps = [
         ":operations_effect_bridge",
+        ":operations_machine_construction",
         ":operations_machine_dense_spread",
+        ":operations_machine_projection",
         ":operations_machine_region",
         ":operations_ordered_machine",
         ":operations_shared_prefix",
@@ -3120,6 +3185,13 @@ lean_library(
         "//devinfra/js/debundle/lean:corejs_exact_projected_swap",
         "//devinfra/js/debundle/lean:corejs_linked_pivot_check",
     ],
+)
+
+executable_test(
+    name = "operations_machine_projection_test",
+    src = "Operations/MachineProjectionTest.lean",
+    module_system = True,
+    deps = [":operations_machine_exchange"],
 )
 
 executable_test(
@@ -3133,11 +3205,12 @@ lean_proof_test(
     name = "operations_machine_exchange_axioms_test",
     modules = [
         "Operations.MachineDenseSpread",
+        "Operations.MachineReduction",
         "Operations.MachineExchange",
     ],
     required_theorems = [
         "EsmSplit.Approaches.Operations.MachineDenseSpread.reduce?",
-        "EsmSplit.Approaches.Operations.MachineDenseSpread.commute",
+        "EsmSplit.Approaches.Operations.MachineReduction.commute",
         "EsmSplit.Approaches.Operations.MachineExchange.Scalar.finish",
         "EsmSplit.Approaches.Operations.MachineExchange.Scalar.check?",
         "EsmSplit.Approaches.Operations.MachineExchange.append",
@@ -3156,6 +3229,7 @@ lean_proof_test(
     deps = [
         ":operations_machine_dense_spread",
         ":operations_machine_exchange",
+        ":operations_machine_reduction",
     ],
 )
 

@@ -113,6 +113,34 @@ theorem Operand.unary {op : UnOp} {e : Expr} (plain : op ≠ .typeof)
       intro s t _
       exact ⟨by cases op <;> first | rfl | contradiction, local_lift _⟩
 
+/-- [EvaluateStringOrNumericBinaryExpression](https://tc39.es/ecma262/#sec-evaluatestringornumericbinaryexpression)
+evaluates the left operand before the right. In the modeled subset, only
+addition has an object-conversion path that can invoke user code. The other
+operators lift a state-independent result or abort. Neither operand nor
+the operator may recover a throw on the way to the initializer. -/
+theorem Operand.binary {op : BinOp} {a b : Expr} (plain : op ≠ .add)
+    (left : Operand w r R env a) (right : Operand w r R env b) :
+    Operand w r R env (.binary op a b) := by
+  intro k h cont n
+  cases n with
+  | zero => exact local_outOfFuel
+  | succ n =>
+    refine left (h.cons (.binaryLeft env op b) (fun _ _ => rfl)) ?_ n
+    intro m x
+    cases m with
+    | zero => exact local_outOfFuel
+    | succ m =>
+      refine right (h.cons (.binaryRight op x) (fun _ _ => rfl)) ?_ m
+      intro j y
+      cases j with
+      | zero => exact local_outOfFuel
+      | succ j =>
+        refine advance (n := j) (m := applyBinary (Machine.call true j) op x y)
+          (next := fun v => (.ret (.val v), [])) h ?_ fun v _ => cont j v
+        simp only [applyBinary, objectAddition, Bool.and_eq_true, beq_iff_eq, plain,
+          and_false, ↓reduceIte]
+        exact local_lift _
+
 def Elements (w : World) (r : Nat) (R : Addr → Prop) (env : Env) (es : List Expr) : Prop :=
   ∀ {k}, Uncaught w k →
     (∀ n vs, Local r R (Machine.run true n (.ret (.vals vs), k) : M w Ret)) →
@@ -285,6 +313,12 @@ def check : (e : Expr) → Option (PLift (Operand w r (fun c => c.region ≠ pee
     if plain : op ≠ .typeof then
       let ⟨operand⟩ ← check e
       return ⟨Operand.unary plain operand⟩
+    else none
+  | .binary op a b => do
+    if plain : op ≠ .add then
+      let ⟨left⟩ ← check a
+      let ⟨right⟩ ← check b
+      return ⟨Operand.binary plain left right⟩
     else none
   | .func f => some ⟨Operand.func f⟩
   | .regexp data => some ⟨Operand.regexp data⟩

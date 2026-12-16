@@ -1,7 +1,9 @@
 module
 
 public import Operations.EffectBridge
+public import Operations.MachineConstruction
 public import Operations.MachineDenseSpread
+public import Operations.MachineProjection
 public import Operations.MachineRegion
 public import Operations.OrderedMachine
 public import Operations.SharedPrefix
@@ -469,6 +471,50 @@ private def scalarEffect? (n : Nat) (s : State w) : (u : LinkedUnit) → Option 
     | none => none
   | _ => none
 
+/-- A projected value may be stored only when its evaluation fits the
+actual remaining fuel. The var write itself observes the destination. -/
+private def projectedEffect? (contract : MachineProjection.Contract w) (n : Nat) (s : State w) :
+    (u : LinkedUnit) → Option (LocalEffect u n s)
+  | (id, .decl kind x e, env) => do
+    let p ← MachineProjection.project contract s env e
+    let some dest := env.vars.lookup x | none
+    if linked : env.vars.lookup x = some dest then
+      if enough : p.cost ≤ n + 4 then
+        if primitive : (p.value matches .obj _) = false then
+          let reads := if kind == .var then dest :: p.cells else p.cells
+          let ⟨live⟩ ← (show Option (PLift (kind = .var → ∃ old, s.cellAt dest = some ⟨some old, true⟩)) from
+            if var : kind = .var then
+              match s.cellAt dest with
+              | some ⟨some old, true⟩ => some ⟨fun _ => ⟨old, rfl⟩⟩
+              | _ => none
+            else some ⟨fun h => (var h).elim⟩)
+          return ⟨reads, dest, p.value, fun a h => by rw [h] at primitive; contradiction, by
+            intro t agree heap
+            let u := {t with region := id + 1}
+            have keep : CellsAgree (· ∈ p.cells) u s := by
+              intro c mem
+              apply agree c
+              unfold reads
+              split <;> simp [mem]
+            have projected := (p.replay u keep heap).declaration kind x (n + 4 - p.cost)
+            rw [show n + 4 - p.cost + 3 + p.cost + 1 = n + 8 by omega] at projected
+            simp only [LinkedUnit.id, LinkedUnit.env, LinkedUnit.stmt, CoreJS.inRegion, M.bind_apply, modifyState]
+            erw [projected]
+            cases kind with
+            | var =>
+              obtain ⟨old, active⟩ := live rfl
+              have writable : u.cellAt dest = some ⟨some old, true⟩ :=
+                (agree dest (by simp [reads])).trans active
+              simp only [BEq.rfl, ↓reduceIte, M.bind_apply, writeLive linked writable p.value]
+              rfl
+            | let_ | «const» =>
+              simp only [initVar, linked]
+              rfl⟩
+        else none
+      else none
+    else none
+  | _ => none
+
 def effect? (n : Nat) (s : State w) (u : LinkedUnit) : Option (LocalEffect u n s) :=
   scalarEffect? n s u <|> aliasEffect? n s u <|> ((reachedWrite? n s u).map (·.effect))
 
@@ -490,11 +536,11 @@ private def checkRows? (B : UnitSummaries) (i j : Nat)
   let ⟨safe⟩ ← EffectBridge.check? B i j a b x.cell y.cell x.reads y.reads
   return ⟨commuteIndependent x y safe⟩
 
-private def independent? (rows : Option UnitSummaries) (a b : LinkedUnit) (n : Nat) (s : State w) :
+private def independent? (contract : MachineProjection.Contract w) (rows : Option UnitSummaries) (a b : LinkedUnit) (n : Nat) (s : State w) :
     Option (PLift (Machine.runUnits true (n+8) [a, b] s =
       Machine.runUnits true (n+8) [b, a] s)) := do
-  let x ← effect? n s a
-  let y ← effect? n s b
+  let x ← effect? n s a <|> projectedEffect? contract n s a
+  let y ← effect? n s b <|> projectedEffect? contract n s b
   if let some B := rows then
     checkRows? B a.id b.id x y
   else
@@ -505,20 +551,22 @@ private def independent? (rows : Option UnitSummaries) (a b : LinkedUnit) (n : N
 
 /-- Check one successful pair at the reached state. Region commutation
 supplies the opposite order, including the same heap and pending jobs. -/
-private def regions? (n : Nat) (s : State w) (a b : LinkedUnit) :
+private def regions? (contract : MachineProjection.Contract w) (n : Nat) (s : State w) (a b : LinkedUnit) :
     Option (PLift (Machine.runUnits true (n+8) [a, b] s =
       Machine.runUnits true (n+8) [b, a] s)) := do
-  let reduce (peer : Nat) (u : LinkedUnit) : Option (MachineDenseSpread.Reduction peer s n u) :=
+  let reduce (peer : Nat) (u : LinkedUnit) : Option (MachineReduction.Reduction peer s n u) :=
     match MachineRegion.local? w n peer u with
     | some ⟨frame⟩ => some ⟨_, frame, fun _ _ => rfl⟩
-    | none => MachineDenseSpread.reduce? peer s n u
+    | none => MachineDenseSpread.reduce? peer s n u <|> do
+      let ⟨read⟩ ← contract.constructorRead
+      MachineConstruction.reduce? read s peer n u
   let left ← reduce b.id a
   let right ← reduce a.id b
   if diff : a.id ≠ b.id then
     match first : CoreJS.inRegion a.id left.action s with
     | .ok _ t =>
       match second : CoreJS.inRegion b.id right.action t with
-      | .ok _ _ => return ⟨MachineDenseSpread.commute left right diff first second⟩
+      | .ok _ _ => return ⟨MachineReduction.commute left right diff first second⟩
       | _ => none
     | _ => none
   else none
@@ -616,7 +664,7 @@ where
 /-- Conditional exchanges use the state reached by the current prefix.
 Supplied rows, even an empty table, require the footprint proof at every
 crossing and disable the literal, array and call shortcuts. -/
-private def reachedStep? (rows : Option UnitSummaries) (n : Nat) (initial : State w)
+private def reachedStep? (contract : MachineProjection.Contract w) (rows : Option UnitSummaries) (n : Nat) (initial : State w)
     (pre : List LinkedUnit) (a b : LinkedUnit) (tail : List LinkedUnit) :
     Option (PLift (Machine.runUnits true (n+8) (pre ++ a :: b :: tail) initial =
       Machine.runUnits true (n+8) (pre ++ b :: a :: tail) initial)) := do
@@ -625,9 +673,9 @@ private def reachedStep? (rows : Option UnitSummaries) (n : Nat) (initial : Stat
       return ⟨congrFun (same w n) initial⟩
   match ran : Machine.runUnits true (n+8) pre initial with
   | .ok () reached =>
-    let ⟨pair⟩ ← independent? rows a b n reached <|> (do
+    let ⟨pair⟩ ← independent? contract rows a b n reached <|> (do
       guard rows.isNone
-      regions? n reached a b <|> bindingPair? n reached a b <|>
+      regions? contract n reached a b <|> bindingPair? n reached a b <|>
         ((bindingPair? n reached b a).map fun ⟨swap⟩ => ⟨swap.symm⟩) <|>
         skipAcrossCall? n reached a b <|>
         (skipAcrossCall? n reached b a).map fun ⟨swap⟩ => ⟨swap.symm⟩)
@@ -639,12 +687,12 @@ private def reachedStep? (rows : Option UnitSummaries) (n : Nat) (initial : Stat
         append (n+8) [b, a] tail, pair]⟩
   | _ => none
 
-private def schedule? (rows : Option UnitSummaries) (us vs : List LinkedUnit) (n : Nat) (initial : State w)
+private def schedule? (contract : MachineProjection.Contract w) (rows : Option UnitSummaries) (us vs : List LinkedUnit) (n : Nat) (initial : State w)
     (plan : Option (List Nat) := ExactProjectedSwap.scriptFor us vs) :
     Option (PLift (Machine.runUnits true (n+8) us initial =
       Machine.runUnits true (n+8) vs initial)) := do
   replay (fun units => Machine.runUnits true (n+8) units initial)
-    (fun same => congrFun (same w n) initial) (reachedStep? rows n initial) us vs (← plan)
+    (fun same => congrFun (same w n) initial) (reachedStep? contract rows n initial) us vs (← plan)
 
 /-- Check every crossing against the supplied rows, indexed by source
 unit id. Even a literal pair must pass the summary and conflict checks.
@@ -652,13 +700,14 @@ Unchanged units are not certified. The result is equality of the complete
 machine executions at this initial state and bound. -/
 def checkFootprintSchedule? (rows : UnitSummaries) (us vs : List LinkedUnit)
     (n : Nat) (initial : State w) :=
-  schedule? (some rows) us vs n initial
+  schedule? .empty (some rows) us vs n initial
 
 /-- Infer summaries for reached lexical exchanges within a common scope.
 Retain the universal literal fast path and concrete cross-scope/call proofs. -/
 def checkSchedule? (us vs : List LinkedUnit) (n : Nat) (initial : State w)
-    (plan : Option (List Nat) := ExactProjectedSwap.scriptFor us vs) :=
-  schedule? none us vs n initial plan
+    (plan : Option (List Nat) := ExactProjectedSwap.scriptFor us vs)
+    (contract : MachineProjection.Contract w := .empty) :=
+  schedule? contract none us vs n initial plan
 
 /-- Backward-compatible name for a reached-state schedule check. -/
 def checkReached? (us vs : List LinkedUnit) (n : Nat) (initial : State w) :=
