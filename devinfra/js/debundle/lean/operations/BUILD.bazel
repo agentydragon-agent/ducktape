@@ -2539,6 +2539,32 @@ lean_proof_test(
 )
 
 lean_library(
+    name = "operations_machine_scope_logic",
+    testonly = False,
+    srcs = ["Operations/MachineScopeLogic.lean"],
+    module_system = True,
+    deps = [":operations_machine_scope"],
+)
+
+lean_proof_test(
+    name = "machine_scope_logic_axioms_test",
+    modules = ["Operations.MachineScopeLogic"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.MachineScope.Scoped.cond",
+        "EsmSplit.Approaches.Operations.MachineScope.Scoped.logical",
+        "EsmSplit.Approaches.Operations.MachineScope.Scoped.unary",
+    ],
+    deps = [":operations_machine_scope_logic"],
+)
+
+executable_test(
+    name = "machine_scope_logic_test",
+    src = "Operations/MachineScopeLogicTest.lean",
+    module_system = True,
+    deps = [":operations_machine_scope_logic"],
+)
+
+lean_library(
     name = "operations_ordered_call",
     testonly = False,
     srcs = ["Operations/OrderedCall.lean"],
