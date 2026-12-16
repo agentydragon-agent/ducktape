@@ -2996,12 +2996,40 @@ lean_proof_test(
 )
 
 lean_library(
+    name = "operations_machine_projection",
+    testonly = False,
+    srcs = ["Operations/MachineProjection.lean"],
+    module_system = True,
+    deps = [
+        ":operations_shared_prefix",
+        "//devinfra/js/debundle/lean:corejs_cell_footprint",
+        "//devinfra/js/debundle/lean:corejs_class_parents",
+        "//devinfra/js/debundle/lean:corejs_host_promise",
+        "//devinfra/js/debundle/lean:corejs_primitive_literal",
+    ],
+)
+
+lean_proof_test(
+    name = "operations_machine_projection_axioms_test",
+    modules = ["Operations.MachineProjection"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.MachineProjection.Reads.binary",
+        "EsmSplit.Approaches.Operations.MachineProjection.Reads.declaration",
+        "EsmSplit.Approaches.Operations.MachineProjection.Reads.intrinsic",
+        "EsmSplit.Approaches.Operations.MachineProjection.Reads.member",
+        "EsmSplit.Approaches.Operations.MachineProjection.project",
+    ],
+    deps = [":operations_machine_projection"],
+)
+
+lean_library(
     name = "operations_machine_exchange",
     testonly = False,
     srcs = ["Operations/MachineExchange.lean"],
     module_system = True,
     deps = [
         ":operations_effect_bridge",
+        ":operations_machine_projection",
         ":operations_machine_region",
         ":operations_ordered_machine",
         ":operations_shared_prefix",
@@ -3009,6 +3037,13 @@ lean_library(
         "//devinfra/js/debundle/lean:corejs_exact_projected_swap",
         "//devinfra/js/debundle/lean:corejs_linked_pivot_check",
     ],
+)
+
+executable_test(
+    name = "operations_machine_projection_test",
+    src = "Operations/MachineProjectionTest.lean",
+    module_system = True,
+    deps = [":operations_machine_exchange"],
 )
 
 executable_test(
