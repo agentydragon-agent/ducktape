@@ -515,6 +515,35 @@ lean_proof_test(
 )
 
 lean_library(
+    name = "corejs_machine_extent_bindings",
+    srcs = ["EsmSplit/CoreJS/MachineExtentBindings.lean"],
+    module_system = True,
+    deps = [
+        ":corejs_machine_extent",
+        ":corejs_runtime_function_ops",
+    ],
+)
+
+lean_proof_test(
+    name = "corejs_machine_extent_bindings_axioms_test",
+    modules = ["EsmSplit.CoreJS.MachineExtentBindings"],
+    required_theorems = [
+        "CoreJS.Machine.Extent.declare",
+        "CoreJS.Machine.Extent.initVar",
+        "CoreJS.Machine.Extent.initializeObj",
+        "CoreJS.Machine.Extent.forM",
+        "CoreJS.Machine.Extent.makeFunc",
+        "CoreJS.Machine.Extent.initializeFunction",
+        "CoreJS.Machine.Extent.initializeFunctions",
+        "CoreJS.Machine.Extent.enterBlock",
+        "CoreJS.Machine.Extent.strictArgumentsBindings",
+        "CoreJS.Machine.Extent.parameterBindings",
+        "CoreJS.Machine.Extent.enterFunction",
+    ],
+    deps = [":corejs_machine_extent_bindings"],
+)
+
+lean_library(
     name = "corejs_machine_fuel",
     srcs = ["EsmSplit/CoreJS/MachineFuel.lean"],
     module_system = True,
