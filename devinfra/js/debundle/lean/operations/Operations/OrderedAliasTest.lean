@@ -112,9 +112,27 @@ private def firstBlock : IO Unit := do
   let some ⟨same⟩ := saved.allFuel? | throw (IO.userError "lost the first block at one tick")
   have _one := same.run World.probe [] (Nat.zero_le 1)
 
+-- An opaque action sees the captured cell even when the rest of the
+-- provider's bindings disappear. Equal initial values cannot replace it.
+private def opaqueCapture : IO Unit := do
+  let values : List (Nat × Stmt) :=
+    [(0, .decl .let_ "x" (.num 1)), (1, .decl .let_ "y" (.num 1))]
+  for action in [OpaqueRun.world, .closures [("read", 0, false)]] do
+    let retained : List (Nat × Stmt) := [(2, .opaque 2 [("read", .const)] [] ["x"] action)]
+    let before : Program := ⟨"entry", [⟨"entry", [], values ++ retained, []⟩]⟩
+    let split (binding : String) : Program := ⟨"entry", [
+      ⟨"provider", [], values, [("x", "x"), ("y", "y")]⟩,
+      ⟨"entry", [⟨"provider", [(binding, "x")]⟩], retained, []⟩]⟩
+    let pair ← IO.ofExcept (checkProbePair before (split "x"))
+    let ⟨checked⟩ ← IO.ofExcept ((checkOrderedPair pair).mapError (·.reason))
+    unless checked.save.allFuel?.isSome do throw (IO.userError "lost opaque capture")
+    let changed ← IO.ofExcept (checkProbePair before (split "y"))
+    if (checkOrderedPair changed).isOk then throw (IO.userError "redirected opaque capture")
+
 public def main (args : List String) : IO Unit := do
   tinyBounds
   firstBlock
+  opaqueCapture
   let file :: flags := args | throw (IO.userError "expected an entry file")
   let parsed ← IO.ofExcept (NativeJs.resolveSource (← IO.FS.readFile file))
   let entry ← IO.ofExcept (GraphModule.fromAST "entry.mjs" parsed.program)

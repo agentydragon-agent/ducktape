@@ -2602,6 +2602,7 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.MachineScope.ScopedStmt.block",
         "EsmSplit.Approaches.Operations.MachineScope.ScopedStmt.breakScope",
         "EsmSplit.Approaches.Operations.MachineScope.ScopedStmt.ite",
+        "EsmSplit.Approaches.Operations.MachineScope.ScopedStmt.opaqueStmt",
         "EsmSplit.Approaches.Operations.MachineScope.ScopedStmt.labelContinue",
         "EsmSplit.Approaches.Operations.MachineScope.ScopedStmt.labelScope",
         "EsmSplit.Approaches.Operations.MachineScope.ScopedStmt.tryCatch",
