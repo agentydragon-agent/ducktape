@@ -25,11 +25,7 @@ theorem SameSchedule.allOutcomes_iff (same : SameSchedule p q)
   | 0 =>
     apply MachineCheckpoint.transfer
     obtain ⟨pair, ready, _, empty, _, _⟩ := links
-    have zero (us : List LinkedUnit) (s : State w) :
-        Machine.runUnits 0 us s = if us.isEmpty then .ok () s else .fuel := by
-      cases us <;> rfl
-    simp only [beforeJobs, M.bind_apply, link_from_probe pair.before w d,
-      link_from_probe pair.after w d, zero, empty, ready]
+    exact lowFuel pair ready empty 0 (by decide) (by simp) (by simp) w d
   | 1 => exact one w hw d
   | n + 2 => exact MachineCheckpoint.transfer (same w d n)
 
