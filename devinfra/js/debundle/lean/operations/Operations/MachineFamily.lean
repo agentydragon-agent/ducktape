@@ -31,7 +31,7 @@ theorem globalCall {e e' : Env} {x arg : Name}
   apply OrderedGlobalRead.initializeDecl dest kind (n+6)
   intro ret
   exact SameExpr.call (fun k => SameExpr.nullary (.globalRef binding) k)
-    (SameArgs.cons rfl (fun k => OrderedGlobalRead.Immediate.eval (.named read) k) SameArgs.nil) ret
+    (SameArgs.cons (fun k => OrderedGlobalRead.Immediate.eval (.named read) k) SameArgs.nil) ret
 
 /-- Congruence at the callback boundary does not require reaching the
 call. Include short bounds, failed lookups and abrupt calls, and preserve

@@ -20,21 +20,22 @@ structure ReturnsArgs (w : World) (k l : List Frame) : Prop where
     Machine.run true n (.raise v, l)
 
 /-- [ArgumentListEvaluation](https://tc39.es/ecma262/#sec-runtime-semantics-argumentlistevaluation)
-without spread. Each element supplies its own scope proof; this makes no
-claim that its effects are local or that it commutes with another unit. -/
+checks the expression behind each argument, including a spread operand.
+The machine runs GetIterator (#sec-getiterator) and consumes the modeled
+synchronous iterator with the remaining fuel. No purity premise is needed. -/
 inductive Args : List Expr → Prop
   | nil : Args []
   | cons {a : Expr} {tail : List Expr} :
-      a.argument.1 = false → Scoped a → Args tail → Args (a :: tail)
+      Scoped a.argument.2 → Args tail → Args (a :: tail)
 
-private theorem ReturnsArgs.prepend (ret : ReturnsArgs w k l) (v : Val) :
-    ReturnsArgs w (.argTail [v] :: k) (.argTail [v] :: l) := by
+private theorem ReturnsArgs.prepend (ret : ReturnsArgs w k l) (front : List Val) :
+    ReturnsArgs w (.argTail front :: k) (.argTail front :: l) := by
   constructor
   · intro n vs
     cases n with
     | zero => rfl
     | succ n =>
-      have same := ret.values n (v :: vs)
+      have same := ret.values n (front ++ vs)
       match vs with
       | [] | [_] | _ :: _ :: _ => exact same
   · intro n err
@@ -58,23 +59,28 @@ theorem SameArgs.nil : SameArgs w e e' [] := by
   | zero => rfl
   | succ n => exact ret.values n []
 
-theorem SameArgs.cons {a : Expr} (plain : a.argument.1 = false)
-    (head : SameExpr w e e' a) (tail : SameArgs w e e' es) : SameArgs w e e' (a :: es) := by
+/-- A normal operand contributes one value or all values from iteratorValues.
+An abrupt iterator skips the remaining arguments and propagates the state
+after its last effect. -/
+theorem SameArgs.cons {a : Expr} (head : SameExpr w e e' a.argument.2)
+    (tail : SameArgs w e e' es) : SameArgs w e e' (a :: es) := by
   intro k l ret n
   cases n with
   | zero => rfl
   | succ n =>
-    have enter (env : Env) (stack : List Frame) :
-        (Machine.run true (n+1) (.args env (a :: es), stack) : M w Ret) =
-          Machine.run true n (.expr env a, .argHead env false es :: stack) := by
-      cases a <;> first | rfl | contradiction
-    rw [enter, enter]
-    apply head _ n
+    refine head (k := .argHead e a.argument.1 es :: k) (l := .argHead e' a.argument.1 es :: l) ?_ n
     constructor
     · intro m v
       cases m with
       | zero => rfl
-      | succ m => exact tail (ret.prepend v) m
+      | succ m =>
+        change advance k m (resume (hooks w m) (.val v) (.argHead e a.argument.1 es)) =
+          advance l m (resume (hooks w m) (.val v) (.argHead e' a.argument.1 es))
+        simp only [resume, Ret.val?, pure_bind]
+        split
+        · refine advanceBind (ret.raised m) rfl fun values => ?_
+          exact tail (ret.prepend values) m
+        · exact tail (ret.prepend [v]) m
     · intro m err
       cases m with
       | zero => rfl
@@ -85,9 +91,9 @@ theorem Args.eval (args : Args es) (agree : Agree (freeExprs es) e e')
     (Machine.run true n (.args e es, k) : M w Ret) = Machine.run true n (.args e' es, l) := by
   induction args generalizing k l n with
   | nil => exact SameArgs.nil ret n
-  | cons plain head _ ih =>
+  | cons head _ ih =>
     simp only [freeExprs] at agree
-    exact SameArgs.cons plain (head (agree.mono fun x hx => List.mem_append_left _ hx))
+    exact SameArgs.cons (head (agree.mono fun x hx => List.mem_append_left _ (by simpa using hx)))
       (fun ret => ih (agree.mono fun x hx => List.mem_append_right _ hx) ret) ret n
 
 /-- Consume the argument values at the remaining machine bound. A throw
@@ -113,7 +119,7 @@ theorem ReturnsArgs.effect (ret : Returns w k l) (frame : Frame) (action : Nat �
     | succ n => rw [raised, raised, ret.raised]
 
 /-- [ArrayAccumulation](https://tc39.es/ecma262/#sec-runtime-semantics-arrayaccumulation)
-for dense arrays and elisions in the CoreJS lowering, without spread.
+for the dense and sparse arrays in the CoreJS lowering.
 Both array finish frames allocate after the last element. A throw
 bypasses the allocation, even if earlier elements ran user code. -/
 theorem Scoped.array (args : Args es) : Scoped (.arr es) := by

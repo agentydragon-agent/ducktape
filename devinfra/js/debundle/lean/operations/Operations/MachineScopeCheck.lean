@@ -172,20 +172,24 @@ def checkProps : (ps : List PropDef) → Option (PLift (Fields ps))
 
 def Args.check : (es : List Expr) → Option (PLift (Args es))
   | [] => some ⟨.nil⟩
+  | .spreadArg source :: tail => do
+    let ⟨head⟩ ← check source
+    let ⟨rest⟩ ← Args.check tail
+    return ⟨.cons head rest⟩
   | a :: tail => do
     if plain : a.argument.1 = false then
       let ⟨head⟩ ← check a
       let ⟨rest⟩ ← Args.check tail
-      return ⟨.cons plain head rest⟩
+      return ⟨.cons (by cases a <;> first | exact head | contradiction) rest⟩
     else none
 end
 
 -- An effectful lookup is scope-safe if the receiver and key agree.
--- Neither a spread iterator nor a saved await frame follows from this.
+-- A spread can run user code, but a saved await frame can expose its scope.
 example (table key x : Name) :
     (Args.check [.var x, .get (.var table) (.var key), .num 4, .var x]).isSome = true := rfl
 
-example (xs : Name) : (Args.check [.num 2, .spreadArg (.var xs)]).isSome = false := rfl
+example (xs : Name) : (Args.check [.num 2, .spreadArg (.var xs)]).isSome = true := rfl
 
 example (p : Name) : (Args.check [.num 2, .prim .awaitValue [.var p]]).isSome = false := rfl
 
