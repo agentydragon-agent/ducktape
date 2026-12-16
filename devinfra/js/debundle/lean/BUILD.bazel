@@ -4138,7 +4138,6 @@ lean_library(
     srcs = ["EsmSplit/CoreJS/Runtime/Host/Properties.lean"],
     module_system = True,
     deps = [
-        ":corejs_number",
         ":corejs_runtime_ecmascript_array_prototype",
         ":corejs_runtime_ecmascript_collections",
         ":corejs_runtime_ecmascript_function_prototypes",
