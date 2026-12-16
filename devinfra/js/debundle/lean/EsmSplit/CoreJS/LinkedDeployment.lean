@@ -2,6 +2,7 @@ module
 
 public import EsmSplit.CoreJS.DynamicImports
 public import EsmSplit.CoreJS.NativeRecord
+public import EsmSplit.CoreJS.ProgramLink
 public import Std.Data.HashMap
 
 @[expose] public section

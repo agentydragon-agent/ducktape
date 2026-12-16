@@ -2906,6 +2906,7 @@ lean_library(
     srcs = ["Operations/OrderedExecution.lean"],
     module_system = True,
     deps = [
+        ":operations_machine_checkpoint",
         ":operations_machine_scope_check",
         ":operations_ordered_call",
         "//devinfra/js/debundle/lean:corejs_machine",
@@ -2962,6 +2963,7 @@ lean_library(
     module_system = True,
     deps = [
         "//devinfra/js/debundle/lean:corejs_machine",
+        "//devinfra/js/debundle/lean:corejs_suspending_fuel",
         "//devinfra/js/debundle/lean:corejs_transition",
     ],
 )
@@ -2974,6 +2976,11 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.MachineCheckpoint.transfer",
         "EsmSplit.Approaches.Operations.MachineCheckpoint.production",
         "EsmSplit.Approaches.Operations.MachineCheckpoint.of_drain",
+        "EsmSplit.Approaches.Operations.SameScheduleFrom.before",
+        "EsmSplit.Approaches.Operations.SameScheduleFrom.ends",
+        "EsmSplit.Approaches.Operations.SameScheduleFrom.ofCommon",
+        "EsmSplit.Approaches.Operations.SameScheduleFrom.run",
+        "EsmSplit.Approaches.Operations.SameScheduleFrom.trans",
     ],
     deps = [":operations_machine_checkpoint"],
 )
@@ -3323,6 +3330,8 @@ lean_proof_test(
     ],
     required_theorems = [
         "EsmSplit.Approaches.Operations.MachineDenseSpread.reduce?",
+        "EsmSplit.Approaches.Operations.MachineDenseSpread.prefixStep?",
+        "EsmSplit.Approaches.Operations.MachineDenseSpread.checkPrefix?",
         "EsmSplit.Approaches.Operations.MachineReduction.commute",
         "EsmSplit.Approaches.Operations.MachineExchange.commute",
         "EsmSplit.Approaches.Operations.MachineExchange.commuteBinding",
@@ -3361,7 +3370,7 @@ lean_proof_test(
     required_theorems = [
         "EsmSplit.Approaches.Operations.SharedPrefix.constantInitializer",
         "EsmSplit.Approaches.Operations.SharedPrefix.aliasInitializer",
-        "EsmSplit.Approaches.Operations.SharedPrefix.check?",
+        "EsmSplit.Approaches.Operations.SharedPrefix.checkWith?",
     ],
     deps = [":operations_shared_prefix"],
 )
@@ -3373,9 +3382,10 @@ lean_library(
     module_system = True,
     deps = [
         ":operations_machine_checkpoint",
+        ":operations_machine_dense_spread",
         ":operations_ordered_execution",
-        ":operations_shared_prefix",
         "//devinfra/js/debundle/lean:corejs_state_match",
+        "//devinfra/js/debundle/lean:corejs_suspending_fuel",
         "//devinfra/js/debundle/lean:corejs_unit_match",
     ],
 )
@@ -3410,6 +3420,7 @@ lean_proof_test(
     modules = ["Operations.SuspendExchange"],
     required_theorems = [
         "EsmSplit.Approaches.Operations.SuspendExchange.Checked.beforeDrain",
+        "EsmSplit.Approaches.Operations.SuspendExchange.Checked.schedule",
         "EsmSplit.Approaches.Operations.SuspendExchange.checkPrefix",
         "EsmSplit.Approaches.Operations.SuspendExchange.checkPair",
     ],

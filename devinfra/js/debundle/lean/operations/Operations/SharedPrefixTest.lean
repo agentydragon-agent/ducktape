@@ -6,7 +6,49 @@ public section
 
 open CoreJS EsmSplit EsmSplit.Approaches.Operations
 
+private def denseSpreads : IO Unit := do
+  let table := fun (name : String) (xs : List Expr) => Stmt.decl .const name (.arr xs)
+  let spread := fun name => Expr.spreadArg (.var name)
+  let retained := Stmt.expr (.arr [.str "retained"])
+  let multi := Program.single [
+    table "video" [.str "mp4", .str "webm"], table "image" [.str "png", .str "jpeg"],
+    table "search" [.str "name:", .str "path:"], .decl .const "marker" (.str ":"),
+    .decl .const "version" (.num 7), retained, table "formats" [spread "video", spread "image"],
+    table "prefixes" [.str "date:", spread "search"]]
+  let .ok linked ready := link multi (initialState World.probe multi.regions [])
+    | throw <| IO.userError "table link"
+  let us := unitsOf linked
+  let [a, b, c, marker, version, keep, formats, keys] := us | throw <| IO.userError "table units"
+  let vs := [a, b, c, formats, keys, marker, version, keep]
+  let .ok _ := SuspendExchange.checkPrefix ready 32 us vs | throw <| IO.userError "table exchange"
+  for proto in [arrayProto, arrayIteratorProto] do
+    let .ok () changed := modifyObj proto (fun o => {o with props := []}) ready
+      | throw <| IO.userError "iterator change"
+    if (SuspendExchange.checkPrefix changed 32 us vs).isOk then
+      throw <| IO.userError "accepted a missing iterator or next method"
+  let .ok () live := Machine.runUnits true 40 [a,b,c] ready | throw <| IO.userError "table setup"
+  let some addr := a.env.vars.lookup "video" | throw <| IO.userError "missing source cell"
+  let some (.obj source) := (live.cellAt addr).bind Binding.value | throw <| IO.userError "missing source"
+  for key in [arrayIteratorKey, PropertyKey.str "0"] do
+    let .ok () changed := modifyObj source (fun o =>
+      {o with props := (key, .data .undef true true true) :: o.props}) live
+      | throw <| IO.userError "source change"
+    if (SuspendExchange.checkPrefix changed 32 [keep, formats] [formats, keep]).isOk then
+      throw <| IO.userError "accepted a shadowed iterator or non-string element"
+  for size in [0, 10] do
+    let strings := fun n => List.replicate n (Expr.str "entry")
+    let p := Program.single [table "a" (strings (size / 2)), table "b" (strings size), retained,
+      table "copy" (if size == 0 then [spread "a"] else [spread "a", spread "b"])]
+    let .ok linked ready := link p (initialState World.probe p.regions [])
+      | throw <| IO.userError "spread link"
+    let [x,y,z,copy] := unitsOf linked | throw <| IO.userError "spread units"
+    let .ok _ := SuspendExchange.checkPrefix ready 40 [x,y,z,copy] [x,y,copy,z]
+      | throw <| IO.userError "empty or unequal spread exchange"
+    if (SuspendExchange.checkPrefix ready 0 [x,y,z,copy] [x,y,copy,z]).isOk then
+      throw <| IO.userError "accepted an exhausted spread prefix"
+
 def main : IO Unit := do
+  denseSpreads
   let p := Program.single [.decl .const "seed" (.num 7), .decl .const "alias" (.var "seed"),
     .decl .const "marker" (.num 2)]
   let .ok linked ready := link p (initialState World.probe p.regions [])

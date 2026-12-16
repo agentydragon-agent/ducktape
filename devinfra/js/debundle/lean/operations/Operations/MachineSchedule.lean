@@ -1,8 +1,9 @@
 module
 
 public import Operations.MachineCheckpoint
+public import Operations.MachineDenseSpread
 public import Operations.OrderedExecution
-public import Operations.SharedPrefix
+public import EsmSplit.CoreJS.SuspendingFuel
 public import EsmSplit.CoreJS.StateMatch
 public import EsmSplit.CoreJS.UnitMatch
 
@@ -59,13 +60,18 @@ def uniformFromProbe (ready : State World.probe) (n : Nat) (us vs : List LinkedU
     (probe : Unit → Option (PLift (Machine.runUnits true (n+8) us (linkState World.probe [] ready) =
       Machine.runUnits true (n+8) vs (linkState World.probe [] ready)))) :
     Except String (PLift (UniformPrefix ready n us vs)) := do
-  let some ⟨_, left⟩ := SharedPrefix.check? ready n us | throw "unsupported source prefix"
-  let some ⟨_, right⟩ := SharedPrefix.check? ready n vs | throw "unsupported target prefix"
+  let some ⟨_, left⟩ := MachineDenseSpread.checkPrefix? ready n us | throw "unsupported source prefix"
+  let some ⟨_, right⟩ := MachineDenseSpread.checkPrefix? ready n vs | throw "unsupported target prefix"
   let some ⟨same⟩ := probe () | throw "unsupported machine exchange"
   return ⟨by
     intro m ge w d
-    rw [left m ge, right m ge]
-    rw [left n (Nat.le_refl n), right n (Nat.le_refl n)] at same
+    have le := Nat.add_le_add_right ge 8
+    rcases Machine.Suspending.runUnits_le le us (linkState w d ready) with fuel | a
+    · rw [left] at fuel; contradiction
+    rcases Machine.Suspending.runUnits_le le vs (linkState w d ready) with fuel | b
+    · rw [right] at fuel; contradiction
+    rw [← a, ← b, left, right]
+    rw [left, right] at same
     have transported := congrArg (linkState w d) (Res.ok.inj same).2
     exact congrArg (Res.ok ()) transported⟩
 

@@ -16,7 +16,7 @@ open CoreJS CoreJS.LinkedBehavior OrderedMachine
 
 structure Checked (p q : Program) : Type where
   sameExports : SameExports p q
-  before : ∀ w d n, beforeJobs w d (n+8) p = beforeJobs w d (n+8) q
+  before : SameScheduleFrom 8 p q
 
 def checkPair {p q : Program} (pair : CheckedProbePair p q) :
     Except String (Checked p q) := do
@@ -24,7 +24,7 @@ def checkPair {p q : Program} (pair : CheckedProbePair p q) :
     | throw "changed public cells"
   let count := exchangeCount (active pair.before) (active pair.after)
   let checked ← SuspendExchange.checkPair pair count 0
-  return ⟨pair.sameExports publicNames, fun w d n => checked.before n (Nat.zero_le n) w d⟩
+  return ⟨pair.sameExports publicNames, checked.schedule⟩
 
 def check (p q : Program) : Except String (Checked p q) := do
   checkPair (← checkProbePair p q)
