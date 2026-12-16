@@ -65,7 +65,7 @@ private def orderedSchedule {p q : CoreJS.Program} (links : HoistedFunctionLink.
     | throw (IO.userError "unsupported change to the ordered machine scope")
   if h : (OrderedMachine.pureStart (unitsOf pair.before.linked) &&
       OrderedMachine.pureStart (unitsOf pair.after.linked)) = true then
-    have _all : ∀ w d n, Machine.runProgram true w d n p = Machine.runProgram true w d n q :=
+    have _all : ∀ w d n, Machine.runProgram w d n p = Machine.runProgram w d n q :=
       fun w d n => ev.run (pair.before.forWorld w d) (pair.after.forWorld w d) n (.inr h)
     return ⟨ev.schedule pair⟩
   else throw (IO.userError "expected pure initial transitions")
@@ -104,7 +104,7 @@ def test : IO Unit := do
     let ⟨same⟩ ← orderedSchedule links
     have _checkpoint := same World.probe [] 998
     let .throw (.error .reference "missing is not defined") _ :=
-        Machine.runProgram true World.probe [] 1000 moved.layout.installed
+        Machine.runProgram World.probe [] 1000 moved.layout.installed
       | throw (IO.userError "moving the prefix lost the failing read")
 
 /-- Use the checked schedule at the fixture's bound, including for a
@@ -120,13 +120,13 @@ private def checkedTrace {p q allow} (pair : CheckedProbePair p q) (checked : Ch
     match hit : trace with
     | .normal _ final =>
       have normal : StartupTrace source (n+8) final none := (GraphTrace.normal_iff trace final).mpr ⟨_, hit⟩
-      have _drain : Machine.runProgram true w d (n+8) q = Machine.drainJobs (n+8) (n+8) final :=
+      have _drain : Machine.runProgram w d (n+8) q = Machine.drainJobs (n+8) (n+8) final :=
         (StartupTrace.transfer checked source target same normal).2.1
       return trace
     | .stopped _ final _ (.threw value) =>
       have thrown : StartupTrace source (n+8) final (some value) :=
         (GraphTrace.throw_iff trace value final).mpr ⟨_, _, hit⟩
-      have _throw : Machine.runProgram true w d (n+8) q = .throw value final :=
+      have _throw : Machine.runProgram w d (n+8) q = .throw value final :=
         (StartupTrace.transfer checked source target same thrown).2.1
       return trace
     | _ => throw (IO.userError "source did not reach a machine ending")
@@ -172,7 +172,7 @@ private def scheduleTest : IO Unit := do
   let retargeted := split [⟨"first", []⟩, ⟨"second", [("b", "a")]⟩]
   for p in [source, retargeted] do
     let some [("result", cell)] := exports World.probe p | throw (IO.userError "missing result")
-    let .ok () final := Machine.runProgram true World.probe [] 16 p | throw (IO.userError "expected normal completion")
+    let .ok () final := Machine.runProgram World.probe [] 16 p | throw (IO.userError "expected normal completion")
     unless (final.cellAt cell).bind Binding.value == some (.num 7) do
       throw (IO.userError "the capture edit should preserve the observed value")
   refuse retargeted (.scopeBinding 2 3 "a")
@@ -194,7 +194,7 @@ private def throwTest : IO Unit := do
   | .stopped _ _ _ (.threw value) =>
     let .obj token := value | throw (IO.userError "expected a thrown object")
     for p in [source, candidate] do
-      let .throw (.obj thrown) s := Machine.runProgram true World.probe [] 32 p
+      let .throw (.obj thrown) s := Machine.runProgram World.probe [] 32 p
         | throw (IO.userError "expected an uncaught object")
       let some cells := exports World.probe p | throw (IO.userError "missing exports")
       let read := fun name => (cells.lookup name >>= s.cellAt).bind CoreJS.Binding.value
@@ -224,7 +224,7 @@ private def endingReadTest (raises : Bool) : IO Unit := do
     let some early := cells.lookup "early" | throw (IO.userError "missing early binding")
     let some late := cells.lookup "late" | throw (IO.userError "missing late binding")
     if early == late then throw (IO.userError "aliased the export cells")
-    let final ← match Machine.runProgram true World.probe [] 32 p with
+    let final ← match Machine.runProgram World.probe [] 32 p with
       | .throw (.num 1) s => if raises then pure s else throw (IO.userError "unexpected throw")
       | .ok () s => if raises then throw (IO.userError "missing throw") else pure s
       | _ => throw (IO.userError "wrong ending")
@@ -337,7 +337,7 @@ private def installedMoveTest : IO Unit := do
         let some moved := exports w output | throw (IO.userError "missing output exports")
         unless seen != result && moved.lookup "seen" == some seen && moved.lookup "result" == some result do
           throw (IO.userError "changed live cells")
-        let final ← match Machine.runProgram true w next.startupDisplay 64 output with
+        let final ← match Machine.runProgram w next.startupDisplay 64 output with
           | .ok () s => if raises then throw (IO.userError "missing throw") else pure s
           | .throw (.num 9) s => if raises then pure s else throw (IO.userError "unexpected throw")
           | _ => throw (IO.userError "wrong output ending")
@@ -370,9 +370,9 @@ private def checkCall {p q : CoreJS.Program} (same : OrderedMachine.SameSchedule
     rw [before, reply, MachineSites.Cut.resume, last]
     rfl
   have _thrown (v t) (reply : call.cut.production = .throw v t) :
-      Machine.runProgram true World.probe [] 100 q = .throw v t :=
+      Machine.runProgram World.probe [] 100 q = .throw v t :=
     (MachineCheckpoint.transfer (same World.probe [] 98)).symm.trans (call.reached.thrown reply).2
-  have _run : Machine.runProgram true World.probe [] 100 q =
+  have _run : Machine.runProgram World.probe [] 100 q =
       MachineSites.checkpoint 100 (call.cut.resume call.cut.production) :=
     (MachineCheckpoint.transfer (same World.probe [] 98)).symm.trans call.reached.program
 
@@ -398,7 +398,7 @@ private def orderedGraphTest : IO Unit := do
         unless call.cut.result == site.result do throw (IO.userError "wrong callback result cell")
         checkCall same call
         let output := moved.layout.installed
-        let .ok () final := Machine.runProgram true World.probe [] 100 output
+        let .ok () final := Machine.runProgram World.probe [] 100 output
           | throw (IO.userError "the moved callback did not complete")
         let .ok (.num 7) _ := readCell site.result final
           | throw (IO.userError "the reply missed the original result cell")
@@ -434,7 +434,7 @@ private def reachedCallTest : IO Unit := do
   let call ← IO.ofExcept (save.next 0 .lexical)
   checkCall same call
   unless call.cut.argument == save.cut.argument do throw (IO.userError "lost saved callback")
-  let .ok () final := Machine.runProgram true World.probe [] 100 output
+  let .ok () final := Machine.runProgram World.probe [] 100 output
     | throw (IO.userError "moved callback did not finish")
   let .ok (.num 7) _ := readCell call.cut.result final
     | throw (IO.userError "missing callback result")
@@ -444,7 +444,7 @@ private def reachedCallTest : IO Unit := do
     if m.name != graph.entry then m else
       { m with imports := [⟨"provider.mjs", [("save", "save"), ("read", "read"), ("save", "invoke")]⟩] } }
   let some [("result", cell)] := exports World.probe wrong | throw (IO.userError "missing result")
-  let .ok () final := Machine.runProgram true World.probe [] 100 wrong | throw (IO.userError "control did not finish")
+  let .ok () final := Machine.runProgram World.probe [] 100 wrong | throw (IO.userError "control did not finish")
   let .ok (.obj _) _ := readCell cell final | throw (IO.userError "expected the callback itself")
   if (checkMoveSchedule [] graph.installed wrong).isOk then
     throw (IO.userError "accepted a retargeted second callee")
@@ -492,7 +492,7 @@ private def terminalExportTest : IO Unit := do
     for (p, expected) in [(output, site.result), (wrong, callback)] do
       let some names := exports World.probe p | throw (IO.userError "the entry did not link")
       unless names.lookup "result" == some expected do throw (IO.userError "unexpected result address")
-      let .ok () final := Machine.runProgram true World.probe [] 100 p | throw (IO.userError "the call did not finish")
+      let .ok () final := Machine.runProgram World.probe [] 100 p | throw (IO.userError "the call did not finish")
       let .ok value _ := readCell expected final | throw (IO.userError "uninitialized export")
       unless value == site.argument do throw (IO.userError "expected the same callback value")
     let .error refusal := checkMoveSchedule [] graph.installed wrong true
@@ -579,7 +579,7 @@ private def keepGoingTest : IO Unit := do
       let output := next.layout.installed
       unless (output.find stale.target).isNone && exports World.probe output == some [("result", cell)] do
         throw (IO.userError "the refused move changed the graph or the public cell")
-      let .ok () final := Machine.runProgram true World.probe [] 16 output | throw (IO.userError "the retained graph stopped")
+      let .ok () final := Machine.runProgram World.probe [] 16 output | throw (IO.userError "the retained graph stopped")
       let .ok (.num 3) _ := readCell cell final | throw (IO.userError "wrong retained result")
 
 /-- A dependency moves its tag, then its site. The middle request omits
@@ -630,7 +630,7 @@ private def checkedLayoutTest : IO Unit := do
       let actual ← cells output
       unless answer != twin && actual.lookup "answer" == some answer && actual.lookup "twin" == some twin do
         throw (IO.userError "the library lost a public cell")
-      let .ok () final := Machine.runProgram true World.probe [] 64 output | throw (IO.userError "the tagged call stopped")
+      let .ok () final := Machine.runProgram World.probe [] 64 output | throw (IO.userError "the tagged call stopped")
       for addr in [answer, twin] do
         let .ok (.num 7) _ := readCell addr final | throw (IO.userError "expected equal values")
       -- Redirect only the unused export. Even ordered links for the entry

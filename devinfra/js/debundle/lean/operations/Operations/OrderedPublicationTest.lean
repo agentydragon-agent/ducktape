@@ -54,7 +54,7 @@ def main : IO Unit := do
         | .error why => throw (IO.userError why)
         | .ok names =>
           let error := if raises then some (Val.num 4) else none
-          let run ← IO.ofExcept (MachineCheckpoint.select (Machine.runProgram true w [] 256 state.installed) error)
+          let run ← IO.ofExcept (MachineCheckpoint.select (Machine.runProgram w [] 256 state.installed) error)
           let final := run.paused
           have _transfer : ∃ exported, names.Perm exported ∧
               PublicEnding state.layout.installed exported [] error final.out final.world

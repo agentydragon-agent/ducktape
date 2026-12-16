@@ -17,7 +17,7 @@ def RegistrationWrite {w : World} (program : Program) (display : Display) (fuel 
     (final : State w) : Prop :=
   (∃ link : CheckedLink program World.probe [], ∃ bindings,
     EntryExports.resolve owner link.linked = .ok bindings ∧ (name, cell) ∈ bindings) ∧
-  Machine.runProgram true w display fuel program = (match outcome with
+  Machine.runProgram w display fuel program = (match outcome with
     | .ok () => .ok () final
     | .error err => .throw err final) ∧
   final.cellAt cell = some ⟨some value, true⟩

@@ -370,7 +370,7 @@ private def checkRetainedSecondUse {throwReply : Bool} (final : State (exchangeW
     (live snapshot branch : Addr) : IO Unit := do
   match fromW (.handle 0) final with
   | .ok (.obj callback) resolved =>
-    match Machine.call true 100 (.obj callback) .undef [.bool false] resolved with
+    match Machine.call 100 (.obj callback) .undef [.bool false] resolved with
     | .ok (.str "renamedReader") after =>
       unless after.cellAt live == some ⟨some (.bool false), true⟩ &&
           after.cellAt snapshot == some ⟨some (.bool true), false⟩ &&
@@ -400,8 +400,8 @@ private def checkWorld (source candidate : Program) (display : Display) (throwRe
   unless sourceExports.lookup "prefix" == some prefixCell do
     throw (IO.userError "the effectful prefix moved to a different public cell")
   checkReplies throwReply display sourceReach candidateReach
-  match (Machine.runProgram true (exchangeWorld throwReply) display 128 source,
-      Machine.runProgram true (exchangeWorld throwReply) display 128 candidate) with
+  match (Machine.runProgram (exchangeWorld throwReply) display 128 source,
+      Machine.runProgram (exchangeWorld throwReply) display 128 candidate) with
   | (.ok () sourceFinal, .ok () candidateFinal) =>
     unless sourceFinal.world.state == candidateFinal.world.state &&
         sourceFinal.world.state == ["register", "callback-return"] do

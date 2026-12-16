@@ -33,12 +33,12 @@ native iterator steps consume the machine's remaining iterator budget,
 even when the operand produces no elements. -/
 private theorem spreadHead (env : Env) (addr : Addr) (vs : List Val)
     (tail : List Expr) (k : List Frame) (n : Nat)
-    (values : iteratorValues n (Machine.call true n) (.obj addr) s = .ok vs s) :
-    Machine.run true (n+1) (.ret (.val (.obj addr)), .argHead env true tail :: k) s =
-      Machine.run true n (.args env tail, .argTail vs :: k) s := by
+    (values : iteratorValues n (Machine.call n) (.obj addr) s = .ok vs s) :
+    Machine.run (n+1) (.ret (.val (.obj addr)), .argHead env true tail :: k) s =
+      Machine.run n (.args env tail, .argTail vs :: k) s := by
   change (Next.over k <$> guarded (do
-    let front ← iteratorValues n (Machine.call true n) (.obj addr)
-    pure (.args env tail, [.argTail front])) >>= Machine.run true n) s = _
+    let front ← iteratorValues n (Machine.call n) (.obj addr)
+    pure (.args env tail, [.argTail front])) >>= Machine.run n) s = _
   simp only [map_eq_pure_bind, guarded, attempt, M.bind_apply, values]
   rfl
 
@@ -62,8 +62,8 @@ private def path? (peer : Nat) (s : State w) (env : Env) (e : Expr) :
 private structure Head (peer : Nat) (s : State w) (env : Env) (e : Expr) (n : Nat) where
   values : List Val
   run : ∀ {v : World} (t : State v), Stable peer s t → ∀ tail k,
-    Machine.run true (n + pathExtra e + 3) (.args env (e :: tail), k) t =
-      Machine.run true n (.args env tail, .argTail values :: k) t
+    Machine.run (n + pathExtra e + 3) (.args env (e :: tail), k) t =
+      Machine.run n (.args env tail, .argTail values :: k) t
 
 private def head? (peer : Nat) (s : State w) (env : Env) (n : Nat) :
     (e : Expr) → Option (Head peer s env e n)
@@ -80,7 +80,7 @@ private def head? (peer : Nat) (s : State w) (env : Env) (n : Nat) :
           if enough : snapshot.texts.length < n then
             return ⟨snapshot.texts.map Val.str, by
               intro _ t stable tail k
-              change Machine.run true (n+1 + (pathExtra (.var name) + 1))
+              change Machine.run (n+1 + (pathExtra (.var name) + 1))
                 (.expr env (.var name), .argHead env true tail :: k) t = _
               rw [path.run t stable, recv]
               apply spreadHead
@@ -94,7 +94,7 @@ private def head? (peer : Nat) (s : State w) (env : Env) (n : Nat) :
     return ⟨[path.value], by
       intro _ t stable tail k
       rw [show n + pathExtra (.get base key) + 3 = n+1 + (pathExtra (.get base key) + 1) + 1 by omega]
-      change Machine.run true (n+1 + (pathExtra (.get base key) + 1))
+      change Machine.run (n+1 + (pathExtra (.get base key) + 1))
         (.expr env (.get base key), .argHead env false tail :: k) t = _
       rw [path.run t stable]
       rfl⟩
@@ -110,8 +110,8 @@ private def head? (peer : Nat) (s : State w) (env : Env) (n : Nat) :
 private structure Elements (peer : Nat) (s : State w) (env : Env) (es : List Expr) (n : Nat) where
   values : List Val
   run : ∀ {v : World} (t : State v), Stable peer s t → ∀ k,
-    Machine.run true (n + cost es + 1) (.args env es, k) t =
-      Machine.run true n (.ret (.vals values), k) t
+    Machine.run (n + cost es + 1) (.args env es, k) t =
+      Machine.run n (.ret (.vals values), k) t
 
 /-- Count expressions, not yielded values: one argTail is saved per
 operand. Each spread must finish at the fuel at its own argHead. -/
@@ -129,11 +129,11 @@ private def elements? (peer : Nat) (s : State w) (env : Env) :
       | [] | [_] | _ :: _ :: _ => rfl⟩
 
 private theorem discard (vs : List Val) (n : Nat) :
-    (Machine.run true (n+4) (.ret (.vals vs), [.arrayDone, .exprStmt]) >>= Ret.flow? : M w Flow) =
+    (Machine.run (n+4) (.ret (.vals vs), [.arrayDone, .exprStmt]) >>= Ret.flow? : M w Flow) =
       (alloc (arrayObject vs) >>= fun _ => pure .normal) := by
-  have step : (Machine.run true (n+4) (.ret (.vals vs), [.arrayDone, .exprStmt]) : M w Ret) =
+  have step : (Machine.run (n+4) (.ret (.vals vs), [.arrayDone, .exprStmt]) : M w Ret) =
       (Next.over [.exprStmt] <$> guarded (do give (.val (.obj (← alloc (arrayObject vs))))) >>=
-        Machine.run true (n+3)) := by
+        Machine.run (n+3)) := by
     match vs with
     | [] | [_] | _ :: _ :: _ => rfl
   rw [step]
@@ -154,7 +154,7 @@ private structure ArrayStep (peer : Nat) (s : State w) (n : Nat) (u : LinkedUnit
   dest : Option Addr
   own : ∀ a, dest = some a → a.region = u.id+1
   run : ∀ {v : World} (t : State v), Stable peer s t →
-    Machine.execStmt true (n+8) u.env u.stmt t = publish obj dest t
+    Machine.execStmt (n+8) u.env u.stmt t = publish obj dest t
 
 private def arrayStep? (peer : Nat) (s : State w) (n : Nat) :
     (u : LinkedUnit) → Option (ArrayStep peer s n u)
@@ -166,7 +166,7 @@ private def arrayStep? (peer : Nat) (s : State w) (n : Nat) :
       let obj := arrayObject args.values
       return ⟨obj, some dest.val, fun a ha => inRegion_owns ready.1 (dest.property.trans ha), by
         intro _ t stable
-        change (Machine.run true (n+6) (.args env es, [.arrayDone, .declStmt env .const x]) >>= Ret.flow?) t = _
+        change (Machine.run (n+6) (.args env es, [.arrayDone, .declStmt env .const x]) >>= Ret.flow?) t = _
         have budget : n+6 = m+4 + cost es + 1 := by unfold m; omega
         rw [budget, M.bind_apply, args.run t stable, ← M.bind_apply, OrderedMachine.arrayValues,
           OrderedMachine.arrayRun, bind_assoc]
@@ -181,7 +181,7 @@ private def arrayStep? (peer : Nat) (s : State w) (n : Nat) :
       let obj := arrayObject args.values
       return ⟨obj, none, by simp, by
         intro _ t stable
-        change (Machine.run true (n+6) (.args env es, [.arrayDone, .exprStmt]) >>= Ret.flow?) t = _
+        change (Machine.run (n+6) (.args env es, [.arrayDone, .exprStmt]) >>= Ret.flow?) t = _
         have budget : n+6 = m+4 + cost es + 1 := by unfold m; omega
         rw [budget, M.bind_apply, args.run t stable, ← M.bind_apply, discard]
         rfl⟩

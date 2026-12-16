@@ -41,8 +41,8 @@ theorem staged {ps entry input} {state next : GraphState} {ops : List Operation}
     ∃ published final,
       EntryExports.resolve original.name c.pair.after.linked = .ok published ∧
       ("live", live) ∈ published ∧ ("result", result) ∈ published ∧
-      Machine.runProgram true w next.startupDisplay (n+8) state.installed = .ok () final ∧
-      Machine.runProgram true w next.startupDisplay (n+8) next.layout.installed = .ok () final ∧
+      Machine.runProgram w next.startupDisplay (n+8) state.installed = .ok () final ∧
+      Machine.runProgram w next.startupDisplay (n+8) next.layout.installed = .ok () final ∧
       readCell live final = .ok value final ∧ readCell result final = .ok (.obj promise) final ∧
       (final.objAt promise).bind Obj.promise = some (.fulfilled answer) := by
   have baseline := GraphState.applyKeepGoing_baseline log
@@ -79,7 +79,7 @@ structure Evidence (ps : List HostPromise) (p : Program) (w : World) (d : Displa
   drained : Machine.drainJobs fuel fuel evaluated = .ok () final
 
 theorem Evidence.normal (e : Evidence ps p w d fuel) :
-    Machine.runProgram true w d fuel p = .ok () e.final :=
+    Machine.runProgram w d fuel p = .ok () e.final :=
   completes e.linked e.units e.drained
 
 /-- Check observations and guarded heap restrictions in the supplied world.
@@ -116,8 +116,8 @@ structure Staged (input : GraphInput) (next : GraphState) (tree : EsmSplit.Modul
 theorem Staged.both {input next tree} {src : Evidence ps p w next.startupDisplay fuel}
     (s : Staged input next tree src) :
     HostPromise.Worlds ps w ∧
-    Machine.runProgram true w next.startupDisplay fuel p = .ok () src.final ∧
-    Machine.runProgram true w next.startupDisplay fuel next.layout.installed = .ok () src.final :=
+    Machine.runProgram w next.startupDisplay fuel p = .ok () src.final ∧
+    Machine.runProgram w next.startupDisplay fuel next.layout.installed = .ok () src.final :=
   ⟨src.admitted, src.normal, by rw [← s.sameFinal]; exact s.target.normal⟩
 
 /-- The final display and promises are fixed by the accepted log. For

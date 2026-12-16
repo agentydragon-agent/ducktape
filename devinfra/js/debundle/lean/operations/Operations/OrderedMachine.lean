@@ -16,8 +16,8 @@ variable {w : World} {p q r : Program}
 Exactly the one-tick comparison remains for every-bound machine equality. -/
 theorem SameSchedule.allOutcomes_iff (same : SameSchedule p q)
     (links : OrderedLinks p q) (worlds : World → Prop) :
-    (∀ w, worlds w → ∀ d n, Machine.runProgram true w d n p = Machine.runProgram true w d n q) ↔
-      ∀ w, worlds w → ∀ d, Machine.runProgram true w d 1 p = Machine.runProgram true w d 1 q := by
+    (∀ w, worlds w → ∀ d n, Machine.runProgram w d n p = Machine.runProgram w d n q) ↔
+      ∀ w, worlds w → ∀ d, Machine.runProgram w d 1 p = Machine.runProgram w d 1 q := by
   constructor
   · exact fun h w hw d => h w hw d 1
   intro one w hw d fuel
@@ -26,7 +26,7 @@ theorem SameSchedule.allOutcomes_iff (same : SameSchedule p q)
     apply MachineCheckpoint.transfer
     obtain ⟨pair, ready, _, empty, _, _⟩ := links
     have zero (us : List LinkedUnit) (s : State w) :
-        Machine.runUnits true 0 us s = if us.isEmpty then .ok () s else .fuel := by
+        Machine.runUnits 0 us s = if us.isEmpty then .ok () s else .fuel := by
       cases us <;> rfl
     simp only [beforeJobs, M.bind_apply, link_from_probe pair.before w d,
       link_from_probe pair.after w d, zero, empty, ready]
@@ -75,8 +75,8 @@ theorem staged {ps entry input} {state next : GraphState} {ops : List Operation}
     (ok : compatible (active l) (active r) = true) (n : Nat) :
     reinstall actual next.templates = .ok next.layout.installed ∧
     l.ready = r.ready ∧ executableUnits l = executableUnits r ∧
-    Machine.runProgram true w next.startupDisplay (n+8) state.installed =
-      Machine.runProgram true w next.startupDisplay (n+8) next.layout.installed ∧
+    Machine.runProgram w next.startupDisplay (n+8) state.installed =
+      Machine.runProgram w next.startupDisplay (n+8) next.layout.installed ∧
     ∀ m ∈ state.before.modules, ∀ cells, EntryExports.resolve m.name l.linked = .ok cells →
       ∃ published, EntryExports.resolve m.name r.linked = .ok published ∧ cells.Perm published := by
   obtain ⟨installed, ready, units, ev, exports⟩ :=

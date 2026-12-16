@@ -48,17 +48,19 @@ private def program : Program :=
       (.throw (.str "bound function length")),
     .expr (.callMethod (.host "window") (.str "addEventListener") [.str "click", .var "bound"])]
 
+private def hooks := Machine.hooks (EditorInit.page "https://example.test" {}) 200
+
 private def boundApply : M (EditorInit.page "https://example.test" {}) Val := do
-  let eval := evalExpr 200 ⟨[], .undef, none⟩
+  let eval := hooks.expr ⟨[], .undef, none⟩
   let function ← eval (.func (.mk (.fixed "add") .normal false ["first", "second"]
     [.ret (.binary .add (.var "first") (.var "second"))]))
-  let bound ← callFn 200 (.host "Function.prototype.bind") function [.null, .num 4]
+  let bound ← hooks.call (.host "Function.prototype.bind") function [.null, .num 4]
   let arguments ← eval (.arr [.num 3])
-  callFn 200 (.host "Function.prototype.apply") bound [.undef, arguments]
+  hooks.call (.host "Function.prototype.apply") bound [.undef, arguments]
 
 private def bindSetPrototypeOf : M (EditorInit.page "https://example.test" {}) (List Val) := do
-  let eval := evalExpr 200 ⟨[], .undef, none⟩
-  let call := callFn 200
+  let eval := hooks.expr ⟨[], .undef, none⟩
+  let call := hooks.call
   let object := Expr.get (.host "window") (.str "Object")
   let target ← eval (.logical .or (.get object (.str "setPrototypeOf")) .null)
   let receiver ← eval (.obj [])
@@ -74,8 +76,8 @@ private def bindSetPrototypeOf : M (EditorInit.page "https://example.test" {}) (
   return [name, length, inherited]
 
 private def readReplacedNativeBind : M (EditorInit.page "https://example.test" {}) Val := do
-  let eval := evalExpr 200 ⟨[], .undef, none⟩
-  let call := callFn 200
+  let eval := hooks.expr ⟨[], .undef, none⟩
+  let call := hooks.call
   let prototype ← eval (.prim .getPrototypeOf [listener])
   setProp call prototype (.str "bind") (.num 42)
   let replaced ← getProp call prototype (.str "bind")
@@ -104,7 +106,7 @@ def main : IO Unit := do
       throw (IO.userError reason.message)
   | _ => throw (IO.userError "native bind lookup ignored the replacement on Function.prototype")
 
-  match Machine.runProgram true (EditorInit.page "https://example.test" {}) [] 1000 program with
+  match Machine.runProgram (EditorInit.page "https://example.test" {}) [] 1000 program with
   | .ok _ state =>
     unless state.world.state.events.calls.size == 1 do
       throw (IO.userError "bound listener was not retained")

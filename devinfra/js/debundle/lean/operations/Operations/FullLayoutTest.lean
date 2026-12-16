@@ -142,14 +142,14 @@ def main : IO Unit := do
       | throw (IO.userError "unexpected host promises")
     have admitted : HostPromise.Worlds moved.promises World.probe := by simp [empty, HostPromise.Worlds]
     let ⟨runs⟩ ← IO.ofExcept (checkMachineTransfer admitted schedule [] 24)
-    have _published : Machine.runProgram true World.probe [] 32 moved.installed =
-        Machine.runProgram true World.probe [] 32 startup.candidate := by rw [same]; exact runs
-    let .ok () final := Machine.runProgram true World.probe [] 32 moved.installed
+    have _published : Machine.runProgram World.probe [] 32 moved.installed =
+        Machine.runProgram World.probe [] 32 startup.candidate := by rw [same]; exact runs
+    let .ok () final := Machine.runProgram World.probe [] 32 moved.installed
       | throw (IO.userError "startup failed")
     let some names := exports World.probe startup.candidate | throw (IO.userError "missing exports")
     let some addr := names.lookup "later" | throw (IO.userError "lost the function")
     let .ok fn s := readCell addr final | throw (IO.userError "uninitialized export")
-    let .unknown (.model reason) _ := Machine.call true 32 fn .undef [] s
+    let .unknown (.model reason) _ := Machine.call 32 fn .undef [] s
       | throw (IO.userError "unexpected outcome from the deferred function")
     unless reason.contains "unsupported array hole" do throw (IO.userError reason)
   providerOrigin ("const define = Object.defineProperty; " ++

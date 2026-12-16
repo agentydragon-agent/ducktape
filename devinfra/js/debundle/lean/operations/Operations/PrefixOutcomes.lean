@@ -72,24 +72,24 @@ def Branch (p q : Program) (w : World) (d : Display) (n : Nat) (allow : Bool) : 
     let start := first.after (.bool allow) next
     if allow then
       ∃ (mid : State w) (site : Cut w n .lexical) (a : Addr) (o : Obj) (final : State w),
-        Machine.runUnits true (n+15) [guard] start = .ok () mid ∧
+        Machine.runUnits (n+15) [guard] start = .ok () mid ∧
         Located cut d (count+2) site ∧ IntrinsicMove.Transfer p q d site ∧ site.callee = .host "register" ∧ site.argument = .obj a ∧
         hostFallback site.atCall "register" a ∧
         (∃ slot handed, toW (.obj a) site.atCall = .ok (.handle slot) handed ∧
           CallbackHandle.Holds handed slot a o) ∧
-        Machine.runProgram true w d (n+15) p = .ok () final ∧
-        Machine.runProgram true w d (n+15) q = .ok () final
+        Machine.runProgram w d (n+15) p = .ok () final ∧
+        Machine.runProgram w d (n+15) q = .ok () final
     else
-      ∃ final, Machine.runUnits true (n+15) [guard] start = .throw (.str "denied") final ∧
-        Machine.runProgram true w d (n+15) p = .throw (.str "denied") final ∧
-        Machine.runProgram true w d (n+15) q = .throw (.str "denied") final
+      ∃ final, Machine.runUnits (n+15) [guard] start = .throw (.str "denied") final ∧
+        Machine.runProgram w d (n+15) p = .throw (.str "denied") final ∧
+        Machine.runProgram w d (n+15) q = .throw (.str "denied") final
 
 theorem ends {site : Cut w n .lexical} {guard : LinkedUnit} {rest : List LinkedUnit}
     {next final : State w} (hit : MachineSites.Reached p d site) (shape : site.rest = guard :: rest)
     (answer : site.production = .ok (.bool false) next)
-    (denied : Machine.runUnits true (n+15) [guard] (site.after (.bool false) next) =
+    (denied : Machine.runUnits (n+15) [guard] (site.after (.bool false) next) =
       .throw (.str "denied") final) :
-    Machine.runProgram true w d (n+15) p = .throw (.str "denied") final := by
+    Machine.runProgram w d (n+15) p = .throw (.str "denied") final := by
   rw [hit.program, answer, Cut.resume, shape, show guard :: rest = [guard] ++ rest from rfl,
     MachineExchange.append, M.bind_apply, denied]
   rfl
@@ -107,7 +107,7 @@ def checkBranch (cut : ExchangeCut.Checked p q) (w : World) (d : Display) (n cou
         let .isTrue answers := (inferInstance : Decidable (b = allow)) | throw "unexpected earlier reply"
         have reply : first.production = .ok (.bool allow) next := by rw [← answers]; exact answer
         let start := first.after (.bool allow) next
-        match ran : Machine.runUnits true (n+15) [guard] start with
+        match ran : Machine.runUnits (n+15) [guard] start with
         | .ok () mid =>
           let .isTrue grant := (inferInstance : Decidable (allow = true))
             | throw "denial did not throw before registration"
@@ -122,7 +122,7 @@ def checkBranch (cut : ExchangeCut.Checked p q) (w : World) (d : Display) (n cou
                 | throw "not host dispatch"
               match allocated : site.atCall.objAt a with
               | some o =>
-                match done : Machine.runProgram true w d (n+15) p with
+                match done : Machine.runProgram w d (n+15) p with
                 | .ok () final =>
                   return ⟨by
                     refine ⟨cut, count, first, guard, second, rest, next, ⟨hit, firstAt⟩, hit, shape, ask.1, ask.2, reply, ?_⟩

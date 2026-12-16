@@ -38,13 +38,13 @@ private def tinyBounds : IO Unit := do
     | throw (IO.userError "lost the offset proof")
   if OrderedMachine.pureStart (unitsOf pair.before.linked) then
     throw (IO.userError "claimed every bound after dropping an inert row")
-  let .unknown .. := Machine.runProgram true World.probe [] 1 p
+  let .unknown .. := Machine.runProgram World.probe [] 1 p
     | throw (IO.userError "expected the top-level pause to stop")
-  let .fuel := Machine.runProgram true World.probe [] 1 q
+  let .fuel := Machine.runProgram World.probe [] 1 q
     | throw (IO.userError "inert row did not consume the tick")
   have _offset := ev.schedule pair World.probe [] 0
   have _exact := ev.ends pair World.probe []
-  let .unknown .. := Machine.runProgram true World.probe [] 2 q
+  let .unknown .. := Machine.runProgram World.probe [] 2 q
     | throw (IO.userError "missing the same stop after the inert row")
 
 public def main (args : List String) : IO Unit := do
@@ -79,7 +79,7 @@ public def main (args : List String) : IO Unit := do
     have _afterDrain := exactRuns 256
     for fuel in [:8] do
       have _small := exactRuns fuel
-      let .fuel := Machine.runProgram true world next.startupDisplay fuel output
+      let .fuel := Machine.runProgram world next.startupDisplay fuel output
         | throw (IO.userError "short bound completed the asynchronous split")
   else throw (IO.userError "expected exact equivalence for declaration starts")
   let _ ← IO.ofExcept (checkMachineTransfer admitted layout next.startupDisplay 248)

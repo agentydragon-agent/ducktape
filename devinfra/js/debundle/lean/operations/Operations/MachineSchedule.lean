@@ -16,8 +16,8 @@ open CoreJS CoreJS.LinkedBehavior CoreJS.Machine
 variable {w : World}
 
 theorem append (fuel : Nat) (pre tail : List LinkedUnit) :
-    (Machine.runUnits true fuel (pre ++ tail) : M w Unit) =
-      (Machine.runUnits true fuel pre >>= fun _ => Machine.runUnits true fuel tail) := by
+    (Machine.runUnits fuel (pre ++ tail) : M w Unit) =
+      (Machine.runUnits fuel pre >>= fun _ => Machine.runUnits fuel tail) := by
   induction pre with
   | nil => rfl
   | cons u us ih =>
@@ -25,7 +25,7 @@ theorem append (fuel : Nat) (pre tail : List LinkedUnit) :
     simp only [List.cons_append, Machine.runUnits, ih, bind_assoc]
 
 abbrev EqualRuns (us vs : List LinkedUnit) :=
-  ∀ (w : World) n, (Machine.runUnits true (n+8) us : M w Unit) = Machine.runUnits true (n+8) vs
+  ∀ (w : World) n, (Machine.runUnits (n+8) us : M w Unit) = Machine.runUnits (n+8) vs
 
 /-- The unchanged suffix and the result of replaying a script must both
 agree with the target's captures and support its scope changes. -/
@@ -44,8 +44,8 @@ open CoreJS CoreJS.LinkedBehavior OrderedMachine
 variable {p q : Program}
 
 abbrev EqualPrefix (ready : State World.probe) (n : Nat) (us vs : List LinkedUnit) :=
-  ∀ w d, Machine.runUnits true (n+8) us (linkState w d ready) =
-    Machine.runUnits true (n+8) vs (linkState w d ready)
+  ∀ w d, Machine.runUnits (n+8) us (linkState w d ready) =
+    Machine.runUnits (n+8) vs (linkState w d ready)
 
 /-- A single exchange proof for every instantiation of the link snapshot
 and every bound at least the checked one. The offset is the same as in
@@ -57,8 +57,8 @@ abbrev UniformPrefix (ready : State World.probe) (n : Nat) (us vs : List LinkedU
 bound. The exchange rule only needs to relate them at the minimum bound
 in the probe world. Its script and capture obligations remain with the caller. -/
 def uniformFromProbe (ready : State World.probe) (n : Nat) (us vs : List LinkedUnit)
-    (probe : Unit → Option (PLift (Machine.runUnits true (n+8) us (linkState World.probe [] ready) =
-      Machine.runUnits true (n+8) vs (linkState World.probe [] ready)))) :
+    (probe : Unit → Option (PLift (Machine.runUnits (n+8) us (linkState World.probe [] ready) =
+      Machine.runUnits (n+8) vs (linkState World.probe [] ready)))) :
     Except String (PLift (UniformPrefix ready n us vs)) := do
   let some ⟨_, left⟩ := MachineDenseSpread.checkPrefix? ready n us | throw "unsupported source prefix"
   let some ⟨_, right⟩ := MachineDenseSpread.checkPrefix? ready n vs | throw "unsupported target prefix"
@@ -119,7 +119,7 @@ theorem Schedule.before {pair : CheckedProbePair p q} {count n : Nat}
     filter_inert (n+6) (unitsOf pair.after.linked) _ initial]
   let us := active pair.before
   let vs := active pair.after
-  change Machine.runUnits true (n+8) us _ = Machine.runUnits true (n+8) vs _
+  change Machine.runUnits (n+8) us _ = Machine.runUnits (n+8) vs _
   rw [← List.take_append_drop count us, ← List.take_append_drop count vs,
     MachineExchange.append, MachineExchange.append, c.tail w n, M.bind_apply, M.bind_apply, exchanged w d]
 

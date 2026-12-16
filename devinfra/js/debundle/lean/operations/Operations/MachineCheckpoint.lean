@@ -15,7 +15,7 @@ pending queue; no handler is run by a read of this checkpoint. -/
 def beforeJobs (w : World) (d : Display) (fuel : Nat) (p : Program) : Res w Unit :=
   (do
     let linked ← link p
-    Machine.runUnits true fuel (unitsOf linked)) (initialState w p.regions d)
+    Machine.runUnits fuel (unitsOf linked)) (initialState w p.regions d)
 
 namespace MachineCheckpoint
 
@@ -24,14 +24,14 @@ variable {w : World} {d : Display} {fuel : Nat} {p q : Program} {s t : State w} 
 /-- Factor the suspending machine at the end of module evaluation. Only
 a normal return supplies a state to the production FIFO drain. -/
 theorem finish (w : World) (d : Display) (fuel : Nat) (p : Program) :
-    Machine.runProgram true w d fuel p =
+    Machine.runProgram w d fuel p =
       (beforeJobs w d fuel p).bindM (fun _ => Machine.drainJobs fuel fuel) := by
   simp only [Machine.runProgram, beforeJobs, M.bind_apply]
   cases link p (initialState w p.regions d) <;> rfl
 
 /-- Equality also transfers stops. It does not establish an observed exit. -/
 theorem transfer (same : beforeJobs w d fuel p = beforeJobs w d fuel q) :
-    Machine.runProgram true w d fuel p = Machine.runProgram true w d fuel q := by
+    Machine.runProgram w d fuel p = Machine.runProgram w d fuel q := by
   rw [finish, finish, same]
 
 /-- A host may explicitly drain after a throw. The production throw
@@ -42,7 +42,7 @@ def ending (error : Option Val) (paused final : State w) : Res w Unit :=
   | some e => .throw e paused
 
 theorem production (hit : beforeJobs w d fuel p = ending error s s) :
-    Machine.runProgram true w d fuel p =
+    Machine.runProgram w d fuel p =
       match (generalizing := false) error with
       | none => Machine.drainJobs fuel fuel s
       | some e => .throw e s := by
@@ -51,7 +51,7 @@ theorem production (hit : beforeJobs w d fuel p = ending error s s) :
 
 theorem of_drain (hit : beforeJobs w d fuel p = ending error s s)
     (drain : Machine.drainJobs fuel fuel s = .ok () t) :
-    Machine.runProgram true w d fuel p = ending error s t := by
+    Machine.runProgram w d fuel p = ending error s t := by
   rw [production hit]
   cases error with
   | none => exact drain
@@ -74,7 +74,7 @@ theorem before (same : SameScheduleFrom a p q) (w : World) (d : Display) (le : a
   simpa only [Nat.sub_add_cancel le] using same w d (fuel - a)
 
 theorem run (same : SameScheduleFrom a p q) (w : World) (d : Display) (le : a ≤ fuel) :
-    Machine.runProgram true w d fuel p = Machine.runProgram true w d fuel q :=
+    Machine.runProgram w d fuel p = Machine.runProgram w d fuel q :=
   MachineCheckpoint.transfer (same.before w d le)
 
 /-- A smaller bound can run out of fuel earlier on one side. Monotonicity

@@ -21,7 +21,7 @@ variable {w : World}
 store. A second delivery must read through the separate late capture. -/
 theorem LateCopy.continueWith {tail} (copy : LateCopy r tail) (s : State w) (bit : Bool)
     (live : s.cellAt c.cell = some ⟨some (.bool bit), true⟩) (n : Nat) :
-    Machine.runUnits true (n + 8) r.rest s = Machine.runUnits true (n + 8) tail {s.assign copy.delayed (.bool bit) with region := 0} := by
+    Machine.runUnits (n + 8) r.rest s = Machine.runUnits (n + 8) tail {s.assign copy.delayed (.bool bit) with region := 0} := by
   let inner := {s with region := copy.id + 1}
   have read : readVar copy.env copy.source inner = .ok (.bool bit) inner := by
     have here : inner.cellAt c.cell = some ⟨some (.bool bit), true⟩ := live
@@ -36,7 +36,7 @@ theorem LateCopy.continueWith {tail} (copy : LateCopy r tail) (s : State w) (bit
 
 theorem LateCopy.initialize (copy : LateCopy r) (s : State w) (bit : Bool)
     (live : s.cellAt c.cell = some ⟨some (.bool bit), true⟩) (n : Nat) :
-    Machine.runUnits true (n + 8) r.rest s = .ok () {s.assign copy.delayed (.bool bit) with region := 0} :=
+    Machine.runUnits (n + 8) r.rest s = .ok () {s.assign copy.delayed (.bool bit) with region := 0} :=
   copy.continueWith s bit live n
 
 variable {c : Checked state valueName callback (.tdz late) (some k)} {r : Registration c}
@@ -44,7 +44,7 @@ variable {c : Checked state valueName callback (.tdz late) (some k)} {r : Regist
 private theorem writerCall {s : State w} {old : Bool}
     (obj : s.objAt c.fn = some c.object) (live : s.cellAt c.cell = some ⟨some (.bool old), true⟩)
     (n : Nat) :
-    Machine.call true (deliveryFuel n) (.obj c.fn) .undef [] s =
+    Machine.call (deliveryFuel n) (.obj c.fn) .undef [] s =
       readVar {c.closed with this := .undef} late (s.assign c.cell (.bool (!c.old))) := by
   exact invoke_tail (key := c.key) (target := c.scalar.spelling) (mode := .tdz late)
     (bit := !c.old) (closed := c.closed) (site := c.site) obj c.plain c.code c.capture live c.args c.nt n
@@ -69,14 +69,14 @@ theorem Registration.first (r : Registration c) (w : World) (d : Display) (st : 
     have live := c.live
     simp [live] at uninit
   let after := s.assign c.cell (.bool (!c.old))
-  have called : Machine.call true (deliveryFuel n) (.obj c.fn) .undef [] s =
+  have called : Machine.call (deliveryFuel n) (.obj c.fn) .undef [] s =
       Error.raiseNative .reference (diagnostic late) after := by
     rw [writerCall (s := s) (c := c) c.present c.live]
     have empty : s.cellAt a = some ⟨none, true⟩ := uninit
     simp only [readVar, bound, M.bind_apply, getState, State.cellAt_assign_other _ _ _ _ other, empty]
     rfl
   have resolve : fromW (.handle 0) s = .ok (.obj c.fn) s := rfl
-  change (attempt (fromW (.handle 0) >>= fun fn => Machine.call true (deliveryFuel n) fn .undef [] >>= fun v =>
+  change (attempt (fromW (.handle 0) >>= fun fn => Machine.call (deliveryFuel n) fn .undef [] >>= fun v =>
     toW v >>= fun out => pure (Told.value out)) >>= toldOf) s = _
   change _ = (Exit.tdz late).report after
   simp only [attempt, M.bind_apply, resolve, called, Exit.report]
@@ -87,7 +87,7 @@ def Delivery.written (h : Delivery r w) (d : Display) : State w :=
   (r.entered w d h.returned).assign c.cell (.bool (!c.old))
 
 theorem Delivery.conversation (h : Delivery r w) (d : Display) (n : Nat) :
-    Machine.converse true (deliveryFuel n + 1) hostCode [] (.host h.handle (.prim .undef) [.handle 0] false)
+    Machine.converse (deliveryFuel n + 1) hostCode [] (.host h.handle (.prim .undef) [.handle 0] false)
       (r.entered w d h.registered) = .ok .undef (h.written d) := by
   apply h.conversationAfter d n ((r.entered w d h.calling).assign c.cell (.bool (!c.old))) rfl
   exact (r.first w d h.calling n).2.trans (by
@@ -110,10 +110,10 @@ theorem Delivery.atCall {c : Checked state valueName callback (.tdz late) (some 
     (h : Delivery r w inputs propagate) (d : Display)
     (route : hostFallback (r.atHost w d h.registered) h.handle c.fn) (n : Nat) :
     beforeJobs w d (startupFuel n) state.installed =
-      ((Machine.converse true (deliveryFuel n + 1) hostCode [] (.host h.handle (.prim .undef) [.handle 0] false)
+      ((Machine.converse (deliveryFuel n + 1) hostCode [] (.host h.handle (.prim .undef) [.handle 0] false)
         >>= fun _ => do
           modifyState fun t => {t with region := 0}
-          Machine.runUnits true (startupFuel n) r.rest) (r.entered w d h.registered)) := by
+          Machine.runUnits (startupFuel n) r.rest) (r.entered w d h.registered)) := by
   let t := r.atHost w d h.registered
   have saved : t.cellAt c.fnCell = some ⟨some (.obj c.fn), c.mutable⟩ := c.saved
   have read : readVar r.env r.arg t = .ok (.obj c.fn) t := by
@@ -134,7 +134,7 @@ theorem Delivery.atCall {c : Checked state valueName callback (.tdz late) (some 
   simp only [CoreJS.inRegion, M.bind_apply, modifyState]
   erw [call]
   simp only [M.bind_apply]
-  cases Machine.converse true (deliveryFuel n + 1) hostCode [] (.host h.handle (.prim .undef) [.handle 0] false)
+  cases Machine.converse (deliveryFuel n + 1) hostCode [] (.host h.handle (.prim .undef) [.handle 0] false)
     (r.entered w d h.registered) <;> rfl
 
 /-- Resume the actual linked schedule through the host return and the late
@@ -142,7 +142,7 @@ declaration, without replacing the captured store or re-linking. -/
 theorem LateCopy.resumeAfter {c : Checked state valueName callback (.tdz late) (some k) param}
     {r : Registration c} {inputs : List WVal} (copy : LateCopy r) (h : Delivery r w inputs) (d : Display)
     (route : hostFallback (r.atHost w d h.registered) h.handle c.fn) (n : Nat) (t : State w) (bit : Bool)
-    (returned : Machine.converse true (deliveryFuel n + 1) hostCode [] (.host h.handle (.prim .undef) [.handle 0] false)
+    (returned : Machine.converse (deliveryFuel n + 1) hostCode [] (.host h.handle (.prim .undef) [.handle 0] false)
       (r.entered w d h.registered) = .ok .undef t)
     (live : t.cellAt c.cell = some ⟨some (.bool bit), true⟩) :
     beforeJobs w d (startupFuel n) state.installed = .ok () {t.assign copy.delayed (.bool bit) with region := 0} := by
@@ -154,7 +154,7 @@ theorem LateCopy.resumeAfter {c : Checked state valueName callback (.tdz late) (
 /-- The empty queue at this checkpoint makes the production drain a no-op. -/
 theorem LateCopy.resume (copy : LateCopy r) (h : Delivery r w) (d : Display)
     (route : hostFallback (r.atHost w d h.registered) h.handle c.fn) (n : Nat) :
-    Machine.runProgram true w d (startupFuel n) state.installed = .ok () (copy.done h d) := by
+    Machine.runProgram w d (startupFuel n) state.installed = .ok () (copy.done h d) := by
   rw [MachineCheckpoint.finish, copy.resumeAfter h d route n _ _ (h.conversation d n) (h.live d)]
   rfl
 
@@ -176,14 +176,14 @@ theorem LateCopy.second (copy : LateCopy r) (h : Delivery r w) (d : Display) (st
     rw [State.cellAt_assign_self, Delivery.written, State.cellAt_assign_other _ _ _ _ copy.separate, empty]
     rfl
   refine ⟨live, initialized, ?_⟩
-  have called : Machine.call true (deliveryFuel n) (.obj c.fn) .undef [] s =
+  have called : Machine.call (deliveryFuel n) (.obj c.fn) .undef [] s =
       .ok (.bool (!c.old)) (s.assign c.cell (.bool (!c.old))) := by
     rw [writerCall (s := s) (c := c) c.present live]
     simp only [readVar, copy.capture, M.bind_apply, getState,
       State.cellAt_assign_other _ _ _ _ copy.separate, initialized]
     rfl
   have resolve : fromW (.handle 0) s = .ok (.obj c.fn) s := rfl
-  change ((fromW (.handle 0) >>= fun fn => Machine.call true (deliveryFuel n) fn .undef [] >>= fun v =>
+  change ((fromW (.handle 0) >>= fun fn => Machine.call (deliveryFuel n) fn .undef [] >>= fun v =>
     toW v >>= fun out => pure (Told.value out)) s) = _
   simp only [M.bind_apply, resolve, called]
   rfl
@@ -200,7 +200,7 @@ def LateCopy.Twice (copy : LateCopy r) (h : Delivery r w) (d : Display) (n : Nat
     readCell c.fnCell s = .ok (.obj c.fn) s ∧
     readCell c.cell s = .ok (.bool (!c.old)) s ∧
     invokeWriter n s = .ok (.value (.prim (.bool (!c.old)))) after ∧
-    getProp (Machine.call true n) (.obj c.fn) (.str "name") after = .ok (.str c.key.spelling) after ∧
+    getProp (Machine.call n) (.obj c.fn) (.str "name") after = .ok (.str c.key.spelling) after ∧
     readCell c.cell after = .ok (.bool (!c.old)) after
 
 theorem LateCopy.twice (copy : LateCopy r) (h : Delivery r w) (d : Display)
@@ -249,8 +249,8 @@ theorem LateCopy.fromLog {initial : GraphState} {move : MoveOperation} {rename :
     d.render c.scalar ≠ Display.render [] c.scalar ∧
     (∃ input output, Published initial.installed w [] input ∧ Published state.layout.installed w d output ∧
       input.Perm output ∧ (valueName, c.cell) ∈ input ∧ (callback, c.fnCell) ∈ input) ∧
-    Machine.runProgram true w [] (startupFuel n) initial.installed = .ok () (copy.done h []) ∧
-    Machine.runProgram true w d (startupFuel n) state.layout.installed = .ok () (copy.done h d) ∧
+    Machine.runProgram w [] (startupFuel n) initial.installed = .ok () (copy.done h []) ∧
+    Machine.runProgram w d (startupFuel n) state.layout.installed = .ok () (copy.done h d) ∧
     copy.Twice h [] n ∧ copy.Twice h d n := by
   intro d
   rw [← (GraphState.applyAll_context accepted).1]

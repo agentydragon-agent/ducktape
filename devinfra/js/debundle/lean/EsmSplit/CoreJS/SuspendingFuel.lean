@@ -13,7 +13,7 @@ variable {W : World} {n m : Nat}
 /-- A pause installs the same pair of handlers with the same frames. Both
 settlement and suspension depend only on the result of the activation. -/
 private theorem activation_le (ih : Mono W n m) (promise : Addr) (c : Config) :
-    (asyncActivation (call true n) (run true n) promise c : M W Val) ⊑ asyncActivation (call true m) (run true m) promise c := by
+    (asyncActivation (call n) (run n) promise c : M W Val) ⊑ asyncActivation (call m) (run m) promise c := by
   unfold asyncActivation
   refine M.le_bind (attempt_le (ih.run c)) ?_
   have calls := Call.le.approx ih.call
@@ -31,8 +31,8 @@ private theorem activation_le (ih : Mono W n m) (promise : Addr) (c : Config) :
 
 private theorem localCall_le (ih : Mono W n m) (f : Func) (closed : Env) (receiver : Val)
     (args : List Val) :
-    (suspendingLocalCall (call true n) (run true n) f closed receiver args : M W Val) ⊑
-      suspendingLocalCall (call true m) (run true m) f closed receiver args := by
+    (suspendingLocalCall (call n) (run n) f closed receiver args : M W Val) ⊑
+      suspendingLocalCall (call m) (run m) f closed receiver args := by
   unfold suspendingLocalCall ordinaryCallBody
   repeat' first
     | exact activation_le ih _ _
@@ -41,8 +41,8 @@ private theorem localCall_le (ih : Mono W n m) (f : Func) (closed : Env) (receiv
     | mono_step
 
 private theorem dispatch_le (ih : Mono W n m) (callee receiver : Val) (args : List Val) :
-    (dispatch true (call true n) (run true n) (converse true n) callee receiver args : M W Val) ⊑
-      dispatch true (call true m) (run true m) (converse true m) callee receiver args := by
+    (dispatch (call n) (run n) (converse n) callee receiver args : M W Val) ⊑
+      dispatch (call m) (run m) (converse m) callee receiver args := by
   refine M.le_bind (M.le_refl (continuation? callee)) ?_
   rintro (_ | ⟨frames, promise, rejected⟩)
   · unfold dispatchCall dispatchCallWithDeferred hostInvoke
@@ -68,7 +68,7 @@ theorem mono : ∀ n m, n ≤ m → Mono W n m := by
       (fun g => dispatch_le sim g receiver args), sim.construct_succ, sim.converse_succ, sim.run_succ le⟩
 
 theorem runUnits_le (le : n ≤ m) (units : List LinkedUnit) :
-    (runUnits true n units : M W Unit) ⊑ runUnits true m units := by
+    (runUnits n units : M W Unit) ⊑ runUnits m units := by
   induction units with
   | nil => exact M.le_refl _
   | cons unit rest ih =>
@@ -172,7 +172,7 @@ theorem drainJobs_empty {budget : Nat} {s t : State W}
 
 /-- A normal result reported by the production machine has no queued jobs. -/
 theorem normal_empty {p : Program} {d : Display} {t : State W}
-    (done : runProgram true W d n p = .ok () t) : t.jobs = #[] := by
+    (done : runProgram W d n p = .ok () t) : t.jobs = #[] := by
   simp only [runProgram, M.bind_apply] at done
   split at done
   · split at done
@@ -181,16 +181,16 @@ theorem normal_empty {p : Program} {d : Display} {t : State W}
   all_goals contradiction
 
 theorem fuel_mono {p : Program} {d : Display} {r : Res W Unit}
-    (done : runProgram true W d n p = r) (nf : r ≠ .fuel) (le : n ≤ m) :
-    runProgram true W d m p = r := by
-  have more : (runProgram true W d n p).le (runProgram true W d m p) :=
+    (done : runProgram W d n p = r) (nf : r ≠ .fuel) (le : n ≤ m) :
+    runProgram W d m p = r := by
+  have more : (runProgram W d n p).le (runProgram W d m p) :=
     M.le_bind (M.le_refl (link p)) (fun linked =>
       M.le_bind (runUnits_le le (unitsOf linked)) (fun _ => drainJobs_le le le)) (initialState W p.regions d)
   exact (more.resolve_left (fun e => nf (done.symm.trans e))).symm.trans done
 
 /-- An ending of the production runner includes the result of its job drain. -/
 def Ends (w : World) (d : Display) (p : Program) (r : Res w Unit) : Prop :=
-  ∃ n, runProgram true w d n p = r ∧ r ≠ .fuel
+  ∃ n, runProgram w d n p = r ∧ r ≠ .fuel
 
 theorem Ends.unique {p : Program} {d : Display} {r r' : Res W Unit}
     (a : Ends W d p r) (b : Ends W d p r') : r = r' := by
@@ -205,14 +205,14 @@ variable {w : World} {d : Display} {p q : Program} {worlds : World → Prop}
 /-- Equality before draining suffices at the very same bound, even when
 one of the queued jobs stops or schedules further work. -/
 theorem run_eq_of_units (l : CheckedLink p w d) (r : CheckedLink q w d) {n : Nat}
-    (same : runUnits true n (unitsOf l.linked) l.ready = runUnits true n (unitsOf r.linked) r.ready) :
-    runProgram true w d n p = runProgram true w d n q := by
+    (same : runUnits n (unitsOf l.linked) l.ready = runUnits n (unitsOf r.linked) r.ready) :
+    runProgram w d n p = runProgram w d n q := by
   simp only [runProgram, M.bind_apply, l.equation, r.equation, same]
 
 /-- An offset may change when a result appears, never which one.
 Keep the exact result, including stop diagnostics and retained state. -/
 theorem ends_of_offset {k : Nat}
-    (same : ∀ w, worlds w → ∀ d n, runProgram true w d (n + k) p = runProgram true w d (n + k) q) :
+    (same : ∀ w, worlds w → ∀ d n, runProgram w d (n + k) p = runProgram w d (n + k) q) :
     ∀ w, worlds w → ∀ d result, Ends w d p result ↔ Ends w d q result := by
   intro w hw d result
   constructor

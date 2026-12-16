@@ -54,7 +54,7 @@ def check (p q : Program) (count n : Nat) : Except String (Checked p q n) := do
   checkPair (← checkProbePair p q) count n
 
 def startup (l : CheckedLink p w d) (fuel : Nat) :=
-  Machine.runUnits true fuel (unitsOf l.linked) l.ready
+  Machine.runUnits fuel (unitsOf l.linked) l.ready
 
 theorem Checked.beforeDrain {n : Nat} (c : Checked p q n) (w : World) (d : Display) :
     startup (c.pair.before.forWorld w d) (n+8) = startup (c.pair.after.forWorld w d) (n+8) := by
@@ -78,7 +78,7 @@ def waiting (s : State w) (result promise : Addr) (reject : Bool) : Bool :=
 theorem completes (l : CheckedLink p w d) {fuel : Nat} {paused final : State w}
     (hit : startup l fuel = .ok () paused)
     (done : Machine.drainJobs fuel fuel paused = .ok () final) :
-    Machine.runProgram true w d fuel p = .ok () final := by
+    Machine.runProgram w d fuel p = .ok () final := by
   unfold startup at hit
   simp only [Machine.runProgram, M.bind_apply, l.equation, hit, done]
 

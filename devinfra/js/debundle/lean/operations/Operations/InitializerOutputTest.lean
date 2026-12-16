@@ -99,8 +99,8 @@ private def twoExtractions (shouldThrow : Bool) : IO Unit := do
   have admitted : CoreJS.HostPromise.Worlds state.promises CoreJS.World.probe := by
     simp [empty, CoreJS.HostPromise.Worlds]
   let ⟨_placed⟩ ← IO.ofExcept (checkMachineTransfer admitted layout [] 248)
-  let before := CoreJS.Machine.runProgram true CoreJS.World.probe [] 256 state.installed
-  let after := CoreJS.Machine.runProgram true CoreJS.World.probe [] 256 second.next.installed
+  let before := CoreJS.Machine.runProgram CoreJS.World.probe [] 256 state.installed
+  let after := CoreJS.Machine.runProgram CoreJS.World.probe [] 256 second.next.installed
   if shouldThrow then
     let .throw a source := before | throw (IO.userError "the original initializer did not throw")
     let .throw b target := after | throw (IO.userError "the first extracted initializer did not throw")

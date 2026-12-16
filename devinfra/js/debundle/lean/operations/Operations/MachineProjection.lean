@@ -23,9 +23,9 @@ theorem Reads.intrinsic {d : StableIntrinsic} (hw : d.Satisfied w) (direct : d.D
     exact congrFun (StableIntrinsic.member_ok hw route value) s
 
 theorem Reads.declaration (h : Reads s env a i v) (kind : DeclKind) (name : Name) (n : Nat) :
-    Machine.execStmt true (n + 3 + i + 1) env (.decl kind name a) s =
+    Machine.execStmt (n + 3 + i + 1) env (.decl kind name a) s =
       ((if kind == .var then writeVar env name v else initVar env name v) >>= fun _ => pure .normal) s := by
-  change (Machine.run true (n + 3 + i) (.expr env a, [.declStmt env kind name]) >>= Ret.flow?) s = _
+  change (Machine.run (n + 3 + i) (.expr env a, [.declStmt env kind name]) >>= Ret.flow?) s = _
   rw [M.bind_apply, h, ← M.bind_apply]
   exact congrFun (SharedPrefix.finish env kind name v n) s
 
@@ -72,14 +72,14 @@ def scalar? (s : State w) (env : Env) : (e : Expr) → Option (Projection s env 
         return ⟨x.cells, value, x.cost + 2, by
           intro t agree heap k n
           rw [show n + (x.cost + 2) = n+1+x.cost+1 by omega]
-          have enter : Machine.run true (n+1+x.cost+1) (.expr env (.unary op a), k) t =
-              Machine.run true (n+1+x.cost) (.expr env a, .unaryOperand op :: k) t := by
+          have enter : Machine.run (n+1+x.cost+1) (.expr env (.unary op a), k) t =
+              Machine.run (n+1+x.cost) (.expr env a, .unaryOperand op :: k) t := by
             rcases localUnaryOperand_ops safe with rfl | rfl | rfl <;> rfl
           rw [enter, x.replay t agree heap]
           have result : unop t op x.value = .ok value := by
             rcases localUnaryOperand_ops safe with rfl | rfl | rfl <;> exact ok
           change ((Next.over k <$> guarded (do give (.val (← lift (unop (← getState) op x.value))))) >>=
-            Machine.run true n) t = _
+            Machine.run n) t = _
           simp only [map_eq_pure_bind, guarded, attempt, M.bind_apply, getState, result]
           rfl⟩
       | _ => none

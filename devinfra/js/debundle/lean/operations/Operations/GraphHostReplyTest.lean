@@ -40,10 +40,10 @@ private def changedFalseBranch (candidate : CoreJS.Program) : CoreJS.Program :=
 private def checkReply (abrupt : Bool) (state next : GraphState)
     (same : OrderedMachine.SameSchedule state.installed next.layout.installed) : IO Unit := do
   let world := replyWorld abrupt
-  have _sameRun : Machine.runProgram true world [] 24 state.installed =
-      Machine.runProgram true world [] 24 next.layout.installed :=
+  have _sameRun : Machine.runProgram world [] 24 state.installed =
+      Machine.runProgram world [] 24 next.layout.installed :=
     MachineCheckpoint.transfer (same world [] 22)
-  let after := Machine.runProgram true world [] 24 next.layout.installed
+  let after := Machine.runProgram world [] 24 next.layout.installed
   let some [("result", result)] := exports world next.layout.installed
     | throw (IO.userError "the moved graph changed the result export")
   match abrupt, after with
@@ -58,7 +58,7 @@ private def checkReply (abrupt : Bool) (state next : GraphState)
   | _, _ => throw (IO.userError "the graph reached the wrong host-reply completion")
   if !abrupt then
     let mutant := changedFalseBranch next.layout.installed
-    match Machine.runProgram true world [] 24 mutant, after with
+    match Machine.runProgram world [] 24 mutant, after with
     | .throw (.str "normal reply") changed, .throw (.str "normal reply") original =>
       let changedHostState : List Bool := changed.world.state
       let originalHostState : List Bool := original.world.state

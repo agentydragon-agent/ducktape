@@ -36,13 +36,13 @@ variable {c : Checked state valueName callback (.tdz late) (some k) param}
 /-- The remaining schedule starts with the actual call. Neither the host's
 decision to invoke the writer nor a completed reply is needed. -/
 def Registration.remaining (r : Registration c) (w : World) (d : Display) (n : Nat) : Res w Unit :=
-  Machine.runUnits true (n + 5) ((r.id, .expr (.call (.prim (.globalRef r.host) []) [.var r.arg]), r.env) :: r.rest)
+  Machine.runUnits (n + 5) ((r.id, .expr (.call (.prim (.globalRef r.host) []) [.var r.arg]), r.env) :: r.rest)
     (linkState w d c.ready)
 
 theorem Registration.start (r : Registration c) (w : World) (d : Display) (n : Nat) :
     beforeJobs w d (n + 5) state.installed = r.remaining w d n := by
   simp only [beforeJobs, M.bind_apply, link_from_probe c.link w d]
-  change Machine.runUnits true (n + 5) (unitsOf c.link.linked) (linkState w d c.link.ready) = _
+  change Machine.runUnits (n + 5) (unitsOf c.link.linked) (linkState w d c.link.ready) = _
   rw [← List.take_append_drop k (unitsOf c.link.linked), r.suffix, MachineExchange.append, M.bind_apply]
   have pre := initializeCells_run c.startup w d n
   unfold through at pre
@@ -55,14 +55,14 @@ for the single argument in the registration unit's own scope, at any
 private host state following the ambient lookup. -/
 theorem Registration.argument (r : Registration c) (w : World) (d : Display) (n : Nat) (st : w.σ) :
     let s := RetainedCallback.withHostState {linkState w d c.ready with region := r.id + 1} st
-    Machine.run true (n + 6) (.args r.env [.var r.arg], []) s = .ok (.vals [.obj c.fn]) s := by
+    Machine.run (n + 6) (.args r.env [.var r.arg], []) s = .ok (.vals [.obj c.fn]) s := by
   intro s
   have saved : s.cellAt c.fnCell = some ⟨some (.obj c.fn), c.mutable⟩ := c.saved
   have read : readVar r.env r.arg s = .ok (.obj c.fn) s := by
     simp only [readVar, r.target, M.bind_apply, getState, saved]
     rfl
   change ((Next.over [.argHead r.env false []] <$> guarded (do give (.val (← readVar r.env r.arg)))) >>=
-    Machine.run true (n + 4)) s = _
+    Machine.run (n + 4)) s = _
   simp only [map_eq_pure_bind, guarded, attempt, M.bind_apply, read]
   rfl
 
@@ -70,7 +70,7 @@ variable {c : Checked state valueName callback (.tdz late) (some k)}
 
 def Registration.delivery (r : Registration c) (w : World) (d : Display) (n : Nat) (st : w.σ) : Prop :=
   let s := RetainedCallback.withHostState {linkState w d c.ready with region := r.id + 1} st
-  Machine.run true (n + 6) (.args r.env [.var r.arg], []) s = .ok (.vals [.obj c.fn]) s ∧ Observed c w n s
+  Machine.run (n + 6) (.args r.env [.var r.arg], []) s = .ok (.vals [.obj c.fn]) s ∧ Observed c w n s
 
 /-- Match the public live cells and the reachable registration at the late
 read, on each side of the accepted operation log. -/

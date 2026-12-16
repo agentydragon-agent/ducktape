@@ -162,16 +162,16 @@ def Reentry (c : Checked state valueName callback mode cut) (n : Nat) {w : World
     ∀ st : w.σ, let entered := RetainedCallback.withHostState handed st
       let after := entered.assign c.cell (.bool (!c.old))
       (attempt (runRequest (deliveryFuel n) (.call (.handle 0) (.prim .undef) [])) >>= toldOf) entered = mode.report after ∧
-      getProp (Machine.call true n) (.obj c.fn) (.str "name") after = .ok (.str c.key.spelling) after ∧
+      getProp (Machine.call n) (.obj c.fn) (.str "name") after = .ok (.str c.key.spelling) after ∧
       readCell c.cell after = .ok (.bool (!c.old)) after
 
 /-- Observe a live namespace before and after invoking its exported writer. -/
 def Observed (c : Checked state valueName callback mode cut) (w : World) (n : Nat) (s : State w) : Prop :=
   readCell c.cell s = .ok (.bool c.old) s ∧
   readCell c.fnCell s = .ok (.obj c.fn) s ∧
-  getProp (Machine.call true n) (.obj c.fn) (.str "name") s = .ok (.str c.key.spelling) s ∧
+  getProp (Machine.call n) (.obj c.fn) (.str "name") s = .ok (.str c.key.spelling) s ∧
   let after := s.assign c.cell (.bool (!c.old))
-  Machine.call true (deliveryFuel n) (.obj c.fn) .undef [] s = mode.finish after ∧
+  Machine.call (deliveryFuel n) (.obj c.fn) .undef [] s = mode.finish after ∧
   readCell c.cell after = .ok (.bool (!c.old)) after ∧
   (∀ other, other ≠ c.cell → after.cellAt other = s.cellAt other) ∧
   Reentry c n s
@@ -189,7 +189,7 @@ theorem Checked.observeAt (c : Checked state valueName callback mode cut) (w : W
     (fun other ne => s.cellAt_assign_other _ _ _ ne), ?_⟩
   · simp only [readCell, M.bind_apply, getState, live]; rfl
   · simp only [readCell, M.bind_apply, getState, saved]; rfl
-  · rw [readNameWith obj c.plain c.field (Machine.call true n), label]
+  · rw [readNameWith obj c.plain c.field (Machine.call n), label]
   · simp only [readCell, M.bind_apply, getState, State.cellAt_assign_self, live]; rfl
   · let handed : State w := { s with world := { s.world with handed := #[c.fn] } }
     have fresh : s.world.handed = #[] := c.fresh
@@ -202,7 +202,7 @@ theorem Checked.observeAt (c : Checked state valueName callback mode cut) (w : W
     refine ⟨report held called, ?_, ?_⟩
     · have present : after.objAt c.fn = some c.object := obj
       have stable : after.display.render c.key = c.key.spelling := spelling
-      rw [readNameWith present c.plain c.field (Machine.call true n), stable]
+      rw [readNameWith present c.plain c.field (Machine.call n), stable]
     · simp only [after, readCell, M.bind_apply, getState, State.cellAt_assign_self, live']; rfl
 
 theorem Checked.observe (c : Checked state valueName callback mode cut) (w : World) (n : Nat)

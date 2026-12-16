@@ -26,7 +26,7 @@ private def denseSpreads : IO Unit := do
       | throw <| IO.userError "iterator change"
     if (SuspendExchange.checkPrefix changed 32 us vs).isOk then
       throw <| IO.userError "accepted a missing iterator or next method"
-  let .ok () live := Machine.runUnits true 40 [a,b,c] ready | throw <| IO.userError "table setup"
+  let .ok () live := Machine.runUnits 40 [a,b,c] ready | throw <| IO.userError "table setup"
   let some addr := a.env.vars.lookup "video" | throw <| IO.userError "missing source cell"
   let some (.obj source) := (live.cellAt addr).bind Binding.value | throw <| IO.userError "missing source"
   for key in [arrayIteratorKey, PropertyKey.str "0"] do

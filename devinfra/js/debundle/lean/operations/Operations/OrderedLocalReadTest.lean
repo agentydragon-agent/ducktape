@@ -104,7 +104,7 @@ private def exercise (kind : DeclKind) (test : ReadCase) : IO Unit := do
     throw (IO.userError "expected refusal of a pausing initializer with matching bindings")
   -- The object test runs the setter, getter and borrowed method inside sample.
   let fuel := if test matches .methods then 256 else 64
-  let .ok () s := Machine.runProgram true World.probe [] fuel next.layout.installed |
+  let .ok () s := Machine.runProgram World.probe [] fuel next.layout.installed |
     throw (IO.userError "machine stopped")
   let .ok (.num result) _ := readCell dest s | throw (IO.userError "missing cached value")
   unless result == expected do throw (IO.userError "wrong cached value")
@@ -112,8 +112,11 @@ private def exercise (kind : DeclKind) (test : ReadCase) : IO Unit := do
   if OrderedMachine.compatible [(u.id, suspended, u.env)] [(v.id, suspended, v.env)] then
     throw (IO.userError "accepted a pausing spread operand")
   let proto : Stmt := .decl kind x (.obj [.proto .null])
-  if OrderedMachine.compatible [(u.id, proto, u.env)] [(v.id, proto, v.env)] then
-    throw (IO.userError "treated a prototype setter as a data field")
+  unless OrderedMachine.compatible [(u.id, proto, u.env)] [(v.id, proto, v.env)] do
+    throw (IO.userError "rejected a scope-independent null prototype")
+  let pausedProto : Stmt := .decl kind x (.obj [.proto (.prim .awaitValue [.var inputs.head!])])
+  if OrderedMachine.compatible [(u.id, pausedProto, u.env)] [(v.id, pausedProto, v.env)] then
+    throw (IO.userError "accepted a pausing prototype operand")
 
 private def effects : IO Unit := do
   let provider := "export const table = {}; export const key = 'value'; " ++
@@ -151,7 +154,7 @@ private def effects : IO Unit := do
       throw (IO.userError "accepted a pausing operand under a call")
   let cells ← IO.ofExcept (EntryExports.resolve next.layout.installed.entry right.linked)
   let some addr := cells.lookup "cached" | throw (IO.userError "missing cached export")
-  let .ok () s := Machine.runProgram true World.probe [] 128 next.layout.installed
+  let .ok () s := Machine.runProgram World.probe [] 128 next.layout.installed
     | throw (IO.userError "moved write stopped")
   let .ok (.num 12) _ := readCell addr s | throw (IO.userError "lost the moved write")
 
@@ -194,7 +197,7 @@ private def classes (abrupt : Bool) : IO Unit := do
   let cells ← IO.ofExcept (EntryExports.resolve next.layout.installed.entry right.linked)
   let some calls := cells.lookup "calls" | throw (IO.userError "missing counter")
   let some cached := cells.lookup "cached" | throw (IO.userError "missing result")
-  let s ← match abrupt, Machine.runProgram true World.probe [] 256 next.layout.installed with
+  let s ← match abrupt, Machine.runProgram World.probe [] 256 next.layout.installed with
     | true, .throw (.num 17) s => pure s
     | false, .ok () s =>
       let .ok (.num 12) _ := readCell cached s | throw (IO.userError "wrong field or method")
@@ -209,7 +212,7 @@ private def abruptKey : IO Unit := do
   let define := fun key => Expr.obj [.method key body, .init (.str "after") (.call (.func fail) [])]
   let expr := define (.call (.func fail) [])
   unless (MachineScope.check expr).isSome do throw (IO.userError "refused a throwing key")
-  let .throw (.num 19) s := Machine.runProgram true World.probe [] 128 (.single [.expr expr])
+  let .throw (.num 19) s := Machine.runProgram World.probe [] 128 (.single [.expr expr])
     | throw (IO.userError "lost computed key throw")
   unless s.out == #["key"] do throw (IO.userError "visited a later property after a throw")
   if (MachineScope.check (define (.prim .awaitValue [.num 0]))).isSome then
@@ -221,7 +224,7 @@ private def abruptOperands : IO Unit := do
   let later := Expr.prim .log [.str "later"]
   for expr in [Expr.hasProp first later, .prim .instanceOf [first, later]] do
     unless (MachineScope.check expr).isSome do throw (IO.userError "refused a throwing operand")
-    let .throw (.num 19) s := Machine.runProgram true World.probe [] 128 (.single [.expr expr])
+    let .throw (.num 19) s := Machine.runProgram World.probe [] 128 (.single [.expr expr])
       | throw (IO.userError "lost operand throw")
     unless s.out == #["first"] do throw (IO.userError "wrong operand order or state after throw")
   let pause := Expr.prim .awaitValue [.var "pending"]

@@ -50,8 +50,8 @@ private def checkReply (throwReply : Bool) (graph moved : GraphState) : IO Unit 
   let world := replyWorld throwReply
   unless moved.layout.strength == .allOutcomes do
     throw (IO.userError "the undefined var move lost all-outcome exactness")
-  let original := Machine.runProgram true world [] 80 graph.installed
-  let candidate := Machine.runProgram true world [] 80 moved.layout.installed
+  let original := Machine.runProgram world [] 80 graph.installed
+  let candidate := Machine.runProgram world [] 80 moved.layout.installed
   match original, candidate with
   | .ok () originalFinal, .ok () candidateFinal =>
     let originalTrace : List Bool := originalFinal.world.state
@@ -174,8 +174,8 @@ private def checkReply (throwReply : Bool) (graph moved : GraphState) : IO Unit 
   let world := replyWorld throwReply
   unless moved.layout.strength == .allOutcomes do
     throw (IO.userError "the undefined var move lost all-outcome exactness")
-  let original := Machine.runProgram true world [] 80 graph.installed
-  let candidate := Machine.runProgram true world [] 80 moved.layout.installed
+  let original := Machine.runProgram world [] 80 graph.installed
+  let candidate := Machine.runProgram world [] 80 moved.layout.installed
   match original, candidate with
   | .ok () originalFinal, .ok () candidateFinal =>
     let originalTrace : List String := originalFinal.world.state.2

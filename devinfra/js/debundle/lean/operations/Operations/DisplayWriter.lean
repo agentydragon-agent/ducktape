@@ -17,7 +17,7 @@ open CoreJS
 request, without a job checkpoint. The checked writer is an ordinary
 function; the exact final stores below preserve even a nonempty job queue. -/
 def DisplayMove.runRequest {w : World} (n : Nat) : Request → M w Told :=
-  perform (Machine.call true n) (fun fn args => Machine.construct true n fn fn args) hostCode []
+  perform (Machine.call n) (fun fn args => Machine.construct n fn fn args) hostCode []
 
 /-- One dispatch, up to eleven steps for the optional guard, fourteen
 for assignment and return, then the terminal check. A sufficient bound,
@@ -45,7 +45,7 @@ def initializeCells : List LinkedUnit → State World.probe → Option (State Wo
 initializers. Each statement gets the same budget, regardless of prefix length. -/
 theorem initializeCells_run {us : List LinkedUnit} {s t : State World.probe}
     (checked : initializeCells us s = some t) (w : World) (d : Display) (n : Nat) :
-    Machine.runUnits true (n + 5) us (linkState w d s) = .ok () (linkState w d t) := by
+    Machine.runUnits (n + 5) us (linkState w d s) = .ok () (linkState w d t) := by
   induction us generalizing s with
   | nil => cases checked; rfl
   | cons u rest ih =>
@@ -56,7 +56,7 @@ theorem initializeCells_run {us : List LinkedUnit} {s t : State World.probe}
     · split at checked
       · rename_i cell found
         have decl (x : Name) (b : Bool) :
-            (Machine.execStmt true (n + 5) env (.decl .let_ x (.bool b)) : M w Flow) =
+            (Machine.execStmt (n + 5) env (.decl .let_ x (.bool b)) : M w Flow) =
               (initVar env x (.bool b) >>= fun _ => pure .normal) :=
           SharedPrefix.finish env .let_ x (.bool b) n
         rw [Machine.runUnits]
@@ -125,34 +125,34 @@ theorem readNameWith {a : Addr} {o : Obj} {key : DisplayKey}
 open CoreJS.Machine
 
 theorem machineWrite {rhs : Expr} {env : Env} {target : Name} {bit : Bool} {t : State w}
-    (read : ∀ (k : List Frame) (m : Nat), Machine.run true (m + 1) (.expr env rhs, k) s =
-      Machine.run true m (.ret (.val (.bool bit)), k) s)
+    (read : ∀ (k : List Frame) (m : Nat), Machine.run (m + 1) (.expr env rhs, k) s =
+      Machine.run m (.ret (.val (.bool bit)), k) s)
     (write : writeVar env target (.bool bit) s = .ok () t)
     (tail : List CoreJS.Stmt) (n : Nat) :
-    Machine.run true (n + 9) (.stmts env (.expr (.assign (.var target) rhs) :: tail), []) s =
-      Machine.run true n (.stmts env tail, []) t := by
+    Machine.run (n + 9) (.stmts env (.expr (.assign (.var target) rhs) :: tail), []) s =
+      Machine.run n (.stmts env tail, []) t := by
   let k : List Frame := [.exprStmt, .stmtsRest env tail]
-  change Machine.run true (n + 4) (.expr env rhs, .assignPut env (.name target) :: k) s = _
+  change Machine.run (n + 4) (.expr env rhs, .assignPut env (.name target) :: k) s = _
   rw [read]
   change ((Next.over k <$> guarded (do
     writeVar env target (.bool bit)
-    give (.val (.bool bit)))) >>= Machine.run true (n + 2)) s = _
+    give (.val (.bool bit)))) >>= Machine.run (n + 2)) s = _
   simp only [map_eq_pure_bind, guarded, attempt, M.bind_apply, write]
   rfl
 
 theorem machineBody {rhs : Expr} {env : Env} {target : Name} {bit : Bool} {t : State w}
-    (read : ∀ (k : List Frame) (m : Nat), Machine.run true (m + 1) (.expr env rhs, k) s =
-      Machine.run true m (.ret (.val (.bool bit)), k) s)
+    (read : ∀ (k : List Frame) (m : Nat), Machine.run (m + 1) (.expr env rhs, k) s =
+      Machine.run m (.ret (.val (.bool bit)), k) s)
     (write : writeVar env target (.bool bit) s = .ok () t)
     (late : Name) (n : Nat) :
-    Machine.run true (n + 15) (.stmts env [.expr (.assign (.var target) rhs),
+    Machine.run (n + 15) (.stmts env [.expr (.assign (.var target) rhs),
       .ret (.var late)], []) s =
       (readVar env late >>= fun v => pure (.flow (.ret v))) t := by
   erw [machineWrite read write _ (n + 6)]
-  change Machine.run true (n + 4) (.expr env (.var late), [.retStmt, .stmtsRest env []]) t = _
+  change Machine.run (n + 4) (.expr env (.var late), [.retStmt, .stmtsRest env []]) t = _
   let rest : List Frame := [.retStmt, .stmtsRest env []]
   change ((Next.over rest <$> guarded (do give (.val (← readVar env late)))) >>=
-    Machine.run true (n + 3)) t = _
+    Machine.run (n + 3)) t = _
   simp only [map_eq_pure_bind, guarded, attempt, M.bind_apply]
   cases readVar env late t <;> rfl
 
@@ -172,7 +172,7 @@ theorem invoke_tail {mode : Exit} {a cell : Addr} {o : Obj} {key : DisplayKey} {
     (args : (freeStmts (writer key target bit mode site).body).contains "arguments" = false)
     (nt : (freeStmts (writer key target bit mode site).body).contains newTargetName = false)
     (n : Nat) :
-    Machine.call true (DisplayMove.deliveryFuel n) (.obj a) .undef [] s =
+    Machine.call (DisplayMove.deliveryFuel n) (.obj a) .undef [] s =
       mode.resume {closed with this := .undef} (s.assign cell (.bool bit)) := by
   let f := writer key target bit mode site
   let inner := {closed with this := Val.undef}
@@ -181,8 +181,8 @@ theorem invoke_tail {mode : Exit} {a cell : Addr} {o : Obj} {key : DisplayKey} {
     simp only [enterFunction, strictArgumentsBindings, newTargetBindings, args, nt, Bool.and_false,
       Bool.false_eq_true, ↓reduceIte]
     cases mode <;> rfl
-  have dispatch : Machine.call true (DisplayMove.deliveryFuel n) (.obj a) .undef [] s =
-      suspendingLocalCall (Machine.call true (n + 26)) (Machine.run true (n + 26)) f closed .undef [] s := by
+  have dispatch : Machine.call (DisplayMove.deliveryFuel n) (.obj a) .undef [] s =
+      suspendingLocalCall (Machine.call (n + 26)) (Machine.run (n + 26)) f closed .undef [] s := by
     simp only [DisplayMove.deliveryFuel, Machine.call, Machine.dispatch, continuation?, getState, obj, Option.bind_some,
       code, dispatchCall, dispatchCallWithDeferred, proxyCallTarget, inspectProxy, State.proxyOf, plain,
       M.bind_apply, pure, getNonProxyObj, Option.isSome_none, Bool.false_eq_true, ↓reduceIte]
@@ -193,7 +193,7 @@ theorem invoke_tail {mode : Exit} {a cell : Addr} {o : Obj} {key : DisplayKey} {
     rfl
   rw [dispatch]
   change ((enterFunction f closed .undef [] >>= fun env =>
-    (Machine.run true (n + 26) (.stmts env f.body, []) >>= Ret.flow?) >>= Flow.functionResult) s) = _
+    (Machine.run (n + 26) (.stmts env f.body, []) >>= Ret.flow?) >>= Flow.functionResult) s) = _
   rw [M.bind_apply, enter]
   simp only [M.bind_apply, f, writer, Func.body]
   cases mode with
@@ -218,7 +218,7 @@ theorem invoke {mode : Exit} {a cell : Addr} {o : Obj} {key : DisplayKey} {targe
     (args : (freeStmts (writer key target bit mode site).body).contains "arguments" = false)
     (nt : (freeStmts (writer key target bit mode site).body).contains newTargetName = false)
     (n : Nat) :
-    Machine.call true (DisplayMove.deliveryFuel n) (.obj a) .undef [] s = mode.finish (s.assign cell (.bool bit)) := by
+    Machine.call (DisplayMove.deliveryFuel n) (.obj a) .undef [] s = mode.finish (s.assign cell (.bool bit)) := by
   rw [invoke_tail obj plain code capture live args nt]
   let inner := {closed with this := Val.undef}
   cases mode with
@@ -240,10 +240,10 @@ theorem invoke {mode : Exit} {a cell : Addr} {o : Obj} {key : DisplayKey} {targe
 An abrupt exit carries the store at the throw. -/
 theorem report {mode : Exit} {slot fuel : Nat} {a : Addr} {after : State w}
     (held : s.world.handed[slot]? = some a)
-    (called : Machine.call true fuel (.obj a) .undef [] s = mode.finish after) :
+    (called : Machine.call fuel (.obj a) .undef [] s = mode.finish after) :
     (attempt (DisplayMove.runRequest fuel (.call (.handle slot) (.prim .undef) [])) >>= toldOf) s = mode.report after := by
   have resolve : fromW (.handle slot) s = .ok (.obj a) s := by simp [fromW, held]
-  change (attempt (fromW (.handle slot) >>= fun fn => Machine.call true fuel fn .undef [] >>= fun v =>
+  change (attempt (fromW (.handle slot) >>= fun fn => Machine.call fuel fn .undef [] >>= fun v =>
     toW v >>= fun out => pure (Told.value out)) >>= toldOf) s = _
   cases mode <;> simp only [attempt, M.bind_apply, resolve, called, Exit.finish] <;> try rfl
   cases hp : Error.prototype? w.errorRealm (some .reference) <;> cases row : after.heap[after.region]? <;>

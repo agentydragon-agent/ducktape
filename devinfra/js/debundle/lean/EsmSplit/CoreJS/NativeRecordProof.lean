@@ -28,7 +28,7 @@ theorem initial_heap (url : String) (id : Nat) (vars : List (Name × Addr)) (rea
         props :=
           [("length", .data (.num (Float.ofNat 1)) false false true),
             ("name", .data (.str "resolve") false false true)] }
-    Machine.run true (extraFuel + 20) (.expr ⟨vars, .undef, none⟩ (initial url id), []) s =
+    Machine.run (extraFuel + 20) (.expr ⟨vars, .undef, none⟩ (initial url id), []) s =
       .ok (.val (.obj a)) { s with heap := #[realm, #[record, fn]] } := by
   rfl
 

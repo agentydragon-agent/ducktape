@@ -169,7 +169,7 @@ private theorem installArrow {w : World} {s : State w} {id : Nat}
   simp only [runUnit, inRegion, modifyState, execStmt, evalExpr,
     makeFunc, arrow, Func.self, Func.kind, selfScope, initSelf, Pure.pure, bind, State.put, alloc,
     heapEmpty, Array.size_empty, Array.push_empty, ↓reduceIte, Bool.false_eq_true, arrowIsNotNormal,
-    FuncKind.hasOwnPrototype, initVar, owns, setCell]
+    FuncKind.hasOwnPrototype, initVar, owns, setCell, State.assign]
   simp only [Array.set!] at cellPending
   simp only [modify_eq_set! _ _ _ (#[] : Array Binding), Array.set!, Array.setIfInBounds_setIfInBounds,
     cellPending, Option.getD_some]

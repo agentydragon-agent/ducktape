@@ -70,7 +70,7 @@ theorem transferUnits_ordered (hw : HostPromise.Worlds ps w) (pair : CheckedProb
 requires a separate witness from the reference execution. -/
 def checkMachineTransfer (hw : HostPromise.Worlds ps w) (layout : CheckedSchedule ps p q)
     (d : Display) (n : Nat) :
-    Except String (PLift (Machine.runProgram true w d (n+8) p = Machine.runProgram true w d (n+8) q)) := do
+    Except String (PLift (Machine.runProgram w d (n+8) p = Machine.runProgram w d (n+8) q)) := do
   let ⟨same⟩ ← (transferUnits hw layout d n).mapError ("cannot transfer startup: " ++ ·)
   return ⟨MachineCheckpoint.transfer same⟩
 
@@ -120,7 +120,7 @@ def checkWorldStartup (state : GraphState) (exactLevel : state.layout.strength =
       state.startupDisplay)) := do
   let layout : CheckedSchedule state.promises state.installed state.layout.installed :=
     ⟨← state.savedLinks, state.layout.proof⟩
-  match hit : Machine.runProgram true w state.startupDisplay referenceFuel state.installed with
+  match hit : Machine.runProgram w state.startupDisplay referenceFuel state.installed with
   | .ok () final =>
     let ⟨checked⟩ ← checkStartup (w := w) (d := state.startupDisplay) ⟨hw, final, hit⟩ layout exactLevel
     return ⟨checked.matched⟩

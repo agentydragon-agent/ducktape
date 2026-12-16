@@ -68,7 +68,7 @@ private def checkWrite (state : GraphState) {actual : Except String Program}
         simp [HostPromise.Worlds]
       let ⟨checkpoint⟩ ← IO.ofExcept (transferUnits admitted schedule display 92)
       let verify (outcome : Except Val Unit) (final : State world)
-          (run : Machine.runProgram true world display 100 state.installed = (match outcome with
+          (run : Machine.runProgram world display 100 state.installed = (match outcome with
             | .ok () => .ok () final
             | .error err => .throw err final)) : IO Unit := do
         if value : final.cellAt live = some ⟨some (.bool true), true⟩ then
@@ -77,7 +77,7 @@ private def checkWrite (state : GraphState) {actual : Except String Program}
           let _write := checked.certified.registrationWrite pair.after member checkpoint source
           pure ()
         else throw (IO.userError "missing live write")
-      match run : Machine.runProgram true world display 100 state.installed with
+      match run : Machine.runProgram world display 100 state.installed with
       | .ok () final => verify (.ok ()) final run
       | .throw err final => verify (.error err) final run
       | _ => throw (IO.userError "unexpected model stop")

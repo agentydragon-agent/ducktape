@@ -21,21 +21,21 @@ abbrev Native (w : World) :=
 /-- [EvaluateNew](https://tc39.es/ecma262/#sec-evaluatenew): the observed
 binding is resolved before evaluating the argument. -/
 private theorem callee (read : Native w) (env : Env) (e : Expr) (k : List Frame) (n : Nat) :
-    (Machine.run true (n+5) (.expr env (.new (.prim (.globalRef "RegExp") []) [e]), k) : M w Ret) =
-      Machine.run true n (.args env [e], .newArgs (.host IntrinsicName.regExp) :: k) := by
+    (Machine.run (n+5) (.expr env (.new (.prim (.globalRef "RegExp") []) [e]), k) : M w Ret) =
+      Machine.run n (.args env [e], .newArgs (.host IntrinsicName.regExp) :: k) := by
   let stack := Frame.newCallee env [e] :: k
   change ((Next.over stack <$> guarded (do give (.val (← readObservedRef (.binding "RegExp"))))) >>=
-    Machine.run true (n+1)) = _
+    Machine.run (n+1)) = _
   rw [read]
   rfl
 
 private theorem construct (valid : regexpConstructorData [.str text] = .ok data)
     (env : Env) (k : List Frame) (n : Nat) :
-    (Machine.run true (n+6) (.expr env (.str text),
+    (Machine.run (n+6) (.expr env (.str text),
         .argHead env false [] :: .newArgs (.host IntrinsicName.regExp) :: k) : M w Ret) =
-      (alloc (regexpObject data) >>= fun a => Machine.run true (n+1) (.ret (.val (.obj a)), k)) := by
+      (alloc (regexpObject data) >>= fun a => Machine.run (n+1) (.ret (.val (.obj a)), k)) := by
   change ((Next.over k <$> guarded (do give (.val (← constructRegExp [.str text])))) >>=
-    Machine.run true (n+1)) = _
+    Machine.run (n+1)) = _
   unfold constructRegExp
   rw [valid]
   funext s
@@ -46,20 +46,20 @@ private theorem construct (valid : regexpConstructorData [.str text] = .ok data)
 
 private theorem factoryBody (read : Native w) (valid : regexpConstructorData [.str text] = .ok data)
     (env : Env) (p : Name) (s : State w) (arg : readVar env p s = .ok (.str text) s) (n : Nat) :
-    (Machine.run true (n+16) (.stmts env [.ret (RegExpFactory.body p)], []) >>= Ret.flow? >>=
+    (Machine.run (n+16) (.stmts env [.ret (RegExpFactory.body p)], []) >>= Ret.flow? >>=
       Flow.functionResult) s =
       (alloc (regexpObject data) >>= fun a => pure (.obj a)) s := by
   let k := [Frame.retStmt, Frame.stmtsRest env []]
-  change (Machine.run true (n+14) (.expr env (.new (.prim (.globalRef "RegExp") []) [.var p]), k)
+  change (Machine.run (n+14) (.expr env (.new (.prim (.globalRef "RegExp") []) [.var p]), k)
     >>= Ret.flow? >>= Flow.functionResult) s = _
   rw [callee read env _ k (n+9)]
-  have same : Machine.run true (n+9) (.args env [.var p],
+  have same : Machine.run (n+9) (.args env [.var p],
        .newArgs (.host IntrinsicName.regExp) :: k) s =
-      Machine.run true (n+8) (.expr env (.str text),
+      Machine.run (n+8) (.expr env (.str text),
         .argHead env false [] :: .newArgs (.host IntrinsicName.regExp) :: k) s := by
     let stack := Frame.argHead env false [] :: .newArgs (.host IntrinsicName.regExp) :: k
     change ((Next.over stack <$> guarded (do give (.val (← readVar env p)))) >>=
-      Machine.run true (n+7)) s = _
+      Machine.run (n+7)) s = _
     simp only [map_eq_pure_bind, guarded, attempt, M.bind_apply, arg]
     rfl
   simp only [M.bind_apply, same, construct valid env k (n+2)]
@@ -75,12 +75,12 @@ private theorem invoke {s : State w} {a : Addr} {o : Obj} {label : DisplayName}
     (noTarget : newTargetName ∉ freeStmts [.ret (RegExpFactory.body p)])
     (obj : s.objAt a = some o) (plain : o.proxy = none)
     (code : o.code = some (.closure (RegExpFactory.factory label self p site) closed [])) (n : Nat) :
-    Machine.call true (n+17) (.obj a) .undef [.str text] s = allocate text data s := by
+    Machine.call (n+17) (.obj a) .undef [.str text] s = allocate text data s := by
   simp only [Machine.call, dispatch, continuation?, getState, obj, Option.bind_some, code,
     dispatchCall, dispatchCallWithDeferred, proxyCallTarget, inspectProxy, State.proxyOf, plain,
     M.bind_apply, pure, getNonProxyObj, Option.isSome_none, Bool.false_eq_true, ↓reduceIte]
   change (enterFunction (RegExpFactory.factory label self p site) closed .undef [.str text] >>= fun env =>
-    Machine.run true (n+16) (.stmts env [.ret (RegExpFactory.body p)], []) >>= Ret.flow? >>=
+    Machine.run (n+16) (.stmts env [.ret (RegExpFactory.body p)], []) >>= Ret.flow? >>=
       Flow.functionResult) s = _
   rw [RegExpFactory.enter _ _ _ _ _ _ noArgs noTarget]
   simp only [allocate, M.bind_apply]
@@ -100,14 +100,14 @@ def store (env : Env) (x : Name) (make : M w Val) : M w Flow := do
 
 theorem direct (read : Native w) (valid : regexpConstructorData [.str text] = .ok data)
     (env : Env) (x : Name) (n : Nat) :
-    (Machine.execStmt true (n+27) env
+    (Machine.execStmt (n+27) env
       (.decl .var x (.new (.prim (.globalRef "RegExp") []) [.str text])) : M w Flow) =
         store env x (alloc (regexpObject data) >>= fun a => pure (.obj a)) := by
   let k := [Frame.declStmt env .var x]
-  change (Machine.run true (n+26) (.expr env (.new (.prim (.globalRef "RegExp") []) [.str text]), k)
+  change (Machine.run (n+26) (.expr env (.new (.prim (.globalRef "RegExp") []) [.str text]), k)
     >>= Ret.flow?) = _
   rw [callee read env _ k (n+21)]
-  change (Machine.run true (n+20) (.expr env (.str text),
+  change (Machine.run (n+20) (.expr env (.str text),
     .argHead env false [] :: .newArgs (.host IntrinsicName.regExp) :: k) >>= Ret.flow?) = _
   rw [construct valid env k (n+14), bind_assoc]
   simp only [k, SharedPrefix.finish env .var x _ (n+12), store, bind_assoc, pure_bind]
@@ -121,14 +121,14 @@ theorem callDecl {s : State w} {a : Addr} {o : Obj} {label : DisplayName}
     (obj : s.objAt a = some o) (plain : o.proxy = none)
     (code : o.code = some (.closure (RegExpFactory.factory label self p site) closed []))
     {env : Env} {f : Name} (live : readVar env f s = .ok (.obj a) s) (x : Name) (n : Nat) :
-    Machine.execStmt true (n+27) env (.decl .var x (.call (.var f) [.str text])) s =
+    Machine.execStmt (n+27) env (.decl .var x (.call (.var f) [.str text])) s =
       store env x (allocate text data) s := by
   let k := [Frame.declStmt env .var x]
   change ((Next.over (.callCallee env [.str text] :: k) <$> guarded (do give (.val (← readVar env f)))) >>=
-    Machine.run true (n+24) >>= Ret.flow?) s = _
+    Machine.run (n+24) >>= Ret.flow?) s = _
   simp only [map_eq_pure_bind, guarded, attempt, M.bind_apply, live]
-  change ((Next.over k <$> guarded (do give (.val (← Machine.call true (n+17) (.obj a) .undef [.str text])))) >>=
-    Machine.run true (n+17) >>= Ret.flow?) s = _
+  change ((Next.over k <$> guarded (do give (.val (← Machine.call (n+17) (.obj a) .undef [.str text])))) >>=
+    Machine.run (n+17) >>= Ret.flow?) s = _
   simp only [map_eq_pure_bind, guarded, attempt, M.bind_apply,
     invoke read valid noArgs noTarget obj plain code, store, allocate]
   cases newCell ⟨some (.str text), true⟩ s with

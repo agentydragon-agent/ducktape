@@ -51,8 +51,8 @@ private def reachedTargets : IO Unit := do
     .decl .const "locked" (.num 0)]
   let .ok linked s := link p (initialState World.probe p.regions []) | throw (IO.userError "link targets")
   let [row, out, locked] := unitsOf linked | throw (IO.userError "target schedule")
-  let .ok () t := Machine.runUnits true 64 [row] s | throw (IO.userError "row prefix")
-  let .ok () u := Machine.runUnits true 64 [locked] t | throw (IO.userError "locked prefix")
+  let .ok () t := Machine.runUnits 64 [row] s | throw (IO.userError "row prefix")
+  let .ok () u := Machine.runUnits 64 [locked] t | throw (IO.userError "locked prefix")
   let rhs := fun x e => ((out.id, .decl .var x e, out.env) : LinkedUnit)
   -- Three literal steps, six operator steps and four declaration steps.
   unless (MachineExchange.effect? 5 t out).isSome && (MachineExchange.effect? 4 t out).isNone do
