@@ -6294,3 +6294,35 @@ lean_proof_test(
     ],
     deps = [":operations_lexical_exchange"],
 )
+
+lean_library(
+    name = "operations_machine_stable_swap",
+    testonly = False,
+    srcs = ["Operations/MachineStableSwap.lean"],
+    module_system = True,
+    deps = [
+        ":operations_machine_projection",
+        ":operations_machine_schedule",
+        ":operations_machine_writer",
+    ],
+)
+
+lean_proof_test(
+    name = "operations_machine_stable_swap_axioms_test",
+    modules = ["Operations.MachineStableSwap"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.MachineStableSwap.read?",
+        "EsmSplit.Approaches.Operations.MachineStableSwap.step?",
+        "EsmSplit.Approaches.Operations.MachineStableSwap.prefix?",
+        "EsmSplit.Approaches.Operations.MachineStableSwap.check?",
+        "EsmSplit.Approaches.Operations.MachineStableSwap.linked?",
+    ],
+    deps = [":operations_machine_stable_swap"],
+)
+
+executable_test(
+    name = "operations_machine_stable_swap_test",
+    src = "Operations/MachineStableSwapTest.lean",
+    module_system = True,
+    deps = [":operations_machine_stable_swap"],
+)
