@@ -3323,6 +3323,7 @@ lean_library(
     srcs = ["Operations/MachinePlainObject.lean"],
     module_system = True,
     deps = [
+        ":operations_machine_closure_step",
         ":operations_machine_declaration",
         ":operations_machine_read",
         "//devinfra/js/debundle/lean:corejs_link_world",
@@ -3411,8 +3412,10 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.MachineDeclaration.complete",
         "EsmSplit.Approaches.Operations.MachineDeclaration.budget?",
         "EsmSplit.Approaches.Operations.MachineDeclaration.budgetFor?",
+        "EsmSplit.Approaches.Operations.MachineDeclaration.fromInitializer?",
         "EsmSplit.Approaches.Operations.MachineDeclaration.Budget.prefixStep?",
         "EsmSplit.Approaches.Operations.MachineClosureStep.expression",
+        "EsmSplit.Approaches.Operations.MachineClosureStep.initializer?",
         "EsmSplit.Approaches.Operations.MachineClosureStep.check?",
     ],
     deps = [":operations_machine_closure_step"],

@@ -19,14 +19,17 @@ theorem expression {w : World} {s t : State w} {env : Env} {f : Func} {v : Val}
   simp only [map_eq_pure_bind, guarded, attempt, M.bind_apply, made]
   rfl
 
-/-- A function-expression declaration uses the exact allocation and captured
-addresses from makeFunc. Its body need not belong to the prefix fragment. -/
+/-- A function expression captures its environment without executing the body.
+Its display name comes from the expression, including in a data property. -/
+def initializer? (s : State World.probe) (env : Env) (f : Func) :
+    Option (MachineDeclaration.Initializer s env (.func f)) :=
+  match made : makeFunc env f f.display s with
+  | .ok v t => some ⟨1, v, t, fun w d => expression (makeFunc_from_probe made w d)⟩
+  | _ => none
+
 def check? (s : State World.probe) : (u : LinkedUnit) → Option (MachineDeclaration.Budget s u)
   | (id, .decl kind x (.func f), env) =>
-    match made : makeFunc env f f.display {s with region := id+1} with
-    | .ok v t => MachineDeclaration.budget? s id env kind x (.func f) 1 v t fun w d =>
-        expression (makeFunc_from_probe made w d)
-    | _ => none
+    MachineDeclaration.fromInitializer? s id env kind x (.func f) fun active => initializer? active env f
   | _ => none
 
 end EsmSplit.Approaches.Operations.MachineClosureStep

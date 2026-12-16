@@ -39,10 +39,10 @@ private def calculate? (s : State World.probe) (env : Env) :
 
 /-- The initializer preserves the active region until the declaration stores its result. -/
 def check? (s : State World.probe) : (u : LinkedUnit) → Option (MachineDeclaration.Budget s u)
-  | (id, .decl kind x e, env) => do
-    let active := {s with region := id+1}
-    let rhs ← calculate? active env e
-    MachineDeclaration.budget? s id env kind x e rhs.cost rhs.value active fun w d k n => rhs.run w d k n
+  | (id, .decl kind x e, env) =>
+    MachineDeclaration.fromInitializer? s id env kind x e fun active => do
+      let rhs ← calculate? active env e
+      return ⟨rhs.cost, rhs.value, active, fun w d => rhs.run w d⟩
   | _ => none
 
 end EsmSplit.Approaches.Operations.MachineReadBudget
