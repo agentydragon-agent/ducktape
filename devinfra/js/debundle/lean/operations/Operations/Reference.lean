@@ -95,43 +95,24 @@ theorem nativeIteration_sealed (base : World) :
   exact ⟨rfl, rfl⟩
 
 /-- Closed [ArrayAccumulation](https://tc39.es/ecma262/#sec-runtime-semantics-arrayaccumulation)
-admission grammar. Only earlier string tables may supply spreads. Track
-linked cells, not spellings. Preserve the existing restriction on reusing
-a spread result: a flattened table must be nonempty and fit the original
-argument depth (one slot per argument plus the longest remaining iterator).
-This restriction concerns later uses, not whether the spread may execute. -/
-private def closedSpread (ready : State World.probe) (units : List LinkedUnit) : Bool := Id.run do
-  let mut sizes : Std.HashMap Addr Nat := {}
+syntax: string tables and scalar literals, with at least one declaration
+spreading a binding. The machine checks each binding and its live array
+descriptors at the point of use, including reused spread results. -/
+private def closedSpread (units : List LinkedUnit) : Bool := Id.run do
   let mut declared := false
   for u in units do
-    unless u.id + 1 < ready.heap.size && u.id + 1 < ready.cells.size do return false
-    let (dest, expr) ← match u.stmt with
-      | .decl .const x e => do
-        let some c := u.env.vars.lookup x | return false
-        pure (some c, e)
-      | .expr e => pure (none, e)
+    let (binding, expr) ← match u.stmt with
+      | .decl .const _ e => pure (true, e)
+      | .expr e => pure (false, e)
       | _ => return false
     match expr with
-    | .str _ | .num _ =>
-      if let some c := dest then sizes := sizes.erase c
+    | .str _ | .num _ => pure ()
     | .arr es =>
-      let mut count := 0
-      let mut capacity := es.length
-      let mut spread := false
-      for arg in es, i in [1:es.length + 1] do
+      for arg in es do
         match arg with
-        | .str _ => count := count + 1
-        | .spreadArg (.var x) =>
-          let some len := (u.env.vars.lookup x).bind (fun c => sizes[c]?) | return false
-          spread := true
-          count := count + len
-          capacity := max capacity (i + len)
+        | .str _ => pure ()
+        | .spreadArg (.var _) => declared := declared || binding
         | _ => return false
-      declared := declared || (spread && dest.isSome)
-      if spread && (count == 0 || capacity < count) then
-        sizes := {}
-      else if let some c := dest then
-        sizes := sizes.insert c count
     | _ => return false
   return declared
 
@@ -152,7 +133,7 @@ private def denseWorld? {p : Program} (link : CheckedLink p World.probe []) (bas
     (ps : List HostPromise) → Option { w : World // HostPromise.Worlds ps w }
   | [.nativeArrayIteration] =>
     let units := unitsOf link.linked
-    if base.sealed.isEmpty && closedSpread link.ready units &&
+    if base.sealed.isEmpty && closedSpread units &&
         (SharedPrefix.checkWith? denseStep? link.ready (referenceFuel - 8) units).isSome then
       some ⟨_, nativeIteration_sealed base⟩
     else none
