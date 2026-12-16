@@ -1,6 +1,7 @@
 module
 
 public import EsmSplit.CoreJS.BindingFrame
+public import EsmSplit.CoreJS.HeapGraph
 public import EsmSplit.CoreJS.IteratorFrame
 public import EsmSplit.CoreJS.MachineRunFrame
 public import EsmSplit.CoreJS.Request.Allocation
@@ -13,6 +14,22 @@ namespace CoreJS.Machine
 
 variable {W : World} {G : Nat → Prop} {r : Nat} {R : Addr → Prop}
   {A : HeapNode → Prop} {n : Nat}
+
+private theorem iteratorCursorSafe_nodes {cursor : IteratorCursor} (safe : IteratorCursor.Safe A cursor) :
+    ∀ node ∈ IteratorCursor.nodes cursor, A node := by
+  cases cursor with
+  | array source index =>
+    intro node member
+    simp only [IteratorCursor.nodes, List.mem_singleton] at member
+    cases member
+    exact safe
+  | object receiver next =>
+    obtain ⟨receiverSafe, nextSafe⟩ := safe
+    intro node member
+    simp only [IteratorCursor.nodes, List.mem_cons] at member
+    rcases member with rfl | member
+    · exact receiverSafe
+    · exact nextSafe node member
 
 theorem enter_bind_reachFrame (away : Away r R A)
     (objectRoot : A (.obj objectProto)) (arrayRoot : A (.obj arrayProto))
@@ -27,19 +44,27 @@ theorem enter_bind_reachFrame (away : Away r R A)
   | name name =>
     have unitResult :
         ReachFrame G r R [] A (Config.Safe A)
-          (pure (.ret .unit, []) : M W Next) :=
-      reachFrame_pure r R [] A (.ret .unit, []) (by simp [Config.Safe, Control.Safe, Ret.Safe])
+          (pure (Control.ret Ret.unit, []) : M W Next) :=
+      reachFrame_pure r R [] A (Control.ret Ret.unit, [])
+        (by simp [Config.Safe, Control.Safe, Ret.Safe])
     cases kind with
     | var =>
       simp only [enter, beq_self_eq_true, ↓reduceIte, give]
       exact (reachFrame_writeVar away env name value henv hvalue).bind fun _ _ => unitResult
     | let_ =>
-      simp only [enter, beq_false_of_ne (by decide), ↓reduceIte, give]
+      have notVar : (DeclKind.let_ == DeclKind.var) = false := rfl
+      simp only [enter, notVar, give]
       exact (reachFrame_initVar away env name value henv hvalue).bind fun _ _ => unitResult
     | const =>
-      simp only [enter, beq_false_of_ne (by decide), ↓reduceIte, give]
+      have notVar : (DeclKind.const == DeclKind.var) = false := rfl
+      simp only [enter, notVar, give]
       exact (reachFrame_initVar away env name value henv hvalue).bind fun _ _ => unitResult
   | object props =>
+    have propsSafe (v : Val) (hv : SafeVal A v) :
+        ReachFrame G r R [] A (Config.Safe A)
+          (pure (Control.bindProps env kind props v, []) : M W Next) :=
+      reachFrame_pure r R [] A (Control.bindProps env kind props v, [])
+        (by simp [Config.Safe, Control.Safe, henv, hv])
     cases value with
     | undef =>
       simp only [enter]
@@ -49,29 +74,34 @@ theorem enter_bind_reachFrame (away : Away r R A)
       exact reachFrame_typeError "cannot destructure undefined or null"
     | obj _ | bool _ | bigint _ | num _ | str _ | symbol _ | error _ _ | host _ =>
       simp only [enter]
-      exact reachFrame_pure r R [] A
-        (.bindProps env kind props value, [])
-        (by simp [Config.Safe, Control.Safe, henv, hvalue])
+      exact propsSafe _ hvalue
   | array elements rest =>
     simp only [enter]
     refine
       (getIterator_reachFrame away (hooks W n).call prev.calls objectRoot arrayRoot intrinsic
           arrayIteratorRoot value hvalue).bind fun cursor hcursor => ?_
     exact reachFrame_pure r R [] A
-      (.bindElems env kind elements (some cursor) rest, [])
+      (Control.bindElems env kind elements (some cursor) rest, [])
       (by simp [Config.Safe, Control.Safe, henv, hcursor])
   | defaultValue target init =>
+    have bindSafe (v : Val) (hv : SafeVal A v) :
+        ReachFrame G r R [] A (Config.Safe A)
+          (pure (Control.bind env kind target v, []) : M W Next) :=
+      reachFrame_pure r R [] A (Control.bind env kind target v, [])
+        (by simp [Config.Safe, Control.Safe, henv, hv])
     cases value with
     | undef =>
       simp only [enter]
-      exact reachFrame_pure r R [] A
-        (.expr env init, [.bindDefault env kind target])
-        (by simp [Config.Safe, Control.Safe, Frame.nodes, henv])
+      refine reachFrame_pure r R [] A
+        (Control.expr env init, [Frame.bindDefault env kind target]) ?_
+      constructor
+      · exact henv
+      · intro node member
+        have member' : node ∈ env.nodes := by simpa [Frame.nodes] using member
+        exact henv node member'
     | null | bool _ | bigint _ | num _ | str _ | symbol _ | obj _ | error _ _ | host _ =>
       simp only [enter]
-      exact reachFrame_pure r R [] A
-        (.bind env kind target value, [])
-        (by simp [Config.Safe, Control.Safe, henv, hvalue])
+      exact bindSafe _ hvalue
 
 theorem enter_bindProps_reachFrame (env : Env) (kind : DeclKind)
     (props : List (Expr × BindingPattern)) (value : Val)
@@ -81,13 +111,20 @@ theorem enter_bindProps_reachFrame (env : Env) (kind : DeclKind)
   cases props with
   | nil =>
     simp only [enter, give]
-    exact reachFrame_pure r R [] A (.ret .unit, []) (by simp [Config.Safe, Control.Safe, Ret.Safe])
+    exact reachFrame_pure r R [] A (Control.ret Ret.unit, [])
+      (by simp [Config.Safe, Control.Safe, Ret.Safe])
   | cons head rest =>
     obtain ⟨key, field⟩ := head
     simp only [enter]
-    exact reachFrame_pure r R [] A
-      (.expr env key, [.bindPropKey env kind field rest value])
-      (by simp [Config.Safe, Control.Safe, Frame.nodes, henv, hvalue])
+    refine reachFrame_pure r R [] A
+      (Control.expr env key, [Frame.bindPropKey env kind field rest value]) ?_
+    constructor
+    · exact henv
+    · intro node member
+      have member' : node ∈ env.nodes ++ value.nodes := by simpa [Frame.nodes] using member
+      rcases List.mem_append.mp member' with envNode | valueNode
+      · exact henv node envNode
+      · exact hvalue node valueNode
 
 theorem enter_bindElems_reachFrame (away : Away r R A)
     (objectRoot : A (.obj objectProto)) (arrayRoot : A (.obj arrayProto))
@@ -102,14 +139,29 @@ theorem enter_bindElems_reachFrame (away : Away r R A)
   cases elements with
   | nil =>
     simp only [enter]
-    exact reachFrame_pure r R [] A (.bindRest env kind cursor rest, [])
-      (by simp [Config.Safe, Control.Safe, henv, hcursor])
+    refine reachFrame_pure r R [] A (Control.bindRest env kind cursor rest, []) ?_
+    exact ⟨⟨henv, hcursor⟩, by simp⟩
   | cons pattern elements =>
     cases cursor with
     | none =>
-      simp only [enter, Option.elim_none]
-      exact reachFrame_pure r R [] A (.bindElems env kind elements none rest, [])
-        (by simp [Config.Safe, Control.Safe, henv])
+      simp only [enter, Option.elim_none, pure_bind, Option.map_none, Option.getD_none]
+      cases pattern with
+      | none =>
+        have safeControl : Control.Safe A (Control.bindElems env kind elements none rest) := by
+          change Env.Safe A env ∧ (∀ c ∈ (none : Option IteratorCursor), IteratorCursor.Safe A c)
+          exact ⟨henv, by intro c hc; cases hc⟩
+        have safeConfig : Config.Safe A (Control.bindElems env kind elements none rest, []) := by
+          change Control.Safe A (Control.bindElems env kind elements none rest) ∧ _
+          exact ⟨safeControl, by simp⟩
+        exact reachFrame_pure r R [] A (Control.bindElems env kind elements none rest, []) safeConfig
+      | some pattern =>
+        refine reachFrame_pure r R [] A
+          (Control.bind env kind pattern .undef, [Frame.bindElemGuard env kind elements none rest]) ?_
+        constructor
+        · exact ⟨henv, by simp [SafeVal, Val.nodes]⟩
+        · intro node member
+          have member' : node ∈ env.nodes := by simpa [Frame.nodes] using member
+          exact henv node member'
     | some cursor =>
       have cursorSafe : IteratorCursor.Safe A cursor := hcursor cursor (by simp)
       refine
@@ -118,22 +170,45 @@ theorem enter_bindElems_reachFrame (away : Away r R A)
       cases result with
       | none =>
         simp only [Option.map_none, Option.getD_none]
-        exact reachFrame_pure r R [] A (.bindElems env kind elements none rest, [])
-          (by simp [Config.Safe, Control.Safe, henv])
+        cases pattern with
+        | none =>
+          have safeControl : Control.Safe A (Control.bindElems env kind elements none rest) := by
+            change Env.Safe A env ∧ (∀ c ∈ (none : Option IteratorCursor), IteratorCursor.Safe A c)
+            exact ⟨henv, by intro c hc; cases hc⟩
+          have safeConfig : Config.Safe A (Control.bindElems env kind elements none rest, []) := by
+            change Control.Safe A (Control.bindElems env kind elements none rest) ∧ _
+            exact ⟨safeControl, by simp⟩
+          exact reachFrame_pure r R [] A (Control.bindElems env kind elements none rest, []) safeConfig
+        | some pattern =>
+          refine reachFrame_pure r R [] A
+            (Control.bind env kind pattern .undef, [Frame.bindElemGuard env kind elements none rest]) ?_
+          constructor
+          · exact ⟨henv, by simp [SafeVal, Val.nodes]⟩
+          · intro node member
+            have member' : node ∈ env.nodes := by simpa [Frame.nodes] using member
+            exact henv node member'
       | some pair =>
         obtain ⟨value, next⟩ := pair
         have hvalue : SafeVal A value := hresult.1
         have hnext : IteratorCursor.Safe A next := hresult.2
         cases pattern with
         | none =>
-          simp only [Option.map_some, Option.getD_some]
-          exact reachFrame_pure r R [] A (.bindElems env kind elements (some next) rest, [])
+          simp only [Option.map_some]
+          exact reachFrame_pure r R [] A (Control.bindElems env kind elements (some next) rest, [])
             (by simp [Config.Safe, Control.Safe, henv, hnext])
         | some pattern =>
           simp only [Option.map_some, Option.getD_some]
-          exact reachFrame_pure r R [] A
-            (.bind env kind pattern value, [.bindElemGuard env kind elements (some next) rest])
-            (by simp [Config.Safe, Control.Safe, Frame.nodes, henv, hvalue, hnext])
+          refine reachFrame_pure r R [] A
+            (Control.bind env kind pattern value,
+              [Frame.bindElemGuard env kind elements (some next) rest]) ?_
+          constructor
+          · exact ⟨henv, hvalue⟩
+          · intro node member
+            have member' : node ∈ env.nodes ++ IteratorCursor.nodes next := by
+              simpa [Frame.nodes] using member
+            rcases List.mem_append.mp member' with envNode | cursorNode
+            · exact henv node envNode
+            · exact iteratorCursorSafe_nodes hnext node cursorNode
 
 theorem enter_bindRest_reachFrame (away : Away r R A)
     (outside : ∀ a : Addr, Runs G r a.region → A (.obj a))
@@ -152,22 +227,23 @@ theorem enter_bindRest_reachFrame (away : Away r R A)
     cases rest with
     | none =>
       simp only [enter, give]
-      exact reachFrame_pure r R [] A (.ret .unit, []) (by simp [Config.Safe, Control.Safe, Ret.Safe])
+      exact reachFrame_pure r R [] A (Control.ret Ret.unit, [])
+        (by simp [Config.Safe, Control.Safe, Ret.Safe])
     | some pattern =>
       simp only [enter]
       refine (reachFrame_alloc (arrayObject []) (literalArray_nodes arrayRoot [] (by simp)) outside).bind
         fun array harray => ?_
-      exact reachFrame_pure r R [] A (.bind env kind pattern (.obj array), [])
-        (by simp [Config.Safe, Control.Safe, henv, harray])
+      exact reachFrame_pure r R [] A (Control.bind env kind pattern (.obj array), [])
+        (by simp [Config.Safe, Control.Safe, henv, safeVal_obj.2 harray])
   | some cursor =>
     have cursorSafe : IteratorCursor.Safe A cursor := hcursor cursor (by simp)
     cases rest with
     | none =>
       simp only [enter, give]
       exact
-        (iteratorClose_reachFrame away (hooks W n).call prev.calls objectRoot arrayRoot intrinsic
-          arrayIteratorRoot cursor cursorSafe (.ok ()) trivial).bind fun _ _ =>
-            reachFrame_pure r R [] A (.ret .unit, [])
+        (iteratorClose_reachFrame (P := fun _ : Unit => True) away (hooks W n).call prev.calls
+          objectRoot arrayRoot intrinsic arrayIteratorRoot cursor cursorSafe (.ok ()) trivial).bind fun _ _ =>
+            reachFrame_pure r R [] A (Control.ret Ret.unit, [])
               (by simp [Config.Safe, Control.Safe, Ret.Safe])
     | some pattern =>
       simp only [enter, hooks]
@@ -177,8 +253,8 @@ theorem enter_bindRest_reachFrame (away : Away r R A)
       refine
         (reachFrame_alloc (arrayObject values) (literalArray_nodes arrayRoot values hvalues) outside).bind
           fun array harray => ?_
-      exact reachFrame_pure r R [] A (.bind env kind pattern (.obj array), [])
-        (by simp [Config.Safe, Control.Safe, henv, harray])
+      exact reachFrame_pure r R [] A (Control.bind env kind pattern (.obj array), [])
+        (by simp [Config.Safe, Control.Safe, henv, safeVal_obj.2 harray])
 
 end CoreJS.Machine
 

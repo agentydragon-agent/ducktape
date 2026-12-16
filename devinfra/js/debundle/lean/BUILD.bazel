@@ -5899,6 +5899,7 @@ lean_library(
     module_system = True,
     deps = [
         ":corejs_binding_frame",
+        ":corejs_heap_graph",
         ":corejs_iterator_frame",
         ":corejs_machine_run_frame",
         ":corejs_request_allocation",
