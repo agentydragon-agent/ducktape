@@ -215,6 +215,16 @@ public def main (args : List String) : IO Unit := do
       if (MachineExchange.checkSchedule? pair pair.reverse 248 initialized).isSome then
         throw (IO.userError "accepted an initialized read/write or write/write conflict")
     return
+  if mode == "writer-append" || mode == "writer-conflict" then
+    let [seed, call, append] := us | throw (IO.userError "unexpected writer/append schedule")
+    let swapped := [seed, append, call]
+    let expected := mode == "writer-append"
+    for (xs, ys) in [(us, swapped), (swapped, us)] do
+      unless (MachineExchange.checkSchedule? xs ys 248 left.ready).isSome == expected do
+        throw (IO.userError "wrong writer/append binding dependency")
+      if (MachineExchange.checkFootprintSchedule? [] xs ys 248 left.ready).isSome then
+        throw (IO.userError "writer/append bypassed supplied rows")
+    return
   if mode == "writer" || mode == "writer-read" then
     let [call, label] := us | throw (IO.userError "unexpected writer schedule")
     let expected := mode == "writer"

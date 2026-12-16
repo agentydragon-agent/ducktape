@@ -3214,6 +3214,8 @@ lean_proof_test(
     modules = ["Operations.MachineWriter"],
     required_theorems = [
         "EsmSplit.Approaches.Operations.MachineWriter.stable?",
+        "EsmSplit.Approaches.Operations.MachineWriter.writeLive",
+        "EsmSplit.Approaches.Operations.MachineWriter.put",
         "EsmSplit.Approaches.Operations.MachineWriter.check?",
     ],
     deps = [":operations_machine_writer"],
@@ -3281,7 +3283,7 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.MachineExchange.Scalar.check?",
         "EsmSplit.Approaches.Operations.MachineExchange.commute",
         "EsmSplit.Approaches.Operations.MachineExchange.commuteBinding",
-        "EsmSplit.Approaches.Operations.MachineExchange.commuteWriter",
+        "EsmSplit.Approaches.Operations.MachineExchange.localIndependent",
         "EsmSplit.Approaches.Operations.MachineExchange.commuteReached",
         "EsmSplit.Approaches.Operations.MachineExchange.commuteIndependent",
         "EsmSplit.Approaches.Operations.MachineExchange.commuteFootprints",

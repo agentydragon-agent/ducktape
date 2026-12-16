@@ -141,11 +141,7 @@ theorem finish (x : Scalar w e) (env : Env) (kind : DeclKind) (name : Name)
 
 end Scalar
 
-private theorem writeLive {env : Env} {x : Name} {dest : Addr} {s : State w} {old : Val}
-    (lookup : env.vars.lookup x = some dest) (active : s.cellAt dest = some ⟨some old, true⟩) (v : Val) :
-    writeVar env x v s = .ok () (s.assign dest v) := by
-  simp only [writeVar, lookup, M.bind_apply, getState, active]
-  rfl
+open MachineWriter (writeLive)
 
 private theorem aliasStep {id : Nat} {kind : DeclKind} {x source : Name} {env : Env} {dest src : Addr}
     (destLookup : env.vars.lookup x = some dest)
@@ -249,44 +245,46 @@ structure BindingWrite (u : LinkedUnit) (n : Nat) (s : State w) where
     inRegion u.id (Machine.execStmt true (n+8) u.env u.stmt) t =
       .ok .normal {t.assign cell value with region := 0}
 
-/-- A local allocation may *capture* the written binding. It must neither
-read it nor allocate in its region. The value of the binding, heap identity
-of any new closures and pending jobs then agree after both orders. -/
-theorem commuteBinding (x : BindingWrite a n s)
-    (away : x.cell.region ≠ b.id + 1)
-    (localStep : Local (b.id+1) (fun c => c.region ≠ x.cell.region)
+/-- A region-local allocation can capture the written cell but must
+neither read it nor replace its row. -/
+theorem localIndependent {c : Addr} (away : c.region ≠ b.id+1)
+    (localStep : Local (b.id+1) (fun a => a.region ≠ c.region)
       (Machine.execStmt true (n+8) b.env b.stmt : M w Flow))
     {f t} (ran : inRegion b.id (Machine.execStmt true (n+8) b.env b.stmt) s = .ok f t) :
-    Machine.runUnits true (n+8) [a, b] s = Machine.runUnits true (n+8) [b, a] s := by
+    MachineWriter.Independent c {s with region := b.id+1} n b.env b.stmt := by
   obtain ⟨u, ok, rfl⟩ := inRegion_ok_state ran
-  have sees : Sees (b.id+1) (fun c => c.region ≠ x.cell.region)
-      {s with region := b.id+1} {s.assign x.cell x.value with region := b.id+1} := by
-    refine ⟨rfl, rfl, rfl, ?_, fun c hc => (State.cellAt_assign_other s _ _ c (fun h => hc (h ▸ rfl))).symm⟩
-    simp only [State.assign, Array.getElem?_modify, Ne.symm away, away, ↓reduceIte]
+  intro v
+  let active := {s with region := b.id+1}
+  have sees : Sees (b.id+1) (fun a => a.region ≠ c.region) active (active.assign c v) := by
+    refine ⟨rfl, rfl, rfl, ?_, fun a ha => (State.cellAt_assign_other active _ _ a (fun h => ha (h ▸ rfl))).symm⟩
+    simp only [State.assign, Array.getElem?_modify, away, ↓reduceIte]
   obtain ⟨H, C, rfl, moved⟩ := localStep _ _ _ _ sees ok
-  have kept : (s.put (b.id+1) H C).cellAt x.cell = s.cellAt x.cell := by
-    simp only [State.cellAt_put, away, ↓reduceIte]
-  have first := x.step s rfl
-  have last := x.step {(s.put (b.id+1) H C) with region := 0} kept
-  change inRegion b.id _ s = .ok f {(s.put (b.id+1) H C) with region := 0} at ran
-  have after := inRegion_of (id := b.id) (s := {s.assign x.cell x.value with region := 0}) moved
-  have equal : ({(s.put (b.id+1) H C) with region := 0} : State w).assign x.cell x.value =
-      {((s.assign x.cell x.value).put (b.id+1) H C) with region := 0} :=
-    congrArg (fun u : State w => {u with region := 0}) (State.assign_put s _ _ away H C)
-  rw [equal] at last
+  refine ⟨_, _, ok, ?_, ?_⟩
+  · simp only [State.cellAt_put, away, ↓reduceIte, active]
+  · rw [State.assign_put _ _ _ away]
+    exact moved
+
+/-- A peer preserving the binding and commuting with its assignment
+permits the same exchange for a simple write or a read-modify-write. -/
+theorem commuteBinding (x : BindingWrite a n s)
+    (free : MachineWriter.Independent x.cell {s with region := b.id+1} n b.env b.stmt) :
+    Machine.runUnits true (n+8) [a,b] s = Machine.runUnits true (n+8) [b,a] s := by
+  obtain ⟨_, t, before, kept, after⟩ := free x.value
+  have one := x.step s rfl
+  have two := inRegion_of (s := s) (id := b.id) before
+  have left := inRegion_of (s := {s.assign x.cell x.value with region := 0}) (id := b.id) after
+  have right := x.step {t with region := 0} kept
   obtain ⟨_, _, _⟩ := a
   obtain ⟨_, _, _⟩ := b
-  simp only [LinkedUnit.id, LinkedUnit.env, LinkedUnit.stmt] at first last ran after
-  simp only [Machine.runUnits, M.bind_apply, first, ran, after, last]
+  simp only [LinkedUnit.id, LinkedUnit.env, LinkedUnit.stmt] at one two left right
+  simp only [Machine.runUnits, M.bind_apply, one, two, left, right]
   rfl
 
 private theorem put {env : Env} {x : Name} {c : Addr} {old : Val} (linked : env.vars.lookup x = some c)
     (live : s.cellAt c = some ⟨some old, true⟩) (v : Val) (n : Nat) :
     (Machine.run true (n+3) (.ret (.val v), [.assignPut env (.name x), .exprStmt]) >>= Ret.flow?) s =
       .ok .normal (s.assign c v) := by
-  change ((Next.over [.exprStmt] <$> guarded (do writeVar env x v; give (.val v))) >>=
-    Machine.run true (n+2) >>= Ret.flow?) s = _
-  simp only [map_eq_pure_bind, guarded, attempt, M.bind_apply, writeLive linked live v]
+  rw [M.bind_apply, MachineWriter.put linked live v [.exprStmt] (n+2)]
   rfl
 
 private theorem assign {env : Env} {x : Name} {c : Addr} {old : Val} {rhs : Expr} {v : Val}
@@ -318,6 +316,20 @@ private theorem appendString {env : Env} {x : Name} {c : Addr} {a : String}
   exact done
 
 private def bindingWrite? (s : State w) : (n : Nat) → (u : LinkedUnit) → Option (BindingWrite u n s)
+  | n, (id, .decl .var x e, env) => do
+    match linked : env.vars.lookup x, lit : e.literalValue? with
+    | some c, some v =>
+      match live : s.cellAt c with
+      | some ⟨some old, true⟩ =>
+        return ⟨c, v, by
+          intro t same
+          have active : ({t with region := id+1} : State w).cellAt c = some ⟨some old, true⟩ := same.trans live
+          simp only [LinkedUnit.id, LinkedUnit.env, LinkedUnit.stmt, OrderedMachine.literal lit,
+            SharedPrefix.finish env .var x v (n+3), BEq.rfl, ↓reduceIte, CoreJS.inRegion, modifyState,
+            M.bind_apply, writeLive linked active]
+          rfl⟩
+      | _ => none
+    | _, _ => none
   | n, (id, .expr (.assignOp (.var x) .add (.str (.text b))), env) => do
     match linked : env.vars.lookup x with
     | some c =>
@@ -341,18 +353,20 @@ private def bindingWrite? (s : State w) : (n : Nat) → (u : LinkedUnit) → Opt
             (assign (s := {t with region := id+1}) linked (same.trans live) lit n)⟩
       | _ => none
     | _, _ => none
-  | _, _ => none
+  | n, u => (write? u).map fun x => ⟨x.cell, x.value, fun t _ => x.step w n t⟩
 
 private def bindingPair? (n : Nat) (s : State w) (a b : LinkedUnit) :
     Option (PLift (Machine.runUnits true (n+8) [a, b] s =
       Machine.runUnits true (n+8) [b, a] s)) := do
   let x ← bindingWrite? s n a
+  if let some ⟨free⟩ := MachineWriter.check? x.cell {s with region := b.id+1} n b.env b.stmt then
+    return ⟨commuteBinding x free⟩
   if ok : x.cell.region ≠ b.id+1 ∧ x.cell.region ≠ 0 then
     let ⟨peer⟩ ← MachineRegion.local? w n (x.cell.region-1) b
     match ran : inRegion b.id (Machine.execStmt true (n+8) b.env b.stmt) s with
     | .ok _ _ => return ⟨by
       rw [show x.cell.region-1+1 = x.cell.region by omega] at peer
-      exact commuteBinding x ok.1 peer ran⟩
+      exact commuteBinding x (localIndependent ok.1 peer ran)⟩
     | _ => none
   else none
 
@@ -564,29 +578,6 @@ private def regions? (contract : MachineProjection.Contract w) (n : Nat) (s : St
     | _ => none
   else none
 
-/-- The call executes once in the proof of independence; its complete
-post-state, including the activation's bindings, commutes with the write. -/
-theorem commuteWriter (x : Write a)
-    (free : MachineWriter.Independent x.cell {s with region := b.id+1} n b.env b.stmt) :
-    Machine.runUnits true (n+8) [a,b] s = Machine.runUnits true (n+8) [b,a] s := by
-  obtain ⟨t, before, after⟩ := free x.value
-  have one := x.step w n s
-  have two := inRegion_of (s := s) (id := b.id) before
-  have left := inRegion_of (s := {s.assign x.cell x.value with region := 0}) (id := b.id) after
-  have right := x.step w n {t with region := 0}
-  obtain ⟨_, _, _⟩ := a
-  obtain ⟨_, _, _⟩ := b
-  simp only [LinkedUnit.id, LinkedUnit.env, LinkedUnit.stmt] at one two left right
-  simp only [Machine.runUnits, M.bind_apply, one, two, left, right]
-  rfl
-
-private def writerPair? (n : Nat) (s : State w) (a b : LinkedUnit) :
-    Option (PLift (Machine.runUnits true (n+8) [a,b] s =
-      Machine.runUnits true (n+8) [b,a] s)) := do
-  let x ← write? a
-  let ⟨free⟩ ← MachineWriter.check? x.cell {s with region := b.id+1} n b.env b.stmt
-  return ⟨commuteWriter x free⟩
-
 /-- At the reached state even the region reset must be a no-op. -/
 private def skipUndefined? (n : Nat) (s : State w) (u : LinkedUnit) :
     Option (PLift (Machine.runUnits true (n+8) [u] s = .ok () s)) := do
@@ -682,8 +673,6 @@ private def reachedStep? (contract : MachineProjection.Contract w) (rows : Optio
       guard rows.isNone
       regions? contract n reached a b <|> bindingPair? n reached a b <|>
         ((bindingPair? n reached b a).map fun ⟨swap⟩ => ⟨swap.symm⟩) <|>
-      writerPair? n reached a b <|>
-        ((writerPair? n reached b a).map fun ⟨swap⟩ => ⟨swap.symm⟩) <|>
         skipAcrossCall? n reached a b <|>
         (skipAcrossCall? n reached b a).map fun ⟨swap⟩ => ⟨swap.symm⟩)
     return ⟨by

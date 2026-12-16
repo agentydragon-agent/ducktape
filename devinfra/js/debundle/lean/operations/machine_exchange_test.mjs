@@ -208,14 +208,29 @@ test("refuse moving the alias ahead of its lexical source", async () => {
   refuse();
 });
 
+test("a writer can cross a string append only when it preserves the appended cell", () => {
+  for (const [mode, target] of [
+    ["writer-append", "log"],
+    ["writer-conflict", "outer"],
+  ]) {
+    const { entry } = stageExchange(
+      `function collect(trace) { ${target} = trace; }
+       let outer = "a"; collect("one"); outer += "b"; var log;`,
+      { units: [3], importOrder: [] }
+    );
+    execFileSync(process.env.MACHINE_EXCHANGE, [entry, mode]);
+  }
+});
+
 test("a writer can cross a declaration shadowed by its parameter but not an eager read", () => {
-  for (const [mode, param] of [
+  for (const [mode, param, kind = "const"] of [
     ["writer", "label"],
+    ["writer", "label", "var"],
     ["writer-read", "item"],
   ]) {
     const { entry } = stageExchange(
       `function collect(${param}) { log = (log || "") + label; }
-       collect("one"); const label = "two"; var log;`,
+       collect("one"); ${kind} label = "two"; var log;`,
       { units: [2], importOrder: [] }
     );
     execFileSync(process.env.MACHINE_EXCHANGE, [entry, mode]);
