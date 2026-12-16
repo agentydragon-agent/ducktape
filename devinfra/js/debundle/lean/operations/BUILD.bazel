@@ -3343,6 +3343,37 @@ executable_test(
 )
 
 lean_library(
+    name = "operations_machine_constant_call",
+    testonly = False,
+    srcs = ["Operations/MachineConstantCall.lean"],
+    module_system = True,
+    deps = [
+        ":operations_machine_declaration",
+        "//devinfra/js/debundle/lean:corejs_suspending_fuel",
+    ],
+)
+
+assert_no_deps(
+    name = "operations_machine_constant_call_no_eval_test",
+    forbidden = ["//devinfra/js/debundle/lean:corejs_eval$"],
+    targets = ["//devinfra/js/debundle/lean/operations:operations_machine_constant_call"],
+)
+
+lean_proof_test(
+    name = "operations_machine_constant_call_axioms_test",
+    modules = ["Operations.MachineConstantCall"],
+    required_theorems = ["EsmSplit.Approaches.Operations.MachineConstantCall.check?"],
+    deps = [":operations_machine_constant_call"],
+)
+
+executable_test(
+    name = "operations_machine_constant_call_test",
+    src = "Operations/MachineConstantCallTest.lean",
+    module_system = True,
+    deps = [":operations_machine_constant_call"],
+)
+
+lean_library(
     name = "operations_machine_uniform",
     testonly = False,
     srcs = ["Operations/MachineUniform.lean"],
@@ -3543,6 +3574,7 @@ lean_proof_test(
     name = "operations_shared_prefix_axioms_test",
     modules = ["Operations.SharedPrefix"],
     required_theorems = [
+        "EsmSplit.Approaches.Operations.SharedPrefix.constant?",
         "EsmSplit.Approaches.Operations.SharedPrefix.constantInitializer",
         "EsmSplit.Approaches.Operations.SharedPrefix.aliasInitializer",
         "EsmSplit.Approaches.Operations.SharedPrefix.checkWith?",
