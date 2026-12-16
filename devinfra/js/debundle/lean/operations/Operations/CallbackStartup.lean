@@ -197,8 +197,8 @@ theorem Validated.uncaught (v : Validated state spec) (n : Nat) :
       .throw err (final display) := by
     have route : hostFallback (e.site.atHost (world spec true) display v.propagating.registered)
         v.propagating.handle e.checked.fn := v.route
-    have stopped := v.propagating.conversationAfter display (n + 1) (e.derived.thrown v.propagating display)
-      rfl (e.derived.early v.propagating display n)
+    have stopped := (v.evidence.derived.atRegistration v.propagating display n).trans
+      (v.evidence.derived.conversation v.propagating display n)
     rw [e.site.start, v.propagating.atCall display route (n + 1), M.bind_apply, stopped]
     simp only [↓reduceIte, v.expected]
     rfl
@@ -241,7 +241,7 @@ theorem Validated.reentry (v : Validated state spec) (n : Nat) (second : Bool) :
     e.site.host = spec.binding ∧
     e.checked.names.lookup spec.callback = some e.checked.fnCell ∧
     e.site.env.vars.lookup e.site.arg = some e.checked.fnCell ∧
-    (attempt (startupRequest (n + 6) spec.first) >>= toldOf) (e.site.entered (world spec) d Phase.calling) =
+    (attempt (request (deliveryFuel n) spec.first) >>= toldOf) (e.site.entered (world spec) d Phase.calling) =
       .ok (.threw (.error .reference (DisplayWriter.diagnostic spec.late))) thrown ∧
     readCell e.checked.cell thrown = .ok (.bool spec.first) thrown ∧
     runProgram (world spec) d (n + 8 + 2) state.layout.installed = .ok () s ∧
