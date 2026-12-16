@@ -34,11 +34,9 @@ def reachedFrom (pair : CheckedProbePair p q) (d : Display) (n : Nat)
 /-- A uniform transfer retains its absolute cutoff and the full checkpoint
 family. Admitted evidence covers every fuel and display under the host
 contract. A reached transfer applies only to this world, display and fuel.
-An ordered layout must pass the machine scope check to transfer. On
-success its checkpoint equality holds at every fuel of at least two. -/
+Ordered layouts already carry checkpoint equality at every fuel. -/
 inductive MachineTransfer (proof : MoveProof ps p q) (w : World) (d : Display) (fuel : Nat) where
   | uniform (cutoff : Nat) (enough : cutoff ≤ fuel) (same : SameScheduleFrom cutoff p q)
-      (ordered : (proof matches .ordered _) = true → cutoff ≤ 2)
   | admitted (licensed : (proof matches .admitted _) = true) (hw : HostPromise.Worlds ps w)
       (same : SameScheduleIn (HostPromise.Worlds ps) 0 p q)
   | reached (behavioral : (proof matches .behavioral ..) = true)
@@ -51,21 +49,13 @@ variable {proof : MoveProof ps p q} {fuel : Nat}
 theorem before (result : MachineTransfer proof w d fuel) :
     beforeJobs w d fuel p = beforeJobs w d fuel q := by
   cases result with
-  | uniform _ enough same _ => exact same.before w d enough
+  | uniform _ enough same => exact same.before w d enough
   | admitted _ hw same => exact same w hw d fuel
   | reached _ same => exact same
 
 theorem run (result : MachineTransfer proof w d fuel) :
     Machine.runProgram w d fuel p = Machine.runProgram w d fuel q :=
   MachineCheckpoint.transfer result.before
-
-theorem ordered (inOrder : (proof matches .ordered _) = true)
-    (result : MachineTransfer proof w d fuel) : SameSchedule p q := by
-  cases result with
-  | uniform _ _ same bound =>
-    have le := bound inOrder
-    exact fun v display n => same.before v display (by omega)
-  | admitted _ _ _ | reached _ _ => cases proof <;> contradiction
 
 end MachineTransfer
 
@@ -77,15 +67,14 @@ def decideTransfer (hw : HostPromise.Worlds ps w) (layout : CheckedSchedule ps p
   let ordered (saved : SavedOrder p q) : Except String (MachineTransfer layout.proof w d (n+8)) :=
     match saved.machine.get with
     | .unsupported => Except.error "unsupported ordered machine scope"
-    | .allFuel _ all => .ok (.uniform 0 (Nat.zero_le _) all (fun _ => Nat.zero_le _))
-    | .fromTwo ev => .ok (.uniform 2 (by omega) (ev.schedule layout.pair) (fun _ => Nat.le_refl 2))
+    | .allFuel _ all => .ok (.uniform 0 (Nat.zero_le _) all)
+    | .fromTwo ev => .ok (.uniform 2 (by omega) (ev.schedule layout.pair))
   match h : layout.proof with
-  | .machine same => return .uniform 0 (Nat.zero_le _) same (fun _ => Nat.zero_le _)
+  | .machine same => return .uniform 0 (Nat.zero_le _) same
   | .admitted same => return .admitted (by simp [h]) hw same
   | .unchanged same =>
     return .uniform 0 (Nat.zero_le _) (fun v display m => congrArg (beforeJobs v display (m+0)) same)
-      (fun _ => Nat.zero_le _)
-  | .ordered saved => ordered saved
+  | .ordered saved => return .uniform 0 (Nat.zero_le _) saved.same
   | .behavioral _ _ plan =>
     let pair := layout.pair
     let rows := scheduleRows pair
@@ -93,7 +82,7 @@ def decideTransfer (hw : HostPromise.Worlds ps w) (layout : CheckedSchedule ps p
     if count == 0 then
       return ← ordered (← (checkOrderedPair pair (units := rows)).mapError (·.reason))
     if let .ok checked := SuspendExchange.checkPair pair count n plan then
-      return .uniform (n+8) (Nat.le_refl _) checked.schedule (by simp [h])
+      return .uniform (n+8) (Nat.le_refl _) checked.schedule
     let some ⟨same⟩ := reachedFrom pair d n plan (.admitted hw) | throw "unsupported machine exchange"
     return .reached (by simp [h]) same
 
@@ -101,15 +90,6 @@ def transferUnits (hw : HostPromise.Worlds ps w) (layout : CheckedSchedule ps p 
     (d : Display) (n : Nat) :
     Except String (PLift (beforeJobs w d (n+8) p = beforeJobs w d (n+8) q)) := do
   return ⟨(← decideTransfer hw layout d n).before⟩
-
-/-- For ordered layouts the scope check decides transfer independently
-of the reference world and startup bound. -/
-theorem transferUnits_ordered (hw : HostPromise.Worlds ps w) (pair : CheckedProbePair p q)
-    (links : SavedOrder p q)
-    (d : Display) (n : Nat) :
-    (transferUnits hw ⟨pair, .ordered links⟩ d n).isOk =
-      (CheckedSchedule.ordered? (ps := ps) ⟨pair, .ordered links⟩).isSome := by
-  cases hit : links.machine.get <;> simp only [transferUnits, decideTransfer, CheckedSchedule.ordered?, hit] <;> rfl
 
 /-- Equality extends through the same job drain. Normal completion still
 requires a separate witness from the reference execution. -/
@@ -128,14 +108,14 @@ structure CertifiedStartup (proof : MoveProof ps p q) (display : Display) : Prop
 
 /-- Transfer the completed reference run to the actual installed candidate.
 Equality through the drain alone would also relate matching stops. -/
-def checkStartup
-    (completed : StartupCompletes ps p d w referenceFuel)
-    (layout : CheckedSchedule ps p q)
-    (exactLevel : layout.proof.strength = .allOutcomes) :
-    Except String (PLift (CertifiedStartup layout.proof d)) := do
-  let result ← (decideTransfer completed.1 layout d (referenceFuel - 8)).mapError
-    ("cannot transfer startup: " ++ ·)
-  return ⟨completed.transfer result.run, fun h => result.ordered h, exactLevel⟩
+theorem checkStartup (completed : StartupCompletes ps p d w referenceFuel)
+    (proof : MoveProof ps p q) (exactLevel : proof.strength = .allOutcomes) :
+    CertifiedStartup proof d := by
+  refine ⟨completed.transfer (proof.exact_run exactLevel completed.1 d _), ?_, exactLevel⟩
+  intro ordered
+  cases proof with
+  | ordered saved => exact fun v display n => saved.same.before v display (Nat.zero_le _)
+  | _ => contradiction
 
 /-- Recover the saved links of the original and installed programs without relinking. -/
 def GraphState.savedLinks (state : GraphState) :
@@ -148,11 +128,10 @@ def checkWorldStartup (state : GraphState) (exactLevel : state.layout.strength =
     (hw : HostPromise.Worlds state.promises w) :
     Except String (PLift (MatchedStartup state.promises state.installed state.layout.installed
       state.startupDisplay)) := do
-  let layout : CheckedSchedule state.promises state.installed state.layout.installed :=
-    ⟨← state.savedLinks, state.layout.proof⟩
+  let _ ← state.savedLinks
   match hit : Machine.runProgram w state.startupDisplay referenceFuel state.installed with
   | .ok () final =>
-    let ⟨checked⟩ ← checkStartup (w := w) (d := state.startupDisplay) ⟨hw, final, hit⟩ layout exactLevel
+    have checked := checkStartup (w := w) (d := state.startupDisplay) ⟨hw, final, hit⟩ state.layout.proof exactLevel
     return ⟨checked.matched⟩
   | _ => throw "machine startup did not complete normally"
 

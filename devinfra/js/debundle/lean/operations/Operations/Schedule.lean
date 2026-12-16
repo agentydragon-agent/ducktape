@@ -4,11 +4,11 @@ public import Operations.MachinePlacement
 public import Operations.ScheduleEvidence
 public import EsmSplit.CoreJS.ExchangeScript
 public import EsmSplit.CoreJS.HostPromise
-public import EsmSplit.CoreJS.HoistedFunctionLink
+public import EsmSplit.CoreJS.OrderedLinks
 public import EsmSplit.CoreJS.LinkWorld
 public import EsmSplit.CoreJS.LinkedPivotCertificate
-public import EsmSplit.CoreJS.LinkedPivotCheck
-public import EsmSplit.CoreJS.OrdinaryEnumMove
+public import EsmSplit.CoreJS.UnitMatch
+public import EsmSplit.CoreJS.OrdinaryEnumAdmission
 public import EsmSplit.CoreJS.RunAhead
 public import EsmSplit.CoreJS.StateMatch
 
@@ -29,7 +29,7 @@ open CoreJS.LinkedBehavior
 /-- A move retains its strongest proof. Ordered links imply equal runs for
 every world, including worlds outside the host promises. -/
 inductive MoveProof (promises : List HostPromise) (source candidate : Program) where
-  | ordered (saved : SavedOrder source candidate)
+  | ordered (saved : ExactOrder source candidate)
   | machine (same : SameScheduleFrom 0 source candidate)
   | admitted (same : OrderedMachine.SameScheduleIn (HostPromise.Worlds promises) 0 source candidate)
   | behavioral (strength : WeakStrength) (holds : strength.toStrength.Holds (HostPromise.Worlds promises) source candidate)
@@ -50,10 +50,7 @@ not establish that the machine respects a changed scope. -/
 @[expose] def CheckedSchedule.ordered? {ps p q} (schedule : CheckedSchedule ps p q) :
     Option (PLift (OrderedMachine.Evidence p q)) :=
   match schedule.proof with
-  | .ordered saved =>
-    match saved.machine.get with
-    | .unsupported => none
-    | .fromTwo ev | .allFuel ev _ => some ⟨ev⟩
+  | .ordered saved => some ⟨saved.evidence⟩
   | .machine _ | .admitted _ | .behavioral .. | .unchanged _ => none
 
 variable {ps : List HostPromise} {a b : Program} {allow : Bool}
@@ -66,32 +63,35 @@ def MoveProof.strength : MoveProof ps a b → Strength
 In particular a machine proof covers the whole drain at every fuel. -/
 def MoveProof.Guarantee (proof : MoveProof ps a b) : Prop :=
   match proof with
-  | .machine _ | .unchanged _ =>
+  | .ordered _ | .machine _ | .unchanged _ =>
     ∀ w d n, Machine.runProgram w d n a = Machine.runProgram w d n b
   | .admitted _ =>
     ∀ w, HostPromise.Worlds ps w → ∀ d n, Machine.runProgram w d n a = Machine.runProgram w d n b
-  | .ordered saved =>
-    match saved.allFuel? with
-    | some _ => ∀ w d n, Machine.runProgram w d n a = Machine.runProgram w d n b
-    | none => proof.strength.Holds (HostPromise.Worlds ps) a b
   | .behavioral .. => proof.strength.Holds (HostPromise.Worlds ps) a b
 
 theorem MoveProof.holds (proof : MoveProof ps a b) : proof.Guarantee := by
   cases proof with
-  | ordered saved =>
-    simp only [MoveProof.Guarantee, MoveProof.strength]
-    cases saved.allFuel? with
-    | some all => exact fun w d n => all.down.run w d (Nat.zero_le n)
-    | none => exact fun w _ => saved.links.equalRuns w
+  | ordered saved => exact fun w d n => saved.same.run w d (Nat.zero_le n)
   | machine same => exact fun w d n => same.run w d (Nat.zero_le n)
   | admitted same => exact OrderedMachine.SameScheduleIn.run same
   | behavioral _ holds _ => exact holds
   | unchanged same => subst b; exact fun _ _ _ => rfl
 
+/-- Apply exact placement in any admitted world. A preview strength
+cannot discharge the premise, even when its particular run is normal. -/
+theorem MoveProof.exact_run (proof : MoveProof ps a b) (level : proof.strength = .allOutcomes)
+    {w : World} (hw : HostPromise.Worlds ps w) (d : Display) (n : Nat) :
+    Machine.runProgram w d n a = Machine.runProgram w d n b := by
+  have holds := proof.holds
+  cases proof with
+  | ordered _ | machine _ | unchanged _ => exact holds w d n
+  | admitted _ => exact holds w hw d n
+  | behavioral strength _ _ => cases strength <;> contradiction
+
 /-- Only a check that permits exchanges can return a weaker schedule result.
 Both arms certify the entry's live export cells. -/
 inductive Checked (promises : List HostPromise) (source candidate : Program) (allowInitializerSwap : Bool) where
-  | ordered (saved : SavedOrder source candidate)
+  | ordered (saved : ExactOrder source candidate)
   | machine (allowed : allowInitializerSwap = true) (exports : SameExports source candidate)
       (same : SameScheduleFrom 0 source candidate)
   | admitted (allowed : allowInitializerSwap = true) (exports : SameExports source candidate)
@@ -106,7 +106,7 @@ def Checked.proof : Checked ps a b allow → MoveProof ps a b
   | .admitted _ _ same => .admitted same
   | .exchanged _ result _ plan => .behavioral result.strength result.holds plan
 
-theorem Checked.ordered_strength (links : SavedOrder a b) :
+theorem Checked.ordered_strength (links : ExactOrder a b) :
     (Checked.ordered links : Checked ps a b allow).proof.strength = .allOutcomes := by
   simp [Checked.proof, MoveProof.strength]
 
@@ -124,29 +124,6 @@ theorem Checked.orderedLinks (checked : Checked ps a b false) : HoistedFunctionL
   cases checked with
   | ordered saved => exact saved.links
   | exchanged allowed | machine allowed | admitted allowed => contradiction
-
-/-- An exact exchange must supply a machine proof at every bound. -/
-private def checkExactMove (promises : List HostPromise) {source candidate : Program} (pair : CheckedProbePair source candidate)
-    (initial : Option (PLift (pair.before.ready = pair.after.ready)))
-    (rows : OrderedMachine.ScheduleRows pair)
-    (plan : Thunk (Option (List Nat)))
-    (allowInitializerSwap : Bool) :
-    Except ExchangeScript.ExchangeRefusal (Checked promises source candidate allowInitializerSwap) := do
-  let first := rows.before.units
-  let second := rows.after.units
-  let attempt ← (MachinePlacement.check promises pair initial rows plan allowInitializerSwap).mapError fun failure =>
-    -- A pivot fallback diagnoses its own final comparison.
-    let difference := match failure with
-      | .units => if allowInitializerSwap then none else firstLinkedScheduleDifference first second
-      | .link _ => none
-    let reason := failure.reason
-    ({ reason := (difference.map fun d => s!"{reason} ({d.reason})").getD reason
-       scheduleDifference := difference } : ExchangeScript.ExchangeRefusal)
-  match attempt with
-  | .ordered saved => return .ordered saved
-  | .machine allowed exports same => return .machine allowed exports same
-  | .admitted allowed exports same => return .admitted allowed exports same
-  | .unsupported failure => throw failure
 
 /-- The retained-request attempt has its own linked positions. Keep these
 separate from the first failure used for request attribution and recovery. -/
@@ -262,9 +239,21 @@ private def checkUnder (promises : List HostPromise) {source candidate : Program
   let first := rows.before.units
   let second := rows.after.units
   let plan := Thunk.mk fun _ => ExchangeScript.scriptFor first second
-  match checkExactMove promises pair initial.get rows plan allowInitializerSwap with
-  | .ok checked => return checked
-  | .error refusal => do
+  let attempt := (MachinePlacement.check promises pair initial.get rows plan allowInitializerSwap).mapError fun failure =>
+    let difference := match failure with
+      | .units => if allowInitializerSwap then none else firstLinkedScheduleDifference first second
+      | .link _ => none
+    let reason := failure.reason
+    ({ reason := (difference.map fun d => s!"{reason} ({d.reason})").getD reason
+       scheduleDifference := difference } : ExchangeScript.ExchangeRefusal)
+  match attempt with
+  | .ok (.ordered saved) =>
+    -- A failed scope or first-tick check on unchanged order is not a pivot.
+    let ⟨exact⟩ ← saved.requireExact.mapError MoveRefusal.ofReason
+    return .ordered exact
+  | .ok (.machine allowed exports same) => return .machine allowed exports same
+  | .ok (.admitted allowed exports same) => return .admitted allowed exports same
+  | .ok (.unsupported refusal) | .error refusal => do
     let exact := refusal.reason
     -- Names the units in each refusal's schedules (a diagnostic suffix only).
     let located (ids : List Nat) (why obligation exactExchange : String)

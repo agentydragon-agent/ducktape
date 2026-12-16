@@ -67,15 +67,13 @@ A `--placement-only` preview can report `all-outcomes` even when startup stops. 
 
 The verdict reports `mode: "certified-startup"`. The CLI runs the shared CoreJS startup world, which a deployment file can configure for a Window. On success, `certificateStartup` identifies the completed execution. The checkpoint includes module initialization and the FIFO drain of modeled Promise jobs, including jobs queued by resumed activations. A pending Promise with no runnable job does not imply more work. This checkpoint does not run later client calls, timers or the browser event loop.
 
-[Startup transfer](Operations/StartupTransfer.lean) compares the complete state before the job drain, including saved frames. Equal checkpoints give the same drain. A **uniform** proof works for every world and display at or above its fuel cutoff. An **admitted** proof covers every display and fuel in worlds satisfying the selected promises. For example, capturing a method via an intrinsic descriptor requires a promise that justifies that read. A **reached** proof checks the exchange in the selected world and display at the reference bound. All three can transfer a normal source run. The startup certificate identifies that run; it does not report which proof succeeded.
+[Startup transfer](Operations/StartupTransfer.lean) applies the saved placement proof to the normal source execution. A host-independent proof covers every world. An **admitted** proof covers every world satisfying the selected promises. Both cover every display and fuel bound. Equal checkpoints before the FIFO drain, including saved frames, give the same result after the drain. A stop during the drain reports `reference.phase: "jobs"` and prevents certified publication.
 
-For example, a [literal exchange](Operations/MachineExchange.lean) at distinct linked cells can establish machine equality at every fuel bound during placement. Startup then reuses that proof. For a [suspension-free prefix](Operations/SharedPrefix.lean), the checker can instead replay the recorded exchange indices in the probe world. It proves that both schedules produce their respective linked post-states in every world and display, so equality at the probe suffices.
+[Ordered placement](Operations/OrderedCheck.lean) needs a machine proof for each changed scope, including the first tick. For example, an initial [`await`](https://tc39.es/ecma262/#sec-await) can already stop while a leading inert declaration consumes that tick. Even a proof covering all budgets of two ticks or more cannot certify this [move](Operations/OrderedAliasTest.lean).
 
-The suspension-free prefix rule covers `const` declarations with primitive literals, initialized binding reads ([GetValue](https://tc39.es/ecma262/#sec-getvalue)), and zero-argument [Call](https://tc39.es/ecma262/#sec-call) to an ordinary non-proxy closure whose body only returns a numeric literal. Before [InitializeReferencedBinding](https://tc39.es/ecma262/#sec-initializereferencedbinding), the checker resolves each read in the state left by earlier declarations. It declines an uninitialized read or an unsupported call.
+[Exact exchanges](Operations/MachineWritableSwap.lean) can use a successful prefix to resolve earlier bindings. For example, after `let seed = 2; seed = 6;` the checker can exchange `const x = seed + 3;` with `const y = seed * 7;`. It compares both orders from the updated state, including when they exhaust fuel. Moving either calculation before the initialization of `seed` fails.
 
-For an adjacent swap such as `const spare = 5; const alias = seed;`, the machine can instead run the common prefix in the selected world. It checks that `seed` has a value at that point, that the literal writes neither the source nor the destination of the alias, and that the entire reordered schedule matches the candidate, including captures. The [example](machine_exchange_test.mjs) reads a `var` assigned after an async call suspends. This check transfers startup for the selected world. Publication still needs the separate `all-outcomes` layout proof.
-
-Ordered schedules still need a machine proof for each changed scope. An unsupported scope can prevent certification even if both programs would finish normally. Successful ordered transfer covers machine budgets of two ticks or more. At one tick, an initial [`await`](https://tc39.es/ecma262/#sec-await) can already stop while a leading inert declaration consumes the tick ([example](Operations/OrderedAliasTest.lean)). A stop during the drain reports `reference.phase: "jobs"` and prevents certified publication.
+A deployment can also check a weaker preview against its own world and startup bound. The checker tries a uniform proof above a fuel cutoff, then a proof from the state **reached** in that world and display. The [example](machine_exchange_test.mjs) reads a `var` assigned after an async call suspends. A successful deployment check alone cannot supply `certificateStartup`.
 
 When a layout has a weaker certificate, the publication refusal includes `allOutcomesFailure`. It gives the first reason the exact check could not establish the layout and any associated units with their zero-based positions in both linked schedules.
 
@@ -1343,13 +1341,18 @@ the relocated call. Browser-specific error stacks remain outside the model.
 Under the [`import-meta-absent-env`](#host-promises) premise, an
 `import.meta.env` read does not pin its unit either.
 
-Any other unit that contains `import()` or `import.meta` is pinned: it stays
-in its original module, and a move that selects it is refused. This holds for
-a graph member and for an import-free input. It lowers as an opaque unit with
-checked captures. When that refuses its method context (`super`, `new.target`,
-private names), it lowers concretely, with `import.meta.url` as the pinned
-module's URL, an uninspectable host value. Computed `import(expr)` and other
-`import.meta` reads keep such a unit refused.
+Any other unit that contains `import()` or `import.meta` stays in its original
+module, even when the read is inside a closure. This holds for graph members
+and import-free inputs. The checker can retain a pinned unit as opaque code
+with checked captures. It uses concrete lowering for default export expressions,
+some closures and units whose method context (`super`, `new.target`, private
+names) prevents opaque lowering. Computed `import(expr)` and unresolved
+`import.meta` reads can prevent concrete lowering.
+
+Concrete lowering represents `import.meta.url` by an uninspectable host handle
+keyed by the defining module's path. An [ordered move](module_url_test.mjs)
+can change the surrounding lexical scope while keeping that exact handle.
+The location check still refuses to move the reader.
 
 Other units move around a pinned unit under the usual schedule checks, which
 treat it as an effect. A target path must not already exist beside the input,
@@ -1926,11 +1929,11 @@ original. Each entry in `guarantees` describes one accepted move or batch
 against that same original. These labels report strength, without
 identifying which execution model supplied the proof.
 
-| Level          | Established                                                    | Rule                                                  |
-| -------------- | -------------------------------------------------------------- | ----------------------------------------------------- |
-| `all-outcomes` | equal runs and states at every bound of the selected semantics | exact order or exact exchanges                        |
-| `up-to-stop`   | `Preserves` and `StopEquivalent`                               | linked pivot moves and capture-group rotations        |
-| `endings`      | `Preserves` only                                               | a rotation whose units are not all proven to complete |
+| Level          | Established                                          | Rule                                                  |
+| -------------- | ---------------------------------------------------- | ----------------------------------------------------- |
+| `all-outcomes` | equal machine results and states at every fuel bound | exact order or exact exchanges                        |
+| `up-to-stop`   | `Preserves` and `StopEquivalent`                     | linked pivot moves and capture-group rotations        |
+| `endings`      | `Preserves` only                                     | a rotation whose units are not all proven to complete |
 
 Two moves can both establish `all-outcomes` and give Lean clients different
 evidence. In the [linked schedule test](Operations/GraphTraceTest.lean),
@@ -2300,8 +2303,8 @@ schedule has to establish them again from a later producer. The sufficient-fuel
 proof compares a spread with its flat literal, including `[]`, at a depth where
 both allocate the same array. Linked string concatenations and template conversions
 can likewise use an unpadded string. Fuel monotonicity carries any observed
-completion, throw or stop to a common depth. A synchronous `all-outcomes` exchange
-checks equality at every evaluator depth, including exhaustion. Emitted JavaScript
+completion, throw or stop to a common depth. The independent `all-outcomes` check
+requires machine equality at every fuel bound, including exhaustion. Emitted JavaScript
 retains the original initializers.
 [Array spread fixtures](fixtures/array_spread/)
 

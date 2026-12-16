@@ -103,17 +103,15 @@ three claims distinct:
 | Placement                     | [MoveProof.Guarantee](Operations/Schedule.lean) compares machine runs or, on legacy paths, evaluator results. Both sides can stop.                                                                       |
 | Completed startup             | [MatchedStartup](Operations/GraphTrace.lean) gives a world, bound and common normal final state on the suspending machine, including the job drain. It does not quantify over subsequent client actions. |
 
-The `all-outcomes` label alone does not say which semantics supplied the
-placement proof. Machine exchanges compare every bound, including the
-drain, either in every world or under the declared host promises.
-Ordered placements use this result when the saved machine evidence
-covers the first tick. Otherwise they use the ordered evaluator law.
-The [adjacent exchange checker](Operations/MachinePlacement.lean) and
-its refusal inventory use the machine. The linked pivot check still
-depends on the evaluator. A weaker pivot can support
-a preview but fails the certified startup gate. Even an exact evaluator
-result needs [machine transfer](Operations/StartupTransfer.lean) before
-publication. Retire these alternatives as the machine covers them.
+The `all-outcomes` label now requires a machine proof at every bound,
+including the job drain. Ordered moves retain both the structural links
+and [exact machine evidence](Operations/OrderedCheck.lean). A successful
+placement alone does not guarantee that startup will finish. The
+[adjacent checker](Operations/MachinePlacement.lean) and refusal inventory
+use the same host promises. The linked pivot check still depends on the
+evaluator and can supply only a weaker preview. A configured deployment
+can check that preview in a particular world, without making it a strict
+certificate.
 
 Work in this order. Keep the acceptance gate while extending the proof.
 
@@ -217,9 +215,9 @@ placement rules in this order:
    Share the
    full schedule for naming, boundary and first-tick checks and its
    active subsequence for alignment, scope checks and exchanges. Reuse
-   the generic statement proof for guarded calls. The evaluator still
-   supplies placement when the scope proof is missing or the first
-   tick can differ. Keep a real mismatch distinct from missing evidence:
+   the generic statement proof for guarded calls. Refuse an ordered layout at
+   placement if its scope proof is missing or its first tick lacks a proof.
+   Keep a real mismatch distinct from missing evidence:
    an inert declaration before a direct await can change the first
    tick, while an unchanged first statement can survive a scope change.
    [Measurements](ENGINEERING_LOG.md#2026-12-16-changing-a-prefix)
@@ -229,9 +227,10 @@ placement rules in this order:
    supplies a machine refusal directly to the pivot fallback.
    The CLI dependency guard excludes the old exchange checker.
    A pivot supplies a [weak result](../EsmSplit/CoreJS/LinkedPivotCertificate.lean)
-   and the reason an exact exchange failed. Prove the remaining ordered
-   moves directly on the machine. Retire deployment replay only after
-   accounting for its clients that check a particular world.
+   and the reason an exact exchange failed. Strict startup applies the stored machine
+   equality to the completed reference run. Replace evaluator evidence for
+   pivots with machine proofs, measuring refusal and ownership changes.
+   Keep the world-specific deployment check for weaker previews.
    Compare intermediate verdicts, including attempts discarded by
    request recovery. A weaker provisional plan can change which
    ownership requests reach the final check. Preserve refusal locations,

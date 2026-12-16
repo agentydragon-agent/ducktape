@@ -5,6 +5,28 @@ proof, name the production caller and the property the caller consumes.
 For a regression, record the smallest failing case, the control and the
 remaining limitation. Link the library evaluation separately.
 
+## 2026-12-16: ordered placement and startup
+
+[Ordered placement](Operations/OrderedCheck.lean) now retains exact machine
+equality with the link and scope evidence. Reject missing scope or
+first-tick evidence here. In particular, a leading inert declaration can
+change the first tick of a direct await even though both schedules agree
+from tick two. Requiring the proof at placement lets the [strict CLI](Operations/Main.lean)
+apply [checkStartup](Operations/StartupTransfer.lean) without a second task,
+timer or exchange decision. Still check the installed link, a normal source
+run through the job drain and the staged output. Deployment previews can
+require a separate check in one world.
+
+Removing the evaluator fallback exposed a diagnostic regression. In
+[the TDZ example](fixtures/initializer_exchange/tdz.mjs), moving unit 2
+first crosses an independent multiplication, then its provider. The
+[original refusal](https://app.buildbuddy.io/invocation/cf3eaa88-a816-474c-97bd-d09111f940f1)
+stopped at 1/2. [Comparing both orders](Operations/MachineWritableSwap.lean)
+from the checked prefix restores the [0/2 refusal](https://app.buildbuddy.io/invocation/42d45913-1a45-4934-993a-a727d6460d16).
+The [small test](Operations/MachineWritableSwapTest.lean) updates a seed
+before the swap and observes the new value in a throwing suffix. A refusal
+alone is a poor regression oracle: compare which units blocked the request.
+
 ## 2026-12-16: one machine decision for exact exchanges
 
 The [graph regression](Operations/GraphVarUndefinedCallTest.lean) caught

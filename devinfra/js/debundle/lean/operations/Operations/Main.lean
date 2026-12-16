@@ -174,7 +174,6 @@ private def ReportSink.normalStartup (sink : ReportSink) : Json :=
 
 private def ReportSink.checkRun {ps before after w} (sink : ReportSink) (display : CoreJS.Display)
     (proof : MoveProof ps before after)
-    (original : CoreJS.LinkedBehavior.CheckedLink before CoreJS.World.probe [])
     (run : ReferenceRun ps before display w referenceFuel)
     (candidate : Except String (CoreJS.LinkedBehavior.CheckedLink after CoreJS.World.probe []))
     (locate : Nat → Option ReferenceLocation) (ids : MoveOperation → List Nat) (levels : List (Nat × Level))
@@ -193,14 +192,8 @@ private def ReportSink.checkRun {ps before after w} (sink : ReportSink) (display
   let ⟨completed⟩ ← IO.ofExcept run.certificate
   let .isTrue exactProof := (inferInstance : Decidable (strength = .allOutcomes)) |
     throw (IO.userError s!"startup requires all-outcomes equivalence; the final layout proves {strength.label}")
-  -- Checking an exchange can execute its prefix. Bound that work too.
-  let installed ← IO.ofExcept candidate
-  let transfer := Task.spawn (prio := .dedicated) fun _ =>
-    checkStartup completed ⟨⟨original, installed⟩, proof⟩ exactProof
-  let timer ← IO.asTask (prio := .dedicated) (IO.sleep sink.budgetMs)
-  let ⟨matched⟩ ← IO.ofExcept (← IO.waitAny [transfer,
-    timer.map fun _ => .error "startup transfer exceeded its wall-clock budget"])
-  return ⟨fun _ => matched⟩
+  let _ ← IO.ofExcept candidate
+  return ⟨fun _ => checkStartup completed proof exactProof⟩
 
 private def ReportSink.check {ps before after} (sink : ReportSink) (display : CoreJS.Display)
     (proof : MoveProof ps before after)
@@ -215,7 +208,7 @@ private def ReportSink.check {ps before after} (sink : ReportSink) (display : Co
     | some ⟨host, _⟩ => host.runtime
     | none => sink.deployment.world ps
   let run ← ReferenceRun.bounded original sink.budgetMs ps base display
-  sink.checkRun display proof original run candidate locate ids levels allOutcomesFailure registration
+  sink.checkRun display proof run candidate locate ids levels allOutcomesFailure registration
 
 /-- Run and retain the ordinary deployment source result in one pass. A
 callback registration uses its own runtime world and cannot supply this value. -/
@@ -230,7 +223,7 @@ private def ReportSink.checkForDeployment {ps before after} (sink : ReportSink) 
         ((CoreJS.HostPromise.premisesFor ps).startupWorld (sink.deployment.world ps)) referenceFuel)) := do
   let original ← IO.ofExcept link
   let retained ← ReferenceRun.boundedWithExecution original sink.budgetMs ps (sink.deployment.world ps) display
-  let checked ← sink.checkRun display proof original retained.run candidate locate ids levels allOutcomesFailure
+  let checked ← sink.checkRun display proof retained.run candidate locate ids levels allOutcomesFailure
   return (checked, retained.startupExecution)
 
 /-- Keep registration tied to the state passed to the selector and output checks. -/

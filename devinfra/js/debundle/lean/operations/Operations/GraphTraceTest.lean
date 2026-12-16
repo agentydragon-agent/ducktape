@@ -101,7 +101,7 @@ def test : IO Unit := do
   | .ok moved =>
     have _placementAndOrder := GraphState.applyBatch_preservesOrder result
     let .ordered links := moved.layout.proof | throw (IO.userError "batch lost its ordered links")
-    let some ⟨same⟩ := links.allFuel? | throw (IO.userError "missing saved machine order")
+    have same := links.same
     have _checkpoint := same World.probe [] 998
     let .throw (.error .reference "missing is not defined") _ :=
         Machine.runProgram World.probe [] 1000 moved.layout.installed
@@ -587,10 +587,10 @@ private def graphReadbackTest : IO Unit := do
     let pair : CheckedProbePair exchanged.installed exchanged.layout.installed := ⟨link, target⟩
     let layout : CheckedSchedule exchanged.promises exchanged.installed exchanged.layout.installed :=
       ⟨pair, exchanged.layout.proof⟩
-    let .uniform 0 _ family _ ← IO.ofExcept (decideTransfer completed.1 layout exchanged.startupDisplay 0)
+    let .uniform 0 _ family ← IO.ofExcept (decideTransfer completed.1 layout exchanged.startupDisplay 0)
       | throw (IO.userError "lost the uniform literal exchange")
     have _larger := family World.probe [] 256
-    let ⟨cert⟩ ← IO.ofExcept (checkStartup completed layout exactRun)
+    have cert := checkStartup completed layout.proof exactRun
     let .machine _ := exchanged.layout.proof
       | throw (IO.userError "placement did not retain the machine family")
     -- A missing script cannot produce this evidence from the checked links.

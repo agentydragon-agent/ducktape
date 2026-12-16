@@ -57,6 +57,19 @@ def SavedOrder.allFuel? (saved : SavedOrder p q) : Option (PLift (SameScheduleFr
   | .allFuel _ same => some ⟨same⟩
   | _ => none
 
+/-- Only a machine comparison covering every bound can certify ordered
+placement. Retain the structural links for later export and capture checks. -/
+structure ExactOrder (p q : Program) where
+  links : OrderedLinks p q
+  evidence : OrderedMachine.Evidence p q
+  same : SameScheduleFrom 0 p q
+
+def SavedOrder.requireExact (saved : SavedOrder p q) : Except String (PLift (ExactOrder p q)) :=
+  match saved.machine.get with
+  | .allFuel ev same => .ok ⟨⟨saved.links, ev, same⟩⟩
+  | .unsupported => .error "unsupported ordered machine scope"
+  | .fromTwo _ => .error "cannot compare the first machine step"
+
 /-- Compare the actual probe links without any host assumption or execution.
 The deferred machine decision reuses the very same full and active rows. -/
 def checkOrderedPair (pair : CheckedProbePair p q)

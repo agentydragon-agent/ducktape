@@ -4,9 +4,40 @@ import { existsSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { pathToFileURL } from "node:url";
+import { certifyMove, refuseMove, stageMove } from "./check_move.mjs";
 
 const fixture = path.join(import.meta.dirname, "fixtures/module_url");
 const tmp = process.env.TEST_TMPDIR;
+
+test("certify a changed scope around a pinned URL and a nested reader", async () => {
+  const source = `
+    const seed = 40;
+    let version = 0;
+    try { throw seed; } catch (value) { version = value; } finally { version += 2; }
+    export default { version, url: import.meta.url };
+    export function reader() { return () => import.meta.url; }
+  `;
+  const { entry, operation, out } = stageMove(source, [0, 1, 2]);
+  const verdict = certifyMove(entry, operation, out);
+  assert.deepEqual(verdict.modules.toSorted(), ["entry.mjs", "moved.mjs"]);
+  for (const file of [entry, path.join(out, "entry.mjs")]) {
+    const url = pathToFileURL(file).href;
+    const api = await import(url);
+    assert.deepEqual(api.default, { version: 42, url });
+    assert.equal(api.reader()(), url);
+  }
+
+  assert.equal(
+    refuseMove(source, [3]).refusal.reason,
+    "default export expression at unit 3 must stay in its original module"
+  );
+  for (const flags of [[], ["--host-promise", "import-meta-absent-env"]]) {
+    assert.equal(
+      refuseMove(source, [4], flags).refusal.reason,
+      "unit 4 uses import() or import.meta and must stay in its original module"
+    );
+  }
+});
 
 function split(operations, out) {
   return spawnSync(process.env.OPERATIONS, ["--placement-only", path.join(fixture, "entry.mjs"), operations, out], {

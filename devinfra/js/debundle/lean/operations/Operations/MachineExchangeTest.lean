@@ -62,7 +62,7 @@ public def main (args : List String) : IO Unit := do
       (HostPremises.satisfied_specialize HostPremises.ecmascript ECMAScriptStartup.world) next.promises)
     let decision ← IO.ofExcept (decideTransfer admitted layout [] 248)
     if allFuel then
-      let .uniform 0 _ _ _ := decision
+      let .uniform 0 _ _ := decision
         | throw (IO.userError "expected an all-budget exchange after suspension")
     have _run := decision.run
     return layout.pair.after.forWorld world []

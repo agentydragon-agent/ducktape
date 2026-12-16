@@ -332,14 +332,17 @@ private theorem enter_empty {ss : List Stmt} (empty : (lexDecls ss).isEmpty = tr
 a pure first transition before claiming equality below the inert-row bound.
 Inspect the original schedules: a filtered-out function still costs a tick.
 Entering a body or saving a handler does not run it. Block entry may
-allocate cells, opaque code can talk to the host, and a direct
+allocate cells. A world action with the module receiver (undefined)
+exhausts its zero-tick conversation before contacting the host. Converting
+other receivers can stop earlier (e.g. symbols), and a direct
 [Await](https://tc39.es/ecma262/#sec-await) statement can instead pause. -/
 def pureStart : List LinkedUnit → Bool
   | [] => true
-  | (_, stmt, _) :: _ => match stmt with
+  | (_, stmt, env) :: _ => match stmt with
     | .expr e => MachineScope.enters e
     | .block ss | .loop ss .. => (lexDecls ss).isEmpty
     | .forOf kind pattern .. => (lexDecls [.bind kind pattern .undef]).isEmpty
+    | .opaque _ _ _ _ .world => decide (env.this = .undef)
     | .opaque .. => stmt.inert
     | _ => true
 
@@ -358,8 +361,15 @@ theorem runUnits_lowFuel {us : List LinkedUnit} (n : Nat) (small : n < 2)
         rw [Machine.runUnits, Machine.execStmt, MachineScope.enterExpr e safe]
         rfl
       case «opaque» code decls funs free act =>
-        rw [Machine.runUnits, inert_step (stmt := .opaque code decls funs free act) safe env 0]
-        rfl
+        cases act with
+        | world =>
+          obtain ⟨vars, this, home⟩ := env
+          have receiver : this = .undef := of_decide_eq_true safe
+          subst this
+          rfl
+        | closures fns =>
+          rw [Machine.runUnits, inert_step (stmt := .opaque code decls funs free (.closures fns)) safe env 0]
+          rfl
       all_goals try rfl
       all_goals
         simp only [pureStart] at safe

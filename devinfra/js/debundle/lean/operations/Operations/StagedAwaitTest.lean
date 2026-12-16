@@ -64,7 +64,7 @@ private def check (seed : String) (suspend := true) : IO Unit := do
         ⟨(← IO.ofExcept graph.originalLink).link, ← IO.ofExcept next.layout.link⟩
       let schedule : CheckedSchedule next.promises graph.installed next.layout.installed :=
         ⟨pair, GraphState.applyKeepGoing_baseline run ▸ next.layout.proof⟩
-      let .ordered saved := schedule.proof | throw (IO.userError "expected ordered links")
+      let .ordered _ := schedule.proof | throw (IO.userError "expected ordered links")
       let source := pair.before.forWorld world next.startupDisplay
       let target := pair.after.forWorld world next.startupDisplay
       match found : graph.before.modules.find? (·.name == entry.name) with
@@ -82,7 +82,6 @@ private def check (seed : String) (suspend := true) : IO Unit := do
             else
               observeSync source live
               observeSync target live
-            let some _ := saved.allFuel? | throw (IO.userError "lost all-fuel ordered proof")
             let checkpoint := transferUnits allowed schedule next.startupDisplay 248
             let ⟨same⟩ ← IO.ofExcept checkpoint
             let _ ← IO.ofExcept (checkWorldStartup next exactRun allowed)

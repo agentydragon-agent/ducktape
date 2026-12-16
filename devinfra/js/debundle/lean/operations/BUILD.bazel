@@ -564,6 +564,7 @@ js_test(
 js_test(
     name = "module_url_test",
     data = [
+        "check_move.mjs",
         "fixtures/module_url/entry.mjs",
         "fixtures/module_url/operations.json",
         "//devinfra/js/debundle/lean:operations",
@@ -1942,11 +1943,11 @@ lean_library(
         "//devinfra/js/debundle/lean:corejs_host_promise",
         "//devinfra/js/debundle/lean:corejs_link_world",
         "//devinfra/js/debundle/lean:corejs_linked_pivot_certificate",
-        "//devinfra/js/debundle/lean:corejs_linked_pivot_check",
-        "//devinfra/js/debundle/lean:corejs_ordinary_enum_move",
+        "//devinfra/js/debundle/lean:corejs_ordered_links",
+        "//devinfra/js/debundle/lean:corejs_ordinary_enum_admission",
         "//devinfra/js/debundle/lean:corejs_run_ahead",
         "//devinfra/js/debundle/lean:corejs_state_match",
-        "//devinfra/js/debundle/lean:hoisted_function_link",
+        "//devinfra/js/debundle/lean:corejs_unit_match",
     ],
 )
 
@@ -2737,6 +2738,7 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.MachineScope.ScopedStmt.forOf",
         "EsmSplit.Approaches.Operations.MachineScope.ResultKind.bounded",
         "EsmSplit.Approaches.Operations.MachineScope.Scoped.bounded",
+        "EsmSplit.Approaches.Operations.MachineScope.Scoped.host",
         "EsmSplit.Approaches.Operations.MachineScope.Scoped.regexp",
         "EsmSplit.Approaches.Operations.MachineScope.Scoped.get",
         "EsmSplit.Approaches.Operations.MachineScope.Scoped.getSuper",
@@ -4258,11 +4260,9 @@ lean_proof_test(
     name = "operations_startup_transfer_axioms_test",
     modules = ["Operations.StartupTransfer"],
     required_theorems = [
-        "EsmSplit.Approaches.Operations.transferUnits_ordered",
         "EsmSplit.Approaches.Operations.decideTransfer",
         "EsmSplit.Approaches.Operations.MachineTransfer.before",
         "EsmSplit.Approaches.Operations.MachineTransfer.run",
-        "EsmSplit.Approaches.Operations.MachineTransfer.ordered",
         "EsmSplit.Approaches.Operations.checkMachineTransfer",
         "EsmSplit.Approaches.Operations.checkStartup",
         "EsmSplit.Approaches.Operations.checkWorldStartup",
