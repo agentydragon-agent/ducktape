@@ -3496,6 +3496,7 @@ lean_library(
     module_system = True,
     deps = [
         ":operations_machine_closure_step",
+        ":operations_machine_local_call",
         ":operations_machine_read_budget",
         "//devinfra/js/debundle/lean:corejs_suspending_fuel",
     ],

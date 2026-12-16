@@ -16,7 +16,7 @@ def arrow (name : DisplayName) (body : List Stmt) (site : Option (Nat × Nat)) :
 /-- [EvaluateCall](https://tc39.es/ecma262/#sec-evaluatecall) for an
 immediately invoked, zero-argument synchronous arrow. Discarding its
 result still leaves its closure and all body allocations in the region. -/
-private theorem discard (env : Env) (f : Func) (n : Nat) :
+theorem discard (env : Env) (f : Func) (n : Nat) :
     (Machine.execStmt (n+8) env (.expr (.call (.func f) [])) : M w Flow) =
       (makeFunc env f >>= fun v => Machine.call (n+2) v .undef [] >>= fun _ => pure .normal) := by
   change ((Next.over [.callCallee env [], .exprStmt] <$> guarded
@@ -32,11 +32,13 @@ private theorem discard (env : Env) (f : Func) (n : Nat) :
     cases Machine.call (n+2) v .undef [] t <;> rfl
   | _ => rfl
 
-private theorem dispatchArrow {name : DisplayName} {body : List Stmt} {site : Option (Nat × Nat)}
-    {closed : Env} {a : Addr} {o : Obj} {s : State w} (hit : s.objAt a = some o)
-    (plain : o.proxy = none) (code : o.code = some (.closure (arrow name body site) closed [])) (n : Nat) :
-    Machine.call (n+1) (.obj a) .undef [] s =
-      (enterFunction (arrow name body site) closed .undef [] >>= fun inner =>
+theorem dispatchArrow {name : DisplayName} {self : Bool} {params : List Name} {body : List Stmt}
+    {site : Option (Nat × Nat)} {closed : Env} {a : Addr} {o : Obj} {s : State w}
+    (hit : s.objAt a = some o) (plain : o.proxy = none)
+    (code : o.code = some (.closure (.mk name .arrow self params body site) closed []))
+    (args : List Val) (n : Nat) :
+    Machine.call (n+1) (.obj a) .undef args s =
+      (enterFunction (.mk name .arrow self params body site) closed .undef args >>= fun inner =>
         (Machine.run n (.stmts inner body, []) >>= Ret.flow?) >>= Flow.functionResult) s := by
   simp only [Machine.call, dispatch, continuation?, getState, hit, Option.bind_some, code,
     dispatchCall, dispatchCallWithDeferred, proxyCallTarget, inspectProxy, State.proxyOf, plain,
@@ -68,8 +70,9 @@ theorem invoke (name : DisplayName) (body : List Stmt) (site : Option (Nat × Na
     cases hit : alloc o s with
     | ok a t =>
       simp only [M.bind_apply, dispatchArrow (closed := closed) (name := name) (body := body)
-        (site := site) (alloc_objAt hit) rfl rfl (n+1)]
-      cases enterFunction f closed .undef [] .undef t <;> rfl
+        (self := false) (params := []) (site := site) (alloc_objAt hit) rfl rfl [] (n+1)]
+      simp only [f, arrow]
+      cases enterFunction (.mk name .arrow false [] body site) closed .undef [] .undef t <;> rfl
     | _ => rfl
   rw [discard, eq]
   refine (local_alloc o).bind' fun _ => ?_
@@ -139,7 +142,7 @@ private theorem empty : Uncaught w [] := by
   intro n err s v t
   cases n <;> intro h <;> cases h
 
-private def inner (env : Env) (x : Name) (a : Addr) : Env :=
+def inner (env : Env) (x : Name) (a : Addr) : Env :=
   { env with vars := (x, a) :: env.vars }
 
 private theorem inside {a : Addr} (x : Name) (own : a.region = r) (c : Addr)
@@ -147,7 +150,7 @@ private theorem inside {a : Addr} (x : Name) (own : a.region = r) (c : Addr)
   simp [inner] at found
   exact found ▸ own
 
-private theorem declareOne (env : Env) (x : Name) (b : CoreJS.Binding) :
+theorem declareOne (env : Env) (x : Name) (b : CoreJS.Binding) :
     (declare env [(x,b)] : M w Env) = (newCell b >>= fun a => pure (inner env x a)) := by
   simp only [declare, newCells, bind_assoc, pure_bind]
   rfl
