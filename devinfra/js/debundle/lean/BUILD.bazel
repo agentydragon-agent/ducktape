@@ -503,6 +503,9 @@ lean_proof_test(
     required_theorems = [
         "CoreJS.Machine.Extent.ofFrames",
         "CoreJS.Machine.Extent.step",
+        "CoreJS.Machine.Extent.lift",
+        "CoreJS.Machine.Extent.newCells",
+        "CoreJS.Machine.Extent.readVar",
         "CoreJS.Machine.Extent.stop",
         "CoreJS.Machine.Extent.run_succ",
         "CoreJS.Machine.Extent.runners",

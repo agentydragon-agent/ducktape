@@ -67,19 +67,108 @@ theorem step {h : Hooks W} (start : ∀ c, Extent (enter h c))
   · exact map _ (guarded (unwindFrame _ _))
   · exact map _ (guarded (start _))
 
-theorem readVar (env : Env) (x : Name) : Extent (CoreJS.readVar env x : M W Val) := by
-  unfold CoreJS.readVar
+theorem alloc (o : Obj) : Extent (CoreJS.alloc o : M W Addr) :=
+  ofFrames fun r => frames_alloc r _ _
+
+theorem newCell (b : Binding) : Extent (CoreJS.newCell b : M W Addr) := by
+  intro s
+  simp only [CoreJS.newCell]
+  split <;> simp [Res.StateOutcome, Array.set!]
+
+theorem modifyObj (a : Addr) (f : Obj → Obj) : Extent (CoreJS.modifyObj a f : M W Unit) := by
+  intro s
+  simp [CoreJS.modifyObj, Res.StateOutcome]
+
+theorem setCell (a : Addr) (v : Val) : Extent (CoreJS.setCell a v : M W Unit) := by
+  intro s
+  simp [CoreJS.setCell, State.assign, Res.StateOutcome]
+
+theorem getNonProxyObj (a : Addr) : Extent (CoreJS.getNonProxyObj a : M W Obj) := by
+  intro s
+  unfold CoreJS.getNonProxyObj
+  split <;> try split
+  all_goals exact ⟨rfl, rfl⟩
+
+theorem discardResult (h : Extent m) : Extent (discard m) :=
+  h.bind fun _ => pure ()
+
+theorem raiseNative (kind : NativeErrorKind) (msg : Error.NativeMessage) :
+    Extent (Error.raiseNative kind msg : M W α) := by
+  unfold Error.raiseNative
   split
   · exact fun _ => ⟨rfl, rfl⟩
-  · refine bind (m := getState) (fun _ => ⟨rfl, rfl⟩) ?_
-    intro s
-    split
-    · exact pure _
-    · unfold Error.raiseNative
-      split
-      · exact fun _ => ⟨rfl, rfl⟩
-      · exact (ofFrames fun r => frames_alloc r _ _).bind fun _ _ => ⟨rfl, rfl⟩
-    · split <;> exact fun _ => ⟨rfl, rfl⟩
+  · exact (alloc _).bind fun _ _ => ⟨rfl, rfl⟩
+
+theorem getState : Extent (CoreJS.getState : M W (State W)) := fun _ => ⟨rfl, rfl⟩
+
+theorem throwVal (v : Val) : Extent (CoreJS.throwVal v : M W α) := fun _ => ⟨rfl, rfl⟩
+
+theorem throwErr (kind : ErrorKind) (msg : String) : Extent (CoreJS.throwErr kind msg : M W α) :=
+  throwVal _
+
+theorem unknown (msg : String) : Extent (CoreJS.unknown msg : M W α) := fun _ => ⟨rfl, rfl⟩
+
+theorem lift (result : Except Abort α) : Extent (CoreJS.lift result : M W α) := by
+  match result with
+  | .ok _ => exact pure _
+  | .error (.error ..) => exact throwErr _ _
+  | .error (.unknown _) => exact unknown _
+
+theorem violated (id : String) : Extent (violate id : M W α) := fun _ => trivial
+
+theorem fuel : Extent (outOfFuel : M W α) := fun _ => trivial
+
+theorem enqueueJob (j : Job) : Extent (CoreJS.enqueueJob j : M W Unit) := fun _ => ⟨rfl, rfl⟩
+
+theorem enqueueJobs (js : List Job) : Extent (CoreJS.enqueueJobs js : M W Unit) := fun _ => ⟨rfl, rfl⟩
+
+theorem give (r : Ret) : Extent (Machine.give r : M W Next) := pure _
+
+theorem mismatch : Extent (Machine.mismatch : M W α) := unknown _
+
+/-- One compositional step. Try the operation-specific callback lemmas
+before this tactic so that only the remaining control flow is split. -/
+syntax "extent_step" : tactic
+
+macro_rules
+  | `(tactic| extent_step) =>
+    `(tactic|
+      first
+      | with_reducible refine Extent.bind ?_ (fun _ => ?_)
+      | with_reducible refine Extent.map _ ?_
+      | with_reducible refine Extent.attempt ?_
+      | with_reducible refine Extent.discardResult ?_
+      | with_reducible exact Extent.pure _
+      | with_reducible exact Extent.getState
+      | with_reducible exact Extent.give _
+      | with_reducible exact Extent.throwVal _
+      | with_reducible exact Extent.throwErr _ _
+      | with_reducible exact Extent.raiseNative _ _
+      | with_reducible exact Extent.lift _
+      | with_reducible exact Extent.unknown _
+      | with_reducible exact Extent.mismatch
+      | with_reducible exact Extent.violated _
+      | with_reducible exact Extent.fuel
+      | with_reducible exact Extent.alloc _
+      | with_reducible exact Extent.newCell _
+      | with_reducible exact Extent.getNonProxyObj _
+      | with_reducible exact Extent.modifyObj _ _
+      | with_reducible exact Extent.setCell _ _
+      | with_reducible exact Extent.enqueueJob _
+      | with_reducible exact Extent.enqueueJobs _
+      | split)
+
+theorem readVar (env : Env) (x : Name) : Extent (CoreJS.readVar env x : M W Val) := by
+  unfold CoreJS.readVar
+  repeat' extent_step
+
+theorem newCells (bs : List (Name × Binding)) : Extent (CoreJS.newCells bs : M W (List (Name × Addr))) := by
+  induction bs with
+  | nil => exact pure []
+  | cons pair rest ih =>
+    obtain ⟨x, b⟩ := pair
+    rw [CoreJS.newCells]
+    repeat' first | with_reducible exact ih | extent_step
 
 /-- At [Await](https://tc39.es/ecma262/#sec-await) the machine stops
 with saved frames. Reading a statement operand may itself throw. -/
