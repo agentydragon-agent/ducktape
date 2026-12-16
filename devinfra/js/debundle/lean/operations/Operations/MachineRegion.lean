@@ -1,0 +1,337 @@
+module
+
+public import EsmSplit.CoreJS.LinkedPivotCheck
+public import EsmSplit.CoreJS.Machine
+public import EsmSplit.CoreJS.MoveLocal
+public import EsmSplit.CoreJS.PrimitiveLiteral
+
+@[expose] public section
+
+namespace EsmSplit.Approaches.Operations.MachineRegion
+
+open CoreJS CoreJS.Machine
+
+variable {w : World} {r : Nat} {R : Addr → Prop} {k : List Frame} {env : Env}
+
+/-- An initializer cannot recover from an abrupt completion. This is
+essential: Local only constrains successful executions. -/
+def Uncaught (w : World) (k : List Frame) : Prop :=
+  ∀ n err (s : State w) v t, Machine.run true n (.raise err, k) s ≠ .ok v t
+
+theorem Uncaught.cons (h : Uncaught w k) (f : Frame)
+    (pop : ∀ n err, (Machine.run true (n+1) (.raise err, f :: k) : M w Ret) =
+      Machine.run true n (.raise err, k)) : Uncaught w (f :: k) := by
+  intro n err s v t
+  cases n with
+  | zero => intro eq; cases eq
+  | succ n => rw [pop]; exact h n err s v t
+
+/-- Compose one local runtime operation with its successful machine
+continuation. The result may locate freshly allocated storage in r. -/
+theorem advance {α : Type} {m : M w α} {next : α → Next} {n : Nat}
+    (h : Uncaught w k) (op : Local r R m)
+    (cont : ∀ x, (∃ s t, s.region = r ∧ m s = .ok x t) →
+      Local r R (Machine.run true n ((next x).over k) : M w Ret)) :
+    Local r R (Next.over k <$> guarded (m >>= fun x => pure (next x)) >>= Machine.run true n) := by
+  intro s t v u sees ok
+  simp only [map_eq_pure_bind, guarded, attempt, M.bind_apply] at ok ⊢
+  cases hit : m s with
+  | ok x a =>
+    rw [hit] at ok
+    obtain ⟨H, C, ha, ht⟩ := op s t x a sees hit
+    rw [ht]
+    subst a
+    obtain ⟨H', C', endS, endT⟩ := cont x ⟨s, _, sees.region, hit⟩ _ _ v u (sees.put H C) ok
+    rw [State.put_put] at endS endT
+    exact ⟨H', C', endS, endT⟩
+  | throw err a =>
+    rw [hit] at ok
+    exact absurd ok (h n err a v u)
+  | _ => rw [hit] at ok; cases ok
+
+def Operand (w : World) (r : Nat) (R : Addr → Prop) (env : Env) (e : Expr) : Prop :=
+  ∀ {k}, Uncaught w k →
+    (∀ n v, Local r R (Machine.run true n (.ret (.val v), k) : M w Ret)) →
+    ∀ n, Local r R (Machine.run true n (.expr env e, k) : M w Ret)
+
+theorem Operand.func (f : Func) : Operand w r R env (.func f) := by
+  intro k h cont n
+  cases n with
+  | zero => exact local_outOfFuel
+  | succ n =>
+    exact advance (n := n) (next := fun v => (.ret (.val v), []))
+      h (local_makeFunc env f) fun v _ => cont n v
+
+theorem Operand.literal {e : Expr} {v : Val} (hit : e.literalValue? = some v) :
+    Operand w r R env e := by
+  intro k _ cont n
+  cases n with
+  | zero => exact local_outOfFuel
+  | succ n =>
+    cases e <;> simp only [Expr.literalValue?, Option.some.injEq, reduceCtorEq] at hit <;>
+      subst v <;> exact cont n _
+
+theorem Operand.read {x : Name} (ok : ∀ c, env.vars.lookup x = some c → R c) :
+    Operand w r R env (.var x) := by
+  intro k h cont n
+  cases n with
+  | zero => exact local_outOfFuel
+  | succ n =>
+    exact advance (n := n) (next := fun v => (.ret (.val v), []))
+      h (local_readVar (env := env) (x := x) fun c hc => .inl (ok c hc)) fun v _ => cont n v
+
+theorem Operand.regexp (data : RegExpData) : Operand w r R env (.regexp data) := by
+  intro k h cont n
+  cases n with
+  | zero => exact local_outOfFuel
+  | succ n =>
+    exact advance (n := n) (next := fun a => (.ret (.val (.obj a)), []))
+      h (local_alloc (regexpObject data)) fun a _ => cont n (.obj a)
+
+/-- [Unary Operators](https://tc39.es/ecma262/#sec-unary-operators)
+on a local operand. Only typeof can consult another region's heap for
+callability or use a special identifier lookup. -/
+theorem Operand.unary {op : UnOp} {e : Expr} (plain : op ≠ .typeof)
+    (operand : Operand w r R env e) : Operand w r R env (.unary op e) := by
+  intro k h cont n
+  cases n with
+  | zero => exact local_outOfFuel
+  | succ n =>
+    have frame := h.cons (.unaryOperand op) (fun _ _ => rfl)
+    have step : (Machine.run true (n+1) (.expr env (.unary op e), k) : M w Ret) =
+        Machine.run true n (.expr env e, .unaryOperand op :: k) := by
+      cases op <;> first | rfl | contradiction
+    rw [step]
+    refine operand frame ?_ n
+    intro m v
+    cases m with
+    | zero => exact local_outOfFuel
+    | succ m =>
+      refine advance (n := m) (m := do lift (unop (← getState) op v))
+        (next := fun val => (.ret (.val val), [])) h ?_ fun val _ => cont m val
+      apply local_getState_bind
+      intro s t _
+      exact ⟨by cases op <;> first | rfl | contradiction, local_lift _⟩
+
+def Elements (w : World) (r : Nat) (R : Addr → Prop) (env : Env) (es : List Expr) : Prop :=
+  ∀ {k}, Uncaught w k →
+    (∀ n vs, Local r R (Machine.run true n (.ret (.vals vs), k) : M w Ret)) →
+    ∀ n, Local r R (Machine.run true n (.args env es, k) : M w Ret)
+
+theorem Elements.nil : Elements w r R env [] := by
+  intro k _ cont n
+  cases n with
+  | zero => exact local_outOfFuel
+  | succ n => exact cont n []
+
+theorem Elements.cons {e : Expr} {es : List Expr} (plain : e.argument.1 = false)
+    (head : Operand w r R env e) (tail : Elements w r R env es) : Elements w r R env (e :: es) := by
+  intro k h cont n
+  cases n with
+  | zero => exact local_outOfFuel
+  | succ n =>
+    have arg : e.argument = (false, e) := by cases e <;> first | rfl | contradiction
+    have step : (Machine.run true (n+1) (.args env (e :: es), k) : M w Ret) =
+        Machine.run true n (.expr env e, .argHead env false es :: k) := by
+      simp only [Machine.run, Config.stop?, Config.finished?, Config.pause?, Machine.step, enter, arg]
+      rfl
+    rw [step]
+    refine head (h.cons _ (fun _ _ => rfl)) ?_ n
+    intro m v
+    cases m with
+    | zero => exact local_outOfFuel
+    | succ m =>
+      refine tail (h.cons (.argTail [v]) (fun _ _ => rfl)) ?_ m
+      intro i vs
+      cases i with
+      | zero => exact local_outOfFuel
+      | succ i =>
+        match vs with
+        | [] => exact cont i (v :: [])
+        | [a] => exact cont i (v :: [a])
+        | a :: b :: tail => exact cont i (v :: (a :: b :: tail))
+
+/-- [ArrayAccumulation](https://tc39.es/ecma262/#sec-runtime-semantics-arrayaccumulation)
+with elisions but without iteration. -/
+theorem Operand.array {es : List Expr} (elems : Elements w r R env es) (holes : Option (List Nat)) :
+    Operand w r R env (match holes with
+      | none => .arr es
+      | some hs => .prim (.sparseArray hs) es) := by
+  intro k h cont n
+  cases n with
+  | zero => exact local_outOfFuel
+  | succ n =>
+    have done (i : Nat) (o : Obj) := advance (n := i) (next := fun a => (.ret (.val (.obj a)), []))
+      h (local_alloc o) (r := r) (R := R) fun a _ => cont i (.obj a)
+    cases holes with
+    | none =>
+      refine elems (h.cons .arrayDone (fun _ _ => rfl)) ?_ n
+      intro m vs
+      cases m with
+      | zero => exact local_outOfFuel
+      | succ m =>
+        match vs with
+        | [] => exact done m (arrayObject [])
+        | [a] => exact done m (arrayObject [a])
+        | a :: b :: tail => exact done m (arrayObject (a :: b :: tail))
+    | some hs =>
+      refine elems (h.cons (.primArgs (.sparseArray hs)) (fun _ _ => rfl)) ?_ n
+      intro m vs
+      cases m with
+      | zero => exact local_outOfFuel
+      | succ m =>
+        have sparse (xs : List Val) := advance (n := m) (next := fun v => (.ret (.val v), []))
+          (m := Val.obj <$> alloc (sparseArrayObject hs xs)) h
+          ((local_alloc _).bind' (fun _ => local_pure _)) (r := r) (R := R) fun v _ => cont m v
+        match vs with
+        | [] => exact sparse []
+        | [a] => exact sparse [a]
+        | a :: b :: tail => exact sparse (a :: b :: tail)
+
+def Fields (w : World) (r : Nat) (R : Addr → Prop) (env : Env) (ps : List PropDef) : Prop :=
+  ∀ {a : Addr}, a.region = r → ∀ {k}, Uncaught w k →
+    (∀ n, Local r R (Machine.run true n (.ret .unit, k) : M w Ret)) →
+    ∀ n, Local r R (Machine.run true n (.props env a ps, k) : M w Ret)
+
+theorem Fields.nil : Fields w r R env [] := by
+  intro a _ k _ cont n
+  cases n with
+  | zero => exact local_outOfFuel
+  | succ n => exact cont n
+
+/-- [PropertyDefinitionEvaluation](https://tc39.es/ecma262/#sec-runtime-semantics-propertydefinitionevaluation):
+evaluate key and value in order, then define an own data property
+on the fresh object, without invoking a setter. -/
+theorem Fields.init {key value : Expr} {ps : List PropDef} (name : Operand w r R env key)
+    (rhs : Operand w r R env value) (tail : Fields w r R env ps) :
+    Fields w r R env (.init key value :: ps) := by
+  intro a own k h cont n
+  cases n with
+  | zero => exact local_outOfFuel
+  | succ n =>
+    have rest := h.cons (.propsRest env a ps) (fun _ _ => rfl)
+    refine name (rest.cons (.propKey env a (.init key value)) (fun _ _ => rfl)) ?_ n
+    intro i v
+    cases i with
+    | zero => exact local_outOfFuel
+    | succ i =>
+      refine advance (n := i) (m := toKey v)
+        (next := fun x => (.expr env value, [.propValue a x])) rest (local_lift _) ?_
+      intro key _
+      refine rhs (rest.cons (.propValue a key) (fun _ _ => rfl)) ?_ i
+      intro j val
+      cases j with
+      | zero => exact local_outOfFuel
+      | succ j =>
+        refine advance (n := j) (m := createData a key val)
+          (next := fun _ => (.ret .unit, [])) rest (local_defineOwn own key _) ?_
+        intro _ _
+        cases j with
+        | zero => exact local_outOfFuel
+        | succ j => exact tail own h cont j
+
+theorem Operand.record {ps : List PropDef} (fields : Fields w r R env ps) :
+    Operand w r R env (.obj ps) := by
+  intro k h cont n
+  cases n with
+  | zero => exact local_outOfFuel
+  | succ n =>
+    refine advance (n := n) (next := fun a => (.props env a ps, [.objectDone a]))
+      h (local_alloc { proto := some objectProto, props := [] }) ?_
+    rintro a ⟨s, t, region, hit⟩
+    refine fields ((alloc_region hit).trans region) (h.cons (.objectDone a) (fun _ _ => rfl)) ?_ n
+    intro m
+    cases m with
+    | zero => exact local_outOfFuel
+    | succ m => exact cont m (.obj a)
+
+theorem declaration {e : Expr} {x : Name} (operand : Operand w r R env e)
+    (own : ∀ c, env.vars.lookup x = some c → c.region = r) (kind : DeclKind) (n : Nat) :
+    Local r R (Machine.execStmt true n env (.decl kind x e) : M w Flow) := by
+  unfold Machine.execStmt
+  apply Local.bind'
+  · cases n with
+    | zero => exact local_outOfFuel
+    | succ n =>
+      have h : Uncaught w [] := by
+        intro m err s v t
+        cases m <;> intro he <;> cases he
+      refine operand (h.cons (.declStmt env kind x) (fun _ _ => rfl)) ?_ n
+      intro m v
+      cases m with
+      | zero => exact local_outOfFuel
+      | succ m =>
+        have finish {op : M w Unit} (action : Local r R op) :=
+          advance (n := m) (next := fun _ => (.ret (.flow .normal), [])) h action fun _ _ => by
+            cases m with
+            | zero => exact local_outOfFuel
+            | succ m => exact local_pure _
+        cases kind <;> first | exact finish (local_writeVar own v) | exact finish (local_initVar own v)
+  · intro v
+    cases v <;> first | exact local_unknown _ | exact local_pure _
+
+section
+variable (w : World) (r peer : Nat) (env : Env)
+
+mutual
+/-- Capture saves addresses; only actual GetBindingValue operations
+must exclude the region of the unit we cross. -/
+def check : (e : Expr) → Option (PLift (Operand w r (fun c => c.region ≠ peer+1) env e))
+  | .var x => do
+    if safe : (env.vars.lookup x).any (fun c => c.region != peer+1) then
+      return ⟨Operand.read fun c found => by simpa [found] using safe⟩
+    else none
+  | .unary op e => do
+    if plain : op ≠ .typeof then
+      let ⟨operand⟩ ← check e
+      return ⟨Operand.unary plain operand⟩
+    else none
+  | .func f => some ⟨Operand.func f⟩
+  | .regexp data => some ⟨Operand.regexp data⟩
+  | .arr es => do
+    let ⟨h⟩ ← elements es
+    return ⟨Operand.array h none⟩
+  | .prim (.sparseArray holes) es => do
+    let ⟨h⟩ ← elements es
+    return ⟨Operand.array h (some holes)⟩
+  | .obj ps => do
+    let ⟨h⟩ ← fields ps
+    return ⟨Operand.record h⟩
+  | e =>
+    match hit : e.literalValue? with
+    | some _ => some ⟨Operand.literal hit⟩
+    | none => none
+
+def elements : (es : List Expr) → Option (PLift (Elements w r (fun c => c.region ≠ peer+1) env es))
+  | [] => some ⟨Elements.nil⟩
+  | e :: es => do
+    if plain : e.argument.1 = false then
+      let ⟨head⟩ ← check e
+      let ⟨tail⟩ ← elements es
+      return ⟨Elements.cons plain head tail⟩
+    else none
+
+def fields : (ps : List PropDef) → Option (PLift (Fields w r (fun c => c.region ≠ peer+1) env ps))
+  | [] => some ⟨Fields.nil⟩
+  | .init k v :: ps => do
+    let ⟨key⟩ ← check k
+    let ⟨value⟩ ← check v
+    let ⟨tail⟩ ← fields ps
+    return ⟨Fields.init key value tail⟩
+  | _ => none
+end
+end
+
+def local? (w : World) (n peer : Nat) : (u : LinkedUnit) →
+    Option (PLift (Local (u.id+1) (fun c => c.region ≠ peer+1)
+      (Machine.execStmt true (n+8) u.env u.stmt : M w Flow)))
+  | (id, .decl kind x e, env) => do
+    if own : LinkedBehavior.inRegion (id+1) env x then
+      let ⟨h⟩ ← check w (id+1) peer env e
+      return ⟨declaration h (fun _ found => LinkedBehavior.inRegion_owns own found) kind (n+8)⟩
+    else none
+  | _ => none
+
+end EsmSplit.Approaches.Operations.MachineRegion
+
+end

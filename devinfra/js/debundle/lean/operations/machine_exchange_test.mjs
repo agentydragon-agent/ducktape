@@ -97,6 +97,14 @@ for (const writes of [false, true]) {
   });
 }
 
+test("exchange negative and arithmetic initializers, preserving operand dependencies and throws", () => {
+  const { entry } = stageExchange("const a = -3; var b = (2 + 3) * 4; function fail() { throw 7; }", {
+    units: [1],
+    importOrder: [],
+  });
+  execFileSync(process.env.MACHINE_EXCHANGE, [entry, "scalar"]);
+});
+
 for (const dependent of [false, true]) {
   test(dependent ? "refuse moving var before its reader" : "exchange a var literal with a constant", async () => {
     const { entry, certifiedEntry, refuse } = stageExchange(
@@ -133,6 +141,29 @@ for (const [spareKind, aliasKind] of [
     const candidate = await import(pathToFileURL(certifiedEntry()));
     assert.equal(candidate.alias, 32);
     assert.equal(await candidate.result, 34);
+  });
+}
+
+for (const kind of ["const", "let", "var"]) {
+  test(`exchange a live ${kind} alias with a RegExp literal after suspension`, async () => {
+    const source = `
+      export async function start() {
+        const delta = await Promise.resolve(2);
+        return alias[0] + delta;
+      }
+      export const result = start();
+      export const seed = [32];
+      export const spare = /word/g;
+      export ${kind} alias = seed;`;
+    const run = stageExchange(source, { units: [0, 1, 2, 4], importOrder: [] });
+    execFileSync(process.env.MACHINE_EXCHANGE, [run.entry, "lexical"]);
+    for (const entry of [run.entry, run.certifiedEntry()]) {
+      const api = await import(pathToFileURL(entry));
+      assert.equal(await api.result, 34);
+      assert.equal(api.alias, api.seed);
+      assert.notEqual(api.alias, api.spare);
+      assert.deepEqual(api.spare, /word/g);
+    }
   });
 }
 
@@ -249,6 +280,22 @@ for (const writes of [false, true]) {
     }
   });
 }
+
+test("exchange nested allocations across a capture but reject an eager peer read", () => {
+  for (const [mode, value] of [
+    ["capture", "() => item"],
+    ["immediate", "item"],
+  ]) {
+    const { entry } = stageExchange(
+      `export var item = /word/g; export var box = {nested: [-1, !0, {value: ${value}}]};`,
+      {
+        units: [1],
+        importOrder: [],
+      }
+    );
+    execFileSync(process.env.MACHINE_EXCHANGE, [entry, mode]);
+  }
+});
 
 for (const rhs of ["[2, 3]", "[,,2]", "[a]"]) {
   test(`exchange arrays after suspension: ${rhs}`, async () => {

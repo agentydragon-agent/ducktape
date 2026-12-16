@@ -58,6 +58,31 @@ public def main (args : List String) : IO Unit := do
     (checkLink p).map (·.forWorld world [])
   let left ← IO.ofExcept (checked graph.installed)
   let us := OrderedMachine.active left
+  if mode == "capture" || mode == "immediate" then
+    let [a, b] := us | throw (IO.userError "unexpected region schedule")
+    let accepts := fun xs ys => (MachineExchange.checkSchedule? xs ys 248 left.ready).isSome
+    let expected := mode == "capture"
+    for (xs, ys) in [(us, [b, a]), ([b, a], us)] do
+      unless accepts xs ys == expected do
+        throw (IO.userError "confused a captured address with a peer read")
+      if (MachineExchange.checkFootprintSchedule? [] xs ys 248 left.ready).isSome then
+        throw (IO.userError "region exchange bypassed supplied rows")
+    return
+  if mode == "scalar" then
+    let [a, b] := us | throw (IO.userError "unexpected scalar schedule")
+    let swap (peer : LinkedUnit) n := (MachineExchange.checkSchedule? [a, peer] [peer, a] n left.ready).isSome
+    unless swap b 248 && (MachineExchange.checkSchedule? [b, a] us 248 left.ready).isSome do
+      throw (IO.userError "missing independent scalar exchange")
+    if swap b 0 then throw (IO.userError "ignored the cost of nested arithmetic")
+    let rhs (e : Expr) : LinkedUnit := (b.id, .decl .var "b" e, b.env)
+    if swap (rhs (.binary .add (.var "a") (.num 1))) 248 then
+      throw (IO.userError "advanced a read ahead of its initializer")
+    let abrupt := rhs (.unary .not (.call (.var "fail") []))
+    let .throw (.num thrown) _ := Machine.runUnits true 256 [abrupt] left.ready
+      | throw (IO.userError "expected a throwing operand")
+    unless thrown == 7 do throw (IO.userError "wrong throw")
+    if swap abrupt 248 then throw (IO.userError "advanced a throwing operand")
+    return
   if mode == "array-element" || mode == "array-dependency" then
     let [start, seed, peer, array] := us | throw (IO.userError "unexpected lexical array schedule")
     let swapped := [start, seed, array, peer]
@@ -139,18 +164,21 @@ public def main (args : List String) : IO Unit := do
     deliveryAlias left us 42
     deliveryAlias right vs 42
 
-    -- Sharing the same live object is safe, but constructing a new one
-    -- or running a callback is outside the effect contract.
+    -- Both sharing a live object and allocating a fresh peer are safe.
+    -- Invoking the callback or reading the peer still needs rejection.
     let read (u : LinkedUnit) (name : Name) (e : Expr) : LinkedUnit :=
       (u.id, .decl .const name e, u.env)
     let x := read a "a" (.var "start")
     let y := read b "b" (.var "start")
     let some _ := MachineExchange.checkSchedule? [x, y] [y, x] 248 left.ready
       | throw (IO.userError "refused two copies of a hoisted function")
-    for rhs in [Expr.obj [], .call (.var "start") [], .var "a"] do
+    let fresh := read b "b" (.obj [])
+    let some _ := MachineExchange.checkSchedule? [x, fresh] [fresh, x] 248 left.ready
+      | throw (IO.userError "refused allocation beside a hoisted function read")
+    for rhs in [Expr.call (.var "start") [], .var "a"] do
       let unsafeRead := read b "b" rhs
       if (MachineExchange.checkSchedule? [x, unsafeRead] [unsafeRead, x] 248 left.ready).isSome then
-        throw (IO.userError "accepted allocation, async dispatch or TDZ dependency")
+        throw (IO.userError "accepted async dispatch or TDZ dependency")
     let .ok () initialized := Machine.runUnits true 256 [x] left.ready
       | throw (IO.userError "could not initialize dependency control")
     let depends := read b "b" (.var "a")
@@ -248,7 +276,7 @@ public def main (args : List String) : IO Unit := do
     let right ← IO.ofExcept (checked next.layout.installed)
     let vs := OrderedMachine.active right
     unless vs.map (·.id) == moved.map (·.id) do
-      throw (IO.userError "missing the requested alias/literal exchange")
+      throw (IO.userError "missing the requested alias exchange")
     if mode == "alias" && next.layout.strength != .allOutcomes then
       throw (IO.userError "missing the exact layout proof for the linked var source")
     if (MachineExchange.check? us vs).isSome then
@@ -290,6 +318,17 @@ public def main (args : List String) : IO Unit := do
         (id, stmt, {env with vars := env.vars.map fun (name, cell) =>
           (name, if name == "seed" then decoy else cell)})
     let wrongMoved := [start, seed, wrongAlias, spare]
+    if spare.stmt matches .decl _ _ (.regexp _) then
+      if (MachineExchange.checkFootprintSchedule? [] us moved 248 left.ready).isSome then
+        throw (IO.userError "alias/allocation exchange bypassed required footprints")
+      if (MachineExchange.checkReached? [start, seed, spare, wrongAlias]
+          [start, seed, wrongAlias, spare] 248 left.ready).isSome then
+        throw (IO.userError "moved an alias before the allocation it reads")
+      let shared : LinkedUnit := (alias.id, alias.stmt,
+        {aliasEnv with vars := ("alias", decoy) :: aliasEnv.vars.filter (·.1 != "alias")})
+      if (MachineExchange.checkReached? [start, seed, spare, shared]
+          [start, seed, shared, spare] 248 left.ready).isSome then
+        throw (IO.userError "accepted an alias writing the allocation's destination")
     if (MachineExchange.checkReached? us wrongMoved 248 left.ready).isSome then
       throw (IO.userError "reached-state proof accepted a changed source capture")
 

@@ -35,7 +35,35 @@ private def checkVarLiteral : IO Unit := do
   let .ok () reached := Machine.runUnits true 48 [a] s | throw <| IO.userError "const prefix"
   require (MachineExchange.effect? 40 reached invalid).isNone "immutable destination"
 
+private def checkDenseSpread : IO Unit := do
+  let p := Program.single [
+    .decl .const "source" (.arr [.str "a", .str "b"]),
+    .expr (.arr [.str "retained"]),
+    .decl .const "copy" (.arr [.str "first", .spreadArg (.var "source"), .spreadArg (.var "source")])]
+  let .ok linked s := link p (initialState World.probe p.regions [])
+    | throw <| IO.userError "spread link"
+  let [src, peer, copy] := unitsOf linked | throw <| IO.userError "spread schedule"
+  let .ok () t := Machine.runUnits true 64 [src] s | throw <| IO.userError "spread prefix"
+  let accepts := fun state => (MachineExchange.checkSchedule? [peer, copy] [copy, peer] 56 state).isSome
+  require (accepts t) "native spreads across discarded allocation"
+  require (MachineExchange.checkSchedule? [peer, copy] [copy, peer] 10 t).isNone
+    "the final allocation must fit after evaluating three operands"
+  let aliased : LinkedUnit := (src.id, peer.stmt, peer.env)
+  require (MachineExchange.checkSchedule? [aliased, copy] [copy, aliased] 56 t).isNone
+    "discarded allocation in the source region"
+  require (!accepts s) "uninitialized source"
+  require (MachineExchange.checkSchedule? [src, copy] [copy, src] 56 s).isNone
+    "cannot cross source initialization"
+  let .ok (.obj addr) _ := readVar copy.env "source" t | throw <| IO.userError "spread object"
+  for (a, k) in [(addr, arrayIteratorKey), (arrayProto, arrayIteratorKey), (arrayIteratorProto, .str "next")] do
+    let .ok () changed := defineOwn a k {value := some .undef} t | throw <| IO.userError "iterator mutation"
+    require (!accepts changed) "modified iterator protocol"
+  let .ok () getter := defineOwn addr (.str "0") {get := some .undef} t
+    | throw <| IO.userError "index mutation"
+  require (!accepts getter) "indexed accessor"
+
 def main : IO Unit := do
+  checkDenseSpread
   checkVarLiteral
   let p := Program.single [
     .decl .const "source" (.obj []),

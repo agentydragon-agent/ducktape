@@ -1,6 +1,8 @@
 module
 
 public import Operations.EffectBridge
+public import Operations.MachineDenseSpread
+public import Operations.MachineRegion
 public import Operations.OrderedMachine
 public import Operations.SharedPrefix
 public import EsmSplit.CoreJS.CellFootprint
@@ -57,6 +59,93 @@ private def write? : (u : LinkedUnit) → Option (Write u)
     else none
   | _ => none
 
+/-- A closed scalar initializer leaves every machine state untouched, including
+the continuation and pending jobs. Count its exact cost so a crossing cannot
+turn fuel exhaustion into a successful write. -/
+structure Scalar (w : World) (e : Expr) where
+  value : Val
+  cost : Nat
+  run : ∀ env k n, (Machine.run true (n+cost) (.expr env e, k) : M w Ret) =
+    Machine.run true n (.ret (.val value), k)
+
+namespace Scalar
+
+variable {e a b : Expr}
+
+private def literal {v : Val} (hit : e.literalValue? = some v) : Scalar w e :=
+  ⟨v, 1, by
+    intro env k n
+    cases e <;> simp only [Expr.literalValue?, Option.some.injEq, reduceCtorEq] at hit <;>
+      subst hit <;> rfl⟩
+
+/-- Local unary operators do not use the special typeof identifier path
+or inspect the heap. Only successful applications supply a value. -/
+private def unary (s : State w) (op : UnOp) (safe : localUnaryOperand op a = true)
+    (x : Scalar w a) {v : Val} (ok : unop s op x.value = .ok v) : Scalar w (.unary op a) :=
+  ⟨v, x.cost + 2, by
+    intro env k n
+    have enter : (Machine.run true (n + (x.cost + 2)) (.expr env (.unary op a), k) : M w Ret) =
+        Machine.run true (n+1+x.cost) (.expr env a, .unaryOperand op :: k) := by
+      rw [show n + (x.cost + 2) = n+1+x.cost+1 by omega]
+      rcases localUnaryOperand_ops safe with rfl | rfl | rfl <;> rfl
+    rw [enter, x.run]
+    funext t
+    have result : unop t op x.value = .ok v := by
+      rcases localUnaryOperand_ops safe with rfl | rfl | rfl <;> exact ok
+    change ((Next.over k <$> guarded (do give (.val (← lift (unop (← getState) op x.value))))) >>=
+      Machine.run true n) t = _
+    simp only [map_eq_pure_bind, guarded, attempt, M.bind_apply, getState, result]
+    rfl⟩
+
+/-- [ApplyStringOrNumericBinaryOperator](https://tc39.es/ecma262/#sec-applystringornumericbinaryoperator):
+evaluate the left then right operand. Only use the direct primitive path;
+object addition can call user code in ToPrimitive. -/
+private def binary (op : BinOp) (x : Scalar w a) (y : Scalar w b)
+    (direct : objectAddition op x.value y.value = false) {v : Val}
+    (ok : binop op x.value y.value w.hostObject = .ok v) : Scalar w (.binary op a b) :=
+  ⟨v, x.cost + y.cost + 3, by
+    intro env k n
+    rw [show n + (x.cost + y.cost + 3) = n+1+y.cost+1+x.cost+1 by omega]
+    change Machine.run true (n+1+y.cost+1+x.cost) (.expr env a, .binaryLeft env op b :: k) = _
+    rw [x.run]
+    change Machine.run true (n+1+y.cost) (.expr env b, .binaryRight op x.value :: k) = _
+    rw [y.run]
+    change (Next.over k <$> guarded (do give (.val (← applyBinary (Machine.call true n)
+      op x.value y.value)))) >>= Machine.run true n = _
+    simp only [applyBinary, direct, Bool.false_eq_true, ↓reduceIte, ok]
+    rfl⟩
+
+def check? (s : State w) : (e : Expr) → Option (Scalar w e)
+  | .unary op a => do
+    if safe : localUnaryOperand op a then
+      let x ← check? s a
+      match ok : unop s op x.value with
+      | .ok _ => return unary s op safe x ok
+      | _ => none
+    else none
+  | .binary op a b => do
+    guard (Expr.binary op a b).literalArithmetic
+    let x ← check? s a
+    let y ← check? s b
+    if direct : objectAddition op x.value y.value = false then
+      match ok : binop op x.value y.value w.hostObject with
+      | .ok _ => return binary op x y direct ok
+      | _ => none
+    else none
+  | e => match hit : e.literalValue? with
+    | some _ => some (literal hit)
+    | none => none
+
+theorem finish (x : Scalar w e) (env : Env) (kind : DeclKind) (name : Name)
+    {n : Nat} (enough : x.cost ≤ n+4) :
+    (Machine.execStmt true (n+8) env (.decl kind name e) : M w Flow) =
+      ((if kind == .var then writeVar env name x.value else initVar env name x.value) >>=
+        fun _ => pure .normal) := by
+  change (Machine.run true (n+7) (.expr env e, [.declStmt env kind name]) >>= Ret.flow?) = _
+  rw [show n+7 = n+4-x.cost+3+x.cost by omega, x.run, SharedPrefix.finish]
+
+end Scalar
+
 private theorem writeLive {env : Env} {x : Name} {dest : Addr} {s : State w} {old : Val}
     (lookup : env.vars.lookup x = some dest) (active : s.cellAt dest = some ⟨some old, true⟩) (v : Val) :
     writeVar env x v s = .ok () (s.assign dest v) := by
@@ -95,8 +184,7 @@ private theorem aliasStep {id : Nat} {kind : DeclKind} {x source : Name} {env : 
     simp only [initVar, destLookup]
     rfl
 
-/-- Constant calls and literal assignments to a hoisted var depend on
-one live binding. A call also depends on the closure in the reached heap. -/
+/-- A constant call depends on one live binding and its closure in the reached heap. -/
 structure ReachedWrite (u : LinkedUnit) (n : Nat) (s : State w) where
   cell : Addr
   source : Addr
@@ -139,25 +227,6 @@ private def reachedWrite? (n : Nat) (s : State w) : (u : LinkedUnit) → Option 
         | none => none
       | _ => none
     else none
-  | (id, .decl .var x e, env) => do
-    match lit : e.literalValue?, dest : env.vars.lookup x with
-    | some v, some a =>
-      -- writeVar inspects the destination binding, so include it in the reads.
-      match live : s.cellAt a with
-      | some ⟨some old, true⟩ =>
-        return ⟨a, a, v, fun obj h => (literalPrimitive lit obj h).elim, by
-          intro t same _
-          let localState := { t with region := id + 1 }
-          have active : localState.cellAt a = some ⟨some old, true⟩ := same.trans live
-          have write := writeLive dest active v
-          simp only [LinkedUnit.id, LinkedUnit.stmt, LinkedUnit.env, OrderedMachine.literal lit]
-          rw [SharedPrefix.finish env .var x v (n+3)]
-          change CoreJS.inRegion id (writeVar env x v >>= fun _ => pure Flow.normal) t = _
-          simp only [CoreJS.inRegion, M.bind_apply, modifyState]
-          rw [write]
-          rfl⟩
-      | _ => none
-    | _, _ => none
   | _ => none
 
 /-- A reached initializer may read the listed live bindings and inspect
@@ -245,8 +314,47 @@ private def aliasEffect? (n : Nat) (s : State w) : (u : LinkedUnit) → Option (
     else none
   | _ => none
 
+/-- A scalar has no input bindings. [PutValue](https://tc39.es/ecma262/#sec-putvalue)
+on a hoisted var still requires a live, mutable destination, so keep that
+binding in the reads. Lexical initialization needs no such read. -/
+private def scalarEffect? (n : Nat) (s : State w) : (u : LinkedUnit) → Option (LocalEffect u n s)
+  | (id, .decl kind name e, env) => do
+    let scalar ← Scalar.check? s e
+    match dest : env.vars.lookup name with
+    | some cell =>
+      if ok : scalar.cost ≤ n+4 ∧ (scalar.value matches .obj _) = false then
+        have primitive (a : Addr) (h : scalar.value = .obj a) : False := by
+          have := ok.2
+          simp [h] at this
+        have finish := scalar.finish env kind name ok.1
+        if lexical : kind ≠ .var then
+          return ⟨[], cell, scalar.value, fun a h => (primitive a h).elim, by
+            intro t _ _
+            simp only [LinkedUnit.id, LinkedUnit.env, LinkedUnit.stmt, finish]
+            cases kind with
+            | var => contradiction
+            | let_ | «const» =>
+              simp only [initVar, dest]
+              rfl⟩
+        else
+          match live : s.cellAt cell with
+          | some ⟨some old, true⟩ =>
+            return ⟨[cell], cell, scalar.value, fun a h => (primitive a h).elim, by
+              intro t same _
+              have active : ({t with region := id+1} : State w).cellAt cell = some ⟨some old, true⟩ :=
+                (same cell (by simp)).trans live
+              simp only [LinkedUnit.id, LinkedUnit.env, LinkedUnit.stmt, finish]
+              have varKind : kind = .var := by cases kind <;> simp_all
+              simp only [varKind, BEq.rfl, ↓reduceIte, CoreJS.inRegion, M.bind_apply, modifyState]
+              rw [writeLive dest active]
+              rfl⟩
+          | _ => none
+      else none
+    | none => none
+  | _ => none
+
 def effect? (n : Nat) (s : State w) (u : LinkedUnit) : Option (LocalEffect u n s) :=
-  ((write? u).map (·.effect n s)) <|> aliasEffect? n s u <|> ((reachedWrite? n s u).map (·.effect))
+  scalarEffect? n s u <|> aliasEffect? n s u <|> ((reachedWrite? n s u).map (·.effect))
 
 /-- Lift the structural non-conflict rule to the suspending machine.
 The two LocalEffects supply the actual step at the reached state. -/
@@ -279,125 +387,22 @@ private def independent? (rows : Option UnitSummaries) (a b : LinkedUnit) (n : N
         return ← checkRows? [left, right] 0 1 x y
     if safe : Independent x y then return ⟨commuteIndependent x y safe⟩ else none
 
-/-- [ArrayAccumulation](https://tc39.es/ecma262/#sec-runtime-semantics-arrayaccumulation)
-for a dense pair with one identifier and one primitive literal. The literal
-cannot observe the read. Preserve element order and propagate an abrupt
-GetValue before allocation, including when the first value is on the stack. -/
-private theorem mixedPair {e : Expr} {v : Val} (lit : e.literalValue? = some v)
-    (env : Env) (x source : Name) (first : Bool) (n : Nat) :
-    (Machine.execStmt true (n+12) env (.decl .const x
-      (.arr (if first then [.var source, e] else [e, .var source]))) : M w Flow) =
-      ((readVar env source >>= fun value => OrderedMachine.arrayRun env .const x
-        (arrayObject (if first then [value, v] else [v, value])) (n+1)) >>= Ret.flow?) := by
-  unfold Machine.execStmt
-  apply M.bind_congr _ (fun _ => rfl)
-  let k := [Frame.arrayDone, .declStmt env .const x]
-  cases first with
-  | true =>
-    change (Next.over (.argHead env false [e] :: k) <$> guarded (do give (.val (← readVar env source))) >>=
-      Machine.run true (n+8)) = _
-    funext s
-    simp only [map_eq_pure_bind, guarded, attempt, M.bind_apply]
-    cases readVar env source s with
-    | ok a t =>
-      change Machine.run true (n+7) (.args env [e], .argTail [a] :: k) t = _
-      rw [OrderedMachine.literalHead lit env [] _ (n+4)]
-      exact congrFun (OrderedMachine.arrayValues env x [a, v] n) t
-    | _ => rfl
-  | false =>
-    change Machine.run true (n+10) (.args env [e, .var source], k) = _
-    rw [OrderedMachine.literalHead lit env [.var source] k (n+7)]
-    change (Next.over (.argHead env false [] :: .argTail [v] :: k) <$> guarded
-      (do give (.val (← readVar env source))) >>= Machine.run true (n+5)) = _
-    funext s
-    simp only [map_eq_pure_bind, guarded, attempt, M.bind_apply]
-    cases readVar env source s with
-    | ok b t => exact congrFun (OrderedMachine.arrayValues env x [v, b] n) t
-    | _ => rfl
-
-/-- Array allocation and its scalar peer write only their own unit region.
-A lexical element can read any binding outside the peer's region. -/
-private def arrayLocal? (w : World) (n peer : Nat) : (u : LinkedUnit) →
-    Option (PLift (Local (u.id+1) (fun c => c.region ≠ peer+1)
-      (Machine.execStmt true (n+8) u.env u.stmt : M w Flow)))
-  | (id, .decl .const x e, env) => do
-    if own : LinkedBehavior.inRegion (id+1) env x then
-      have finish (v : Val) (k : Nat) :
-          Local (id+1) (fun c => c.region ≠ peer+1)
-            (Machine.run true (k+3) (.ret (.val v), [.declStmt env .const x]) >>= Ret.flow? : M w Flow) := by
-        rw [SharedPrefix.finish]
-        exact (local_initVar (fun _ h => inRegion_owns own h) _).bind' fun _ => local_pure _
-      have array (obj : Obj) (k : Nat) :
-          Local (id+1) (fun c => c.region ≠ peer+1)
-            (OrderedMachine.arrayRun env .const x obj (k+4) >>= Ret.flow? : M w Flow) := by
-        rw [OrderedMachine.arrayRun, bind_assoc]
-        exact (local_alloc _).bind' fun a => finish (.obj a) k
-      let mixed? (source : Name) (operand : Expr) (first : Bool)
-          (shape : e = .arr (if first then [.var source, operand] else [operand, .var source])) :
-          Option (PLift (Local (id+1) (fun c => c.region ≠ peer+1)
-            (Machine.execStmt true (n+8) env (.decl .const x e) : M w Flow))) := do
-        match lit : operand.literalValue? with
-        | none => none
-        | some _ =>
-          if safe : (env.vars.lookup source).any (fun c => c.region != peer+1) ∧ 7 ≤ n then
-            return ⟨by
-              rw [shape, show n+8 = n-7+3+12 by omega, mixedPair lit, bind_assoc]
-              apply (local_readVar _).bind'
-              · intro value
-                exact array _ (n-7)
-              · intro c found
-                exact .inl (by simpa [found] using safe.1)⟩
-          else none
-      match shape : e with
-      | .arr [.var source, operand] => mixed? source operand true shape
-      | .arr [operand, .var source] => mixed? source operand false shape
-      | .arr [.var source] =>
-        if safe : (env.vars.lookup source).any (fun c => c.region != peer+1) ∧ 3 ≤ n then
-          return ⟨by
-            simp only [LinkedUnit.id, LinkedUnit.env, LinkedUnit.stmt, shape, OrderedMachine.readArray, bind_assoc]
-            apply (local_readVar _).bind'
-            · intro v
-              rw [show n+1 = n-3+4 by omega]
-              exact array _ _
-            · intro c found
-              exact .inl (by simpa [found] using safe.1)⟩
-        else none
-      | .num v => return ⟨by
-          simp only [LinkedUnit.id, LinkedUnit.env, LinkedUnit.stmt, shape]
-          rw [OrderedMachine.literal (e := .num v) (v := .num v) rfl]
-          exact finish _ (n+3)⟩
-      | _ =>
-        match hit : OrderedMachine.array? e with
-        | some (cost, obj) =>
-          if ok : cost ≤ n+2 then
-            return ⟨by
-              simp only [LinkedUnit.id, LinkedUnit.env, LinkedUnit.stmt]
-              rw [OrderedMachine.arrayDecl hit env .const x (n+6), show n+6-cost = n+2-cost+4 by omega]
-              exact array _ _⟩
-          else none
-        | none => none
-    else none
-  | _ => none
-
 /-- Check one successful pair at the reached state. Region commutation
 supplies the opposite order, including the same heap and pending jobs. -/
-private def arrays? (n : Nat) (s : State w) (a b : LinkedUnit) :
+private def regions? (n : Nat) (s : State w) (a b : LinkedUnit) :
     Option (PLift (Machine.runUnits true (n+8) [a, b] s =
       Machine.runUnits true (n+8) [b, a] s)) := do
-  let ⟨left⟩ ← arrayLocal? w n b.id a
-  let ⟨right⟩ ← arrayLocal? w n a.id b
+  let reduce (peer : Nat) (u : LinkedUnit) : Option (MachineDenseSpread.Reduction peer s n u) :=
+    match MachineRegion.local? w n peer u with
+    | some ⟨frame⟩ => some ⟨_, frame, fun _ _ => rfl⟩
+    | none => MachineDenseSpread.reduce? peer s n u
+  let left ← reduce b.id a
+  let right ← reduce a.id b
   if diff : a.id ≠ b.id then
-    match first : CoreJS.inRegion a.id (Machine.execStmt true (n+8) a.env a.stmt) s with
-    | .ok x t =>
-      match second : CoreJS.inRegion b.id (Machine.execStmt true (n+8) b.env b.stmt) t with
-      | .ok y u =>
-        return ⟨by
-          obtain ⟨v, first', second'⟩ :=
-            local_inRegion_commute diff left right (fun _ h => h) (fun _ h => h) s t u x y first second
-          obtain ⟨_, _, _⟩ := a
-          obtain ⟨_, _, _⟩ := b
-          simp only [LinkedUnit.id, LinkedUnit.env, LinkedUnit.stmt] at first second first' second'
-          simp only [Machine.runUnits, M.bind_apply, first, second, first', second']⟩
+    match first : CoreJS.inRegion a.id left.action s with
+    | .ok _ t =>
+      match second : CoreJS.inRegion b.id right.action t with
+      | .ok _ _ => return ⟨MachineDenseSpread.commute left right diff first second⟩
       | _ => none
     | _ => none
   else none
@@ -506,7 +511,7 @@ private def reachedStep? (rows : Option UnitSummaries) (n : Nat) (initial : Stat
   | .ok () reached =>
     let ⟨pair⟩ ← independent? rows a b n reached <|> (do
       guard rows.isNone
-      arrays? n reached a b <|> skipAcrossCall? n reached a b <|>
+      regions? n reached a b <|> skipAcrossCall? n reached a b <|>
         (skipAcrossCall? n reached b a).map fun ⟨swap⟩ => ⟨swap.symm⟩)
     return ⟨by
       change Machine.runUnits true (n+8) (pre ++ ([a, b] ++ tail)) initial =
