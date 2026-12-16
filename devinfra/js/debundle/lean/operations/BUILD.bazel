@@ -3106,6 +3106,26 @@ lean_library(
 )
 
 lean_library(
+    name = "operations_machine_local_call",
+    testonly = False,
+    srcs = ["Operations/MachineLocalCall.lean"],
+    module_system = True,
+    deps = [":operations_machine_region"],
+)
+
+lean_proof_test(
+    name = "operations_machine_local_call_axioms_test",
+    modules = ["Operations.MachineLocalCall"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.MachineLocalCall.invoke",
+        "EsmSplit.Approaches.Operations.MachineLocalCall.throwRead",
+        "EsmSplit.Approaches.Operations.MachineLocalCall.localArrow",
+        "EsmSplit.Approaches.Operations.MachineLocalCall.local?",
+    ],
+    deps = [":operations_machine_local_call"],
+)
+
+lean_library(
     name = "operations_machine_exchange",
     testonly = False,
     srcs = ["Operations/MachineExchange.lean"],
@@ -3113,6 +3133,7 @@ lean_library(
     deps = [
         ":operations_effect_bridge",
         ":operations_machine_dense_spread",
+        ":operations_machine_local_call",
         ":operations_machine_region",
         ":operations_ordered_machine",
         ":operations_shared_prefix",
@@ -3120,6 +3141,13 @@ lean_library(
         "//devinfra/js/debundle/lean:corejs_exact_projected_swap",
         "//devinfra/js/debundle/lean:corejs_linked_pivot_check",
     ],
+)
+
+executable_test(
+    name = "operations_machine_local_call_test",
+    src = "Operations/MachineLocalCallTest.lean",
+    module_system = True,
+    deps = [":operations_machine_exchange"],
 )
 
 executable_test(
