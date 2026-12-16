@@ -1,6 +1,6 @@
 module
 
-import Operations.SuspendExchange
+import Operations.MachineFamily
 
 public section
 
@@ -22,3 +22,17 @@ def main : IO Unit := do
     throw <| IO.userError "accepted a script that never exchanged the declarations"
   if (check [alias, seed, marker] (some [0])).isOk then
     throw <| IO.userError "moved a read into the temporal dead zone"
+  -- The alias needs the initialized prefix. The last unit is deliberately
+  -- outside that prefix: the family proof must transport an abrupt ending.
+  let program (body : List (Nat × Stmt)) : Program :=
+    ⟨"main", [⟨"main", [], body, []⟩]⟩
+  let stop : Nat × Stmt := (3, .throw (.var "alias"))
+  let source := program [(0, seed.stmt), (1, alias.stmt), (2, marker.stmt), stop]
+  let target := program [(0, seed.stmt), (2, marker.stmt), (1, alias.stmt), stop]
+  let .ok pair := LinkedBehavior.checkProbePair source target | throw <| IO.userError "link exchange"
+  let .ok _ := MachineFamily.checkPair pair | throw <| IO.userError "uniform alias with abrupt suffix"
+  if (SuspendExchange.checkPair pair 3 0 (some [])).isOk then
+    throw <| IO.userError "accepted stale positions for a linked pair"
+  let changed := program [(0, seed.stmt), (2, marker.stmt), (1, alias.stmt), (3, .throw (.var "seed"))]
+  if (MachineFamily.check source changed).isOk then
+    throw <| IO.userError "accepted a changed suffix"

@@ -1,6 +1,8 @@
 module
 
+public import Operations.GraphRealization
 public import Operations.MachineFamily
+public import Operations.OrderedMachine
 public import EsmSplit.CoreJS.ExchangeScript
 
 @[expose] public section

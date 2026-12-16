@@ -2,6 +2,7 @@ module
 
 public import Operations.MachineCheckpoint
 public import Operations.OrderedExecution
+public import Operations.SharedPrefix
 public import EsmSplit.CoreJS.StateMatch
 public import EsmSplit.CoreJS.UnitMatch
 
@@ -44,6 +45,29 @@ variable {p q : Program}
 abbrev EqualPrefix (ready : State World.probe) (n : Nat) (us vs : List LinkedUnit) :=
   ∀ w d, Machine.runUnits true (n+8) us (linkState w d ready) =
     Machine.runUnits true (n+8) vs (linkState w d ready)
+
+/-- A single exchange proof for every instantiation of the link snapshot
+and every bound at least the checked one. The offset is the same as in
+`EqualRuns`; zero therefore covers the full machine family. -/
+abbrev UniformPrefix (ready : State World.probe) (n : Nat) (us vs : List LinkedUnit) :=
+  ∀ m, n ≤ m → EqualPrefix ready m us vs
+
+/-- Check each prefix once. Both end in fixed snapshots at every larger
+bound. The exchange rule only needs to relate them at the minimum bound
+in the probe world. Its script and capture obligations remain with the caller. -/
+def uniformFromProbe (ready : State World.probe) (n : Nat) (us vs : List LinkedUnit)
+    (probe : Unit → Option (PLift (Machine.runUnits true (n+8) us (linkState World.probe [] ready) =
+      Machine.runUnits true (n+8) vs (linkState World.probe [] ready)))) :
+    Except String (PLift (UniformPrefix ready n us vs)) := do
+  let some ⟨_, left⟩ := SharedPrefix.check? ready n us | throw "unsupported source prefix"
+  let some ⟨_, right⟩ := SharedPrefix.check? ready n vs | throw "unsupported target prefix"
+  let some ⟨same⟩ := probe () | throw "unsupported machine exchange"
+  return ⟨by
+    intro m ge w d
+    rw [left m ge, right m ge]
+    rw [left n (Nat.le_refl n), right n (Nat.le_refl n)] at same
+    have transported := congrArg (linkState w d) (Res.ok.inj same).2
+    exact congrArg (Res.ok ()) transported⟩
 
 /-- Cut after the last displaced executable unit. Unmatched units are
 still checked by the suffix proof. -/
@@ -92,6 +116,15 @@ theorem Schedule.before {pair : CheckedProbePair p q} {count n : Nat}
   change Machine.runUnits true (n+8) us _ = Machine.runUnits true (n+8) vs _
   rw [← List.take_append_drop count us, ← List.take_append_drop count vs,
     MachineExchange.append, MachineExchange.append, c.tail w n, M.bind_apply, M.bind_apply, exchanged w d]
+
+/-- Only the exchanged prefixes must have stable results. The suffix can
+suspend or terminate abruptly, since its complete machine action agrees. -/
+theorem Schedule.uniform {pair : CheckedProbePair p q} {count n : Nat}
+    (c : Schedule pair count)
+    (exchanged : UniformPrefix pair.before.ready n
+      ((active pair.before).take count) ((active pair.after).take count)) :
+    ∀ m, n ≤ m → ∀ w d, beforeJobs w d (m+8) p = beforeJobs w d (m+8) q :=
+  fun m ge => c.before (exchanged m ge)
 
 end EsmSplit.Approaches.Operations.MachineFamily
 

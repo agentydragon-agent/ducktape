@@ -1,9 +1,65 @@
 module
 
+public import Operations.GraphRealization
+public import Operations.OrderedMachine
 public import Operations.SuspendExchange
 public import EsmSplit.CoreJS.HostAdmission
 
 @[expose] public section
+
+namespace EsmSplit.Approaches.Operations.SuspendExchange
+
+open CoreJS CoreJS.LinkedBehavior CoreJS.HoistedFunctionLink OrderedMachine
+
+variable {w : World}
+
+/-- Only the source runs. The accepted graph log supplies installation
+and the export permutation. The checked exchange transports the full
+state (including the saved frames) *before* the common FIFO drain. -/
+theorem staged {ps entry input} {state next : GraphState} {ops : List Operation}
+    {existing : List String} {levels : Array (Option Level)} {refused : List LogRefusal}
+    (initialized : GraphState.init ps entry input = .ok state)
+    (log : applyKeepGoing (leveled (·.layout.strength) (·.apply · existing)) (state, #[]) ops =
+      ((next, levels), refused))
+    {tree : EsmSplit.ModuleFiles.Readback}
+    (decoded : GraphRealization.decode input next tree = .ok next.checked.program)
+    {n : Nat} (c : Checked state.installed next.layout.installed n)
+    {original : CoreJS.Module} (member : original ∈ state.before.modules)
+    {cells : EntryExports.Bindings}
+    (resolved : EntryExports.resolve original.name c.pair.before.linked = .ok cells)
+    {paused : State w} {live result promise : Addr} {reject : Bool} {value answer : Val}
+    (hit : startup (c.pair.before.forWorld w next.startupDisplay) (n+8) = .ok () paused)
+    (saved : waiting paused result promise reject = true)
+    (done : observed cells live result promise value answer
+      (Machine.drainJobs (n+8) (n+8) paused) = true) :
+    reinstall (GraphRealization.decode input next tree) next.templates =
+      .ok next.layout.installed ∧
+    (∀ v display, beforeJobs v display (n+8) state.installed =
+      beforeJobs v display (n+8) next.layout.installed) ∧
+    startup (c.pair.after.forWorld w next.startupDisplay) (n+8) = .ok () paused ∧
+    waiting paused result promise reject = true ∧
+    ∃ published final,
+      EntryExports.resolve original.name c.pair.after.linked = .ok published ∧
+      ("live", live) ∈ published ∧ ("result", result) ∈ published ∧
+      Machine.runProgram true w next.startupDisplay (n+8) state.installed = .ok () final ∧
+      Machine.runProgram true w next.startupDisplay (n+8) next.layout.installed = .ok () final ∧
+      readCell live final = .ok value final ∧ readCell result final = .ok (.obj promise) final ∧
+      (final.objAt promise).bind Obj.promise = some (.fulfilled answer) := by
+  have baseline := GraphState.applyKeepGoing_baseline log
+  have exports : PreservesPublicExports state.before.modules state.installed next.layout.installed := by
+    rw [← (GraphState.applyKeepGoing_context log).1, ← baseline]
+    exact next.preservesPublicExports
+  obtain ⟨published, resolve, perm⟩ :=
+    exports c.pair.before c.pair.after original member cells resolved
+  obtain ⟨named, returned, final, drain, read, identity, settled⟩ := observed_success done
+  have target := (c.beforeDrain w next.startupDisplay).symm.trans hit
+  refine ⟨?_, c.before n (Nat.le_refl n), target, saved, published, final, resolve,
+    perm.mem_iff.mp (lookup_mem named), perm.mem_iff.mp (lookup_mem returned),
+    completes _ hit drain, completes _ target drain, read, identity, settled⟩
+  rw [decoded]
+  exact GraphState.applyAll_installation initialized (GraphState.applyKeepGoing_accepted log)
+
+end EsmSplit.Approaches.Operations.SuspendExchange
 
 namespace EsmSplit.Approaches.Operations.MachineStartup
 
