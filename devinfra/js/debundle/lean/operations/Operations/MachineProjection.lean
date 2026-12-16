@@ -22,6 +22,20 @@ theorem Reads.intrinsic {d : StableIntrinsic} (hw : d.Satisfied w) (direct : d.D
   · intro n
     exact congrFun (StableIntrinsic.member_ok hw route value) s
 
+/-- [GetValue](https://tc39.es/ecma262/#sec-getvalue) for a directly observed
+intrinsic member. The descriptor supplies the receiver and key, and the
+selected observations justify the result in any reached state. -/
+def stableMember? (ps : List HostPromise) (e : Expr) :
+    Option {value : HostValue // ∀ {world : World}, HostPromise.Worlds ps world →
+      ∀ (t : State world) (env : Env), Reads t env e 7 value.val} :=
+  (HostPromise.intrinsics ps).attach.findSome? fun ⟨desc, mem⟩ => do
+    let ⟨same⟩ ← desc.readMatch e
+    let ⟨direct⟩ ← desc.directRead?
+    return ⟨desc.property.value, by
+      intro world hw t env
+      rw [same]
+      exact Reads.intrinsic (HostPromise.intrinsics_worlds hw desc mem) direct⟩
+
 theorem Reads.declaration (h : Reads s env a i v) (kind : DeclKind) (name : Name) (n : Nat) :
     Machine.execStmt (n + 3 + i + 1) env (.decl kind name a) s =
       ((if kind == .var then writeVar env name v else initVar env name v) >>= fun _ => pure .normal) s := by

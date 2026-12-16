@@ -3755,6 +3755,8 @@ lean_proof_test(
     modules = ["Operations.MachineWritableSwap"],
     required_theorems = [
         "EsmSplit.Approaches.Operations.MachineWritableSwap.checkAt?",
+        "EsmSplit.Approaches.Operations.MachineWritableSwap.checkIn?",
+        "EsmSplit.Approaches.Operations.MachineWritableSwap.scheduleIn?",
         "EsmSplit.Approaches.Operations.MachineWritableSwap.check?",
         "EsmSplit.Approaches.Operations.MachineWritableSwap.schedule?",
     ],
@@ -3819,6 +3821,8 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.MachinePrefix.compare?",
         "EsmSplit.Approaches.Operations.MachineReduction.commute",
         "EsmSplit.Approaches.Operations.MachineExchange.commute",
+        "EsmSplit.Approaches.Operations.MachineExchange.memberWrite?",
+        "EsmSplit.Approaches.Operations.MachineExchange.writeSwap?",
         "EsmSplit.Approaches.Operations.MachineExchange.commuteBinding",
         "EsmSplit.Approaches.Operations.MachineExchange.Initializer.effect?",
         "EsmSplit.Approaches.Operations.MachineExchange.localIndependent",

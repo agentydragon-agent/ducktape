@@ -72,7 +72,40 @@ private def readsAfterWrites : IO Unit := do
   let .throw (.error .type _) _ := Machine.runUnits 32 [seed, denied, copy, y] queued
     | throw (IO.userError "lost the error assigning a constant")
 
+private def member (kind : DeclKind) : IO Unit := do
+  let get := Expr.get (.prim (.globalRef "Object") []) (.str "defineProperty")
+  let p := Program.single [.expr (.num 1), .decl kind "x" get, .decl .var "y" (.num 42)]
+  let .ok linked ready := link p (initialState World.probe p.regions [])
+    | throw (IO.userError "could not link member declarations")
+  let [pre, x, y] := unitsOf linked | throw (IO.userError "missing member units")
+  let world := HostPremises.ecmascript.specialize World.probe
+  let ps := [HostPromise.ecmascript]
+  let ⟨admitted⟩ ← IO.ofExcept (HostPromise.admitObservations
+    (HostPremises.satisfied_specialize HostPremises.ecmascript World.probe) ps)
+  let start := LinkedBehavior.linkState world [] ready
+  let stop : LinkedUnit := (pre.id, .throw (.num 7), pre.env)
+  for (a, b) in [(x, y), (y, x)] do
+    for first in [pre, stop] do
+      let some ⟨same⟩ := MachineWritableSwap.scheduleIn? ps ready [first, a, b] [first, b, a]
+        | throw (IO.userError "member exchange needs a predictable prefix")
+      have _boundary := same world admitted [] 8
+    let .throw (.num 7) _ := Machine.runUnits 10 [stop, a, b] start
+      | throw (IO.userError "lost shared throw")
+    let .fuel := Machine.runUnits 9 [pre, a, b] start | throw (IO.userError "member finished early")
+    let .ok () t := Machine.runUnits 10 [pre, a, b] start | throw (IO.userError "member ran short")
+    let .ok (.host name) _ := readVar x.env "x" t | throw (IO.userError "lost member value")
+    unless name == Object.definePropertyHandle do throw (IO.userError "wrong member value")
+  let some dst := x.env.vars.lookup "x" | throw (IO.userError "missing destination")
+  let alias : LinkedUnit := (y.id, y.stmt, {y.env with vars := ("y", dst) :: y.env.vars})
+  let shadow : LinkedUnit := (x.id, .decl kind "x" (.get (.var "y") (.str "defineProperty")), x.env)
+  if (MachineWritableSwap.checkIn? [] ready [pre] x y []).isSome ||
+      (MachineWritableSwap.checkIn? ps ready [pre] x alias []).isSome ||
+      (MachineWritableSwap.checkIn? ps ready [pre] shadow y []).isSome then
+    throw (IO.userError "ignored missing evidence, aliasing or shadowing")
+
 public def main : IO Unit := do
+  member .var
+  member .const
   exercise .const
   exercise .var
   readsAfterWrites

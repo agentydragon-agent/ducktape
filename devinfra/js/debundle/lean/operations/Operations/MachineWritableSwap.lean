@@ -63,19 +63,49 @@ def check? (ready : State World.probe) (pre : List LinkedUnit) (a b : LinkedUnit
     return ⟨fun w d n => same w (linkState w d ready) n rfl⟩
   MachineUniform.step? ready pre a b tail (available? ready pre)
 
+/-- The same successful-prefix evidence, restricted to the admitted worlds.
+Each declaration can independently use either a binding or a stable read. -/
+def checkIn? (ps : List HostPromise) (ready : State World.probe) (pre : List LinkedUnit)
+    (a b : LinkedUnit) (tail : List LinkedUnit) :
+    Option (PLift (∀ w, HostPromise.Worlds ps w → ∀ d n,
+      Machine.runUnits (n+2) (pre ++ a :: b :: tail) (linkState w d ready) =
+      Machine.runUnits (n+2) (pre ++ b :: a :: tail) (linkState w d ready))) := do
+  if let some ⟨same⟩ := check? ready pre a b tail then
+    return ⟨fun w _ => same w⟩
+  guard (!ps.isEmpty)
+  let P := fun w s => HostPromise.Worlds ps w ∧ Reached ready pre w s
+  let live : Lookup P := fun c => do
+    let ⟨mutable, ok⟩ ← lookup ready pre c
+    return ⟨mutable, fun h => ok h.2⟩
+  let operand (u : LinkedUnit) : Option ((cost : Nat) × Write P u cost) :=
+    (write? live u).map (fun x => ⟨1, x⟩) <|>
+    (memberWrite? ps (fun h => h.1) live u).map (fun x => ⟨7, x⟩)
+  let ⟨_, x⟩ ← operand a
+  let ⟨_, y⟩ ← operand b
+  let ⟨same⟩ ← writeSwap? pre x y tail
+  return ⟨fun w hw d n => same w n (linkState w d ready) fun _ ran =>
+    ⟨hw, linkState w d ready, n+2, rfl, ran⟩⟩
+
 /-- Recheck binding evidence after each change to the current prefix. -/
+def scheduleIn? (ps : List HostPromise) (ready : State World.probe) (us vs : List LinkedUnit)
+    (plan : Option (List Nat) := ExchangeScript.scriptFor us vs) :
+    Option (PLift (∀ w, HostPromise.Worlds ps w → ∀ d n, Machine.runUnits (n+2) us (linkState w d ready) =
+      Machine.runUnits (n+2) vs (linkState w d ready))) := do
+  let run := fun (units : List LinkedUnit) (w : World) (_ : HostPromise.Worlds ps w) (d : Display) (n : Nat) =>
+    Machine.runUnits (n+2) units (linkState w d ready)
+  let ⟨same⟩ ← MachineExchange.replay run
+    (fun h => funext fun w => funext fun _ => funext fun d => funext fun n => congrFun (h w n) (linkState w d ready))
+    us vs (fun pre a b tail => do
+      let ⟨step⟩ ← checkIn? ps ready pre a b tail
+      return ⟨funext fun w => funext fun hw => funext fun d => funext (step w hw d)⟩) (← plan)
+  return ⟨fun w hw d n => congrFun (congrFun (congrFun (congrFun same w) hw) d) n⟩
+
 def schedule? (ready : State World.probe) (us vs : List LinkedUnit)
     (plan : Option (List Nat) := ExchangeScript.scriptFor us vs) :
     Option (PLift (∀ w d n, Machine.runUnits (n+2) us (linkState w d ready) =
       Machine.runUnits (n+2) vs (linkState w d ready))) := do
-  let run := fun (units : List LinkedUnit) (w : World) (d : Display) (n : Nat) =>
-    Machine.runUnits (n+2) units (linkState w d ready)
-  let ⟨same⟩ ← MachineExchange.replay run
-    (fun h => funext fun w => funext fun d => funext fun n => congrFun (h w n) (linkState w d ready))
-    us vs (fun pre a b tail => do
-      let ⟨step⟩ ← check? ready pre a b tail
-      return ⟨funext fun w => funext fun d => funext (step w d)⟩) (← plan)
-  return ⟨fun w d n => congrFun (congrFun (congrFun same w) d) n⟩
+  let ⟨same⟩ ← scheduleIn? [] ready us vs plan
+  return ⟨fun w => same w (by simp [HostPromise.Worlds])⟩
 
 end EsmSplit.Approaches.Operations.MachineWritableSwap
 
