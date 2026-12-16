@@ -81,6 +81,14 @@ private theorem wi_alloc (w : World) (o : Obj) : WorldIndependent w display (all
   simp only [alloc, linkState]
   split <;> rfl
 
+/-- Reuse the address and heap of a successful allocation at a link snapshot.
+The display and initial host state do not choose allocation addresses. -/
+theorem alloc_from_probe {s t : State World.probe} {o : Obj} {a : Addr}
+    (made : alloc o s = .ok a t) (w : World) (d : Display) :
+    alloc o (linkState w d s) = .ok a (linkState w d t) := by
+  rw [wi_alloc w o s, made]
+  rfl
+
 private theorem wi_initializeObj (w : World) (a : Addr) (f : Obj → Obj) :
     WorldIndependent w display (initializeObj a f) (initializeObj a f) := by
   intro s

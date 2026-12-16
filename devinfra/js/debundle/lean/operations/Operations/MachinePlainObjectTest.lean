@@ -4,7 +4,8 @@ import Operations.MachinePlainObject
 
 open CoreJS EsmSplit.Approaches.Operations
 
-private def check (kind : DeclKind) (ps : List PropDef) (cost : Nat) : IO Unit := do
+private def check (kind : DeclKind) (ps : List PropDef) (cost : Nat)
+    (inspect : State World.probe → Addr → Obj → IO Unit) : IO Unit := do
   let p := Program.single [.decl kind "opts" (.obj ps)]
   let .ok linked s := link p (initialState World.probe p.regions [])
     | throw (IO.userError "object link")
@@ -18,21 +19,44 @@ private def check (kind : DeclKind) (ps : List PropDef) (cost : Nat) : IO Unit :
     let some obj := state.objAt a | throw (IO.userError "missing object")
     unless a.region == u.id+1 && state.region == 0 && obj.proto == some objectProto do
       throw (IO.userError "wrong allocation region or prototype")
-    if ps.isEmpty then
-      unless obj.props.isEmpty do throw (IO.userError "unexpected own property")
-    else
-      let [(.str "label", .data (.str value) true true true)] := obj.props
-        | throw (IO.userError "wrong data descriptor or duplicate key")
-      unless value == "short" do throw (IO.userError "last definition did not win")
+    inspect state a obj
   let getter := Func.mk (.fixed "") .normal false [] [.ret (.num 1)]
   for bad in [PropDef.proto .null, .init (.str "__proto__") .null, .getter (.str "label") getter,
       .spread (.var "opts"), .init (.str "label") (.var "opts")] do
-    let unit : LinkedUnit := (u.id, .decl kind "opts" (.obj (ps ++ [bad])), u.env)
-    if (MachinePlainObject.budget? s unit).isSome then
-      throw (IO.userError "accepted unsupported definition")
+    let nested := PropDef.init (.str "child") (.obj [bad])
+    for extra in [[bad], [nested, .init (.str "child") .null]] do
+      let unit : LinkedUnit := (u.id, .decl kind "opts" (.obj (ps ++ extra)), u.env)
+      if (MachinePlainObject.budget? s unit).isSome then
+        throw (IO.userError "accepted unsupported definition")
+
+private def labeled (obj : Obj) : IO Unit := do
+  let [(.str "label", .data (.str value) true true true)] := obj.props
+    | throw (IO.userError "wrong data descriptor or duplicate key")
+  unless value == "short" do throw (IO.userError "last definition did not win")
+
+private def child (obj : Obj) (key : String) : IO Addr := do
+  let some (.data (.obj a) true true true) := obj.props.lookup (.str key)
+    | throw (IO.userError s!"missing child {key}")
+  return a
 
 public def main : IO Unit := do
   let label := PropDef.init (.str "label") (.str "short")
-  check .let_ [] 6
-  check .const [label] 12
-  check .var [.init (.str "label") (.num 0), label] 18
+  check .let_ [] 6 fun _ _ obj => do
+    unless obj.props.isEmpty do throw (IO.userError "unexpected own property")
+  check .const [label] 12 fun _ _ => labeled
+  check .var [.init (.str "label") (.num 0), label] 18 fun _ _ => labeled
+  check .const [.init (.str "left") (.obj [label]),
+    .init (.str "right") (.obj [.init (.str "inner") (.obj [label])]),
+    .init (.str "left") (.obj [])] 50 fun state root obj => do
+      let atIndex := fun i => {root with index := root.index + i}
+      let left ← child obj "left"
+      let right ← child obj "right"
+      let some parent := state.objAt right | throw (IO.userError "lost parent")
+      let inner ← child parent "inner"
+      unless right == atIndex 2 && inner == atIndex 3 && left == atIndex 4 do
+        throw (IO.userError "wrong nested allocation order")
+      let some empty := state.objAt left | throw (IO.userError "lost replacement")
+      unless empty.props.isEmpty do throw (IO.userError "replacement inherited old fields")
+      for addr in [atIndex 1, inner] do
+        let some leaf := state.objAt addr | throw (IO.userError "lost nested allocation")
+        labeled leaf

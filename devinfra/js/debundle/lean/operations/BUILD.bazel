@@ -3179,6 +3179,7 @@ lean_library(
         ":operations_machine_dense_spread",
         ":operations_machine_plain_object",
         ":operations_machine_read_budget",
+        ":operations_machine_regexp_literal",
         "//devinfra/js/debundle/lean:corejs_state_match",
     ],
 )
@@ -3240,6 +3241,7 @@ lean_library(
     srcs = ["Operations/MachineWriter.lean"],
     module_system = True,
     deps = [
+        ":operations_machine_read",
         ":operations_shared_prefix",
         "//devinfra/js/debundle/lean:corejs_cell_footprint",
     ],
@@ -3254,6 +3256,7 @@ lean_proof_test(
     required_theorems = [
         "EsmSplit.Approaches.Operations.MachineProjection.Reads.binary",
         "EsmSplit.Approaches.Operations.MachineProjection.Reads.declaration",
+        "EsmSplit.Approaches.Operations.MachineProjection.Reads.directBinary",
         "CoreJS.CellsAgree.mono",
         "CoreJS.getProp_ownData",
         "EsmSplit.Approaches.Operations.MachineProjection.Reads.fuel",
@@ -3322,6 +3325,7 @@ lean_library(
     deps = [
         ":operations_machine_declaration",
         ":operations_machine_read",
+        "//devinfra/js/debundle/lean:corejs_link_world",
     ],
 )
 
@@ -3410,7 +3414,6 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.MachineDeclaration.Budget.prefixStep?",
         "EsmSplit.Approaches.Operations.MachineClosureStep.expression",
         "EsmSplit.Approaches.Operations.MachineClosureStep.check?",
-        "EsmSplit.Approaches.Operations.MachineClosureStep.prefixStep?",
     ],
     deps = [":operations_machine_closure_step"],
 )
@@ -3451,6 +3454,40 @@ executable_test(
     src = "Operations/MachineConstantCallTest.lean",
     module_system = True,
     deps = [":operations_machine_constant_call"],
+)
+
+lean_library(
+    name = "operations_machine_regexp_literal",
+    testonly = False,
+    srcs = ["Operations/MachineRegExpLiteral.lean"],
+    module_system = True,
+    deps = [
+        ":operations_machine_declaration",
+        "//devinfra/js/debundle/lean:corejs_link_world",
+    ],
+)
+
+assert_no_deps(
+    name = "operations_machine_regexp_literal_no_eval_test",
+    forbidden = ["//devinfra/js/debundle/lean:corejs_eval$"],
+    targets = ["//devinfra/js/debundle/lean/operations:operations_machine_regexp_literal"],
+)
+
+lean_proof_test(
+    name = "operations_machine_regexp_literal_axioms_test",
+    modules = ["Operations.MachineRegExpLiteral"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.MachineRegExpLiteral.expression",
+        "EsmSplit.Approaches.Operations.MachineRegExpLiteral.check?",
+    ],
+    deps = [":operations_machine_regexp_literal"],
+)
+
+executable_test(
+    name = "operations_machine_regexp_literal_test",
+    src = "Operations/MachineRegExpLiteralTest.lean",
+    module_system = True,
+    deps = [":operations_machine_regexp_literal"],
 )
 
 lean_library(

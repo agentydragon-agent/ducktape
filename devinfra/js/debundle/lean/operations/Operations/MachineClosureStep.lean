@@ -29,8 +29,4 @@ def check? (s : State World.probe) : (u : LinkedUnit) → Option (MachineDeclara
     | _ => none
   | _ => none
 
-def prefixStep? (s : State World.probe) (n : Nat) (u : LinkedUnit) :
-    Option {next // SharedPrefix.Step s n u.id u.env u.stmt next} :=
-  (check? s u).bind (·.prefixStep? n)
-
 end EsmSplit.Approaches.Operations.MachineClosureStep

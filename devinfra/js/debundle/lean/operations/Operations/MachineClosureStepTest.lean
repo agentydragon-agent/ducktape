@@ -13,7 +13,7 @@ private def checkReader (kind : DeclKind) (named : Bool) : IO Unit := do
     | throw (IO.userError "reader link failed")
   let [reader, seed, shadow, write] := unitsOf linked | throw (IO.userError "reader schedule")
   let some step := MachineClosureStep.check? ready reader | throw (IO.userError "reader refused")
-  unless step.threshold == 4 && (MachineClosureStep.prefixStep? ready 0 reader).isSome do
+  unless step.threshold == 4 && (step.prefixStep? 0).isSome do
     throw (IO.userError "wrong reader threshold")
   let .fuel := Machine.runUnits 3 [reader] ready | throw (IO.userError "reader completed too early")
   let .ok () actual := Machine.runUnits 4 [reader] ready | throw (IO.userError "reader exhausted")

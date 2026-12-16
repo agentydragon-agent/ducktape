@@ -45,8 +45,6 @@ def Contract.admitted {ps : List HostPromise} (hw : HostPromise.Worlds ps w) : C
     | _ => none
   ⟨constructorRead, HostPromise.intrinsics ps, HostPromise.intrinsics_worlds hw⟩
 
-/-- ApplyStringOrNumericBinaryOperator (#sec-applystringornumericbinaryoperator)
-after both operands have completed. Object addition could invoke user code. -/
 private def binary? {left right : Expr} (op : BinOp) (a : Projection s env left) (b : Projection s env right) :
     Option (Projection s env (.binary op left right)) := do
   if plain : objectAddition op a.value b.value = false then
@@ -54,10 +52,8 @@ private def binary? {left right : Expr} (op : BinOp) (a : Projection s env left)
     | .ok value =>
       return ⟨a.cells ++ b.cells, value, 1 + b.cost + 1 + a.cost + 1, by
         intro t agree heap
-        exact Reads.binary (a.replay t (agree.mono fun _ h => List.mem_append_left _ h) heap)
-          (b.replay t (agree.mono fun _ h => List.mem_append_right _ h) heap) fun n => by
-            simp only [applyBinary, plain, Bool.false_eq_true, ↓reduceIte, hit]
-            rfl⟩
+        exact Reads.directBinary (a.replay t (agree.mono fun _ h => List.mem_append_left _ h) heap)
+          (b.replay t (agree.mono fun _ h => List.mem_append_right _ h) heap) plain hit⟩
     | .error _ => none
   else none
 

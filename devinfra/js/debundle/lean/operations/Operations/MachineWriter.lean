@@ -1,5 +1,6 @@
 module
 
+public import Operations.MachineRead
 public import Operations.SharedPrefix
 public import EsmSplit.CoreJS.CellFootprint
 
@@ -7,7 +8,7 @@ public section
 
 namespace EsmSplit.Approaches.Operations.MachineWriter
 
-open CoreJS CoreJS.Machine
+open CoreJS CoreJS.Machine MachineProjection
 
 variable {w : World} {s t : State w} {env : Env} {c : Addr} {e a b : Expr}
 
@@ -16,8 +17,7 @@ binding. Neither the successful path nor the proof invokes the host. -/
 structure Stable (c : Addr) (s : State w) (env : Env) (e : Expr) where
   value : Val
   cost : Nat
-  run : ∀ (t : State w), CellsAgree (· ≠ c) t s → ∀ k n,
-    Machine.run (n+cost) (.expr env e, k) t = Machine.run n (.ret (.val value), k) t
+  run : ∀ t : State w, CellsAgree (· ≠ c) t s → Reads t env e cost value
 
 private theorem read {x : Name} {src : Addr} {v : Val} {mutable : Bool}
     (linked : env.vars.lookup x = some src) (live : s.cellAt src = some ⟨some v, mutable⟩) :
@@ -30,21 +30,6 @@ private theorem giveValue {m : M w Val} {v : Val} (hit : m s = .ok v t) (k : Lis
   simp only [map_eq_pure_bind, guarded, attempt, M.bind_apply, hit]
   rfl
 
-private def binary (op : BinOp) (x : Stable c s env a) (y : Stable c s env b)
-    (direct : objectAddition op x.value y.value = false) {v : Val}
-    (ok : binop op x.value y.value w.hostObject = .ok v) : Stable c s env (.binary op a b) :=
-  ⟨v, x.cost + y.cost + 3, by
-    intro t same k n
-    rw [show n + (x.cost + y.cost + 3) = n+1+y.cost+1+x.cost+1 by omega]
-    change Machine.run (n+1+y.cost+1+x.cost) (.expr env a, .binaryLeft env op b :: k) t = _
-    rw [x.run t same]
-    change Machine.run (n+1+y.cost) (.expr env b, .binaryRight op x.value :: k) t = _
-    rw [y.run t same]
-    change ((Next.over k <$> guarded (do give (.val (← applyBinary (Machine.call n)
-      op x.value y.value)))) >>= Machine.run n) t = _
-    simp only [applyBinary, direct, Bool.false_eq_true, ↓reduceIte, ok]
-    rfl⟩
-
 /-- Logical operators evaluate the second operand only on the taken path. -/
 private def logical (op : LogOp) (x : Stable c s env a)
     (rhs : Unit → Option (Stable c s env b)) : Option (Stable c s env (.logical op a b)) := do
@@ -54,7 +39,7 @@ private def logical (op : LogOp) (x : Stable c s env a)
       intro t same k n
       rw [show n + (x.cost + 2) = n+1+x.cost+1 by omega]
       change Machine.run (n+1+x.cost) (.expr env a, .logicalLeft env op b :: k) t = _
-      rw [x.run t same]
+      rw [x.run t same _ _]
       change ((Next.over k <$> guarded (do
         if ← lift (shortCircuits op x.value w.hostObject) then give (.val x.value)
         else pure (.expr env b, []))) >>= Machine.run n) t = _
@@ -66,7 +51,7 @@ private def logical (op : LogOp) (x : Stable c s env a)
       intro t same k n
       rw [show n + (x.cost + y.cost + 2) = n+y.cost+1+x.cost+1 by omega]
       change Machine.run (n+y.cost+1+x.cost) (.expr env a, .logicalLeft env op b :: k) t = _
-      rw [x.run t same]
+      rw [x.run t same _ _]
       change ((Next.over k <$> guarded (do
         if ← lift (shortCircuits op x.value w.hostObject) then give (.val x.value)
         else pure (.expr env b, []))) >>= Machine.run (n+y.cost)) t = _
@@ -81,11 +66,7 @@ def stable? (c : Addr) (s : State w) (env : Env) : (e : Expr) → Option (Stable
       if free : src ≠ c then
         match live : s.cellAt src with
         | some ⟨some v, _⟩ =>
-          return ⟨v, 1, by
-            intro t same k n
-            have hit := read (s := t) linked ((same src free).trans live)
-            change ((Next.over k <$> guarded (do give (.val (← readVar env x)))) >>= Machine.run n) t = _
-            rw [M.bind_apply, giveValue hit]⟩
+          return ⟨v, 1, fun t same => Reads.named (read (s := t) linked ((same src free).trans live))⟩
         | _ => none
       else none
     | none => none
@@ -95,15 +76,13 @@ def stable? (c : Addr) (s : State w) (env : Env) : (e : Expr) → Option (Stable
     let y ← stable? c s env b
     if direct : objectAddition op x.value y.value = false then
       match ok : binop op x.value y.value w.hostObject with
-      | .ok _ => return binary op x y direct ok
+      | .ok v => return ⟨v, 1 + y.cost + 1 + x.cost + 1, fun t same =>
+          Reads.directBinary (x.run t same) (y.run t same) direct ok⟩
       | _ => none
     else none
   | e =>
     match lit : e.literalValue? with
-    | some v => some ⟨v, 1, by
-        intro t same k n
-        cases e <;> simp only [Expr.literalValue?, Option.some.injEq, reduceCtorEq] at lit <;>
-          subst lit <;> rfl⟩
+    | some v => some ⟨v, 1, fun _ _ => Reads.literal lit⟩
     | none => none
 
 /-- Successful [SetMutableBinding](https://tc39.es/ecma262/#sec-declarative-environment-records-setmutablebinding-n-v-s)
@@ -133,7 +112,7 @@ private theorem body {name : Name} {dst : Addr} {old : Val}
       .ok (.flow .normal) (t.assign dst x.value) := by
   let k := [Frame.exprStmt, .stmtsRest env []]
   change Machine.run (n + x.cost + 5) (.expr env e, .assignPut env (.name name) :: k) t = _
-  rw [show n + x.cost + 5 = n + 5 + x.cost by omega, x.run t same]
+  rw [show n + x.cost + 5 = n + 5 + x.cost by omega, x.run t same _ _]
   rw [put linked live x.value k (n+4)]
   rfl
 

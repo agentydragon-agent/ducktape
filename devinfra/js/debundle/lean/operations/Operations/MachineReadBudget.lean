@@ -27,9 +27,7 @@ private def calculate? (s : State World.probe) (env : Env) :
       match hit : binop op a.value b.value with
       | .ok (.num n) =>
         return ⟨.num n, 1 + b.cost + 1 + a.cost + 1, fun w d =>
-          Reads.binary (a.run w d) (b.run w d) fun _ => by
-            simp only [applyBinary, direct, Bool.false_eq_true, ↓reduceIte, binop_numericResult hit w.hostObject]
-            rfl⟩
+          Reads.directBinary (a.run w d) (b.run w d) direct (binop_numericResult hit w.hostObject)⟩
       | _ => none
     else none
   | e => do

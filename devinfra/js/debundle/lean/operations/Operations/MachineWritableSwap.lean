@@ -42,9 +42,9 @@ def schedule? (ready : State World.probe) (us vs : List LinkedUnit) (plan : Opti
     Machine.runUnits (n+2) units (linkState w d ready)
   let ⟨same⟩ ← MachineExchange.replay run
     (fun h => funext fun w => funext fun d => funext fun n => congrFun (h w n) (linkState w d ready))
-    (fun pre a b tail => do
+    us vs (fun pre a b tail _ => do
       let ⟨step⟩ ← check? ready pre a b tail
-      return ⟨funext fun w => funext fun d => funext (step w d)⟩) us vs (← plan)
+      return ⟨funext fun w => funext fun d => funext (step w d)⟩) (← plan)
   return ⟨fun w d n => congrFun (congrFun (congrFun same w) d) n⟩
 
 end EsmSplit.Approaches.Operations.MachineWritableSwap

@@ -83,6 +83,16 @@ theorem Reads.binary {op : BinOp} (left : Reads s env a i x) (right : Reads s en
   rw [right]
   exact resumeValue (operation n) k n
 
+/-- [ApplyStringOrNumericBinaryOperator](https://tc39.es/ecma262/#sec-applystringornumericbinaryoperator)
+on the direct path. Rule out object addition before using a successful
+operator result in the current world's host identity table. -/
+theorem Reads.directBinary {op : BinOp} (left : Reads s env a i x) (right : Reads s env b j y)
+    (direct : objectAddition op x y = false) (hit : binop op x y w.hostObject = .ok v) :
+    Reads s env (.binary op a b) (1 + j + 1 + i + 1) v :=
+  Reads.binary left right fun _ => by
+    simp only [applyBinary, direct, Bool.false_eq_true, ↓reduceIte, hit]
+    rfl
+
 /-- The global reference must already be known to return normally and
 preserve the state. No host binding or property is assumed here. -/
 theorem Reads.globalRef {name : String} (live : readObservedRef (.binding name) s = .ok v s) :
