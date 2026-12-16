@@ -105,16 +105,37 @@ private theorem wi_initVar (w : World) (env : Env) (name : Name) (v : Val) :
   unfold initVar
   split <;> (intro s; rfl)
 
-private theorem wi_makeFunc (w : World) (env : Env) (f : Func) :
-    WorldIndependent w display (makeFunc env f) (makeFunc env f) := by
+private theorem wi_selfScope (w : World) (env : Env) (self : Bool) (name : Name) :
+    WorldIndependent w display (selfScope env self name) (selfScope env self name) := by
+  unfold selfScope
+  split
+  · unfold declare
+    exact (wi_newCells w _).bind fun _ => wi_pure _ _
+  · exact wi_pure _ _
+
+theorem selfScope_from_probe {env inner : Env} {self : Bool} {name : Name} {s t : State World.probe}
+    (made : selfScope env self name s = .ok inner t) (w : World) (d : Display) :
+    selfScope env self name (linkState w d s) = .ok inner (linkState w d t) := by
+  rw [wi_selfScope w env self name s, made]
+  rfl
+
+private theorem wi_initSelf (w : World) (env : Env) (self : Bool) (name : Name) (v : Val) :
+    WorldIndependent w display (initSelf env self name v) (initSelf env self name v) := by
+  unfold initSelf
+  split
+  · exact wi_initVar _ _ _ _
+  · exact wi_pure _ _
+
+theorem initSelf_from_probe {env : Env} {self : Bool} {name : Name} {v : Val} {s t : State World.probe}
+    (made : initSelf env self name v s = .ok () t) (w : World) (d : Display) :
+    initSelf env self name v (linkState w d s) = .ok () (linkState w d t) := by
+  rw [wi_initSelf w env self name v s, made]
+  rfl
+
+private theorem wi_makeFunc (w : World) (env : Env) (f : Func) (name : DisplayName := f.display) :
+    WorldIndependent w display (makeFunc env f name) (makeFunc env f name) := by
   unfold makeFunc
-  have scope : WorldIndependent w display (selfScope env f.self f.name) (selfScope env f.self f.name) := by
-    unfold selfScope
-    split
-    · unfold declare
-      exact (wi_newCells w _).bind fun _ => wi_pure _ _
-    · exact wi_pure _ _
-  apply scope.bind
+  apply (wi_selfScope w _ _ _).bind
   intro closed
   apply (wi_alloc w _).bind
   intro a
@@ -126,21 +147,14 @@ private theorem wi_makeFunc (w : World) (env : Env) (f : Func) :
     · exact wi_pure _ _
   apply prototype.bind
   intro _
-  have init :
-    WorldIndependent w display (initSelf closed f.self f.name (.obj a))
-      (initSelf closed f.self f.name (.obj a)) := by
-    unfold initSelf
-    split
-    · exact wi_initVar _ _ _ _
-    · exact wi_pure _ _
-  exact init.bind fun _ => wi_pure _ _
+  exact (wi_initSelf w _ _ _ _).bind fun _ => wi_pure _ _
 
 /-- A successful function allocation in the probe keeps the same address,
 captured bindings, self binding and prototype in every linked world and display. -/
-theorem makeFunc_from_probe {env : Env} {f : Func} {s t : State World.probe} {v : Val}
-    (made : makeFunc env f f.display s = .ok v t) (w : World) (d : Display) :
-    makeFunc env f f.display (linkState w d s) = .ok v (linkState w d t) := by
-  rw [wi_makeFunc w env f s, made]
+theorem makeFunc_from_probe {env : Env} {f : Func} {name : DisplayName} {s t : State World.probe} {v : Val}
+    (made : makeFunc env f name s = .ok v t) (w : World) (d : Display) :
+    makeFunc env f name (linkState w d s) = .ok v (linkState w d t) := by
+  rw [wi_makeFunc w env f name s, made]
   rfl
 
 private theorem wi_makeOpaque (w : World) (code part : Nat) (cells : List (Option Addr))

@@ -3179,6 +3179,7 @@ lean_library(
     srcs = ["Operations/MachinePrefix.lean"],
     module_system = True,
     deps = [
+        ":operations_machine_class",
         ":operations_machine_closure_step",
         ":operations_machine_constant_call",
         ":operations_machine_dense_spread",
@@ -3321,6 +3322,44 @@ lean_library(
         ":operations_machine_writer",
         ":operations_shared_prefix",
     ],
+)
+
+lean_library(
+    name = "operations_machine_class",
+    testonly = False,
+    srcs = ["Operations/MachineClass.lean"],
+    module_system = True,
+    deps = [
+        ":operations_machine_declaration",
+        ":operations_machine_plain_object",
+        ":operations_machine_read",
+    ],
+)
+
+lean_proof_test(
+    name = "operations_machine_class_axioms_test",
+    modules = ["Operations.MachineClass"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.MachineClass.check?",
+        "EsmSplit.Approaches.Operations.MachineDeclaration.budgetWithin?",
+        "EsmSplit.Approaches.Operations.MachinePlainObject.defineOwn_link",
+        "CoreJS.LinkedBehavior.selfScope_from_probe",
+        "CoreJS.LinkedBehavior.initSelf_from_probe",
+    ],
+    deps = [":operations_machine_class"],
+)
+
+assert_no_deps(
+    name = "operations_machine_class_no_eval_test",
+    forbidden = ["//devinfra/js/debundle/lean:corejs_eval$"],
+    targets = ["//devinfra/js/debundle/lean/operations:operations_machine_class"],
+)
+
+executable_test(
+    name = "operations_machine_class_test",
+    src = "Operations/MachineClassTest.lean",
+    module_system = True,
+    deps = [":operations_machine_prefix"],
 )
 
 lean_library(
