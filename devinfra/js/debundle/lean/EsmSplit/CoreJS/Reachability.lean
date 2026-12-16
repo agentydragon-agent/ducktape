@@ -599,19 +599,6 @@ theorem Access.world {cells : List (Option Addr)} {A : HeapNode → Prop} {s : S
   | obj ho hn => exact .obj (by simpa [State.objAt] using ho) hn
   | cell hc hn => exact .cell (by simpa [State.cellAt] using hc) hn
 
-/-- The actual state update used by `setCell`. It cannot create a binding at a missing address. -/
-def State.assign (s : State W) (a : Addr) (v : Val) : State W :=
-  { s with cells := s.cells.modify a.region (·.modify a.index fun b => { b with value := some v }) }
-
-theorem State.cellAt_assign_self (s : State W) (a : Addr) (v : Val) :
-    (s.assign a v).cellAt a = (s.cellAt a).map (fun b => { b with value := some v }) := by
-  simp only [State.assign, State.cellAt, Array.getElem?_modify, ↓reduceIte]
-  cases s.cells[a.region]? <;> simp [Array.getElem?_modify]
-
-theorem State.cellAt_assign_other (s : State W) (a : Addr) (v : Val) (c : Addr) (hne : c ≠ a) :
-    (s.assign a v).cellAt c = s.cellAt c :=
-  cellAt_modify s a _ c hne
-
 theorem State.assign_writable (s : State W) (a : Addr) (v : Val) (c : Addr)
     (h : Writable s c) : Writable (s.assign a v) c := by
   obtain ⟨old, found⟩ := h

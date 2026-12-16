@@ -157,59 +157,6 @@ theorem readVar_success_state {env : Env} {x : Name} {s t : State W} {v : Val}
 
 /-! ## The steps that change the state -/
 
-private def rowAt (rows : Array (Array α)) (a : Addr) : Option α :=
-  (rows[a.region]?).bind (·[a.index]?)
-
-private theorem rowAt_push {rows : Array (Array α)} {r : Nat} {row : Array α}
-    (h : rows[r]? = some row) (x : α) (a : Addr) :
-    rowAt (rows.set! r (row.push x)) a = if a = ⟨r, row.size⟩ then some x else rowAt rows a := by
-  have hlt : r < rows.size := by
-    rcases Nat.lt_or_ge r rows.size with lt | ge
-    · exact lt
-    · rw [Array.getElem?_eq_none ge] at h; cases h
-  rcases a with ⟨q, i⟩
-  by_cases hr : q = r
-  · subst q
-    have heq : rows[r] = row := by simpa [Array.getElem?_eq_getElem hlt] using h
-    by_cases hi : i = row.size
-    · subst i; simp [rowAt, hlt]
-    · simp [rowAt, hlt, hi, Array.getElem?_push, heq]
-  · have hne : ¬r = q := fun eq => hr eq.symm
-    simp [rowAt, hr, hne]
-
-private theorem rowAt_modify (rows : Array (Array α)) (a : Addr) (f : α → α) (a' : Addr)
-    (h : a' ≠ a) : rowAt (rows.modify a.region (·.modify a.index f)) a' = rowAt rows a' := by
-  rcases a with ⟨r, i⟩
-  rcases a' with ⟨r', i'⟩
-  by_cases hr : r = r'
-  · subst hr
-    have hi : ¬i = i' := fun h' => h (by rw [h'])
-    simp only [rowAt, Array.getElem?_modify, ite_true]
-    cases rows[r]? <;> simp [Array.getElem?_modify, hi]
-  · simp [rowAt, Array.getElem?_modify, hr]
-
-theorem objAt_push {s : State W} {objs : Array Obj} (h : s.heap[s.region]? = some objs) (o : Obj)
-    (a : Addr) :
-    ({ s with heap := s.heap.set! s.region (objs.push o) } : State W).objAt a =
-      if a = ⟨s.region, objs.size⟩ then some o else s.objAt a :=
-  rowAt_push h o a
-
-theorem cellAt_push {s : State W} {bs : Array Binding} (h : s.cells[s.region]? = some bs)
-    (b : Binding) (a : Addr) :
-    ({ s with cells := s.cells.set! s.region (bs.push b) } : State W).cellAt a =
-      if a = ⟨s.region, bs.size⟩ then some b else s.cellAt a :=
-  rowAt_push h b a
-
-theorem objAt_modify (s : State W) (a : Addr) (f : Obj → Obj) (a' : Addr) (h : a' ≠ a) :
-    ({ s with heap := s.heap.modify a.region (·.modify a.index f) } : State W).objAt a' =
-      s.objAt a' :=
-  rowAt_modify s.heap a f a' h
-
-theorem cellAt_modify (s : State W) (a : Addr) (f : Binding → Binding) (a' : Addr) (h : a' ≠ a) :
-    ({ s with cells := s.cells.modify a.region (·.modify a.index f) } : State W).cellAt a' =
-      s.cellAt a' :=
-  rowAt_modify s.cells a f a' h
-
 /-- `alloc` gives an address that was free, and extends the state. -/
 theorem alloc_ok {o : Obj} {s s' : State W} {a : Addr} (h : alloc o s = .ok a s') :
     s.objAt a = none ∧ Extends s s' := by
@@ -300,7 +247,7 @@ theorem setCell_keeps (a : Addr) (v : Val) {base s : State W} (hb : Extends base
   have hne : a' ≠ a := fun heq => by
     rw [heq, ha] at h; cases h
   show State.cellAt _ a' = some b
-  rw [cellAt_modify s a _ a' hne]
+  rw [State.cellAt_assign_other s a v a' hne]
   exact hb.cells a' b h
 
 theorem newCell_keeps (b : Binding) {base s : State W} (hb : Extends base s) :
@@ -807,7 +754,7 @@ theorem setCell_keepsBut (c : Addr) (v : Val) {base s : State W} (hb : Extends b
   refine ⟨hb.objs, fun a b hne h => ?_, hb.out, hb.region, hb.world⟩
   have hne' : a ≠ c := fun heq => hne (by rw [heq])
   show State.cellAt _ a = some b
-  rw [cellAt_modify s c _ a hne']
+  rw [State.cellAt_assign_other s c v a hne']
   exact hb.cells a b h
 
 theorem initVar_keepsBut (env : Env) (x : Name) (v : Val) {base s : State W} (hb : Extends base s) :

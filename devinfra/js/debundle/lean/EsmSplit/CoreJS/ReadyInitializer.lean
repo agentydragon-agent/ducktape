@@ -870,13 +870,8 @@ theorem setCell_self {s t : State W} {c : Addr} {b : Binding} {v : Val}
     (hc : s.cellAt c = some b) (h : setCell c v s = .ok () t) :
     t.cellAt c = some { b with value := some v } := by
   cases h
-  unfold State.cellAt at hc ⊢
-  simp only [Array.getElem?_modify, ↓reduceIte]
-  cases hh : s.cells[c.region]? with
-  | none => simp [hh] at hc
-  | some bs =>
-    have hi : bs[c.index]? = some b := by simpa [hh] using hc
-    simp [Array.getElem?_modify, hi]
+  rw [State.cellAt_assign_self, hc]
+  rfl
 
 /-- A completed lexical declaration with an allocation-only initializer leaves
 its existing binding initialized. -/

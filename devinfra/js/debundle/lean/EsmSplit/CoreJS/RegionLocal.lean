@@ -343,7 +343,7 @@ theorem local_writeObj {a : Addr} (ha : a.region = r) (f : Obj → Obj) :
 theorem local_setCell {c : Addr} (hc : c.region = r) (v : Val) :
     Local r R (setCell c v : M W Unit) := by
   intro s t u s' hst h
-  unfold setCell at h ⊢
+  unfold setCell State.assign at h ⊢
   cases h
   refine
     ⟨s.heap[r]?.getD #[], (s.cells[r]?.getD #[]).modify c.index fun b => { b with value := some v },

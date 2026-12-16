@@ -1471,7 +1471,32 @@ lean_library(
     name = "corejs_cell_footprint",
     srcs = ["EsmSplit/CoreJS/CellFootprint.lean"],
     module_system = True,
-    deps = [":corejs_reachability"],
+    deps = [":corejs_region_local"],
+)
+
+assert_no_deps(
+    name = "corejs_cell_footprint_no_eval_test",
+    forbidden = ["//devinfra/js/debundle/lean:corejs_eval$"],
+    targets = ["//devinfra/js/debundle/lean:corejs_cell_footprint"],
+)
+
+lean_proof_test(
+    name = "corejs_cell_footprint_axioms_test",
+    modules = [
+        "CellFootprintExamples",
+        "EsmSplit.CoreJS.CellFootprint",
+    ],
+    required_theorems = [
+        "CoreJS.State.assign_comm",
+        "CoreJS.CellFootprint.inRegion_commute",
+        "CoreJS.CellFootprintExamples.dependent_read_does_not_commute",
+        "CoreJS.CellFootprintExamples.tdz_write",
+        "CoreJS.CellFootprintExamples.immutable_write",
+    ],
+    deps = [
+        ":corejs_cell_footprint",
+        ":corejs_cell_footprint_examples",
+    ],
 )
 
 lean_library(

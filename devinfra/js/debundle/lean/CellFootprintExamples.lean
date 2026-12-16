@@ -12,25 +12,25 @@ def first : Addr :=
 def second : Addr :=
   ⟨0, 1⟩
 
-def store (value : Option Val) (mutable : Bool := true) : State readOnceWorld where
+def store (value : Option Val) (mutable : Bool := true) : State World.probe where
   heap := #[#[]]
   cells := #[#[{ value, mutable }, { value := some .undef, mutable := true }]]
   region := 7
   out := #[]
-  world := { state := false, handed := #[] }
+  world := { state := (), handed := #[] }
   display := []
 
 /-- The sequential rule certifies copying arbitrary values, without a primitive-value premise. -/
 theorem copy_footprint (src dst : Addr) :
     CellFootprint (fun c => c = src) (fun c => c = dst)
-      (readCell src >>= fun v => setCell dst v : M readOnceWorld Unit) := by
+      (readCell src >>= fun v => setCell dst v : M World.probe Unit) := by
   exact
     ((cellFootprint_readCell src).bind fun v => cellFootprint_setCell dst v).mono
       (fun _ h => h.elim id False.elim) (fun _ h => h.elim False.elim id)
 
 /-- Two independent writes commute, although both mutate cells outside their execution region. -/
 theorem independent_writes (v w : Val) :
-    Commute (writeCell first v : M readOnceWorld Unit) (writeCell second w) := by
+    Commute (writeCell first v : M World.probe Unit) (writeCell second w) := by
   apply (cellFootprint_writeCell first v).commute (cellFootprint_writeCell second w)
   · intro c hc hd
     rcases hd with h | h
@@ -43,7 +43,7 @@ theorem independent_writes (v w : Val) :
 
 /-- Region entry and reset are part of the lifted commutation theorem, even from a nonzero initial region. -/
 theorem independent_units (i j : Nat) (v w : Val) :
-    Commute (inRegion i (writeCell first v) : M readOnceWorld Unit)
+    Commute (inRegion i (writeCell first v) : M World.probe Unit)
       (inRegion j (writeCell second w)) := by
   apply (cellFootprint_writeCell first v).inRegion_commute (cellFootprint_writeCell second w)
   · intro c hc hd
@@ -56,14 +56,14 @@ theorem independent_units (i j : Nat) (v w : Val) :
     · subst c; exact (by decide : second ≠ first) h
 
 theorem copy_reference (a : Addr) :
-    (readCell first >>= fun v => setCell second v : M readOnceWorld Unit) (store (some (.obj a))) =
+    (readCell first >>= fun v => setCell second v : M World.probe Unit) (store (some (.obj a))) =
       .ok () ((store (some (.obj a))).assign second (.obj a)) :=
   rfl
 
 /-- An empty write footprint cannot certify a real update. -/
 theorem omitted_write_rejected :
     ¬CellFootprint (fun _ => True) (fun _ => False)
-        (setCell first (.bool true) : M readOnceWorld Unit) := by
+        (setCell first (.bool true) : M World.probe Unit) := by
   intro h
   obtain ⟨p, hp, hs, _⟩ :=
     h.replay (store (some (.bool false))) ()
@@ -77,7 +77,7 @@ theorem omitted_write_rejected :
 
 /-- An empty read footprint cannot certify a value read: equal footprint views must replay the same result. -/
 theorem omitted_read_rejected :
-    ¬CellFootprint (fun _ => False) (fun _ => False) (readCell first : M readOnceWorld Val) := by
+    ¬CellFootprint (fun _ => False) (fun _ => False) (readCell first : M World.probe Val) := by
   intro h
   obtain ⟨p, hp, _, ht⟩ :=
     h.replay (store (some (.bool false))) (.bool false) (store (some (.bool false))) rfl
@@ -90,7 +90,7 @@ theorem omitted_read_rejected :
 
 /-- A real write/read dependency prevents successful-outcome commutation. -/
 theorem dependent_read_does_not_commute :
-    ¬Commute (writeCell first (.bool true) : M readOnceWorld Unit) (readCell first) := by
+    ¬Commute (writeCell first (.bool true) : M World.probe Unit) (readCell first) := by
   intro h
   obtain ⟨u, hu, _⟩ :=
     h (store (some (.bool false))) (store (some (.bool true))) (store (some (.bool true))) ()
