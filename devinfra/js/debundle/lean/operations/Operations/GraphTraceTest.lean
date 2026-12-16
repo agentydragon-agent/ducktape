@@ -532,7 +532,12 @@ private def graphReadbackTest : IO Unit := do
     let ⟨completed⟩ ← IO.ofExcept (ReferenceRun.of link exchanged.promises (display := exchanged.startupDisplay)).certificate
     let target ← IO.ofExcept exchanged.layout.link
     let pair : CheckedProbePair exchanged.installed exchanged.layout.installed := ⟨link, target⟩
-    let ⟨cert⟩ ← IO.ofExcept (checkStartup completed ⟨pair, exchanged.layout.proof⟩ exactRun)
+    let layout : CheckedSchedule exchanged.promises exchanged.installed exchanged.layout.installed :=
+      ⟨pair, exchanged.layout.proof⟩
+    let .uniform _ _ family _ ← IO.ofExcept (decideTransfer completed.1 layout exchanged.startupDisplay 0)
+      | throw (IO.userError "lost the uniform literal exchange")
+    have _larger := family World.probe [] 256
+    let ⟨cert⟩ ← IO.ofExcept (checkStartup completed layout exactRun)
     -- Keep both normally completing programs and the exact placement proof.
     -- An empty script cannot witness their nonempty exchange.
     let .behavioral .allOutcomes evidence (some (_ :: _)) := exchanged.layout.proof

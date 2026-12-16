@@ -31,30 +31,67 @@ def reachedFrom (pair : CheckedProbePair p q) (d : Display) (n : Nat)
       filter_inert (n+6) (unitsOf pair.after.linked) initial rootBefore]
     exact runs⟩
 
+/-- A uniform transfer retains its absolute cutoff and the full checkpoint
+family. A reached transfer applies only to this world, display and fuel.
+Ordered placement always supplies the two-tick family. -/
+inductive MachineTransfer (proof : MoveProof ps p q) (w : World) (d : Display) (fuel : Nat) where
+  | uniform (cutoff : Nat) (enough : cutoff ≤ fuel) (same : SameScheduleFrom cutoff p q)
+      (ordered : (proof matches .ordered _) = true → cutoff ≤ 2)
+  | reached (behavioral : (proof matches .behavioral ..) = true)
+      (same : beforeJobs w d fuel p = beforeJobs w d fuel q)
+
+namespace MachineTransfer
+
+variable {proof : MoveProof ps p q} {fuel : Nat}
+
+theorem before (result : MachineTransfer proof w d fuel) :
+    beforeJobs w d fuel p = beforeJobs w d fuel q := by
+  cases result with
+  | uniform _ enough same _ => exact same.before w d enough
+  | reached _ same => exact same
+
+theorem run (result : MachineTransfer proof w d fuel) :
+    Machine.runProgram true w d fuel p = Machine.runProgram true w d fuel q :=
+  MachineCheckpoint.transfer result.before
+
+theorem ordered (inOrder : (proof matches .ordered _) = true)
+    (result : MachineTransfer proof w d fuel) : SameSchedule p q := by
+  cases result with
+  | uniform _ _ same bound =>
+    have le := bound inOrder
+    exact fun v display n => same.before v display (by omega)
+  | reached behavioral _ => cases proof <;> contradiction
+
+end MachineTransfer
+
 /-- Use the saved links and placement decision. Only a displaced schedule
 needs a script, and only the recorded proposal may justify that exchange. -/
-def transferUnits (hw : HostPromise.Worlds ps w) (layout : CheckedSchedule ps p q)
-    (d : Display) (n : Nat) :
-    Except String (PLift (beforeJobs w d (n+8) p = beforeJobs w d (n+8) q)) := do
-  let ordered (schedule : CheckedSchedule ps p q) :=
+def decideTransfer (hw : HostPromise.Worlds ps w) (layout : CheckedSchedule ps p q)
+    (d : Display) (n : Nat) : Except String (MachineTransfer layout.proof w d (n+8)) := do
+  let ordered (schedule : CheckedSchedule ps p q) : Except String (MachineTransfer layout.proof w d (n+8)) :=
     match schedule.ordered? with
     | none => Except.error "unsupported ordered machine scope"
-    | some ⟨ev⟩ => .ok (PLift.up (ev.schedule schedule.pair w d (n+6)))
-  match layout.proof with
-  | .unchanged same => return ⟨congrArg (beforeJobs w d (n+8)) same⟩
+    | some ⟨ev⟩ => .ok (.uniform 2 (by omega) (ev.schedule schedule.pair) (fun _ => Nat.le_refl 2))
+  match h : layout.proof with
+  | .unchanged same =>
+    return .uniform 0 (Nat.zero_le _) (fun v display m => congrArg (beforeJobs v display (m+0)) same)
+      (fun _ => Nat.zero_le _)
   | .ordered _ => ordered layout
   | .behavioral _ _ plan =>
     let pair := layout.pair
-    let us := active pair.before
-    let vs := active pair.after
-    let count := MachineFamily.exchangeCount us vs
+    let count := MachineFamily.exchangeCount (active pair.before) (active pair.after)
     if count == 0 then
       let ⟨links⟩ ← (checkOrderedLinks pair).mapError (·.reason)
       return ← ordered ⟨pair, .ordered links⟩
     if let .ok checked := SuspendExchange.checkPair pair count n plan then
-      return ⟨checked.before n (Nat.le_refl n) w d⟩
-    let some result := reachedFrom pair d n plan (.admitted hw) | throw "unsupported machine exchange"
-    return result
+      return .uniform (n+8) (Nat.le_refl _) checked.schedule (by simp [h])
+    let some ⟨same⟩ := reachedFrom pair d n plan (.admitted hw) | throw "unsupported machine exchange"
+    return .reached (by simp [h]) same
+
+def transferUnits (hw : HostPromise.Worlds ps w) (layout : CheckedSchedule ps p q)
+    (d : Display) (n : Nat) :
+    Except String (PLift (beforeJobs w d (n+8) p = beforeJobs w d (n+8) q)) := do
+  return ⟨(← decideTransfer hw layout d n).before⟩
 
 /-- For ordered layouts the scope check decides transfer independently
 of the reference world and startup bound. -/
@@ -64,15 +101,15 @@ theorem transferUnits_ordered (hw : HostPromise.Worlds ps w) (pair : CheckedProb
     (transferUnits hw ⟨pair, .ordered links⟩ d n).isOk =
       (CheckedSchedule.ordered? (ps := ps) ⟨pair, .ordered links⟩).isSome := by
   cases hit : CheckedSchedule.ordered? (ps := ps) ⟨pair, .ordered links⟩ <;>
-    simp only [transferUnits, hit] <;> rfl
+    simp only [transferUnits, decideTransfer, hit] <;> rfl
 
 /-- Equality extends through the same job drain. Normal completion still
 requires a separate witness from the reference execution. -/
 def checkMachineTransfer (hw : HostPromise.Worlds ps w) (layout : CheckedSchedule ps p q)
     (d : Display) (n : Nat) :
     Except String (PLift (Machine.runProgram true w d (n+8) p = Machine.runProgram true w d (n+8) q)) := do
-  let ⟨same⟩ ← (transferUnits hw layout d n).mapError ("cannot transfer startup: " ++ ·)
-  return ⟨MachineCheckpoint.transfer same⟩
+  let result ← (decideTransfer hw layout d n).mapError ("cannot transfer startup: " ++ ·)
+  return ⟨result.run⟩
 
 /-- Preserve the universal machine proof on an ordered layout, independently
 of the particular reference world that witnesses normal completion. -/
@@ -81,19 +118,6 @@ structure CertifiedStartup (proof : MoveProof ps p q) (display : Display) : Prop
   ordered : (proof matches .ordered _) = true → SameSchedule p q
   exactLevel : proof.strength = .allOutcomes
 
-/-- Recover the evidence from the very decision that transferred the checkpoint.
-No further scope check or execution is needed. -/
-theorem ordered_of_transfer (hw : HostPromise.Worlds ps w) (layout : CheckedSchedule ps p q)
-    (d : Display) (n : Nat)
-    (hit : (transferUnits hw layout d n).isOk = true)
-    (ordered : (layout.proof matches .ordered _) = true) : SameSchedule p q := by
-  obtain ⟨pair, links | _ | _⟩ := layout
-  · rw [transferUnits_ordered] at hit
-    obtain ⟨⟨evidence⟩, _⟩ := Option.isSome_iff_exists.mp hit
-    exact evidence.schedule pair
-  · contradiction
-  · contradiction
-
 /-- Transfer the completed reference run to the actual installed candidate.
 Equality through the drain alone would also relate matching stops. -/
 def checkStartup
@@ -101,11 +125,9 @@ def checkStartup
     (layout : CheckedSchedule ps p q)
     (exactLevel : layout.proof.strength = .allOutcomes) :
     Except String (PLift (CertifiedStartup layout.proof d)) := do
-  match hit : transferUnits completed.1 layout d (referenceFuel - 8) with
-  | .error why => throw ("cannot transfer startup: " ++ why)
-  | .ok ⟨same⟩ =>
-    return ⟨completed.transfer (MachineCheckpoint.transfer same),
-      ordered_of_transfer completed.1 layout d (referenceFuel - 8) (by rw [hit]; rfl), exactLevel⟩
+  let result ← (decideTransfer completed.1 layout d (referenceFuel - 8)).mapError
+    ("cannot transfer startup: " ++ ·)
+  return ⟨completed.transfer result.run, fun h => result.ordered h, exactLevel⟩
 
 /-- Recover the saved links of the original and installed programs without relinking. -/
 def GraphState.savedLinks (state : GraphState) :

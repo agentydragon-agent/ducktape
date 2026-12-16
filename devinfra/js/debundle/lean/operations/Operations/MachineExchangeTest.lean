@@ -59,7 +59,11 @@ public def main (args : List String) : IO Unit := do
       ⟨← IO.ofExcept next.savedLinks, next.layout.proof⟩
     let ⟨admitted⟩ ← IO.ofExcept (HostPromise.admitObservations
       (HostPremises.satisfied_specialize HostPremises.ecmascript ECMAScriptStartup.world) next.promises)
-    let _ ← IO.ofExcept (checkMachineTransfer admitted layout [] 248)
+    let decision ← IO.ofExcept (decideTransfer admitted layout [] 248)
+    if aliasCase || mode == "pair" || mode == "constant" then
+      let .reached .. := decision
+        | throw (IO.userError "expected a reached-state transfer after suspension")
+    have _run := decision.run
     return layout.pair.after.forWorld world []
   let left := (← IO.ofExcept graph.originalLink).link.forWorld world []
   let us := OrderedMachine.active left
@@ -198,8 +202,6 @@ public def main (args : List String) : IO Unit := do
     unless vs.map (·.id) == [start, first, second, b, a].map (·.id) &&
         next.layout.strength == .allOutcomes do
       throw (IO.userError "missing exact linked alias swap")
-    if (SuspendExchange.check graph.installed next.layout.installed 5 248).isOk then
-      throw (IO.userError "expected to need reached-state evidence")
     let some _ := MachineExchange.checkSchedule? vs us 248 left.ready
       | throw (IO.userError "reverse alias pair refused")
     deliveryAlias left us 42
@@ -260,8 +262,6 @@ public def main (args : List String) : IO Unit := do
     let moved := [start, seed, alias, call, spare, marker]
     unless vs.map (·.id) == moved.map (·.id) && next.layout.strength == .allOutcomes do
       throw (IO.userError "expected an exact mixed call and alias exchange")
-    if (SuspendExchange.check graph.installed next.layout.installed 6 248).isOk then
-      throw (IO.userError "suspending prefix unexpectedly accepted by the static proof")
     let some _ := MachineExchange.checkSchedule? us vs 248 left.ready
       | throw (IO.userError "missing mixed call exchange")
     let some _ := MachineExchange.checkSchedule? vs us 248 left.ready
@@ -342,8 +342,6 @@ public def main (args : List String) : IO Unit := do
       throw (IO.userError "missing the exact layout proof for the linked var source")
     if (MachineExchange.checkStatic? us vs).isSome then
       throw (IO.userError "universal machine check accepted a conditional alias read")
-    if (SuspendExchange.check graph.installed next.layout.installed 4 248).isOk then
-      throw (IO.userError "legacy transfer unexpectedly accepted the alias exchange")
     let some _ := MachineExchange.checkSchedule? us vs 248 left.ready
       | throw (IO.userError "reached-state alias proof was unavailable")
     let some _ := MachineExchange.checkSchedule? vs us 248 left.ready
