@@ -4,6 +4,7 @@ public import Operations.MachineArguments
 public import Operations.MachineScope
 public import Operations.MachineScopeAssign
 public import Operations.MachineScopeCall
+public import Operations.MachineScopeLogic
 public import Operations.MachineScopeMethod
 public import Operations.OrderedObject
 public import EsmSplit.CoreJS.LiteralValue
@@ -49,6 +50,18 @@ def check : (a : Expr) → Option (PLift (Scoped a))
     let ⟨left⟩ ← check a
     let ⟨right⟩ ← check b
     return ⟨Scoped.binary op left right⟩
+  | .unary op a => do
+    let ⟨operand⟩ ← check a
+    return ⟨Scoped.unary op operand⟩
+  | .logical op a b => do
+    let ⟨left⟩ ← check a
+    let ⟨right⟩ ← check b
+    return ⟨Scoped.logical op left right⟩
+  | .cond a b c => do
+    let ⟨test⟩ ← check a
+    let ⟨yes⟩ ← check b
+    let ⟨no⟩ ← check c
+    return ⟨Scoped.cond test yes no⟩
   | .call f es => do
     let ⟨callee⟩ ← check f
     let ⟨args⟩ ← Args.check es
