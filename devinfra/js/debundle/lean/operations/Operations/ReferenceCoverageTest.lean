@@ -27,6 +27,10 @@ private def denseAdmission : IO Unit := do
       [wide, combined, .decl .const "again" (.arr [.spreadArg (.var "combined")])]] do
     let link ← IO.ofExcept (checkLink (Program.single units))
     discard <| IO.ofExcept (ReferenceRun.of link ps World.probe).certificate
+  let link ← IO.ofExcept (checkLink (Program.single closed))
+  let retained := ReferenceRun.ofWithExecution link ps World.probe
+  unless retained.startupExecution.isNone do
+    throw (IO.userError "reused a dense-spread execution in the unsealed startup world")
   let (ordinary, _) ← select closed [] World.probe
   unless ordinary.isEmpty do throw (IO.userError "unrequested iterator seals")
   let busy := {World.probe with sealed := [(arrayProto.index, "existing")]}

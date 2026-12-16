@@ -5,6 +5,25 @@ proof, name the production caller and the property the caller consumes.
 For a regression, record the smallest failing case, the control and the
 remaining limitation. Link the library evaluation separately.
 
+## 2026-12-16: reuse the completed source execution
+
+The [82-target integration](https://app.buildbuddy.io/invocation/91808dea-4d26-4c83-a96f-b2fa3eff5f22)
+includes the six minified library workflows. A deployment can use the
+completed source execution only at the same world, display and bound.
+In particular, sealing the array iterator for a closed spread changes
+the world. Check input consumption on the source final state, prove
+machine transfer to the installed candidate and use the resulting
+equality for its final observations. Keep constructor sites separate:
+they describe the two static layouts.
+
+For ordered placement, [checking the key and preserving the home object
+and receiver](https://app.buildbuddy.io/invocation/89308caf-3164-439c-8eaf-d15a29ef1ddb)
+closed both remaining scope gaps in the 48-pair sample. All 48 now
+have machine evidence at every bound. Exactly 45 pass strict startup.
+The inherited getter test distinguishes the receiver from the object
+containing the descriptor. Calling a super method still needs a separate
+proof, even if both programs finish normally in the test world.
+
 ## 2026-12-16: machine placement under host promises
 
 The [initializer integration](https://app.buildbuddy.io/invocation/0ff37f80-ae66-4cc5-b63a-92871c4da4c1)

@@ -92,6 +92,22 @@ def budget? (s : State World.probe) (id : Nat) (env : Env) (kind : DeclKind)
     Option (Budget s (id, .decl kind x e, env)) :=
   budgetFor? (fun _ => True) s id env kind x e cost v t (fun w _ => rhs w)
 
+/-- An initializer can allocate and capture the current environment. Its
+result and cost are independent of the continuation, world and display. -/
+structure Initializer (s : State World.probe) (env : Env) (e : Expr) where
+  cost : Nat
+  value : Val
+  next : State World.probe
+  run : ∀ w d k n, Machine.run (n+cost) (.expr env e, k) (linkState w d s) =
+    Machine.run n (.ret (.val value), k) (linkState w d next)
+
+/-- Enter the unit's region once, then bind the value in the initializer's post-state. -/
+def fromInitializer? (s : State World.probe) (id : Nat) (env : Env) (kind : DeclKind)
+    (x : Name) (e : Expr) (check : (active : State World.probe) → Option (Initializer active env e)) :
+    Option (Budget s (id, .decl kind x e, env)) := do
+  let rhs ← check {s with region := id+1}
+  budget? s id env kind x e rhs.cost rhs.value rhs.next rhs.run
+
 /-- Use an absolute threshold with the shared prefix checker's eight-tick offset. -/
 def Budget.prefixStep? {s : State World.probe} {u : LinkedUnit} (step : Budget s u) (n : Nat) :
     Option {next // SharedPrefix.Step s n u.id u.env u.stmt next} :=

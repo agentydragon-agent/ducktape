@@ -2,6 +2,7 @@ module
 
 public import Operations.MachineDeclaration
 import EsmSplit.CoreJS.LinkWorld
+import Operations.MachineClosureStep
 import Operations.MachineRead
 
 public section
@@ -50,14 +51,6 @@ theorem createData_link {key : PropertyKey} {v : Val} (localAddr : a.region ≠ 
         State.rootWriteViolation_of_region localAddr]
       rfl
 
-/-- A field initializer may allocate objects before it returns. -/
-private structure Initializer (s : State World.probe) (e : Expr) where
-  cost : Nat
-  value : Val
-  next : State World.probe
-  run : ∀ w d env k n, Machine.run (n+cost) (.expr env e, k) (linkState w d s) =
-    Machine.run n (.ret (.val value), k) (linkState w d next)
-
 /-- PropertyDefinitionEvaluation (#sec-runtime-semantics-propertydefinitionevaluation).
 Entering, reading and converting the key cost three ticks; creating the
 property and resuming the remaining definitions cost two more. -/
@@ -80,15 +73,16 @@ private theorem field {w : World} {s u t : State w} {key : String} {e : Expr} {v
 mutual
 /-- Object Initializer (#sec-object-initializer). Allocate before the fields;
 finish the list and return the object after the last write. -/
-private def initializer? (s : State World.probe) : (e : Expr) → Option (Initializer s e)
+private def initializer? (s : State World.probe) (env : Env) :
+    (e : Expr) → Option (MachineDeclaration.Initializer s env e)
   | .obj ps => do
     let obj : Obj := {proto := some objectProto, props := []}
     match made : alloc obj s with
     | .ok a u =>
       if localAddr : a.region ≠ 0 then
-        let ⟨cost, t, fields⟩ ← fields? a localAddr u ps
+        let ⟨cost, t, fields⟩ ← fields? env a localAddr u ps
         return ⟨cost+3, .obj a, t, by
-          intro w d env k n
+          intro w d k n
           have build := alloc_from_probe made w d
           rw [show n+(cost+3) = n+2+cost+1 by omega]
           change ((Next.over k <$> guarded (do
@@ -96,39 +90,38 @@ private def initializer? (s : State World.probe) : (e : Expr) → Option (Initia
             pure (.props env a ps, [.objectDone a]))) >>= Machine.run (n+2+cost))
               (linkState w d s) = _
           simp only [map_eq_pure_bind, guarded, attempt, M.bind_apply, build]
-          exact fields w d env (.objectDone a :: k) (n+2)⟩
+          exact fields w d (.objectDone a :: k) (n+2)⟩
       else none
     | _ => none
+  | .func f => MachineClosureStep.initializer? s env f
   | e => do
     let some v := e.literalValue?.attach | none
-    return ⟨1, v.val, s, fun _ _ _ => Reads.literal v.property⟩
+    return ⟨1, v.val, s, fun _ _ => Reads.literal v.property⟩
 
-private def fields? (a : Addr) (localAddr : a.region ≠ 0) (s : State World.probe) :
-    (ps : List PropDef) → Option (Σ cost : Nat, {t // ∀ w d env k n,
+private def fields? (env : Env) (a : Addr) (localAddr : a.region ≠ 0) (s : State World.probe) :
+    (ps : List PropDef) → Option (Σ cost : Nat, {t // ∀ w d k n,
       Machine.run (n+cost) (.props env a ps, k) (linkState w d s) =
         Machine.run n (.props env a [], k) (linkState w d t)})
-  | [] => some ⟨0, s, fun _ _ _ _ _ => rfl⟩
+  | [] => some ⟨0, s, fun _ _ _ _ => rfl⟩
   | .init (.str (.text key)) e :: ps => do
     guard (key != "__proto__")
-    let rhs ← initializer? s e
+    let rhs ← initializer? s env e
     match put : createData a (.str key) rhs.value rhs.next with
     | .ok () u =>
-      let ⟨cost, t, rest⟩ ← fields? a localAddr u ps
+      let ⟨cost, t, rest⟩ ← fields? env a localAddr u ps
       return ⟨cost+(rhs.cost+5), t, by
-        intro w d env k n
-        rw [← Nat.add_assoc, field (rhs.run w d env) (createData_link localAddr put w d), rest]⟩
+        intro w d k n
+        rw [← Nat.add_assoc, field (rhs.run w d) (createData_link localAddr put w d), rest]⟩
     | _ => none
   | _ => none
 end
 
-/-- Plain object declarations with text keys, primitive literals and nested
-objects. Exclude prototype setters and accessors at every depth. -/
+/-- Plain object declarations with text keys and primitive, function or nested
+object values. Methods, accessors and prototype setters are excluded. -/
 def budget? (s : State World.probe) :
     (u : LinkedUnit) → Option (MachineDeclaration.Budget s u)
-  | (id, .decl kind x (.obj ps), env) => do
-    let rhs ← initializer? {s with region := id+1} (.obj ps)
-    MachineDeclaration.budget? s id env kind x (.obj ps) rhs.cost rhs.value rhs.next
-      (fun w d => rhs.run w d env)
+  | (id, .decl kind x (.obj ps), env) =>
+    MachineDeclaration.fromInitializer? s id env kind x (.obj ps) fun active => initializer? active env (.obj ps)
   | _ => none
 
 end EsmSplit.Approaches.Operations.MachinePlainObject

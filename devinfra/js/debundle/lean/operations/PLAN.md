@@ -184,6 +184,15 @@ placement rules in this order:
 4. Separate preview diagnostics from the legacy pivot proof. Preserve
    refusal locations, live exports and the independent startup gate.
 
+For the storage invariant in step 2, first compose the state operations
+used by a machine step. Then use one induction for calls, construction,
+host replies and execution. Preserve the number of heap and binding
+regions on every stateful result, including exceptions that a later
+frame can catch. Apply the resulting bound after an unchanged prefix.
+The first production test is two independent arrays after a call that
+suspends. Check that the suspended continuation and its job survive the
+exchange. Storage bounds alone say nothing about the values in the cells.
+
 Agreement on free cells permits evaluating an expression in a changed
 scope at the same point. Moving it past another effect needs a separate
 exchange proof.

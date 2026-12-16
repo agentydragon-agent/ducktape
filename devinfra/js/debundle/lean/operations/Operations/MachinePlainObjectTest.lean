@@ -22,7 +22,7 @@ private def check (kind : DeclKind) (ps : List PropDef) (cost : Nat)
     inspect state a obj
   let getter := Func.mk (.fixed "") .normal false [] [.ret (.num 1)]
   for bad in [PropDef.proto .null, .init (.str "__proto__") .null, .getter (.str "label") getter,
-      .spread (.var "opts"), .init (.str "label") (.var "opts")] do
+      .method (.str "label") getter, .spread (.var "opts"), .init (.str "label") (.var "opts")] do
     let nested := PropDef.init (.str "child") (.obj [bad])
     for extra in [[bad], [nested, .init (.str "child") .null]] do
       let unit : LinkedUnit := (u.id, .decl kind "opts" (.obj (ps ++ extra)), u.env)
@@ -40,6 +40,31 @@ private def child (obj : Obj) (key : String) : IO Addr := do
   return a
 
 public def main : IO Unit := do
+  -- The named expression shadows the outer opts and keeps its own name.
+  let self := Func.mk (.fixed "opts") .normal true [] [.ret (.var "opts")]
+  check .const [.init (.str "read") (.func self)] 12 fun state root obj => do
+    let fn ← child obj "read"
+    let some closure := state.objAt fn | throw (IO.userError "missing closure")
+    let some (.data (.str name) ..) := closure.props.lookup (.str "name")
+      | throw (IO.userError "missing function name")
+    unless name == "opts" && (closure.props.lookup (.str "prototype")).isSome do
+      throw (IO.userError "wrong name or missing prototype")
+    let .ok (.obj result) _ := Machine.call 32 (.obj fn) .undef [] state
+      | throw (IO.userError "self reference failed")
+    unless result == fn && result != root do throw (IO.userError "lost self binding")
+  -- The nested arrow closes over the outer binding before it is initialized.
+  let arrow := Func.mk (.fixed "read") .arrow false [] [.ret (.var "opts")]
+  check .let_ [.init (.str "child") (.obj [.init (.str "read") (.func arrow)])] 20 fun state root obj => do
+    let some nested := state.objAt (← child obj "child") | throw (IO.userError "missing child")
+    let fn ← child nested "read"
+    let some closure := state.objAt fn | throw (IO.userError "missing arrow")
+    let some (.closure _ closed []) := closure.code | throw (IO.userError "missing environment")
+    let .ok (.obj result) _ := Machine.call 32 (.obj fn) .undef [] state
+      | throw (IO.userError "capture failed")
+    unless result == root && (closure.props.lookup (.str "prototype")).isNone do
+      throw (IO.userError "wrong capture or arrow prototype")
+    let .ok () changed := writeVar closed "opts" .null state | throw (IO.userError "mutation failed")
+    let .ok .null _ := Machine.call 32 (.obj fn) .undef [] changed | throw (IO.userError "stale capture")
   let label := PropDef.init (.str "label") (.str "short")
   check .let_ [] 6 fun _ _ obj => do
     unless obj.props.isEmpty do throw (IO.userError "unexpected own property")
