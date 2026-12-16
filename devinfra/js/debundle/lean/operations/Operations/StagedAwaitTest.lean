@@ -146,11 +146,17 @@ public def main : IO Unit := do
   let computed := "(class extends (class { static get value() { this.n = 39; return this.add; } }) " ++
     "{ static n = 0; static value = 7; static add(x) { return this.n + x; } " ++
     "static seed = super['value'](this.n === 39 ? 1 : 0) }).seed"
-  -- A super assignment still needs its own reference/PutValue proof.
   let write := "(class extends (class {}) { static seed = (super.n = 40) }).seed"
+  -- The inherited setter writes to the derived receiver, not the parent.
+  let setter := "(class extends (class { static set n(v) { this.value = v; } }) " ++
+    "{ static value = 1; static seed = (super['n'] = 40) }).value"
+  -- Logical assignment still needs its own short-circuit proof.
+  let logical := "(class extends (class {}) { static seed = (super.n ||= 40) }).seed"
   for suspend in [true, false] do
     check read (suspend := suspend)
     check getter (suspend := suspend)
     check method (suspend := suspend)
     check computed (suspend := suspend)
-    check write (direct := false) (suspend := suspend)
+    check write (suspend := suspend)
+    check setter (suspend := suspend)
+    check logical (direct := false) (suspend := suspend)

@@ -2861,6 +2861,7 @@ lean_proof_test(
     modules = ["Operations.MachineScopeReference"],
     required_theorems = [
         "EsmSplit.Approaches.Operations.MachineScope.ScopedTarget.member",
+        "EsmSplit.Approaches.Operations.MachineScope.ScopedTarget.superMember",
         "EsmSplit.Approaches.Operations.MachineScope.Scoped.delete",
         "EsmSplit.Approaches.Operations.MachineScope.Scoped.update",
     ],
