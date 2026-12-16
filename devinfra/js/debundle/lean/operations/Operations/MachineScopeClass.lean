@@ -48,9 +48,6 @@ private theorem Elements.staticPlan (ok : Elements ms) (keys : List (Bool × Pro
           · exact head.2 rfl
           · exact ih ks tail
 
-private def evaluate (n : Nat) (env : Env) (a : Expr) : M w Val :=
-  Machine.run true n (.expr env a, []) >>= Ret.val?
-
 private theorem staticEffects (ok : Elements ms) (agree : Agree (freeMembers ms) e e')
     (n : Nat) (c : Addr) (keys : List (Bool × PropertyKey)) :
     (evalStaticInitializers (evaluate n {e with this := .obj c, home := some c})
@@ -63,23 +60,6 @@ private theorem staticEffects (ok : Elements ms) (agree : Agree (freeMembers ms)
     (staticInitializers_free ms keys step mem)
   exact M.bind_congr (ok.staticPlan keys step mem same ⟨fun _ _ => rfl, fun _ _ => rfl⟩ n)
     (fun _ => rfl)
-
-private def advance (k : List Frame) (n : Nat) (m : M w Next) : M w Ret :=
-  Next.over k <$> guarded m >>= Machine.run true n
-
-/-- Once the class step starts an effect, only a normal result can
-advance to the next element. Unwind with the actual post-effect state. -/
-private theorem advanceBind {α : Type} {a b : M w α} {f g : α → M w Next} {n : Nat}
-    (raised : ∀ v, (Machine.run true n (.raise v, k) : M w Ret) = Machine.run true n (.raise v, l))
-    (same : a = b) (next : ∀ x, advance k n (f x) = advance l n (g x)) :
-    advance k n (a >>= f) = advance l n (b >>= g) := by
-  subst b
-  funext s
-  simp only [advance, map_eq_pure_bind, guarded, attempt, M.bind_apply]
-  cases a s with
-  | ok x t => exact congrFun (next x) t
-  | throw v t => exact congrFun (raised v) t
-  | _ => rfl
 
 private structure Keys (w : World) (k l : List Frame) : Prop where
   done : ∀ n ks, (Machine.run true n (.ret (.keys ks), k) : M w Ret) =
@@ -98,10 +78,6 @@ private theorem Keys.cons (ret : Keys w k l) (field : Option (Bool × PropertyKe
     cases n with
     | zero => rfl
     | succ n => exact ret.raised n t
-
-private def hooks (w : World) (n : Nat) : Hooks w :=
-  { call := Machine.call true n, construct := Machine.construct true n,
-    converse := Machine.converse true n, expr := evaluate n, fuel := n }
 
 private theorem visit (ok : Elements ms) (agree : Agree (freeMembers ms) e e')
     (proto c : Addr) (ret : Keys w k l) (n : Nat) :

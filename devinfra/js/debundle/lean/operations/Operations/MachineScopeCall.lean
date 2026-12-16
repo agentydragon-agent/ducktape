@@ -37,8 +37,8 @@ theorem ReturnsArgs.construct (ret : Returns w k l) (ctor : Val) :
 
 /-- Save the callee before ArgumentListEvaluation. A callee throw skips
 the arguments, and an argument throw skips the final operation. -/
-private theorem invoke {e e' : Env} (callee : Scoped f) (args : Args es)
-    (agree : Agree (f.free ++ freeExprs es) e e') (ret : Returns w k l)
+private theorem invoke {e e' : Env} (callee : SameExpr w e e' f) (args : SameArgs w e e' es)
+    (ret : Returns w k l)
     (first : Env → Frame) (last : Val → Frame)
     (finish : ∀ v, ReturnsArgs w (last v :: k) (last v :: l))
     (value : ∀ env stack n v,
@@ -49,14 +49,14 @@ private theorem invoke {e e' : Env} (callee : Scoped f) (args : Args es)
         Machine.run true n (.raise err, stack)) (n : Nat) :
     (Machine.run true n (.expr e f, first e :: k) : M w Ret) =
       Machine.run true n (.expr e' f, first e' :: l) := by
-  apply callee (agree.mono fun x hx => List.mem_append_left _ hx) _ n
+  apply callee _ n
   constructor
   · intro m v
     cases m with
     | zero => rfl
     | succ m =>
       rw [value, value]
-      exact args.eval (agree.mono fun x hx => List.mem_append_right _ hx) (finish v) m
+      exact args (finish v) m
   · intro m err
     cases m with
     | zero => rfl
@@ -64,13 +64,20 @@ private theorem invoke {e e' : Env} (callee : Scoped f) (args : Args es)
 
 /-- [EvaluateCall](https://tc39.es/ecma262/#sec-evaluatecall) for direct
 calls with undefined thisValue and no spread. -/
-theorem Scoped.call (callee : Scoped f) (args : Args es) : Scoped (.call f es) := by
-  intro w e e' agree k l ret n
+theorem SameExpr.call {e e' : Env} (callee : SameExpr w e e' f) (args : SameArgs w e e' es) :
+    SameExpr w e e' (.call f es) := by
+  intro k l ret n
   cases n with
   | zero => rfl
   | succ n =>
-    exact invoke callee args agree ret (fun env => .callCallee env es) (fun v => .callArgs v .undef)
+    exact invoke callee args ret (fun env => .callCallee env es) (fun v => .callArgs v .undef)
       (fun v => ReturnsArgs.call ret v .undef) (fun _ _ _ _ => rfl) (fun _ _ _ _ => rfl) n
+
+theorem Scoped.call (callee : Scoped f) (args : Args es) : Scoped (.call f es) := by
+  intro w e e' agree k l ret n
+  simp only [Expr.free] at agree
+  exact SameExpr.call (callee (agree.mono fun x hx => List.mem_append_left _ hx))
+    (args.eval (agree.mono fun x hx => List.mem_append_right _ hx)) ret n
 
 /-- [EvaluateNew](https://tc39.es/ecma262/#sec-evaluatenew) without spread.
 The constructor check happens after the argument list has run. -/
@@ -79,7 +86,9 @@ theorem Scoped.new (callee : Scoped f) (args : Args es) : Scoped (.new f es) := 
   cases n with
   | zero => rfl
   | succ n =>
-    exact invoke callee args agree ret (fun env => .newCallee env es) Frame.newArgs
+    exact invoke (callee (agree.mono fun x hx => List.mem_append_left _ hx))
+      (args.eval (agree.mono fun x hx => List.mem_append_right _ hx)) ret
+      (fun env => .newCallee env es) Frame.newArgs
       (ReturnsArgs.construct ret) (fun _ _ _ _ => rfl) (fun _ _ _ _ => rfl) n
 
 end EsmSplit.Approaches.Operations.MachineScope

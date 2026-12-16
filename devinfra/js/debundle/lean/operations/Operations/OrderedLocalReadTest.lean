@@ -14,6 +14,7 @@ private inductive ReadCase where
   | literal
   | computed
   | record
+  | methods
   | regexp
   | spread
   | array
@@ -30,6 +31,12 @@ private def exercise (kind : DeclKind) (test : ReadCase) : IO Unit := do
     | .method => ("table, key, offset", "table[key](offset)",
         "export const table = {value: 7, read(x) {return this.value + x;}}; " ++
         "export const key = 'read'; export const offset = 5;", 12)
+    | .methods => ("read, key, alias, bias, add, factor, sample",
+        "sample({[read]() { return super.value === void 0 ? this.n + bias : 0; }, " ++
+        "get [key]() { return this.n + add; }, set [alias](x) { this.n = x * factor; }})",
+        "export const read = 'read', key = 'value', alias = key, bias = 1, add = 3, factor = 2; " ++
+        "export function sample(o) { o.value = 4; " ++
+        "const other = {__proto__: {value: 99}, n: 5, read: o.read}; return o.value + other.read(); }", 17)
     | .array => ("table, key, offset", "[offset, table[key] + offset][1]", provider, 12)
     | .regexp => ("offset", "({pattern: /a/g}).pattern === /a/g ? 0 : offset", provider, 5)
     | .spread => ("table, offset", "({value: 0, ...table, extra: offset}).value", provider, 7)
@@ -58,6 +65,8 @@ private def exercise (kind : DeclKind) (test : ReadCase) : IO Unit := do
     | .branch, .cond (.logical _ (.unary _ (.var offset)) _) _ (.binary .add (.get (.var table) (.var key)) _) =>
       pure [table, key, offset]
     | .method, .callMethod (.var table) (.var key) [.var offset] => pure [table, key, offset]
+    | .methods, .call (.var sample) [.obj [.method (.var read) _, .getter (.var key) _, .setter (.var alias) _]] =>
+      pure [sample, read, key, alias, "bias", "add", "factor"]
     | .array, .get (.arr [.var offset, .binary .add (.get (.var table) (.var key)) _]) _ =>
       pure [table, key, offset]
     | .regexp, .cond (.binary _ (.get (.obj [.init _ (.regexp _)]) _) (.regexp _)) _ (.var offset) =>
@@ -85,7 +94,9 @@ private def exercise (kind : DeclKind) (test : ReadCase) : IO Unit := do
   let after := [(v.id, paused, v.env)]
   unless (sameUnits? before after).isSome && !OrderedMachine.compatible before after do
     throw (IO.userError "expected refusal of a pausing initializer with matching bindings")
-  let .ok () s := Machine.runProgram true World.probe [] 64 next.layout.installed |
+  -- The object test runs the setter, getter and borrowed method inside sample.
+  let fuel := if test matches .methods then 256 else 64
+  let .ok () s := Machine.runProgram true World.probe [] fuel next.layout.installed |
     throw (IO.userError "machine stopped")
   let .ok (.num result) _ := readCell dest s | throw (IO.userError "missing cached value")
   unless result == expected do throw (IO.userError "wrong cached value")
@@ -182,7 +193,21 @@ private def classes (abrupt : Bool) : IO Unit := do
     | _, _ => throw (IO.userError "unexpected class completion")
   let .ok (.num 1) _ := readCell calls s | throw (IO.userError "wrong heritage effect")
 
+private def abruptKey : IO Unit := do
+  let fail := Func.mk (.fixed "") .normal false []
+    [.expr (.prim .log [.str "key"]), .throw (.num 19)]
+  let body := Func.mk (.fixed "") .method false [] [.throw (.num 23)]
+  let define := fun key => Expr.obj [.method key body, .init (.str "after") (.call (.func fail) [])]
+  let expr := define (.call (.func fail) [])
+  unless (MachineScope.check expr).isSome do throw (IO.userError "refused a throwing key")
+  let .throw (.num 19) s := Machine.runProgram true World.probe [] 128 (.single [.expr expr])
+    | throw (IO.userError "lost computed key throw")
+  unless s.out == #["key"] do throw (IO.userError "visited a later property after a throw")
+  if (MachineScope.check (define (.prim .awaitValue [.num 0]))).isSome then
+    throw (IO.userError "accepted a key which can expose a suspended property frame")
+
 public def main : IO Unit := do
+  abruptKey
   effects
   classes false
   classes true
@@ -193,6 +218,7 @@ public def main : IO Unit := do
   exercise .const .regexp
   exercise .const .spread
   exercise .const .record
+  exercise .const .methods
   exercise .const .array
   exercise .const .method
   exercise .const .branch

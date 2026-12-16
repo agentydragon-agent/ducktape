@@ -17,7 +17,7 @@ open CoreJS CoreJS.LinkedBehavior OrderedMachine
 
 variable {p q : Program} {w : World} {d : Display} {fuel : Nat}
 
-open Machine in
+open MachineScope in
 /-- A global lookup need not be pure. Evaluate the variable argument
 in the state returned by that lookup, including any TDZ failure. -/
 theorem globalCall {e e' : Env} {x arg : Name}
@@ -28,30 +28,10 @@ theorem globalCall {e e' : Env} {x arg : Name}
       (.decl kind x (.call (.prim (.globalRef binding) []) [.var arg])) : M w Flow) =
     Machine.execStmt true (n+8) e'
       (.decl kind x (.call (.prim (.globalRef binding) []) [.var arg])) := by
-  unfold Machine.execStmt
-  apply M.bind_congr _ (fun _ => rfl)
-  let dst (env : Env) := [Frame.declStmt env kind x]
-  let callStack (env : Env) := Frame.callCallee env [.var arg] :: dst env
-  apply OrderedGlobalRead.resumeRead (MachineSites.Kind.global.resolve (n+3) e binding)
-    (callStack e) (callStack e') (n+3)
-  · intro f
-    let argv (env : Env) := Frame.argHead env false [] :: Frame.callArgs f .undef :: dst env
-    have step (env : Env) : (Machine.run true (n+1) (.expr env (.var arg), argv env) : M w Ret) =
-        (Next.over (argv env) <$> guarded (do give (.val (← readVar env arg))) >>= Machine.run true n) := rfl
-    change (Machine.run true (n+1) (.expr e (.var arg), argv e) : M w Ret) =
-      Machine.run true (n+1) (.expr e' (.var arg), argv e')
-    rw [step, step, readVar_agree read]
-    apply OrderedGlobalRead.resumeRead
-    · intro v
-      match n with
-      | 0 | 1 | 2 | 3 => rfl
-      | m+4 =>
-        apply OrderedGlobalRead.resumeRead (Machine.call true m f .undef [v]) (dst e) (dst e') m
-        · exact OrderedGlobalRead.finish dest kind m
-        · intro err; cases m <;> rfl
-    · intro err; match n with
-      | 0 | 1 | 2 | _+3 => rfl
-  · intro err; rfl
+  apply OrderedGlobalRead.initializeDecl dest kind (n+6)
+  intro ret
+  exact SameExpr.call (fun k => SameExpr.nullary (.globalRef binding) k)
+    (SameArgs.cons rfl (fun k => OrderedGlobalRead.Immediate.eval (.named read) k) SameArgs.nil) ret
 
 /-- Congruence at the callback boundary does not require reaching the
 call. Include short bounds, failed lookups and abrupt calls, and preserve
@@ -69,49 +49,11 @@ theorem callback {e e' : Env} (site : MachineSites.Kind) (kind : DeclKind) (x f 
       (agree.vars f (by simp [Stmt.free, MachineSites.Kind.callee, Expr.free]))
       (.inr ⟨arg, rfl, read⟩) kind (n+6)
 
-def callbackInitializer (lexical : Bool) : Stmt → Bool
-  | .decl _ _ (.call (.var _) [.var _]) => lexical
-  | .decl _ _ (.call (.prim (.globalRef _) []) [.var _]) => true
-  | _ => false
-
-def globalInitializer := callbackInitializer false
-
-def scopesOk : List LinkedUnit → List LinkedUnit → Bool
-  | [], [] => true
-  | u :: us, v :: vs => (callbackInitializer true u.stmt || compatible [u] [v]) && scopesOk us vs
-  | _, _ => false
-
-theorem suffix {us vs : List LinkedUnit} (same : SameUnits us vs) (ok : scopesOk us vs)
-    : MachineExchange.EqualRuns us vs := by
-  intro world m
-  induction same with
-  | nil => rfl
-  | @cons u v us vs head tail ih =>
-    simp only [scopesOk, Bool.and_eq_true, Bool.or_eq_true] at ok
-    have first : (Machine.runUnits true (m+8) [u] : M world Unit) =
-        Machine.runUnits true (m+8) [v] := by
-      rcases ok.1 with extra | ordinary
-      case inr => exact run_same (.cons head .nil) ordinary m
-      obtain ⟨id, stmt, env⟩ := u
-      obtain ⟨id', stmt', env'⟩ := v
-      obtain ⟨ids, stmts, agree⟩ := head
-      dsimp only [LinkedUnit.id, LinkedUnit.stmt] at ids stmts extra
-      subst id'; subst stmt'
-      unfold callbackInitializer at extra
-      split at extra
-      · rename_i kind x f arg
-        have h := callback (w := world) .lexical kind x f arg agree m
-        simp only [MachineSites.Kind.callee, LinkedUnit.env] at h
-        simp only [Machine.runUnits, h]
-      · rename_i kind x f arg
-        have h := callback (w := world) .global kind x f arg agree m
-        simp only [MachineSites.Kind.callee, LinkedUnit.env] at h
-        simp only [Machine.runUnits, h]
-      · contradiction
-    change (Machine.runUnits true (m+8) ([u] ++ us) : M world Unit) =
-      Machine.runUnits true (m+8) ([v] ++ vs)
-    rw [MachineExchange.append,
-      MachineExchange.append, first, ih ok.2]
+/-- Global and lexical callback initializers are ordinary scoped calls.
+The ordered checker already checks every changed environment in the suffix. -/
+theorem suffix {us vs : List LinkedUnit} (same : SameUnits us vs) (ok : compatible us vs)
+    : MachineExchange.EqualRuns us vs :=
+  fun _ n => run_same same ok n
 
 structure Checked (p q : Program) : Type where
   sameExports : SameExports p q
@@ -148,7 +90,7 @@ def schedule (pair : CheckedProbePair p q) (count : Nat) :
   if (us.take count).map LinkedUnit.id == (vs.take count).map LinkedUnit.id then
     throw "expected an exchange"
   let some ⟨tail⟩ := sameUnits? (us.drop count) (vs.drop count) | throw "changed suffix"
-  let .isTrue ok := (inferInstance : Decidable (scopesOk (us.drop count) (vs.drop count) = true))
+  let .isTrue ok := (inferInstance : Decidable (compatible (us.drop count) (vs.drop count) = true))
     | throw "unsupported suffix scope"
   return ⟨ready, root, suffix tail ok⟩
 

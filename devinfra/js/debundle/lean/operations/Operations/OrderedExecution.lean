@@ -2,7 +2,6 @@ module
 
 public import Operations.MachineScopeCheck
 public import Operations.OrderedCall
-public import Operations.OrderedGlobalRead
 public import EsmSplit.CoreJS.PrimitiveLiteral
 public import EsmSplit.CoreJS.Machine
 public import EsmSplit.CoreJS.OrderedLinks

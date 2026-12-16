@@ -46,19 +46,10 @@ private theorem write (ret : Returns w k l) {a : Addr} {ps : List PropDef}
     | zero => rfl
     | succ n =>
       rw [value, value]
-      let m := action n v
-      let run (stack : List Frame) : M w Ret :=
-        Next.over stack <$> guarded (do m; give .unit) >>= Machine.run true n
-      change run (rest e a ps k) = run (rest e' a ps l)
-      funext s
-      simp only [run, map_eq_pure_bind, guarded, attempt, M.bind_apply]
-      cases m s with
-      | ok _ next =>
-        cases n with
-        | zero => rfl
-        | succ n => exact congrFun (tail n) next
-      | throw t next => exact congrFun (unwindRest (e := e) (e' := e') ret a ps n t) next
-      | _ => rfl
+      refine advanceBind (unwindRest ret a ps n) rfl fun _ => ?_
+      cases n with
+      | zero => rfl
+      | succ n => exact tail n
   · intro n t
     cases n with
     | zero => rfl
@@ -77,32 +68,30 @@ private theorem field {a : Addr} {ps : List PropDef} {key value : Expr}
     cases n with
     | zero => rfl
     | succ n =>
-      let m : M w PropertyKey := toKey v
-      let next (env : Env) : M w Next := do
-        let name ← m
-        pure (.expr env value, [.propValue a name])
-      let run (env : Env) (stack : List Frame) : M w Ret :=
-        Next.over (rest env a ps stack) <$> guarded (next env) >>= Machine.run true n
-      change run e k = run e' l
-      funext s
-      simp only [run, next, map_eq_pure_bind, guarded, attempt, M.bind_apply]
-      cases m s with
-      | ok name t =>
-        exact congrFun (rhs agree (write ret tail (.propValue a name) (fun _ => createData a name)
-          (fun _ _ _ => rfl) (fun _ _ _ => rfl)) n) t
-      | throw t next => exact congrFun (unwindRest (e := e) (e' := e') ret a ps n t) next
-      | _ => rfl
+      change advance (rest e a ps k) n (resume (hooks w n) (.val v) (.propKey e a (.init key value))) =
+        advance (rest e' a ps l) n (resume (hooks w n) (.val v) (.propKey e' a (.init key value)))
+      simp only [resume, Ret.val?, pure_bind]
+      refine advanceBind (unwindRest ret a ps n) rfl fun name => ?_
+      exact rhs agree (write ret tail (.propValue a name) (fun _ => createData a name)
+        (fun _ _ _ => rfl) (fun _ _ _ => rfl)) n
   · intro n t
     cases n with
     | zero => rfl
     | succ n => exact unwindRest ret a ps n t
 
-/-- Evidence for every key and value, in source order. No assumption on
-key uniqueness or the descriptors currently on the receiver. -/
+/-- PropertyDefinitionEvaluation (#sec-runtime-semantics-propertydefinitionevaluation).
+Only keys execute at definition time for methods and accessors. MakeMethod
+(#sec-makemethod) installs the literal as [[HomeObject]]; the machine's
+makeClassMethod captures the free cells and applies SetFunctionName
+(#sec-setfunctionname) to modeled string and well-known symbol keys.
+Keys may alias: the machine defines each descriptor in source order. -/
 inductive Fields : List PropDef → Prop where
   | nil : Fields []
   | spread {source excluded ps} : Scoped source → Fields ps → Fields (.spread source excluded :: ps)
   | cons {key value ps} : Scoped key → Scoped value → Fields ps → Fields (.init key value :: ps)
+  | method {key f ps} : Scoped key → Fields ps → Fields (.method key f :: ps)
+  | getter {key f ps} : Scoped key → Fields ps → Fields (.getter key f :: ps)
+  | setter {key f ps} : Scoped key → Fields ps → Fields (.setter key f :: ps)
 
 private theorem visit {ps : List PropDef} (fields : Fields ps)
     (agree : Agree (freeProps ps) e e') (ret : Returns w k l) (a : Addr) :
@@ -133,6 +122,36 @@ private theorem visit {ps : List PropDef} (fields : Fields ps)
     cases n with
     | zero => rfl
     | succ n => exact sk hk (field (key := key) ret tail sv hv) n
+  | @method key f ps sk _ ih | @getter key f ps sk _ ih | @setter key f ps sk _ ih =>
+    have tail := ih (agree.mono fun x hx => List.mem_append_right _ hx)
+    have hk : Agree key.free e e' := agree.mono fun x hx =>
+      List.mem_append_left _ (List.mem_append_left _ hx)
+    have body : Agree f.free e e' := agree.mono fun x hx =>
+      List.mem_append_left _ (List.mem_append_right _ hx)
+    intro n
+    cases n with
+    | zero => rfl
+    | succ n =>
+      refine sk hk (k := .propKey e a _ :: rest e a ps k) (l := .propKey e' a _ :: rest e' a ps l) ?_ n
+      constructor
+      · intro r v
+        cases r with
+        | zero => rfl
+        | succ r =>
+          change advance (rest e a ps k) r (resume (hooks w r) (.val v) (.propKey e a _)) =
+            advance (rest e' a ps l) r (resume (hooks w r) (.val v) (.propKey e' a _))
+          simp only [resume, Ret.val?, pure_bind, makeClassMethod_agree body]
+          have raised := unwindRest (e := e) (e' := e') ret a ps r
+          refine advanceBind raised rfl fun _ => ?_
+          refine advanceBind raised rfl fun _ => ?_
+          refine advanceBind raised rfl fun _ => ?_
+          cases r with
+          | zero => rfl
+          | succ r => exact tail r
+      · intro r v
+        cases r with
+        | zero => rfl
+        | succ r => exact unwindRest ret a ps r v
 
 /-- Object Initializer evaluation (#sec-object-initializer-runtime-semantics-evaluation).
 OrdinaryObjectCreate (#sec-ordinaryobjectcreate) uses %Object.prototype%
