@@ -3299,6 +3299,37 @@ lean_library(
 )
 
 lean_library(
+    name = "operations_machine_read_budget",
+    testonly = False,
+    srcs = ["Operations/MachineReadBudget.lean"],
+    module_system = True,
+    deps = [
+        ":operations_machine_declaration",
+        ":operations_machine_read",
+    ],
+)
+
+assert_no_deps(
+    name = "operations_machine_read_budget_no_eval_test",
+    forbidden = ["//devinfra/js/debundle/lean:corejs_eval$"],
+    targets = ["//devinfra/js/debundle/lean/operations:operations_machine_read_budget"],
+)
+
+lean_proof_test(
+    name = "operations_machine_read_budget_axioms_test",
+    modules = ["Operations.MachineReadBudget"],
+    required_theorems = ["EsmSplit.Approaches.Operations.MachineReadBudget.check?"],
+    deps = [":operations_machine_read_budget"],
+)
+
+executable_test(
+    name = "operations_machine_read_budget_test",
+    src = "Operations/MachineReadBudgetTest.lean",
+    module_system = True,
+    deps = [":operations_machine_read_budget"],
+)
+
+lean_library(
     name = "operations_machine_closure_step",
     testonly = False,
     srcs = ["Operations/MachineClosureStep.lean"],
