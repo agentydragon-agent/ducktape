@@ -79,11 +79,11 @@ async def _sandbox(
 
 @asynccontextmanager
 async def _sandbox_as(
-    environment: EnvironmentServiceClient, name: str, identity: identity_pb2.Identity
+    environment: EnvironmentServiceClient, name: str, identity: identity_pb2.Identity, *, store_uid: str = ""
 ) -> AsyncIterator[identity_pb2.EnvironmentTarget]:
     target = await environment.create_environment(
         environment_service_pb2.CreateEnvironmentRequest(
-            name=name, template=POD_TEMPLATE, acting_identity_uid=identity.uid
+            name=name, template=POD_TEMPLATE, acting_identity_uid=identity.uid, harness_store_uid=store_uid
         )
     )
     try:
@@ -252,9 +252,36 @@ async def deployed_session_command_cannot_cross_deletion(
     async with AsyncExitStack() as stack:
         await stack.enter_async_context(scripted.case_scope())
         environment = await stack.enter_async_context(native_environment_client(cluster))
-        sandbox, identity = await stack.enter_async_context(
-            _sandbox(cluster, environment, name, list(LAUNCH_DEFAULT_POLICY_SETS))
+        store_uid = str(uuid4())
+        await environment.unary(
+            environment.stub.CreateVolume,
+            environment_service_pb2.CreateVolumeRequest(
+                uid=store_uid,
+                purpose="HarnessStore",
+                layout="DirectoryTree",
+                storage_class="local-path",
+                capacity_bytes=10 << 30,
+            ),
         )
+
+        async def release_store() -> None:
+            async with asyncio.timeout(DELETE_SECONDS):
+                while True:
+                    try:
+                        await environment.unary(
+                            environment.stub.DeleteVolume, environment_service_pb2.DeleteVolumeRequest(uid=store_uid)
+                        )
+                        return
+                    except ServiceError as error:
+                        if error.code != grpc.StatusCode.UNAVAILABLE:
+                            raise
+                        await asyncio.sleep(1)
+
+        stack.push_async_callback(release_store)
+        identity = identity_ref(
+            await stack.enter_async_context(scenario_identity(cluster, name, list(LAUNCH_DEFAULT_POLICY_SETS)))
+        )
+        sandbox = await stack.enter_async_context(_sandbox_as(environment, name, identity, store_uid=store_uid))
         uid = sandbox.uid
         spec = environment_session_spec(
             name, uid, harness=session_pb2.HARNESS_CODEX, model="chatgpt-sub/oai-responses/gpt-6-luna", cwd="/state"
@@ -507,6 +534,56 @@ async def deployed_session_command_cannot_cross_deletion(
                 timeout=15,
             )
         assert stale.value.code() == grpc.StatusCode.NOT_FOUND
+        held = str(uuid4())
+        queued = await dispatcher.SubmitInput(
+            session_dispatcher_pb2.SubmitInputRequest(
+                session_id=session, command_id=held, text="Continue the retained conversation."
+            ),
+            timeout=15,
+        )
+        assert queued.dispatch.state == session_dispatcher_pb2.DELIVERY_STATE_QUEUED_IN_DISPATCHER
+        attach = session_dispatcher_pb2.AttachSessionRequest(
+            session_id=session,
+            expected_generation=retained.session.placement_generation,
+            destination=session_pb2.ExactEnvironment(name=name, uid=replacement),
+        )
+        with pytest.raises(grpc.aio.AioRpcError) as mismatch:
+            await dispatcher.AttachSession(attach, timeout=15)
+        assert mismatch.value.code() == grpc.StatusCode.FAILED_PRECONDITION
+        destination = await stack.enter_async_context(
+            _sandbox_as(environment, name + "-next", identity, store_uid=store_uid)
+        )
+        attach.destination.name = destination.name
+        attach.destination.uid = destination.uid
+        for _ in range(2):
+            # The Dispatcher inventory may still lag the Environment ready watch.
+            async with asyncio.timeout(60):
+                while True:
+                    try:
+                        restored = await dispatcher.AttachSession(attach, timeout=30)
+                        break
+                    except grpc.aio.AioRpcError as error:
+                        if (
+                            error.code() != grpc.StatusCode.FAILED_PRECONDITION
+                            or error.details() != "destination is not ready"
+                        ):
+                            raise
+                        await asyncio.sleep(1)
+            assert restored.session.session_id == session
+            assert restored.session.placement_generation == attach.expected_generation + 1
+            assert restored.session.placement.environment_hosted.environment == attach.destination
+        async with asyncio.timeout(120):
+            while True:
+                receipt = await dispatcher.GetDispatch(
+                    session_dispatcher_pb2.GetDispatchRequest(command_id=held), timeout=15
+                )
+                if receipt.dispatch.state == session_dispatcher_pb2.DELIVERY_STATE_RUNNER_ADMITTED:
+                    break
+                assert receipt.dispatch.state not in (
+                    session_dispatcher_pb2.DELIVERY_STATE_FAILED,
+                    session_dispatcher_pb2.DELIVERY_STATE_UNKNOWN,
+                ), receipt
+                await asyncio.sleep(1)
         for closed_id in (session, replacement_session):
             await dispatcher.CloseSession(session_dispatcher_pb2.CloseSessionRequest(session_id=closed_id), timeout=15)
         evidence.update({"replacement_uid": replacement, "stale_uid_result": "NOT_FOUND", "passed": True})
