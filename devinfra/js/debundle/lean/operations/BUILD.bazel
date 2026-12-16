@@ -3163,6 +3163,7 @@ lean_library(
         "//devinfra/js/debundle/lean:corejs_machine",
         "//devinfra/js/debundle/lean:corejs_own_data",
         "//devinfra/js/debundle/lean:corejs_primitive_literal",
+        "//devinfra/js/debundle/lean:corejs_suspending_fuel",
     ],
 )
 
@@ -3208,10 +3209,14 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.MachineProjection.Reads.declaration",
         "CoreJS.CellsAgree.mono",
         "CoreJS.getProp_ownData",
+        "EsmSplit.Approaches.Operations.MachineProjection.Reads.fuel",
         "EsmSplit.Approaches.Operations.MachineProjection.Reads.globalRef",
         "EsmSplit.Approaches.Operations.MachineProjection.Reads.intrinsic",
+        "EsmSplit.Approaches.Operations.MachineProjection.Reads.literal",
         "EsmSplit.Approaches.Operations.MachineProjection.Reads.member",
         "EsmSplit.Approaches.Operations.MachineProjection.Reads.named",
+        "EsmSplit.Approaches.Operations.MachineProjection.Reads.result",
+        "EsmSplit.Approaches.Operations.MachineProjection.Reads.run",
         "EsmSplit.Approaches.Operations.MachineProjection.path?",
         "EsmSplit.Approaches.Operations.MachineProjection.scalar?",
         "EsmSplit.Approaches.Operations.MachineProjection.project",
