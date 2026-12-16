@@ -3017,6 +3017,8 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.MachineProjection.Reads.declaration",
         "EsmSplit.Approaches.Operations.MachineProjection.Reads.intrinsic",
         "EsmSplit.Approaches.Operations.MachineProjection.Reads.member",
+        "EsmSplit.Approaches.Operations.MachineProjection.Reads.named",
+        "EsmSplit.Approaches.Operations.MachineProjection.path?",
         "EsmSplit.Approaches.Operations.MachineProjection.project",
     ],
     deps = [":operations_machine_projection"],
@@ -3028,6 +3030,7 @@ lean_library(
     srcs = ["Operations/MachineDenseSpread.lean"],
     module_system = True,
     deps = [
+        ":operations_machine_projection",
         ":operations_shared_prefix",
         "//devinfra/js/debundle/lean:corejs_dense_array_spread",
         "//devinfra/js/debundle/lean:corejs_linked_pivot_check",

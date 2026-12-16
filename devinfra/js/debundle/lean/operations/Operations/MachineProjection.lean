@@ -16,7 +16,7 @@ variable {w : World} {s : State w} {env : Env} {a b : Expr} {x y v : Val} {i j :
 
 /-- A projection is relative to the reached store. It consumes exactly the
 expression's own transitions, preserving the state and the saved frames. -/
-def Reads (s : State w) (env : Env) (a : Expr) (cost : Nat) (v : Val) : Prop :=
+@[expose] def Reads (s : State w) (env : Env) (a : Expr) (cost : Nat) (v : Val) : Prop :=
   ∀ k n, Machine.run true (n + cost) (.expr env a, k) s = Machine.run true n (.ret (.val v), k) s
 
 private theorem resumeValue {m : M w Val} (hit : m s = .ok v s) (k : List Frame) (n : Nat) :
@@ -33,9 +33,9 @@ receiver is evaluated before Get (#sec-get-o-p); a getter cannot be
 discarded on the strength of the receiver's spelling. -/
 theorem Reads.member {key : String} (base : Reads s env a i x)
     (get : ∀ n, getProp (Machine.call true n) x (.str key) s = .ok v s) :
-    Reads s env (.get a (.str key)) (3 + i + 1) v := by
+    Reads s env (.get a (.str key)) (i + 4) v := by
   intro k n
-  rw [← Nat.add_assoc, ← Nat.add_assoc]
+  rw [show n + (i + 4) = n + 3 + i + 1 by omega]
   change Machine.run true (n + 3 + i) (.expr env a, .getBase env (.str key) :: k) s = _
   rw [base]
   exact resumeValue (get n) k n
@@ -86,17 +86,62 @@ structure Projection (s : State w) (env : Env) (e : Expr) where
   cost : Nat
   replay : ∀ t : State w, CellsAgree (· ∈ cells) t s → t.heap = s.heap → Reads t env e cost value
 
-private def atom (s : State w) (env : Env) : (e : Expr) → Option (Projection s env e)
+/-- Four additional transitions per static member: enter the base,
+resume it, evaluate the key and perform the read. The root costs one. -/
+@[expose] def pathExtra : Expr → Nat
+  | .get base _ => pathExtra base + 4
+  | _ => 0
+
+/-- A path depends on its root cell and each ordinary receiver traversed.
+The caller chooses which heap addresses are stable across the peer. -/
+structure Path (stable : Addr → Prop) (s : State w) (env : Env) (e : Expr) where
+  root : Addr
+  value : Val
+  replay : ∀ t : State w, t.cellAt root = s.cellAt root →
+    (∀ a, stable a → t.objAt a = s.objAt a) → Reads t env e (pathExtra e + 1) value
+
+/-- GetValue (#sec-getvalue) at a live binding, followed by OrdinaryGet
+(#sec-ordinaryget) restricted to own data properties. A proxy, accessor,
+inherited property or unstable intermediate receiver rejects the path. -/
+def path? (stable : Addr → Prop) [DecidablePred stable] (s : State w) (env : Env) :
+    (e : Expr) → Option (Path stable s env e)
   | .var name => do
     match linked : env.vars.lookup name with
     | none => none
     | some src =>
       match live : s.cellAt src with
       | some ⟨some v, _⟩ =>
-        return ⟨[src], v, 1, fun t agree _ => Reads.named (by
-          simp only [readVar, linked, M.bind_apply, getState, (agree src (by simp)).trans live]
+        return ⟨src, v, fun t same _ => Reads.named (by
+          simp only [readVar, linked, M.bind_apply, getState, same.trans live]
           rfl)⟩
       | _ => none
+  | .get base (.str (.text key)) => do
+    let parent ← path? stable s env base
+    match address : parent.value with
+    | .obj addr =>
+      if safe : stable addr then
+        match found : s.objAt addr with
+        | some obj =>
+          match plain : obj.proxy, field : obj.props.lookup (.str key) with
+          | none, some (.data value _ _ _) =>
+            return ⟨parent.root, value, by
+              intro t same heap
+              have read := parent.replay t same heap
+              rw [address] at read
+              exact Reads.member read fun _ => getProp_ownData _ ((heap addr safe).trans found) plain field⟩
+          | _, _ => none
+        | none => none
+      else none
+    | _ => none
+  | _ => none
+
+private def projectPath (s : State w) (env : Env) (e : Expr) : Option (Projection s env e) := do
+  let path ← path? (fun _ => True) s env e
+  return ⟨[path.root], path.value, pathExtra e + 1, fun t agree heap =>
+    path.replay t (agree path.root (by simp)) fun _ _ => by simp only [State.objAt, heap]⟩
+
+private def atom (s : State w) (env : Env) : (e : Expr) → Option (Projection s env e)
+  | .var name => projectPath s env (.var name)
   | e =>
     match lit : e.literalValue? with
     | some v => some ⟨[], v, 1, by
@@ -118,25 +163,7 @@ private def host (contract : Contract w) (s : State w) (env : Env) (e : Expr) :
 def project (contract : Contract w) (s : State w) (env : Env) : (e : Expr) → Option (Projection s env e)
   | .get (.prim (.globalRef name) []) (.str key) =>
     host contract s env (.get (.prim (.globalRef name) []) (.str key))
-  | .get base (.str (.text key)) => do
-    let receiver ← atom s env base
-    match address : receiver.value with
-    | .obj addr =>
-      match found : s.objAt addr with
-      | some obj =>
-        match plain : obj.proxy, field : obj.props.lookup (.str key) with
-        | none, some (.data value _ _ _) =>
-          return ⟨receiver.cells, value, 3 + receiver.cost + 1, by
-            intro t agree heap
-            have read := receiver.replay t agree heap
-            rw [address] at read
-            have current : t.objAt addr = some obj := by
-              simp only [State.objAt, heap]
-              exact found
-            exact Reads.member read fun n => getProp_ownData _ current plain field⟩
-        | _, _ => none
-      | none => none
-    | _ => none
+  | .get (.var name) key => projectPath s env (.get (.var name) key)
   | .binary op left right => do
     let a ← atom s env left
     let b ← atom s env right
