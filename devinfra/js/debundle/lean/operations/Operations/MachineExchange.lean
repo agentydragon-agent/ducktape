@@ -418,8 +418,8 @@ private def skipUndefined? (n : Nat) (s : State w) (u : LinkedUnit) :
       rfl⟩
   else none
 
-/-- Run the call once. The second identity check uses its actual returned state,
-including any queued continuation. The layout proof checks isolation separately. -/
+/-- A normal call must leave the delayed assignment redundant. A throw skips
+it entirely, so only the initial identity is needed, including for queued jobs. -/
 private def skipAcrossCall? (n : Nat) (s : State w) (a b : LinkedUnit) :
     Option (PLift (Machine.runUnits true (n+8) [a, b] s =
       Machine.runUnits true (n+8) [b, a] s)) := do
@@ -432,6 +432,11 @@ private def skipAcrossCall? (n : Nat) (s : State w) (a b : LinkedUnit) :
       change Machine.runUnits true (n+8) ([a] ++ [b]) s = Machine.runUnits true (n+8) ([b] ++ [a]) s
       rw [append, append]
       simp only [M.bind_apply, before, ran, after]⟩
+  | .throw _ _ =>
+    return ⟨by
+      change Machine.runUnits true (n+8) ([a] ++ [b]) s = Machine.runUnits true (n+8) ([b] ++ [a]) s
+      rw [append, append]
+      simp only [M.bind_apply, before, ran]⟩
   | _ => none
 
 /-- Only the two exchanged units have to be total. The surrounding
