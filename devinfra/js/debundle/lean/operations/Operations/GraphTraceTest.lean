@@ -319,6 +319,18 @@ private def parseGraph (text : String) : IO GraphState := do
   let input ← IO.ofExcept (({} : GraphInput).push file)
   IO.ofExcept (GraphState.init [] file.name input)
 
+/-- The computed_keys move must retain an all-fuel machine proof, even
+though the CLI also accepts a behavioral exchange with successful replay. -/
+private def computedKeyTest : IO Unit := do
+  let graph ← parseGraph "var small = 's'; const large = 'l'; var observed = 'sizes';
+    var sizes = { [small]: 100, [large]: 1e3, [2 * 3]: 'six', [null]: true }; export { sizes, observed };"
+  let move := Operation.move ⟨graph.entry, "early.mjs", [0, 1, 3], .exact []⟩
+  let next ← IO.ofExcept ((graph.apply move []).mapError (·.reason))
+  let .machine same := next.layout.proof
+    | throw (IO.userError "computed keys lost their all-fuel placement")
+  have _short := same.run World.probe [] (Nat.zero_le 33)
+  have _enough := same.run World.probe [] (Nat.zero_le 34)
+
 private abbrev requestWorld (raises : Bool) : World where
   σ := Nat
   init := 0
@@ -697,6 +709,7 @@ public def main : IO Unit := do
   EsmSplit.Approaches.Operations.endingReadTest true
   EsmSplit.Approaches.Operations.publicationTest
   EsmSplit.Approaches.Operations.hostApplyTest
+  EsmSplit.Approaches.Operations.computedKeyTest
   EsmSplit.Approaches.Operations.installedMoveTest
   EsmSplit.Approaches.Operations.orderedGraphTest
   EsmSplit.Approaches.Operations.reachedCallTest

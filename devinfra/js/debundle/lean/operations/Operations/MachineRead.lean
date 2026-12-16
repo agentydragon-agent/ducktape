@@ -165,9 +165,6 @@ structure Path (stable : Addr → Prop) (s : State w) (env : Env) (e : Expr) whe
   replay : ∀ {v : World} (t : State v), t.cellAt root = s.cellAt root →
     (∀ a, stable a → t.objAt a = s.objAt a) → Reads t env e (pathExtra e + 1) value
 
-/-- [ToPropertyKey](https://tc39.es/ecma262/#sec-topropertykey) on
-literal primitives is independent of the heap and world. Numeric indices
-therefore select the same descriptor as their converted string keys. -/
 private theorem converted {key : String} {after : State w} {world : World}
     (hit : toKey y s = .ok (.str key) after) (t : State world) :
     toKey y t = .ok (.str key) t := by
@@ -179,7 +176,10 @@ private theorem converted {key : String} {after : State w} {world : World}
   | ok => cases hit; rfl
   | error err => cases err <;> cases hit
 
-private def literalKey? (s : State w) (raw : Val) :
+/-- [ToPropertyKey](https://tc39.es/ecma262/#sec-topropertykey) for
+primitive inputs yielding a String. Reads and own data definitions share
+the same conversion; object coercions and Symbol results are excluded. -/
+def stringKey? (s : State w) (raw : Val) :
     Option {key : String // ∀ {world : World} (t : State world), toKey raw t = .ok (.str key) t} :=
   match hit : toKey raw s with
   | .ok (.str key) _ => some ⟨key, fun t => converted hit t⟩
@@ -203,7 +203,7 @@ def path? (stable : Addr → Prop) [DecidablePred stable] (s : State w) (env : E
   | .get base index => do
     let parent ← path? stable s env base
     let some ⟨raw, lit⟩ := index.literalValue?.attach | none
-    let ⟨key, convertedKey⟩ ← literalKey? s raw
+    let ⟨key, convertedKey⟩ ← stringKey? s raw
     match address : parent.value with
     | .obj addr =>
       if safe : stable addr then

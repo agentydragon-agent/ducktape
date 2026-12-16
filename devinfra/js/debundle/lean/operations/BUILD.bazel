@@ -3328,6 +3328,7 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.MachineProjection.Reads.run",
         "EsmSplit.Approaches.Operations.MachineProjection.Reads.unary",
         "EsmSplit.Approaches.Operations.MachineProjection.unary?",
+        "EsmSplit.Approaches.Operations.MachineProjection.stringKey?",
         "EsmSplit.Approaches.Operations.MachineProjection.path?",
         "EsmSplit.Approaches.Operations.MachineProjection.scalar?",
         "EsmSplit.Approaches.Operations.MachineProjection.project",
@@ -3387,6 +3388,7 @@ lean_library(
         ":operations_machine_closure_step",
         ":operations_machine_declaration",
         ":operations_machine_read",
+        ":operations_machine_read_budget",
         "//devinfra/js/debundle/lean:corejs_link_world",
     ],
 )
