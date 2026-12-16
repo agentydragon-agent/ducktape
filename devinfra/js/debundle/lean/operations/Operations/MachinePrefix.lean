@@ -3,6 +3,7 @@ module
 public import Operations.MachineReadBudget
 public import Operations.MachineRegExpLiteral
 public import Operations.MachineConstantCall
+public import Operations.MachineConstructionBudget
 public import Operations.MachinePlainObject
 public import Operations.MachineClosureStep
 public import Operations.MachineDenseSpread
@@ -46,9 +47,9 @@ variable {worlds : World → Prop}
 abbrev Step (worlds : World → Prop) :=
   (s : State World.probe) → (u : LinkedUnit) → Option (BudgetFor worlds s u)
 
-/-- An intrinsic read is justified only by a matching descriptor in
-the selected contract. It still executes the global and property reads.
-The declaration must store the resulting value at its original address. -/
+/-- An intrinsic property read requires a matching descriptor. A constructor
+read, including one inside a factory, needs the stable binding observation.
+Both execute the reads and store the result at the original address. -/
 def admitted (ps : List HostPromise) : Step (HostPromise.Worlds ps)
   | s, (id, .decl kind x (.get (.prim (.globalRef name) []) (.str key)), env) =>
     (HostPromise.intrinsics ps).attach.findSome? fun ⟨desc, mem⟩ => do
@@ -59,7 +60,7 @@ def admitted (ps : List HostPromise) : Step (HostPromise.Worlds ps)
         {s with region := id+1} fun w hw d => by
           rw [same]
           exact Reads.intrinsic (HostPromise.intrinsics_worlds hw desc mem) direct
-  | s, u => (unitBudget? s u).map (·.restrict _)
+  | s, u => (unitBudget? s u).map (·.restrict _) <|> MachineConstruction.budget? ps s u
 
 def prefixBudgetWith? (step : Step worlds)
     (s : State World.probe) : (us : List LinkedUnit) → Option (PrefixBudget worlds s us)

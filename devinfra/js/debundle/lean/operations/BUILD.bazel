@@ -76,14 +76,29 @@ js_test(
     env = {"OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)"},
 )
 
+test_runner(
+    name = "machine_construction_budget_runner",
+    src = "Operations/MachineConstructionBudgetTest.lean",
+    module_system = True,
+    deps = [
+        ":operations_operation_log",
+        ":operations_startup_transfer",
+        "//devinfra/js/debundle/lean/native_js:input",
+    ],
+)
+
 js_test(
     name = "early_initializer_test",
     data = [
         "check_move.mjs",
+        ":machine_construction_budget_runner",
         "//devinfra/js/debundle/lean:operations",
     ],
     entry_point = "early_initializer_test.mjs",
-    env = {"OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)"},
+    env = {
+        "CONSTRUCTION_BUDGET": "$(rootpath :machine_construction_budget_runner)",
+        "OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)",
+    },
 )
 
 js_test(
@@ -3166,11 +3181,45 @@ lean_proof_test(
     name = "operations_machine_construction_axioms_test",
     modules = ["Operations.MachineConstruction"],
     required_theorems = [
+        "EsmSplit.Approaches.Operations.MachineConstruction.evaluateNew",
+        "EsmSplit.Approaches.Operations.MachineConstruction.expression",
+        "EsmSplit.Approaches.Operations.MachineConstruction.factory?",
         "EsmSplit.Approaches.Operations.MachineConstruction.direct",
         "EsmSplit.Approaches.Operations.MachineConstruction.callDecl",
         "EsmSplit.Approaches.Operations.MachineConstruction.reduce?",
     ],
     deps = [":operations_machine_construction"],
+)
+
+lean_library(
+    name = "operations_machine_construction_budget",
+    testonly = False,
+    srcs = ["Operations/MachineConstructionBudget.lean"],
+    module_system = True,
+    deps = [
+        ":operations_machine_construction",
+        ":operations_machine_declaration",
+        ":operations_machine_projection",
+        "//devinfra/js/debundle/lean:corejs_suspending_fuel",
+    ],
+)
+
+assert_no_deps(
+    name = "operations_machine_construction_budget_no_eval_test",
+    forbidden = ["//devinfra/js/debundle/lean:corejs_eval$"],
+    targets = ["//devinfra/js/debundle/lean/operations:operations_machine_construction_budget"],
+)
+
+lean_proof_test(
+    name = "operations_machine_construction_budget_axioms_test",
+    modules = ["Operations.MachineConstructionBudget"],
+    required_theorems = [
+        "CoreJS.LinkedBehavior.newCell_from_probe",
+        "EsmSplit.Approaches.Operations.MachineDeclaration.budgetFromRun?",
+        "EsmSplit.Approaches.Operations.MachineConstruction.factoryBudget",
+        "EsmSplit.Approaches.Operations.MachineConstruction.budget?",
+    ],
+    deps = [":operations_machine_construction_budget"],
 )
 
 lean_library(
@@ -3181,6 +3230,7 @@ lean_library(
     deps = [
         ":operations_machine_closure_step",
         ":operations_machine_constant_call",
+        ":operations_machine_construction_budget",
         ":operations_machine_dense_spread",
         ":operations_machine_plain_object",
         ":operations_machine_read_budget",
@@ -3260,6 +3310,7 @@ lean_proof_test(
         "Operations.MachineRead",
     ],
     required_theorems = [
+        "EsmSplit.Approaches.Operations.MachineProjection.constructorRead?",
         "EsmSplit.Approaches.Operations.MachineProjection.Reads.binary",
         "EsmSplit.Approaches.Operations.MachineProjection.Reads.declaration",
         "EsmSplit.Approaches.Operations.MachineProjection.Reads.directBinary",

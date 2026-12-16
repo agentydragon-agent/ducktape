@@ -195,10 +195,12 @@ private def checkExactMove (promises : List HostPromise) {source candidate : Pro
       let some ⟨all⟩ := OrderedMachine.SameSchedule.allFuelIn? same pair ready boundary.empty |
         return none
       return some (finish boundary.exports all)
-    -- Choose a single traversal. No assumption is required for a host
-    -- read in the unchanged suffix.
+    -- Choose a single traversal for possible host reads. The prefix
+    -- checker resolves the actual callee and checks its host evidence.
+    -- The unchanged suffix needs no such evidence.
     let host := (first.take count).any fun u =>
-      u.stmt matches .decl _ _ (.get (.prim (.globalRef _) []) (.str _))
+      u.stmt matches .decl _ _ (.get (.prim (.globalRef _) []) (.str _)) |
+        .decl _ _ (.new (.prim (.globalRef _) []) [.str _]) | .decl _ _ (.call (.var _) [.str _])
     let placed ← if host then
         checkMachine (MachinePrefix.admitted promises) (.admitted swap.1)
       else checkMachine MachinePrefix.unitBudget? fun exports same =>

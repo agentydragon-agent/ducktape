@@ -68,6 +68,14 @@ private theorem wi_newCell (w : World) (b : Binding) :
   simp only [newCell, linkState]
   split <;> rfl
 
+/-- Parameter bindings, like object allocations, have the same addresses
+for every instantiation of the link snapshot. -/
+theorem newCell_from_probe {s t : State World.probe} {b : Binding} {a : Addr}
+    (made : newCell b s = .ok a t) (w : World) (d : Display) :
+    newCell b (linkState w d s) = .ok a (linkState w d t) := by
+  rw [wi_newCell w b s, made]
+  rfl
+
 private theorem wi_newCells (w : World) (bs : List (Name × Binding)) :
     WorldIndependent w display (newCells bs) (newCells bs) := by
   induction bs with

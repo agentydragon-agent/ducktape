@@ -37,13 +37,18 @@ structure Contract (w : World) where
 
 def Contract.empty : Contract w := ⟨none, [], by simp [StableIntrinsic.Worlds]⟩
 
-def Contract.admitted {ps : List HostPromise} (hw : HostPromise.Worlds ps w) : Contract w :=
-  let constructorRead := ps.attach.findSome? fun
+/-- Use the same observation for all-fuel placement and reached-state replay. -/
+def constructorRead? (ps : List HostPromise) :
+    Option (PLift (∀ w, HostPromise.Worlds ps w →
+      w.StableRead (.binding "RegExp") (.identity IntrinsicName.regExp))) :=
+  ps.attach.findSome? fun
     | ⟨.observations _ obs, mem⟩ => do
       let ⟨read⟩ ← HostPromise.readEvidence obs (.binding "RegExp") (.identity IntrinsicName.regExp)
-      return PLift.up (read w (hw _ mem))
+      return ⟨fun w hw => read w (hw _ mem)⟩
     | _ => none
-  ⟨constructorRead, HostPromise.intrinsics ps, HostPromise.intrinsics_worlds hw⟩
+
+def Contract.admitted {ps : List HostPromise} (hw : HostPromise.Worlds ps w) : Contract w :=
+  ⟨(constructorRead? ps).map (fun r => ⟨r.down w hw⟩), HostPromise.intrinsics ps, HostPromise.intrinsics_worlds hw⟩
 
 private def binary? {left right : Expr} (op : BinOp) (a : Projection s env left) (b : Projection s env right) :
     Option (Projection s env (.binary op left right)) := do
