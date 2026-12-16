@@ -3193,6 +3193,7 @@ lean_library(
         ":operations_machine_projection",
         ":operations_machine_read",
         ":operations_machine_reduction",
+        ":operations_machine_writer",
         ":operations_shared_prefix",
         "//devinfra/js/debundle/lean:corejs_dense_array_spread",
         "//devinfra/js/debundle/lean:corejs_region_local",

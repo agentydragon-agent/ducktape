@@ -89,6 +89,26 @@ private def denseSpreads : IO Unit := do
     if (SuspendExchange.checkPrefix ready 0 [x,y,z,copy] [x,y,copy,z]).isOk then
       throw <| IO.userError "accepted an exhausted spread prefix"
 
+private def arrayStores : IO Unit := do
+  let first := Func.mk (.fixed "first") .arrow false [] [.ret (.call (.var "second") [])]
+  let second := Func.mk (.fixed "second") .arrow false [] [.ret (.str "v")]
+  let p := Program.single [.decl .var "first" (.func first), .decl .var "middle" (.arr [.num 1]),
+    .decl .var "second" (.func second), .decl .let_ "later" (.arr []), .decl .const "fixed" (.num 0)]
+  let .ok linked ready := link p (initialState World.probe p.regions [])
+    | throw <| IO.userError "array store link"
+  let [a, middle, b, later, fixed] := unitsOf linked | throw <| IO.userError "array store units"
+  checkArray ready middle 10
+  checkArray ready later 6
+  let some _ := MachinePrefix.checkBudget? ready [a, middle, b] [a, b, middle]
+    | throw <| IO.userError "gathering closures past a var array"
+  let .ok () live := Machine.runUnits 10 [later, fixed] ready | throw <| IO.userError "binding setup"
+  let write (u : LinkedUnit) (x : CoreJS.Name) : LinkedUnit := (u.id, .decl .var x (.arr [.num 2]), u.env)
+  checkArray live (write later "later") 10
+  for (s, bad) in [(ready, write later "later"), (live, write fixed "fixed")] do
+    let .throw _ _ := Machine.runUnits 10 [bad] s | throw <| IO.userError "expected abrupt array write"
+    if (MachineDenseSpread.arrayBudget? s bad).isSome then
+      throw <| IO.userError "accepted an uninitialized or immutable destination"
+
 private def declarations : IO Unit := do
   let f := Func.mk (.fixed "self") .normal true [] [.ret (.var "live")]
   let p := Program.single [.decl .let_ "live" (.num 7), .decl .var "copy" (.var "live"),
@@ -109,6 +129,7 @@ private def declarations : IO Unit := do
 
 def main : IO Unit := do
   denseSpreads
+  arrayStores
   declarations
   let p := Program.single [.decl .const "seed" (.num 7), .decl .const "alias" (.var "seed"),
     .decl .const "marker" (.num 2)]

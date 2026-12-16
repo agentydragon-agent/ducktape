@@ -8,6 +8,7 @@ public import Operations.SharedPrefix
 public import EsmSplit.CoreJS.DenseArraySpread
 public import EsmSplit.CoreJS.RegionLocal
 public import EsmSplit.CoreJS.SuspendingFuel
+import Operations.MachineWriter
 
 public section
 
@@ -157,12 +158,50 @@ private theorem discard (vs : List Val) (n : Nat) :
     cases t.heap[t.region]? <;> rfl
 
 /-- ArrayAccumulation finishes by allocating the array, then either
-initializing its lexical binding or discarding the reference. -/
+storing its reference in the checked binding or discarding it. -/
 private def publish (o : Obj) (dest : Option Addr) : M w Flow := do
   let a ← alloc o
   match dest with
   | none => pure .normal
   | some cell => setCell cell (.obj a) >>= fun _ => pure .normal
+
+/-- [PutValue](https://tc39.es/ecma262/#sec-putvalue) needs a live mutable
+binding for var. Lexical declarations use BindingInitialization instead. -/
+private def store? (kind : DeclKind) (s : State w) (c : Addr) :
+    Option (PLift (kind = .var → ∃ old, s.cellAt c = some ⟨some old, true⟩)) :=
+  if h : kind = .var then
+    match s.cellAt c with
+    | some ⟨some old, true⟩ => some ⟨fun _ => ⟨old, rfl⟩⟩
+    | _ => none
+  else some ⟨fun eq => (h eq).elim⟩
+
+private theorem declare {env : Env} {kind : DeclKind} {x : Name} {c : Addr}
+    (bound : env.vars.lookup x = some c)
+    (live : kind = .var → ∃ old, s.cellAt c = some ⟨some old, true⟩)
+    (o : Obj) (n : Nat) :
+    (OrderedMachine.arrayRun env kind x o (n+2) >>= Ret.flow?) s =
+      if n = 0 then (alloc o >>= fun _ => outOfFuel) s else publish o (some c) s := by
+  rw [OrderedMachine.arrayRun, bind_assoc]
+  simp only [publish, M.bind_apply]
+  cases made : alloc o s with
+  | ok a t =>
+    have store : (if kind == .var then writeVar env x (.obj a) else initVar env x (.obj a)) t =
+        .ok () (t.assign c (.obj a)) := by
+      split
+      · rename_i var
+        obtain ⟨old, valid⟩ := live (beq_iff_eq.mp var)
+        apply MachineWriter.writeLive (old := old) bound
+        unfold alloc at made
+        split at made <;> cases made
+        exact valid
+      · simp only [initVar, bound]; rfl
+    change ((Next.over [] <$> guarded (do
+        if kind == .var then writeVar env x (.obj a) else initVar env x (.obj a)
+        give (.flow .normal))) >>= Machine.run n >>= Ret.flow?) t = _
+    cases kind <;>
+      simp only [map_eq_pure_bind, guarded, attempt, M.bind_apply, beq_iff_eq, reduceCtorEq, ↓reduceIte] at store ⊢ <;>
+      rw [store] <;> cases n <;> rfl
+  | _ => cases n <;> rfl
 
 /-- Two ticks reach the arguments, one ends them, and two more allocate
 and bind or discard the result. The final stop needs one more tick.
@@ -173,7 +212,8 @@ private structure ArrayStep (peer : Nat) (s : State w) (u : LinkedUnit) where
   own : ∀ a, dest = some a → a.region = u.id+1
   frames : Nat
   need : Nat
-  run : ∀ {v : World} (t : State v), Stable peer s t → ∀ n : Nat,
+  run : ∀ {v : World} (t : State v), Stable peer s t →
+    (∀ a, dest = some a → t.cellAt a = s.cellAt a) → ∀ n : Nat,
     Machine.execStmt (n + frames + 5) u.env u.stmt t =
       if need ≤ n+2 then
         if n = 0 then (alloc obj >>= fun _ => outOfFuel) t else publish obj dest t
@@ -181,44 +221,27 @@ private structure ArrayStep (peer : Nat) (s : State w) (u : LinkedUnit) where
 
 private def arrayStep? (peer : Nat) (s : State w) :
     (u : LinkedUnit) → Option (ArrayStep peer s u)
-  | (id, .decl .const x (.arr es), env) => do
+  | (id, .decl kind x (.arr es), env) => do
     if ready : LinkedBehavior.inRegion (id+1) env x then
       let some dest := (env.vars.lookup x).attach | none
+      let ⟨live⟩ ← store? kind s dest.val
       let args ← elements? peer s env es
       return ⟨arrayObject args.values, some dest.val, fun a ha => inRegion_owns ready (dest.property.trans ha),
         cost es, args.need, by
-        intro _ t stable n
-        change (Machine.run (n + cost es + 3) (.args env es, [.arrayDone, .declStmt env .const x]) >>= Ret.flow?) t = _
+        intro _ t stable same n
+        change (Machine.run (n + cost es + 3) (.args env es, [.arrayDone, .declStmt env kind x]) >>= Ret.flow?) t = _
         rw [show n + cost es + 3 = n+2 + cost es + 1 by omega, M.bind_apply, args.run t stable]
         by_cases h : args.need ≤ n+2
-        · rw [ite_eq_left h, ite_eq_left h, ← M.bind_apply, OrderedMachine.arrayValues, OrderedMachine.arrayRun, bind_assoc]
-          cases n with
-          | zero =>
-            rw [ite_eq_left rfl]
-            apply congrFun
-            apply M.bind_congr rfl
-            intro a
-            funext t
-            change ((Next.over [] <$> guarded (do initVar env x (.obj a); give (.flow .normal))) >>=
-              Machine.run 0 >>= Ret.flow?) t = _
-            simp only [initVar, dest.property]
-            rfl
-          | succ n =>
-            simp only [Nat.succ_ne_zero, ↓reduceIte, publish]
-            apply congrFun
-            apply M.bind_congr rfl
-            intro a
-            funext t
-            change ((Next.over [] <$> guarded (do initVar env x (.obj a); give (.flow .normal))) >>=
-              Machine.run (n+1) >>= Ret.flow?) t = _
-            simp only [initVar, dest.property]
-            rfl
+        · rw [ite_eq_left h, ite_eq_left h, ← M.bind_apply, OrderedMachine.arrayValues (kind := kind)]
+          apply declare dest.property
+          rw [same dest.val rfl]
+          exact live
         · rw [ite_eq_right h, ite_eq_right h]⟩
     else none
   | (_, .expr (.arr es), env) => do
     let args ← elements? peer s env es
     return ⟨arrayObject args.values, none, by simp, cost es, args.need, by
-      intro _ t stable n
+      intro _ t stable _ n
       change (Machine.run (n + cost es + 3) (.args env es, [.arrayDone, .exprStmt]) >>= Ret.flow?) t = _
       rw [show n + cost es + 3 = n+2 + cost es + 1 by omega, M.bind_apply, args.run t stable]
       by_cases h : args.need ≤ n+2
@@ -228,11 +251,12 @@ private def arrayStep? (peer : Nat) (s : State w) :
   | _ => none
 
 private theorem ArrayStep.enough {u : LinkedUnit} (plan : ArrayStep peer s u) {n : Nat}
-    (frames : plan.frames ≤ n+1) (iterator : plan.need ≤ n+5 - plan.frames)
+    (diff : u.id ≠ peer) (frames : plan.frames ≤ n+1) (iterator : plan.need ≤ n+5 - plan.frames)
     {v : World} (t : State v) (stable : Stable peer s t) :
     Machine.execStmt (n+8) u.env u.stmt t = publish plan.obj plan.dest t := by
   let m := n+3 - plan.frames
-  rw [show n+8 = m + plan.frames + 5 by unfold m; omega, plan.run t stable,
+  rw [show n+8 = m + plan.frames + 5 by unfold m; omega,
+    plan.run t stable (fun a ha => stable.cells a (by rw [plan.own a ha]; omega)),
     ite_eq_left (show plan.need ≤ m+2 by unfold m; omega), ite_eq_right (show m ≠ 0 by unfold m; omega)]
 
 def reduce? (peer : Nat) (s : State w) (n : Nat) :
@@ -251,13 +275,14 @@ def reduce? (peer : Nat) (s : State w) (n : Nat) :
     else none
   | u => do
     let plan ← arrayStep? peer s u
-    if ready : plan.frames ≤ n+1 ∧ plan.need ≤ n+5 - plan.frames then
+    if ready : u.id ≠ peer ∧ plan.frames ≤ n+1 ∧ plan.need ≤ n+5 - plan.frames then
       return ⟨publish plan.obj plan.dest, by
         apply (local_alloc _).bind'
         intro a
         cases h : plan.dest with
         | none => exact local_pure _
-        | some c => exact (local_setCell (plan.own c h) _).bind' fun _ => local_pure _, plan.enough ready.1 ready.2⟩
+        | some c => exact (local_setCell (plan.own c h) _).bind' fun _ => local_pure _,
+        plan.enough ready.1 ready.2.1 ready.2.2⟩
     else none
 
 /-- For a checked allocation, the five-tick boundary always exhausts
@@ -271,7 +296,7 @@ private def linked? {s : State World.probe} {u : LinkedUnit} (plan : ArrayStep u
     return ⟨next, by
       intro n w d
       have actual := plan.run {linkState w d s with region := u.id+1}
-        ⟨fun _ _ => rfl, fun _ _ => rfl⟩ n
+        ⟨fun _ _ => rfl, fun _ _ => rfl⟩ (fun _ _ => rfl) n
       simp only [CoreJS.inRegion, modifyState, M.bind_apply] at ok ⊢
       rw [actual]
       by_cases enough : plan.need ≤ n+2
