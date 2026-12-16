@@ -3797,10 +3797,42 @@ lean_proof_test(
 )
 
 lean_library(
+    name = "corejs_function_total",
+    srcs = ["EsmSplit/CoreJS/FunctionTotal.lean"],
+    module_system = True,
+    deps = [
+        ":corejs_frame",
+        ":corejs_region_local",
+    ],
+)
+
+assert_no_deps(
+    name = "corejs_function_total_no_eval_test",
+    forbidden = ["//devinfra/js/debundle/lean:corejs_eval$"],
+    targets = ["//devinfra/js/debundle/lean:corejs_function_total"],
+)
+
+lean_proof_test(
+    name = "corejs_function_total_axioms_test",
+    modules = [
+        "EsmSplit.CoreJS.Frame",
+        "EsmSplit.CoreJS.FunctionTotal",
+    ],
+    required_theorems = [
+        "CoreJS.makeFunc_keeps",
+        "CoreJS.total_makeFunc",
+    ],
+    deps = [":corejs_function_total"],
+)
+
+lean_library(
     name = "corejs_ready_completion",
     srcs = ["EsmSplit/CoreJS/ReadyCompletion.lean"],
     module_system = True,
-    deps = [":corejs_quiet_ahead"],
+    deps = [
+        ":corejs_function_total",
+        ":corejs_quiet_ahead",
+    ],
 )
 
 lean_library(
@@ -5990,6 +6022,7 @@ lean_proof_test(
         "EsmSplit.CoreJS.ExpressionFrame",
         "EsmSplit.CoreJS.Frame",
         "EsmSplit.CoreJS.Fuel",
+        "EsmSplit.CoreJS.FunctionTotal",
         "EsmSplit.CoreJS.HostFrame",
         "EsmSplit.CoreJS.IntrinsicInitializer",
         "EsmSplit.CoreJS.InvocationFrame",
@@ -6275,6 +6308,7 @@ lean_proof_test(
         ":corejs_expression_frame",
         ":corejs_frame",
         ":corejs_fuel",
+        ":corejs_function_total",
         ":corejs_host_frame",
         ":corejs_invocation_frame",
         ":corejs_kept_pivot",
