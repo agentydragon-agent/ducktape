@@ -3224,6 +3224,7 @@ lean_library(
     srcs = ["Operations/MachineWriter.lean"],
     module_system = True,
     deps = [
+        ":operations_machine_read",
         ":operations_shared_prefix",
         "//devinfra/js/debundle/lean:corejs_cell_footprint",
     ],
@@ -3238,6 +3239,7 @@ lean_proof_test(
     required_theorems = [
         "EsmSplit.Approaches.Operations.MachineProjection.Reads.binary",
         "EsmSplit.Approaches.Operations.MachineProjection.Reads.declaration",
+        "EsmSplit.Approaches.Operations.MachineProjection.Reads.directBinary",
         "CoreJS.CellsAgree.mono",
         "CoreJS.getProp_ownData",
         "EsmSplit.Approaches.Operations.MachineProjection.Reads.fuel",
