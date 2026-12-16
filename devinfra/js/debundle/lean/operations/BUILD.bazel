@@ -2713,7 +2713,7 @@ executable_test(
     name = "ordered_object_test",
     src = "Operations/OrderedObjectTest.lean",
     module_system = True,
-    deps = [":operations_machine_scope_check"],
+    deps = [":operations_machine_schedule"],
 )
 
 lean_library(
