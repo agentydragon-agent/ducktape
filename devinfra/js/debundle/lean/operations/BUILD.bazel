@@ -2997,6 +2997,8 @@ lean_proof_test(
     name = "operations_machine_exchange_axioms_test",
     modules = ["Operations.MachineExchange"],
     required_theorems = [
+        "EsmSplit.Approaches.Operations.MachineExchange.Scalar.finish",
+        "EsmSplit.Approaches.Operations.MachineExchange.Scalar.check?",
         "EsmSplit.Approaches.Operations.MachineExchange.append",
         "EsmSplit.Approaches.Operations.MachineExchange.commute",
         "EsmSplit.Approaches.Operations.MachineExchange.commuteReached",

@@ -57,6 +57,93 @@ private def write? : (u : LinkedUnit) → Option (Write u)
     else none
   | _ => none
 
+/-- A closed scalar initializer leaves every machine state untouched, including
+the continuation and pending jobs. Count its exact cost so a crossing cannot
+turn fuel exhaustion into a successful write. -/
+structure Scalar (w : World) (e : Expr) where
+  value : Val
+  cost : Nat
+  run : ∀ env k n, (Machine.run true (n+cost) (.expr env e, k) : M w Ret) =
+    Machine.run true n (.ret (.val value), k)
+
+namespace Scalar
+
+variable {e a b : Expr}
+
+private def literal {v : Val} (hit : e.literalValue? = some v) : Scalar w e :=
+  ⟨v, 1, by
+    intro env k n
+    cases e <;> simp only [Expr.literalValue?, Option.some.injEq, reduceCtorEq] at hit <;>
+      subst hit <;> rfl⟩
+
+/-- Local unary operators do not use the special typeof identifier path
+or inspect the heap. Only successful applications supply a value. -/
+private def unary (s : State w) (op : UnOp) (safe : localUnaryOperand op a = true)
+    (x : Scalar w a) {v : Val} (ok : unop s op x.value = .ok v) : Scalar w (.unary op a) :=
+  ⟨v, x.cost + 2, by
+    intro env k n
+    have enter : (Machine.run true (n + (x.cost + 2)) (.expr env (.unary op a), k) : M w Ret) =
+        Machine.run true (n+1+x.cost) (.expr env a, .unaryOperand op :: k) := by
+      rw [show n + (x.cost + 2) = n+1+x.cost+1 by omega]
+      rcases localUnaryOperand_ops safe with rfl | rfl | rfl <;> rfl
+    rw [enter, x.run]
+    funext t
+    have result : unop t op x.value = .ok v := by
+      rcases localUnaryOperand_ops safe with rfl | rfl | rfl <;> exact ok
+    change ((Next.over k <$> guarded (do give (.val (← lift (unop (← getState) op x.value))))) >>=
+      Machine.run true n) t = _
+    simp only [map_eq_pure_bind, guarded, attempt, M.bind_apply, getState, result]
+    rfl⟩
+
+/-- [ApplyStringOrNumericBinaryOperator](https://tc39.es/ecma262/#sec-applystringornumericbinaryoperator):
+evaluate the left then right operand. Only use the direct primitive path;
+object addition can call user code in ToPrimitive. -/
+private def binary (op : BinOp) (x : Scalar w a) (y : Scalar w b)
+    (direct : objectAddition op x.value y.value = false) {v : Val}
+    (ok : binop op x.value y.value w.hostObject = .ok v) : Scalar w (.binary op a b) :=
+  ⟨v, x.cost + y.cost + 3, by
+    intro env k n
+    rw [show n + (x.cost + y.cost + 3) = n+1+y.cost+1+x.cost+1 by omega]
+    change Machine.run true (n+1+y.cost+1+x.cost) (.expr env a, .binaryLeft env op b :: k) = _
+    rw [x.run]
+    change Machine.run true (n+1+y.cost) (.expr env b, .binaryRight op x.value :: k) = _
+    rw [y.run]
+    change (Next.over k <$> guarded (do give (.val (← applyBinary (Machine.call true n)
+      op x.value y.value)))) >>= Machine.run true n = _
+    simp only [applyBinary, direct, Bool.false_eq_true, ↓reduceIte, ok]
+    rfl⟩
+
+def check? (s : State w) : (e : Expr) → Option (Scalar w e)
+  | .unary op a => do
+    if safe : localUnaryOperand op a then
+      let x ← check? s a
+      match ok : unop s op x.value with
+      | .ok _ => return unary s op safe x ok
+      | _ => none
+    else none
+  | .binary op a b => do
+    guard (Expr.binary op a b).literalArithmetic
+    let x ← check? s a
+    let y ← check? s b
+    if direct : objectAddition op x.value y.value = false then
+      match ok : binop op x.value y.value w.hostObject with
+      | .ok _ => return binary op x y direct ok
+      | _ => none
+    else none
+  | e => match hit : e.literalValue? with
+    | some _ => some (literal hit)
+    | none => none
+
+theorem finish (x : Scalar w e) (env : Env) (kind : DeclKind) (name : Name)
+    {n : Nat} (enough : x.cost ≤ n+4) :
+    (Machine.execStmt true (n+8) env (.decl kind name e) : M w Flow) =
+      ((if kind == .var then writeVar env name x.value else initVar env name x.value) >>=
+        fun _ => pure .normal) := by
+  change (Machine.run true (n+7) (.expr env e, [.declStmt env kind name]) >>= Ret.flow?) = _
+  rw [show n+7 = n+4-x.cost+3+x.cost by omega, x.run, SharedPrefix.finish]
+
+end Scalar
+
 private theorem writeLive {env : Env} {x : Name} {dest : Addr} {s : State w} {old : Val}
     (lookup : env.vars.lookup x = some dest) (active : s.cellAt dest = some ⟨some old, true⟩) (v : Val) :
     writeVar env x v s = .ok () (s.assign dest v) := by
@@ -95,8 +182,7 @@ private theorem aliasStep {id : Nat} {kind : DeclKind} {x source : Name} {env : 
     simp only [initVar, destLookup]
     rfl
 
-/-- Constant calls and literal assignments to a hoisted var depend on
-one live binding. A call also depends on the closure in the reached heap. -/
+/-- A constant call depends on one live binding and its closure in the reached heap. -/
 structure ReachedWrite (u : LinkedUnit) (n : Nat) (s : State w) where
   cell : Addr
   source : Addr
@@ -139,25 +225,6 @@ private def reachedWrite? (n : Nat) (s : State w) : (u : LinkedUnit) → Option 
         | none => none
       | _ => none
     else none
-  | (id, .decl .var x e, env) => do
-    match lit : e.literalValue?, dest : env.vars.lookup x with
-    | some v, some a =>
-      -- writeVar inspects the destination binding, so include it in the reads.
-      match live : s.cellAt a with
-      | some ⟨some old, true⟩ =>
-        return ⟨a, a, v, fun obj h => (literalPrimitive lit obj h).elim, by
-          intro t same _
-          let localState := { t with region := id + 1 }
-          have active : localState.cellAt a = some ⟨some old, true⟩ := same.trans live
-          have write := writeLive dest active v
-          simp only [LinkedUnit.id, LinkedUnit.stmt, LinkedUnit.env, OrderedMachine.literal lit]
-          rw [SharedPrefix.finish env .var x v (n+3)]
-          change CoreJS.inRegion id (writeVar env x v >>= fun _ => pure Flow.normal) t = _
-          simp only [CoreJS.inRegion, M.bind_apply, modifyState]
-          rw [write]
-          rfl⟩
-      | _ => none
-    | _, _ => none
   | _ => none
 
 /-- A reached initializer may read the listed live bindings and inspect
@@ -245,8 +312,47 @@ private def aliasEffect? (n : Nat) (s : State w) : (u : LinkedUnit) → Option (
     else none
   | _ => none
 
+/-- A scalar has no input bindings. [PutValue](https://tc39.es/ecma262/#sec-putvalue)
+on a hoisted var still requires a live, mutable destination, so keep that
+binding in the reads. Lexical initialization needs no such read. -/
+private def scalarEffect? (n : Nat) (s : State w) : (u : LinkedUnit) → Option (LocalEffect u n s)
+  | (id, .decl kind name e, env) => do
+    let scalar ← Scalar.check? s e
+    match dest : env.vars.lookup name with
+    | some cell =>
+      if ok : scalar.cost ≤ n+4 ∧ (scalar.value matches .obj _) = false then
+        have primitive (a : Addr) (h : scalar.value = .obj a) : False := by
+          have := ok.2
+          simp [h] at this
+        have finish := scalar.finish env kind name ok.1
+        if lexical : kind ≠ .var then
+          return ⟨[], cell, scalar.value, fun a h => (primitive a h).elim, by
+            intro t _ _
+            simp only [LinkedUnit.id, LinkedUnit.env, LinkedUnit.stmt, finish]
+            cases kind with
+            | var => contradiction
+            | let_ | «const» =>
+              simp only [initVar, dest]
+              rfl⟩
+        else
+          match live : s.cellAt cell with
+          | some ⟨some old, true⟩ =>
+            return ⟨[cell], cell, scalar.value, fun a h => (primitive a h).elim, by
+              intro t same _
+              have active : ({t with region := id+1} : State w).cellAt cell = some ⟨some old, true⟩ :=
+                (same cell (by simp)).trans live
+              simp only [LinkedUnit.id, LinkedUnit.env, LinkedUnit.stmt, finish]
+              have varKind : kind = .var := by cases kind <;> simp_all
+              simp only [varKind, BEq.rfl, ↓reduceIte, CoreJS.inRegion, M.bind_apply, modifyState]
+              rw [writeLive dest active]
+              rfl⟩
+          | _ => none
+      else none
+    | none => none
+  | _ => none
+
 def effect? (n : Nat) (s : State w) (u : LinkedUnit) : Option (LocalEffect u n s) :=
-  ((write? u).map (·.effect n s)) <|> aliasEffect? n s u <|> ((reachedWrite? n s u).map (·.effect))
+  scalarEffect? n s u <|> aliasEffect? n s u <|> ((reachedWrite? n s u).map (·.effect))
 
 /-- Lift the structural non-conflict rule to the suspending machine.
 The two LocalEffects supply the actual step at the reached state. -/

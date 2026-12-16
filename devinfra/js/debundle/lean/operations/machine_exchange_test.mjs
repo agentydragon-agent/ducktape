@@ -97,6 +97,14 @@ for (const writes of [false, true]) {
   });
 }
 
+test("exchange negative and arithmetic initializers, preserving operand dependencies and throws", () => {
+  const { entry } = stageExchange("const a = -3; var b = (2 + 3) * 4; function fail() { throw 7; }", {
+    units: [1],
+    importOrder: [],
+  });
+  execFileSync(process.env.MACHINE_EXCHANGE, [entry, "scalar"]);
+});
+
 for (const dependent of [false, true]) {
   test(dependent ? "refuse moving var before its reader" : "exchange a var literal with a constant", async () => {
     const { entry, certifiedEntry, refuse } = stageExchange(

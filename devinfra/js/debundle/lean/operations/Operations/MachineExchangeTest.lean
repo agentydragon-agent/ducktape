@@ -58,6 +58,21 @@ public def main (args : List String) : IO Unit := do
     (checkLink p).map (·.forWorld world [])
   let left ← IO.ofExcept (checked graph.installed)
   let us := OrderedMachine.active left
+  if mode == "scalar" then
+    let [a, b] := us | throw (IO.userError "unexpected scalar schedule")
+    let swap (peer : LinkedUnit) n := (MachineExchange.checkSchedule? [a, peer] [peer, a] n left.ready).isSome
+    unless swap b 248 && (MachineExchange.checkSchedule? [b, a] us 248 left.ready).isSome do
+      throw (IO.userError "missing independent scalar exchange")
+    if swap b 0 then throw (IO.userError "ignored the cost of nested arithmetic")
+    let rhs (e : Expr) : LinkedUnit := (b.id, .decl .var "b" e, b.env)
+    if swap (rhs (.binary .add (.var "a") (.num 1))) 248 then
+      throw (IO.userError "advanced a read ahead of its initializer")
+    let abrupt := rhs (.unary .not (.call (.var "fail") []))
+    let .throw (.num thrown) _ := Machine.runUnits true 256 [abrupt] left.ready
+      | throw (IO.userError "expected a throwing operand")
+    unless thrown == 7 do throw (IO.userError "wrong throw")
+    if swap abrupt 248 then throw (IO.userError "advanced a throwing operand")
+    return
   if mode == "array-element" || mode == "array-dependency" then
     let [start, seed, peer, array] := us | throw (IO.userError "unexpected lexical array schedule")
     let swapped := [start, seed, array, peer]
