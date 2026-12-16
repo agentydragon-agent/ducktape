@@ -228,7 +228,28 @@ private def arraysAfterCall (kind : DeclKind) : IO Unit := do
   for bad in [Expr.var "saved", .spreadArg (.arr []), .call read [], .binary .add (.obj []) (.num 1)] do
     if accepts (array bad) then throw (IO.userError "accepted eager read, spread, call or object coercion")
 
+private def reachedCalculations : IO Unit := do
+  let p := Program.single [
+    .decl .let_ "seed" (.num 2),
+    .expr (.assign (.var "seed") (.num 6)),
+    .decl .const "x" (.binary .add (.var "seed") (.num 3)),
+    .decl .const "y" (.binary .mul (.var "seed") (.num 7)),
+    .throw (.binary .add (.var "x") (.var "y"))]
+  let .ok linked ready := link p (initialState World.probe p.regions [])
+    | throw (IO.userError "could not link arithmetic after assignment")
+  let [seed, put, x, y, last] := unitsOf linked | throw (IO.userError "missing arithmetic units")
+  for (a, b) in [(x, y), (y, x)] do
+    let pre := [seed, put]
+    unless (MachineWritableSwap.check? ready pre a b [last]).isSome do
+      throw (IO.userError "rejected arithmetic on the updated seed")
+    let .throw (.num value) _ := Machine.runUnits 32 (pre ++ [a,b,last]) ready
+      | throw (IO.userError "lost the throwing suffix")
+    unless value == 51 do throw (IO.userError "read a stale seed")
+    if (MachineWritableSwap.check? ready [] seed a []).isSome then
+      throw (IO.userError "moved a calculation into the temporal dead zone")
+
 public def main : IO Unit := do
+  reachedCalculations
   for kind in [DeclKind.var, .const] do arraysAfterCall kind
   member .var
   member .const

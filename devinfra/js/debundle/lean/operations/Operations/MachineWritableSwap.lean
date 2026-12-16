@@ -149,6 +149,28 @@ private def constant? (ready : State World.probe) (pre tail : List LinkedUnit) :
     else none
   | _, _ => none
 
+/-- A successful prefix can establish the values of earlier bindings, not
+just their liveness. Check it once, then compare both declaration orders
+from that exact state. The read budgets include GetValue and any numeric
+conversion; equal thresholds preserve exhaustion at every shorter bound.
+[ApplyStringOrNumericBinaryOperator](https://tc39.es/ecma262/#sec-applystringornumericbinaryoperator). -/
+private def calculation? (ready : State World.probe) (pre : List LinkedUnit)
+    (a b : LinkedUnit) (tail : List LinkedUnit) :
+    Option (PLift (∀ w d n, Machine.runUnits (n+2) (pre ++ a :: b :: tail) (linkState w d ready) =
+      Machine.runUnits (n+2) (pre ++ b :: a :: tail) (linkState w d ready))) := do
+  guard (!pre.isEmpty && (a.stmt matches .decl ..) && (b.stmt matches .decl ..))
+  let prior ← MachinePrefix.prefixBudget? ready pre
+  let ⟨same⟩ ← MachinePrefix.compare? MachineReadBudget.check? prior.next [a,b] [b,a]
+  return ⟨by
+    intro w d n
+    refine underPrefix (us := [a,b]) (vs := [b,a]) (tail := tail) ?_
+    intro t reached
+    rw [prior.run _ w trivial d] at reached
+    split at reached
+    · contradiction
+    · cases reached
+      exact same w trivial d n⟩
+
 /-- The same successful-prefix evidence, restricted to the admitted worlds.
 Each declaration can independently use either a binding or a stable read. -/
 def checkIn? (ps : List HostPromise) (ready : State World.probe) (pre : List LinkedUnit)
@@ -168,6 +190,8 @@ def checkIn? (ps : List HostPromise) (ready : State World.probe) (pre : List Lin
     return ⟨fun w _ => same w⟩
   if let some ⟨same⟩ := constant? ready pre tail b a then
     return ⟨fun w _ d n => (same w d n).symm⟩
+  if let some ⟨same⟩ := calculation? ready pre a b tail then
+    return ⟨fun w _ => same w⟩
   guard (!ps.isEmpty)
   let P := fun w s => HostPromise.Worlds ps w ∧ Reached ready pre w s
   let live : Lookup P := admittedLookup ps (lookup ready pre)
