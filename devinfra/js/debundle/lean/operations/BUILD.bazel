@@ -3228,6 +3228,7 @@ lean_library(
     srcs = ["Operations/MachinePrefix.lean"],
     module_system = True,
     deps = [
+        ":operations_machine_arrow_call",
         ":operations_machine_closure_step",
         ":operations_machine_constant_call",
         ":operations_machine_construction_budget",
@@ -3483,6 +3484,38 @@ executable_test(
     src = "Operations/MachineClosureStepTest.lean",
     module_system = True,
     deps = [":operations_machine_closure_step"],
+)
+
+lean_library(
+    name = "operations_machine_arrow_call",
+    testonly = False,
+    srcs = ["Operations/MachineArrowCall.lean"],
+    module_system = True,
+    deps = [
+        ":operations_machine_closure_step",
+        ":operations_machine_read_budget",
+        "//devinfra/js/debundle/lean:corejs_suspending_fuel",
+    ],
+)
+
+assert_no_deps(
+    name = "operations_machine_arrow_call_no_eval_test",
+    forbidden = ["//devinfra/js/debundle/lean:corejs_eval$"],
+    targets = ["//devinfra/js/debundle/lean/operations:operations_machine_arrow_call"],
+)
+
+lean_proof_test(
+    name = "operations_machine_arrow_call_axioms_test",
+    modules = ["Operations.MachineArrowCall"],
+    required_theorems = ["EsmSplit.Approaches.Operations.MachineArrowCall.check?"],
+    deps = [":operations_machine_arrow_call"],
+)
+
+executable_test(
+    name = "operations_machine_arrow_call_test",
+    src = "Operations/MachineArrowCallTest.lean",
+    module_system = True,
+    deps = [":operations_machine_prefix"],
 )
 
 lean_library(

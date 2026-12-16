@@ -37,12 +37,14 @@ private def calculate? (s : State World.probe) (env : Env) :
       let path ← path? (fun _ => True) s env e
       return ⟨path.value, pathExtra e + 1, fun _ _ => path.replay _ rfl fun _ _ => rfl⟩
 
-/-- The initializer preserves the active region until the declaration stores its result. -/
+def initializer? (s : State World.probe) (env : Env) (e : Expr) :
+    Option (MachineDeclaration.Initializer s env e) := do
+  let rhs ← calculate? s env e
+  return ⟨rhs.cost, rhs.value, s, fun w d => rhs.run w d⟩
+
 def check? (s : State World.probe) : (u : LinkedUnit) → Option (MachineDeclaration.Budget s u)
   | (id, .decl kind x e, env) =>
-    MachineDeclaration.fromInitializer? s id env kind x e fun active => do
-      let rhs ← calculate? active env e
-      return ⟨rhs.cost, rhs.value, active, fun w d => rhs.run w d⟩
+    MachineDeclaration.fromInitializer? s id env kind x e fun active => initializer? active env e
   | _ => none
 
 end EsmSplit.Approaches.Operations.MachineReadBudget

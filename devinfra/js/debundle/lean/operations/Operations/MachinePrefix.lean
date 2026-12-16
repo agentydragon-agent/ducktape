@@ -1,5 +1,6 @@
 module
 
+public import Operations.MachineArrowCall
 public import Operations.MachineReadBudget
 public import Operations.MachineRegExpLiteral
 public import Operations.MachineConstantCall
@@ -17,7 +18,8 @@ open CoreJS CoreJS.LinkedBehavior MachineDeclaration MachineProjection
 
 def unitBudget? (s : State World.probe) (u : LinkedUnit) : Option (Budget s u) :=
   MachineReadBudget.check? s u <|> MachineClosureStep.check? s u <|> MachineConstantCall.check? s u <|>
-    MachinePlainObject.budget? s u <|> MachineRegExpLiteral.check? s u <|> MachineDenseSpread.arrayBudget? s u
+    MachineArrowCall.check? s u <|> MachinePlainObject.budget? s u <|> MachineRegExpLiteral.check? s u <|>
+    MachineDenseSpread.arrayBudget? s u
 
 def prefixStep? (s : State World.probe) (n : Nat) (u : LinkedUnit) :
     Option {next // SharedPrefix.Step s n u.id u.env u.stmt next} :=
