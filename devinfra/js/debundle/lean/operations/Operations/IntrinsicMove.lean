@@ -276,7 +276,7 @@ theorem Transfer.observed {originals}
 Only the source prefix runs. The target reuses the operand reads via the
 scope agreement checked on the actual two linked declarations. -/
 theorem transport (left : CheckedLink p w d) (right : CheckedLink q w d)
-    (ordered : OrderedLinks p q)
+    (initial : left.ready = right.ready ∧ left.ready.region = 0)
     (a : MachineSites.Found n (active left) left.ready .lexical)
     {pre rest : List LinkedUnit} {u : LinkedUnit}
     (shape : active right = pre ++ u :: rest)
@@ -284,7 +284,7 @@ theorem transport (left : CheckedLink p w d) (right : CheckedLink q w d)
     (before : (Machine.runUnits true (n+15) a.pre : M w Unit) = Machine.runUnits true (n+15) pre)
     (after : (Machine.runUnits true (n+15) a.cut.rest : M w Unit) = Machine.runUnits true (n+15) rest) :
     Transfer p q d a.cut := by
-  obtain ⟨ready, root⟩ := starts ordered left right
+  obtain ⟨ready, root⟩ := initial
   obtain ⟨id, stmt, env⟩ := u
   cases same with
   | cons head _ =>
@@ -309,20 +309,29 @@ theorem transport (left : CheckedLink p w d) (right : CheckedLink q w d)
     cases r <;> try rfl
     exact congrFun after _
 
-def locate (ordered : OrderedLinks p q) (left : CheckedLink p w d) (right : CheckedLink q w d)
-    (n count : Nat) : Except String { site : MachineSites.Cut w n .lexical // Transfer p q d site } := do
+/-- Transfer EvaluateCall (#sec-evaluatecall) after any prefix proved
+equivalent on the machine, including a checked initializer exchange. -/
+def locateWith (left : CheckedLink p w d) (right : CheckedLink q w d)
+    (initial : left.ready = right.ready ∧ left.ready.region = 0)
+    (prefixRuns : ∀ us vs : List LinkedUnit, Except String (PLift
+      ((Machine.runUnits true (n+15) us : M w Unit) = Machine.runUnits true (n+15) vs)))
+    (count : Nat) : Except String { site : MachineSites.Cut w n .lexical // Transfer p q d site } := do
   let a ← MachineSites.locate n count (active left) left.ready .lexical
   let vs := active right
-  let ⟨pre⟩ ← segment w n a.pre (vs.take count)
+  let ⟨pre⟩ ← prefixRuns a.pre (vs.take count)
   match moved : vs.drop count with
   | u :: rest =>
     let some ⟨same⟩ := sameUnits?
         [(a.id, MachineSites.declaration a.dest a.cut.operation a.arg .lexical, a.env)] [u]
       | throw "changed call"
     let ⟨tail⟩ ← segment w n a.cut.rest rest
-    return ⟨a.cut, transport left right ordered a
+    return ⟨a.cut, transport left right initial a
       ((List.take_append_drop count vs).symm.trans (congrArg (vs.take count ++ ·) moved)) same pre tail⟩
   | [] => throw "missing target call"
+
+def locate (ordered : OrderedLinks p q) (left : CheckedLink p w d) (right : CheckedLink q w d)
+    (n count : Nat) : Except String { site : MachineSites.Cut w n .lexical // Transfer p q d site } :=
+  locateWith left right (starts ordered left right) (segment w n) count
 
 end EsmSplit.Approaches.Operations.IntrinsicMove
 
