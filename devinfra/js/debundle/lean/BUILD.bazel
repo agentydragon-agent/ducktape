@@ -2937,11 +2937,21 @@ lean_library(
 )
 
 lean_library(
+    name = "corejs_construct_dispatch_frame",
+    srcs = ["EsmSplit/CoreJS/ConstructDispatchFrame.lean"],
+    module_system = True,
+    deps = [
+        ":corejs_construct_dispatch",
+        ":corejs_host_construct_frame",
+    ],
+)
+
+lean_library(
     name = "corejs_invocation_frame",
     srcs = ["EsmSplit/CoreJS/InvocationFrame.lean"],
     module_system = True,
     deps = [
-        ":corejs_host_construct_frame",
+        ":corejs_construct_dispatch_frame",
         ":corejs_request_evaluator_frame",
     ],
 )
@@ -5676,6 +5686,17 @@ lean_library(
 )
 
 lean_library(
+    name = "corejs_construct_dispatch",
+    srcs = ["EsmSplit/CoreJS/ConstructDispatch.lean"],
+    module_system = True,
+    deps = [
+        ":corejs_call_dispatch",
+        ":corejs_runtime_class_ops",
+        ":corejs_runtime_function_ops",
+    ],
+)
+
+lean_library(
     name = "corejs_runtime_eval_ops",
     srcs = ["EsmSplit/CoreJS/Runtime/EvalOps.lean"],
     module_system = True,
@@ -5751,7 +5772,7 @@ lean_library(
     ],
     deps = [
         ":corejs_async_prefix",
-        ":corejs_call_dispatch",
+        ":corejs_construct_dispatch",
         ":corejs_iterator",
         ":corejs_program_link",
         ":corejs_runtime_ecmascript_array_prototype",
@@ -5832,7 +5853,7 @@ lean_library(
     srcs = ["EsmSplit/CoreJS/MachineConversationFrame.lean"],
     module_system = True,
     deps = [
-        ":corejs_host_construct_frame",
+        ":corejs_construct_dispatch_frame",
         ":corejs_machine_activation_safe",
         ":corejs_request_dispatch",
     ],
@@ -5848,10 +5869,12 @@ lean_proof_test(
     name = "corejs_machine_conversation_frame_axioms_test",
     modules = [
         "EsmSplit.CoreJS.CallDispatchFrame",
+        "EsmSplit.CoreJS.ConstructDispatchFrame",
         "EsmSplit.CoreJS.MachineConversationFrame",
     ],
     required_theorems = [
         "CoreJS.dispatchCall_reachFrame",
+        "CoreJS.dispatchConstruct_reachFrame",
         "CoreJS.ordinaryCallBody_reachFrame",
         "CoreJS.reachFrame_hostNew",
         "CoreJS.Machine.converse_reachFrame",
@@ -5861,6 +5884,7 @@ lean_proof_test(
     ],
     deps = [
         ":corejs_call_dispatch_frame",
+        ":corejs_construct_dispatch_frame",
         ":corejs_machine_conversation_frame",
     ],
 )
@@ -5871,7 +5895,7 @@ lean_library(
     module_system = True,
     deps = [
         ":corejs_async_prefix",
-        ":corejs_call_dispatch",
+        ":corejs_construct_dispatch",
         ":corejs_iterator",
         ":corejs_program_link",
         ":corejs_runtime_evaluator_ops",
