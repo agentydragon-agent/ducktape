@@ -40,6 +40,7 @@ from agentplane.system_tests.driver.sandbox_cleanup import delete_sandbox
 from agentplane.system_tests.driver.sandbox_diagnostics import container_mount_sources
 from agentplane.system_tests.driver.scripted_upstream import ScriptedUpstream
 from agentplane.system_tests.driver.session_spec import environment_session_spec
+from agentplane.testing.scripted_model import Text
 from devinfra.testing.undeclared_outputs import undeclared_outputs_dir
 
 DELETE_SECONDS = 300
@@ -584,6 +585,14 @@ async def deployed_session_command_cannot_cross_deletion(
                     session_dispatcher_pb2.DELIVERY_STATE_UNKNOWN,
                 ), receipt
                 await asyncio.sleep(1)
+        successor = record_status(await environment.get_environment(destination))["incarnation"]
+        resumed_model = scripted.model(successor["name"], session_pb2.HARNESS_CODEX)
+        async with asyncio.timeout(90):
+            request = await resumed_model.request()
+            await resumed_model.reply(request, Text("Resumed the retained conversation."))
+        context = "\n".join(request.user_texts)
+        assert "Keep this test turn active until deletion." in context
+        assert context.count("Continue the retained conversation.") == 1
         for closed_id in (session, replacement_session):
             await dispatcher.CloseSession(session_dispatcher_pb2.CloseSessionRequest(session_id=closed_id), timeout=15)
         evidence.update({"replacement_uid": replacement, "stale_uid_result": "NOT_FOUND", "passed": True})
