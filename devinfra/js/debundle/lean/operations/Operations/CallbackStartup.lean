@@ -156,7 +156,7 @@ variable {w : World}
 
 /-- A checked prefix contains only hoisted declarations and Boolean lexical
 initializers. Each statement gets the same budget, regardless of prefix length. -/
-private theorem prefixRun {us : List LinkedUnit} {s t : State World.probe}
+theorem prefixRun {us : List LinkedUnit} {s t : State World.probe}
     (checked : initializeCells us s = some t) (w : World) (d : Display) (n : Nat) :
     Machine.runUnits true (n + 5) us (linkState w d s) = .ok () (linkState w d t) := by
   induction us generalizing s with
@@ -337,18 +337,20 @@ private theorem stablePrefix {us : List LinkedUnit} {s t : State World.probe}
       · contradiction
     · contradiction
 
-theorem layoutRun {tail : List LinkedUnit} (e : Evidence state tail)
+theorem copyLayoutRun {tail : List LinkedUnit} {valueName callback late : Name} {k : Nat}
+    {param : Option Name} {c : DisplayMove.Checked state valueName callback (.tdz late) (some k) param}
+    {r : Registration c} (copy : LateCopy r tail)
     (suffix : ∀ u ∈ tail, Stable u.stmt) (w : World) (d : Display) (n : Nat) :
     Machine.runProgram true w d (startupFuel n) state.installed =
       Machine.runProgram true w d (startupFuel n) state.layout.installed := by
-  have stable : ∀ u ∈ unitsOf e.checked.link.linked, Stable u.stmt := by
-    rw [← List.take_append_drop e.k (unitsOf e.checked.link.linked), e.site.suffix, e.snapshot.rest]
+  have stable : ∀ u ∈ unitsOf c.link.linked, Stable u.stmt := by
+    rw [← List.take_append_drop k (unitsOf c.link.linked), r.suffix, copy.rest]
     simp only [List.forall_mem_append, List.forall_mem_cons]
-    refine ⟨stablePrefix e.checked.startup, stableCall _ _, ?_, suffix⟩
+    refine ⟨stablePrefix c.startup, stableCall _ _, ?_, suffix⟩
     intro a b agree w n
     exact MachineScope.statement agree rfl (n + 39)
-  obtain ⟨pair, ready, root, _, same, _⟩ := state.orderedLinks e.checked.ordered
-  rw [OrderedMachine.unique e.checked.link pair.before] at stable
+  obtain ⟨pair, ready, root, _, same, _⟩ := state.orderedLinks c.ordered
+  rw [OrderedMachine.unique c.link pair.before] at stable
   apply Machine.Suspending.run_eq_of_units (pair.before.forWorld w d) (pair.after.forWorld w d)
   change Machine.runUnits true (n + 41) (unitsOf pair.before.linked) (linkState w d pair.before.ready) =
     Machine.runUnits true (n + 41) (unitsOf pair.after.linked) (linkState w d pair.after.ready)
@@ -357,6 +359,12 @@ theorem layoutRun {tail : List LinkedUnit} (e : Evidence state tail)
   refine congrFun (OrderedMachine.run_congr same _ ?_) _
   intro p hp agree
   exact stable _ (List.mem_filter.mp (List.of_mem_zip hp).1).1 agree w n
+
+theorem layoutRun {tail : List LinkedUnit} (e : Evidence state tail)
+    (suffix : ∀ u ∈ tail, Stable u.stmt) (w : World) (d : Display) (n : Nat) :
+    Machine.runProgram true w d (startupFuel n) state.installed =
+      Machine.runProgram true w d (startupFuel n) state.layout.installed :=
+  copyLayoutRun e.snapshot suffix w d n
 
 /-- Keep the entire resolved table: the configured alias and the name
 found by the checker can identify the same cell. -/
