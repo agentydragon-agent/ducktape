@@ -54,6 +54,13 @@ theorem evaluateNew (read : Native w) (valid : regexpConstructorData [.str text]
   rw [callee read env _ k (n+7)]
   exact construct valid env k n
 
+/-- Without a tick for Construct the machine cannot even attempt allocation. -/
+theorem exhausted (read : Native w) (text : JSString) (env : Env) (k : List Frame) :
+    (Machine.run 11 (.expr env (.new (.prim (.globalRef "RegExp") []) [.str text]), k) : M w Ret) =
+      outOfFuel := by
+  rw [callee read env _ k 6]
+  rfl
+
 /-- The final tick belongs to Construct and the caller simultaneously.
 At zero remaining ticks the constructor itself exhausts fuel. -/
 theorem expression {s t : State w} {a : Addr} (read : Native w) (valid : regexpConstructorData [.str text] = .ok data)
@@ -61,9 +68,7 @@ theorem expression {s t : State w} {a : Addr} (read : Native w) (valid : regexpC
     Machine.run (n+11) (.expr env (.new (.prim (.globalRef "RegExp") []) [.str text]), k) s =
       Machine.run n (.ret (.val (.obj a)), k) t := by
   cases n with
-  | zero =>
-    rw [callee read env _ k 6]
-    rfl
+  | zero => exact congrFun (exhausted read text env k) s
   | succ n =>
     rw [evaluateNew read valid env k n, M.bind_apply, made]
 

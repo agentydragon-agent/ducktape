@@ -3184,6 +3184,7 @@ lean_proof_test(
     modules = ["Operations.MachineConstruction"],
     required_theorems = [
         "EsmSplit.Approaches.Operations.MachineConstruction.evaluateNew",
+        "EsmSplit.Approaches.Operations.MachineConstruction.exhausted",
         "EsmSplit.Approaches.Operations.MachineConstruction.expression",
         "EsmSplit.Approaches.Operations.MachineConstruction.factory?",
         "EsmSplit.Approaches.Operations.MachineConstruction.direct",
@@ -3737,6 +3738,35 @@ lean_library(
         "//devinfra/js/debundle/lean:corejs_exchange_script",
         "//devinfra/js/debundle/lean:corejs_unit_match",
     ],
+)
+
+lean_library(
+    name = "operations_machine_reached_regexp",
+    testonly = False,
+    srcs = ["Operations/MachineReachedRegExp.lean"],
+    module_system = True,
+    deps = [
+        ":operations_machine_exchange",
+        "//devinfra/js/debundle/lean:corejs_suspending_fuel",
+    ],
+)
+
+lean_proof_test(
+    name = "operations_machine_reached_regexp_axioms_test",
+    modules = ["Operations.MachineReachedRegExp"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.MachineReachedRegExp.operand",
+        "EsmSplit.Approaches.Operations.MachineReachedRegExp.available",
+        "EsmSplit.Approaches.Operations.MachineReachedRegExp.check?",
+    ],
+    deps = [":operations_machine_reached_regexp"],
+)
+
+executable_test(
+    name = "operations_machine_reached_regexp_test",
+    src = "Operations/MachineReachedRegExpTest.lean",
+    module_system = True,
+    deps = [":operations_machine_reached_regexp"],
 )
 
 lean_library(
