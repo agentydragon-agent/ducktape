@@ -26,6 +26,17 @@ theorem Scoped.literal {a : Expr} {v : Val} (hit : a.literalValue? = some v) : S
     cases a <;> simp only [Expr.literalValue?, Option.some.injEq, reduceCtorEq] at hit <;>
       subst v <;> exact ret.value n _
 
+/-- A primitive with no operands cannot pause at its argument frame.
+Use the actual operation, including any state change or abrupt reply.
+For global [GetValue](https://tc39.es/ecma262/#sec-getvalue) and
+[typeof](https://tc39.es/ecma262/#sec-typeof-operator), CoreJS has already
+distinguished global observations from lexical name lookups. -/
+theorem Scoped.nullary (p : Prim) : Scoped (.prim p []) := by
+  intro w e e' agree k l ret n
+  match n with
+  | 0 | 1 | 2 => rfl
+  | n+3 => exact resumeRead (prim (Machine.call true n) p []) k l n (ret.value n) (ret.raised n)
+
 mutual
 /-- Build evidence bottom up; no value, descriptor, or world is inspected. -/
 def check : (a : Expr) → Option (PLift (Scoped a))
@@ -35,13 +46,8 @@ def check : (a : Expr) → Option (PLift (Scoped a))
   | .func f => some ⟨by
     intro w e e' agree k l ret
     exact Immediate.eval (.inlineFunc agree) ret⟩
-  | .prim (.globalRef name) [] => some ⟨by
-    intro w e e' agree k l ret n
-    match n with
-    | 0 | 1 | 2 => rfl
-    | n+3 =>
-      exact resumeRead (prim (Machine.call true n) (.globalRef name) [])
-        k l n (ret.value n) (ret.raised n)⟩
+  | .prim (.globalRef _) [] => some ⟨Scoped.nullary _⟩
+  | .prim (.globalTypeof _) [] => some ⟨Scoped.nullary _⟩
   | .get base key => do
     let ⟨left⟩ ← check base
     let ⟨right⟩ ← check key

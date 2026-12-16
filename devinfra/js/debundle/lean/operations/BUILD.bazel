@@ -2493,6 +2493,7 @@ lean_proof_test(
     required_theorems = [
         "EsmSplit.Approaches.Operations.MachineScope.Scoped.get",
         "EsmSplit.Approaches.Operations.MachineScope.Scoped.binary",
+        "EsmSplit.Approaches.Operations.MachineScope.Scoped.nullary",
         "EsmSplit.Approaches.Operations.MachineScope.statement",
     ],
     deps = [
@@ -2636,7 +2637,7 @@ executable_test(
     name = "machine_scope_logic_test",
     src = "Operations/MachineScopeLogicTest.lean",
     module_system = True,
-    deps = [":operations_machine_scope_logic"],
+    deps = [":operations_machine_scope_check"],
 )
 
 lean_library(
