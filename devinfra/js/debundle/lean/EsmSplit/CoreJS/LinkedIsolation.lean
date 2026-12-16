@@ -98,6 +98,33 @@ theorem PreparedUnit.ofUnits_units (us : List LinkedUnit) :
   | nil => intro; rfl
   | cons u us ih => intro prev; simp [PreparedUnit.ofUnits.go, ih]
 
+/-- The next requested unit in the unplaced rows. Only a displaced unit
+or a change of successor can require gathering captured initializers. -/
+structure PreparedUnit.Pivot (remaining : List PreparedUnit) (id : Nat) where
+  crossed : List PreparedUnit
+  pivot : PreparedUnit
+  suffix : List PreparedUnit
+  regions : List Nat
+  split : remaining = crossed ++ pivot :: suffix
+  requested : pivot.unit.id = id
+
+/-- Search for the first occurrence once. Keep captures lazy when the pivot
+and its successor already agree with the requested order. -/
+def PreparedUnit.selectPivot? (remaining : List PreparedUnit) (id : Nat) (next : Option Nat) :
+    Option (PreparedUnit.Pivot remaining id) :=
+  go [] remaining rfl
+where
+  go (rev : List PreparedUnit) : (us : List PreparedUnit) → remaining = rev.reverse ++ us →
+      Option (PreparedUnit.Pivot remaining id)
+    | [], _ => none
+    | u :: us, split =>
+      if h : u.unit.id = id then
+        let regions := if rev.isEmpty && us.head?.map (·.unit.id) == next then []
+          else (u.nodes.get.map (·.addr.region)).filter (· != u.unit.id + 1)
+        some ⟨rev.reverse, u, us, regions, split, h⟩
+      else
+        go (u :: rev) us (by simpa using split)
+
 def checkIsolated? {w} (s : State w) (q : Nat) (units : List PreparedUnit) :
     Option
       (PLift

@@ -4032,6 +4032,7 @@ lean_library(
         ":corejs_hidden_region",
         ":corejs_kept_pivot",
         ":corejs_link_world",
+        ":corejs_linked_isolation",
         ":corejs_linked_pivot_check",
         ":corejs_linked_pivot_init",
         ":corejs_ordinary_enum_move",
