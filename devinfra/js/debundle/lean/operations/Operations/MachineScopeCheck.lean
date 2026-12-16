@@ -243,6 +243,23 @@ def checkStmt : (s : Stmt) → Option (PLift (ScopedStmt s))
     let ⟨protectedBody⟩ ← checkStmt body
     let ⟨caught⟩ ← checkStmt handler
     return ⟨ScopedStmt.tryCatch param protectedBody caught⟩
+  | .tryFinally body finalizer => do
+    let ⟨before⟩ ← checkStmt body
+    let ⟨cleanup⟩ ← checkStmt finalizer
+    return ⟨ScopedStmt.tryFinally before cleanup⟩
+  | .brk => some ⟨jump .brk .brk (fun _ _ _ _ => rfl)⟩
+  | .cont => some ⟨jump .cont .cont (fun _ _ _ _ => rfl)⟩
+  | .breakTo label => some ⟨jump (.breakTo label) (.breakTo label) (fun _ _ _ _ => rfl)⟩
+  | .continueTo label => some ⟨jump (.continueTo label) (.continueTo label) (fun _ _ _ _ => rfl)⟩
+  | .breakScope body => do
+    let ⟨inner⟩ ← checkStmt body
+    return ⟨ScopedStmt.breakScope inner⟩
+  | .labelScope label body => do
+    let ⟨inner⟩ ← checkStmt body
+    return ⟨ScopedStmt.labelScope label inner⟩
+  | .labelContinue label body => do
+    let ⟨inner⟩ ← checkStmt body
+    return ⟨ScopedStmt.labelContinue label inner⟩
   | _ => none
 
 def checkStmts : (ss : List Stmt) → Option (PLift (ScopedStmts ss))

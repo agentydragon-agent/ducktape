@@ -34,6 +34,22 @@ public def main : IO Unit := do
   expect "choose alternate" (.ite (.num 0) (.throw (.num 3)) (save (.num 8))) 18
   expect "catch throwing test" (.tryCatch
     (.ite (.var "missing") (save (.num 1)) (save (.num 2))) none (save (.num 7))) 17
+  expect "finally sees outer binding" (.tryFinally
+    (.block [.decl .const "err" (.num 3), save (.var "err")])
+    (save (.binary .add (.var "result") (.var "err")))) 23
+  expect "normal finalizer preserves throw and effects" (.tryCatch
+    (.tryFinally (.throw (.num 3)) (save (.num 5))) (some "err")
+    (save (.binary .add (.var "result") (.var "err")))) 18
+  expect "throw overrides continue" (.tryFinally .cont (.throw (.num 7))) 7
+  expect "break overrides throw" (.breakScope (.tryFinally (.throw (.num 2)) .brk)) 10
+  expect "break crosses unrelated label" (.labelScope "outer" (.block [
+    .labelScope "inner" (.tryFinally (.breakTo "outer") (save (.num 6))), save (.num 7)])) 16
+  let jump := Stmt.labelContinue "outer" (.tryFinally .brk (.continueTo "outer"))
+  unless supported jump do throw (IO.userError "labelled continue rejected")
+  let .ok .cont _ := Machine.execStmt true 64 ⟨[], .undef, none⟩ jump (initialState World.probe 1 [])
+    | throw (IO.userError "labelled continue did not override break")
   let pause := Stmt.expr (.prim .awaitValue [.var "pending"])
   if supported (.tryCatch (.block []) none (.block [pause])) then
     throw (IO.userError "accepted a handler that could retain the stack")
+  if supported (.tryFinally (.block []) (.block [pause])) then
+    throw (IO.userError "accepted a finalizer that could retain the stack")

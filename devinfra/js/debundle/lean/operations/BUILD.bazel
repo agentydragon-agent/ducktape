@@ -2538,9 +2538,14 @@ lean_proof_test(
     modules = ["Operations.MachineScopeStatements"],
     required_theorems = [
         "EsmSplit.Approaches.Operations.MachineScope.ScopedStmt.block",
+        "EsmSplit.Approaches.Operations.MachineScope.ScopedStmt.breakScope",
         "EsmSplit.Approaches.Operations.MachineScope.ScopedStmt.ite",
+        "EsmSplit.Approaches.Operations.MachineScope.ScopedStmt.labelContinue",
+        "EsmSplit.Approaches.Operations.MachineScope.ScopedStmt.labelScope",
         "EsmSplit.Approaches.Operations.MachineScope.ScopedStmt.tryCatch",
+        "EsmSplit.Approaches.Operations.MachineScope.ScopedStmt.tryFinally",
         "EsmSplit.Approaches.Operations.MachineScope.ScopedStmts.cons",
+        "EsmSplit.Approaches.Operations.MachineScope.jump",
     ],
     deps = [":operations_machine_scope_statements"],
 )

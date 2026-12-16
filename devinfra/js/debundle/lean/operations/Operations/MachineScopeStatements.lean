@@ -181,6 +181,104 @@ theorem ScopedStmt.tryCatch {body handler : Stmt} (param : Option Name)
           · exact Or.inr (by simp [bindings, hp])
           · exact Or.inl (by simp [Stmt.free, hx, Ne.symm hp])
 
+/-- A normal finalizer restores the saved completion. Its own throw or
+jump replaces the saved completion, keeping the finalizer's effects. -/
+private theorem ReturnsFlow.afterFinally (ret : ReturnsFlow w k l) (saved : Except Val Flow) :
+    ReturnsFlow w (.afterFinally saved :: k) (.afterFinally saved :: l) := by
+  constructor
+  · intro n f
+    cases n with
+    | zero => rfl
+    | succ n =>
+      cases f with
+      | normal =>
+        cases saved with
+        | ok flow => exact ret.flow n flow
+        | error err => exact ret.raised n err
+      | _ => exact ret.flow n _
+  · intro n err
+    cases n with
+    | zero => rfl
+    | succ n => exact ret.raised n err
+
+/-- [The try Statement](https://tc39.es/ecma262/#sec-try-statement).
+The finalizer runs in the enclosing scope on every completion of the body. -/
+theorem ScopedStmt.tryFinally {body finalizer : Stmt} (before : ScopedStmt body)
+    (cleanup : ScopedStmt finalizer) : ScopedStmt (.tryFinally body finalizer) := by
+  intro w e e' agree k l ret n
+  cases n with
+  | zero => rfl
+  | succ n =>
+    have finish (saved : Except Val Flow) :=
+      cleanup (agree.mono fun x hx => List.mem_append_right _ hx) (ret.afterFinally saved)
+    apply before (agree.mono fun x hx => List.mem_append_left _ hx)
+      (k := .finally e finalizer :: k) (l := .finally e' finalizer :: l) _ n
+    constructor
+    · intro m f
+      cases m with
+      | zero => rfl
+      | succ m => exact finish (.ok f) m
+    · intro m err
+      cases m with
+      | zero => rfl
+      | succ m => exact finish (.error err) m
+
+/-- [Break](https://tc39.es/ecma262/#sec-break-statement) and
+[Continue](https://tc39.es/ecma262/#sec-continue-statement) carry a
+[Completion Record](https://tc39.es/ecma262/#sec-completion-record-specification-type)
+target, not a lexical reference. CoreJS models the type and optional target in `Flow`. -/
+theorem jump (s : Stmt) (f : Flow) (step : ∀ (w : World) env stack n,
+    (Machine.run true (n+1) (.stmt env s, stack) : M w Ret) =
+      Machine.run true n (.ret (.flow f), stack)) : ScopedStmt s := by
+  intro w e e' _ k l ret n
+  cases n with
+  | zero => rfl
+  | succ n => rw [step, step, ret.flow]
+
+/-- [Labelled Statements](https://tc39.es/ecma262/#sec-labelled-statements)
+and switch boundaries transform flow without catching exceptions. -/
+private theorem boundary (frame : Frame) (ret : ReturnsFlow w k l)
+    (flow : ∀ n f, (Machine.run true (n+1) (.ret (.flow f), frame :: k) : M w Ret) =
+      Machine.run true (n+1) (.ret (.flow f), frame :: l))
+    (raised : ∀ stack n err, (Machine.run true (n+1) (.raise err, frame :: stack) : M w Ret) =
+      Machine.run true n (.raise err, stack)) : ReturnsFlow w (frame :: k) (frame :: l) := by
+  constructor
+  · intro n f
+    cases n with
+    | zero => rfl
+    | succ n => exact flow n f
+  · intro n err
+    cases n with
+    | zero => rfl
+    | succ n => rw [raised, raised, ret.raised]
+
+theorem ScopedStmt.breakScope (body : ScopedStmt s) : ScopedStmt (.breakScope s) := by
+  intro w e e' agree k l ret n
+  cases n with
+  | zero => rfl
+  | succ n =>
+    refine body agree (boundary .breakScope ret ?_ (fun _ _ _ => rfl)) n
+    intro m f
+    cases f <;> exact ret.flow m _
+
+theorem ScopedStmt.labelScope (label : Name) (body : ScopedStmt s) : ScopedStmt (.labelScope label s) := by
+  intro w e e' agree k l ret n
+  cases n with
+  | zero => rfl
+  | succ n =>
+    refine body agree (boundary (.labelScope label) ret ?_ (fun _ _ _ => rfl)) n
+    intro m f
+    cases f <;> exact ret.flow m _
+
+theorem ScopedStmt.labelContinue (label : Name) (body : ScopedStmt s) : ScopedStmt (.labelContinue label s) := by
+  intro w e e' agree k l ret n
+  cases n with
+  | zero => rfl
+  | succ n =>
+    refine body agree (boundary (.labelContinue label) ret ?_ (fun _ _ _ => rfl)) n
+    intro m f
+    cases f <;> exact ret.flow m _
+
 end EsmSplit.Approaches.Operations.MachineScope
 
 end
