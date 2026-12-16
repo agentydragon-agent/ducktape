@@ -519,7 +519,26 @@ private theorem reachFrame_performPromiseThen {r R cells A} (away : Away r R A) 
   · exact reachFrame_enqueueJobs _
   · exact reachFrame_unknown r R cells A _ _
 
-private theorem reachFrame_awaitedPromise {r R cells A} (away : Away r R A)
+/-- [PerformPromiseThen](https://tc39.es/ecma262/#sec-performpromisethen)
+for Await installs two reachable handlers without a result capability. -/
+theorem reachFrame_awaitReaction {r R cells A} (away : Away r R A)
+    {promise onFulfilled onRejected : Addr} (ha : A (.obj promise))
+    (hf : A (.obj onFulfilled)) (hr : A (.obj onRejected)) :
+    ReachFrame G r R cells A (fun _ => True)
+      (performPromiseThen promise
+        { capability := none, onFulfilled := some (.obj onFulfilled), onRejected := some (.obj onRejected) } : M W Unit) := by
+  refine reachFrame_performPromiseThen away ha _ ?_
+  intro node member
+  simp only [PromiseReaction.nodes, Option.toList_some, Option.toList_none, List.flatMap_cons,
+    List.flatMap_nil, List.append_nil, List.nil_append, List.mem_append, Val.nodes,
+    List.mem_cons, List.not_mem_nil, or_false] at member
+  rcases member with fulfilled | rejected
+  · subst fulfilled; exact hf
+  · subst rejected; exact hr
+
+/-- [PromiseResolve](https://tc39.es/ecma262/#sec-promise-resolve)
+for Await, including the observable constructor read on a branded promise. -/
+theorem reachFrame_awaitedPromise {r R cells A} (away : Away r R A)
     (outside : ∀ a : Addr, Runs G r a.region → A (.obj a)) (promiseRoot : A (.obj promiseProto))
     {call : Call W} (calls : CallFramed G r R cells A call) (framed : AsyncPrefix.ObjectFramed G r R cells A call)
     (value : Val) (safe : SafeVal A value) :
@@ -595,14 +614,7 @@ theorem runAsyncBody_reachFrame {r R cells A} (away : Away r R A)
       intro onFulfilled hf
       apply (reachFrame_alloc _ (handler true) outside).bind
       intro onRejected hr
-      refine reachFrame_performPromiseThen away ha _ ?_
-      intro node member
-      simp only [PromiseReaction.nodes, Option.toList_some, Option.toList_none, List.flatMap_cons,
-        List.flatMap_nil, List.append_nil, List.nil_append, List.mem_append, Val.nodes,
-        List.mem_cons, List.not_mem_nil, or_false] at member
-      rcases member with fulfilled | rejected
-      · subst fulfilled; exact hf
-      · subst rejected; exact hr
+      exact reachFrame_awaitReaction away ha hf hr
     · exact result flow safe
 
 private theorem reachFrame_promiseHandler {r R cells A} (away : Away r R A) (v : Val) (safe : SafeVal A v) :
