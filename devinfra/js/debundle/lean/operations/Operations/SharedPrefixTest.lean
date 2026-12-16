@@ -14,6 +14,13 @@ private def checkBudget (s : State World.probe) (us : List LinkedUnit) (fuel : N
   if fuel > 8 then
     let .fuel := Machine.runUnits (fuel-1) us s | throw <| IO.userError "spread finished too early"
 
+private def checkArray (s : State World.probe) (u : LinkedUnit) (fuel : Nat) : IO Unit := do
+  let some plan := MachineDenseSpread.arrayBudget? s u | throw <| IO.userError "missing array budget"
+  unless plan.minimum == fuel do
+    throw <| IO.userError s!"expected {fuel} array ticks, got {plan.minimum}"
+  let .fuel := Machine.runUnits (fuel-1) [u] s | throw <| IO.userError "array finished too early"
+  let .ok () _ := Machine.runUnits fuel [u] s | throw <| IO.userError "array failed at threshold"
+
 private def denseSpreads : IO Unit := do
   let table := fun (name : String) (xs : List Expr) => Stmt.decl .const name (.arr xs)
   let spread := fun name => Expr.spreadArg (.var name)
@@ -35,7 +42,11 @@ private def denseSpreads : IO Unit := do
     throw <| IO.userError "equal budgets but different initialized cells"
   checkBudget ready us 14
   checkBudget ready vs 14
-  checkBudget ready [keep] 10
+  checkArray ready keep 10
+  let some _ := MachineDenseSpread.prefixStep? ready 2 keep
+    | throw <| IO.userError "array step at exact threshold"
+  if (MachineDenseSpread.prefixStep? ready 1 keep).isSome then
+    throw <| IO.userError "accepted a short array step"
   for proto in [arrayProto, arrayIteratorProto] do
     let .ok () changed := modifyObj proto (fun o => {o with props := []}) ready
       | throw <| IO.userError "iterator change"
@@ -61,7 +72,8 @@ private def denseSpreads : IO Unit := do
     -- Measure the consumer separately: constructing b would dominate
     -- the second iterator's budget (ten strings after one earlier spread).
     let .ok () live := Machine.runUnits 48 [x,y] ready | throw <| IO.userError "spread setup"
-    checkBudget live [copy] (if size == 0 then 10 else 19)
+    checkArray ready x (if size == 0 then 6 else 26)
+    checkArray live copy (if size == 0 then 10 else 19)
     let sources := if size == 0 then [x] else [x,y]
     let before := sources ++ [z,copy]
     let after := sources ++ [copy,z]

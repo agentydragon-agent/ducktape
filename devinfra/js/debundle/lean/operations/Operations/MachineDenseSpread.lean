@@ -286,17 +286,45 @@ private def linked? {s : State World.probe} {u : LinkedUnit} (plan : ArrayStep u
       · rw [ite_eq_right enough, ite_eq_right (fun h => enough h.2)]⟩
   | _ => none
 
-/-- Recheck operands in the state left by the previous units. -/
+/-- Exact cost of a normally completing linked statement. The budget
+is the fuel supplied to execStmt, including the terminal stop. -/
+structure UnitBudget (s : State World.probe) (u : LinkedUnit) where
+  minimum : Nat
+  next : State World.probe
+  run : ∀ fuel w d,
+    CoreJS.inRegion u.id (Machine.execStmt fuel u.env u.stmt) (linkState w d s) =
+      if minimum ≤ fuel then .ok .normal (linkState w d next) else .fuel
+
+/-- ArrayAccumulation takes two entry steps and an empty argument step
+in addition to the operand frames. Its remaining budget must cover both
+the iterator requirements and the three steps to publish and stop. -/
+def arrayBudget? (s : State World.probe) (u : LinkedUnit) : Option (UnitBudget s u) := do
+  let plan ← arrayStep? u.id s u
+  let ⟨next, run⟩ ← linked? plan
+  let threshold := plan.frames + 3 + max 3 plan.need
+  return ⟨threshold, next, by
+    intro fuel w d
+    by_cases large : plan.frames + 5 ≤ fuel
+    · obtain ⟨m, rfl⟩ := Nat.exists_eq_add_of_le large
+      rw [show plan.frames + 5 + m = m + plan.frames + 5 by omega, run]
+      simp only [show (0 < m ∧ plan.need ≤ m+2) ↔ threshold ≤ m + plan.frames + 5 by
+        unfold threshold; omega]
+    · have small := run 0 w d
+      rw [ite_eq_right (show ¬(0 < 0 ∧ plan.need ≤ 0+2) by omega)] at small
+      rw [ite_eq_right (show ¬threshold ≤ fuel by unfold threshold; omega)]
+      have le : (CoreJS.inRegion u.id (Machine.execStmt fuel u.env u.stmt) : M w Flow) ⊑
+          CoreJS.inRegion u.id (Machine.execStmt (0 + plan.frames + 5) u.env u.stmt) := by
+        have mono := Machine.Suspending.mono (W := w) fuel (0 + plan.frames + 5) (by omega)
+        unfold CoreJS.inRegion Machine.execStmt
+        repeat' first | exact mono.run _ | mono_step
+      exact (le (linkState w d s)).elim id (·.trans small)⟩
+
+/-- Specialize a full cost certificate at the requested family budget. -/
 def prefixStep? (s : State World.probe) (n : Nat) (u : LinkedUnit) :
     Option {next // SharedPrefix.Step s n u.id u.env u.stmt next} := do
-  let plan ← arrayStep? u.id s u
-  if ready : plan.frames ≤ n+1 ∧ plan.need ≤ n+5 - plan.frames then
-    let ⟨next, run⟩ ← linked? plan
-    return ⟨next, by
-      intro w d
-      let m := n+3 - plan.frames
-      rw [show n+8 = m + plan.frames + 5 by unfold m; omega, run,
-        ite_eq_left (show 0 < m ∧ plan.need ≤ m+2 by unfold m; omega)]⟩
+  let plan ← arrayBudget? s u
+  if ready : plan.minimum ≤ n+8 then
+    return ⟨plan.next, fun w d => (plan.run (n+8) w d).trans (ite_eq_left ready)⟩
   else none
 
 def checkPrefix? := SharedPrefix.checkWith? prefixStep?
@@ -309,6 +337,17 @@ structure PrefixBudget (s : State World.probe) (us : List LinkedUnit) where
   run : ∀ n w d, Machine.runUnits (n+8) us (linkState w d s) =
     if minimum ≤ n then .ok () (linkState w d next) else .fuel
 
+/-- Only the family interface measures fuel in excess of eight. -/
+def UnitBudget.toPrefix {s : State World.probe} {u : LinkedUnit} (plan : UnitBudget s u) :
+    PrefixBudget s [u] :=
+  ⟨plan.minimum - 8, plan.next, by
+    intro n w d
+    rw [Machine.runUnits, M.bind_apply, plan.run]
+    by_cases h : plan.minimum ≤ n+8
+    · rw [ite_eq_left h, ite_eq_left (show plan.minimum - 8 ≤ n by omega)]
+      rfl
+    · rw [ite_eq_right h, ite_eq_right (show ¬plan.minimum - 8 ≤ n by omega)]⟩
+
 private def unitBudget? (s : State World.probe) (u : LinkedUnit) :
     Option (PrefixBudget s [u]) := do
   -- Only use the shared initializer proof where it already succeeds at
@@ -320,38 +359,16 @@ private def unitBudget? (s : State World.probe) (u : LinkedUnit) :
       rcases Machine.Suspending.runUnits_le (show 0+8 ≤ n+8 by omega) [u] (linkState w d s) with h | h
       · rw [basic] at h; contradiction
       · exact h.symm.trans (basic w d)⟩
-  let plan ← arrayStep? u.id s u
-  let ⟨next, run⟩ ← linked? plan
-  let threshold := plan.frames + 3 + max 3 plan.need
-  return ⟨threshold - 8, next, by
-    intro n w d
-    have atBudget (m : Nat) :
-        Machine.runUnits (m + plan.frames + 5) [u] (linkState w d s) =
-          if 0 < m ∧ plan.need ≤ m+2 then .ok () (linkState w d next) else .fuel := by
-      rw [Machine.runUnits, M.bind_apply, run]
-      by_cases h : 0 < m ∧ plan.need ≤ m+2 <;> simp only [h, ↓reduceIte] <;> rfl
-    by_cases large : plan.frames + 5 ≤ n+8
-    · let m := n+3 - plan.frames
-      have eq : n+8 = m + plan.frames + 5 := by unfold m; omega
-      rw [eq, atBudget]
-      by_cases h : 0 < m ∧ plan.need ≤ m+2
-      · rw [ite_eq_left h, ite_eq_left (show threshold - 8 ≤ n by unfold threshold; omega)]
-      · rw [ite_eq_right h, ite_eq_right (show ¬threshold - 8 ≤ n by unfold threshold; omega)]
-    · have small := atBudget 0
-      rw [ite_eq_right (show ¬(0 < 0 ∧ plan.need ≤ 0+2) by omega)] at small
-      rw [ite_eq_right (show ¬threshold - 8 ≤ n by unfold threshold; omega)]
-      rcases Machine.Suspending.runUnits_le (show n+8 ≤ 0 + plan.frames + 5 by omega)
-        [u] (linkState w d s) with h | h
-      · exact h
-      · exact h.trans small⟩
+  return (← arrayBudget? s u).toPrefix
 
 /-- Check each reached state once. Each unit starts with the same
 budget, so the first insufficient unit stops the whole prefix. -/
-def prefixBudget? (s : State World.probe) : (us : List LinkedUnit) → Option (PrefixBudget s us)
+def prefixBudgetWith? (step : (s : State World.probe) → (u : LinkedUnit) → Option (PrefixBudget s [u]))
+    (s : State World.probe) : (us : List LinkedUnit) → Option (PrefixBudget s us)
   | [] => some ⟨0, s, by intro n w d; rw [ite_eq_left (Nat.zero_le n)]; rfl⟩
   | u :: us => do
-    let first ← unitBudget? s u
-    let rest ← prefixBudget? first.next us
+    let first ← step s u
+    let rest ← prefixBudgetWith? step first.next us
     return ⟨max first.minimum rest.minimum, rest.next, by
       intro n w d
       have seq : (Machine.runUnits (n+8) (u :: us) : M w Unit) =
@@ -363,6 +380,8 @@ def prefixBudget? (s : State World.probe) : (us : List LinkedUnit) → Option (P
         change Machine.runUnits (n+8) us (linkState w d first.next) = _
         simp only [rest.run, Nat.max_le, h, true_and]
       · rw [ite_eq_right h, ite_eq_right (show ¬max first.minimum rest.minimum ≤ n by omega)]⟩
+
+def prefixBudget? := prefixBudgetWith? unitBudget?
 
 private theorem PrefixBudget.below {s : State World.probe} {us : List LinkedUnit}
     (plan : PrefixBudget s us) (positive : 0 < plan.minimum) (w : World) (d : Display)
