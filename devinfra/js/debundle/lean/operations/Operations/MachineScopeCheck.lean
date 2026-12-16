@@ -92,9 +92,14 @@ def check : (a : Expr) → Option (PLift (Scoped a))
     | none => none
 
 /-- Data property definitions evaluate keys and values in the enclosing scope.
-Prototype setters, spreads and methods require different frame proofs. -/
+Spread operands run in the same scope. Prototype setters and methods
+require different frame proofs. -/
 def checkProps : (ps : List PropDef) → Option (PLift (Fields ps))
   | [] => some ⟨.nil⟩
+  | .spread source _ :: ps => do
+    let ⟨operand⟩ ← check source
+    let ⟨rest⟩ ← checkProps ps
+    return ⟨.spread operand rest⟩
   | .init key value :: ps => do
     let ⟨k⟩ ← check key
     let ⟨v⟩ ← check value

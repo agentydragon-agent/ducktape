@@ -25,21 +25,29 @@ example (value : Expr) : ¬ Fields [.proto value] := by
   intro fields
   cases fields
 
-private def exercise (raises : Bool) : IO Unit := do
+private def spread : Expr :=
+  .obj [.init (.var "key") (.var "initial"), .spread (.var "source"),
+    .init (.str "after") (.prim .log [.str "tail"])]
+
+private def exercise (raises : Bool) (copy : Bool) : IO Unit := do
   let getter := Func.mk (.fixed "") .normal false []
-    [if raises then .throw (.num 9) else .ret (.num 7)]
+    [.expr (.prim .log [.str "getter"]),
+     if raises then .throw (.num 9) else .ret (.get .this (.str "value"))]
   let program := Program.single [
     .decl .const "key" (.str "count"),
     .decl .const "alias" (.var "key"),
     .decl .const "initial" (.num 1),
-    .decl .const "source" (.obj [.getter (.str "count") getter]),
-    .decl .const "result" record,
+    .decl .const "source" (.obj [.getter (.str "count") getter, .init (.str "value") (.num 7)]),
+    .decl .const "result" (if copy then spread else record),
     .throw (.get (.var "result") (.var "key"))]
-  let .throw (.num v) _ := Machine.runProgram true World.probe [] 128 program
+  let .throw (.num v) final := Machine.runProgram true World.probe [] 128 program
     | throw (IO.userError "missing getter outcome")
+  let effects := if copy && !raises then #["getter", "tail"] else #["getter"]
+  unless final.out == effects do throw (IO.userError "wrong getter order or tail after a throw")
   unless v == (if raises then 9 else 7) do
     throw (IO.userError "lost the overwrite or swallowed the getter's exception")
 
 public def main : IO Unit := do
-  exercise false
-  exercise true
+  for copy in [false, true] do
+    exercise false copy
+    exercise true copy

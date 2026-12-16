@@ -15,6 +15,7 @@ private inductive ReadCase where
   | computed
   | record
   | regexp
+  | spread
   | array
   | method
   | branch
@@ -31,6 +32,7 @@ private def exercise (kind : DeclKind) (test : ReadCase) : IO Unit := do
         "export const key = 'read'; export const offset = 5;", 12)
     | .array => ("table, key, offset", "[offset, table[key] + offset][1]", provider, 12)
     | .regexp => ("offset", "({pattern: /a/g}).pattern === /a/g ? 0 : offset", provider, 5)
+    | .spread => ("table, offset", "({value: 0, ...table, extra: offset}).value", provider, 7)
     | .record => ("table, key, offset", "({value: 0, [key]: table[key] + offset}).value", provider, 12)
   let entry := "import {" ++ imports ++ "} from './provider.mjs'; " ++ keyword ++
     " cached = " ++ initializer ++ "; export const marker = 1; export {cached};"
@@ -60,6 +62,8 @@ private def exercise (kind : DeclKind) (test : ReadCase) : IO Unit := do
       pure [table, key, offset]
     | .regexp, .cond (.binary _ (.get (.obj [.init _ (.regexp _)]) _) (.regexp _)) _ (.var offset) =>
       pure [offset]
+    | .spread, .get (.obj [_, .spread (.var table) [], .init _ (.var offset)]) _ =>
+      pure [table, offset]
     | .record, .get (.obj [_, .init (.var key) (.binary .add (.get (.var table) _) (.var offset))]) _ =>
       pure [table, key, offset]
     | _, _ => throw (IO.userError "unexpected initializer")
@@ -85,6 +89,9 @@ private def exercise (kind : DeclKind) (test : ReadCase) : IO Unit := do
     throw (IO.userError "machine stopped")
   let .ok (.num result) _ := readCell dest s | throw (IO.userError "missing cached value")
   unless result == expected do throw (IO.userError "wrong cached value")
+  let suspended : Stmt := .decl kind x (.obj [.spread (.prim .awaitValue [.var inputs.head!])])
+  if OrderedMachine.compatible [(u.id, suspended, u.env)] [(v.id, suspended, v.env)] then
+    throw (IO.userError "accepted a pausing spread operand")
   let proto : Stmt := .decl kind x (.obj [.proto .null])
   if OrderedMachine.compatible [(u.id, proto, u.env)] [(v.id, proto, v.env)] then
     throw (IO.userError "treated a prototype setter as a data field")
@@ -135,6 +142,7 @@ public def main : IO Unit := do
   exercise .const .computed
   exercise .var .regexp
   exercise .const .regexp
+  exercise .const .spread
   exercise .const .record
   exercise .const .array
   exercise .const .method
