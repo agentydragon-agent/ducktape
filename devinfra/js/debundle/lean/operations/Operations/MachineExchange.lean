@@ -476,43 +476,93 @@ private def regions? (contract : MachineProjection.Contract w) (n : Nat) (s : St
     | _ => none
   else none
 
-/-- At the reached state even the region reset must be a no-op. -/
-private def skipUndefined? (n : Nat) (s : State w) (u : LinkedUnit) :
-    Option (PLift (Machine.runUnits (n+8) [u] s = .ok () s)) := do
-  let .decl .var _ .undef := u.stmt | none
-  let x ← effect? n s u
-  if ok : s.region = 0 ∧ x.value = .undef ∧ s.cellAt x.cell = some ⟨some .undef, true⟩ then
-    return ⟨by
-      have step := x.step s (.refl _ _) rfl
-      rw [ok.2.1, State.assign_same ok.2.2 (value := .undef) rfl] at step
-      have reset : {s with region := 0} = s := by rw [← ok.1]
-      rw [reset] at step
-      obtain ⟨id, stmt, env⟩ := u
-      simp only [LinkedUnit.id, LinkedUnit.stmt, LinkedUnit.env] at step
-      simp only [Machine.runUnits, M.bind_apply, step]
-      rfl⟩
-  else none
+/-- [PutValue](https://tc39.es/ecma262/#sec-putvalue) on a resolved mutable
+binding already holding undefined. The region reset must be inert too. -/
+def Redundant (c : Addr) (s : State w) : Prop :=
+  s.region = 0 ∧ s.cellAt c = some ⟨some .undef, true⟩
 
-/-- A normal call must leave the delayed assignment redundant. A throw skips
-it entirely, so only the initial identity is needed, including for queued jobs. -/
+private theorem reset {s : State w} {env : Env} {x : Name} {c : Addr}
+    (linked : env.vars.lookup x = some c) (same : Redundant c s) (id n : Nat) :
+    Machine.runUnits n [(id, .decl .var x .undef, env)] s =
+      if n < 4 then .fuel else .ok () s := by
+  let active := {s with region := id+1}
+  have write := writeLive linked (show active.cellAt c = _ from same.2) .undef
+  rw [State.assign_same (show active.cellAt c = _ from same.2) (value := .undef) rfl] at write
+  have step := MachineDeclaration.complete (s := active) (t := active) (env := env) (x := x)
+    (e := .undef) (kind := .var) (v := .undef) (cost := 1) (fun _ _ => rfl) write n
+  have root : {active with region := 0} = s := by simp [active, ← same.1]
+  simp only [Machine.runUnits, M.bind_apply, inRegion_result]
+  rw [show ({s with region := id+1} : State w) = active from rfl, step]
+  by_cases h : n < 4 <;> simp only [show 1+3 = 4 from rfl, h, ↓reduceIte]
+  change Res.ok () {active with region := 0} = _
+  rw [root]
+
+/-- [VariableStatement](https://tc39.es/ecma262/#sec-variable-statement)
+with an explicit undefined initializer can cross a block of calls. Only
+normal returns need preserve the binding: throws skip the delayed reset.
+The short-run premise excludes an abrupt completion before the reset's
+fourth tick. All other effects, including queued jobs, are retained. -/
+theorem swapReset {s : State w} {env : Env} {x : Name} {c : Addr} {calls : List LinkedUnit}
+    (linked : env.vars.lookup x = some c) (before : Redundant c s)
+    (short : Machine.runUnits 3 calls s = .fuel)
+    (keep : ∀ n t, Machine.runUnits n calls s = .ok () t → Redundant c t)
+    (id n : Nat) :
+    Machine.runUnits n ([(id, .decl .var x .undef, env)] ++ calls) s =
+      Machine.runUnits n (calls ++ [(id, .decl .var x .undef, env)]) s := by
+  rw [append, append, M.bind_apply, M.bind_apply, reset linked before]
+  by_cases h : n < 4
+  · have low := Suspending.runUnits_le (show n ≤ 3 by omega) calls s
+    rw [ite_eq_left h, low.elim (fun h => h) (fun eq => eq.trans short)]
+  rw [ite_eq_right h]
+  cases ran : Machine.runUnits n calls s with
+  | ok v t =>
+    cases v
+    change Machine.runUnits n calls s = Machine.runUnits n [(id, .decl .var x .undef, env)] t
+    rw [ran, reset linked (keep n t ran), ite_eq_right h]
+  | _ => exact ran
+
+/-- A completed run fixes every non-fuel result, in either direction
+of the fuel order. Check the reached world and display only. -/
+def checkReset? (bound : Nat) (s : State w) (calls : List LinkedUnit) :
+    (pivot : LinkedUnit) → Option (PLift (∀ n, Machine.runUnits n ([pivot] ++ calls) s =
+      Machine.runUnits n (calls ++ [pivot]) s))
+  | (id, .decl .var x .undef, env) => do
+    let some ⟨c, linked⟩ := (env.vars.lookup x).attach | none
+    if before : s.region = 0 ∧ s.cellAt c = some ⟨some .undef, true⟩ then
+      match short : Machine.runUnits 3 calls s with
+      | .fuel =>
+        have unique (n : Nat) (t : State w) (normal : Machine.runUnits n calls s = .ok () t)
+            (done : Machine.runUnits bound calls s ≠ .fuel) : Machine.runUnits bound calls s = .ok () t := by
+          rcases Nat.le_total bound n with le | le
+          · exact ((Suspending.runUnits_le le calls s).resolve_left done).trans normal
+          · have more := Suspending.runUnits_le le calls s
+            rw [normal] at more
+            exact (more.resolve_left (by intro h; cases h)).symm
+        match ran : Machine.runUnits bound calls s with
+        | .ok () t =>
+          if after : t.region = 0 ∧ t.cellAt c = some ⟨some .undef, true⟩ then
+            return ⟨swapReset linked before short (by
+              intro n u ok
+              have eq := (unique n u ok (by rw [ran]; intro h; cases h)).symm.trans ran
+              cases eq
+              exact after) id⟩
+          else none
+        | .throw _ _ =>
+          return ⟨swapReset linked before short (by
+            intro n u ok
+            have eq := (unique n u ok (by rw [ran]; intro h; cases h)).symm.trans ran
+            contradiction) id⟩
+        | _ => none
+      | _ => none
+    else none
+  | _ => none
+
 private def skipAcrossCall? (n : Nat) (s : State w) (a b : LinkedUnit) :
     Option (PLift (Machine.runUnits (n+8) [a, b] s =
       Machine.runUnits (n+8) [b, a] s)) := do
   let .decl _ _ (.call (.var _) _) := b.stmt | none
-  let ⟨before⟩ ← skipUndefined? n s a
-  match ran : Machine.runUnits (n+8) [b] s with
-  | .ok () t =>
-    let ⟨after⟩ ← skipUndefined? n t a
-    return ⟨by
-      change Machine.runUnits (n+8) ([a] ++ [b]) s = Machine.runUnits (n+8) ([b] ++ [a]) s
-      rw [append, append]
-      simp only [M.bind_apply, before, ran, after]⟩
-  | .throw _ _ =>
-    return ⟨by
-      change Machine.runUnits (n+8) ([a] ++ [b]) s = Machine.runUnits (n+8) ([b] ++ [a]) s
-      rw [append, append]
-      simp only [M.bind_apply, before, ran]⟩
-  | _ => none
+  let ⟨same⟩ ← checkReset? (n+8) s [b] a
+  return ⟨same (n+8)⟩
 
 /-- A successful prefix establishes the premise only once. The writers
 then commute because each preserves the other's read and write cells. -/

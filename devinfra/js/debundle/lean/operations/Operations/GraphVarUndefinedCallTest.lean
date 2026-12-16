@@ -1,6 +1,7 @@
 module
 
 import Operations.Graph
+import Operations.MachineExchange
 import EsmSplit.CoreJS.LinkedBehavior
 import EsmSplit.CoreJS.Run
 import NativeJs.Input
@@ -174,6 +175,18 @@ private def checkReply (throwReply : Bool) (graph moved : GraphState) : IO Unit 
   let world := replyWorld throwReply
   unless moved.layout.strength == .allOutcomes do
     throw (IO.userError "the undefined var move lost all-outcome exactness")
+  let linked ← IO.ofExcept (checkLink graph.installed)
+  let [live, flag, first, middle, last, pivot, _] := (unitsOf linked.linked).filter fun u => !u.stmt.inert
+    | throw (IO.userError "unexpected call block")
+  let .ok () reached := Machine.runUnits 80 [live, flag] (linked.forWorld world []).ready
+    | throw (IO.userError "failed to initialize the prefix")
+  let calls := [first, middle, last]
+  unless (MachineExchange.checkReset? 80 reached calls pivot).isSome do
+    throw (IO.userError "missing all-fuel reset across three calls")
+  let some other := live.env.vars.lookup "live" | throw (IO.userError "missing live")
+  let alias := {pivot.env with vars := ("moved", other) :: pivot.env.vars}
+  if (MachineExchange.checkReset? 80 reached calls (pivot.id, pivot.stmt, alias)).isSome then
+    throw (IO.userError "reset ignored an alias holding false")
   let original := Machine.runProgram world [] 80 graph.installed
   let candidate := Machine.runProgram world [] 80 moved.layout.installed
   match original, candidate with

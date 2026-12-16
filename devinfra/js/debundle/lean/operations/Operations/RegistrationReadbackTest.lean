@@ -3,6 +3,7 @@ module
 import Operations.Graph
 import Operations.GraphRealization
 import Operations.GraphTrace
+import Operations.MachineExchange
 import Operations.RegistrationReadback
 import Operations.StartupTransfer
 import EsmSplit.CoreJS.ConstructedOutput
@@ -106,6 +107,12 @@ private def stagedCrossing : IO Unit := do
   unless (unitsOf pair.after.linked).map LinkedUnit.id ==
       [live, writer, reader, saved, call, store, seen].map LinkedUnit.id do
     throw (IO.userError "expected just the registration crossing")
+  for fail in [false, true] do
+    let ready := (pair.before.forWorld (host fail) []).ready
+    let .ok () reached := Machine.runUnits 256 [live, writer, reader, saved] ready
+      | throw (IO.userError "registration prefix failed")
+    unless (MachineExchange.checkReset? 256 reached [call] store).isSome do
+      throw (IO.userError "missing all-fuel reset across registration")
   let checked := state.checked
   let mut outputParts : List EsmSplit.ModuleFiles.OutputPart := []
   for part in checked.parts do
