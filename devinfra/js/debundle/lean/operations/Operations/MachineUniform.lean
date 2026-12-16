@@ -169,6 +169,25 @@ theorem commute (left : Confined w b.id a) (right : Confined w a.id b) (diff : a
     · exact (swap right left diff.symm first second).symm
   · exact swap left right diff first second
 
+/-- [GetValue](https://tc39.es/ecma262/#sec-getvalue) returning the same
+value without changing the store in any state of this world. Only the
+linked destination may change, even with a saved continuation. -/
+theorem confinedRead {id cost : Nat} {kind : DeclKind} {x : Name} {e : Expr}
+    {env : Env} {dst : Addr} {v : Val} (found : env.vars.lookup x = some dst)
+    (own : dst.region = id+1) (read : ∀ t : State w, MachineProjection.Reads t env e cost v) :
+    Confined w peer (id, .decl kind x e, env) := by
+  intro n
+  refine MachineRegion.declaration ?_ ?_ kind (n+2)
+  · intro k _ cont m
+    have run : (Machine.run m (.expr env e, k) : M w Ret) =
+        Machine.run (m-cost) (.ret (.val v), k) :=
+      funext fun t => MachineProjection.Reads.run (read t) k m
+    rw [run]
+    exact cont _ _
+  · intro c h
+    rw [found] at h
+    exact (Option.some.inj h) ▸ own
+
 /-- [BindingInitialization](https://tc39.es/ecma262/#sec-runtime-semantics-bindinginitialization)
 of a closed scalar writes only the linked lexical cell. Replay the exact
 expression cost in every reached state, including short runs. In particular
@@ -192,17 +211,7 @@ theorem closedDeclaration {id cost : Nat} {kind : DeclKind} {x : Name} {e : Expr
       exact .inl rfl
     · rw [ite_eq_right short]
       exact .inr ⟨_, rfl⟩
-  · intro w n
-    refine MachineRegion.declaration ?_ ?_ kind (n+2)
-    · intro k _ cont m
-      have run : (Machine.run m (.expr env e, k) : M w Ret) =
-          Machine.run (m-cost) (.ret (.val v), k) :=
-        funext fun t => MachineProjection.Reads.run (read w t) k m
-      rw [run]
-      exact cont _ _
-    · intro c h
-      rw [found] at h
-      exact (Option.some.inj h) ▸ own
+  · exact fun w => confinedRead found own (read w)
 
 def closed? (ready : State World.probe) (peer : Nat) :
     (u : LinkedUnit) → Option (PLift (Safe u ∧ ∀ w, Confined w peer u))

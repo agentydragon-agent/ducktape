@@ -34,12 +34,22 @@ def checkAt? (ready : State World.probe) (pre : List LinkedUnit) (a b : LinkedUn
   let ⟨same⟩ ← atomSwap? (lookup ready pre) pre a b tail
   return ⟨fun w s n cells => same w n s fun _ ran => ⟨s, n+2, cells, ran⟩⟩
 
+private def admittedLookup (ps : List HostPromise) {P : (w : World) → State w → Prop}
+    (live : Lookup P) : Lookup (fun w s => HostPromise.Worlds ps w ∧ P w s) := fun c => do
+  let ⟨mutable, ok⟩ ← live c
+  return ⟨mutable, fun h => ok h.2⟩
+
 /-- The actual value read from the prefix need not be predictable.
 Only the peer's region can change before the second declaration runs. -/
 private def local? (ready : State World.probe) (ps : List HostPromise) {P : (w : World) → State w → Prop}
     (live : Lookup P) (u : LinkedUnit) (peer : Nat) :
     Option (PLift (∀ w, HostPromise.Worlds ps w → MachineUniform.Confined w peer u ∧
       ∀ s, P w s → MachineUniform.Available u peer s)) := do
+  if let some ⟨write, frame⟩ := memberWrite? ps (fun h => h.1) (admittedLookup ps live) u then
+    if own : write.cell.region = u.id+1 then
+      let ⟨ok⟩ ← write.available? peer
+      return ⟨fun w hw => ⟨frame own w hw peer, fun _ reached => ok ⟨hw, reached⟩⟩⟩
+    else none
   if let some proof := MachineReachedRegExp.check? ps live u peer then return proof
   if let some ⟨safe, frame⟩ := MachineUniform.closed? ready peer u then
     return ⟨fun w _ => ⟨frame w, fun _ _ m v _ size => safe _ m v size⟩⟩
@@ -59,15 +69,8 @@ private def local? (ready : State World.probe) (ps : List HostPromise) {P : (w :
     else none
   | _ =>
     let write ← MachineExchange.write? live u
-    if away : ∀ c ∈ write.cell :: write.reads, c.region ≠ peer+1 then
-      return ⟨fun w _ => ⟨locality w, by
-        intro t reached m v agree _
-        unfold MachineUniform.action
-        rw [write.run reached m v (fun c mem => agree c (away c mem))]
-        split
-        · exact .inl rfl
-        · exact .inr ⟨_, rfl⟩⟩⟩
-    else none
+    let ⟨ok⟩ ← write.available? peer
+    return ⟨fun w _ => ⟨locality w, fun _ reached => ok reached⟩⟩
 
 /-- The same successful-prefix evidence, restricted to the admitted worlds.
 Each declaration can independently use either a binding or a stable read. -/
@@ -82,12 +85,10 @@ def checkIn? (ps : List HostPromise) (ready : State World.probe) (pre : List Lin
       (local? ready ps (lookup ready pre)) then return proof
   guard (!ps.isEmpty)
   let P := fun w s => HostPromise.Worlds ps w ∧ Reached ready pre w s
-  let live : Lookup P := fun c => do
-    let ⟨mutable, ok⟩ ← lookup ready pre c
-    return ⟨mutable, fun h => ok h.2⟩
+  let live : Lookup P := admittedLookup ps (lookup ready pre)
   let operand (u : LinkedUnit) : Option ((cost : Nat) × Write P u cost) :=
     (write? live u).map (fun x => ⟨1, x⟩) <|>
-    (memberWrite? ps (fun h => h.1) live u).map (fun x => ⟨7, x⟩)
+    (memberWrite? ps (fun h => h.1) live u).map (fun x => ⟨7, x.1⟩)
   let ⟨_, x⟩ ← operand a
   let ⟨_, y⟩ ← operand b
   let ⟨same⟩ ← writeSwap? pre x y tail

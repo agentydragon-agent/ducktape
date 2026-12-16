@@ -3710,6 +3710,7 @@ lean_proof_test(
     required_theorems = [
         "EsmSplit.Approaches.Operations.MachineUniform.safe?",
         "EsmSplit.Approaches.Operations.MachineUniform.closedDeclaration",
+        "EsmSplit.Approaches.Operations.MachineUniform.confinedRead",
         "EsmSplit.Approaches.Operations.MachineUniform.commute",
         "EsmSplit.Approaches.Operations.MachineUniform.step?",
     ],
@@ -3893,6 +3894,7 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.MachineReduction.commute",
         "EsmSplit.Approaches.Operations.MachineExchange.commute",
         "EsmSplit.Approaches.Operations.MachineExchange.memberWrite?",
+        "EsmSplit.Approaches.Operations.MachineExchange.Write.available?",
         "EsmSplit.Approaches.Operations.MachineExchange.writeSwap?",
         "EsmSplit.Approaches.Operations.MachineExchange.commuteBinding",
         "EsmSplit.Approaches.Operations.MachineExchange.Initializer.effect?",
