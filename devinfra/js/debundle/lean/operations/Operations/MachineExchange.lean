@@ -7,6 +7,7 @@ public import Operations.MachineProjection
 public import Operations.MachineLocalCall
 public import Operations.MachineRegion
 public import Operations.MachineSchedule
+public import Operations.MachineUniform
 public import Operations.MachineWriter
 public import Operations.SharedPrefix
 public import EsmSplit.CoreJS.CellFootprint
@@ -727,5 +728,21 @@ def checkStatic? (us vs : List LinkedUnit) (plan : Option (List Nat) := Exchange
       let ⟨step⟩ ← literalStep? pre a b tail
       return ⟨funext fun w => funext (step w)⟩) us vs (← plan)
   return ⟨fun w n => congrFun (congrFun same w) n⟩
+
+/-- Replay a single script for every world, display and bound. Only the
+outer heap extent from the checked link is needed for local allocations. -/
+def checkUniform? (ready : State World.probe) (us vs : List LinkedUnit)
+    (plan : Option (List Nat) := ExchangeScript.scriptFor us vs) :
+    Option (PLift (∀ n, MachineFamily.EqualPrefix ready n us vs)) := do
+  let run := fun (units : List LinkedUnit) (n : Nat) (w : World) (d : Display) =>
+    Machine.runUnits true (n+8) units (linkState w d ready)
+  have project : ∀ {as bs}, EqualRuns as bs → run as = run bs :=
+    fun {_ _} h => funext fun n => funext fun w => funext fun d =>
+      congrFun (h w n) (linkState w d ready)
+  let ⟨same⟩ ← replay run project (fun pre a b tail => do
+    if let some ⟨step⟩ := literalStep? pre a b tail then return ⟨project step⟩
+    let ⟨step⟩ ← MachineUniform.step? ready pre a b tail
+    return ⟨funext fun n => funext fun w => funext (step n w)⟩) us vs (← plan)
+  return ⟨fun n w d => congrFun (congrFun (congrFun same n) w) d⟩
 
 end EsmSplit.Approaches.Operations.MachineExchange

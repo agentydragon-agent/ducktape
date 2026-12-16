@@ -3220,6 +3220,37 @@ lean_proof_test(
 )
 
 lean_library(
+    name = "operations_machine_uniform",
+    testonly = False,
+    srcs = ["Operations/MachineUniform.lean"],
+    module_system = True,
+    deps = [
+        ":operations_machine_region",
+        ":operations_machine_schedule",
+        ":operations_shared_prefix",
+    ],
+)
+
+assert_no_deps(
+    name = "operations_machine_uniform_no_eval_test",
+    forbidden = ["//devinfra/js/debundle/lean:corejs_eval$"],
+    targets = ["//devinfra/js/debundle/lean/operations:operations_machine_uniform"],
+)
+
+lean_proof_test(
+    name = "operations_machine_uniform_axioms_test",
+    modules = ["Operations.MachineUniform"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.MachineUniform.extent",
+        "EsmSplit.Approaches.Operations.MachineUniform.preserves?",
+        "EsmSplit.Approaches.Operations.MachineUniform.safe?",
+        "EsmSplit.Approaches.Operations.MachineUniform.commute",
+        "EsmSplit.Approaches.Operations.MachineUniform.step?",
+    ],
+    deps = [":operations_machine_uniform"],
+)
+
+lean_library(
     name = "operations_machine_exchange",
     testonly = False,
     srcs = ["Operations/MachineExchange.lean"],
@@ -3232,6 +3263,7 @@ lean_library(
         ":operations_machine_projection",
         ":operations_machine_region",
         ":operations_machine_schedule",
+        ":operations_machine_uniform",
         ":operations_machine_writer",
         ":operations_shared_prefix",
         "//devinfra/js/debundle/lean:corejs_cell_footprint",
@@ -3289,6 +3321,7 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.MachineExchange.effect?",
         "EsmSplit.Approaches.Operations.MachineExchange.checkSchedule?",
         "EsmSplit.Approaches.Operations.MachineExchange.checkStatic?",
+        "EsmSplit.Approaches.Operations.MachineExchange.checkUniform?",
     ],
     deps = [
         ":operations_machine_dense_spread",

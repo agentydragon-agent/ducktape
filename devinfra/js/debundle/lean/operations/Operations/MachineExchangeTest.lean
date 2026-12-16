@@ -136,7 +136,23 @@ public def main (args : List String) : IO Unit := do
     let swapped := [start, b, a]
     unless (MachineExchange.checkSchedule? us swapped 248 left.ready).isSome == (mode == "arrays") do
       throw (IO.userError "wrong array exchange verdict")
+    let probe ← IO.ofExcept (checkLink graph.installed)
+    let ready := probe.ready
+    unless (MachineExchange.checkUniform? ready [a, b] [b, a]).isSome == (mode == "arrays") do
+      throw (IO.userError "wrong uniform array exchange verdict")
     if mode == "array-read" then return
+    if (MachineExchange.checkUniform? { ready with heap := #[] } [a, b] [b, a]).isSome ||
+        (MachineExchange.checkUniform? ready [a, b] [b, a] (some [])).isSome then
+      throw (IO.userError "uniform exchange ignored missing regions or wrong script")
+    -- At the minimum bound the prefix itself exhausts fuel. Its successful
+    -- runs still preserve the regions used by the following exchange.
+    let .decl kind key _ := start.stmt | throw (IO.userError "expected a linked declaration")
+    let earlier : LinkedUnit := (start.id, .decl kind key (.arr [.num 1, .num 2]), start.env)
+    let before := [earlier, a, b]
+    let after := [earlier, b, a]
+    unless (MachineExchange.checkUniform? ready before after).isSome do
+      throw (IO.userError "uniform exchange required a successful prefix")
+    let .fuel := Machine.runUnits true 8 [earlier] ready | throw (IO.userError "expected exhausted prefix")
     if (MachineExchange.checkFootprintSchedule? [] us swapped 248 left.ready).isSome then
       throw (IO.userError "array exchange bypassed supplied rows")
     deliveryAlias left us 42

@@ -20,8 +20,8 @@ exchanges at the probe link and transport the result to every world and display.
 def checkPrefix (ready : State World.probe) (n : Nat) (us vs : List LinkedUnit)
     (plan : Option (List Nat) := ExactProjectedSwap.scriptFor us vs) :
     Except String (PLift (MachineFamily.EqualPrefix ready n us vs)) := do
-  if let some ⟨direct⟩ := MachineExchange.checkStatic? us vs plan then
-    return ⟨fun w d => congrFun (direct w n) (linkState w d ready)⟩
+  if let some ⟨direct⟩ := MachineExchange.checkUniform? ready us vs plan then
+    return ⟨direct n⟩
   let some ⟨_, left⟩ := SharedPrefix.check? ready n us | throw "unsupported source prefix"
   let some ⟨_, right⟩ := SharedPrefix.check? ready n vs | throw "unsupported target prefix"
   let some ⟨same⟩ := MachineExchange.checkSchedule? us vs n (linkState World.probe [] ready) plan

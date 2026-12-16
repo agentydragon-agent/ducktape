@@ -26,10 +26,10 @@ def check (p q : Program) : Except String (Checked p q) := do
   let vs := active pair.after
   let count := exchangeCount us vs
   let ⟨checked⟩ ← schedule pair count
-  let some ⟨direct⟩ := MachineExchange.checkStatic? (us.take count) (vs.take count)
+  let some ⟨direct⟩ := MachineExchange.checkUniform? pair.before.ready (us.take count) (vs.take count)
     | throw "unsupported static exchange"
   return ⟨pair.sameExports publicNames, fun w d n =>
-    checked.before (n := n) (fun v display => congrFun (direct v n) (linkState v display pair.before.ready)) w d⟩
+    checked.before (n := n) (direct n) w d⟩
 
 end EsmSplit.Approaches.Operations.MachineFamily
 
