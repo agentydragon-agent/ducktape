@@ -22,10 +22,10 @@ open CoreJS CoreJS.LinkedBehavior
 def linkedUnitsOf {p w display} (link : CheckedLink p w display) : List LinkedUnit :=
   unitsOf link.linked
 
-/-- A synchronous ending in the program's own unit schedule. Stops and
+/-- A depth-bounded placement witness in the program's own unit schedule. Stops and
 fuel exhaustion cannot witness either ending. -/
 @[expose]
-def StartupTrace {p w display} (link : CheckedLink p w display) (fuel : Nat)
+def PlacementTrace {p w display} (link : CheckedLink p w display) (fuel : Nat)
     (final : State w) (ending : Except Val Unit) : Prop :=
   let trace := traceUnits fuel 0 (unitsOf link.linked) link.ready
   match ending with
@@ -35,11 +35,11 @@ def StartupTrace {p w display} (link : CheckedLink p w display) (fuel : Nat)
 /-- An all-outcomes proof transfers the exact completed or throwing linked
 trace at the same bound and with the same final state. Other stops, including
 fuel exhaustion, are not startup traces. -/
-theorem StartupTrace.transfer {ps before after w display fuel final ending}
+theorem PlacementTrace.transfer {ps before after w display fuel final ending}
     (runs : Strength.Holds .allOutcomes (HostPromise.Worlds ps) before after)
     (admitted : HostPromise.Worlds ps w) (source : CheckedLink before w display)
-    (trace : StartupTrace source fuel final ending) :
-    ∃ target : CheckedLink after w display, StartupTrace target fuel final ending := by
+    (trace : PlacementTrace source fuel final ending) :
+    ∃ target : CheckedLink after w display, PlacementTrace target fuel final ending := by
   cases ending with
   | ok result =>
     cases result
@@ -57,12 +57,12 @@ subsequent live entry read, including a read that throws. -/
 theorem Checked.startupTraceRead {ps before after allow w display fuel final ending}
     (checked : Checked ps before after allow) (exactRun : checked.proof.strength = .allOutcomes)
     (admitted : HostPromise.Worlds ps w) (source : CheckedLink before w display)
-    (trace : StartupTrace source fuel final ending) :
-    (∃ target : CheckedLink after w display, StartupTrace target fuel final ending) ∧
+    (trace : PlacementTrace source fuel final ending) :
+    (∃ target : CheckedLink after w display, PlacementTrace target fuel final ending) ∧
       ∀ cells, LinkedBehavior.exports w before = some cells → ∀ name addr, (name, addr) ∈ cells →
         StartupRead after display fuel name addr ending (readCell addr final) := by
   have runs : Strength.Holds .allOutcomes (HostPromise.Worlds ps) before after := exactRun ▸ checked.proof.holds
-  refine ⟨StartupTrace.transfer runs admitted source trace, ?_⟩
+  refine ⟨PlacementTrace.transfer runs admitted source trace, ?_⟩
   cases ending with
   | ok =>
     obtain ⟨_, done⟩ := trace
@@ -140,10 +140,10 @@ theorem GraphState.apply_startupTraceRead {ps entry input state next op existing
     (ordered : (next.layout.proof matches .ordered _) = true)
     (admitted : HostPromise.Worlds ps w)
     (source : CheckedLink state.installed w next.startupDisplay)
-    (trace : StartupTrace source fuel final ending) :
+    (trace : PlacementTrace source fuel final ending) :
     LinkedInput.installTemplates state.before state.templates = .ok state.installed ∧
     LinkedInput.installTemplates next.checked.program next.templates = .ok next.layout.installed ∧
-    (∃ target : CheckedLink next.layout.installed w next.startupDisplay, StartupTrace target fuel final ending) ∧
+    (∃ target : CheckedLink next.layout.installed w next.startupDisplay, PlacementTrace target fuel final ending) ∧
     ∀ cells, LinkedBehavior.exports w state.installed = some cells → ∀ name addr, (name, addr) ∈ cells →
       StartupRead next.layout.installed next.startupDisplay fuel name addr ending (readCell addr final) := by
   have log := applyAll_snoc (applyAll_nil (·.apply · existing) state) accepted
