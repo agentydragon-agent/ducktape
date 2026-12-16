@@ -31,8 +31,19 @@ def ScopedAt (a : Expr) : Prop :=
       Machine.run true m (.raise v, l)) →
     (Machine.run true n (.expr e a, k) : M w Ret) = Machine.run true n (.expr e' a, l)
 
-private def Stable (c : Config) (s : State w) (n : Nat) : Prop :=
-  ∀ {i j : List Frame}, Returns w i j →
+-- The same prefix argument works for both kinds of completion. A
+-- statement can deliver any Flow (including a labelled jump), whereas
+-- an expression can deliver only a value. Both can raise an exception.
+inductive ResultKind : {α : Type} → (α → Ret) → Prop where
+  | value : ResultKind Ret.val
+  | flow : ResultKind Ret.flow
+
+variable {α : Type} {pack : α → Ret}
+
+private def Stable (pack : α → Ret) (c : Config) (s : State w) (n : Nat) : Prop :=
+  ∀ {i j : List Frame},
+    (∀ m x, (Machine.run true m (.ret (pack x), i) : M w Ret) = Machine.run true m (.ret (pack x), j)) →
+    (∀ m v, (Machine.run true m (.raise v, i) : M w Ret) = Machine.run true m (.raise v, j)) →
     Machine.run true n (c.under i) s = Machine.run true n (c.under j) s
 
 private theorem pause_under {c : Config} (hc : c.finished? = (none : Option (M w Ret))) (i : List Frame) :
@@ -63,53 +74,68 @@ private theorem pause_under {c : Config} (hc : c.finished? = (none : Option (M w
             cases x <;> try rfl
             case var => cases xs <;> cases target <;> rfl
 
-private theorem probes : Returns w [.unitNormal] [.argTail []] :=
-  ⟨fun m _ => by cases m <;> rfl, fun m _ => by cases m <;> rfl⟩
+private theorem Stable.probes {c : Config} {s : State w} {n : Nat}
+    (same : Stable pack c s n) (kind : ResultKind pack) :
+    Machine.run true n (c.under [.unitNormal]) s = Machine.run true n (c.under [.argTail []]) s :=
+  same (fun m _ => by cases kind <;> cases m <;> rfl) (fun m _ => by cases m <;> rfl)
 
 private theorem paused_mismatch (v : Val) (fs : List Frame) (f : Frame) (n : Nat) :
     (Machine.run true (n+1) (.ret (.paused v fs), f :: k) : M w Ret) = mismatch := by
   cases f <;> rfl
 
+-- One tick distinguishes an empty stack from any nonempty stack:
+-- step guards throws, so unwinding a frame cannot finish in that tick.
 private theorem nonempty (f : Frame) (s : State w) :
-    Machine.run true 1 (.ret (.val .undef), f :: k) s ≠ .ok (.val .undef) s := by
-  change (step (hooks 0 true) (.ret (.val .undef), f :: k) >>= Machine.run true 0) s ≠ _
+    Machine.run true 1 (.raise .undef, f :: k) s ≠ .throw .undef s := by
+  change (step (hooks 0 true) (.raise .undef, f :: k) >>= Machine.run true 0) s ≠ _
   rw [M.bind_apply]
-  cases step (hooks 0 true) (.ret (.val .undef), f :: k) s <;> intro h <;> cases h
+  cases h : step (hooks 0 true) (.raise .undef, f :: k) s <;> try (intro eq; cases eq)
+  exact absurd h (step_noThrow _ _ _ _ _)
 
--- A frame expecting a different kind of result rejects every value and
--- propagates every throw. Such frames agree by Returns, but distinguish
--- internal results that must not escape from expression evaluation.
+-- A frame expecting a different kind of result rejects every legal
+-- return and propagates every throw. Such frames distinguish internal
+-- results that must not escape to the caller.
 private theorem Stable.result {s : State w} {n : Nat} {r : Ret}
-    (same : Stable (.ret r, []) s (n+1))
-    (value : ∀ m ≤ n+1, ∀ v, (Machine.run true m (.ret (.val v), k) : M w Ret) =
-      Machine.run true m (.ret (.val v), l)) :
+    (same : Stable pack (.ret r, []) s (n+1)) (kind : ResultKind pack)
+    (result : ∀ m ≤ n+1, ∀ x, (Machine.run true m (.ret (pack x), k) : M w Ret) =
+      Machine.run true m (.ret (pack x), l))
+    (raised : (Machine.run true 1 (.raise .undef, k) : M w Ret) = Machine.run true 1 (.raise .undef, l)) :
     Machine.run true (n+1) (.ret r, k) s = Machine.run true (n+1) (.ret r, l) s := by
   cases r with
-  | val v => exact congrFun (value _ (Nat.le_refl _) v) s
+  | val v =>
+    cases kind with
+    | value => exact congrFun (result _ (Nat.le_refl _) v) s
+    | flow =>
+      have h := same (i := [.exprStmt]) (j := [.unitNormal])
+        (fun m _ => by cases m <;> rfl) (fun m _ => by cases m <;> rfl)
+      cases n <;> cases h
+  | flow f =>
+    cases kind with
+    | flow => exact congrFun (result _ (Nat.le_refl _) f) s
+    | value =>
+      have h := same (i := [.breakScope]) (j := [.unitNormal])
+        (fun m _ => by cases m <;> rfl) (fun m _ => by cases m <;> rfl)
+      cases f <;> cases n <;> cases h
   | unit =>
-    have h := same probes
+    have h := same.probes kind
     cases n <;> cases h
   | vals vs =>
-    have h := same probes
+    have h := same.probes kind
     match vs with
     | [] | [_] | _ :: _ :: _ => cases n <;> cases h
   | keys _ =>
     have h := same (i := [.membersCons none]) (j := [.unitNormal])
-      ⟨fun m _ => by cases m <;> rfl, fun m _ => by cases m <;> rfl⟩
+      (fun m _ => by cases kind <;> cases m <;> rfl) (fun m _ => by cases m <;> rfl)
     cases n <;> cases h
-  | flow f =>
-    have h := same (i := [.breakScope]) (j := [.unitNormal])
-      ⟨fun m _ => by cases m <;> rfl, fun m _ => by cases m <;> rfl⟩
-    cases f <;> cases n <;> cases h
   | ref _ =>
     -- An assignment with RHS `await undefined` suspends before using
     -- the reference; a shorter run exhausts fuel before that pause.
     have h := same (i := [.assignTarget ⟨[], .undef, none⟩ (.prim .awaitValue [.undef])])
-      (j := [.unitNormal]) ⟨fun m _ => by cases m <;> rfl, fun m _ => by cases m <;> rfl⟩
+      (j := [.unitNormal]) (fun m _ => by cases kind <;> cases m <;> rfl) (fun m _ => by cases m <;> rfl)
     match n with
     | 0 | 1 | 2 | 3 | 4 | 5 | 6 | _+7 => cases h
   | paused v fs =>
-    have h := congrFun (value 1 (Nat.succ_pos n) .undef) s
+    have h := congrFun raised s
     cases k <;> cases l
     · rfl
     · exact absurd h.symm (nonempty _ s)
@@ -118,9 +144,10 @@ private theorem Stable.result {s : State w} {n : Nat} {r : Ret}
 
 -- Follow the common prefix of the two runs, including its state changes.
 -- Only a finished prefix can transfer control to the caller.
-private theorem Stable.truncate {c : Config} {s : State w} {n : Nat} (same : Stable c s n)
-    (value : ∀ m ≤ n, ∀ v, (Machine.run true m (.ret (.val v), k) : M w Ret) =
-      Machine.run true m (.ret (.val v), l))
+private theorem Stable.truncate {c : Config} {s : State w} {n : Nat} (same : Stable pack c s n)
+    (kind : ResultKind pack)
+    (result : ∀ m ≤ n, ∀ x, (Machine.run true m (.ret (pack x), k) : M w Ret) =
+      Machine.run true m (.ret (pack x), l))
     (raised : ∀ m ≤ n, ∀ v, (Machine.run true m (.raise v, k) : M w Ret) =
       Machine.run true m (.raise v, l)) :
     Machine.run true n (c.under k) s = Machine.run true n (c.under l) s := by
@@ -135,20 +162,20 @@ private theorem Stable.truncate {c : Config} {s : State w} {n : Nat} (same : Sta
       subst c
       cases o with
       | error v => exact congrFun (raised _ (Nat.le_refl _) v) s
-      | ok r => exact Stable.result same value
+      | ok r => exact Stable.result same kind result (raised 1 (Nat.succ_pos n) .undef)
     | none =>
       cases hp : c.pause? (W := w) with
       | some p =>
         obtain ⟨read, fs⟩ := p
         -- A successful Await (#sec-await) saves the entire stack, which
-        -- would distinguish even two continuations satisfying Returns.
+        -- would distinguish even stacks agreeing on all completions.
         have pause (i : List Frame) : Machine.run true (n+1) (c.under i) s =
             ((fun v => Ret.paused v (fs ++ i)) <$> read) s := by
           rw [Machine.run]
           unfold Config.stop?
           rw [Config.finished?_under hc, pause_under hc, hp]
           rfl
-        have h := same probes
+        have h := same.probes kind
         simp only [pause, map_eq_pure_bind, M.bind_apply] at h ⊢
         cases e : read s <;> try rfl
         simp [e, Pure.pure] at h
@@ -163,19 +190,35 @@ private theorem Stable.truncate {c : Config} {s : State w} {n : Nat} (same : Sta
           simp only [pure_bind]
         simp only [advance, M.bind_apply]
         cases e : step (hooks n true) c s <;> try rfl
-        apply ih _ (fun m hm => value m (Nat.le.step hm)) (fun m hm => raised m (Nat.le.step hm))
-        intro i j rel
-        simpa only [advance, M.bind_apply, e] using same rel
+        apply ih _ (fun m hm => result m (Nat.le.step hm)) (fun m hm => raised m (Nat.le.step hm))
+        intro i j ret err
+        simpa only [advance, M.bind_apply, e] using same ret err
+
+/-- A continuation waiting below a scope-safe control only needs to
+agree at bounds still reachable from the control's starting bound. -/
+theorem ResultKind.bounded (kind : ResultKind pack) (c : Control) (n : Nat)
+    (same : ∀ {i j : List Frame},
+      (∀ m x, (Machine.run true m (.ret (pack x), i) : M w Ret) = Machine.run true m (.ret (pack x), j)) →
+      (∀ m v, (Machine.run true m (.raise v, i) : M w Ret) = Machine.run true m (.raise v, j)) →
+      (Machine.run true n (c, i) : M w Ret) = Machine.run true n (c, j))
+    (result : ∀ m ≤ n, ∀ x, (Machine.run true m (.ret (pack x), k) : M w Ret) =
+      Machine.run true m (.ret (pack x), l))
+    (raised : ∀ m ≤ n, ∀ v, (Machine.run true m (.raise v, k) : M w Ret) =
+      Machine.run true m (.raise v, l)) :
+    (Machine.run true n (c, k) : M w Ret) = Machine.run true n (c, l) := by
+  funext s
+  apply Stable.truncate (c := (c, [])) _ kind result raised
+  intro i j ret err
+  exact congrFun (same ret err) s
 
 /-- Every scope certificate, including the checker's, works with a
 continuation induction hypothesis restricted to the current bound. -/
 theorem Scoped.bounded {a : Expr} (scope : Scoped a) : ScopedAt a := by
   intro w e e' agree k l n value raised
   refine (scope agree (k := k) (l := k) ⟨fun _ _ => rfl, fun _ _ => rfl⟩ n).trans ?_
-  funext s
-  apply Stable.truncate (c := (.expr e' a, [])) _ value raised
-  intro i j rel
-  exact congrFun (scope (e := e') (e' := e') ⟨rfl, rfl, fun _ _ => rfl⟩ rel n) s
+  apply ResultKind.value.bounded (.expr e' a) n _ value raised
+  intro i j ret err
+  exact scope (e := e') (e' := e') ⟨rfl, rfl, fun _ _ => rfl⟩ ⟨ret, err⟩ n
 
 /-- [RegExpCreate](https://tc39.es/ecma262/#sec-regexpcreate) for a
 validated literal: allocate a fresh object in the current region with

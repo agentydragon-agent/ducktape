@@ -3,7 +3,9 @@ module
 public import Operations.MachineArguments
 public import Operations.MachineScope
 public import Operations.MachineScopeAssign
+public import Operations.MachineScopeBinding
 public import Operations.MachineScopeCall
+public import Operations.MachineScopeChain
 public import Operations.MachineScopeClass
 public import Operations.MachineScopeLogic
 public import Operations.MachineScopeLoop
@@ -75,6 +77,10 @@ def check : (a : Expr) → Option (PLift (Scoped a))
     let ⟨left⟩ ← check key
     let ⟨right⟩ ← check base
     return ⟨left.hasProp right⟩
+  | .chain base steps superReceiver => do
+    let ⟨start⟩ ← check base
+    let ⟨tail⟩ ← Chain.check steps
+    return ⟨start.chain tail superReceiver⟩
   | .binary op a b => do
     let ⟨left⟩ ← check a
     let ⟨right⟩ ← check b
@@ -189,6 +195,23 @@ def checkProps : (ps : List PropDef) → Option (PLift (Fields ps))
     return ⟨.setter k rest⟩
   | .proto _ :: _ => none
 
+def Chain.check : (steps : List (ChainStep Expr)) → Option (PLift (Chain steps))
+  | [] => some ⟨Chain.nil⟩
+  | .guard :: steps => do
+    let ⟨tail⟩ ← Chain.check steps
+    return ⟨Chain.guard tail⟩
+  | .boundary :: steps => do
+    let ⟨tail⟩ ← Chain.check steps
+    return ⟨Chain.boundary tail⟩
+  | .get key :: steps => do
+    let ⟨property⟩ ← check key
+    let ⟨tail⟩ ← Chain.check steps
+    return ⟨Chain.get property tail⟩
+  | .call es :: steps => do
+    let ⟨args⟩ ← Args.check es
+    let ⟨tail⟩ ← Chain.check steps
+    return ⟨Chain.call args tail⟩
+
 def Args.check : (es : List Expr) → Option (PLift (Args es))
   | [] => some ⟨.nil⟩
   | .spreadArg source :: tail => do
@@ -212,6 +235,17 @@ example (xs : Name) : (Args.check [.num 2, .spreadArg (.var xs)]).isSome = true 
 
 example (p : Name) : (Args.check [.num 2, .prim .awaitValue [.var p]]).isSome = false := rfl
 
+/-- An await statement can pause before entering its expression. -/
+def enters : Expr → Bool
+  | .prim (.await _) _ => false
+  | _ => true
+
+theorem enterExpr (a : Expr) (h : enters a = true) (env : Env) (k : List Frame) (n : Nat) :
+    (Machine.run true (n+1) (.stmt env (.expr a), k) : M w Ret) =
+      Machine.run true n (.expr env a, .exprStmt :: k) := by
+  cases a <;> try rfl
+  case prim p es => cases p <;> first | rfl | contradiction
+
 theorem ScopedStmt.expr {a : Expr} (start : enters a = true) (operand : Scoped a) :
     ScopedStmt (.expr a) := by
   intro w e e' agree k l ret n
@@ -231,15 +265,57 @@ theorem ScopedStmt.expr {a : Expr} (start : enters a = true) (operand : Scoped a
       | succ m => exact ret.raised m err
 
 mutual
+def checkBinding : (p : BindingPattern) → Option (PLift (ScopedBinding p))
+  | .name x => some ⟨ScopedBinding.name x⟩
+  | .defaultValue p a => do
+    let ⟨target⟩ ← checkBinding p
+    let ⟨init⟩ ← check a
+    return ⟨target.defaultValue init⟩
+  | .object ps => do
+    let ⟨fields⟩ ← checkProperties ps
+    return ⟨ScopedBinding.object fields⟩
+  | .array es none => do
+    let ⟨items⟩ ← checkItems es
+    return ⟨ScopedBinding.array (rest := none) items ScopedRest.close⟩
+  | .array es (some p) => do
+    let ⟨items⟩ ← checkItems es
+    let ⟨rest⟩ ← checkBinding p
+    return ⟨ScopedBinding.array (rest := some p) items (ScopedRest.collect rest)⟩
+
+def checkProperties : (ps : List (Expr × BindingPattern)) → Option (PLift (ScopedProperties ps))
+  | [] => some ⟨ScopedProperties.nil⟩
+  | (key, p) :: ps => do
+    let ⟨expr⟩ ← check key
+    let ⟨field⟩ ← checkBinding p
+    let ⟨tail⟩ ← checkProperties ps
+    return ⟨ScopedProperties.cons expr field tail⟩
+
+def checkItems : (es : List (Option BindingPattern)) → Option (PLift (ScopedElements es))
+  | [] => some ⟨ScopedElements.nil⟩
+  | none :: es => do
+    let ⟨tail⟩ ← checkItems es
+    return ⟨ScopedElements.cons (by intro p h; contradiction) tail⟩
+  | some p :: es => do
+    let ⟨head⟩ ← checkBinding p
+    let ⟨tail⟩ ← checkItems es
+    return ⟨ScopedElements.cons (by intro q h; cases h; exact head) tail⟩
+end
+
+mutual
 def checkStmt : (s : Stmt) → Option (PLift (ScopedStmt s))
   | .expr a => do
     if start : enters a then
       let ⟨operand⟩ ← check a
       return ⟨ScopedStmt.expr start operand⟩
     else none
+  | .bind kind p a => do
+    let ⟨pattern⟩ ← checkBinding p
+    let ⟨operand⟩ ← check a
+    return ⟨ScopedStmt.bind kind pattern operand⟩
   | .decl kind x a => do
     let ⟨operand⟩ ← check a
     return ⟨ScopedStmt.decl kind x operand⟩
+  | .varDecl x => some ⟨ScopedStmt.varDecl x⟩
   | .throw a => do
     let ⟨operand⟩ ← check a
     return ⟨ScopedStmt.throwStmt operand⟩
@@ -251,17 +327,12 @@ def checkStmt : (s : Stmt) → Option (PLift (ScopedStmt s))
   | .block ss => do
     let ⟨body⟩ ← checkStmts ss
     return ⟨ScopedStmt.block body⟩
-  | .loop [.expr i] t u (.expr b) false => do
-    if start : enters i = true ∧ enters b = true then
-      let ⟨init⟩ ← check i
-      let ⟨test⟩ ← check t
-      let ⟨update⟩ ← check u
-      let ⟨body⟩ ← check b
-      return ⟨by
-        intro w e e' agree k l ret n
-        exact loop init.bounded test.bounded update.bounded body.bounded start.1 start.2 agree
-          (fun m => ret.flow m .normal) ret.raised n⟩
-    else none
+  | .loop i t u b post => do
+    let ⟨init⟩ ← checkStmts i
+    let ⟨test⟩ ← check t
+    let ⟨update⟩ ← check u
+    let ⟨body⟩ ← checkStmt b
+    return ⟨loop init test update body post⟩
   | .tryCatch body param handler => do
     let ⟨protectedBody⟩ ← checkStmt body
     let ⟨caught⟩ ← checkStmt handler
