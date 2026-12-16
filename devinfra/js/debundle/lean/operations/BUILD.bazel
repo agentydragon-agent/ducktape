@@ -2475,6 +2475,8 @@ lean_library(
     deps = [
         ":operations_machine_arguments",
         ":operations_machine_scope",
+        ":operations_machine_scope_assign",
+        ":operations_machine_scope_call",
         ":operations_ordered_object",
         "//devinfra/js/debundle/lean:corejs_literal_value",
     ],
