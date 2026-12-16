@@ -138,8 +138,8 @@ def checkElement : (m : ClassMember) → Option (PLift (Element m))
   | .staticBlock _ => some ⟨trivial⟩
 
 /-- Data property definitions evaluate keys and values in the enclosing scope.
-Spread operands run in the same scope. Prototype setters and methods
-require different frame proofs. -/
+Methods and accessors only evaluate their keys now. Their bodies capture
+the free bindings and the new object as [[HomeObject]]. -/
 def checkProps : (ps : List PropDef) → Option (PLift (Fields ps))
   | [] => some ⟨.nil⟩
   | .spread source _ :: ps => do
@@ -151,7 +151,19 @@ def checkProps : (ps : List PropDef) → Option (PLift (Fields ps))
     let ⟨v⟩ ← check value
     let ⟨rest⟩ ← checkProps ps
     return ⟨.cons k v rest⟩
-  | _ => none
+  | .method key _ :: ps => do
+    let ⟨k⟩ ← check key
+    let ⟨rest⟩ ← checkProps ps
+    return ⟨.method k rest⟩
+  | .getter key _ :: ps => do
+    let ⟨k⟩ ← check key
+    let ⟨rest⟩ ← checkProps ps
+    return ⟨.getter k rest⟩
+  | .setter key _ :: ps => do
+    let ⟨k⟩ ← check key
+    let ⟨rest⟩ ← checkProps ps
+    return ⟨.setter k rest⟩
+  | .proto _ :: _ => none
 
 def Args.check : (es : List Expr) → Option (PLift (Args es))
   | [] => some ⟨.nil⟩

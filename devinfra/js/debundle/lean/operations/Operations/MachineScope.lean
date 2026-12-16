@@ -36,6 +36,30 @@ theorem Scoped.regexp (data : RegExpData) : Scoped (.regexp data) := by
     | throw v t => exact congrFun (ret.raised n v) t
     | _ => rfl
 
+def evaluate (n : Nat) (env : Env) (a : Expr) : M w Val :=
+  Machine.run true n (.expr env a, []) >>= Ret.val?
+
+def hooks (w : World) (n : Nat) : Hooks w :=
+  { call := Machine.call true n, construct := Machine.construct true n,
+    converse := Machine.converse true n, expr := evaluate n, fuel := n }
+
+def advance (k : List Frame) (n : Nat) (m : M w Next) : M w Ret :=
+  Next.over k <$> guarded m >>= Machine.run true n
+
+/-- Only a normal result advances to the rest of the step.
+Unwind with the actual post-effect state. -/
+theorem advanceBind {α : Type} {a b : M w α} {f g : α → M w Next} {n : Nat}
+    (raised : ∀ v, (Machine.run true n (.raise v, k) : M w Ret) = Machine.run true n (.raise v, l))
+    (same : a = b) (next : ∀ x, advance k n (f x) = advance l n (g x)) :
+    advance k n (a >>= f) = advance l n (b >>= g) := by
+  subst b
+  funext s
+  simp only [advance, map_eq_pure_bind, guarded, attempt, M.bind_apply]
+  cases a s with
+  | ok x t => exact congrFun (next x) t
+  | throw v t => exact congrFun (raised v) t
+  | _ => rfl
+
 /-- A value-consuming frame whose effect is independent of the saved
 environment. The effect may run user code; unwinding bypasses it. -/
 theorem effect (ret : Returns w k l) (frame : Frame) (action : Nat → Val → M w Val)
