@@ -176,9 +176,13 @@ private def check (source : String) (outputDir : System.FilePath) (reject twice 
             unless next.layout.strength == .allOutcomes do
               throw (IO.userError "expected all-outcomes layout")
             if callPrefix then
-              let .error "unsupported source prefix" :=
-                  SuspendExchange.check graph.installed next.layout.installed count 7
-                | throw (IO.userError "expected refusal below the direct call budget")
+              -- The constant-call declaration needs 13 machine ticks.
+              -- The prefix checker includes eight ticks in its offset.
+              let check := SuspendExchange.check graph.installed next.layout.installed count
+              let .error "unsupported source prefix" := check 4
+                | throw (IO.userError "expected refusal at twelve ticks")
+              let .error "unsupported machine exchange" := check 5
+                | throw (IO.userError "expected a completed prefix but insufficient exchange budget")
             let c ← IO.ofExcept (SuspendExchange.check graph.installed next.layout.installed count 248)
             match h : graph.before.modules.find? (·.name == graph.entry) with
             | none => throw (IO.userError "missing entry module")

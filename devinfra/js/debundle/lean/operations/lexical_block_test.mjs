@@ -15,13 +15,42 @@ function stage(source, units) {
   return [entry, recipe, path.join(dir, "out")];
 }
 
-function check(source, units, expected) {
+function check(source, units, expected, flags = []) {
   const [entry, recipe, out] = stage(source, units);
   const original = observeModule(entry);
   assert.deepEqual(original, { output: "", exports: expected });
-  certifyMove(entry, recipe, out);
+  certifyMove(entry, recipe, out, flags);
   assert.deepEqual(observeModule(path.join(out, "entry.mjs")), original);
 }
+
+test("a moved for-of keeps its per-iteration bindings and the shadowed outer name", () => {
+  check(
+    `var x = 7; const readers = [];
+     { for (const [x] of [[1], [2]]) readers.push(() => x); }
+     export const result = [readers[0](), readers[1](), x];`,
+    [0, 1, 2],
+    { result: [1, 2, 7] }
+  );
+});
+
+test("the for-of head cannot read the outer binding through the loop name", () => {
+  const args = stage("var a = [1]; { for (const a of a) {} }", [0]);
+  const verdict = strictRefusal(args);
+  assert.equal(verdict.reference.cause, "engine-error");
+  assert.match(verdict.reason, /before initialization/);
+});
+
+test("a moved for-of closes the iterator on break and preserves an earlier throw", () => {
+  const source = `const log = [];
+    const items = { [Symbol.iterator]() { return {
+      next() { return { value: 1, done: false }; },
+      return() { log.push("close"); throw 3; }
+    }; } };
+    try { for (const x of items) break; } catch (e) { log.push(e); }
+    try { for (const x of items) throw x; } catch (e) { log.push(e); }
+    export const result = log;`;
+  check(source, [0, 1, 2, 3], { result: ["close", 3, "close", 1] }, ["--host-promise", "ecmascript"]);
+});
 
 test("move a block with its array before the next write", () => {
   check('const trace = []; { trace.push("block", 2); } trace.push("after"); export { trace };', [0, 1], {

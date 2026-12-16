@@ -47,6 +47,14 @@ theorem liveCallee {a : Addr} {v : Val} {mutable : Bool}
   simp only [enter, M.bind_apply, read]
   rfl
 
+/-- Entering a primitive callee only schedules evaluation of its operands.
+In particular, resolving a global binding (even an unresolvable one) has
+not yet asked the host for its value at the third tick. -/
+theorem primitiveCallee {op : Prim} {inputs : List Expr} :
+    Machine.runUnits 3 ((id, .decl kind x (.call (.prim op inputs) args), env) :: tail) s = .fuel := by
+  rw [thirdTick]
+  rfl
+
 @[expose] def Completed : Res w Unit → Prop
   | .ok .. | .throw .. => True
   | _ => False

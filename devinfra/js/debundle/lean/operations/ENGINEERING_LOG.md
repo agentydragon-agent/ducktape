@@ -5,6 +5,44 @@ proof, name the production caller and the property the caller consumes.
 For a regression, record the smallest failing case, the control and the
 remaining limitation. Link the library evaluation separately.
 
+## 2026-12-16: one machine decision for exact exchanges
+
+The [graph regression](Operations/GraphVarUndefinedCallTest.lean) caught
+what the CLI sample missed. A redundant reset can cross a global call
+with callbacks, provided none can access the cell. At tick three a
+primitive callee has only scheduled its operands. A variable callee
+instead needs proof that its binding is live. Use the same frame for
+both long runs. [Both directions and negative captures](https://app.buildbuddy.io/invocation/5509a1d4-3eb2-430e-b164-cdf0b70ff01f)
+exercise that distinction.
+
+Removing the exact pivot shortcut lets the fallback return only
+an endings or stop-preserving proof. This changes the type consumed
+by placement. It does not replace the independent startup check.
+The optional diagnostic inventory now omits a [RegExp pair](certified_startup_test.mjs)
+that is provable under the supplied promises, while retaining the first
+WeakMap blocker. [Comparison](https://app.buildbuddy.io/invocation/eb55d608-ca4c-4504-b6f9-8512d1a0f93d).
+
+An unsupported adjacent exchange used to trigger a second checker on
+the synchronous evaluator. Force a refusal on its success, keeping the
+old failure reports. The [batch](https://app.buildbuddy.io/invocation/68a602d0-50d5-43dd-b23e-923289d64e7e)
+and [sequential](https://app.buildbuddy.io/invocation/75e5c41c-140e-4992-809b-e2cdbf8cf215)
+comparisons matched all 19 and 49 records respectively, including file
+contents on the library ladder. [18 focused checks](https://app.buildbuddy.io/invocation/b2229950-b3d9-40fb-b13b-252b77c3b54d)
+and [11 more](https://app.buildbuddy.io/invocation/9146853c-396a-4827-acc4-8f0d7b036052)
+also passed. These comparisons measure coverage, not redundancy in general.
+
+In the [paired trace](https://app.buildbuddy.io/invocation/44c628ad-9003-48b8-944d-bebb36ebb964)
+all 861 CLI outputs matched. The machine supplied all 113 successful
+strict exchanges (160 positions). The evaluator succeeded on individual
+pairs in 18 rejected schedules, but finished none of its 332 attempts.
+The two checkers [reported the same pair and position](https://app.buildbuddy.io/invocation/c2a1b535-7406-44a4-b689-2140802893f8)
+in all 176 sampled dual refusals.
+
+Return the first failed pair from the actual machine traversal. Only
+the requested diagnostic inventory continues past refusals and it
+certifies nothing. Use the same rules and host promises there. Keep
+the runtime RegExp allocator; its evaluator proof has no other caller.
+
 ## 2026-12-16: retire the evaluator's projected retry
 
 An empty base class can allocate its constructor, prototype and inner
@@ -36,6 +74,13 @@ lost eight strict successes and changed five import lists relative to the
 [baseline](https://app.buildbuddy.io/invocation/b8eee8fc-ba91-42c8-817c-7367812a7ab7).
 Moving an inert declaration ahead of a lexical block exposes a first
 tick obligation. Logical assignment exposes a different scope obligation.
+
+After closing both, the [combined baseline](https://app.buildbuddy.io/invocation/6107b4c0-9cde-41d2-8479-2f04ab036db1)
+and [forced machine version](https://app.buildbuddy.io/invocation/7fdd1582-7c0c-4654-923f-ec0d84eacf3a)
+match on all 42 probes. Five additional strict cases certify. The wider
+test set still needs scope evidence for a fixed host handle and first
+tick evidence for opaque operations. Check those independently of
+whether actual execution can complete.
 
 ## 2026-12-16: execution frames close the reset proof
 

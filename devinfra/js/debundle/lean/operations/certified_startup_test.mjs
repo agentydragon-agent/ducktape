@@ -1220,6 +1220,28 @@ test("a weaker layout refuses even when the source finishes", () => {
   assert.equal(preview.allOutcomesFailure, undefined);
 });
 
+test("report only pairs the machine cannot prove under the declared host promises", () => {
+  const source = `
+    const first = new RegExp("x");
+    const barrier = new WeakMap([]);
+    const moving = 1;
+    export const output = [first, barrier, moving];
+  `;
+  const verdict = run(source, {
+    units: [2],
+    flags: ["--host-promise", "ecmascript", "--report-exchanges"],
+    status: 1,
+  });
+  assert.equal(verdict.guarantee, "up-to-stop");
+  const { checked, refusals, units } = verdict.allOutcomesFailure.exchangeInventory;
+  assert.equal(checked, 2);
+  assert.deepEqual(refusals, [[1, 2]]);
+  assert.deepEqual(
+    units.map((unit) => unit.id),
+    [1, 2]
+  );
+});
+
 test("report every refused adjacent exchange after an exact schedule refusal", () => {
   const source = `
     const first = new WeakMap([]);

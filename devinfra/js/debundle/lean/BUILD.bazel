@@ -3586,34 +3586,13 @@ assert_no_deps(
 )
 
 lean_library(
-    name = "corejs_regexp_factory",
-    srcs = ["EsmSplit/CoreJS/RegExpFactory.lean"],
-    module_system = True,
-    deps = [
-        ":corejs_callee_read_prefix",
-        ":corejs_evaluator_frame",
-        ":corejs_exact_projected_swap",
-        ":corejs_fresh_cell",
-        ":corejs_host_promise",
-        ":corejs_link_world",
-        ":corejs_opaque_frame",
-        ":corejs_ready_completion",
-        ":corejs_regexp_factory_runtime",
-    ],
-)
-
-lean_proof_test(
-    name = "corejs_regexp_factory_axioms_test",
-    modules = ["EsmSplit.CoreJS.RegExpFactory"],
-    required_theorems = ["CoreJS.RegExpFactory.check?"],
-    deps = [":corejs_regexp_factory"],
-)
-
-lean_library(
     name = "corejs_exchange_script",
     srcs = ["EsmSplit/CoreJS/ExchangeScript.lean"],
     module_system = True,
-    deps = [":corejs_program_link"],
+    deps = [
+        ":corejs_program_link",
+        ":corejs_structural_refusal",
+    ],
 )
 
 executable_test(
@@ -4049,7 +4028,6 @@ lean_library(
     module_system = True,
     deps = [
         ":corejs_class_alias_window",
-        ":corejs_exact_projected_swap",
         ":corejs_fresh_enum",
         ":corejs_hidden_region",
         ":corejs_kept_pivot",
@@ -4063,6 +4041,12 @@ lean_library(
         ":corejs_throw_pivot",
         ":hoisted_function_link",
     ],
+)
+
+assert_no_deps(
+    name = "corejs_linked_pivot_certificate_no_exact_projected_swap_test",
+    forbidden = ["//devinfra/js/debundle/lean:corejs_exact_projected_swap$"],
+    targets = ["//devinfra/js/debundle/lean:corejs_linked_pivot_certificate"],
 )
 
 lean_library(

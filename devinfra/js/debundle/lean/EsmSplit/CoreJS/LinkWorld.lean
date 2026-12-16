@@ -165,6 +165,24 @@ theorem makeFunc_from_probe {env : Env} {f : Func} {name : DisplayName} {s t : S
   rw [wi_makeFunc w env f name s, made]
   rfl
 
+/-- [BlockDeclarationInstantiation](https://tc39.es/ecma262/#sec-blockdeclarationinstantiation)
+in the model creates lexical cells and initializes block functions. Neither
+operation consults the world or display, and the body has not started. -/
+theorem enterBlock_from_probe {env inner : Env} {ss : List Stmt} {s t : State World.probe}
+    (made : enterBlock env ss s = .ok inner t) (w : World) (d : Display) :
+    enterBlock env ss (linkState w d s) = .ok inner (linkState w d t) := by
+  have same : WorldIndependent w d (enterBlock env ss) (enterBlock env ss) := by
+    unfold enterBlock declare
+    apply ((wi_newCells w _).bind fun _ => wi_pure _ _).bind
+    intro scope
+    refine WorldIndependent.bind ?_ (fun _ => wi_pure _ _)
+    induction funDecls ss with
+    | nil => exact wi_pure _ _
+    | cons f fs ih =>
+      exact ((wi_makeFunc w scope f).bind fun v => wi_initVar w scope f.name v).bind fun _ => ih
+  rw [same s, made]
+  rfl
+
 private theorem wi_makeOpaque (w : World) (code part : Nat) (cells : List (Option Addr))
     (name : DisplayName) (length : Nat) (constructor : Bool) (proto : Addr) :
     WorldIndependent w display (makeOpaque code part cells name length constructor proto)

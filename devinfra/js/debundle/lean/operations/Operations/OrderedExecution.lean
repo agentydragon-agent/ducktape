@@ -453,6 +453,35 @@ def firstTick? (u v : LinkedUnit) :
     · unfold Machine.execStmt
       exact M.bind_congr (body agree ⟨fun _ _ => rfl, fun _ _ => rfl⟩ 1) (fun _ => rfl))⟩
 
+/-- A statement can use its one tick to enter a lexical scope. Check
+[BlockDeclarationInstantiation](https://tc39.es/ecma262/#sec-blockdeclarationinstantiation)
+in the actual allocation region: a missing row would stop instead of
+running out of fuel. Neither the body nor the loop source runs yet. -/
+def fuelAtOne? (s : State World.probe) (u : LinkedUnit) :
+    Option (PLift (∀ w d, Machine.runUnits 1 [u] (linkState w d s) = .fuel)) := do
+  if safe : pureStart [u] = true then
+    return ⟨fun w d => runUnits_lowFuel (us := [u]) 1 (by decide) (fun _ => safe) (linkState w d s)⟩
+  let entry := fun (stmt : Stmt) => match stmt with
+    | .block ss | .loop ss .. => some ss
+    | .forOf kind pat .. => some [.bind kind pat .undef]
+    | _ => none
+  match found : entry u.stmt with
+  | none => none
+  | some ss =>
+    match result : enterBlock u.env ss { s with region := u.id + 1 } with
+    | .ok inner t => return ⟨by
+      intro w d
+      have made := enterBlock_from_probe result w d
+      obtain ⟨id, stmt, env⟩ := u
+      cases stmt <;> simp [entry] at found <;> subst ss
+      all_goals
+        simp only [Machine.runUnits, inRegion, modifyState, Machine.execStmt, Machine.run,
+          Config.stop?, Config.finished?, Config.pause?, Machine.step, Machine.enter,
+          map_eq_pure_bind, Machine.guarded, attempt, M.bind_apply, linkState] at made ⊢
+        rw [made]
+        rfl⟩
+    | _ => none
+
 /-- Try the inexpensive first-step test before comparing the original
 heads. Neither check filters out inert declarations. -/
 def SameSchedule.allFuelIn? {worlds : World → Prop} {p q : Program}
@@ -472,7 +501,14 @@ def SameSchedule.allFuelIn? {worlds : World → Prop} {p q : Program}
       | k + 2 => exact same w hw d k⟩
   match left : units.before.full, right : units.after.full with
   | u :: us, v :: vs =>
-    let ⟨step⟩ ← firstTick? u v
+    let step : Option (PLift (∀ w d, Machine.runUnits 1 [u] (linkState w d pair.before.ready) =
+        Machine.runUnits 1 [v] (linkState w d pair.before.ready))) := do
+      if let some ⟨sameHead⟩ := firstTick? u v then
+        return ⟨fun w _ => congrFun (sameHead w) _⟩
+      let ⟨a⟩ ← fuelAtOne? pair.before.ready u
+      let ⟨b⟩ ← fuelAtOne? pair.before.ready v
+      return ⟨fun w d => (a w d).trans (b w d).symm⟩
+    let ⟨step⟩ ← step
     return ⟨by
       intro w hw d n
       match n with
@@ -480,7 +516,7 @@ def SameSchedule.allFuelIn? {worlds : World → Prop} {p q : Program}
       | 1 =>
         simp only [Nat.add_zero, beforeJobs, M.bind_apply, link_from_probe pair.before w d,
           link_from_probe pair.after w d, units.before.all_eq, units.after.all_eq, left, right, ← ready]
-        rw [runUnits_one u us [], runUnits_one v vs [], step w]
+        rw [runUnits_one u us [], runUnits_one v vs [], step w d]
       | k + 2 => exact same w hw d k⟩
   | _, _ => none
 

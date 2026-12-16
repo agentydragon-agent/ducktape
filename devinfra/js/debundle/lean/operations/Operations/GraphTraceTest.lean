@@ -154,7 +154,7 @@ private def promisedExchange : IO Unit := do
 private def exchangedTrace (p q : CoreJS.Program) (n : Nat) : IO (GraphTrace World.probe) := do
   let pair ← IO.ofExcept (checkProbePair p q)
   let checked ← IO.ofExcept ((checkMoveNaming [] pair true).mapError (·.reason))
-  unless checked matches .machine .. | .admitted .. | .exchanged _ _ none _ do
+  unless checked matches .machine .. | .admitted .. do
     throw (IO.userError "expected an exact exchange")
   checkedTrace pair checked World.probe [] n
 
@@ -319,8 +319,7 @@ private def parseGraph (text : String) : IO GraphState := do
   let input ← IO.ofExcept (({} : GraphInput).push file)
   IO.ofExcept (GraphState.init [] file.name input)
 
-/-- The computed_keys move must retain an all-fuel machine proof, even
-though the CLI also accepts a behavioral exchange with successful replay. -/
+/-- The computed_keys move must retain a machine proof at every fuel bound. -/
 private def computedKeyTest : IO Unit := do
   let graph ← parseGraph "var small = 's'; const large = 'l'; var observed = 'sizes';
     var sizes = { [small]: 100, [large]: 1e3, [2 * 3]: 'six', [null]: true }; export { sizes, observed };"

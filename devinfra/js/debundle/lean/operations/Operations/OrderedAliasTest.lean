@@ -85,25 +85,30 @@ private def tinyBounds : IO Unit := do
     | throw (IO.userError "missing the same stop after the inert row")
 
 /-- BlockDeclarationInstantiation (#sec-blockdeclarationinstantiation)
-allocates a local binding on the first tick. The outer x disappears
-from the worker scope but the shadowing binding remains local. -/
-private def firstBlock : IO Unit := do
-  let parsed ← IO.ofExcept (NativeJs.resolveSource "{ let x = 1; x; } export const x = 2;")
+allocates a local binding on the first tick. Move the block into a
+different scope, or move an inert declaration ahead of the block. -/
+private def firstBlock (source : String) (unit : Nat) : IO Unit := do
+  let parsed ← IO.ofExcept (NativeJs.resolveSource source)
   let entry ← IO.ofExcept (GraphModule.fromAST "entry.mjs" parsed.program)
   let input ← IO.ofExcept (({} : GraphInput).push entry)
   let graph ← IO.ofExcept (GraphState.init [] entry.name input)
-  let op := Operation.move ⟨entry.name, "block.mjs", [0], .exact []⟩
+  let op := Operation.move ⟨entry.name, "worker.mjs", [unit], .exact []⟩
   let next ← IO.ofExcept ((graph.apply op []).mapError (·.reason))
   let .ordered saved := next.layout.proof | throw (IO.userError "expected an ordered block")
   let pair ← IO.ofExcept next.savedLinks
   let a :: _ := unitsOf pair.before.linked | throw (IO.userError "missing source block")
-  let b :: _ := unitsOf pair.after.linked | throw (IO.userError "missing worker block")
-  unless (a.stmt matches .block _) && a.env != b.env do
-    throw (IO.userError "expected a block in a changed scope")
+  let b :: _ := unitsOf pair.after.linked | throw (IO.userError "missing candidate head")
+  unless a.stmt matches .block _ do throw (IO.userError "expected a block")
+  if unit == 0 then
+    unless (b.stmt matches .block _) && a.env != b.env do
+      throw (IO.userError "expected a block in a changed scope")
+  else
+    unless b.stmt.inert do throw (IO.userError "expected an inert row ahead of the block")
   -- The lexical binding requires its cell row, even at one tick.
   if OrderedMachine.pureStart [a] then throw (IO.userError "ignored block allocation")
   let .unknown .. := Machine.runUnits 1 [a] (initialState World.probe 0 [])
     | throw (IO.userError "entered a lexical block without its allocation row")
+  let .fuel := Machine.runUnits 1 [a] pair.before.ready | throw (IO.userError "block entry stopped")
   let some ⟨same⟩ := saved.allFuel? | throw (IO.userError "lost the first block at one tick")
   have _one := same.run World.probe [] (Nat.zero_le 1)
 
@@ -126,7 +131,8 @@ private def opaqueCapture : IO Unit := do
 
 public def main (args : List String) : IO Unit := do
   tinyBounds
-  firstBlock
+  firstBlock "{ let x = 1; x; } export const x = 2;" 0
+  firstBlock "{ let z = 1; z; } export var x;" 1
   opaqueCapture
   let file :: flags := args | throw (IO.userError "expected an entry file")
   let parsed ← IO.ofExcept (NativeJs.resolveSource (← IO.FS.readFile file))

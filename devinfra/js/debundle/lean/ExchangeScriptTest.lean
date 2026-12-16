@@ -11,8 +11,8 @@ public def main : IO Unit := do
   let before := [unit 10, unit 20, unit 30]
   -- Refuse (10,20). The next pair (10,30) is accepted only with 20
   -- already ahead of it. Its swap then exposes (20,30) for refusal.
-  let replay := diagnoseWith (fun pre a b =>
-    pre.map LinkedUnit.id == [20] && a.id == 10 && b.id == 30) before
+  let replay := diagnoseWith (fun pre a b tail =>
+    pre.map LinkedUnit.id == [20] && a.id == 10 && b.id == 30 && tail.isEmpty) before
   unless replay [0, 1, 0] == some (3, #[(10, 20), (20, 30)]) do
     throw (IO.userError "wrong refusal order or prefix after a refused exchange")
   unless replay [] == some (0, #[]) do

@@ -108,8 +108,9 @@ placement proof. Machine exchanges compare every bound, including the
 drain, either in every world or under the declared host promises.
 Ordered placements use this result when the saved machine evidence
 covers the first tick. Otherwise they use the ordered evaluator law.
-The [direct exchange fallback](Operations/StableRead.lean) and the linked
-pivot check still depend on the evaluator. A weaker pivot can support
+The [adjacent exchange checker](Operations/MachinePlacement.lean) and
+its refusal inventory use the machine. The linked pivot check still
+depends on the evaluator. A weaker pivot can support
 a preview but fails the certified startup gate. Even an exact evaluator
 result needs [machine transfer](Operations/StartupTransfer.lean) before
 publication. Retire these alternatives as the machine covers them.
@@ -224,9 +225,13 @@ placement rules in this order:
    [Measurements](ENGINEERING_LOG.md#2026-12-16-changing-a-prefix)
    distinguish these gaps from failures to exchange initializers.
 4. [Machine placement](Operations/MachinePlacement.lean) has a dependency
-   check against Eval and projection. The schedule adapter still calls
-   the old exchange checker when the machine returns no proof.
-   Keep preview diagnostics separate from the legacy pivot proof.
+   check against Eval and projection. An unsupported exchange now
+   supplies a machine refusal directly to the pivot fallback.
+   The CLI dependency guard excludes the old exchange checker.
+   A pivot supplies a [weak result](../EsmSplit/CoreJS/LinkedPivotCertificate.lean)
+   and the reason an exact exchange failed. Prove the remaining ordered
+   moves directly on the machine. Retire deployment replay only after
+   accounting for its clients that check a particular world.
    Compare intermediate verdicts, including attempts discarded by
    request recovery. A weaker provisional plan can change which
    ownership requests reach the final check. Preserve refusal locations,

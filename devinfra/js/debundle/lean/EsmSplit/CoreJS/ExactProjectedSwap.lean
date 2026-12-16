@@ -665,15 +665,7 @@ def check (pivots : Std.HashSet Nat) (ready : State World.probe) (before after :
   let ⟨swap⟩ ← checkSwap ready left right
   return ⟨fun w display n => (source w display n).trans ((swap w display n).trans (candidate w display n).symm)⟩
 
-export ExchangeScript (exchanges scriptFor)
-
-/-- Why a schedule was refused, and the units it names. -/
-structure ExchangeRefusal where
-  reason : String
-  units : List Nat := []
-  scheduleDifference : Option LinkedScheduleDifference := none
-
-instance : Coe String ExchangeRefusal := ⟨fun reason => { reason }⟩
+export ExchangeScript (ExchangeRefusal exchanges scriptFor)
 
 /-- At a given bound the unit exhausts fuel in every state, or completes after
 each eligible successful linked prefix. Fuel exhaustion needs no readiness check. -/
@@ -1376,12 +1368,6 @@ private def checkExchange (ready : State World.probe) (pre : List LinkedUnit)
       guard (mayProjectClosed a && mayProjectClosed b)
       check {} ready (pre ++ [a, b]) (pre ++ [b, a]))
 
-/-- Diagnostic replay assumes the earlier requested swaps even after a refusal.
-The result supplies no proof about the requested schedule. -/
-def diagnoseExchanges (ready : State World.probe) (before : List LinkedUnit) (script : List Nat) :
-    Option (Nat × Array (Nat × Nat)) :=
-  ExchangeScript.diagnoseWith (fun pre a b => (checkExchange ready pre a b).isSome) before script
-
 /-- Each step and the full schedule use the same class of admitted worlds. -/
 abbrev RunsFor (P : World → Prop) (ready : State World.probe) (a b : List LinkedUnit) :=
   ∀ w, P w → ∀ display n, runUnits n a (linkState w display ready) = runUnits n b (linkState w display ready)
@@ -1407,24 +1393,18 @@ private def replay {P : World → Prop} (extra : RuleFor P) (ready : State World
         intro w hw display n
         exact (grouped.runs w display n).trans (more w hw display n)⟩⟩
     | none => do
-      match ExchangeScript.position? units index with
-      | some ⟨pre, a, b, tail, cut⟩ =>
-        match extra ready pre a b <|> liftRule P checkExchange ready pre a b with
-        | some ⟨step⟩ => do
-          let next := pre ++ b :: a :: tail
-          let ⟨out, steps, ⟨more⟩⟩ ← replay extra ready next rest
-          return ⟨out, steps + 1, ⟨by
-            intro w hw display n
-            refine Eq.trans ?_ (more w hw display n)
-            have split : units = (pre ++ [a, b]) ++ tail := by simpa using cut
-            have moved : next = (pre ++ [b, a]) ++ tail := by simp [next]
-            rw [split, moved]
-            rw [runUnits_append n (pre ++ [a, b]) tail, runUnits_append n (pre ++ [b, a]) tail]
-            simp only [M.bind_apply, step w hw display n]⟩⟩
-        | none =>
-          throw { reason := s!"move changes executable source order: cannot exchange units {a.id} and {b.id}"
-                  units := [a.id, b.id] }
-      | _ => throw ("exchange index outside linked schedule" : ExchangeRefusal)
+      let ⟨⟨pre, a, b, tail, cut⟩, ⟨step⟩⟩ ← ExchangeScript.checkAt units index fun pre a b _ =>
+        extra ready pre a b <|> liftRule P checkExchange ready pre a b
+      let next := pre ++ b :: a :: tail
+      let ⟨out, steps, ⟨more⟩⟩ ← replay extra ready next rest
+      return ⟨out, steps + 1, ⟨by
+        intro w hw display n
+        refine Eq.trans ?_ (more w hw display n)
+        have split : units = (pre ++ [a, b]) ++ tail := by simpa using cut
+        have moved : next = (pre ++ [b, a]) ++ tail := by simp [next]
+        rw [split, moved]
+        rw [runUnits_append n (pre ++ [a, b]) tail, runUnits_append n (pre ++ [b, a]) tail]
+        simp only [M.bind_apply, step w hw display n]⟩⟩
 termination_by indices => indices.length
 decreasing_by
   · exact grouped.shorter

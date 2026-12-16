@@ -1,6 +1,7 @@
 module
 
 public import EsmSplit.CoreJS.ProgramLink
+public import EsmSplit.CoreJS.StructuralRefusal
 
 @[expose] public section
 
@@ -38,20 +39,42 @@ def position? (units : List LinkedUnit) (index : Nat) : Option (Position units) 
       rw [← rest, List.take_append_drop]⟩
   | _ => none
 
+/-- The index is the position in the schedule after earlier swaps,
+not a source unit id or the number of successful proof steps. -/
+structure ExchangeRefusal where
+  reason : String
+  units : List Nat := []
+  index : Option Nat := none
+  scheduleDifference : Option LinkedBehavior.LinkedScheduleDifference := none
+
+instance : Coe String ExchangeRefusal := ⟨fun reason => { reason }⟩
+
+/-- Check one adjacent exchange at its current position. The verifier
+chooses the proof required of that pair. Stop at the first failure,
+without replaying earlier steps to recover the pair for diagnostics. -/
+def checkAt {P : List LinkedUnit → LinkedUnit → LinkedUnit → List LinkedUnit → Prop}
+    (units : List LinkedUnit) (index : Nat)
+    (step : ∀ pre a b tail, Option (PLift (P pre a b tail))) :
+    Except ExchangeRefusal (Σ pos : Position units, PLift (P pos.pre pos.left pos.right pos.tail)) := do
+  let some pos := position? units index |
+    throw { reason := "exchange index outside linked schedule", index := some index }
+  let some proof := step pos.pre pos.left pos.right pos.tail |
+    throw { reason := s!"move changes executable source order: cannot exchange units {pos.left.id} and {pos.right.id}"
+            units := [pos.left.id, pos.right.id], index := some index }
+  return ⟨pos, proof⟩
+
 /-- Replay every proposed exchange against its current prefix, recording
 refused pairs in order. Even a refused pair swaps for the next diagnostic.
 An invalid position discards the inventory. This supplies no schedule proof. -/
-def diagnoseWith (accepts : List LinkedUnit → LinkedUnit → LinkedUnit → Bool)
+def diagnoseWith (accepts : List LinkedUnit → LinkedUnit → LinkedUnit → List LinkedUnit → Bool)
     (before : List LinkedUnit) (script : List Nat) : Option (Nat × Array (Nat × Nat)) := do
-  let mut current := before.toArray
+  let mut current := before
   let mut failures := #[]
   for index in script do
-    let a ← current[index]?
-    let b ← current[index + 1]?
-    let pre := (current.extract 0 index).toList
-    if !accepts pre a b then
+    let ⟨pre, a, b, tail, _⟩ ← position? current index
+    unless accepts pre a b tail do
       failures := failures.push (a.id, b.id)
-    current := (current.set! index b).set! (index + 1) a
+    current := pre ++ b :: a :: tail
   return (script.length, failures)
 
 end CoreJS.ExchangeScript
