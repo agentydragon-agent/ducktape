@@ -1,9 +1,6 @@
 module
 
-public import Operations.MachineExchange
-public import Operations.MachineWritableSwap
-public import Operations.OrderedCheck
-public import Operations.OrderedExecution
+public import Operations.MachinePlacement
 public import Operations.ScheduleEvidence
 public import Operations.StableRead
 public import EsmSplit.CoreJS.ExchangeScript
@@ -92,7 +89,7 @@ theorem MoveProof.holds (proof : MoveProof ps a b) : proof.Guarantee := by
     | some all => exact fun w d n => all.down.run w d (Nat.zero_le n)
     | none => exact fun w _ => saved.links.equalRuns w
   | machine same => exact fun w d n => same.run w d (Nat.zero_le n)
-  | admitted same => exact fun w hw d n => MachineCheckpoint.transfer (same w hw d n)
+  | admitted same => exact OrderedMachine.SameScheduleIn.run same
   | behavioral _ holds _ => exact holds
   | unchanged same => subst b; exact fun _ _ _ => rfl
 
@@ -133,38 +130,8 @@ theorem Checked.orderedLinks (checked : Checked ps a b false) : HoistedFunctionL
   | ordered saved => exact saved.links
   | exchanged allowed | machine allowed | admitted allowed => contradiction
 
-/-- Only direct spread arguments can enter the iterator rule of
-`MachineDenseSpread`. Keep iterator admission separate from the budget
-proof; a cost certificate alone cannot justify an absent host promise. -/
-private def usesSpread (units : List LinkedUnit) : Bool :=
-  units.any fun u => match u.stmt with
-    | .decl _ _ (.arr es) | .expr (.arr es) => es.any (fun e => e matches .spreadArg _)
-    | _ => false
-
-/-- A literal swap can rely on preserved writable cells. Otherwise prove
-equal costs and snapshots up to the last displacement. The untouched
-suffix need only match in scope and captures, even if it suspends. -/
-private def machineRuns? {worlds : World → Prop} (step : MachinePrefix.Step worlds)
-    (ps : List HostPromise) (admit : ∀ w, worlds w → HostPromise.Worlds ps w)
-    (promises : List HostPromise) (initial : State World.probe)
-    (first second : List LinkedUnit) (plan : Option (List Nat)) (count : Nat) :
-    Option (PLift (∀ w, worlds w → ∀ d n, Machine.runUnits (n+2) first (linkState w d initial) =
-      Machine.runUnits (n+2) second (linkState w d initial))) := do
-  if let some ⟨runs⟩ := MachineWritableSwap.scheduleIn? ps initial first second plan then
-    return ⟨fun w hw => runs w (admit w hw)⟩
-  let left := first.take count
-  let right := second.take count
-  if usesSpread left || usesSpread right then
-    guard (promises.contains .nativeArrayIteration && MachineDenseSpread.closedSpread first &&
-      MachineDenseSpread.closedSpread second)
-  let ⟨same⟩ ← MachinePrefix.compare? step initial left right
-  let ⟨tail⟩ ← (MachineExchange.checkOrdered (first.drop count) (second.drop count)).toOption
-  return ⟨fun w hw d n => MachineExchange.join (same w hw d n) tail⟩
-
-/-- Check that both actual links start with the same captured hoisted
-functions and export cells. Once those are installed, only the non-inert
-schedule needs to be compared. The initializer rule checks every adjacent
-exchange against the actual linked prefix. -/
+/-- Retain the machine evidence when available. Only an unsupported
+exchange needs the stable-read checker on the same linked schedules. -/
 private def checkExactMove (promises : List HostPromise) {source candidate : Program} (pair : CheckedProbePair source candidate)
     (initial : Option (PLift (pair.before.ready = pair.after.ready)))
     (rows : OrderedMachine.ScheduleRows pair)
@@ -173,45 +140,23 @@ private def checkExactMove (promises : List HostPromise) {source candidate : Pro
     Except ExactProjectedSwap.ExchangeRefusal (Checked promises source candidate allowInitializerSwap) := do
   let first := rows.before.units
   let second := rows.after.units
-  if swap : allowInitializerSwap = true ∧ !(first.isEqv second fun u v => u.id == v.id) then
-    let some ⟨ready⟩ := initial |
-      throw ({ reason := "hoisted link states differ" } : ExactProjectedSwap.ExchangeRefusal)
-    -- Diagnose the exchange before a secondary export mismatch. Force
-    -- the shared boundary check only after a successful replay.
-    let boundaryCheck := Thunk.mk fun _ => (checkLinkBoundary pair rows).mapError fun reason =>
-      ({ reason } : ExactProjectedSwap.ExchangeRefusal)
-    let count := MachineFamily.exchangeCount first second
-    let checkMachine {worlds : World → Prop} (step : MachinePrefix.Step worlds)
-        (ps : List HostPromise) (admit : ∀ w, worlds w → HostPromise.Worlds ps w)
-        (finish : SameExports source candidate →
-          OrderedMachine.SameScheduleIn worlds 0 source candidate →
-          Checked promises source candidate allowInitializerSwap) :
-        Except ExactProjectedSwap.ExchangeRefusal
-          (Option (Checked promises source candidate allowInitializerSwap)) := do
-      let some ⟨runs⟩ := machineRuns? step ps admit promises pair.before.ready first second plan.get count |
-        return none
-      let ⟨boundary⟩ ← boundaryCheck.get
-      have same : OrderedMachine.SameScheduleIn worlds 2 source candidate := by
-        dsimp only [first, second] at runs
-        rw [← rows.before.active_eq, ← rows.after.active_eq] at runs
-        exact OrderedMachine.SameSchedule.ofActive pair ready boundary.root runs
-      let some ⟨all⟩ := OrderedMachine.SameSchedule.allFuelIn? same pair ready boundary.empty rows |
-        return none
-      return some (finish boundary.exports all)
-    -- Choose a single traversal for possible host reads. The prefix
-    -- checker resolves the actual callee and checks its host evidence.
-    -- The unchanged suffix needs no such evidence.
-    let host := (first.take count).any fun u =>
-      u.stmt matches .decl _ _ (.get (.prim (.globalRef _) []) (.str _)) |
-        .decl _ _ (.new (.prim (.globalRef _) []) [.str _]) | .decl _ _ (.call (.var _) [.str _])
-    let placed ← if host then
-        checkMachine (MachinePrefix.admitted promises) promises (fun _ h => h) (.admitted swap.1)
-      else checkMachine MachinePrefix.unitBudget? [] (by simp [HostPromise.Worlds]) fun exports same =>
-        .machine swap.1 exports (fun w => same w trivial)
-    if let some checked := placed then return checked
+  let attempt ← (MachinePlacement.check promises pair initial rows plan allowInitializerSwap).mapError fun failure =>
+    -- A pivot fallback diagnoses its own final comparison.
+    let difference := match failure with
+      | .units => if allowInitializerSwap then none else firstLinkedScheduleDifference first second
+      | .link _ => none
+    let reason := failure.reason
+    ({ reason := (difference.map fun d => s!"{reason} ({d.reason})").getD reason
+       scheduleDifference := difference } : ExactProjectedSwap.ExchangeRefusal)
+  match attempt with
+  | .ordered saved => return .ordered saved
+  | .machine allowed exports same => return .machine allowed exports same
+  | .admitted allowed exports same => return .admitted allowed exports same
+  | .unsupported allowed ready boundaryCheck =>
     let ⟨runs⟩ ← StableRead.check promises pair.before.ready first second plan.get
-    let ⟨boundary⟩ ← boundaryCheck.get
-    return .exchanged swap.1 ⟨.allOutcomes, boundary.exports, by
+    let ⟨boundary⟩ ← boundaryCheck.get.mapError fun reason =>
+      ({ reason } : ExactProjectedSwap.ExchangeRefusal)
+    return .exchanged allowed ⟨.allOutcomes, boundary.exports, by
       intro w hw display fuel
       let before := pair.before.forWorld w display
       let after := pair.after.forWorld w display
@@ -229,16 +174,6 @@ private def checkExactMove (promises : List HostPromise) {source candidate : Pro
         dsimp only [first, second] at runs
         rw [← rows.before.active_eq, ← rows.after.active_eq] at runs
         exact runs w hw display (fuel + 1)⟩ none plan.get
-  else
-    let ⟨order⟩ ← (checkOrderedPair pair initial rows).mapError fun failure =>
-      -- A pivot fallback diagnoses its own final comparison.
-      let difference := match failure with
-        | .units => if allowInitializerSwap then none else firstLinkedScheduleDifference first second
-        | .link _ => none
-      let reason := failure.reason
-      ({ reason := (difference.map fun d => s!"{reason} ({d.reason})").getD reason
-         scheduleDifference := difference } : ExactProjectedSwap.ExchangeRefusal)
-    return .ordered (order.save rows)
 
 /-- The retained-request attempt has its own linked positions. Keep these
 separate from the first failure used for request attribution and recovery. -/

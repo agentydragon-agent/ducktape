@@ -1925,15 +1925,44 @@ lean_proof_test(
 )
 
 lean_library(
-    name = "operations_schedule",
+    name = "operations_machine_placement",
     testonly = False,
-    srcs = ["Operations/Schedule.lean"],
+    srcs = ["Operations/MachinePlacement.lean"],
     module_system = True,
     deps = [
         ":operations_machine_exchange",
         ":operations_machine_writable_swap",
         ":operations_ordered_check",
-        ":operations_ordered_execution",
+        "//devinfra/js/debundle/lean:corejs_host_promise",
+    ],
+)
+
+lean_proof_test(
+    name = "operations_machine_placement_axioms_test",
+    modules = ["Operations.MachinePlacement"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.MachinePlacement.check",
+        "EsmSplit.Approaches.Operations.OrderedMachine.SameScheduleIn.run",
+    ],
+    deps = [":operations_machine_placement"],
+)
+
+assert_no_deps(
+    name = "operations_machine_placement_no_projection_test",
+    forbidden = [
+        "//devinfra/js/debundle/lean:corejs_eval$",
+        "//devinfra/js/debundle/lean:corejs_exact_projected_swap$",
+    ],
+    targets = ["//devinfra/js/debundle/lean/operations:operations_machine_placement"],
+)
+
+lean_library(
+    name = "operations_schedule",
+    testonly = False,
+    srcs = ["Operations/Schedule.lean"],
+    module_system = True,
+    deps = [
+        ":operations_machine_placement",
         ":operations_schedule_evidence",
         ":operations_stable_read",
         "//devinfra/js/debundle/lean:corejs_exact_projected_swap",
