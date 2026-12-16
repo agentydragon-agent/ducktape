@@ -2662,6 +2662,31 @@ lean_proof_test(
 )
 
 lean_library(
+    name = "operations_ordered_clause_test",
+    testonly = True,
+    srcs = ["Operations/OrderedClauseTest.lean"],
+    module_system = True,
+    deps = [
+        ":operations_machine_checkpoint",
+        ":operations_ordered_machine",
+        ":operations_selector_realization",
+    ],
+)
+
+lean_proof_test(
+    name = "operations_ordered_clause_axioms_test",
+    modules = ["Operations.OrderedClauseTest"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.OrderedClauseTest.ofOrdered",
+        "EsmSplit.Approaches.Operations.OrderedClauseTest.SameSchedule.allOutcomes_iff",
+        "EsmSplit.Approaches.Operations.OrderedClauseTest.SameSchedule.ofCommon",
+        "EsmSplit.Approaches.Operations.OrderedClauseTest.SameSchedule.startup",
+        "EsmSplit.Approaches.Operations.OrderedClauseTest.staged",
+    ],
+    deps = [":operations_ordered_clause_test"],
+)
+
+lean_library(
     name = "operations_machine_sites",
     testonly = False,
     srcs = ["Operations/MachineSites.lean"],
