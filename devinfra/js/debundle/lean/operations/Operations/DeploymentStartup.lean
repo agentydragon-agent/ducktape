@@ -4,7 +4,6 @@ public import Operations.Deployment
 public import Operations.GraphTrace
 public import Operations.Reference
 public import Operations.StartupTransfer
-public import EsmSplit.CoreJS.IntrinsicInitializer
 public import EsmSplit.CoreJS.Run
 public import EsmSplit.CoreJS.SyntaxMatch
 

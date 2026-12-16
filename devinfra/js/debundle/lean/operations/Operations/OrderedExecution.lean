@@ -69,7 +69,7 @@ theorem direct_same {env env' : Env} {x f : Name} (h : env.vars.lookup x = env'.
   OrderedCall.declaration h read (.inl rfl) .const (n+6)
 
 /-- A primitive literal puts its value directly on the declaration frame. -/
-private theorem literalTwo {e : Expr} {v : Val} (hit : e.literalValue? = some v)
+theorem literalTwo {e : Expr} {v : Val} (hit : e.literalValue? = some v)
     (env : Env) (kind : DeclKind) (x : Name) (n : Nat) :
     (Machine.execStmt (n+2) env (.decl kind x e) : M w Flow) =
       (Machine.run n (.ret (.val v), [.declStmt env kind x]) >>= Ret.flow?) := by
@@ -231,7 +231,7 @@ theorem run_congr {us vs : List LinkedUnit} (same : SameUnits us vs) (n : Nat)
     simp only [List.zip_cons_cons, List.forall_mem_cons] at step
     rw [Machine.runUnits, Machine.runUnits, step.1 agree, ih step.2]
 
-private theorem runTwo {us vs : List LinkedUnit} (same : SameUnits us vs)
+theorem runTwo {us vs : List LinkedUnit} (same : SameUnits us vs)
     (ok : compatible us vs = true) (n : Nat) :
     (Machine.runUnits (n+2) us : M w Unit) = Machine.runUnits (n+2) vs := by
   apply run_congr same
@@ -272,16 +272,61 @@ def pureStart : List LinkedUnit → Bool
     | .decl .. | .varDecl .. | .funDecl .. | .throw .. | .bind .. => true
     | _ => false
 
-private theorem tiny {us : List LinkedUnit} (safe : pureStart us = true)
-    (n : Nat) (small : n < 2) (s : State w) :
+theorem runUnits_lowFuel {us : List LinkedUnit} (n : Nat) (small : n < 2)
+    (safe : n = 1 → pureStart us = true) (s : State w) :
     Machine.runUnits n us s = if us.isEmpty then .ok () s else .fuel := by
   match us with
   | [] => rfl
   | (_, stmt, _) :: _ =>
     match n with
     | 0 => rfl
-    | 1 => cases stmt <;> first | rfl | contradiction
+    | 1 =>
+      specialize safe rfl
+      cases stmt <;> first | rfl | contradiction
     | _ + 2 => omega
+
+/-- Compare the whole checkpoint, including suspended frames and pending jobs.
+An inert declaration can consume two ticks before the next statement runs. -/
+abbrev SameSchedule (p q : Program) := SameScheduleFrom 2 p q
+
+/-- Compare the original schedules before filtering inert declarations.
+At zero fuel only emptiness matters. At one tick an initial
+[Await](https://tc39.es/ecma262/#sec-await) can already stop the machine. -/
+theorem lowFuel {p q : Program} (pair : CheckedProbePair p q)
+    (ready : pair.before.ready = pair.after.ready)
+    (empty : (unitsOf pair.before.linked).isEmpty = (unitsOf pair.after.linked).isEmpty)
+    (n : Nat) (small : n < 2)
+    (left : n = 1 → pureStart (unitsOf pair.before.linked) = true)
+    (right : n = 1 → pureStart (unitsOf pair.after.linked) = true) (w : World) (d : Display) :
+    beforeJobs w d n p = beforeJobs w d n q := by
+  simp only [beforeJobs, M.bind_apply, link_from_probe pair.before w d,
+    link_from_probe pair.after w d, runUnits_lowFuel n small left, runUnits_lowFuel n small right,
+    empty, ready]
+
+/-- Fill the two smallest budgets independently of how the remaining
+schedule was checked. This also applies to exchanged prefixes. -/
+theorem SameSchedule.allFuel {p q : Program} (same : SameSchedule p q)
+    (pair : CheckedProbePair p q) (ready : pair.before.ready = pair.after.ready)
+    (empty : (unitsOf pair.before.linked).isEmpty = (unitsOf pair.after.linked).isEmpty)
+    (left : pureStart (unitsOf pair.before.linked) = true)
+    (right : pureStart (unitsOf pair.after.linked) = true) : SameScheduleFrom 0 p q := by
+  intro w d n
+  by_cases small : n < 2
+  · exact lowFuel pair ready empty n small (fun _ => left) (fun _ => right) w d
+  · exact same.before w d (by omega)
+
+/-- Ordered checks and static exchanges both compare active rows. Link
+once, then put inert declarations back at the two-tick boundary. -/
+theorem SameSchedule.ofActive {p q : Program} (pair : CheckedProbePair p q)
+    (ready : pair.before.ready = pair.after.ready) (root : pair.before.ready.region = 0)
+    (runs : ∀ (world : World) n, (Machine.runUnits (n+2) (active pair.before) : M world Unit) =
+      Machine.runUnits (n+2) (active pair.after)) : SameSchedule p q := by
+  intro world display n
+  simp only [beforeJobs, M.bind_apply, link_from_probe pair.before world display,
+    link_from_probe pair.after world display, ← ready]
+  rw [filter_inert n (unitsOf pair.before.linked) (linkState world display pair.before.ready) root,
+    filter_inert n (unitsOf pair.after.linked) (linkState world display pair.before.ready) root]
+  exact congrFun (runs world n) _
 
 /-- The machine agrees before the drain, including any captured continuations.
 For the first two budgets we also need to rule out effects on the first tick. -/
@@ -299,20 +344,16 @@ theorem evidence {p q : Program} {d : Display} (proof : OrderedLinks p q)
     (ok : compatible (active l) (active r) = true) : Evidence p q := by
   obtain ⟨pair, ready, root, empty, same, _⟩ := proof
   rw [unique l (pair.before.forWorld w d), unique r (pair.after.forWorld w d)] at ok
-  have units (world : World) (display : Display) (n : Nat) :
-      Machine.runUnits (n+2) (unitsOf pair.before.linked) (linkState world display pair.before.ready) =
-      Machine.runUnits (n+2) (unitsOf pair.after.linked) (linkState world display pair.after.ready) := by
-    rw [← ready, filter_inert n (unitsOf pair.before.linked) (linkState world display pair.before.ready) root,
-      filter_inert n (unitsOf pair.after.linked) (linkState world display pair.before.ready) root, runTwo (w := world) same ok n]
+  have schedule := SameSchedule.ofActive pair ready root (fun _ n => runTwo same ok n)
   constructor
   intro world display left right n bound
-  rw [unique left (pair.before.forWorld world display), unique right (pair.after.forWorld world display)] at bound ⊢
-  by_cases small : n < 2
-  · obtain ⟨a, b⟩ := Bool.and_eq_true_iff.mp (bound.resolve_left (by omega))
-    simp only [CheckedLink.forWorld] at a b ⊢
-    rw [tiny a n small, tiny b n small, empty, ready]
-  · obtain ⟨k, rfl⟩ : ∃ k, n = k + 2 := ⟨n-2, by omega⟩
-    exact units world display k
+  have checkpoint : beforeJobs world display n p = beforeJobs world display n q := by
+    rcases bound with enough | safe
+    · exact schedule.before world display enough
+    rw [unique left (pair.before.forWorld world display), unique right (pair.after.forWorld world display)] at safe
+    obtain ⟨a, b⟩ := Bool.and_eq_true_iff.mp safe
+    exact schedule.allFuel pair ready empty a b world display n
+  simpa only [beforeJobs, M.bind_apply, left.equation, right.equation] using checkpoint
 
 /-- Refuse an unsupported scope change before certifying the schedule.
 The structural link proof already checks active order and captured cells. -/
@@ -332,10 +373,6 @@ theorem Evidence.run {p q : Program} {d : Display} (ev : Evidence p q)
     (bound : 2 ≤ n ∨ (pureStart (unitsOf l.linked) && pureStart (unitsOf r.linked)) = true) :
     Machine.runProgram w d n p = Machine.runProgram w d n q :=
   Machine.Suspending.run_eq_of_units l r (ev.units l r n bound)
-
-/-- Compare the whole checkpoint, including suspended frames and pending jobs.
-An inert declaration can consume two ticks before the next statement runs. -/
-abbrev SameSchedule (p q : Program) := SameScheduleFrom 2 p q
 
 /-- Two layouts checked against the same installation need no small-bound
 purity assumption on that installation to compare their checkpoints. -/

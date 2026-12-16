@@ -29,6 +29,17 @@ private def checkDelivery {p : Program} {w : World} {d : Display}
 private def tinyBounds : IO Unit := do
   let pause : Nat × Stmt := (0, .expr (.prim (.await .discard) [.var "x"]))
   let idle : Nat × Stmt := (1, .varDecl "x")
+  -- Both filtered lists are empty, but only one original list is empty.
+  let empty := Program.single []
+  let inert := Program.single [.varDecl "x"]
+  let boundary ← IO.ofExcept (checkProbePair empty inert)
+  if (checkLinkBoundary boundary).isOk then
+    throw (IO.userError "accepted an empty schedule against an inert row")
+  for fuel in [0, 1] do
+    let .ok () _ := beforeJobs World.probe [] fuel empty
+      | throw (IO.userError "empty schedule failed before the drain")
+    let .fuel := beforeJobs World.probe [] fuel inert
+      | throw (IO.userError "inert row finished below two ticks")
   let p : Program := ⟨"entry", [⟨"entry", [], [pause, idle], []⟩]⟩
   let q : Program := ⟨"entry", [⟨"entry", [], [idle, pause], []⟩]⟩
   let pair ← IO.ofExcept (checkProbePair p q)

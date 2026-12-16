@@ -28,9 +28,14 @@ structure Write (u : LinkedUnit) where
   cell : Addr
   value : Val
   primitive : ∀ a, value ≠ .obj a
-  step : ∀ (w : World) n (s : State w),
-    CoreJS.inRegion u.id (Machine.execStmt (n+8) u.env u.stmt) s =
-      .ok .normal {s.assign cell value with region := 0}
+  run : ∀ (w : World) n (s : State w),
+    CoreJS.inRegion u.id (Machine.execStmt (n+2) u.env u.stmt) s =
+      if n < 2 then .fuel else .ok .normal {s.assign cell value with region := 0}
+
+theorem Write.step {u : LinkedUnit} (x : Write u) (w : World) (n : Nat) (s : State w) :
+    CoreJS.inRegion u.id (Machine.execStmt (n+4) u.env u.stmt) s =
+      .ok .normal {s.assign x.cell x.value with region := 0} := by
+  rw [x.run w (n+2), ite_eq_right (by omega)]
 
 private theorem literalPrimitive {e : Expr} {v : Val} (lit : e.literalValue? = some v) :
     ∀ obj, v ≠ .obj obj := by
@@ -44,13 +49,21 @@ private def write? : (u : LinkedUnit) → Option (Write u)
       | some v, some a =>
         return ⟨a, v, literalPrimitive lit, by
           intro w n s
-          simp only [LinkedUnit.id, LinkedUnit.stmt, LinkedUnit.env, OrderedMachine.literal lit]
-          rw [SharedPrefix.finish env kind x v (n+3)]
-          cases kind with
-          | var => contradiction
-          | let_ | «const» =>
-            simp only [initVar, dest]
-            rfl⟩
+          simp only [LinkedUnit.id, LinkedUnit.stmt, LinkedUnit.env, OrderedMachine.literalTwo lit]
+          cases n with
+          | zero => rfl
+          | succ n =>
+            let complete (m : M w Unit) :=
+              (Next.over [] <$> guarded (do m; give (.flow .normal))) >>= Machine.run n >>= Ret.flow?
+            have done : CoreJS.inRegion id (complete (initVar env x v)) s =
+                if n+1 < 2 then .fuel else .ok .normal {s.assign a v with region := 0} := by
+              simp only [initVar, dest]
+              cases n with
+              | zero => rfl
+              | succ => rw [ite_eq_right (by omega)]; rfl
+            cases kind with
+            | var => contradiction
+            | let_ | «const» => exact done⟩
       | _, _ => none
     else none
   | _ => none
@@ -68,7 +81,7 @@ structure LocalEffect (u : LinkedUnit) (n : Nat) (s : State w) where
   escape : ∀ a, value = .obj a →
     ∃ src ∈ reads, (s.cellAt src).bind Binding.value = some (.obj a)
   step : ∀ (t : State w), CellsAgree (· ∈ reads) t s → t.heap = s.heap →
-    inRegion u.id (Machine.execStmt (n+8) u.env u.stmt) t =
+    inRegion u.id (Machine.execStmt n u.env u.stmt) t =
       .ok .normal {t.assign cell value with region := 0}
 
 variable {a b : LinkedUnit} {n : Nat} {s : State w}
@@ -190,7 +203,7 @@ private def bindingWrite? (s : State w) : (n : Nat) → (u : LinkedUnit) → Opt
             (assign (s := {t with region := id+1}) linked (same.trans live) lit n)⟩
       | _ => none
     | _, _ => none
-  | n, u => (write? u).map fun x => ⟨x.cell, x.value, fun t _ => x.step w n t⟩
+  | n, u => (write? u).map fun x => ⟨x.cell, x.value, fun t _ => x.step w (n+4) t⟩
 
 private def bindingPair? (n : Nat) (s : State w) (a b : LinkedUnit) :
     Option (PLift (Machine.runUnits (n+8) [a, b] s =
@@ -213,7 +226,7 @@ abbrev Independent (x : LocalEffect a n s) (y : LocalEffect b n s) : Prop :=
 
 theorem commuteIndependent (x : LocalEffect a n s) (y : LocalEffect b n s)
     (safe : Independent x y) :
-    Machine.runUnits (n+8) [a, b] s = Machine.runUnits (n+8) [b, a] s := by
+    Machine.runUnits n [a, b] s = Machine.runUnits n [b, a] s := by
   have kept (reads : List Addr) (cell : Addr) (value : Val) (free : cell ∉ reads) :
       CellsAgree (· ∈ reads) {s.assign cell value with region := 0} s := by
     intro addr member
@@ -234,7 +247,7 @@ theorem commuteIndependent (x : LocalEffect a n s) (y : LocalEffect b n s)
   simp only [Machine.runUnits, M.bind_apply, one, two, twoAfter, oneAfter]
   rw [states]
 
-def Write.effect (x : Write a) (n : Nat) (s : State w) : LocalEffect a n s :=
+def Write.effect (x : Write a) (n : Nat) (s : State w) : LocalEffect a (n+4) s :=
   ⟨[], x.cell, x.value, fun a h => (x.primitive a h).elim, fun t _ _ => x.step w n t⟩
 
 /-- Replaying a declaration's RHS reaches its binding operation with the
@@ -304,7 +317,7 @@ also observes the target's initialization and mutability. -/
 def Initializer.effect? {env : Env} {kind : DeclKind} {x : Name} {e : Expr}
     (rhs : Initializer n s env kind x e) (id : Nat) {dest : Addr}
     (linked : env.vars.lookup x = some dest) :
-    Option (LocalEffect (id, .decl kind x e, env) n s) := do
+    Option (LocalEffect (id, .decl kind x e, env) (n+8) s) := do
   let reads := if kind == .var then dest :: rhs.cells else rhs.cells
   let ⟨live⟩ ← (show Option (PLift (kind = .var → ∃ old, s.cellAt dest = some ⟨some old, true⟩)) from
     if var : kind = .var then
@@ -338,7 +351,7 @@ def Initializer.effect? {env : Env} {kind : DeclKind} {x : Name} {e : Expr}
       rfl⟩
 
 def effect? (n : Nat) (s : State w) (u : LinkedUnit) (contract : MachineProjection.Contract w := .empty) :
-    Option (LocalEffect u n s) :=
+    Option (LocalEffect u (n+8) s) :=
   match u with
   | (id, .decl kind x e, env) => do
     match linked : env.vars.lookup x with
@@ -351,7 +364,7 @@ def effect? (n : Nat) (s : State w) (u : LinkedUnit) (contract : MachineProjecti
 /-- Lift the structural non-conflict rule to the suspending machine.
 The two LocalEffects supply the actual step at the reached state. -/
 theorem commuteFootprints (B : UnitSummaries) (i j : Nat)
-    (x : LocalEffect a n s) (y : LocalEffect b n s)
+    (x : LocalEffect a (n+8) s) (y : LocalEffect b (n+8) s)
     (left : EffectBridge.Covers B i a x.cell x.reads)
     (right : EffectBridge.Covers B j b y.cell y.reads)
     (linked : EffectBridge.Resolves a.env (B.stmt i) b.env (B.stmt j))
@@ -360,7 +373,7 @@ theorem commuteFootprints (B : UnitSummaries) (i j : Nat)
   commuteIndependent x y (EffectBridge.separate left right linked clear)
 
 private def checkRows? (B : UnitSummaries) (i j : Nat)
-    (x : LocalEffect a n s) (y : LocalEffect b n s) :
+    (x : LocalEffect a (n+8) s) (y : LocalEffect b (n+8) s) :
     Option (PLift (Machine.runUnits (n+8) [a, b] s =
       Machine.runUnits (n+8) [b, a] s)) := do
   let ⟨safe⟩ ← EffectBridge.check? B i j a b x.cell y.cell x.reads y.reads
@@ -443,15 +456,23 @@ private def skipAcrossCall? (n : Nat) (s : State w) (a b : LinkedUnit) :
 schedule can suspend, throw, stop or leave work in the FIFO. -/
 theorem commute {a b : LinkedUnit} (x : Write a) (y : Write b) (different : x.cell ≠ y.cell)
     (pre tail : List LinkedUnit) (n : Nat) :
-    (Machine.runUnits (n+8) (pre ++ a :: b :: tail) : M w Unit) =
-      Machine.runUnits (n+8) (pre ++ b :: a :: tail) := by
+    (Machine.runUnits (n+2) (pre ++ a :: b :: tail) : M w Unit) =
+      Machine.runUnits (n+2) (pre ++ b :: a :: tail) := by
   rw [append, append]
   apply M.bind_congr rfl
   intro _
   funext s
-  change Machine.runUnits (n+8) ([a, b] ++ tail) s =
-    Machine.runUnits (n+8) ([b, a] ++ tail) s
-  have same := commuteIndependent (x.effect n s) (y.effect n s)
+  by_cases small : n < 2
+  · have one := x.run w n s
+    have two := y.run w n s
+    obtain ⟨_, _, _⟩ := a
+    obtain ⟨_, _, _⟩ := b
+    simp only [LinkedUnit.id, LinkedUnit.stmt, LinkedUnit.env, ite_eq_left small] at one two
+    simp only [Machine.runUnits, M.bind_apply, one, two]
+  obtain ⟨k, rfl⟩ : ∃ k, n = k + 2 := ⟨n-2, by omega⟩
+  change Machine.runUnits (k+4) ([a, b] ++ tail) s =
+    Machine.runUnits (k+4) ([b, a] ++ tail) s
+  have same := commuteIndependent (x.effect k s) (y.effect k s)
     ⟨different, by simp [Write.effect], by simp [Write.effect]⟩
   simp only [append, M.bind_apply, same]
 
@@ -494,7 +515,7 @@ private def reachedStep? (contract : MachineProjection.Contract w) (rows : Optio
       Machine.runUnits (n+8) (pre ++ b :: a :: tail) initial)) := do
   if rows.isNone then
     if let some ⟨same⟩ := literalStep? pre a b tail then
-      return ⟨congrFun (same w n) initial⟩
+      return ⟨congrFun (same w (n+6)) initial⟩
   match ran : Machine.runUnits (n+8) pre initial with
   | .ok () reached =>
     let ⟨pair⟩ ← independent? contract rows a b n reached <|> (do
@@ -516,7 +537,7 @@ private def schedule? (contract : MachineProjection.Contract w) (rows : Option U
     Option (PLift (Machine.runUnits (n+8) us initial =
       Machine.runUnits (n+8) vs initial)) := do
   replay (fun units => Machine.runUnits (n+8) units initial)
-    (fun same => congrFun (same w n) initial) (reachedStep? contract rows n initial) us vs (← plan)
+    (fun same => congrFun (same w (n+6)) initial) (reachedStep? contract rows n initial) us vs (← plan)
 
 /-- Check every crossing against the supplied rows, indexed by source
 unit id. Even a literal pair must pass the summary and conflict checks.
@@ -538,7 +559,7 @@ suffix scopes. Conditional reads use `checkSchedule?` instead. -/
 def checkStatic? (us vs : List LinkedUnit) (plan : Option (List Nat) := ExchangeScript.scriptFor us vs) :
     Option (PLift (EqualRuns us vs)) := do
   let run := fun (units : List LinkedUnit) (w : World) (n : Nat) =>
-    (Machine.runUnits (n+8) units : M w Unit)
+    (Machine.runUnits (n+2) units : M w Unit)
   let ⟨same⟩ ← replay run (fun h => funext fun w => funext (h w))
     (fun pre a b tail => do
       let ⟨step⟩ ← literalStep? pre a b tail
@@ -554,7 +575,7 @@ def checkUniform? (ready : State World.probe) (us vs : List LinkedUnit)
     Machine.runUnits (n+8) units (linkState w d ready)
   have project : ∀ {as bs}, EqualRuns as bs → run as = run bs :=
     fun {_ _} h => funext fun n => funext fun w => funext fun d =>
-      congrFun (h w n) (linkState w d ready)
+      congrFun (h w (n+6)) (linkState w d ready)
   let ⟨same⟩ ← replay run project (fun pre a b tail => do
     if let some ⟨step⟩ := literalStep? pre a b tail then return ⟨project step⟩
     let ⟨step⟩ ← MachineUniform.step? ready pre a b tail

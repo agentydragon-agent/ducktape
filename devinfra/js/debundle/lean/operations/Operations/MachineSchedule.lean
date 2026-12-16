@@ -25,14 +25,14 @@ theorem append (fuel : Nat) (pre tail : List LinkedUnit) :
     simp only [List.cons_append, Machine.runUnits, ih, bind_assoc]
 
 abbrev EqualRuns (us vs : List LinkedUnit) :=
-  ∀ (w : World) n, (Machine.runUnits (n+8) us : M w Unit) = Machine.runUnits (n+8) vs
+  ∀ (w : World) n, (Machine.runUnits (n+2) us : M w Unit) = Machine.runUnits (n+2) vs
 
 /-- The unchanged suffix and the result of replaying a script must both
 agree with the target's captures and support its scope changes. -/
 def checkOrdered (us vs : List LinkedUnit) : Except String (PLift (EqualRuns us vs)) := do
   let some ⟨same⟩ := sameUnits? us vs | throw "changed suffix"
   if ok : OrderedMachine.compatible us vs then
-    return ⟨fun _ n => OrderedMachine.run_same same ok n⟩
+    return ⟨fun _ n => OrderedMachine.runTwo same ok n⟩
   else throw "unsupported suffix scope"
 
 end EsmSplit.Approaches.Operations.MachineExchange
@@ -48,8 +48,8 @@ abbrev EqualPrefix (ready : State World.probe) (n : Nat) (us vs : List LinkedUni
     Machine.runUnits (n+8) vs (linkState w d ready)
 
 /-- A single exchange proof for every instantiation of the link snapshot
-and every bound at least the checked one. The offset is the same as in
-`EqualRuns`; zero therefore covers the full machine family. -/
+and every bound at least the checked one. The offset accounts for the
+initializer frames; zero covers bounds of eight ticks and above. -/
 abbrev UniformPrefix (ready : State World.probe) (n : Nat) (us vs : List LinkedUnit) :=
   ∀ m, n ≤ m → EqualPrefix ready m us vs
 
@@ -121,7 +121,7 @@ theorem Schedule.before {pair : CheckedProbePair p q} {count n : Nat}
   let vs := active pair.after
   change Machine.runUnits (n+8) us _ = Machine.runUnits (n+8) vs _
   rw [← List.take_append_drop count us, ← List.take_append_drop count vs,
-    MachineExchange.append, MachineExchange.append, c.tail w n, M.bind_apply, M.bind_apply, exchanged w d]
+    MachineExchange.append, MachineExchange.append, c.tail w (n+6), M.bind_apply, M.bind_apply, exchanged w d]
 
 /-- Only the exchanged prefixes must have stable results. The suffix can
 suspend or terminate abruptly, since its complete machine action agrees. -/

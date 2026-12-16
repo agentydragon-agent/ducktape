@@ -55,7 +55,7 @@ def locateCall (cut : ExchangeCut.Checked p q) (w : World) (d : Display) (n coun
   let initial : l.ready = r.ready := congrArg (linkState w d) cut.ready
   IntrinsicMove.locateWith l r ⟨initial, root⟩ (fun us vs => do
     let some ⟨same⟩ := MachineExchange.checkStatic? us vs | throw "unsupported machine prefix"
-    return ⟨same w (n+7)⟩) count
+    return ⟨same w (n+13)⟩) count
 
 /-- Both programs reach the same request and retain equal continuations for
 every reply. A denial throws at the guard, before registration. A grant

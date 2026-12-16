@@ -1,6 +1,6 @@
 module
 
-import Operations.MachineScopeCheck
+import Operations.MachineSchedule
 
 open CoreJS EsmSplit.Approaches.Operations
 open MachineScope
@@ -20,20 +20,41 @@ example : Scoped record :=
 
 example : Scoped (.obj []) := Scoped.obj .nil
 
+private def prototypeLiteral (operand : Expr) : Expr :=
+  .obj [.proto operand, .init (.str "__proto__") (.num 2),
+    .init (.str "after") (.prim .log [.str "tail"])]
+
+private def prototypeRead : Expr := .get (.var "source") (.str "base")
+
+private def prototypeScopes : IO Unit := do
+  let units (operand : Expr) (visible outer : Addr) : List LinkedUnit :=
+    [(0, .expr (prototypeLiteral operand),
+      { vars := [("source", visible), ("source", outer)], this := .undef })]
+  let source : Addr := ⟨1, 0⟩
+  let hidden : Addr := ⟨1, 1⟩
+  let other : Addr := ⟨1, 2⟩
+  let accepts (operand : Expr) (visible outer : Addr) :=
+    (MachineExchange.checkOrdered (units operand source hidden) (units operand visible outer)).isOk
+  unless accepts prototypeRead source other do
+    throw (IO.userError "a shadowed binding blocked the prototype read")
+  if accepts prototypeRead other hidden then
+    throw (IO.userError "accepted a redirected prototype read")
+  -- A suspended property definition can retain even the shadowed binding.
+  let pause := Expr.prim .awaitValue [prototypeRead]
+  unless accepts pause source hidden do
+    throw (IO.userError "rejected an unchanged suspended frame")
+  if accepts pause source other then
+    throw (IO.userError "accepted a different suspended property frame")
+
 private def prototype (raises : Bool) : IO Unit := do
   let getter := Func.mk (.fixed "") .normal false []
     [.expr (.prim .log [.str "prototype"]),
      if raises then .throw (.num 9) else .ret (.var "parent")]
-  let literal := Expr.obj [
-    .proto (.get (.var "source") (.str "base")),
-    .init (.str "__proto__") (.num 2),
-    .init (.str "after") (.prim .log [.str "tail"])]
-  unless (check literal).isSome do throw (IO.userError "rejected prototype setter")
   let result := Expr.var "result"
   let program := Program.single [
     .decl .const "parent" (.obj [.init (.str "inherited") (.num 5)]),
     .decl .const "source" (.obj [.getter (.str "base") getter]),
-    .decl .const "result" literal,
+    .decl .const "result" (prototypeLiteral prototypeRead),
     .throw (.binary .add (.get result (.str "inherited")) (.get result (.str "__proto__")))]
   let .throw (.num v) final := Machine.runProgram World.probe [] 128 program
     | throw (IO.userError "lost prototype or computed data property")
@@ -64,10 +85,9 @@ private def exercise (raises : Bool) (copy : Bool) : IO Unit := do
     throw (IO.userError "lost the overwrite or swallowed the getter's exception")
 
 public def main : IO Unit := do
+  prototypeScopes
   prototype false
   prototype true
-  if (check (.obj [.proto (.prim .awaitValue [.var "p"])])).isSome then
-    throw (IO.userError "accepted a suspending prototype operand")
   for copy in [false, true] do
     exercise false copy
     exercise true copy
