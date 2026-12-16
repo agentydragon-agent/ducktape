@@ -44,12 +44,6 @@ theorem survives (region : s.cells[s.region]? = some row)
   · intro a b ne bound
     rw [store, State.cellAt_assign_other _ _ _ _ ne, frame, frameValue_keeps region bound]
 
-/-- The in-progress registration is still a step of the startup conversation
-in Delivery.conversationAfter. Later calls are independent host requests. -/
-def startupRequest (n : Nat) (bit : Bool) : M w Told :=
-  perform (callFn n) (construct n) hostCode []
-    (.call (.handle 0) (.prim .undef) [.prim (.bool bit)])
-
 /-- ECMA-262 Call (#sec-call) via the retained handle. This performs one
 request, without a job checkpoint. The checked writer is an ordinary
 function; the exact final stores below preserve even a nonempty job queue. -/
@@ -228,12 +222,13 @@ private theorem machineGuard {env : Env} {arg : Val} {addr : Addr}
     attempt, M.bind_apply, read, getState, typed]
   rfl
 
-private theorem machineBody {env : Env} {target : Name} {bit : Bool} {v : Val} {t : State w}
+private theorem machineBody {env : Env} {target : Name} {bit : Bool} {t : State w}
     (read : readVar env param s = .ok (.bool bit) s)
     (write : writeVar env target (.bool bit) s = .ok () t)
-    (result : readVar env late t = .ok v t) (n : Nat) :
+    (late : Name) (n : Nat) :
     Machine.run true (n + 15) (.stmts env [.expr (.assign (.var target) (.var param)),
-      .ret (.var late)], []) s = .ok (.flow (.ret v)) t := by
+      .ret (.var late)], []) s =
+      (readVar env late >>= fun v => pure (.flow (.ret v))) t := by
   let k : List Frame := [.exprStmt, .stmtsRest env [.ret (.var late)]]
   change Machine.run true (n + 10) (.expr env (.var param), .assignPut env (.name target) :: k) s = _
   rw [machineRead read]
@@ -242,32 +237,41 @@ private theorem machineBody {env : Env} {target : Name} {bit : Bool} {v : Val} {
     give (.val (.bool bit)))) >>= Machine.run true (n + 8)) s = _
   simp only [map_eq_pure_bind, guarded, attempt, M.bind_apply, write]
   change Machine.run true (n + 4) (.expr env (.var late), [.retStmt, .stmtsRest env []]) t = _
-  rw [machineRead result]
-  rfl
+  let rest : List Frame := [.retStmt, .stmtsRest env []]
+  change ((Next.over rest <$> guarded (do give (.val (← readVar env late)))) >>=
+    Machine.run true (n + 3)) t = _
+  simp only [map_eq_pure_bind, guarded, attempt, M.bind_apply]
+  cases readVar env late t <;> rfl
 
-private theorem machineBit {env : Env} {target : Name} {bit : Bool} {v : Val} {t : State w} {addr : Addr}
+private theorem machineBit {env : Env} {target : Name} {bit : Bool} {t : State w} {addr : Addr}
     (bound : env.vars.lookup param = some addr)
     (read : readVar env param s = .ok (.bool bit) s)
     (write : writeVar env target (.bool bit) s = .ok () t)
-    (result : readVar env late t = .ok v t) (guard : Bool) (n : Nat) :
+    (late : Name) (guard : Bool) (n : Nat) :
     Machine.run true (n + 26) (.stmts env ((if guard then [failGuard param] else []) ++
-      [.expr (.assign (.var target) (.var param)), .ret (.var late)]), []) s = .ok (.flow (.ret v)) t := by
+      [.expr (.assign (.var target) (.var param)), .ret (.var late)]), []) s =
+      (readVar env late >>= fun v => pure (.flow (.ret v))) t := by
   cases guard
-  · exact machineBody read write result (n + 11)
+  · exact machineBody read write late (n + 11)
   · simp only [↓reduceIte, List.cons_append, List.nil_append]
     rw [machineGuard bound read (kind := .str "boolean") rfl]
-    exact machineBody read write result n
+    exact machineBody read write late n
 
 end
 
-/-- The checked writer returns the saved value and updates only the live
-binding after allocating its parameter, just as in Derived.call. -/
+/-- GetBindingValue (#sec-declarative-environment-records-getbindingvalue-n-s)
+runs after the write, including when the late binding is still uninitialized.
+The same body handles the first and subsequent deliveries. -/
 theorem Derived.machineCall (e : Derived copy) (obj : s.objAt c.fn = some c.object)
     (region : s.cells[s.region]? = some row)
     (live : s.cellAt c.cell = some ⟨some (.bool old), true⟩)
-    {v : Val} (delayed : s.cellAt copy.delayed = some ⟨some v, true⟩)
+    {value : Option Val} (delayed : s.cellAt copy.delayed = some ⟨value, true⟩)
     (bit : Bool) (n : Nat) :
-    Machine.call true (deliveryFuel n) (.obj c.fn) .undef [.bool bit] s = .ok v (store s row c.cell bit) := by
+    let after := store s row c.cell bit
+    Machine.call true (deliveryFuel n) (.obj c.fn) .undef [.bool bit] s =
+      match value with
+      | none => Error.raiseNative .reference (diagnostic late) after
+      | some v => .ok v after := by
   let addr : Addr := ⟨s.region, row.size⟩
   let inner := localEnv c.closed param addr
   let t := frameValue s row (.bool bit)
@@ -278,16 +282,19 @@ theorem Derived.machineCall (e : Derived copy) (obj : s.objAt c.fn = some c.obje
     simp only [writeVar, inner, localEnv, List.lookup, beq_eq_false_iff_ne.mpr e.target.symm,
       c.capture, M.bind_apply, getState, here]
     rfl
-  have kept : after.cellAt copy.delayed = some ⟨some v, true⟩ :=
+  have kept : after.cellAt copy.delayed = some ⟨value, true⟩ :=
     (survives region live bit).2 _ _ copy.separate delayed
-  have result : readVar inner late after = .ok v after := by
-    simp only [readVar, inner, localEnv, List.lookup, beq_eq_false_iff_ne.mpr e.result.symm,
-      copy.capture, M.bind_apply, getState, kept]
-    rfl
   have bound : inner.vars.lookup param = some addr := by simp [inner, localEnv]
-  rw [deliveryFuel, machineWriter (c := c) obj region]
-  simp only [M.bind_apply, writerFor, Func.body, Exit.tail]
-  erw [machineBit bound read write result c.guarded n] <;> rfl
+  have returned : Machine.call true (deliveryFuel n) (.obj c.fn) .undef [.bool bit] s =
+      readVar inner late after := by
+    rw [deliveryFuel, machineWriter (c := c) obj region]
+    simp only [M.bind_apply, writerFor, Func.body, Exit.tail]
+    erw [machineBit bound read write late c.guarded n]
+    simp only [M.bind_apply]
+    cases readVar inner late after <;> rfl
+  rw [returned]
+  cases value <;> simp only [readVar, inner, localEnv, List.lookup, beq_eq_false_iff_ne.mpr e.result.symm,
+    copy.capture, M.bind_apply, getState, kept] <;> rfl
 
 /-- The guard throws the actual string parameter, before either lexical access. -/
 theorem Checked.raise (guard : c.guarded = true) (obj : s.objAt c.fn = some c.object)
@@ -366,19 +373,57 @@ def Derived.done (e : Derived copy) (h : Delivery r w [.prim (.bool first)]) (d 
 
 theorem Derived.early {propagate : Bool} (e : Derived copy)
     (h : Delivery r w [.prim (.bool first)] propagate) (d : Display) (n : Nat) :
-    (attempt (startupRequest (n + 6) first) >>= toldOf) (r.entered w d h.calling) =
+    (attempt (request (deliveryFuel n) first) >>= toldOf) (r.entered w d h.calling) =
       .ok (.threw (.error .reference (diagnostic late))) (e.thrown h d) := by
   let s := r.entered w d h.calling
-  have called : callFn (n + 6) (.obj c.fn) .undef [.bool first] s =
+  have called : Machine.call true (deliveryFuel n) (.obj c.fn) .undef [.bool first] s =
       .throw (.error .reference (diagnostic late)) (e.thrown h d) := by
-    rw [e.call (s := s) c.present e.active c.live copy.uninitialized first n]
+    rw [e.machineCall (s := s) c.present e.active c.live copy.uninitialized first n]
     simp only [Error.raiseNative, h.opaqueReply, Error.prototype?]
     rfl
   have resolve : fromW (.handle 0) s = .ok (.obj c.fn) s := rfl
-  change (attempt (fromW (.handle 0) >>= fun fn => callFn (n + 6) fn .undef [.bool first] >>= fun v =>
+  change (attempt (fromW (.handle 0) >>= fun fn => Machine.call true (deliveryFuel n) fn .undef [.bool first] >>= fun v =>
     toW v >>= fun out => pure (Told.value out)) >>= toldOf) s = _
   simp only [attempt, M.bind_apply, resolve, called]
   rfl
+
+/-- Both host turns on the suspending machine, with the same checked
+request used for redelivery. Propagation preserves the store at the throw. -/
+theorem Derived.conversation {propagate : Bool} (e : Derived copy)
+    (h : Delivery r w [.prim (.bool first)] propagate) (d : Display) (n : Nat) :
+    Machine.converse true (deliveryFuel n + 1) hostCode [] (.host h.handle (.prim .undef) [.handle 0] false)
+      (r.entered w d h.registered) =
+      if propagate then .throw (.error .reference (diagnostic late)) (withHostState (e.thrown h d) h.returned)
+      else .ok .undef (withHostState (e.thrown h d) h.returned) := by
+  let run (m : Nat) := perform (W := w) (Machine.call true m)
+    (fun f args => Machine.construct true m f f args) hostCode []
+  exact h.twoTurns d (run (deliveryFuel n)) (run (n + 26)) (Machine.converse true (n + 26) hostCode [])
+    (e.thrown h d) rfl (e.early h d n)
+
+/-- The linked prefix and suffix in Delivery.atCall still use the synchronous
+runner. Only the checked writer, at the respective sufficient bounds, can
+replace its conversation here; no equality is claimed at low fuel. -/
+theorem Derived.atRegistration {propagate : Bool} (e : Derived copy)
+    (h : Delivery r w [.prim (.bool first)] propagate) (d : Display) (n : Nat) :
+    converse (n + 7) hostCode [] (.host h.handle (.prim .undef) [.handle 0] false)
+      (r.entered w d h.registered) =
+      Machine.converse true (deliveryFuel n + 1) hostCode [] (.host h.handle (.prim .undef) [.handle 0] false)
+        (r.entered w d h.registered) := by
+  rw [e.conversation h d n]
+  apply h.conversationAfter d (n + 1) (e.thrown h d) rfl
+  let t := r.entered w d h.calling
+  have same : callFn (n + 6) (.obj c.fn) .undef [.bool first] t =
+      Machine.call true (deliveryFuel n) (.obj c.fn) .undef [.bool first] t := by
+    rw [e.call (s := t) c.present e.active c.live copy.uninitialized first n,
+      e.machineCall (s := t) c.present e.active c.live copy.uninitialized first n]
+  have resolve : fromW (.handle 0) t = .ok (.obj c.fn) t := rfl
+  have early := e.early h d n
+  let observe (call : Call w) := (attempt (fromW (.handle 0) >>= fun fn => call fn .undef [.bool first] >>= fun v =>
+    toW v >>= fun out => pure (Told.value out)) >>= toldOf) t
+  change observe (Machine.call true (deliveryFuel n)) = _ at early
+  change observe (callFn (n + 6)) = _
+  simp only [observe, attempt, M.bind_apply, resolve, same] at early ⊢
+  exact early
 
 theorem Derived.retained (e : Derived copy) (h : Delivery r w [.prim (.bool first)]) (d : Display) :
     (e.thrown h d).cellAt c.cell = some ⟨some (.bool first), true⟩ ∧
@@ -415,13 +460,13 @@ theorem Derived.resume (e : Derived copy) (h : Delivery r w [.prim (.bool first)
     (route : hostFallback (r.atHost w d h.registered) h.handle c.fn) (n : Nat) :
     r.remaining w d (n + 8) = .ok () (e.done h d) := by
   exact copy.resumeAfter h d route (n + 1) _ first
-    (h.conversationAfter d (n + 1) (e.thrown h d) rfl (e.early h d n)) (e.retained h d).1
+    ((e.atRegistration h d n).trans (e.conversation h d n)) (e.retained h d).1
 
 def Derived.Observations (e : Derived copy) (h : Delivery r w [.prim (.bool first)])
     (d : Display) (n : Nat) : Prop :=
   let entered := r.entered w d h.calling
   let thrown := e.thrown h d
-  (attempt (startupRequest (n + 6) first) >>= toldOf) entered =
+  (attempt (request (deliveryFuel n) first) >>= toldOf) entered =
     .ok (.threw (.error .reference (diagnostic late))) thrown ∧
   readCell c.cell thrown = .ok (.bool first) thrown ∧
   ∀ (second : Bool) (st : w.σ), let s := withHostState (e.done h d) st
