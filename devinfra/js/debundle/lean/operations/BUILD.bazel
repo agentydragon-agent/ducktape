@@ -2558,6 +2558,7 @@ lean_library(
         ":operations_machine_scope_class",
         ":operations_machine_scope_logic",
         ":operations_machine_scope_method",
+        ":operations_machine_scope_reference",
         ":operations_machine_scope_statements",
         ":operations_ordered_object",
         "//devinfra/js/debundle/lean:corejs_primitive_literal",
@@ -2660,20 +2661,38 @@ executable_test(
 )
 
 lean_library(
+    name = "operations_machine_scope_reference",
+    testonly = False,
+    srcs = ["Operations/MachineScopeReference.lean"],
+    module_system = True,
+    deps = [":operations_machine_scope"],
+)
+
+lean_proof_test(
+    name = "machine_scope_reference_axioms_test",
+    modules = ["Operations.MachineScopeReference"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.MachineScope.ScopedTarget.member",
+        "EsmSplit.Approaches.Operations.MachineScope.Scoped.delete",
+        "EsmSplit.Approaches.Operations.MachineScope.Scoped.update",
+    ],
+    deps = [":operations_machine_scope_reference"],
+)
+
+lean_library(
     name = "operations_machine_scope_assign",
     testonly = False,
     srcs = ["Operations/MachineScopeAssign.lean"],
     module_system = True,
-    deps = [":operations_machine_scope"],
+    deps = [":operations_machine_scope_reference"],
 )
 
 lean_proof_test(
     name = "machine_scope_assign_axioms_test",
     modules = ["Operations.MachineScopeAssign"],
     required_theorems = [
-        "EsmSplit.Approaches.Operations.MachineScope.Scoped.assignMember",
-        "EsmSplit.Approaches.Operations.MachineScope.Scoped.assignName",
-        "EsmSplit.Approaches.Operations.MachineScope.Scoped.assignOpName",
+        "EsmSplit.Approaches.Operations.MachineScope.Scoped.assign",
+        "EsmSplit.Approaches.Operations.MachineScope.Scoped.assignOp",
     ],
     deps = [":operations_machine_scope_assign"],
 )

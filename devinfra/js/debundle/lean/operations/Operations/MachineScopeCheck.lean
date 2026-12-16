@@ -7,6 +7,7 @@ public import Operations.MachineScopeCall
 public import Operations.MachineScopeClass
 public import Operations.MachineScopeLogic
 public import Operations.MachineScopeMethod
+public import Operations.MachineScopeReference
 public import Operations.MachineScopeStatements
 public import Operations.OrderedObject
 public import EsmSplit.CoreJS.PrimitiveLiteral
@@ -99,17 +100,21 @@ def check : (a : Expr) → Option (PLift (Scoped a))
     let ⟨property⟩ ← check key
     let ⟨args⟩ ← Args.check es
     return ⟨receiver.callMethod property args⟩
-  | .assign (.var x) rhs => do
-    let ⟨value⟩ ← check rhs
-    return ⟨Scoped.assignName x value⟩
-  | .assignOp (.var x) op rhs => do
-    let ⟨value⟩ ← check rhs
-    return ⟨Scoped.assignOpName x op value⟩
-  | .assign (.member base key) rhs => do
+  | .delete base key => do
     let ⟨receiver⟩ ← check base
     let ⟨property⟩ ← check key
+    return ⟨receiver.delete property⟩
+  | .update t inc pre => do
+    let ⟨target⟩ ← checkTarget t
+    return ⟨Scoped.update target inc pre⟩
+  | .assign t rhs => do
+    let ⟨target⟩ ← checkTarget t
     let ⟨value⟩ ← check rhs
-    return ⟨receiver.assignMember property value⟩
+    return ⟨Scoped.assign target value⟩
+  | .assignOp t op rhs => do
+    let ⟨target⟩ ← checkTarget t
+    let ⟨value⟩ ← check rhs
+    return ⟨Scoped.assignOp target op value⟩
   | .arr es => do
     let ⟨args⟩ ← Args.check es
     return ⟨Scoped.array args⟩
@@ -123,6 +128,15 @@ def check : (a : Expr) → Option (PLift (Scoped a))
     match hit : a.literalValue? with
     | some _ => return ⟨Scoped.literal hit⟩
     | none => none
+
+def checkTarget : (t : Target) → Option (PLift (ScopedTarget t))
+  | .var x => some ⟨ScopedTarget.name x⟩
+  | .frozen x => some ⟨ScopedTarget.frozen x⟩
+  | .member base key => do
+    let ⟨receiver⟩ ← check base
+    let ⟨property⟩ ← check key
+    return ⟨ScopedTarget.member receiver property⟩
+  | .superMember _ => none
 
 def checkElements : (ms : List ClassMember) → Option (PLift (Elements ms))
   | [] => some ⟨.nil⟩
