@@ -204,21 +204,19 @@ theorem replaceWith_correct {choices bound} {text replacement result : JSString}
     (replaced : replaceWith choices bound text replacement = some result) :
     Replaced choices replacement.units true text.units result.units ∧
       result.units.length ≤ 1024 * 256 := by
-  cases budget : withinBudget text.units.length replacement.units.length bound with
-  | false => simp [replaceWith, guard, budget, show (failure : Option Unit) = none from rfl] at replaced
-  | true =>
-    cases parsed : RegExpSubstitution.parse true replacement.units with
-    | none => simp [replaceWith, guard, budget, parsed] at replaced
-    | some parts =>
-      cases scanned : scan choices parts text.units.length true text.units with
-      | none => simp [replaceWith, guard, budget, parsed, scanned] at replaced
-      | some output =>
-        simp [replaceWith, guard, budget, parsed, scanned] at replaced
-        subst result
-        rw [JSString.units_ofUnits]
-        obtain ⟨deriv, size⟩ := scan_correct parsed scanned
-        simp only [withinBudget, Bool.and_eq_true, decide_eq_true_eq] at budget
-        exact ⟨deriv, Nat.le_trans size budget.1.2⟩
+  unfold replaceWith at replaced
+  obtain ⟨_, allowed, replaced⟩ := Option.bind_eq_some_iff.mp replaced
+  obtain ⟨parts, parsed, replaced⟩ := Option.bind_eq_some_iff.mp replaced
+  obtain ⟨output, scanned, resultEq⟩ := Option.bind_eq_some_iff.mp replaced
+  cases resultEq
+  rw [JSString.units_ofUnits]
+  obtain ⟨deriv, size⟩ := scan_correct parsed scanned
+  unfold guard at allowed
+  split at allowed
+  · next budget =>
+    simp only [withinBudget, Bool.and_eq_true, decide_eq_true_eq] at budget
+    exact ⟨deriv, Nat.le_trans size budget.1.2⟩
+  · contradiction
 
 /-- Recover ordered non-overlapping matches from the actual evaluator result. -/
 theorem replace_correct {obj proto : Obj} {rx : RegExpData} {choices}
