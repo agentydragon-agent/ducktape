@@ -54,11 +54,14 @@ public def main (args : List String) : IO Unit := do
   let imports := if aliasCase then [] else [entry.name]
   let move := Operation.move ⟨entry.name, "values.mjs", selected, .exact imports⟩
   let world := HostPremises.ecmascript.specialize ECMAScriptStartup.world
-  let ⟨admitted⟩ ← IO.ofExcept (HostPromise.admitObservations
-    (HostPremises.satisfied_specialize HostPremises.ecmascript ECMAScriptStartup.world) [.ecmascript])
-  let checked (p : Program) : Except String (CheckedLink p world []) :=
-    (checkLink p).map (·.forWorld world [])
-  let left ← IO.ofExcept (checked graph.installed)
+  let transfer (next : GraphState) : IO (CheckedLink next.layout.installed world []) := do
+    let layout : CheckedSchedule next.promises next.installed next.layout.installed :=
+      ⟨← IO.ofExcept next.savedLinks, next.layout.proof⟩
+    let ⟨admitted⟩ ← IO.ofExcept (HostPromise.admitObservations
+      (HostPremises.satisfied_specialize HostPremises.ecmascript ECMAScriptStartup.world) next.promises)
+    let _ ← IO.ofExcept (checkMachineTransfer admitted layout [] 248)
+    return layout.pair.after.forWorld world []
+  let left := (← IO.ofExcept graph.originalLink).link.forWorld world []
   let us := OrderedMachine.active left
   if mode == "capture" || mode == "immediate" then
     let [a, b] := us | throw (IO.userError "unexpected region schedule")
@@ -110,9 +113,7 @@ public def main (args : List String) : IO Unit := do
       throw (IO.userError "missing lexical array exchange")
     let op := Operation.move ⟨entry.name, "values.mjs", [1, 2, 4], .exact [entry.name]⟩
     let next ← IO.ofExcept ((graph.apply op []).mapError (·.reason))
-    let right ← IO.ofExcept (checked next.layout.installed)
-    let some _ := transferSchedule admitted left right 248
-      | throw (IO.userError "missing direct array transfer across split scopes")
+    let _ ← transfer next
     let some decoy := peer.env.vars.lookup "a" | throw (IO.userError "missing peer cell")
     let redirected : LinkedUnit := (array.id, array.stmt,
       {array.env with vars := ("seed", decoy) :: array.env.vars.filter (·.1 != "seed")})
@@ -166,27 +167,23 @@ public def main (args : List String) : IO Unit := do
       throw (IO.userError "var/call exchange bypassed supplied rows")
     let op := Operation.move ⟨entry.name, "values.mjs", [2], .exact []⟩
     let next ← IO.ofExcept ((graph.apply op []).mapError (·.reason))
-    let right ← IO.ofExcept (checked next.layout.installed)
+    let right ← transfer next
     let vs := OrderedMachine.active right
     unless vs.map (·.id) == swapped.map (·.id) do
       throw (IO.userError "expected a var/call exchange")
-    let some _ := transferSchedule admitted left right 248
-      | throw (IO.userError "missing direct transfer across suspension")
     deliveryAlias left us 42
     return
   if mode == "pair" then
     let [start, first, second, a, b] := us | throw (IO.userError "unexpected alias pair")
     let op := Operation.move ⟨entry.name, "values.mjs", [0, 1, 2, 3, 5], .exact [entry.name]⟩
     let next ← IO.ofExcept ((graph.apply op []).mapError (·.reason))
-    let right ← IO.ofExcept (checked next.layout.installed)
+    let right ← transfer next
     let vs := OrderedMachine.active right
     unless vs.map (·.id) == [start, first, second, b, a].map (·.id) &&
         next.layout.strength == .allOutcomes do
       throw (IO.userError "missing exact linked alias swap")
     if (SuspendExchange.check graph.installed next.layout.installed 5 248).isOk then
       throw (IO.userError "expected to need reached-state evidence")
-    let some _ := transferSchedule admitted left right 248
-      | throw (IO.userError "mixed machine transfer did not commute two live reads")
     let some _ := MachineExchange.checkSchedule? vs us 248 left.ready
       | throw (IO.userError "reverse alias pair refused")
     deliveryAlias left us 42
@@ -232,7 +229,7 @@ public def main (args : List String) : IO Unit := do
       | throw (IO.userError "unexpected constant-call schedule")
     let op := Operation.move ⟨entry.name, "values.mjs", [0, 1, 2, 3, 5, 7], .exact []⟩
     let next ← IO.ofExcept ((graph.apply op []).mapError (·.reason))
-    let right ← IO.ofExcept (checked next.layout.installed)
+    let right ← transfer next
     let vs := OrderedMachine.active right
     let moved := [start, seed, alias, call, spare, marker]
     unless vs.map (·.id) == moved.map (·.id) && next.layout.strength == .allOutcomes do
@@ -243,8 +240,6 @@ public def main (args : List String) : IO Unit := do
       | throw (IO.userError "missing mixed call exchange")
     let some _ := MachineExchange.checkSchedule? vs us 248 left.ready
       | throw (IO.userError "missing reverse mixed call exchange")
-    let some _ := transferSchedule admitted left right 248
-      | throw (IO.userError "startup transfer did not use the reached call")
     deliveryAlias left us 42
     deliveryAlias right vs 42
 
@@ -313,7 +308,7 @@ public def main (args : List String) : IO Unit := do
     let [start, seed, spare, alias] := us | throw (IO.userError "unexpected alias schedule")
     let moved := [start, seed, alias, spare]
     let next ← IO.ofExcept ((graph.apply move []).mapError (·.reason))
-    let right ← IO.ofExcept (checked next.layout.installed)
+    let right ← transfer next
     let vs := OrderedMachine.active right
     unless vs.map (·.id) == moved.map (·.id) do
       throw (IO.userError "missing the requested alias exchange")
@@ -327,8 +322,6 @@ public def main (args : List String) : IO Unit := do
       | throw (IO.userError "reached-state alias proof was unavailable")
     let some _ := MachineExchange.checkSchedule? vs us 248 left.ready
       | throw (IO.userError "reached-state alias proof rejected the opposite pair order")
-    let some _ := transferSchedule admitted left right 248
-      | throw (IO.userError "startup transfer did not use the reached-state fallback")
     deliveryAlias left us 34
     deliveryAlias right vs 34
 
@@ -408,12 +401,10 @@ public def main (args : List String) : IO Unit := do
     unless refusal.scheduleFailure.isSome do throw (IO.userError refusal.reason)
   else
     let next ← IO.ofExcept ((graph.apply move []).mapError (·.reason))
-    let right ← IO.ofExcept (checked next.layout.installed)
+    let right ← transfer next
     let vs := OrderedMachine.active right
     unless vs.map (·.id) == moved.map (·.id) && next.layout.strength == .allOutcomes do
       throw (IO.userError "missing the two requested exchanges")
     let some _ := MachineExchange.checkStatic? us vs | throw (IO.userError "no direct machine proof")
-    let some _ := transferSchedule admitted left right 248
-      | throw (IO.userError "production schedule transfer failed")
     delivery left us 0 42
     delivery right vs 0 42

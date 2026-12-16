@@ -1916,11 +1916,34 @@ lean_proof_test(
 )
 
 lean_library(
+    name = "operations_ordered_check",
+    testonly = False,
+    srcs = ["Operations/OrderedCheck.lean"],
+    module_system = True,
+    deps = [
+        ":operations_ordered_execution",
+        "//devinfra/js/debundle/lean:corejs_state_match",
+        "//devinfra/js/debundle/lean:corejs_unit_match",
+    ],
+)
+
+lean_proof_test(
+    name = "operations_ordered_check_axioms_test",
+    modules = ["Operations.OrderedCheck"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.checkLinkBoundary",
+        "EsmSplit.Approaches.Operations.checkOrderedLinks",
+    ],
+    deps = [":operations_ordered_check"],
+)
+
+lean_library(
     name = "operations_schedule",
     testonly = False,
     srcs = ["Operations/Schedule.lean"],
     module_system = True,
     deps = [
+        ":operations_ordered_check",
         ":operations_ordered_execution",
         ":operations_schedule_evidence",
         ":operations_stable_read",
@@ -2362,6 +2385,7 @@ assert_no_deps(
         "//devinfra/js/debundle/lean/operations:operations_machine_schedule",
         "//devinfra/js/debundle/lean/operations:operations_machine_scope_check",
         "//devinfra/js/debundle/lean/operations:operations_ordered_call",
+        "//devinfra/js/debundle/lean/operations:operations_ordered_check",
         "//devinfra/js/debundle/lean/operations:operations_ordered_execution",
         "//devinfra/js/debundle/lean/operations:operations_ordered_global_read",
         "//devinfra/js/debundle/lean/operations:operations_shared_prefix",
@@ -3424,7 +3448,7 @@ lean_library(
     module_system = True,
     deps = [
         ":operations_machine_family",
-        "//devinfra/js/debundle/lean:corejs_exchange_script",
+        ":operations_ordered_check",
     ],
 )
 
@@ -3437,7 +3461,6 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.checkMachineTransfer",
         "EsmSplit.Approaches.Operations.checkStartup",
         "EsmSplit.Approaches.Operations.checkWorldStartup",
-        "EsmSplit.Approaches.Operations.transferSchedule",
         "EsmSplit.Approaches.Operations.reachedFrom",
         "EsmSplit.Approaches.Operations.transferUnits",
     ],

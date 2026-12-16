@@ -61,14 +61,18 @@ private def retainedLoop : IO Unit := do
   let graph ← IO.ofExcept (GraphState.init [] file.name input)
   let move := Operation.move ⟨"entry.mjs", "limit.mjs", [1], .exact []⟩
   let next ← IO.ofExcept ((graph.apply move []).mapError (·.reason))
-  let pair ← IO.ofExcept (checkProbePair graph.installed next.layout.installed)
+  let schedule : CheckedSchedule next.promises next.installed next.layout.installed :=
+    ⟨← IO.ofExcept next.savedLinks, next.layout.proof⟩
+  let pair := schedule.pair
   let [before] := (OrderedMachine.active pair.before).drop 2 | throw (IO.userError "expected loop suffix")
   let [after] := (OrderedMachine.active pair.after).drop 2 | throw (IO.userError "lost loop suffix")
   unless (before.stmt matches .loop ..) && before.env != after.env do
     throw (IO.userError "expected a changed loop scope")
   let _ ← IO.ofExcept (MachineFamily.schedule pair 2)
-  have admitted : HostPromise.Worlds [] World.probe := by simp [HostPromise.Worlds]
-  let .ok _ := transferUnits admitted pair.before pair.after 248
+  let .isTrue empty := (inferInstance : Decidable (next.promises = []))
+    | throw (IO.userError "unexpected promises")
+  have admitted : HostPromise.Worlds next.promises World.probe := by simp [empty, HostPromise.Worlds]
+  let .ok _ := transferUnits admitted schedule [] 248
     | throw (IO.userError "missing machine transfer for the loop suffix")
   let some i := after.env.vars.lookup "i" | throw (IO.userError "missing loop variable")
   let .ok () final := Machine.runProgram true World.probe [] 256 next.layout.installed

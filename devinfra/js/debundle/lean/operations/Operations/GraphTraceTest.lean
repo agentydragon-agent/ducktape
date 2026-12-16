@@ -97,7 +97,7 @@ private def checkedTrace {p q allow} (pair : CheckedProbePair p q) (checked : Ch
     have admitted : HostPromise.Worlds [] w := by simp [HostPromise.Worlds]
     let source := pair.before.forWorld w d
     let target := pair.after.forWorld w d
-    let ⟨same⟩ ← IO.ofExcept (transferUnits admitted source target n (some ⟨pair, checked.proof⟩))
+    let ⟨same⟩ ← IO.ofExcept (transferUnits admitted ⟨pair, checked.proof⟩ d n)
     let trace := machineTrace (n+8) 0 (unitsOf source.linked) source.ready
     match hit : trace with
     | .normal _ final =>
@@ -495,13 +495,14 @@ private def graphReadbackTest : IO Unit := do
     -- An empty script cannot witness their nonempty exchange.
     let .behavioral .allOutcomes evidence (some (_ :: _)) := exchanged.layout.proof
       | throw (IO.userError "expected a checked swap")
-    let stale : CheckedSchedule exchanged.promises exchanged.installed exchanged.layout.installed :=
-      ⟨pair, .behavioral .allOutcomes evidence (some [])⟩
-    let .isTrue exactStale := (inferInstance : Decidable (stale.proof.strength = .allOutcomes))
-      | throw (IO.userError "changing the script changed the proof strength")
-    let .error why := checkStartup completed stale exactStale
-      | throw (IO.userError "accepted an empty exchange script")
-    unless why == "cannot transfer startup: unsupported machine exchange" do throw (IO.userError why)
+    for plan in [none, some []] do
+      let stale : CheckedSchedule exchanged.promises exchanged.installed exchanged.layout.installed :=
+        ⟨pair, .behavioral .allOutcomes evidence plan⟩
+      let .isTrue exactStale := (inferInstance : Decidable (stale.proof.strength = .allOutcomes))
+        | throw (IO.userError "changing the script changed the proof strength")
+      let .error why := checkStartup completed stale exactStale
+        | throw (IO.userError "accepted a missing or empty exchange script")
+      unless why == "cannot transfer startup: unsupported machine exchange" do throw (IO.userError why)
     have checked := exchanged.readback (placementOnly := false) (actual := raw) rfl installed (fun _ => cert.matched)
     have _startup := checked.startup rfl _ installed
     pure ()

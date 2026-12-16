@@ -80,12 +80,9 @@ private def startup (graph : GraphState) (w : World) (normal : Bool) : IO Unit :
     | throw (IO.userError "expected all outcomes")
   have allowed : HostPromise.Worlds graph.promises w := by simp [empty, HostPromise.Worlds]
   let d := graph.startupDisplay
-  let pair : CheckedProbePair graph.installed graph.layout.installed :=
-    ⟨(← IO.ofExcept graph.originalLink).link, ← IO.ofExcept graph.layout.link⟩
-  let l := pair.before.forWorld w d
-  let r := pair.after.forWorld w d
-  let some _ := transferSchedule allowed l r (referenceFuel - 8)
-    | throw (IO.userError "no schedule transfer")
+  let layout : CheckedSchedule graph.promises graph.installed graph.layout.installed :=
+    ⟨← IO.ofExcept graph.savedLinks, graph.layout.proof⟩
+  let _ ← IO.ofExcept (checkMachineTransfer allowed layout d (referenceFuel - 8))
   match checkWorldStartup graph exactLevel allowed with
   | .ok _ => unless normal do throw (IO.userError "accepted incomplete startup")
   | .error why =>
@@ -115,10 +112,7 @@ public def main (args : List String) : IO Unit := do
       (.done (.prim .undef), ["seven"])
     | _, _ => w.talk event state }
   startup direct localCall true
-  let l := (← IO.ofExcept (checkLink graph.installed)).forWorld localCall d
-  let r := (← IO.ofExcept (checkLink direct.layout.installed)).forWorld localCall d
-  have admitted : HostPromise.Worlds [] localCall := by simp [HostPromise.Worlds]
-  if (transferSchedule admitted l r 248).isSome then
+  if (MachineFamily.check graph.installed direct.layout.installed).isOk then
     throw (IO.userError "accepted changed callback resolution")
   exercise family d grant none 7
   exercise family d denial none 2

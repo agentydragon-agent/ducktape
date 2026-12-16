@@ -84,16 +84,15 @@ private def check (seed : String) (direct := true) (suspend := true) : IO Unit :
               observeSync target live
             if !direct then
               if schedule.ordered?.isSome then throw (IO.userError "expected unsupported scope")
-              for layout in [some schedule, none] do
-                let .error why := transferUnits allowed source target 248 layout
-                  | throw (IO.userError "accepted unsupported ordered scope")
-                unless why == "unsupported ordered machine scope" do throw (IO.userError why)
-                let .error why := checkMachineTransfer allowed source target 248 layout
-                  | throw (IO.userError "transferred unsupported startup")
-                unless why == "cannot transfer startup: unsupported ordered machine scope" do
-                  throw (IO.userError why)
+              let .error why := transferUnits allowed schedule next.startupDisplay 248
+                | throw (IO.userError "accepted unsupported ordered scope")
+              unless why == "unsupported ordered machine scope" do throw (IO.userError why)
+              let .error why := checkMachineTransfer allowed schedule next.startupDisplay 248
+                | throw (IO.userError "transferred unsupported startup")
+              unless why == "cannot transfer startup: unsupported ordered machine scope" do
+                throw (IO.userError why)
               return ()
-            let checkpoint := transferUnits allowed source target 248 (some schedule)
+            let checkpoint := transferUnits allowed schedule next.startupDisplay 248
             let ⟨same⟩ ← IO.ofExcept checkpoint
             let _ ← IO.ofExcept (checkWorldStartup next exactRun allowed)
             match traced : machineTrace 256 0 (unitsOf source.linked) source.ready with

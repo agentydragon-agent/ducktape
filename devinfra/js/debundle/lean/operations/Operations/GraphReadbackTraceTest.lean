@@ -649,13 +649,19 @@ private def checkEnding (shouldThrow : Bool) (rejectHandler := false)
                   let wrongCellCandidate : Program := { next.checked.program with modules := next.checked.program.modules.map fun m =>
                     { m with exports := m.exports.map fun (publicName, localName) =>
                       (publicName, if publicName == "answer" then "decoy" else localName) } }
-                  let target := (← IO.ofExcept (checkLink next.layout.installed)).forWorld world next.startupDisplay
+                  let layout : CheckedSchedule next.promises next.installed next.layout.installed :=
+                    ⟨← IO.ofExcept next.savedLinks, next.layout.proof⟩
+                  let target := layout.pair.after.forWorld world next.startupDisplay
                   let promiseBaseline := (GraphState.applyKeepGoing_context run).2.trans
                     (GraphState.init_promises initialized)
                   let admittedNext : HostPromise.Worlds next.promises world := by
                     rw [promiseBaseline]
                     exact admitted
-                  let ⟨same⟩ ← IO.ofExcept (transferUnits admittedNext source target (fuel - 8))
+                  let ⟨transferred⟩ ← IO.ofExcept (transferUnits admittedNext layout next.startupDisplay (fuel - 8))
+                  have same : beforeJobs world next.startupDisplay fuel graph.installed =
+                      beforeJobs world next.startupDisplay fuel next.layout.installed :=
+                    (congrArg (beforeJobs world next.startupDisplay fuel)
+                      (GraphState.applyKeepGoing_baseline run).symm).trans transferred
                   let publication ← match sourceTraceEq : machineTrace fuel 0 (unitsOf source.linked) source.ready with
                     | .normal count final =>
                       if shouldThrow then throw (IO.userError "expected the source to throw after its effectful prefix")

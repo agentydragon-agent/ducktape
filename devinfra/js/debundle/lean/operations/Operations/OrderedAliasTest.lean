@@ -32,8 +32,8 @@ private def tinyBounds : IO Unit := do
   let p : Program := ⟨"entry", [⟨"entry", [], [pause, idle], []⟩]⟩
   let q : Program := ⟨"entry", [⟨"entry", [], [idle, pause], []⟩]⟩
   let pair ← IO.ofExcept (checkProbePair p q)
-  let checked ← IO.ofExcept ((checkMoveNaming [] pair).mapError (·.reason))
-  let schedule : CheckedSchedule [] p q := ⟨pair, checked.proof⟩
+  let ⟨links⟩ ← IO.ofExcept ((checkOrderedLinks pair).mapError (·.reason))
+  let schedule : CheckedSchedule [] p q := ⟨pair, .ordered links⟩
   let some ⟨ev⟩ := schedule.ordered?
     | throw (IO.userError "lost the offset proof")
   if OrderedMachine.pureStart (unitsOf pair.before.linked) then
@@ -55,19 +55,15 @@ public def main (args : List String) : IO Unit := do
   let input ← IO.ofExcept (({} : GraphInput).push entry)
   let graph ← IO.ofExcept (GraphState.init [.ecmascript] entry.name input)
   let op := Operation.move ⟨entry.name, "values.mjs", [0, 1, 2, 3], .exact []⟩
-  let ⟨next, accepted⟩ ← show IO {next // graph.apply op [] = .ok next} from do
-    match h : graph.apply op [] with
-    | .error why => throw (IO.userError why.reason)
-    | .ok next => return ⟨next, h⟩
-  let .isTrue inOrder := (inferInstance : Decidable ((next.layout.proof matches .ordered _) = true))
-    | throw (IO.userError "expected an ordered move")
+  let next ← IO.ofExcept ((graph.apply op []).mapError (·.reason))
   let world := HostPremises.ecmascript.specialize ECMAScriptStartup.world
   let ⟨admitted⟩ ← IO.ofExcept (HostPromise.admitObservations
-    (HostPremises.satisfied_specialize HostPremises.ecmascript ECMAScriptStartup.world) [.ecmascript])
-  let checked (p : Program) := (checkLink p).map (·.forWorld world next.startupDisplay)
-  let left ← IO.ofExcept (checked graph.installed)
+    (HostPremises.satisfied_specialize HostPremises.ecmascript ECMAScriptStartup.world) next.promises)
+  let layout : CheckedSchedule next.promises next.installed next.layout.installed :=
+    ⟨← IO.ofExcept next.savedLinks, next.layout.proof⟩
+  let left := layout.pair.before.forWorld world next.startupDisplay
   let output := next.layout.installed
-  let right ← IO.ofExcept (checked output)
+  let right := layout.pair.after.forWorld world next.startupDisplay
   let alias := fun (u : LinkedUnit) => u.stmt matches .decl .const "alias" (.var "seed")
   let [a] := (OrderedMachine.active left).filter alias | throw (IO.userError "missing source alias")
   let [b] := (OrderedMachine.active right).filter alias | throw (IO.userError "missing moved alias")
@@ -76,7 +72,7 @@ public def main (args : List String) : IO Unit := do
   let [call] := (OrderedMachine.active left).filter result | throw (IO.userError "missing source call")
   let [moved] := (OrderedMachine.active right).filter result | throw (IO.userError "missing split call")
   unless call.env != moved.env do throw (IO.userError "the call did not change scope")
-  let some ⟨ev⟩ := OrderedMachine.certify (GraphState.apply_orderedLinks accepted inOrder) left right
+  let some ⟨ev⟩ := layout.ordered?
     | throw (IO.userError "missing ordered evidence for the changed alias scope")
   if h : (OrderedMachine.pureStart (unitsOf left.linked) && OrderedMachine.pureStart (unitsOf right.linked)) = true then
     have exactRuns := fun n => ev.run left right n (.inr h)
@@ -86,8 +82,7 @@ public def main (args : List String) : IO Unit := do
       let .fuel := Machine.runProgram true world next.startupDisplay fuel output
         | throw (IO.userError "short bound completed the asynchronous split")
   else throw (IO.userError "expected exact equivalence for declaration starts")
-  let some _ := transferSchedule admitted left right 248
-    | throw (IO.userError "ordered machine transfer failed")
+  let _ ← IO.ofExcept (checkMachineTransfer admitted layout next.startupDisplay 248)
   checkDelivery left 42
   checkDelivery right 42
   -- Redirect only one capture. Both bindings start at 40. After the
@@ -98,7 +93,8 @@ public def main (args : List String) : IO Unit := do
     if m.name != entry.name then m else
       { m with imports := m.imports.map fun i =>
         { i with names := i.names.map fun (src, dst) => (if dst == localName then other else src, dst) } } }
-  let redirected ← IO.ofExcept (checked wrong)
+  let otherLink ← IO.ofExcept (checkLink wrong)
+  let redirected := otherLink.forWorld world next.startupDisplay
   checkDelivery redirected (if retained then 42 else 12)
   if retained then
     let reader := fun (u : LinkedUnit) => u.stmt matches .decl .const "read" (.func _)
@@ -107,5 +103,5 @@ public def main (args : List String) : IO Unit := do
     let [z] := (OrderedMachine.active redirected).filter reader | throw (IO.userError "missing wrong reader")
     unless u.env != v.env && v.env.vars.lookup "twin" != z.env.vars.lookup "twin" do
       throw (IO.userError "expected a changed scope and a redirected capture")
-  if (transferSchedule admitted left redirected 248).isSome then
+  if (checkOrderedLinks ⟨layout.pair.before, otherLink⟩).isOk then
     throw (IO.userError "accepted a changed capture")
