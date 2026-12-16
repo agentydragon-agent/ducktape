@@ -1,6 +1,7 @@
 module
 
 public import EsmSplit.CoreJS.AllocatingInitializer
+public import EsmSplit.CoreJS.StableIntrinsicRead
 
 @[expose] public section
 
@@ -164,20 +165,13 @@ private theorem eval (env : Env) (ps : List PropDef)
     (stable : StableIntrinsic.objectFreeze.Satisfied w) (n : Nat) :
     evalExpr (W := w) (n + 3) env (expression ps) =
       (evalExpr (n + 1) env (.obj ps) >>= objectFreeze) := by
-  change
-    (readObservedRef (.binding "Object") >>= fun base =>
-      getProp (callFn (n + 2)) base (.str "freeze") >>= fun callee =>
-        evalArgs (n + 2) env [.obj ps] >>= fun args => callFn (n + 2) callee base args : M w Val) = _
-  have binding : (readObservedRef (.binding "Object") : M w Val) = pure (.host IntrinsicName.object) :=
-    stable.1.readObservedRef_eq_pure (by decide)
-  rw [binding, pure_bind]
-  change (hostMember StableIntrinsic.objectFreeze.binding.identity.handle StableIntrinsic.objectFreeze.property.key >>= fun callee =>
-    evalArgs (n + 2) env [.obj ps] >>= fun args => callFn (n + 2) callee (.host IntrinsicName.object) args : M w Val) = _
   have route : StableIntrinsic.objectFreeze.dispatched = true := by
     have prefixNe : IntrinsicName.object.startsWith "window." = false :=
       String.startsWith_string_eq_false_iff.mpr (by decide)
     simp [StableIntrinsic.dispatched, StableIntrinsic.objectFreeze, IntrinsicIdentity.object, observedHostProperty, prefixNe]
-  rw [StableIntrinsic.member_ok stable route (by decide), pure_bind]
+  refine (StableIntrinsic.getValue_bind stable ⟨route, by decide, by decide⟩ (callFn (n + 2))
+    (fun base callee => evalArgs (n + 2) env [.obj ps] >>= fun args =>
+      callFn (n + 2) callee base args)).trans ?_
   simp only [evalArgs, Expr.argument, Bool.false_eq_true, ↓reduceIte, pure_bind, bind_assoc]
   apply M.bind_congr_ok
   intro s v t evaluated

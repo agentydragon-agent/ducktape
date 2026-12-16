@@ -1,6 +1,7 @@
 module
 
 public import EsmSplit.CoreJS.LinkedBehavior
+public import EsmSplit.CoreJS.HostObservation
 public import EsmSplit.CoreJS.OpaqueFrame
 public import EsmSplit.CoreJS.Reachability
 public import EsmSplit.CoreJS.Schedule
@@ -28,23 +29,6 @@ namespace CoreJS.LinkedBehavior
 
 variable {W : World}
 
-/-- What a heap node holds. -/
-def content (s : State W) : HeapNode → Option (Obj ⊕ Binding)
-  | .obj a => (s.objAt a).map .inl
-  | .cell a => (s.cellAt a).map .inr
-
-/-- The nodes the host can reach after an uncaught `v`: the handed objects, the
-thrown value, and everything they point to. -/
-inductive Exposed (s : State W) (v : Val) : HeapNode → Prop where
-  | handed {a} : a ∈ s.world.handed → Exposed s v (.obj a)
-  | thrown {node} : node ∈ v.nodes → Exposed s v node
-  | edge {a b} : Exposed s v a → Edge s a b → Exposed s v b
-
-open Classical in
-/-- The heap as the host can observe it after an uncaught `v`. -/
-noncomputable def View (s : State W) (v : Val) (node : HeapNode) : Option (Obj ⊕ Binding) :=
-  if Exposed s v node then content s node else none
-
 /-- A run of `units` ends with the uncaught `v`, after the output `out`, in
 `world`, with no pending job and the reachable heap `view`. A job holds heap the
 view does not root, so a throw with pending jobs is not observed. -/
@@ -52,18 +36,13 @@ def ThrowsAt (n : Nat) (units : List LinkedUnit) (s : State W) (v : Val) (out : 
     (world : Host W) (view : HeapNode → Option (Obj ⊕ Binding)) : Prop :=
   ∃ t, runUnits n units s = .throw v t ∧ t.out = out ∧ t.world = world ∧ t.jobs = #[] ∧ View t v = view
 
-/-- An error the engine raised rather than a value the program threw. -/
-def _root_.CoreJS.Val.engineError : Val → Bool
-  | .error .. => true
-  | _ => false
-
 /-- The program ends with the uncaught `v`, after the output `out`, in `world`,
 with no pending job and the reachable heap `view`, under presentation `display`. An uncaught
 engine error is a stop (`StopsWith`), not a throw. -/
 def ThrowsWith (w : World) (display : Display) (P : Program) (v : Val) (out : Array String) (world : Host w)
     (view : HeapNode → Option (Obj ⊕ Binding)) : Prop :=
-  v.engineError = false ∧
-    ∃ n t, runProgram w display n P = .throw v t ∧ t.out = out ∧ t.world = world ∧ t.jobs = #[] ∧ View t v = view
+  ∃ n, JobObservation.Observes (runProgram w display n P) (.user v)
+    ⟨out, world, view, #[], fun _ => none⟩
 
 /-- Both programs can end with the same uncaught exceptions, as the host sees them. A throw with
 pending jobs is not observed (`ThrowsWith`). -/
@@ -76,16 +55,6 @@ promise the world declares (`World.sealed`); it is outside the declared promises
 relation (nor `StopEquivalent`) constrains it. -/
 def Preserves (worlds : World → Prop) (source candidate : Program) : Prop :=
   NormalEquivalent worlds source candidate ∧ ThrowEquivalent worlds source candidate
-
-/-- The result stops after the output `out`, in `world`, with the handed heap
-`view`: the model stops (`unknown`), or an engine error goes uncaught with no pending job. Neither
-the model text of the reason nor the error's kind and message is an
-observation. -/
-def _root_.CoreJS.Res.StopsWith (r : Res W Unit) (out : Array String) (world : Host W)
-    (view : HeapNode → Option (Obj ⊕ Binding)) : Prop :=
-  (∃ why t, r = .unknown why t ∧ t.out = out ∧ t.world = world ∧ View t .undef = view) ∨
-    ∃ kind msg t, r = .throw (.error kind msg) t ∧ t.out = out ∧ t.world = world ∧ t.jobs = #[] ∧
-      View t (.error kind msg) = view
 
 /-- The program stops (`Res.StopsWith`) after the output `out`, in `world`, with
 the handed heap `view`, under presentation `display`. -/

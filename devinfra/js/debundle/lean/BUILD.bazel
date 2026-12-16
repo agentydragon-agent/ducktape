@@ -669,9 +669,15 @@ lean_library(
     srcs = ["EsmSplit/CoreJS/MachineObservation.lean"],
     module_system = True,
     deps = [
-        ":corejs_job_observation",
+        ":corejs_host_observation",
         ":corejs_suspending_fuel",
     ],
+)
+
+assert_no_deps(
+    name = "corejs_machine_observation_no_eval_test",
+    forbidden = ["//devinfra/js/debundle/lean:corejs_eval$"],
+    targets = ["//devinfra/js/debundle/lean:corejs_machine_observation"],
 )
 
 lean_proof_test(
@@ -1398,9 +1404,9 @@ lean_library(
     module_system = True,
     deps = [
         ":corejs_host_profile",
-        ":corejs_move",
         ":corejs_runtime_ecmascript_object_prototype",
         ":corejs_runtime_host_properties",
+        ":corejs_syntax",
     ],
 )
 
@@ -1416,7 +1422,7 @@ lean_library(
     srcs = ["EsmSplit/CoreJS/Reachability.lean"],
     module_system = True,
     deps = [
-        ":corejs_heap_node",
+        ":corejs_heap_graph",
         ":corejs_opaque_frame",
     ],
 )
@@ -1794,13 +1800,50 @@ lean_library(
 )
 
 lean_library(
+    name = "corejs_stable_intrinsic_read",
+    srcs = ["EsmSplit/CoreJS/StableIntrinsicRead.lean"],
+    module_system = True,
+    deps = [
+        ":corejs_runtime_object_access",
+        ":corejs_stable_intrinsic_descriptor",
+    ],
+)
+
+assert_no_deps(
+    name = "corejs_stable_intrinsic_read_no_eval_test",
+    forbidden = ["//devinfra/js/debundle/lean:corejs_eval"],
+    targets = ["//devinfra/js/debundle/lean:corejs_stable_intrinsic_read"],
+)
+
+lean_library(
     name = "corejs_stable_intrinsic",
     srcs = ["EsmSplit/CoreJS/StableIntrinsic.lean"],
     module_system = True,
     deps = [
-        ":corejs_host_premises",
-        ":corejs_stable_intrinsic_descriptor",
+        ":corejs_eval",
+        ":corejs_stable_intrinsic_read",
     ],
+)
+
+assert_no_deps(
+    name = "corejs_stable_intrinsic_no_move_test",
+    forbidden = ["//devinfra/js/debundle/lean:corejs_move"],
+    targets = ["//devinfra/js/debundle/lean:corejs_stable_intrinsic"],
+)
+
+lean_proof_test(
+    name = "corejs_stable_intrinsic_axioms_test",
+    modules = [
+        "EsmSplit.CoreJS.StableIntrinsicRead",
+        "EsmSplit.CoreJS.StableIntrinsic",
+    ],
+    required_theorems = [
+        "CoreJS.StableIntrinsic.member_ok",
+        "CoreJS.StableIntrinsic.getValue_bind",
+        "CoreJS.StableIntrinsic.evalRead_ok",
+        "CoreJS.StableIntrinsic.evalRegistry_ok",
+    ],
+    deps = [":corejs_stable_intrinsic"],
 )
 
 lean_library(
@@ -1897,9 +1940,14 @@ lean_library(
     deps = [
         ":corejs_runtime_ecmascript_premises",
         ":corejs_runtime_web_window_premises",
-        ":corejs_stable_intrinsic",
-        ":corejs_throw_equivalent",
+        ":corejs_stable_intrinsic_descriptor",
     ],
+)
+
+assert_no_deps(
+    name = "corejs_host_promise_no_eval_test",
+    forbidden = ["//devinfra/js/debundle/lean:corejs_eval$"],
+    targets = ["//devinfra/js/debundle/lean:corejs_host_promise"],
 )
 
 lean_library(
@@ -1927,7 +1975,10 @@ executable_test(
     name = "corejs_host_promise_test",
     src = "EsmSplit/CoreJS/HostPromiseTest.lean",
     module_system = True,
-    deps = [":corejs_host_promise"],
+    deps = [
+        ":corejs_host_promise",
+        ":corejs_stable_intrinsic",
+    ],
 )
 
 lean_library(
@@ -2232,7 +2283,10 @@ lean_library(
     name = "corejs_freeze_initializer",
     srcs = ["EsmSplit/CoreJS/FreezeInitializer.lean"],
     module_system = True,
-    deps = [":corejs_allocating_initializer"],
+    deps = [
+        ":corejs_allocating_initializer",
+        ":corejs_stable_intrinsic_read",
+    ],
 )
 
 lean_library(
@@ -2344,6 +2398,7 @@ lean_library(
         ":corejs_reachability",
         ":corejs_region_local",
         ":corejs_request_allocation",
+        ":corejs_stable_intrinsic",
         ":corejs_string_initializer",
         ":corejs_structural_refusal",
         ":corejs_unit_match",
@@ -2964,6 +3019,7 @@ lean_library(
     srcs = ["EsmSplit/CoreJS/ThrowEquivalent.lean"],
     module_system = True,
     deps = [
+        ":corejs_host_observation",
         ":corejs_linked_behavior",
         ":corejs_opaque_frame",
         ":corejs_reachability",
@@ -2993,15 +3049,22 @@ lean_library(
     name = "corejs_job_observation",
     srcs = ["EsmSplit/CoreJS/JobObservation.lean"],
     module_system = True,
-    deps = [":corejs_throw_equivalent"],
+    deps = [
+        ":corejs_host_observation",
+        ":corejs_throw_equivalent",
+    ],
 )
 
 lean_proof_test(
     name = "job_observation_axioms_test",
-    modules = ["EsmSplit.CoreJS.JobObservation"],
+    modules = [
+        "EsmSplit.CoreJS.HostObservation",
+        "EsmSplit.CoreJS.JobObservation",
+    ],
     required_theorems = [
         "CoreJS.LinkedBehavior.JobObservation.retainedView_empty",
         "CoreJS.LinkedBehavior.JobObservation.snapshot_empty",
+        "CoreJS.LinkedBehavior.JobObservation.observes_user_empty",
         "CoreJS.LinkedBehavior.JobObservation.ObservesAt.not_fuel",
         "CoreJS.LinkedBehavior.JobObservation.ObservesAt.not_violated",
         "CoreJS.LinkedBehavior.JobObservation.ObservesAt.jobs",
@@ -4212,6 +4275,29 @@ lean_library(
         ":corejs_realm_layout",
         ":corejs_world",
     ],
+)
+
+lean_library(
+    name = "corejs_heap_graph",
+    srcs = ["EsmSplit/CoreJS/HeapGraph.lean"],
+    module_system = True,
+    deps = [
+        ":corejs_heap_node",
+        ":corejs_state",
+    ],
+)
+
+lean_library(
+    name = "corejs_host_observation",
+    srcs = ["EsmSplit/CoreJS/HostObservation.lean"],
+    module_system = True,
+    deps = [":corejs_heap_graph"],
+)
+
+assert_no_deps(
+    name = "corejs_host_observation_no_eval_test",
+    forbidden = ["//devinfra/js/debundle/lean:corejs_eval"],
+    targets = ["//devinfra/js/debundle/lean:corejs_host_observation"],
 )
 
 lean_library(

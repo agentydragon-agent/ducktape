@@ -118,6 +118,8 @@ private def observe (p : Program) (fail : Bool) : IO Unit := do
     | _ => throw (IO.userError "retained call failed")
   | _ => throw (IO.userError "callback not retained")
 
+private theorem admitted (w : World) : HostPromise.Worlds [] w := by simp [HostPromise.Worlds]
+
 -- The Lean host supplies the register binding directly; the Node fixture
 -- imports a concrete implementation with a switch for the second reply.
 private def stage : IO (GraphInput × GraphState) := do

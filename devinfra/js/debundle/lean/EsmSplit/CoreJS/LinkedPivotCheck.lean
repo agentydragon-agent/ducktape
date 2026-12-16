@@ -7,6 +7,7 @@ public import EsmSplit.CoreJS.Request.Allocation
 public import EsmSplit.CoreJS.Reachability
 public import EsmSplit.CoreJS.HostPromise
 public import EsmSplit.CoreJS.IntrinsicInitializer
+public import EsmSplit.CoreJS.StableIntrinsic
 public import EsmSplit.CoreJS.StringInitializer
 public import EsmSplit.CoreJS.StructuralRefusal
 public import EsmSplit.CoreJS.UnitMatch
