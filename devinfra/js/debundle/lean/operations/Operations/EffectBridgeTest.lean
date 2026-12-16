@@ -62,7 +62,40 @@ private def checkDenseSpread : IO Unit := do
     | throw <| IO.userError "index mutation"
   require (!accepts getter) "indexed accessor"
 
+private def checkMemberArray : IO Unit := do
+  let member := Expr.get (.get (.var "root") (.str "alias")) (.str "size")
+  let p := Program.single [
+    .decl .const "child" (.obj [.init (.str "size") (.num 8)]),
+    .decl .const "root" (.obj [.init (.str "alias") (.var "child")]),
+    .expr (.arr [.str "retained"]),
+    .decl .const "values" (.arr [.str "plain", member])]
+  let .ok linked s := link p (initialState World.probe p.regions [])
+    | throw <| IO.userError "member link"
+  let [child, root, peer, values] := unitsOf linked | throw <| IO.userError "member schedule"
+  let .ok () t := Machine.runUnits true 64 [child, root] s | throw <| IO.userError "member prefix"
+  let accepts := fun state =>
+    (MachineExchange.checkSchedule? [peer, values] [values, peer] 56 state).isSome
+  require (accepts t) "own data across regions"
+  let scalar : LinkedUnit := (values.id, .decl .const "values" member, values.env)
+  require (MachineExchange.checkSchedule? [peer, scalar] [scalar, peer] 56 t).isSome
+    "own data without a surrounding array"
+  require (!accepts s) "uninitialized path"
+  for source in [child, root] do
+    let overlap : LinkedUnit := (source.id, peer.stmt, peer.env)
+    require (MachineExchange.checkSchedule? [overlap, values] [values, overlap] 56 t).isNone
+      "the peer may change an intermediate receiver"
+  for (x, key) in [("child", "size"), ("root", "alias")] do
+    let .ok (.obj addr) _ := readVar values.env x t | throw <| IO.userError "member receiver"
+    let .ok () getter := defineOwn addr (.str key) {get := some .undef} t
+      | throw <| IO.userError "member accessor"
+    require (!accepts getter) "accessor on the path"
+  let inherited : LinkedUnit :=
+    (values.id, .decl .const "values" (.arr [.get (.var "root") (.str "toString")]), values.env)
+  require (MachineExchange.checkSchedule? [peer, inherited] [inherited, peer] 56 t).isNone
+    "prototype lookup"
+
 def main : IO Unit := do
+  checkMemberArray
   checkDenseSpread
   checkVarLiteral
   let p := Program.single [
