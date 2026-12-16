@@ -515,6 +515,25 @@ lean_proof_test(
 )
 
 lean_library(
+    name = "corejs_machine_extent_step",
+    srcs = ["EsmSplit/CoreJS/MachineExtentStep.lean"],
+    module_system = True,
+    deps = [":corejs_machine_extent"],
+)
+
+lean_proof_test(
+    name = "corejs_machine_extent_step_axioms_test",
+    modules = ["EsmSplit.CoreJS.MachineExtentStep"],
+    required_theorems = [
+        "CoreJS.Machine.Extent.unwindFrame",
+        "CoreJS.Machine.Extent.enterControl",
+        "CoreJS.Machine.Extent.resumeFrame",
+        "CoreJS.Machine.Extent.advance",
+    ],
+    deps = [":corejs_machine_extent_step"],
+)
+
+lean_library(
     name = "corejs_machine_fuel",
     srcs = ["EsmSplit/CoreJS/MachineFuel.lean"],
     module_system = True,
