@@ -1,7 +1,6 @@
 module
 
 public import EsmSplit.CoreJS.Machine
-meta import EsmSplit.CoreJS.Machine
 
 public section
 
@@ -44,11 +43,25 @@ following statement throws, constraining more than the final thrown value. -/
       decide ((show List Interaction from s.world.state) = expectedHistory)
   | _ => false
 
-theorem property_replies_then_throw_records_order : preservesInteractionOrder = true := by
-  native_decide
+/- The linker gives all three statements the same empty module scope. Keep the
+kernel-checked machine regression over those linked units; the executable
+assertion below separately exercises the full runProgram/link path. -/
+@[expose] def preservesLinkedUnitInteractionOrder : Bool :=
+  let env : Env := ⟨[], .undef, none⟩
+  let units : List LinkedUnit := interactionStmts.zipIdx.map fun (stmt, id) => (id, stmt, env)
+  match Machine.runUnits 20 units (initialState historyWorld 3 []) with
+  | .throw value s =>
+    decide (value = Val.str "after window reads") &&
+      decide ((show List Interaction from s.world.state) = expectedHistory)
+  | _ => false
+
+theorem property_replies_then_throw_records_order : preservesLinkedUnitInteractionOrder = true := by
+  decide +kernel
 
 def main : IO Unit := do
   unless preservesInteractionOrder do
     throw (IO.userError "the machine did not preserve the ordered window reply history")
+  unless preservesLinkedUnitInteractionOrder do
+    throw (IO.userError "the linked machine units did not preserve the ordered window reply history")
 
 end
