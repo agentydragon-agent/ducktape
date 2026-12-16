@@ -115,7 +115,8 @@ private def check (seed : String) (direct := true) (suspend := true) : IO Unit :
                   let actual ← IO.ofExcept (GraphRealization.decode input next tree)
                   let program ← IO.ofExcept (LinkedInput.installTemplates actual next.templates)
                   let link ← IO.ofExcept (checkLink program)
-                  observe (link.forWorld world next.startupDisplay) live
+                  let reread := link.forWorld world next.startupDisplay
+                  if suspend then observe reread live else observeSync reread live
                   return .ok ()
                 IO.ofExcept verdict
 
@@ -127,7 +128,14 @@ public def main : IO Unit := do
   check "((x) => x)(...[40])"
   check "({__proto__: null, value: 40}).value"
   check "({__proto__: {value: 40}}).value"
-  -- A static field reading super needs a lexical home-object proof.
-  let lexical := "(class extends (class { static value = 40 }) { static seed = super.value }).seed"
-  check lexical (direct := false)
-  check lexical (direct := false) (suspend := false)
+  let read := "(class extends (class { static value = 40 }) { static seed = super.value }).seed"
+  -- The getter must see the derived class as its receiver, even for a computed key.
+  let getter := "(class extends (class { static get value() { return this.n; } }) " ++
+    "{ static n = 40; static seed = super['value'] }).seed"
+  -- Calling the inherited method still needs separate evidence for the call frame.
+  let method := "(class extends (class { static value() { return this.n; } }) " ++
+    "{ static n = 40; static seed = super.value() }).seed"
+  for suspend in [true, false] do
+    check read (suspend := suspend)
+    check getter (suspend := suspend)
+    check method (direct := false) (suspend := suspend)

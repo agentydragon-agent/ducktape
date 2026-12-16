@@ -2703,6 +2703,7 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.MachineScope.Scoped.bounded",
         "EsmSplit.Approaches.Operations.MachineScope.Scoped.regexp",
         "EsmSplit.Approaches.Operations.MachineScope.Scoped.get",
+        "EsmSplit.Approaches.Operations.MachineScope.Scoped.getSuper",
         "EsmSplit.Approaches.Operations.MachineScope.Scoped.hasProp",
         "EsmSplit.Approaches.Operations.MachineScope.Scoped.primitive",
         "EsmSplit.Approaches.Operations.MachineScope.Scoped.binary",

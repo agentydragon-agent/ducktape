@@ -73,6 +73,9 @@ def check : (a : Expr) → Option (PLift (Scoped a))
     let ⟨left⟩ ← check base
     let ⟨right⟩ ← check key
     return ⟨left.get right⟩
+  | .getSuper key => do
+    let ⟨property⟩ ← check key
+    return ⟨property.getSuper⟩
   | .hasProp key base => do
     let ⟨left⟩ ← check key
     let ⟨right⟩ ← check base
