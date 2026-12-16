@@ -2930,11 +2930,18 @@ lean_library(
 )
 
 lean_library(
+    name = "corejs_host_construct_frame",
+    srcs = ["EsmSplit/CoreJS/HostConstructFrame.lean"],
+    module_system = True,
+    deps = [":corejs_call_dispatch_frame"],
+)
+
+lean_library(
     name = "corejs_invocation_frame",
     srcs = ["EsmSplit/CoreJS/InvocationFrame.lean"],
     module_system = True,
     deps = [
-        ":corejs_call_dispatch_frame",
+        ":corejs_host_construct_frame",
         ":corejs_request_evaluator_frame",
     ],
 )
@@ -2943,7 +2950,7 @@ lean_proof_test(
     name = "corejs_map_key_axioms_test",
     modules = [
         "EsmSplit.CoreJS.HostFrame",
-        "EsmSplit.CoreJS.InvocationFrame",
+        "EsmSplit.CoreJS.HostConstructFrame",
         "EsmSplit.CoreJS.Reachability",
         "EsmSplit.CoreJS.Runtime.ECMAScript.Collections.Operations",
     ],
@@ -2962,8 +2969,8 @@ lean_proof_test(
         "CoreJS.setKey_safe",
     ],
     deps = [
+        ":corejs_host_construct_frame",
         ":corejs_host_frame",
-        ":corejs_invocation_frame",
         ":corejs_reachability",
         ":corejs_runtime_ecmascript_collections_operations",
     ],
@@ -5154,7 +5161,7 @@ lean_proof_test(
     name = "corejs_weak_set_axioms_test",
     modules = [
         "EsmSplit.CoreJS.HostFrame",
-        "EsmSplit.CoreJS.InvocationFrame",
+        "EsmSplit.CoreJS.HostConstructFrame",
         "EsmSplit.CoreJS.Runtime.ECMAScript.Collections.WeakSetProof",
     ],
     required_theorems = [
@@ -5166,8 +5173,8 @@ lean_proof_test(
         "CoreJS.weakSet_other_target",
     ],
     deps = [
+        ":corejs_host_construct_frame",
         ":corejs_host_frame",
-        ":corejs_invocation_frame",
         ":corejs_runtime_ecmascript_collections_weak_set_proof",
     ],
 )
@@ -5815,7 +5822,7 @@ lean_library(
     srcs = ["EsmSplit/CoreJS/MachineConversationFrame.lean"],
     module_system = True,
     deps = [
-        ":corejs_call_dispatch_frame",
+        ":corejs_host_construct_frame",
         ":corejs_machine",
         ":corejs_request_dispatch",
     ],
@@ -5838,6 +5845,7 @@ lean_proof_test(
         "CoreJS.reachFrame_hostNew",
         "CoreJS.Machine.converse_reachFrame",
         "CoreJS.Machine.dispatch_reachFrame",
+        "CoreJS.Machine.invocationFrames",
     ],
     deps = [
         ":corejs_call_dispatch_frame",
