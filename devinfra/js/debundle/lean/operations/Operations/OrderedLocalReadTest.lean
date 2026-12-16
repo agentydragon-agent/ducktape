@@ -15,6 +15,7 @@ private inductive ReadCase where
   | computed
   | record
   | array
+  | method
 
 private def exercise (kind : DeclKind) (test : ReadCase) : IO Unit := do
   let keyword := if kind == .var then "var" else "const"
@@ -22,6 +23,9 @@ private def exercise (kind : DeclKind) (test : ReadCase) : IO Unit := do
   let (imports, initializer, provider, expected) := match test with
     | .literal => ("alias", "alias['value']", "export const alias = {value: 7};", (7 : Float))
     | .computed => ("table, key, offset", "table[key] + offset", provider, 12)
+    | .method => ("table, key, offset", "table[key](offset)",
+        "export const table = {value: 7, read(x) {return this.value + x;}}; " ++
+        "export const key = 'read'; export const offset = 5;", 12)
     | .array => ("table, key, offset", "[offset, table[key] + offset][1]", provider, 12)
     | .record => ("table, key, offset", "({value: 0, [key]: table[key] + offset}).value", provider, 12)
   let entry := "import {" ++ imports ++ "} from './provider.mjs'; " ++ keyword ++
@@ -45,6 +49,7 @@ private def exercise (kind : DeclKind) (test : ReadCase) : IO Unit := do
   let inputs ← match test, rhs with
     | .literal, .get (.var receiver) (.str (.text "value")) => pure [receiver]
     | .computed, .binary .add (.get (.var table) (.var key)) (.var offset) => pure [table, key, offset]
+    | .method, .callMethod (.var table) (.var key) [.var offset] => pure [table, key, offset]
     | .array, .get (.arr [.var offset, .binary .add (.get (.var table) (.var key)) _]) _ =>
       pure [table, key, offset]
     | .record, .get (.obj [_, .init (.var key) (.binary .add (.get (.var table) _) (.var offset))]) _ =>
@@ -122,3 +127,4 @@ public def main : IO Unit := do
   exercise .const .computed
   exercise .const .record
   exercise .const .array
+  exercise .const .method

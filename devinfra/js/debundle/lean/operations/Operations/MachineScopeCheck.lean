@@ -4,6 +4,7 @@ public import Operations.MachineArguments
 public import Operations.MachineScope
 public import Operations.MachineScopeAssign
 public import Operations.MachineScopeCall
+public import Operations.MachineScopeMethod
 public import Operations.OrderedObject
 public import EsmSplit.CoreJS.LiteralValue
 
@@ -52,6 +53,11 @@ def check : (a : Expr) → Option (PLift (Scoped a))
     let ⟨callee⟩ ← check f
     let ⟨args⟩ ← Args.check es
     return ⟨callee.call args⟩
+  | .callMethod base key es => do
+    let ⟨receiver⟩ ← check base
+    let ⟨property⟩ ← check key
+    let ⟨args⟩ ← Args.check es
+    return ⟨receiver.callMethod property args⟩
   | .assign (.member base key) rhs => do
     let ⟨receiver⟩ ← check base
     let ⟨property⟩ ← check key
