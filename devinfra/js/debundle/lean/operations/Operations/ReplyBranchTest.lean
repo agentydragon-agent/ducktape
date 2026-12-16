@@ -1,11 +1,11 @@
 module
 
-import Operations.MissedReply
+import Operations.MachineCheckpoint
+import Operations.Schedule
 
 public section
 
-open CoreJS CoreJS.LinkedBehavior CoreJS.HoistedFunctionLink EsmSplit.Approaches.Operations
-open EsmSplit.Approaches.Operations.MissedReply
+open CoreJS CoreJS.LinkedBehavior EsmSplit.Approaches.Operations
 
 /-- Both replies follow the same reentrant write. Only the reply controls
 whether the suffix reads the imported binding. -/
@@ -25,7 +25,7 @@ private def provider : List (Nat × Stmt) :=
 
 private def entry : List (Nat × Stmt) :=
   [(3, .decl .const "reply" (.call (.host "register") [.var "write"])),
-   (4, lastRead "reply" "live" "result")]
+   (4, .decl .const "result" (.cond (.var "reply") (.var "live") (.bool false)))]
 
 private def source : Program :=
   ⟨"entry", [⟨"entry", [], provider ++ entry, [("result", "result")]⟩]⟩
@@ -37,38 +37,18 @@ private def split (binding : String) : Program :=
     ⟨"provider", [], provider, [("write", "write"), ("live", "live"), ("snapshot", "snapshot")]⟩,
     ⟨"entry", [⟨"provider", [("write", "write"), (binding, "live")]⟩], entry, [("result", "result")]⟩]⟩
 
-private def observe (p : Program) (reply : Primitive) (useLive : Bool) (result : Addr) :
-    IO {v : Bool // Reached (host reply) [] 29 p result useLive (.bool v)} := do
+/-- Observe the export immediately before the machine drains jobs. The
+callback runs synchronously even when the reply masks its write. -/
+private def observe (p : Program) (reply : Primitive) (result : Addr) : IO Bool := do
   let world := host reply
-  let some [("result", cell)] := exports world p | throw (IO.userError "missing result export")
-  unless cell == result do throw (IO.userError "changed the exported cell")
-  let linked := (← IO.ofExcept (checkLink p)).forWorld world []
-  let some (_, owner) := linked.linked.find? (fun (m, _) => m.body.any (·.1 == 0))
-    | throw (IO.userError "missing provider")
-  let some live := owner.vars.lookup "live" | throw (IO.userError "missing live cell")
-  let some snapshot := owner.vars.lookup "snapshot" | throw (IO.userError "missing snapshot")
-  match units : unitsOf linked.linked with
-  | [a, b, c, d, (id, .decl .const x (.cond (.var test) (.var binding) (.bool false)), env)] =>
-    match ran : runUnits 32 [a, b, c, d] linked.ready with
-    | .ok () s =>
-      unless (show Option Nat from s.world.state) == some 0 && s.cellAt live == some ⟨some (.bool true), true⟩ &&
-          s.cellAt snapshot == some ⟨some (.bool false), false⟩ do
-        throw (IO.userError "expected the same callback write and stale snapshot")
-      match answer : linkedValue s env test, read : linkedValue s env binding with
-      | some raw, some (.bool value) =>
-        match truth : toBoolean raw world.hostObject with
-        | .ok branch =>
-          if h : branch = useLive ∧ env.vars.lookup x = some result ∧ s.cellAt result = some ⟨none, false⟩ then
-            let expected := if useLive then value else false
-            unless observed result (runProgram world [] 32 p) == some (.bool expected) do
-              throw (IO.userError "unexpected final result")
-            return ⟨value, .intro (pre := [a, b, c, d]) (id := id) (env := env) (reply := test)
-              (binding := binding) (target := x) linked units ran answer (by rw [truth, h.1]) read h.2.1 h.2.2⟩
-          else throw (IO.userError "wrong reply or target binding")
-        | _ => throw (IO.userError "unmodeled reply")
-      | _, _ => throw (IO.userError "missing conditional operand")
-    | _ => throw (IO.userError "registration did not finish")
-  | _ => throw (IO.userError "unexpected schedule")
+  unless exports world p == some [("result", result)] do
+    throw (IO.userError "changed the exported cell")
+  let .ok () s := beforeJobs world [] 128 p | throw (IO.userError "registration did not finish")
+  unless (show Option Nat from s.world.state) == some 0 do
+    throw (IO.userError "registration did not call the writer")
+  let some ⟨some (.bool value), false⟩ := s.cellAt result
+    | throw (IO.userError "missing conditional result")
+  return value
 
 def main : IO Unit := do
   let kept := split "live"
@@ -77,19 +57,11 @@ def main : IO Unit := do
   let .ok (.ordered _) := checkMoveSchedule [] source kept
     | throw (IO.userError "refused the original binding")
   for (reply, useLive) in [(Primitive.bool false, false), (.bool true, true), (.str "", false), (.str "read", true)] do
-    let before ← observe source reply useLive result
-    let moved ← observe kept reply useLive result
-    let mutant ← observe changed reply useLive result
-    unless before.val && moved.val do throw (IO.userError "the ordered move lost the live read")
-    if different : before.val ≠ mutant.val then
-      have distinct : Val.bool before.val ≠ .bool mutant.val := fun eq => different (Val.bool.inj eq)
-      have _masked := same_iff_masked before.property mutant.property distinct
-      if chosen : useLive = true then
-        have _refuted : ¬ OrderedLinks source changed ∧ (checkMoveSchedule [] source changed).isOk = false := by
-          subst useLive
-          exact refuses before.property mutant.property distinct
-        pure ()
-    else throw (IO.userError "the mutant must read the stale cell")
+    let before ← observe source reply result
+    let moved ← observe kept reply result
+    let stale ← observe changed reply result
+    unless before == useLive && moved == before && !stale do
+      throw (IO.userError "only a falsy reply should mask the stale import")
   let .error refusal := checkMoveSchedule [] source changed
     | throw (IO.userError "accepted the snapshot on the unrecorded branch")
   let expected := LinkedScheduleDifference.scopeBinding 3 4 "live"
