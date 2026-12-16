@@ -142,7 +142,7 @@ theorem Snapshot.reads (v : Snapshot s d ids lexical slot) : v.Observations := b
   · simp only [readCell, M.bind_apply, getState, v.writer.live]; rfl
   · simp only [readVar, captured, M.bind_apply, getState, v.writer.live]; rfl
   · intro n
-    rw [DisplayWriter.readName found plain field, v.shown]
+    rw [DisplayWriter.readNameWith found plain field, v.shown]
 
 /-- Match the actual function key against a unique authored declaration
 and its physical scope. Derive the observed name from the decision log,

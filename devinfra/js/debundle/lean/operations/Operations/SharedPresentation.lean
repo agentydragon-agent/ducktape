@@ -175,7 +175,7 @@ theorem Client.reflection {c : Checked p tree unit} {fuel name} (r : Client c W 
   obtain ⟨o, present, plain, field⟩ := r.descriptor
   have read : readCell r.cell r.state = .ok (.obj r.addr) r.state := by
     simp only [readCell, M.bind_apply, getState, binding]; rfl
-  simp only [Checked.reflect, M.bind_apply, read, DisplayWriter.readName present plain field n,
+  simp only [Checked.reflect, M.bind_apply, read, DisplayWriter.readNameWith present plain field (callFn n),
     StartupPresentation.dispatch_at c.source r.shown r.method r.site n [], r.shown]
   rfl
 

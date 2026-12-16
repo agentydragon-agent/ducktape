@@ -41,40 +41,13 @@ theorem LateCopy.initialize (copy : LateCopy r) (s : State w) (bit : Bool)
 
 variable {c : Checked state valueName callback (.tdz late) (some k)} {r : Registration c}
 
-open CoreJS.Machine in
-/-- Call (#sec-call), with an ordinary, zero-argument closure. Assignment
-precedes GetBindingValue (#sec-declarative-environment-records-getbindingvalue-n-s)
-whether the late capture is still in TDZ or already initialized. -/
 private theorem writerCall {s : State w} {old : Bool}
     (obj : s.objAt c.fn = some c.object) (live : s.cellAt c.cell = some ⟨some (.bool old), true⟩)
     (n : Nat) :
     Machine.call true (deliveryFuel n) (.obj c.fn) .undef [] s =
       readVar {c.closed with this := .undef} late (s.assign c.cell (.bool (!c.old))) := by
-  let f := writerFor c.key c.scalar.spelling c.old (.tdz late) none c.guarded c.site
-  let inner := {c.closed with this := Val.undef}
-  have enter : enterFunction f c.closed .undef [] .undef s = .ok inner s := by
-    unfold f
-    simp only [enterFunction, strictArgumentsBindings, newTargetBindings, c.args, c.nt, Bool.and_false,
-      Bool.false_eq_true, ↓reduceIte]
-    rfl
-  have dispatch : Machine.call true (deliveryFuel n) (.obj c.fn) .undef [] s =
-      suspendingLocalCall (Machine.call true (n + 26)) (Machine.run true (n + 26)) f c.closed .undef [] s := by
-    simp only [deliveryFuel, Machine.call, Machine.dispatch, continuation?, getState, obj, Option.bind_some,
-      c.code, dispatchCall, dispatchCallWithDeferred, proxyCallTarget, inspectProxy, State.proxyOf, c.plain,
-      M.bind_apply, pure, getNonProxyObj, Option.isSome_none, Bool.false_eq_true, ↓reduceIte]
-    rfl
-  have write : writeVar inner c.scalar.spelling (.bool (!c.old)) s =
-      .ok () (s.assign c.cell (.bool (!c.old))) := by
-    simp only [writeVar, inner, c.capture, M.bind_apply, getState, live]
-    rfl
-  rw [dispatch]
-  change ((enterFunction f c.closed .undef [] >>= fun env =>
-    (Machine.run true (n + 26) (.stmts env f.body, []) >>= Ret.flow?) >>= Flow.functionResult) s) = _
-  rw [M.bind_apply, enter]
-  simp only [M.bind_apply, f, writerFor, writer, Func.body, Exit.tail]
-  erw [machineBody (rhs := .bool (!c.old)) (fun _ _ => rfl) write late (n + 11)]
-  simp only [M.bind_apply]
-  cases readVar inner late (s.assign c.cell (.bool (!c.old))) <;> rfl
+  exact invoke_tail (key := c.key) (target := c.scalar.spelling) (mode := .tdz late)
+    (bit := !c.old) (closed := c.closed) (site := c.site) obj c.plain c.code c.capture live c.args c.nt n
 
 def invokeWriter (n : Nat) : M w Told :=
   runRequest (deliveryFuel n) (.call (.handle 0) (.prim .undef) [])
@@ -150,7 +123,7 @@ theorem Delivery.atCall {c : Checked state valueName callback (.tdz late) (some 
     have fresh : (r.atHost w d h.registered).world.handed = #[] := c.fresh
     simp [toW, t, fresh, Registration.entered]
     rfl
-  have pre := CallbackStartup.prefixRun c.startup w d (n + 36)
+  have pre := initializeCells_run c.startup w d (n + 36)
   unfold through at pre
   simp only [beforeJobs, M.bind_apply, link_from_probe c.link w d]
   rw [← List.take_append_drop k (unitsOf c.link.linked), r.suffix, MachineExchange.append]
@@ -285,16 +258,11 @@ theorem LateCopy.fromLog {initial : GraphState} {move : MoveOperation} {rename :
   have stable : d.render c.key = c.key.spelling := by
     simp [Display.render, d, List.lookup, beq_eq_false_iff_ne.mpr ne]
   refine ⟨?_, ?_, copy.resume h [] route n,
-    (CallbackStartup.copyLayoutRun copy (by simp) w d n).symm.trans (copy.resume h d route n),
+    (MachineCheckpoint.transfer (c.schedule w d (n + 39))).symm.trans (copy.resume h d route n),
     copy.twice h [] rfl n, copy.twice h d stable n⟩
   · simpa [Display.render, d] using c.changed
-  · have layout := state.orderedLinks c.ordered
-    obtain ⟨names, output, source, dest, perm⟩ := layout.sameExports w
-    rw [exports, link_from_probe c.link w [], readExports, c.resolved] at source
-    cases source
-    obtain ⟨pair, _⟩ := layout
-    exact ⟨_, output, ⟨c.link.forWorld w [], c.resolved⟩,
-      published_of_exports pair.after d dest, perm, c.exported, c.callable⟩
+  · obtain ⟨src, output, dest, perm⟩ := c.publishedNames w d
+    exact ⟨_, output, src, dest, perm, c.exported, c.callable⟩
 
 end EsmSplit.Approaches.Operations.DisplayMove
 

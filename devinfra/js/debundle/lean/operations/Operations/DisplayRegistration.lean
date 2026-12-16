@@ -1,7 +1,7 @@
 module
 
 public import Operations.DisplayMove
-public import EsmSplit.CoreJS.Schedule
+public import Operations.MachineExchange
 public import EsmSplit.CoreJS.HostDispatch
 
 @[expose] public section
@@ -36,38 +36,41 @@ variable {c : Checked state valueName callback (.tdz late) (some k) param}
 /-- The remaining schedule starts with the actual call. Neither the host's
 decision to invoke the writer nor a completed reply is needed. -/
 def Registration.remaining (r : Registration c) (w : World) (d : Display) (n : Nat) : Res w Unit :=
-  runUnits (n + 2) ((r.id, .expr (.call (.prim (.globalRef r.host) []) [.var r.arg]), r.env) :: r.rest)
+  Machine.runUnits true (n + 5) ((r.id, .expr (.call (.prim (.globalRef r.host) []) [.var r.arg]), r.env) :: r.rest)
     (linkState w d c.ready)
 
 theorem Registration.start (r : Registration c) (w : World) (d : Display) (n : Nat) :
-    runProgram w d (n + 2) state.installed = r.remaining w d n := by
-  rw [run_after_link _ (c.link.forWorld w d)]
-  change runUnits (n + 2) (unitsOf c.link.linked) (linkState w d c.link.ready) = _
-  rw [← List.take_append_drop k (unitsOf c.link.linked), r.suffix, runUnits_append, M.bind_apply]
+    beforeJobs w d (n + 5) state.installed = r.remaining w d n := by
+  simp only [beforeJobs, M.bind_apply, link_from_probe c.link w d]
+  change Machine.runUnits true (n + 5) (unitsOf c.link.linked) (linkState w d c.link.ready) = _
+  rw [← List.take_append_drop k (unitsOf c.link.linked), r.suffix, MachineExchange.append, M.bind_apply]
   have pre := initializeCells_run c.startup w d n
   unfold through at pre
   rw [pre]
   rfl
 
-/-- Evaluate the argument in the registration unit's own scope, at any
+open CoreJS.Machine in
+/-- ArgumentListEvaluation (#sec-argument-lists-runtime-semantics-argumentlistevaluation)
+for the single argument in the registration unit's own scope, at any
 private host state following the ambient lookup. -/
 theorem Registration.argument (r : Registration c) (w : World) (d : Display) (n : Nat) (st : w.σ) :
     let s := RetainedCallback.withHostState {linkState w d c.ready with region := r.id + 1} st
-    evalArgs (n + 2) r.env [.var r.arg] s = .ok [.obj c.fn] s := by
+    Machine.run true (n + 6) (.args r.env [.var r.arg], []) s = .ok (.vals [.obj c.fn]) s := by
   intro s
   have saved : s.cellAt c.fnCell = some ⟨some (.obj c.fn), c.mutable⟩ := c.saved
   have read : readVar r.env r.arg s = .ok (.obj c.fn) s := by
     simp only [readVar, r.target, M.bind_apply, getState, saved]
     rfl
-  change ((readVar r.env r.arg >>= fun v => pure [v]) s) = _
-  rw [M.bind_apply, read]
+  change ((Next.over [.argHead r.env false []] <$> guarded (do give (.val (← readVar r.env r.arg)))) >>=
+    Machine.run true (n + 4)) s = _
+  simp only [map_eq_pure_bind, guarded, attempt, M.bind_apply, read]
   rfl
 
 variable {c : Checked state valueName callback (.tdz late) (some k)}
 
 def Registration.delivery (r : Registration c) (w : World) (d : Display) (n : Nat) (st : w.σ) : Prop :=
   let s := RetainedCallback.withHostState {linkState w d c.ready with region := r.id + 1} st
-  evalArgs (n + 2) r.env [.var r.arg] s = .ok [.obj c.fn] s ∧ Observed c w n s
+  Machine.run true (n + 6) (.args r.env [.var r.arg], []) s = .ok (.vals [.obj c.fn]) s ∧ Observed c w n s
 
 /-- Match the public live cells and the reachable registration at the late
 read, on each side of the accepted operation log. -/
@@ -80,23 +83,14 @@ theorem Registration.linked {c : Checked state valueName callback (.tdz late) (s
     d.render c.scalar ≠ Display.render [] c.scalar ∧
     (∃ input output, Published initial.installed w [] input ∧ Published state.layout.installed w d output ∧
       input.Perm output ∧ (valueName, c.cell) ∈ input ∧ (callback, c.fnCell) ∈ input) ∧
-    runProgram w [] (n + 2) initial.installed = r.remaining w [] n ∧
-    runProgram w d (n + 2) state.layout.installed = r.remaining w d n := by
+    beforeJobs w [] (n + 5) initial.installed = r.remaining w [] n ∧
+    beforeJobs w d (n + 5) state.layout.installed = r.remaining w d n := by
   intro d
-  have links := GraphState.applyAll_orderedLinks accepted c.ordered
-  have layout := state.orderedLinks c.ordered
-  refine ⟨?_, ?_, (links.equalRuns w [] _).trans ((layout.equalRuns w [] _).symm.trans (r.start w [] n)),
-    (layout.equalRuns w d _).symm.trans (r.start w d n)⟩
-  · simpa [Display.render, d] using c.changed
-  · obtain ⟨original, published, left, right, perm⟩ := links.sameExports w
-    obtain ⟨names, output, source, dest, same⟩ := layout.sameExports w
-    rw [exports, link_from_probe c.link w [], readExports, c.resolved] at source
-    cases source
-    rw [right] at dest
-    cases dest
-    obtain ⟨pair, _⟩ := links
-    exact ⟨original, published, published_of_exports pair.before [] left, published_of_exports pair.after d right,
-      perm, perm.mem_iff.mpr (same.mem_iff.mp c.exported), perm.mem_iff.mpr (same.mem_iff.mp c.callable)⟩
+  rw [← (GraphState.applyAll_context accepted).1]
+  obtain ⟨src, output, dest, perm⟩ := c.publishedNames w d
+  refine ⟨?_, ⟨_, output, src, dest, perm, c.exported, c.callable⟩, r.start w [] n,
+    (c.schedule w d (n + 3)).symm.trans (r.start w d n)⟩
+  simpa [Display.render, d] using c.changed
 
 /-- Match the public live cells and the actual host delivery at the late
 read, on each side of the accepted operation log. -/
@@ -108,8 +102,8 @@ theorem Registration.fromLog {initial : GraphState} {move : MoveOperation} {rena
     d.render c.scalar ≠ Display.render [] c.scalar ∧
     (∃ input output, Published initial.installed w [] input ∧ Published state.layout.installed w d output ∧
       input.Perm output ∧ (valueName, c.cell) ∈ input ∧ (callback, c.fnCell) ∈ input) ∧
-    runProgram w [] (n + 2) initial.installed = r.remaining w [] n ∧
-    runProgram w d (n + 2) state.layout.installed = r.remaining w d n ∧
+    beforeJobs w [] (n + 5) initial.installed = r.remaining w [] n ∧
+    beforeJobs w d (n + 5) state.layout.installed = r.remaining w d n ∧
     ∀ st : w.σ, r.delivery w [] n st ∧ r.delivery w d n st := by
   intro d
   have ne : c.key ≠ c.scalar := fun eq => c.distinct (congrArg DisplayKey.spelling eq)

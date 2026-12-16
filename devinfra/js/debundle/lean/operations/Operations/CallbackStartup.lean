@@ -154,30 +154,6 @@ section
 open CoreJS.Machine DisplayWriter
 variable {w : World}
 
-/-- A checked prefix contains only hoisted declarations and Boolean lexical
-initializers. Each statement gets the same budget, regardless of prefix length. -/
-theorem prefixRun {us : List LinkedUnit} {s t : State World.probe}
-    (checked : initializeCells us s = some t) (w : World) (d : Display) (n : Nat) :
-    Machine.runUnits true (n + 5) us (linkState w d s) = .ok () (linkState w d t) := by
-  induction us generalizing s with
-  | nil => cases checked; rfl
-  | cons u rest ih =>
-    obtain ⟨id, stmt, env⟩ := u
-    unfold initializeCells at checked
-    split at checked
-    · exact ih checked
-    · split at checked
-      · rename_i cell found
-        have decl (x : Name) (b : Bool) :
-            (Machine.execStmt true (n + 5) env (.decl .let_ x (.bool b)) : M w Flow) =
-              (initVar env x (.bool b) >>= fun _ => pure .normal) :=
-          SharedPrefix.finish env .let_ x (.bool b) n
-        rw [Machine.runUnits]
-        simp only [CoreJS.inRegion, M.bind_apply, decl, initVar, found, setCell, modifyState]
-        exact ih checked
-      · contradiction
-    · contradiction
-
 /-- EvaluateCall (#sec-evaluatecall) for the registration expression statement:
 resolve the global, then read the argument in the resulting state. Only a
 normal return is discarded. -/
@@ -270,7 +246,7 @@ theorem machineStartup (h : Delivery e.site w [.prim (.bool first)] propagate)
       else (Machine.runUnits true (startupFuel n) tail >>= fun _ => drainJobs (startupFuel n) (startupFuel n))
         {(returned.assign e.snapshot.delayed (.bool first)) with region := 0} := by
   intro returned
-  have pre := prefixRun e.checked.startup w d (n + 36)
+  have pre := initializeCells_run e.checked.startup w d (n + 36)
   unfold through at pre
   let start := linkState w d e.checked.ready
   let rest := (e.site.id, CoreJS.Stmt.expr (.call (.prim (.globalRef e.site.host) []) [.var e.site.arg]),
@@ -303,81 +279,19 @@ theorem machineStartup (h : Delivery e.site w [.prim (.bool first)] propagate)
 
 end
 
-/-- The checker admits hoisted declarations, Boolean initializers, the
-lexical copy and direct host calls. Transferring these statements requires
-agreement only on their free bindings, not equality of whole scopes. -/
-def Stable (stmt : CoreJS.Stmt) : Prop :=
-  ∀ {a b : Env}, Agree stmt.free a b → ∀ (w : World) (n : Nat),
-    (Machine.execStmt true (startupFuel n) a stmt : M w Flow) =
-      Machine.execStmt true (startupFuel n) b stmt
-
-theorem stableCall (host arg : Name) :
-    Stable (.expr (.call (.prim (.globalRef host) []) [.var arg])) := by
-  intro a b agree w n
-  have eq := agree.vars arg (by simp [Stmt.free, Expr.free, freeExprs])
-  erw [registrationStmt a host arg (n + 26),
-    registrationStmt b host arg (n + 26), readVar_agree eq]
-
-open DisplayWriter in
-private theorem stablePrefix {us : List LinkedUnit} {s t : State World.probe}
-    (checked : initializeCells us s = some t) : ∀ u ∈ us, Stable u.stmt := by
-  induction us generalizing s with
-  | nil => simp
-  | cons u rest ih =>
-    obtain ⟨id, stmt, env⟩ := u
-    unfold initializeCells at checked
-    split at checked
-    · simp only [List.forall_mem_cons]
-      exact ⟨by intro a b agree w n; rfl, ih checked⟩
-    · split at checked
-      · simp only [List.forall_mem_cons]
-        refine ⟨?_, ih checked⟩
-        intro a b agree w n
-        exact MachineScope.statement agree rfl (n + 39)
-      · contradiction
-    · contradiction
-
-theorem copyLayoutRun {tail : List LinkedUnit} {valueName callback late : Name} {k : Nat}
-    {param : Option Name} {c : DisplayMove.Checked state valueName callback (.tdz late) (some k) param}
-    {r : Registration c} (copy : LateCopy r tail)
-    (suffix : ∀ u ∈ tail, Stable u.stmt) (w : World) (d : Display) (n : Nat) :
-    Machine.runProgram true w d (startupFuel n) state.installed =
-      Machine.runProgram true w d (startupFuel n) state.layout.installed := by
-  have stable : ∀ u ∈ unitsOf c.link.linked, Stable u.stmt := by
-    rw [← List.take_append_drop k (unitsOf c.link.linked), r.suffix, copy.rest]
-    simp only [List.forall_mem_append, List.forall_mem_cons]
-    refine ⟨stablePrefix c.startup, stableCall _ _, ?_, suffix⟩
-    intro a b agree w n
-    exact MachineScope.statement agree rfl (n + 39)
-  obtain ⟨pair, ready, root, _, same, _⟩ := state.orderedLinks c.ordered
-  rw [OrderedMachine.unique c.link pair.before] at stable
-  apply Machine.Suspending.run_eq_of_units (pair.before.forWorld w d) (pair.after.forWorld w d)
-  change Machine.runUnits true (n + 41) (unitsOf pair.before.linked) (linkState w d pair.before.ready) =
-    Machine.runUnits true (n + 41) (unitsOf pair.after.linked) (linkState w d pair.after.ready)
-  rw [← ready, OrderedMachine.filter_inert (n + 39) (unitsOf pair.before.linked) (linkState w d pair.before.ready) root,
-    OrderedMachine.filter_inert (n + 39) (unitsOf pair.after.linked) (linkState w d pair.before.ready) root]
-  refine congrFun (OrderedMachine.run_congr same _ ?_) _
-  intro p hp agree
-  exact stable _ (List.mem_filter.mp (List.of_mem_zip hp).1).1 agree w n
-
+/-- The ordered checkpoint also transfers the production job drain. -/
 theorem layoutRun {tail : List LinkedUnit} (e : Evidence state tail)
-    (suffix : ∀ u ∈ tail, Stable u.stmt) (w : World) (d : Display) (n : Nat) :
+    (w : World) (d : Display) (n : Nat) :
     Machine.runProgram true w d (startupFuel n) state.installed =
       Machine.runProgram true w d (startupFuel n) state.layout.installed :=
-  copyLayoutRun e.snapshot suffix w d n
+  MachineCheckpoint.transfer (e.checked.schedule w d (n + 39))
 
 /-- Keep the entire resolved table: the configured alias and the name
 found by the checker can identify the same cell. -/
 theorem publishedNames {tail : List LinkedUnit} (e : Evidence state tail) (w : World) (d : Display) :
     Published state.installed w [] e.checked.names ∧
     ∃ output, Published state.layout.installed w d output ∧ e.checked.names.Perm output := by
-  have layout := state.orderedLinks e.checked.ordered
-  obtain ⟨names, output, source, dest, perm⟩ := layout.sameExports w
-  rw [exports, link_from_probe e.checked.link w [], readExports, e.checked.resolved] at source
-  cases source
-  obtain ⟨pair, _⟩ := layout
-  exact ⟨⟨e.checked.link.forWorld w [], e.checked.resolved⟩, output,
-    published_of_exports pair.after d dest, perm⟩
+  exact e.checked.publishedNames w d
 
 private theorem normalRuns {w : World} {first : Bool}
     (e : Evidence state) (h : Delivery e.site w [.prim (.bool first)])
@@ -393,7 +307,7 @@ private theorem normalRuns {w : World} {first : Bool}
     simp [Display.render, d, List.lookup, beq_eq_false_iff_ne.mpr ne]
   have runs (display : Display) : Machine.runProgram true w display (startupFuel n) state.installed =
       .ok () (e.derived.done h display) := machineStartup h display route n
-  exact ⟨runs [], (layoutRun e (by simp) w d n).symm.trans (runs d),
+  exact ⟨runs [], (layoutRun e w d n).symm.trans (runs d),
     e.derived.observe h [] rfl n, e.derived.observe h d stable n⟩
 
 /-- A checked operation log, with both export names and the registration
@@ -467,7 +381,7 @@ theorem Validated.uncaught (v : Validated state spec) (n : Nat) :
     have run := machineStartup v.propagating display route n
     simp only [↓reduceIte, v.expected] at run
     exact run
-  refine ⟨runs [], (layoutRun e (by simp) (world spec true) d n).symm.trans (runs d), ?_⟩
+  refine ⟨runs [], (layoutRun e (world spec true) d n).symm.trans (runs d), ?_⟩
   intro display
   obtain ⟨live, kept⟩ := survives (s := e.site.entered (world spec true) display Phase.calling)
     e.derived.active e.checked.live spec.first

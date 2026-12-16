@@ -2,6 +2,7 @@ module
 
 public import Operations.DisplayWriter
 public import Operations.Graph
+public import Operations.OrderedMachine
 public import Operations.Rename
 public import EsmSplit.CoreJS.EntryExports
 public import EsmSplit.CoreJS.SyntaxMatch
@@ -50,6 +51,7 @@ def writerFor (key : DisplayKey) (target : Name) (old : Bool) (mode : Exit) (par
 structure Checked (state : GraphState) (valueName callback : Name) (mode : Exit) (cut : Option Nat)
     (param : Option Name := none) where
   ordered : (state.layout.proof matches .ordered _) = true
+  schedule : OrderedMachine.SameSchedule state.installed state.layout.installed
   scalar : DisplayKey
   printed : String
   table : presentation state = .ok (scalar, printed)
@@ -114,6 +116,10 @@ def check (state : GraphState) (valueName callback : Name) (mode := Exit.normal)
   let ⟨(scalar, printed), table⟩ ← result (presentation state)
   let ⟨changed⟩ ← verify (printed ≠ scalar.spelling) "rename is a no-op"
   let link ← checkLink state.installed
+  let output ← state.layout.link
+  let some ⟨evidence⟩ := OrderedMachine.certify (state.orderedLinks ordered) link output
+    | throw "unsupported machine scope for display move"
+  let schedule := evidence.schedule ⟨link, output⟩
   let ⟨names, resolved⟩ ← result (EntryExports.resolve state.installed.entry link.linked)
   let some cell := names.lookup valueName | throw "missing value export"
   let some fnCell := names.lookup callback | throw "missing callback export"
@@ -142,7 +148,7 @@ def check (state : GraphState) (valueName callback : Name) (mode := Exit.normal)
   let ⟨args⟩ ← verify ((freeStmts expected.body).contains "arguments" = false) "implicit arguments"
   let ⟨nt⟩ ← verify ((freeStmts expected.body).contains newTargetName = false) "implicit new target"
   return {
-    ordered, scalar, printed, table, changed, link, names, resolved, cell, fnCell, exported, callable,
+    ordered, schedule, scalar, printed, table, changed, link, names, resolved, cell, fnCell, exported, callable,
     owner, ready, startup, fresh, old, live, fn, mutable, saved, object, present, plain, key, field, distinct, closed,
     guarded, site := f.sourceSite, code, capture, pending, args, nt }
 
@@ -155,17 +161,17 @@ def Reentry (c : Checked state valueName callback mode cut) (n : Nat) {w : World
   ∃ handed, toW (.obj c.fn) s = .ok (.handle 0) handed ∧
     ∀ st : w.σ, let entered := RetainedCallback.withHostState handed st
       let after := entered.assign c.cell (.bool (!c.old))
-      (attempt (RetainedCallback.invoke (n + 5) 0) >>= toldOf) entered = mode.report after ∧
-      getProp (callFn n) (.obj c.fn) (.str "name") after = .ok (.str c.key.spelling) after ∧
+      (attempt (runRequest (deliveryFuel n) (.call (.handle 0) (.prim .undef) [])) >>= toldOf) entered = mode.report after ∧
+      getProp (Machine.call true n) (.obj c.fn) (.str "name") after = .ok (.str c.key.spelling) after ∧
       readCell c.cell after = .ok (.bool (!c.old)) after
 
 /-- Observe a live namespace before and after invoking its exported writer. -/
 def Observed (c : Checked state valueName callback mode cut) (w : World) (n : Nat) (s : State w) : Prop :=
   readCell c.cell s = .ok (.bool c.old) s ∧
   readCell c.fnCell s = .ok (.obj c.fn) s ∧
-  getProp (callFn n) (.obj c.fn) (.str "name") s = .ok (.str c.key.spelling) s ∧
+  getProp (Machine.call true n) (.obj c.fn) (.str "name") s = .ok (.str c.key.spelling) s ∧
   let after := s.assign c.cell (.bool (!c.old))
-  callFn (n + 5) (.obj c.fn) .undef [] s = mode.finish after ∧
+  Machine.call true (deliveryFuel n) (.obj c.fn) .undef [] s = mode.finish after ∧
   readCell c.cell after = .ok (.bool (!c.old)) after ∧
   (∀ other, other ≠ c.cell → after.cellAt other = s.cellAt other) ∧
   Reentry c n s
@@ -183,7 +189,7 @@ theorem Checked.observeAt (c : Checked state valueName callback mode cut) (w : W
     (fun other ne => s.cellAt_assign_other _ _ _ ne), ?_⟩
   · simp only [readCell, M.bind_apply, getState, live]; rfl
   · simp only [readCell, M.bind_apply, getState, saved]; rfl
-  · rw [readName obj c.plain c.field, label]
+  · rw [readNameWith obj c.plain c.field (Machine.call true n), label]
   · simp only [readCell, M.bind_apply, getState, State.cellAt_assign_self, live]; rfl
   · let handed : State w := { s with world := { s.world with handed := #[c.fn] } }
     have fresh : s.world.handed = #[] := c.fresh
@@ -196,7 +202,7 @@ theorem Checked.observeAt (c : Checked state valueName callback mode cut) (w : W
     refine ⟨report held called, ?_, ?_⟩
     · have present : after.objAt c.fn = some c.object := obj
       have stable : after.display.render c.key = c.key.spelling := spelling
-      rw [readName present c.plain c.field, stable]
+      rw [readNameWith present c.plain c.field (Machine.call true n), stable]
     · simp only [after, readCell, M.bind_apply, getState, State.cellAt_assign_self, live']; rfl
 
 theorem Checked.observe (c : Checked state valueName callback mode cut) (w : World) (n : Nat)
@@ -214,19 +220,19 @@ theorem Checked.transfer (c : Checked state valueName callback mode none) (w : W
     d.render c.scalar ≠ Display.render [] c.scalar ∧
     (∃ published, exports w state.layout.installed = some published ∧ c.names.Perm published ∧
       (valueName, c.cell) ∈ published ∧ (callback, c.fnCell) ∈ published) ∧
-    runProgram w [] (n + 2) state.installed = .ok () before ∧
-    runProgram w d (n + 2) state.layout.installed = .ok () after ∧
+    beforeJobs w [] (n + 5) state.installed = .ok () before ∧
+    beforeJobs w d (n + 5) state.layout.installed = .ok () after ∧
     Observed c w n before ∧ Observed c w n after := by
   intro d before after
   have links := state.orderedLinks c.ordered
-  have start (display : Display) : runProgram w display (n + 2) state.installed =
+  have start (display : Display) : beforeJobs w display (n + 5) state.installed =
       .ok () (linkState w display c.ready) := by
-    rw [run_after_link _ (c.link.forWorld w display)]
+    simp only [beforeJobs, M.bind_apply, link_from_probe c.link w display]
     exact initializeCells_run c.startup w display n
   have different : c.key ≠ c.scalar := fun eq => c.distinct (congrArg DisplayKey.spelling eq)
   have stable : d.render c.key = c.key.spelling := by
     simp [Display.render, d, List.lookup, beq_eq_false_iff_ne.mpr different]
-  refine ⟨?_, ?_, start [], (links.equalRuns w d (n + 2)).symm.trans (start d),
+  refine ⟨?_, ?_, start [], (c.schedule w d (n + 3)).symm.trans (start d),
     c.observe w n [] rfl, c.observe w n d stable⟩
   · simpa [Display.render, d] using c.changed
   · obtain ⟨names, published, source, output, perm⟩ := links.sameExports w
@@ -248,6 +254,20 @@ theorem published_of_exports {p : Program} {w : World} {names : EntryExports.Bin
   cases h : EntryExports.resolve p.entry probe.linked <;> simp [h, Except.toOption] at found
   rw [found]
 
+/-- Keep the entire resolved table: the configured alias and the name
+found by the checker can identify the same cell. -/
+theorem Checked.publishedNames {param : Option Name}
+    (c : Checked state valueName callback mode cut param) (w : World) (d : Display) :
+    Published state.installed w [] c.names ∧
+    ∃ output, Published state.layout.installed w d output ∧ c.names.Perm output := by
+  have layout := state.orderedLinks c.ordered
+  obtain ⟨names, output, source, dest, perm⟩ := layout.sameExports w
+  rw [exports, link_from_probe c.link w [], readExports, c.resolved] at source
+  cases source
+  obtain ⟨pair, _⟩ := layout
+  exact ⟨⟨c.link.forWorld w [], c.resolved⟩, output,
+    published_of_exports pair.after d dest, perm⟩
+
 /-- Start at the input to the actual operation log. The name-to-address
 pairs are those resolved at each run's display, including the callback
 and the changed cell. -/
@@ -261,21 +281,14 @@ theorem Checked.fromLog {initial : GraphState} {move : MoveOperation} {rename : 
     d.render c.scalar ≠ Display.render [] c.scalar ∧
     (∃ input output, Published initial.installed w [] input ∧ Published state.layout.installed w d output ∧
       input.Perm output ∧ (valueName, c.cell) ∈ input ∧ (callback, c.fnCell) ∈ input) ∧
-    runProgram w [] (n + 2) initial.installed = .ok () before ∧
-    runProgram w d (n + 2) state.layout.installed = .ok () after ∧
+    beforeJobs w [] (n + 5) initial.installed = .ok () before ∧
+    beforeJobs w d (n + 5) state.layout.installed = .ok () after ∧
     Observed c w n before ∧ Observed c w n after := by
   intro d before after
-  have links := GraphState.applyAll_orderedLinks accepted c.ordered
-  obtain ⟨distinct, ⟨published, found, _, value, fn⟩, start, finish, both⟩ := c.transfer w n
-  have original := (links.equalRuns w [] (n + 2)).trans
-    (((state.orderedLinks c.ordered).equalRuns w [] (n + 2)).symm.trans start)
-  refine ⟨distinct, ?_, original, finish, both⟩
-  obtain ⟨input, output, left, right, perm⟩ := links.sameExports w
-  rw [found] at right
-  cases right
-  obtain ⟨pair, _⟩ := links
-  exact ⟨input, published, published_of_exports pair.before [] left,
-    published_of_exports pair.after d found, perm, perm.mem_iff.mpr value, perm.mem_iff.mpr fn⟩
+  rw [← (GraphState.applyAll_context accepted).1]
+  obtain ⟨distinct, _, start, finish, both⟩ := c.transfer w n
+  obtain ⟨src, output, dest, perm⟩ := c.publishedNames w d
+  exact ⟨distinct, ⟨_, output, src, dest, perm, c.exported, c.callable⟩, start, finish, both⟩
 
 end EsmSplit.Approaches.Operations.DisplayMove
 
