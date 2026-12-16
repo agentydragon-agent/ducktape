@@ -352,6 +352,7 @@ executable_test(
         ":operations_graph",
         ":operations_graph_realization",
         ":operations_graph_trace",
+        ":operations_normal_export",
         ":operations_registration_readback",
         ":operations_startup_transfer",
         "//devinfra/js/debundle/lean:corejs_constructed_output",

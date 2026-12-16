@@ -8,6 +8,7 @@ import Operations.StartupTransfer
 import EsmSplit.CoreJS.ConstructedOutput
 import EsmSplit.ESTreeEmit
 import EsmSplit.ModuleFiles
+import Operations.NormalExport
 import NativeJs.Input
 
 open CoreJS CoreJS.LinkedBehavior EsmSplit.Approaches.Operations
