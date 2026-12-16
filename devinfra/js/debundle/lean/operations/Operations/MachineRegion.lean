@@ -1,9 +1,8 @@
 module
 
-public import EsmSplit.CoreJS.LinkedPivotCheck
 public import EsmSplit.CoreJS.Machine
-public import EsmSplit.CoreJS.MoveLocal
 public import EsmSplit.CoreJS.PrimitiveLiteral
+public import EsmSplit.CoreJS.RegionLocal
 
 @[expose] public section
 

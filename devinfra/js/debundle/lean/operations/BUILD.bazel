@@ -2358,6 +2358,7 @@ assert_no_deps(
     targets = [
         "//devinfra/js/debundle/lean/operations:operations_effect_bridge",
         "//devinfra/js/debundle/lean/operations:operations_machine_checkpoint",
+        "//devinfra/js/debundle/lean/operations:operations_machine_region",
         "//devinfra/js/debundle/lean/operations:operations_machine_scope_check",
         "//devinfra/js/debundle/lean/operations:operations_ordered_call",
         "//devinfra/js/debundle/lean/operations:operations_ordered_execution",
@@ -3076,10 +3077,9 @@ lean_library(
     srcs = ["Operations/MachineRegion.lean"],
     module_system = True,
     deps = [
-        "//devinfra/js/debundle/lean:corejs_linked_pivot_check",
         "//devinfra/js/debundle/lean:corejs_machine",
-        "//devinfra/js/debundle/lean:corejs_move_local",
         "//devinfra/js/debundle/lean:corejs_primitive_literal",
+        "//devinfra/js/debundle/lean:corejs_region_local",
     ],
 )
 
