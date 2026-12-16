@@ -276,24 +276,28 @@ for (const rhs of ["[2, 3]", "[,,2]", "[a]"]) {
   });
 }
 
-for (const [peer, element] of [
-  ["1", "seed"],
-  ["1", "a"],
-  ["[1]", "seed"],
-  ["[1]", "a"],
+for (const [peer, element, index, expected] of [
+  ["1", "seed", 0, [40]],
+  ["1", "a", 0],
+  ["[1]", "seed", 0, [40]],
+  ["[1]", "a", 0],
+  ["1", "seed, 4", 0, [40, 4]],
+  ["1", "2, seed", 1, [2, 40]],
+  ["1", "a, 4", 0],
+  ["1", "2, a", 1],
 ]) {
   test(`exchange [${element}] with ${peer} after suspension`, async () => {
     const source = `
       export async function start() {
         const d = await Promise.resolve(2);
-        return b[0] + d;
+        return b[${index}] + d;
       }
       export const result = start();
       export const seed = 40;
       export const a = ${peer};
       export const b = [${element}];`;
     const run = stageExchange(source, { units: [1, 2, 4], importOrder: ["entry.mjs"] });
-    const dependent = element === "a";
+    const dependent = expected === undefined;
     execFileSync(process.env.MACHINE_EXCHANGE, [run.entry, dependent ? "array-dependency" : "array-element"]);
     if (dependent) {
       assert.ok(run.refuse().refusal.scheduleFailure);
@@ -302,7 +306,7 @@ for (const [peer, element] of [
     for (const entry of [run.entry, run.certifiedEntry()]) {
       const api = await import(pathToFileURL(entry));
       assert.equal(await api.result, 42);
-      assert.deepEqual(api.b, [40]);
+      assert.deepEqual(api.b, expected);
     }
   });
 }

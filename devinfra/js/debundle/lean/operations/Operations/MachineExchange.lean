@@ -279,6 +279,57 @@ private def independent? (rows : Option UnitSummaries) (a b : LinkedUnit) (n : N
         return ← checkRows? [left, right] 0 1 x y
     if safe : Independent x y then return ⟨commuteIndependent x y safe⟩ else none
 
+/-- Consume the head literal without evaluating the remaining elements. -/
+private theorem literalHead {e : Expr} {v : Val} (lit : e.literalValue? = some v)
+    (env : Env) (tail : List Expr) (k : List Frame) (n : Nat) :
+    (Machine.run true (n+3) (.args env (e :: tail), k) : M w Ret) =
+      Machine.run true n (.args env tail, .argTail [v] :: k) := by
+  cases e <;> simp only [Expr.literalValue?, Option.some.injEq, reduceCtorEq] at lit <;> subst v <;> rfl
+
+/-- [ArrayAccumulation](https://tc39.es/ecma262/#sec-runtime-semantics-arrayaccumulation)
+for a dense pair with one identifier and one primitive literal. The literal
+cannot observe the read. Preserve element order and propagate an abrupt
+GetValue before allocation, including when the first value is on the stack. -/
+private theorem mixedPair {e : Expr} {v : Val} (lit : e.literalValue? = some v)
+    (env : Env) (x source : Name) (first : Bool) (n : Nat) :
+    (Machine.execStmt true (n+12) env (.decl .const x
+      (.arr (if first then [.var source, e] else [e, .var source]))) : M w Flow) =
+      ((readVar env source >>= fun value => OrderedMachine.arrayRun env .const x
+        (arrayObject (if first then [value, v] else [v, value])) (n+1)) >>= Ret.flow?) := by
+  unfold Machine.execStmt
+  apply M.bind_congr _ (fun _ => rfl)
+  let k := [Frame.arrayDone, .declStmt env .const x]
+  have finish (a b : Val) :
+      (Machine.run true (n+1) (.ret (.vals [a, b]), k) : M w Ret) =
+        OrderedMachine.arrayRun env .const x (arrayObject [a, b]) (n+1) := by
+    change (Next.over [.declStmt env .const x] <$> guarded
+      (do give (.val (.obj (← alloc (arrayObject [a, b]))))) >>= Machine.run true n) = _
+    funext s
+    simp only [map_eq_pure_bind, guarded, attempt, M.bind_apply, OrderedMachine.arrayRun, alloc]
+    cases s.heap[s.region]? <;> rfl
+  cases first with
+  | true =>
+    change (Next.over (.argHead env false [e] :: k) <$> guarded (do give (.val (← readVar env source))) >>=
+      Machine.run true (n+8)) = _
+    funext s
+    simp only [map_eq_pure_bind, guarded, attempt, M.bind_apply]
+    cases readVar env source s with
+    | ok a t =>
+      change Machine.run true (n+7) (.args env [e], .argTail [a] :: k) t = _
+      rw [literalHead lit env [] _ (n+4)]
+      exact congrFun (finish a v) t
+    | _ => rfl
+  | false =>
+    change Machine.run true (n+10) (.args env [e, .var source], k) = _
+    rw [literalHead lit env [.var source] k (n+7)]
+    change (Next.over (.argHead env false [] :: .argTail [v] :: k) <$> guarded
+      (do give (.val (← readVar env source))) >>= Machine.run true (n+5)) = _
+    funext s
+    simp only [map_eq_pure_bind, guarded, attempt, M.bind_apply]
+    cases readVar env source s with
+    | ok b t => exact congrFun (finish v b) t
+    | _ => rfl
+
 /-- Array allocation and its scalar peer write only their own unit region.
 A lexical element can read any binding outside the peer's region. -/
 private def arrayLocal? (w : World) (n peer : Nat) : (u : LinkedUnit) →
@@ -296,7 +347,36 @@ private def arrayLocal? (w : World) (n peer : Nat) : (u : LinkedUnit) →
             (OrderedMachine.arrayRun env .const x obj (k+4) >>= Ret.flow? : M w Flow) := by
         rw [OrderedMachine.arrayRun, bind_assoc]
         exact (local_alloc _).bind' fun a => finish (.obj a) k
+      have mixed (source : Name) (operand : Expr) (first : Bool) (v : Val)
+          (lit : operand.literalValue? = some v)
+          (safe : (env.vars.lookup source).any (fun c => c.region != peer+1) ∧ 7 ≤ n) :
+          Local (id+1) (fun c => c.region ≠ peer+1) (Machine.execStmt true (n+8) env
+            (.decl .const x (.arr (if first then [.var source, operand] else [operand, .var source]))) : M w Flow) := by
+        rw [show n+8 = n-7+3+12 by omega, mixedPair lit, bind_assoc]
+        apply (local_readVar _).bind'
+        · intro value
+          exact array _ (n-7)
+        · intro c found
+          exact .inl (by simpa [found] using safe.1)
       match shape : e with
+      | .arr [.var source, operand] =>
+        match lit : operand.literalValue? with
+        | some v =>
+          if safe : (env.vars.lookup source).any (fun c => c.region != peer+1) ∧ 7 ≤ n then
+            return ⟨by
+              simp only [LinkedUnit.id, LinkedUnit.env, LinkedUnit.stmt, shape]
+              exact mixed source operand true v lit safe⟩
+          else none
+        | none => none
+      | .arr [operand, .var source] =>
+        match lit : operand.literalValue? with
+        | some v =>
+          if safe : (env.vars.lookup source).any (fun c => c.region != peer+1) ∧ 7 ≤ n then
+            return ⟨by
+              simp only [LinkedUnit.id, LinkedUnit.env, LinkedUnit.stmt, shape]
+              exact mixed source operand false v lit safe⟩
+          else none
+        | none => none
       | .arr [.var source] =>
         if safe : (env.vars.lookup source).any (fun c => c.region != peer+1) ∧ 3 ≤ n then
           return ⟨by
@@ -410,11 +490,69 @@ private def literalStep? (pre : List LinkedUnit) (a b : LinkedUnit) (tail : List
     return ⟨fun _ n => commute x y different pre tail n⟩
   else none
 
+/-- Replaying a split can change the ambient scope. The pair saves only
+its input value, never the scope; the two relevant cell lookups suffice. -/
+private theorem mixedScope {env env' : Env} {e : Expr} {v : Val} {x source : Name}
+    (dest : env.vars.lookup x = env'.vars.lookup x)
+    (src : env.vars.lookup source = env'.vars.lookup source)
+    (lit : e.literalValue? = some v) (first : Bool) (n : Nat) :
+    let stmt := Stmt.decl .const x (.arr (if first then [.var source, e] else [e, .var source]))
+    (Machine.execStmt true (n+12) env stmt : M w Flow) = Machine.execStmt true (n+12) env' stmt := by
+  dsimp only
+  rw [mixedPair lit, mixedPair lit, readVar_agree src]
+  simp only [OrderedMachine.arrayRun, OrderedGlobalRead.finish dest]
+
+private def pairScope? (env env' : Env) (n : Nat) : (stmt : Stmt) →
+    Option (PLift ((Machine.execStmt true (n+12) env stmt : M w Flow) =
+      Machine.execStmt true (n+12) env' stmt))
+  | .decl .const x (.arr [.var src, e]) => do
+    if h : env.vars.lookup x = env'.vars.lookup x ∧ env.vars.lookup src = env'.vars.lookup src then
+      match hit : e.literalValue? with
+      | some _ => return ⟨mixedScope h.1 h.2 hit true n⟩
+      | none => none
+    else none
+  | .decl .const x (.arr [e, .var src]) => do
+    if h : env.vars.lookup x = env'.vars.lookup x ∧ env.vars.lookup src = env'.vars.lookup src then
+      match hit : e.literalValue? with
+      | some _ => return ⟨mixedScope h.1 h.2 hit false n⟩
+      | none => none
+    else none
+  | _ => none
+
+/-- Reuse the capture check for the whole schedule. Only statements whose
+scope the ordered rule cannot handle need the extra pair proof. -/
+private def mixedReplay? (n : Nat) : (us vs : List LinkedUnit) → SameUnits us vs →
+    Option (PLift ((Machine.runUnits true (n+12) us : M w Unit) = Machine.runUnits true (n+12) vs))
+  | [], [], _ => some ⟨rfl⟩
+  | u :: us, v :: vs, matched => do
+    have same : SameUnits [u] [v] := by cases matched with | cons h _ => exact .cons h .nil
+    have rest : SameUnits us vs := by cases matched with | cons _ h => exact h
+    let ⟨tail⟩ ← mixedReplay? n us vs rest
+    if ok : OrderedMachine.compatible [u] [v] then
+      return ⟨by
+        have step := OrderedMachine.run_same (w := w) same ok (n+4)
+        change Machine.runUnits true (n+12) ([u] ++ us) = Machine.runUnits true (n+12) ([v] ++ vs)
+        rw [append, append, step, tail]⟩
+    else
+      let ⟨step⟩ ← pairScope? (w := w) u.env v.env n u.stmt
+      return ⟨by
+        cases same with
+        | cons h _ =>
+          obtain ⟨i, stmt, env⟩ := u
+          obtain ⟨j, stmt', env'⟩ := v
+          obtain ⟨ids, stmts, _⟩ := h
+          simp only [LinkedUnit.id, LinkedUnit.stmt, LinkedUnit.env] at ids stmts step
+          subst j
+          subst stmt'
+          rw [Machine.runUnits, Machine.runUnits, step, tail]⟩
+  | _, _, _ => none
+
 /-- Replay the same adjacent exchanges whether we observe the whole
 machine function or its result at one state and bound. After the last
 swap, check the actual target's captures and scope compatibility. -/
 private def replay.{u} {α : Type u} (observe : List LinkedUnit → α)
     (project : ∀ {us vs}, EqualRuns us vs → observe us = observe vs)
+    (extra : ∀ us vs, SameUnits us vs → Option (PLift (observe us = observe vs)))
     (step : ∀ (pre : List LinkedUnit) (a b : LinkedUnit) (tail : List LinkedUnit),
       Option (PLift (observe (pre ++ a :: b :: tail) = observe (pre ++ b :: a :: tail))))
     (us vs : List LinkedUnit) : Option (PLift (observe us = observe vs)) := do
@@ -426,7 +564,7 @@ where
       let ⟨same⟩ ← sameUnits? current vs
       if ok : OrderedMachine.compatible current vs then
         return ⟨project (fun _ n => OrderedMachine.run_same same ok n)⟩
-      else none
+      else extra current vs same
     | index :: rest => do
       match split : current.drop index with
       | a :: b :: tail =>
@@ -467,7 +605,13 @@ private def schedule? (rows : Option UnitSummaries) (us vs : List LinkedUnit) (n
     Option (PLift (Machine.runUnits true (n+8) us initial =
       Machine.runUnits true (n+8) vs initial)) :=
   replay (fun units => Machine.runUnits true (n+8) units initial)
-    (fun same => congrFun (same w n) initial) (reachedStep? rows n initial) us vs
+    (fun same => congrFun (same w n) initial)
+    (fun before after matched => do
+      if enough : 4 ≤ n then
+        let ⟨same⟩ ← mixedReplay? (w := w) (n-4) before after matched
+        return ⟨by rw [show n-4+12 = n+8 by omega] at same; exact congrFun same initial⟩
+      else none)
+    (reachedStep? rows n initial) us vs
 
 /-- Check every crossing against the supplied rows, indexed by source
 unit id. Even a literal pair must pass the summary and conflict checks.
@@ -491,7 +635,7 @@ suffix scopes. Conditional reads use `checkSchedule?` instead. -/
 def checkStatic? (us vs : List LinkedUnit) : Option (PLift (EqualRuns us vs)) := do
   let run := fun (units : List LinkedUnit) (w : World) (n : Nat) =>
     (Machine.runUnits true (n+8) units : M w Unit)
-  let ⟨same⟩ ← replay run (fun h => funext fun w => funext (h w))
+  let ⟨same⟩ ← replay run (fun h => funext fun w => funext (h w)) (fun _ _ _ => none)
     (fun pre a b tail => do
       let ⟨step⟩ ← literalStep? pre a b tail
       return ⟨funext fun w => funext (step w)⟩) us vs
