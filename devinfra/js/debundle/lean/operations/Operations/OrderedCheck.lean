@@ -19,14 +19,15 @@ structure LinkBoundary (pair : CheckedProbePair p q) : Prop where
   root : pair.before.ready.region = 0
   exports : SameExports p q
 
-def checkLinkBoundary (pair : CheckedProbePair p q) : Except String (PLift (LinkBoundary pair)) := do
+def checkLinkBoundary (pair : CheckedProbePair p q)
+    (units : ScheduleRows pair := scheduleRows pair) : Except String (PLift (LinkBoundary pair)) := do
   let .isTrue empty := (inferInstance : Decidable
-      ((unitsOf pair.before.linked).isEmpty = (unitsOf pair.after.linked).isEmpty))
+      (units.before.full.isEmpty = units.after.full.isEmpty))
     | throw "one linked schedule is empty"
   let .isTrue root := (inferInstance : Decidable (pair.before.ready.region = 0))
     | throw "hoisted linker did not leave the root allocation region"
   if exports : exportsMatchFrom pair.before pair.after = true then
-    return ⟨empty, root, pair.sameExports exports⟩
+    return ⟨by rwa [units.before.all_eq, units.after.all_eq], root, pair.sameExports exports⟩
   else throw "entry exports do not resolve to the same live cells"
 
 inductive OrderFailure where
@@ -48,12 +49,14 @@ structure CheckedOrder (pair : CheckedProbePair p q) : Prop where
 script or execution. Placement can reuse its link-state comparison. -/
 def checkOrderedPair (pair : CheckedProbePair p q)
     (initial : Option (PLift (pair.before.ready = pair.after.ready)) :=
-      StateMatch.probe pair.before.ready pair.after.ready) :
+      StateMatch.probe pair.before.ready pair.after.ready)
+    (units : ScheduleRows pair := scheduleRows pair) :
     Except OrderFailure (PLift (CheckedOrder pair)) := do
   let some ⟨ready⟩ := initial | throw (.link "hoisted link states differ")
-  let some ⟨same⟩ := sameUnits? (active pair.before) (active pair.after) | throw .units
-  let ⟨boundary⟩ ← (checkLinkBoundary pair).mapError OrderFailure.link
-  return ⟨.checked pair ready boundary.root boundary.empty same boundary.exports, ready, boundary⟩
+  let some ⟨same⟩ := sameUnits? units.before.units units.after.units | throw .units
+  let ⟨boundary⟩ ← (checkLinkBoundary pair units).mapError OrderFailure.link
+  return ⟨.checked pair ready boundary.root boundary.empty
+    (by rw [← units.before.active_eq, ← units.after.active_eq] at same; exact same) boundary.exports, ready, boundary⟩
 
 def checkOrderedLinks (pair : CheckedProbePair p q)
     (initial : Option (PLift (pair.before.ready = pair.after.ready)) :=
@@ -64,11 +67,12 @@ def checkOrderedLinks (pair : CheckedProbePair p q)
 
 /-- An unsupported scope gives no machine certificate. Otherwise retain the
 two-tick schedule even when the first tick prevents an all-fuel proof. -/
-def CheckedOrder.machine? {pair : CheckedProbePair p q} (checked : CheckedOrder pair) :
+def CheckedOrder.machine? {pair : CheckedProbePair p q} (checked : CheckedOrder pair)
+    (units : ScheduleRows pair := scheduleRows pair) :
     Option (PLift (OrderedMachine.Evidence p q) × Option (PLift (SameScheduleFrom 0 p q))) := do
-  let some ⟨ev⟩ := OrderedMachine.certify checked.links pair.before pair.after | none
+  let some ⟨ev⟩ := OrderedMachine.certify checked.links pair.before pair.after units.before units.after | none
   let same := ev.schedule pair
-  return (⟨ev⟩, same.allFuel? pair checked.ready checked.boundary.empty)
+  return (⟨ev⟩, same.allFuel? pair checked.ready checked.boundary.empty units)
 
 /-- Keep the order tag and the same checked links even if the first tick
 distinguishes the programs. Force scope compatibility only for the final layout. -/
@@ -76,8 +80,9 @@ structure SavedOrder (p q : Program) where
   links : OrderedLinks p q
   machine : Thunk (Option (PLift (OrderedMachine.Evidence p q) × Option (PLift (SameScheduleFrom 0 p q))))
 
-def CheckedOrder.save {pair : CheckedProbePair p q} (checked : CheckedOrder pair) : SavedOrder p q :=
-  ⟨checked.links, Thunk.mk fun _ => checked.machine?⟩
+def CheckedOrder.save {pair : CheckedProbePair p q} (checked : CheckedOrder pair)
+    (units : ScheduleRows pair := scheduleRows pair) : SavedOrder p q :=
+  ⟨checked.links, Thunk.mk fun _ => checked.machine? units⟩
 
 def SavedOrder.allFuel? (saved : SavedOrder p q) : Option (PLift (SameScheduleFrom 0 p q)) :=
   saved.machine.get.bind Prod.snd

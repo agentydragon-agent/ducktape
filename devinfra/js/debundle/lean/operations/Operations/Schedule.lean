@@ -166,18 +166,18 @@ schedule needs to be compared. The initializer rule checks every adjacent
 exchange against the actual linked prefix. -/
 private def checkExactMove (promises : List HostPromise) {source candidate : Program} (pair : CheckedProbePair source candidate)
     (initial : Option (PLift (pair.before.ready = pair.after.ready)))
-    (first second : List LinkedUnit)
-    (sourceActive : OrderedMachine.active pair.before = first)
-    (candidateActive : OrderedMachine.active pair.after = second)
+    (rows : OrderedMachine.ScheduleRows pair)
     (plan : Thunk (Option (List Nat)))
     (allowInitializerSwap : Bool) :
     Except ExactProjectedSwap.ExchangeRefusal (Checked promises source candidate allowInitializerSwap) := do
+  let first := rows.before.units
+  let second := rows.after.units
   if swap : allowInitializerSwap = true ∧ !(first.isEqv second fun u v => u.id == v.id) then
     let some ⟨ready⟩ := initial |
       throw ({ reason := "hoisted link states differ" } : ExactProjectedSwap.ExchangeRefusal)
     -- Diagnose the exchange before a secondary export mismatch. Force
     -- the shared boundary check only after a successful replay.
-    let boundaryCheck := Thunk.mk fun _ => (checkLinkBoundary pair).mapError fun reason =>
+    let boundaryCheck := Thunk.mk fun _ => (checkLinkBoundary pair rows).mapError fun reason =>
       ({ reason } : ExactProjectedSwap.ExchangeRefusal)
     let count := MachineFamily.exchangeCount first second
     let checkMachine {worlds : World → Prop} (step : MachinePrefix.Step worlds)
@@ -190,9 +190,10 @@ private def checkExactMove (promises : List HostPromise) {source candidate : Pro
         return none
       let ⟨boundary⟩ ← boundaryCheck.get
       have same : OrderedMachine.SameScheduleIn worlds 2 source candidate := by
-        rw [← sourceActive, ← candidateActive] at runs
+        dsimp only [first, second] at runs
+        rw [← rows.before.active_eq, ← rows.after.active_eq] at runs
         exact OrderedMachine.SameSchedule.ofActive pair ready boundary.root runs
-      let some ⟨all⟩ := OrderedMachine.SameSchedule.allFuelIn? same pair ready boundary.empty |
+      let some ⟨all⟩ := OrderedMachine.SameSchedule.allFuelIn? same pair ready boundary.empty rows |
         return none
       return some (finish boundary.exports all)
     -- Choose a single traversal for possible host reads. The prefix
@@ -223,10 +224,11 @@ private def checkExactMove (promises : List HostPromise) {source candidate : Pro
       | succ fuel =>
         rw [HoistedFunctionLink.runUnits_filter_inert fuel a before.ready rootFor,
           HoistedFunctionLink.runUnits_filter_inert fuel b before.ready rootFor]
-        rw [← sourceActive, ← candidateActive] at runs
+        dsimp only [first, second] at runs
+        rw [← rows.before.active_eq, ← rows.after.active_eq] at runs
         exact runs w hw display (fuel + 1)⟩ none plan.get
   else
-    let ⟨order⟩ ← (checkOrderedPair pair initial).mapError fun failure =>
+    let ⟨order⟩ ← (checkOrderedPair pair initial rows).mapError fun failure =>
       -- A pivot fallback diagnoses its own final comparison.
       let difference := match failure with
         | .units => if allowInitializerSwap then none else firstLinkedScheduleDifference first second
@@ -234,7 +236,7 @@ private def checkExactMove (promises : List HostPromise) {source candidate : Pro
       let reason := failure.reason
       ({ reason := (difference.map fun d => s!"{reason} ({d.reason})").getD reason
          scheduleDifference := difference } : ExactProjectedSwap.ExchangeRefusal)
-    return .ordered order.save
+    return .ordered (order.save rows)
 
 /-- The retained-request attempt has its own linked positions. Keep these
 separate from the first failure used for request attribution and recovery. -/
@@ -335,21 +337,22 @@ Exact exchanges give equal runs (`.allOutcomes`); the
 pivot rule gives equal endings and equal effects up to a stop (`.upToStop`),
 or equal endings only (`.endings`) when the schedule rotates a local group. -/
 private def checkUnder (promises : List HostPromise) {source candidate : Program}
-    (pair : CheckedProbePair source candidate) (allowInitializerSwap := false)
+    (pair : CheckedProbePair source candidate) (rows : OrderedMachine.ScheduleRows pair)
+    (allowInitializerSwap := false)
     (incoming : Thunk (Option (IncomingRegions pair.before.ready)) :=
       Thunk.mk fun _ => IncomingRegions.prepare? pair.before.ready) :
     Except MoveRefusal (Checked promises source candidate allowInitializerSwap) := do
-  let before := unitsOf pair.before.linked
-  let after := unitsOf pair.after.linked
+  let before := rows.before.full
+  let after := rows.after.full
   -- Both checks compare the two linked heaps, whose closures carry their whole
   -- function bodies: compare them once.
   let initial := Thunk.mk fun _ => StateMatch.probe pair.before.ready pair.after.ready
   -- Do not plan exchanges for ordered moves. The exact proof, any
   -- diagnostic and the machine all use the same active-unit positions.
-  let first := before.filter fun u => !u.stmt.inert
-  let second := after.filter fun u => !u.stmt.inert
+  let first := rows.before.units
+  let second := rows.after.units
   let plan := Thunk.mk fun _ => ExchangeScript.scriptFor first second
-  match checkExactMove promises pair initial.get first second rfl rfl plan allowInitializerSwap with
+  match checkExactMove promises pair initial.get rows plan allowInitializerSwap with
   | .ok checked => return checked
   | .error refusal => do
     let exact := refusal.reason
@@ -401,12 +404,11 @@ def checkMoveNaming (promises : List HostPromise) {source candidate : Program}
     (incoming : Thunk (Option (IncomingRegions pair.before.ready)) :=
       Thunk.mk fun _ => IncomingRegions.prepare? pair.before.ready) :
     Except MoveRefusal (Checked promises source candidate allowInitializerSwap) := do
-  let before := unitsOf pair.before.linked
-  let after := unitsOf pair.after.linked
-  let some id := captureConflict? before after |
-    return ← checkUnder promises pair allowInitializerSwap incoming
+  let rows := OrderedMachine.scheduleRows pair
+  let some id := captureConflict? rows.before.full rows.after.full |
+    return ← checkUnder promises pair rows allowInitializerSwap incoming
   let keep := fun (p : HostPromise) => !(p matches .observations .. | .intrinsic .. | .unreplacedBinding ..)
-  let checked ← (checkUnder (promises.filter keep) pair allowInitializerSwap incoming).mapError fun refusal =>
+  let checked ← (checkUnder (promises.filter keep) pair rows allowInitializerSwap incoming).mapError fun refusal =>
     { refusal with reason := s!"cannot justify the Object.defineProperty capture across unit {id} without stable host reads: {refusal.reason}" }
   match checked with
   | .ordered links => return .ordered links

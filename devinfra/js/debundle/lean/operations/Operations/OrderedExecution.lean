@@ -7,7 +7,7 @@ public import EsmSplit.CoreJS.PrimitiveLiteral
 public import EsmSplit.CoreJS.Machine
 public import EsmSplit.CoreJS.OrderedLinks
 public import EsmSplit.CoreJS.SuspendingFuel
-public import EsmSplit.CoreJS.SyntaxMatch
+public import EsmSplit.CoreJS.UnitMatch
 
 @[expose] public section
 
@@ -214,24 +214,12 @@ theorem readArray (env : Env) (x source : Name) (n : Nat) :
   | ok v t => exact congrFun (arrayValues env x [v] n) t
   | _ => rfl
 
-/-- The machine keeps whole environments on its stack. Where an
-environment changes, check the small top-level grammar proved below.
-Equal environments permit arbitrary statements (e.g. template providers). -/
-def supported (stmt : Stmt) : Bool :=
-  OrderedCall.supported stmt || MachineScope.supported stmt
-
+/-- Equal environments permit arbitrary statements. For different environments,
+check that the machine only observes the bindings covered by capture agreement. -/
 def compatible : List LinkedUnit → List LinkedUnit → Bool
   | [], [] => true
-  | u :: us, v :: vs => (decide (u.env = v.env) || supported u.stmt) && compatible us vs
+  | u :: us, v :: vs => (decide (u.env = v.env) || MachineScope.supported u.stmt) && compatible us vs
   | _, _ => false
-
-private theorem statement {env env' : Env} {stmt : Stmt}
-    (agree : Agree stmt.free env env') (ok : supported stmt = true) (n : Nat) :
-    (Machine.execStmt (n+2) env stmt : M w Flow) = Machine.execStmt (n+2) env' stmt := by
-  unfold supported at ok
-  rcases Bool.or_eq_true_iff.mp ok with call | ok
-  · exact OrderedCall.same agree call n
-  · exact MachineScope.statement agree ok n
 
 /-- Transfer an ordered schedule at any budget. The caller discharges the
 statement obligation for each corresponding pair of active scopes. -/
@@ -268,7 +256,7 @@ theorem runTwo {us vs : List LinkedUnit} (same : SameUnits us vs)
       refine ⟨fun agree => ?_, ih ok.2⟩
       rcases ok.1 with eq | shape
       · rw [eq]
-      · exact statement agree shape n
+      · exact MachineScope.statement agree shape n
 
 theorem run_same {us vs : List LinkedUnit} (same : SameUnits us vs)
     (ok : compatible us vs = true) (n : Nat) :
@@ -277,6 +265,25 @@ theorem run_same {us vs : List LinkedUnit} (same : SameUnits us vs)
 
 def active {p : Program} {d : Display} (l : CheckedLink p w d) :=
   (unitsOf l.linked).filter fun u => !u.stmt.inert
+
+/-- Prepare the full list once for the link boundary and the first tick.
+Only the active subsequence participates in alignment and exchanges. -/
+structure Rows {p : Program} {d : Display} (link : CheckedLink p w d) where
+  full : List LinkedUnit
+  units : List LinkedUnit
+  all_eq : unitsOf link.linked = full
+  active_eq : active link = units
+
+def rows {p : Program} {d : Display} (link : CheckedLink p w d) : Rows link :=
+  let full := unitsOf link.linked
+  ⟨full, full.filter fun u => !u.stmt.inert, rfl, rfl⟩
+
+structure ScheduleRows {p q : Program} (pair : CheckedProbePair p q) where
+  before : Rows pair.before
+  after : Rows pair.after
+
+def scheduleRows {p q : Program} (pair : CheckedProbePair p q) : ScheduleRows pair :=
+  ⟨rows pair.before, rows pair.after⟩
 
 theorem unique {p : Program} {d : Display} (l r : CheckedLink p w d) : l = r := by
   obtain ⟨a, s, hl⟩ := l
@@ -287,14 +294,15 @@ theorem unique {p : Program} {d : Display} (l r : CheckedLink p w d) : l = r := 
 /-- At one tick a statement may already have inspected the world. Require
 a pure first transition before claiming equality below the inert-row bound.
 Inspect the original schedules: a filtered-out function still costs a tick.
-An expression statement or `if` normally just enters its operand. A direct
+Entering a body or saving a handler does not run it. Block entry may
+allocate cells, opaque code can talk to the host, and a direct
 [Await](https://tc39.es/ecma262/#sec-await) statement can instead pause. -/
 def pureStart : List LinkedUnit → Bool
   | [] => true
   | (_, stmt, _) :: _ => match stmt with
     | .expr e => MachineScope.enters e
-    | .decl .. | .varDecl .. | .funDecl .. | .throw .. | .bind .. | .ite .. => true
-    | _ => false
+    | .block .. | .loop .. | .forOf .. | .opaque .. => false
+    | _ => true
 
 theorem runUnits_lowFuel {us : List LinkedUnit} (n : Nat) (small : n < 2)
     (safe : n = 1 → pureStart us = true) (s : State w) :
@@ -351,22 +359,22 @@ theorem SameSchedule.ofActive {worlds : World → Prop} {p q : Program} (pair : 
     filter_inert n (unitsOf pair.after.linked) (linkState world display pair.before.ready) root]
   exact runs world hw display n
 
-/-- An expression statement cannot finish normally in one tick. A modeled
+/-- No statement can finish normally in one tick. A modeled
 [Await](https://tc39.es/ecma262/#sec-await) may read its operand and stop
 immediately; either way the rest of the schedule is never entered. -/
-theorem runUnits_one_expr (id : Nat) (e : Expr) (env : Env) (us vs : List LinkedUnit) :
-    (Machine.runUnits 1 ((id, .expr e, env) :: us) : M w Unit) =
-      Machine.runUnits 1 ((id, .expr e, env) :: vs) := by
+theorem runUnits_one (u : LinkedUnit) (us vs : List LinkedUnit) :
+    (Machine.runUnits 1 (u :: us) : M w Unit) = Machine.runUnits 1 (u :: vs) := by
+  obtain ⟨id, stmt, env⟩ := u
   funext s
   simp only [Machine.runUnits, M.bind_apply]
-  cases hit : inRegion id (Machine.execStmt 1 env (.expr e)) s with
+  cases hit : inRegion id (Machine.execStmt 1 env stmt) s with
   | ok flow t =>
     obtain ⟨_, done, _⟩ := inRegion_ok_state hit
     unfold Machine.execStmt at done
     obtain ⟨r, _, ran, finish⟩ := bind_ok done
     rw [Machine.run] at ran
     simp only [Config.stop?, Config.finished?] at ran
-    cases pause : Config.pause? (W := w) (.stmt env (.expr e), []) with
+    cases pause : Config.pause? (W := w) (.stmt env stmt, []) with
     | none =>
       rw [pause] at ran
       obtain ⟨_, _, _, impossible⟩ := bind_ok ran
@@ -379,43 +387,63 @@ theorem runUnits_one_expr (id : Nat) (e : Expr) (env : Env) (us vs : List Linked
       cases finish
   | _ => rfl
 
+/-- Compare the actual first statement, including its allocation region.
+For a change of environment, use the statement's continuation proof at
+one tick with agreement on its free names. -/
+def firstTick? (u v : LinkedUnit) :
+    Option (PLift (∀ w : World, (Machine.runUnits 1 [u] : M w Unit) = Machine.runUnits 1 [v])) := do
+  let ⟨same⟩ ← sameUnits? [u] [v]
+  let proof : Option (PLift (u.env = v.env ∨ MachineScope.ScopedStmt u.stmt)) :=
+    if scope : u.env = v.env then some ⟨.inl scope⟩
+    else (MachineScope.checkStmt u.stmt).map fun h => ⟨.inr h.down⟩
+  let ⟨step⟩ ← proof
+  return ⟨fun _ => run_congr same 1 (by
+    intro p mem agree
+    have hp : p = (u, v) := by simpa using mem
+    subst p
+    rcases step with eq | body
+    · exact congrArg (fun e => Machine.execStmt 1 e u.stmt) eq
+    · unfold Machine.execStmt
+      exact M.bind_congr (body agree ⟨fun _ _ => rfl, fun _ _ => rfl⟩ 1) (fun _ => rfl))⟩
+
 /-- Try the inexpensive first-step test before comparing the original
-expression heads. Both the active region and the operand scope matter
-when the first transition can report a stop. -/
+heads. Neither check filters out inert declarations. -/
 def SameSchedule.allFuelIn? {worlds : World → Prop} {p q : Program}
     (same : SameScheduleIn worlds 2 p q)
     (pair : CheckedProbePair p q) (ready : pair.before.ready = pair.after.ready)
-    (empty : (unitsOf pair.before.linked).isEmpty = (unitsOf pair.after.linked).isEmpty) :
+    (empty : (unitsOf pair.before.linked).isEmpty = (unitsOf pair.after.linked).isEmpty)
+    (units : ScheduleRows pair := scheduleRows pair) :
     Option (PLift (SameScheduleIn worlds 0 p q)) := do
-  if safe : (pureStart (unitsOf pair.before.linked) && pureStart (unitsOf pair.after.linked)) = true then
-    let ⟨a, b⟩ := Bool.and_eq_true_iff.mp safe
+  if safe : (pureStart units.before.full && pureStart units.after.full) = true then
+    have original : (pureStart (unitsOf pair.before.linked) && pureStart (unitsOf pair.after.linked)) = true := by
+      rwa [units.before.all_eq, units.after.all_eq]
+    let ⟨a, b⟩ := Bool.and_eq_true_iff.mp original
     return ⟨by
       intro w hw d n
       match n with
       | 0 | 1 => exact lowFuel pair ready empty _ (by decide) (fun _ => a) (fun _ => b) w d
       | k + 2 => exact same w hw d k⟩
-  match left : unitsOf pair.before.linked, right : unitsOf pair.after.linked with
-  | (i, .expr e, env) :: us, (j, .expr f, scope) :: vs =>
-    let ⟨id⟩ ← SyntaxMatch.scalarEq i j
-    let ⟨expr⟩ ← SyntaxMatch.exprEq e f
-    let ⟨vars⟩ ← SyntaxMatch.scalarEq env scope
+  match left : units.before.full, right : units.after.full with
+  | u :: us, v :: vs =>
+    let ⟨step⟩ ← firstTick? u v
     return ⟨by
       intro w hw d n
       match n with
       | 0 => exact lowFuel pair ready empty 0 (by decide) (by simp) (by simp) w d
       | 1 =>
         simp only [Nat.add_zero, beforeJobs, M.bind_apply, link_from_probe pair.before w d,
-          link_from_probe pair.after w d, left, right, ← ready, ← id, ← expr, ← vars]
-        rw [runUnits_one_expr i e env us vs]
+          link_from_probe pair.after w d, units.before.all_eq, units.after.all_eq, left, right, ← ready]
+        rw [runUnits_one u us [], runUnits_one v vs [], step w]
       | k + 2 => exact same w hw d k⟩
   | _, _ => none
 
 def SameSchedule.allFuel? {p q : Program} (same : SameSchedule p q)
     (pair : CheckedProbePair p q) (ready : pair.before.ready = pair.after.ready)
-    (empty : (unitsOf pair.before.linked).isEmpty = (unitsOf pair.after.linked).isEmpty) :
+    (empty : (unitsOf pair.before.linked).isEmpty = (unitsOf pair.after.linked).isEmpty)
+    (units : ScheduleRows pair := scheduleRows pair) :
     Option (PLift (SameScheduleFrom 0 p q)) := do
   let ⟨all⟩ ← SameSchedule.allFuelIn? (worlds := fun _ => True)
-    (fun w _ => same w) pair ready empty
+    (fun w _ => same w) pair ready empty units
   return ⟨fun w => all w trivial⟩
 
 /-- The machine agrees before the drain, including any captured continuations.
@@ -452,8 +480,11 @@ theorem evidence {p q : Program} {d : Display} (proof : OrderedLinks p q)
 /-- Refuse an unsupported scope change before certifying the schedule.
 The structural link proof already checks active order and captured cells. -/
 def certify {p q : Program} {d : Display} (proof : OrderedLinks p q)
-    (l : CheckedLink p w d) (r : CheckedLink q w d) : Option (PLift (Evidence p q)) :=
-  if ok : compatible (active l) (active r) = true then some ⟨evidence proof l r ok⟩ else none
+    (l : CheckedLink p w d) (r : CheckedLink q w d)
+    (left : Rows l := rows l) (right : Rows r := rows r) : Option (PLift (Evidence p q)) :=
+  if ok : compatible left.units right.units = true then
+    some ⟨evidence proof l r (by rwa [left.active_eq, right.active_eq])⟩
+  else none
 
 theorem beforeDrain {p q : Program} {d : Display} (proof : OrderedLinks p q)
     (l : CheckedLink p w d) (r : CheckedLink q w d)

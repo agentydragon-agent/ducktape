@@ -195,11 +195,15 @@ placement rules in this order:
    proof about the heap object it refers to.
    Recheck [exchange coverage](ENGINEERING_LOG.md#2026-12-16-measuring-the-remaining-placement-fallback)
    with the same schedules, host contracts and retained jobs.
-3. The saved ordered probe pair now supplies the machine proof. The
-   evaluator still supplies placement when the scope proof is missing or
-   the first tick can differ. Cover changed scopes and keep a real
-   first-tick mismatch distinct from an unproved case before retiring
-   that fallback. [Measurements](ENGINEERING_LOG.md#2026-12-16-changing-a-prefix)
+3. The saved ordered probe pair supplies the machine proof. Share the
+   full schedule for naming, boundary and first-tick checks and its
+   active subsequence for alignment, scope checks and exchanges. Reuse
+   the generic statement proof for guarded calls. The evaluator still
+   supplies placement when the scope proof is missing or the first
+   tick can differ. Keep a real mismatch distinct from missing evidence:
+   an inert declaration before a direct await can change the first
+   tick, while an unchanged first statement can survive a scope change.
+   [Measurements](ENGINEERING_LOG.md#2026-12-16-changing-a-prefix)
    distinguish these gaps from failures to exchange initializers.
 4. Separate preview diagnostics from the legacy pivot proof. Preserve
    refusal locations, live exports and the independent startup gate.

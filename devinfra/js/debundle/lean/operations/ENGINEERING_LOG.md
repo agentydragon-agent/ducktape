@@ -5,6 +5,20 @@ proof, name the production caller and the property the caller consumes.
 For a regression, record the smallest failing case, the control and the
 remaining limitation. Link the library evaluation separately.
 
+## 2026-12-16: keep the original heads
+
+The naming check, link boundary, order check and lazy machine evidence
+now share the same [linked rows](Operations/OrderedExecution.lean).
+The full list matters at zero and one tick, even when an inert row can
+be removed from the exchange script. Keep both lists tied to their link.
+The equality proofs erase and the scope decision remains lazy.
+
+An unchanged first statement under a different environment can still
+have the same first tick. Compare the linked cells and use the generic
+machine statement law. That law also covers both guarded call forms,
+so the extra guard decision and proof in OrderedCall are gone. An
+argument that suspends can retain its scope and needs separate evidence.
+
 ## 2026-12-16: reads after suspension
 
 The [123 checks](https://app.buildbuddy.io/invocation/20eade94-7f9a-43eb-9f72-3f04f4d53813)

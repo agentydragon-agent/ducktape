@@ -2968,7 +2968,7 @@ lean_library(
         "//devinfra/js/debundle/lean:corejs_ordered_links",
         "//devinfra/js/debundle/lean:corejs_primitive_literal",
         "//devinfra/js/debundle/lean:corejs_suspending_fuel",
-        "//devinfra/js/debundle/lean:corejs_syntax_match",
+        "//devinfra/js/debundle/lean:corejs_unit_match",
     ],
 )
 
@@ -3005,7 +3005,8 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.OrderedMachine.run_same",
         "EsmSplit.Approaches.Operations.OrderedMachine.lowFuel",
         "EsmSplit.Approaches.Operations.OrderedMachine.runUnits_lowFuel",
-        "EsmSplit.Approaches.Operations.OrderedMachine.runUnits_one_expr",
+        "EsmSplit.Approaches.Operations.OrderedMachine.runUnits_one",
+        "EsmSplit.Approaches.Operations.OrderedMachine.firstTick?",
         "EsmSplit.Approaches.Operations.OrderedMachine.SameSchedule.allFuel?",
         "EsmSplit.Approaches.Operations.OrderedMachine.SameSchedule.allFuelIn?",
         "EsmSplit.Approaches.Operations.OrderedMachine.SameSchedule.ofActive",
