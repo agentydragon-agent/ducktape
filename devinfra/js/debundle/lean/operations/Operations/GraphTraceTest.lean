@@ -568,6 +568,13 @@ private def graphReadbackTest : IO Unit := do
       let .error why := checkStartup completed stale exactStale
         | throw (IO.userError "accepted a missing or empty exchange script")
       unless why == "cannot transfer startup: unsupported machine exchange" do throw (IO.userError why)
+    let deployment : WindowDeployment := {window := {}, startup := {}, checkStartup := true, json := .null}
+    let missingTransfer : GraphState := {exchanged with
+      layout := {exchanged.layout with proof := .behavioral .allOutcomes evidence none}}
+    match missingTransfer.checkDeploymentStartup deployment with
+    | .error why =>
+      unless why == "cannot transfer startup: unsupported machine exchange" do throw (IO.userError why)
+    | .ok _ => throw (IO.userError "deployment startup accepted without transfer evidence")
     have checked := exchanged.readback (placementOnly := false) (actual := raw) rfl installed (fun _ => cert.matched)
     have _startup := checked.startup rfl _ installed
     pure ()

@@ -102,10 +102,8 @@ private def traceStopText : GraphTraceStop → String
   | .fuel => "evaluation fuel exhausted"
   | .violated promise => s!"violated {promise}"
 
-/-- Certify one fully lowered output in a particular deployment. Normal
-baseline completion supplies the termination premise even for an up-to-stop
-placement. The separate exact candidate replay collects and compares its
-observable prefix and constructor sites. -/
+/-- Certify one fully lowered output in a particular deployment. An independently completed baseline run and exact same-world transfer
+establish the candidate's normal result and observations. Constructor sites are checked on both links. -/
 def GraphState.checkDeploymentStartup (state : GraphState) (deployment : WindowDeployment)
     (reused : Option (ReferenceExecution state.promises state.installed state.startupDisplay
       ((HostPromise.premisesFor state.promises).startupWorld deployment.world) referenceFuel) := none) :
@@ -155,27 +153,21 @@ def GraphState.checkDeploymentStartup (state : GraphState) (deployment : WindowD
     let split := schedule.pair.after.forWorld world state.startupDisplay
     let candidateSites ← collectionSites premises (unitsOf split.linked)
     let ⟨equal⟩ ← checkMachineTransfer execution.admitted schedule state.startupDisplay (referenceFuel - 8)
-    match outcome : Machine.runProgram world state.startupDisplay referenceFuel candidate with
-    | .ok () observed =>
-      checkConsumed deployment.replay observed.world.state
-      let expected := deployedObservations (deployment := deployment) (ps := state.promises) execution.final
-      let actual := deployedObservations (deployment := deployment) (ps := state.promises) observed
-      for ((name, a), (_, b)) in expected.zip actual do
-        unless a == b do throw s!"candidate startup differs from original: {name}"
-      let describe := fun (sites : Array (Nat × Nat × String)) => sites.mapM fun (position, id, binding) => do
-        let source ← state.locateUnitSource (GraphUnitId.ofNat id)
-        return Lean.Json.mkObj [("position", Lean.toJson position), ("module", Lean.toJson source.module),
-          ("ordinal", Lean.toJson source.ordinal.toNat), ("constructor", .str binding)]
-      let left ← describe originalSites
-      let right ← describe candidateSites
-      return { candidate, installed, admitted := execution.admitted, units := execution.units
-               collectionSites := Lean.Json.mkObj [("original", .arr left), ("candidate", .arr right)]
-               observations := expected
-               completed := ⟨execution.final, execution.completed, equal.symm.trans execution.completed, rfl⟩ }
-    | _ => throw "candidate startup or job drain did not finish"
+    -- Full result equality at this world, display and fuel makes the source final the candidate final too.
+    let observations := deployedObservations (deployment := deployment) (ps := state.promises) execution.final
+    let describe := fun (sites : Array (Nat × Nat × String)) => sites.mapM fun (position, id, binding) => do
+      let source ← state.locateUnitSource (GraphUnitId.ofNat id)
+      return Lean.Json.mkObj [("position", Lean.toJson position), ("module", .str source.module),
+        ("ordinal", Lean.toJson source.ordinal.toNat), ("constructor", .str binding)]
+    let left ← describe originalSites
+    let right ← describe candidateSites
+    return { candidate, installed, admitted := execution.admitted, units := execution.units
+             collectionSites := Lean.Json.mkObj [("original", .arr left), ("candidate", .arr right)]
+             observations
+             completed := ⟨execution.final, execution.completed, equal.symm.trans execution.completed, rfl⟩ }
 
-/-- Keep the same wall-clock guard as the reference replay, including when
-both replays spend their fuel within a single deeply nested unit. -/
+/-- Keep a wall-clock bound on deployment startup, including when the reference
+execution spends its fuel within a single deeply nested unit. -/
 def GraphState.boundedDeploymentStartup (s : GraphState) (d : WindowDeployment) (budgetMs : UInt32)
     (reused : Option (ReferenceExecution s.promises s.installed s.startupDisplay
       ((HostPromise.premisesFor s.promises).startupWorld d.world) referenceFuel) := none) :

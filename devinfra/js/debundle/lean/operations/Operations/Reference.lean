@@ -168,20 +168,33 @@ private def denseWorld? {p : Program} (link : CheckedLink p World.probe []) (bas
     else none
   | _ => none
 
+private inductive ReferenceRun.Selection {p : Program} (link : CheckedLink p World.probe [])
+    (promises : List HostPromise) (base : World) where
+  | dense (world : World) (admitted : HostPromise.Worlds promises world)
+  | ordinary (admitted : Except String (PLift
+      (HostPromise.Worlds promises ((HostPromise.premisesFor promises).startupWorld base))))
+
 /-- Select the diagnostic world together with its own admission result.
 The closed dense-spread case uses the sealed world, not the fallback. -/
-def ReferenceRun.select {p : Program} (link : CheckedLink p World.probe []) (promises : List HostPromise)
-    (base : World) : (w : World) × Except String (PLift (HostPromise.Worlds promises w)) :=
+private def ReferenceRun.selection {p : Program} (link : CheckedLink p World.probe [])
+    (promises : List HostPromise) (base : World) : ReferenceRun.Selection link promises base :=
   let premises := HostPromise.premisesFor promises
   match denseWorld? link base promises with
-  | some ⟨w, hw⟩ => ⟨w, .ok ⟨hw⟩⟩
+  | some ⟨world, admitted⟩ => .dense world admitted
   | none =>
-    let w := premises.startupWorld base
+    let world := premises.startupWorld base
     -- Transporting a link changes the display, never the linked heap.
-    ⟨w, do
+    .ordinary do
       let ⟨evidence⟩ ← HostPromise.admitStartup (premises.satisfied_startupWorld base)
-        (link.forWorld w []).ready promises
-      return ⟨evidence.admitted⟩⟩
+        (link.forWorld world []).ready promises
+      return ⟨evidence.admitted⟩
+
+/-- Project the selected diagnostic world and its admission result. -/
+def ReferenceRun.select {p : Program} (link : CheckedLink p World.probe []) (promises : List HostPromise)
+    (base : World) : (w : World) × Except String (PLift (HostPromise.Worlds promises w)) :=
+  match ReferenceRun.selection link promises base with
+  | .dense world admitted => ⟨world, .ok ⟨admitted⟩⟩
+  | .ordinary admitted => ⟨(HostPromise.premisesFor promises).startupWorld base, admitted⟩
 
 /-- A bounded reference run also retains its concrete completion for the
 ordinary startup world. The option is empty when selection used a different
@@ -320,23 +333,18 @@ ordinary startup world. A dense-spread sealed world remains separate. -/
 def ReferenceRun.ofWithExecution {p : Program} (link : CheckedLink p World.probe [])
     (promises : List HostPromise) (base : World := referenceWorld promises) (display : Display := []) :
     ReferenceRunResult link promises base display referenceFuel := Id.run do
-  match dense : denseWorld? link base promises with
-  | some selected =>
-    let world := selected.1
-    let (run, _) := inWorld link promises world (.ok ⟨selected.2⟩) display
+  match selected : ReferenceRun.selection link promises base with
+  | .dense world admitted =>
+    let (run, _) := inWorld link promises world (.ok ⟨admitted⟩) display
     have selectedWorld : (select link promises base).1 = world := by
-      simp [ReferenceRun.select, dense, world]
+      simp [ReferenceRun.select, selected]
     return ⟨selectedWorld ▸ run, none⟩
-  | none =>
+  | .ordinary admitted =>
     let premises := HostPromise.premisesFor promises
     let world := premises.startupWorld base
-    let selected : Except String (PLift (HostPromise.Worlds promises world)) := do
-      let ⟨evidence⟩ ← HostPromise.admitStartup (premises.satisfied_startupWorld base)
-        (link.forWorld world []).ready promises
-      return ⟨evidence.admitted⟩
-    let (run, execution) := inWorld link promises world selected display
+    let (run, execution) := inWorld link promises world admitted display
     have selectedWorld : (select link promises base).1 = world := by
-      simp [ReferenceRun.select, dense, world, premises]
+      simp [ReferenceRun.select, selected, world, premises]
     return ⟨selectedWorld ▸ run, execution⟩
 
 /-- Run the linked units of `link` in the reference world, unit by unit. A
