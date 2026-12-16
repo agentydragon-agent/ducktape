@@ -10,3 +10,8 @@ import_order:
   main:
     - namespace
     - nodes/identity
+    - visit
+    - doc/directives
+    - doc/anchors
+    - doc/applyReviver
+    - nodes/toJS
