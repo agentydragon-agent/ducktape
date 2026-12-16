@@ -1,0 +1,14 @@
+imports:
+  - { module: v4/classic/external }
+  - { module: runtime }
+  - { module: v4/core/util }
+  - { module: body }
+  - { module: v4/core/core }
+  - { module: v4/core/errors }
+source_matches:
+  - match: |
+      EXPR(core_exports2, { $ZodAny: () => EXPR, $ZodArray: () => EXPR, $ZodAsyncError: () => EXPR, ANYTHING });
+    bindings: [core_exports2]
+  - match: |
+      EXPR(core_exports2, { $ZodAny: () => EXPR, $ZodArray: () => EXPR, $ZodAsyncError: () => EXPR, ANYTHING });
+    claim_statement: true
