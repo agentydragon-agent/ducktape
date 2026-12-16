@@ -4,6 +4,7 @@ public import Operations.MachineArguments
 public import Operations.MachineScope
 public import Operations.MachineScopeAssign
 public import Operations.MachineScopeCall
+public import Operations.MachineScopeChain
 public import Operations.MachineScopeClass
 public import Operations.MachineScopeLogic
 public import Operations.MachineScopeMethod
@@ -66,6 +67,10 @@ def check : (a : Expr) → Option (PLift (Scoped a))
     let ⟨left⟩ ← check base
     let ⟨right⟩ ← check key
     return ⟨left.get right⟩
+  | .chain base steps superReceiver => do
+    let ⟨start⟩ ← check base
+    let ⟨tail⟩ ← Chain.check steps
+    return ⟨start.chain tail superReceiver⟩
   | .binary op a b => do
     let ⟨left⟩ ← check a
     let ⟨right⟩ ← check b
@@ -169,6 +174,23 @@ def checkProps : (ps : List PropDef) → Option (PLift (Fields ps))
     let ⟨rest⟩ ← checkProps ps
     return ⟨.setter k rest⟩
   | .proto _ :: _ => none
+
+def Chain.check : (steps : List (ChainStep Expr)) → Option (PLift (Chain steps))
+  | [] => some ⟨Chain.nil⟩
+  | .guard :: steps => do
+    let ⟨tail⟩ ← Chain.check steps
+    return ⟨Chain.guard tail⟩
+  | .boundary :: steps => do
+    let ⟨tail⟩ ← Chain.check steps
+    return ⟨Chain.boundary tail⟩
+  | .get key :: steps => do
+    let ⟨property⟩ ← check key
+    let ⟨tail⟩ ← Chain.check steps
+    return ⟨Chain.get property tail⟩
+  | .call es :: steps => do
+    let ⟨args⟩ ← Args.check es
+    let ⟨tail⟩ ← Chain.check steps
+    return ⟨Chain.call args tail⟩
 
 def Args.check : (es : List Expr) → Option (PLift (Args es))
   | [] => some ⟨.nil⟩
