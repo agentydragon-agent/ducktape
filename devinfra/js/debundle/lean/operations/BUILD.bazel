@@ -405,7 +405,9 @@ lean_library(
     module_system = True,
     deps = [
         ":operations_graph_trace",
+        ":operations_machine_checkpoint",
         ":operations_registration_frame",
+        ":operations_startup_transfer",
     ],
 )
 

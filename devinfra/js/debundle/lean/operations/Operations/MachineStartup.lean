@@ -52,7 +52,7 @@ structure Staged (input : GraphInput) (next : GraphState) (tree : EsmSplit.Modul
     (src : Evidence ps p w next.startupDisplay fuel) where
   decoded : GraphRealization.decode input next tree = .ok next.checked.program
   installed : reinstall (GraphRealization.decode input next tree) next.templates = .ok next.layout.installed
-  exactLayout : Strength.Holds .allOutcomes (HostPromise.Worlds ps) p next.layout.installed
+  allOutcomes : next.layout.strength = .allOutcomes
   target : Evidence ps next.layout.installed w next.startupDisplay fuel
   sameUnits : target.evaluated = src.evaluated
   sameFinal : target.final = src.final
@@ -76,15 +76,11 @@ def stage {entry input} {state next : GraphState} {ops : List Operation}
     Except String (Staged input next tree src) := do
   let ⟨decoded⟩ ← ConstructedOutput.checkDecodedOutput (GraphRealization.decode input next tree)
     next.checked.program
-  let .isTrue strength := (inferInstance : Decidable (next.layout.strength = .allOutcomes))
+  let .isTrue allOutcomes := (inferInstance : Decidable (next.layout.strength = .allOutcomes))
     | throw "expected all-outcomes layout"
   have installed : reinstall (GraphRealization.decode input next tree) next.templates = .ok next.layout.installed := by
     rw [decoded]
     exact GraphState.applyAll_installation initialized (GraphState.applyKeepGoing_accepted log)
-  have holds : Strength.Holds .allOutcomes (HostPromise.Worlds ps) state.installed next.layout.installed := by
-    have promises := (GraphState.applyKeepGoing_context log).2.trans (GraphState.init_promises initialized)
-    rw [← GraphState.applyKeepGoing_baseline log, ← promises, ← strength]
-    exact next.layout.holds
   if ordered : (next.layout.proof matches .ordered _) = true then
     let target := (← checkLink next.layout.installed).forWorld w next.startupDisplay
     let .isTrue ok := (inferInstance : Decidable
@@ -92,14 +88,14 @@ def stage {entry input} {state next : GraphState} {ops : List Operation}
       | throw "unsupported ordered machine scope"
     have same := OrderedMachine.beforeDrain (GraphState.applyKeepGoing_orderedLinks log ordered)
       src.linked target ok n
-    return ⟨decoded, installed, holds, carry src target same, rfl, rfl⟩
+    return ⟨decoded, installed, allOutcomes, carry src target same, rfl, rfl⟩
   else
     let c ← SuspendExchange.check state.installed next.layout.installed count n
     let target := c.pair.after.forWorld w next.startupDisplay
     have same : startup src.linked (n+8) = startup target (n+8) := by
       rw [OrderedMachine.unique src.linked (c.pair.before.forWorld w next.startupDisplay)]
       exact c.beforeDrain w next.startupDisplay
-    return ⟨decoded, installed, holds, carry src target same, rfl, rfl⟩
+    return ⟨decoded, installed, allOutcomes, carry src target same, rfl, rfl⟩
 
 end EsmSplit.Approaches.Operations.MachineStartup
 

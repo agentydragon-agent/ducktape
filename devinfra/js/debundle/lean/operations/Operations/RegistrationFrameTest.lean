@@ -72,7 +72,7 @@ private def localThrow : IO Unit := do
         for name in ["live", "alias"] do
           let .isTrue found := (inferInstance : Decidable ((name, live) ∈ cells))
             | throw (IO.userError "missing alias")
-          have src : RegistrationWrite p [] (98+2) p.entry name live (.bool true)
+          have src : EvaluatorRegistrationWrite p [] (98+2) p.entry name live (.bool true)
               (.error (.str "failed")) s := ⟨⟨pair.before, cells, resolved, found⟩, run, read⟩
           have _dst := proof.transfer.entryWrite pair.after src
           pure ()
@@ -118,8 +118,6 @@ private def observe (p : Program) (fail : Bool) : IO Unit := do
     | _ => throw (IO.userError "retained call failed")
   | _ => throw (IO.userError "callback not retained")
 
-private theorem admitted (w : World) : HostPromise.Worlds [] w := by simp [HostPromise.Worlds]
-
 -- The Lean host supplies the register binding directly; the Node fixture
 -- imports a concrete implementation with a switch for the second reply.
 private def stage : IO (GraphInput × GraphState) := do
@@ -139,10 +137,8 @@ private def stage : IO (GraphInput × GraphState) := do
   return (input, moved)
 
 private def checkWrite (state : GraphState) {actual : Except String Program}
-    (checked : state.Readback false actual) (strength : state.layout.strength = .allOutcomes)
-    (empty : state.promises = []) (fail : Bool) : IO Unit := do
+    (checked : state.Readback false actual) (fail : Bool) : IO Unit := do
   let world := host fail
-  have allowed : HostPromise.Worlds state.promises world := empty.symm ▸ admitted world
   let pair ← IO.ofExcept (checkProbePair state.installed state.layout.installed)
   match foundModule : state.before.modules.find? (·.name == state.entry) with
   | none => throw (IO.userError "missing original module")
@@ -155,17 +151,22 @@ private def checkWrite (state : GraphState) {actual : Except String Program}
       let .isTrue found := (inferInstance : Decidable (("live", live) ∈ cells))
         | throw (IO.userError "missing public cell")
       let display := state.startupDisplay
+      let schedule : CheckedSchedule state.promises state.installed state.layout.installed :=
+        ⟨pair, state.layout.proof⟩
+      let .ok (some ⟨checkpoint⟩) := transferUnits state.promises
+          (pair.before.forWorld world display) (pair.after.forWorld world display) 92 (some schedule)
+        | throw (IO.userError "machine checkpoint transfer failed")
       let verify (outcome : Except Val Unit) (final : State world)
-          (run : runProgram world display 100 state.installed = (match outcome with
+          (run : Machine.runProgram true world display 100 state.installed = (match outcome with
             | .ok () => .ok () final
             | .error err => .throw err final)) : IO Unit := do
         if value : final.cellAt live = some ⟨some (.bool true), true⟩ then
           have source : RegistrationWrite state.installed display 100 original.name "live" live
               (.bool true) outcome final := ⟨⟨pair.before, cells, resolved, found⟩, run, value⟩
-          let _write := checked.certified.registrationWrite strength pair.after member allowed source
+          let _write := checked.certified.registrationWrite pair.after member checkpoint source
           pure ()
         else throw (IO.userError "missing live write")
-      match run : runProgram world display 100 state.installed with
+      match run : Machine.runProgram true world display 100 state.installed with
       | .ok () final => verify (.ok ()) final run
       | .throw err final => verify (.error err) final run
       | _ => throw (IO.userError "unexpected model stop")
@@ -229,7 +230,7 @@ private def stagedCrossing : IO Unit := do
       let ⟨startup⟩ ← IO.ofExcept (checkWorldStartup state.startupDisplay holds allowed)
       have checkedFiles := state.readback (placementOnly := false) decoded installed (fun _ => startup)
       for fail in [false, true] do
-        checkWrite state checkedFiles strength empty fail
+        checkWrite state checkedFiles fail
         observe state.installed fail
         observe state.layout.installed fail
       pure (.ok ())
