@@ -51,16 +51,21 @@ private def tinyBounds : IO Unit := do
     let some (_, all) := checked.machine?
       | throw (IO.userError "missing ordered proof")
     return all
-  -- Even a call or a branch only enters its operand on the first tick.
+  -- Only enter the operand or body. A throw inside a block, a loop
+  -- test and iterator acquisition must all wait until a later tick.
   -- Put the inert unit first on one side so the heads cannot match.
   let heads : List Stmt := [.expr (.num 1), .expr (.str "a"), .expr (.unary .void (.num 0)),
     .expr (.call (.var "x") []), .ite (.bool true) (.block []) (.block []),
-    .tryFinally (.throw (.num 1)) (.block []), .labelScope "out" (.breakTo "out")]
+    .tryFinally (.throw (.num 1)) (.block []), .labelScope "out" (.breakTo "out"),
+    .block [.throw (.num 1)], .loop [] (.var "absent") .undef (.block []) false,
+    .forOf .var (.object []) .null (.block []), .opaque 0 [] [] [] (.closures [])]
   for head in heads do
     let left := program [(0, head), idle]
     let right := program [idle, (0, head)]
     let some ⟨same⟩ ← allFuel left right | throw (IO.userError "lost a pure first transition")
     have _one := same.run World.probe [] (fuel := 1) (by decide)
+    let .fuel := Machine.runProgram World.probe [] 1 left
+      | throw (IO.userError "first tick reached the body")
   let moved := program [pause, later, idle]
   let some ⟨same⟩ ← allFuel p moved | throw (IO.userError "lost the common first await")
   have _one := same.run World.probe [] (fuel := 1) (by decide)
@@ -100,6 +105,10 @@ private def firstBlock : IO Unit := do
   let b :: _ := unitsOf pair.after.linked | throw (IO.userError "missing worker block")
   unless (a.stmt matches .block _) && a.env != b.env do
     throw (IO.userError "expected a block in a changed scope")
+  -- The lexical binding requires its cell row, even at one tick.
+  if OrderedMachine.pureStart [a] then throw (IO.userError "ignored block allocation")
+  let .unknown .. := Machine.runUnits 1 [a] (initialState World.probe 0 [])
+    | throw (IO.userError "entered a lexical block without its allocation row")
   let some ⟨same⟩ := saved.allFuel? | throw (IO.userError "lost the first block at one tick")
   have _one := same.run World.probe [] (Nat.zero_le 1)
 
