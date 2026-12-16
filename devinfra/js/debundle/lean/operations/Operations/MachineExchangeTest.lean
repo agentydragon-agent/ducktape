@@ -54,6 +54,8 @@ public def main (args : List String) : IO Unit := do
   let imports := if aliasCase then [] else [entry.name]
   let move := Operation.move ⟨entry.name, "values.mjs", selected, .exact imports⟩
   let world := HostPremises.ecmascript.specialize ECMAScriptStartup.world
+  let ⟨admitted⟩ ← IO.ofExcept (HostPromise.admitObservations
+    (HostPremises.satisfied_specialize HostPremises.ecmascript ECMAScriptStartup.world) [.ecmascript])
   let checked (p : Program) : Except String (CheckedLink p world []) :=
     (checkLink p).map (·.forWorld world [])
   let left ← IO.ofExcept (checked graph.installed)
@@ -70,7 +72,7 @@ public def main (args : List String) : IO Unit := do
     let op := Operation.move ⟨entry.name, "values.mjs", [1, 2, 4], .exact [entry.name]⟩
     let next ← IO.ofExcept ((graph.apply op []).mapError (·.reason))
     let right ← IO.ofExcept (checked next.layout.installed)
-    let some _ := transferSchedule [.ecmascript] left right 248
+    let some _ := transferSchedule admitted left right 248
       | throw (IO.userError "missing direct array transfer across split scopes")
     let some decoy := peer.env.vars.lookup "a" | throw (IO.userError "missing peer cell")
     let redirected : LinkedUnit := (array.id, array.stmt,
@@ -109,15 +111,13 @@ public def main (args : List String) : IO Unit := do
     if mode == "overwrite" then return
     if (MachineExchange.checkFootprintSchedule? [] us swapped 248 left.ready).isSome then
       throw (IO.userError "var/call exchange bypassed supplied rows")
-    let .fuel := Machine.runUnits .shared 256 us left.ready
-      | throw (IO.userError "expected suspension to stop the shared machine")
     let op := Operation.move ⟨entry.name, "values.mjs", [2], .exact []⟩
     let next ← IO.ofExcept ((graph.apply op []).mapError (·.reason))
     let right ← IO.ofExcept (checked next.layout.installed)
     let vs := OrderedMachine.active right
     unless vs.map (·.id) == swapped.map (·.id) do
       throw (IO.userError "expected a var/call exchange")
-    let some _ := transferSchedule [.ecmascript] left right 248
+    let some _ := transferSchedule admitted left right 248
       | throw (IO.userError "missing direct transfer across suspension")
     deliveryAlias left us 42
     return
@@ -132,7 +132,7 @@ public def main (args : List String) : IO Unit := do
       throw (IO.userError "missing exact linked alias swap")
     if (SuspendExchange.check graph.installed next.layout.installed 5 248).isOk then
       throw (IO.userError "expected to need reached-state evidence")
-    let some _ := transferSchedule [.ecmascript] left right 248
+    let some _ := transferSchedule admitted left right 248
       | throw (IO.userError "mixed machine transfer did not commute two live reads")
     let some _ := MachineExchange.checkSchedule? vs us 248 left.ready
       | throw (IO.userError "reverse alias pair refused")
@@ -175,7 +175,7 @@ public def main (args : List String) : IO Unit := do
       | throw (IO.userError "missing mixed call exchange")
     let some _ := MachineExchange.checkSchedule? vs us 248 left.ready
       | throw (IO.userError "missing reverse mixed call exchange")
-    let some _ := transferSchedule [.ecmascript] left right 248
+    let some _ := transferSchedule admitted left right 248
       | throw (IO.userError "startup transfer did not use the reached call")
     deliveryAlias left us 42
     deliveryAlias right vs 42
@@ -259,7 +259,7 @@ public def main (args : List String) : IO Unit := do
       | throw (IO.userError "reached-state alias proof was unavailable")
     let some _ := MachineExchange.checkReached? vs us 248 left.ready
       | throw (IO.userError "reached-state alias proof rejected the opposite pair order")
-    let some _ := transferSchedule [.ecmascript] left right 248
+    let some _ := transferSchedule admitted left right 248
       | throw (IO.userError "startup transfer did not use the reached-state fallback")
     deliveryAlias left us 34
     deliveryAlias right vs 34
@@ -334,7 +334,7 @@ public def main (args : List String) : IO Unit := do
     unless vs.map (·.id) == moved.map (·.id) && next.layout.strength == .allOutcomes do
       throw (IO.userError "missing the two requested exchanges")
     let some _ := MachineExchange.check? us vs | throw (IO.userError "no direct machine proof")
-    let some _ := transferSchedule [.ecmascript] left right 248
+    let some _ := transferSchedule admitted left right 248
       | throw (IO.userError "production schedule transfer failed")
     delivery left us 0 42
     delivery right vs 0 42

@@ -26,14 +26,15 @@ private def observe {p : Program} {w : World} {d : Display} (link : CheckedLink 
   let .ok () final := out | throw (IO.userError "job drain stopped")
   unless final.jobs.isEmpty do throw (IO.userError "residual jobs after drain")
 
-private def observeShared {p : Program} {w : World} {d : Display} (link : CheckedLink p w d)
+private def observeSync {p : Program} {w : World} {d : Display} (link : CheckedLink p w d)
     (live : Addr) : IO Unit := do
-  let .ok () final := Machine.runUnits .shared 256 (unitsOf link.linked) link.ready
+  let .ok () final := Machine.runUnits true 256 (unitsOf link.linked) link.ready
     | throw (IO.userError "synchronous control stopped")
+  unless final.jobs.isEmpty do throw (IO.userError "unexpected synchronous job")
   let .ok (.num 42) _ := readCell live final | throw (IO.userError "wrong synchronous write")
 
-/-- The same unproved scope must fail with and without suspension. In the
-synchronous case shared replay would have accepted the move. -/
+/-- The same unproved scope must fail with and without suspension, even
+when both runs finish with the expected live cell. -/
 private def check (seed : String) (direct := true) (suspend := true) : IO Unit := do
   let body := if suspend then
       "export var live; async function start() { const delta = await Promise.resolve(2); " ++
@@ -56,10 +57,6 @@ private def check (seed : String) (direct := true) (suspend := true) : IO Unit :
     | ((next, _), []) =>
       let .isTrue exactRun := (inferInstance : Decidable (next.layout.strength = .allOutcomes))
         | throw (IO.userError "missing all-outcomes proof")
-      have holds : Strength.Holds .allOutcomes (HostPromise.Worlds next.promises)
-          graph.installed next.layout.installed := by
-        have h := exactRun ▸ next.layout.holds
-        exact GraphState.applyKeepGoing_baseline run ▸ h
       have allowed : HostPromise.Worlds next.promises world := by
         rw [(GraphState.applyKeepGoing_context run).2, GraphState.init_promises initialized]
         exact admitted
@@ -82,25 +79,23 @@ private def check (seed : String) (direct := true) (suspend := true) : IO Unit :
             if suspend then
               observe source live
               observe target live
-              let .fuel := Machine.runUnits .shared 256 (unitsOf source.linked) source.ready
-                | throw (IO.userError "the shared machine did not stop at suspension")
             else
-              observeShared source live
-              observeShared target live
+              observeSync source live
+              observeSync target live
             if !direct then
               if schedule.ordered?.isSome then throw (IO.userError "expected unsupported scope")
               for layout in [some schedule, none] do
-                let .error why := checkBeforeJobs holds allowed source target 248 layout
+                let .error why := transferUnits allowed source target 248 layout
                   | throw (IO.userError "accepted unsupported ordered scope")
                 unless why == "unsupported ordered machine scope" do throw (IO.userError why)
-                let .error why := checkMachineTransfer holds allowed source target 248 layout
+                let .error why := checkMachineTransfer allowed source target 248 layout
                   | throw (IO.userError "transferred unsupported startup")
                 unless why == "cannot transfer startup: unsupported ordered machine scope" do
                   throw (IO.userError why)
               return ()
-            let checkpoint := checkBeforeJobs holds allowed source target 248 (some schedule)
+            let checkpoint := transferUnits allowed source target 248 (some schedule)
             let ⟨same⟩ ← IO.ofExcept checkpoint
-            let _ ← IO.ofExcept (checkMachineTransfer holds allowed source target 248 (some schedule))
+            let _ ← IO.ofExcept (checkWorldStartup next exactRun allowed)
             match traced : machineTrace 256 0 (unitsOf source.linked) source.ready with
             | .stopped .. => throw (IO.userError "source stopped")
             | .normal _ paused =>

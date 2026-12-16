@@ -3224,21 +3224,15 @@ lean_library(
     testonly = False,
     srcs = ["Operations/StartupTransfer.lean"],
     module_system = True,
-    deps = [
-        ":operations_machine_family",
-        "//devinfra/js/debundle/lean:corejs_machine_shared",
-    ],
+    deps = [":operations_machine_family"],
 )
 
 lean_proof_test(
     name = "operations_startup_transfer_axioms_test",
     modules = ["Operations.StartupTransfer"],
     required_theorems = [
-        "EsmSplit.Approaches.Operations.sharedEnd",
-        "EsmSplit.Approaches.Operations.beforeTransfer",
-        "EsmSplit.Approaches.Operations.beforeTransfer_ordered",
+        "EsmSplit.Approaches.Operations.transferUnits_ordered",
         "EsmSplit.Approaches.Operations.ordered_of_transfer",
-        "EsmSplit.Approaches.Operations.checkBeforeJobs",
         "EsmSplit.Approaches.Operations.checkMachineTransfer",
         "EsmSplit.Approaches.Operations.checkStartup",
         "EsmSplit.Approaches.Operations.checkWorldStartup",

@@ -57,7 +57,7 @@ abbrev StartupTraceReadback (p : Program) {w : World} (display : Display) (fuel 
 
 /-- Transfer the pre-drain checkpoint to the decoded installation, keeping
 the export address as well as its value. The checkpoint equality is checked
-separately from the post-drain startup verdict by `checkBeforeJobs`. -/
+separately from the post-drain startup verdict by `transferUnits`. -/
 theorem GraphState.applyKeepGoing_startupReadback {ps entry input} {state next : GraphState}
     {ops : List Operation} {existing : List String} {levels : Array (Option Level)}
     {refused : List LogRefusal}

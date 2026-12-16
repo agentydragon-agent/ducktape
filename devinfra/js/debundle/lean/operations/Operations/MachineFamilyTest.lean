@@ -74,16 +74,13 @@ private def startup (graph : GraphState) (w : World) (normal : Bool) : IO Unit :
     ⟨(← IO.ofExcept graph.originalLink).link, ← IO.ofExcept graph.layout.link⟩
   let l := pair.before.forWorld w d
   let r := pair.after.forWorld w d
-  let some _ := transferSchedule graph.promises l r (referenceFuel - 8)
+  let some _ := transferSchedule allowed l r (referenceFuel - 8)
     | throw (IO.userError "no schedule transfer")
-  let result := checkWorldStartup d graph.layout.holds allowed
-  unless result.isOk == normal do throw (IO.userError "unexpected startup verdict")
-  if normal then
-    let ⟨source⟩ ← show IO (PLift (StartupCompletes graph.promises graph.installed d w referenceFuel)) from
-      match hit : Machine.runProgram true w d referenceFuel graph.installed with
-      | .ok () final => pure ⟨allowed, final, hit⟩
-      | _ => throw (IO.userError "expected normal reference run")
-    let _ ← IO.ofExcept (checkStartup source ⟨pair, graph.layout.proof⟩ exactLevel)
+  match checkWorldStartup graph exactLevel allowed with
+  | .ok _ => unless normal do throw (IO.userError "accepted incomplete startup")
+  | .error why =>
+    unless !normal && why == "machine startup did not complete normally" do
+      throw (IO.userError why)
 
 public def main (args : List String) : IO Unit := do
   let [path] := args | throw (IO.userError "expected the denial fixture")
@@ -110,7 +107,8 @@ public def main (args : List String) : IO Unit := do
   startup direct localCall true
   let l := (← IO.ofExcept (checkLink graph.installed)).forWorld localCall d
   let r := (← IO.ofExcept (checkLink direct.layout.installed)).forWorld localCall d
-  if (transferSchedule graph.promises l r 248).isSome then
+  have admitted : HostPromise.Worlds [] localCall := by simp [HostPromise.Worlds]
+  if (transferSchedule admitted l r 248).isSome then
     throw (IO.userError "accepted changed callback resolution")
   exercise family d grant none 7
   exercise family d denial none 2

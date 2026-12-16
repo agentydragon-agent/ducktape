@@ -38,13 +38,11 @@ def test : IO Unit := do
   | .ordered _ => throw (IO.userError "expected a genuine exchanged schedule")
   | .exchanged _ _ failure _ =>
     unless failure.isNone do throw (IO.userError "the exact exchange had a fallback failure")
-    if exactRun : checked.proof.strength = .allOutcomes then
+    if checked.proof.strength = .allOutcomes then
       let source := pair.before
       let target := pair.after
-      let admitted : HostPromise.Worlds [] World.probe := by simp [HostPromise.Worlds]
-      have holds : Strength.Holds .allOutcomes (HostPromise.Worlds []) graph.installed candidate :=
-        exactRun ▸ checked.proof.holds
-      let ⟨same⟩ ← IO.ofExcept (checkBeforeJobs holds admitted source target 120 (some ⟨pair, checked.proof⟩))
+      have admitted : HostPromise.Worlds [] World.probe := by simp [HostPromise.Worlds]
+      let ⟨same⟩ ← IO.ofExcept (transferUnits admitted source target 120 (some ⟨pair, checked.proof⟩))
       match trace : machineTrace 128 0 (unitsOf source.linked) source.ready with
       | .stopped _ final _ (.threw thrown) =>
         unless thrown matches .obj _ do
