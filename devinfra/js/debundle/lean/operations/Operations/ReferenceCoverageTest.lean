@@ -4,7 +4,35 @@ import Operations.Reference
 
 open EsmSplit.Approaches.Operations
 
+open CoreJS CoreJS.LinkedBehavior
+
+private def denseAdmission : IO Unit := do
+  let table := Stmt.decl .const "table" (.arr [.str "entry"])
+  let copy := Stmt.decl .const "copy" (.arr [.spreadArg (.var "table")])
+  let select (units : List Stmt) (ps : List HostPromise) (base : World) : IO (List (Nat × String) × Bool) := do
+    let link ← IO.ofExcept (checkLink (Program.single units))
+    let selected := ReferenceRun.select link ps base
+    return (selected.1.sealed, selected.2.isOk)
+  let ps := [HostPromise.nativeArrayIteration]
+  let closed := [table, .expr (.str "ignored"), .expr (.num 7), copy]
+  let (sealed, ok) ← select closed ps World.probe
+  unless ok && [arrayProto, arrayIteratorProto].all (fun a =>
+      sealed.lookup a.index == some "native-array-iteration") do
+    throw (IO.userError "expected both native iterator seals")
+  let (ordinary, _) ← select closed [] World.probe
+  unless ordinary.isEmpty do throw (IO.userError "unrequested iterator seals")
+  let busy := {World.probe with sealed := [(arrayProto.index, "existing")]}
+  let (kept, _) ← select closed ps busy
+  unless kept == busy.sealed do throw (IO.userError "overwrote a seal")
+  for units in [[table], [copy, table], [table, .expr (.arr [.spreadArg (.var "table")])],
+      [table, .decl .const "alias" (.var "table"), copy],
+      [table, .expr (.get (.var "table") (.str "length")), copy],
+      [table, .decl .const "other" (.bool true), copy]] do
+    let (seals, admitted) ← select units ps World.probe
+    if admitted || !seals.isEmpty then throw (IO.userError "unexpected dense admission")
+
 public def main : IO Unit := do
+  denseAdmission
   let positions := Std.HashMap.ofList [(7, 0), (12, 1), (20, 2)]
   let check (ending : Ending) (ids : List Nat) (expected : String) : IO Unit := do
     let actual := (Coverage.classify ending positions ids).label

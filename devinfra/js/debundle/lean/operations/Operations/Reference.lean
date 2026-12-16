@@ -4,7 +4,7 @@ public import Operations.UnitTrace
 public import Operations.MachineCheckpoint
 public import EsmSplit.CoreJS.HostAdmission
 public import EsmSplit.CoreJS.LinkWorld
-import EsmSplit.CoreJS.PrefixProjection
+import Operations.MachineDenseSpread
 public import EsmSplit.CoreJS.Runtime.Web.Startup
 public import Lean.Data.Json
 
@@ -94,16 +94,66 @@ theorem nativeIteration_sealed (base : World) :
   obtain rfl := List.mem_singleton.mp h
   exact ⟨rfl, rfl⟩
 
+/-- Closed [ArrayAccumulation](https://tc39.es/ecma262/#sec-runtime-semantics-arrayaccumulation)
+admission grammar. Only earlier string tables may supply spreads. Track
+linked cells, not spellings. Preserve the existing restriction on reusing
+a spread result: a flattened table must be nonempty and fit the original
+argument depth (one slot per argument plus the longest remaining iterator).
+This restriction concerns later uses, not whether the spread may execute. -/
+private def closedSpread (ready : State World.probe) (units : List LinkedUnit) : Bool := Id.run do
+  let mut sizes : Std.HashMap Addr Nat := {}
+  let mut declared := false
+  for u in units do
+    unless u.id + 1 < ready.heap.size && u.id + 1 < ready.cells.size do return false
+    let (dest, expr) ← match u.stmt with
+      | .decl .const x e => do
+        let some c := u.env.vars.lookup x | return false
+        pure (some c, e)
+      | .expr e => pure (none, e)
+      | _ => return false
+    match expr with
+    | .str _ | .num _ =>
+      if let some c := dest then sizes := sizes.erase c
+    | .arr es =>
+      let mut count := 0
+      let mut capacity := es.length
+      let mut spread := false
+      for arg in es, i in [1:es.length + 1] do
+        match arg with
+        | .str _ => count := count + 1
+        | .spreadArg (.var x) =>
+          let some len := (u.env.vars.lookup x).bind (fun c => sizes[c]?) | return false
+          spread := true
+          count := count + len
+          capacity := max capacity (i + len)
+        | _ => return false
+      declared := declared || (spread && dest.isSome)
+      if spread && (count == 0 || capacity < count) then
+        sizes := {}
+      else if let some c := dest then
+        sizes := sizes.insert c count
+    | _ => return false
+  return declared
+
+/-- Discarded scalar literals are also in the closed grammar. All array
+reads, iterator checks and allocations use the machine exchange proof. -/
+private def denseStep? (s : State World.probe) (n : Nat) (u : LinkedUnit) :
+    Option {next // SharedPrefix.Step s n u.id u.env u.stmt next} :=
+  match u with
+  | (_, .expr (.str _), _) | (_, .expr (.num _), _) =>
+    some ⟨{s with region := 0}, by intro w d; rfl⟩
+  | unit => MachineDenseSpread.prefixStep? s n unit
+
 /-- A stable read table cannot establish a heap seal. For a checked closed
 spread schedule, run with both native iterator seals enforced from the start.
-The linked descriptor check is part of denseDepth?; the trace must still
+The machine checks every spread descriptor; the trace must still
 complete normally in this very world. Never override another seal. -/
 private def denseWorld? {p : Program} (link : CheckedLink p World.probe []) (base : World) :
     (ps : List HostPromise) → Option { w : World // HostPromise.Worlds ps w }
   | [.nativeArrayIteration] =>
     let units := unitsOf link.linked
-    if base.sealed.isEmpty &&
-        (PrefixProjection.denseDepth? [.nativeArrayIteration] link.ready units).isSome then
+    if base.sealed.isEmpty && closedSpread link.ready units &&
+        (SharedPrefix.checkWith? denseStep? link.ready (referenceFuel - 8) units).isSome then
       some ⟨_, nativeIteration_sealed base⟩
     else none
   | _ => none
