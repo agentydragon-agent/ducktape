@@ -19,17 +19,18 @@ source_matches:
       }
     bindings: [outputLink]
   - match: |
-      function indentCodeCompensation(raw, text, rules, ANYTHING) {
-        let match = raw.match(rules.other.indentCodeCompensation);
-        STMT_LIST;
-      }
-    bindings: [indentCodeCompensation]
-  - match: |
       function isLabelEndInsideToken(src, label, start, rules) {
         if (!label.includes("<")) STMT;
         STMT_LIST;
       }
     bindings: [isLabelEndInsideToken]
   - match: |
-      var Tokenizer = class { ANYTHING; fences(ANYTHING) { STMT_LIST; } ANYTHING; };
-    bindings: [Tokenizer]
+      var Tokenizer = class {
+        ANYTHING;
+        fences(ANYTHING) {
+          STMT_LIST;
+          if (EXPR) { let DECLARATORS, code = indentCodeCompensation(ARGS, this.rules, ARGS); STMT_LIST; }
+        }
+        ANYTHING;
+      };
+    bindings: [Tokenizer, indentCodeCompensation]

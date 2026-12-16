@@ -48,7 +48,7 @@ source_matches:
       var listRule = edit(EXPR).replace(/bull/g, bullet).getRegex();
     bindings: [bullet]
   - match: |
-      var blockListParagraph = makeParagraph(other.listInterruptsParagraph);
+      var makeParagraph = list => EXPR.replace("list", list).replace("html", htmlInterrupt).getRegex();
     bindings: [makeParagraph]
   - match: |
       var blockquoteRule = EXPR.replace("next", edit(blockquoteLine).replace("blank", EXPR).getRegex())

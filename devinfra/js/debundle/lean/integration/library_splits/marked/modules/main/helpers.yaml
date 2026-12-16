@@ -42,10 +42,14 @@ source_matches:
       }
     bindings: [trimTrailingBlankLines]
   - match: |
-      function normalizeLabel(label, ANYTHING) {
-        let spaces = EXPR ? EXPR.multipleSpaceGlobal : EXPR;
-        STMT_LIST;
-      }
+      var tokenizer = class {
+        ANYTHING;
+        reflink(ANYTHING, links) {
+          STMT_LIST;
+          if (EXPR) { STMT_LIST; let link = links[normalizeLabel(ARGS)]; STMT_LIST; }
+        }
+        ANYTHING;
+      };
     bindings: [normalizeLabel]
   - match: |
       function findClosingBracket(text, pair) {
