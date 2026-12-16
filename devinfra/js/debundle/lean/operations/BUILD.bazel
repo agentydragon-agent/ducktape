@@ -3486,6 +3486,8 @@ lean_proof_test(
     modules = ["Operations.MachinePlainObject"],
     required_theorems = [
         "EsmSplit.Approaches.Operations.MachinePlainObject.createData_link",
+        "EsmSplit.Approaches.Operations.MachinePlainObject.field",
+        "EsmSplit.Approaches.Operations.MachinePlainObject.objectRun",
         "EsmSplit.Approaches.Operations.MachinePlainObject.budget?",
     ],
     deps = [":operations_machine_plain_object"],

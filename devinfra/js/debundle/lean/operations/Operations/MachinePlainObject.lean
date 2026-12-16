@@ -61,12 +61,12 @@ theorem createData_link {key : PropertyKey} {v : Val} (localAddr : a.region ≠ 
 /-- PropertyDefinitionEvaluation (#sec-runtime-semantics-propertydefinitionevaluation).
 Evaluate the name and convert it before evaluating the value. Entering,
 converting, creating the property and resuming cost four additional ticks. -/
-private theorem field {w : World} {s r u t : State w} {key : String} {name e : Expr} {raw v : Val}
+theorem field {w : World} {s r u t : State w} {key : PropertyKey} {name e : Expr} {raw v : Val}
     {i j : Nat} {env : Env}
     (read : ∀ k n, Machine.run (n+i) (.expr env name, k) s = Machine.run n (.ret (.val raw), k) r)
-    (converted : toKey raw r = .ok (.str key) r)
+    (converted : toKey raw r = .ok key r)
     (rhs : ∀ k n, Machine.run (n+j) (.expr env e, k) r = Machine.run n (.ret (.val v), k) u)
-    (put : createData a (.str key) v u = .ok () t)
+    (put : createData a key v u = .ok () t)
     (ps : List PropDef) (k : List Frame) (n : Nat) :
     Machine.run (n+(i+j+4)) (.props env a (.init name e :: ps), k) s =
       Machine.run n (.props env a ps, k) t := by
@@ -78,16 +78,31 @@ private theorem field {w : World} {s r u t : State w} {key : String} {name e : E
     let key ← toKey raw
     pure (.expr env e, [.propValue a key]))) >>= Machine.run (n+2+j)) r = _
   simp only [map_eq_pure_bind, guarded, attempt, M.bind_apply, converted]
-  change Machine.run (n+2+j) (.expr env e, .propValue a (.str key) :: rest) r = _
+  change Machine.run (n+2+j) (.expr env e, .propValue a key :: rest) r = _
   rw [rhs]
-  change ((Next.over rest <$> guarded (do createData a (.str key) v; give .unit)) >>=
+  change ((Next.over rest <$> guarded (do createData a key v; give .unit)) >>=
     Machine.run (n+1)) u = _
   simp only [map_eq_pure_bind, guarded, attempt, M.bind_apply, put]
   rfl
 
+/-- Object Initializer (#sec-object-initializer). Allocation costs one tick;
+finishing the fields and returning the object cost two. The field run
+supplies its own effects, final state and cost. -/
+theorem objectRun {w : World} {s u t : State w} {env : Env} {ps : List PropDef} {cost : Nat}
+    (made : alloc {proto := some objectProto, props := []} s = .ok a u)
+    (fields : ∀ k n, Machine.run (n+cost) (.props env a ps, k) u =
+      Machine.run n (.props env a [], k) t)
+    (k : List Frame) (n : Nat) :
+    Machine.run (n+(cost+3)) (.expr env (.obj ps), k) s =
+      Machine.run n (.ret (.val (.obj a)), k) t := by
+  rw [show n+(cost+3) = n+2+cost+1 by omega]
+  change ((Next.over k <$> guarded (do
+    let a ← alloc {proto := some objectProto, props := []}
+    pure (.props env a ps, [.objectDone a]))) >>= Machine.run (n+2+cost)) s = _
+  simp only [map_eq_pure_bind, guarded, attempt, M.bind_apply, made]
+  exact fields (.objectDone a :: k) (n+2)
+
 mutual
-/-- Object Initializer (#sec-object-initializer). Allocate before the fields;
-finish the list and return the object after the last write. -/
 private def initializer? (s : State World.probe) (env : Env) :
     (e : Expr) → Option (MachineDeclaration.Initializer s env e)
   | .obj ps => do
@@ -96,16 +111,7 @@ private def initializer? (s : State World.probe) (env : Env) :
     | .ok a u =>
       if localAddr : a.region ≠ 0 then
         let ⟨cost, t, fields⟩ ← fields? env a localAddr u ps
-        return ⟨cost+3, .obj a, t, by
-          intro w d k n
-          have build := alloc_from_probe made w d
-          rw [show n+(cost+3) = n+2+cost+1 by omega]
-          change ((Next.over k <$> guarded (do
-            let a ← alloc obj
-            pure (.props env a ps, [.objectDone a]))) >>= Machine.run (n+2+cost))
-              (linkState w d s) = _
-          simp only [map_eq_pure_bind, guarded, attempt, M.bind_apply, build]
-          exact fields w d (.objectDone a :: k) (n+2)⟩
+        return ⟨cost+3, .obj a, t, fun w d => objectRun (alloc_from_probe made w d) (fields w d)⟩
       else none
     | _ => none
   | .func f => MachineClosureStep.initializer? s env f
