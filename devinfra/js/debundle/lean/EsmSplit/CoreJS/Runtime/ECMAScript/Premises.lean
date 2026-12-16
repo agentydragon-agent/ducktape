@@ -39,6 +39,19 @@ def ecmascriptGlobal : HostPremises :=
 def mapIteratorFunctions : List String :=
   [Collection.mapPrototypeValuesHandle, Collection.mapIteratorPrototypeNextHandle, Iterator.prototypeIteratorHandle]
 
+/-- The callable properties whose initial values are supplied by Function.prototype.
+This is a guard on an existing observation, not a source of property values.
+The iterator and native-source observations come from separate worlds. -/
+def inheritedFunctionMethod? (owner key : String) : Option Val :=
+  if key == "call" && (owner == Object.prototypeHasOwnPropertyHandle ||
+      owner == IntrinsicName.arrayPrototypeSlice || owner == Object.prototypeToStringHandle ||
+      owner == "Array.prototype.values") then some (.host Function.prototypeCallHandle)
+  else if key == "apply" && (owner == Object.assignHandle || owner == IntrinsicName.stringFromCharCode) then
+    some (.host Function.prototypeApplyHandle)
+  else if key == "bind" && owner == Object.setPrototypeOfHandle then some (.host Function.prototypeBindHandle)
+  else if key == "toString" && owner == IntrinsicName.object then some (.obj functionToString)
+  else none
+
 def ecmascript : HostPremises := Id.run do
   -- A member read is separate evidence from the identity of its owner.
   let member : String → String → String → HostRef × HostValue :=
