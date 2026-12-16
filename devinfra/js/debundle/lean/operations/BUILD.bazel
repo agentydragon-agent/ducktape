@@ -3256,6 +3256,44 @@ lean_proof_test(
 )
 
 lean_library(
+    name = "operations_machine_closure_step",
+    testonly = False,
+    srcs = ["Operations/MachineClosureStep.lean"],
+    module_system = True,
+    deps = [
+        ":operations_machine_writer",
+        ":operations_shared_prefix",
+    ],
+)
+
+assert_no_deps(
+    name = "operations_machine_closure_step_no_eval_test",
+    forbidden = ["//devinfra/js/debundle/lean:corejs_eval$"],
+    targets = ["//devinfra/js/debundle/lean/operations:operations_machine_closure_step"],
+)
+
+lean_proof_test(
+    name = "operations_machine_closure_step_axioms_test",
+    modules = ["Operations.MachineClosureStep"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.MachineClosureStep.declaration",
+        "EsmSplit.Approaches.Operations.MachineClosureStep.expression",
+        "EsmSplit.Approaches.Operations.MachineClosureStep.makeFunc_link",
+        "EsmSplit.Approaches.Operations.MachineClosureStep.declarationBudget?",
+        "EsmSplit.Approaches.Operations.MachineClosureStep.check?",
+        "EsmSplit.Approaches.Operations.MachineClosureStep.prefixStep?",
+    ],
+    deps = [":operations_machine_closure_step"],
+)
+
+executable_test(
+    name = "operations_machine_closure_step_test",
+    src = "Operations/MachineClosureStepTest.lean",
+    module_system = True,
+    deps = [":operations_machine_closure_step"],
+)
+
+lean_library(
     name = "operations_machine_uniform",
     testonly = False,
     srcs = ["Operations/MachineUniform.lean"],
