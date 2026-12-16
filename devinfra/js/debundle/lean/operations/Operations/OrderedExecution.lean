@@ -203,9 +203,13 @@ private theorem statement {env env' : Env} {stmt : Stmt}
   · exact OrderedCall.same agree call n
   · exact MachineScope.statement agree ok n
 
-private theorem runTwo {us vs : List LinkedUnit} (same : SameUnits us vs)
-    (ok : compatible us vs = true) (n : Nat) :
-    (Machine.runUnits true (n+2) us : M w Unit) = Machine.runUnits true (n+2) vs := by
+/-- Transfer an ordered schedule at any budget. The caller discharges the
+statement obligation for each corresponding pair of active scopes. -/
+theorem run_congr {us vs : List LinkedUnit} (same : SameUnits us vs) (n : Nat)
+    (step : ∀ p ∈ us.zip vs, Agree p.1.stmt.free p.1.env p.2.env →
+      (Machine.execStmt true n p.1.env p.1.stmt : M w Flow) =
+        Machine.execStmt true n p.2.env p.1.stmt) :
+    (Machine.runUnits true n us : M w Unit) = Machine.runUnits true n vs := by
   induction same with
   | nil => rfl
   | @cons u v us vs matched _ ih =>
@@ -215,13 +219,26 @@ private theorem runTwo {us vs : List LinkedUnit} (same : SameUnits us vs)
     simp only [LinkedUnit.id, LinkedUnit.stmt, LinkedUnit.env] at ids stmts agree
     subst id'
     subst stmt'
-    simp only [compatible, LinkedUnit.stmt, LinkedUnit.env, Bool.and_eq_true,
-      Bool.or_eq_true, decide_eq_true_eq] at ok
-    rw [Machine.runUnits, Machine.runUnits]
-    apply M.bind_congr _ (fun _ => ih ok.2)
-    rcases ok.1 with rfl | shape
-    · rfl
-    · rw [statement agree shape n]
+    simp only [List.zip_cons_cons, List.forall_mem_cons] at step
+    rw [Machine.runUnits, Machine.runUnits, step.1 agree, ih step.2]
+
+private theorem runTwo {us vs : List LinkedUnit} (same : SameUnits us vs)
+    (ok : compatible us vs = true) (n : Nat) :
+    (Machine.runUnits true (n+2) us : M w Unit) = Machine.runUnits true (n+2) vs := by
+  apply run_congr same
+  clear same
+  induction us generalizing vs with
+  | nil => simp
+  | cons u us ih =>
+    cases vs with
+    | nil => contradiction
+    | cons v vs =>
+      simp only [compatible, Bool.and_eq_true, Bool.or_eq_true, decide_eq_true_eq] at ok
+      simp only [List.zip_cons_cons, List.forall_mem_cons]
+      refine ⟨fun agree => ?_, ih ok.2⟩
+      rcases ok.1 with eq | shape
+      · rw [eq]
+      · exact statement agree shape n
 
 theorem run_same {us vs : List LinkedUnit} (same : SameUnits us vs)
     (ok : compatible us vs = true) (n : Nat) :
