@@ -5,9 +5,9 @@ public import EsmSplit.CoreJS.ThrowEquivalent
 
 @[expose] public section
 
-/-! Compose a terminal same-site initializer extraction with an already
-checked graph layout. Successful states agree after clearing the private
-row. The host cannot reach that row on a throw or stop. -/
+/-! The host cannot reach the private helper row on a throw or stop.
+This lets a chain of extractions compare these observations without
+projecting the candidate state. -/
 
 namespace CoreJS.InitializerCallBody
 
@@ -102,43 +102,5 @@ theorem CheckedInitializer.stops {current candidate : Program} {originalModules 
   rw [stopsWith_iff, stopsWith_iff]
   exact or_congr (extraction.unknown w display out world view)
     (exists_congr fun kind => exists_congr fun msg =>  extraction.thrown w display (.error kind msg) out world view)
-
-/-- The strongest observable guarantees available after a private initializer
-extraction applied as the last operation. Successful completion compares
-the original state with the candidate state after erasing exactly row `q`.
-Throws and stops retain their ordinary, unprojected host observations. -/
-structure TerminalGuarantee (strength : Strength) (worlds : World → Prop)
-    (source candidate : Program) (q : Nat) : Prop where
-  normal : ∀ w, worlds w → ∀ display final,
-    Ends w display source (.ok () final) ↔ EndsWithoutRow w display candidate q (.ok () final)
-  throws : ThrowEquivalent worlds source candidate
-  stops : strength ≠ .endings → StopEquivalent worlds source candidate
-  exactResults : strength = .allOutcomes → ∀ w, worlds w → ∀ display result,
-    Ends w display source result ↔ EndsWithoutRow w display candidate q result
-
-/-- Compose through exactly the linked program checked by the preceding
-layout. Only a prior all-runs proof permits comparison of arbitrary
-non-fuel outcomes after projecting the helper row. -/
-theorem CheckedInitializer.compose {strength : Strength} {worlds : World → Prop}
-    {source current candidate : Program} {originalModules : List String} {q : Nat}
-    (extraction : CheckedInitializer current candidate originalModules q)
-    (prior : strength.Holds worlds source current) :
-    TerminalGuarantee strength worlds source candidate q where
-  normal w hw display final :=
-    (prior.preserves.1 w hw display final).trans (extraction.ends w display (.ok () final))
-  throws w hw display v out world view :=
-    (prior.preserves.2 w hw display v out world view).trans (extraction.throws worlds w hw display v out world view)
-  stops stopsKnown := by
-    have priorStops : StopEquivalent worlds source current := by
-      cases strength with
-      | allOutcomes => exact stopEquivalent_of_runs prior
-      | upToStop => exact prior.2
-      | endings => exact False.elim (stopsKnown rfl)
-    exact priorStops.trans (extraction.stops worlds)
-  exactResults exactKnown w hw display result := by
-    subst strength
-    refine Iff.trans ?_ (extraction.ends w display result)
-    unfold Ends
-    simp only [prior w hw display]
 
 end CoreJS.InitializerCallBody

@@ -723,7 +723,9 @@ A move extracts single-name `const` and `let` declarations, function
 declarations (including async and generator functions), class declarations,
 class expressions bound by `const`, `let` or `var`, and whole top-level
 expression statements from an import-free input. A `let` moves
-with its writers.
+with its writers. The CLI moves an initializer with its declaration.
+Replacing the initializer with a call to a new helper is a
+[test-only experiment](Operations/InitializerOutput.lean).
 
 Top-level `var` declarations use the module's mutable binding, initialized to
 `undefined` at link time. The initializer writes to that binding when its
@@ -1789,10 +1791,11 @@ The linked projection also handles a computed key whose own record property
 has a known string value. Its proof preserves the cost of evaluating the read
 and the order of the property's key evaluation and value evaluation.
 
-The [opaque-initializer fixture](fixtures/opaque_initializer/) extracts a call
-to `registry.make(seed)` and a read of `registry.current`. The host records
-the method lookup, receiver, argument and getter order. A retained block
-observes the two exports referencing the object allocated by the factory.
+The [opaque-initializer fixture](fixtures/opaque_initializer/) moves
+`const token = registry.make(seed)` and `const current = registry.current`
+into `token.mjs`. The host records the method lookup, receiver, argument
+and getter order. A retained block observes the two exports referencing
+the object allocated by the factory.
 
 A move that extracts `export const first = …` and `export const second = …`
 together with `first.current = first` can be refused when the generated entry
@@ -1871,7 +1874,7 @@ and block functions still stop in these examples. In particular,
 catch parameter.
 
 The [refusal fixture](fixtures/hoisted_throw/) prints before evaluating
-`const broken = broken`. Extracting that initializer into the new module would
+`const broken = broken`. Moving that declaration into the new module would
 throw before the log. The checker reports the changed source order and leaves
 the output path absent.
 

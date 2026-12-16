@@ -6,8 +6,8 @@ public import NativeJs.Lexer
 
 public section
 
-/-! Source realization for a same-site initializer call. The linker must separately
-check the provider, captures, schedule, and destination cell before publication. -/
+/-! Test-only rendering of a same-site initializer call. These source checks
+do not establish the provider's linked captures, schedule or destination cell. -/
 
 namespace ESTree.InitializerSource
 

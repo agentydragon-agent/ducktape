@@ -222,6 +222,7 @@ lean_library(
 
 lean_library(
     name = "estree_initializer_source",
+    testonly = True,
     srcs = ["EsmSplit/ESTree/InitializerSource.lean"],
     module_system = True,
     deps = [
@@ -2526,6 +2527,7 @@ lean_proof_test(
 
 lean_library(
     name = "corejs_initializer_call_body",
+    testonly = True,
     srcs = ["EsmSplit/CoreJS/InitializerCallBody.lean"],
     module_system = True,
     deps = [
@@ -2555,6 +2557,7 @@ executable_test(
 
 lean_library(
     name = "corejs_linked_initializer",
+    testonly = True,
     srcs = ["EsmSplit/CoreJS/LinkedInitializer.lean"],
     module_system = True,
     deps = [
@@ -2589,6 +2592,7 @@ executable_test(
 
 lean_library(
     name = "corejs_terminal_initializer",
+    testonly = True,
     srcs = ["EsmSplit/CoreJS/TerminalInitializer.lean"],
     module_system = True,
     deps = [
@@ -2601,7 +2605,6 @@ lean_proof_test(
     name = "terminal_initializer_axioms_test",
     modules = ["EsmSplit.CoreJS.TerminalInitializer"],
     required_theorems = [
-        "CoreJS.InitializerCallBody.CheckedInitializer.compose",
         "CoreJS.InitializerCallBody.CheckedInitializer.stops",
         "CoreJS.InitializerCallBody.CheckedInitializer.throws",
     ],
@@ -2610,6 +2613,7 @@ lean_proof_test(
 
 lean_library(
     name = "corejs_initializer_chain",
+    testonly = True,
     srcs = ["EsmSplit/CoreJS/InitializerChain.lean"],
     module_system = True,
     deps = [":corejs_terminal_initializer"],

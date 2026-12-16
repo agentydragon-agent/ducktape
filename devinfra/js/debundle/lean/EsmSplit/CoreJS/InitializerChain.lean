@@ -84,7 +84,9 @@ theorem InitializerChain.ofLayout {strength : Strength} {worlds : World → Prop
     simp only [layout w hw display]
 
 /-- The exact intermediate program is shared by the existing chain and the
-next checked site. The original world guard and strength stay in force. -/
+next checked site. The original world guard and strength stay in force.
+For a single extraction, `(InitializerChain.ofLayout layout).add site`
+compares successful states after clearing just the site's helper row. -/
 theorem InitializerChain.add {strength : Strength} {worlds : World → Prop}
     {source current candidate : Program} {rows : List Nat} {originalModules : List String} {q : Nat}
     (prior : InitializerChain strength worlds source current rows)
@@ -97,15 +99,6 @@ theorem InitializerChain.add {strength : Strength} {worlds : World → Prop}
   stops known := (prior.stops known).trans (next.stops worlds)
   exactResults known w hw display result :=
     (prior.exactResults known w hw display result).trans (next.endsWithoutRows rows w display result)
-
-/-- The existing single-site guarantee has the same meaning as a singleton
-chain. -/
-theorem singletonChain_iff {strength : Strength} {worlds : World → Prop}
-    {source candidate : Program} {q : Nat} :
-    InitializerChain strength worlds source candidate [q] ↔
-      TerminalGuarantee strength worlds source candidate q :=
-  ⟨fun h => ⟨h.normal, h.throws, h.stops, h.exactResults⟩,
-    fun h => ⟨h.normal, h.throws, h.stops, h.exactResults⟩⟩
 
 /-- Export cells compose through the same intermediate linker state. The
 captured public module list is fixed across the chain. -/
