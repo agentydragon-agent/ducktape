@@ -1699,7 +1699,7 @@ test_runner(
     deps = [
         ":operations_decision_world",
         ":operations_graph",
-        ":operations_reference",
+        ":operations_machine_checkpoint",
         "//devinfra/js/debundle/lean/native_js:input",
     ],
 )
@@ -2450,8 +2450,8 @@ test_runner(
     src = "Operations/D1NativeReentryTest.lean",
     module_system = True,
     deps = [
-        ":operations_callback_queue",
         ":operations_graph_trace",
+        ":operations_machine_checkpoint",
         ":operations_rename",
         ":operations_suspend_exchange",
         "//devinfra/js/debundle/lean:corejs_constructed_output",
@@ -5220,7 +5220,7 @@ lean_library(
     module_system = True,
     deps = [
         ":operations_callback_simulation",
-        ":operations_reference",
+        ":operations_machine_checkpoint",
         "//devinfra/js/debundle/lean:corejs_job_simulation",
     ],
 )
@@ -5231,7 +5231,6 @@ lean_proof_test(
     required_theorems = [
         "EsmSplit.Approaches.Operations.CallbackQueue.Writes.ran",
         "EsmSplit.Approaches.Operations.CallbackQueue.drain",
-        "EsmSplit.Approaches.Operations.CallbackQueue.machine",
         "EsmSplit.Approaches.Operations.CallbackQueue.branches",
         "EsmSplit.Approaches.Operations.CallbackQueue.Ending.run",
         "EsmSplit.Approaches.Operations.CallbackQueue.check",

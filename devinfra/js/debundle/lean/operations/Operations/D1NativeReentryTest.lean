@@ -1,6 +1,6 @@
 module
 
-public import Operations.CallbackQueue
+public import Operations.MachineCheckpoint
 public import Operations.SuspendExchange
 import Operations.GraphTrace
 import Operations.Rename
@@ -88,7 +88,7 @@ def snapshot (p : Program) (d : Display) {r} (s t : State (host r)) : Option Boo
   return y == other
 
 def exit {w} (r : Reply) (paused final : State w) : Res w Unit :=
-  if r = .refuse then .throw (.str "refused") paused else .ok () final
+  MachineCheckpoint.ending (if r = .refuse then some (.str "refused") else none) paused final
 
 /-- On refusal the machine exits with the job still queued. Only a
 separate host checkpoint executes the two reports and intervening retry. -/
@@ -96,8 +96,7 @@ theorem machine {w d fuel p r} {paused final : State w}
     (ready : beforeJobs w d fuel p = exit r paused paused)
     (drain : Machine.drainJobs fuel fuel paused = .ok () final) :
     Machine.runProgram true w d fuel p = exit r paused final := by
-  rw [CallbackQueue.machine, ready]
-  cases r <;> first | rfl | exact drain
+  exact MachineCheckpoint.of_drain (error := if r = .refuse then some (.str "refused") else none) ready drain
 
 def Saw (p : Program) (d : Display) (fuel : Nat) (r : Reply) (denial : Bool) : Prop :=
   ∃ paused final : State (host r),
@@ -112,7 +111,7 @@ theorem unique {p d fuel r x y} (left : Saw p d fuel r x) (right : Saw p d fuel 
   obtain ⟨s, t, sync, jobs, _, a⟩ := left
   obtain ⟨s', t', sync', jobs', _, b⟩ := right
   have equal := sync.symm.trans sync'
-  have same : s = s' := by cases r <;> simp [exit] at equal <;> exact equal
+  have same : s = s' := by cases r <;> simp [exit, MachineCheckpoint.ending] at equal <;> exact equal
   subst s'
   have sameEnd := jobs.symm.trans jobs'
   cases sameEnd
@@ -145,10 +144,10 @@ private def trial (p : Program) (d : Display) (fuel : Nat) (r : Reply) (bit : Bo
     | _ => throw "checkpoint did not finish"
   match run : beforeJobs (host r) d fuel p with
   | .ok () s =>
-    if h : r ≠ .refuse then finish s (by simpa [NativeReentry.exit, h] using run)
+    if h : r ≠ .refuse then finish s (by simpa [NativeReentry.exit, MachineCheckpoint.ending, h] using run)
     else throw "missing refusal"
   | .throw v s =>
-    if h : r = .refuse ∧ v = .str "refused" then finish s (by simpa [NativeReentry.exit, h.1, h.2] using run)
+    if h : r = .refuse ∧ v = .str "refused" then finish s (by simpa [NativeReentry.exit, MachineCheckpoint.ending, h.1, h.2] using run)
     else throw "unexpected throw"
   | _ => throw "incomplete synchronous run"
 
