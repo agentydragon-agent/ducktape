@@ -2163,7 +2163,6 @@ lean_library(
     deps = [
         ":operations_display_move",
         ":operations_machine_exchange",
-        "//devinfra/js/debundle/lean:corejs_host_dispatch",
     ],
 )
 
@@ -4355,6 +4354,12 @@ lean_library(
         "@lean4_hash//:fast",
         "@lean4_hash//:hex",
     ],
+)
+
+assert_no_deps(
+    name = "operations_main_no_open_call_test",
+    forbidden = ["//devinfra/js/debundle/lean:corejs_open_call$"],
+    targets = ["//devinfra/js/debundle/lean/operations:operations_main"],
 )
 
 lean_library(

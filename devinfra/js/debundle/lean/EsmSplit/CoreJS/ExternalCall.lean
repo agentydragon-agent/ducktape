@@ -93,4 +93,13 @@ theorem worldArgs_object (name : String) (a : Addr) : worldArgs name .undef [.ob
 
 end CoreJS.ExternalCall
 
+namespace CoreJS.HoistedFunctionLink
+
+/-- For a direct initializer with one object argument, rule out the special
+cases in `callFn` and `hostInvoke` before handing the object to the world. -/
+def hostFallback {w : World} (s : State w) (name : String) (a : Addr) : Bool :=
+  ExternalCall.eligible s name .undef [.obj a]
+
+end CoreJS.HoistedFunctionLink
+
 end
