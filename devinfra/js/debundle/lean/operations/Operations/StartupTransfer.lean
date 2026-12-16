@@ -33,7 +33,8 @@ def reachedFrom (pair : CheckedProbePair p q) (d : Display) (n : Nat)
 
 /-- A uniform transfer retains its absolute cutoff and the full checkpoint
 family. A reached transfer applies only to this world, display and fuel.
-Ordered placement always supplies the two-tick family. -/
+An ordered layout must pass the machine scope check to transfer. On
+success its checkpoint equality holds at every fuel of at least two. -/
 inductive MachineTransfer (proof : MoveProof ps p q) (w : World) (d : Display) (fuel : Nat) where
   | uniform (cutoff : Nat) (enough : cutoff ≤ fuel) (same : SameScheduleFrom cutoff p q)
       (ordered : (proof matches .ordered _) = true → cutoff ≤ 2)
@@ -64,8 +65,9 @@ theorem ordered (inOrder : (proof matches .ordered _) = true)
 
 end MachineTransfer
 
-/-- Use the saved links and placement decision. Only a displaced schedule
-needs a script, and only the recorded proposal may justify that exchange. -/
+/-- Use the saved links and placement decision. Reuse an all-fuel
+machine proof directly. For a displaced behavioral layout, try the saved
+script uniformly before checking it in the selected world and display. -/
 def decideTransfer (hw : HostPromise.Worlds ps w) (layout : CheckedSchedule ps p q)
     (d : Display) (n : Nat) : Except String (MachineTransfer layout.proof w d (n+8)) := do
   let ordered (schedule : CheckedSchedule ps p q) : Except String (MachineTransfer layout.proof w d (n+8)) :=

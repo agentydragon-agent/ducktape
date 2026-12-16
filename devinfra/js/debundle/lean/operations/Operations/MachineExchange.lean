@@ -554,8 +554,9 @@ def checkSchedule? (us vs : List LinkedUnit) (n : Nat) (initial : State w)
     (contract : MachineProjection.Contract w := .empty) :=
   schedule? contract none us vs n initial plan
 
-/-- Universal literal exchange script, checked against final captures and
-suffix scopes. Conditional reads use `checkSchedule?` instead. -/
+/-- Check literal exchanges for all initial states at fuel `n+2`, including
+final captures and suffix scopes. Placement checks fuel zero and one
+separately. Conditional reads use `checkSchedule?` instead. -/
 def checkStatic? (us vs : List LinkedUnit) (plan : Option (List Nat) := ExchangeScript.scriptFor us vs) :
     Option (PLift (EqualRuns us vs)) := do
   let run := fun (units : List LinkedUnit) (w : World) (n : Nat) =>
@@ -566,8 +567,8 @@ def checkStatic? (us vs : List LinkedUnit) (plan : Option (List Nat) := Exchange
       return ⟨funext fun w => funext (step w)⟩) us vs (← plan)
   return ⟨fun w n => congrFun (congrFun same w) n⟩
 
-/-- Replay a single script for every world, display and bound. Only the
-outer heap extent from the checked link is needed for local allocations. -/
+/-- Replay a single script for every world and display at fuel `n+8`.
+Only the outer heap extent from the checked link is needed for local allocations. -/
 def checkUniform? (ready : State World.probe) (us vs : List LinkedUnit)
     (plan : Option (List Nat) := ExchangeScript.scriptFor us vs) :
     Option (PLift (∀ n, MachineFamily.EqualPrefix ready n us vs)) := do

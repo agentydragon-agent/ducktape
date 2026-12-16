@@ -61,17 +61,21 @@ behavior.
 
 ## Certified startup
 
-By default the CLI lowers the static dependency graph, checks the synchronous layout proof at every evaluator bound and runs the original on the suspending machine through the end of its job queue. The proof transfers that execution to the candidate in the same world with the same complete state. Ordinary success requires an `all-outcomes` proof and a startup witness for a world satisfying the selected host promises. A declined host request, unsupported operation, uncaught exception, exhausted fuel or timeout returns `rejected` before publishing.
+By default the CLI requires an `all-outcomes` [placement guarantee](#uncaught-exceptions) for the final layout. It runs the original on the suspending machine in a world satisfying the selected host promises and proves that the candidate completes normally with the same final state. A declined host request, unsupported operation, uncaught exception, exhausted fuel or timeout returns `rejected` before publishing.
+
+A `--placement-only` preview can report `all-outcomes` even when startup stops. It reports placement strength and the reference run without issuing `certificateStartup`.
 
 The verdict reports `mode: "certified-startup"`. The CLI runs the shared CoreJS startup world, which a deployment file can configure for a Window. On success, `certificateStartup` identifies the completed execution. The checkpoint includes module initialization and the FIFO drain of modeled Promise jobs, including jobs queued by resumed activations. A pending Promise with no runnable job does not imply more work. This checkpoint does not run later client calls, timers or the browser event loop.
 
-[Startup transfer](Operations/StartupTransfer.lean) checks the installed programs at the same machine bound. Ordered schedules and supported prefix exchanges can transfer the complete state including paused frames before draining. [Direct exchanges](Operations/MachineExchange.lean) allow a suspension before the reordered declarations. The universal rule swaps `let` or `const` primitive literal initializers at distinct linked cells. For a [suspension-free prefix](Operations/SharedPrefix.lean), the checker can instead replay the same exchange indices on the machine in the probe world. It proves that both schedules produce their respective linked post-states in every world and display, so equality at the probe suffices.
+[Startup transfer](Operations/StartupTransfer.lean) compares the complete state before the job drain, including saved frames. Equal checkpoints give the same drain. A **uniform** proof works for every world and display at or above its fuel cutoff. A **reached** proof checks the exchange in the selected world and display at the reference bound. Either can transfer a normal source run. The startup certificate identifies that run; it does not report which proof succeeded.
 
-This transfer covers `const` declarations with primitive literals, initialized binding reads ([GetValue](https://tc39.es/ecma262/#sec-getvalue)), and zero-argument [Call](https://tc39.es/ecma262/#sec-call) to an ordinary non-proxy closure whose body only returns a numeric literal. Before [InitializeReferencedBinding](https://tc39.es/ecma262/#sec-initializereferencedbinding), the checker resolves each read in the state left by earlier declarations. It declines an uninitialized read or an unsupported call.
+For example, a [literal exchange](Operations/MachineExchange.lean) at distinct linked cells can establish machine equality at every fuel bound during placement. Startup then reuses that proof. For a [suspension-free prefix](Operations/SharedPrefix.lean), the checker can instead replay the recorded exchange indices in the probe world. It proves that both schedules produce their respective linked post-states in every world and display, so equality at the probe suffices.
 
-For a single adjacent swap such as `const spare = 5; const alias = seed;`, the machine can instead run the common prefix in the selected world. It checks that `seed` has a value at that point, that the literal writes neither the source nor the destination of the alias, and that the entire reordered schedule matches the candidate, including captures. The [example](machine_exchange_test.mjs) reads a `var` assigned after an async call suspends. This check transfers startup for the selected world. Publication still needs the separate `all-outcomes` layout proof.
+The suspension-free prefix rule covers `const` declarations with primitive literals, initialized binding reads ([GetValue](https://tc39.es/ecma262/#sec-getvalue)), and zero-argument [Call](https://tc39.es/ecma262/#sec-call) to an ordinary non-proxy closure whose body only returns a numeric literal. Before [InitializeReferencedBinding](https://tc39.es/ecma262/#sec-initializereferencedbinding), the checker resolves each read in the state left by earlier declarations. It declines an uninitialized read or an unsupported call.
 
-For ordered schedules, the checker requires a machine proof for every changed scope, even when both runs would complete synchronously. An exchange needs a checked script on the suspending machine. The checker can prove the script for every world or check each step at its reached state in the selected world and display. It refuses an unsupported exchange even if both programs would finish normally. Equal pre-drain states imply the same jobs, effects and final state. A stop during the drain reports `reference.phase: "jobs"` and prevents publication.
+For an adjacent swap such as `const spare = 5; const alias = seed;`, the machine can instead run the common prefix in the selected world. It checks that `seed` has a value at that point, that the literal writes neither the source nor the destination of the alias, and that the entire reordered schedule matches the candidate, including captures. The [example](machine_exchange_test.mjs) reads a `var` assigned after an async call suspends. This check transfers startup for the selected world. Publication still needs the separate `all-outcomes` layout proof.
+
+Ordered schedules still need a machine proof for each changed scope. An unsupported scope can prevent certification even if both programs would finish normally. Successful ordered transfer covers machine budgets of two ticks or more. At one tick, an initial [`await`](https://tc39.es/ecma262/#sec-await) can already stop while a leading inert declaration consumes the tick ([example](Operations/OrderedAliasTest.lean)). A stop during the drain reports `reference.phase: "jobs"` and prevents certified publication.
 
 When a layout has a weaker certificate, the publication refusal includes `allOutcomesFailure`. It gives the first reason the exact check could not establish the layout and any associated units with their zero-based positions in both linked schedules.
 
@@ -624,8 +628,9 @@ linked graph is checked once, after the last move.
 each original module's public cells. Every graph move is checked against the original
 program, not the previous state. `GraphState.preservesBaseline` records
 which proof relates the original graph to the final layout. A static
-machine exchange proves equality through the job drain at every budget.
-The remaining placement rules prove `Strength.Holds` under the
+machine exchange proves equality through the job drain at every budget
+in every world and display.
+Ordered and behavioral placements prove `Strength.Holds` under the
 [host profile](#host-promises); startup still needs machine transfer
 and a normal source run. An import-free input with a batch takes the
 graph route.
@@ -1895,11 +1900,13 @@ an implicit assumption of the operation implementation.
 
 ## Uncaught exceptions
 
-Every accepted move preserves both kinds of outcome (`Preserves` in
-[`ThrowEquivalent.lean`](../EsmSplit/CoreJS/ThrowEquivalent.lean)), and the
-guarantee composes across chained moves:
+The [placement proof](Operations/Schedule.lean) determines which execution
+the guarantee covers. A machine proof includes the modeled job drain.
+A synchronous proof compares module evaluation under the selected
+[host promises](#host-promises). Its observation rules are defined in
+[`ThrowEquivalent.lean`](../EsmSplit/CoreJS/ThrowEquivalent.lean):
 
-- **Normal completion.** In each modeled host, if either program finishes
+- **Normal completion.** In each admitted world, if either program finishes
   normally, the other finishes with the same final state, including output and
   host effects.
 - **Uncaught exceptions.** If either program lets an exception escape module
@@ -1913,14 +1920,16 @@ guarantee composes across chained moves:
   (`StopEquivalent`). Nothing after a stop is modeled, so nothing after it is
   claimed. `Preserves` alone says nothing about runs that stop.
 
-The verdict's `guarantee` names what the published output's check established
-against the original (`Strength`); `guarantees` lists it per accepted move or batch:
+The verdict's `guarantee` reports the final layout's strength against the
+original. Each entry in `guarantees` describes one accepted move or batch
+against that same original. These labels report strength, without
+identifying which execution model supplied the proof.
 
-| Level          | Established                                                   | Rule                                                  |
-| -------------- | ------------------------------------------------------------- | ----------------------------------------------------- |
-| `all-outcomes` | equal runs at every bound and in every world, states included | exact order or exact exchanges                        |
-| `up-to-stop`   | `Preserves` and `StopEquivalent`                              | linked pivot moves and capture-group rotations        |
-| `endings`      | `Preserves` only                                              | a rotation whose units are not all proven to complete |
+| Level          | Established                                                    | Rule                                                  |
+| -------------- | -------------------------------------------------------------- | ----------------------------------------------------- |
+| `all-outcomes` | equal runs and states at every bound of the selected semantics | exact order or exact exchanges                        |
+| `up-to-stop`   | `Preserves` and `StopEquivalent`                               | linked pivot moves and capture-group rotations        |
+| `endings`      | `Preserves` only                                               | a rotation whose units are not all proven to complete |
 
 Two moves can both establish `all-outcomes` and give Lean clients different
 evidence. In the [linked schedule test](Operations/GraphTraceTest.lean),
@@ -2290,7 +2299,7 @@ schedule has to establish them again from a later producer. The sufficient-fuel
 proof compares a spread with its flat literal, including `[]`, at a depth where
 both allocate the same array. Linked string concatenations and template conversions
 can likewise use an unpadded string. Fuel monotonicity carries any observed
-completion, throw or stop to a common depth. An `all-outcomes` exchange still
+completion, throw or stop to a common depth. A synchronous `all-outcomes` exchange
 checks equality at every evaluator depth, including exhaustion. Emitted JavaScript
 retains the original initializers.
 [Array spread fixtures](fixtures/array_spread/)
