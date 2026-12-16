@@ -11,7 +11,7 @@ variable {W : World} {call : Call W}
 
 private theorem requireObject (what : String) (v : Val) :
     Extent (requireObj what v : M W Addr) := by
-  cases v <;> exact fun _ => ⟨rfl, rfl⟩
+  cases v <;> exact fun _ => unchanged rfl rfl
 
 /-- [SortIndexedProperties](https://tc39.es/ecma262/#sec-sortindexedproperties).
 The supported sort plans read dense own data from the snapshot. Each
@@ -45,7 +45,7 @@ private theorem setReceiver (v : Val) (k : PropertyKey) (x : Val) :
   unfold setOnReceiver
   refine (setOnReceiverOutcome v k x).bind ?_
   intro result
-  cases result <;> exact fun _ => ⟨rfl, rfl⟩
+  cases result <;> exact fun _ => unchanged rfl rfl
 
 private theorem collectOwn (v : Val) (k : PropertyKey) :
     Extent (definePropertiesOwnProperty v k : M W (Option Property)) := by
@@ -116,7 +116,7 @@ private theorem walk (a : Addr) (parent : Option Addr) :
     Extent (walkPrototype a parent : M W Bool) := by
   intro s
   unfold walkPrototype
-  split <;> exact ⟨rfl, rfl⟩
+  split <;> exact unchanged rfl rfl
 
 private theorem instanceOfOp (value ctor : Val) : Extent (instanceOf call value ctor) := by
   unfold instanceOf ordinaryInstance chainContains
@@ -240,13 +240,13 @@ private theorem typeOfGlobal (name : String) : Extent (observeGlobalTypeof name 
   unfold observeGlobalTypeof
   apply worldAnswer
   intro answer
-  cases answer <;> exact fun _ => ⟨rfl, rfl⟩
+  cases answer <;> exact fun _ => unchanged rfl rfl
 
 private theorem loadModule (target : String) : Extent (requestImport target : M W Val) := by
   unfold requestImport
   apply worldAnswer
   intro answer
-  cases answer <;> exact fun _ => ⟨rfl, rfl⟩
+  cases answer <;> exact fun _ => unchanged rfl rfl
 
 include calls
 
@@ -272,7 +272,7 @@ theorem prim (p : Prim) (args : List Val) :
   case arrayIteratorNext => exact valueIteratorNext _ _
   case log =>
     repeat' extent_step
-    all_goals exact fun _ => ⟨rfl, rfl⟩
+    all_goals exact fun _ => unchanged rfl rfl
   case defineProperties => exact objectDefineProperties calls _
   case defineProperty => exact defineProperty calls _ _
   case reflectDefineProperty => exact defineProperty calls _ _

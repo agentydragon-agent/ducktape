@@ -35,11 +35,11 @@ private theorem setInput (v : Val) : Extent (primitiveSetInput v : M W (List Pri
   repeat' first | with_reducible exact denseArray _ _ _ _ | extent_step
 
 private theorem proxy (args : List Val) : Extent (constructProxy args : M W Val) := by
-  have inspect (v : Val) : Extent (inspectProxy v : M W (Option ProxySlots)) := fun _ => ⟨rfl, rfl⟩
+  have inspect (v : Val) : Extent (inspectProxy v : M W (Option ProxySlots)) := fun _ => unchanged rfl rfl
   have handler (a : Addr) : Extent (checkProxyHandler a : M W Unit) := by
     intro s
     unfold checkProxyHandler
-    split <;> exact ⟨rfl, rfl⟩
+    split <;> exact unchanged rfl rfl
   unfold constructProxy proxyTargetCallable
   repeat' first
     | with_reducible exact inspect _

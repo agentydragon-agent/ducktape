@@ -5,8 +5,8 @@ public import EsmSplit.CoreJS.MachineExtentProperty
 public section
 
 /-! A property operation can write through aliases, allocate a native error
-or run a setter. The extent law constrains only the number of regions, even
-when a later descriptor check rejects a change or a callback throws. -/
+or run a setter. Existing bindings survive even when a later descriptor
+check rejects a change or a callback throws. -/
 
 namespace CoreJS.Machine.Extent
 
@@ -59,7 +59,7 @@ theorem writeHostProperty (owner key : String) (value : HostWrite) :
   unfold CoreJS.writeHostProperty
   apply worldAnswer
   intro reply
-  cases reply <;> exact fun _ => ⟨rfl, rfl⟩
+  cases reply <;> exact fun _ => unchanged rfl rfl
 
 theorem setHostProperty (owner key : String) (value : Val) :
     Extent (CoreJS.setHostProperty owner key value : M W Unit) := by
@@ -139,7 +139,7 @@ private theorem ordinarySetOutcomes (a : Addr) (receiver : Val) (key : PropertyK
     Extent (ordinarySetOutcome call a receiver key value) ∧
     Extent (ordinarySetWithOutcome call a receiver key value) := by
   have missing (addr : Addr) (k : PropertyKey) :
-      Extent (inspectMissingIntegerIndex addr k : M W (Option Addr)) := fun _ => ⟨rfl, rfl⟩
+      Extent (inspectMissingIntegerIndex addr k : M W (Option Addr)) := fun _ => unchanged rfl rfl
   unfold ordinarySetOutcome ordinarySetWithOutcome
   constructor <;> repeat' first
     | with_reducible exact lookupProp _ _

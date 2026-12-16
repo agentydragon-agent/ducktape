@@ -95,7 +95,7 @@ private theorem stringReplace (text search replacement : JSString) :
     Extent (StringReplace.run text search replacement : M W Val) := by
   intro s
   unfold StringReplace.run
-  repeat' first | exact ⟨rfl, rfl⟩ | split
+  repeat' first | exact unchanged rfl rfl | split
 
 private theorem hostCallRemaining (decode : ∀ r, Extent (CoreJS.fromWorld r : M W Val))
     (name : String) (this : Val) (args : List Val) (prepared : Option (Bool × JSString)) :
@@ -111,13 +111,13 @@ private theorem hostCallRemaining (decode : ∀ r, Extent (CoreJS.fromWorld r : 
 private theorem objectIdentity (arg : Val) : Extent (CoreJS.objectIdentity arg : M W Val) := by
   intro s
   unfold CoreJS.objectIdentity
-  split <;> exact ⟨rfl, rfl⟩
+  split <;> exact unchanged rfl rfl
 
 private theorem callableToString (this : Val) (args : List Val) :
     Extent (CoreJS.callableToString this args : M W Val) := by
   intro s
   unfold CoreJS.callableToString
-  split <;> exact ⟨rfl, rfl⟩
+  split <;> exact unchanged rfl rfl
 
 private theorem branch {p : Prop} [Decidable p] {a b : M W Val}
     (yes : Extent a) (no : Extent b) : Extent (if p then a else b) := by

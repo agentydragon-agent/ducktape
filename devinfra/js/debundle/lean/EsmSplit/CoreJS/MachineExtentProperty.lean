@@ -5,8 +5,8 @@ public import EsmSplit.CoreJS.MachineExtentHost
 public section
 
 /-! The machine supplies the smaller-bound call law for getters and traps.
-They may change any cell or descriptor and allocate in existing regions.
-Only the counts of heap and binding regions survive every stateful outcome. -/
+They may change binding values or descriptors and allocate in existing
+regions. Existing cells retain their mutability and any initialization. -/
 
 namespace CoreJS.Machine.Extent
 
@@ -20,14 +20,14 @@ theorem lookupProp (a : Addr) (key : PropertyKey) :
     Extent (CoreJS.lookupProp a key : M W (Option Property)) := by
   intro s
   unfold CoreJS.lookupProp
-  repeat' first | exact ⟨rfl, rfl⟩ | split
+  repeat' first | exact unchanged rfl rfl | split
 
 theorem inspectProxy (v : Val) : Extent (CoreJS.inspectProxy v : M W (Option ProxySlots)) :=
-  fun _ => ⟨rfl, rfl⟩
+  fun _ => unchanged rfl rfl
 
 theorem inspectProxyLookup (a : Addr) (key : PropertyKey) :
     Extent (CoreJS.inspectProxyLookup a key : M W (Option ProxySlots)) :=
-  fun _ => ⟨rfl, rfl⟩
+  fun _ => unchanged rfl rfl
 
 theorem defaultProxyTarget (a : Addr) (method : String) :
     Extent (CoreJS.defaultProxyTarget a method : M W Addr) := by
@@ -43,7 +43,7 @@ theorem readOwnProperty (a : Addr) (key : PropertyKey) :
   refine (getNonProxyObj a).bind ?_
   intro o s
   dsimp only
-  split <;> exact ⟨rfl, rfl⟩
+  split <;> exact unchanged rfl rfl
 
 theorem getOwnProperty (a : Addr) (key : PropertyKey) :
     Extent (CoreJS.getOwnProperty a key : M W (Option Property)) := by
@@ -52,7 +52,7 @@ theorem getOwnProperty (a : Addr) (key : PropertyKey) :
 
 theorem descriptorDisplay (p : Property) :
     Extent (p.descriptorDisplay : M W Val) := by
-  cases p <;> exact fun _ => ⟨rfl, rfl⟩
+  cases p <;> exact fun _ => unchanged rfl rfl
 
 private theorem proxyCheckGet (target : Addr) (key : PropertyKey) (result : Val) :
     Extent (CoreJS.proxyCheckGet target key result : M W Val) := by
@@ -82,8 +82,9 @@ theorem worldAnswer {α β : Type} (op : HostInteraction α) {decode : α → M 
   unfold CoreJS.worldAnswer
   split
   · rename_i answer state _
-    exact decodeExtent answer { s with world := { s.world with state } }
-  · exact ⟨rfl, rfl⟩
+    refine Preserved.outcome ?_ (decodeExtent answer { s with world := { s.world with state } })
+    exact unchanged rfl rfl
+  · exact unchanged rfl rfl
 
 theorem readHostRef (ref : HostRef) : Extent (CoreJS.readHostRef ref : M W Val) := by
   unfold CoreJS.readHostRef
@@ -125,7 +126,7 @@ theorem hasProp (key base : Val) : Extent (CoreJS.hasProp key base : M W Val) :=
   have symbol (owner : String) (k : PropertyKey) : Extent (hasHostSymbol owner k : M W Val) := by
     intro s
     unfold hasHostSymbol
-    split <;> exact ⟨rfl, rfl⟩
+    split <;> exact unchanged rfl rfl
   unfold CoreJS.hasProp
   repeat' first
     | with_reducible exact toKey _

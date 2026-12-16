@@ -53,10 +53,16 @@ theorem all (n : Nat) : Runners W n :=
 
 theorem regions {n : Nat} {us : List LinkedUnit} {s t : State W}
     (ok : Machine.runUnits n us s = .ok () t) :
-    t.heap.size = s.heap.size ∧ t.cells.size = s.cells.size := by
-  have h := runUnits (all n).run us s
-  rw [ok] at h
-  exact h
+    t.heap.size = s.heap.size ∧ t.cells.size = s.cells.size :=
+  ((runUnits (all n).run us).of_ok ok).regions
+
+/-- A successful prefix may initialize a lexical binding or overwrite a live
+variable through an alias. The original address remains usable with its
+original mutability, and any previously initialized binding stays live. -/
+theorem bindings {n : Nat} {us : List LinkedUnit} {s t : State W}
+    (ok : Machine.runUnits n us s = .ok () t) {a : Addr} {b : Binding} (has : s.cellAt a = some b) :
+    ∃ v, t.cellAt a = some ⟨v, b.mutable⟩ ∧ (b.value.isSome → v.isSome) :=
+  ((runUnits (all n).run us).of_ok ok).bindings has
 
 end CoreJS.Machine.Extent
 

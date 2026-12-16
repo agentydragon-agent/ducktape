@@ -12,9 +12,9 @@ private theorem lookup (a : Addr) (k : PropertyKey) : Extent (lookupProp a k : M
   intro s
   unfold lookupProp
   repeat' split
-  all_goals exact ⟨rfl, rfl⟩
+  all_goals exact unchanged rfl rfl
 
-private theorem inspect (v : Val) : Extent (inspectProxy v : M W _) := fun _ => ⟨rfl, rfl⟩
+private theorem inspect (v : Val) : Extent (inspectProxy v : M W _) := fun _ => unchanged rfl rfl
 
 private theorem target (v : Val) : Extent (proxyCallTarget v : M W _) := by
   unfold proxyCallTarget
@@ -102,7 +102,7 @@ theorem withArgumentsTag {call : Call W}
     Extent (CoreJS.withArgumentsTag call f this fallback) := by
   unfold CoreJS.withArgumentsTag
   split
-  · refine bind (fun _ => ⟨rfl, rfl⟩) ?_
+  · refine bind (fun _ => unchanged rfl rfl) ?_
     rintro (_ | a)
     · exact rest
     · refine (reads _ _ _).bind ?_
@@ -152,7 +152,7 @@ private theorem opaqueFunction (code part : Nat) (cells : List (Option Addr)) (n
     unfold initializeObj
     split
     · exact modifyObj a f s
-    · exact ⟨rfl, rfl⟩
+    · exact unchanged rfl rfl
   unfold makeOpaque addPrototype
   repeat' first | with_reducible exact init _ _ | extent_step
 
@@ -203,7 +203,7 @@ theorem conversation {request : Request → M W Told} {next : Told → M W Val}
   split
   · exact fromW _
   · exact (fromW _).bind fun _ => throwVal _
-  · exact fun _ => ⟨rfl, rfl⟩
+  · exact fun _ => unchanged rfl rfl
   · exact (performRequest _).attempt.bind fun answer =>
       (toldOf answer).bind more
 

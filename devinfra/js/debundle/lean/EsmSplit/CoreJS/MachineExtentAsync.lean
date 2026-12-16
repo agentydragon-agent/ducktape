@@ -78,8 +78,8 @@ private theorem result (f : Flow) : Extent (f.functionResult : M W Val) := by
 
 /-- At [Await](https://tc39.es/ecma262/#sec-await), a throwing constructor
 getter resumes through the call callback immediately. A successful await
-saves both continuations instead. Both paths preserve the region counts
-of the state produced by the running activation. -/
+saves both continuations. Both paths preserve existing bindings and
+region counts across the activation. -/
 theorem activation (hc : ∀ f t args, Extent (call f t args)) (hr : ∀ c, Extent (run c))
     (get : Reads call) (promise : Addr) (c : Config) : Extent (asyncActivation call run promise c) := by
   unfold asyncActivation
@@ -99,7 +99,7 @@ theorem suspendingLocalCall (hc : ∀ f t args, Extent (call f t args)) (hr : �
     (entry : Extent (enterFunction f closed this args : M W Env)) :
     Extent (Machine.suspendingLocalCall call run f closed this args) := by
   have flow (r : Ret) : Extent (r.flow? : M W Flow) := by
-    cases r <;> exact fun _ => ⟨rfl, rfl⟩
+    cases r <;> exact fun _ => unchanged rfl rfl
   unfold Machine.suspendingLocalCall ordinaryCallBody AsyncPrefix.allocate
   repeat' first
     | with_reducible exact flow _
