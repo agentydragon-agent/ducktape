@@ -53,8 +53,11 @@ def check : (a : Expr) → Option (PLift (Scoped a))
   | .func f => some ⟨by
     intro w e e' agree k l ret
     exact Immediate.eval (.inlineFunc agree) ret⟩
-  | .prim (.globalRef _) [] => some ⟨Scoped.nullary _⟩
-  | .prim (.globalTypeof _) [] => some ⟨Scoped.nullary _⟩
+  | .prim p es => do
+    if pause : p = .awaitValue then none
+    else
+      let ⟨args⟩ ← Args.check es
+      return ⟨Scoped.primitive pause args⟩
   | .cls name self ctor ms => do
     let ⟨members⟩ ← checkElements ms
     return ⟨Scoped.cls name self ctor members⟩
@@ -66,6 +69,10 @@ def check : (a : Expr) → Option (PLift (Scoped a))
     let ⟨left⟩ ← check base
     let ⟨right⟩ ← check key
     return ⟨left.get right⟩
+  | .hasProp key base => do
+    let ⟨left⟩ ← check key
+    let ⟨right⟩ ← check base
+    return ⟨left.hasProp right⟩
   | .binary op a b => do
     let ⟨left⟩ ← check a
     let ⟨right⟩ ← check b
@@ -113,9 +120,6 @@ def check : (a : Expr) → Option (PLift (Scoped a))
   | .arr es => do
     let ⟨args⟩ ← Args.check es
     return ⟨Scoped.array args⟩
-  | .prim (.sparseArray holes) es => do
-    let ⟨args⟩ ← Args.check es
-    return ⟨Scoped.sparseArray holes args⟩
   | .obj ps => do
     let ⟨fields⟩ ← checkProps ps
     return ⟨Scoped.obj fields⟩

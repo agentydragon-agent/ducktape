@@ -2574,6 +2574,7 @@ executable_test(
 lean_proof_test(
     name = "machine_scope_axioms_test",
     modules = [
+        "Operations.MachineArguments",
         "Operations.MachineScope",
         "Operations.MachineScopeCheck",
     ],
@@ -2581,11 +2582,14 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.MachineScope.Scoped.bounded",
         "EsmSplit.Approaches.Operations.MachineScope.Scoped.regexp",
         "EsmSplit.Approaches.Operations.MachineScope.Scoped.get",
+        "EsmSplit.Approaches.Operations.MachineScope.Scoped.hasProp",
+        "EsmSplit.Approaches.Operations.MachineScope.Scoped.primitive",
         "EsmSplit.Approaches.Operations.MachineScope.Scoped.binary",
         "EsmSplit.Approaches.Operations.MachineScope.Scoped.nullary",
         "EsmSplit.Approaches.Operations.MachineScope.statement",
     ],
     deps = [
+        ":operations_machine_arguments",
         ":operations_machine_scope",
         ":operations_machine_scope_check",
     ],

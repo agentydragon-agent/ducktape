@@ -129,19 +129,28 @@ theorem Scoped.array (args : Args es) : Scoped (.arr es) := by
           | [] | [_] | _ :: _ :: _ => simp only [bind_assoc, pure_bind]; rfl)
         (fun _ _ _ => rfl)) n
 
-theorem Scoped.sparseArray (holes : List Nat) (args : Args es) :
-    Scoped (.prim (.sparseArray holes) es) := by
+/-- CoreJS evaluates primitive operands with ArgumentListEvaluation. Run the
+actual operation at the remaining bound, including effects such as the
+@@hasInstance call in [InstanceofOperator](https://tc39.es/ecma262/#sec-instanceofoperator).
+Only awaitValue can expose the stack at the primitive argument frame. -/
+theorem Scoped.primitive {p : Prim} (ordinary : p ≠ .awaitValue) (args : Args es) :
+    Scoped (.prim p es) := by
   intro w e e' agree k l ret n
   cases n with
   | zero => rfl
   | succ n =>
     exact args.eval (by simpa only [Expr.free] using agree)
-      (ReturnsArgs.effect ret (.primArgs (.sparseArray holes)) (fun _ vs => Val.obj <$> alloc (sparseArrayObject holes vs))
+      (ReturnsArgs.effect ret (.primArgs p) (fun m vs => prim (Machine.call true m) p vs)
         (by
           intro stack m vs
           match vs with
-          | [] | [_] | _ :: _ :: _ => rfl)
+          | [] | _ :: _ :: _ => rfl
+          | [_] => cases p <;> first | rfl | contradiction)
         (fun _ _ _ => rfl)) n
+
+theorem Scoped.sparseArray (holes : List Nat) (args : Args es) :
+    Scoped (.prim (.sparseArray holes) es) :=
+  Scoped.primitive (by intro h; cases h) args
 
 end EsmSplit.Approaches.Operations.MachineScope
 
