@@ -249,8 +249,43 @@ private def nested (root : System.FilePath) (label params : String) : IO Unit :=
         throw (IO.userError "accepted stale nested capture")
       unless why.contains "requested display" do throw (IO.userError why)
 
+/-- Neither closure runs at startup. A write via the exported alias
+distinguishes two bindings that both start at one. -/
+private def observeReader (p : Program) (expected : Float) : IO Unit := do
+  let some cells := LinkedBehavior.exports World.probe p | throw (IO.userError "missing exports")
+  let some reader := cells.lookup "read" | throw (IO.userError "missing reader")
+  let some writer := cells.lookup "write" | throw (IO.userError "missing writer")
+  let .ok () s := runProgram World.probe [] 100 p | throw (IO.userError "startup failed")
+  let probe : M World.probe (Val × Val) := do
+    let read ← readCell reader
+    let before ← callFn 50 read .undef []
+    discard <| callFn 50 (← readCell writer) .undef []
+    return (before, ← callFn 50 read .undef [])
+  let .ok (.num 1, .num after) _ := probe s | throw (IO.userError "unexpected initial read or call failure")
+  unless after == expected do throw (IO.userError "wrong value after aliased write")
+
+private def retainedReader (root : System.FilePath) : IO Unit := do
+  let input ← IO.ofExcept (add {} entry
+    "import {live as current, change as write} from './library.mjs'; export {write}; export const read = () => current;")
+  let input ← IO.ofExcept (add input library
+    "export let live = 1; export let twin = 1; export function change() { live = 2; }")
+  let initial ← IO.ofExcept (GraphState.init [] entry input)
+  let final ← IO.ofExcept ((initial.apply (.move ⟨library, pair, [0, 1, 2], .exact []⟩) []).mapError (·.reason))
+  let ⟨tree, _⟩ ← IO.ofExcept (← stage root "reader" input initial final final)
+  observeReader (← IO.ofExcept (decode input final tree)) 2
+  -- Keep the reader's code and local spelling. Only change the provider cell.
+  let text ← IO.FS.readFile (root / "reader" / entry)
+  let changed := text.replace "live as current" "twin as current"
+  if changed == text then throw (IO.userError s!"missing reader import in {text}")
+  let parsed ← IO.ofExcept (NativeJs.resolveSource changed)
+  let wrong := { tree with files := tree.files.insert entry parsed.program }
+  observeReader (← IO.ofExcept (decode input final wrong)) 1
+  let .error "reread output differs from the constructed CoreJS program" := check input initial final wrong |
+    throw (IO.userError "expected an identity mismatch for the redirected reader")
+
 private def suite (root : System.FilePath) : IO Unit := do
   test root
+  retainedReader root
   nested root "nested" ""
   -- Same spelling, but the nested function now captures a parameter.
   nested root "shadow" "seed"
