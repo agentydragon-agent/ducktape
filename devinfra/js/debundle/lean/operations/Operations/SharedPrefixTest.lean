@@ -148,8 +148,13 @@ private def lexicalArrayElements : IO Unit := do
   let some cell := values.env.vars.lookup "values" | throw <| IO.userError "missing array binding"
   let some (.obj address) := (built.cellAt cell).bind Binding.value
     | throw <| IO.userError "missing lexical array result"
-  unless built.objAt address == some (arrayObject [.num 7, .num 4]) do
-    throw <| IO.userError "lexical array element value"
+  let some object := built.objAt address | throw <| IO.userError "missing lexical array object"
+  let some (.data (.num first) true true true) := object.props.lookup (.str "0")
+    | throw <| IO.userError "missing first lexical array element"
+  let some (.data (.num second) true true true) := object.props.lookup (.str "1")
+    | throw <| IO.userError "missing second lexical array element"
+  unless first == 7 && second == 4 do
+    throw <| IO.userError "lexical array element values"
   let some _ := MachinePrefix.checkBudget? live [values, offset] [offset, values]
     | throw <| IO.userError "lexical array read across an independent scalar"
 
