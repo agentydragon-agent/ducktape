@@ -1,5 +1,6 @@
 load("@aspect_rules_js//js:defs.bzl", "js_binary", "js_library", "js_test")
 load("@bazel_skylib//rules:write_file.bzl", "write_file")
+load("@rules_lean//lean:defs.bzl", "lean_library")
 load("//devinfra/js/debundle/lean:executable_test.bzl", "executable_test", "test_runner")
 load("//devinfra/lint:linters.bzl", "eslint_test")
 
@@ -666,7 +667,7 @@ test_runner(
     src = "PrimitiveMathTest.lean",
     module_system = True,
     deps = [
-        "//devinfra/js/debundle/lean:corejs_eval",
+        ":model_machine_expr",
         "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_startup",
     ],
 )
@@ -676,6 +677,14 @@ js_test(
     data = [":primitive_math_test_runner"],
     entry_point = "primitive_math_differential_test.mjs",
     env = {"PRIMITIVE_MATH": "$(rootpath :primitive_math_test_runner)"},
+)
+
+lean_library(
+    name = "model_machine_expr",
+    testonly = True,
+    srcs = ["ModelMachineExpr.lean"],
+    module_system = True,
+    deps = ["//devinfra/js/debundle/lean:corejs_machine"],
 )
 
 test_runner(
@@ -1019,7 +1028,7 @@ executable_test(
     src = "IntrinsicTruthinessTest.lean",
     module_system = True,
     deps = [
-        "//devinfra/js/debundle/lean:corejs_eval",
+        ":model_machine_expr",
         "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_premises",
         "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_startup",
     ],
