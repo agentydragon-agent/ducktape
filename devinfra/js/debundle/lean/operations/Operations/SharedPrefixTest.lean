@@ -7,17 +7,17 @@ public section
 open CoreJS EsmSplit EsmSplit.Approaches.Operations
 
 private def checkBudget (s : State World.probe) (us : List LinkedUnit) (fuel : Nat) : IO Unit := do
-  let some plan := MachineDenseSpread.prefixBudget? s us | throw <| IO.userError "missing spread budget"
-  unless plan.minimum + 8 == fuel do
-    throw <| IO.userError s!"expected fuel {fuel}, got {plan.minimum + 8}"
-  let .ok () _ := Machine.runUnits fuel us s | throw <| IO.userError "spread failed at threshold"
-  if fuel > 8 then
-    let .fuel := Machine.runUnits (fuel-1) us s | throw <| IO.userError "spread finished too early"
+  let some plan := MachineDenseSpread.prefixBudget? s us | throw <| IO.userError "missing prefix budget"
+  unless plan.threshold == fuel do
+    throw <| IO.userError s!"expected fuel {fuel}, got {plan.threshold}"
+  let .ok () _ := Machine.runUnits fuel us s | throw <| IO.userError "prefix failed at threshold"
+  if fuel > 0 then
+    let .fuel := Machine.runUnits (fuel-1) us s | throw <| IO.userError "prefix finished too early"
 
 private def checkArray (s : State World.probe) (u : LinkedUnit) (fuel : Nat) : IO Unit := do
   let some plan := MachineDenseSpread.arrayBudget? s u | throw <| IO.userError "missing array budget"
-  unless plan.minimum == fuel do
-    throw <| IO.userError s!"expected {fuel} array ticks, got {plan.minimum}"
+  unless plan.threshold == fuel do
+    throw <| IO.userError s!"expected {fuel} array ticks, got {plan.threshold}"
   let .fuel := Machine.runUnits (fuel-1) [u] s | throw <| IO.userError "array finished too early"
   let .ok () _ := Machine.runUnits fuel [u] s | throw <| IO.userError "array failed at threshold"
 
@@ -89,8 +89,27 @@ private def denseSpreads : IO Unit := do
     if (SuspendExchange.checkPrefix ready 0 [x,y,z,copy] [x,y,copy,z]).isOk then
       throw <| IO.userError "accepted an exhausted spread prefix"
 
+private def declarations : IO Unit := do
+  let f := Func.mk (.fixed "self") .normal true [] [.ret (.var "live")]
+  let p := Program.single [.decl .let_ "live" (.num 7), .decl .var "copy" (.var "live"),
+    .decl .const "reader" (.func f), .decl .var "liveVar" (.num 9)]
+  let .ok linked ready := link p (initialState World.probe p.regions [])
+    | throw <| IO.userError "declaration link"
+  let [seed, copy, reader, marker] := unitsOf linked | throw <| IO.userError "declaration units"
+  let us := [seed, copy, reader, marker]
+  checkBudget ready us 4
+  let some _ := MachineDenseSpread.checkBudget? ready us [reader, marker, seed, copy]
+    | throw <| IO.userError "captured binding and live var alias"
+  let write : LinkedUnit := (marker.id, .decl .var "live" (.num 9), marker.env)
+  checkBudget ready [seed, write, copy] 4
+  if (MachineDenseSpread.checkBudget? ready [seed, write, copy] [seed, copy, write]).isSome then
+    throw <| IO.userError "alias crossed a write to its source"
+  if (MachineDenseSpread.prefixBudget? ready [write, seed]).isSome then
+    throw <| IO.userError "accepted an abrupt write to an uninitialized binding"
+
 def main : IO Unit := do
   denseSpreads
+  declarations
   let p := Program.single [.decl .const "seed" (.num 7), .decl .const "alias" (.var "seed"),
     .decl .const "marker" (.num 2)]
   let .ok linked ready := link p (initialState World.probe p.regions [])
@@ -98,9 +117,10 @@ def main : IO Unit := do
   let [seed, alias, marker] := unitsOf linked | throw <| IO.userError "prefix schedule"
   let us := [seed, alias, marker]
   let vs := [seed, marker, alias]
-  checkBudget ready us 8
-  if (MachineDenseSpread.checkBudget? ready us vs).isSome then
-    throw <| IO.userError "uncertified budgets below eight"
+  checkBudget ready [] 0
+  checkBudget ready us 4
+  let some _ := MachineDenseSpread.checkBudget? ready us vs
+    | throw <| IO.userError "exact alias budgets below eight"
   if (MachineDenseSpread.prefixBudget? ready [alias, seed]).isSome then
     throw <| IO.userError "budget through temporal dead zone"
   if (MachineExchange.checkStatic? us vs).isSome then
