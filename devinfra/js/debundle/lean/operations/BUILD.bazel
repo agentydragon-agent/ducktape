@@ -2996,12 +2996,25 @@ lean_proof_test(
 )
 
 lean_library(
+    name = "operations_machine_dense_spread",
+    testonly = False,
+    srcs = ["Operations/MachineDenseSpread.lean"],
+    module_system = True,
+    deps = [
+        ":operations_shared_prefix",
+        "//devinfra/js/debundle/lean:corejs_dense_array_spread",
+        "//devinfra/js/debundle/lean:corejs_linked_pivot_check",
+    ],
+)
+
+lean_library(
     name = "operations_machine_exchange",
     testonly = False,
     srcs = ["Operations/MachineExchange.lean"],
     module_system = True,
     deps = [
         ":operations_effect_bridge",
+        ":operations_machine_dense_spread",
         ":operations_machine_region",
         ":operations_ordered_machine",
         ":operations_shared_prefix",
@@ -3020,8 +3033,13 @@ executable_test(
 
 lean_proof_test(
     name = "operations_machine_exchange_axioms_test",
-    modules = ["Operations.MachineExchange"],
+    modules = [
+        "Operations.MachineDenseSpread",
+        "Operations.MachineExchange",
+    ],
     required_theorems = [
+        "EsmSplit.Approaches.Operations.MachineDenseSpread.reduce?",
+        "EsmSplit.Approaches.Operations.MachineDenseSpread.commute",
         "EsmSplit.Approaches.Operations.MachineExchange.append",
         "EsmSplit.Approaches.Operations.MachineExchange.commute",
         "EsmSplit.Approaches.Operations.MachineExchange.commuteReached",
@@ -3034,7 +3052,10 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.MachineExchange.checkStatic?",
         "EsmSplit.Approaches.Operations.MachineExchange.checkReached?",
     ],
-    deps = [":operations_machine_exchange"],
+    deps = [
+        ":operations_machine_dense_spread",
+        ":operations_machine_exchange",
+    ],
 )
 
 lean_library(
