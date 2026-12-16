@@ -22,9 +22,6 @@ def RegistrationWrite {w : World} (program : Program) (display : Display) (fuel 
     | .error err => .throw err final) ∧
   final.cellAt cell = some ⟨some value, true⟩
 
-/-- Read an entry binding after any number of private initializer moves.
-The same name still denotes the same mutable cell, including on a throw.
-The target state is a result of the proof, not a required common input. -/
 /-- Transfer a public write through the reinstalled files from the actual
 pre-drain checkpoint. Equality there also transfers the exact FIFO drain and
 the state observed after a normal completion or throw. -/
