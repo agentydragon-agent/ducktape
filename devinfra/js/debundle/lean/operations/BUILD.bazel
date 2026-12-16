@@ -2352,8 +2352,10 @@ assert_no_deps(
     forbidden = ["//devinfra/js/debundle/lean:corejs_eval$"],
     targets = [
         "//devinfra/js/debundle/lean/operations:operations_effect_bridge",
+        "//devinfra/js/debundle/lean/operations:operations_machine_checkpoint",
         "//devinfra/js/debundle/lean/operations:operations_machine_scope_check",
         "//devinfra/js/debundle/lean/operations:operations_ordered_call",
+        "//devinfra/js/debundle/lean/operations:operations_ordered_execution",
         "//devinfra/js/debundle/lean/operations:operations_ordered_global_read",
     ],
 )
@@ -2759,7 +2761,7 @@ lean_library(
         "//devinfra/js/debundle/lean:corejs_machine",
         "//devinfra/js/debundle/lean:corejs_ordered_links",
         "//devinfra/js/debundle/lean:corejs_primitive_literal",
-        "//devinfra/js/debundle/lean:corejs_suspending_equivalence",
+        "//devinfra/js/debundle/lean:corejs_suspending_fuel",
     ],
 )
 

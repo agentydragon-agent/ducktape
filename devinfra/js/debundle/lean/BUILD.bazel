@@ -618,6 +618,7 @@ lean_library(
     srcs = ["EsmSplit/CoreJS/SuspendingFuel.lean"],
     module_system = True,
     deps = [
+        ":corejs_checked_link",
         ":corejs_machine_fuel",
         ":corejs_machine_job",
     ],
@@ -638,6 +639,8 @@ lean_proof_test(
         "CoreJS.Machine.Suspending.normal_empty",
         "CoreJS.Machine.Suspending.fuel_mono",
         "CoreJS.Machine.Suspending.Ends.unique",
+        "CoreJS.Machine.Suspending.run_eq_of_units",
+        "CoreJS.Machine.Suspending.ends_of_offset",
     ],
     deps = [":corejs_suspending_fuel"],
 )
@@ -756,8 +759,6 @@ lean_proof_test(
     required_theorems = [
         "CoreJS.Machine.Suspending.reaches_iff_run",
         "CoreJS.Machine.Suspending.reaches_iff",
-        "CoreJS.Machine.Suspending.run_eq_of_units",
-        "CoreJS.Machine.Suspending.ends_of_offset",
         "CoreJS.Machine.Suspending.Equivalent.of_ends",
         "CoreJS.Machine.Suspending.Equivalent.of_offset",
         "CoreJS.Machine.Suspending.Equivalent.of_runs",

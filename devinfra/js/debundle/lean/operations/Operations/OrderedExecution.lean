@@ -6,7 +6,7 @@ public import Operations.OrderedGlobalRead
 public import EsmSplit.CoreJS.PrimitiveLiteral
 public import EsmSplit.CoreJS.Machine
 public import EsmSplit.CoreJS.OrderedLinks
-public import EsmSplit.CoreJS.SuspendingEquivalence
+public import EsmSplit.CoreJS.SuspendingFuel
 
 @[expose] public section
 

@@ -1,5 +1,6 @@
 module
 
+public import EsmSplit.CoreJS.CheckedLink
 public import EsmSplit.CoreJS.MachineFuel
 public import EsmSplit.CoreJS.MachineJob
 
@@ -196,6 +197,29 @@ theorem Ends.unique {p : Program} {d : Display} {r r' : Res W Unit}
   obtain ⟨n, h, nf⟩ := a
   obtain ⟨m, h', nf'⟩ := b
   rw [← fuel_mono h nf (Nat.le_max_left n m), ← fuel_mono h' nf' (Nat.le_max_right n m)]
+
+open CoreJS.LinkedBehavior
+
+variable {w : World} {d : Display} {p q : Program} {worlds : World → Prop}
+
+/-- Equality before draining suffices at the very same bound, even when
+one of the queued jobs stops or schedules further work. -/
+theorem run_eq_of_units (l : CheckedLink p w d) (r : CheckedLink q w d) {n : Nat}
+    (same : runUnits true n (unitsOf l.linked) l.ready = runUnits true n (unitsOf r.linked) r.ready) :
+    runProgram true w d n p = runProgram true w d n q := by
+  simp only [runProgram, M.bind_apply, l.equation, r.equation, same]
+
+/-- An offset may change when a result appears, never which one.
+Keep the exact result, including stop diagnostics and retained state. -/
+theorem ends_of_offset {k : Nat}
+    (same : ∀ w, worlds w → ∀ d n, runProgram true w d (n + k) p = runProgram true w d (n + k) q) :
+    ∀ w, worlds w → ∀ d result, Ends w d p result ↔ Ends w d q result := by
+  intro w hw d result
+  constructor
+  · rintro ⟨n, hit, nf⟩
+    exact ⟨n + k, (same w hw d n).symm.trans (fuel_mono hit nf (Nat.le_add_right n k)), nf⟩
+  · rintro ⟨n, hit, nf⟩
+    exact ⟨n + k, (same w hw d n).trans (fuel_mono hit nf (Nat.le_add_right n k)), nf⟩
 
 end CoreJS.Machine.Suspending
 
