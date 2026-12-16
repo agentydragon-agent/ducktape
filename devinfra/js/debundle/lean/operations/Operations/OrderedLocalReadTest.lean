@@ -14,6 +14,7 @@ private inductive ReadCase where
   | literal
   | computed
   | record
+  | regexp
   | array
   | method
   | branch
@@ -29,6 +30,7 @@ private def exercise (kind : DeclKind) (test : ReadCase) : IO Unit := do
         "export const table = {value: 7, read(x) {return this.value + x;}}; " ++
         "export const key = 'read'; export const offset = 5;", 12)
     | .array => ("table, key, offset", "[offset, table[key] + offset][1]", provider, 12)
+    | .regexp => ("offset", "({pattern: /a/g}).pattern === /a/g ? 0 : offset", provider, 5)
     | .record => ("table, key, offset", "({value: 0, [key]: table[key] + offset}).value", provider, 12)
   let entry := "import {" ++ imports ++ "} from './provider.mjs'; " ++ keyword ++
     " cached = " ++ initializer ++ "; export const marker = 1; export {cached};"
@@ -56,6 +58,8 @@ private def exercise (kind : DeclKind) (test : ReadCase) : IO Unit := do
     | .method, .callMethod (.var table) (.var key) [.var offset] => pure [table, key, offset]
     | .array, .get (.arr [.var offset, .binary .add (.get (.var table) (.var key)) _]) _ =>
       pure [table, key, offset]
+    | .regexp, .cond (.binary _ (.get (.obj [.init _ (.regexp _)]) _) (.regexp _)) _ (.var offset) =>
+      pure [offset]
     | .record, .get (.obj [_, .init (.var key) (.binary .add (.get (.var table) _) (.var offset))]) _ =>
       pure [table, key, offset]
     | _, _ => throw (IO.userError "unexpected initializer")
@@ -129,6 +133,8 @@ public def main : IO Unit := do
   exercise .var .literal
   exercise .const .literal
   exercise .const .computed
+  exercise .var .regexp
+  exercise .const .regexp
   exercise .const .record
   exercise .const .array
   exercise .const .method

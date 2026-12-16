@@ -29,6 +29,7 @@ theorem Scoped.literal {a : Expr} {v : Val} (hit : a.literalValue? = some v) : S
 mutual
 /-- Build evidence bottom up; no value, descriptor, or world is inspected. -/
 def check : (a : Expr) → Option (PLift (Scoped a))
+  | .regexp data => some ⟨Scoped.regexp data⟩
   | .var x => some ⟨by
     intro w e e' agree k l ret
     exact Immediate.eval (.named (agree.vars x (by simp [Expr.free]))) ret⟩

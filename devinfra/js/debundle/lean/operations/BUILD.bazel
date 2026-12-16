@@ -2491,6 +2491,7 @@ lean_proof_test(
         "Operations.MachineScopeCheck",
     ],
     required_theorems = [
+        "EsmSplit.Approaches.Operations.MachineScope.Scoped.regexp",
         "EsmSplit.Approaches.Operations.MachineScope.Scoped.get",
         "EsmSplit.Approaches.Operations.MachineScope.Scoped.binary",
         "EsmSplit.Approaches.Operations.MachineScope.statement",
