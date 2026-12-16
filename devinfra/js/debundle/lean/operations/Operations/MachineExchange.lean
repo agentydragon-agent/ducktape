@@ -7,6 +7,7 @@ public import Operations.MachineDenseSpread
 public import Operations.MachineProjection
 public import Operations.MachineLocalCall
 public import Operations.MachineRegion
+public import Operations.MachineResetShort
 public import Operations.MachineSchedule
 public import Operations.MachineUniform
 public import Operations.MachineWriter
@@ -563,30 +564,28 @@ def checkReset? (bound : Nat) (s : State w) (calls : List LinkedUnit) :
   | (id, .decl .var x .undef, env) => do
     let some ⟨c, linked⟩ := (env.vars.lookup x).attach | none
     if before : s.region = 0 ∧ s.cellAt c = some ⟨some .undef, true⟩ then
-      match short : Machine.runUnits 3 calls s with
-      | .fuel =>
-        have unique (n : Nat) (t : State w) (normal : Machine.runUnits n calls s = .ok () t)
-            (done : Machine.runUnits bound calls s ≠ .fuel) : Machine.runUnits bound calls s = .ok () t := by
-          rcases Nat.le_total bound n with le | le
-          · exact ((Suspending.runUnits_le le calls s).resolve_left done).trans normal
-          · have more := Suspending.runUnits_le le calls s
-            rw [normal] at more
-            exact (more.resolve_left (by intro h; cases h)).symm
-        match ran : Machine.runUnits bound calls s with
-        | .ok () t =>
-          if after : t.region = 0 ∧ t.cellAt c = some ⟨some .undef, true⟩ then
-            return ⟨swapReset linked before short (by
-              intro n u ok
-              have eq := (unique n u ok (by rw [ran]; intro h; cases h)).symm.trans ran
-              cases eq
-              exact after) id⟩
-          else none
-        | .throw _ _ =>
-          return ⟨swapReset linked before short (by
+      let ⟨short⟩ ← MachineResetShort.check? bound s calls
+      have unique (n : Nat) (t : State w) (normal : Machine.runUnits n calls s = .ok () t)
+          (done : Machine.runUnits bound calls s ≠ .fuel) : Machine.runUnits bound calls s = .ok () t := by
+        rcases Nat.le_total bound n with le | le
+        · exact ((Suspending.runUnits_le le calls s).resolve_left done).trans normal
+        · have more := Suspending.runUnits_le le calls s
+          rw [normal] at more
+          exact (more.resolve_left (by intro h; cases h)).symm
+      match ran : Machine.runUnits bound calls s with
+      | .ok () t =>
+        if after : t.region = 0 ∧ t.cellAt c = some ⟨some .undef, true⟩ then
+          return ⟨swapReset linked before (short (by rw [ran]; trivial)) (by
             intro n u ok
             have eq := (unique n u ok (by rw [ran]; intro h; cases h)).symm.trans ran
-            contradiction) id⟩
-        | _ => none
+            cases eq
+            exact after) id⟩
+        else none
+      | .throw _ _ =>
+        return ⟨swapReset linked before (short (by rw [ran]; trivial)) (by
+          intro n u ok
+          have eq := (unique n u ok (by rw [ran]; intro h; cases h)).symm.trans ran
+          contradiction) id⟩
       | _ => none
     else none
   | _ => none
