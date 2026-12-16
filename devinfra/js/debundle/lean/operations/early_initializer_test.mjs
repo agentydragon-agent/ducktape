@@ -96,17 +96,23 @@ test("a throwing constructor can expose the reader before the write", async () =
 const factory = "function build(s) { return new RegExp(s); } ";
 const invoke = "var aux = build('x');";
 
-test("a closed factory binds its argument without invoking a stored reader", async () => {
-  const source = factory + reader + invoke + marker;
-  const { entry, operation, out } = stageMove(source, [3]);
-  certifyMove(entry, operation, out, nativeGlobals);
-  for (const file of [entry, path.join(out, "entry.mjs")]) {
-    const { box, aux, item } = await import(pathToFileURL(file));
-    assert.equal(box.read(), item);
-    assert.equal(item.source, "tag");
-    assert.equal(aux.source, "x");
+test("a closed factory can cross independent initializers without invoking a stored reader", async () => {
+  for (const [value, expected] of [
+    ["/tag/", /tag/],
+    ["7", 7],
+    ["{tag: 1}", { tag: 1 }],
+  ]) {
+    const source = factory + reader + invoke + ` var item = ${value}; export {box, aux, item};`;
+    const { entry, operation, out } = stageMove(source, [3]);
+    certifyMove(entry, operation, out, nativeGlobals);
+    for (const file of [entry, path.join(out, "entry.mjs")]) {
+      const { box, aux, item } = await import(pathToFileURL(file));
+      assert.equal(box.read(), item);
+      assert.deepEqual(item, expected);
+      assert.equal(aux.source, "x");
+    }
   }
-  refuseMove(source, [3]);
+  refuseMove(factory + reader + invoke + marker, [3]);
 });
 
 test("factory arguments, side effects and changes to the callee can observe an early write", async () => {

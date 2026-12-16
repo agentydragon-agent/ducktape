@@ -2,6 +2,7 @@ module
 
 public import EsmSplit.CoreJS.CalleeReadPrefix
 public import EsmSplit.CoreJS.EvaluatorFrame
+public import EsmSplit.CoreJS.ExactProjectedSwap
 public import EsmSplit.CoreJS.HostPromise
 public import EsmSplit.CoreJS.LinkedCells
 public import EsmSplit.CoreJS.LinkWorld
@@ -154,16 +155,6 @@ private def readyVar (ready : State World.probe) (id : Nat) (env : Env) (x : Nam
   id + 1 < ready.heap.size ∧ id + 1 < ready.cells.size ∧
     ∃ a, env.vars.lookup x = some a ∧ a.region = id + 1 ∧ Writable ready a
 
-private def checkVar (ready : State World.probe) (id : Nat) (env : Env) (x : Name) :
-    Option (PLift (readyVar ready id env x)) := do
-  match link : env.vars.lookup x with
-  | none => none
-  | some a =>
-    if h : id + 1 < ready.heap.size ∧ id + 1 < ready.cells.size ∧
-        a.region = id + 1 ∧ writableAt ready a = true then
-      return ⟨⟨h.1, h.2.1, a, link, h.2.2.1, writable_of_writableAt h.2.2.2⟩⟩
-    else none
-
 private theorem readyVar.after {ready : State World.probe} {pre : List LinkedUnit}
     {id n : Nat} {env : Env} {x : Name} {s : State w} {d : Display}
     (ok : readyVar ready id env x)
@@ -180,8 +171,9 @@ private theorem resolvedStep {ready : State World.probe} {pre : List LinkedUnit}
     (ok : readyVar ready id env x) (resolved : ResolvedCall ready pre env f text data)
     (read : w.StableRead (.binding "RegExp") (.identity IntrinsicName.regExp))
     {d : Display} {n : Nat} {s : State w} (run : runUnits n pre (linkState w d ready) = .ok () s) :
-    runUnit n env id (.decl .var x (.call (.var f) [.str text])) s =
+    unitStep n (id, .decl .var x (.call (.var f) [.str text]), env) s =
       if n < 8 then .fuel else CoreJS.inRegion id (store env x text data) s := by
+  change runUnit n env id (.decl .var x (.call (.var f) [.str text])) s = _
   obtain ⟨hs, _⟩ := ok.after run
   cases n with
   | zero => rfl
@@ -213,90 +205,82 @@ private theorem store_done {ready : State World.probe} {pre : List LinkedUnit}
   rw [bind_of_ok allocated, bind_of_ok write]
   rfl
 
-private theorem marker_done {ready : State World.probe} {pre : List LinkedUnit}
-    {id : Nat} {env : Env} {x : Name} (data : RegExpData)
-    (ok : readyVar ready id env x) {d : Display} {n : Nat} {s : State w}
-    (run : runUnits (n + 2) pre (linkState w d ready) = .ok () s) :
-    ∃ f t, runUnit (n + 2) env id (.decl .var x (.regexp data)) s = .ok f t := by
-  obtain ⟨sized, own⟩ := ok.after run
-  obtain ⟨f, t, done, _⟩ := decl_completes (e := .regexp data) rfl rfl (n := n + 2)
-    (by change 1 + 1 ≤ n + 2; omega) env _ sized (by simp [Initialized, Expr.readsNow])
-    (by simp [Keyed, Expr.keyReads]) own
-  exact ⟨f, _, runUnit_of done⟩
-
-private theorem swap {ready : State World.probe} {pre : List LinkedUnit}
-    {i j : Nat} {env other : Env} {x y f : Name} {text : JSString} {data marker : RegExpData}
-    (different : i ≠ j) (first : readyVar ready i env x) (second : readyVar ready j other y)
+private theorem swap {ready : State World.probe} {pre : List LinkedUnit} {b : LinkedUnit}
+    {i : Nat} {env : Env} {x f : Name} {text : JSString} {data : RegExpData}
+    (different : i ≠ b.id) (localOk : localPivotOk b = true) (first : readyVar ready i env x)
     (before : ResolvedCall ready pre env f text data)
-    (after : ResolvedCall ready (pre ++ [(j, .decl .var y (.regexp marker), other)]) env f text data)
-    (read : w.StableRead (.binding "RegExp") (.identity IntrinsicName.regExp)) (d : Display) (n : Nat) :
+    (after : ResolvedCall ready (pre ++ [b]) env f text data)
+    (read : w.StableRead (.binding "RegExp") (.identity IntrinsicName.regExp)) (d : Display) (n : Nat)
+    (settles : ∀ prior (s : State w), runUnits n prior (linkState w d ready) = .ok () s →
+      (∃ g t, unitStep n b s = .ok g t) ∨ unitStep n b s = .fuel) :
     let a : LinkedUnit := (i, .decl .var x (.call (.var f) [.str text]), env)
-    let b : LinkedUnit := (j, .decl .var y (.regexp marker), other)
     runUnits n (pre ++ [a,b]) (linkState w d ready) =
       runUnits n (pre ++ [b,a]) (linkState w d ready) := by
-  intro a b
+  intro a
   simp only [runUnits_append, M.bind_apply]
   cases run : runUnits n pre (linkState w d ready) with
   | throw | unknown | fuel | violated => rfl
   | ok _ s =>
+    have left := resolvedStep first before read run
+    have localA : Local (i + 1) (fun _ => False) (store (w := w) env x text data) := by
+      obtain ⟨_, _, src, link, region, _⟩ := first
+      exact ((local_newCell _).bind' fun _ => (local_alloc _).bind' fun _ => local_pure _).bind'
+        fun v => (local_writeVar (fun _ h => (congrArg Addr.region (Option.some.inj (h.symm.trans link))).trans region) v).bind'
+          fun _ => local_pure _
+    have localB := localPivotOk_sound (W := w) localOk n
     change runUnits n [a,b] s = runUnits n [b,a] s
-    match n with
-    | 0 | 1 => rfl
-    | n + 2 =>
-      obtain ⟨g, t, stepB⟩ := marker_done marker second run
-      have step : unitStep (n + 2) b s = .ok g t := stepB
-      have tail : runUnits (n + 2) (pre ++ [b]) (linkState w d ready) = .ok () t := by
+    rw [runUnits_cons_apply _ a [b], runUnits_cons_apply _ b [a]]
+    rcases settles pre s run with ⟨g, t, step⟩ | stop
+    · have tail : runUnits n (pre ++ [b]) (linkState w d ready) = .ok () t := by
         simp only [runUnits_append, M.bind_apply, run, runUnits_cons_apply, step]
         rfl
-      have left := resolvedStep first before read run
       have right := resolvedStep first after read tail
-      have left' : unitStep (n + 2) a s =
-          (if n + 2 < 8 then .fuel else CoreJS.inRegion i (store env x text data) s) := left
-      have right' : unitStep (n + 2) a t =
-          (if n + 2 < 8 then .fuel else CoreJS.inRegion i (store env x text data) t) := right
-      rw [runUnits_cons_apply _ a [b], runUnits_cons_apply _ b [a], step, left']
-      simp only [runUnits_cons_apply, right']
-      by_cases low : n + 2 < 8
-      · simp only [low, ite_true]
-      simp only [ite_eq_right low]
       obtain ⟨u, done⟩ := store_done text data first tail
-      have localA : Local (i + 1) (fun _ => False) (store (w := w) env x text data) := by
-        obtain ⟨_, _, src, link, region, _⟩ := first
-        exact ((local_newCell _).bind' fun _ => (local_alloc _).bind' fun _ => local_pure _).bind'
-          fun v => (local_writeVar (fun _ h => (congrArg Addr.region (Option.some.inj (h.symm.trans link))).trans region) v).bind'
-            fun _ => local_pure _
-      have localB : Local (j + 1) (fun _ => False)
-          (execStmt (W := w) (n + 2) other (.decl .var y (.regexp marker))) := by
-        obtain ⟨_, _, src, link, region, _⟩ := second
-        exact decl_local rfl _ _ _ _ (by simp [Within, Expr.readsNow])
-          (fun _ h => (congrArg Addr.region (Option.some.inj (h.symm.trans link))).trans region)
       obtain ⟨mid, firstStep, secondStep⟩ := local_inRegion_commute different.symm localB localA
-        nofun nofun s t u _ _ stepB done
-      have finalStep : unitStep (n + 2) b mid = .ok g u := secondStep
-      simp only [firstStep, done, finalStep]
+        nofun nofun s t u _ _ step done
+      have finalStep : unitStep n b mid = .ok g u := secondStep
+      by_cases low : n < 8 <;> simp only [a, step, left, runUnits_cons_apply, right,
+        low, ↓reduceIte, firstStep, done, finalStep]
+    · rw [stop, left]
+      by_cases low : n < 8
+      · simp only [low, ite_true]
+      obtain ⟨t, done⟩ := store_done text data first run
+      have tail : runUnits n (pre ++ [a]) (linkState w d ready) = .ok () t := by
+        simp only [a, runUnits_append, M.bind_apply, run, runUnits_cons_apply, left, ite_eq_right low, done]
+        rfl
+      rcases settles _ _ tail with ⟨g, u, step⟩ | exhausted
+      · obtain ⟨_, impossible, _⟩ := local_inRegion_commute different localA localB
+          nofun nofun s t u _ _ done step
+        change unitStep n b s = _ at impossible
+        rw [stop] at impossible
+        contradiction
+      · simp only [ite_eq_right low, done, runUnits_cons_apply, exhausted]
 
 /-- Check the actual linked factory and its prefix in both orders. Only a
 direct global constructor with one modeled primitive string is eligible. -/
-def check? (ps : List HostPromise) (ready : State World.probe) (pre : List LinkedUnit) :
-    (a b : LinkedUnit) → Option (PLift (∀ w, HostPromise.Worlds ps w → ∀ d n,
-      runUnits n (pre ++ [a,b]) (linkState w d ready) =
-        runUnits n (pre ++ [b,a]) (linkState w d ready)))
-  | (i, .decl .var x (.call (.var f) [.str text]), env), (j, .decl .var y (.regexp marker), other) => do
-    if different : i ≠ j then
-      let ⟨first⟩ ← checkVar ready i env x
-      let ⟨second⟩ ← checkVar ready j other y
+def check? (ps : List HostPromise) : ExactProjectedSwap.RuleFor (HostPromise.Worlds ps)
+  | ready, pre, (i, .decl .var x (.call (.var f) [.str text]), env), b => do
+    let some dst := env.vars.lookup x | none
+    if ok : i ≠ b.id ∧ localPivotOk b = true ∧ env.vars.lookup x = some dst ∧
+        dst.region = i + 1 ∧ writableAt ready dst = true ∧
+        i + 1 < ready.heap.size ∧ i + 1 < ready.cells.size then
+      have first : readyVar ready i env x := by
+        obtain ⟨_, _, link, region, writable, heap, cells⟩ := ok
+        exact ⟨heap, cells, dst, link, region, writable_of_writableAt writable⟩
+      let ⟨settles⟩ ← ExactProjectedSwap.settlesAfter? ready b
       match valid : regexpConstructorData [.str text] with
       | .error _ => none
       | .ok data =>
         let ⟨before⟩ ← checkCall ready pre env f text data valid
-        let ⟨after⟩ ← checkCall ready (pre ++ [(j, .decl .var y (.regexp marker), other)]) env f text data valid
+        let ⟨after⟩ ← checkCall ready (pre ++ [b]) env f text data valid
         ps.attach.findSome? fun
           | ⟨.observations _ obs, mem⟩ => do
             let ⟨read⟩ ← HostPromise.readEvidence obs (.binding "RegExp") (.identity IntrinsicName.regExp)
-            return ⟨fun w hw => swap different first second before after (read w (hw _ mem))⟩
+            return ⟨fun w hw d n => swap ok.1 ok.2.1 first before after
+              (read w (hw _ mem)) d n (settles w n d)⟩
           | _ => none
     else none
-  | _, _ => none
+  | _, _, _, _ => none
 
 end CoreJS.RegExpFactory
 

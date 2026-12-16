@@ -2688,6 +2688,7 @@ lean_library(
     deps = [
         ":corejs_callee_read_prefix",
         ":corejs_evaluator_frame",
+        ":corejs_exact_projected_swap",
         ":corejs_host_promise",
         ":corejs_link_world",
         ":corejs_linked_cells",

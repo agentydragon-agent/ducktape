@@ -1164,6 +1164,13 @@ private def settles? (ready : State World.probe) (u : LinkedUnit) : Option (PLif
         else none
     | _ => none
 
+/-- Give a caller with a concrete successful prefix the bounded outcomes
+of an initializer, without exposing the checker's reachability invariant. -/
+def settlesAfter? (ready : State World.probe) (u : LinkedUnit) :
+    Option (PLift (∀ w n d pre (s : State w), runUnits n pre (linkState w d ready) = .ok () s →
+      (∃ f t, unitStep n u s = .ok f t) ∨ unitStep n u s = .fuel)) :=
+  (settles? ready u).map fun ⟨h⟩ => ⟨fun w n d pre s run => h w n s ⟨d, pre, run⟩⟩
+
 /-- Two local units that each settle after every linked prefix are independent
 (`IndepSwap.Indep`), so they exchange in every outcome. -/
 private def checkIndepSwap (ready : State World.probe) (pre : List LinkedUnit) (a b : LinkedUnit) :
