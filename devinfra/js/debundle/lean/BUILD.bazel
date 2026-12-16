@@ -5904,6 +5904,29 @@ lean_proof_test(
 )
 
 lean_library(
+    name = "corejs_machine_resume_properties_frame",
+    srcs = ["EsmSplit/CoreJS/MachineResumePropertiesFrame.lean"],
+    module_system = True,
+    deps = [
+        ":corejs_expression_ops_frame",
+        ":corejs_machine_resume_step",
+    ],
+)
+
+assert_no_deps(
+    name = "corejs_machine_resume_properties_frame_no_eval_test",
+    forbidden = ["//devinfra/js/debundle/lean:corejs_eval$"],
+    targets = ["//devinfra/js/debundle/lean:corejs_machine_resume_properties_frame"],
+)
+
+lean_proof_test(
+    name = "corejs_machine_resume_properties_frame_axioms_test",
+    modules = ["EsmSplit.CoreJS.MachineResumePropertiesFrame"],
+    required_theorems = ["CoreJS.Machine.resumeProperties_reachFrame"],
+    deps = [":corejs_machine_resume_properties_frame"],
+)
+
+lean_library(
     name = "corejs_machine_resume_step",
     srcs = ["EsmSplit/CoreJS/MachineResumeStep.lean"],
     module_system = True,
