@@ -817,12 +817,35 @@ lean_library(
 )
 
 lean_library(
+    name = "corejs_scope_kernel",
+    srcs = ["EsmSplit/CoreJS/ScopeKernel.lean"],
+    module_system = True,
+    deps = [
+        ":corejs_runtime_eval_ops",
+        ":corejs_unit_agreement",
+    ],
+)
+
+lean_proof_test(
+    name = "corejs_scope_kernel_axioms_test",
+    modules = ["EsmSplit.CoreJS.ScopeKernel"],
+    required_theorems = [
+        "CoreJS.M.bind_congr",
+        "CoreJS.initVar_agree",
+        "CoreJS.makeFunc_agree",
+        "CoreJS.readVar_agree",
+        "CoreJS.writeVar_agree",
+    ],
+    deps = [":corejs_scope_kernel"],
+)
+
+lean_library(
     name = "corejs_scope",
     srcs = ["EsmSplit/CoreJS/Scope.lean"],
     module_system = True,
     deps = [
         ":corejs_frame",
-        ":corejs_unit_agreement",
+        ":corejs_scope_kernel",
     ],
 )
 
@@ -3286,6 +3309,7 @@ assert_no_deps(
     forbidden = ["//devinfra/js/debundle/lean:corejs_eval$"],
     targets = [
         "//devinfra/js/debundle/lean:corejs_ordered_links",
+        "//devinfra/js/debundle/lean:corejs_scope_kernel",
         "//devinfra/js/debundle/lean:corejs_unit_match",
     ],
 )
