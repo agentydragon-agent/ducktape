@@ -40,7 +40,7 @@ private theorem runUnits_zero {w : World} (units : List LinkedUnit) (s : State w
 /-- A move retains its strongest proof. Ordered links imply equal runs for
 every world, including worlds outside the host promises. -/
 inductive MoveProof (promises : List HostPromise) (source candidate : Program) where
-  | ordered (links : HoistedFunctionLink.OrderedLinks source candidate)
+  | ordered (saved : SavedOrder source candidate)
   | machine (same : SameScheduleFrom 0 source candidate)
   | admitted (same : OrderedMachine.SameScheduleIn (HostPromise.Worlds promises) 0 source candidate)
   | behavioral (strength : Strength) (holds : strength.Holds (HostPromise.Worlds promises) source candidate)
@@ -58,10 +58,10 @@ structure CheckedSchedule (ps : List HostPromise) (p q : Program) where
 /-- Specialize only a final layout. The checked pair fixes the linked
 scopes for every world and display. A structural order proof alone does
 not establish that the machine respects a changed scope. -/
-def CheckedSchedule.ordered? {ps p q} (schedule : CheckedSchedule ps p q) :
+@[expose] def CheckedSchedule.ordered? {ps p q} (schedule : CheckedSchedule ps p q) :
     Option (PLift (OrderedMachine.Evidence p q)) :=
   match schedule.proof with
-  | .ordered links => OrderedMachine.certify links schedule.pair.before schedule.pair.after
+  | .ordered saved => saved.machine.get.map Prod.fst
   | .machine _ | .admitted _ | .behavioral .. | .unchanged _ => none
 
 variable {ps : List HostPromise} {a b : Program} {allow : Bool}
@@ -78,11 +78,19 @@ def MoveProof.Guarantee (proof : MoveProof ps a b) : Prop :=
     ∀ w d n, Machine.runProgram w d n a = Machine.runProgram w d n b
   | .admitted _ =>
     ∀ w, HostPromise.Worlds ps w → ∀ d n, Machine.runProgram w d n a = Machine.runProgram w d n b
-  | .ordered _ | .behavioral .. => proof.strength.Holds (HostPromise.Worlds ps) a b
+  | .ordered saved =>
+    match saved.allFuel? with
+    | some _ => ∀ w d n, Machine.runProgram w d n a = Machine.runProgram w d n b
+    | none => proof.strength.Holds (HostPromise.Worlds ps) a b
+  | .behavioral .. => proof.strength.Holds (HostPromise.Worlds ps) a b
 
 theorem MoveProof.holds (proof : MoveProof ps a b) : proof.Guarantee := by
   cases proof with
-  | ordered links => exact fun w _ => links.equalRuns w
+  | ordered saved =>
+    simp only [MoveProof.Guarantee, MoveProof.strength]
+    cases saved.allFuel? with
+    | some all => exact fun w d n => all.down.run w d (Nat.zero_le n)
+    | none => exact fun w _ => saved.links.equalRuns w
   | machine same => exact fun w d n => same.run w d (Nat.zero_le n)
   | admitted same => exact fun w hw d n => MachineCheckpoint.transfer (same w hw d n)
   | behavioral _ holds _ => exact holds
@@ -91,7 +99,7 @@ theorem MoveProof.holds (proof : MoveProof ps a b) : proof.Guarantee := by
 /-- Only a check that permits exchanges can return a weaker schedule result.
 Both arms certify the entry's live export cells. -/
 inductive Checked (promises : List HostPromise) (source candidate : Program) (allowInitializerSwap : Bool) where
-  | ordered (links : HoistedFunctionLink.OrderedLinks source candidate)
+  | ordered (saved : SavedOrder source candidate)
   | machine (allowed : allowInitializerSwap = true) (exports : SameExports source candidate)
       (same : SameScheduleFrom 0 source candidate)
   | admitted (allowed : allowInitializerSwap = true) (exports : SameExports source candidate)
@@ -106,7 +114,7 @@ def Checked.proof : Checked ps a b allow → MoveProof ps a b
   | .admitted _ _ same => .admitted same
   | .exchanged _ result _ plan => .behavioral result.strength result.holds plan
 
-theorem Checked.ordered_strength (links : HoistedFunctionLink.OrderedLinks a b) :
+theorem Checked.ordered_strength (links : SavedOrder a b) :
     (Checked.ordered links : Checked ps a b allow).proof.strength = .allOutcomes := by
   simp [Checked.proof, MoveProof.strength]
 
@@ -116,13 +124,13 @@ def Checked.allOutcomesFailure : Checked ps a b allow → Option (Thunk AllOutco
 
 theorem Checked.exports (checked : Checked ps a b allow) : SameExports a b := by
   cases checked with
-  | ordered links => exact links.sameExports
+  | ordered saved => exact saved.links.sameExports
   | machine _ exports _ | admitted _ exports _ => exact exports
   | exchanged _ result _ _ => exact result.exports
 
 theorem Checked.orderedLinks (checked : Checked ps a b false) : HoistedFunctionLink.OrderedLinks a b := by
   cases checked with
-  | ordered links => exact links
+  | ordered saved => exact saved.links
   | exchanged allowed | machine allowed | admitted allowed => contradiction
 
 /-- Only direct spread arguments can enter the iterator rule of
@@ -216,7 +224,7 @@ private def checkExactMove (promises : List HostPromise) {source candidate : Pro
         rw [← sourceActive, ← candidateActive] at runs
         exact runs w hw display (fuel + 1)⟩ none plan.get
   else
-    let ⟨links⟩ ← (checkOrderedLinks pair initial).mapError fun failure =>
+    let ⟨order⟩ ← (checkOrderedPair pair initial).mapError fun failure =>
       -- A pivot fallback diagnoses its own final comparison.
       let difference := match failure with
         | .units => if allowInitializerSwap then none else firstLinkedScheduleDifference first second
@@ -224,7 +232,7 @@ private def checkExactMove (promises : List HostPromise) {source candidate : Pro
       let reason := failure.reason
       ({ reason := (difference.map fun d => s!"{reason} ({d.reason})").getD reason
          scheduleDifference := difference } : ExactProjectedSwap.ExchangeRefusal)
-    return .ordered links
+    return .ordered order.save
 
 /-- The retained-request attempt has its own linked positions. Keep these
 separate from the first failure used for request attribution and recovery. -/

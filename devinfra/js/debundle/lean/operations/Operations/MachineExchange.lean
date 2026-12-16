@@ -27,57 +27,97 @@ variable {P : (w : World) → State w → Prop}
 
 open MachineWriter (writeLive)
 
-/-- Evidence required only for PutValue (#sec-putvalue) on a hoisted var.
-Lexical BindingInitialization needs no premise on the reached state. -/
-abbrev WritableUnder (P : (w : World) → State w → Prop) (c : Addr) :=
-  ∀ {w : World} {s : State w}, P w s → ∃ old, s.cellAt c = some ⟨some old, true⟩
+/-- GetBindingValue (#sec-declarative-environment-records-getbindingvalue-n-s)
+needs an initialized binding. Only a var destination requires mutability. -/
+abbrev LiveUnder (P : (w : World) → State w → Prop) (c : Addr) (mutable : Bool) :=
+  ∀ {w : World} {s : State w}, P w s → ∃ v, s.cellAt c = some ⟨some v, mutable⟩
 
-/-- The peer need only preserve the destination cell, even if the condition
-on the original state no longer holds after the peer runs. -/
-structure Write (P : (w : World) → State w → Prop) (u : LinkedUnit) where
+abbrev Lookup (P : (w : World) → State w → Prop) :=
+  (c : Addr) → Option {mutable // LiveUnder P c mutable}
+
+/-- An initializer's value is determined at the reached state. A copied
+object reference must originate in one of its declared reads. -/
+structure Source (P : (w : World) → State w → Prop) where
+  reads : List Addr
+  get? : (Addr → Option Binding) → Option Val
+  known : ∀ {w : World} {s : State w}, P w s → (get? s.cellAt).isSome
+  escape : ∀ {w : World} {s : State w} a, get? s.cellAt = some (.obj a) →
+    ∃ src ∈ reads, (s.cellAt src).bind Binding.value = some (.obj a)
+
+def Source.value (x : Source P) (s : State w) (reached : P w s) : Val :=
+  (x.get? s.cellAt).get (x.known reached)
+
+structure Write (P : (w : World) → State w → Prop) (u : LinkedUnit) extends Source P where
   cell : Addr
-  value : Val
-  primitive : ∀ a, value ≠ .obj a
-  run : ∀ {w : World} {s : State w}, P w s → ∀ n (t : State w), t.cellAt cell = s.cellAt cell →
+  run : ∀ {w : World} {s : State w} (reached : P w s) n (t : State w),
+    CellsAgree (· ∈ cell :: reads) t s →
     CoreJS.inRegion u.id (Machine.execStmt (n+2) u.env u.stmt) t =
-      if n < 2 then .fuel else .ok .normal {t.assign cell value with region := 0}
+      if n < 2 then .fuel else .ok .normal {t.assign cell (toSource.value s reached) with region := 0}
 
 private theorem literalPrimitive {e : Expr} {v : Val} (lit : e.literalValue? = some v) :
     ∀ obj, v ≠ .obj obj := by
   cases e <;> simp only [Expr.literalValue?, Option.some.injEq, reduceCtorEq] at lit <;>
     subst v <;> simp
 
-private def write? (writable : (c : Addr) → Option (PLift (WritableUnder P c))) :
-    (u : LinkedUnit) → Option (Write P u)
+private structure Atom (P : (w : World) → State w → Prop) (env : Env) (e : Expr) extends Source P where
+  read : ∀ {w : World} {s : State w} (reached : P w s) (t : State w),
+    CellsAgree (· ∈ reads) t s → MachineProjection.Reads t env e 1 (toSource.value s reached)
+
+/-- GetValue (#sec-getvalue) for a resolved name observes the actual
+binding after the prefix, even when the prefix reassigned it. -/
+private def atom? (lookup : Lookup P) (env : Env) : (e : Expr) → Option (Atom P env e)
+  | .var name => do
+    let some src := (env.vars.lookup name).attach | none
+    let ⟨mutable, live⟩ ← lookup src.val
+    return ⟨⟨[src.val], fun cell => (cell src.val).bind Binding.value, by
+        intro w s reached
+        obtain ⟨v, cell⟩ := live reached
+        simp [cell], fun _ h => ⟨src.val, by simp, h⟩⟩, by
+      intro w s reached t agree
+      obtain ⟨v, cell⟩ := live reached
+      apply MachineProjection.Reads.named
+      simp [readVar, src.property, M.bind_apply, getState,
+        (agree src.val (by simp)).trans cell, Source.value, cell]
+      rfl⟩
+  | e =>
+    match lit : e.literalValue? with
+    | some v => some ⟨⟨[], fun _ => some v, fun _ => rfl, fun a h => (literalPrimitive lit a (Option.some.inj h)).elim⟩,
+        fun _ _ _ => MachineProjection.Reads.literal lit⟩
+    | none => none
+
+private def write? (lookup : Lookup P) : (u : LinkedUnit) → Option (Write P u)
   | (id, .decl kind x e, env) => do
-    match lit : e.literalValue?, dest : env.vars.lookup x with
-    | some v, some a =>
-      let ⟨live⟩ ← (show Option (PLift (kind = .var → WritableUnder P a)) from
-        if h : kind = .var then (writable a).map fun proof => ⟨fun _ => proof.down⟩
-        else some ⟨fun isVar => (h isVar).elim⟩)
-      return ⟨a, v, literalPrimitive lit, by
-        intro w s reached n t same
-        let active := {t with region := id+1}
-        have write : (if kind == .var then writeVar env x v else initVar env x v) active =
-            .ok () (active.assign a v) := by
-          by_cases h : kind = .var
-          · obtain ⟨old, ok⟩ := live h reached
-            have ready : active.cellAt a = some ⟨some old, true⟩ := same.trans ok
-            rw [ite_eq_left (by simp [h])]
-            exact writeLive dest ready v
-          · simp only [beq_iff_eq, h, ↓reduceIte, initVar, dest]
-            rfl
-        have read := MachineProjection.Reads.literal (s := active) (env := env) lit
-        have done := MachineDeclaration.complete read write (n+2)
-        simp only [LinkedUnit.id, LinkedUnit.stmt, LinkedUnit.env, inRegion_result]
-        rw [done]
-        by_cases h : n < 2
-        · rw [ite_eq_left h, ite_eq_left (by omega)]
-        · rw [ite_eq_right h, ite_eq_right (by omega)] <;> rfl⟩
-    | _, _ => none
+    let some dest := (env.vars.lookup x).attach | none
+    let rhs ← atom? lookup env e
+    let ⟨live⟩ ← (show Option (PLift (kind = .var → LiveUnder P dest.val true)) from
+      if h : kind = .var then do
+        let ⟨true, ok⟩ ← lookup dest.val | none
+        return ⟨fun _ => ok⟩
+      else some ⟨fun isVar => (h isVar).elim⟩)
+    return ⟨rhs.toSource, dest.val, by
+      intro w s reached n t agree
+      let active := {t with region := id+1}
+      let v := rhs.value s reached
+      have write : (if kind == .var then writeVar env x v else initVar env x v) active =
+          .ok () (active.assign dest.val v) := by
+        by_cases h : kind = .var
+        · obtain ⟨old, ok⟩ := live h reached
+          have ready : active.cellAt dest.val = some ⟨some old, true⟩ :=
+            (agree dest.val (by simp)).trans ok
+          rw [ite_eq_left (by simp [h])]
+          exact writeLive dest.property ready v
+        · simp only [beq_iff_eq, h, ↓reduceIte, initVar, dest.property]
+          rfl
+      have read := rhs.read reached active fun c mem => agree c (List.mem_cons_of_mem _ mem)
+      have done := MachineDeclaration.complete read write (n+2)
+      simp only [LinkedUnit.id, LinkedUnit.stmt, LinkedUnit.env, inRegion_result]
+      rw [done]
+      by_cases h : n < 2
+      · rw [ite_eq_left h, ite_eq_left (by omega)]
+      · rw [ite_eq_right h, ite_eq_right (by omega)] <;> rfl⟩
   | _ => none
 
-private def unconditional (c : Addr) : Option (PLift (WritableUnder (fun _ _ => True) c)) := none
+private def unconditional : Lookup (fun _ _ => True) := fun _ => none
 
 /-- A reached initializer may read the listed live bindings and inspect
 the existing heap. Its only effect is one cell assignment and the normal
@@ -212,8 +252,16 @@ private def bindingWrite? (s : State w) : (n : Nat) → (u : LinkedUnit) → Opt
             (assign (s := {t with region := id+1}) linked (same.trans live) lit n)⟩
       | _ => none
     | _, _ => none
-  | n, u => (write? unconditional u).map fun x => ⟨x.cell, x.value, fun t _ => by
-      rw [x.run (s := t) trivial (n+6) t rfl, ite_eq_right (by omega)]⟩
+  | n, u => do
+    let x ← write? unconditional u
+    if empty : x.reads = [] then
+      return ⟨x.cell, x.value s trivial, fun t same => by
+        have agree : CellsAgree (· ∈ x.cell :: x.reads) t s := by
+          intro a mem
+          simp only [empty, List.mem_singleton] at mem
+          exact mem.symm ▸ same
+        rw [x.run trivial (n+6) t agree, ite_eq_right (by omega)]⟩
+    else none
 
 private def bindingPair? (n : Nat) (s : State w) (a b : LinkedUnit) :
     Option (PLift (Machine.runUnits (n+8) [a, b] s =
@@ -258,8 +306,11 @@ theorem commuteIndependent (x : LocalEffect a n s) (y : LocalEffect b n s)
   rw [states]
 
 def Write.effect (x : Write P a) (n : Nat) (reached : P w s) : LocalEffect a (n+4) s :=
-  ⟨[x.cell], x.cell, x.value, fun addr h => (x.primitive addr h).elim, fun t agree _ => by
-    rw [x.run reached (n+2) t (agree x.cell (by simp)), ite_eq_right (by omega)]⟩
+  ⟨x.cell :: x.reads, x.cell, x.value s reached, by
+    intro addr h
+    obtain ⟨src, mem, found⟩ := x.escape (s := s) addr (by rw [← h]; exact (Option.some_get _).symm)
+    exact ⟨src, List.mem_cons_of_mem _ mem, found⟩, fun t agree _ => by
+      rw [x.run reached (n+2) t agree, ite_eq_right (by omega)]⟩
 
 /-- Replaying a declaration's RHS reaches its binding operation with the
 same value and store. Only an identifier may copy a heap reference. -/
@@ -464,13 +515,14 @@ private def skipAcrossCall? (n : Nat) (s : State w) (a b : LinkedUnit) :
   | _ => none
 
 /-- A successful prefix establishes the premise only once. The writers
-then commute because each preserves the other's destination cell. -/
-theorem commute (x : Write P a) (y : Write P b) (different : x.cell ≠ y.cell)
+then commute because each preserves the other's read and write cells. -/
+theorem commute (x : Write P a) (y : Write P b)
+    (safe : x.cell ≠ y.cell ∧ y.cell ∉ x.reads ∧ x.cell ∉ y.reads)
     (tail : List LinkedUnit) (n : Nat) (reached : P w s) :
     Machine.runUnits (n+2) (a :: b :: tail) s = Machine.runUnits (n+2) (b :: a :: tail) s := by
   by_cases small : n < 2
-  · have one := x.run reached n s rfl
-    have two := y.run reached n s rfl
+  · have one := x.run reached n s (.refl _ _)
+    have two := y.run reached n s (.refl _ _)
     obtain ⟨_, _, _⟩ := a
     obtain ⟨_, _, _⟩ := b
     simp only [LinkedUnit.id, LinkedUnit.stmt, LinkedUnit.env, ite_eq_left small] at one two
@@ -478,31 +530,31 @@ theorem commute (x : Write P a) (y : Write P b) (different : x.cell ≠ y.cell)
   obtain ⟨k, rfl⟩ : ∃ k, n = k + 2 := ⟨n-2, by omega⟩
   change Machine.runUnits (k+4) ([a, b] ++ tail) s = Machine.runUnits (k+4) ([b, a] ++ tail) s
   have same := commuteIndependent (x.effect k reached) (y.effect k reached)
-    ⟨different, by simp [Write.effect, Ne.symm different], by simp [Write.effect, different]⟩
+    ⟨safe.1, by simp [Write.effect, Ne.symm safe.1, safe.2.1], by simp [Write.effect, safe.1, safe.2.2]⟩
   simp only [append, M.bind_apply, same]
 
 /-- Check the two writes without evaluating the prefix. Abrupt prefixes
-never need the writability premise. -/
-def literalSwap? (writable : (c : Addr) → Option (PLift (WritableUnder P c)))
+never need any binding evidence. -/
+def atomSwap? (lookup : Lookup P)
     (pre : List LinkedUnit) (a b : LinkedUnit) (tail : List LinkedUnit) :
     Option (PLift (∀ (w : World) n (s : State w),
       (∀ t, Machine.runUnits (n+2) pre s = .ok () t → P w t) →
       Machine.runUnits (n+2) (pre ++ a :: b :: tail) s =
         Machine.runUnits (n+2) (pre ++ b :: a :: tail) s)) := do
-  let x ← write? writable a
-  let y ← write? writable b
-  if different : x.cell ≠ y.cell then
+  let x ← write? lookup a
+  let y ← write? lookup b
+  if safe : x.cell ≠ y.cell ∧ y.cell ∉ x.reads ∧ x.cell ∉ y.reads then
     return ⟨by
       intro w n s post
       simp only [append, M.bind_apply]
       cases ran : Machine.runUnits (n+2) pre s with
-      | ok _ t => exact commute x y different tail n (post t ran)
+      | ok _ t => exact commute x y safe tail n (post t ran)
       | _ => rfl⟩
   else none
 
 private def literalStep? (pre : List LinkedUnit) (a b : LinkedUnit) (tail : List LinkedUnit) :
     Option (PLift (EqualRuns (pre ++ a :: b :: tail) (pre ++ b :: a :: tail))) := do
-  let ⟨same⟩ ← literalSwap? unconditional pre a b tail
+  let ⟨same⟩ ← atomSwap? unconditional pre a b tail
   return ⟨fun w n => funext fun s => same w n s fun _ _ => trivial⟩
 
 /-- Replay the same adjacent exchanges whether we observe the whole

@@ -1,6 +1,7 @@
 module
 
 import Operations.StartupTransfer
+import Operations.MachineWritableSwap
 import EsmSplit.CoreJS.Runtime.ECMAScript.Startup
 import NativeJs.Input
 
@@ -54,18 +55,22 @@ public def main (args : List String) : IO Unit := do
   let imports := if aliasCase then [] else [entry.name]
   let move := Operation.move ⟨entry.name, "values.mjs", selected, .exact imports⟩
   let world := HostPremises.ecmascript.specialize ECMAScriptStartup.world
-  let transfer (next : GraphState) : IO (CheckedLink next.layout.installed world []) := do
+  let transfer (next : GraphState) (allFuel := false) : IO (CheckedLink next.layout.installed world []) := do
     let layout : CheckedSchedule next.promises next.installed next.layout.installed :=
       ⟨← IO.ofExcept next.savedLinks, next.layout.proof⟩
     let ⟨admitted⟩ ← IO.ofExcept (HostPromise.admitObservations
       (HostPremises.satisfied_specialize HostPremises.ecmascript ECMAScriptStartup.world) next.promises)
     let decision ← IO.ofExcept (decideTransfer admitted layout [] 248)
-    if aliasCase || mode == "pair" || mode == "constant" then
+    if allFuel then
+      let .uniform 0 _ _ _ := decision
+        | throw (IO.userError "expected an all-budget exchange after suspension")
+    else if aliasCase || mode == "constant" then
       let .reached .. := decision
         | throw (IO.userError "expected a reached-state transfer after suspension")
     have _run := decision.run
     return layout.pair.after.forWorld world []
-  let left := (← IO.ofExcept graph.originalLink).link.forWorld world []
+  let original := (← IO.ofExcept graph.originalLink).link
+  let left := original.forWorld world []
   let us := OrderedMachine.active left
   if mode == "capture" || mode == "immediate" then
     let [a, b] := us | throw (IO.userError "unexpected region schedule")
@@ -207,11 +212,15 @@ public def main (args : List String) : IO Unit := do
     let [start, first, second, a, b] := us | throw (IO.userError "unexpected alias pair")
     let op := Operation.move ⟨entry.name, "values.mjs", [0, 1, 2, 3, 5], .exact [entry.name]⟩
     let next ← IO.ofExcept ((graph.apply op []).mapError (·.reason))
-    let right ← transfer next
+    let right ← transfer next true
     let vs := OrderedMachine.active right
     unless vs.map (·.id) == [start, first, second, b, a].map (·.id) &&
         next.layout.strength == .allOutcomes do
       throw (IO.userError "missing exact linked alias swap")
+    let some _ := MachineWritableSwap.schedule? original.ready us vs (some [3])
+      | throw (IO.userError "earlier async startup hid two successful var initializers")
+    if (MachineWritableSwap.check? original.ready [start, first] a b []).isSome then
+      throw (IO.userError "assumed the second binding stayed live across startup")
     let some _ := MachineExchange.checkSchedule? vs us 248 left.ready
       | throw (IO.userError "reverse alias pair refused")
     deliveryAlias left us 42
@@ -344,12 +353,16 @@ public def main (args : List String) : IO Unit := do
     let [start, seed, spare, alias] := us | throw (IO.userError "unexpected alias schedule")
     let moved := [start, seed, alias, spare]
     let next ← IO.ofExcept ((graph.apply move []).mapError (·.reason))
-    let right ← transfer next
+    let allFuel := mode == "alias" && !(spare.stmt matches .decl .var ..) && !(alias.stmt matches .decl .var ..)
+    let right ← transfer next allFuel
     let vs := OrderedMachine.active right
     unless vs.map (·.id) == moved.map (·.id) do
       throw (IO.userError "missing the requested alias exchange")
     if mode == "alias" && next.layout.strength != .allOutcomes then
       throw (IO.userError "missing the exact layout proof for the linked var source")
+    if allFuel then
+      let some _ := MachineWritableSwap.schedule? original.ready us vs (some [2])
+        | throw (IO.userError "failed to recover a live alias source after async startup")
     if (MachineExchange.checkStatic? us vs).isSome then
       throw (IO.userError "universal machine check accepted a conditional alias read")
     let some _ := MachineExchange.checkSchedule? us vs 248 left.ready

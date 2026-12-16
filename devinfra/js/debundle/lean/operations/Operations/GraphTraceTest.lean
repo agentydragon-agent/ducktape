@@ -101,7 +101,7 @@ def test : IO Unit := do
   | .ok moved =>
     have _placementAndOrder := GraphState.applyBatch_preservesOrder result
     let .ordered links := moved.layout.proof | throw (IO.userError "batch lost its ordered links")
-    let ⟨same⟩ ← orderedSchedule links
+    let some ⟨same⟩ := links.allFuel? | throw (IO.userError "missing saved machine order")
     have _checkpoint := same World.probe [] 998
     let .throw (.error .reference "missing is not defined") _ :=
         Machine.runProgram World.probe [] 1000 moved.layout.installed
@@ -333,8 +333,8 @@ private def installedMoveTest : IO Unit := do
       have _candidateInstallation := GraphState.applyAll_installation initialized
         (applyAll_snoc (applyAll_nil (·.apply · []) graph) accepted)
       let pair ← IO.ofExcept (checkProbePair graph.installed next.layout.installed)
-      let checked : Checked [] graph.installed next.layout.installed false :=
-        .ordered (GraphState.apply_orderedLinks accepted ordered)
+      let ⟨saved⟩ ← IO.ofExcept ((checkOrderedPair pair).mapError (·.reason))
+      let checked : Checked [] graph.installed next.layout.installed false := .ordered saved.save
       let output ← IO.ofExcept (LinkedInput.installTemplates next.checked.program next.templates)
       unless (next.checked.program.find templateProviderName).isNone && (output.find templateProviderName).isSome &&
           (output.find move.target).isSome && (SyntaxMatch.programEq output next.layout.installed).isSome do

@@ -5,6 +5,30 @@ proof, name the production caller and the property the caller consumes.
 For a regression, record the smallest failing case, the control and the
 remaining limitation. Link the library evaluation separately.
 
+## 2026-12-16: machine placement under host promises
+
+The [initializer integration](https://app.buildbuddy.io/invocation/0ff37f80-ae66-4cc5-b63a-92871c4da4c1)
+and [shared allocation and arithmetic laws](https://app.buildbuddy.io/invocation/fd72e3f8-bc48-456e-9022-b9aeac8bd985)
+each passed 64 targets. At the first checkpoint, the
+[before](https://app.buildbuddy.io/invocation/73c761b1-3e46-41ea-88b7-b1b8a15585d5)
+and [after](https://app.buildbuddy.io/invocation/c299a653-f684-46f6-b43b-26f7208f72f5)
+CLI outputs and exit codes agreed in 766 calls after normalizing one
+temporary directory name. This counts 764 strict calls and two invalid
+arguments. It excludes previews.
+
+Of 108 accepted exchanges, 41 used unconditional machine evidence, two
+used the selected host contract and 65 still used evaluator placement.
+The latter count fell by 17. Both intrinsic reads (`Object.defineProperty`
+and `Math.PI`) needed ten ticks including the declaration. The probe world
+did not supply those bindings. Transport the descriptor evidence, not a
+successful probe run. A getter or a missing supplier still blocks the rule.
+
+In the ordered sample, checking entry to ordinary expressions and `if`
+[raised all-bound coverage from 41 to 46](https://app.buildbuddy.io/invocation/b729a85b-2ce4-476e-b8ba-a04ebc289dc6),
+including all 43 strict successes. Preserve the first-tick counterexample:
+an inert row before a top-level await can replace an immediate model stop
+with fuel exhaustion.
+
 ## 2026-12-16: changing a prefix
 
 After rejoining the unchanged suffix, the [baseline](https://app.buildbuddy.io/invocation/b70ec370-51c4-46de-8036-b4ea20afad64)

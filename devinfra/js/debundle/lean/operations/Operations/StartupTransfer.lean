@@ -74,23 +74,24 @@ machine proof directly. For a displaced behavioral layout, try the saved
 script uniformly before checking it in the selected world and display. -/
 def decideTransfer (hw : HostPromise.Worlds ps w) (layout : CheckedSchedule ps p q)
     (d : Display) (n : Nat) : Except String (MachineTransfer layout.proof w d (n+8)) := do
-  let ordered (schedule : CheckedSchedule ps p q) : Except String (MachineTransfer layout.proof w d (n+8)) :=
-    match schedule.ordered? with
+  let ordered (saved : SavedOrder p q) : Except String (MachineTransfer layout.proof w d (n+8)) :=
+    match saved.machine.get with
     | none => Except.error "unsupported ordered machine scope"
-    | some ⟨ev⟩ => .ok (.uniform 2 (by omega) (ev.schedule schedule.pair) (fun _ => Nat.le_refl 2))
+    | some (_, some ⟨all⟩) => .ok (.uniform 0 (Nat.zero_le _) all (fun _ => Nat.zero_le _))
+    | some (⟨ev⟩, none) => .ok (.uniform 2 (by omega) (ev.schedule layout.pair) (fun _ => Nat.le_refl 2))
   match h : layout.proof with
   | .machine same => return .uniform 0 (Nat.zero_le _) same (fun _ => Nat.zero_le _)
   | .admitted same => return .admitted (by simp [h]) hw same
   | .unchanged same =>
     return .uniform 0 (Nat.zero_le _) (fun v display m => congrArg (beforeJobs v display (m+0)) same)
       (fun _ => Nat.zero_le _)
-  | .ordered _ => ordered layout
+  | .ordered saved => ordered saved
   | .behavioral _ _ plan =>
     let pair := layout.pair
     let count := MachineFamily.exchangeCount (active pair.before) (active pair.after)
     if count == 0 then
-      let ⟨links⟩ ← (checkOrderedLinks pair).mapError (·.reason)
-      return ← ordered ⟨pair, .ordered links⟩
+      let ⟨checked⟩ ← (checkOrderedPair pair).mapError (·.reason)
+      return ← ordered checked.save
     if let .ok checked := SuspendExchange.checkPair pair count n plan then
       return .uniform (n+8) (Nat.le_refl _) checked.schedule (by simp [h])
     let some ⟨same⟩ := reachedFrom pair d n plan (.admitted hw) | throw "unsupported machine exchange"
@@ -104,12 +105,15 @@ def transferUnits (hw : HostPromise.Worlds ps w) (layout : CheckedSchedule ps p 
 /-- For ordered layouts the scope check decides transfer independently
 of the reference world and startup bound. -/
 theorem transferUnits_ordered (hw : HostPromise.Worlds ps w) (pair : CheckedProbePair p q)
-    (links : HoistedFunctionLink.OrderedLinks p q)
+    (links : SavedOrder p q)
     (d : Display) (n : Nat) :
     (transferUnits hw ⟨pair, .ordered links⟩ d n).isOk =
       (CheckedSchedule.ordered? (ps := ps) ⟨pair, .ordered links⟩).isSome := by
-  cases hit : CheckedSchedule.ordered? (ps := ps) ⟨pair, .ordered links⟩ <;>
-    simp only [transferUnits, decideTransfer, hit] <;> rfl
+  cases hit : links.machine.get with
+  | none => simp only [transferUnits, decideTransfer, CheckedSchedule.ordered?, hit]; rfl
+  | some ev =>
+    obtain ⟨⟨evidence⟩, all⟩ := ev
+    cases all <;> simp only [transferUnits, decideTransfer, CheckedSchedule.ordered?, hit] <;> rfl
 
 /-- Equality extends through the same job drain. Normal completion still
 requires a separate witness from the reference execution. -/

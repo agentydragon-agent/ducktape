@@ -167,17 +167,19 @@ placement rules in this order:
 1. [Prefix checking](Operations/MachinePrefix.lean) now covers local reads,
    arithmetic, plain data objects, arrays, closures and calls returning a
    numeric literal. For intrinsic reads quantify over exactly the admitted
-   worlds. Extend the allocation laws to regular expressions and nested
-   records. Compare snapshots only through the last displacement.
-2. [Literal swaps](Operations/MachineWritableSwap.lean) can now rely on
-   writability after an earlier effect. Extend the invariant to readable
-   cells without assuming the old value survived. Recheck the
-   [exchange misses](ENGINEERING_LOG.md#2026-12-16-exchange-coverage)
-   with the same real schedules, host contracts and retained jobs.
-3. Use the saved ordered probe pair to prove machine equality. A move can
-   preserve order and still expose an await at one tick. Account for that
-   case and for unsupported changes of scope before retiring the ordered
-   evaluator proof. [Measurements](ENGINEERING_LOG.md#2026-12-16-changing-a-prefix)
+   worlds. Regular expression literals and nested data records share the
+   linker's allocation law. Compare snapshots only through the last displacement.
+2. [Literal and alias swaps](Operations/MachineWritableSwap.lean) track
+   readability and writability. A successful assignment can reestablish
+   both after a suspension. Next carry the bounds on region tables across
+   calls, so later allocations need no prediction of the intervening jobs.
+   Recheck [exchange coverage](ENGINEERING_LOG.md#2026-12-16-machine-placement-under-host-promises)
+   with the same schedules, host contracts and retained jobs.
+3. The saved ordered probe pair now supplies the machine proof. The
+   evaluator still supplies placement when the scope proof is missing or
+   the first tick can differ. Cover changed scopes and keep a real
+   first-tick mismatch distinct from an unproved case before retiring
+   that fallback. [Measurements](ENGINEERING_LOG.md#2026-12-16-changing-a-prefix)
    distinguish these gaps from failures to exchange initializers.
 4. Separate preview diagnostics from the legacy pivot proof. Preserve
    refusal locations, live exports and the independent startup gate.

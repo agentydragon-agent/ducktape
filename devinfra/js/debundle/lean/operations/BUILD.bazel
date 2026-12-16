@@ -1886,8 +1886,10 @@ lean_proof_test(
     name = "operations_ordered_check_axioms_test",
     modules = ["Operations.OrderedCheck"],
     required_theorems = [
+        "EsmSplit.Approaches.Operations.CheckedOrder.machine?",
         "EsmSplit.Approaches.Operations.checkLinkBoundary",
         "EsmSplit.Approaches.Operations.checkOrderedLinks",
+        "EsmSplit.Approaches.Operations.checkOrderedPair",
     ],
     deps = [":operations_ordered_check"],
 )
@@ -2474,6 +2476,7 @@ test_runner(
     src = "Operations/MachineExchangeTest.lean",
     module_system = True,
     deps = [
+        ":operations_machine_writable_swap",
         ":operations_startup_transfer",
         "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_startup",
         "//devinfra/js/debundle/lean/native_js:input",
@@ -3529,7 +3532,6 @@ lean_library(
     deps = [
         ":operations_machine_read",
         ":operations_machine_uniform",
-        ":operations_machine_writer",
     ],
 )
 
@@ -3546,6 +3548,7 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.MachineWritable.Step.cons",
         "EsmSplit.Approaches.Operations.MachineWritable.Step.confined",
         "EsmSplit.Approaches.Operations.MachineWritable.Step.assign",
+        "EsmSplit.Approaches.Operations.MachineWritable.Step.declaration",
         "EsmSplit.Approaches.Operations.MachineWritable.check",
     ],
     deps = [":operations_machine_writable"],
@@ -3596,6 +3599,7 @@ lean_proof_test(
     name = "operations_machine_writable_swap_axioms_test",
     modules = ["Operations.MachineWritableSwap"],
     required_theorems = [
+        "EsmSplit.Approaches.Operations.MachineWritableSwap.checkAt?",
         "EsmSplit.Approaches.Operations.MachineWritableSwap.check?",
         "EsmSplit.Approaches.Operations.MachineWritableSwap.schedule?",
     ],
