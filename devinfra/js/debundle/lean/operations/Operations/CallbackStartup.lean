@@ -241,14 +241,14 @@ theorem Validated.reentry (v : Validated state spec) (n : Nat) (second : Bool) :
     e.site.host = spec.binding ∧
     e.checked.names.lookup spec.callback = some e.checked.fnCell ∧
     e.site.env.vars.lookup e.site.arg = some e.checked.fnCell ∧
-    (attempt (request (n + 6) spec.first) >>= toldOf) (e.site.entered (world spec) d Phase.calling) =
+    (attempt (startupRequest (n + 6) spec.first) >>= toldOf) (e.site.entered (world spec) d Phase.calling) =
       .ok (.threw (.error .reference (DisplayWriter.diagnostic spec.late))) thrown ∧
     readCell e.checked.cell thrown = .ok (.bool spec.first) thrown ∧
     runProgram (world spec) d (n + 8 + 2) state.layout.installed = .ok () s ∧
     fromW (.handle 0) s = .ok (.obj e.checked.fn) s ∧
     readCell e.checked.fnCell s = .ok (.obj e.checked.fn) s ∧
     readCell e.checked.cell s = .ok (.bool spec.first) s ∧
-    ∃ after, request (n + 6) second s = .ok (.value (.prim (.bool spec.first))) after ∧
+    ∃ after, request (deliveryFuel n) second s = .ok (.value (.prim (.bool spec.first))) after ∧
       readCell e.checked.cell after = .ok (.bool second) after ∧
       after.cellAt e.snapshot.delayed = some ⟨some (.bool spec.first), true⟩ := by
   intro e d s thrown
@@ -277,7 +277,7 @@ def Validated.Run (v : Validated state spec) (p : Program) (d : Display) (n : Na
   let s := e.derived.done v.delivery d
   let startup := runProgram (world spec) d (n + 8 + 2) p
   startup = .ok () s ∧ Ready e.snapshot s spec.first spec.first ∧
-  ∃ final, following startup (n + 6) bits =
+  ∃ final, following startup (deliveryFuel n) bits =
       .ok (bits.map fun _ => Told.value (.prim (.bool spec.first))) final ∧
     Steps e.snapshot spec.first n bits s final ∧
     Ready e.snapshot final spec.first (bits.foldl (fun _ bit => bit) spec.first)
@@ -313,13 +313,13 @@ def Validated.Abrupt (v : Validated state spec) (p : Program) (d : Display) (n :
   let s := e.derived.done v.delivery d
   let current := prior.foldl (fun _ bit => bit) spec.first
   runProgram (world spec) d (n + 8 + 2) p = .ok () s ∧
-  ∃ before, record (n + 6) e.checked.cell prior s =
+  ∃ before, record (deliveryFuel n) e.checked.cell prior s =
       .ok (prior.map fun bit => (spec.first, bit)) before ∧
     ∃ ready : Ready e.snapshot before spec.first current,
       let final := frameValue before (getElem before.cells before.region ready.valid) (.str reason)
-      (attempt (issue (n + 6) (.str reason)) >>= toldOf) before =
+      (attempt (issue (deliveryFuel n) (.str reason)) >>= toldOf) before =
         .ok (.threw (.prim (.str reason))) final ∧
-      deliverValues (n + 6) (prior.map Primitive.bool ++ .str reason :: later) s =
+      deliverValues (deliveryFuel n) (prior.map Primitive.bool ++ .str reason :: later) s =
         .throw (.str reason) final ∧
       Ready e.snapshot final spec.first current
 
@@ -343,9 +343,9 @@ theorem Validated.abrupt (v : Validated state spec) (guard : v.evidence.checked.
 last writes and all of their return values agree. -/
 theorem Validated.sameArguments (v : Validated state spec) (n : Nat) (left right : List Bool)
     {a b : State (world spec)} {observed : List (Bool × Bool)}
-    (source : record (n + 6) v.evidence.checked.cell left
+    (source : record (deliveryFuel n) v.evidence.checked.cell left
       (v.evidence.derived.done v.delivery []) = .ok observed a)
-    (output : record (n + 6) v.evidence.checked.cell right
+    (output : record (deliveryFuel n) v.evidence.checked.cell right
       (v.evidence.derived.done v.delivery [(v.evidence.checked.scalar, v.evidence.checked.printed)]) =
         .ok observed b) : left = right := by
   obtain ⟨_, _, _, _, ls, _⟩ := (v.sequence n left).2.1
@@ -358,7 +358,7 @@ theorem Validated.sameArguments (v : Validated state spec) (n : Nat) (left right
 theorem Validated.lastWrite (v : Validated state spec) (n : Nat)
     (prior : List Bool) (bit : Bool) (p : Program) (d : Display)
     (run : v.Run p d n (prior ++ [bit])) :
-    ∃ replies final, following (runProgram (world spec) d (n + 8 + 2) p) (n + 6) (prior ++ [bit]) =
+    ∃ replies final, following (runProgram (world spec) d (n + 8 + 2) p) (deliveryFuel n) (prior ++ [bit]) =
         .ok replies final ∧
       readCell v.evidence.checked.cell final = .ok (.bool bit) final := by
   obtain ⟨_, _, final, result, _, ready⟩ := run
@@ -376,9 +376,9 @@ theorem Validated.stops (v : Validated state spec) (n : Nat) (bits : List Bool) 
     let stopped := fun display => RetainedCallback.withHostState
       (e.derived.thrown v.propagating display) Phase.propagated
     let err := Val.error .reference (DisplayWriter.diagnostic spec.late)
-    following (runProgram (world spec true) [] (n + 8 + 2) state.installed) (n + 6) bits =
+    following (runProgram (world spec true) [] (n + 8 + 2) state.installed) (deliveryFuel n) bits =
       .throw err (stopped []) ∧
-    following (runProgram (world spec true) d (n + 8 + 2) state.layout.installed) (n + 6) bits =
+    following (runProgram (world spec true) d (n + 8 + 2) state.layout.installed) (deliveryFuel n) bits =
       .throw err (stopped d) ∧
     ∀ display, (stopped display).cellAt e.checked.cell = some ⟨some (.bool spec.first), true⟩ ∧
       ∀ a b, a ≠ e.checked.cell → e.checked.ready.cellAt a = some b →
@@ -401,9 +401,9 @@ def Validated.Observed (v : Validated state spec) (p : Program) (d : Display)
   (∃ names, DisplayMove.Published p (world spec) d names ∧
     (spec.callback, c.fnCell) ∈ names ∧ (e.valueName, c.cell) ∈ names) ∧
   runProgram (world spec) d (n + 8 + 2) p = .ok () s ∧
-  ∃ final, deliver (n + 6) bits s =
+  ∃ final, deliver (deliveryFuel n) bits s =
       .ok (bits.map fun _ => Told.value (.prim (.bool spec.first))) final ∧
-    record (n + 6) c.cell bits s = .ok (bits.map fun bit => (spec.first, bit)) final ∧
+    record (deliveryFuel n) c.cell bits s = .ok (bits.map fun bit => (spec.first, bit)) final ∧
     fromW (.handle 0) final = .ok (.obj c.fn) final ∧
     readCell c.fnCell final = .ok (.obj c.fn) final ∧
     readCell c.cell final = .ok (.bool (bits.foldl (fun _ bit => bit) spec.first)) final ∧

@@ -2091,6 +2091,7 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.DisplayWriter.invoke",
         "EsmSplit.Approaches.Operations.DisplayWriter.invokeInitialized",
         "EsmSplit.Approaches.Operations.DisplayWriter.readName",
+        "EsmSplit.Approaches.Operations.DisplayWriter.readNameWith",
         "EsmSplit.Approaches.Operations.DisplayWriter.report",
     ],
     deps = [":operations_display_writer"],
@@ -2185,6 +2186,7 @@ lean_library(
     deps = [
         ":operations_display_two",
         "//devinfra/js/debundle/lean:corejs_frame",
+        "//devinfra/js/debundle/lean:corejs_machine",
     ],
 )
 
@@ -2195,6 +2197,7 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.DisplayMove.Checked.raise",
         "EsmSplit.Approaches.Operations.DisplayMove.Derived.call",
         "EsmSplit.Approaches.Operations.DisplayMove.Derived.early",
+        "EsmSplit.Approaches.Operations.DisplayMove.Derived.machineCall",
         "EsmSplit.Approaches.Operations.DisplayMove.Derived.observe",
         "EsmSplit.Approaches.Operations.DisplayMove.Derived.resume",
         "EsmSplit.Approaches.Operations.DisplayMove.Derived.ready",
