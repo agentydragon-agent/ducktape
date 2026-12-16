@@ -2555,7 +2555,9 @@ lean_proof_test(
     modules = ["Operations.MachineScopeCall"],
     required_theorems = [
         "EsmSplit.Approaches.Operations.MachineScope.ReturnsArgs.call",
+        "EsmSplit.Approaches.Operations.MachineScope.ReturnsArgs.construct",
         "EsmSplit.Approaches.Operations.MachineScope.Scoped.call",
+        "EsmSplit.Approaches.Operations.MachineScope.Scoped.new",
     ],
     deps = [":operations_machine_scope_call"],
 )
@@ -2564,7 +2566,7 @@ executable_test(
     name = "machine_scope_call_test",
     src = "Operations/MachineScopeCallTest.lean",
     module_system = True,
-    deps = [":operations_machine_scope_call"],
+    deps = [":operations_machine_scope_check"],
 )
 
 lean_library(

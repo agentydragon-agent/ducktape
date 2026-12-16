@@ -66,6 +66,10 @@ def check : (a : Expr) → Option (PLift (Scoped a))
     let ⟨callee⟩ ← check f
     let ⟨args⟩ ← Args.check es
     return ⟨callee.call args⟩
+  | .new f es => do
+    let ⟨callee⟩ ← check f
+    let ⟨args⟩ ← Args.check es
+    return ⟨callee.new args⟩
   | .callMethod base key es => do
     let ⟨receiver⟩ ← check base
     let ⟨property⟩ ← check key
