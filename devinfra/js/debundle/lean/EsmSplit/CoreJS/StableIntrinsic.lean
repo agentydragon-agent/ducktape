@@ -1,8 +1,7 @@
 module
 
-public import EsmSplit.CoreJS.HostPremises
-public import EsmSplit.CoreJS.Move
-public import EsmSplit.CoreJS.StableIntrinsicDescriptor
+public import EsmSplit.CoreJS.Eval
+public import EsmSplit.CoreJS.StableIntrinsicRead
 
 @[expose] public section
 
@@ -10,33 +9,12 @@ namespace CoreJS
 
 namespace StableIntrinsic
 
-theorem member_ok {d : StableIntrinsic} {w : World} (hw : d.Satisfied w)
-    (route : d.dispatched = true) (plain : modeledRealmAddr? d.property.value.val = none) :
-    (hostMember d.binding.identity.handle d.property.key : M w Val) = pure d.property.value.val := by
-  simp only [dispatched, Bool.or_eq_true] at route
-  rcases route with observed | isConstant
-  · have notConstant : d.constant = false := by simp [constant, observed]
-    simp only [hostMember, observed, ↓reduceIte,
-      (hw.2 notConstant).readObservedRef_eq_pure plain]
-  · have parts := isConstant
-    simp only [constant, Bool.and_eq_true, Bool.not_eq_true', bne_iff_ne, ne_eq,
-      beq_iff_eq] at parts
-    obtain ⟨⟨notObserved, notSymbol⟩, found⟩ := parts
-    simp only [hostMember, notObserved, beq_iff_eq, notSymbol, found,
-      Bool.false_eq_true, ↓reduceIte]
-
 theorem evalRead_ok {d : StableIntrinsic} {w : World} (hw : d.Satisfied w)
     (direct : d.DirectRead) (env : Env) (n : Nat) :
     evalExpr (W := w) (n + 3) env d.readExpr = pure d.property.value.val := by
-    obtain ⟨route, owner, value⟩ := direct
-    have binding := hw.1.readObservedRef_eq_pure owner
-    change
-      (readObservedRef (.binding d.binding.name) >>= fun base => getProp (callFn _) base (.str d.property.key) :
-          M w Val) =
-        _
-    rw [binding, pure_bind]
-    change hostMember d.binding.identity.handle d.property.key = _
-    exact member_ok hw route value
+  change (readObservedRef (.binding d.binding.name) >>= fun base =>
+    getProp (callFn (n + 2)) base (.str d.property.key) : M w Val) = _
+  simpa only [bind_pure] using getValue_bind hw direct (callFn (n + 2)) (fun _ v => pure v)
 
 theorem evalRead {d : StableIntrinsic} {w : World} (hw : d.Satisfied w)
     (direct : d.DirectRead) (env : Env) (fuel : Nat) :
@@ -57,21 +35,10 @@ theorem evalRegistry_ok {d : StableIntrinsic} {w : World} (hw : d.Satisfied w)
     (registry : d.property.value = .identity IntrinsicName.symbolFor) (text : JSString)
     (env : Env) (n : Nat) :
     evalExpr (W := w) (n + 3) env (d.registryExpr text) = pure (.symbol (.registered text)) := by
-  obtain ⟨route, owner, value⟩ := direct
-  have binding := hw.1.readObservedRef_eq_pure owner
-  change
-    (readObservedRef (.binding d.binding.name) >>= fun base =>
-        getProp (callFn (n + 2)) base (.str d.property.key) >>= fun callee =>
-          callFn (n + 2) callee base [.str text] :
-        M w Val) =
-      _
-  rw [binding, pure_bind]
-  change
-    (hostMember d.binding.identity.handle d.property.key >>= fun callee => callFn (n + 2) callee (.host d.binding.identity.handle) [.str text] :
-        M w Val) =
-      _
-  rw [member_ok hw route value, pure_bind, registry]
-  exact hostCall_symbolFor (.host d.binding.identity.handle) text
+  have read := getValue_bind hw direct (callFn (n + 2))
+    (fun base callee => callFn (n + 2) callee base [.str text])
+  rw [registry] at read
+  exact read.trans (hostCall_symbolFor (.host d.binding.identity.handle) text)
 
 /-- Use existing evaluator semantics for division, after both operands have
 been proved Numbers. No rewriting of the initializer or coercion is allowed. -/

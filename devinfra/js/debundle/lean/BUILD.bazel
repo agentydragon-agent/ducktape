@@ -1705,14 +1705,50 @@ lean_library(
 )
 
 lean_library(
+    name = "corejs_stable_intrinsic_read",
+    srcs = ["EsmSplit/CoreJS/StableIntrinsicRead.lean"],
+    module_system = True,
+    deps = [
+        ":corejs_runtime_object_access",
+        ":corejs_stable_intrinsic_descriptor",
+    ],
+)
+
+assert_no_deps(
+    name = "corejs_stable_intrinsic_read_no_eval_test",
+    forbidden = ["//devinfra/js/debundle/lean:corejs_eval"],
+    targets = ["//devinfra/js/debundle/lean:corejs_stable_intrinsic_read"],
+)
+
+lean_library(
     name = "corejs_stable_intrinsic",
     srcs = ["EsmSplit/CoreJS/StableIntrinsic.lean"],
     module_system = True,
     deps = [
-        ":corejs_host_premises",
-        ":corejs_move",
-        ":corejs_stable_intrinsic_descriptor",
+        ":corejs_eval",
+        ":corejs_stable_intrinsic_read",
     ],
+)
+
+assert_no_deps(
+    name = "corejs_stable_intrinsic_no_move_test",
+    forbidden = ["//devinfra/js/debundle/lean:corejs_move"],
+    targets = ["//devinfra/js/debundle/lean:corejs_stable_intrinsic"],
+)
+
+lean_proof_test(
+    name = "corejs_stable_intrinsic_axioms_test",
+    modules = [
+        "EsmSplit.CoreJS.StableIntrinsicRead",
+        "EsmSplit.CoreJS.StableIntrinsic",
+    ],
+    required_theorems = [
+        "CoreJS.StableIntrinsic.member_ok",
+        "CoreJS.StableIntrinsic.getValue_bind",
+        "CoreJS.StableIntrinsic.evalRead_ok",
+        "CoreJS.StableIntrinsic.evalRegistry_ok",
+    ],
+    deps = [":corejs_stable_intrinsic"],
 )
 
 lean_library(
@@ -2068,7 +2104,6 @@ lean_library(
     deps = [
         ":corejs_frame",
         ":corejs_host_promise",
-        ":corejs_stable_intrinsic",
     ],
 )
 
@@ -2119,7 +2154,6 @@ lean_library(
     deps = [
         ":corejs_host_promise",
         ":corejs_ready_completion",
-        ":corejs_stable_intrinsic",
     ],
 )
 
@@ -2139,7 +2173,7 @@ lean_library(
     module_system = True,
     deps = [
         ":corejs_allocating_initializer",
-        ":corejs_stable_intrinsic",
+        ":corejs_stable_intrinsic_read",
     ],
 )
 
@@ -2227,7 +2261,6 @@ lean_library(
         ":corejs_literal_value",
         ":corejs_ready_completion",
         ":corejs_record_initializer",
-        ":corejs_stable_intrinsic",
     ],
 )
 
@@ -2242,6 +2275,7 @@ lean_library(
         ":corejs_linked_pivot",
         ":corejs_reachability",
         ":corejs_request_allocation",
+        ":corejs_stable_intrinsic",
         ":corejs_string_initializer",
         ":corejs_structural_refusal",
         ":corejs_syntax_match",
