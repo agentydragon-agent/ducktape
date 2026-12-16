@@ -77,33 +77,6 @@ def atom? (lookup : Lookup P) (env : Env) : (e : Expr) → Option (Atom P env e 
         fun _ _ _ => MachineProjection.Reads.literal lit⟩
     | none => none
 
-/-- ArrayAccumulation for ordinary one-tick reads. An element may be
-a reference to any live value, provided the peer cannot write its cell. -/
-def arrayReads? (lookup : Lookup P) (peer : Nat) (env : Env) :
-    (es : List Expr) → Option (PLift (∀ {w : World} {s : State w}, P w s →
-      ∀ t : State w, (∀ c : Addr, c.region ≠ peer+1 → t.cellAt c = s.cellAt c) →
-        ∃ vs, OrderedMachine.Arguments t env es vs))
-  | [] => some ⟨by intros; exact ⟨[], OrderedMachine.Arguments.nil⟩⟩
-  | e :: es => do
-    let atom ← atom? lookup env e
-    if valid : e.argument.1 = false ∧ ∀ c ∈ atom.reads, c.region ≠ peer+1 then
-      let ⟨rest⟩ ← arrayReads? lookup peer env es
-      return ⟨by
-        intro w s reached t agree
-        obtain ⟨vs, tail⟩ := rest reached t agree
-        have read := atom.read reached t fun c mem => agree c (valid.2 c mem)
-        refine ⟨atom.value s reached :: vs, OrderedMachine.Arguments.cons ?_ tail⟩
-        intro k n
-        change ((Next.over k <$> guarded (enter (hooks w (n+2)) (.args env (e :: es)))) >>=
-          Machine.run (n+2)) t = _
-        have plain := valid.1
-        have arg : e.argument = (false, e) := by cases e <;> first | rfl | contradiction
-        rw [Machine.enter, arg]
-        change Machine.run (n+2) (.expr env e, .argHead env false es :: k) t = _
-        rw [read _ (n+1)]
-        rfl⟩
-    else none
-
 private def declare? {cost id : Nat} {kind : DeclKind} {env : Env} {x : Name} {e : Expr}
     (lookup : Lookup P) (rhs : Atom P env e cost) :
     Option {write : Write P (id, .decl kind x e, env) cost // env.vars.lookup x = some write.cell} := do

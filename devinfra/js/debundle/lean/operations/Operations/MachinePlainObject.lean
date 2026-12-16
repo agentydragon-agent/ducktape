@@ -5,6 +5,7 @@ import EsmSplit.CoreJS.LinkWorld
 import Operations.MachineClosureStep
 import Operations.MachineRead
 import Operations.MachineReadBudget
+import Operations.OrderedExecution
 
 public section
 
@@ -85,6 +86,32 @@ private theorem field {w : World} {s r u t : State w} {key : String} {name e : E
   simp only [map_eq_pure_bind, guarded, attempt, M.bind_apply, put]
   rfl
 
+/-- [ArrayAccumulation](https://tc39.es/ecma262/#sec-runtime-semantics-arrayaccumulation)
+for dense arrays without spread. The machine builds the array from the
+returned values in the final element state. Entering the array expression
+and resuming its frame consume one tick each. -/
+theorem arrayExpression {w : World} {s r t : State w} {env : Env} {es : List Expr}
+    {vs : List Val} {cost : Nat} (args : OrderedMachine.Arguments s env es vs r cost)
+    (made : alloc (arrayObject vs) r = .ok a t) (k : List Frame) (n : Nat) :
+    Machine.run (n+(cost+2)) (.expr env (.arr es), k) s =
+      Machine.run n (.ret (.val (.obj a)), k) t := by
+  rw [show n+(cost+2) = n+1+cost+1 by omega]
+  change Machine.run (n+1+cost) (.args env es, .arrayDone :: k) s = _
+  rw [args _ _, Nat.add_sub_cancel]
+  have finish (values : List Val) (ok : alloc (arrayObject values) r = .ok a t) :
+      ((Next.over k <$> guarded (do give (.val (.obj (← alloc (arrayObject values)))))) >>=
+        Machine.run n) r = Machine.run n (.ret (.val (.obj a)), k) t := by
+    simp only [map_eq_pure_bind, guarded, attempt, M.bind_apply, ok]
+    rfl
+  match vs with
+  | [] | [_] | _ :: _ :: _ => exact finish _ made
+
+private structure Elements (s : State World.probe) (env : Env) (es : List Expr) where
+  cost : Nat
+  values : List Val
+  next : State World.probe
+  run : ∀ w d, OrderedMachine.Arguments (linkState w d s) env es values (linkState w d next) cost
+
 mutual
 /-- Object Initializer (#sec-object-initializer). Allocate before the fields;
 finish the list and return the object after the last write. -/
@@ -108,6 +135,13 @@ private def initializer? (s : State World.probe) (env : Env) :
           exact fields w d (.objectDone a :: k) (n+2)⟩
       else none
     | _ => none
+  | .arr es => do
+    let elems ← elements? s env es
+    match made : alloc (arrayObject elems.values) elems.next with
+    | .ok a t =>
+      return ⟨elems.cost+2, .obj a, t, fun w d =>
+        arrayExpression (elems.run w d) (alloc_from_probe made w d)⟩
+    | _ => none
   | .func f => MachineClosureStep.initializer? s env f
   | .get base index => do
     let receiver ← initializer? s env base
@@ -116,6 +150,17 @@ private def initializer? (s : State World.probe) (env : Env) :
       memberRun (receiver.run w d) (Reads.literal field.literal)
         (field.get _ fun _ _ => rfl)⟩
   | e => MachineReadBudget.initializer? s env e
+
+private def elements? (s : State World.probe) (env : Env) :
+    (es : List Expr) → Option (Elements s env es)
+  | [] => some ⟨1, [], s, fun _ _ => OrderedMachine.Arguments.nil⟩
+  | e :: es => do
+    if plain : e.argument.1 = false then
+      let head ← initializer? s env e
+      let tail ← elements? head.next env es
+      return ⟨tail.cost + head.cost + 3, head.value :: tail.values, tail.next, fun w d =>
+        OrderedMachine.Arguments.cons plain (head.run w d) (tail.run w d)⟩
+    else none
 
 private def fields? (env : Env) (a : Addr) (localAddr : a.region ≠ 0) (s : State World.probe) :
     (ps : List PropDef) → Option (Σ cost : Nat, {t // ∀ w d k n,
@@ -137,11 +182,14 @@ private def fields? (env : Env) (a : Addr) (localAddr : a.region ≠ 0) (s : Sta
   | _ => none
 end
 
-/-- Own data definitions with computed String keys and literal, unary,
-function or nested object values. Only the colon-form prototype setter
+/-- Dense arrays and own data definitions with computed String keys.
+Elements and fields share the same recursive initializer check. Spread
+requires separate iterator evidence. Only the colon-form prototype setter
 lowers to `.proto`; a computed "__proto__" is an own data property. -/
 def budget? (s : State World.probe) :
     (u : LinkedUnit) → Option (MachineDeclaration.Budget s u)
+  | (id, .decl kind x (.arr es), env) =>
+    MachineDeclaration.fromInitializer? s id env kind x (.arr es) fun active => initializer? active env (.arr es)
   | (id, .decl kind x (.obj ps), env) =>
     MachineDeclaration.fromInitializer? s id env kind x (.obj ps) fun active => initializer? active env (.obj ps)
   | (id, .decl kind x (.get base index), env) =>

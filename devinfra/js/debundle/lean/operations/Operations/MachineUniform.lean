@@ -44,11 +44,6 @@ abbrev Confined (w : World) (peer : Nat) (u : LinkedUnit) :=
   ∀ n, Local (u.id+1) (fun c => c.region ≠ peer+1)
     (Machine.execStmt (n+2) u.env u.stmt : M w Flow)
 
-inductive Initializer (s : State w) (env : Env) : Expr → Prop where
-  | array {e cost o} (arr : array? e = some (cost, o)) : Initializer s env e
-
-  | elements {es vs} (args : Arguments s env es vs) : Initializer s env (.arr es)
-
 /-- A lexical declaration initializes its cell. A var declaration uses
 PutValue, so the reached mutable binding must still be initialized. -/
 abbrev Writable (kind : DeclKind) (dst : Addr) (s : State w) :=
@@ -78,7 +73,7 @@ theorem store {env : Env} {x : Name} {dest : Addr} {kind : DeclKind}
 
 theorem safeDeclaration {env : Env} {x : Name} {dest : Addr} {kind : DeclKind}
     {id : Nat} {e : Expr} (live : Writable kind dest s) (found : env.vars.lookup x = some dest)
-    (rhs : Initializer {s with region := id+1} env e) (n : Nat) (size : id+1 < s.heap.size) :
+    {cost : Nat} {o : Obj} (arr : array? e = some (cost, o)) (n : Nat) (size : id+1 < s.heap.size) :
     action w n (id, .decl kind x e, env) s = .fuel ∨
       ∃ t, action w n (id, .decl kind x e, env) s = .ok .normal t := by
   have done (v : Val) (m : Nat) (t : State w) (cells : t.cells = s.cells) :
@@ -120,21 +115,8 @@ theorem safeDeclaration {env : Env} {x : Name} {dest : Addr} {kind : DeclKind}
       obtain ⟨a, t, ok, cells⟩ := allocate o
       rw [arrayRun, bind_assoc, bind_of_ok ok]
       exact done (.obj a) m t cells
-  cases rhs with
-  | @array _ cost o arr =>
-    rw [arrayDecl arr env kind x n]
-    exact array o _
-  | @elements es vs args =>
-    change (Machine.run n (.args env es, [.arrayDone, .declStmt env kind x]) >>= Ret.flow?)
-      {s with region := id+1} = .fuel ∨ ∃ t,
-      (Machine.run n (.args env es, [.arrayDone, .declStmt env kind x]) >>= Ret.flow?)
-        {s with region := id+1} = .ok .normal t
-    simp only [M.bind_apply, args _ n]
-    cases n - (4 * vs.length + 1) with
-    | zero => exact .inl rfl
-    | succ m =>
-      rw [OrderedMachine.arrayValues (kind := kind)]
-      exact array (arrayObject vs) (m+1)
+  rw [arrayDecl arr env kind x n]
+  exact array o _
 
 variable {a b : LinkedUnit}
 
@@ -156,17 +138,35 @@ existing cells. The cost and value may depend on the reached state. -/
   ∃ (cost : Nat) (v : Val) (u : State w), Extends s u ∧
     ∀ k n, Machine.run (n+cost) (.expr env e, k) s = Machine.run n (.ret (.val v), k) u
 
+/-- The expression equation gives a successful run with an empty continuation.
+Extent preserves even empty rows, where preservation of old entries alone
+would say nothing. -/
+theorem sizedAfter {env : Env} {e : Expr} {cost : Nat} {v : Val} (size : Sized s) (keep : Extends s t)
+    (run : ∀ k n, Machine.run (n+cost) (.expr env e, k) s = Machine.run n (.ret (.val v), k) t) :
+    Sized t := by
+  have ok : Machine.run (1+cost) (.expr env e, []) s = .ok (.val v) t := run [] 1
+  have rows := (((Extent.all (1+cost)).run _).of_ok ok).regions
+  have row {α : Type} {a b : Array α} (same : b.size = a.size)
+      (present : (a[s.region]?).isSome) : (b[t.region]?).isSome := by
+    obtain ⟨_, hit⟩ := Option.isSome_iff_exists.mp present
+    rw [Array.getElem?_eq_getElem (by rw [keep.region, same]; exact (Array.getElem?_eq_some_iff.mp hit).1)]
+    rfl
+  exact ⟨row rows.1 size.1, row rows.2 size.2.1, keep.region ▸ size.2.2⟩
+
 theorem closure {env : Env} {f : Func} (size : Sized s) : Produces s env (.func f) := by
   obtain ⟨v, t, made, _⟩ := total_makeFunc env f f.display s size
   have keep := makeFunc_keeps env f (Extends.refl s)
   rw [made] at keep
   exact ⟨1, v, t, keep, MachineClosureStep.expression made⟩
 
-theorem available {env : Env} {x : Name} {dst : Addr} {kind : DeclKind} {id : Nat} {e : Expr}
+/-- Reads of cells outside the peer's region can use the actual values left
+by the prefix. Allocation in the initializer may extend either row. -/
+theorem availableAfter {env : Env} {x : Name} {dst : Addr} {kind : DeclKind} {id : Nat} {e : Expr}
     (linked : env.vars.lookup x = some dst)
     (live : ∀ t : State w, (∀ c : Addr, c.region ≠ peer+1 → t.cellAt c = s.cellAt c) →
       Writable kind dst t)
-    (rhs : ∀ t : State w, Sized t → Produces t env e) :
+    (rhs : ∀ t : State w, (∀ c : Addr, c.region ≠ peer+1 → t.cellAt c = s.cellAt c) →
+      Sized t → Produces t env e) :
     Available (id, .decl kind x e, env) peer s := by
   intro n t same ⟨heap, cells⟩
   let active := {t with region := id+1}
@@ -175,7 +175,7 @@ theorem available {env : Env} {x : Name} {dst : Addr} {kind : DeclKind} {id : Na
   have size : Sized active := by
     simp only [Sized, active, Array.getElem?_eq_getElem heap, Array.getElem?_eq_getElem cells,
       Option.isSome_some, Nat.succ_ne_zero, ne_eq, not_false_eq_true, and_self]
-  obtain ⟨cost, v, u, keep, run⟩ := rhs active size
+  obtain ⟨cost, v, u, keep, run⟩ := rhs active same size
   have ready : Writable kind dst u := by
     intro h
     obtain ⟨old, cell⟩ := live active same h
@@ -185,6 +185,14 @@ theorem available {env : Env} {x : Name} {dst : Addr} {kind : DeclKind} {id : Na
   by_cases h : n+2 < cost+3
   · rw [ite_eq_left h]; exact .inl rfl
   · rw [ite_eq_right h]; exact .inr ⟨_, rfl⟩
+
+theorem available {env : Env} {x : Name} {dst : Addr} {kind : DeclKind} {id : Nat} {e : Expr}
+    (linked : env.vars.lookup x = some dst)
+    (live : ∀ t : State w, (∀ c : Addr, c.region ≠ peer+1 → t.cellAt c = s.cellAt c) →
+      Writable kind dst t)
+    (rhs : ∀ t : State w, Sized t → Produces t env e) :
+    Available (id, .decl kind x e, env) peer s :=
+  availableAfter linked live fun t _ => rhs t
 
 private theorem outcomes (left : Confined w b.id a)
     (x : Available a b.id s) (y : Available b a.id s)
@@ -226,23 +234,26 @@ theorem commute (left : Confined w b.id a) (right : Confined w a.id b) (diff : a
   · exact swap left right diff first second
 
 /-- [GetValue](https://tc39.es/ecma262/#sec-getvalue) returning the same
-value without changing the store in any state of this world. Only the
-linked destination may change, even with a saved continuation. -/
+value without changing the store in any state of this world. -/
+theorem readOperand {r cost : Nat} {R : Addr → Prop} {env : Env} {e : Expr} {v : Val}
+    (read : ∀ t : State w, MachineProjection.Reads t env e cost v) :
+    MachineRegion.Operand w r R env e := by
+  intro k _ cont m
+  have run : (Machine.run m (.expr env e, k) : M w Ret) =
+      Machine.run (m-cost) (.ret (.val v), k) :=
+    funext fun t => MachineProjection.Reads.run (read t) k m
+  rw [run]
+  exact cont _ _
+
 theorem confinedRead {id cost : Nat} {kind : DeclKind} {x : Name} {e : Expr}
     {env : Env} {dst : Addr} {v : Val} (found : env.vars.lookup x = some dst)
     (own : dst.region = id+1) (read : ∀ t : State w, MachineProjection.Reads t env e cost v) :
     Confined w peer (id, .decl kind x e, env) := by
   intro n
-  refine MachineRegion.declaration ?_ ?_ kind (n+2)
-  · intro k _ cont m
-    have run : (Machine.run m (.expr env e, k) : M w Ret) =
-        Machine.run (m-cost) (.ret (.val v), k) :=
-      funext fun t => MachineProjection.Reads.run (read t) k m
-    rw [run]
-    exact cont _ _
-  · intro c h
-    rw [found] at h
-    exact (Option.some.inj h) ▸ own
+  refine MachineRegion.declaration (readOperand read) ?_ kind (n+2)
+  intro c h
+  rw [found] at h
+  exact (Option.some.inj h) ▸ own
 
 /-- [BindingInitialization](https://tc39.es/ecma262/#sec-runtime-semantics-bindinginitialization)
 of a closed scalar writes only its own linked cell. Replay the exact

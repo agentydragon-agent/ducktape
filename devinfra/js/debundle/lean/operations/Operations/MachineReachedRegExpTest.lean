@@ -114,7 +114,8 @@ private def mixed (init : Expr) : IO Unit := do
 
 public def main : IO Unit := do
   for init in [Expr.regexp ⟨"y", ""⟩, .binary .add (.num 1) (.num 2),
-      .arr [.num 1, .num 2], .prim (.sparseArray [1]) [.num 1, .num 2]] do
+      .arr [.func (.mk (.fixed "") .arrow false [] [.ret (.num 1)])],
+      .arr [.binary .add (.num 1) (.num 2)], .arr [.num 1, .num 2], .prim (.sparseArray [1]) [.num 1, .num 2]] do
     mixed init
   for named in [false, true] do
     mixed (.func (.mk (.fixed "self") (if named then .normal else .arrow) named [] [.ret (.num 0)]))

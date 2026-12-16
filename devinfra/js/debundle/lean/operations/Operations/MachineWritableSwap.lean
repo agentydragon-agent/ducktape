@@ -2,6 +2,7 @@ module
 
 public import Operations.MachineExchange
 import Operations.MachineWritable
+import Operations.MachineReachedArray
 import Operations.MachineReachedRegExp
 
 public section
@@ -53,6 +54,8 @@ private def local? (ready : State World.probe) (ps : List HostPromise) {P : (w :
   if let some proof := MachineReachedRegExp.check? ps live u peer then return proof
   if let some ⟨safe, frame⟩ := MachineUniform.closed? ready live peer u then
     return ⟨fun w _ => ⟨frame w, fun _ reached => safe reached⟩⟩
+  if let some ⟨safe, frame⟩ := MachineReachedArray.check? ready live peer u then
+    return ⟨fun w _ => ⟨frame w, fun _ reached => safe reached⟩⟩
   let ⟨locality⟩ ← MachineRegion.confined? peer u
   if let some write := MachineExchange.write? live u then
     let ⟨ok⟩ ← write.available? peer
@@ -69,25 +72,12 @@ private def local? (ready : State World.probe) (ps : List HostPromise) {P : (w :
         exact fun _ reached => MachineUniform.available dest.property (dst reached)
           fun _ sized => MachineUniform.closure sized⟩⟩
     | _ => pure ()
-    match arr : OrderedMachine.array? e with
-    | some (_, _) =>
-      return ⟨fun w _ => ⟨locality w, by
-        subst u
-        intro t reached m v agree size
-        exact MachineUniform.safeDeclaration (dst reached v agree) dest.property (.array arr) m size.1⟩⟩
-    | none =>
-      match h : e with
-      | .arr es =>
-        let ⟨reads⟩ ← MachineExchange.arrayReads? live peer env es
-        return ⟨fun w _ => ⟨locality w, by
-          subst u
-          subst e
-          intro t reached m v agree size
-          obtain ⟨vs, args⟩ := reads reached {v with region := id+1} agree
-          exact MachineUniform.safeDeclaration (dst reached v agree) dest.property (.elements args) m size.1⟩⟩
-      | _ => none
+    let some ⟨(_, _), arr⟩ := (OrderedMachine.array? e).attach | none
+    return ⟨fun w _ => ⟨locality w, by
+      subst u
+      intro t reached m v agree size
+      exact MachineUniform.safeDeclaration (dst reached v agree) dest.property arr m size.1⟩⟩
   | _ => none
-
 
 /-- The same successful-prefix evidence, restricted to the admitted worlds.
 Each declaration can independently use either a binding or a stable read. -/

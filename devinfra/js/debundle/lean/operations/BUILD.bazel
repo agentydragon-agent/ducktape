@@ -2980,6 +2980,7 @@ lean_library(
     module_system = True,
     deps = [
         ":operations_machine_checkpoint",
+        ":operations_machine_read",
         ":operations_machine_scope_check",
         ":operations_ordered_call",
         "//devinfra/js/debundle/lean:corejs_machine",
@@ -3009,6 +3010,7 @@ lean_proof_test(
         "Operations.OrderedMachine",
     ],
     required_theorems = [
+        "EsmSplit.Approaches.Operations.OrderedMachine.Arguments.cons",
         "EsmSplit.Approaches.Operations.OrderedMachine.beforeDrain",
         "EsmSplit.Approaches.Operations.OrderedMachine.direct_same",
         "EsmSplit.Approaches.Operations.OrderedMachine.evidence",
@@ -3477,6 +3479,7 @@ lean_library(
         ":operations_machine_declaration",
         ":operations_machine_read",
         ":operations_machine_read_budget",
+        ":operations_ordered_execution",
         "//devinfra/js/debundle/lean:corejs_link_world",
     ],
 )
@@ -3485,6 +3488,7 @@ lean_proof_test(
     name = "operations_machine_plain_object_axioms_test",
     modules = ["Operations.MachinePlainObject"],
     required_theorems = [
+        "EsmSplit.Approaches.Operations.MachinePlainObject.arrayExpression",
         "EsmSplit.Approaches.Operations.MachinePlainObject.createData_link",
         "EsmSplit.Approaches.Operations.MachinePlainObject.budget?",
     ],
@@ -3715,6 +3719,9 @@ lean_proof_test(
     modules = ["Operations.MachineUniform"],
     required_theorems = [
         "EsmSplit.Approaches.Operations.MachineUniform.available",
+        "EsmSplit.Approaches.Operations.MachineUniform.availableAfter",
+        "EsmSplit.Approaches.Operations.MachineUniform.readOperand",
+        "EsmSplit.Approaches.Operations.MachineUniform.sizedAfter",
         "EsmSplit.Approaches.Operations.MachineUniform.closure",
         "EsmSplit.Approaches.Operations.MachineUniform.safeDeclaration",
         "EsmSplit.Approaches.Operations.MachineUniform.closedDeclaration",
@@ -3787,6 +3794,30 @@ lean_library(
 )
 
 lean_library(
+    name = "operations_machine_reached_array",
+    testonly = False,
+    srcs = ["Operations/MachineReachedArray.lean"],
+    module_system = True,
+    deps = [
+        ":operations_machine_plain_object",
+        ":operations_machine_read_budget",
+        ":operations_machine_uniform",
+        ":operations_ordered_execution",
+    ],
+)
+
+lean_proof_test(
+    name = "operations_machine_reached_array_axioms_test",
+    modules = ["Operations.MachineReachedArray"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.MachineReachedArray.Elements.cons",
+        "EsmSplit.Approaches.Operations.MachineReachedArray.Elements.array",
+        "EsmSplit.Approaches.Operations.MachineReachedArray.check?",
+    ],
+    deps = [":operations_machine_reached_array"],
+)
+
+lean_library(
     name = "operations_machine_reached_regexp",
     testonly = False,
     srcs = ["Operations/MachineReachedRegExp.lean"],
@@ -3827,6 +3858,7 @@ lean_library(
     module_system = True,
     deps = [
         ":operations_machine_exchange",
+        ":operations_machine_reached_array",
         ":operations_machine_reached_regexp",
         ":operations_machine_writable",
     ],
@@ -3858,7 +3890,10 @@ assert_no_deps(
         "//devinfra/js/debundle/lean:corejs_eval$",
         "//devinfra/js/debundle/lean:corejs_exact_projected_swap$",
     ],
-    targets = ["//devinfra/js/debundle/lean/operations:operations_machine_exchange"],
+    targets = [
+        "//devinfra/js/debundle/lean/operations:operations_machine_exchange",
+        "//devinfra/js/debundle/lean/operations:operations_machine_writable_swap",
+    ],
 )
 
 executable_test(
