@@ -37,12 +37,12 @@ theorem Write.step {u : LinkedUnit} (x : Write u) (w : World) (n : Nat) (s : Sta
       .ok .normal {s.assign x.cell x.value with region := 0} := by
   rw [x.run w (n+2), ite_eq_right (by omega)]
 
-private theorem literalPrimitive {e : Expr} {v : Val} (lit : e.literalValue? = some v) :
+theorem literalPrimitive {e : Expr} {v : Val} (lit : e.literalValue? = some v) :
     ∀ obj, v ≠ .obj obj := by
   cases e <;> simp only [Expr.literalValue?, Option.some.injEq, reduceCtorEq] at lit <;>
     subst v <;> simp
 
-private def write? : (u : LinkedUnit) → Option (Write u)
+def write? : (u : LinkedUnit) → Option (Write u)
   | (id, .decl kind x e, env) => do
     if lexical : kind ≠ .var then
       match lit : e.literalValue?, dest : env.vars.lookup x with

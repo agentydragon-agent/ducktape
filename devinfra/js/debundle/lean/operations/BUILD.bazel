@@ -3186,6 +3186,7 @@ lean_library(
         "//devinfra/js/debundle/lean:corejs_machine",
         "//devinfra/js/debundle/lean:corejs_own_data",
         "//devinfra/js/debundle/lean:corejs_primitive_literal",
+        "//devinfra/js/debundle/lean:corejs_suspending_fuel",
     ],
 )
 
@@ -3231,10 +3232,14 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.MachineProjection.Reads.declaration",
         "CoreJS.CellsAgree.mono",
         "CoreJS.getProp_ownData",
+        "EsmSplit.Approaches.Operations.MachineProjection.Reads.fuel",
         "EsmSplit.Approaches.Operations.MachineProjection.Reads.globalRef",
         "EsmSplit.Approaches.Operations.MachineProjection.Reads.intrinsic",
+        "EsmSplit.Approaches.Operations.MachineProjection.Reads.literal",
         "EsmSplit.Approaches.Operations.MachineProjection.Reads.member",
         "EsmSplit.Approaches.Operations.MachineProjection.Reads.named",
+        "EsmSplit.Approaches.Operations.MachineProjection.Reads.result",
+        "EsmSplit.Approaches.Operations.MachineProjection.Reads.run",
         "EsmSplit.Approaches.Operations.MachineProjection.path?",
         "EsmSplit.Approaches.Operations.MachineProjection.scalar?",
         "EsmSplit.Approaches.Operations.MachineProjection.project",
@@ -3306,6 +3311,43 @@ lean_proof_test(
 )
 
 lean_library(
+    name = "operations_machine_writable",
+    testonly = False,
+    srcs = ["Operations/MachineWritable.lean"],
+    module_system = True,
+    deps = [
+        ":operations_machine_read",
+        ":operations_machine_uniform",
+        ":operations_machine_writer",
+    ],
+)
+
+assert_no_deps(
+    name = "operations_machine_writable_no_eval_test",
+    forbidden = ["//devinfra/js/debundle/lean:corejs_eval$"],
+    targets = ["//devinfra/js/debundle/lean/operations:operations_machine_writable"],
+)
+
+lean_proof_test(
+    name = "operations_machine_writable_axioms_test",
+    modules = ["Operations.MachineWritable"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.MachineWritable.Step.cons",
+        "EsmSplit.Approaches.Operations.MachineWritable.Step.confined",
+        "EsmSplit.Approaches.Operations.MachineWritable.Step.assign",
+        "EsmSplit.Approaches.Operations.MachineWritable.check",
+    ],
+    deps = [":operations_machine_writable"],
+)
+
+executable_test(
+    name = "operations_machine_writable_test",
+    src = "Operations/MachineWritableTest.lean",
+    module_system = True,
+    deps = [":operations_machine_writable"],
+)
+
+lean_library(
     name = "operations_machine_exchange",
     testonly = False,
     srcs = ["Operations/MachineExchange.lean"],
@@ -3325,6 +3367,31 @@ lean_library(
         "//devinfra/js/debundle/lean:corejs_exchange_script",
         "//devinfra/js/debundle/lean:corejs_unit_match",
     ],
+)
+
+lean_library(
+    name = "operations_machine_writable_swap",
+    testonly = False,
+    srcs = ["Operations/MachineWritableSwap.lean"],
+    module_system = True,
+    deps = [
+        ":operations_machine_exchange",
+        ":operations_machine_writable",
+    ],
+)
+
+lean_proof_test(
+    name = "operations_machine_writable_swap_axioms_test",
+    modules = ["Operations.MachineWritableSwap"],
+    required_theorems = ["EsmSplit.Approaches.Operations.MachineWritableSwap.check?"],
+    deps = [":operations_machine_writable_swap"],
+)
+
+executable_test(
+    name = "operations_machine_writable_swap_test",
+    src = "Operations/MachineWritableSwapTest.lean",
+    module_system = True,
+    deps = [":operations_machine_writable_swap"],
 )
 
 assert_no_deps(
