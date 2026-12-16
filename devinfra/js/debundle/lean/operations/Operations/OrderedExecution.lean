@@ -194,24 +194,12 @@ theorem readArray (env : Env) (x source : Name) (n : Nat) :
   | ok v t => exact congrFun (arrayValues env x [v] n) t
   | _ => rfl
 
-/-- The machine keeps whole environments on its stack. Where an
-environment changes, check the small top-level grammar proved below.
-Equal environments permit arbitrary statements (e.g. template providers). -/
-def supported (stmt : Stmt) : Bool :=
-  OrderedCall.supported stmt || MachineScope.supported stmt
-
+/-- Equal environments permit arbitrary statements. For different environments,
+check that the machine only observes the bindings covered by capture agreement. -/
 def compatible : List LinkedUnit → List LinkedUnit → Bool
   | [], [] => true
-  | u :: us, v :: vs => (decide (u.env = v.env) || supported u.stmt) && compatible us vs
+  | u :: us, v :: vs => (decide (u.env = v.env) || MachineScope.supported u.stmt) && compatible us vs
   | _, _ => false
-
-private theorem statement {env env' : Env} {stmt : Stmt}
-    (agree : Agree stmt.free env env') (ok : supported stmt = true) (n : Nat) :
-    (Machine.execStmt (n+2) env stmt : M w Flow) = Machine.execStmt (n+2) env' stmt := by
-  unfold supported at ok
-  rcases Bool.or_eq_true_iff.mp ok with call | ok
-  · exact OrderedCall.same agree call n
-  · exact MachineScope.statement agree ok n
 
 /-- Transfer an ordered schedule at any budget. The caller discharges the
 statement obligation for each corresponding pair of active scopes. -/
@@ -248,7 +236,7 @@ theorem runTwo {us vs : List LinkedUnit} (same : SameUnits us vs)
       refine ⟨fun agree => ?_, ih ok.2⟩
       rcases ok.1 with eq | shape
       · rw [eq]
-      · exact statement agree shape n
+      · exact MachineScope.statement agree shape n
 
 theorem run_same {us vs : List LinkedUnit} (same : SameUnits us vs)
     (ok : compatible us vs = true) (n : Nat) :

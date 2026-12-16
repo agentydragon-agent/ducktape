@@ -6,6 +6,16 @@ import NativeJs.Input
 
 open CoreJS CoreJS.LinkedBehavior EsmSplit.Approaches.Operations
 
+private def guardedCall (guardName fn : Name) (args : List Expr) : Stmt :=
+  .ite (.unary .not (.var guardName)) (.expr (.call (.var fn) args)) (.block [])
+
+-- Changed scopes allow both direct call forms, but an argument can suspend
+-- with the caller's environment still on the machine stack.
+example (x f : Name) : MachineScope.supported (guardedCall x f []) = true := rfl
+example (x f y : Name) : MachineScope.supported (guardedCall x f [.var y]) = true := rfl
+example (x f y : Name) :
+    MachineScope.supported (guardedCall x f [.prim .awaitValue [.var y]]) = false := rfl
+
 private def add (input : GraphInput) (name source : String) : Except String GraphInput := do
   let parsed ← NativeJs.resolveSource source
   input.push (← GraphModule.fromAST name parsed.program (some parsed.writtenImports.toList))
