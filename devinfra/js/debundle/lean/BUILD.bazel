@@ -2981,6 +2981,7 @@ lean_proof_test(
     name = "corejs_primitive_conversion_axioms_test",
     modules = [
         "EsmSplit.CoreJS.ExpressionFrame",
+        "EsmSplit.CoreJS.ExpressionOpsFrame",
         "EsmSplit.CoreJS.Fuel",
     ],
     required_theorems = [
@@ -2990,7 +2991,18 @@ lean_proof_test(
     ],
     deps = [
         ":corejs_expression_frame",
+        ":corejs_expression_ops_frame",
         ":corejs_fuel",
+    ],
+)
+
+lean_library(
+    name = "corejs_expression_ops_frame",
+    srcs = ["EsmSplit/CoreJS/ExpressionOpsFrame.lean"],
+    module_system = True,
+    deps = [
+        ":corejs_request_property",
+        ":corejs_runtime_evaluator_ops",
     ],
 )
 
@@ -2998,7 +3010,10 @@ lean_library(
     name = "corejs_expression_frame",
     srcs = ["EsmSplit/CoreJS/ExpressionFrame.lean"],
     module_system = True,
-    deps = [":corejs_invocation_frame"],
+    deps = [
+        ":corejs_expression_ops_frame",
+        ":corejs_invocation_frame",
+    ],
 )
 
 lean_library(
@@ -5863,6 +5878,29 @@ lean_proof_test(
     modules = ["EsmSplit.CoreJS.MachineResumeFrame"],
     required_theorems = ["CoreJS.Machine.resume_reachFrame"],
     deps = [":corejs_machine_resume_frame"],
+)
+
+lean_library(
+    name = "corejs_machine_resume_expressions",
+    srcs = ["EsmSplit/CoreJS/MachineResumeExpressions.lean"],
+    module_system = True,
+    deps = [
+        ":corejs_expression_ops_frame",
+        ":corejs_machine_resume_step",
+    ],
+)
+
+assert_no_deps(
+    name = "corejs_machine_resume_expressions_no_eval_test",
+    forbidden = ["//devinfra/js/debundle/lean:corejs_eval$"],
+    targets = ["//devinfra/js/debundle/lean:corejs_machine_resume_expressions"],
+)
+
+lean_proof_test(
+    name = "corejs_machine_resume_expressions_axioms_test",
+    modules = ["EsmSplit.CoreJS.MachineResumeExpressions"],
+    required_theorems = ["CoreJS.Machine.resumeExpressions_reachFrame"],
+    deps = [":corejs_machine_resume_expressions"],
 )
 
 lean_library(
