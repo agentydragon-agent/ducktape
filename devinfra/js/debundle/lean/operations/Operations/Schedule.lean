@@ -145,12 +145,13 @@ private def usesSpread (units : List LinkedUnit) : Bool :=
 equal costs and snapshots up to the last displacement. The untouched
 suffix need only match in scope and captures, even if it suspends. -/
 private def machineRuns? {worlds : World → Prop} (step : MachinePrefix.Step worlds)
+    (ps : List HostPromise) (admit : ∀ w, worlds w → HostPromise.Worlds ps w)
     (promises : List HostPromise) (initial : State World.probe)
     (first second : List LinkedUnit) (plan : Option (List Nat)) (count : Nat) :
     Option (PLift (∀ w, worlds w → ∀ d n, Machine.runUnits (n+2) first (linkState w d initial) =
       Machine.runUnits (n+2) second (linkState w d initial))) := do
-  if let some ⟨runs⟩ := MachineWritableSwap.schedule? initial first second plan then
-    return ⟨fun w _ => runs w⟩
+  if let some ⟨runs⟩ := MachineWritableSwap.scheduleIn? ps initial first second plan then
+    return ⟨fun w hw => runs w (admit w hw)⟩
   let left := first.take count
   let right := second.take count
   if usesSpread left || usesSpread right then
@@ -181,12 +182,13 @@ private def checkExactMove (promises : List HostPromise) {source candidate : Pro
       ({ reason } : ExactProjectedSwap.ExchangeRefusal)
     let count := MachineFamily.exchangeCount first second
     let checkMachine {worlds : World → Prop} (step : MachinePrefix.Step worlds)
+        (ps : List HostPromise) (admit : ∀ w, worlds w → HostPromise.Worlds ps w)
         (finish : SameExports source candidate →
           OrderedMachine.SameScheduleIn worlds 0 source candidate →
           Checked promises source candidate allowInitializerSwap) :
         Except ExactProjectedSwap.ExchangeRefusal
           (Option (Checked promises source candidate allowInitializerSwap)) := do
-      let some ⟨runs⟩ := machineRuns? step promises pair.before.ready first second plan.get count |
+      let some ⟨runs⟩ := machineRuns? step ps admit promises pair.before.ready first second plan.get count |
         return none
       let ⟨boundary⟩ ← boundaryCheck.get
       have same : OrderedMachine.SameScheduleIn worlds 2 source candidate := by
@@ -203,8 +205,8 @@ private def checkExactMove (promises : List HostPromise) {source candidate : Pro
       u.stmt matches .decl _ _ (.get (.prim (.globalRef _) []) (.str _)) |
         .decl _ _ (.new (.prim (.globalRef _) []) [.str _]) | .decl _ _ (.call (.var _) [.str _])
     let placed ← if host then
-        checkMachine (MachinePrefix.admitted promises) (.admitted swap.1)
-      else checkMachine MachinePrefix.unitBudget? fun exports same =>
+        checkMachine (MachinePrefix.admitted promises) promises (fun _ h => h) (.admitted swap.1)
+      else checkMachine MachinePrefix.unitBudget? [] (by simp [HostPromise.Worlds]) fun exports same =>
         .machine swap.1 exports (fun w => same w trivial)
     if let some checked := placed then return checked
     let ⟨runs⟩ ← StableRead.check promises pair.before.ready first second plan.get

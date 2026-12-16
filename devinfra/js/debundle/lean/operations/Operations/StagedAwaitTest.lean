@@ -65,7 +65,7 @@ private def check (seed : String) (direct := true) (suspend := true) : IO Unit :
         ⟨(← IO.ofExcept graph.originalLink).link, ← IO.ofExcept next.layout.link⟩
       let schedule : CheckedSchedule next.promises graph.installed next.layout.installed :=
         ⟨pair, GraphState.applyKeepGoing_baseline run ▸ next.layout.proof⟩
-      let .ordered _ := schedule.proof | throw (IO.userError "expected ordered links")
+      let .ordered saved := schedule.proof | throw (IO.userError "expected ordered links")
       let source := pair.before.forWorld world next.startupDisplay
       let target := pair.after.forWorld world next.startupDisplay
       match found : graph.before.modules.find? (·.name == entry.name) with
@@ -98,6 +98,7 @@ private def check (seed : String) (direct := true) (suspend := true) : IO Unit :
                 | throw (IO.userError "deployment accepted without a machine proof")
               unless refused == why do throw (IO.userError refused)
               return ()
+            let some _ := saved.allFuel? | throw (IO.userError "lost all-fuel ordered proof")
             let checkpoint := transferUnits allowed schedule next.startupDisplay 248
             let ⟨same⟩ ← IO.ofExcept checkpoint
             let _ ← IO.ofExcept (checkWorldStartup next exactRun allowed)
@@ -138,10 +139,18 @@ public def main : IO Unit := do
   -- The getter must see the derived class as its receiver, even for a computed key.
   let getter := "(class extends (class { static get value() { return this.n; } }) " ++
     "{ static n = 40; static seed = super['value'] }).seed"
-  -- Calling the inherited method still needs separate evidence for the call frame.
   let method := "(class extends (class { static value() { return this.n; } }) " ++
     "{ static n = 40; static seed = super.value() }).seed"
+  -- The inherited getter runs before the argument, and both it and
+  -- the method see the derived receiver despite its own shadowing value.
+  let computed := "(class extends (class { static get value() { this.n = 39; return this.add; } }) " ++
+    "{ static n = 0; static value = 7; static add(x) { return this.n + x; } " ++
+    "static seed = super['value'](this.n === 39 ? 1 : 0) }).seed"
+  -- A super assignment still needs its own reference/PutValue proof.
+  let write := "(class extends (class {}) { static seed = (super.n = 40) }).seed"
   for suspend in [true, false] do
     check read (suspend := suspend)
     check getter (suspend := suspend)
-    check method (direct := false) (suspend := suspend)
+    check method (suspend := suspend)
+    check computed (suspend := suspend)
+    check write (direct := false) (suspend := suspend)

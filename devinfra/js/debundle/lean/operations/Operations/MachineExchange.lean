@@ -47,25 +47,25 @@ structure Source (P : (w : World) → State w → Prop) where
 def Source.value (x : Source P) (s : State w) (reached : P w s) : Val :=
   (x.get? s.cellAt).get (x.known reached)
 
-structure Write (P : (w : World) → State w → Prop) (u : LinkedUnit) extends Source P where
+structure Write (P : (w : World) → State w → Prop) (u : LinkedUnit) (cost : Nat) extends Source P where
   cell : Addr
   run : ∀ {w : World} {s : State w} (reached : P w s) n (t : State w),
     CellsAgree (· ∈ cell :: reads) t s →
     CoreJS.inRegion u.id (Machine.execStmt (n+2) u.env u.stmt) t =
-      if n < 2 then .fuel else .ok .normal {t.assign cell (toSource.value s reached) with region := 0}
+      if n < cost + 1 then .fuel else .ok .normal {t.assign cell (toSource.value s reached) with region := 0}
 
 private theorem literalPrimitive {e : Expr} {v : Val} (lit : e.literalValue? = some v) :
     ∀ obj, v ≠ .obj obj := by
   cases e <;> simp only [Expr.literalValue?, Option.some.injEq, reduceCtorEq] at lit <;>
     subst v <;> simp
 
-private structure Atom (P : (w : World) → State w → Prop) (env : Env) (e : Expr) extends Source P where
+structure Atom (P : (w : World) → State w → Prop) (env : Env) (e : Expr) (cost : Nat) extends Source P where
   read : ∀ {w : World} {s : State w} (reached : P w s) (t : State w),
-    CellsAgree (· ∈ reads) t s → MachineProjection.Reads t env e 1 (toSource.value s reached)
+    CellsAgree (· ∈ reads) t s → MachineProjection.Reads t env e cost (toSource.value s reached)
 
 /-- GetValue (#sec-getvalue) for a resolved name observes the actual
 binding after the prefix, even when the prefix reassigned it. -/
-private def atom? (lookup : Lookup P) (env : Env) : (e : Expr) → Option (Atom P env e)
+def atom? (lookup : Lookup P) (env : Env) : (e : Expr) → Option (Atom P env e 1)
   | .var name => do
     let some src := (env.vars.lookup name).attach | none
     let ⟨mutable, live⟩ ← lookup src.val
@@ -112,10 +112,12 @@ def arrayReads? (lookup : Lookup P) (peer : Nat) (env : Env) :
         rfl⟩
     else none
 
-def write? (lookup : Lookup P) : (u : LinkedUnit) → Option (Write P u)
+private def writeWith? {cost : Nat} (lookup : Lookup P)
+    (operand : (env : Env) → (e : Expr) → Option (Atom P env e cost)) :
+    (u : LinkedUnit) → Option (Write P u cost)
   | (id, .decl kind x e, env) => do
     let some dest := (env.vars.lookup x).attach | none
-    let rhs ← atom? lookup env e
+    let rhs ← operand env e
     let ⟨live⟩ ← (show Option (PLift (kind = .var → LiveUnder P dest.val true)) from
       if h : kind = .var then do
         let ⟨true, ok⟩ ← lookup dest.val | none
@@ -139,10 +141,22 @@ def write? (lookup : Lookup P) : (u : LinkedUnit) → Option (Write P u)
       have done := MachineDeclaration.complete read write (n+2)
       simp only [LinkedUnit.id, LinkedUnit.stmt, LinkedUnit.env, inRegion_result]
       rw [done]
-      by_cases h : n < 2
+      by_cases h : n < cost + 1
       · rw [ite_eq_left h, ite_eq_left (by omega)]
       · rw [ite_eq_right h, ite_eq_right (by omega)] <;> rfl⟩
   | _ => none
+
+def write? (lookup : Lookup P) := writeWith? lookup (atom? lookup)
+
+/-- The direct host read returns a primitive or a host identity, never
+a fresh reference into the program heap. -/
+def memberWrite? (ps : List HostPromise) (admit : ∀ {w s}, P w s → HostPromise.Worlds ps w)
+    (lookup : Lookup P) : (u : LinkedUnit) → Option (Write P u 7) :=
+  writeWith? lookup fun env e => do
+    let ⟨value, read⟩ ← MachineProjection.stableMember? ps e
+    return ⟨⟨[], fun _ => some value.val, fun _ => rfl, by
+      intro w s a h
+      cases value <;> simp [HostValue.val] at h⟩, fun reached t _ => read (admit reached) t env⟩
 
 private def unconditional : Lookup (fun _ _ => True) := fun _ => none
 
@@ -332,12 +346,13 @@ theorem commuteIndependent (x : LocalEffect a n s) (y : LocalEffect b n s)
   simp only [Machine.runUnits, M.bind_apply, one, two, twoAfter, oneAfter]
   rw [states]
 
-def Write.effect (x : Write P a) (n : Nat) (reached : P w s) : LocalEffect a (n+4) s :=
+def Write.effect {i : Nat} (x : Write P a i) (n : Nat) (reached : P w s) (enough : ¬n < i+1) :
+    LocalEffect a (n+2) s :=
   ⟨x.cell :: x.reads, x.cell, x.value s reached, by
     intro addr h
     obtain ⟨src, mem, found⟩ := x.escape (s := s) addr (by rw [← h]; exact (Option.some_get _).symm)
     exact ⟨src, List.mem_cons_of_mem _ mem, found⟩, fun t agree _ => by
-      rw [x.run reached (n+2) t agree, ite_eq_right (by omega)]⟩
+      rw [x.run reached n t agree, ite_eq_right enough]⟩
 
 /-- Replaying a declaration's RHS reaches its binding operation with the
 same value and store. Only an identifier may copy a heap reference. -/
@@ -503,73 +518,130 @@ private def regions? (contract : MachineProjection.Contract w) (n : Nat) (s : St
     | _ => none
   else none
 
-/-- At the reached state even the region reset must be a no-op. -/
-private def skipUndefined? (n : Nat) (s : State w) (u : LinkedUnit) :
-    Option (PLift (Machine.runUnits (n+8) [u] s = .ok () s)) := do
-  let .decl .var _ .undef := u.stmt | none
-  let x ← effect? n s u
-  if ok : s.region = 0 ∧ x.value = .undef ∧ s.cellAt x.cell = some ⟨some .undef, true⟩ then
-    return ⟨by
-      have step := x.step s (.refl _ _) rfl
-      rw [ok.2.1, State.assign_same ok.2.2 (value := .undef) rfl] at step
-      have reset : {s with region := 0} = s := by rw [← ok.1]
-      rw [reset] at step
-      obtain ⟨id, stmt, env⟩ := u
-      simp only [LinkedUnit.id, LinkedUnit.stmt, LinkedUnit.env] at step
-      simp only [Machine.runUnits, M.bind_apply, step]
-      rfl⟩
-  else none
+/-- [PutValue](https://tc39.es/ecma262/#sec-putvalue) on a resolved mutable
+binding already holding undefined. The region reset must be inert too. -/
+def Redundant (c : Addr) (s : State w) : Prop :=
+  s.region = 0 ∧ s.cellAt c = some ⟨some .undef, true⟩
 
-/-- A normal call must leave the delayed assignment redundant. A throw skips
-it entirely, so only the initial identity is needed, including for queued jobs. -/
+private theorem reset {s : State w} {env : Env} {x : Name} {c : Addr}
+    (linked : env.vars.lookup x = some c) (same : Redundant c s) (id n : Nat) :
+    Machine.runUnits n [(id, .decl .var x .undef, env)] s =
+      if n < 4 then .fuel else .ok () s := by
+  let active := {s with region := id+1}
+  have write := writeLive linked (show active.cellAt c = _ from same.2) .undef
+  rw [State.assign_same (show active.cellAt c = _ from same.2) (value := .undef) rfl] at write
+  have step := MachineDeclaration.complete (s := active) (t := active) (env := env) (x := x)
+    (e := .undef) (kind := .var) (v := .undef) (cost := 1) (fun _ _ => rfl) write n
+  have root : {active with region := 0} = s := by simp [active, ← same.1]
+  simp only [Machine.runUnits, M.bind_apply, inRegion_result]
+  rw [show ({s with region := id+1} : State w) = active from rfl, step]
+  by_cases h : n < 4 <;> simp only [show 1+3 = 4 from rfl, h, ↓reduceIte]
+  change Res.ok () {active with region := 0} = _
+  rw [root]
+
+/-- [VariableStatement](https://tc39.es/ecma262/#sec-variable-statement)
+with an explicit undefined initializer can cross a block of calls. Only
+normal returns need preserve the binding: throws skip the delayed reset.
+The short-run premise excludes an abrupt completion before the reset's
+fourth tick. All other effects, including queued jobs, are retained. -/
+theorem swapReset {s : State w} {env : Env} {x : Name} {c : Addr} {calls : List LinkedUnit}
+    (linked : env.vars.lookup x = some c) (before : Redundant c s)
+    (short : Machine.runUnits 3 calls s = .fuel)
+    (keep : ∀ n t, Machine.runUnits n calls s = .ok () t → Redundant c t)
+    (id n : Nat) :
+    Machine.runUnits n ([(id, .decl .var x .undef, env)] ++ calls) s =
+      Machine.runUnits n (calls ++ [(id, .decl .var x .undef, env)]) s := by
+  rw [append, append, M.bind_apply, M.bind_apply, reset linked before]
+  by_cases h : n < 4
+  · have low := Suspending.runUnits_le (show n ≤ 3 by omega) calls s
+    rw [ite_eq_left h, low.elim (fun h => h) (fun eq => eq.trans short)]
+  rw [ite_eq_right h]
+  cases ran : Machine.runUnits n calls s with
+  | ok v t =>
+    cases v
+    change Machine.runUnits n calls s = Machine.runUnits n [(id, .decl .var x .undef, env)] t
+    rw [ran, reset linked (keep n t ran), ite_eq_right h]
+  | _ => exact ran
+
+/-- A completed run fixes every non-fuel result, in either direction
+of the fuel order. Check the reached world and display only. -/
+def checkReset? (bound : Nat) (s : State w) (calls : List LinkedUnit) :
+    (pivot : LinkedUnit) → Option (PLift (∀ n, Machine.runUnits n ([pivot] ++ calls) s =
+      Machine.runUnits n (calls ++ [pivot]) s))
+  | (id, .decl .var x .undef, env) => do
+    let some ⟨c, linked⟩ := (env.vars.lookup x).attach | none
+    if before : s.region = 0 ∧ s.cellAt c = some ⟨some .undef, true⟩ then
+      match short : Machine.runUnits 3 calls s with
+      | .fuel =>
+        have unique (n : Nat) (t : State w) (normal : Machine.runUnits n calls s = .ok () t)
+            (done : Machine.runUnits bound calls s ≠ .fuel) : Machine.runUnits bound calls s = .ok () t := by
+          rcases Nat.le_total bound n with le | le
+          · exact ((Suspending.runUnits_le le calls s).resolve_left done).trans normal
+          · have more := Suspending.runUnits_le le calls s
+            rw [normal] at more
+            exact (more.resolve_left (by intro h; cases h)).symm
+        match ran : Machine.runUnits bound calls s with
+        | .ok () t =>
+          if after : t.region = 0 ∧ t.cellAt c = some ⟨some .undef, true⟩ then
+            return ⟨swapReset linked before short (by
+              intro n u ok
+              have eq := (unique n u ok (by rw [ran]; intro h; cases h)).symm.trans ran
+              cases eq
+              exact after) id⟩
+          else none
+        | .throw _ _ =>
+          return ⟨swapReset linked before short (by
+            intro n u ok
+            have eq := (unique n u ok (by rw [ran]; intro h; cases h)).symm.trans ran
+            contradiction) id⟩
+        | _ => none
+      | _ => none
+    else none
+  | _ => none
+
 private def skipAcrossCall? (n : Nat) (s : State w) (a b : LinkedUnit) :
     Option (PLift (Machine.runUnits (n+8) [a, b] s =
       Machine.runUnits (n+8) [b, a] s)) := do
   let .decl _ _ (.call (.var _) _) := b.stmt | none
-  let ⟨before⟩ ← skipUndefined? n s a
-  match ran : Machine.runUnits (n+8) [b] s with
-  | .ok () t =>
-    let ⟨after⟩ ← skipUndefined? n t a
-    return ⟨by
-      change Machine.runUnits (n+8) ([a] ++ [b]) s = Machine.runUnits (n+8) ([b] ++ [a]) s
-      rw [append, append]
-      simp only [M.bind_apply, before, ran, after]⟩
-  | .throw _ _ =>
-    return ⟨by
-      change Machine.runUnits (n+8) ([a] ++ [b]) s = Machine.runUnits (n+8) ([b] ++ [a]) s
-      rw [append, append]
-      simp only [M.bind_apply, before, ran]⟩
-  | _ => none
+  let ⟨same⟩ ← checkReset? (n+8) s [b] a
+  return ⟨same (n+8)⟩
 
-/-- A successful prefix establishes the premise only once. The writers
-then commute because each preserves the other's read and write cells. -/
-theorem commute (x : Write P a) (y : Write P b)
+private theorem short {i j : Nat} (x : Write P a i) (y : Write P b j)
+    (away : y.cell ∉ x.cell :: x.reads) (tail : List LinkedUnit)
+    (reached : P w s) (small : n < i+1) :
+    Machine.runUnits (n+2) (a :: b :: tail) s = Machine.runUnits (n+2) (b :: a :: tail) s := by
+  have one := x.run reached n s (.refl _ _)
+  have two := y.run reached n s (.refl _ _)
+  have after := x.run reached n {s.assign y.cell (y.value s reached) with region := 0}
+    (fun c mem => State.cellAt_assign_other s _ _ c (fun eq => away (eq ▸ mem)))
+  obtain ⟨_, _, _⟩ := a
+  obtain ⟨_, _, _⟩ := b
+  simp only [LinkedUnit.id, LinkedUnit.stmt, LinkedUnit.env, ite_eq_left small] at one two after
+  by_cases h : n < j+1 <;> simp only [Machine.runUnits, M.bind_apply, one, two, after, h, ↓reduceIte]
+
+/-- A successful prefix establishes the premise only once. If either
+initializer is short of fuel, it also runs short after the peer's write. -/
+theorem commute {i j : Nat} (x : Write P a i) (y : Write P b j)
     (safe : x.cell ≠ y.cell ∧ y.cell ∉ x.reads ∧ x.cell ∉ y.reads)
     (tail : List LinkedUnit) (n : Nat) (reached : P w s) :
     Machine.runUnits (n+2) (a :: b :: tail) s = Machine.runUnits (n+2) (b :: a :: tail) s := by
-  by_cases small : n < 2
-  · have one := x.run reached n s (.refl _ _)
-    have two := y.run reached n s (.refl _ _)
-    obtain ⟨_, _, _⟩ := a
-    obtain ⟨_, _, _⟩ := b
-    simp only [LinkedUnit.id, LinkedUnit.stmt, LinkedUnit.env, ite_eq_left small] at one two
-    simp only [Machine.runUnits, M.bind_apply, one, two]
-  obtain ⟨k, rfl⟩ : ∃ k, n = k + 2 := ⟨n-2, by omega⟩
-  change Machine.runUnits (k+4) ([a, b] ++ tail) s = Machine.runUnits (k+4) ([b, a] ++ tail) s
-  have same := commuteIndependent (x.effect k reached) (y.effect k reached)
+  by_cases left : n < i+1
+  · exact short x y (by simp [Ne.symm safe.1, safe.2.1]) tail reached left
+  by_cases right : n < j+1
+  · exact (short y x (by simp [safe.1, safe.2.2]) tail reached right).symm
+  change Machine.runUnits (n+2) ([a, b] ++ tail) s = Machine.runUnits (n+2) ([b, a] ++ tail) s
+  have same := commuteIndependent (x.effect n reached left) (y.effect n reached right)
     ⟨safe.1, by simp [Write.effect, Ne.symm safe.1, safe.2.1], by simp [Write.effect, safe.1, safe.2.2]⟩
   simp only [append, M.bind_apply, same]
 
 /-- Check the two writes without evaluating the prefix. Abrupt prefixes
 never need any binding evidence. -/
-def atomSwap? (lookup : Lookup P)
-    (pre : List LinkedUnit) (a b : LinkedUnit) (tail : List LinkedUnit) :
+def writeSwap? {i j : Nat}
+    (pre : List LinkedUnit) {a b : LinkedUnit} (x : Write P a i) (y : Write P b j) (tail : List LinkedUnit) :
     Option (PLift (∀ (w : World) n (s : State w),
       (∀ t, Machine.runUnits (n+2) pre s = .ok () t → P w t) →
       Machine.runUnits (n+2) (pre ++ a :: b :: tail) s =
         Machine.runUnits (n+2) (pre ++ b :: a :: tail) s)) := do
-  let x ← write? lookup a
-  let y ← write? lookup b
   if safe : x.cell ≠ y.cell ∧ y.cell ∉ x.reads ∧ x.cell ∉ y.reads then
     return ⟨by
       intro w n s post
@@ -578,6 +650,16 @@ def atomSwap? (lookup : Lookup P)
       | ok _ t => exact commute x y safe tail n (post t ran)
       | _ => rfl⟩
   else none
+
+def atomSwap? (lookup : Lookup P)
+    (pre : List LinkedUnit) (a b : LinkedUnit) (tail : List LinkedUnit) :
+    Option (PLift (∀ (w : World) n (s : State w),
+      (∀ t, Machine.runUnits (n+2) pre s = .ok () t → P w t) →
+      Machine.runUnits (n+2) (pre ++ a :: b :: tail) s =
+        Machine.runUnits (n+2) (pre ++ b :: a :: tail) s)) := do
+  let x ← write? lookup a
+  let y ← write? lookup b
+  writeSwap? pre x y tail
 
 private def literalStep? (pre : List LinkedUnit) (a b : LinkedUnit) (tail : List LinkedUnit) :
     Option (PLift (EqualRuns (pre ++ a :: b :: tail) (pre ++ b :: a :: tail))) := do

@@ -43,9 +43,9 @@ public def main : IO Unit := do
   let some a := seed.env.vars.lookup "seed" | throw (IO.userError "missing seed")
   let some b := peer.env.vars.lookup "peer" | throw (IO.userError "missing peer")
   let some d := reset.env.vars.lookup "reset" | throw (IO.userError "missing reset")
-  -- This nonliteral assignment falls outside the recognized stores.
+  -- A block falls outside the recognized top-level stores.
   let effect : LinkedUnit :=
-    (reset.id, .expr (.assign (.var "reset") (.var "reset")), reset.env)
+    (reset.id, .block [.expr (.assign (.var "reset") (.var "reset"))], reset.env)
   let pre := [effect, seed, effect, peer, reset]
   let some ⟨false, _⟩ := MachineWritable.check a pre (.bound false false)
     | throw (IO.userError "lost immutable dense array")
@@ -106,3 +106,15 @@ public def main : IO Unit := do
     throw (IO.userError "await initialized the binding before resumption")
   let .unknown _ _ := Machine.runUnits 64 [pause] before
     | throw (IO.userError "a paused activation passed the flow check")
+
+  let assign (rhs : Expr) : LinkedUnit :=
+    (answer.id, .expr (.assign (.var "side") rhs), answer.env)
+  let .throw (.num 8) failed :=
+      Machine.runUnits 64 [assign (.call (fn (.throw (.num 8))) [])] before
+    | throw (IO.userError "assignment swallowed a throw")
+  unless failed.cellAt changed == some ⟨some (.num 7), true⟩ do
+    throw (IO.userError "lost the write preceding the throw")
+  let .unknown _ paused := Machine.runUnits 64 [assign (.prim .awaitValue [.num 1])] before
+    | throw (IO.userError "assignment completed during suspension")
+  unless paused.cellAt changed == before.cellAt changed do
+    throw (IO.userError "assigned before resumption")

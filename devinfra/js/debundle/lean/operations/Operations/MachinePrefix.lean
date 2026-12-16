@@ -59,15 +59,11 @@ abbrev Step (worlds : World → Prop) :=
 read, including one inside a factory, needs the stable binding observation.
 Both execute the reads and store the result at the original address. -/
 def admitted (ps : List HostPromise) : Step (HostPromise.Worlds ps)
-  | s, (id, .decl kind x (.get (.prim (.globalRef name) []) (.str key)), env) =>
-    (HostPromise.intrinsics ps).attach.findSome? fun ⟨desc, mem⟩ => do
-      let e := Expr.get (.prim (.globalRef name) []) (.str key)
-      let ⟨same⟩ ← desc.readMatch e
-      let ⟨direct⟩ ← desc.directRead?
-      budgetFor? (HostPromise.Worlds ps) s id env kind x e 7 desc.property.value.val
-        {s with region := id+1} fun w hw d => by
-          rw [same]
-          exact Reads.intrinsic (HostPromise.intrinsics_worlds hw desc mem) direct
+  | s, (id, .decl kind x (.get (.prim (.globalRef name) []) (.str key)), env) => do
+    let e := Expr.get (.prim (.globalRef name) []) (.str key)
+    let ⟨value, read⟩ ← stableMember? ps e
+    budgetFor? (HostPromise.Worlds ps) s id env kind x e 7 value.val
+      {s with region := id+1} fun _ hw _ => read hw _ _
   | s, u => (unitBudget? s u).map (·.restrict _) <|> MachineConstruction.budget? ps s u
 
 def prefixBudgetWith? (step : Step worlds)

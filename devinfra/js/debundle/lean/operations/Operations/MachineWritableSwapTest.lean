@@ -72,7 +72,89 @@ private def readsAfterWrites : IO Unit := do
   let .throw (.error .type _) _ := Machine.runUnits 32 [seed, denied, copy, y] queued
     | throw (IO.userError "lost the error assigning a constant")
 
+private def member (kind : DeclKind) : IO Unit := do
+  let get := Expr.get (.prim (.globalRef "Object") []) (.str "defineProperty")
+  let p := Program.single [.expr (.num 1), .decl kind "x" get, .decl .var "y" (.num 42)]
+  let .ok linked ready := link p (initialState World.probe p.regions [])
+    | throw (IO.userError "could not link member declarations")
+  let [pre, x, y] := unitsOf linked | throw (IO.userError "missing member units")
+  let world := HostPremises.ecmascript.specialize World.probe
+  let ps := [HostPromise.ecmascript]
+  let ⟨admitted⟩ ← IO.ofExcept (HostPromise.admitObservations
+    (HostPremises.satisfied_specialize HostPremises.ecmascript World.probe) ps)
+  let start := LinkedBehavior.linkState world [] ready
+  let stop : LinkedUnit := (pre.id, .throw (.num 7), pre.env)
+  for (a, b) in [(x, y), (y, x)] do
+    for first in [pre, stop] do
+      let some ⟨same⟩ := MachineWritableSwap.scheduleIn? ps ready [first, a, b] [first, b, a]
+        | throw (IO.userError "member exchange needs a predictable prefix")
+      have _boundary := same world admitted [] 8
+    let .throw (.num 7) _ := Machine.runUnits 10 [stop, a, b] start
+      | throw (IO.userError "lost shared throw")
+    let .fuel := Machine.runUnits 9 [pre, a, b] start | throw (IO.userError "member finished early")
+    let .ok () t := Machine.runUnits 10 [pre, a, b] start | throw (IO.userError "member ran short")
+    let .ok (.host name) _ := readVar x.env "x" t | throw (IO.userError "lost member value")
+    unless name == Object.definePropertyHandle do throw (IO.userError "wrong member value")
+  let some dst := x.env.vars.lookup "x" | throw (IO.userError "missing destination")
+  let alias : LinkedUnit := (y.id, y.stmt, {y.env with vars := ("y", dst) :: y.env.vars})
+  let shadow : LinkedUnit := (x.id, .decl kind "x" (.get (.var "y") (.str "defineProperty")), x.env)
+  if (MachineWritableSwap.checkIn? [] ready [pre] x y []).isSome ||
+      (MachineWritableSwap.checkIn? ps ready [pre] x alias []).isSome ||
+      (MachineWritableSwap.checkIn? ps ready [pre] shadow y []).isSome then
+    throw (IO.userError "ignored missing evidence, aliasing or shadowing")
+
+/-- The pattern alone supplies no liveness proof. A successful assignment
+through the call establishes one even though the call writes x first. -/
+private def readsAfterCall : IO Unit := do
+  let p := Program.single [
+    .bind .let_ (.object [(.str "x", .name "x")]) (.obj [.init (.str "x") (.num 1)]),
+    .decl .const "f" (.func (.mk (.fixed "f") .normal true []
+      [.expr (.assign (.var "x") (.num 7)), .ret (.num 42)])),
+    .expr (.assign (.var "x") (.call (.var "f") [])),
+    .decl .const "copy" (.var "x"),
+    .decl .const "peer" (.num 0)]
+  let .ok linked ready := link p (initialState World.probe p.regions [])
+    | throw (IO.userError "could not link call assignment")
+  let [init, fn, put, copy, peer] := unitsOf linked | throw (IO.userError "missing call units")
+  let pre := [init, fn, put]
+  let some _ := MachineWritableSwap.checkAt? ready pre copy peer []
+    | throw (IO.userError "lost the successful assignment after a call")
+  let some dest := copy.env.vars.lookup "copy" | throw (IO.userError "missing copy")
+  let .ok () done := Machine.runUnits 64 (pre ++ [peer, copy]) ready
+    | throw (IO.userError "assignment or swap stopped")
+  unless done.cellAt dest == some ⟨some (.num 42), false⟩ do
+    throw (IO.userError "copied the intermediate write instead of the call result")
+
+private def closedCalculations : IO Unit := do
+  let sum := Expr.binary .add (.num 2) (.num 3)
+  let p := Program.single [.decl .const "x" (.unary .neg sum), .decl .let_ "y" (.binary .mul (.num 3) (.num 4))]
+  let .ok linked ready := link p (initialState World.probe p.regions []) | throw (IO.userError "link arithmetic")
+  let [x, y] := unitsOf linked | throw (IO.userError "missing arithmetic declarations")
+  let some ⟨same⟩ := MachineWritableSwap.check? ready [] x y []
+    | throw (IO.userError "rejected closed arithmetic")
+  -- Two literals and three binary steps, two for negation and three for the declaration.
+  have _short := same World.probe [] 7
+  have _exact := same World.probe [] 8
+  for order in [[x, y], [y, x]] do
+    let .fuel := Machine.runUnits 9 order ready | throw (IO.userError "arithmetic completed early")
+    let .ok () t := Machine.runUnits 10 order ready | throw (IO.userError "wrong arithmetic cost")
+    let .ok (.num a) _ := readVar x.env "x" t | throw (IO.userError "missing x")
+    let .ok (.num b) _ := readVar y.env "y" t | throw (IO.userError "missing y")
+    unless a == -5 && b == 12 do throw (IO.userError "wrong arithmetic values")
+  let some dest := x.env.vars.lookup "x" | throw (IO.userError "missing target")
+  let alias := {y.env with vars := ("y", dest) :: y.env.vars}
+  if (MachineWritableSwap.check? ready [] x (y.id, y.stmt, alias) []).isSome then
+    throw (IO.userError "arithmetic overwrote the other destination")
+  for operand in [Expr.var "x", .call (.var "read") [], .obj []] do
+    let changed : LinkedUnit := (y.id, .decl .let_ "y" (.binary .add operand (.num 1)), y.env)
+    if (MachineWritableSwap.check? ready [] x changed []).isSome then
+      throw (IO.userError "treated a read, call or coercion as closed arithmetic")
+
 public def main : IO Unit := do
+  member .var
+  member .const
   exercise .const
   exercise .var
   readsAfterWrites
+  readsAfterCall
+  closedCalculations

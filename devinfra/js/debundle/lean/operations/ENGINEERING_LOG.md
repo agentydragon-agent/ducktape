@@ -5,6 +5,42 @@ proof, name the production caller and the property the caller consumes.
 For a regression, record the smallest failing case, the control and the
 remaining limitation. Link the library evaluation separately.
 
+## 2026-12-16: exchange under host promises
+
+The [41 checks](https://app.buildbuddy.io/invocation/fbfe70f9-e087-4d9f-9f5e-e7d8200caee5)
+cover the shared declaration and assignment exit, closed calculations,
+inherited method calls and the admission of stable reads and direct RegExp
+construction. The constructor needs both a live destination and a real
+allocation region. Use the actual successful prefix for those facts.
+When the prefix throws, preserve that throw. Never assume the prefix can
+only call a particular method because the source spells it `push`.
+
+The [93 paired previews](https://app.buildbuddy.io/invocation/c25f663c-a225-40c2-b9a3-e06301788df1)
+preserved status and proof strength. A [larger set](https://app.buildbuddy.io/invocation/1c4628ea-f36d-4a31-af8a-3586999b2bf7)
+still used projection 104 times in 708 probes. Exercise different peer
+shapes before dropping the retry. In particular an intrinsic read can
+cross an allocating declaration, not just another primitive store.
+
+## 2026-12-16: calls crossing resets
+
+Compare [the live array checkpoint](https://app.buildbuddy.io/invocation/2cc1a185-1df1-4aac-b1cf-84aeb8922c8f)
+to [the binding checkpoint](https://app.buildbuddy.io/invocation/abe31bc3-a0cc-40a0-b1eb-81105848e2d5)
+including the saved factory case on both sides. All 850 statuses, 394
+strict plans and 61 preview plans matched. One temporary path changed.
+Of 271 strict successes, the same 162 used ordered evidence. Machine
+placement covered 103 of 109 exchanges, up from 92. The eleven new
+cases include four arrays after suspension, four reads from temporary
+objects, a branch, a computed key and a caught throw.
+
+Six still used evaluator placement. Check closed arithmetic after an
+unchanged push without assuming that push is native. Check the
+conditional alias against its reached binding. For a call through a
+binding after suspension, liveness alone does not establish that the
+callee is still the same object. The other three involve moving a var
+reset across a call. An initialized mutable cell is not necessarily
+undefined. Prove that the reset has no effect both before the call and
+after every normal exit. A throw can bypass the later reset.
+
 ## 2026-12-16: keep the original heads
 
 The naming check, link boundary, order check and lazy machine evidence

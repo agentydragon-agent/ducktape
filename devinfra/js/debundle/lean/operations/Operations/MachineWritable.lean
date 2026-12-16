@@ -3,7 +3,6 @@ module
 public import Operations.MachineUniform
 import EsmSplit.CoreJS.MachineCompose
 import EsmSplit.CoreJS.MachineExtentAll
-import Operations.MachineRead
 
 public section
 
@@ -105,33 +104,7 @@ private theorem write_ok {env : Env} {x : Name} {v : Val}
     rcases b with ⟨_ | _, _ | _⟩ <;> rw [cell] at ok <;> cases ok
     exact ⟨rfl, _, rfl⟩
 
-/-- PutValue (#sec-putvalue) in a simple assignment statement. The target
-can be any linked cell. Only a successful store can reach the next unit. -/
-theorem Step.assign {env : Env} {x : Name} {e : Expr} {v : Val} {id : Nat}
-    (linked : env.vars.lookup x = some dst) (lit : e.literalValue? = some v) :
-    Step c (id, .expr (.assign (.var x) e), env) before (before.store c dst true) := by
-  intro w n s t f run live
-  obtain ⟨z, ran, rfl⟩ := inRegion_ok_state run
-  let active := {s with region := id+1}
-  change (Machine.run (n+4) (.expr env e, [.assignPut env (.name x), .exprStmt]) >>=
-    Ret.flow?) active = .ok f z at ran
-  have finish (m : M w Unit) :
-      ((Next.over [.exprStmt] <$> guarded (do m; give (.val v))) >>=
-        Machine.run (n+2) >>= Ret.flow?) active = (m >>= fun _ => pure Flow.normal) active := by
-    simp only [map_eq_pure_bind, guarded, attempt, M.bind_apply]
-    cases m active <;> rfl
-  have read := MachineProjection.Reads.literal (s := active) (env := env) lit
-  rw [M.bind_apply, read _ (n+3)] at ran
-  have step := finish (writeVar env x v)
-  simp only [M.bind_apply] at step
-  have ok : (writeVar env x v >>= fun _ => pure Flow.normal) active = .ok f z :=
-    step.symm.trans ran
-  obtain ⟨_, mid, put, done⟩ := bind_ok ok
-  cases done
-  obtain ⟨rfl, activeCell⟩ := write_ok linked put
-  exact stored live v (fun _ => activeCell)
-
-private theorem declarationStore {env : Env} {kind : DeclKind} {x : Name} {v : Val} {f : Flow}
+private theorem bindingStore {env : Env} {kind : DeclKind} {x : Name} {v : Val} {f : Flow}
     (linked : env.vars.lookup x = some dst) (live : Present c before s)
     (ran : ((if kind == .var then writeVar env x v else initVar env x v) >>=
       fun _ => pure Flow.normal) s = .ok f t) :
@@ -145,40 +118,27 @@ private theorem declarationStore {env : Env} {kind : DeclKind} {x : Name} {v : V
     cases put
     exact stored live v (by intro; contradiction)
 
-/-- Follow the initializer above its pending declaration frame. Await
-(#sec-await) can save the frame, but a paused result cannot pass Ret.flow?.
-Only returning a value to this frame can complete the declaration. -/
-private theorem declarationExit {env : Env} {kind : DeclKind} {x : Name} {f : Flow}
-    {n : Nat} {cfg : Config}
-    (ran : (Machine.run n (cfg.under [.declStmt env kind x]) >>= Ret.flow?) s = .ok f t) :
-    ∃ mid v, Extent.Preserved s mid ∧
-      ((if kind == .var then writeVar env x v else initVar env x v) >>=
-        fun _ => pure Flow.normal) mid = .ok f t := by
+/-- A successful statement reaches the pending frames with a return or
+a throw (which a handler may catch). Await (#sec-await) can save the
+frames, but a paused result cannot pass Ret.flow?. -/
+private theorem flowUnder_ok {f : Flow} {n : Nat} {cfg : Config} {k : List Frame}
+    (ran : (Machine.run n (cfg.under k) >>= Ret.flow?) s = .ok f t) :
+    ∃ m mid, ∃ ctrl : Control, m ≤ n ∧ Extent.Preserved s mid ∧
+      ((∃ v, ctrl = .raise v) ∨ ∃ r, ctrl = .ret r) ∧
+      (Machine.run m (ctrl, k) >>= Ret.flow?) mid = .ok f t := by
   induction n generalizing cfg s with
   | zero => contradiction
   | succ n ih =>
     cases hc : cfg.finished? (W := w) with
     | some r =>
-      have more := M.le_bind ((Machine.Suspending.mono (W := w) (n+1) (n+3) (by omega)).run
-        (cfg.under [.declStmt env kind x])) (fun r => M.le_refl (Ret.flow? r)) s
-      rw [ran] at more
-      rcases more with bad | same
-      · contradiction
       rcases Config.finished_cases hc with ⟨v, rfl⟩ | ⟨r, rfl⟩
-      · contradiction
-      cases r <;> try contradiction
-      case vals vs =>
-        match vs with
-        | [] | [_] | _ :: _ :: _ => contradiction
-      rename_i v
-      change .ok f t = (Machine.run (n+3) (.ret (.val v), [.declStmt env kind x]) >>= Ret.flow?) s at same
-      rw [SharedPrefix.finish] at same
-      exact ⟨s, v, Extent.unchanged rfl rfl, same.symm⟩
+      · exact ⟨n+1, s, .raise v, Nat.le_refl _, Extent.unchanged rfl rfl, .inl ⟨v, rfl⟩, ran⟩
+      · exact ⟨n+1, s, .ret r, Nat.le_refl _, Extent.unchanged rfl rfl, .inr ⟨r, rfl⟩, ran⟩
     | none =>
       rw [Machine.run] at ran
       unfold Config.stop? at ran
       rw [Config.finished?_under hc] at ran
-      cases hp : (cfg.under [.declStmt env kind x]).pause? (W := w) with
+      cases hp : (cfg.under k).pause? (W := w) with
       | some p =>
         obtain ⟨read, fs⟩ := p
         rw [hp] at ran
@@ -187,13 +147,66 @@ private theorem declarationExit {env : Env} {kind : DeclKind} {x : Name} {f : Fl
         cases e : read s <;> rw [e] at ran <;> contradiction
       | none =>
         rw [hp] at ran
-        change (step (hooks w n) (cfg.under [.declStmt env kind x]) >>= Machine.run n >>=
+        change (step (hooks w n) (cfg.under k) >>= Machine.run n >>=
           Ret.flow?) s = _ at ran
         rw [step_under _ _ _ hc, map_eq_pure_bind, bind_assoc, bind_assoc] at ran
         simp only [pure_bind] at ran
         obtain ⟨next, z, advanced, rest⟩ := bind_ok ran
-        obtain ⟨mid, v, kept, store⟩ := ih rest
-        exact ⟨mid, v, ((Extent.advance Extent.effects n (Extent.all n) cfg).of_ok advanced).trans kept, store⟩
+        obtain ⟨m, mid, ctrl, le, kept, done, exit⟩ := ih rest
+        have first := (Extent.advance Extent.effects n (Extent.all n) cfg).of_ok advanced
+        exact ⟨m, mid, ctrl, le.step, first.trans kept, done, exit⟩
+
+/-- Both a declaration and a plain named assignment end with one binding
+store. Only the RHS can run further user code before that store. -/
+private theorem storeExit {env : Env} {kind : DeclKind} {x : Name} {f : Flow} {e : Expr}
+    {n : Nat} {k : List Frame} (linked : env.vars.lookup x = some dst)
+    (frames : k = [.declStmt env kind x] ∨
+      (kind = .var ∧ k = [.assignPut env (.name x), .exprStmt]))
+    (live : Present c before s)
+    (ran : (Machine.run n (.expr env e, k) >>= Ret.flow?) s = .ok f t) :
+    Present c (before.store c dst (kind == .var)) t := by
+  obtain ⟨m, mid, ctrl, _, kept, done, exit⟩ :=
+    flowUnder_ok (cfg := (.expr env e, [])) (k := k) ran
+  have known : Present c before mid := by
+    cases before
+    · trivial
+    obtain ⟨old, cell, bit⟩ := live
+    obtain ⟨cur, found, keeps⟩ := kept.bindings cell
+    exact ⟨cur, found, fun h => keeps (bit h)⟩
+  have more := M.le_bind ((Machine.Suspending.mono (W := w) m (m+3) (by omega)).run
+    (ctrl, k)) (fun r => M.le_refl (Ret.flow? r)) mid
+  rw [exit] at more
+  rcases more with bad | same
+  · contradiction
+  rcases done with ⟨v, rfl⟩ | ⟨r, rfl⟩
+  · rcases frames with rfl | ⟨_, rfl⟩ <;> contradiction
+  cases r <;> try (rcases frames with rfl | ⟨_, rfl⟩ <;> contradiction)
+  case vals vs =>
+    match vs with
+    | [] | [_] | _ :: _ :: _ => rcases frames with rfl | ⟨_, rfl⟩ <;> contradiction
+  rename_i v
+  apply bindingStore (v := v) linked known
+  rcases frames with rfl | ⟨rfl, rfl⟩
+  · rw [SharedPrefix.finish] at same
+    exact same.symm
+  · have finish (op : M w Unit) :
+        ((Next.over [.exprStmt] <$> guarded (do op; give (.val v))) >>=
+          Machine.run (m+2) >>= Ret.flow?) mid = (op >>= fun _ => pure Flow.normal) mid := by
+      simp only [map_eq_pure_bind, guarded, attempt, M.bind_apply]
+      cases op mid <;> rfl
+    exact (finish (writeVar env x v)).symm.trans same.symm
+
+/-- PutValue (#sec-putvalue) in a simple assignment statement. The target
+can be any linked cell. Only a successful store can reach the next unit. -/
+theorem Step.assign {env : Env} {x : Name} {e : Expr} {id : Nat}
+    (linked : env.vars.lookup x = some dst) :
+    Step c (id, .expr (.assign (.var x) e), env) before (before.store c dst true) := by
+  intro w n s t f run live
+  obtain ⟨z, ran, rfl⟩ := inRegion_ok_state run
+  let active := {s with region := id+1}
+  change (Machine.run (n+4) (.expr env e, [.assignPut env (.name x), .exprStmt]) >>=
+    Ret.flow?) active = .ok f z at ran
+  exact storeExit (s := active) (t := z) (kind := .var) linked (.inr ⟨rfl, rfl⟩) live ran
 
 theorem Step.declaration {env : Env} {x : Name} {e : Expr} {id : Nat} {kind : DeclKind}
     (linked : env.vars.lookup x = some dst) :
@@ -203,22 +216,13 @@ theorem Step.declaration {env : Env} {x : Name} {e : Expr} {id : Nat} {kind : De
   let active := {s with region := id+1}
   change (Machine.run (n+7) (.expr env e, [.declStmt env kind x]) >>= Ret.flow?) active =
     .ok f z at ran
-  obtain ⟨mid, v, kept, put⟩ := declarationExit (cfg := (.expr env e, []))
-    (env := env) (kind := kind) (x := x) ran
-  have known : Present c before mid := by
-    cases before
-    · trivial
-    obtain ⟨old, cell, bit⟩ := live
-    obtain ⟨cur, found, keeps⟩ := kept.bindings (a := c) cell
-    exact ⟨cur, found, fun h => keeps (bit h)⟩
-  exact declarationStore (t := z) linked known put
+  exact storeExit (s := active) (t := z) linked (.inl rfl) live ran
 
 private def step? (c : Addr) (live : Fact) :
     (u : LinkedUnit) → Option {next // Step c u live next}
-  | (_, .expr (.assign (.var x) e), env) =>
-    match linked : env.vars.lookup x, lit : e.literalValue? with
-    | some _, some _ => some ⟨_, Step.assign linked lit⟩
-    | _, _ => none
+  | (_, .expr (.assign (.var x) _), env) => do
+    let some dst := (env.vars.lookup x).attach | none
+    return ⟨_, Step.assign dst.property⟩
   | (_, .decl _ x _, env) => do
     let some dst := (env.vars.lookup x).attach | none
     return ⟨_, Step.declaration dst.property⟩
