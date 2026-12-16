@@ -1,6 +1,7 @@
 module
 
 import EsmSplit.CoreJS.Runtime.Object.Access
+import EsmSplit.CoreJS.ProgramLink
 
 public section
 
