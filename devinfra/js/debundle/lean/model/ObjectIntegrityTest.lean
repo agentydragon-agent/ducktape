@@ -1,6 +1,7 @@
 module
 
-import EsmSplit.CoreJS.Eval
+import EsmSplit.CoreJS.Runtime.ECMAScript.Object.Integrity
+import EsmSplit.CoreJS.Runtime.Object.Properties
 
 public section
 
