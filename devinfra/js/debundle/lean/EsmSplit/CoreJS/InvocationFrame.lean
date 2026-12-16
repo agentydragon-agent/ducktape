@@ -1,5 +1,6 @@
 module
 
+public import EsmSplit.CoreJS.ClassOpsFrame
 public import EsmSplit.CoreJS.HostConstructFrame
 public import EsmSplit.CoreJS.Request.Dispatch
 public import EsmSplit.CoreJS.Request.EvaluatorFrame
@@ -103,36 +104,6 @@ theorem callFn_reachFrame_of_steps {r R cells A n} (away : Away r R A)
     exact AsyncPrefix.invokeBody_reachFrame away promiseProto promiseRoot outside framed
       fun promise hp => runAsync framed f closed self vs promise caps hs hv hp
   · exact run f closed self vs caps hs hv
-
-theorem reachFrame_isConstructor {r R cells A} (away : Away r R A) (v : Val) (hv : SafeVal A v) :
-    ReachFrame G r R cells A (fun _ => True) (isConstructor v : M W Bool) := by
-  have yes := reachFrame_pure (W := W) (G := G) r R cells A (P := fun _ => True) true trivial
-  have no := reachFrame_pure (W := W) (G := G) r R cells A (P := fun _ => True) false trivial
-  cases v <;> simp only [isConstructor] <;> try exact no
-  case host name =>
-    split
-    · exact yes
-    · exact reachFrame_unknown r R cells A _ _
-  case obj a =>
-    apply (reachFrame_getNonProxyObj away (safeVal_obj.1 hv)).bind
-    intro o _
-    cases h : o.code with
-    | none => exact no
-    | some code =>
-      cases code with
-      | derived
-      | derivedFields
-      | derivedBody => exact yes
-      | closure f env fields => exact reachFrame_pure r R cells A _ trivial
-      | host name =>
-        simp only []
-        split
-        · exact no
-        · split
-          · exact yes
-          · exact reachFrame_unknown r R cells A _ _
-      | «opaque» code part cells ctor => exact reachFrame_pure r R _ A ctor trivial
-      | awaitResume | awaitContinuation => exact no
 
 private theorem objectProto_safe {A : HeapNode → Prop} {o : Obj} (safe : ∀ n ∈ o.nodes, A n)
     {parent : Addr} (hp : o.proto = some parent) : SafeVal A (.obj parent) :=

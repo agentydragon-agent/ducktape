@@ -2937,10 +2937,35 @@ lean_library(
 )
 
 lean_library(
+    name = "corejs_class_ops_frame",
+    srcs = ["EsmSplit/CoreJS/ClassOpsFrame.lean"],
+    module_system = True,
+    deps = [
+        ":corejs_object_ops_frame",
+        ":corejs_runtime_class_ops",
+    ],
+)
+
+lean_proof_test(
+    name = "corejs_class_ops_frame_axioms_test",
+    modules = ["EsmSplit.CoreJS.ClassOpsFrame"],
+    required_theorems = [
+        "CoreJS.derivedCtorCode_safe",
+        "CoreJS.reachFrame_classParents",
+        "CoreJS.reachFrame_constructorCode",
+        "CoreJS.reachFrame_constructorLink",
+        "CoreJS.reachFrame_isConstructor",
+        "CoreJS.reachFrame_staticInitializers",
+    ],
+    deps = [":corejs_class_ops_frame"],
+)
+
+lean_library(
     name = "corejs_invocation_frame",
     srcs = ["EsmSplit/CoreJS/InvocationFrame.lean"],
     module_system = True,
     deps = [
+        ":corejs_class_ops_frame",
         ":corejs_host_construct_frame",
         ":corejs_request_dispatch",
         ":corejs_request_evaluator_frame",
@@ -5888,6 +5913,29 @@ lean_proof_test(
     modules = ["EsmSplit.CoreJS.MachineResumeFrame"],
     required_theorems = ["CoreJS.Machine.resume_reachFrame"],
     deps = [":corejs_machine_resume_frame"],
+)
+
+lean_library(
+    name = "corejs_machine_resume_classes_frame",
+    srcs = ["EsmSplit/CoreJS/MachineResumeClassesFrame.lean"],
+    module_system = True,
+    deps = [
+        ":corejs_class_ops_frame",
+        ":corejs_machine_resume_step",
+    ],
+)
+
+assert_no_deps(
+    name = "corejs_machine_resume_classes_frame_no_eval_test",
+    forbidden = ["//devinfra/js/debundle/lean:corejs_eval$"],
+    targets = ["//devinfra/js/debundle/lean:corejs_machine_resume_classes_frame"],
+)
+
+lean_proof_test(
+    name = "corejs_machine_resume_classes_frame_axioms_test",
+    modules = ["EsmSplit.CoreJS.MachineResumeClassesFrame"],
+    required_theorems = ["CoreJS.Machine.resumeClasses_reachFrame"],
+    deps = [":corejs_machine_resume_classes_frame"],
 )
 
 lean_library(
