@@ -57,6 +57,10 @@ def check : (a : Expr) → Option (PLift (Scoped a))
     let ⟨left⟩ ← check a
     let ⟨right⟩ ← check b
     return ⟨Scoped.logical op left right⟩
+  | .seq a b => do
+    let ⟨left⟩ ← check a
+    let ⟨right⟩ ← check b
+    return ⟨left.seq right⟩
   | .cond a b c => do
     let ⟨test⟩ ← check a
     let ⟨yes⟩ ← check b

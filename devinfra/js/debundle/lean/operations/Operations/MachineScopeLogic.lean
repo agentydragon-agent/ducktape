@@ -49,6 +49,27 @@ theorem Scoped.unary (op : UnOp) (operand : Scoped a) : Scoped (.unary op a) := 
     cases a <;> try exact usual
     exact typeofName (agree.vars _ (by simp [Expr.free])) ret n
 
+/-- [Comma Operator](https://tc39.es/ecma262/#sec-comma-operator).
+Discard the first value, keeping its effects. An abrupt completion
+bypasses the right operand and unwinds into the original continuation. -/
+theorem Scoped.seq (left : Scoped a) (right : Scoped b) : Scoped (.seq a b) := by
+  intro w e e' agree k l ret n
+  cases n with
+  | zero => rfl
+  | succ n =>
+    simp only [Expr.free] at agree
+    apply left (agree.mono fun x hx => List.mem_append_left _ hx)
+      (k := .seqLeft e b :: k) (l := .seqLeft e' b :: l) _ n
+    constructor
+    · intro m _
+      cases m with
+      | zero => rfl
+      | succ m => exact right (agree.mono fun x hx => List.mem_append_right _ hx) ret m
+    · intro m err
+      cases m with
+      | zero => rfl
+      | succ m => exact ret.raised m err
+
 /-- A test chooses a continuation without running the other one.
 A throw from the operand skips the test; a failed test skips both arms. -/
 private theorem branch (ret : Returns w k l) (frame : Env → Frame)

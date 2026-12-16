@@ -1,6 +1,6 @@
 module
 
-import Operations.MachineScopeLogic
+import Operations.MachineScopeCheck
 
 open CoreJS EsmSplit.Approaches.Operations.MachineScope
 
@@ -22,6 +22,16 @@ private def expect (label : String) (e : Expr) (expected : Float) : IO Unit := d
   unless actual == expected do throw (IO.userError s!"{label}: got {actual}")
 
 public def main : IO Unit := do
+  let write := Expr.assign (.member (.var "box") (.str "x")) (.num 4)
+  let read := Expr.get (.var "box") (.str "x")
+  let seq := Expr.seq write (.binary .add read (.num 1))
+  unless supported (.expr seq) do throw (IO.userError "scope checker declined a sequence")
+  expect "discard first value but keep write" seq 5
+  expect "throw skips missing name" (.seq getter (.var "missing")) 17
+  expect "throw on right" (.seq write getter) 17
+  let pause := Expr.prim .awaitValue [.var "pending"]
+  if supported (.expr (.seq pause read)) || supported (.expr (.seq write pause)) then
+    throw (IO.userError "scope checker accepted a suspended operand")
   expect "falsy and" (.logical .and (.num 0) getter) 0
   expect "truthy or" (.logical .or (.num 5) getter) 5
   expect "zero is present" (.logical .nullish (.num 0) getter) 0
