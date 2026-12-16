@@ -2316,16 +2316,27 @@ lean_library(
     ],
 )
 
+lean_library(
+    name = "operations_ordered_read_claims",
+    testonly = True,
+    srcs = ["Operations/OrderedReadClaims.lean"],
+    module_system = True,
+    deps = [
+        ":operations_machine_scope_check",
+        ":operations_ordered_global_read",
+    ],
+)
+
 lean_proof_test(
     name = "ordered_global_read_axioms_test",
-    modules = ["Operations.OrderedGlobalRead"],
+    modules = ["Operations.OrderedReadClaims"],
     required_theorems = [
         "EsmSplit.Approaches.Operations.OrderedGlobalRead.declaration",
         "EsmSplit.Approaches.Operations.OrderedGlobalRead.aliasDeclaration",
         "EsmSplit.Approaches.Operations.OrderedGlobalRead.variableDeclaration",
         "EsmSplit.Approaches.Operations.OrderedGlobalRead.live_same",
     ],
-    deps = [":operations_ordered_global_read"],
+    deps = [":operations_ordered_read_claims"],
 )
 
 executable_test(
@@ -2583,7 +2594,6 @@ lean_library(
         ":operations_graph_trace",
         ":operations_machine_scope_check",
         ":operations_ordered_call",
-        ":operations_ordered_global_read",
         "//devinfra/js/debundle/lean:corejs_literal_value",
         "//devinfra/js/debundle/lean:corejs_machine",
         "//devinfra/js/debundle/lean:corejs_suspending_equivalence",
