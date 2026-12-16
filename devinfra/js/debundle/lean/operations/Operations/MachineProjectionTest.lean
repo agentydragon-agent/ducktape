@@ -42,6 +42,29 @@ private def fields : IO Unit := do
   let abrupt : LinkedUnit := (record.id, .decl .const "options" (.obj [.getter (.str "label") getter]), record.env)
   if accepts [abrupt, alias, spacing] threshold then throw (IO.userError "projected throwing getter")
 
+private def reachedTargets : IO Unit := do
+  let tree := Expr.binary .mul (.binary .add (.num 1) (.num 2)) (.num 3)
+  let field := Expr.get (.var "row") (.str "amount")
+  let p := Program.single [
+    .decl .const "row" (.obj [.init (.str "amount") (.num 9)]),
+    .decl .var "out" tree,
+    .decl .const "locked" (.num 0)]
+  let .ok linked s := link p (initialState World.probe p.regions []) | throw (IO.userError "link targets")
+  let [row, out, locked] := unitsOf linked | throw (IO.userError "target schedule")
+  let .ok () t := Machine.runUnits true 64 [row] s | throw (IO.userError "row prefix")
+  let .ok () u := Machine.runUnits true 64 [locked] t | throw (IO.userError "locked prefix")
+  let rhs := fun x e => ((out.id, .decl .var x e, out.env) : LinkedUnit)
+  -- Three literal steps, six operator steps and four declaration steps.
+  unless (MachineExchange.effect? 5 t out).isSome && (MachineExchange.effect? 4 t out).isNone do
+    throw (IO.userError "nested arithmetic fuel boundary")
+  unless (MachineExchange.effect? 1 t (rhs "out" field)).isSome do
+    throw (IO.userError "live projected destination")
+  for e in [tree, field, Expr.var "row"] do
+    for state in [t, u] do
+      if (MachineExchange.effect? 40 state (rhs "locked" e)).isSome then
+        throw (IO.userError "wrote an uninitialized or immutable binding")
+
 public def main : IO Unit := do
+  reachedTargets
   promised
   fields

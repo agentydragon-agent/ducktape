@@ -54,175 +54,11 @@ private def write? : (u : LinkedUnit) → Option (Write u)
     else none
   | _ => none
 
-/-- A closed scalar initializer leaves every machine state untouched, including
-the continuation and pending jobs. Count its exact cost so a crossing cannot
-turn fuel exhaustion into a successful write. -/
-structure Scalar (w : World) (e : Expr) where
-  value : Val
-  cost : Nat
-  run : ∀ env k n, (Machine.run true (n+cost) (.expr env e, k) : M w Ret) =
-    Machine.run true n (.ret (.val value), k)
-
-namespace Scalar
-
-variable {e a b : Expr}
-
-private def literal {v : Val} (hit : e.literalValue? = some v) : Scalar w e :=
-  ⟨v, 1, by
-    intro env k n
-    cases e <;> simp only [Expr.literalValue?, Option.some.injEq, reduceCtorEq] at hit <;>
-      subst hit <;> rfl⟩
-
-/-- Local unary operators do not use the special typeof identifier path
-or inspect the heap. Only successful applications supply a value. -/
-private def unary (s : State w) (op : UnOp) (safe : localUnaryOperand op a = true)
-    (x : Scalar w a) {v : Val} (ok : unop s op x.value = .ok v) : Scalar w (.unary op a) :=
-  ⟨v, x.cost + 2, by
-    intro env k n
-    have enter : (Machine.run true (n + (x.cost + 2)) (.expr env (.unary op a), k) : M w Ret) =
-        Machine.run true (n+1+x.cost) (.expr env a, .unaryOperand op :: k) := by
-      rw [show n + (x.cost + 2) = n+1+x.cost+1 by omega]
-      rcases localUnaryOperand_ops safe with rfl | rfl | rfl <;> rfl
-    rw [enter, x.run]
-    funext t
-    have result : unop t op x.value = .ok v := by
-      rcases localUnaryOperand_ops safe with rfl | rfl | rfl <;> exact ok
-    change ((Next.over k <$> guarded (do give (.val (← lift (unop (← getState) op x.value))))) >>=
-      Machine.run true n) t = _
-    simp only [map_eq_pure_bind, guarded, attempt, M.bind_apply, getState, result]
-    rfl⟩
-
-/-- [ApplyStringOrNumericBinaryOperator](https://tc39.es/ecma262/#sec-applystringornumericbinaryoperator):
-evaluate the left then right operand. Only use the direct primitive path;
-object addition can call user code in ToPrimitive. -/
-private def binary (op : BinOp) (x : Scalar w a) (y : Scalar w b)
-    (direct : objectAddition op x.value y.value = false) {v : Val}
-    (ok : binop op x.value y.value w.hostObject = .ok v) : Scalar w (.binary op a b) :=
-  ⟨v, x.cost + y.cost + 3, by
-    intro env k n
-    rw [show n + (x.cost + y.cost + 3) = n+1+y.cost+1+x.cost+1 by omega]
-    change Machine.run true (n+1+y.cost+1+x.cost) (.expr env a, .binaryLeft env op b :: k) = _
-    rw [x.run]
-    change Machine.run true (n+1+y.cost) (.expr env b, .binaryRight op x.value :: k) = _
-    rw [y.run]
-    change (Next.over k <$> guarded (do give (.val (← applyBinary (Machine.call true n)
-      op x.value y.value)))) >>= Machine.run true n = _
-    simp only [applyBinary, direct, Bool.false_eq_true, ↓reduceIte, ok]
-    rfl⟩
-
-def check? (s : State w) : (e : Expr) → Option (Scalar w e)
-  | .unary op a => do
-    if safe : localUnaryOperand op a then
-      let x ← check? s a
-      match ok : unop s op x.value with
-      | .ok _ => return unary s op safe x ok
-      | _ => none
-    else none
-  | .binary op a b => do
-    guard (Expr.binary op a b).literalArithmetic
-    let x ← check? s a
-    let y ← check? s b
-    if direct : objectAddition op x.value y.value = false then
-      match ok : binop op x.value y.value w.hostObject with
-      | .ok _ => return binary op x y direct ok
-      | _ => none
-    else none
-  | e => match hit : e.literalValue? with
-    | some _ => some (literal hit)
-    | none => none
-
-theorem finish (x : Scalar w e) (env : Env) (kind : DeclKind) (name : Name)
-    {n : Nat} (enough : x.cost ≤ n+4) :
-    (Machine.execStmt true (n+8) env (.decl kind name e) : M w Flow) =
-      ((if kind == .var then writeVar env name x.value else initVar env name x.value) >>=
-        fun _ => pure .normal) := by
-  change (Machine.run true (n+7) (.expr env e, [.declStmt env kind name]) >>= Ret.flow?) = _
-  rw [show n+7 = n+4-x.cost+3+x.cost by omega, x.run, SharedPrefix.finish]
-
-end Scalar
-
 private theorem writeLive {env : Env} {x : Name} {dest : Addr} {s : State w} {old : Val}
     (lookup : env.vars.lookup x = some dest) (active : s.cellAt dest = some ⟨some old, true⟩) (v : Val) :
     writeVar env x v s = .ok () (s.assign dest v) := by
   simp only [writeVar, lookup, M.bind_apply, getState, active]
   rfl
-
-private theorem aliasStep {id : Nat} {kind : DeclKind} {x source : Name} {env : Env} {dest src : Addr}
-    (destLookup : env.vars.lookup x = some dest)
-    (sourceLookup : env.vars.lookup source = some src) (n : Nat) (s : State w) (v : Val)
-    (initialized : (s.cellAt src).bind Binding.value = some v)
-    (writable : kind = .var → ∃ old, s.cellAt dest = some ⟨some old, true⟩) :
-    CoreJS.inRegion id (Machine.execStmt true (n+8) env (.decl kind x (.var source))) s =
-      .ok .normal {s.assign dest v with region := 0} := by
-  have readLive (t : State w) (live : (t.cellAt src).bind Binding.value = some v) :
-      readVar env source t = .ok v t := by
-    obtain ⟨⟨stored, mutable⟩, cell, valueLive⟩ := Option.bind_eq_some_iff.mp live
-    cases stored with
-    | none => simp at valueLive
-    | some found =>
-      have equal : found = v := by simpa [cell] using valueLive
-      subst found
-      simp [readVar, sourceLookup, M.bind_apply, getState, cell]
-      rfl
-  unfold CoreJS.inRegion
-  simp only [M.bind_apply, modifyState]
-  have live : (({s with region := id + 1} : State w).cellAt src).bind Binding.value = some v := by
-    simpa [State.cellAt] using initialized
-  rw [SharedPrefix.aliasInitializer (readLive _ live) kind x n]
-  cases kind with
-  | var =>
-    obtain ⟨old, active⟩ := writable rfl
-    have ready : ({s with region := id + 1} : State w).cellAt dest = some ⟨some old, true⟩ := active
-    simp only [BEq.rfl, ↓reduceIte, M.bind_apply, writeLive destLookup ready v]
-    rfl
-  | let_ | «const» =>
-    simp only [initVar, destLookup]
-    rfl
-
-/-- A constant call depends on one live binding and its closure in the reached heap. -/
-structure ReachedWrite (u : LinkedUnit) (n : Nat) (s : State w) where
-  cell : Addr
-  source : Addr
-  value : Val
-  origin : ∀ a, value = .obj a → (s.cellAt source).bind Binding.value = some (.obj a)
-  step : ∀ (t : State w), t.cellAt source = s.cellAt source → t.heap = s.heap →
-    inRegion u.id (Machine.execStmt true (n+8) u.env u.stmt) t =
-      .ok .normal {t.assign cell value with region := 0}
-
-/-- The linked call must still target an ordinary non-proxy closure, with
-no parameters or allocations, whose entire body returns a number. -/
-private def reachedWrite? (n : Nat) (s : State w) : (u : LinkedUnit) → Option (ReachedWrite u n s)
-  | (id, .decl .const x (.call (.var f) []), env) => do
-    let some src := env.vars.lookup f | none
-    let some dest := env.vars.lookup x | none
-    if linked : env.vars.lookup f = some src ∧ env.vars.lookup x = some dest ∧ dest ≠ src then
-      match cell : s.cellAt src with
-      | some ⟨some (.obj a), mutable⟩ =>
-        match found : s.objAt a with
-        | some o =>
-          match plain : o.proxy, code : o.code with
-          | none, some (.closure (.mk _ .normal _ [] [.ret (.num value)] _) _ []) =>
-            if enough : 8 ≤ n then
-              return ⟨dest, src, .num value, by simp, by
-                intro t same heap
-                let localState := { t with region := id + 1 }
-                have live : localState.cellAt src = some ⟨some (.obj a), mutable⟩ := same.trans cell
-                have obj : localState.objAt a = some o := by
-                  simp only [localState, State.objAt, heap]
-                  exact found
-                have call := SharedPrefix.constantInitializer linked.1 live obj plain code x (n-8)
-                rw [show n-8+16 = n+8 by omega] at call
-                unfold CoreJS.inRegion
-                simp only [M.bind_apply, modifyState, LinkedUnit.id, LinkedUnit.stmt, LinkedUnit.env]
-                rw [call]
-                simp only [initVar, linked.2.1, M.bind_apply]
-                rfl⟩
-            else none
-          | _, _ => none
-        | none => none
-      | _ => none
-    else none
-  | _ => none
 
 /-- A reached initializer may read the listed live bindings and inspect
 the existing heap. Its only effect is one cell assignment and the normal
@@ -386,130 +222,116 @@ theorem commuteIndependent (x : LocalEffect a n s) (y : LocalEffect b n s)
 def Write.effect (x : Write a) (n : Nat) (s : State w) : LocalEffect a n s :=
   ⟨[], x.cell, x.value, fun a h => (x.primitive a h).elim, fun t _ _ => x.step w n t⟩
 
-def ReachedWrite.effect (x : ReachedWrite a n s) : LocalEffect a n s :=
-  ⟨[x.source], x.cell, x.value, fun a h => ⟨x.source, by simp, x.origin a h⟩,
-    fun t agree => x.step t (agree _ (by simp))⟩
+/-- Replaying a declaration's RHS reaches its binding operation with the
+same value and store. Only an identifier may copy a heap reference. -/
+structure Initializer (n : Nat) (s : State w) (env : Env) (kind : DeclKind) (x : Name) (e : Expr) where
+  cells : List Addr
+  value : Val
+  escape : ∀ a, value = .obj a →
+    ∃ src ∈ cells, (s.cellAt src).bind Binding.value = some (.obj a)
+  replay : ∀ t : State w, CellsAgree (· ∈ cells) t s → t.heap = s.heap →
+    Machine.execStmt true (n+8) env (.decl kind x e) t =
+      ((if kind == .var then writeVar env x value else initVar env x value) >>= fun _ => pure .normal) t
 
-theorem commuteReached {a b : LinkedUnit} {n : Nat} {s : State w}
-    (x : ReachedWrite a n s) (y : Write b)
-    (destDifferent : x.cell ≠ y.cell) (sourceDifferent : x.source ≠ y.cell) :
-    (Machine.runUnits true (n+8) [a, b] : M w Unit) s =
-      Machine.runUnits true (n+8) [b, a] s := by
-  apply commuteIndependent x.effect (y.effect n s)
-  exact ⟨destDifferent, by simp [ReachedWrite.effect, Write.effect, Ne.symm sourceDifferent],
-    by simp [Write.effect]⟩
-
-/-- A linked identifier initializer reads its source via
-[GetValue](https://tc39.es/ecma262/#sec-getvalue). For a hoisted var,
-[PutValue](https://tc39.es/ecma262/#sec-putvalue) also consults the
-destination binding. Require a live mutable cell and keep it in the
-footprint; lexical initialization only needs the source. -/
-private def aliasEffect? (n : Nat) (s : State w) : (u : LinkedUnit) → Option (LocalEffect u n s)
-  | (id, .decl kind x (.var source), env) => do
-    let some dest := env.vars.lookup x | none
-    let some src := env.vars.lookup source | none
-    let some v := (s.cellAt src).bind Binding.value | none
-    if linked : env.vars.lookup x = some dest ∧ env.vars.lookup source = some src ∧
-        (s.cellAt src).bind Binding.value = some v then
-      if lexical : kind ≠ .var then
-        return ⟨[src], dest, v, fun _ eq => ⟨src, by simp, eq ▸ linked.2.2⟩, fun t agree _ =>
-          aliasStep linked.1 linked.2.1 n t v (by rw [agree src (by simp), linked.2.2])
-            (fun h => (lexical h).elim)⟩
-      else
-        match ready : s.cellAt dest with
-        | some ⟨some old, true⟩ =>
-          return ⟨[src, dest], dest, v, fun _ eq => ⟨src, by simp, eq ▸ linked.2.2⟩, fun t agree _ =>
-            aliasStep linked.1 linked.2.1 n t v (by rw [agree src (by simp), linked.2.2])
-              (fun _ => ⟨old, (agree dest (by simp)).trans ready⟩)⟩
-        | _ => none
+private def initializer? (contract : MachineProjection.Contract w) (n : Nat) (s : State w)
+    (env : Env) (x : Name) (dest : Addr) :
+    (kind : DeclKind) → (e : Expr) → Option (Initializer n s env kind x e)
+  | .const, .call (.var f) [] => do
+    match linked : env.vars.lookup f with
+    | some src =>
+      guard (dest != src)
+      match cell : s.cellAt src with
+      | some ⟨some (.obj a), _⟩ =>
+        match found : s.objAt a with
+        | some o =>
+          match plain : o.proxy, code : o.code with
+          | none, some (.closure (.mk _ .normal _ [] [.ret (.num value)] _) _ []) =>
+            if enough : 8 ≤ n then
+              return ⟨[src], .num value, by simp, by
+                intro t agree heap
+                have obj : t.objAt a = some o := by
+                  simp only [State.objAt, heap]
+                  exact found
+                have call := SharedPrefix.constantInitializer linked
+                  ((agree src (by simp)).trans cell) obj plain code x (n-8)
+                rw [show n-8+16 = n+8 by omega] at call
+                exact call⟩
+            else none
+          | _, _ => none
+        | none => none
+      | _ => none
+    | none => none
+  | kind, .var source => do
+    match linked : env.vars.lookup source with
+    | some src =>
+      match cell : s.cellAt src with
+      | some ⟨some v, _⟩ =>
+        return ⟨[src], v, fun a eq => ⟨src, by simp, by simp [cell, eq]⟩, by
+          intro t agree _
+          apply SharedPrefix.aliasInitializer (f := source)
+          simp only [readVar, linked, M.bind_apply, getState, (agree src (by simp)).trans cell]
+          rfl⟩
+      | _ => none
+    | none => none
+  | kind, e => do
+    let p ← MachineProjection.scalar? s env e <|> MachineProjection.project contract s env e
+    if ok : p.cost ≤ n+4 ∧ (p.value matches .obj _) = false then
+      return ⟨p.cells, p.value, fun a eq => by have := ok.2; simp [eq] at this, by
+        intro t agree heap
+        have projected := (p.replay t agree heap).declaration kind x (n+4-p.cost)
+        rw [show n+4-p.cost+3+p.cost+1 = n+8 by omega] at projected
+        exact projected⟩
     else none
-  | _ => none
 
-/-- A scalar has no input bindings. [PutValue](https://tc39.es/ecma262/#sec-putvalue)
-on a hoisted var still requires a live, mutable destination, so keep that
-binding in the reads. Lexical initialization needs no such read. -/
-private def scalarEffect? (n : Nat) (s : State w) : (u : LinkedUnit) → Option (LocalEffect u n s)
-  | (id, .decl kind name e, env) => do
-    let scalar ← Scalar.check? s e
-    match dest : env.vars.lookup name with
-    | some cell =>
-      if ok : scalar.cost ≤ n+4 ∧ (scalar.value matches .obj _) = false then
-        have primitive (a : Addr) (h : scalar.value = .obj a) : False := by
-          have := ok.2
-          simp [h] at this
-        have finish := scalar.finish env kind name ok.1
-        if lexical : kind ≠ .var then
-          return ⟨[], cell, scalar.value, fun a h => (primitive a h).elim, by
-            intro t _ _
-            simp only [LinkedUnit.id, LinkedUnit.env, LinkedUnit.stmt, finish]
-            cases kind with
-            | var => contradiction
-            | let_ | «const» =>
-              simp only [initVar, dest]
-              rfl⟩
-        else
-          match live : s.cellAt cell with
-          | some ⟨some old, true⟩ =>
-            return ⟨[cell], cell, scalar.value, fun a h => (primitive a h).elim, by
-              intro t same _
-              have active : ({t with region := id+1} : State w).cellAt cell = some ⟨some old, true⟩ :=
-                (same cell (by simp)).trans live
-              simp only [LinkedUnit.id, LinkedUnit.env, LinkedUnit.stmt, finish]
-              have varKind : kind = .var := by cases kind <;> simp_all
-              simp only [varKind, BEq.rfl, ↓reduceIte, CoreJS.inRegion, M.bind_apply, modifyState]
-              rw [writeLive dest active]
-              rfl⟩
-          | _ => none
-      else none
+/-- BindingInitialization (#sec-runtime-semantics-bindinginitialization)
+uses the linked slot directly. PutValue (#sec-putvalue) for a hoisted var
+also observes the target's initialization and mutability. -/
+def Initializer.effect? {env : Env} {kind : DeclKind} {x : Name} {e : Expr}
+    (rhs : Initializer n s env kind x e) (id : Nat) {dest : Addr}
+    (linked : env.vars.lookup x = some dest) :
+    Option (LocalEffect (id, .decl kind x e, env) n s) := do
+  let reads := if kind == .var then dest :: rhs.cells else rhs.cells
+  let ⟨live⟩ ← (show Option (PLift (kind = .var → ∃ old, s.cellAt dest = some ⟨some old, true⟩)) from
+    if var : kind = .var then
+      match s.cellAt dest with
+      | some ⟨some old, true⟩ => some ⟨fun _ => ⟨old, rfl⟩⟩
+      | _ => none
+    else some ⟨fun h => (var h).elim⟩)
+  have included : ∀ c, c ∈ rhs.cells → c ∈ reads := by
+    intro c mem
+    unfold reads
+    split <;> simp [mem]
+  return ⟨reads, dest, rhs.value, by
+    intro a eq
+    obtain ⟨src, mem, found⟩ := rhs.escape a eq
+    exact ⟨src, included src mem, found⟩, by
+    intro t agree heap
+    let u := {t with region := id + 1}
+    have keep : CellsAgree (· ∈ rhs.cells) u s := fun c h => agree c (included c h)
+    have evaluated := rhs.replay u keep heap
+    simp only [LinkedUnit.id, LinkedUnit.env, LinkedUnit.stmt, CoreJS.inRegion, M.bind_apply, modifyState]
+    erw [evaluated]
+    cases kind with
+    | var =>
+      obtain ⟨old, active⟩ := live rfl
+      have writable : u.cellAt dest = some ⟨some old, true⟩ :=
+        (agree dest (by simp [reads])).trans active
+      simp only [BEq.rfl, ↓reduceIte, M.bind_apply, writeLive linked writable rhs.value]
+      rfl
+    | let_ | «const» =>
+      simp only [initVar, linked]
+      rfl⟩
+
+def effect? (n : Nat) (s : State w) (u : LinkedUnit) (contract : MachineProjection.Contract w := .empty) :
+    Option (LocalEffect u n s) :=
+  match u with
+  | (id, .decl kind x e, env) => do
+    match linked : env.vars.lookup x with
+    | some dest =>
+      let rhs ← initializer? contract n s env x dest kind e
+      rhs.effect? id linked
     | none => none
   | _ => none
-
-/-- A projected value may be stored only when its evaluation fits the
-actual remaining fuel. The var write itself observes the destination. -/
-private def projectedEffect? (contract : MachineProjection.Contract w) (n : Nat) (s : State w) :
-    (u : LinkedUnit) → Option (LocalEffect u n s)
-  | (id, .decl kind x e, env) => do
-    let p ← MachineProjection.project contract s env e
-    let some dest := env.vars.lookup x | none
-    if linked : env.vars.lookup x = some dest then
-      if enough : p.cost ≤ n + 4 then
-        if primitive : (p.value matches .obj _) = false then
-          let reads := if kind == .var then dest :: p.cells else p.cells
-          let ⟨live⟩ ← (show Option (PLift (kind = .var → ∃ old, s.cellAt dest = some ⟨some old, true⟩)) from
-            if var : kind = .var then
-              match s.cellAt dest with
-              | some ⟨some old, true⟩ => some ⟨fun _ => ⟨old, rfl⟩⟩
-              | _ => none
-            else some ⟨fun h => (var h).elim⟩)
-          return ⟨reads, dest, p.value, fun a h => by rw [h] at primitive; contradiction, by
-            intro t agree heap
-            let u := {t with region := id + 1}
-            have keep : CellsAgree (· ∈ p.cells) u s := by
-              intro c mem
-              apply agree c
-              unfold reads
-              split <;> simp [mem]
-            have projected := (p.replay u keep heap).declaration kind x (n + 4 - p.cost)
-            rw [show n + 4 - p.cost + 3 + p.cost + 1 = n + 8 by omega] at projected
-            simp only [LinkedUnit.id, LinkedUnit.env, LinkedUnit.stmt, CoreJS.inRegion, M.bind_apply, modifyState]
-            erw [projected]
-            cases kind with
-            | var =>
-              obtain ⟨old, active⟩ := live rfl
-              have writable : u.cellAt dest = some ⟨some old, true⟩ :=
-                (agree dest (by simp [reads])).trans active
-              simp only [BEq.rfl, ↓reduceIte, M.bind_apply, writeLive linked writable p.value]
-              rfl
-            | let_ | «const» =>
-              simp only [initVar, linked]
-              rfl⟩
-        else none
-      else none
-    else none
-  | _ => none
-
-def effect? (n : Nat) (s : State w) (u : LinkedUnit) : Option (LocalEffect u n s) :=
-  scalarEffect? n s u <|> aliasEffect? n s u <|> ((reachedWrite? n s u).map (·.effect))
 
 /-- Lift the structural non-conflict rule to the suspending machine.
 The two LocalEffects supply the actual step at the reached state. -/
@@ -532,8 +354,8 @@ private def checkRows? (B : UnitSummaries) (i j : Nat)
 private def independent? (contract : MachineProjection.Contract w) (rows : Option UnitSummaries) (a b : LinkedUnit) (n : Nat) (s : State w) :
     Option (PLift (Machine.runUnits true (n+8) [a, b] s =
       Machine.runUnits true (n+8) [b, a] s)) := do
-  let x ← effect? n s a <|> projectedEffect? contract n s a
-  let y ← effect? n s b <|> projectedEffect? contract n s b
+  let x ← effect? n s a contract
+  let y ← effect? n s b contract
   if let some B := rows then
     checkRows? B a.id b.id x y
   else
