@@ -2264,6 +2264,7 @@ lean_proof_test(
     modules = ["Operations.SecondSite"],
     required_theorems = [
         "EsmSplit.Approaches.Operations.SecondSite.Pair.observe",
+        "EsmSplit.Approaches.Operations.SecondSite.Pair.layout",
         "EsmSplit.Approaches.Operations.SecondSite.integrated",
         "EsmSplit.Approaches.Operations.SecondSite.published",
         "EsmSplit.Approaches.Operations.SecondSite.Pair.secondCall",
@@ -2310,6 +2311,7 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.CallbackStartup.Validated.uncaught",
         "EsmSplit.Approaches.Operations.CallbackStartup.Validated.completed",
         "EsmSplit.Approaches.Operations.CallbackStartup.machineStartup",
+        "EsmSplit.Approaches.Operations.CallbackStartup.dispatchStmt",
         "EsmSplit.Approaches.Operations.CallbackStartup.lookupOnly",
     ],
     deps = [":operations_callback_startup"],

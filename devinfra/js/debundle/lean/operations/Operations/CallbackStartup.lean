@@ -243,30 +243,60 @@ private theorem prefixRun {us : List LinkedUnit} {s t : State World.probe}
 /-- EvaluateCall (#sec-evaluatecall) for the registration expression statement:
 resolve the global, then read the argument in the resulting state. Only a
 normal return is discarded. -/
-private theorem registrationStmt {s t u : State w} {env : Env} {host arg : Name} {fn value : Val}
-    (lookup : readObservedRef (.binding host) s = .ok fn t)
-    (read : readVar env arg t = .ok value u) (n : Nat) :
-    Machine.execStmt true (n + 15) env (.expr (.call (.prim (.globalRef host) []) [.var arg])) s =
-      (Machine.call true (n + 3) fn .undef [value] >>= fun _ => pure .normal) u := by
+theorem registrationStmt (env : Env) (host arg : Name) (n : Nat) :
+    (Machine.execStmt true (n + 15) env (.expr (.call (.prim (.globalRef host) []) [.var arg])) : M w Flow) =
+      (do let fn ← readObservedRef (.binding host)
+          let value ← readVar env arg
+          let _ ← Machine.call true (n + 3) fn .undef [value]
+          pure .normal) := by
+  funext s
   let frames := [Frame.exprStmt]
   change ((Next.over (.callCallee env [.var arg] :: frames) <$>
     guarded (do give (.val (← readObservedRef (.binding host))))) >>=
     Machine.run true (n + 10) >>= Ret.flow?) s = _
-  simp only [M.bind_apply, MachineSites.read_ok lookup]
-  change ((Next.over (.argHead env false [] :: .callArgs fn .undef :: frames) <$>
-    guarded (do give (.val (← readVar env arg)))) >>= Machine.run true (n + 7) >>= Ret.flow?) t = _
-  simp only [M.bind_apply, MachineSites.read_ok read]
-  let m := Machine.call true (W := w) (n + 3) fn .undef [value]
-  change ((Next.over frames <$> guarded (do give (.val (← m)))) >>=
-    Machine.run true (n + 3) >>= Ret.flow?) u = (m >>= fun _ => pure .normal) u
-  simp only [map_eq_pure_bind, guarded, attempt, M.bind_apply]
-  cases m u <;> rfl
+  cases lookup : readObservedRef (.binding host) s with
+  | ok fn t =>
+    simp only [M.bind_apply, MachineSites.read_ok lookup, lookup]
+    change ((Next.over (.argHead env false [] :: .callArgs fn .undef :: frames) <$>
+      guarded (do give (.val (← readVar env arg)))) >>= Machine.run true (n + 7) >>= Ret.flow?) t = _
+    cases read : readVar env arg t with
+    | ok value u =>
+      simp only [M.bind_apply, MachineSites.read_ok read]
+      let m := Machine.call true (W := w) (n + 3) fn .undef [value]
+      change ((Next.over frames <$> guarded (do give (.val (← m)))) >>=
+        Machine.run true (n + 3) >>= Ret.flow?) u = (m >>= fun _ => pure .normal) u
+      simp only [map_eq_pure_bind, guarded, attempt, M.bind_apply]
+      cases m u <;> rfl
+    | _ => simp only [map_eq_pure_bind, guarded, attempt, M.bind_apply, read] <;> rfl
+  | _ => simp only [map_eq_pure_bind, guarded, attempt, M.bind_apply, lookup] <;> rfl
 
-variable {first propagate : Bool} {e : Evidence state}
+variable {first propagate : Bool} {tail : List LinkedUnit} {e : Evidence state tail}
 
 /-- Spend twelve ticks reaching dispatch and one entering the conversation.
 One more reaches the callback with the delivery bound. -/
 def startupFuel (n : Nat) := deliveryFuel n + 14
+
+/-- Hand the checked object to the host, whether the handle is fresh
+or already retained. The host sees the state left by resolving the callee. -/
+theorem dispatchStmt {s t u : State w} {env : Env} {host arg : Name}
+    {handle : String} {fn : Addr} {slot : Nat}
+    (lookup : readObservedRef (.binding host) s = .ok (.host handle) t)
+    (read : readVar env arg t = .ok (.obj fn) t)
+    (route : hostFallback t handle fn)
+    (hand : toW (.obj fn) t = .ok (.handle slot) u) (n : Nat) :
+    Machine.execStmt true (startupFuel n) env (.expr (.call (.prim (.globalRef host) []) [.var arg])) s =
+      (Machine.converse true (deliveryFuel n + 1) hostCode [] (.host handle (.prim .undef) [.handle slot] false)
+        >>= fun _ => pure .normal) u := by
+  have dispatched : Machine.call true (n + 29) (.host handle) .undef [.obj fn] t =
+      Machine.converse true (deliveryFuel n + 1) hostCode [] (.host handle (.prim .undef) [.handle slot] false)
+        u := by
+    rw [ExternalCall.machine route]
+    simp only [show (toW .undef : M w WVal) = pure (.prim .undef) from rfl,
+      List.mapM_cons, List.mapM_nil, bind_assoc, pure_bind]
+    erw [M.bind_apply, hand]
+    rfl
+  erw [registrationStmt env host arg (n + 26)]
+  simp only [M.bind_apply, lookup, read, dispatched]
 
 private theorem atHostCall (h : Delivery e.site w [.prim (.bool first)] propagate)
     (d : Display) (route : hostFallback (e.site.atHost w d h.registered) h.handle e.checked.fn)
@@ -289,26 +319,18 @@ private theorem atHostCall (h : Delivery e.site w [.prim (.bool first)] propagat
     unfold t at fresh
     simp [toW, fresh, Registration.entered]
     rfl
-  refine (registrationStmt (h.lookupHost d) read (n + 26)).trans ?_
-  have dispatched : Machine.call true (n + 29) (.host h.handle) .undef [.obj e.checked.fn] t =
-      Machine.converse true (deliveryFuel n + 1) hostCode [] (.host h.handle (.prim .undef) [.handle 0] false)
-        (r.entered w d h.registered) := by
-    rw [ExternalCall.machine route]
-    simp only [show (toW .undef : M w WVal) = pure (.prim .undef) from rfl,
-      List.mapM_cons, List.mapM_nil, bind_assoc, pure_bind]
-    erw [M.bind_apply, hand]
-    rfl
-  simp only [M.bind_apply, dispatched]
+  exact dispatchStmt (h.lookupHost d) read route hand n
 
-/-- After a caught reply the last lexical declaration copies the live
-cell. A propagated exception skips both that declaration and the checkpoint. -/
+/-- After a caught reply the lexical copy precedes the entire tail.
+A propagated exception skips the copy, the tail and the checkpoint. -/
 theorem machineStartup (h : Delivery e.site w [.prim (.bool first)] propagate)
     (d : Display) (route : hostFallback (e.site.atHost w d h.registered) h.handle e.checked.fn)
     (n : Nat) :
     let returned := RetainedCallback.withHostState (e.derived.thrown h d) h.returned
     Machine.runProgram true w d (startupFuel n) state.installed =
       if propagate then .throw (.error .reference (diagnostic e.late)) returned
-      else .ok () {(returned.assign e.snapshot.delayed (.bool first)) with region := 0} := by
+      else (Machine.runUnits true (startupFuel n) tail >>= fun _ => drainJobs (startupFuel n) (startupFuel n))
+        {(returned.assign e.snapshot.delayed (.bool first)) with region := 0} := by
   intro returned
   have pre := prefixRun e.checked.startup w d (n + 36)
   unfold through at pre
@@ -361,7 +383,7 @@ def Validated.host (config : Config) (v : Validated state config.spec) : Checked
     intro n
     obtain ⟨spec, flag⟩ := config
     cases flag
-    · exact ⟨_, machineStartup v.delivery [] v.route n, rfl⟩
+    · exact ⟨v.evidence.derived.done v.delivery [], machineStartup v.delivery [] v.route n, rfl⟩
     · have route : hostFallback (v.evidence.site.atHost (world spec true) [] v.propagating.registered)
           v.propagating.handle v.evidence.checked.fn := v.route
       have run := machineStartup v.propagating [] route n

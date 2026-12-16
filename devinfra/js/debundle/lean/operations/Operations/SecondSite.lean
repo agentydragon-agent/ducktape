@@ -8,7 +8,7 @@ namespace EsmSplit.Approaches.Operations.SecondSite
 
 open CoreJS CoreJS.LinkedBehavior CoreJS.HoistedFunctionLink DisplayMove DisplayWriter
 open RetainedCallback (withHostState)
-open CallbackStartup (identity)
+open CallbackStartup (identity startupFuel)
 
 inductive Stage where
   | initial | resolved | calling | waiting | confirming | completed | propagated | failed
@@ -105,15 +105,14 @@ def validate (state : GraphState) (spec : CallbackStartup.Spec) (second : Name) 
 
 theorem Pair.secondCall (v : Pair state spec second) (d : Display) (n : Nat) :
     let s := v.e.derived.done (v.delivery false) d
-    runUnits (n + 8 + 2) [unit v.id v.host v.arg v.env] s =
+    Machine.runUnits true (startupFuel n) [unit v.id v.host v.arg v.env] s =
       .ok () (withHostState s Stage.completed) := by
   intro s
   let c := v.e.checked
   let inner := {s with region := v.id + 1}
   let t := v.atSecond d
-  have callee : evalExpr (n + 8) v.env (.prim (.globalRef v.host) []) inner =
+  have callee : readObservedRef (.binding v.host) inner =
       .ok (.host confirmation) t := by
-    change readObservedRef (.binding v.host) inner = _
     have lookup : (world spec second).hostRef (.binding v.host) inner.world.state =
         some (.identity confirmation, Stage.confirming) := by
       change (world spec second).hostRef (.binding v.host) Stage.waiting = _
@@ -122,72 +121,58 @@ theorem Pair.secondCall (v : Pair state spec second) (d : Display) (n : Nat) :
       exact readHostRef_direct inner lookup
     rw [readObservedRef, M.bind_apply, read]
     rfl
-  have arguments : evalArgs (n + 8) v.env [.var v.arg] t = .ok [.obj c.fn] t := by
-    have saved : t.cellAt v.e.checked.fnCell = some ⟨some (.obj c.fn), c.mutable⟩ :=
-      v.e.derived.savedAfter (v.delivery false) d
-    have read : readVar v.env v.arg t = .ok (.obj c.fn) t := by
-      simp only [readVar, v.target, M.bind_apply, getState, saved]
-      rfl
-    change ((readVar v.env v.arg >>= fun a => pure [a]) t) = _
-    rw [M.bind_apply, read]
-    rfl
-  let site : OpenCall (world spec second) := ⟨.host confirmation, [.obj c.fn], fun _ => do
-    modifyState fun u => {u with region := 0}
-    runUnits (n + 8 + 2) []⟩
-  have reach : runUnits (n + 8 + 2) [unit v.id v.host v.arg v.env] s = site.invoke (callFn (n + 8)) t := by
-    unfold inner at callee
-    rw [runUnits]
-    simp only [unit, runUnit, CoreJS.inRegion, execStmt]
-    rw [evalExpr]
-    simp only [directExprCall, bind_assoc, pure_bind]
-    simp only [M.bind_apply, modifyState, callee, arguments]
+  have saved : t.cellAt v.e.checked.fnCell = some ⟨some (.obj c.fn), c.mutable⟩ :=
+    v.e.derived.savedAfter (v.delivery false) d
+  have read : readVar v.env v.arg t = .ok (.obj c.fn) t := by
+    simp only [readVar, v.target, M.bind_apply, getState, saved]
     rfl
   have route : hostFallback t confirmation c.fn := v.fallback
-  rw [reach, OpenCall.invoke_host (c := site) rfl rfl route (n + 7)]
   have hand : toW (.obj c.fn) t = .ok (.handle 0) t := by
     have idx : (#[c.fn]).findIdx? (· == c.fn) = some 0 := by
       rw [Array.findIdx?_eq_some_iff_getElem]
       simp
     simp only [toW, show t.world.handed = #[c.fn] from rfl, idx]
-  have finish : converse (n + 7) hostCode [] (.host confirmation (.prim .undef) [.handle 0] false) t =
+  have finish : Machine.converse true (deliveryFuel n + 1) hostCode []
+      (.host confirmation (.prim .undef) [.handle 0] false) t =
       .ok .undef (withHostState t Stage.completed) := by
-    rw [converse]
+    rw [Machine.converse]
     rfl
-  simp only [site, M.bind_apply, hand, finish]
+  have dispatch := CallbackStartup.dispatchStmt callee read route hand n
+  unfold inner at dispatch
+  rw [Machine.runUnits]
+  simp only [unit, CoreJS.inRegion, M.bind_apply, modifyState, dispatch, finish]
   rfl
 
 def Pair.Observed (v : Pair state spec second) (program : Program) (d : Display) (n : Nat) : Prop :=
   let c := v.e.checked
   let normal := withHostState (v.e.derived.done (v.delivery false) d) Stage.completed
   let abrupt := withHostState (v.e.derived.thrown (v.delivery true) d) Stage.propagated
-  runProgram (world spec second) d (n + 8 + 2) program = .ok () normal ∧
+  Machine.runProgram true (world spec second) d (startupFuel n) program = .ok () normal ∧
   fromW (.handle 0) normal = .ok (.obj c.fn) normal ∧
   readCell c.fnCell normal = .ok (.obj c.fn) normal ∧
   readCell c.cell normal = .ok (.bool spec.first) normal ∧
   readCell v.e.snapshot.delayed normal = .ok (.bool spec.first) normal ∧
-  runProgram (world spec second true) d (n + 8 + 2) program =
+  Machine.runProgram true (world spec second true) d (startupFuel n) program =
     .throw (.error .reference (diagnostic spec.late)) abrupt ∧
   readCell c.cell abrupt = .ok (.bool spec.first) abrupt ∧
   abrupt.cellAt v.e.snapshot.delayed = some ⟨none, true⟩
 
-theorem Pair.observe (v : Pair state spec second) (program : Program) (d : Display) (n : Nat)
-    (runs : ∀ p, runProgram (world spec second p) d (n + 8 + 2) program =
-      v.e.site.remaining (world spec second p) d (n + 8)) : v.Observed program d n := by
+theorem Pair.observe (v : Pair state spec second) (d : Display) (n : Nat) :
+    v.Observed state.installed d n := by
   let e := v.e
-  have route (p) : hostFallback (e.site.atHost (world spec second p) d (v.delivery p).registered)
-      (v.delivery p).handle e.checked.fn := v.route
-  have reply (p) := (v.e.derived.atRegistration (v.delivery p) d n).trans
-    (v.e.derived.conversation (v.delivery p) d n)
-  obtain ⟨written, live, snapshot⟩ := e.derived.retained (v.delivery false) d
+  have run (p : Bool) := CallbackStartup.machineStartup (e := v.e) (v.delivery p) d
+    (show hostFallback (v.e.site.atHost (world spec second p) d (v.delivery p).registered)
+      (v.delivery p).handle v.e.checked.fn from v.route) n
+  obtain ⟨_, live, snapshot⟩ := e.derived.retained (v.delivery false) d
   obtain ⟨retained, kept⟩ := survives (s := e.site.entered (world spec second true) d Stage.calling)
     e.derived.active e.checked.live spec.first
   unfold Observed
   intro c normal abrupt
   refine ⟨?_, rfl, ?_, ?_, ?_, ?_, ?_, kept _ _ e.snapshot.separate e.snapshot.uninitialized⟩
-  · rw [runs false, (v.delivery false).atCall d (route false) (n + 1)]
-    simp only [M.bind_apply, reply false, modifyState]
-    exact (e.snapshot.continueWith {withHostState (e.derived.thrown (v.delivery false) d)
-      Stage.waiting with region := 0} spec.first written (n + 8)).trans (v.secondCall d n)
+  · rw [run false]
+    simp only [Bool.false_eq_true, ↓reduceIte, M.bind_apply]
+    erw [v.secondCall d n]
+    rfl
   · have saved : normal.cellAt c.fnCell = some ⟨some (.obj c.fn), c.mutable⟩ :=
       e.derived.savedAfter (v.delivery false) d
     simp only [readCell, M.bind_apply, getState, saved]; rfl
@@ -195,11 +180,90 @@ theorem Pair.observe (v : Pair state spec second) (program : Program) (d : Displ
     simp only [readCell, M.bind_apply, getState, same]; rfl
   · have same : normal.cellAt v.e.snapshot.delayed = some ⟨some (.bool spec.first), true⟩ := snapshot
     simp only [readCell, M.bind_apply, getState, same]; rfl
-  · rw [runs true, (v.delivery true).atCall d (route true) (n + 1), M.bind_apply, reply true]
+  · rw [run true]
     simp only [↓reduceIte, v.expected]
     rfl
   · have same : abrupt.cellAt c.cell = some ⟨some (.bool spec.first), true⟩ := retained
     simp only [readCell, M.bind_apply, getState, same]; rfl
+
+/-- The checker admits hoisted declarations, Boolean initializers, the
+lexical copy and direct host calls. Transferring these statements requires
+agreement only on their free bindings, not equality of whole scopes. -/
+private def Stable (stmt : CoreJS.Stmt) : Prop :=
+  ∀ {a b : Env}, Agree stmt.free a b → ∀ (w : World) (n : Nat),
+    (Machine.execStmt true (startupFuel n) a stmt : M w Flow) =
+      Machine.execStmt true (startupFuel n) b stmt
+
+private theorem stableCall (host arg : Name) :
+    Stable (.expr (.call (.prim (.globalRef host) []) [.var arg])) := by
+  intro a b agree w n
+  have eq := agree.vars arg (by simp [Stmt.free, Expr.free, freeExprs])
+  erw [CallbackStartup.registrationStmt a host arg (n + 26),
+    CallbackStartup.registrationStmt b host arg (n + 26), readVar_agree eq]
+
+private theorem stablePrefix {us : List LinkedUnit} {s t : State World.probe}
+    (checked : initializeCells us s = some t) : ∀ u ∈ us, Stable u.stmt := by
+  induction us generalizing s with
+  | nil => simp
+  | cons u rest ih =>
+    obtain ⟨id, stmt, env⟩ := u
+    unfold initializeCells at checked
+    split at checked
+    · simp only [List.forall_mem_cons]
+      exact ⟨by intro a b agree w n; rfl, ih checked⟩
+    · split at checked
+      · simp only [List.forall_mem_cons]
+        refine ⟨?_, ih checked⟩
+        intro a b agree w n
+        rename_i x bit _ cell found
+        have dest := agree.vars x (by simp [Stmt.free])
+        exact congrArg (fun (m : M w Machine.Ret) => m >>= Machine.Ret.flow?)
+          (OrderedGlobalRead.finish dest .let_ (n + 39) (.bool bit))
+      · contradiction
+    · contradiction
+
+private theorem transfer {us vs} (same : SameUnits us vs)
+    (ok : ∀ u ∈ us, Stable u.stmt) (w : World) (n : Nat) :
+    (Machine.runUnits true (startupFuel n) us : M w Unit) = Machine.runUnits true (startupFuel n) vs := by
+  induction same with
+  | nil => rfl
+  | @cons u v us vs matched _ ih =>
+    obtain ⟨id, stmt, env⟩ := u
+    obtain ⟨id', stmt', env'⟩ := v
+    obtain ⟨ids, stmts, agree⟩ := matched
+    simp only [LinkedUnit.id, LinkedUnit.stmt, LinkedUnit.env] at ids stmts agree
+    subst id'
+    subst stmt'
+    simp only [List.forall_mem_cons, LinkedUnit.stmt] at ok
+    rw [Machine.runUnits, Machine.runUnits, ok.1 agree w n, ih ok.2]
+
+theorem Pair.layout (v : Pair state spec second) (w : World) (d : Display) (n : Nat) :
+    Machine.runProgram true w d (startupFuel n) state.installed =
+      Machine.runProgram true w d (startupFuel n) state.layout.installed := by
+  let e := v.e
+  have stable : ∀ u ∈ unitsOf e.checked.link.linked, Stable u.stmt := by
+    rw [← List.take_append_drop e.k (unitsOf e.checked.link.linked), e.site.suffix, e.snapshot.rest]
+    simp only [List.forall_mem_append, List.forall_mem_cons, List.not_mem_nil, false_implies,
+      implies_true, and_true]
+    refine ⟨stablePrefix e.checked.startup, stableCall _ _, ?_, stableCall _ _⟩
+    intro a b agree w n
+    exact OrderedGlobalRead.variableDeclaration (agree.vars _ (by simp [Stmt.free]))
+      (agree.vars _ (by simp [Stmt.free, Expr.free])) .let_ (n + 33)
+  obtain ⟨pair, ready, root, _, same, _⟩ := state.orderedLinks e.checked.ordered
+  rw [OrderedMachine.unique e.checked.link pair.before] at stable
+  apply Machine.Suspending.run_eq_of_units (pair.before.forWorld w d) (pair.after.forWorld w d)
+  change Machine.runUnits true (n + 41) (unitsOf pair.before.linked) (linkState w d pair.before.ready) =
+    Machine.runUnits true (n + 41) (unitsOf pair.after.linked) (linkState w d pair.after.ready)
+  rw [← ready, OrderedMachine.filter_inert (n + 39) (unitsOf pair.before.linked) (linkState w d pair.before.ready) root,
+    OrderedMachine.filter_inert (n + 39) (unitsOf pair.after.linked) (linkState w d pair.before.ready) root]
+  exact congrFun (transfer same (fun u hu => stable u (List.mem_filter.mp hu).1) w n) _
+
+theorem Pair.output (v : Pair state spec second) (d : Display) (n : Nat) :
+    v.Observed state.layout.installed d n := by
+  have source := v.observe d n
+  unfold Observed at source ⊢
+  rw [← v.layout (world spec second) d n, ← v.layout (world spec second true) d n]
+  exact source
 
 variable {ps : List HostPromise} {entry : String} {input : GraphInput} {initial : GraphState}
     {existing : List String} {move : MoveOperation} {rename : RenameOperation} {actual : Except String Program}
@@ -244,8 +308,8 @@ theorem integrated
       perm, perm.mem_iff.mpr (same.mem_iff.mp (lookup_mem v.argument)),
       perm.mem_iff.mpr (same.mem_iff.mp c.exported)⟩
   intro n
-  have linked (p) := v.e.site.linked accepted (world spec second p) (n + 8)
-  exact ⟨v.observe _ _ _ fun p => (linked p).2.2.1, v.observe _ _ _ fun p => (linked p).2.2.2⟩
+  rw [← (GraphState.applyAll_context accepted).1]
+  exact ⟨v.observe [] n, v.output _ n⟩
 
 def PublishedLog (ps : List HostPromise) (entry : String) (input : GraphInput)
     (requests : List Operation) (existing : List String) (keepGoing : Bool)
