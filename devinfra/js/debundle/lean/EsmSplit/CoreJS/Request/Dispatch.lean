@@ -519,7 +519,57 @@ private theorem reachFrame_performPromiseThen {r R cells A} (away : Away r R A) 
   · exact reachFrame_enqueueJobs _
   · exact reachFrame_unknown r R cells A _ _
 
-private theorem reachFrame_awaitedPromise {r R cells A} (away : Away r R A)
+/-- [PerformPromiseThen](https://tc39.es/ecma262/#sec-performpromisethen)
+for Await installs two reachable handlers without a result capability. -/
+theorem reachFrame_awaitReaction {r R cells A} (away : Away r R A)
+    {promise onFulfilled onRejected : Addr} (ha : A (.obj promise))
+    (hf : A (.obj onFulfilled)) (hr : A (.obj onRejected)) :
+    ReachFrame G r R cells A (fun _ => True)
+      (performPromiseThen promise
+        { capability := none, onFulfilled := some (.obj onFulfilled), onRejected := some (.obj onRejected) } : M W Unit) := by
+  refine reachFrame_performPromiseThen away ha _ ?_
+  intro node member
+  simp only [PromiseReaction.nodes, Option.toList_some, Option.toList_none, List.flatMap_cons,
+    List.flatMap_nil, List.append_nil, List.nil_append, List.mem_append, Val.nodes,
+    List.mem_cons, List.not_mem_nil, or_false] at member
+  rcases member with fulfilled | rejected
+  · subst fulfilled; exact hf
+  · subst rejected; exact hr
+
+/-- [Promise Resolve Functions](https://tc39.es/ecma262/#sec-promise-resolve-functions)
+reads the thenable's property before deciding whether to reject,
+settle or queue a job. The callback is the current runner's Call. -/
+theorem AsyncPrefix.resolveObject_reachFrame {r R cells A} (away : Away r R A)
+    (errors : NativeErrorsFramed W G r R cells A) {call : Call W}
+    (framed : CallFramed G r R cells A call)
+    (primitive : ∀ op args, (∀ value ∈ args, SafeVal A value) →
+      ReachFrame G r R cells A (SafeVal A) (prim call op args)) :
+    ObjectFramed G r R cells A call := by
+  intro promise source hp hs
+  have read : ReachFrame G r R cells A (SafeVal A)
+      (if promise == source then Error.raiseType "Chaining cycle detected for promise #<Promise>"
+        else getFrom call source (.obj source) (.str "then")) := by
+    split
+    · exact errors .type _
+    · exact reachFrame_getFrom away call framed hs _ (safeVal_obj.2 hs) _
+  unfold resolveObject
+  apply read.attempt.bind
+  intro result safe
+  cases result with
+  | error => exact settle_reachFrame away hp safe true
+  | ok then_ =>
+    apply (primitive _ _ ?_).bind
+    · exact fun _ _ => reachFrame_pure _ _ _ _ _ (safeVal_obj.2 hp)
+    · intro v hv
+      simp only [List.mem_cons, List.not_mem_nil, or_false] at hv
+      rcases hv with rfl | rfl | rfl
+      · exact safeVal_obj.2 hp
+      · exact safeVal_obj.2 hs
+      · exact safe
+
+/-- [PromiseResolve](https://tc39.es/ecma262/#sec-promise-resolve)
+for Await, including the observable constructor read on a branded promise. -/
+theorem reachFrame_awaitedPromise {r R cells A} (away : Away r R A)
     (outside : ∀ a : Addr, Runs G r a.region → A (.obj a)) (promiseRoot : A (.obj promiseProto))
     {call : Call W} (calls : CallFramed G r R cells A call) (framed : AsyncPrefix.ObjectFramed G r R cells A call)
     (value : Val) (safe : SafeVal A value) :
@@ -595,14 +645,7 @@ theorem runAsyncBody_reachFrame {r R cells A} (away : Away r R A)
       intro onFulfilled hf
       apply (reachFrame_alloc _ (handler true) outside).bind
       intro onRejected hr
-      refine reachFrame_performPromiseThen away ha _ ?_
-      intro node member
-      simp only [PromiseReaction.nodes, Option.toList_some, Option.toList_none, List.flatMap_cons,
-        List.flatMap_nil, List.append_nil, List.nil_append, List.mem_append, Val.nodes,
-        List.mem_cons, List.not_mem_nil, or_false] at member
-      rcases member with fulfilled | rejected
-      · subst fulfilled; exact hf
-      · subst rejected; exact hr
+      exact reachFrame_awaitReaction away ha hf hr
     · exact result flow safe
 
 private theorem reachFrame_promiseHandler {r R cells A} (away : Away r R A) (v : Val) (safe : SafeVal A v) :
