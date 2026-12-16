@@ -279,6 +279,42 @@ private def independent? (rows : Option UnitSummaries) (a b : LinkedUnit) (n : N
         return ← checkRows? [left, right] 0 1 x y
     if safe : Independent x y then return ⟨commuteIndependent x y safe⟩ else none
 
+/-- [ArrayAccumulation](https://tc39.es/ecma262/#sec-runtime-semantics-arrayaccumulation)
+for a dense pair with one identifier and one primitive literal. The literal
+cannot observe the read. Preserve element order and propagate an abrupt
+GetValue before allocation, including when the first value is on the stack. -/
+private theorem mixedPair {e : Expr} {v : Val} (lit : e.literalValue? = some v)
+    (env : Env) (x source : Name) (first : Bool) (n : Nat) :
+    (Machine.execStmt true (n+12) env (.decl .const x
+      (.arr (if first then [.var source, e] else [e, .var source]))) : M w Flow) =
+      ((readVar env source >>= fun value => OrderedMachine.arrayRun env .const x
+        (arrayObject (if first then [value, v] else [v, value])) (n+1)) >>= Ret.flow?) := by
+  unfold Machine.execStmt
+  apply M.bind_congr _ (fun _ => rfl)
+  let k := [Frame.arrayDone, .declStmt env .const x]
+  cases first with
+  | true =>
+    change (Next.over (.argHead env false [e] :: k) <$> guarded (do give (.val (← readVar env source))) >>=
+      Machine.run true (n+8)) = _
+    funext s
+    simp only [map_eq_pure_bind, guarded, attempt, M.bind_apply]
+    cases readVar env source s with
+    | ok a t =>
+      change Machine.run true (n+7) (.args env [e], .argTail [a] :: k) t = _
+      rw [OrderedMachine.literalHead lit env [] _ (n+4)]
+      exact congrFun (OrderedMachine.arrayValues env x [a, v] n) t
+    | _ => rfl
+  | false =>
+    change Machine.run true (n+10) (.args env [e, .var source], k) = _
+    rw [OrderedMachine.literalHead lit env [.var source] k (n+7)]
+    change (Next.over (.argHead env false [] :: .argTail [v] :: k) <$> guarded
+      (do give (.val (← readVar env source))) >>= Machine.run true (n+5)) = _
+    funext s
+    simp only [map_eq_pure_bind, guarded, attempt, M.bind_apply]
+    cases readVar env source s with
+    | ok b t => exact congrFun (OrderedMachine.arrayValues env x [v, b] n) t
+    | _ => rfl
+
 /-- Array allocation and its scalar peer write only their own unit region.
 A lexical element can read any binding outside the peer's region. -/
 private def arrayLocal? (w : World) (n peer : Nat) : (u : LinkedUnit) →
@@ -296,7 +332,25 @@ private def arrayLocal? (w : World) (n peer : Nat) : (u : LinkedUnit) →
             (OrderedMachine.arrayRun env .const x obj (k+4) >>= Ret.flow? : M w Flow) := by
         rw [OrderedMachine.arrayRun, bind_assoc]
         exact (local_alloc _).bind' fun a => finish (.obj a) k
+      let mixed? (source : Name) (operand : Expr) (first : Bool)
+          (shape : e = .arr (if first then [.var source, operand] else [operand, .var source])) :
+          Option (PLift (Local (id+1) (fun c => c.region ≠ peer+1)
+            (Machine.execStmt true (n+8) env (.decl .const x e) : M w Flow))) := do
+        match lit : operand.literalValue? with
+        | none => none
+        | some _ =>
+          if safe : (env.vars.lookup source).any (fun c => c.region != peer+1) ∧ 7 ≤ n then
+            return ⟨by
+              rw [shape, show n+8 = n-7+3+12 by omega, mixedPair lit, bind_assoc]
+              apply (local_readVar _).bind'
+              · intro value
+                exact array _ (n-7)
+              · intro c found
+                exact .inl (by simpa [found] using safe.1)⟩
+          else none
       match shape : e with
+      | .arr [.var source, operand] => mixed? source operand true shape
+      | .arr [operand, .var source] => mixed? source operand false shape
       | .arr [.var source] =>
         if safe : (env.vars.lookup source).any (fun c => c.region != peer+1) ∧ 3 ≤ n then
           return ⟨by

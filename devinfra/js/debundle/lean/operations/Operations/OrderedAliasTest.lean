@@ -31,18 +31,19 @@ private def tinyBounds : IO Unit := do
   let idle : Nat × Stmt := (1, .varDecl "x")
   let p : Program := ⟨"entry", [⟨"entry", [], [pause, idle], []⟩]⟩
   let q : Program := ⟨"entry", [⟨"entry", [], [idle, pause], []⟩]⟩
-  let checked ← IO.ofExcept ((checkMoveSchedule [] p q).mapError (·.reason))
-  let l ← IO.ofExcept (checkLink p)
-  let r ← IO.ofExcept (checkLink q)
-  let some ⟨ev⟩ := OrderedMachine.certify checked.orderedLinks l r
+  let pair ← IO.ofExcept (checkProbePair p q)
+  let checked ← IO.ofExcept ((checkMoveNaming [] pair).mapError (·.reason))
+  let schedule : CheckedSchedule [] p q := ⟨pair, checked.proof⟩
+  let some ⟨ev⟩ := schedule.ordered?
     | throw (IO.userError "lost the offset proof")
-  if OrderedMachine.pureStart (unitsOf l.linked) then
+  if OrderedMachine.pureStart (unitsOf pair.before.linked) then
     throw (IO.userError "claimed every bound after dropping an inert row")
   let .unknown .. := Machine.runProgram true World.probe [] 1 p
     | throw (IO.userError "expected the top-level pause to stop")
   let .fuel := Machine.runProgram true World.probe [] 1 q
     | throw (IO.userError "inert row did not consume the tick")
-  have _exact := ev.ends ⟨l, r⟩ World.probe []
+  have _offset := ev.schedule pair World.probe [] 0
+  have _exact := ev.ends pair World.probe []
   let .unknown .. := Machine.runProgram true World.probe [] 2 q
     | throw (IO.userError "missing the same stop after the inert row")
 

@@ -27,18 +27,26 @@ private abbrev Remaining (w : World) (e e' : Env) (a : Addr) (ps : List PropDef)
   ∀ n, (Machine.run true n (.props e a ps, .objectDone a :: k) : M w Ret) =
     Machine.run true n (.props e' a ps, .objectDone a :: l)
 
-/-- CreateDataPropertyOrThrow (#sec-createdatapropertyorthrow) acts on
-the same receiver after the initializer. Only a normal write visits the
-remaining properties; a throw unwinds with the post-write state. -/
+/-- Both CreateDataPropertyOrThrow (#sec-createdatapropertyorthrow) and
+CopyDataProperties (#sec-copydataproperties) consume the operand before
+visiting the tail. The action may run getters. A throw skips the tail
+and unwinds with all effects up to that point. -/
 private theorem write (ret : Returns w k l) {a : Addr} {ps : List PropDef}
-    (tail : Remaining w e e' a ps k l) (key : PropertyKey) :
-    Returns w (.propValue a key :: rest e a ps k) (.propValue a key :: rest e' a ps l) := by
+    (tail : Remaining w e e' a ps k l) (frame : Frame) (action : Nat → Val → M w Unit)
+    (value : ∀ stack n v,
+      (Machine.run true (n+1) (.ret (.val v), frame :: stack) : M w Ret) =
+        (Next.over stack <$> guarded (do action n v; give .unit) >>= Machine.run true n))
+    (raised : ∀ stack n v,
+      (Machine.run true (n+1) (.raise v, frame :: stack) : M w Ret) =
+        Machine.run true n (.raise v, stack)) :
+    Returns w (frame :: rest e a ps k) (frame :: rest e' a ps l) := by
   constructor
   · intro n v
     cases n with
     | zero => rfl
     | succ n =>
-      let m : M w Unit := createData a key v
+      rw [value, value]
+      let m := action n v
       let run (stack : List Frame) : M w Ret :=
         Next.over stack <$> guarded (do m; give .unit) >>= Machine.run true n
       change run (rest e a ps k) = run (rest e' a ps l)
@@ -54,7 +62,7 @@ private theorem write (ret : Returns w k l) {a : Addr} {ps : List PropDef}
   · intro n t
     cases n with
     | zero => rfl
-    | succ n => exact unwindRest ret a ps n t
+    | succ n => rw [raised, raised]; exact unwindRest ret a ps n t
 
 /-- PropertyDefinitionEvaluation (#sec-runtime-semantics-propertydefinitionevaluation)
 for data fields. ToPropertyKey (#sec-topropertykey) uses the machine's
@@ -79,7 +87,9 @@ private theorem field {a : Addr} {ps : List PropDef} {key value : Expr}
       funext s
       simp only [run, next, map_eq_pure_bind, guarded, attempt, M.bind_apply]
       cases m s with
-      | ok name t => exact congrFun (rhs agree (write ret tail name) n) t
+      | ok name t =>
+        exact congrFun (rhs agree (write ret tail (.propValue a name) (fun _ => createData a name)
+          (fun _ _ _ => rfl) (fun _ _ _ => rfl)) n) t
       | throw t next => exact congrFun (unwindRest (e := e) (e' := e') ret a ps n t) next
       | _ => rfl
   · intro n t
@@ -91,6 +101,7 @@ private theorem field {a : Addr} {ps : List PropDef} {key value : Expr}
 key uniqueness or the descriptors currently on the receiver. -/
 inductive Fields : List PropDef → Prop where
   | nil : Fields []
+  | spread {source excluded ps} : Scoped source → Fields ps → Fields (.spread source excluded :: ps)
   | cons {key value ps} : Scoped key → Scoped value → Fields ps → Fields (.init key value :: ps)
 
 private theorem visit {ps : List PropDef} (fields : Fields ps)
@@ -102,6 +113,16 @@ private theorem visit {ps : List PropDef} (fields : Fields ps)
     match n with
     | 0 | 1 => rfl
     | n+2 => exact ret.value n (.obj a)
+  | @spread source excluded ps operand _ ih =>
+    have tail := ih (agree.mono fun x hx => List.mem_append_right _ hx)
+    have input : Agree source.free e e' := agree.mono fun x hx => List.mem_append_left _ hx
+    intro n
+    cases n with
+    | zero => rfl
+    | succ n =>
+      exact operand input (write ret tail (.propSpread a excluded)
+        (fun m => copySpread (Machine.call true m) a excluded)
+        (fun _ _ _ => rfl) (fun _ _ _ => rfl)) n
   | @cons key value ps sk sv _ ih =>
     have tail := ih (agree.mono fun x hx => List.mem_append_right _ hx)
     have hk : Agree key.free e e' := agree.mono fun x hx =>

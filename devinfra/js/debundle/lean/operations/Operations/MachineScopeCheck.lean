@@ -2,8 +2,13 @@ module
 
 public import Operations.MachineArguments
 public import Operations.MachineScope
+public import Operations.MachineScopeAssign
+public import Operations.MachineScopeCall
+public import Operations.MachineScopeClass
+public import Operations.MachineScopeLogic
+public import Operations.MachineScopeMethod
 public import Operations.OrderedObject
-public import EsmSplit.CoreJS.LiteralValue
+public import EsmSplit.CoreJS.PrimitiveLiteral
 
 @[expose] public section
 
@@ -22,22 +27,36 @@ theorem Scoped.literal {a : Expr} {v : Val} (hit : a.literalValue? = some v) : S
     cases a <;> simp only [Expr.literalValue?, Option.some.injEq, reduceCtorEq] at hit <;>
       subst v <;> exact ret.value n _
 
+/-- A primitive with no operands cannot pause at its argument frame.
+Use the actual operation, including any state change or abrupt reply.
+For global [GetValue](https://tc39.es/ecma262/#sec-getvalue) and
+[typeof](https://tc39.es/ecma262/#sec-typeof-operator), CoreJS has already
+distinguished global observations from lexical name lookups. -/
+theorem Scoped.nullary (p : Prim) : Scoped (.prim p []) := by
+  intro w e e' agree k l ret n
+  match n with
+  | 0 | 1 | 2 => rfl
+  | n+3 => exact resumeRead (prim (Machine.call true n) p []) k l n (ret.value n) (ret.raised n)
+
 mutual
 /-- Build evidence bottom up; no value, descriptor, or world is inspected. -/
 def check : (a : Expr) → Option (PLift (Scoped a))
+  | .regexp data => some ⟨Scoped.regexp data⟩
   | .var x => some ⟨by
     intro w e e' agree k l ret
     exact Immediate.eval (.named (agree.vars x (by simp [Expr.free]))) ret⟩
   | .func f => some ⟨by
     intro w e e' agree k l ret
     exact Immediate.eval (.inlineFunc agree) ret⟩
-  | .prim (.globalRef name) [] => some ⟨by
-    intro w e e' agree k l ret n
-    match n with
-    | 0 | 1 | 2 => rfl
-    | n+3 =>
-      exact resumeRead (prim (Machine.call true n) (.globalRef name) [])
-        k l n (ret.value n) (ret.raised n)⟩
+  | .prim (.globalRef _) [] => some ⟨Scoped.nullary _⟩
+  | .prim (.globalTypeof _) [] => some ⟨Scoped.nullary _⟩
+  | .cls name self ctor ms => do
+    let ⟨members⟩ ← checkElements ms
+    return ⟨Scoped.cls name self ctor members⟩
+  | .derived name self parent ms ctor => do
+    let ⟨heritage⟩ ← check parent
+    let ⟨members⟩ ← checkElements ms
+    return ⟨Scoped.derived name self heritage members ctor⟩
   | .get base key => do
     let ⟨left⟩ ← check base
     let ⟨right⟩ ← check key
@@ -46,6 +65,46 @@ def check : (a : Expr) → Option (PLift (Scoped a))
     let ⟨left⟩ ← check a
     let ⟨right⟩ ← check b
     return ⟨Scoped.binary op left right⟩
+  | .unary op a => do
+    let ⟨operand⟩ ← check a
+    return ⟨Scoped.unary op operand⟩
+  | .logical op a b => do
+    let ⟨left⟩ ← check a
+    let ⟨right⟩ ← check b
+    return ⟨Scoped.logical op left right⟩
+  | .seq a b => do
+    let ⟨left⟩ ← check a
+    let ⟨right⟩ ← check b
+    return ⟨left.seq right⟩
+  | .cond a b c => do
+    let ⟨test⟩ ← check a
+    let ⟨yes⟩ ← check b
+    let ⟨no⟩ ← check c
+    return ⟨Scoped.cond test yes no⟩
+  | .call f es => do
+    let ⟨callee⟩ ← check f
+    let ⟨args⟩ ← Args.check es
+    return ⟨callee.call args⟩
+  | .new f es => do
+    let ⟨callee⟩ ← check f
+    let ⟨args⟩ ← Args.check es
+    return ⟨callee.new args⟩
+  | .callMethod base key es => do
+    let ⟨receiver⟩ ← check base
+    let ⟨property⟩ ← check key
+    let ⟨args⟩ ← Args.check es
+    return ⟨receiver.callMethod property args⟩
+  | .assign (.var x) rhs => do
+    let ⟨value⟩ ← check rhs
+    return ⟨Scoped.assignName x value⟩
+  | .assignOp (.var x) op rhs => do
+    let ⟨value⟩ ← check rhs
+    return ⟨Scoped.assignOpName x op value⟩
+  | .assign (.member base key) rhs => do
+    let ⟨receiver⟩ ← check base
+    let ⟨property⟩ ← check key
+    let ⟨value⟩ ← check rhs
+    return ⟨receiver.assignMember property value⟩
   | .arr es => do
     let ⟨args⟩ ← Args.check es
     return ⟨Scoped.array args⟩
@@ -60,10 +119,33 @@ def check : (a : Expr) → Option (PLift (Scoped a))
     | some _ => return ⟨Scoped.literal hit⟩
     | none => none
 
+def checkElements : (ms : List ClassMember) → Option (PLift (Elements ms))
+  | [] => some ⟨.nil⟩
+  | m :: ms => do
+    let ⟨head⟩ ← checkElement m
+    let ⟨tail⟩ ← checkElements ms
+    return ⟨.cons head tail⟩
+
+def checkElement : (m : ClassMember) → Option (PLift (Element m))
+  | .method _ key _ | .getter _ key _ | .setter _ key _ => check key
+  | .field false key _ => do
+    let ⟨k⟩ ← check key
+    return ⟨⟨k, by simp⟩⟩
+  | .field true key init => do
+    let ⟨k⟩ ← check key
+    let ⟨v⟩ ← check init
+    return ⟨⟨k, fun _ => v⟩⟩
+  | .staticBlock _ => some ⟨trivial⟩
+
 /-- Data property definitions evaluate keys and values in the enclosing scope.
-Prototype setters, spreads and methods require different frame proofs. -/
+Spread operands run in the same scope. Prototype setters and methods
+require different frame proofs. -/
 def checkProps : (ps : List PropDef) → Option (PLift (Fields ps))
   | [] => some ⟨.nil⟩
+  | .spread source _ :: ps => do
+    let ⟨operand⟩ ← check source
+    let ⟨rest⟩ ← checkProps ps
+    return ⟨.spread operand rest⟩
   | .init key value :: ps => do
     let ⟨k⟩ ← check key
     let ⟨v⟩ ← check value
@@ -90,7 +172,19 @@ example (xs : Name) : (Args.check [.num 2, .spreadArg (.var xs)]).isSome = false
 
 example (p : Name) : (Args.check [.num 2, .prim .awaitValue [.var p]]).isSome = false := rfl
 
+/-- An await statement can pause before entering its expression. -/
+def enters : Expr → Bool
+  | .prim (.await _) _ => false
+  | _ => true
+
+private theorem enterExpr (a : Expr) (h : enters a = true) (env : Env) (n : Nat) :
+    (Machine.run true (n+1) (.stmt env (.expr a), []) : M w Ret) =
+      Machine.run true n (.expr env a, [.exprStmt]) := by
+  cases a <;> try rfl
+  case prim p es => cases p <;> first | rfl | contradiction
+
 def supported : Stmt → Bool
+  | .expr a => enters a && (check a).isSome
   | .decl _ _ a => (check a).isSome
   | _ => false
 
@@ -99,6 +193,12 @@ theorem statement {stmt : Stmt} (agree : Agree stmt.free e e') (ok : supported s
     (Machine.execStmt true (n+2) e stmt : M w Flow) = Machine.execStmt true (n+2) e' stmt := by
   unfold supported at ok
   split at ok
+  · rename_i a
+    obtain ⟨start, hit⟩ := Bool.and_eq_true_iff.mp ok
+    obtain ⟨⟨proof⟩, _⟩ := Option.isSome_iff_exists.mp hit
+    unfold Machine.execStmt
+    rw [enterExpr a start, enterExpr a start]
+    exact M.bind_congr (proof agree ⟨fun _ _ => rfl, fun _ _ => rfl⟩ (n+1)) (fun _ => rfl)
   · rename_i kind x a
     obtain ⟨⟨proof⟩, _⟩ := Option.isSome_iff_exists.mp ok
     apply initializeDecl (agree.vars x (by simp [Stmt.free])) kind n

@@ -26,9 +26,9 @@ private def observe {p : Program} {w : World} {d : Display} (link : CheckedLink 
   let .ok () final := out | throw (IO.userError "job drain stopped")
   unless final.jobs.isEmpty do throw (IO.userError "residual jobs after drain")
 
-/-- Both initializers transfer directly across the scope change. The
-shared fragment alone cannot justify a suspended continuation. -/
-private def check (seed : String) : IO Unit := do
+/-- A suspension rules out the shared fallback, even when the unsupported
+initializer computes the same seed as a certified one. -/
+private def check (seed : String) (direct := true) : IO Unit := do
   let parsed ← IO.ofExcept (NativeJs.resolveSource
     ("const seed = " ++ seed ++ "; export var live; " ++
      "async function start() { const delta = await Promise.resolve(2); live = seed + delta; return live; } " ++
@@ -56,8 +56,13 @@ private def check (seed : String) : IO Unit := do
       have allowed : HostPromise.Worlds next.promises world := by
         rw [(GraphState.applyKeepGoing_context run).2, GraphState.init_promises initialized]
         exact admitted
-      let source := (← IO.ofExcept (checkLink graph.installed)).forWorld world next.startupDisplay
-      let target := (← IO.ofExcept (checkLink next.layout.installed)).forWorld world next.startupDisplay
+      let pair : CheckedProbePair graph.installed next.layout.installed :=
+        ⟨(← IO.ofExcept graph.originalLink).link, ← IO.ofExcept next.layout.link⟩
+      let schedule : CheckedSchedule next.promises graph.installed next.layout.installed :=
+        ⟨pair, GraphState.applyKeepGoing_baseline run ▸ next.layout.proof⟩
+      let .ordered _ := schedule.proof | throw (IO.userError "expected ordered links")
+      let source := pair.before.forWorld world next.startupDisplay
+      let target := pair.after.forWorld world next.startupDisplay
       match found : graph.before.modules.find? (·.name == entry.name) with
       | none => throw (IO.userError "missing entry")
       | some original =>
@@ -71,7 +76,14 @@ private def check (seed : String) : IO Unit := do
             observe target live
             let .fuel := Machine.runUnits .shared 256 (unitsOf source.linked) source.ready
               | throw (IO.userError "the shared machine did not stop at suspension")
-            let ⟨same⟩ ← IO.ofExcept (checkBeforeJobs holds allowed source target 248)
+            let checkpoint := checkBeforeJobs holds allowed source target 248 (some schedule)
+            if !direct then
+              if schedule.ordered?.isSome then throw (IO.userError "expected unsupported scope")
+              let .error why := checkpoint | throw (IO.userError "accepted unsupported suspension")
+              unless why == "source leaves the shared machine fragment" do throw (IO.userError why)
+              return ()
+            let ⟨same⟩ ← IO.ofExcept checkpoint
+            let _ ← IO.ofExcept (checkMachineTransfer holds allowed source target 248 (some schedule))
             match traced : machineTrace 256 0 (unitsOf source.linked) source.ready with
             | .stopped .. => throw (IO.userError "source stopped")
             | .normal _ paused =>
@@ -99,3 +111,4 @@ private def check (seed : String) : IO Unit := do
 public def main : IO Unit := do
   check "40"
   check "39 + 1"
+  check "true ? 40 : 41" false
