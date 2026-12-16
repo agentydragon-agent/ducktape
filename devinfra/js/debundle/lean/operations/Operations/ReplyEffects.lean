@@ -17,21 +17,6 @@ structure Handlers where
   events : (reply : Reply) → (world reply).σ → List String
   expected : Reply → String
 
-def Handles (req : Request p q w d n spec) (r : Reply) (after : State w) : Prop :=
-  callFn (n + 2) (.host spec.operation) spec.receiver spec.arguments req.atCall = r.result after
-
-/-- The ordinary evaluator resumes in the state *returned by dispatch*.
-A raised reply instead ends there, including all preceding effects. -/
-theorem Handles.runs {req : Request p q w d n spec} {after : State w}
-    (handled : Handles req r after) :
-    runProgram w d (n + 4) p = finish req.call after r ∧
-    runProgram w d (n + 4) q = finish req.call after r := by
-  unfold Handles at handled
-  rw [req.receiver, ← req.arguments, ← req.operation] at handled
-  rw [req.source.runProgram, req.target.runProgram]
-  simp only [finish, Request.call, OpenCall.invoke, TerminalCall.withRest, M.bind_apply, handled]
-  exact ⟨rfl, rfl⟩
-
 /-- An old state-preserving case is the same observation when dispatch
 has no effects. No event is required for this compatibility result. -/
 theorem Certificate.unchanged (cert : Certificate p q w d n spec)
@@ -53,9 +38,7 @@ structure Effect (p q : Program) (h : Handlers) (d : Display) (n : Nat)
   observed : Observed (finish request.call after r)
 
 def Effect.reverse (e : Effect p q h d n spec r) : Effect q p h d n spec r :=
-  let req := e.request
-  ⟨⟨req.site, req.rest, req.atCall, req.operation, req.receiver, req.arguments, req.target, req.source⟩,
-    e.after, e.dispatched, e.event, e.observed⟩
+  ⟨e.request.reverse, e.after, e.dispatched, e.event, e.observed⟩
 
 /-- The post-state is extracted from callFn, never a checker argument. -/
 def dispatch (req : Request p q w d n spec) (r : Reply) :

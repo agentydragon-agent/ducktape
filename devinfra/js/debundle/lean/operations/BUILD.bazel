@@ -5286,7 +5286,6 @@ lean_proof_test(
     name = "reply_tree_axioms_test",
     modules = ["Operations.ReplyTree"],
     required_theorems = [
-        "EsmSplit.Approaches.Operations.ReplyTree.root",
         "EsmSplit.Approaches.Operations.ReplyTree.child",
         "EsmSplit.Approaches.Operations.ReplyTree.uniform",
         "EsmSplit.Approaches.Operations.ReplyTree.Cursor.resume",
@@ -5307,7 +5306,6 @@ lean_proof_test(
     modules = ["Operations.ReplyEffects"],
     required_theorems = [
         "EsmSplit.Approaches.Operations.ProtocolBranching.Certificate.unchanged",
-        "EsmSplit.Approaches.Operations.ProtocolBranching.Handles.runs",
         "EsmSplit.Approaches.Operations.ProtocolBranching.installedEffects",
     ],
     deps = [":operations_reply_effects"],
@@ -5432,6 +5430,8 @@ lean_proof_test(
     name = "protocol_branching_axioms_test",
     modules = ["Operations.ProtocolBranching"],
     required_theorems = [
+        "EsmSplit.Approaches.Operations.ReplyTree.root",
+        "EsmSplit.Approaches.Operations.ProtocolBranching.Handles.runs",
         "EsmSplit.Approaches.Operations.ProtocolBranching.Certificate.installed",
         "EsmSplit.Approaches.Operations.ProtocolBranching.Certificate.realize",
     ],
