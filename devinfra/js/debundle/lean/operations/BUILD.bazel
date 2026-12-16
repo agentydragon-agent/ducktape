@@ -2164,7 +2164,6 @@ lean_library(
     deps = [
         ":operations_display_move",
         ":operations_machine_exchange",
-        "//devinfra/js/debundle/lean:corejs_host_dispatch",
     ],
 )
 
@@ -3173,6 +3172,8 @@ lean_library(
         ":operations_shared_prefix",
         "//devinfra/js/debundle/lean:corejs_dense_array_spread",
         "//devinfra/js/debundle/lean:corejs_region_local",
+        "//devinfra/js/debundle/lean:corejs_state_match",
+        "//devinfra/js/debundle/lean:corejs_suspending_fuel",
     ],
 )
 
@@ -3368,6 +3369,8 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.MachineDenseSpread.reduce?",
         "EsmSplit.Approaches.Operations.MachineDenseSpread.prefixStep?",
         "EsmSplit.Approaches.Operations.MachineDenseSpread.checkPrefix?",
+        "EsmSplit.Approaches.Operations.MachineDenseSpread.prefixBudget?",
+        "EsmSplit.Approaches.Operations.MachineDenseSpread.checkBudget?",
         "EsmSplit.Approaches.Operations.MachineReduction.commute",
         "EsmSplit.Approaches.Operations.MachineExchange.commute",
         "EsmSplit.Approaches.Operations.MachineExchange.commuteBinding",
@@ -4362,6 +4365,12 @@ lean_library(
         "@lean4_hash//:fast",
         "@lean4_hash//:hex",
     ],
+)
+
+assert_no_deps(
+    name = "operations_main_no_open_call_test",
+    forbidden = ["//devinfra/js/debundle/lean:corejs_open_call$"],
+    targets = ["//devinfra/js/debundle/lean/operations:operations_main"],
 )
 
 lean_library(

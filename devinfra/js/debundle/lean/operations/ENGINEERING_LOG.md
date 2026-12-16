@@ -5,6 +5,18 @@ proof, name the production caller and the property the caller consumes.
 For a regression, record the smallest failing case, the control and the
 remaining limitation. Link the library evaluation separately.
 
+## 2026-12-16: closed spreads on the machine
+
+Removing the evaluator depth estimate [in isolation](https://app.buildbuddy.io/invocation/ec3ff642-4e7d-4643-a55b-f565f2c7ae98)
+lost exactly three of the 45 initializer cases. [Machine placement](Operations/Schedule.lean)
+restored all three, including the empty spread, and the negative controls
+still passed ([24 targets](https://app.buildbuddy.io/invocation/58800dfc-64b6-4a78-987d-0bb29e55c703)).
+The two schedules must agree on the first successful budget as well as
+the final snapshot. Each unit gets a fresh budget, so take the maximum.
+The iterator must finish within the budget left after earlier arguments.
+Neither array length nor the length of a flattened equivalent gives that
+cost. Keep the explicit native iteration premise and both iterator seals.
+
 ## 2026-12-16: exchange coverage
 
 Removing the non-suspending mode and using the production call hooks

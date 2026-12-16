@@ -94,37 +94,6 @@ theorem nativeIteration_sealed (base : World) :
   obtain rfl := List.mem_singleton.mp h
   exact ⟨rfl, rfl⟩
 
-/-- Closed [ArrayAccumulation](https://tc39.es/ecma262/#sec-runtime-semantics-arrayaccumulation)
-syntax: string tables and scalar literals, with at least one declaration
-spreading a binding. The machine checks each binding and its live array
-descriptors at the point of use, including reused spread results. -/
-private def closedSpread (units : List LinkedUnit) : Bool := Id.run do
-  let mut declared := false
-  for u in units do
-    let (binding, expr) ← match u.stmt with
-      | .decl .const _ e => pure (true, e)
-      | .expr e => pure (false, e)
-      | _ => return false
-    match expr with
-    | .str _ | .num _ => pure ()
-    | .arr es =>
-      for arg in es do
-        match arg with
-        | .str _ => pure ()
-        | .spreadArg (.var _) => declared := declared || binding
-        | _ => return false
-    | _ => return false
-  return declared
-
-/-- Discarded scalar literals are also in the closed grammar. All array
-reads, iterator checks and allocations use the machine exchange proof. -/
-private def denseStep? (s : State World.probe) (n : Nat) (u : LinkedUnit) :
-    Option {next // SharedPrefix.Step s n u.id u.env u.stmt next} :=
-  match u with
-  | (_, .expr (.str _), _) | (_, .expr (.num _), _) =>
-    some ⟨{s with region := 0}, by intro w d; rfl⟩
-  | unit => MachineDenseSpread.prefixStep? s n unit
-
 /-- A stable read table cannot establish a heap seal. For a checked closed
 spread schedule, run with both native iterator seals enforced from the start.
 The machine checks every spread descriptor; the trace must still
@@ -133,8 +102,8 @@ private def denseWorld? {p : Program} (link : CheckedLink p World.probe []) (bas
     (ps : List HostPromise) → Option { w : World // HostPromise.Worlds ps w }
   | [.nativeArrayIteration] =>
     let units := unitsOf link.linked
-    if base.sealed.isEmpty && closedSpread units &&
-        (SharedPrefix.checkWith? denseStep? link.ready (referenceFuel - 8) units).isSome then
+    if base.sealed.isEmpty && MachineDenseSpread.closedSpread units &&
+        (SharedPrefix.checkWith? MachineDenseSpread.denseStep? link.ready (referenceFuel - 8) units).isSome then
       some ⟨_, nativeIteration_sealed base⟩
     else none
   | _ => none

@@ -320,14 +320,16 @@ theorem SameSchedule.allFuel {p q : Program} (same : SameSchedule p q)
 once, then put inert declarations back at the two-tick boundary. -/
 theorem SameSchedule.ofActive {p q : Program} (pair : CheckedProbePair p q)
     (ready : pair.before.ready = pair.after.ready) (root : pair.before.ready.region = 0)
-    (runs : ∀ (world : World) n, (Machine.runUnits (n+2) (active pair.before) : M world Unit) =
-      Machine.runUnits (n+2) (active pair.after)) : SameSchedule p q := by
+    (runs : ∀ world display n,
+      Machine.runUnits (n+2) (active pair.before) (linkState world display pair.before.ready) =
+      Machine.runUnits (n+2) (active pair.after) (linkState world display pair.before.ready)) :
+    SameSchedule p q := by
   intro world display n
   simp only [beforeJobs, M.bind_apply, link_from_probe pair.before world display,
     link_from_probe pair.after world display, ← ready]
   rw [filter_inert n (unitsOf pair.before.linked) (linkState world display pair.before.ready) root,
     filter_inert n (unitsOf pair.after.linked) (linkState world display pair.before.ready) root]
-  exact congrFun (runs world n) _
+  exact runs world display n
 
 /-- An expression statement cannot finish normally in one tick. A modeled
 [Await](https://tc39.es/ecma262/#sec-await) may read its operand and stop
@@ -399,7 +401,7 @@ theorem evidence {p q : Program} {d : Display} (proof : OrderedLinks p q)
     (ok : compatible (active l) (active r) = true) : Evidence p q := by
   obtain ⟨pair, ready, root, empty, same, _⟩ := proof
   rw [unique l (pair.before.forWorld w d), unique r (pair.after.forWorld w d)] at ok
-  have schedule := SameSchedule.ofActive pair ready root (fun _ n => runTwo same ok n)
+  have schedule := SameSchedule.ofActive pair ready root (fun _ _ n => congrFun (runTwo same ok n) _)
   constructor
   intro world display left right n bound
   have checkpoint : beforeJobs world display n p = beforeJobs world display n q := by

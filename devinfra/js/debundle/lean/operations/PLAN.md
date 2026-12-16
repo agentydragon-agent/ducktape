@@ -160,12 +160,13 @@ links. [Exchange transfer](Operations/SuspendExchange.lean) proves the
 changed prefix and composes it with the unchanged suffix. Keep universal
 proofs for all worlds and displays distinct from a transfer at the
 reference state. [Reference admission](Operations/Reference.lean) and
-literal exchanges now use the machine. Replace the remaining evaluator
+literal and closed spread exchanges now use the machine. The native
+iteration depth estimate is gone. Replace the remaining evaluator
 placement rules in this order:
 
-1. Prove the minimum successful budget for each declaration and take the
-   maximum for the prefix. Use that proof to retire the native iteration
-   depth estimate and to compose local and stable host reads.
+1. Share the minimum successful budget proof across declaration kinds.
+   Take the maximum for a prefix. Compose local and stable host reads
+   with array and function allocation at the actual linked snapshots.
 2. Track initialized, mutable destinations through the actual earlier
    units. Cover closures and local allocations, then carry the invariant
    through a suspension. Recheck the [exchange misses](ENGINEERING_LOG.md#2026-12-16-exchange-coverage)

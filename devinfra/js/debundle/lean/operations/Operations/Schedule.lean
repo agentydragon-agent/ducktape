@@ -117,6 +117,19 @@ theorem Checked.orderedLinks (checked : Checked ps a b false) : HoistedFunctionL
   | ordered links => exact links
   | exchanged allowed | machine allowed => contradiction
 
+/-- A static swap works in any state. Closed spreads can instead compare
+the complete schedules, with their first successful budgets, starting
+at the actual link. Neither rule needs a second replay at startup. -/
+private def machineRuns? (promises : List HostPromise) (initial : State World.probe)
+    (first second : List LinkedUnit) (plan : Option (List Nat)) :
+    Option (PLift (∀ w d n, Machine.runUnits (n+2) first (linkState w d initial) =
+      Machine.runUnits (n+2) second (linkState w d initial))) := do
+  if let some ⟨runs⟩ := MachineExchange.checkStatic? first second plan then
+    return ⟨fun w _ n => congrFun (runs w n) _⟩
+  guard (promises.contains .nativeArrayIteration && MachineDenseSpread.closedSpread first &&
+    MachineDenseSpread.closedSpread second)
+  MachineDenseSpread.checkBudget? initial first second
+
 /-- Check that both actual links start with the same captured hoisted
 functions and export cells. Once those are installed, only the non-inert
 schedule needs to be compared. The initializer rule checks every adjacent
@@ -136,7 +149,7 @@ private def checkExactMove (promises : List HostPromise) {source candidate : Pro
     -- the shared boundary check only after a successful replay.
     let boundaryCheck := Thunk.mk fun _ => (checkLinkBoundary pair).mapError fun reason =>
       ({ reason } : ExactProjectedSwap.ExchangeRefusal)
-    if let some ⟨runs⟩ := MachineExchange.checkStatic? first second plan.get then
+    if let some ⟨runs⟩ := machineRuns? promises pair.before.ready first second plan.get then
       let ⟨boundary⟩ ← boundaryCheck.get
       have same : OrderedMachine.SameSchedule source candidate := by
         rw [← sourceActive, ← candidateActive] at runs

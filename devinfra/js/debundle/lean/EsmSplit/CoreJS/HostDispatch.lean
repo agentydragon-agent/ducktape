@@ -9,11 +9,6 @@ namespace CoreJS.HoistedFunctionLink
 
 variable {w : World} {c : OpenCall w} {s : State w} {name : String} {a : Addr}
 
-/-- For a direct initializer with one object argument, rule out the special
-cases in `callFn` and `hostInvoke` before handing the object to the world. -/
-def hostFallback (s : State w) (name : String) (a : Addr) : Bool :=
-  ExternalCall.eligible s name .undef [.obj a]
-
 /-- The production call spends one tick on dispatch. The initializer resumes
 only on a normal reply, with all effects of the conversation intact. -/
 theorem OpenCall.invoke_host (callee : c.callee = .host name) (args : c.args = [.obj a])
