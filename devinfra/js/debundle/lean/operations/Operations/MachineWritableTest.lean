@@ -69,3 +69,40 @@ public def main : IO Unit := do
     | throw (IO.userError "missing-slot control failed")
   unless (missing.cellAt a).isNone do
     throw (IO.userError "missing-slot control created a binding")
+
+  let fn (last : Stmt) := Expr.func (.mk (.fixed "change") .normal true []
+    [.expr (.assign (.var "side") (.num 7)), last])
+  let calls := Program.single [
+    .decl .var "side" (.num 0),
+    .decl .const "change" (fn (.ret (.num 42))),
+    .decl .const "alias" (.var "change"),
+    .decl .const "answer" (.call (.var "alias") [])]
+  let .ok linked ready := link calls (initialState World.probe calls.regions [])
+    | throw (IO.userError "failed to link call")
+  let [side, change, alias, answer] := unitsOf linked | throw (IO.userError "missing call units")
+  let some target := answer.env.vars.lookup "answer" | throw (IO.userError "missing answer")
+  let some changed := answer.env.vars.lookup "side" | throw (IO.userError "missing side effect")
+  let pre := [side, change, alias]
+  if (MachineWritable.check target pre (.bound false false)).isSome then
+    throw (IO.userError "aliased callee initialized the result before the call")
+  let some ⟨false, _⟩ := MachineWritable.check target (pre ++ [answer]) (.bound false false)
+    | throw (IO.userError "lost initialization by a call through an alias")
+  let .ok () before := Machine.runUnits 64 pre ready | throw (IO.userError "call setup failed")
+  let .ok () after := Machine.runUnits 64 [answer] before | throw (IO.userError "call failed")
+  unless after.cellAt target == some ⟨some (.num 42), false⟩ &&
+      after.cellAt changed == some ⟨some (.num 7), true⟩ do
+    throw (IO.userError "lost declaration store or callee effect")
+  let init (e : Expr) : LinkedUnit := (answer.id, .decl .const "answer" e, answer.env)
+  let .throw (.num 8) abrupt := Machine.runUnits 64 [init (.call (fn (.throw (.num 8))) [])] before
+    | throw (IO.userError "throwing initializer returned")
+  unless abrupt.cellAt target == some ⟨none, false⟩ &&
+      abrupt.cellAt changed == some ⟨some (.num 7), true⟩ do
+    throw (IO.userError "throw lost the effect or ran the store")
+  let pause := init (.prim .awaitValue [.num 1])
+  let .ok (.paused _ [.declStmt _ .const "answer"]) pending :=
+      Machine.run 64 (.stmt pause.env pause.stmt, []) before
+    | throw (IO.userError "await did not save the declaration")
+  unless pending.cellAt target == some ⟨none, false⟩ do
+    throw (IO.userError "await initialized the binding before resumption")
+  let .unknown _ _ := Machine.runUnits 64 [pause] before
+    | throw (IO.userError "a paused activation passed the flow check")

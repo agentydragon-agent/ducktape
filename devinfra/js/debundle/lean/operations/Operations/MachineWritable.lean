@@ -1,6 +1,7 @@
 module
 
 public import Operations.MachineUniform
+import EsmSplit.CoreJS.MachineCompose
 import EsmSplit.CoreJS.MachineExtentAll
 import Operations.MachineRead
 
@@ -144,44 +145,73 @@ private theorem declarationStore {env : Env} {kind : DeclKind} {x : Name} {v : V
     cases put
     exact stored live v (by intro; contradiction)
 
-theorem Step.declaration {env : Env} {x : Name} {e : Expr} {v : Val} {id : Nat} {kind : DeclKind}
-    (linked : env.vars.lookup x = some dst) (lit : e.literalValue? = some v) :
-    Step c (id, .decl kind x e, env) before (before.store c dst (kind == .var)) := by
-  intro w n s t f run live
-  obtain ⟨z, ran, rfl⟩ := inRegion_ok_state run
-  let active := {s with region := id+1}
-  change Machine.execStmt (n+8) env (.decl kind x e) active = .ok f z at ran
-  rw [OrderedMachine.literal lit, SharedPrefix.finish env kind x v (n+3)] at ran
-  exact declarationStore (t := z) linked (s := active) live ran
+/-- Follow the initializer above its pending declaration frame. Await
+(#sec-await) can save the frame, but a paused result cannot pass Ret.flow?.
+Only returning a value to this frame can complete the declaration. -/
+private theorem declarationExit {env : Env} {kind : DeclKind} {x : Name} {f : Flow}
+    {n : Nat} {cfg : Config}
+    (ran : (Machine.run n (cfg.under [.declStmt env kind x]) >>= Ret.flow?) s = .ok f t) :
+    ∃ mid v, Extent.Preserved s mid ∧
+      ((if kind == .var then writeVar env x v else initVar env x v) >>=
+        fun _ => pure Flow.normal) mid = .ok f t := by
+  induction n generalizing cfg s with
+  | zero => contradiction
+  | succ n ih =>
+    cases hc : cfg.finished? (W := w) with
+    | some r =>
+      have more := M.le_bind ((Machine.Suspending.mono (W := w) (n+1) (n+3) (by omega)).run
+        (cfg.under [.declStmt env kind x])) (fun r => M.le_refl (Ret.flow? r)) s
+      rw [ran] at more
+      rcases more with bad | same
+      · contradiction
+      rcases Config.finished_cases hc with ⟨v, rfl⟩ | ⟨r, rfl⟩
+      · contradiction
+      cases r <;> try contradiction
+      case vals vs =>
+        match vs with
+        | [] | [_] | _ :: _ :: _ => contradiction
+      rename_i v
+      change .ok f t = (Machine.run (n+3) (.ret (.val v), [.declStmt env kind x]) >>= Ret.flow?) s at same
+      rw [SharedPrefix.finish] at same
+      exact ⟨s, v, Extent.unchanged rfl rfl, same.symm⟩
+    | none =>
+      rw [Machine.run] at ran
+      unfold Config.stop? at ran
+      rw [Config.finished?_under hc] at ran
+      cases hp : (cfg.under [.declStmt env kind x]).pause? (W := w) with
+      | some p =>
+        obtain ⟨read, fs⟩ := p
+        rw [hp] at ran
+        change (((fun v => Ret.paused v fs) <$> read) >>= Ret.flow?) s = _ at ran
+        simp only [map_eq_pure_bind, M.bind_apply] at ran
+        cases e : read s <;> rw [e] at ran <;> contradiction
+      | none =>
+        rw [hp] at ran
+        change (step (hooks w n) (cfg.under [.declStmt env kind x]) >>= Machine.run n >>=
+          Ret.flow?) s = _ at ran
+        rw [step_under _ _ _ hc, map_eq_pure_bind, bind_assoc, bind_assoc] at ran
+        simp only [pure_bind] at ran
+        obtain ⟨next, z, advanced, rest⟩ := bind_ok ran
+        obtain ⟨mid, v, kept, store⟩ := ih rest
+        exact ⟨mid, v, ((Extent.advance Extent.effects n (Extent.all n) cfg).of_ok advanced).trans kept, store⟩
 
-/-- [ArrayAccumulation](https://tc39.es/ecma262/#sec-runtime-semantics-arrayaccumulation)
-for literal elements and elisions allocates an object without changing the
-binding table. The declaration then uses the same store as a scalar. -/
-theorem Step.array {env : Env} {x : Name} {e : Expr} {cost id : Nat} {o : Obj} {kind : DeclKind}
-    (linked : env.vars.lookup x = some dst) (arr : OrderedMachine.array? e = some (cost, o)) :
+theorem Step.declaration {env : Env} {x : Name} {e : Expr} {id : Nat} {kind : DeclKind}
+    (linked : env.vars.lookup x = some dst) :
     Step c (id, .decl kind x e, env) before (before.store c dst (kind == .var)) := by
   intro w n s t f run live
   obtain ⟨z, ran, rfl⟩ := inRegion_ok_state run
   let active := {s with region := id+1}
-  change Machine.execStmt (n+8) env (.decl kind x e) active = .ok f z at ran
-  rw [OrderedMachine.arrayDecl arr env kind x (n+6)] at ran
-  cases remaining : n+6-cost with
-  | zero => rw [remaining] at ran; contradiction
-  | succ m =>
-    rw [remaining, OrderedMachine.arrayRun, bind_assoc] at ran
-    obtain ⟨a, mid, allocated, finish⟩ := bind_ok ran
-    have cells : mid.cells = s.cells := by
-      unfold alloc at allocated
-      split at allocated <;> cases allocated
-      rfl
-    have known : Present c before mid := by
-      simpa only [Present, State.cellAt, cells] using live
-    have more := M.le_bind ((Machine.Suspending.mono (W := w) m (m+3) (by omega)).run
-      (.ret (.val (.obj a)), [.declStmt env kind x])) (fun r => M.le_refl (Ret.flow? r)) mid
-    rw [finish, SharedPrefix.finish] at more
-    rcases more with bad | same
-    · contradiction
-    exact declarationStore (t := z) linked known same.symm
+  change (Machine.run (n+7) (.expr env e, [.declStmt env kind x]) >>= Ret.flow?) active =
+    .ok f z at ran
+  obtain ⟨mid, v, kept, put⟩ := declarationExit (cfg := (.expr env e, []))
+    (env := env) (kind := kind) (x := x) ran
+  have known : Present c before mid := by
+    cases before
+    · trivial
+    obtain ⟨old, cell, bit⟩ := live
+    obtain ⟨cur, found, keeps⟩ := kept.bindings (a := c) cell
+    exact ⟨cur, found, fun h => keeps (bit h)⟩
+  exact declarationStore (t := z) linked known put
 
 private def step? (c : Addr) (live : Fact) :
     (u : LinkedUnit) → Option {next // Step c u live next}
@@ -189,14 +219,9 @@ private def step? (c : Addr) (live : Fact) :
     match linked : env.vars.lookup x, lit : e.literalValue? with
     | some _, some _ => some ⟨_, Step.assign linked lit⟩
     | _, _ => none
-  | (_, .decl _ x e, env) => do
+  | (_, .decl _ x _, env) => do
     let some dst := (env.vars.lookup x).attach | none
-    match lit : e.literalValue? with
-    | some _ => return ⟨_, Step.declaration dst.property lit⟩
-    | none =>
-      match arr : OrderedMachine.array? e with
-      | some (_, _) => return ⟨_, Step.array dst.property arr⟩
-      | none => none
+    return ⟨_, Step.declaration dst.property⟩
   | _ => none
 
 /-- Successful effects preserve existing slots. A recognized store can
