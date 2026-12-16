@@ -531,6 +531,7 @@ lean_proof_test(
         "CoreJS.Machine.Extent.inspectProxyLookup",
         "CoreJS.Machine.Extent.defaultProxyTarget",
         "CoreJS.Machine.Extent.readOwnProperty",
+        "CoreJS.Machine.Extent.descriptorDisplay",
         "CoreJS.Machine.Extent.getOwnProperty",
         "CoreJS.Machine.Extent.worldAnswer",
         "CoreJS.Machine.Extent.readHostRef",
@@ -545,6 +546,43 @@ lean_proof_test(
         "CoreJS.Machine.Extent.getRef",
     ],
     deps = [":corejs_machine_extent_property"],
+)
+
+lean_library(
+    name = "corejs_machine_extent_write",
+    srcs = ["EsmSplit/CoreJS/MachineExtentWrite.lean"],
+    module_system = True,
+    deps = [":corejs_machine_extent_property"],
+)
+
+lean_proof_test(
+    name = "corejs_machine_extent_write_axioms_test",
+    modules = ["EsmSplit.CoreJS.MachineExtentWrite"],
+    required_theorems = [
+        "CoreJS.Machine.Extent.writeObj",
+        "CoreJS.Machine.Extent.writeVar",
+        "CoreJS.Machine.Extent.defineOwnWith",
+        "CoreJS.Machine.Extent.defineOwn",
+        "CoreJS.Machine.Extent.createData",
+        "CoreJS.Machine.Extent.deleteProp",
+        "CoreJS.Machine.Extent.writeHostProperty",
+        "CoreJS.Machine.Extent.setHostProperty",
+        "CoreJS.Machine.Extent.getForKeyOrder",
+        "CoreJS.Machine.Extent.ownKeys",
+        "CoreJS.Machine.Extent.forInList",
+        "CoreJS.Machine.Extent.setFromWithOutcomeFuel",
+        "CoreJS.Machine.Extent.setFromWithOutcome",
+        "CoreJS.Machine.Extent.setFromWithResult",
+        "CoreJS.Machine.Extent.setFromWith",
+        "CoreJS.Machine.Extent.setProp",
+        "CoreJS.Machine.Extent.putRef",
+        "CoreJS.Machine.Extent.reflectedSetWith",
+        "CoreJS.Machine.Extent.reflectedGetWith",
+        "CoreJS.Machine.Extent.proxyOwnKeys",
+        "CoreJS.Machine.Extent.copySpreadKeys",
+        "CoreJS.Machine.Extent.copySpread",
+    ],
+    deps = [":corejs_machine_extent_write"],
 )
 
 lean_library(

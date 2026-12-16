@@ -50,7 +50,7 @@ theorem getOwnProperty (a : Addr) (key : PropertyKey) :
   unfold CoreJS.getOwnProperty
   exact (defaultProxyTarget _ _).bind fun target => readOwnProperty target key
 
-private theorem descriptorDisplay (p : Property) :
+theorem descriptorDisplay (p : Property) :
     Extent (p.descriptorDisplay : M W Val) := by
   cases p <;> exact fun _ => ⟨rfl, rfl⟩
 
