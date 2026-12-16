@@ -44,6 +44,26 @@ private def exercise (kind : DeclKind) : IO Unit := do
     throw (IO.userError "machine stopped")
   let .ok (.num 7) _ := readCell dest s | throw (IO.userError "missing cached value")
 
+private def emptyObject (keyword : String) : IO Unit := do
+  let input ← IO.ofExcept (add {} "entry.mjs"
+    (keyword ++ " box = {}; export const marker = 1; export {box};"))
+  let graph ← IO.ofExcept (GraphState.init [] "entry.mjs" input)
+  let op := Operation.move ⟨"entry.mjs", "box.mjs", [0], .exact []⟩
+  let next ← IO.ofExcept ((graph.apply op []).mapError (·.reason))
+  let .ordered links := next.layout.proof | throw (IO.userError "missing ordered links")
+  let left := (← IO.ofExcept next.originalLink).link
+  let right ← IO.ofExcept (checkLink next.layout.installed)
+  let u :: _ := OrderedMachine.active left | throw (IO.userError "missing original initializer")
+  let v :: _ := OrderedMachine.active right | throw (IO.userError "missing moved initializer")
+  let .decl _ x (.obj []) := v.stmt | throw (IO.userError "expected an empty object")
+  unless u.env != v.env do throw (IO.userError "expected a scope change")
+  unless (OrderedMachine.certify links left right).isSome do
+    throw (IO.userError "ordered machine rejected the moved object")
+  let wrong := { v.env with vars := v.env.vars.filter (·.1 != x) }
+  if (sameUnits? [u] [(v.id, v.stmt, wrong)]).isSome then
+    throw (IO.userError "accepted a missing destination cell")
+
 public def main : IO Unit := do
   exercise .var
   exercise .const
+  for keyword in ["var", "let", "const"] do emptyObject keyword

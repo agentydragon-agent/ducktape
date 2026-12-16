@@ -203,11 +203,42 @@ private theorem readArraySame {env env' : Env} {x source : Name}
     rw [readArray, readArray, readVar_agree src]
     simp only [arrayRun, OrderedGlobalRead.finish dest]
 
+/-- Object Initializer evaluation (#sec-object-initializer-runtime-semantics-evaluation),
+the empty literal case. OrdinaryObjectCreate (#sec-ordinaryobjectcreate) uses
+%Object.prototype% and reads no bindings. Only the declaration frame needs
+the destination cell; the property list and object completion each take a tick. -/
+private theorem emptyObject {env env' : Env} {x : Name}
+    (dest : env.vars.lookup x = env'.vars.lookup x) (kind : DeclKind) (n : Nat) :
+    (Machine.execStmt true (n+2) env (.decl kind x (.obj [])) : M w Flow) =
+      Machine.execStmt true (n+2) env' (.decl kind x (.obj [])) := by
+  apply OrderedGlobalRead.initializeDecl dest
+  intro ret m
+  cases m with
+  | zero => rfl
+  | succ m =>
+    let create : M w Addr := alloc { proto := some objectProto, props := [] }
+    let start (e : Env) : M w Next := do
+      let a ← create
+      pure (.props e a [], [.objectDone a])
+    let run (e : Env) : M w Ret :=
+      Next.over [.declStmt e kind x] <$> guarded (start e) >>= Machine.run true m
+    change run env = run env'
+    funext s
+    simp only [run, start, map_eq_pure_bind, guarded, attempt, M.bind_apply]
+    cases create s with
+    | ok a next =>
+      match m with
+      | 0 | 1 => rfl
+      | n+2 => exact congrFun (ret.value n (.obj a)) next
+    | throw v next => exact congrFun (ret.raised m v) next
+    | _ => rfl
+
 /-- The machine keeps whole environments on its stack. Where an
 environment changes, check the small top-level grammar proved below.
 Equal environments permit arbitrary statements (e.g. template providers). -/
 def supported (stmt : Stmt) : Bool :=
   OrderedCall.supported stmt || match stmt with
+  | .decl _ _ (.obj []) => true
   | .decl .const _ (.arr [.var _]) => true
   | .decl kind x e => (array? e).isSome || (e.literalValue?.isSome || OrderedGlobalRead.live (.decl kind x e))
   | _ => false
@@ -224,9 +255,10 @@ private theorem statement {env env' : Env} {stmt : Stmt}
   rcases Bool.or_eq_true_iff.mp ok with call | ok
   · exact OrderedCall.same agree call n
   split at ok
+  · exact emptyObject (agree.vars _ (by simp [Stmt.free])) _ n
   · exact readArraySame (agree.vars _ (by simp [Stmt.free]))
       (agree.vars _ (by simp [Stmt.free, Expr.free, freeExprs])) n
-  · rename_i kind x e _ _
+  · rename_i kind x e _ _ _
     rcases Bool.or_eq_true_iff.mp ok with arr | ok
     · obtain ⟨⟨cost, o⟩, hit⟩ := Option.isSome_iff_exists.mp arr
       rw [arrayDecl hit, arrayDecl hit]
