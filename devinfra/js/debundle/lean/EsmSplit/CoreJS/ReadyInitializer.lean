@@ -253,10 +253,6 @@ theorem readVar_noThrow {env : Env} {x : Name} {s : State W} (h : Initialized s 
   simp only [hl, M.bind_apply, getState, hc]
   trivial
 
-/-- The descriptor `CreateDataProperty` passes. -/
-abbrev dataDesc (v : Val) : Desc :=
-  { value := some v, writable := some true, enumerable := some true, configurable := some true }
-
 /-- A definition that gives a configurable property or gives up. -/
 def DescResult (r : Except Abort (Option Property)) : Prop :=
   (∃ p, r = .ok (some p) ∧ p.configurable = true) ∨ ∃ why, r = .error (.unknown why)

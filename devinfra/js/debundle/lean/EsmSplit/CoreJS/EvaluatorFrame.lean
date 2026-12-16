@@ -147,13 +147,9 @@ theorem evaluatorFramesIn (W : World) {G : Nat → Prop} {r : Nat} {R : Addr →
           (do
             let env ← enterFunction f closed this args
             Flow.functionResult (← execStmts n env f.body) : M W Val) := by
-        apply (enterCall cells f closed this args .undef safe ht ha (fun _ h => by cases h)).bind
-        intro env henv
-        apply (prev.stmts cells env f.body henv).bind
-        intro flow safe
-        cases flow
-        case ret v => exact reachFrame_pure r R cells A v (safe v rfl)
-        all_goals exact reachFrame_pure r R cells A Val.undef (fun _ h => by cases h)
+        exact ordinaryCallBody_reachFrame (body := execStmts n)
+          (enterCall cells f closed this args .undef safe ht ha (fun _ h => by cases h))
+          (fun env henv => prev.stmts cells env f.body henv)
       constructor
       · intro cells env e safe
         apply

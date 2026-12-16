@@ -81,6 +81,29 @@ test("a literal initializer can cross the capture", async () => {
   }
 });
 
+test("array elements capture the binding across a promised property read", async () => {
+  const source = (first) =>
+    `const values = [${first}, () => saved, 1 + 2]; var saved = Math.PI; export { values, saved };`;
+  const { entry, operation, out } = stageMove(source("() => saved"), [1]);
+  strictRefusal([entry, operation, out + "-unpromised"]);
+  const flags = ["--host-promise", "ecmascript"];
+  certifyMove(entry, operation, out, flags);
+  for (const file of [entry, path.join(out, "entry.mjs")]) {
+    const { values, saved } = await import(file);
+    assert.equal(saved, Math.PI);
+    assert.notEqual(values[0], values[1]);
+    assert.equal(values[0](), saved);
+    assert.equal(values[1](), saved);
+    assert.equal(values[2], 3);
+  }
+
+  const eager = stageMove(source("saved"), [1]);
+  const { values } = await import(eager.entry);
+  assert.equal(values[0], undefined);
+  assert.equal(values[1](), Math.PI);
+  strictRefusal([...flags, eager.entry, eager.operation, eager.out]);
+});
+
 test("a fresh record can move without assuming the method is stable", async () => {
   const source = "var saved = Object.defineProperty; const record = { size: 1 }; export { record, saved };";
   const { entry, emitted } = previewMove(source, [1], { level: "up-to-stop", stop: "Object" });

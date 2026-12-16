@@ -189,6 +189,46 @@ private def literalAssignment : IO Unit := do
     if (MachinePrefix.unitBudget? s u).isSome then
       throw <| IO.userError "assignment through TDZ or immutable shadow"
 
+private def allocatingElements : IO Unit := do
+  let read := Expr.func (.mk (.fixed "") .arrow false [] [.ret (.var "saved")])
+  let sum := Expr.binary .add (.num 1) (.num 2)
+  let p := Program.single [.decl .const "values" (.arr [read, read, sum]),
+    .decl .var "saved" StableIntrinsic.standardMathPI.readExpr]
+  let .ok linked ready := link p (initialState World.probe p.regions [])
+    | throw <| IO.userError "array capture link"
+  let [values, saved] := unitsOf linked | throw <| IO.userError "array capture units"
+  let swap := fun ps u => (MachinePrefix.compare? (MachinePrefix.admitted ps)
+    ready [u, saved] [saved, u]).isSome
+  unless swap [.ecmascript] values && !swap [] values do
+    throw <| IO.userError "array exchange must use the stable read promise"
+  let array := fun es => ((values.id, .decl .const "values" (.arr es), values.env) : LinkedUnit)
+  let one := Expr.func (.mk (.fixed "") .arrow false [] [.ret (.num 1)])
+  for es in [[one], [sum], [.num 1], [.obj [.init (.str "a") (.arr [read])]]] do
+    unless swap [.ecmascript] (array es) do throw <| IO.userError "ordinary array element refused"
+  -- An immediate read would store undefined in the original order.
+  if swap [.ecmascript] (array [.var "saved", read, sum]) then
+    throw <| IO.userError "confused a captured cell with its value"
+  checkBudget ready [values] 22
+  let .ok () built := Machine.runUnits 22 [values] ready | throw <| IO.userError "array allocation"
+  let .ok (.obj addr) _ := readVar values.env "values" built | throw <| IO.userError "array result"
+  let some obj := built.objAt addr | throw <| IO.userError "missing array"
+  let some (.data (.obj a) true true true) := obj.props.lookup (.str "0")
+    | throw <| IO.userError "first closure"
+  let some (.data (.obj b) true true true) := obj.props.lookup (.str "1")
+    | throw <| IO.userError "second closure"
+  unless {a with index := a.index+1} == b && {b with index := b.index+1} == addr &&
+      obj.props.lookup (.str "2") == some (.data (.num 3) true true true) do
+    throw <| IO.userError "element order or arithmetic"
+  let .ok () changed := writeVar saved.env "saved" .null built | throw <| IO.userError "write to captured cell"
+  for fn in [a, b] do
+    let .ok .undef _ := Machine.call 32 (.obj fn) .undef [] built | throw <| IO.userError "initial capture"
+    let .ok .null _ := Machine.call 32 (.obj fn) .undef [] changed | throw <| IO.userError "stale capture"
+  let early := array [read, .var "values"]
+  let .throw _ _ := Machine.runUnits 32 [early] ready | throw <| IO.userError "expected uninitialized read"
+  for bad in [early, array [read, .spreadArg (.arr [])], array [.call read []]] do
+    if (MachinePlainObject.budget? ready bad).isSome then
+      throw <| IO.userError "accepted abrupt read, spread or call as an ordinary element"
+
 private def lexicalArrayElements : IO Unit := do
   let p := Program.single [
     .decl .const "seed" (.num 7),
@@ -308,6 +348,7 @@ def main : IO Unit := do
   indexedRead
   literalAssignment
   lexicalArrayElements
+  allocatingElements
   compoundAssignment
   declarations
   let p := Program.single [.decl .const "seed" (.num 7), .decl .const "alias" (.var "seed"),

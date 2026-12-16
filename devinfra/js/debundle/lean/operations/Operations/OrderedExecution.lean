@@ -8,6 +8,7 @@ public import EsmSplit.CoreJS.Machine
 public import EsmSplit.CoreJS.OrderedLinks
 public import EsmSplit.CoreJS.SuspendingFuel
 public import EsmSplit.CoreJS.UnitMatch
+import Operations.MachineRead
 
 @[expose] public section
 
@@ -94,11 +95,14 @@ theorem literalHead {e : Expr} {v : Val} (lit : e.literalValue? = some v)
       Machine.run n (.args env tail, .argTail [v] :: k) := by
   cases e <;> simp only [Expr.literalValue?, Option.some.injEq, reduceCtorEq] at lit <;> subst v <;> rfl
 
-/-- A sequence of ordinary one-tick reads. The values depend on the
-reached state. Truncated subtraction accounts for exhaustion at any frame. -/
-def Arguments (s : State w) (env : Env) (es : List Expr) (vs : List Val) : Prop :=
+/-- [ArrayAccumulation](https://tc39.es/ecma262/#sec-runtime-semantics-arrayaccumulation)
+for ordinary elements. Evaluation threads the post-state of each element
+into the next. The defaults describe state-preserving one-tick reads,
+which cost four ticks each plus one to finish the empty tail. -/
+def Arguments (s : State w) (env : Env) (es : List Expr) (vs : List Val)
+    (next : State w := s) (cost : Nat := 4 * vs.length + 1) : Prop :=
   ∀ k n, Machine.run n (.args env es, k) s =
-    Machine.run (n - (4 * vs.length + 1)) (.ret (.vals vs), k) s
+    Machine.run (n - cost) (.ret (.vals vs), k) next
 
 variable {s : State w} {env : Env} {es : List Expr} {vs : List Val}
 
@@ -106,20 +110,33 @@ theorem Arguments.nil : Arguments s env [] [] := by
   intro k n
   cases n <;> rfl
 
-theorem Arguments.cons {e : Expr} {v : Val}
-    (head : ∀ k n, Machine.run (n+3) (.args env (e :: es), k) s =
-      Machine.run n (.args env es, .argTail [v] :: k) s)
-    (tail : Arguments s env es vs) : Arguments s env (e :: es) (v :: vs) := by
+/-- Enter the element, resume its head frame and prepend its value to the
+completed tail. Each of these transitions consumes one tick. -/
+theorem Arguments.cons {e : Expr} {v : Val} {r t : State w} {i j : Nat}
+    (plain : e.argument.1 = false)
+    (head : ∀ k n, Machine.run (n+i) (.expr env e, k) s = Machine.run n (.ret (.val v), k) r)
+    (tail : Arguments r env es vs t j) : Arguments s env (e :: es) (v :: vs) t (j+i+3) := by
+  have step (k : List Frame) (n : Nat) : Machine.run (n+(i+2)) (.args env (e :: es), k) s =
+      Machine.run n (.args env es, .argTail [v] :: k) r := by
+    have arg : e.argument = (false, e) := by cases e <;> first | rfl | contradiction
+    rw [show n+(i+2) = n+1+i+1 by omega]
+    change ((Next.over k <$> guarded (enter (hooks w (n+1+i))
+      (.args env (e :: es)))) >>= Machine.run (n+1+i)) s = _
+    rw [Machine.enter, arg]
+    change Machine.run (n+1+i) (.expr env e, .argHead env false es :: k) s = _
+    rw [head]
+    rfl
   intro k n
-  by_cases short : n ≤ 3
-  · rw [List.length_cons, Nat.sub_eq_zero_of_le (by omega)]
-    rcases (Machine.Suspending.mono n 3 short).run (.args env (e :: es), k) s with out | same
+  by_cases short : n ≤ i+2
+  · rw [Nat.sub_eq_zero_of_le (by omega)]
+    rcases (Machine.Suspending.mono n (i+2) short).run (.args env (e :: es), k) s with out | same
     · exact out
-    · exact same.trans (head k 0)
-  obtain ⟨n, rfl⟩ : ∃ m, n = m+3 := ⟨n-3, by omega⟩
-  rw [head, tail _ _, List.length_cons,
-    show n + 3 - (4 * (vs.length + 1) + 1) = n - (4 * vs.length + 1) - 1 by omega]
-  cases n - (4 * vs.length + 1) with
+    · have h := step k 0
+      rw [Nat.zero_add] at h
+      exact same.trans h
+  obtain ⟨n, rfl⟩ : ∃ m, n = m+(i+2) := ⟨n-(i+2), by omega⟩
+  rw [step, tail _ _, show n+(i+2)-(j+i+3) = n-j-1 by omega]
+  cases n-j with
   | zero => rfl
   | succ =>
     match vs with
@@ -139,7 +156,8 @@ private theorem arguments (hit : elements? es = some vs)
   | cons e es ih =>
     simp only [elements?, bind, Option.bind_eq_some_iff, pure, Option.some.injEq] at hit
     obtain ⟨v, lit, tail, rest, rfl⟩ := hit
-    exact Arguments.cons (fun k n => congrFun (literalHead lit env es k n) s) (ih rest)
+    refine Arguments.cons (i := 1) ?_ (MachineProjection.Reads.literal lit) (ih rest)
+    cases e <;> first | rfl | cases lit
 
 def array? : Expr → Option (Nat × Obj)
   | .arr es => do

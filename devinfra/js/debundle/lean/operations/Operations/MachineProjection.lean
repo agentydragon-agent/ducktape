@@ -79,6 +79,12 @@ private def binary? {left right : Expr} (op : BinOp) (a : Projection s env left)
 /-- Closed scalar syntax uses the same exact transitions as reached reads.
 The unary subset excludes the typeof identifier path and coercion hooks. -/
 def scalar? (s : State w) (env : Env) : (e : Expr) → Option (Projection s env e)
+  | .seq left right => do
+    let first ← scalar? s env left
+    let second ← scalar? s env right
+    return ⟨first.cells ++ second.cells, second.value, first.cost + second.cost + 2, fun t agree heap =>
+      Reads.sequence (first.replay t (agree.mono fun _ h => List.mem_append_left _ h) heap)
+        (second.replay t (agree.mono fun _ h => List.mem_append_right _ h) heap)⟩
   | .unary op a => do
     let x ← scalar? s env a
     let ⟨v, step⟩ ← unary? s op x.value

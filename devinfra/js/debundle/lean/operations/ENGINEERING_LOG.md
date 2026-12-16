@@ -5,6 +5,22 @@ proof, name the production caller and the property the caller consumes.
 For a regression, record the smallest failing case, the control and the
 remaining limitation. Link the library evaluation separately.
 
+## 2026-12-16: machine placement decision
+
+The [combined checks](https://app.buildbuddy.io/invocation/60526b52-a305-4cd3-9a5e-54d653d2a19a)
+cover the new placement boundary, ordered evidence, mixed initializer
+budgets, and host call and resume proofs. The production caller is
+[`checkExactMove`](Operations/Schedule.lean). [Machine placement](Operations/MachinePlacement.lean)
+supplies the schedule before draining jobs. An unsupported exchange
+retains the checked initial states and delayed export comparison for
+diagnostics and fallback. It supplies no equivalence proof.
+
+The machine can now thread a different state through each element of
+a literal array. A linked budget for `[()=>1]` works when the preceding
+state is known. If a prefix can run arbitrary code, prove the initializer
+works in every state it could leave, including after the peer executes.
+Test this difference with a prefix that cannot receive a linked budget.
+
 ## 2026-12-16: separating placement from evaluator evidence
 
 The [ordered sample](https://app.buildbuddy.io/invocation/c68f077a-312f-4af1-8232-086ab34df2c0)

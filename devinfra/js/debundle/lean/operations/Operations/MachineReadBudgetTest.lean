@@ -43,6 +43,17 @@ public def main : IO Unit := do
   discard <| check s (run (.unary .pos field)) 10 (.num 3)
   discard <| check s (run (.unary .not (.var "row"))) 6 (.bool false)
   discard <| check s (run (.unary .void field)) 10 .undef
+  let comma := Expr.seq (.var "x") (.binary .add (.var "x") (.num 1))
+  discard <| check s (run comma) 11 (.num 9)
+  let closedComma := Expr.seq (.num 1) (.num 2)
+  let some closed := MachineReadBudget.closed? s result.env closedComma
+    | throw (IO.userError "closed comma expression was refused")
+  unless closed.cost == 4 && closed.value == .num 2 do
+    throw (IO.userError "wrong closed comma result or cost")
+  let .fuel := Machine.run 4 (.expr result.env closedComma, []) s
+    | throw (IO.userError "closed comma completed below its read cost")
+  let .ok (.val (.num 2)) _ := Machine.run 5 (.expr result.env closedComma, []) s
+    | throw (IO.userError "closed comma did not return its right value")
   if (MachineReadBudget.check? ready (run (.unary .void (.var "x")))).isSome then
     throw (IO.userError "skipped a throwing void operand")
   let withHost := s.assign slot (.host "opaque")
@@ -52,7 +63,8 @@ public def main : IO Unit := do
     throw (IO.userError "assumed host truthiness when selecting a conditional arm")
   for e in [Expr.unary .neg (.var "row"), .unary .typeof (.var "x"), .unary .pos (.str "42"),
             .binary .add (.var "row") (.num 1), .get (.var "row") (.str "missing"),
-            .binary .mul (.var "missing") (.num 2)] do
+            .binary .mul (.var "missing") (.num 2),
+            .seq (.assign (.var "x") (.num 0)) (.num 2)] do
     if (MachineReadBudget.check? s (run e)).isSome then
       throw (IO.userError "accepted unsafe conversion or unresolved read")
 

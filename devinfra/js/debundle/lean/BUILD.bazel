@@ -1965,7 +1965,10 @@ lean_library(
     name = "corejs_class_origin",
     srcs = ["EsmSplit/CoreJS/ClassOrigin.lean"],
     module_system = True,
-    deps = [":corejs_reachability"],
+    deps = [
+        ":corejs_data_total",
+        ":corejs_reachability",
+    ],
 )
 
 lean_library(
@@ -2966,11 +2969,19 @@ lean_library(
 )
 
 lean_library(
+    name = "corejs_host_construct_frame",
+    srcs = ["EsmSplit/CoreJS/HostConstructFrame.lean"],
+    module_system = True,
+    deps = [":corejs_call_dispatch_frame"],
+)
+
+lean_library(
     name = "corejs_invocation_frame",
     srcs = ["EsmSplit/CoreJS/InvocationFrame.lean"],
     module_system = True,
     deps = [
-        ":corejs_call_dispatch_frame",
+        ":corejs_host_construct_frame",
+        ":corejs_request_dispatch",
         ":corejs_request_evaluator_frame",
     ],
 )
@@ -2979,7 +2990,7 @@ lean_proof_test(
     name = "corejs_map_key_axioms_test",
     modules = [
         "EsmSplit.CoreJS.HostFrame",
-        "EsmSplit.CoreJS.InvocationFrame",
+        "EsmSplit.CoreJS.HostConstructFrame",
         "EsmSplit.CoreJS.Reachability",
         "EsmSplit.CoreJS.Runtime.ECMAScript.Collections.Operations",
     ],
@@ -2998,8 +3009,8 @@ lean_proof_test(
         "CoreJS.setKey_safe",
     ],
     deps = [
+        ":corejs_host_construct_frame",
         ":corejs_host_frame",
-        ":corejs_invocation_frame",
         ":corejs_reachability",
         ":corejs_runtime_ecmascript_collections_operations",
     ],
@@ -3075,6 +3086,7 @@ lean_proof_test(
     ],
     required_theorems = [
         "CoreJS.lookup_mem",
+        "CoreJS.AsyncPrefix.resolveObject_reachFrame",
         "CoreJS.perform_reachFrame",
     ],
     deps = [":corejs_request_dispatch"],
@@ -3843,11 +3855,35 @@ lean_proof_test(
 )
 
 lean_library(
+    name = "corejs_data_total",
+    srcs = ["EsmSplit/CoreJS/DataTotal.lean"],
+    module_system = True,
+    deps = [":corejs_function_total"],
+)
+
+assert_no_deps(
+    name = "corejs_data_total_no_eval_test",
+    forbidden = ["//devinfra/js/debundle/lean:corejs_eval$"],
+    targets = ["//devinfra/js/debundle/lean:corejs_data_total"],
+)
+
+lean_proof_test(
+    name = "corejs_data_total_axioms_test",
+    modules = ["EsmSplit.CoreJS.DataTotal"],
+    required_theorems = [
+        "CoreJS.lookup_setOwn_ne",
+        "CoreJS.defineOwn_total",
+        "CoreJS.createData_fresh",
+    ],
+    deps = [":corejs_data_total"],
+)
+
+lean_library(
     name = "corejs_ready_completion",
     srcs = ["EsmSplit/CoreJS/ReadyCompletion.lean"],
     module_system = True,
     deps = [
-        ":corejs_function_total",
+        ":corejs_data_total",
         ":corejs_quiet_ahead",
     ],
 )
@@ -5229,7 +5265,7 @@ lean_proof_test(
     name = "corejs_weak_set_axioms_test",
     modules = [
         "EsmSplit.CoreJS.HostFrame",
-        "EsmSplit.CoreJS.InvocationFrame",
+        "EsmSplit.CoreJS.HostConstructFrame",
         "EsmSplit.CoreJS.Runtime.ECMAScript.Collections.WeakSetProof",
     ],
     required_theorems = [
@@ -5241,8 +5277,8 @@ lean_proof_test(
         "CoreJS.weakSet_other_target",
     ],
     deps = [
+        ":corejs_host_construct_frame",
         ":corejs_host_frame",
-        ":corejs_invocation_frame",
         ":corejs_runtime_ecmascript_collections_weak_set_proof",
     ],
 )
@@ -5886,12 +5922,69 @@ executable_test(
 )
 
 lean_library(
+    name = "corejs_machine_activation_safe",
+    srcs = ["EsmSplit/CoreJS/MachineActivationSafe.lean"],
+    module_system = True,
+    deps = [
+        ":corejs_machine",
+        ":corejs_reach_frame",
+    ],
+)
+
+lean_library(
+    name = "corejs_machine_async_frame",
+    srcs = ["EsmSplit/CoreJS/MachineAsyncFrame.lean"],
+    module_system = True,
+    deps = [
+        ":corejs_machine",
+        ":corejs_machine_activation_safe",
+        ":corejs_request_dispatch",
+    ],
+)
+
+assert_no_deps(
+    name = "corejs_machine_async_frame_no_eval_test",
+    forbidden = ["//devinfra/js/debundle/lean:corejs_eval$"],
+    targets = ["//devinfra/js/debundle/lean:corejs_machine_async_frame"],
+)
+
+lean_proof_test(
+    name = "corejs_machine_async_frame_axioms_test",
+    modules = ["EsmSplit.CoreJS.MachineAsyncFrame"],
+    required_theorems = ["CoreJS.Machine.asyncActivation_reachFrame"],
+    deps = [":corejs_machine_async_frame"],
+)
+
+lean_library(
+    name = "corejs_machine_resume_frame",
+    srcs = ["EsmSplit/CoreJS/MachineResumeFrame.lean"],
+    module_system = True,
+    deps = [
+        ":corejs_machine_async_frame",
+        ":corejs_machine_conversation_frame",
+    ],
+)
+
+assert_no_deps(
+    name = "corejs_machine_resume_frame_no_eval_test",
+    forbidden = ["//devinfra/js/debundle/lean:corejs_eval$"],
+    targets = ["//devinfra/js/debundle/lean:corejs_machine_resume_frame"],
+)
+
+lean_proof_test(
+    name = "corejs_machine_resume_frame_axioms_test",
+    modules = ["EsmSplit.CoreJS.MachineResumeFrame"],
+    required_theorems = ["CoreJS.Machine.resume_reachFrame"],
+    deps = [":corejs_machine_resume_frame"],
+)
+
+lean_library(
     name = "corejs_machine_conversation_frame",
     srcs = ["EsmSplit/CoreJS/MachineConversationFrame.lean"],
     module_system = True,
     deps = [
-        ":corejs_call_dispatch_frame",
-        ":corejs_machine",
+        ":corejs_host_construct_frame",
+        ":corejs_machine_activation_safe",
         ":corejs_request_dispatch",
     ],
 )
@@ -5910,9 +6003,12 @@ lean_proof_test(
     ],
     required_theorems = [
         "CoreJS.dispatchCall_reachFrame",
+        "CoreJS.ordinaryCallBody_reachFrame",
         "CoreJS.reachFrame_hostNew",
         "CoreJS.Machine.converse_reachFrame",
         "CoreJS.Machine.dispatch_reachFrame",
+        "CoreJS.Machine.invocationFrames",
+        "CoreJS.Machine.suspendingLocalCall_reachFrame",
     ],
     deps = [
         ":corejs_call_dispatch_frame",
@@ -6070,6 +6166,7 @@ lean_proof_test(
         "EsmSplit.CoreJS.ClassOrigin",
         "EsmSplit.CoreJS.FactoryFrame",
         "EsmSplit.CoreJS.ClassParents",
+        "EsmSplit.CoreJS.DataTotal",
         "EsmSplit.CoreJS.DenseArraySpread",
         "EsmSplit.CoreJS.EvaluatorFrame",
         "EsmSplit.CoreJS.ExpressionFrame",
@@ -6357,6 +6454,7 @@ lean_proof_test(
         ":corejs_cell_footprint_examples",
         ":corejs_class_origin",
         ":corejs_class_parents",
+        ":corejs_data_total",
         ":corejs_dense_array_spread",
         ":corejs_evaluator_frame",
         ":corejs_expression_frame",

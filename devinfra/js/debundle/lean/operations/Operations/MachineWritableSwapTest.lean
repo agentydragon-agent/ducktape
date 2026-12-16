@@ -148,9 +148,11 @@ private def readsAfterCall : IO Unit := do
 
 private def closedCalculations : IO Unit := do
   let sum := Expr.binary .add (.num 2) (.num 3)
-  let p := Program.single [.decl .const "x" (.unary .neg sum), .decl .let_ "y" (.binary .mul (.num 3) (.num 4))]
+  let comma := Expr.seq (.num 1) (.num 2)
+  let p := Program.single [.decl .const "x" (.unary .neg sum),
+    .decl .let_ "y" (.binary .mul (.num 3) (.num 4)), .decl .const "z" comma]
   let .ok linked ready := link p (initialState World.probe p.regions []) | throw (IO.userError "link arithmetic")
-  let [x, y] := unitsOf linked | throw (IO.userError "missing arithmetic declarations")
+  let [x, y, z] := unitsOf linked | throw (IO.userError "missing arithmetic declarations")
   let some ⟨same⟩ := MachineWritableSwap.check? ready [] x y []
     | throw (IO.userError "rejected closed arithmetic")
   -- Two literals and three binary steps, two for negation and three for the declaration.
@@ -162,6 +164,12 @@ private def closedCalculations : IO Unit := do
     let .ok (.num a) _ := readVar x.env "x" t | throw (IO.userError "missing x")
     let .ok (.num b) _ := readVar y.env "y" t | throw (IO.userError "missing y")
     unless a == -5 && b == 12 do throw (IO.userError "wrong arithmetic values")
+  let some _ := MachineWritableSwap.check? ready [] z y []
+    | throw (IO.userError "rejected a closed comma expression")
+  for order in [[z, y], [y, z]] do
+    let .ok () t := Machine.runUnits 32 order ready | throw (IO.userError "comma swap stopped")
+    let .ok (.num result) _ := readVar z.env "z" t | throw (IO.userError "missing comma result")
+    unless result == 2 do throw (IO.userError "wrong comma result after swap")
   let some dest := x.env.vars.lookup "x" | throw (IO.userError "missing target")
   let alias := {y.env with vars := ("y", dest) :: y.env.vars}
   if (MachineWritableSwap.check? ready [] x (y.id, y.stmt, alias) []).isSome then
