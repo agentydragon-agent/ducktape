@@ -26,13 +26,20 @@ private def observe {p : Program} {w : World} {d : Display} (link : CheckedLink 
   let .ok () final := out | throw (IO.userError "job drain stopped")
   unless final.jobs.isEmpty do throw (IO.userError "residual jobs after drain")
 
-/-- A suspension rules out the shared fallback, even when the unsupported
-initializer computes the same seed as a certified one. -/
-private def check (seed : String) (direct := true) : IO Unit := do
-  let parsed ← IO.ofExcept (NativeJs.resolveSource
-    ("const seed = " ++ seed ++ "; export var live; " ++
-     "async function start() { const delta = await Promise.resolve(2); live = seed + delta; return live; } " ++
-     "export const result = start();"))
+private def observeShared {p : Program} {w : World} {d : Display} (link : CheckedLink p w d)
+    (live : Addr) : IO Unit := do
+  let .ok () final := Machine.runUnits .shared 256 (unitsOf link.linked) link.ready
+    | throw (IO.userError "synchronous control stopped")
+  let .ok (.num 42) _ := readCell live final | throw (IO.userError "wrong synchronous write")
+
+/-- The same unproved scope must fail with and without suspension. In the
+synchronous case shared replay would have accepted the move. -/
+private def check (seed : String) (direct := true) (suspend := true) : IO Unit := do
+  let body := if suspend then
+      "export var live; async function start() { const delta = await Promise.resolve(2); " ++
+      "live = seed + delta; return live; } export const result = start();"
+    else "export var live = seed + 2;"
+  let parsed ← IO.ofExcept (NativeJs.resolveSource ("const seed = " ++ seed ++ "; " ++ body))
   let entry ← IO.ofExcept (GraphModule.fromAST "entry.mjs" parsed.program)
   let input ← IO.ofExcept (({} : GraphInput).push entry)
   let promises := [HostPromise.ecmascript]
@@ -72,16 +79,26 @@ private def check (seed : String) (direct := true) : IO Unit := do
           match lookup : cells.lookup "live" with
           | none => throw (IO.userError "missing live binding")
           | some live =>
-            observe source live
-            observe target live
-            let .fuel := Machine.runUnits .shared 256 (unitsOf source.linked) source.ready
-              | throw (IO.userError "the shared machine did not stop at suspension")
-            let checkpoint := checkBeforeJobs holds allowed source target 248 (some schedule)
+            if suspend then
+              observe source live
+              observe target live
+              let .fuel := Machine.runUnits .shared 256 (unitsOf source.linked) source.ready
+                | throw (IO.userError "the shared machine did not stop at suspension")
+            else
+              observeShared source live
+              observeShared target live
             if !direct then
               if schedule.ordered?.isSome then throw (IO.userError "expected unsupported scope")
-              let .error why := checkpoint | throw (IO.userError "accepted unsupported suspension")
-              unless why == "source leaves the shared machine fragment" do throw (IO.userError why)
+              for layout in [some schedule, none] do
+                let .error why := checkBeforeJobs holds allowed source target 248 layout
+                  | throw (IO.userError "accepted unsupported ordered scope")
+                unless why == "unsupported ordered machine scope" do throw (IO.userError why)
+                let .error why := checkMachineTransfer holds allowed source target 248 layout
+                  | throw (IO.userError "transferred unsupported startup")
+                unless why == "cannot transfer startup: unsupported ordered machine scope" do
+                  throw (IO.userError why)
               return ()
+            let checkpoint := checkBeforeJobs holds allowed source target 248 (some schedule)
             let ⟨same⟩ ← IO.ofExcept checkpoint
             let _ ← IO.ofExcept (checkMachineTransfer holds allowed source target 248 (some schedule))
             match traced : machineTrace 256 0 (unitsOf source.linked) source.ready with
@@ -111,4 +128,11 @@ private def check (seed : String) (direct := true) : IO Unit := do
 public def main : IO Unit := do
   check "40"
   check "39 + 1"
-  check "true ? 40 : 41" false
+  check "true ? 40 : 41"
+  -- The spread case of ArgumentListEvaluation consumes an iterator.
+  -- The scope proof currently covers only ordinary arguments.
+  -- https://tc39.es/ecma262/#sec-argument-lists-runtime-semantics-argumentlistevaluation
+  check "((x) => x)(40)"
+  let spread := "((x) => x)(...[40])"
+  check spread (direct := false)
+  check spread (direct := false) (suspend := false)
