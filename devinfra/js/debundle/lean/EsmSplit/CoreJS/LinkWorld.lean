@@ -127,6 +127,14 @@ private theorem wi_makeFunc (w : World) (env : Env) (f : Func) :
     · exact wi_pure _ _
   exact init.bind fun _ => wi_pure _ _
 
+/-- A successful function allocation in the probe keeps the same address,
+captured bindings, self binding and prototype in every linked world and display. -/
+theorem makeFunc_from_probe {env : Env} {f : Func} {s t : State World.probe} {v : Val}
+    (made : makeFunc env f f.display s = .ok v t) (w : World) (d : Display) :
+    makeFunc env f f.display (linkState w d s) = .ok v (linkState w d t) := by
+  rw [wi_makeFunc w env f s, made]
+  rfl
+
 private theorem wi_makeOpaque (w : World) (code part : Nat) (cells : List (Option Addr))
     (name : DisplayName) (length : Nat) (constructor : Bool) (proto : Addr) :
     WorldIndependent w display (makeOpaque code part cells name length constructor proto)

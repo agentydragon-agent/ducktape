@@ -3256,13 +3256,24 @@ lean_proof_test(
 )
 
 lean_library(
+    name = "operations_machine_declaration",
+    testonly = False,
+    srcs = ["Operations/MachineDeclaration.lean"],
+    module_system = True,
+    deps = [
+        ":operations_machine_writer",
+        ":operations_shared_prefix",
+    ],
+)
+
+lean_library(
     name = "operations_machine_closure_step",
     testonly = False,
     srcs = ["Operations/MachineClosureStep.lean"],
     module_system = True,
     deps = [
-        ":operations_machine_writer",
-        ":operations_shared_prefix",
+        ":operations_machine_declaration",
+        "//devinfra/js/debundle/lean:corejs_link_world",
     ],
 )
 
@@ -3274,12 +3285,16 @@ assert_no_deps(
 
 lean_proof_test(
     name = "operations_machine_closure_step_axioms_test",
-    modules = ["Operations.MachineClosureStep"],
+    modules = [
+        "Operations.MachineClosureStep",
+        "Operations.MachineDeclaration",
+    ],
     required_theorems = [
-        "EsmSplit.Approaches.Operations.MachineClosureStep.declaration",
+        "CoreJS.LinkedBehavior.makeFunc_from_probe",
+        "EsmSplit.Approaches.Operations.MachineDeclaration.complete",
+        "EsmSplit.Approaches.Operations.MachineDeclaration.budget?",
+        "EsmSplit.Approaches.Operations.MachineDeclaration.Budget.prefixStep?",
         "EsmSplit.Approaches.Operations.MachineClosureStep.expression",
-        "EsmSplit.Approaches.Operations.MachineClosureStep.makeFunc_link",
-        "EsmSplit.Approaches.Operations.MachineClosureStep.declarationBudget?",
         "EsmSplit.Approaches.Operations.MachineClosureStep.check?",
         "EsmSplit.Approaches.Operations.MachineClosureStep.prefixStep?",
     ],
