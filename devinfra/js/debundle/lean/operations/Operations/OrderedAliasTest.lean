@@ -40,8 +40,27 @@ private def tinyBounds : IO Unit := do
       | throw (IO.userError "empty schedule failed before the drain")
     let .fuel := beforeJobs World.probe [] fuel inert
       | throw (IO.userError "inert row finished below two ticks")
-  let p : Program := ⟨"entry", [⟨"entry", [], [pause, idle], []⟩]⟩
-  let q : Program := ⟨"entry", [⟨"entry", [], [idle, pause], []⟩]⟩
+  let later : Nat × Stmt := (2, .expr .undef)
+  let program (body : List (Nat × Stmt)) : Program :=
+    ⟨"entry", [⟨"entry", [], body, []⟩]⟩
+  let p := program [pause, idle, later]
+  let q := program [idle, pause, later]
+  let allFuel (target : Program) : IO (Option (PLift (SameScheduleFrom 0 p target))) := do
+    let pair ← IO.ofExcept (checkProbePair p target)
+    let some ⟨ready⟩ := StateMatch.probe pair.before.ready pair.after.ready
+      | throw (IO.userError "changed initial state")
+    let ⟨boundary⟩ ← IO.ofExcept (checkLinkBoundary pair)
+    let ⟨links⟩ ← IO.ofExcept ((checkOrderedLinks pair (some ⟨ready⟩)).mapError (·.reason))
+    let some ⟨ev⟩ := OrderedMachine.certify links pair.before pair.after
+      | throw (IO.userError "missing ordered proof")
+    return OrderedMachine.SameSchedule.allFuel? (ev.schedule pair) pair ready boundary.empty
+  let moved := program [pause, later, idle]
+  let some ⟨same⟩ ← allFuel moved | throw (IO.userError "lost the common first await")
+  have _one := same.run World.probe [] (fuel := 1) (by decide)
+  let .unknown .. := Machine.runProgram World.probe [] 1 moved
+    | throw (IO.userError "moved suffix changed the first-tick stop")
+  if (← allFuel q).isSome then
+    throw (IO.userError "ignored an inert row before the first await")
   let pair ← IO.ofExcept (checkProbePair p q)
   let ⟨links⟩ ← IO.ofExcept ((checkOrderedLinks pair).mapError (·.reason))
   let schedule : CheckedSchedule [] p q := ⟨pair, .ordered links⟩
