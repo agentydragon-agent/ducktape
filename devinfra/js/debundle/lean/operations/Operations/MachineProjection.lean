@@ -17,7 +17,7 @@ variable {w : World} {s : State w} {env : Env} {a : Expr} {v : Val} {i : Nat}
 theorem Reads.intrinsic {d : StableIntrinsic} (hw : d.Satisfied w) (direct : d.DirectRead) :
     Reads s env d.readExpr 7 d.property.value.val := by
   obtain ⟨route, owner, value⟩ := direct
-  refine Reads.member (i := 3) (x := .host d.binding.identity.handle) ?_ ?_
+  refine Reads.member (i := 3) (x := .host d.binding.identity.handle) ?_ (Reads.literal rfl) ?_
   · exact Reads.globalRef (congrFun (hw.1.readObservedRef_eq_pure owner) s)
   · intro n
     exact congrFun (StableIntrinsic.member_ok hw route value) s
