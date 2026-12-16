@@ -42,7 +42,8 @@ private def checkDelivery (p : Program) (display : Display) (propagate : Bool) :
   let some seen := cells.lookup "seen" | throw (IO.userError "missing snapshot")
   let some result := cells.lookup "result" | throw (IO.userError "missing result")
   let expected : Option Val := if propagate then none else some (.bool true)
-  let endState ← match runProgram w display 100 p with
+  let startup := Machine.runProgram w display 100 p
+  let endState ← match startup with
     | .ok () t => do
       unless !propagate && t.world.state == ["handled", "confirm"] do
         throw (IO.userError "expected confirmation on the original handle")
@@ -55,7 +56,7 @@ private def checkDelivery (p : Program) (display : Display) (propagate : Bool) :
   unless endState.cellAt result == some ⟨expected, false⟩ &&
       endState.cellAt seen == some ⟨expected, false⟩ do
     throw (IO.userError "incorrect registration suffix")
-  match RetainedAlias.observe (w := w) p display 100 0 live 100 [.bool false] with
+  match RetainedAlias.observe startup 0 live (Machine.call 100) [.bool false] with
   | some (.ok (.bool true, .ok (.bool false), .bool false) t) =>
     unless t.cellAt seen == endState.cellAt seen do throw (IO.userError "snapshot changed")
   | _ => throw (IO.userError "lost write or retained delivery")
@@ -115,8 +116,11 @@ private def rejectEdits (input : GraphInput) (state : GraphState)
 -- The probe declines the first effect. A matching stop on both sides
 -- must not be mistaken for reaching the later registration.
 private def checkStopped (p : Program) (display : Display) : IO Unit := do
-  let .unknown reason _ := runProgram World.probe display 100 p
-    | throw (IO.userError "expected an unanswered earlier effect")
+  let startup := Machine.runProgram World.probe display 100 p
+  let .unknown reason _ := startup | throw (IO.userError "expected an unanswered earlier effect")
+  let some live := (exports World.probe p).bind (·.lookup "current") | throw (IO.userError "missing live alias")
+  if (RetainedAlias.observe startup 0 live (Machine.call 100) [.bool false]).isSome then
+    throw (IO.userError "delivered after a model stop")
   unless (toString reason).contains "begin" do throw (IO.userError s!"wrong stop: {reason}")
   let refused ← try
     let _ ← reachRegistration p (w := World.probe) (display := display)
@@ -168,12 +172,45 @@ private def emit (input : GraphInput) (state : GraphState)
       pure (.ok ())
     IO.ofExcept result
 
-private def exercise (exchange : Bool) : IO Unit := do
-  let parsed ← IO.ofExcept (NativeJs.resolveSource source)
+private def initial (text : String) : IO (GraphInput × GraphState) := do
+  let parsed ← IO.ofExcept (NativeJs.resolveSource text)
   let entry := "entry.mjs"
   let file ← IO.ofExcept (GraphModule.fromAST entry parsed.program (some parsed.writtenImports.toList))
   let input ← IO.ofExcept (({} : GraphInput).push file)
-  let graph ← IO.ofExcept (GraphState.init [] entry input)
+  return (input, ← IO.ofExcept (GraphState.init [] entry input))
+
+/-- The first call schedules a write before throwing. A normal startup drains
+it. Propagation leaves it pending when the host calls again. Each invocation
+must preserve the left operand across Await (#sec-await). -/
+private def queuedDelivery : IO Unit := do
+  let (_, graph) ← initial ("let live = 0; async function update(n) { live = live * 10 + (await n); } " ++
+    "function receive(next) { update(next ? 1 : 2); if (next) throw 'delivery'; return live; } " ++
+    "begin(); register(receive); confirm(receive); export { live as current };")
+  let move := Operation.move ⟨graph.entry, "writer.mjs", [0, 1, 2], .exact []⟩
+  let split ← IO.ofExcept ((graph.apply move []).mapError (·.reason))
+  for p in [graph.installed, split.layout.installed] do
+    for propagate in [false, true] do
+      let w := host propagate
+      let some live := (exports w p).bind (·.lookup "current") | throw (IO.userError "missing live export")
+      let startup := Machine.runProgram w [] 256 p
+      match propagate, startup with
+      | false, .ok () s => unless s.jobs.isEmpty do throw (IO.userError "startup did not drain")
+      | true, .throw (.str "delivery") s => unless s.jobs.size == 1 do throw (IO.userError "lost pending write")
+      | _, _ => throw (IO.userError "unexpected queued startup exit")
+      let some (.ok (before, .ok result, after) t) :=
+          RetainedAlias.observe startup 0 live (Machine.call 256) [.bool false]
+        | throw (IO.userError "retained delivery did not schedule its write")
+      let expected := if propagate then Val.num 0 else .num 1
+      unless before == expected && result == expected && after == expected &&
+          t.jobs.size == (if propagate then 2 else 1) do
+        throw (IO.userError "delivery used the wrong checkpoint")
+      let .ok () final := Machine.drainJobs 256 2 t | throw (IO.userError "pending writes did not finish")
+      unless final.cellAt live == some ⟨some (.num (if propagate then 2 else 12)), true⟩ do
+        throw (IO.userError "lost the pre-await value or reordered the writes")
+
+private def exercise (exchange : Bool) : IO Unit := do
+  let (input, graph) ← initial source
+  let entry := graph.entry
   -- Leaving marker at the entry exchanges the first two initializers.
   let cell := if exchange then [1, 2] else [0, 1, 2]
   let batch : Operation := .batch [
@@ -202,3 +239,4 @@ private def exercise (exchange : Bool) : IO Unit := do
 public def main : IO Unit := do
   exercise false
   exercise true
+  queuedDelivery

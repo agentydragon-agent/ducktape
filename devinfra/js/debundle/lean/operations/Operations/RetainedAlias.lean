@@ -10,24 +10,26 @@ open CoreJS CoreJS.HoistedFunctionLink CoreJS.LinkedBehavior
 
 variable {w : World}
 
-/-- Resolve the actual handed slot again after startup. Read the same
-public cell before and after delivery, including on a callback throw. -/
-def later (slot : Nat) (cell : Addr) (fuel : Nat) (args : List Val) :
+/-- Resolve the handed slot in the supplied state. Read the same public
+cell before and after Call (#sec-call), including on a callback throw. -/
+def later (slot : Nat) (cell : Addr) (call : Call w) (args : List Val) :
     M w (Val × Except Val Val × Val) := do
   let before ← readCell cell
   let callback ← fromW (.handle slot)
-  let result ← attempt (callFn fuel callback .undef args)
+  let result ← attempt (call callback .undef args)
   let after ← readCell cell
   return (before, result, after)
 
-def observe (p : Program) (display : Display) (fuel slot : Nat) (cell : Addr)
-    (budget : Nat) (args : List Val) : Option (Res w (Val × Except Val Val × Val)) :=
-  match runProgram w display fuel p with
-  | .ok () s | .throw _ s => some (later slot cell budget args s)
+/-- The host may deliver again after either return or throw. Use the
+actual exit state, including any pending jobs. A stop supplies no delivery. -/
+def observe (startup : Res w Unit) (slot : Nat) (cell : Addr) (call : Call w)
+    (args : List Val) : Option (Res w (Val × Except Val Val × Val)) :=
+  match startup with
+  | .ok () s | .throw _ s => some (later slot cell call args s)
   | _ => none
 
-/-- The public name denotes the original address. Startup ends in the
-specified state and the next delivery starts there, with its own budget. -/
+/-- The placement proof identifies the public cell and the exit state.
+Any later dispatch starts in that state, independently of the startup bound. -/
 def Continues (p : Program) (display : Display) (fuel slot : Nat)
     (owner name : String) (cell : Addr) (exit : Except Val Unit) (final : State w) : Prop :=
   (∃ link : CheckedLink p World.probe [], ∃ table,
@@ -35,7 +37,7 @@ def Continues (p : Program) (display : Display) (fuel slot : Nat)
   runProgram w display fuel p = (match exit with
     | .ok () => .ok () final
     | .error err => .throw err final) ∧
-  ∀ budget args, observe p display fuel slot cell budget args = some (later slot cell budget args final)
+  ∀ call args, observe (runProgram w display fuel p) slot cell call args = some (later slot cell call args final)
 
 /-- The same slot and alias serve every finite retained reply, including
 reentry. Only returning replies run the remaining units. -/
@@ -82,8 +84,7 @@ theorem ofReplies {state : GraphState} {actual : Except String Program}
         | .error err => .throw err final)) :
       Continues p state.startupDisplay (n + 4) slot original.name name cell exit final := by
     refine ⟨⟨link, table, resolve, binding⟩, run, ?_⟩
-    intro budget args
-    unfold observe
+    intro call args
     rw [run]
     cases exit <;> rfl
   refine ⟨slot, handed, sent, held, ?_, ?_⟩

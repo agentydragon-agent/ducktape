@@ -48,7 +48,7 @@ private def delivery (p : Program) (d : Display) : IO Unit := do
   let some cells := exports w p | throw (IO.userError "missing exports")
   let some live := cells.lookup "current" | throw (IO.userError "missing alias")
   let some seen := cells.lookup "seen" | throw (IO.userError "missing snapshot")
-  match RetainedAlias.observe (w := w) p d 100 0 live 100 [.bool false] with
+  match RetainedAlias.observe (Machine.runProgram w d 100 p) 0 live (Machine.call 100) [.bool false] with
   | some (.ok (.bool true, .ok (.bool false), .bool false) t) =>
     unless t.cellAt seen == some ⟨some (.bool true), false⟩ &&
         t.world.state == ["ask", "register", "reply"] do
@@ -64,7 +64,7 @@ private def checkFiles (state : GraphState) {actual : Except String Program}
   let evidence := PrefixOutcomes.check cut protocol d 96 4
   for p in [state.installed, state.layout.installed] do
     delivery p d
-    match runProgram (protocol false) d 100 p with
+    match Machine.runProgram (protocol false) d 100 p with
     | .throw (.str "denied") t =>
       unless !mutated && t.world.state == ["ask"] do throw (IO.userError "unexpected denial")
     | .unknown reason t =>
@@ -181,7 +181,7 @@ private def alternatives (mutated : Bool) (state : GraphState)
   unless normal.world.state == ["keep", "reply"] &&
       normal.cellAt touched == some ⟨some (.bool false), true⟩ do
     throw (IO.userError "approval entered denial or missed reentry")
-  match RetainedAlias.later 0 live 100 [.bool false] normal with
+  match RetainedAlias.later 0 live (Machine.call 100) [.bool false] normal with
   | .ok (.bool true, .ok (.bool false), .bool false) later =>
     unless later.cellAt seen == some ⟨some (.bool true), false⟩ do
       throw (IO.userError "changed snapshot")
@@ -256,15 +256,16 @@ private def effects (state : GraphState) {actual : Except String Program}
   let some touched := cells.lookup "touched" | throw (IO.userError "missing guard cell")
   let some live := cells.lookup "current" | throw (IO.userError "missing alias")
   for p in [state.installed, state.layout.installed] do
-    let .throw (.str "offline") early := runProgram (eventWorld failure false false) d 100 p
+    let .throw (.str "offline") early := Machine.runProgram (eventWorld failure false false) d 100 p
       | throw (IO.userError "expected effect then first throw")
-    let .throw (.str "closed") late := runProgram (eventWorld decline false false) d 100 p
+    let .throw (.str "closed") late := Machine.runProgram (eventWorld decline false false) d 100 p
       | throw (IO.userError "expected guard throw")
     unless early.world.state == ["choice"] && late.world.state == ["choice"] &&
         early.cellAt touched == some ⟨some (.bool false), true⟩ &&
         late.cellAt touched == some ⟨some (.bool true), true⟩ do
       throw (IO.userError "lost event or wrong guard state")
-    match RetainedAlias.observe (w := eventWorld grant false false) p d 100 0 live 100 [.bool false] with
+    let startup := Machine.runProgram (eventWorld grant false false) d 100 p
+    match RetainedAlias.observe startup 0 live (Machine.call 100) [.bool false] with
     | some (.ok (.bool true, .ok (.bool false), .bool false) t) =>
       unless t.world.state == ["choice", "keep", "reply"] do throw (IO.userError "incorrect history")
     | _ => throw (IO.userError "missing retained write after event")
@@ -343,7 +344,7 @@ private def tree (drift : Bool) : IO Unit := do
     for p in [state.installed, state.layout.installed] do
       for path in paths do
         let w := ok.world path
-        match runProgram w d 100 p with
+        match Machine.runProgram w d 100 p with
         | .throw (.str "offline") s =>
           unless path == [failure] && s.world.state == ["open"] &&
               s.cellAt live == some ⟨some (.str "idle"), true⟩ do
@@ -435,7 +436,7 @@ def exercise (drift : Bool) : IO Unit := do
     let some cells := exports (ok.world approved) state.installed | throw (IO.userError "no exports")
     let some live := cells.lookup "live" | throw (IO.userError "missing live export")
     for p in [state.installed, state.layout.installed] do
-      unless runProgram (ok.world pending) d 100 p matches .unknown _ _ do
+      unless Machine.runProgram (ok.world pending) d 100 p matches .unknown _ _ do
         throw (IO.userError "expected a still-open confirmation")
       for path in cases do
         let expected := if path == [failure] then ("idle", ["open"])
@@ -443,7 +444,7 @@ def exercise (drift : Bool) : IO Unit := do
           else if path == approved then ("accepted", ["open", "verify", "accepted"])
           else ("permit", ["open", "verify", "expired"])
         let w := ok.world path
-        let final ← match runProgram w d 100 p with
+        let final ← match Machine.runProgram w d 100 p with
           | .ok () s =>
             unless path == approved do throw (IO.userError "unexpected return")
             pure s
@@ -529,7 +530,7 @@ def exercise (substitute : Bool) : IO Unit := do
         let inspect := fun h => ReentryPaths.check cut h d 95 count k
         let ⟨covered⟩ ← IO.ofExcept (inspect ok)
         if substitute then
-          let .ok () t := runProgram approved d 100 state.installed | throw (IO.userError "startup failed")
+          let .ok () t := Machine.runProgram approved d 100 state.installed | throw (IO.userError "startup failed")
           unless current != live && t.cellAt live == t.cellAt current do
             throw (IO.userError "expected distinct same-valued cells")
           unless aliases k cells matches .error "substituted live alias" do
@@ -541,12 +542,12 @@ def exercise (substitute : Bool) : IO Unit := do
         for arg in [false, true] do
           for p in [state.installed, state.layout.installed] do
             let w := ok.world (pathFor arg true none)
-            let .throw (.str "closed") t := runProgram w d 100 p | throw (IO.userError "host did not throw")
+            let .throw (.str "closed") t := Machine.runProgram w d 100 p | throw (IO.userError "host did not throw")
             unless t.cellAt current == some ⟨some (.bool arg), true⟩ &&
                 t.cellAt result == some ⟨none, false⟩ && t.cellAt mirror == some ⟨none, true⟩ do
               throw (IO.userError "host throw lost the write or ran the suffix")
             let openWorld := ok.world (pathFor arg false none)
-            unless runProgram openWorld d 100 p matches .unknown _ _ do
+            unless Machine.runProgram openWorld d 100 p matches .unknown _ _ do
               throw (IO.userError "pending confirmation supplied a completed run")
           let bad := host .drift
           let ⟨key, _⟩ ← IO.ofExcept (halt cut bad d 95 count k arg)
@@ -631,7 +632,7 @@ def exercise : IO Unit := do
           for h in [ok, bad] do
             for p in [state.installed, state.layout.installed] do
               let w := h.world route.path
-              let final ← match route.stop, runProgram w d 100 p with
+              let final ← match route.stop, Machine.runProgram w d 100 p with
                 | .closed, .throw (.str "closed") t => pure t
                 | .pending, .unknown (.world "pending") t => pure t
                 | .done, .ok () t => pure t

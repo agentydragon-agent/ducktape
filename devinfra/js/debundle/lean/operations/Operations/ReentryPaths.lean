@@ -311,8 +311,8 @@ theorem Covered.installed {state : GraphState} {actual : Except String Program}
          t.world.state = history true ∧
          ∀ p ∈ [state.installed, output],
            runProgram w state.startupDisplay (n + 4) p = .throw (.str "closed") t ∧
-           ∀ budget args, RetainedAlias.observe p state.startupDisplay (n + 4) k.slot k.live budget args =
-             some (RetainedAlias.later k.slot k.live budget args t)) ∧
+           ∀ call args, RetainedAlias.observe (runProgram w state.startupDisplay (n + 4) p)
+             k.slot k.live call args = some (RetainedAlias.later k.slot k.live call args t)) ∧
       ∀ a ∈ answers, TreePrefix.Correspond state.installed output (h.world (pathFor arg false a))
         state.startupDisplay n (k.route a).frontier := by
   rw [files.target]
@@ -335,9 +335,8 @@ theorem Covered.installed {state : GraphState} {actual : Except String Program}
       · exact l
       · exact r
     refine ⟨run, ?_⟩
-    intro budget args
-    unfold RetainedAlias.observe
-    rw [run]
+    intro call args
+    simp only [run, RetainedAlias.observe]
   · intro a allowed
     obtain ⟨_, _, _, _, _, valid⟩ := rest a allowed
     exact valid.observe
