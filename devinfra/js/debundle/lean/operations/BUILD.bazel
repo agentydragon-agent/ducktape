@@ -3241,6 +3241,13 @@ lean_library(
     ],
 )
 
+executable_test(
+    name = "operations_machine_if_budget_test",
+    src = "Operations/MachineIfBudgetTest.lean",
+    module_system = True,
+    deps = [":operations_machine_prefix"],
+)
+
 lean_library(
     name = "operations_machine_dense_spread",
     testonly = False,
@@ -3434,7 +3441,10 @@ assert_no_deps(
 lean_proof_test(
     name = "operations_machine_read_budget_axioms_test",
     modules = ["Operations.MachineReadBudget"],
-    required_theorems = ["EsmSplit.Approaches.Operations.MachineReadBudget.check?"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.MachineReadBudget.check?",
+        "EsmSplit.Approaches.Operations.MachineReadBudget.withIf?",
+    ],
     deps = [":operations_machine_read_budget"],
 )
 

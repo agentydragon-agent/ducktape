@@ -50,10 +50,13 @@ private def assignment? (s : State World.probe) : (u : LinkedUnit) → Option (B
     | _ => none
   | _ => none
 
-def unitBudget? (s : State World.probe) (u : LinkedUnit) : Option (Budget s u) :=
+private def leafBudget? (s : State World.probe) (u : LinkedUnit) : Option (Budget s u) :=
   assignment? s u <|> MachineReadBudget.check? s u <|> MachineClosureStep.check? s u <|>
     MachineConstantCall.check? s u <|> MachineArrowCall.check? s u <|>
     MachinePlainObject.budget? s u <|> MachineRegExpLiteral.check? s u <|> MachineDenseSpread.arrayBudget? s u
+
+def unitBudget? (s : State World.probe) (u : LinkedUnit) : Option (Budget s u) :=
+  MachineReadBudget.withIf? s (leafBudget? s) u.id u.env u.stmt
 
 def prefixStep? (s : State World.probe) (n : Nat) (u : LinkedUnit) :
     Option {next // SharedPrefix.Step s n u.id u.env u.stmt next} :=
