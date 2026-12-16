@@ -44,6 +44,21 @@ for (const [name, retained] of crossed) {
 }
 
 const marker = 'const moved = "marker";';
+
+for (const [name, retained] of [
+  ["heritage", "class retained extends (moved, null) {}"],
+  ["static field", "class retained { static seen = moved; }"],
+  ["static block", "class retained { static { moved; } }"],
+]) {
+  test(`refuse to initialize the marker before a class reads it in its ${name}`, () => {
+    const source = (a, b) => [a, b, "export { moved };"].join("\n");
+    const { entry, ops, out } = split(source(retained, marker), [1]);
+    assert.deepEqual(observeModule(entry), { output: "", error: "ReferenceError" });
+    assert.deepEqual(observeModule(split(source(marker, retained), [0]).entry).exports, { moved: "marker" });
+    strictRefusal([entry, ops, out]);
+  });
+}
+
 const call = "const retained = make();";
 const publish = "export { retained, moved };";
 
