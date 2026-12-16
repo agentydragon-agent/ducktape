@@ -1,6 +1,7 @@
 module
 
 public import Operations.MachineExchange
+public import Operations.MachineWritableSwap
 public import Operations.OrderedCheck
 public import Operations.OrderedExecution
 public import Operations.ScheduleEvidence
@@ -117,15 +118,14 @@ theorem Checked.orderedLinks (checked : Checked ps a b false) : HoistedFunctionL
   | ordered links => exact links
   | exchanged allowed | machine allowed => contradiction
 
-/-- A static swap works in any state. Closed spreads can instead compare
+/-- A literal swap can rely on preserved writable cells. Closed spreads can compare
 the complete schedules, with their first successful budgets, starting
 at the actual link. Neither rule needs a second replay at startup. -/
 private def machineRuns? (promises : List HostPromise) (initial : State World.probe)
     (first second : List LinkedUnit) (plan : Option (List Nat)) :
     Option (PLift (∀ w d n, Machine.runUnits (n+2) first (linkState w d initial) =
       Machine.runUnits (n+2) second (linkState w d initial))) := do
-  if let some ⟨runs⟩ := MachineExchange.checkStatic? first second plan then
-    return ⟨fun w _ n => congrFun (runs w n) _⟩
+  if let some runs := MachineWritableSwap.schedule? initial first second plan then return runs
   guard (promises.contains .nativeArrayIteration && MachineDenseSpread.closedSpread first &&
     MachineDenseSpread.closedSpread second)
   MachineDenseSpread.checkBudget? initial first second

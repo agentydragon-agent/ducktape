@@ -2,6 +2,7 @@ module
 
 public import Operations.EffectBridge
 public import Operations.MachineConstruction
+public import Operations.MachineDeclaration
 public import Operations.MachineDenseSpread
 public import Operations.MachineProjection
 public import Operations.MachineLocalCall
@@ -37,33 +38,30 @@ theorem Write.step {u : LinkedUnit} (x : Write u) (w : World) (n : Nat) (s : Sta
       .ok .normal {s.assign x.cell x.value with region := 0} := by
   rw [x.run w (n+2), ite_eq_right (by omega)]
 
-private theorem literalPrimitive {e : Expr} {v : Val} (lit : e.literalValue? = some v) :
+theorem literalPrimitive {e : Expr} {v : Val} (lit : e.literalValue? = some v) :
     ∀ obj, v ≠ .obj obj := by
   cases e <;> simp only [Expr.literalValue?, Option.some.injEq, reduceCtorEq] at lit <;>
     subst v <;> simp
 
-private def write? : (u : LinkedUnit) → Option (Write u)
+def write? : (u : LinkedUnit) → Option (Write u)
   | (id, .decl kind x e, env) => do
     if lexical : kind ≠ .var then
       match lit : e.literalValue?, dest : env.vars.lookup x with
       | some v, some a =>
         return ⟨a, v, literalPrimitive lit, by
           intro w n s
-          simp only [LinkedUnit.id, LinkedUnit.stmt, LinkedUnit.env, OrderedMachine.literalTwo lit]
-          cases n with
-          | zero => rfl
-          | succ n =>
-            let complete (m : M w Unit) :=
-              (Next.over [] <$> guarded (do m; give (.flow .normal))) >>= Machine.run n >>= Ret.flow?
-            have done : CoreJS.inRegion id (complete (initVar env x v)) s =
-                if n+1 < 2 then .fuel else .ok .normal {s.assign a v with region := 0} := by
-              simp only [initVar, dest]
-              cases n with
-              | zero => rfl
-              | succ => rw [ite_eq_right (by omega)]; rfl
-            cases kind with
-            | var => contradiction
-            | let_ | «const» => exact done⟩
+          let t := {s with region := id+1}
+          have write : (if kind == .var then writeVar env x v else initVar env x v) t =
+              .ok () (t.assign a v) := by
+            simp only [beq_iff_eq, lexical, ↓reduceIte, initVar, dest]
+            rfl
+          have read := MachineProjection.Reads.literal (s := t) (env := env) lit
+          have done := MachineDeclaration.complete read write (n+2)
+          simp only [LinkedUnit.id, LinkedUnit.stmt, LinkedUnit.env, inRegion_result]
+          rw [done]
+          by_cases h : n < 2
+          · rw [ite_eq_left h, ite_eq_left (by omega)]
+          · rw [ite_eq_right h, ite_eq_right (by omega)] <;> rfl⟩
       | _, _ => none
     else none
   | _ => none
@@ -489,7 +487,7 @@ private def literalStep? (pre : List LinkedUnit) (a b : LinkedUnit) (tail : List
 /-- Replay the same adjacent exchanges whether we observe the whole
 machine function or its result at one state and bound. After the last
 swap, check the actual target's captures and scope compatibility. -/
-private def replay.{u} {α : Type u} (observe : List LinkedUnit → α)
+def replay.{u} {α : Type u} (observe : List LinkedUnit → α)
     (project : ∀ {us vs}, EqualRuns us vs → observe us = observe vs)
     (step : ∀ (pre : List LinkedUnit) (a b : LinkedUnit) (tail : List LinkedUnit),
       Option (PLift (observe (pre ++ a :: b :: tail) = observe (pre ++ b :: a :: tail))))

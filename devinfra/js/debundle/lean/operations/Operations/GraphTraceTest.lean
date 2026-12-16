@@ -543,7 +543,8 @@ private def graphReadbackTest : IO Unit := do
       | throw (IO.userError "placement did not retain the machine family")
     -- A missing script cannot produce this evidence from the checked links.
     for plan in [none, some []] do
-      if (MachineExchange.checkStatic? (OrderedMachine.active link) (OrderedMachine.active target) plan).isSome then
+      if (MachineWritableSwap.schedule? link.ready (OrderedMachine.active link)
+          (OrderedMachine.active target) plan).isSome then
         throw (IO.userError "accepted a missing or empty exchange script")
     have checked := exchanged.readback (placementOnly := false) (actual := raw) rfl installed (fun _ => cert.matched)
     have _startup := checked.startup rfl _ installed
