@@ -8,7 +8,6 @@ import Operations.StartupTransfer
 import EsmSplit.CoreJS.ConstructedOutput
 import EsmSplit.ESTreeEmit
 import EsmSplit.ModuleFiles
-import Operations.NormalExport
 import NativeJs.Input
 
 open CoreJS CoreJS.LinkedBehavior EsmSplit.Approaches.Operations
@@ -132,7 +131,9 @@ private def stagedCrossing : IO Unit := do
         (text.replace "live = next" "live = false").replace "return live" "return next"
       corrupt input state printed "entry.mjs" fun text =>
         text.replace "export {live," "export {seen as live,"
-      have allowed : HostPromise.Worlds state.promises (host false) := empty.symm ▸ admitted _
+      have allowed : HostPromise.Worlds state.promises (host false) := by
+        rw [empty]
+        simp [HostPromise.Worlds]
       have holds : Strength.Holds .allOutcomes (HostPromise.Worlds state.promises)
           state.installed state.layout.installed := strength ▸ state.layout.holds
       let ⟨startup⟩ ← IO.ofExcept (checkWorldStartup state.startupDisplay holds allowed)
