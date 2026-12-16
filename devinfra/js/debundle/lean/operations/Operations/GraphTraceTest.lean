@@ -181,7 +181,9 @@ private def scheduleTest : IO Unit := do
     throw (IO.userError "allowing exchanges admitted a changed capture")
 
 private def throwTest : IO Unit := do
-  let a : Nat × CoreJS.Stmt := (0, .decl .const "a" (.num 7))
+  -- A fresh array needs the linked prefix proof. The write and throw
+  -- must stay in the suffix: there is no normal snapshot after them.
+  let a : Nat × CoreJS.Stmt := (0, .decl .const "a" (.arr [.str "element"]))
   let b : Nat × CoreJS.Stmt := (1, .decl .const "b" (.num 8))
   let write (n : Float) : CoreJS.Stmt := .expr (.assign (.var "progress") (.num n))
   let tail : List (Nat × CoreJS.Stmt) :=
@@ -191,7 +193,10 @@ private def throwTest : IO Unit := do
   let source : CoreJS.Program := ⟨"entry", [⟨"entry", [], a :: b :: tail, names⟩]⟩
   let candidate : CoreJS.Program := ⟨"entry", [
     ⟨"entry", [⟨"first", []⟩], a :: tail, names⟩, ⟨"first", [], [b], []⟩]⟩
-  match ← exchangedTrace source candidate 24 with
+  let pair ← IO.ofExcept (checkProbePair source candidate)
+  let checked ← IO.ofExcept ((checkMoveNaming [] pair true).mapError (·.reason))
+  unless checked matches .machine .. do throw (IO.userError "lost the machine prefix before a throw")
+  match ← checkedTrace pair checked World.probe [] 24 with
   | .stopped _ _ _ (.threw value) =>
     let .obj token := value | throw (IO.userError "expected a thrown object")
     for p in [source, candidate] do

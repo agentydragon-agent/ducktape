@@ -5,6 +5,25 @@ proof, name the production caller and the property the caller consumes.
 For a regression, record the smallest failing case, the control and the
 remaining limitation. Link the library evaluation separately.
 
+## 2026-12-16: measure placement separately from startup
+
+After the writable-cell change, [baseline](https://app.buildbuddy.io/invocation/d681eed3-0d8b-490e-9c03-bfce1463c722)
+and [instrumented](https://app.buildbuddy.io/invocation/93103ce4-c4eb-478a-a488-673a0d2cfa75)
+runs passed 42 targets. Across the affected CLI tests, 270 of 764 strict
+invocations succeeded: 162 ordered, 9 writable literal, 3 dense spread
+and 96 still using the evaluator for exchange placement. Of the 96, the
+startup proof worked uniformly for 14 and at the reached state for 82.
+All 70 weaker pivot placements failed strict admission, including 12
+with a normal reference. Count whole invocations: a single move can use
+more than one exchange rule.
+
+The [next integration](https://app.buildbuddy.io/invocation/8adad96b-931e-414e-a68b-11c85a25d3f1)
+passed 51 targets including the six minified splits. Declarations and
+arrays now share an absolute threshold. Compare costs and snapshots only
+through the last displacement, then rejoin the ordered suffix using
+[machine composition](Operations/MachineSchedule.lean). Requiring every
+later unit to terminate normally would lose valid moves before throws.
+
 ## 2026-12-16: closed spreads on the machine
 
 Removing the evaluator depth estimate [in isolation](https://app.buildbuddy.io/invocation/ec3ff642-4e7d-4643-a55b-f565f2c7ae98)

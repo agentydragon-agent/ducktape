@@ -27,6 +27,16 @@ theorem append (fuel : Nat) (pre tail : List LinkedUnit) :
 abbrev EqualRuns (us vs : List LinkedUnit) :=
   ∀ (w : World) n, (Machine.runUnits (n+2) us : M w Unit) = Machine.runUnits (n+2) vs
 
+/-- Rejoin the unchanged suffix even when the exchanged prefix stops,
+throws or leaves queued work. There is no normality premise. -/
+theorem join {us vs : List LinkedUnit} {count n : Nat} {s : State w}
+    (prefixes : Machine.runUnits (n+2) (us.take count) s =
+      Machine.runUnits (n+2) (vs.take count) s)
+    (tail : EqualRuns (us.drop count) (vs.drop count)) :
+    Machine.runUnits (n+2) us s = Machine.runUnits (n+2) vs s := by
+  rw [← List.take_append_drop count us, ← List.take_append_drop count vs,
+    append, append, tail w n, M.bind_apply, M.bind_apply, prefixes]
+
 /-- The unchanged suffix and the result of replaying a script must both
 agree with the target's captures and support its scope changes. -/
 def checkOrdered (us vs : List LinkedUnit) : Except String (PLift (EqualRuns us vs)) := do
@@ -117,11 +127,7 @@ theorem Schedule.before {pair : CheckedProbePair p q} {count n : Nat}
     ← c.ready]
   rw [filter_inert (n+6) (unitsOf pair.before.linked) _ initial,
     filter_inert (n+6) (unitsOf pair.after.linked) _ initial]
-  let us := active pair.before
-  let vs := active pair.after
-  change Machine.runUnits (n+8) us _ = Machine.runUnits (n+8) vs _
-  rw [← List.take_append_drop count us, ← List.take_append_drop count vs,
-    MachineExchange.append, MachineExchange.append, c.tail w (n+6), M.bind_apply, M.bind_apply, exchanged w d]
+  exact MachineExchange.join (n := n+6) (exchanged w d) c.tail
 
 /-- Only the exchanged prefixes must have stable results. The suffix can
 suspend or terminate abruptly, since its complete machine action agrees. -/

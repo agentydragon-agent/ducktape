@@ -2,6 +2,7 @@ module
 
 import Operations.GraphRealization
 import EsmSplit.CoreJS.ExactProjectedSwap
+import EsmSplit.CoreJS.ExchangeScript
 import EsmSplit.CoreJS.LinkWorld
 import EsmSplit.CoreJS.Machine
 import EsmSplit.CoreJS.SyntaxMatch
@@ -59,8 +60,8 @@ private def scalarPair (root : System.FilePath) (name source : String) (units : 
     match accepted : applyAll (fun s op => GraphState.apply s op []) initial ops with
     | .error why => throw (IO.userError (toString why))
     | .ok final =>
-      let .behavioral .allOutcomes .. := final.layout.proof |
-        throw (IO.userError "expected an all-outcomes exchange")
+      let .machine _ := final.layout.proof |
+        throw (IO.userError "expected an all-budget machine exchange")
       let ⟨tree, checked⟩ ← IO.ofExcept (← stage root name input initial final final)
       have _installed := (checked.down.strict start accepted).installed
       let decoded ← IO.ofExcept (decode input final tree)
@@ -68,10 +69,10 @@ private def scalarPair (root : System.FilePath) (name source : String) (units : 
       let links ← IO.ofExcept (CoreJS.LinkedBehavior.checkProbePair initial.installed installed)
       let before := (CoreJS.unitsOf links.before.linked).filter fun u => !u.stmt.inert
       let after := (CoreJS.unitsOf links.after.linked).filter fun u => !u.stmt.inert
-      match CoreJS.ExactProjectedSwap.checkScheduleSteps links.before.ready before after with
-      | .error why => throw (IO.userError why.reason)
-      | .ok (steps, _) =>
-        unless steps == 2 do throw (IO.userError s!"expected two array exchanges, got {steps}")
+      let some [_, _] := CoreJS.ExchangeScript.scriptFor before after |
+        throw (IO.userError "expected two array exchanges on the decoded schedule")
+      let .ok (.machine ..) := checkMoveNaming [] links true |
+        throw (IO.userError "missing machine evidence on the decoded schedule")
 
 open CoreJS
 

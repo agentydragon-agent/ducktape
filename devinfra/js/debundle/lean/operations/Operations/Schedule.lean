@@ -118,17 +118,31 @@ theorem Checked.orderedLinks (checked : Checked ps a b false) : HoistedFunctionL
   | ordered links => exact links
   | exchanged allowed | machine allowed => contradiction
 
-/-- A literal swap can rely on preserved writable cells. Closed spreads can compare
-the complete schedules, with their first successful budgets, starting
-at the actual link. Neither rule needs a second replay at startup. -/
+/-- Only direct spread arguments can enter the iterator rule of
+`MachineDenseSpread`. Keep iterator admission separate from the budget
+proof; a cost certificate alone cannot justify an absent host promise. -/
+private def usesSpread (units : List LinkedUnit) : Bool :=
+  units.any fun u => match u.stmt with
+    | .decl _ _ (.arr es) | .expr (.arr es) => es.any (fun e => e matches .spreadArg _)
+    | _ => false
+
+/-- A literal swap can rely on preserved writable cells. Otherwise prove
+equal costs and snapshots up to the last displacement. The untouched
+suffix need only match in scope and captures, even if it suspends. -/
 private def machineRuns? (promises : List HostPromise) (initial : State World.probe)
     (first second : List LinkedUnit) (plan : Option (List Nat)) :
     Option (PLift (∀ w d n, Machine.runUnits (n+2) first (linkState w d initial) =
       Machine.runUnits (n+2) second (linkState w d initial))) := do
   if let some runs := MachineWritableSwap.schedule? initial first second plan then return runs
-  guard (promises.contains .nativeArrayIteration && MachineDenseSpread.closedSpread first &&
-    MachineDenseSpread.closedSpread second)
-  MachineDenseSpread.checkBudget? initial first second
+  let count := MachineFamily.exchangeCount first second
+  let left := first.take count
+  let right := second.take count
+  if usesSpread left || usesSpread right then
+    guard (promises.contains .nativeArrayIteration && MachineDenseSpread.closedSpread first &&
+      MachineDenseSpread.closedSpread second)
+  let ⟨same⟩ ← MachineDenseSpread.checkBudget? initial left right
+  let ⟨tail⟩ ← (MachineExchange.checkOrdered (first.drop count) (second.drop count)).toOption
+  return ⟨fun w d n => MachineExchange.join (same w d n) tail⟩
 
 /-- Check that both actual links start with the same captured hoisted
 functions and export cells. Once those are installed, only the non-inert

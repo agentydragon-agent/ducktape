@@ -164,12 +164,14 @@ literal and closed spread exchanges now use the machine. The native
 iteration depth estimate is gone. Replace the remaining evaluator
 placement rules in this order:
 
-1. Share the minimum successful budget proof across declaration kinds.
-   Take the maximum for a prefix. Compose local and stable host reads
-   with array and function allocation at the actual linked snapshots.
-2. Track initialized, mutable destinations through the actual earlier
-   units. Cover closures and local allocations, then carry the invariant
-   through a suspension. Recheck the [exchange misses](ENGINEERING_LOG.md#2026-12-16-exchange-coverage)
+1. [Declarations](Operations/MachineDeclaration.lean), closures and
+   arrays share one absolute cost. Only compare snapshots through the
+   last displacement. Next cover computed values, ordinary objects and
+   stable reads. For host reads quantify over exactly the admitted worlds.
+2. [Literal swaps](Operations/MachineWritableSwap.lean) can now rely on
+   writability after an earlier effect. Extend the invariant to readable
+   cells without assuming the old value survived. Recheck the
+   [exchange misses](ENGINEERING_LOG.md#2026-12-16-exchange-coverage)
    with the same real schedules, host contracts and retained jobs.
 3. Separate preview diagnostics from the legacy pivot proof. Preserve
    refusal locations, live exports and the independent startup gate.
