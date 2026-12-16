@@ -3536,7 +3536,6 @@ lean_library(
     srcs = ["Operations/MachineWritable.lean"],
     module_system = True,
     deps = [
-        ":operations_machine_read",
         ":operations_machine_uniform",
         "//devinfra/js/debundle/lean:corejs_machine_compose",
         "//devinfra/js/debundle/lean:corejs_machine_extent_all",

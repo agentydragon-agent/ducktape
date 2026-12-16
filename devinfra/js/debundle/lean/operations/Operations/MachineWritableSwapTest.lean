@@ -72,7 +72,30 @@ private def readsAfterWrites : IO Unit := do
   let .throw (.error .type _) _ := Machine.runUnits 32 [seed, denied, copy, y] queued
     | throw (IO.userError "lost the error assigning a constant")
 
+/-- The pattern alone supplies no liveness proof. A successful assignment
+through the call establishes one even though the call writes x first. -/
+private def readsAfterCall : IO Unit := do
+  let p := Program.single [
+    .bind .let_ (.object [(.str "x", .name "x")]) (.obj [.init (.str "x") (.num 1)]),
+    .decl .const "f" (.func (.mk (.fixed "f") .normal true []
+      [.expr (.assign (.var "x") (.num 7)), .ret (.num 42)])),
+    .expr (.assign (.var "x") (.call (.var "f") [])),
+    .decl .const "copy" (.var "x"),
+    .decl .const "peer" (.num 0)]
+  let .ok linked ready := link p (initialState World.probe p.regions [])
+    | throw (IO.userError "could not link call assignment")
+  let [init, fn, put, copy, peer] := unitsOf linked | throw (IO.userError "missing call units")
+  let pre := [init, fn, put]
+  let some _ := MachineWritableSwap.checkAt? ready pre copy peer []
+    | throw (IO.userError "lost the successful assignment after a call")
+  let some dest := copy.env.vars.lookup "copy" | throw (IO.userError "missing copy")
+  let .ok () done := Machine.runUnits 64 (pre ++ [peer, copy]) ready
+    | throw (IO.userError "assignment or swap stopped")
+  unless done.cellAt dest == some ⟨some (.num 42), false⟩ do
+    throw (IO.userError "copied the intermediate write instead of the call result")
+
 public def main : IO Unit := do
   exercise .const
   exercise .var
   readsAfterWrites
+  readsAfterCall
