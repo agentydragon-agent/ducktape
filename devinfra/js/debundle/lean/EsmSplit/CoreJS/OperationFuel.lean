@@ -9,7 +9,7 @@ public import EsmSplit.CoreJS.Approx
 
 A larger bound must preserve every result except exhaustion, including throws
 and the state left by a call. Specialize `Approx` to a constant family to get
-this order. The evaluator and both machine modes supply their own increasing
+this order. The evaluator and the suspending machine supply their own increasing
 calls, constructors and continuations.
 -/
 

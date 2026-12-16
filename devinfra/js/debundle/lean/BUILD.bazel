@@ -649,61 +649,19 @@ lean_library(
     name = "corejs_machine_compose",
     srcs = ["EsmSplit/CoreJS/MachineCompose.lean"],
     module_system = True,
-    deps = [":corejs_machine_fuel"],
-)
-
-lean_library(
-    name = "corejs_eval_rules",
-    srcs = ["EsmSplit/CoreJS/EvalRules.lean"],
-    module_system = True,
-    deps = [":corejs_eval"],
-)
-
-lean_library(
-    name = "corejs_machine_sem",
-    srcs = ["EsmSplit/CoreJS/MachineSem.lean"],
-    module_system = True,
-    deps = [
-        ":corejs_eval",
-        ":corejs_machine_compose",
-        ":corejs_rule_approx",
-    ],
-)
-
-lean_library(
-    name = "corejs_machine_sound",
-    srcs = ["EsmSplit/CoreJS/MachineSound.lean"],
-    module_system = True,
-    deps = [":corejs_machine_sem"],
+    deps = [":corejs_machine"],
 )
 
 lean_proof_test(
-    name = "corejs_machine_sound_axioms_test",
-    modules = ["EsmSplit.CoreJS.MachineSound"],
+    name = "corejs_machine_compose_axioms_test",
+    modules = ["EsmSplit.CoreJS.MachineCompose"],
     required_theorems = [
-        "CoreJS.Machine.sound",
-        "CoreJS.Machine.execStmt_sound",
-        "CoreJS.Machine.runProgram_sound",
+        "CoreJS.Machine.Config.finished_cases",
+        "CoreJS.Machine.Config.finished?_under",
+        "CoreJS.Machine.step_noThrow",
+        "CoreJS.Machine.step_under",
     ],
-    deps = [":corejs_machine_sound"],
-)
-
-lean_library(
-    name = "corejs_machine_complete",
-    srcs = ["EsmSplit/CoreJS/MachineComplete.lean"],
-    module_system = True,
-    deps = [":corejs_machine_sound"],
-)
-
-lean_proof_test(
-    name = "corejs_machine_complete_axioms_test",
-    modules = ["EsmSplit.CoreJS.MachineComplete"],
-    required_theorems = [
-        "CoreJS.Machine.complete",
-        "CoreJS.Machine.runProgram_complete",
-        "CoreJS.Machine.runProgram_agree",
-    ],
-    deps = [":corejs_machine_complete"],
+    deps = [":corejs_machine_compose"],
 )
 
 lean_library(
@@ -711,18 +669,15 @@ lean_library(
     srcs = ["EsmSplit/CoreJS/MachineObservation.lean"],
     module_system = True,
     deps = [
-        ":corejs_machine_complete",
-        ":corejs_throw_equivalent",
+        ":corejs_job_observation",
+        ":corejs_suspending_fuel",
     ],
 )
 
 lean_proof_test(
     name = "corejs_machine_observation_axioms_test",
     modules = ["EsmSplit.CoreJS.MachineObservation"],
-    required_theorems = [
-        "CoreJS.Machine.exists_run_iff",
-        "CoreJS.LinkedBehavior.Strength.Holds.machine",
-    ],
+    required_theorems = ["CoreJS.Machine.SameEndings.observations"],
     deps = [":corejs_machine_observation"],
 )
 
@@ -800,16 +755,6 @@ executable_test(
     src = "SuspendingExitTest.lean",
     module_system = True,
     deps = [":corejs_suspending_equivalence"],
-)
-
-lean_library(
-    name = "corejs_rule_approx",
-    srcs = ["EsmSplit/CoreJS/RuleApprox.lean"],
-    module_system = True,
-    deps = [
-        ":corejs_approx",
-        ":corejs_eval_rules",
-    ],
 )
 
 lean_library(

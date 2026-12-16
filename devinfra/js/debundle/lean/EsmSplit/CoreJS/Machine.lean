@@ -11,23 +11,15 @@ public import EsmSplit.CoreJS.ProgramLink
 /-!
 # CoreJS: the frame-stack machine
 
-The evaluator of `Eval.lean` as a machine. A configuration is a control (what to evaluate next, a result, or a
-throw) and a stack of frames, one for each evaluation context that waits for a result. `step` takes one step;
-`run n` takes at most `n` steps.
+A configuration pairs a control (what to evaluate next, a result or a throw) with a stack of frames.
+Each frame holds an evaluation context waiting for a result. `run n` takes at most `n` steps.
 
-The stack holds one function activation. A call of another function runs that function's body on a machine of its
-own (`call`), with the remaining bound. So do the code paths that call back into JavaScript from the runtime
-(getters, proxy traps, iterator methods, `valueOf`). `await` and `yield` suspend only up to the boundary of their own
-function, so one activation's stack is all that a suspended activation has to keep.
-
-Each rule does what the matching rule of `Eval.lean` does, in the same order, using the same runtime operations.
-The bound differs: `Eval.lean` bounds the depth of the evaluation, the machine the number of steps.
-
-A machine that `suspends` also pauses an async function's activation at any `await` (`Config.pause?`). Its frames
-become the awaited promise's handlers (`Code.awaitContinuation`), which a job resumes, and `runProgram` runs the
-queued jobs once the program's statements have run. The evaluator stops at an `await` that is not a statement at the
-top of the body, and leaves jobs queued, so the proofs that the machine agrees with it (`MachineSound.lean`,
-`MachineComplete.lean`) are about the machine that does not suspend.
+Each stack belongs to one function activation. Calls, including calls from getters, proxy traps, iterator
+methods and conversions, run on their own stacks with the remaining bound. In the startup runner,
+[Await](https://tc39.es/ecma262/#sec-await) saves the activation's frames in promise reaction handlers
+(`Code.awaitContinuation`). A job resumes the saved activation with the fulfillment value or rejection
+reason. After normal module evaluation, `runProgram true` drains the modeled FIFO of runnable jobs.
+The bound counts machine steps, independently of the recursive evaluator's depth bound.
 -/
 
 namespace CoreJS.Machine
@@ -633,10 +625,6 @@ def Config.stop? (suspends : Bool) (c : Config) : Option (M W Ret) :=
     | true, some (read, k) => some ((fun v => Ret.paused v k) <$> read)
     | _, _ => none
 
-@[simp] theorem Config.stop?_false (c : Config) : c.stop? (W := W) false = c.finished? := by
-  unfold Config.stop?
-  cases c.finished? <;> rfl
-
 /-- The await handler of a paused activation (`Code.awaitContinuation`) that `callee` is, if it is one. -/
 def continuation? (callee : Val) : M W (Option (List Frame × Addr × Bool)) := do
   match callee with
@@ -829,6 +817,11 @@ def run (suspends : Bool) : Nat → Config → M W Ret
           expr := fun env e => run suspends n (.expr env e, []) >>= Ret.val?, fuel := n }
       run suspends n (← step hooks c)
 end
+
+/-- The hooks of a production step with `n` steps left for nested calls. -/
+def hooks (w : World) (n : Nat) : Hooks w :=
+  { call := call true n, construct := construct true n, converse := converse true n,
+    expr := fun env e => run true n (.expr env e, []) >>= Ret.val?, fuel := n }
 
 /-- A statement on a machine of its own. -/
 def execStmt (suspends : Bool) (fuel : Nat) (env : Env) (s : Stmt) : M W Flow :=
