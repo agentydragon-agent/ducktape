@@ -59,6 +59,14 @@ private def reachedTargets : IO Unit := do
     throw (IO.userError "nested arithmetic fuel boundary")
   unless (MachineExchange.effect? 1 t (rhs "out" field)).isSome do
     throw (IO.userError "live projected destination")
+  let comma := rhs "out" (.seq (.num 1) (.num 2))
+  let some effect := MachineExchange.effect? 0 t comma
+    | throw (IO.userError "closed comma initializer was not projected")
+  unless effect.value == .num 2 do throw (IO.userError "wrong projected comma value")
+  let .ok () commaState := Machine.runUnits 32 [comma] t
+    | throw (IO.userError "projected comma initializer stopped")
+  let .ok (.num 2) _ := readVar out.env "out" commaState
+    | throw (IO.userError "projected comma initializer stored the wrong value")
   for e in [tree, field, Expr.var "row"] do
     for state in [t, u] do
       if (MachineExchange.effect? 40 state (rhs "locked" e)).isSome then

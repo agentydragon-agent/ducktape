@@ -55,6 +55,11 @@ private def calculate? {α : World → Type} (s : State World.probe) (env : Env)
       let arm ← calculate? s env states read no
       return ⟨arm.value, condition.cost + arm.cost + 2, fun w d =>
         Reads.conditionalFalse (condition.run w d) (arm.run w d) (truth hit w)⟩
+  | .seq left right => do
+    let first ← calculate? s env states read left
+    let second ← calculate? s env states read right
+    return ⟨second.value, first.cost + second.cost + 2, fun w d =>
+      Reads.sequence (first.run w d) (second.run w d)⟩
   | e => do
     match lit : e.literalValue? with
     | some v => return ⟨v, 1, fun _ _ => Reads.literal lit⟩
@@ -101,8 +106,8 @@ private def choose {s : State World.probe} {id : Nat} {env : Env} {test : Expr}
           change ((Next.over [] <$> guarded (do
             if ← lift (toBoolean read.value w.hostObject) then pure (.stmt env yes, [])
             else pure (.stmt env no, []))) >>= Machine.run k) active = _
-          rw [truth ok]
-          cases b <;> rfl
+          rw [selectedBranch (truth ok) (.stmt env yes) (.stmt env no) [] k]
+          rfl
         rw [take]
         simp only [show (n+1 < read.cost+2+arm.threshold) ↔ k < arm.threshold by omega]
         have finished := arm.run k w hw d

@@ -134,6 +134,44 @@ theorem Reads.binary {op : BinOp} (left : Reads s env a i x) (right : Reads s en
   rw [right]
   exact resumeValue (operation n) k n
 
+/-- [Evaluation of Comma Operator](https://tc39.es/ecma262/#sec-comma-operator):
+evaluate the left expression, discard its value, then evaluate the right
+expression. The state-preserving read relation lets both subreads share the
+same reached state. -/
+private theorem sequenceFrame {k : List Frame} {n : Nat} :
+    Machine.run (n + 1) (.ret (.val x), .seqLeft env b :: k) s =
+      Machine.run n (.expr env b, k) s := by
+  change ((Next.over k <$> guarded (do
+      let _ ← (pure x : M w Val)
+      pure (.expr env b, []))) >>= Machine.run n) s = _
+  simp only [map_eq_pure_bind, guarded, attempt, M.bind_apply]
+  rfl
+
+theorem Reads.sequence (left : Reads s env a i x) (right : Reads s env b j v) :
+    Reads s env (.seq a b) (i + j + 2) v := by
+  intro k n
+  rw [show n + (i + j + 2) = (n + j + 1 + i) + 1 by omega]
+  have enter : Machine.run ((n + j + 1 + i) + 1) (.expr env (.seq a b), k) s =
+      Machine.run (n + j + 1 + i) (.expr env a, .seqLeft env b :: k) s := by rfl
+  rw [enter, left k (n + j + 1), show n + j + 1 = (n + j) + 1 by omega]
+  rw [sequenceFrame]
+  exact right k n
+
+/-- A saved conditional test frame applies the same [ToBoolean](https://tc39.es/ecma262/#sec-toboolean)
+decision for expression and statement branches. The selected configuration
+is generic so both constructs can share this machine law while retaining
+their own result and budget proofs. -/
+theorem selectedBranch {branch : Bool}
+    (truth : toBoolean x w.hostObject = .ok branch) (yes no : Conf)
+    (k : List Frame) (n : Nat) :
+    ((Next.over k <$> guarded (do
+        if ← lift (toBoolean x w.hostObject) then pure (yes, []) else pure (no, []))) >>= Machine.run n) =
+      Machine.run n (if branch then yes else no, k) := by
+  funext t
+  simp only [map_eq_pure_bind, guarded, attempt, M.bind_apply]
+  rw [truth]
+  cases branch <;> simp [lift, pure, Next.over]
+
 /-- A conditional reads its test and then only the branch selected by
 ToBoolean. The test and branch each keep their ordinary machine costs. -/
 private theorem conditionalFrame {branch : Bool} {yes no : Expr}
@@ -143,10 +181,7 @@ private theorem conditionalFrame {branch : Bool} {yes no : Expr}
   change ((Next.over k <$> guarded (do
       if ← lift (toBoolean x w.hostObject) then pure (.expr env yes, [])
       else pure (.expr env no, []))) >>= Machine.run n) = _
-  funext t
-  simp only [map_eq_pure_bind, guarded, attempt, M.bind_apply]
-  rw [truth]
-  cases branch <;> simp [lift, pure, Next.over]
+  exact selectedBranch truth (.expr env yes) (.expr env no) k n
 
 theorem Reads.conditionalTrue (test : Reads s env a i x) (yes : Reads s env b j v)
     (truth : toBoolean x w.hostObject = .ok true) : Reads s env (.cond a b c) (i + j + 2) v := by
