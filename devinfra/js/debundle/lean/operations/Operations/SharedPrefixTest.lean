@@ -29,6 +29,10 @@ private def denseSpreads : IO Unit := do
   let [a, b, c, marker, version, keep, formats, keys] := us | throw <| IO.userError "table units"
   let vs := [a, b, c, formats, keys, marker, version, keep]
   let .ok _ := SuspendExchange.checkPrefix ready 32 us vs | throw <| IO.userError "table exchange"
+  let some _ := MachineDenseSpread.checkBudget? ready us vs
+    | throw <| IO.userError "two table exchanges at low fuel"
+  if (MachineDenseSpread.checkBudget? ready [a] [b]).isSome then
+    throw <| IO.userError "equal budgets but different initialized cells"
   checkBudget ready us 14
   checkBudget ready vs 14
   checkBudget ready [keep] 10
@@ -58,6 +62,16 @@ private def denseSpreads : IO Unit := do
     -- the second iterator's budget (ten strings after one earlier spread).
     let .ok () live := Machine.runUnits 48 [x,y] ready | throw <| IO.userError "spread setup"
     checkBudget live [copy] (if size == 0 then 10 else 19)
+    let sources := if size == 0 then [x] else [x,y]
+    let before := sources ++ [z,copy]
+    let after := sources ++ [copy,z]
+    checkBudget ready before (if size == 0 then 10 else 46)
+    let some _ := MachineDenseSpread.checkBudget? ready before after
+      | throw <| IO.userError "exchange across discarded array at low fuel"
+    -- The same result from a flattened literal requires a different budget.
+    let flat : LinkedUnit := (copy.id, table "copy" (strings (size / 2 + size)), copy.env)
+    if (MachineDenseSpread.checkBudget? live [copy] [flat]).isSome then
+      throw <| IO.userError "unequal thresholds"
     let .ok _ := SuspendExchange.checkPrefix ready 40 [x,y,z,copy] [x,y,copy,z]
       | throw <| IO.userError "empty or unequal spread exchange"
     if (SuspendExchange.checkPrefix ready 0 [x,y,z,copy] [x,y,copy,z]).isOk then
@@ -73,6 +87,8 @@ def main : IO Unit := do
   let us := [seed, alias, marker]
   let vs := [seed, marker, alias]
   checkBudget ready us 8
+  if (MachineDenseSpread.checkBudget? ready us vs).isSome then
+    throw <| IO.userError "uncertified budgets below eight"
   if (MachineDenseSpread.prefixBudget? ready [alias, seed]).isSome then
     throw <| IO.userError "budget through temporal dead zone"
   if (MachineExchange.checkStatic? us vs).isSome then

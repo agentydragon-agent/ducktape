@@ -5,6 +5,7 @@ public import Operations.MachineProjection
 public import Operations.SharedPrefix
 public import EsmSplit.CoreJS.DenseArraySpread
 public import EsmSplit.CoreJS.RegionLocal
+public import EsmSplit.CoreJS.StateMatch
 public import EsmSplit.CoreJS.SuspendingFuel
 
 public section
@@ -362,6 +363,33 @@ def prefixBudget? (s : State World.probe) : (us : List LinkedUnit) → Option (P
         change Machine.runUnits (n+8) us (linkState w d first.next) = _
         simp only [rest.run, Nat.max_le, h, true_and]
       · rw [ite_eq_right h, ite_eq_right (show ¬max first.minimum rest.minimum ≤ n by omega)]⟩
+
+private theorem PrefixBudget.below {s : State World.probe} {us : List LinkedUnit}
+    (plan : PrefixBudget s us) (positive : 0 < plan.minimum) (w : World) (d : Display)
+    {fuel : Nat} (low : fuel ≤ 8) :
+    Machine.runUnits fuel us (linkState w d s) = .fuel := by
+  have exhausted := plan.run 0 w d
+  rw [ite_eq_right (Nat.not_le_of_lt positive)] at exhausted
+  rcases Machine.Suspending.runUnits_le low us (linkState w d s) with h | h
+  · exact h
+  · exact h.trans exhausted
+
+/-- Compare active prefixes down to the two ticks needed to skip inert
+statements. A zero minimum only certifies success at eight: it does not
+identify the first successful budget below that floor. -/
+def checkBudget? (s : State World.probe) (us vs : List LinkedUnit) :
+    Option (PLift (∀ w d n, Machine.runUnits (n+2) us (linkState w d s) =
+      Machine.runUnits (n+2) vs (linkState w d s))) := do
+  let left ← prefixBudget? s us
+  let right ← prefixBudget? s vs
+  if matchBudget : 0 < left.minimum ∧ left.minimum = right.minimum then
+    let ⟨same⟩ ← StateMatch.probe left.next right.next
+    return ⟨by
+      intro w d n
+      by_cases low : n+2 ≤ 8
+      · rw [left.below matchBudget.1 w d low, right.below (matchBudget.2 ▸ matchBudget.1) w d low]
+      · rw [show n+2 = n-6+8 by omega, left.run, right.run, matchBudget.2, same]⟩
+  else none
 
 end EsmSplit.Approaches.Operations.MachineDenseSpread
 
