@@ -12,6 +12,20 @@ private def require (ok : Bool) (why : String) : IO Unit :=
 private def row (x : String) (reads : List String := []) : UnitSummary :=
   { src := "", defs := [x], eager := reads }
 
+private def checkReplayRefusal : IO Unit := do
+  let p := Program.single [.decl .var "x" (.num 1), .decl .const "y" (.num 2), .decl .const "z" (.num 3)]
+  let .ok linked _ := link p (initialState World.probe p.regions [])
+    | throw (IO.userError "exchange link")
+  let [x, y, z] := unitsOf linked | throw (IO.userError "exchange schedule")
+  -- First swap y and z. The next pair at position zero is now x and z.
+  let check plan := MachineExchange.checkStatic [x, y, z] [z, x, y] plan
+  let .error blocked := check (some [1, 0]) | throw (IO.userError "static var exchange")
+  require (blocked.index == some 0 && blocked.units == [x.id, z.id]) "wrong pair after a successful swap"
+  let .error invalid := check (some [1, 2]) | throw (IO.userError "invalid position")
+  require (invalid.index == some 2 && invalid.units.isEmpty) "invalid position attributed to a pair"
+  let .error stale := check (some [1]) | throw (IO.userError "unfinished exchange")
+  require (stale.index.isNone && stale.units.isEmpty) "final comparison attributed to a pair"
+
 private def checkVarLiteral : IO Unit := do
   let p := Program.single [.decl .const "a" (.num 1), .decl .var "b" (.num 2)]
   let .ok linked s := link p (initialState World.probe p.regions [])
@@ -97,6 +111,7 @@ private def checkMemberArray : IO Unit := do
 def main : IO Unit := do
   checkMemberArray
   checkDenseSpread
+  checkReplayRefusal
   checkVarLiteral
   let p := Program.single [
     .decl .const "source" (.obj []),

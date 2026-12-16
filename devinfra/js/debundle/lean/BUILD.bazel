@@ -3636,7 +3636,10 @@ lean_library(
     name = "corejs_exchange_script",
     srcs = ["EsmSplit/CoreJS/ExchangeScript.lean"],
     module_system = True,
-    deps = [":corejs_program_link"],
+    deps = [
+        ":corejs_program_link",
+        ":corejs_structural_refusal",
+    ],
 )
 
 executable_test(

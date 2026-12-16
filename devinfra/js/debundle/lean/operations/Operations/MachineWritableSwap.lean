@@ -147,11 +147,11 @@ def scheduleIn? (ps : List HostPromise) (ready : State World.probe) (us vs : Lis
       Machine.runUnits (n+2) vs (linkState w d ready))) := do
   let run := fun (units : List LinkedUnit) (w : World) (_ : HostPromise.Worlds ps w) (d : Display) (n : Nat) =>
     Machine.runUnits (n+2) units (linkState w d ready)
-  let ⟨same⟩ ← MachineExchange.replay run
+  let ⟨same⟩ ← (MachineExchange.replay run
     (fun h => funext fun w => funext fun _ => funext fun d => funext fun n => congrFun (h w n) (linkState w d ready))
     us vs (fun pre a b tail => do
       let ⟨step⟩ ← checkIn? ps ready pre a b tail
-      return ⟨funext fun w => funext fun hw => funext fun d => funext (step w hw d)⟩) (← plan)
+      return ⟨funext fun w => funext fun hw => funext fun d => funext (step w hw d)⟩) (← plan)).toOption
   return ⟨fun w hw d n => congrFun (congrFun (congrFun (congrFun same w) hw) d) n⟩
 
 def schedule? (ready : State World.probe) (us vs : List LinkedUnit)

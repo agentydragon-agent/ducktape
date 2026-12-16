@@ -645,16 +645,15 @@ def replay.{u} {α : Type u} (observe : List LinkedUnit → α)
     (us vs : List LinkedUnit)
     (step : ∀ (pre : List LinkedUnit) (a b : LinkedUnit) (tail : List LinkedUnit),
       Option (PLift (observe (pre ++ a :: b :: tail) = observe (pre ++ b :: a :: tail))))
-    (script : List Nat) : Option (PLift (observe us = observe vs)) :=
+    (script : List Nat) : Except ExchangeScript.ExchangeRefusal (PLift (observe us = observe vs)) :=
   go us script
 where
-  go (current : List LinkedUnit) : List Nat → Option (PLift (observe current = observe vs))
+  go (current : List LinkedUnit) : List Nat → Except ExchangeScript.ExchangeRefusal (PLift (observe current = observe vs))
     | [] => do
-      let ⟨same⟩ ← (checkOrdered current vs).toOption
+      let ⟨same⟩ ← (checkOrdered current vs).mapError fun reason => { reason }
       return ⟨project same⟩
     | index :: rest => do
-      let ⟨pre, a, b, tail, cut⟩ ← ExchangeScript.position? current index
-      let ⟨swap⟩ ← step pre a b tail
+      let ⟨⟨pre, a, b, tail, cut⟩, ⟨swap⟩⟩ ← ExchangeScript.checkAt current index step
       let ⟨more⟩ ← go (pre ++ b :: a :: tail) rest
       return ⟨(congrArg observe cut).trans (swap.trans more)⟩
 
@@ -688,9 +687,9 @@ private def schedule? (contract : MachineProjection.Contract w) (rows : Option U
     (plan : Option (List Nat) := ExchangeScript.scriptFor us vs) :
     Option (PLift (Machine.runUnits (n+8) us initial =
       Machine.runUnits (n+8) vs initial)) := do
-  replay (fun units => Machine.runUnits (n+8) units initial)
+  (replay (fun units => Machine.runUnits (n+8) units initial)
     (fun same => congrFun (same w (n+6)) initial) us vs
-    (reachedStep? contract rows n initial) (← plan)
+    (reachedStep? contract rows n initial) (← plan)).toOption
 
 /-- Check every crossing against the supplied rows, indexed by source
 unit id. Even a literal pair must pass the summary and conflict checks.
@@ -710,14 +709,18 @@ def checkSchedule? (us vs : List LinkedUnit) (n : Nat) (initial : State w)
 /-- Check literal exchanges for all initial states at fuel `n+2`, including
 final captures and suffix scopes. Placement checks fuel zero and one
 separately. Conditional reads use `checkSchedule?` instead. -/
-def checkStatic? (us vs : List LinkedUnit) (plan : Option (List Nat) := ExchangeScript.scriptFor us vs) :
-    Option (PLift (EqualRuns us vs)) := do
+def checkStatic (us vs : List LinkedUnit) (plan : Option (List Nat) := ExchangeScript.scriptFor us vs) :
+    Except ExchangeScript.ExchangeRefusal (PLift (EqualRuns us vs)) := do
+  let some script := plan | throw { reason := "move does not enumerate the original executable units" }
   let run := fun (units : List LinkedUnit) (w : World) (n : Nat) =>
     (Machine.runUnits (n+2) units : M w Unit)
   let ⟨same⟩ ← replay run (fun h => funext fun w => funext (h w))
     us vs (fun pre a b tail => do
       let ⟨step⟩ ← literalStep? pre a b tail
-      return ⟨funext fun w => funext (step w)⟩) (← plan)
+      return ⟨funext fun w => funext (step w)⟩) script
   return ⟨fun w n => congrFun (congrFun same w) n⟩
+
+def checkStatic? (us vs : List LinkedUnit) (plan : Option (List Nat) := ExchangeScript.scriptFor us vs) :=
+  (checkStatic us vs plan).toOption
 
 end EsmSplit.Approaches.Operations.MachineExchange
