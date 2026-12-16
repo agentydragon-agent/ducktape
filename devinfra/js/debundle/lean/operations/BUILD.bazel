@@ -3677,7 +3677,10 @@ assert_no_deps(
 lean_proof_test(
     name = "operations_machine_constant_call_axioms_test",
     modules = ["Operations.MachineConstantCall"],
-    required_theorems = ["EsmSplit.Approaches.Operations.MachineConstantCall.check?"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.SharedPrefix.Constant.run",
+        "EsmSplit.Approaches.Operations.MachineConstantCall.check?",
+    ],
     deps = [":operations_machine_constant_call"],
 )
 
