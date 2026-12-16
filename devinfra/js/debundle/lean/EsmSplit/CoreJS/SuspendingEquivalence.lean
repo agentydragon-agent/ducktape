@@ -1,6 +1,6 @@
 module
 
-public import EsmSplit.CoreJS.JobObservation
+public import EsmSplit.CoreJS.HostObservation
 public import EsmSplit.CoreJS.Strength
 public import EsmSplit.CoreJS.SuspendingFuel
 
