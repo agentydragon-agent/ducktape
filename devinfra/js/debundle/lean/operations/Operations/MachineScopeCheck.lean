@@ -51,6 +51,14 @@ mutual
 /-- Build evidence bottom up; no value, descriptor, or world is inspected. -/
 def check : (a : Expr) → Option (PLift (Scoped a))
   | .regexp data => some ⟨Scoped.regexp data⟩
+  | .this => some ⟨by
+    intro w e e' agree k l ret n
+    cases n with
+    | zero => rfl
+    | succ n =>
+      change (Machine.run n (.ret (.val e.this), k) : M w Ret) = Machine.run n (.ret (.val e'.this), l)
+      rw [agree.this]
+      exact ret.value n _⟩
   | .var x => some ⟨by
     intro w e e' agree k l ret
     exact Immediate.eval (.named (agree.vars x (by simp [Expr.free]))) ret⟩
@@ -117,6 +125,10 @@ def check : (a : Expr) → Option (PLift (Scoped a))
     let ⟨property⟩ ← check key
     let ⟨args⟩ ← Args.check es
     return ⟨receiver.callMethod property args⟩
+  | .callSuper key es => do
+    let ⟨property⟩ ← check key
+    let ⟨args⟩ ← Args.check es
+    return ⟨property.callSuper args⟩
   | .delete base key => do
     let ⟨receiver⟩ ← check base
     let ⟨property⟩ ← check key

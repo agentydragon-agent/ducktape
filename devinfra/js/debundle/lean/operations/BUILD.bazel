@@ -2881,7 +2881,10 @@ lean_library(
 lean_proof_test(
     name = "machine_scope_method_axioms_test",
     modules = ["Operations.MachineScopeMethod"],
-    required_theorems = ["EsmSplit.Approaches.Operations.MachineScope.Scoped.callMethod"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.MachineScope.Scoped.callMethod",
+        "EsmSplit.Approaches.Operations.MachineScope.Scoped.callSuper",
+    ],
     deps = [":operations_machine_scope_method"],
 )
 
@@ -2889,7 +2892,7 @@ executable_test(
     name = "machine_scope_method_test",
     src = "Operations/MachineScopeMethodTest.lean",
     module_system = True,
-    deps = [":operations_machine_scope_method"],
+    deps = [":operations_machine_scope_check"],
 )
 
 lean_library(
