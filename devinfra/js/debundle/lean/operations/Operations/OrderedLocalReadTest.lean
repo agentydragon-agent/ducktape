@@ -215,6 +215,31 @@ private def classes (abrupt : Bool) : IO Unit := do
     | _, _ => throw (IO.userError "unexpected class completion")
   let .ok (.num 1) _ := readCell calls s | throw (IO.userError "wrong heritage effect")
 
+private def pinnedUrl : IO Unit := do
+  let input ← IO.ofExcept (add {} "entry.mjs" "const seed = 40; export default import.meta.url;")
+  let graph ← IO.ofExcept (GraphState.init [] "entry.mjs" input)
+  let op := Operation.move ⟨"entry.mjs", "seed.mjs", [0], .exact []⟩
+  let next ← IO.ofExcept ((graph.apply op []).mapError (·.reason))
+  let .ordered saved := next.layout.proof | throw (IO.userError "missing ordered URL move")
+  let some _ := saved.allFuel? | throw (IO.userError "lost all-fuel URL transfer")
+  let left ← IO.ofExcept (checkLink next.installed)
+  let right ← IO.ofExcept (checkLink next.layout.installed)
+  let [_, u] := OrderedMachine.active left | throw (IO.userError "missing original URL")
+  let [_, v] := OrderedMachine.active right | throw (IO.userError "missing split URL")
+  let .decl .const "default" (.host _) := v.stmt
+    | throw (IO.userError "expected the entry's URL handle")
+  unless u.env != v.env && (sameUnits? [u] [v]).isSome do
+    throw (IO.userError "expected the same URL in different scopes")
+  let cells ← IO.ofExcept (EntryExports.resolve next.layout.installed.entry right.linked)
+  let some addr := cells.lookup "default" | throw (IO.userError "missing default export")
+  let .ok () final := Machine.runProgram World.probe [] 64 next.layout.installed
+    | throw (IO.userError "split URL startup stopped")
+  let .ok (.host "import.meta.url entry.mjs") _ := readCell addr final
+    | throw (IO.userError "wrong exported URL handle")
+  let moved : Stmt := .decl .const "default" (.host "import.meta.url seed.mjs")
+  if (sameUnits? [u] [(v.id, moved, v.env)]).isSome then
+    throw (IO.userError "accepted a different module's URL handle")
+
 private def abruptKey : IO Unit := do
   let fail := Func.mk (.fixed "") .normal false []
     [.expr (.prim .log [.str "key"]), .throw (.num 19)]
@@ -242,6 +267,7 @@ private def abruptOperands : IO Unit := do
     if (MachineScope.check expr).isSome then throw (IO.userError "accepted a pausing operand")
 
 public def main : IO Unit := do
+  pinnedUrl
   abruptOperands
   abruptKey
   effects

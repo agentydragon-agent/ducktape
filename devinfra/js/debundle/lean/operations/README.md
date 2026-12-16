@@ -1342,13 +1342,18 @@ the relocated call. Browser-specific error stacks remain outside the model.
 Under the [`import-meta-absent-env`](#host-promises) premise, an
 `import.meta.env` read does not pin its unit either.
 
-Any other unit that contains `import()` or `import.meta` is pinned: it stays
-in its original module, and a move that selects it is refused. This holds for
-a graph member and for an import-free input. It lowers as an opaque unit with
-checked captures. When that refuses its method context (`super`, `new.target`,
-private names), it lowers concretely, with `import.meta.url` as the pinned
-module's URL, an uninspectable host value. Computed `import(expr)` and other
-`import.meta` reads keep such a unit refused.
+Any other unit that contains `import()` or `import.meta` stays in its original
+module, even when the read is inside a closure. This holds for graph members
+and import-free inputs. The checker can retain a pinned unit as opaque code
+with checked captures. It uses concrete lowering for default export expressions,
+some closures and units whose method context (`super`, `new.target`, private
+names) prevents opaque lowering. Computed `import(expr)` and unresolved
+`import.meta` reads can prevent concrete lowering.
+
+Concrete lowering represents `import.meta.url` by an uninspectable host handle
+keyed by the defining module's path. An [ordered move](module_url_test.mjs)
+can change the surrounding lexical scope while keeping that exact handle.
+The location check still refuses to move the reader.
 
 Other units move around a pinned unit under the usual schedule checks, which
 treat it as an effect. A target path must not already exist beside the input,

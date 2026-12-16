@@ -32,6 +32,16 @@ theorem Scoped.literal {a : Expr} {v : Val} (hit : a.literalValue? = some v) : S
     cases a <;> simp only [Expr.literalValue?, Option.some.injEq, reduceCtorEq] at hit <;>
       subst v <;> exact ret.value n _
 
+/-- The same lowered host handle enters the continuation without a lookup.
+For `import.meta.url`, lowering embeds the defining module's path in the handle.
+The move checker separately pins the owner of the metadata supplied by
+[HostGetImportMetaProperties](https://tc39.es/ecma262/#sec-hostgetimportmetaproperties). -/
+theorem Scoped.host (name : String) : Scoped (.host name) := by
+  intro w e e' _ k l ret n
+  cases n with
+  | zero => rfl
+  | succ n => exact ret.value n (.host name)
+
 /-- A primitive with no operands cannot pause at its argument frame.
 Use the actual operation, including any state change or abrupt reply.
 For global [GetValue](https://tc39.es/ecma262/#sec-getvalue) and
@@ -51,6 +61,7 @@ mutual
 /-- Build evidence bottom up; no value, descriptor, or world is inspected. -/
 def check : (a : Expr) → Option (PLift (Scoped a))
   | .regexp data => some ⟨Scoped.regexp data⟩
+  | .host name => some ⟨Scoped.host name⟩
   | .this => some ⟨by
     intro w e e' agree k l ret n
     cases n with
