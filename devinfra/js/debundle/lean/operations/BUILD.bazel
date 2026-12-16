@@ -3778,7 +3778,10 @@ lean_library(
     testonly = False,
     srcs = ["Operations/MachineCalleeFrame.lean"],
     module_system = True,
-    deps = [":operations_machine_reset_frame"],
+    deps = [
+        ":operations_machine_reset_frame",
+        "//devinfra/js/debundle/lean:corejs_machine_reset_roots",
+    ],
 )
 
 assert_no_deps(
@@ -3793,7 +3796,10 @@ assert_no_deps(
 lean_proof_test(
     name = "operations_machine_callee_frame_axioms_test",
     modules = ["Operations.MachineCalleeFrame"],
-    required_theorems = ["EsmSplit.Approaches.Operations.MachineCalleeFrame.retain"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.MachineCalleeFrame.check?",
+        "EsmSplit.Approaches.Operations.MachineCalleeFrame.retain",
+    ],
     deps = [":operations_machine_callee_frame"],
 )
 
@@ -3801,10 +3807,7 @@ executable_test(
     name = "operations_machine_callee_frame_test",
     src = "Operations/MachineCalleeFrameTest.lean",
     module_system = True,
-    deps = [
-        ":operations_machine_callee_frame",
-        "//devinfra/js/debundle/lean:corejs_reachability",
-    ],
+    deps = [":operations_machine_callee_frame"],
 )
 
 lean_library(
