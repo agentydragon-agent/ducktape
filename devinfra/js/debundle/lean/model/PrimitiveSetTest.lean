@@ -1,7 +1,7 @@
 module
 
 import EsmSplit.CoreJS.Machine
-import EsmSplit.CoreJS.Eval
+import ModelMachineExpr
 import EsmSplit.CoreJS.Runtime.ECMAScript.Collections.SetForEach
 
 public section
@@ -142,7 +142,8 @@ private def checkTraversal : IO Unit := do
 
 private def checkTraversalBoundaries : IO Unit := do
   let state : State traversalWorld := { initialState traversalWorld 1 [] with region := 1 }
-  let run (expr : Expr) : Res traversalWorld Val := evalExpr 100 ⟨[], .undef, none⟩ expr state
+  let run (expr : Expr) : Res traversalWorld Val :=
+    CoreJS.ModelTest.runValue 100 ⟨[], .undef, none⟩ expr state
   let empty := setExpr []
   let callback := Expr.func (.mk (.fixed "visit") .normal false [] [.ret .undef])
   let other := Expr.obj [.init (.str "forEach") (.get empty (.str "forEach"))]
