@@ -86,7 +86,6 @@ theorem staged {ps entry input} {state next : GraphState} {ops : List Operation}
     (initialized : GraphState.init ps entry input = .ok state)
     (log : applyKeepGoing (leveled (·.layout.strength) (·.apply · existing)) (state, #[]) ops =
       ((next, levels), refused))
-    (strength : next.layout.strength = .allOutcomes)
     {tree : EsmSplit.ModuleFiles.Readback}
     (decoded : GraphRealization.decode input next tree = .ok next.checked.program)
     {n : Nat} (c : Checked state.installed next.layout.installed n)
@@ -100,7 +99,8 @@ theorem staged {ps entry input} {state next : GraphState} {ops : List Operation}
       (Machine.drainJobs (n+8) (n+8) paused) = true) :
     reinstall (GraphRealization.decode input next tree) next.templates =
       .ok next.layout.installed ∧
-    Strength.Holds .allOutcomes (HostPromise.Worlds next.promises) state.installed next.layout.installed ∧
+    (∀ v display, beforeJobs v display (n+8) state.installed =
+      beforeJobs v display (n+8) next.layout.installed) ∧
     startup (c.pair.after.forWorld w next.startupDisplay) (n+8) = .ok () paused ∧
     waiting paused result promise reject = true ∧
     ∃ published final,
@@ -118,13 +118,11 @@ theorem staged {ps entry input} {state next : GraphState} {ops : List Operation}
     exports c.pair.before c.pair.after original member cells resolved
   obtain ⟨named, returned, final, drain, read, identity, settled⟩ := observed_success done
   have target := (c.beforeDrain w next.startupDisplay).symm.trans hit
-  refine ⟨?_, ?_, target, saved, published, final, resolve,
+  refine ⟨?_, c.schedule.before c.exchanged, target, saved, published, final, resolve,
     perm.mem_iff.mp (lookup_mem named), perm.mem_iff.mp (lookup_mem returned),
     completes _ hit drain, completes _ target drain, read, identity, settled⟩
-  · rw [decoded]
-    exact GraphState.applyAll_installation initialized (GraphState.applyKeepGoing_accepted log)
-  · rw [← baseline, ← strength]
-    exact next.layout.holds
+  rw [decoded]
+  exact GraphState.applyAll_installation initialized (GraphState.applyKeepGoing_accepted log)
 
 end EsmSplit.Approaches.Operations.SuspendExchange
 

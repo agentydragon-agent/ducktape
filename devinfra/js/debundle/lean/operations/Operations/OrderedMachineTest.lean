@@ -172,8 +172,8 @@ private def check (source : String) (outputDir : System.FilePath) (reject twice 
                 | throw (IO.userError "expected refusal of the stale physical readback")
               pure (.ok ())
           else if exchange then
-            let .isTrue strength := (inferInstance : Decidable (next.layout.strength = .allOutcomes))
-              | throw (IO.userError "expected all-outcomes layout")
+            unless next.layout.strength == .allOutcomes do
+              throw (IO.userError "expected all-outcomes layout")
             if callPrefix then
               let .error "unsupported source prefix" :=
                   SuspendExchange.check graph.installed next.layout.installed count 7
@@ -183,7 +183,7 @@ private def check (source : String) (outputDir : System.FilePath) (reject twice 
             | none => throw (IO.userError "missing entry module")
             | some m =>
               let run ← checkRun (c.pair.before.forWorld world next.startupDisplay) m.name reject
-              have transfer := SuspendExchange.staged (n := 248) initialized log strength decoded c
+              have transfer := SuspendExchange.staged (n := 248) initialized log decoded c
                 (List.mem_of_find?_eq_some h) run.resolved run.hit run.saved run.done
               match installed : reinstall actual next.templates with
               | .error why => throw (IO.userError why)

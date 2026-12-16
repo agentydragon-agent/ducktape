@@ -1,11 +1,10 @@
 module
 
 public import Operations.EffectBridge
-public import Operations.OrderedMachine
+public import Operations.MachineSchedule
 public import Operations.SharedPrefix
 public import EsmSplit.CoreJS.CellFootprint
 public import EsmSplit.CoreJS.ExactProjectedSwap
-public import EsmSplit.CoreJS.LinkedPivotCheck
 
 public section
 
@@ -14,15 +13,6 @@ namespace EsmSplit.Approaches.Operations.MachineExchange
 open CoreJS CoreJS.LinkedBehavior CoreJS.Machine
 
 variable {w : World}
-
-theorem append (fuel : Nat) (pre tail : List LinkedUnit) :
-    (Machine.runUnits true fuel (pre ++ tail) : M w Unit) =
-      (Machine.runUnits true fuel pre >>= fun _ => Machine.runUnits true fuel tail) := by
-  induction pre with
-  | nil => rfl
-  | cons u us ih =>
-    obtain ⟨id, stmt, env⟩ := u
-    simp only [List.cons_append, Machine.runUnits, ih, bind_assoc]
 
 /-- The unit always initializes a single cell. In particular, it cannot
 invoke code, enqueue a job or inspect an earlier suspended activation. -/
@@ -450,17 +440,6 @@ theorem commute {a b : LinkedUnit} (x : Write a) (y : Write b) (different : x.ce
   have same := commuteIndependent (x.effect n s) (y.effect n s)
     ⟨different, by simp [Write.effect], by simp [Write.effect]⟩
   simp only [append, M.bind_apply, same]
-
-abbrev EqualRuns (us vs : List LinkedUnit) :=
-  ∀ (w : World) n, (Machine.runUnits true (n+8) us : M w Unit) = Machine.runUnits true (n+8) vs
-
-/-- The unchanged suffix and the result of replaying a script must both
-agree with the target's captures and support its scope changes. -/
-def checkOrdered (us vs : List LinkedUnit) : Except String (PLift (EqualRuns us vs)) := do
-  let some ⟨same⟩ := sameUnits? us vs | throw "changed suffix"
-  if ok : OrderedMachine.compatible us vs then
-    return ⟨fun _ n => OrderedMachine.run_same same ok n⟩
-  else throw "unsupported suffix scope"
 
 /-- A literal exchange needs no execution of the prefix, even when
 the caller only wants equality at a particular state and bound. -/

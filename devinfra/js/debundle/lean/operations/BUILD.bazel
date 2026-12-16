@@ -2350,17 +2350,19 @@ lean_library(
     ],
 )
 
-# Machine scope and effect checks need only syntax and runtime operations.
+# Machine scope, effect, schedule and prefix checks need only syntax and runtime operations.
 assert_no_deps(
     name = "ordered_scope_no_eval_test",
     forbidden = ["//devinfra/js/debundle/lean:corejs_eval$"],
     targets = [
         "//devinfra/js/debundle/lean/operations:operations_effect_bridge",
         "//devinfra/js/debundle/lean/operations:operations_machine_checkpoint",
+        "//devinfra/js/debundle/lean/operations:operations_machine_schedule",
         "//devinfra/js/debundle/lean/operations:operations_machine_scope_check",
         "//devinfra/js/debundle/lean/operations:operations_ordered_call",
         "//devinfra/js/debundle/lean/operations:operations_ordered_execution",
         "//devinfra/js/debundle/lean/operations:operations_ordered_global_read",
+        "//devinfra/js/debundle/lean/operations:operations_shared_prefix",
     ],
 )
 
@@ -3076,11 +3078,10 @@ lean_library(
     module_system = True,
     deps = [
         ":operations_effect_bridge",
-        ":operations_ordered_machine",
+        ":operations_machine_schedule",
         ":operations_shared_prefix",
         "//devinfra/js/debundle/lean:corejs_cell_footprint",
         "//devinfra/js/debundle/lean:corejs_exact_projected_swap",
-        "//devinfra/js/debundle/lean:corejs_linked_pivot_check",
     ],
 )
 
@@ -3095,14 +3096,12 @@ lean_proof_test(
     name = "operations_machine_exchange_axioms_test",
     modules = ["Operations.MachineExchange"],
     required_theorems = [
-        "EsmSplit.Approaches.Operations.MachineExchange.append",
         "EsmSplit.Approaches.Operations.MachineExchange.commute",
         "EsmSplit.Approaches.Operations.MachineExchange.commuteReached",
         "EsmSplit.Approaches.Operations.MachineExchange.commuteIndependent",
         "EsmSplit.Approaches.Operations.MachineExchange.commuteFootprints",
         "EsmSplit.Approaches.Operations.MachineExchange.checkFootprintSchedule?",
         "EsmSplit.Approaches.Operations.MachineExchange.effect?",
-        "EsmSplit.Approaches.Operations.MachineExchange.checkOrdered",
         "EsmSplit.Approaches.Operations.MachineExchange.checkSchedule?",
         "EsmSplit.Approaches.Operations.MachineExchange.checkStatic?",
     ],
@@ -3115,10 +3114,9 @@ lean_library(
     srcs = ["Operations/SharedPrefix.lean"],
     module_system = True,
     deps = [
-        ":operations_ordered_machine",
+        ":operations_ordered_execution",
         "//devinfra/js/debundle/lean:corejs_link_world",
         "//devinfra/js/debundle/lean:corejs_machine",
-        "//devinfra/js/debundle/lean:corejs_reachability",
     ],
 )
 
@@ -3139,9 +3137,10 @@ lean_library(
     srcs = ["Operations/MachineSchedule.lean"],
     module_system = True,
     deps = [
-        ":operations_machine_exchange",
-        ":operations_ordered_machine",
+        ":operations_machine_checkpoint",
+        ":operations_ordered_execution",
         "//devinfra/js/debundle/lean:corejs_state_match",
+        "//devinfra/js/debundle/lean:corejs_unit_match",
     ],
 )
 
@@ -3196,6 +3195,8 @@ lean_proof_test(
         "Operations.MachineSchedule",
     ],
     required_theorems = [
+        "EsmSplit.Approaches.Operations.MachineExchange.append",
+        "EsmSplit.Approaches.Operations.MachineExchange.checkOrdered",
         "EsmSplit.Approaches.Operations.MachineFamily.Schedule.before",
         "EsmSplit.Approaches.Operations.MachineFamily.check",
         "EsmSplit.Approaches.Operations.MachineFamily.schedule",
