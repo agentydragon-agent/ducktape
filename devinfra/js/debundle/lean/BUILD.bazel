@@ -488,6 +488,30 @@ lean_library(
 )
 
 lean_library(
+    name = "corejs_machine_extent",
+    srcs = ["EsmSplit/CoreJS/MachineExtent.lean"],
+    module_system = True,
+    deps = [
+        ":corejs_machine",
+        ":corejs_request_allocation",
+    ],
+)
+
+lean_proof_test(
+    name = "corejs_machine_extent_axioms_test",
+    modules = ["EsmSplit.CoreJS.MachineExtent"],
+    required_theorems = [
+        "CoreJS.Machine.Extent.ofFrames",
+        "CoreJS.Machine.Extent.step",
+        "CoreJS.Machine.Extent.stop",
+        "CoreJS.Machine.Extent.run_succ",
+        "CoreJS.Machine.Extent.runners",
+        "CoreJS.Machine.Extent.runUnits",
+    ],
+    deps = [":corejs_machine_extent"],
+)
+
+lean_library(
     name = "corejs_machine_fuel",
     srcs = ["EsmSplit/CoreJS/MachineFuel.lean"],
     module_system = True,
