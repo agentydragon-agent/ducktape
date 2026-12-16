@@ -250,6 +250,22 @@ for (const writes of [false, true]) {
   });
 }
 
+test("exchange nested allocations across a capture but reject an eager peer read", () => {
+  for (const [mode, value] of [
+    ["capture", "() => item"],
+    ["immediate", "item"],
+  ]) {
+    const { entry } = stageExchange(
+      `export var item = /word/g; export var box = {nested: [-1, !0, {value: ${value}}]};`,
+      {
+        units: [1],
+        importOrder: [],
+      }
+    );
+    execFileSync(process.env.MACHINE_EXCHANGE, [entry, mode]);
+  }
+});
+
 for (const rhs of ["[2, 3]", "[,,2]", "[a]"]) {
   test(`exchange arrays after suspension: ${rhs}`, async () => {
     const source = `

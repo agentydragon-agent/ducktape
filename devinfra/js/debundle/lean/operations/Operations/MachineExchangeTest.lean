@@ -58,6 +58,16 @@ public def main (args : List String) : IO Unit := do
     (checkLink p).map (·.forWorld world [])
   let left ← IO.ofExcept (checked graph.installed)
   let us := OrderedMachine.active left
+  if mode == "capture" || mode == "immediate" then
+    let [a, b] := us | throw (IO.userError "unexpected region schedule")
+    let accepts := fun xs ys => (MachineExchange.checkSchedule? xs ys 248 left.ready).isSome
+    let expected := mode == "capture"
+    for (xs, ys) in [(us, [b, a]), ([b, a], us)] do
+      unless accepts xs ys == expected do
+        throw (IO.userError "confused a captured address with a peer read")
+      if (MachineExchange.checkFootprintSchedule? [] xs ys 248 left.ready).isSome then
+        throw (IO.userError "region exchange bypassed supplied rows")
+    return
   if mode == "array-element" || mode == "array-dependency" then
     let [start, seed, peer, array] := us | throw (IO.userError "unexpected lexical array schedule")
     let swapped := [start, seed, array, peer]
@@ -139,18 +149,21 @@ public def main (args : List String) : IO Unit := do
     deliveryAlias left us 42
     deliveryAlias right vs 42
 
-    -- Sharing the same live object is safe, but constructing a new one
-    -- or running a callback is outside the effect contract.
+    -- Both sharing a live object and allocating a fresh peer are safe.
+    -- Invoking the callback or reading the peer still needs rejection.
     let read (u : LinkedUnit) (name : Name) (e : Expr) : LinkedUnit :=
       (u.id, .decl .const name e, u.env)
     let x := read a "a" (.var "start")
     let y := read b "b" (.var "start")
     let some _ := MachineExchange.checkSchedule? [x, y] [y, x] 248 left.ready
       | throw (IO.userError "refused two copies of a hoisted function")
-    for rhs in [Expr.obj [], .call (.var "start") [], .var "a"] do
+    let fresh := read b "b" (.obj [])
+    let some _ := MachineExchange.checkSchedule? [x, fresh] [fresh, x] 248 left.ready
+      | throw (IO.userError "refused allocation beside a hoisted function read")
+    for rhs in [Expr.call (.var "start") [], .var "a"] do
       let unsafeRead := read b "b" rhs
       if (MachineExchange.checkSchedule? [x, unsafeRead] [unsafeRead, x] 248 left.ready).isSome then
-        throw (IO.userError "accepted allocation, async dispatch or TDZ dependency")
+        throw (IO.userError "accepted async dispatch or TDZ dependency")
     let .ok () initialized := Machine.runUnits true 256 [x] left.ready
       | throw (IO.userError "could not initialize dependency control")
     let depends := read b "b" (.var "a")

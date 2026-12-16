@@ -88,6 +88,31 @@ theorem Operand.regexp (data : RegExpData) : Operand w r R env (.regexp data) :=
     exact advance (n := n) (next := fun a => (.ret (.val (.obj a)), []))
       h (local_alloc (regexpObject data)) fun a _ => cont n (.obj a)
 
+/-- [Unary Operators](https://tc39.es/ecma262/#sec-unary-operators)
+on a local operand. Only typeof can consult another region's heap for
+callability or use a special identifier lookup. -/
+theorem Operand.unary {op : UnOp} {e : Expr} (plain : op ≠ .typeof)
+    (operand : Operand w r R env e) : Operand w r R env (.unary op e) := by
+  intro k h cont n
+  cases n with
+  | zero => exact local_outOfFuel
+  | succ n =>
+    have frame := h.cons (.unaryOperand op) (fun _ _ => rfl)
+    have step : (Machine.run true (n+1) (.expr env (.unary op e), k) : M w Ret) =
+        Machine.run true n (.expr env e, .unaryOperand op :: k) := by
+      cases op <;> first | rfl | contradiction
+    rw [step]
+    refine operand frame ?_ n
+    intro m v
+    cases m with
+    | zero => exact local_outOfFuel
+    | succ m =>
+      refine advance (n := m) (m := do lift (unop (← getState) op v))
+        (next := fun val => (.ret (.val val), [])) h ?_ fun val _ => cont m val
+      apply local_getState_bind
+      intro s t _
+      exact ⟨by cases op <;> first | rfl | contradiction, local_lift _⟩
+
 def Elements (w : World) (r : Nat) (R : Addr → Prop) (env : Env) (es : List Expr) : Prop :=
   ∀ {k}, Uncaught w k →
     (∀ n vs, Local r R (Machine.run true n (.ret (.vals vs), k) : M w Ret)) →
@@ -255,6 +280,11 @@ def check : (e : Expr) → Option (PLift (Operand w r (fun c => c.region ≠ pee
   | .var x => do
     if safe : (env.vars.lookup x).any (fun c => c.region != peer+1) then
       return ⟨Operand.read fun c found => by simpa [found] using safe⟩
+    else none
+  | .unary op e => do
+    if plain : op ≠ .typeof then
+      let ⟨operand⟩ ← check e
+      return ⟨Operand.unary plain operand⟩
     else none
   | .func f => some ⟨Operand.func f⟩
   | .regexp data => some ⟨Operand.regexp data⟩
