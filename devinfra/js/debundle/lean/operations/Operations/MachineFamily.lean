@@ -16,7 +16,7 @@ open CoreJS CoreJS.LinkedBehavior OrderedMachine
 
 variable {p q : Program} {w : World} {d : Display} {fuel : Nat}
 
-open Machine in
+open MachineScope in
 /-- A global lookup need not be pure. Evaluate the variable argument
 in the state returned by that lookup, including any TDZ failure. -/
 theorem globalCall {e e' : Env} {x arg : Name}
@@ -27,30 +27,10 @@ theorem globalCall {e e' : Env} {x arg : Name}
       (.decl kind x (.call (.prim (.globalRef binding) []) [.var arg])) : M w Flow) =
     Machine.execStmt true (n+8) e'
       (.decl kind x (.call (.prim (.globalRef binding) []) [.var arg])) := by
-  unfold Machine.execStmt
-  apply M.bind_congr _ (fun _ => rfl)
-  let dst (env : Env) := [Frame.declStmt env kind x]
-  let callStack (env : Env) := Frame.callCallee env [.var arg] :: dst env
-  apply OrderedGlobalRead.resumeRead (MachineSites.Kind.global.resolve (n+3) e binding)
-    (callStack e) (callStack e') (n+3)
-  · intro f
-    let argv (env : Env) := Frame.argHead env false [] :: Frame.callArgs f .undef :: dst env
-    have step (env : Env) : (Machine.run true (n+1) (.expr env (.var arg), argv env) : M w Ret) =
-        (Next.over (argv env) <$> guarded (do give (.val (← readVar env arg))) >>= Machine.run true n) := rfl
-    change (Machine.run true (n+1) (.expr e (.var arg), argv e) : M w Ret) =
-      Machine.run true (n+1) (.expr e' (.var arg), argv e')
-    rw [step, step, readVar_agree read]
-    apply OrderedGlobalRead.resumeRead
-    · intro v
-      match n with
-      | 0 | 1 | 2 | 3 => rfl
-      | m+4 =>
-        apply OrderedGlobalRead.resumeRead (Machine.call true m f .undef [v]) (dst e) (dst e') m
-        · exact OrderedGlobalRead.finish dest kind m
-        · intro err; cases m <;> rfl
-    · intro err; match n with
-      | 0 | 1 | 2 | _+3 => rfl
-  · intro err; rfl
+  apply OrderedGlobalRead.initializeDecl dest kind (n+6)
+  intro ret
+  exact SameExpr.call (fun k => OrderedGlobalRead.globalRef binding k)
+    (SameArgs.cons rfl (fun k => OrderedGlobalRead.Immediate.eval (.named read) k) SameArgs.nil) ret
 
 /-- Congruence at the callback boundary does not require reaching the
 call. Include short bounds, failed lookups and abrupt calls, and preserve

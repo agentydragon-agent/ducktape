@@ -9,7 +9,7 @@ namespace EsmSplit.Approaches.Operations.MachineScope
 open CoreJS CoreJS.Machine
 open OrderedGlobalRead (Returns)
 
-variable {w : World} {k l : List Frame} {f : Expr} {es : List Expr}
+variable {w : World} {e e' : Env} {k l : List Frame} {f : Expr} {es : List Expr}
 
 /-- [Call](https://tc39.es/ecma262/#sec-call) uses the callee and receiver
 saved before argument evaluation, with the state left by the arguments.
@@ -26,25 +26,28 @@ theorem ReturnsArgs.call (ret : Returns w k l) (callee receiver : Val) :
 /-- [EvaluateCall](https://tc39.es/ecma262/#sec-evaluatecall) for direct
 calls with undefined thisValue and no spread. A callee throw skips the
 argument list; an argument throw skips invocation. -/
-theorem Scoped.call (callee : Scoped f) (args : Args es) : Scoped (.call f es) := by
-  intro w e e' agree k l ret n
+theorem SameExpr.call (callee : SameExpr w e e' f) (args : SameArgs w e e' es) :
+    SameExpr w e e' (.call f es) := by
+  intro k l ret n
   cases n with
   | zero => rfl
   | succ n =>
-    simp only [Expr.free] at agree
-    apply callee (agree.mono fun x hx => List.mem_append_left _ hx)
-      (k := .callCallee e es :: k) (l := .callCallee e' es :: l) _ n
+    apply callee (k := .callCallee e es :: k) (l := .callCallee e' es :: l) _ n
     constructor
     · intro m v
       cases m with
       | zero => rfl
-      | succ m =>
-        exact args.eval (agree.mono fun x hx => List.mem_append_right _ hx)
-          (ReturnsArgs.call ret v .undef) m
+      | succ m => exact args (ReturnsArgs.call ret v .undef) m
     · intro m err
       cases m with
       | zero => rfl
       | succ m => exact ret.raised m err
+
+theorem Scoped.call (callee : Scoped f) (args : Args es) : Scoped (.call f es) := by
+  intro w e e' agree k l ret n
+  simp only [Expr.free] at agree
+  exact SameExpr.call (callee (agree.mono fun x hx => List.mem_append_left _ hx))
+    (args.eval (agree.mono fun x hx => List.mem_append_right _ hx)) ret n
 
 end EsmSplit.Approaches.Operations.MachineScope
 

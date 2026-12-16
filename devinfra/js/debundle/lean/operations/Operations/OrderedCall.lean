@@ -1,64 +1,25 @@
 module
 
-public import Operations.OrderedGlobalRead
+public import Operations.MachineScopeCall
 
 @[expose] public section
 
 namespace EsmSplit.Approaches.Operations.OrderedCall
 
-open CoreJS CoreJS.Machine
+open CoreJS CoreJS.Machine MachineScope
 
-variable {w : World} {e e' : Env} {k l : List Frame}
+variable {w : World} {e e' : Env}
 
 open OrderedGlobalRead (Returns Immediate)
 
-private theorem invoke (ret : Returns w k l) (f : Val) (vs : List Val) (n : Nat) :
-    (Machine.run true n (.ret (.vals vs), .callArgs f .undef :: k) : M w Ret) =
-      Machine.run true n (.ret (.vals vs), .callArgs f .undef :: l) := by
-  cases n with
-  | zero => rfl
-  | succ n =>
-    have h := OrderedGlobalRead.resumeRead (Machine.call true n f .undef vs) k l n
-      (ret.value n) (ret.raised n)
-    match vs with
-    | [] | [_] | _ :: _ :: _ => exact h
-
-private theorem argument
-    (ret : Returns w k l) (f : Val) :
-    Returns w (.argHead e false [] :: .callArgs f .undef :: k)
-      (.argHead e' false [] :: .callArgs f .undef :: l) := by
-  constructor
-  · intro n v
-    match n with
-    | 0 | 1 | 2 => rfl
-    | n+3 => exact invoke ret f [v] n
-  · intro n v
-    match n with
-    | 0 | 1 => rfl
-    | n+2 => exact ret.raised n v
-
 private theorem direct {f : Expr} {args : List Expr}
     (callee : Immediate e e' f)
-    (argv : args = [] ∨ ∃ x, args = [.var x] ∧ e.vars.lookup x = e'.vars.lookup x)
-    (ret : Returns w k l) (n : Nat) :
-    (Machine.run true n (.expr e (.call f args), k) : M w Ret) =
-      Machine.run true n (.expr e' (.call f args), l) := by
-  cases n with
-  | zero => rfl
-  | succ n =>
-    apply Immediate.eval (w := w) (k := .callCallee e args :: k) (l := .callCallee e' args :: l) callee _ n
-    constructor
-    · intro m v
-      match m with
-      | 0 | 1 => rfl
-      | m+2 =>
-        rcases argv with rfl | ⟨x, rfl, same⟩
-        · exact invoke ret v [] m
-        · exact Immediate.eval (.named same) (argument (e := e) (e' := e') ret v) m
-    · intro m v
-      match m with
-      | 0 => rfl
-      | m+1 => exact ret.raised m v
+    (argv : args = [] ∨ ∃ x, args = [.var x] ∧ e.vars.lookup x = e'.vars.lookup x) :
+    SameExpr w e e' (.call f args) := by
+  refine SameExpr.call (fun ret => callee.eval ret) ?_
+  rcases argv with rfl | ⟨x, rfl, same⟩
+  · exact SameArgs.nil
+  · exact SameArgs.cons rfl (fun ret => Immediate.eval (.named same) ret) SameArgs.nil
 
 private theorem branch {t : Stmt}
     (body : ∀ n, (Machine.run true n (.stmt e t, []) : M w Ret) =

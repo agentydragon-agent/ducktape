@@ -117,6 +117,18 @@ private theorem Returns.getBase {e e' : Env} {k l : List Frame}
     | zero => rfl
     | succ n => exact ret.raised n v
 
+/-- A global lookup may run host code. Its operand list is empty, so
+neither environment contributes a binding or a receiver to the lookup. -/
+theorem globalRef {e e' : Env} {k l : List Frame} (binding : String)
+    (ret : Returns w k l) (n : Nat) :
+    (Machine.run true n (.expr e (.prim (.globalRef binding) []), k) : M w Ret) =
+      Machine.run true n (.expr e' (.prim (.globalRef binding) []), l) := by
+  match n with
+  | 0 | 1 | 2 => rfl
+  | n+3 =>
+    exact resumeRead (prim (Machine.call true n) (.globalRef binding) [])
+      k l n (ret.value n) (ret.raised n)
+
 private theorem propertyDeclaration {e e' : Env} {x : Name} {base : Expr}
     (dest : e.vars.lookup x = e'.vars.lookup x) (same : Receiver e e' base)
     (kind : DeclKind) (key : JSString) (n : Nat) :
@@ -130,13 +142,7 @@ private theorem propertyDeclaration {e e' : Env} {x : Name} {base : Expr}
     have next := ret.getBase (e := e) (e' := e') key
     cases same with
     | alias h => exact Immediate.eval (.named h) next m
-    | global binding =>
-      -- Enter the primitive, evaluate its empty arguments, then apply it.
-      match m with
-      | 0 | 1 | 2 => rfl
-      | m+3 =>
-        exact resumeRead (prim (Machine.call true m) (.globalRef binding) [])
-          _ _ m (next.value m) (next.raised m)
+    | global binding => exact globalRef binding next m
 
 theorem declaration {env env' : Env} {x : Name} (same : env.vars.lookup x = env'.vars.lookup x)
     (kind : DeclKind) (binding : String) (key : JSString) (n : Nat) :

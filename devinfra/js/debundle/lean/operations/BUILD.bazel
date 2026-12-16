@@ -2527,7 +2527,7 @@ lean_library(
     testonly = False,
     srcs = ["Operations/OrderedCall.lean"],
     module_system = True,
-    deps = [":operations_ordered_global_read"],
+    deps = [":operations_machine_scope_call"],
 )
 
 lean_library(
