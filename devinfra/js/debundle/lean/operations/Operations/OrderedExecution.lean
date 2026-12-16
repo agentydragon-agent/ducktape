@@ -7,7 +7,7 @@ public import EsmSplit.CoreJS.PrimitiveLiteral
 public import EsmSplit.CoreJS.Machine
 public import EsmSplit.CoreJS.OrderedLinks
 public import EsmSplit.CoreJS.SuspendingFuel
-public import EsmSplit.CoreJS.SyntaxMatch
+public import EsmSplit.CoreJS.UnitMatch
 
 @[expose] public section
 
@@ -267,14 +267,15 @@ theorem unique {p : Program} {d : Display} (l r : CheckedLink p w d) : l = r := 
 /-- At one tick a statement may already have inspected the world. Require
 a pure first transition before claiming equality below the inert-row bound.
 Inspect the original schedules: a filtered-out function still costs a tick.
-An expression statement or `if` normally just enters its operand. A direct
+Entering a body or saving a handler does not run it. Block entry may
+allocate cells, opaque code can talk to the host, and a direct
 [Await](https://tc39.es/ecma262/#sec-await) statement can instead pause. -/
 def pureStart : List LinkedUnit → Bool
   | [] => true
   | (_, stmt, _) :: _ => match stmt with
     | .expr e => MachineScope.enters e
-    | .decl .. | .varDecl .. | .funDecl .. | .throw .. | .bind .. | .ite .. => true
-    | _ => false
+    | .block .. | .loop .. | .forOf .. | .opaque .. => false
+    | _ => true
 
 theorem runUnits_lowFuel {us : List LinkedUnit} (n : Nat) (small : n < 2)
     (safe : n = 1 → pureStart us = true) (s : State w) :
@@ -331,22 +332,22 @@ theorem SameSchedule.ofActive {worlds : World → Prop} {p q : Program} (pair : 
     filter_inert n (unitsOf pair.after.linked) (linkState world display pair.before.ready) root]
   exact runs world hw display n
 
-/-- An expression statement cannot finish normally in one tick. A modeled
+/-- No statement can finish normally in one tick. A modeled
 [Await](https://tc39.es/ecma262/#sec-await) may read its operand and stop
 immediately; either way the rest of the schedule is never entered. -/
-theorem runUnits_one_expr (id : Nat) (e : Expr) (env : Env) (us vs : List LinkedUnit) :
-    (Machine.runUnits 1 ((id, .expr e, env) :: us) : M w Unit) =
-      Machine.runUnits 1 ((id, .expr e, env) :: vs) := by
+theorem runUnits_one (u : LinkedUnit) (us vs : List LinkedUnit) :
+    (Machine.runUnits 1 (u :: us) : M w Unit) = Machine.runUnits 1 (u :: vs) := by
+  obtain ⟨id, stmt, env⟩ := u
   funext s
   simp only [Machine.runUnits, M.bind_apply]
-  cases hit : inRegion id (Machine.execStmt 1 env (.expr e)) s with
+  cases hit : inRegion id (Machine.execStmt 1 env stmt) s with
   | ok flow t =>
     obtain ⟨_, done, _⟩ := inRegion_ok_state hit
     unfold Machine.execStmt at done
     obtain ⟨r, _, ran, finish⟩ := bind_ok done
     rw [Machine.run] at ran
     simp only [Config.stop?, Config.finished?] at ran
-    cases pause : Config.pause? (W := w) (.stmt env (.expr e), []) with
+    cases pause : Config.pause? (W := w) (.stmt env stmt, []) with
     | none =>
       rw [pause] at ran
       obtain ⟨_, _, _, impossible⟩ := bind_ok ran
@@ -359,9 +360,27 @@ theorem runUnits_one_expr (id : Nat) (e : Expr) (env : Env) (us vs : List Linked
       cases finish
   | _ => rfl
 
+/-- Compare the actual first statement, including its allocation region.
+For a change of environment, use the statement's continuation proof at
+one tick with agreement on its free names. -/
+def firstTick? (u v : LinkedUnit) :
+    Option (PLift (∀ w : World, (Machine.runUnits 1 [u] : M w Unit) = Machine.runUnits 1 [v])) := do
+  let ⟨same⟩ ← sameUnits? [u] [v]
+  let proof : Option (PLift (u.env = v.env ∨ MachineScope.ScopedStmt u.stmt)) :=
+    if scope : u.env = v.env then some ⟨.inl scope⟩
+    else (MachineScope.checkStmt u.stmt).map fun h => ⟨.inr h.down⟩
+  let ⟨step⟩ ← proof
+  return ⟨fun _ => run_congr same 1 (by
+    intro p mem agree
+    have hp : p = (u, v) := by simpa using mem
+    subst p
+    rcases step with eq | body
+    · exact congrArg (fun e => Machine.execStmt 1 e u.stmt) eq
+    · unfold Machine.execStmt
+      exact M.bind_congr (body agree ⟨fun _ _ => rfl, fun _ _ => rfl⟩ 1) (fun _ => rfl))⟩
+
 /-- Try the inexpensive first-step test before comparing the original
-expression heads. Both the active region and the operand scope matter
-when the first transition can report a stop. -/
+heads. Neither check filters out inert declarations. -/
 def SameSchedule.allFuelIn? {worlds : World → Prop} {p q : Program}
     (same : SameScheduleIn worlds 2 p q)
     (pair : CheckedProbePair p q) (ready : pair.before.ready = pair.after.ready)
@@ -375,18 +394,16 @@ def SameSchedule.allFuelIn? {worlds : World → Prop} {p q : Program}
       | 0 | 1 => exact lowFuel pair ready empty _ (by decide) (fun _ => a) (fun _ => b) w d
       | k + 2 => exact same w hw d k⟩
   match left : unitsOf pair.before.linked, right : unitsOf pair.after.linked with
-  | (i, .expr e, env) :: us, (j, .expr f, scope) :: vs =>
-    let ⟨id⟩ ← SyntaxMatch.scalarEq i j
-    let ⟨expr⟩ ← SyntaxMatch.exprEq e f
-    let ⟨vars⟩ ← SyntaxMatch.scalarEq env scope
+  | u :: us, v :: vs =>
+    let ⟨step⟩ ← firstTick? u v
     return ⟨by
       intro w hw d n
       match n with
       | 0 => exact lowFuel pair ready empty 0 (by decide) (by simp) (by simp) w d
       | 1 =>
         simp only [Nat.add_zero, beforeJobs, M.bind_apply, link_from_probe pair.before w d,
-          link_from_probe pair.after w d, left, right, ← ready, ← id, ← expr, ← vars]
-        rw [runUnits_one_expr i e env us vs]
+          link_from_probe pair.after w d, left, right, ← ready]
+        rw [runUnits_one u us [], runUnits_one v vs [], step w]
       | k + 2 => exact same w hw d k⟩
   | _, _ => none
 

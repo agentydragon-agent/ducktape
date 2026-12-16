@@ -54,7 +54,8 @@ private def tinyBounds : IO Unit := do
   -- Even a call or a branch only enters its operand on the first tick.
   -- Put the inert unit first on one side so the heads cannot match.
   let heads : List Stmt := [.expr (.num 1), .expr (.str "a"), .expr (.unary .void (.num 0)),
-    .expr (.call (.var "x") []), .ite (.bool true) (.block []) (.block [])]
+    .expr (.call (.var "x") []), .ite (.bool true) (.block []) (.block []),
+    .tryFinally (.throw (.num 1)) (.block []), .labelScope "out" (.breakTo "out")]
   for head in heads do
     let left := program [(0, head), idle]
     let right := program [idle, (0, head)]
@@ -83,8 +84,28 @@ private def tinyBounds : IO Unit := do
   let .unknown .. := Machine.runProgram World.probe [] 2 q
     | throw (IO.userError "missing the same stop after the inert row")
 
+/-- BlockDeclarationInstantiation (#sec-blockdeclarationinstantiation)
+allocates a local binding on the first tick. The outer x disappears
+from the worker scope but the shadowing binding remains local. -/
+private def firstBlock : IO Unit := do
+  let parsed ← IO.ofExcept (NativeJs.resolveSource "{ let x = 1; x; } export const x = 2;")
+  let entry ← IO.ofExcept (GraphModule.fromAST "entry.mjs" parsed.program)
+  let input ← IO.ofExcept (({} : GraphInput).push entry)
+  let graph ← IO.ofExcept (GraphState.init [] entry.name input)
+  let op := Operation.move ⟨entry.name, "block.mjs", [0], .exact []⟩
+  let next ← IO.ofExcept ((graph.apply op []).mapError (·.reason))
+  let .ordered saved := next.layout.proof | throw (IO.userError "expected an ordered block")
+  let pair ← IO.ofExcept next.savedLinks
+  let a :: _ := unitsOf pair.before.linked | throw (IO.userError "missing source block")
+  let b :: _ := unitsOf pair.after.linked | throw (IO.userError "missing worker block")
+  unless (a.stmt matches .block _) && a.env != b.env do
+    throw (IO.userError "expected a block in a changed scope")
+  let some ⟨same⟩ := saved.allFuel? | throw (IO.userError "lost the first block at one tick")
+  have _one := same.run World.probe [] (Nat.zero_le 1)
+
 public def main (args : List String) : IO Unit := do
   tinyBounds
+  firstBlock
   let file :: flags := args | throw (IO.userError "expected an entry file")
   let parsed ← IO.ofExcept (NativeJs.resolveSource (← IO.FS.readFile file))
   let entry ← IO.ofExcept (GraphModule.fromAST "entry.mjs" parsed.program)
