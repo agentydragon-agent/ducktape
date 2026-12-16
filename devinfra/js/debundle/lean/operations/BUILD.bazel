@@ -2546,6 +2546,31 @@ lean_proof_test(
 )
 
 lean_library(
+    name = "operations_machine_scope_binding",
+    testonly = False,
+    srcs = ["Operations/MachineScopeBinding.lean"],
+    module_system = True,
+    deps = [":operations_machine_scope_statements"],
+)
+
+lean_proof_test(
+    name = "machine_scope_binding_axioms_test",
+    modules = ["Operations.MachineScopeBinding"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.MachineScope.ScopedStmt.bind",
+        "EsmSplit.Approaches.Operations.MachineScope.ScopedBinding.array",
+        "EsmSplit.Approaches.Operations.MachineScope.ScopedElements.cons",
+        "EsmSplit.Approaches.Operations.MachineScope.ScopedRest.collect",
+        "EsmSplit.Approaches.Operations.MachineScope.ScopedRest.close",
+        "EsmSplit.Approaches.Operations.MachineScope.ScopedBinding.name",
+        "EsmSplit.Approaches.Operations.MachineScope.ScopedBinding.defaultValue",
+        "EsmSplit.Approaches.Operations.MachineScope.ScopedBinding.object",
+        "EsmSplit.Approaches.Operations.MachineScope.ScopedProperties.cons",
+    ],
+    deps = [":operations_machine_scope_binding"],
+)
+
+lean_library(
     name = "operations_machine_scope_check",
     testonly = False,
     srcs = ["Operations/MachineScopeCheck.lean"],
@@ -2554,6 +2579,7 @@ lean_library(
         ":operations_machine_arguments",
         ":operations_machine_scope",
         ":operations_machine_scope_assign",
+        ":operations_machine_scope_binding",
         ":operations_machine_scope_call",
         ":operations_machine_scope_class",
         ":operations_machine_scope_logic",
@@ -2561,6 +2587,16 @@ lean_library(
         ":operations_machine_scope_statements",
         ":operations_ordered_object",
         "//devinfra/js/debundle/lean:corejs_primitive_literal",
+    ],
+)
+
+executable_test(
+    name = "machine_scope_binding_test",
+    src = "Operations/MachineScopeBindingTest.lean",
+    module_system = True,
+    deps = [
+        ":operations_ordered_execution",
+        "//devinfra/js/debundle/lean:corejs_unit_match",
     ],
 )
 

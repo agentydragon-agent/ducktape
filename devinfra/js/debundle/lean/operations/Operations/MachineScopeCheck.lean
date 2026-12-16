@@ -3,6 +3,7 @@ module
 public import Operations.MachineArguments
 public import Operations.MachineScope
 public import Operations.MachineScopeAssign
+public import Operations.MachineScopeBinding
 public import Operations.MachineScopeCall
 public import Operations.MachineScopeClass
 public import Operations.MachineScopeLogic
@@ -219,12 +220,53 @@ theorem ScopedStmt.expr {a : Expr} (start : enters a = true) (operand : Scoped a
       | succ m => exact ret.raised m err
 
 mutual
+def checkBinding : (p : BindingPattern) → Option (PLift (ScopedBinding p))
+  | .name x => some ⟨ScopedBinding.name x⟩
+  | .defaultValue p a => do
+    let ⟨target⟩ ← checkBinding p
+    let ⟨init⟩ ← check a
+    return ⟨target.defaultValue init⟩
+  | .object ps => do
+    let ⟨fields⟩ ← checkProperties ps
+    return ⟨ScopedBinding.object fields⟩
+  | .array es none => do
+    let ⟨items⟩ ← checkItems es
+    return ⟨ScopedBinding.array (rest := none) items ScopedRest.close⟩
+  | .array es (some p) => do
+    let ⟨items⟩ ← checkItems es
+    let ⟨rest⟩ ← checkBinding p
+    return ⟨ScopedBinding.array (rest := some p) items (ScopedRest.collect rest)⟩
+
+def checkProperties : (ps : List (Expr × BindingPattern)) → Option (PLift (ScopedProperties ps))
+  | [] => some ⟨ScopedProperties.nil⟩
+  | (key, p) :: ps => do
+    let ⟨expr⟩ ← check key
+    let ⟨field⟩ ← checkBinding p
+    let ⟨tail⟩ ← checkProperties ps
+    return ⟨ScopedProperties.cons expr field tail⟩
+
+def checkItems : (es : List (Option BindingPattern)) → Option (PLift (ScopedElements es))
+  | [] => some ⟨ScopedElements.nil⟩
+  | none :: es => do
+    let ⟨tail⟩ ← checkItems es
+    return ⟨ScopedElements.cons (by intro p h; contradiction) tail⟩
+  | some p :: es => do
+    let ⟨head⟩ ← checkBinding p
+    let ⟨tail⟩ ← checkItems es
+    return ⟨ScopedElements.cons (by intro q h; cases h; exact head) tail⟩
+end
+
+mutual
 def checkStmt : (s : Stmt) → Option (PLift (ScopedStmt s))
   | .expr a => do
     if start : enters a then
       let ⟨operand⟩ ← check a
       return ⟨ScopedStmt.expr start operand⟩
     else none
+  | .bind kind p a => do
+    let ⟨pattern⟩ ← checkBinding p
+    let ⟨operand⟩ ← check a
+    return ⟨ScopedStmt.bind kind pattern operand⟩
   | .decl kind x a => do
     let ⟨operand⟩ ← check a
     return ⟨ScopedStmt.decl kind x operand⟩
