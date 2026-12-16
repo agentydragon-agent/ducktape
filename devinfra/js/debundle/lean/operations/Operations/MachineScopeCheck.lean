@@ -6,6 +6,7 @@ public import Operations.MachineScopeAssign
 public import Operations.MachineScopeCall
 public import Operations.MachineScopeClass
 public import Operations.MachineScopeLogic
+public import Operations.MachineScopeLoop
 public import Operations.MachineScopeMethod
 public import Operations.OrderedObject
 public import EsmSplit.CoreJS.PrimitiveLiteral
@@ -172,20 +173,11 @@ example (xs : Name) : (Args.check [.num 2, .spreadArg (.var xs)]).isSome = false
 
 example (p : Name) : (Args.check [.num 2, .prim .awaitValue [.var p]]).isSome = false := rfl
 
-/-- An await statement can pause before entering its expression. -/
-def enters : Expr → Bool
-  | .prim (.await _) _ => false
-  | _ => true
-
-private theorem enterExpr (a : Expr) (h : enters a = true) (env : Env) (n : Nat) :
-    (Machine.run true (n+1) (.stmt env (.expr a), []) : M w Ret) =
-      Machine.run true n (.expr env a, [.exprStmt]) := by
-  cases a <;> try rfl
-  case prim p es => cases p <;> first | rfl | contradiction
-
 def supported : Stmt → Bool
   | .expr a => enters a && (check a).isSome
   | .decl _ _ a => (check a).isSome
+  | .loop [.expr i] t u (.expr b) false =>
+    enters i && enters b && (check i).isSome && (check t).isSome && (check u).isSome && (check b).isSome
   | _ => false
 
 /-- For the statement obligation of an ordered pair of linked units. -/
@@ -203,6 +195,13 @@ theorem statement {stmt : Stmt} (agree : Agree stmt.free e e') (ok : supported s
     obtain ⟨⟨proof⟩, _⟩ := Option.isSome_iff_exists.mp ok
     apply initializeDecl (agree.vars x (by simp [Stmt.free])) kind n
     exact fun ret => proof (agree.mono fun y hy => by simp [Stmt.free, hy]) ret
+  · rename_i i t u b
+    simp only [Bool.and_eq_true, Option.isSome_iff_exists] at ok
+    obtain ⟨⟨⟨⟨⟨si, sb⟩, ⟨⟨hi⟩, _⟩⟩, ⟨⟨ht⟩, _⟩⟩, ⟨⟨hu⟩, _⟩⟩, ⟨⟨hb⟩, _⟩⟩ := ok
+    unfold Machine.execStmt
+    apply M.bind_congr _ (fun _ => rfl)
+    exact loop hi.bounded ht.bounded hu.bounded hb.bounded si sb agree
+      (fun _ => rfl) (fun _ _ => rfl) (n+2)
   · contradiction
 
 end EsmSplit.Approaches.Operations.MachineScope
