@@ -3,7 +3,7 @@ module
 public import Operations.MachineReduction
 public import Operations.SharedPrefix
 public import EsmSplit.CoreJS.DenseArraySpread
-public import EsmSplit.CoreJS.LinkedPivotCheck
+public import EsmSplit.CoreJS.RegionLocal
 
 public section
 
@@ -15,7 +15,8 @@ iterator fuel leaves the exchange unproved. -/
 
 namespace EsmSplit.Approaches.Operations.MachineDenseSpread
 
-open CoreJS CoreJS.Machine CoreJS.LinkedBehavior MachineReduction
+open CoreJS CoreJS.Machine MachineReduction
+open CoreJS.LinkedBehavior (inRegion_owns)
 
 variable {w : World} {s t : State w} {peer : Nat}
 

@@ -9,7 +9,7 @@ public import Operations.OrderedMachine
 public import Operations.SharedPrefix
 public import EsmSplit.CoreJS.CellFootprint
 public import EsmSplit.CoreJS.ExactProjectedSwap
-public import EsmSplit.CoreJS.LinkedPivotCheck
+public import EsmSplit.CoreJS.UnitMatch
 
 public section
 

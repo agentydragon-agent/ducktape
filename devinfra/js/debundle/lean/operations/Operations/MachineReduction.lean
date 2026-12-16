@@ -1,13 +1,13 @@
 module
 
 public import EsmSplit.CoreJS.Machine
-public import EsmSplit.CoreJS.MoveLocal
+public import EsmSplit.CoreJS.RegionLocal
 
 public section
 
 namespace EsmSplit.Approaches.Operations.MachineReduction
 
-open CoreJS CoreJS.Machine CoreJS.LinkedBehavior
+open CoreJS CoreJS.Machine
 
 variable {w : World} {s t : State w} {peer : Nat}
 

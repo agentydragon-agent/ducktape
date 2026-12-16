@@ -2357,6 +2357,7 @@ assert_no_deps(
     targets = [
         "//devinfra/js/debundle/lean/operations:operations_effect_bridge",
         "//devinfra/js/debundle/lean/operations:operations_machine_checkpoint",
+        "//devinfra/js/debundle/lean/operations:operations_machine_reduction",
         "//devinfra/js/debundle/lean/operations:operations_machine_region",
         "//devinfra/js/debundle/lean/operations:operations_machine_scope_check",
         "//devinfra/js/debundle/lean/operations:operations_ordered_call",
@@ -3101,7 +3102,7 @@ lean_library(
     module_system = True,
     deps = [
         "//devinfra/js/debundle/lean:corejs_machine",
-        "//devinfra/js/debundle/lean:corejs_move_local",
+        "//devinfra/js/debundle/lean:corejs_region_local",
     ],
 )
 
@@ -3137,7 +3138,7 @@ lean_library(
         ":operations_machine_reduction",
         ":operations_shared_prefix",
         "//devinfra/js/debundle/lean:corejs_dense_array_spread",
-        "//devinfra/js/debundle/lean:corejs_linked_pivot_check",
+        "//devinfra/js/debundle/lean:corejs_region_local",
     ],
 )
 
@@ -3183,7 +3184,7 @@ lean_library(
         ":operations_shared_prefix",
         "//devinfra/js/debundle/lean:corejs_cell_footprint",
         "//devinfra/js/debundle/lean:corejs_exact_projected_swap",
-        "//devinfra/js/debundle/lean:corejs_linked_pivot_check",
+        "//devinfra/js/debundle/lean:corejs_unit_match",
     ],
 )
 
