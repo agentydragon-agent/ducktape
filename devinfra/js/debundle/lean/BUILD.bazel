@@ -5818,12 +5818,22 @@ executable_test(
 )
 
 lean_library(
+    name = "corejs_machine_activation_safe",
+    srcs = ["EsmSplit/CoreJS/MachineActivationSafe.lean"],
+    module_system = True,
+    deps = [
+        ":corejs_machine",
+        ":corejs_reach_frame",
+    ],
+)
+
+lean_library(
     name = "corejs_machine_conversation_frame",
     srcs = ["EsmSplit/CoreJS/MachineConversationFrame.lean"],
     module_system = True,
     deps = [
         ":corejs_host_construct_frame",
-        ":corejs_machine",
+        ":corejs_machine_activation_safe",
         ":corejs_request_dispatch",
     ],
 )
@@ -5842,10 +5852,12 @@ lean_proof_test(
     ],
     required_theorems = [
         "CoreJS.dispatchCall_reachFrame",
+        "CoreJS.ordinaryCallBody_reachFrame",
         "CoreJS.reachFrame_hostNew",
         "CoreJS.Machine.converse_reachFrame",
         "CoreJS.Machine.dispatch_reachFrame",
         "CoreJS.Machine.invocationFrames",
+        "CoreJS.Machine.suspendingLocalCall_reachFrame",
     ],
     deps = [
         ":corejs_call_dispatch_frame",

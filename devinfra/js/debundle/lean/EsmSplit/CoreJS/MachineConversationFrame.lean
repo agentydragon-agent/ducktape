@@ -1,7 +1,7 @@
 module
 
 public import EsmSplit.CoreJS.HostConstructFrame
-public import EsmSplit.CoreJS.Machine
+public import EsmSplit.CoreJS.MachineActivationSafe
 public import EsmSplit.CoreJS.Request.Dispatch
 
 public section
@@ -74,6 +74,55 @@ private theorem continuation_frame (away : Away r R A) (v : Val) (hv : SafeVal A
           all_goals exact ⟨by simp, hs⟩
   all_goals exact reachFrame_pure r R cells A none (by simp)
 
+/-- The runner obligation at a fresh function boundary, for any
+statement list. Both ordinary and async calls start with an empty stack. -/
+@[expose] def StatementRunsFramed (G : Nat → Prop) (r : Nat) (R : Addr → Prop)
+    (cells : List (Option Addr)) (A : HeapNode → Prop) (run : Config → M W Ret) : Prop :=
+  ∀ env ss, Env.Safe A env → ReachFrame G r R cells A (ActivationSafe A) (run (.stmts env ss, []))
+
+/-- Async completion and suspension consume the safety proof for the
+same configuration that the activation runs. -/
+@[expose] def ActivationFramed (G : Nat → Prop) (r : Nat) (R : Addr → Prop)
+    (cells : List (Option Addr)) (A : HeapNode → Prop) (call : Call W) (run : Config → M W Ret) : Prop :=
+  ∀ promise c, A (.obj promise) → ReachFrame G r R cells A (ActivationSafe A) (run c) →
+    ReachFrame G r R cells A (SafeVal A) (asyncActivation call run promise c)
+
+/-- [OrdinaryCallEvaluateBody](https://tc39.es/ecma262/#sec-ordinarycallevaluatebody)
+in the machine subset. Both paths share function entry and the same statement
+run. An async call allocates its promise before entry, so even an entry
+throw rejects that promise. Only async calls can consume a pause. -/
+theorem suspendingLocalCall_reachFrame (away : Away r R A)
+    (outside : ∀ a : Addr, Runs G r a.region → A (.obj a))
+    (cell : ∀ a : Addr, Runs G r a.region → A (.cell a))
+    (intrinsic : ∀ i, A (.obj ⟨0, i⟩))
+    {call : Call W} {run : Config → M W Ret}
+    (stmts : StatementRunsFramed G r R cells A run)
+    (activate : ActivationFramed G r R cells A call run)
+    (f : Func) (closed : Env) (this : Val) (args : List Val)
+    (safe : Env.Safe A closed) (ht : SafeVal A this) (ha : ∀ a ∈ args, SafeVal A a) :
+    ReachFrame G r R cells A (SafeVal A) (suspendingLocalCall call run f closed this args) := by
+  have enter : ReachFrame G r R cells A (Env.Safe A) (enterFunction f closed this args : M W Env) :=
+    reachFrame_enterFunction away cell (fun kind => by cases kind <;> exact intrinsic _)
+      (fun fn => by unfold Func.intrinsicProto; cases fn.kind <;> exact intrinsic _)
+      (intrinsic _) (fun o h => reachFrame_alloc o h outside)
+      f closed safe this ht args ha .undef (by simp [SafeVal, Val.nodes])
+  unfold suspendingLocalCall
+  split
+  · apply (AsyncPrefix.allocate_reachFrame promiseProto (intrinsic _) outside).bind
+    intro promise hp
+    apply enter.attempt.bind
+    intro outcome allowed
+    cases outcome with
+    | error reason => exact AsyncPrefix.settle_reachFrame away hp allowed true
+    | ok env => exact activate promise _ hp (stmts env f.body allowed)
+  · apply ordinaryCallBody_reachFrame enter
+    intro env he
+    apply (stmts env f.body he).bind
+    intro result allowed
+    cases result
+    case flow flow => exact reachFrame_pure r R cells A flow allowed
+    all_goals exact reachFrame_unknown r R cells A _ _
+
 /-- Dispatch through the machine's actual conversation runner. A saved
 activation resumes with the first argument (or undefined); other callees
 share the ordinary dispatch law with the evaluator. -/
@@ -137,9 +186,9 @@ object-backed constructors need additional body and field proofs. -/
 theorem invocationFrames (away : Away r R A)
     (outside : ∀ a : Addr, Runs G r a.region → A (.obj a))
     (intrinsic : ∀ i, A (.obj ⟨0, i⟩))
-    (localBody : ∀ n, InvocationFrames W G r R A n → ∀ f closed this args,
-      Env.Safe A closed → SafeVal A this → (∀ a ∈ args, SafeVal A a) →
-      ReachFrame G r R [] A (SafeVal A) (suspendingLocalCall (call n) (run n) f closed this args : M W Val))
+    (cell : ∀ a : Addr, Runs G r a.region → A (.cell a))
+    (stmts : ∀ n, InvocationFrames W G r R A n → StatementRunsFramed G r R [] A (run (W := W) n))
+    (activate : ∀ n, InvocationFrames W G r R A n → ActivationFramed G r R [] A (call (W := W) n) (run n))
     (resume : ∀ n, InvocationFrames W G r R A n → ∀ k p b v,
       (∀ node ∈ (Code.awaitContinuation k p b).nodes, A node) → SafeVal A v →
       ReachFrame G r R [] A (SafeVal A)
@@ -161,7 +210,8 @@ theorem invocationFrames (away : Away r R A)
     have errors : NativeErrorsFramed W G r R [] A := nativeErrorsFramed outside intrinsic
     refine ⟨call_succ away outside intrinsic prev ?_, ?_, converse_reachFrame away outside intrinsic prev⟩
     · exact dispatch_reachFrame away errors outside intrinsic n prev.conversation
-        (localBody n prev) (resume n prev)
+        (suspendingLocalCall_reachFrame away outside cell intrinsic (stmts n prev) (activate n prev))
+        (resume n prev)
     intro target callee args ht hc ha
     cases callee
     case obj a => exact objectCtor n prev target a args ht (safeVal_obj.1 hc) ha

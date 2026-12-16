@@ -22,6 +22,26 @@ namespace CoreJS
 
 variable {W : World} {α β : Type}
 
+/-- The ordinary [[Call]] return convention of
+[ECMAScript Function Objects](https://tc39.es/ecma262/#sec-ecmascript-function-objects-call-thisargument-argumentslist).
+The modeled body runs in the environment produced by function entry.
+A return supplies its value; fallthrough supplies undefined. A throw
+from entry or the body propagates through either runner. -/
+theorem ordinaryCallBody_reachFrame {r R cells A} {body : Env → List Stmt → M W Flow}
+    {f : Func} {closed : Env} {this : Val} {args : List Val}
+    (enter : ReachFrame G r R cells A (Env.Safe A) (enterFunction f closed this args : M W Env))
+    (stmts : ∀ env, Env.Safe A env →
+      ReachFrame G r R cells A (fun flow => ∀ v, flow = .ret v → SafeVal A v) (body env f.body)) :
+    ReachFrame G r R cells A (SafeVal A)
+      (ordinaryCallBody (m := M W) (fun run => run) body f closed this args) := by
+  apply enter.bind
+  intro env henv
+  apply (stmts env henv).bind
+  intro flow safe
+  cases flow
+  case ret v => exact reachFrame_pure r R cells A v (safe v rfl)
+  all_goals exact reachFrame_pure r R cells A Val.undef (fun _ h => by cases h)
+
 /-- The graph envelope does not change when a nested call substitutes its lexical capabilities. -/
 theorem ReachFrame.withCells {r R inside outside A P} {m : M W α} (hf : ReachFrame G r R inside A P m)
     (roots : ∀ a, some a ∈ inside → A (.cell a)) : ReachFrame G r R outside A P m := by
