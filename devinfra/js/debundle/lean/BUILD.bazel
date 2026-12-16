@@ -548,6 +548,25 @@ lean_proof_test(
 )
 
 lean_library(
+    name = "corejs_machine_extent_prim",
+    srcs = ["EsmSplit/CoreJS/MachineExtentPrim.lean"],
+    module_system = True,
+    deps = [":corejs_machine_extent_property"],
+)
+
+lean_proof_test(
+    name = "corejs_machine_extent_prim_axioms_test",
+    modules = ["EsmSplit.CoreJS.MachineExtentPrim"],
+    required_theorems = [
+        "CoreJS.Machine.Extent.toDesc",
+        "CoreJS.Machine.Extent.defineProperty",
+        "CoreJS.Machine.Extent.objectDefineProperties",
+        "CoreJS.Machine.Extent.prim",
+    ],
+    deps = [":corejs_machine_extent_prim"],
+)
+
+lean_library(
     name = "corejs_machine_fuel",
     srcs = ["EsmSplit/CoreJS/MachineFuel.lean"],
     module_system = True,
