@@ -2542,9 +2542,14 @@ lean_proof_test(
     modules = ["Operations.MachineScopeStatements"],
     required_theorems = [
         "EsmSplit.Approaches.Operations.MachineScope.ScopedStmt.block",
+        "EsmSplit.Approaches.Operations.MachineScope.ScopedStmt.breakScope",
         "EsmSplit.Approaches.Operations.MachineScope.ScopedStmt.ite",
+        "EsmSplit.Approaches.Operations.MachineScope.ScopedStmt.labelContinue",
+        "EsmSplit.Approaches.Operations.MachineScope.ScopedStmt.labelScope",
         "EsmSplit.Approaches.Operations.MachineScope.ScopedStmt.tryCatch",
+        "EsmSplit.Approaches.Operations.MachineScope.ScopedStmt.tryFinally",
         "EsmSplit.Approaches.Operations.MachineScope.ScopedStmts.cons",
+        "EsmSplit.Approaches.Operations.MachineScope.jump",
     ],
     deps = [":operations_machine_scope_statements"],
 )
@@ -2578,6 +2583,7 @@ lean_library(
         ":operations_machine_scope_logic",
         ":operations_machine_scope_loop",
         ":operations_machine_scope_method",
+        ":operations_machine_scope_reference",
         ":operations_machine_scope_statements",
         ":operations_ordered_object",
         "//devinfra/js/debundle/lean:corejs_primitive_literal",
@@ -2594,6 +2600,7 @@ executable_test(
 lean_proof_test(
     name = "machine_scope_axioms_test",
     modules = [
+        "Operations.MachineArguments",
         "Operations.MachineScope",
         "Operations.MachineScopeCheck",
         "Operations.MachineScopeLoop",
@@ -2602,12 +2609,15 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.MachineScope.Scoped.bounded",
         "EsmSplit.Approaches.Operations.MachineScope.Scoped.regexp",
         "EsmSplit.Approaches.Operations.MachineScope.Scoped.get",
+        "EsmSplit.Approaches.Operations.MachineScope.Scoped.hasProp",
+        "EsmSplit.Approaches.Operations.MachineScope.Scoped.primitive",
         "EsmSplit.Approaches.Operations.MachineScope.Scoped.binary",
         "EsmSplit.Approaches.Operations.MachineScope.Scoped.nullary",
         "EsmSplit.Approaches.Operations.MachineScope.loop",
         "EsmSplit.Approaches.Operations.MachineScope.statement",
     ],
     deps = [
+        ":operations_machine_arguments",
         ":operations_machine_scope",
         ":operations_machine_scope_check",
         ":operations_machine_scope_loop",
@@ -2683,20 +2693,38 @@ executable_test(
 )
 
 lean_library(
+    name = "operations_machine_scope_reference",
+    testonly = False,
+    srcs = ["Operations/MachineScopeReference.lean"],
+    module_system = True,
+    deps = [":operations_machine_scope"],
+)
+
+lean_proof_test(
+    name = "machine_scope_reference_axioms_test",
+    modules = ["Operations.MachineScopeReference"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.MachineScope.ScopedTarget.member",
+        "EsmSplit.Approaches.Operations.MachineScope.Scoped.delete",
+        "EsmSplit.Approaches.Operations.MachineScope.Scoped.update",
+    ],
+    deps = [":operations_machine_scope_reference"],
+)
+
+lean_library(
     name = "operations_machine_scope_assign",
     testonly = False,
     srcs = ["Operations/MachineScopeAssign.lean"],
     module_system = True,
-    deps = [":operations_machine_scope"],
+    deps = [":operations_machine_scope_reference"],
 )
 
 lean_proof_test(
     name = "machine_scope_assign_axioms_test",
     modules = ["Operations.MachineScopeAssign"],
     required_theorems = [
-        "EsmSplit.Approaches.Operations.MachineScope.Scoped.assignMember",
-        "EsmSplit.Approaches.Operations.MachineScope.Scoped.assignName",
-        "EsmSplit.Approaches.Operations.MachineScope.Scoped.assignOpName",
+        "EsmSplit.Approaches.Operations.MachineScope.Scoped.assign",
+        "EsmSplit.Approaches.Operations.MachineScope.Scoped.assignOp",
     ],
     deps = [":operations_machine_scope_assign"],
 )
@@ -3139,6 +3167,7 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.sharedEnd",
         "EsmSplit.Approaches.Operations.beforeTransfer",
         "EsmSplit.Approaches.Operations.beforeTransfer_ordered",
+        "EsmSplit.Approaches.Operations.ordered_of_transfer",
         "EsmSplit.Approaches.Operations.checkBeforeJobs",
         "EsmSplit.Approaches.Operations.checkMachineTransfer",
         "EsmSplit.Approaches.Operations.checkStartup",

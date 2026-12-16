@@ -12,6 +12,8 @@ private def add (input : GraphInput) (name source : String) : Except String Grap
 
 private inductive ReadCase where
   | literal
+  | membership
+  | instanceCheck
   | computed
   | record
   | methods
@@ -26,6 +28,10 @@ private def exercise (kind : DeclKind) (test : ReadCase) : IO Unit := do
   let provider := "export const table = {value: 7}; export const key = 'value'; export const offset = 5;"
   let (imports, initializer, provider, expected) := match test with
     | .literal => ("alias", "alias['value']", "export const alias = {value: 7};", (7 : Float))
+    | .membership => ("key, alias", "key in alias ? 7 : 0",
+        "const proto = {get value() {throw 3;}}; export const alias = {__proto__: proto}, key = 'value';", 7)
+    | .instanceCheck => ("item, Ctor", "item instanceof Ctor ? 7 : 0",
+        "export function Ctor() {} export const item = new Ctor();", 7)
     | .computed => ("table, key, offset", "table[key] + offset", provider, 12)
     | .branch => ("table, key, offset", "!offset && table.missing() ? 0 : table[key] + offset", provider, 12)
     | .method => ("table, key, offset", "table[key](offset)",
@@ -61,6 +67,8 @@ private def exercise (kind : DeclKind) (test : ReadCase) : IO Unit := do
   unless k == kind && u.env != v.env do throw (IO.userError "expected a changed scope")
   let inputs ← match test, rhs with
     | .literal, .get (.var receiver) (.str (.text "value")) => pure [receiver]
+    | .membership, .cond (.hasProp (.var key) (.var base)) _ _ => pure [key, base]
+    | .instanceCheck, .cond (.prim .instanceOf [.var item, .var ctor]) _ _ => pure [item, ctor]
     | .computed, .binary .add (.get (.var table) (.var key)) (.var offset) => pure [table, key, offset]
     | .branch, .cond (.logical _ (.unary _ (.var offset)) _) _ (.binary .add (.get (.var table) (.var key)) _) =>
       pure [table, key, offset]
@@ -111,7 +119,7 @@ private def effects : IO Unit := do
   let provider := "export const table = {}; export const key = 'value'; " ++
     "export function add(x, y) { return x + y; }"
   let entry := "import {table, key, add} from './provider.mjs'; " ++
-    "table[key] = add(7, 5); export const cached = table.value;"
+    "table[key] = add(...[7, 5]); export const cached = table.value;"
   let input ← IO.ofExcept (add {} "entry.mjs" entry)
   let input ← IO.ofExcept (add input "provider.mjs" provider)
   let graph ← IO.ofExcept (GraphState.init [] "entry.mjs" input)
@@ -136,10 +144,11 @@ private def effects : IO Unit := do
     let env := { v.env with vars := (name, addr) :: v.env.vars }
     if (sameUnits? [u] [(v.id, v.stmt, env)]).isSome then
       throw (IO.userError s!"accepted a shadowed {name}")
-  for arg in [Expr.spreadArg (.var table), .prim .awaitValue [.var key]] do
+  let pause := Expr.prim .awaitValue [.var key]
+  for arg in [pause, .spreadArg pause] do
     let stmt := Stmt.expr (.assign (.member (.var table) (.var key)) (.call (.var f) [arg]))
     if OrderedMachine.compatible [(u.id, stmt, u.env)] [(v.id, stmt, v.env)] then
-      throw (IO.userError "accepted spread or pause under a call")
+      throw (IO.userError "accepted a pausing operand under a call")
   let cells ← IO.ofExcept (EntryExports.resolve next.layout.installed.entry right.linked)
   let some addr := cells.lookup "cached" | throw (IO.userError "missing cached export")
   let .ok () s := Machine.runProgram true World.probe [] 128 next.layout.installed
@@ -206,13 +215,29 @@ private def abruptKey : IO Unit := do
   if (MachineScope.check (define (.prim .awaitValue [.num 0]))).isSome then
     throw (IO.userError "accepted a key which can expose a suspended property frame")
 
+private def abruptOperands : IO Unit := do
+  let first := Expr.call (.func (.mk (.fixed "") .normal false []
+    [.expr (.prim .log [.str "first"]), .throw (.num 19)])) []
+  let later := Expr.prim .log [.str "later"]
+  for expr in [Expr.hasProp first later, .prim .instanceOf [first, later]] do
+    unless (MachineScope.check expr).isSome do throw (IO.userError "refused a throwing operand")
+    let .throw (.num 19) s := Machine.runProgram true World.probe [] 128 (.single [.expr expr])
+      | throw (IO.userError "lost operand throw")
+    unless s.out == #["first"] do throw (IO.userError "wrong operand order or state after throw")
+  let pause := Expr.prim .awaitValue [.var "pending"]
+  for expr in [Expr.hasProp (.str "key") pause, .prim .instanceOf [pause, .var "Ctor"]] do
+    if (MachineScope.check expr).isSome then throw (IO.userError "accepted a pausing operand")
+
 public def main : IO Unit := do
+  abruptOperands
   abruptKey
   effects
   classes false
   classes true
   exercise .var .literal
   exercise .const .literal
+  exercise .const .membership
+  exercise .const .instanceCheck
   exercise .const .computed
   exercise .var .regexp
   exercise .const .regexp

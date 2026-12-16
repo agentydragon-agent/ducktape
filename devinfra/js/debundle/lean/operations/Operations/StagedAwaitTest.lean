@@ -129,10 +129,10 @@ public def main : IO Unit := do
   check "40"
   check "39 + 1"
   check "true ? 40 : 41"
-  -- The spread case of ArgumentListEvaluation consumes an iterator.
-  -- The scope proof currently covers only ordinary arguments.
-  -- https://tc39.es/ecma262/#sec-argument-lists-runtime-semantics-argumentlistevaluation
   check "((x) => x)(40)"
-  let spread := "((x) => x)(...[40])"
-  check spread (direct := false)
-  check spread (direct := false) (suspend := false)
+  check "((x) => x)(...[40])"
+  -- Setting an object's prototype during PropertyDefinitionEvaluation
+  -- needs a different proof from defining an own data property.
+  let prototype := "({__proto__: null, value: 40}).value"
+  check prototype (direct := false)
+  check prototype (direct := false) (suspend := false)

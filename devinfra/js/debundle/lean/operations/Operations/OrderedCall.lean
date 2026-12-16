@@ -19,7 +19,7 @@ private theorem direct {f : Expr} {args : List Expr}
   refine SameExpr.call (fun ret => callee.eval ret) ?_
   rcases argv with rfl | ⟨x, rfl, same⟩
   · exact SameArgs.nil
-  · exact SameArgs.cons rfl (fun ret => Immediate.eval (.named same) ret) SameArgs.nil
+  · exact SameArgs.cons (fun ret => Immediate.eval (.named same) ret) SameArgs.nil
 
 private theorem branch {t : Stmt}
     (body : ∀ n, (Machine.run true n (.stmt e t, []) : M w Ret) =

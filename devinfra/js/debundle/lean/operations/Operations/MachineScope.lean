@@ -293,6 +293,20 @@ theorem Scoped.binary (op : BinOp) (left : Scoped a) (right : Scoped b) :
     exact effect ret _ (fun m v => applyBinary (Machine.call true m) op x v)
       (fun _ _ _ => rfl) (fun _ _ _ => rfl)
 
+/-- [The in Operator](https://tc39.es/ecma262/#sec-relational-operators-runtime-semantics-evaluation)
+evaluates the key expression before the base. CoreJS performs its modeled
+ToPropertyKey and HasProperty only after both operands return. -/
+theorem Scoped.hasProp (key : Scoped a) (base : Scoped b) : Scoped (.hasProp a b) := by
+  intro w e e' agree k l ret n
+  cases n with
+  | zero => rfl
+  | succ n =>
+    refine operands key base agree ret (fun env => .hasKey env b) Frame.hasBase ?_
+      (fun _ _ _ _ => rfl) (fun _ _ _ _ => rfl) n
+    intro name
+    exact effect ret _ (fun _ v => CoreJS.hasProp name v)
+      (fun _ _ _ => rfl) (fun _ _ _ => rfl)
+
 end EsmSplit.Approaches.Operations.MachineScope
 
 end

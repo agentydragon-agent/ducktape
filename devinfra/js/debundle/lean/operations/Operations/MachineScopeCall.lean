@@ -63,7 +63,7 @@ private theorem invoke {e e' : Env} (callee : SameExpr w e e' f) (args : SameArg
     | succ m => rw [raised, raised, ret.raised]
 
 /-- [EvaluateCall](https://tc39.es/ecma262/#sec-evaluatecall) for direct
-calls with undefined thisValue and no spread. -/
+calls with undefined thisValue. -/
 theorem SameExpr.call {e e' : Env} (callee : SameExpr w e e' f) (args : SameArgs w e e' es) :
     SameExpr w e e' (.call f es) := by
   intro k l ret n
@@ -79,7 +79,7 @@ theorem Scoped.call (callee : Scoped f) (args : Args es) : Scoped (.call f es) :
   exact SameExpr.call (callee (agree.mono fun x hx => List.mem_append_left _ hx))
     (args.eval (agree.mono fun x hx => List.mem_append_right _ hx)) ret n
 
-/-- [EvaluateNew](https://tc39.es/ecma262/#sec-evaluatenew) without spread.
+/-- [EvaluateNew](https://tc39.es/ecma262/#sec-evaluatenew).
 The constructor check happens after the argument list has run. -/
 theorem Scoped.new (callee : Scoped f) (args : Args es) : Scoped (.new f es) := by
   intro w e e' agree k l ret n

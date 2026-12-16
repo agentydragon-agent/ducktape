@@ -138,19 +138,41 @@ def checkMachineTransfer {strength : Strength}
     | _, _, _, _ => .error "source leaves the shared machine fragment").mapError ("cannot transfer startup: " ++ ·)
   return ⟨MachineCheckpoint.transfer same⟩
 
+/-- Preserve the universal machine proof on an ordered layout, independently
+of the particular reference world that witnesses normal completion. -/
+structure CertifiedStartup (proof : MoveProof ps p q) (display : Display) : Prop where
+  matched : MatchedStartup ps p q display
+  ordered : (proof matches .ordered _) = true → SameSchedule p q
+
+/-- Recover the evidence from the very decision that transferred the checkpoint.
+No further scope check or execution is needed. -/
+theorem ordered_of_transfer (layout : CheckedSchedule ps p q)
+    (l : CheckedLink p w d) (r : CheckedLink q w d) (n : Nat)
+    (agree : ∀ a b, Ends w d p a → Ends w d q b → Except String (PLift (a = b)))
+    (hit : (beforeTransfer ps l r n (some layout) agree).isOk = true)
+    (ordered : (layout.proof matches .ordered _) = true) : SameSchedule p q := by
+  obtain ⟨pair, links | _⟩ := layout
+  · rw [beforeTransfer_ordered] at hit
+    obtain ⟨⟨evidence⟩, _⟩ := Option.isSome_iff_exists.mp hit
+    exact evidence.schedule pair
+  · contradiction
+
 /-- Transfer the completed reference run to the actual installed candidate.
 Equality through the drain alone would also relate matching stops. -/
 def checkStartup
     (completed : StartupCompletes ps p d w referenceFuel)
     (layout : CheckedSchedule ps p q)
     (exactLevel : layout.proof.strength = .allOutcomes) :
-    Except String (PLift (MatchedStartup ps p q d)) := do
+    Except String (PLift (CertifiedStartup layout.proof d)) := do
   let l := layout.pair.before.forWorld w d
   let r := layout.pair.after.forWorld w d
-  let ⟨same⟩ ← (checkBeforeJobs (exactLevel ▸ layout.proof.holds) completed.1 l r (referenceFuel - 8)
-    (some layout)).mapError
-    ("cannot transfer startup: " ++ ·)
-  return ⟨completed.transfer (MachineCheckpoint.transfer same)⟩
+  match hit : checkBeforeJobs (exactLevel ▸ layout.proof.holds) completed.1 l r (referenceFuel - 8)
+      (some layout) with
+  | .error why => throw ("cannot transfer startup: " ++ why)
+  | .ok ⟨same⟩ =>
+    return ⟨completed.transfer (MachineCheckpoint.transfer same), by
+      unfold checkBeforeJobs at hit
+      exact ordered_of_transfer layout l r (referenceFuel - 8) _ (by rw [hit]; rfl)⟩
 
 /-- Check a supplied admitted world, including the jobs it schedules. -/
 def checkWorldStartup {strength : Strength} (d : Display)

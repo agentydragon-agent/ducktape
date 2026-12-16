@@ -163,7 +163,7 @@ private def ReportSink.check {ps before after} (sink : ReportSink) (display : Co
     (locate : Nat → Option ReferenceLocation) (ids : MoveOperation → List Nat) (levels : List (Nat × Level))
     (allOutcomesFailure : Option (Thunk AllOutcomesFailure) := none)
     (registration : Option { host : RegistrationConfig.Host before // sink.callback = some host.config } := none) :
-    IO (PLift (sink.placementOnly = false → MatchedStartup ps before after display)) := do
+    IO (PLift (sink.placementOnly = false → CertifiedStartup proof display)) := do
   let original ← IO.ofExcept link
   let strength := proof.strength
   if sink.callback.isSome && registration.isNone then
@@ -192,9 +192,14 @@ private def ReportSink.check {ps before after} (sink : ReportSink) (display : Co
 
 /-- Keep registration tied to the state passed to the selector and output checks. -/
 private structure GraphReport (sink : ReportSink) (state : GraphState) : Prop where
-  matched : sink.placementOnly = false → MatchedStartup state.promises state.installed state.layout.installed state.startupDisplay
+  startup : sink.placementOnly = false → CertifiedStartup state.layout.proof state.startupDisplay
   registered : ∀ config, sink.callback = some config →
     ∃ v : RegistrationConfig.Checked state config, sink.authored = true → v.Shared
+
+private theorem GraphReport.matched {sink state} (report : GraphReport sink state)
+    (strict : sink.placementOnly = false) :
+    MatchedStartup state.promises state.installed state.layout.installed state.startupDisplay :=
+  (report.startup strict).matched
 
 private abbrev ReportedGraph (sink : ReportSink) := { state : GraphState // GraphReport sink state }
 

@@ -8,6 +8,7 @@ public import Operations.MachineScopeClass
 public import Operations.MachineScopeLogic
 public import Operations.MachineScopeLoop
 public import Operations.MachineScopeMethod
+public import Operations.MachineScopeReference
 public import Operations.MachineScopeStatements
 public import Operations.OrderedObject
 public import EsmSplit.CoreJS.PrimitiveLiteral
@@ -54,8 +55,11 @@ def check : (a : Expr) → Option (PLift (Scoped a))
   | .func f => some ⟨by
     intro w e e' agree k l ret
     exact Immediate.eval (.inlineFunc agree) ret⟩
-  | .prim (.globalRef _) [] => some ⟨Scoped.nullary _⟩
-  | .prim (.globalTypeof _) [] => some ⟨Scoped.nullary _⟩
+  | .prim p es => do
+    if pause : p = .awaitValue then none
+    else
+      let ⟨args⟩ ← Args.check es
+      return ⟨Scoped.primitive pause args⟩
   | .cls name self ctor ms => do
     let ⟨members⟩ ← checkElements ms
     return ⟨Scoped.cls name self ctor members⟩
@@ -67,6 +71,10 @@ def check : (a : Expr) → Option (PLift (Scoped a))
     let ⟨left⟩ ← check base
     let ⟨right⟩ ← check key
     return ⟨left.get right⟩
+  | .hasProp key base => do
+    let ⟨left⟩ ← check key
+    let ⟨right⟩ ← check base
+    return ⟨left.hasProp right⟩
   | .binary op a b => do
     let ⟨left⟩ ← check a
     let ⟨right⟩ ← check b
@@ -100,23 +108,24 @@ def check : (a : Expr) → Option (PLift (Scoped a))
     let ⟨property⟩ ← check key
     let ⟨args⟩ ← Args.check es
     return ⟨receiver.callMethod property args⟩
-  | .assign (.var x) rhs => do
-    let ⟨value⟩ ← check rhs
-    return ⟨Scoped.assignName x value⟩
-  | .assignOp (.var x) op rhs => do
-    let ⟨value⟩ ← check rhs
-    return ⟨Scoped.assignOpName x op value⟩
-  | .assign (.member base key) rhs => do
+  | .delete base key => do
     let ⟨receiver⟩ ← check base
     let ⟨property⟩ ← check key
+    return ⟨receiver.delete property⟩
+  | .update t inc pre => do
+    let ⟨target⟩ ← checkTarget t
+    return ⟨Scoped.update target inc pre⟩
+  | .assign t rhs => do
+    let ⟨target⟩ ← checkTarget t
     let ⟨value⟩ ← check rhs
-    return ⟨receiver.assignMember property value⟩
+    return ⟨Scoped.assign target value⟩
+  | .assignOp t op rhs => do
+    let ⟨target⟩ ← checkTarget t
+    let ⟨value⟩ ← check rhs
+    return ⟨Scoped.assignOp target op value⟩
   | .arr es => do
     let ⟨args⟩ ← Args.check es
     return ⟨Scoped.array args⟩
-  | .prim (.sparseArray holes) es => do
-    let ⟨args⟩ ← Args.check es
-    return ⟨Scoped.sparseArray holes args⟩
   | .obj ps => do
     let ⟨fields⟩ ← checkProps ps
     return ⟨Scoped.obj fields⟩
@@ -124,6 +133,15 @@ def check : (a : Expr) → Option (PLift (Scoped a))
     match hit : a.literalValue? with
     | some _ => return ⟨Scoped.literal hit⟩
     | none => none
+
+def checkTarget : (t : Target) → Option (PLift (ScopedTarget t))
+  | .var x => some ⟨ScopedTarget.name x⟩
+  | .frozen x => some ⟨ScopedTarget.frozen x⟩
+  | .member base key => do
+    let ⟨receiver⟩ ← check base
+    let ⟨property⟩ ← check key
+    return ⟨ScopedTarget.member receiver property⟩
+  | .superMember _ => none
 
 def checkElements : (ms : List ClassMember) → Option (PLift (Elements ms))
   | [] => some ⟨.nil⟩
@@ -173,20 +191,24 @@ def checkProps : (ps : List PropDef) → Option (PLift (Fields ps))
 
 def Args.check : (es : List Expr) → Option (PLift (Args es))
   | [] => some ⟨.nil⟩
+  | .spreadArg source :: tail => do
+    let ⟨head⟩ ← check source
+    let ⟨rest⟩ ← Args.check tail
+    return ⟨.cons head rest⟩
   | a :: tail => do
     if plain : a.argument.1 = false then
       let ⟨head⟩ ← check a
       let ⟨rest⟩ ← Args.check tail
-      return ⟨.cons plain head rest⟩
+      return ⟨.cons (by cases a <;> first | exact head | contradiction) rest⟩
     else none
 end
 
 -- An effectful lookup is scope-safe if the receiver and key agree.
--- Neither a spread iterator nor a saved await frame follows from this.
+-- A spread can run user code, but a saved await frame can expose its scope.
 example (table key x : Name) :
     (Args.check [.var x, .get (.var table) (.var key), .num 4, .var x]).isSome = true := rfl
 
-example (xs : Name) : (Args.check [.num 2, .spreadArg (.var xs)]).isSome = false := rfl
+example (xs : Name) : (Args.check [.num 2, .spreadArg (.var xs)]).isSome = true := rfl
 
 example (p : Name) : (Args.check [.num 2, .prim .awaitValue [.var p]]).isSome = false := rfl
 
@@ -244,6 +266,23 @@ def checkStmt : (s : Stmt) → Option (PLift (ScopedStmt s))
     let ⟨protectedBody⟩ ← checkStmt body
     let ⟨caught⟩ ← checkStmt handler
     return ⟨ScopedStmt.tryCatch param protectedBody caught⟩
+  | .tryFinally body finalizer => do
+    let ⟨before⟩ ← checkStmt body
+    let ⟨cleanup⟩ ← checkStmt finalizer
+    return ⟨ScopedStmt.tryFinally before cleanup⟩
+  | .brk => some ⟨jump .brk .brk (fun _ _ _ _ => rfl)⟩
+  | .cont => some ⟨jump .cont .cont (fun _ _ _ _ => rfl)⟩
+  | .breakTo label => some ⟨jump (.breakTo label) (.breakTo label) (fun _ _ _ _ => rfl)⟩
+  | .continueTo label => some ⟨jump (.continueTo label) (.continueTo label) (fun _ _ _ _ => rfl)⟩
+  | .breakScope body => do
+    let ⟨inner⟩ ← checkStmt body
+    return ⟨ScopedStmt.breakScope inner⟩
+  | .labelScope label body => do
+    let ⟨inner⟩ ← checkStmt body
+    return ⟨ScopedStmt.labelScope label inner⟩
+  | .labelContinue label body => do
+    let ⟨inner⟩ ← checkStmt body
+    return ⟨ScopedStmt.labelContinue label inner⟩
   | _ => none
 
 def checkStmts : (ss : List Stmt) → Option (PLift (ScopedStmts ss))
