@@ -1130,6 +1130,32 @@ lean_library(
     ],
 )
 
+lean_library(
+    name = "corejs_suspending_segment",
+    srcs = ["EsmSplit/CoreJS/SuspendingSegment.lean"],
+    module_system = True,
+    deps = [
+        ":corejs_link_world",
+        ":corejs_suspending_equivalence",
+        ":corejs_transition",
+    ],
+)
+
+lean_proof_test(
+    name = "corejs_suspending_segment_axioms_test",
+    modules = ["EsmSplit.CoreJS.SuspendingSegment"],
+    required_theorems = [
+        "CoreJS.Machine.Suspending.SegmentEquiv.bind",
+        "CoreJS.Machine.Suspending.SegmentEquiv.of_normal",
+        "CoreJS.Machine.Suspending.SegmentEquiv.append",
+        "CoreJS.Machine.Suspending.SegmentEquiv.drain",
+        "CoreJS.Machine.Suspending.Segments.finish",
+        "CoreJS.Machine.Suspending.Equivalent.upToStop_of_segments",
+        "CoreJS.Machine.Suspending.Equivalent.endings_of_segments",
+    ],
+    deps = [":corejs_suspending_segment"],
+)
+
 # Abrupt machine exits observe queued work without running the recursive evaluator.
 assert_no_deps(
     name = "corejs_suspending_equivalence_no_eval_test",
@@ -1141,6 +1167,7 @@ assert_no_deps(
         "//devinfra/js/debundle/lean:corejs_job_observation",
         "//devinfra/js/debundle/lean:corejs_suspending_equivalence",
         "//devinfra/js/debundle/lean:corejs_suspending_exit",
+        "//devinfra/js/debundle/lean:corejs_suspending_segment",
     ],
 )
 
@@ -1160,7 +1187,7 @@ lean_library(
     testonly = True,
     srcs = ["SuspendingEquivalenceTest.lean"],
     module_system = True,
-    deps = [":corejs_suspending_equivalence"],
+    deps = [":corejs_suspending_segment"],
 )
 
 lean_proof_test(
@@ -1168,6 +1195,7 @@ lean_proof_test(
     modules = ["SuspendingEquivalenceTest"],
     required_theorems = [
         "CoreJS.Machine.Suspending.Tests.different_bounds",
+        "CoreJS.Machine.Suspending.Tests.common_throw",
         "CoreJS.Machine.Suspending.Tests.different_stops",
     ],
     deps = [":suspending_equivalence_examples"],

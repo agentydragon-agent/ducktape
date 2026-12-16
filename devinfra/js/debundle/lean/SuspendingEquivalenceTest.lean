@@ -1,6 +1,6 @@
 module
 
-public import EsmSplit.CoreJS.SuspendingEquivalence
+public import EsmSplit.CoreJS.SuspendingSegment
 
 public section
 
@@ -44,6 +44,31 @@ theorem different_bounds :
       simp only [runProgram, M.bind_apply, single_link]
       rfl
     rw [fast, exhausted] at atFour
+    contradiction
+
+def withThrow (pad : Bool) :=
+  Program.single [.expr (if pad then .seq .undef .undef else .undef), .throw (.num 7)]
+
+private def checked (pad : Bool) : CheckedLink (withThrow pad) World.probe [] :=
+  ⟨linked (withThrow pad), initialState World.probe 2 [], by cases pad <;> cbv⟩
+
+/-- A shorter prefix can reach the common throw while the longer
+prefix still needs more fuel. Both preserve the same abrupt exit. -/
+theorem common_throw :
+    Equivalent .upToStop (fun _ => True) (withThrow false) (withThrow true) ∧
+      ¬ Equivalent .allOutcomes (fun _ => True) (withThrow false) (withThrow true) := by
+  constructor
+  · apply Equivalent.upToStop_of_segments ⟨checked false, checked true⟩
+    intro w _ d
+    let env : Env := { vars := [], this := .undef }
+    let s := linkState w d (initialState World.probe 2 [])
+    have fast : runUnits 4 [(0, .expr .undef, env)] s = .ok () s := by rfl
+    have slow : runUnits 7 [(0, .expr (.seq .undef .undef), env)] s = .ok () s := by rfl
+    exact (SegmentEquiv.of_normal fast slow).append [(1, .throw (.num 7), env)]
+  · intro same
+    have atFour := same World.probe trivial [] 4
+    simp only [runProgram, M.bind_apply, (checked false).equation, (checked true).equation] at atFour
+    change (Res.throw (.num 7) _ : Res World.probe Unit) = .fuel at atFour
     contradiction
 
 def stopped (log : Bool) :=
