@@ -266,11 +266,14 @@ theorem unique {p : Program} {d : Display} (l r : CheckedLink p w d) : l = r := 
 
 /-- At one tick a statement may already have inspected the world. Require
 a pure first transition before claiming equality below the inert-row bound.
-Inspect the original schedules: a filtered-out function still costs a tick. -/
+Inspect the original schedules: a filtered-out function still costs a tick.
+An expression statement or `if` normally just enters its operand. A direct
+[Await](https://tc39.es/ecma262/#sec-await) statement can instead pause. -/
 def pureStart : List LinkedUnit → Bool
   | [] => true
   | (_, stmt, _) :: _ => match stmt with
-    | .decl .. | .varDecl .. | .funDecl .. | .throw .. | .bind .. => true
+    | .expr e => MachineScope.enters e
+    | .decl .. | .varDecl .. | .funDecl .. | .throw .. | .bind .. | .ite .. => true
     | _ => false
 
 theorem runUnits_lowFuel {us : List LinkedUnit} (n : Nat) (small : n < 2)
@@ -283,7 +286,11 @@ theorem runUnits_lowFuel {us : List LinkedUnit} (n : Nat) (small : n < 2)
     | 0 => rfl
     | 1 =>
       specialize safe rfl
-      cases stmt <;> first | rfl | contradiction
+      cases stmt
+      case expr e =>
+        rw [Machine.runUnits, Machine.execStmt, MachineScope.enterExpr e safe]
+        rfl
+      all_goals first | rfl | contradiction
     | _ + 2 => omega
 
 /-- Compare the whole checkpoint, including suspended frames and pending jobs.

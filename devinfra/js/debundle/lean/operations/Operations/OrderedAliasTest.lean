@@ -45,18 +45,27 @@ private def tinyBounds : IO Unit := do
     ⟨"entry", [⟨"entry", [], body, []⟩]⟩
   let p := program [pause, idle, later]
   let q := program [idle, pause, later]
-  let allFuel (target : Program) : IO (Option (PLift (SameScheduleFrom 0 p target))) := do
+  let allFuel (p target : Program) : IO (Option (PLift (SameScheduleFrom 0 p target))) := do
     let pair ← IO.ofExcept (checkProbePair p target)
     let ⟨checked⟩ ← IO.ofExcept ((checkOrderedPair pair).mapError (·.reason))
     let some (_, all) := checked.machine?
       | throw (IO.userError "missing ordered proof")
     return all
+  -- Even a call or a branch only enters its operand on the first tick.
+  -- Put the inert unit first on one side so the heads cannot match.
+  let heads : List Stmt := [.expr (.num 1), .expr (.str "a"), .expr (.unary .void (.num 0)),
+    .expr (.call (.var "x") []), .ite (.bool true) (.block []) (.block [])]
+  for head in heads do
+    let left := program [(0, head), idle]
+    let right := program [idle, (0, head)]
+    let some ⟨same⟩ ← allFuel left right | throw (IO.userError "lost a pure first transition")
+    have _one := same.run World.probe [] (fuel := 1) (by decide)
   let moved := program [pause, later, idle]
-  let some ⟨same⟩ ← allFuel moved | throw (IO.userError "lost the common first await")
+  let some ⟨same⟩ ← allFuel p moved | throw (IO.userError "lost the common first await")
   have _one := same.run World.probe [] (fuel := 1) (by decide)
   let .unknown .. := Machine.runProgram World.probe [] 1 moved
     | throw (IO.userError "moved suffix changed the first-tick stop")
-  if (← allFuel q).isSome then
+  if (← allFuel p q).isSome then
     throw (IO.userError "ignored an inert row before the first await")
   let pair ← IO.ofExcept (checkProbePair p q)
   let ⟨links⟩ ← IO.ofExcept ((checkOrderedLinks pair).mapError (·.reason))
