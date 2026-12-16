@@ -5,6 +5,25 @@ proof, name the production caller and the property the caller consumes.
 For a regression, record the smallest failing case, the control and the
 remaining limitation. Link the library evaluation separately.
 
+## 2026-12-16: what still needs the placement evaluator
+
+[Removing shared replay](https://github.com/agentydragon-agent/ducktape/commit/8298132a50cdb35816f56c0af0dc53af0ce19ae9)
+passed [142/142](https://app.buildbuddy.io/invocation/0cab541e-c141-40f6-946e-476cab5092da),
+including all six minified workflows. That run still used the recursive
+evaluator for placement. The pivot fallback has two quite different uses:
+
+- [Refusing only exact pivot successes](https://app.buildbuddy.io/invocation/41f490f2-ca89-4cc6-b6cc-af6fa12b6330)
+  left 46 of 47 focused targets passing. The three failures in
+  `initializer_effects_test` involve native array iteration: advancing a
+  spread, an empty spread and two spreads. Replace the upgrade with a
+  machine proof for the reached prefix, preserving iterator assumptions.
+- [Refusing only weaker successes](https://app.buildbuddy.io/invocation/ad588621-50f3-4354-8112-a12e62e95801)
+  affected previews and diagnostics. In the manual Excalidraw preview,
+  the batch crossing 3362/3421 failed. Accepted owners fell from 399 to 29.
+  Count the first failed exchange before treating dependent import
+  failures as independent proof gaps. The reference stopped; the original
+  preview was never evidence of a strict publication.
+
 ## 2026-12-16: ordered transfer without replay
 
 [SemVer](https://app.buildbuddy.io/invocation/604f83d8-23f7-4ba8-ac1b-9b39b72c06aa)

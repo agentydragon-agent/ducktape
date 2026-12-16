@@ -1,7 +1,6 @@
 module
 
 public import Operations.GraphTrace
-public import Operations.RegistrationFrame
 public import EsmSplit.CoreJS.CellFootprint
 public import EsmSplit.CoreJS.InteractionLaws
 public import EsmSplit.CoreJS.OpenCall
@@ -198,13 +197,6 @@ theorem returns (next : w.σ) (v : Primitive) :
     rw [State.assign_comm _ _ _ _ _ c.distinct]
   · exact c.write { s.assign c.site.result v.val with region := 0 }
 
-theorem matched (r : Answer w) :
-    RegistrationFrame.Matched c.cell (.bool c.flag) (c.left r) (c.right r) := by
-  obtain ⟨next, e | v⟩ := r
-  · exact Or.inr ⟨(fun _ h => by cases h), rfl⟩
-  · obtain ⟨_, l, r⟩ := c.returns next v
-    exact Or.inl (l.trans r.symm)
-
 end Certificate
 
 abbrev Event := Val × Val × List Val
@@ -255,9 +247,9 @@ theorem stranded (next : w.σ) (e : Primitive) :
 
 end Certificate
 
-/-- One concrete handler premise suffices. The evaluator's private-row
-theorem transfers the reply from the pending side to the initialized
-side, including the handler's update to the world. -/
+/-- One concrete handler premise suffices. The private-call theorem transfers
+the reply from the pending side to the initialized side, including the
+handler's update to the world. -/
 theorem Certificate.realize (c : Certificate p q w d n) (r : Answer w)
     (reply : callFn (n+2) c.site.callee .undef [c.site.argument] c.state = respond r c.state) :
     runProgram w d (n+4) p = c.left r ∧ runProgram w d (n+4) q = c.right r := by

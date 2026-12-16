@@ -147,22 +147,23 @@ that use case, not a general interaction proof.
    separate obligation. [Global references](https://github.com/agentydragon/ducktape/pull/25229)
    now live in the runtime. [Site replay](https://github.com/agentydragon/ducktape/pull/25232)
    uses the same machine step as the reference trace.
-4. Remove both shared-fragment replays, their soundness bridge and
-   non-suspending mode. Delete the recursive evaluator, its rules and
-   build edges. Check the production import closure and the test runners
-   for remaining uses. Run proof audits and the ordinary minified splits.
-   A missing transfer rule must refuse the move; never promote a stop or
-   a weaker placement to certified startup to recover coverage.
+4. **In progress:** the shared replays, their bridge and evaluator rules
+   have been deleted. Remove the non-suspending mode and then the
+   recursive evaluator. Check the production import closure and the test
+   runners for remaining uses. Run proof audits and the ordinary minified
+   splits. A missing transfer rule must refuse the move; never promote a
+   stop or a weaker placement to certified startup to recover coverage.
 
-**Next checkpoint.** All [six baseline splits](ENGINEERING_LOG.md#2026-12-16-scope-transfer-across-the-library-splits)
-kept the active order but needed the shared fragment. The
-[scope checker](Operations/MachineScopeCheck.lean) now composes reads,
-binary expressions, arrays and data properties. Adding call and assignment
-rules let [minified SemVer and D3 Shape](ENGINEERING_LOG.md#2026-12-16-ordered-transfer-without-replay)
-pass with replay disabled in development builds. Start with classes in
-D3 Array and constructor calls in Acorn. Agreement on
-free cells permits evaluating an expression in a changed scope at the
-same point. Moving it past another effect needs a separate exchange proof.
+**Next checkpoint.** All six minified splits now pass without replay.
+[Ordered checks](Operations/OrderedCheck.lean) consume the saved probe
+links. [Exchange transfer](Operations/SuspendExchange.lean) proves the
+changed prefix and composes it with the unchanged suffix. Keep universal
+proofs for all worlds and displays distinct from a transfer at the
+reference state. Replace the remaining evaluator placement rules, starting
+with [native iteration](ENGINEERING_LOG.md#2026-12-16-what-still-needs-the-placement-evaluator).
+Agreement on free cells permits evaluating an expression in a changed
+scope at the same point. Moving it past another effect needs a separate
+exchange proof.
 
 **Deletion test.** First exclude `Eval` from the checked links, scope
 laws, checkpoint and machine fuel proofs. Then make the layout checker
@@ -293,7 +294,7 @@ The proofs use the final accepted names.
 
 - **Ordered batch.** [Strict readback](Operations/GraphRetainedReplyReadback.lean) transfers replies at a reached registration for an accepted batch with an ordered final layout. The [example](Operations/GraphRetainedReplyTest.lean) keeps the batch and rename around a refusal. The [CLI](rename_binding_test.mjs) certifies a local registrar and a separate configured protocol. It refuses the batch with an unconfigured host.
 - **Exchange before registration (test only).** [ExchangeCut](Operations/ExchangeCut.lean) checks equal linked starting states, an exact prefix exchange and a shared tail including captures. If the source reaches registration outside the prefix, the installed program reaches the same request in the same state, even with intervening effects. [Finite retained replies](Operations/GraphExchangeRetainedReply.lean) allow reentry. A return resumes the suffix. A host throw keeps callback writes and skips the suffix.
-- **Exchange.** [Startup readback](Operations/GraphReadbackTrace.lean) uses the accepted keep-going log, an `all-outcomes` layout and a matching decode. The [machine trace](Operations/Reference.lean) exposes the checkpoint before queued reactions run. [Transfer](Operations/StartupTransfer.lean) checks that checkpoint independently of the final drained result. An ordered or exchanged schedule can transfer suspended frames directly. The fallback checks that both schedules stay in the shared fragment. Successful readback preserves the checkpoint state, including a throw with jobs pending, and the public export address and read. Fuel exhaustion, `unknown` and promise violations supply no such trace.
+- **Exchange.** [Startup readback](Operations/GraphReadbackTrace.lean) uses the accepted keep-going log, an `all-outcomes` layout and a matching decode. The [machine trace](Operations/Reference.lean) exposes the checkpoint before queued reactions run. [Transfer](Operations/StartupTransfer.lean) checks that checkpoint independently of the final drained result. An ordered or exchanged schedule can transfer suspended frames directly. Successful readback preserves the checkpoint state, including a throw with jobs pending, and the public export address and read. Fuel exhaustion, `unknown` and promise violations supply no such trace.
 - **Exchange test.** [The staged exchange](Operations/GraphReadbackTraceTest.lean) accepts the move and rename while refusing a batch and a stale move. Both normal completion and `throw 42` leave `functionName = "renamedTag"`, `progress = 1` and one pending job. It rejects a same-valued substitute cell and a missing template registry. A separate zero-fuel control reports exhaustion. The [strict CLI](exchanged_export_read_test.mjs) publishes only the normal case. Node reads `progress = 2` after import. The throw leaves no certificate or output.
 - **Placement.** [Replay](Operations/PlacementIntent.lean) follows original ordinals through moves. [Selector coverage](Operations/SelectorCoverage.lean) and [readback](Operations/SelectorReadback.lean) connect retained owners to the decoded output. They cannot detect a selector file the loader never saw.
 - **Later calls.** The [two-site protocol](Operations/SecondSite.lean) covers a caught or propagated callback failure. [CallbackStartup](Operations/CallbackStartup.lean) covers finite Boolean deliveries and a guarded string throw before assignment. The [Node control](display_move_test.mjs) checks identity, snapshots and live writes. The startup certificate ends at initialization.
@@ -322,18 +323,19 @@ an Acorn statement or edit its emitted imports to exercise that rule.
 [Strict publication](Operations/Main.lean) still requires `all-outcomes` and
 normal startup through the modeled job drain in an admitted world.
 
-**Private initializers (test only).** The [crossing analysis](Operations/RegistrationFrame.lean)
-proves `SameExports` and `Preserves` for every accepted sequence. If a call
-throws before a private Boolean initializer, [only one schedule writes the
-flag](Operations/RegistrationFrameTest.lean). The thrown value and handed
-objects cannot reach it. A write through an exported alias survives on
-both sides. This does not prove `all-outcomes` or cover later job delivery.
+**Private initializers (test only).** A call throwing before a private
+Boolean initializer can leave the flag written on just one side. The
+[host exchange test](Operations/HostExchangeTest.lean) exercises the
+stranded cell and rejects exposure and callback capture. This does not
+prove `all-outcomes` or cover later job delivery.
 
 **Registration.**
 The [staged split](staged_registration_test.mjs) instead crosses an idempotent
 `var flag = undefined`. Given an admitted source run ending normally or
 throwing with a public write, [test-only readback](Operations/RegistrationReadback.lean)
-transfers the cell and final state through an `all-outcomes` layout.
+transfers the cell and final state through the machine checkpoint and
+job drain. The [readback test](Operations/RegistrationReadbackTest.lean)
+checks both replies and rejects altered emitted files.
 
 [Retained alias transfer](Operations/RetainedAlias.lean) preserves the handed
 slot and public cell for a later delivery. The [staged test](Operations/RetainedAliasTest.lean)

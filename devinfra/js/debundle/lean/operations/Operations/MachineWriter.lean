@@ -106,6 +106,25 @@ def stable? (c : Addr) (s : State w) (env : Env) : (e : Expr) → Option (Stable
           subst lit <;> rfl⟩
     | none => none
 
+/-- Successful [SetMutableBinding](https://tc39.es/ecma262/#sec-declarative-environment-records-setmutablebinding-n-v-s)
+for a resolved, initialized, mutable cell. -/
+theorem writeLive {x : Name} {old : Val} (linked : env.vars.lookup x = some c)
+    (live : s.cellAt c = some ⟨some old, true⟩) (v : Val) :
+    writeVar env x v s = .ok () (s.assign c v) := by
+  simp only [writeVar, linked, M.bind_apply, getState, live]
+  rfl
+
+/-- [PutValue](https://tc39.es/ecma262/#sec-putvalue) for a named reference
+passes the assigned value back to the enclosing expression. -/
+theorem put {x : Name} {old : Val} (linked : env.vars.lookup x = some c)
+    (live : s.cellAt c = some ⟨some old, true⟩) (v : Val) (k : List Frame) (n : Nat) :
+    Machine.run true (n+1) (.ret (.val v), .assignPut env (.name x) :: k) s =
+      Machine.run true n (.ret (.val v), k) (s.assign c v) := by
+  change ((Next.over k <$> guarded (do writeVar env x v; give (.val v))) >>=
+    Machine.run true n) s = _
+  simp only [map_eq_pure_bind, guarded, attempt, M.bind_apply, writeLive linked live v]
+  rfl
+
 private theorem body {name : Name} {dst : Addr} {old : Val}
     (x : Stable c s env e) (same : CellsAgree (· ≠ c) t s)
     (linked : env.vars.lookup name = some dst)
@@ -115,12 +134,7 @@ private theorem body {name : Name} {dst : Addr} {old : Val}
   let k := [Frame.exprStmt, .stmtsRest env []]
   change Machine.run true (n + x.cost + 5) (.expr env e, .assignPut env (.name name) :: k) t = _
   rw [show n + x.cost + 5 = n + 5 + x.cost by omega, x.run t same]
-  have write : writeVar env name x.value t = .ok () (t.assign dst x.value) := by
-    simp only [writeVar, linked, M.bind_apply, getState, live]
-    rfl
-  change ((Next.over k <$> guarded (do writeVar env name x.value; give (.val x.value))) >>=
-    Machine.run true (n+4)) t = _
-  simp only [map_eq_pure_bind, guarded, attempt, M.bind_apply, write]
+  rw [put linked live x.value k (n+4)]
   rfl
 
 private def localEnv (closed : Env) (param : Name) (r i : Nat) :=
@@ -201,8 +215,9 @@ private theorem invoke {src fn : Addr} {mutable : Bool} {f : Name} {arg : Val} {
 /-- Executing the call before or after setting c leaves the same complete
 state, including the fresh parameter slot and pending work. -/
 @[expose] def Independent (c : Addr) (s : State w) (n : Nat) (env : Env) (stmt : Stmt) : Prop :=
-  ∀ v, ∃ u, Machine.execStmt true (n+8) env stmt s = .ok .normal u ∧
-    Machine.execStmt true (n+8) env stmt (s.assign c v) = .ok .normal (u.assign c v)
+  ∀ v, ∃ f u, Machine.execStmt true (n+8) env stmt s = .ok f u ∧
+    u.cellAt c = s.cellAt c ∧
+    Machine.execStmt true (n+8) env stmt (s.assign c v) = .ok f (u.assign c v)
 
 private theorem push_assign (s : State w) (row : Array CoreJS.Binding) (arg v : Val)
     (away : c.region ≠ s.region) :
@@ -238,7 +253,9 @@ private theorem independent {f : Name} {src fn dst : Addr} {mutable : Bool}
   have second := callWriter (t := s.assign c v) found plain code row' args nt x same dest
     ((same dst safe.2.2.1).trans canWrite) m
   rw [push_assign s row arg v safe.1, State.assign_comm _ _ _ _ _ (Ne.symm safe.2.2.1)] at second
-  refine ⟨_, invoke (n := m+x.cost+9) linked live lit first, ?_⟩
+  refine ⟨_, _, invoke (n := m+x.cost+9) linked live lit first, ?_, ?_⟩
+  · rw [State.cellAt_assign_other _ _ _ c (Ne.symm safe.2.2.1)]
+    simp [push, State.cellAt, Array.set!_eq_setIfInBounds, Ne.symm safe.1]
   exact invoke (n := m+x.cost+9) linked
     ((State.cellAt_assign_other s c v src safe.2.1).trans live) lit second
 

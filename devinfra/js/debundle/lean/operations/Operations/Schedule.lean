@@ -1,5 +1,6 @@
 module
 
+public import Operations.OrderedCheck
 public import Operations.OrderedExecution
 public import Operations.ScheduleEvidence
 public import Operations.StableRead
@@ -45,7 +46,7 @@ inductive MoveProof (promises : List HostPromise) (source candidate : Program) w
   | unchanged (same : source = candidate)
 
 /-- Both probe links and the decision about their order survive layout
-checking. Only standalone transfers start without a layout. -/
+checking and supply the machine transfer directly. -/
 structure CheckedSchedule (ps : List HostPromise) (p q : Program) where
   pair : CheckedProbePair p q
   proof : MoveProof ps p q
@@ -114,56 +115,39 @@ private def checkExactMove (promises : List HostPromise) {source candidate : Pro
     (plan : Thunk (Option (List Nat)))
     (allowInitializerSwap : Bool) :
     Except ExactProjectedSwap.ExchangeRefusal (Checked promises source candidate allowInitializerSwap) := do
-  let some ⟨ready⟩ := initial |
-    throw ({ reason := "hoisted link states differ" } : ExactProjectedSwap.ExchangeRefusal)
-  let a := unitsOf pair.before.linked
-  let b := unitsOf pair.after.linked
-  -- Equal IDs give the empty exchange script. Keep the capture proof that
-  -- replay would otherwise specialize to equality of evaluator runs.
-  let order : Sum (PLift (SameUnits first second)) (PLift (allowInitializerSwap = true ∧
-      ∀ w, HostPromise.Worlds promises w → ∀ display n,
-      runUnits n first (linkState w display pair.before.ready) =
-        runUnits n second (linkState w display pair.before.ready))) ←
-    if swap : allowInitializerSwap = true ∧ !(first.isEqv second fun u v => u.id == v.id) then
-      let ⟨runs⟩ ← StableRead.check promises pair.before.ready first second plan.get
-      pure (.inr ⟨swap.1, runs⟩)
-    else
-      let some ⟨same⟩ := sameUnits? first second | do
-        -- With exchanges enabled, the pivot fallback diagnoses its own final
-        -- comparison. A strict check stops here, on the executable units.
-        let difference := if allowInitializerSwap then none else firstLinkedScheduleDifference first second
-        let reason := "move changes executable source order or captures"
-        throw ({ reason := (difference.map fun d => s!"{reason} ({d.reason})").getD reason
-                 scheduleDifference := difference } : ExactProjectedSwap.ExchangeRefusal)
-      pure (.inl ⟨same⟩)
-  let .isTrue empty := (inferInstance : Decidable (a.isEmpty = b.isEmpty)) |
-    throw ({ reason := "one linked schedule is empty" } : ExactProjectedSwap.ExchangeRefusal)
-  let .isTrue root := (inferInstance : Decidable (pair.before.ready.region = 0)) |
-    throw ({ reason := "hoisted linker did not leave the root allocation region" } : ExactProjectedSwap.ExchangeRefusal)
-  if exports : exportsMatchFrom pair.before pair.after = true then
-    have exported := pair.sameExports exports
-    match order with
-    | .inl ⟨same⟩ => return .ordered (.checked pair ready root empty (by
-        rw [← sourceActive, ← candidateActive] at same
-        exact same) exported)
-    | .inr ⟨allowed, runs⟩ =>
-      return .exchanged allowed ⟨.allOutcomes, exported, by
-        intro w hw display fuel
-        let before := pair.before.forWorld w display
-        let after := pair.after.forWorld w display
-        have readyFor : before.ready = after.ready := congrArg (linkState w display) ready
-        have rootFor : before.ready.region = 0 := root
-        rw [run_after_link fuel before, run_after_link fuel after, ← readyFor]
-        change runUnits fuel a before.ready = runUnits fuel b before.ready
-        cases fuel with
-        | zero => rw [runUnits_zero, runUnits_zero, empty]
-        | succ fuel =>
-          rw [HoistedFunctionLink.runUnits_filter_inert fuel a before.ready rootFor,
-            HoistedFunctionLink.runUnits_filter_inert fuel b before.ready rootFor]
-          rw [← sourceActive, ← candidateActive] at runs
-          exact runs w hw display (fuel + 1)⟩ none plan.get
+  if swap : allowInitializerSwap = true ∧ !(first.isEqv second fun u v => u.id == v.id) then
+    let some ⟨ready⟩ := initial |
+      throw ({ reason := "hoisted link states differ" } : ExactProjectedSwap.ExchangeRefusal)
+    let ⟨runs⟩ ← StableRead.check promises pair.before.ready first second plan.get
+    let ⟨boundary⟩ ← (checkLinkBoundary pair).mapError fun reason =>
+      ({ reason } : ExactProjectedSwap.ExchangeRefusal)
+    return .exchanged swap.1 ⟨.allOutcomes, boundary.exports, by
+      intro w hw display fuel
+      let before := pair.before.forWorld w display
+      let after := pair.after.forWorld w display
+      have readyFor : before.ready = after.ready := congrArg (linkState w display) ready
+      have rootFor : before.ready.region = 0 := boundary.root
+      rw [run_after_link fuel before, run_after_link fuel after, ← readyFor]
+      let a := unitsOf pair.before.linked
+      let b := unitsOf pair.after.linked
+      change runUnits fuel a before.ready = runUnits fuel b before.ready
+      cases fuel with
+      | zero => rw [runUnits_zero, runUnits_zero, boundary.empty]
+      | succ fuel =>
+        rw [HoistedFunctionLink.runUnits_filter_inert fuel a before.ready rootFor,
+          HoistedFunctionLink.runUnits_filter_inert fuel b before.ready rootFor]
+        rw [← sourceActive, ← candidateActive] at runs
+        exact runs w hw display (fuel + 1)⟩ none plan.get
   else
-    throw ({ reason := "entry exports do not resolve to the same live cells" } : ExactProjectedSwap.ExchangeRefusal)
+    let ⟨links⟩ ← (checkOrderedLinks pair initial).mapError fun failure =>
+      -- A pivot fallback diagnoses its own final comparison.
+      let difference := match failure with
+        | .units => if allowInitializerSwap then none else firstLinkedScheduleDifference first second
+        | .link _ => none
+      let reason := failure.reason
+      ({ reason := (difference.map fun d => s!"{reason} ({d.reason})").getD reason
+         scheduleDifference := difference } : ExactProjectedSwap.ExchangeRefusal)
+    return .ordered links
 
 /-- The retained-request attempt has its own linked positions. Keep these
 separate from the first failure used for request attribution and recovery. -/

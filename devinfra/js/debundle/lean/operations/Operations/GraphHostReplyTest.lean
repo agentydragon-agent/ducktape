@@ -1,9 +1,8 @@
 module
 
 import Operations.Graph
+import Operations.OrderedMachine
 import EsmSplit.CoreJS.LinkedBehavior
-import EsmSplit.CoreJS.OpenCall
-import EsmSplit.CoreJS.Run
 import NativeJs.Input
 
 namespace EsmSplit.Approaches.Operations
@@ -39,12 +38,12 @@ private def changedFalseBranch (candidate : CoreJS.Program) : CoreJS.Program :=
           | _ => (id, stmt) } }
 
 private def checkReply (abrupt : Bool) (state next : GraphState)
-    (accepted : state.apply (.move ⟨state.entry, "worker.mjs", [0], .exact []⟩) [] = .ok next)
-    (ordered : (next.layout.proof matches .ordered _) = true) : IO Unit := do
+    (same : OrderedMachine.SameSchedule state.installed next.layout.installed) : IO Unit := do
   let world := replyWorld abrupt
-  have equal := GraphState.apply_orderedLinks accepted ordered
-  have _sameRun := equal.equalRuns world [] 24
-  let after := CoreJS.runProgram world [] 24 next.layout.installed
+  have _sameRun : Machine.runProgram true world [] 24 state.installed =
+      Machine.runProgram true world [] 24 next.layout.installed :=
+    MachineCheckpoint.transfer (same world [] 22)
+  let after := Machine.runProgram true world [] 24 next.layout.installed
   let some [("result", result)] := exports world next.layout.installed
     | throw (IO.userError "the moved graph changed the result export")
   match abrupt, after with
@@ -59,7 +58,7 @@ private def checkReply (abrupt : Bool) (state next : GraphState)
   | _, _ => throw (IO.userError "the graph reached the wrong host-reply completion")
   if !abrupt then
     let mutant := changedFalseBranch next.layout.installed
-    match CoreJS.runProgram world [] 24 mutant, after with
+    match Machine.runProgram true world [] 24 mutant, after with
     | .throw (.str "normal reply") changed, .throw (.str "normal reply") original =>
       let changedHostState : List Bool := changed.world.state
       let originalHostState : List Bool := original.world.state
@@ -79,8 +78,11 @@ def test : IO Unit := do
   | .error why => throw (IO.userError why.reason)
   | .ok moved =>
     if ordered : (moved.layout.proof matches .ordered _) = true then
-      checkReply false graph moved accepted ordered
-      checkReply true graph moved accepted ordered
+      let pair ← IO.ofExcept (checkProbePair graph.installed moved.layout.installed)
+      let some ⟨ev⟩ := OrderedMachine.certify (GraphState.apply_orderedLinks accepted ordered)
+          pair.before pair.after | throw (IO.userError "unsupported host-call scope")
+      for abrupt in [false, true] do
+        checkReply abrupt graph moved (ev.schedule pair)
     else throw (IO.userError "the graph move did not establish ordered links")
 
 end EsmSplit.Approaches.Operations

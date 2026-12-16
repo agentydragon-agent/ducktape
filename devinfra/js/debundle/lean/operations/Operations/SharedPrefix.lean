@@ -91,7 +91,7 @@ and initializing the cell depend only on the linked heap and bindings.
 The world and display are parameters, not observations. -/
 private def Step (s : State World.probe) (n id : Nat) (env : Env) (stmt : Stmt)
     (next : State World.probe) : Prop :=
-  ∀ w d, inRegion id (Machine.execStmt true (n+8) env stmt) (linkState w d s) =
+  ∀ m, n ≤ m → ∀ w d, inRegion id (Machine.execStmt true (m+8) env stmt) (linkState w d s) =
     .ok .normal (linkState w d next)
 
 private def step? (s : State World.probe) (n id : Nat) (env : Env) (x : Name) (e : Expr) :
@@ -109,7 +109,7 @@ private def step? (s : State World.probe) (n id : Nat) (env : Env) (x : Name) (e
         match cell : s.cellAt src with
         | some ⟨some v, mutable⟩ =>
           return ⟨write v, by
-            intro w d
+            intro m _ w d
             rw [he]
             let localState := {linkState w d s with region := id + 1}
             have live : readVar env f localState = .ok v localState := by
@@ -118,7 +118,7 @@ private def step? (s : State World.probe) (n id : Nat) (env : Env) (x : Name) (e
               rfl
             unfold CoreJS.inRegion
             simp only [M.bind_apply, modifyState]
-            rw [aliasInitializer live .const x n]
+            rw [aliasInitializer live .const x m]
             simp only [initVar, bound]
             rfl⟩
         | _ => none
@@ -134,11 +134,11 @@ private def step? (s : State World.probe) (n id : Nat) (env : Env) (x : Name) (e
             | none, some (.closure (.mk _ .normal _ [] [.ret (.num value)] _) _ []) =>
               if enough : 8 ≤ n then
                 return ⟨write (.num value), by
-                  intro w d
+                  intro m ge w d
                   rw [he]
                   let localState := {linkState w d s with region := id + 1}
-                  have call := constantInitializer (s := localState) linked cell found plain code x (n-8)
-                  rw [show n-8+16 = n+8 by omega] at call
+                  have call := constantInitializer (s := localState) linked cell found plain code x (m-8)
+                  rw [show m-8+16 = m+8 by omega] at call
                   unfold CoreJS.inRegion
                   simp only [M.bind_apply, modifyState]
                   rw [call]
@@ -153,27 +153,28 @@ private def step? (s : State World.probe) (n id : Nat) (env : Env) (x : Name) (e
       match lit : other.literalValue? with
       | some v =>
         return ⟨write v, by
-          intro w d
-          rw [he, OrderedMachine.literal lit, finish env .const x v (n+3)]
+          intro m _ w d
+          rw [he, OrderedMachine.literal lit, finish env .const x v (m+3)]
           simp only [initVar, bound]
           rfl⟩
       | _ => none
 
 /-- Construct a single post-state that describes the machine run for
-every instantiation of a link snapshot. Check each read in the state left
+every instantiation of a link snapshot at this or any larger bound.
+Check each read in the state left
 by its predecessors, including writes to a callee's binding. -/
 def check? (s : State World.probe) (n : Nat) (us : List LinkedUnit) :
-    Option {next : State World.probe // ∀ w d,
-      Machine.runUnits true (n+8) us (linkState w d s) = .ok () (linkState w d next)} :=
+    Option {next : State World.probe // ∀ m, n ≤ m → ∀ w d,
+      Machine.runUnits true (m+8) us (linkState w d s) = .ok () (linkState w d next)} :=
   match us with
-  | [] => some ⟨s, fun _ _ => rfl⟩
+  | [] => some ⟨s, fun _ _ _ _ => rfl⟩
   | (id, .decl .const x e, env) :: tail => do
     let ⟨mid, first⟩ ← step? s n id env x e
     let ⟨last, rest⟩ ← check? mid n tail
     return ⟨last, by
-      intro w d
-      simp only [Machine.runUnits, M.bind_apply, first w d]
-      exact rest w d⟩
+      intro m ge w d
+      simp only [Machine.runUnits, M.bind_apply, first m ge w d]
+      exact rest m ge w d⟩
   | _ => none
 
 end EsmSplit.Approaches.Operations.SharedPrefix

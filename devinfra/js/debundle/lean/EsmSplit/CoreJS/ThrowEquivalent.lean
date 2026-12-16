@@ -41,8 +41,8 @@ with no pending job and the reachable heap `view`, under presentation `display`.
 engine error is a stop (`StopsWith`), not a throw. -/
 def ThrowsWith (w : World) (display : Display) (P : Program) (v : Val) (out : Array String) (world : Host w)
     (view : HeapNode → Option (Obj ⊕ Binding)) : Prop :=
-  ∃ n, JobObservation.Observes (runProgram w display n P) (.user v)
-    ⟨out, world, view, #[], fun _ => none⟩
+  v.engineError = false ∧
+    ∃ n t, runProgram w display n P = .throw v t ∧ t.out = out ∧ t.world = world ∧ t.jobs = #[] ∧ View t v = view
 
 /-- Both programs can end with the same uncaught exceptions, as the host sees them. A throw with
 pending jobs is not observed (`ThrowsWith`). -/

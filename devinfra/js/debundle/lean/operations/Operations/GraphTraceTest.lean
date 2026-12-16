@@ -6,6 +6,8 @@ import Operations.DeploymentStartup
 import Operations.Graph
 import Operations.GraphReadbackTrace
 import Operations.GraphTrace
+import Operations.MachineSites
+import Operations.OrderedMachine
 import Operations.Reference
 import EsmSplit.CoreJS.EntryExports
 import EsmSplit.CoreJS.LinkedBehavior
@@ -54,6 +56,20 @@ private def graphInput : GraphInput := Id.run do
       nodes }
   return { files := #[(file, sourceModule, [])] }
 
+/-- These declaration-only starts admit even the zero- and one-tick
+comparisons. Check both linked scopes before choosing a world or budget. -/
+private def orderedSchedule {p q : CoreJS.Program} (links : HoistedFunctionLink.OrderedLinks p q) :
+    IO (PLift (OrderedMachine.SameSchedule p q)) := do
+  let pair ← IO.ofExcept (checkProbePair p q)
+  let some ⟨ev⟩ := OrderedMachine.certify links pair.before pair.after
+    | throw (IO.userError "unsupported change to the ordered machine scope")
+  if h : (OrderedMachine.pureStart (unitsOf pair.before.linked) &&
+      OrderedMachine.pureStart (unitsOf pair.after.linked)) = true then
+    have _all : ∀ w d n, Machine.runProgram true w d n p = Machine.runProgram true w d n q :=
+      fun w d n => ev.run (pair.before.forWorld w d) (pair.after.forWorld w d) n (.inr h)
+    return ⟨ev.schedule pair⟩
+  else throw (IO.userError "expected pure initial transitions")
+
 def test : IO Unit := do
   let graph ← IO.ofExcept (GraphState.init [] "trace.mjs" graphInput)
   let .ok original := graph.originalLink | throw (IO.userError "failed to link trace fixture")
@@ -85,9 +101,11 @@ def test : IO Unit := do
   | .ok moved =>
     have _placementAndOrder := GraphState.applyBatch_preservesOrder result
     let .ordered links := moved.layout.proof | throw (IO.userError "batch lost its ordered links")
-    have _same : ∀ w display fuel, runProgram w display fuel moved.installed =
-        runProgram w display fuel moved.layout.installed := links.equalRuns
-    pure ()
+    let ⟨same⟩ ← orderedSchedule links
+    have _checkpoint := same World.probe [] 998
+    let .throw (.error .reference "missing is not defined") _ :=
+        Machine.runProgram true World.probe [] 1000 moved.layout.installed
+      | throw (IO.userError "moving the prefix lost the failing read")
 
 /-- Use the checked schedule at the fixture's bound, including for a
 throw. Require a traced unit ending and its production continuation. -/
@@ -97,7 +115,7 @@ private def checkedTrace {p q allow} (pair : CheckedProbePair p q) (checked : Ch
     have admitted : HostPromise.Worlds [] w := by simp [HostPromise.Worlds]
     let source := pair.before.forWorld w d
     let target := pair.after.forWorld w d
-    let ⟨same⟩ ← IO.ofExcept (transferUnits admitted source target n (some ⟨pair, checked.proof⟩))
+    let ⟨same⟩ ← IO.ofExcept (transferUnits admitted ⟨pair, checked.proof⟩ d n)
     let trace := machineTrace (n+8) 0 (unitsOf source.linked) source.ready
     match hit : trace with
     | .normal _ final =>
@@ -329,6 +347,35 @@ private def installedMoveTest : IO Unit := do
           unless readCell result final matches .throw .. do throw (IO.userError "initialized after throw")
         else unless readCell result final matches .ok (.num 1) _ do throw (IO.userError "lost the reply")
 
+/-- EvaluateCall (#sec-evaluatecall) for these direct lexical initializers.
+Filter hoisted declarations only after checking the linked root region. -/
+private def firstCall {p : CoreJS.Program} (link : CheckedLink p World.probe []) :
+    IO (MachineSites.Cursor p World.probe [] 85 .lexical) := do
+  if root : link.ready.region = 0 then
+    let found ← IO.ofExcept (MachineSites.locate 85 0 (OrderedMachine.active link) link.ready .lexical)
+    return ⟨found.cut, .active link root found⟩
+  else throw (IO.userError "link did not finish at the root")
+
+private def checkCall {p q : CoreJS.Program} (same : OrderedMachine.SameSchedule p q)
+    (call : MachineSites.Cursor p World.probe [] 85 .lexical) : IO Unit := do
+  let .isTrue last := (inferInstance : Decidable (call.cut.rest = []))
+    | throw (IO.userError "expected a terminal call")
+  have before := (same World.probe [] 98).symm.trans call.reached.before
+  have _returned (v t) (reply : call.cut.production = .ok v t) :
+      beforeJobs World.probe [] 100 q = .ok () (call.cut.after v t) ∧
+      (call.cut.after v t).cellAt call.cut.result =
+        (t.cellAt call.cut.result).map (fun b => { b with value := some v }) ∧
+      ∀ a, a ≠ call.cut.result → (call.cut.after v t).cellAt a = t.cellAt a := by
+    refine ⟨?_, (call.reached.returned reply).2.2.1, fun _ h => t.cellAt_assign_other _ _ _ h⟩
+    rw [before, reply, MachineSites.Cut.resume, last]
+    rfl
+  have _thrown (v t) (reply : call.cut.production = .throw v t) :
+      Machine.runProgram true World.probe [] 100 q = .throw v t :=
+    (MachineCheckpoint.transfer (same World.probe [] 98)).symm.trans (call.reached.thrown reply).2
+  have _run : Machine.runProgram true World.probe [] 100 q =
+      MachineSites.checkpoint 100 (call.cut.resume call.cut.production) :=
+    (MachineCheckpoint.transfer (same World.probe [] 98)).symm.trans call.reached.program
+
 open CoreJS.HoistedFunctionLink in
 /-- Move both hoisted functions to a provider. The entry still calls the
 same function with the same callback, even before dispatch has replied. -/
@@ -345,9 +392,13 @@ private def orderedGraphTest : IO Unit := do
     | .ok moved =>
       if ordered : (moved.layout.proof matches .ordered _) = true then
         have links := GraphState.apply_orderedLinks accepted ordered
-        have _replies := links.terminalReplies found [] (w := World.probe) callFn 96
+        let ⟨same⟩ ← orderedSchedule links
+        let call ← firstCall original.link
+        let ⟨_⟩ ← IO.ofExcept (call.cut.expect site.callee site.argument)
+        unless call.cut.result == site.result do throw (IO.userError "wrong callback result cell")
+        checkCall same call
         let output := moved.layout.installed
-        let .ok () final := runProgram World.probe [] 100 output
+        let .ok () final := Machine.runProgram true World.probe [] 100 output
           | throw (IO.userError "the moved callback did not complete")
         let .ok (.num 7) _ := readCell site.result final
           | throw (IO.userError "the reply missed the original result cell")
@@ -376,43 +427,24 @@ private def reachedCallTest : IO Unit := do
   let moved ← IO.ofExcept ((graph.apply op []).mapError (·.reason))
   let output := moved.layout.installed
   let checked ← IO.ofExcept ((checkMoveSchedule [] graph.installed output).mapError (·.reason))
-  let links := checked.orderedLinks
-  match units : executableUnits original.link with
-  | [first, second] =>
-    if (directInitializer? original.link.ready second).isSome then
-      throw (IO.userError "reached invoke before initializing saved")
-    if root : original.link.ready.region = 0 then
-      have start : AfterPrefix graph.installed [] callFn 96 [first, second] original.link.ready := by
-        rw [← units]
-        exact .start original.link root
-      match initial : directInitializer? original.link.ready first with
-      | none => throw (IO.userError "missing save call")
-      | some save =>
-        match reply : save.pending.invoke (callFn 98) { original.link.ready with region := save.id + 1 } with
-        | .ok () after =>
-          match found : directInitializer? after second with
-          | none => throw (IO.userError "missing invoke after saving callback")
-          | some site =>
-            have hit := (start.resume initial reply).reaches found
-            have transferred := links.openCall hit
-            have _run : runProgram World.probe [] 100 output =
-                (site.withRest callFn 96 []).invoke (callFn 98) { after with region := site.id + 1 } :=
-              transferred.runProgram
-            unless site.argument == save.argument do throw (IO.userError "lost saved callback")
-            let .ok () final := runProgram World.probe [] 100 output
-              | throw (IO.userError "moved callback did not finish")
-            let .ok (.num 7) _ := readCell site.result final
-              | throw (IO.userError "missing callback result")
-        | _ => throw (IO.userError "saving callback did not return")
-    else throw (IO.userError "link did not finish at the root")
-  | _ => throw (IO.userError "expected two executable calls")
+  let ⟨same⟩ ← orderedSchedule checked.orderedLinks
+  let save ← firstCall original.link
+  if (MachineSites.locate 85 0 save.cut.rest original.link.ready .lexical).isOk then
+    throw (IO.userError "reached invoke before initializing saved")
+  let call ← IO.ofExcept (save.next 0 .lexical)
+  checkCall same call
+  unless call.cut.argument == save.cut.argument do throw (IO.userError "lost saved callback")
+  let .ok () final := Machine.runProgram true World.probe [] 100 output
+    | throw (IO.userError "moved callback did not finish")
+  let .ok (.num 7) _ := readCell call.cut.result final
+    | throw (IO.userError "missing callback result")
   -- Import save as invoke: both calls still return, but the second now
   -- returns the callback itself instead of calling it.
   let wrong := { output with modules := output.modules.map fun m =>
     if m.name != graph.entry then m else
       { m with imports := [⟨"provider.mjs", [("save", "save"), ("read", "read"), ("save", "invoke")]⟩] } }
   let some [("result", cell)] := exports World.probe wrong | throw (IO.userError "missing result")
-  let .ok () final := runProgram World.probe [] 100 wrong | throw (IO.userError "control did not finish")
+  let .ok () final := Machine.runProgram true World.probe [] 100 wrong | throw (IO.userError "control did not finish")
   let .ok (.obj _) _ := readCell cell final | throw (IO.userError "expected the callback itself")
   if (checkMoveSchedule [] graph.installed wrong).isOk then
     throw (IO.userError "accepted a retargeted second callee")
@@ -434,8 +466,18 @@ private def terminalExportTest : IO Unit := do
       | throw (IO.userError "the last phase lost ordered evidence")
     let .isTrue exported := (inferInstance : Decidable (("result", site.result) ∈ cells))
       | throw (IO.userError "the entry did not export the terminal call")
-    have _delivery := GraphState.applyAll_terminalExport accepted ordered found resolved exported
-      [] (w := World.probe) callFn 96
+    have links := GraphState.applyAll_orderedLinks accepted ordered
+    have _published : ∃ names, exports World.probe moved.layout.installed = some names ∧
+        ("result", site.result) ∈ names := by
+      obtain ⟨input, output, src, dst, perm⟩ := links.sameExports World.probe
+      rw [exports, original.link.equation, readExports, resolved] at src
+      cases src
+      exact ⟨output, dst, perm.mem_iff.mp exported⟩
+    let ⟨same⟩ ← orderedSchedule links
+    let call ← firstCall original.link
+    let ⟨_⟩ ← IO.ofExcept (call.cut.expect site.callee site.argument)
+    unless call.cut.result == site.result do throw (IO.userError "wrong exported result cell")
+    checkCall same call
     let output := moved.layout.installed
     let units := fun name => (output.find name).map fun m => m.body.map Prod.fst
     unless units "functions.mjs" == some [0, 1] && units "call.mjs" == some [site.id] &&
@@ -450,7 +492,7 @@ private def terminalExportTest : IO Unit := do
     for (p, expected) in [(output, site.result), (wrong, callback)] do
       let some names := exports World.probe p | throw (IO.userError "the entry did not link")
       unless names.lookup "result" == some expected do throw (IO.userError "unexpected result address")
-      let .ok () final := runProgram World.probe [] 100 p | throw (IO.userError "the call did not finish")
+      let .ok () final := Machine.runProgram true World.probe [] 100 p | throw (IO.userError "the call did not finish")
       let .ok value _ := readCell expected final | throw (IO.userError "uninitialized export")
       unless value == site.argument do throw (IO.userError "expected the same callback value")
     let .error refusal := checkMoveSchedule [] graph.installed wrong true
@@ -495,13 +537,14 @@ private def graphReadbackTest : IO Unit := do
     -- An empty script cannot witness their nonempty exchange.
     let .behavioral .allOutcomes evidence (some (_ :: _)) := exchanged.layout.proof
       | throw (IO.userError "expected a checked swap")
-    let stale : CheckedSchedule exchanged.promises exchanged.installed exchanged.layout.installed :=
-      ⟨pair, .behavioral .allOutcomes evidence (some [])⟩
-    let .isTrue exactStale := (inferInstance : Decidable (stale.proof.strength = .allOutcomes))
-      | throw (IO.userError "changing the script changed the proof strength")
-    let .error why := checkStartup completed stale exactStale
-      | throw (IO.userError "accepted an empty exchange script")
-    unless why == "cannot transfer startup: unsupported machine exchange" do throw (IO.userError why)
+    for plan in [none, some []] do
+      let stale : CheckedSchedule exchanged.promises exchanged.installed exchanged.layout.installed :=
+        ⟨pair, .behavioral .allOutcomes evidence plan⟩
+      let .isTrue exactStale := (inferInstance : Decidable (stale.proof.strength = .allOutcomes))
+        | throw (IO.userError "changing the script changed the proof strength")
+      let .error why := checkStartup completed stale exactStale
+        | throw (IO.userError "accepted a missing or empty exchange script")
+      unless why == "cannot transfer startup: unsupported machine exchange" do throw (IO.userError why)
     have checked := exchanged.readback (placementOnly := false) (actual := raw) rfl installed (fun _ => cert.matched)
     have _startup := checked.startup rfl _ installed
     pure ()

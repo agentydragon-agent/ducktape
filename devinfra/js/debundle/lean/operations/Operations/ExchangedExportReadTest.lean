@@ -42,7 +42,7 @@ def test : IO Unit := do
       let source := pair.before
       let target := pair.after
       have admitted : HostPromise.Worlds [] World.probe := by simp [HostPromise.Worlds]
-      let ⟨same⟩ ← IO.ofExcept (transferUnits admitted source target 120 (some ⟨pair, checked.proof⟩))
+      let ⟨same⟩ ← IO.ofExcept (transferUnits admitted ⟨pair, checked.proof⟩ [] 120)
       match trace : machineTrace 128 0 (unitsOf source.linked) source.ready with
       | .stopped _ final _ (.threw thrown) =>
         unless thrown matches .obj _ do
