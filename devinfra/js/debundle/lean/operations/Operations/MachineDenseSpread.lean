@@ -71,6 +71,16 @@ private structure Head (peer : Nat) (s : State w) (env : Env) (e : Expr) where
 
 private def head? (peer : Nat) (s : State w) (env : Env) :
     (e : Expr) → Option (Head peer s env e)
+  | .var name => do
+    let path ← path? peer s env (.var name)
+    return ⟨[path.value], 0, by
+      intro _ t stable n tail k
+      rw [ite_eq_left (Nat.zero_le n)]
+      rw [show n + pathExtra (.var name) + 3 = n+1 + (pathExtra (.var name) + 1) + 1 by omega]
+      change Machine.run (n+1 + (pathExtra (.var name) + 1))
+        (.expr env (.var name), .argHead env false tail :: k) t = _
+      rw [path.run t stable]
+      rfl⟩
   | .spreadArg (.var name) => do
     let path ← path? peer s env (.var name)
     match recv : path.value with

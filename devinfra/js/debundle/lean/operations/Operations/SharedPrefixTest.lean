@@ -128,6 +128,42 @@ private def elisions : IO Unit := do
   if (MachinePrefix.prefixBudget? ready [early]).isSome then
     throw <| IO.userError "skipped a read before lexical initialization"
 
+private def lexicalArrayElements : IO Unit := do
+  let p := Program.single [
+    .decl .const "seed" (.num 7),
+    .decl .const "values" (.arr [.var "seed", .num 4]),
+    .decl .const "offset" (.num 2)]
+  let .ok linked ready := link p (initialState World.probe p.regions [])
+    | throw <| IO.userError "lexical array link"
+  let [seed, values, offset] := unitsOf linked | throw <| IO.userError "lexical array units"
+  if (MachineDenseSpread.arrayBudget? ready values).isSome then
+    throw <| IO.userError "accepted a lexical array element in its temporal dead zone"
+  if (MachinePrefix.checkBudget? ready [seed, values] [values, seed]).isSome then
+    throw <| IO.userError "moved a lexical array read ahead of its supplier"
+  let .ok () live := Machine.runUnits 4 [seed] ready
+    | throw <| IO.userError "lexical array supplier setup"
+  checkArray live values 14
+  let .ok () built := Machine.runUnits 14 [values] live
+    | throw <| IO.userError "lexical array execution"
+  let some cell := values.env.vars.lookup "values" | throw <| IO.userError "missing array binding"
+  let some (.obj address) := (built.cellAt cell).bind Binding.value
+    | throw <| IO.userError "missing lexical array result"
+  unless built.objAt address == some (arrayObject [.num 7, .num 4]) do
+    throw <| IO.userError "lexical array element value"
+  let some _ := MachinePrefix.checkBudget? live [values, offset] [offset, values]
+    | throw <| IO.userError "lexical array read across an independent scalar"
+
+  let self := Program.single [.decl .var "self" (.arr [.var "self"])]
+  let .ok selfLinked selfReady := link self (initialState World.probe self.regions [])
+    | throw <| IO.userError "peer array link"
+  let [selfArray] := unitsOf selfLinked | throw <| IO.userError "peer array units"
+  let some selfCell := selfArray.env.vars.lookup "self" | throw <| IO.userError "missing peer binding"
+  match selfReady.cellAt selfCell with
+  | some ⟨some _, true⟩ => pure ()
+  | _ => throw <| IO.userError "peer fixture binding is not live"
+  if (MachineDenseSpread.arrayBudget? selfReady selfArray).isSome then
+    throw <| IO.userError "accepted a lexical array read from the peer region"
+
 private def declarations : IO Unit := do
   let f := Func.mk (.fixed "self") .normal true [] [.ret (.var "live")]
   let p := Program.single [.decl .let_ "live" (.num 7), .decl .var "copy" (.var "live"),
@@ -150,6 +186,7 @@ def main : IO Unit := do
   denseSpreads
   arrayStores
   elisions
+  lexicalArrayElements
   declarations
   let p := Program.single [.decl .const "seed" (.num 7), .decl .const "alias" (.var "seed"),
     .decl .const "marker" (.num 2)]
