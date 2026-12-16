@@ -3140,7 +3140,7 @@ lean_proof_test(
         "Operations.UnitTrace",
     ],
     required_theorems = [
-        "EsmSplit.Approaches.Operations.PlacementTrace.transfer",
+        "EsmSplit.Approaches.Operations.certifiedLinked",
         "EsmSplit.Approaches.Operations.StartupTrace.transfer",
         "EsmSplit.Approaches.Operations.checkReactionHead_same",
         "EsmSplit.Approaches.Operations.observeReaction_calls",
@@ -4311,6 +4311,7 @@ executable_test(
         ":operations_deployment",
         ":operations_deployment_startup",
         ":operations_graph",
+        ":operations_graph_readback_trace",
         ":operations_graph_trace",
         ":operations_reference",
         ":operations_startup_transfer",
