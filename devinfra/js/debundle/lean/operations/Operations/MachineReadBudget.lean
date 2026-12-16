@@ -106,8 +106,8 @@ private def choose {s : State World.probe} {id : Nat} {env : Env} {test : Expr}
           change ((Next.over [] <$> guarded (do
             if ← lift (toBoolean read.value w.hostObject) then pure (.stmt env yes, [])
             else pure (.stmt env no, []))) >>= Machine.run k) active = _
-          rw [selectedBranch (truth ok) (.stmt env yes) (.stmt env no) [] k]
-          rfl
+          cases b <;> simpa using
+            selectedBranch (truth ok w) (.stmt env yes) (.stmt env no) [] k active
         rw [take]
         simp only [show (n+1 < read.cost+2+arm.threshold) ↔ k < arm.threshold by omega]
         have finished := arm.run k w hw d

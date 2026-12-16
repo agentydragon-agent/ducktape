@@ -50,9 +50,10 @@ public def main : IO Unit := do
     | throw (IO.userError "closed comma expression was refused")
   unless closed.cost == 4 && closed.value == .num 2 do
     throw (IO.userError "wrong closed comma result or cost")
-  let closedRun := (closed.run World.probe s).result 5
-  unless closedRun = .ok (.val (.num 2)) s do
-    throw (IO.userError "closed comma proof did not replay through its result tick")
+  let .fuel := Machine.run 4 (.expr result.env closedComma, []) s
+    | throw (IO.userError "closed comma completed below its read cost")
+  let .ok (.val (.num 2)) _ := Machine.run 5 (.expr result.env closedComma, []) s
+    | throw (IO.userError "closed comma did not return its right value")
   if (MachineReadBudget.check? ready (run (.unary .void (.var "x")))).isSome then
     throw (IO.userError "skipped a throwing void operand")
   let withHost := s.assign slot (.host "opaque")
