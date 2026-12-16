@@ -121,22 +121,31 @@ The world and display are parameters, not observations. -/
   ∀ w d, inRegion id (Machine.execStmt (n+8) env stmt) (linkState w d s) =
     .ok .normal (linkState w d next)
 
+/-- [EvaluateCall](https://tc39.es/ecma262/#sec-evaluatecall) for a
+resolved nullary constant function. Replay needs the callee object as
+well as the binding: equal cells and equal heap sizes alone do not
+preserve executable code. The job queue and other regions may change. -/
+structure Constant (s : State w) (env : Env) (f : Name) where
+  src : Addr
+  addr : Addr
+  value : Float
+  boundary : ∀ {world : World} (t : State world), t.cellAt src = s.cellAt src →
+    t.objAt addr = s.objAt addr → ∀ kind x n,
+    Machine.execStmt (n+12) env (.decl kind x (.call (.var f) [])) t =
+      if n = 0 then .fuel else Machine.execStmt (n+12) env (.decl kind x (.num value)) t
+
 /-- Resolve the callee in the reached store, including aliases and
 rebinding. A proxy, parameters, bound arguments or any other body leave
 [Call](https://tc39.es/ecma262/#sec-call) unproved. -/
-def constant? (s : State World.probe) (env : Env) (f : Name) :
-    Option {value : Float // ∀ w d id kind x n,
-      Machine.execStmt (n+12) env (.decl kind x (.call (.var f) [])) {linkState w d s with region := id+1} =
-        if n = 0 then .fuel else
-          Machine.execStmt (n+12) env (.decl kind x (.num value)) {linkState w d s with region := id+1}} := do
+def constant? (s : State w) (env : Env) (f : Name) : Option (Constant s env f) := do
   let some src := (env.vars.lookup f).attach | none
   match cell : s.cellAt src.val with
   | some ⟨some (.obj a), _⟩ =>
     let some o := (s.objAt a).attach | none
     match plain : o.val.proxy, code : o.val.code with
     | none, some (.closure (.mk _ .normal _ [] [.ret (.num value)] _) _ []) =>
-      return ⟨value, fun w d id => constantBoundary (s := {linkState w d s with region := id+1})
-        src.property cell o.property plain code⟩
+      return ⟨src.val, a, value, fun t binding object =>
+        constantBoundary (s := t) src.property (binding.trans cell) (object.trans o.property) plain code⟩
     | _, _ => none
   | _ => none
 

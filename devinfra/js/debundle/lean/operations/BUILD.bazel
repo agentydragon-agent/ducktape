@@ -3600,15 +3600,39 @@ assert_no_deps(
 lean_proof_test(
     name = "operations_machine_constant_call_axioms_test",
     modules = ["Operations.MachineConstantCall"],
-    required_theorems = ["EsmSplit.Approaches.Operations.MachineConstantCall.check?"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.MachineConstantCall.replay",
+        "EsmSplit.Approaches.Operations.MachineConstantCall.check?",
+    ],
     deps = [":operations_machine_constant_call"],
+)
+
+lean_library(
+    name = "operations_machine_reached_constant",
+    testonly = False,
+    srcs = ["Operations/MachineReachedConstant.lean"],
+    module_system = True,
+    deps = [
+        ":operations_machine_constant_call",
+        ":operations_machine_exchange",
+    ],
+)
+
+lean_proof_test(
+    name = "operations_machine_reached_constant_axioms_test",
+    modules = ["Operations.MachineReachedConstant"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.MachineReachedConstant.commuteCall",
+        "EsmSplit.Approaches.Operations.MachineReachedConstant.check?",
+    ],
+    deps = [":operations_machine_reached_constant"],
 )
 
 executable_test(
     name = "operations_machine_constant_call_test",
     src = "Operations/MachineConstantCallTest.lean",
     module_system = True,
-    deps = [":operations_machine_constant_call"],
+    deps = [":operations_machine_reached_constant"],
 )
 
 lean_library(
