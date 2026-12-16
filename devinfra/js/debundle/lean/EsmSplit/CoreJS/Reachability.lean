@@ -1,7 +1,7 @@
 module
 
-public import EsmSplit.CoreJS.HeapGraph
 public import EsmSplit.CoreJS.OpaqueFrame
+public import EsmSplit.CoreJS.ReachFrame
 
 @[expose] public section
 
@@ -18,12 +18,6 @@ namespace CoreJS
 
 variable {W : World}
 
-/-- Least reachability closure, rooted only in the capabilities this request family actually uses. -/
-inductive Reachable (s : State W) (cells : List (Option Addr)) : HeapNode → Prop where
-  | handed {a} : a ∈ s.world.handed → Reachable s cells (.obj a)
-  | supplied {a} : some a ∈ cells → Reachable s cells (.cell a)
-  | edge {a b} : Reachable s cells a → Edge s a b → Reachable s cells b
-
 /-- Either side of a stored entry may be the only path to another object. -/
 theorem Reachable.mapEntry {s : State W} {cells : List (Option Addr)} {a : Addr} {o : Obj}
     {entries : List (SetKey × Val)} {entry : SetKey × Val} (root : Reachable s cells (.obj a))
@@ -31,38 +25,6 @@ theorem Reachable.mapEntry {s : State W} {cells : List (Option Addr)} {a : Addr}
     {node : HeapNode} (edge : node ∈ entry.1.val.nodes ∨ node ∈ entry.2.nodes) :
     Reachable s cells node :=
   root.edge (.obj atMap (Obj.mapEntry_nodes found mem edge))
-
-/-- A closed envelope of reachable nodes. Keeping this witness fixed makes mutation proofs compositional. -/
-structure Access (cells : List (Option Addr)) (A : HeapNode → Prop) (s : State W) : Prop where
-  handed : ∀ a ∈ s.world.handed, A (.obj a)
-  supplied : ∀ a, some a ∈ cells → A (.cell a)
-  closed : ∀ a b, A a → Edge s a b → A b
-
-/-- Transport a closed envelope when every target edge from an envelope node
-also exists in the source graph. Unrelated rows may change; destination handed
-objects must be roots of the envelope. -/
-theorem Access.transport {cells : List (Option Addr)} {A : HeapNode → Prop} {s : State W}
-    {V : World} {t : State V} (access : Access cells A s)
-    (handed : ∀ a ∈ t.world.handed, A (.obj a))
-    (edges : ∀ src dst, A src → Edge t src dst → Edge s src dst) :
-    Access cells A t := by
-  refine ⟨handed, access.supplied, ?_⟩
-  intro src dst hsrc edge
-  exact access.closed _ _ hsrc (edges src dst hsrc edge)
-
-/-- Replacing the supplied binding roots keeps the same graph envelope. -/
-theorem Access.withCells {cells other : List (Option Addr)} {A : HeapNode → Prop} {s : State W}
-    (access : Access cells A s) (roots : ∀ a, some a ∈ other → A (.cell a)) : Access other A s :=
-  ⟨access.handed, roots, access.closed⟩
-
-/-- Selecting an allocation region leaves the stored graph and its roots intact. -/
-theorem Access.withRegion {cells : List (Option Addr)} {A : HeapNode → Prop} {s : State W}
-    (access : Access cells A s) (region : Nat) : Access cells A { s with region := region } := by
-  apply access.transport (by simpa using access.handed)
-  intro src dst hsrc edge
-  cases edge with
-  | obj ho hn => exact .obj (by simpa [State.objAt] using ho) hn
-  | cell hc hn => exact .cell (by simpa [State.cellAt] using hc) hn
 
 /-- Enumerate the allocated records by their real addresses. -/
 def rowsCheck (rows : Array (Array α)) (check : Addr → α → Bool) : Bool :=
@@ -306,107 +268,6 @@ theorem accessOk_iff {s : State W} {cells allowed} :
     | some a => exact hs.supplied a hc
   · exact rowsClosed_of_edges fun _ _ ho ha _ hm => hs.closed _ _ ha (.obj ho hm)
   · exact rowsClosed_of_edges fun _ _ hc ha _ hm => hs.closed _ _ ha (.cell hc hm)
-
-/-- The envelope excludes the changed region and every binding an allocation initializer reads. -/
-structure Away (r : Nat) (R : Addr → Prop) (A : HeapNode → Prop) : Prop where
-  region : ∀ node, A node → node.addr.region ≠ r
-  reads : ∀ a, A (.cell a) → ¬R a
-
-def SafeVal (A : HeapNode → Prop) (v : Val) : Prop :=
-  ∀ node ∈ v.nodes, A node
-
-theorem safeVal_obj {A : HeapNode → Prop} {a : Addr} : SafeVal A (.obj a) ↔ A (.obj a) := by
-  simp [SafeVal, Val.nodes]
-
-theorem Access.reachable {cells : List (Option Addr)} {A : HeapNode → Prop} {s : State W}
-    (h : Access cells A s) {node : HeapNode} (hr : Reachable s cells node) : A node := by
-  induction hr with
-  | handed ha => exact h.handed _ ha
-  | supplied ha => exact h.supplied _ ha
-  | edge _ he ih => exact h.closed _ _ ih he
-
-theorem access_reachable (s : State W) (cells : List (Option Addr)) :
-    Access cells (Reachable s cells) s :=
-  ⟨fun _ h => .handed h, fun _ h => .supplied h, fun _ _ h e => .edge h e⟩
-
-theorem Access.value {cells : List (Option Addr)} {A : HeapNode → Prop} {s : State W}
-    (h : Access cells A s) {a : Addr} {b : Binding} {v : Val} (ha : A (.cell a))
-    (hb : s.cellAt a = some b) (hv : b.value = some v) : SafeVal A v := by
-  intro node hn
-  apply h.closed (.cell a) node ha
-  apply Edge.cell hb
-  simpa only [Binding.nodes, hv, Option.toList_some, List.flatMap_cons, List.flatMap_nil,
-    List.append_nil] using hn
-
-/-- Replacing an unreachable region does not introduce new reachable nodes. -/
-theorem Access.put {cells : List (Option Addr)} {A : HeapNode → Prop} {s : State W} {r : Nat}
-    {R : Addr → Prop} (h : Access cells A s) (away : Away r R A) (H : Array Obj)
-    (C : Array Binding) : Access cells A (s.put r H C) := by
-  refine ⟨h.handed, h.supplied, fun a b ha he => h.closed a b ha ?_⟩
-  cases he with
-  | obj ho hn =>
-    have hr := away.region _ ha
-    simp only [HeapNode.addr] at hr
-    rw [State.objAt_put, ite_eq_right hr] at ho
-    exact .obj ho hn
-  | cell hc hn =>
-    have hr := away.region _ ha
-    simp only [HeapNode.addr] at hr
-    rw [State.cellAt_put, ite_eq_right hr] at hc
-    exact .cell hc hn
-
-/-- Updating only the world's private state or its handle table does not change graph edges. -/
-theorem Access.world {cells : List (Option Addr)} {A : HeapNode → Prop} {s : State W}
-    (h : Access cells A s) (host : Host W) (hh : ∀ a ∈ host.handed, A (.obj a)) :
-    Access cells A { s with world := host } := by
-  apply h.transport hh
-  intro src dst hsrc edge
-  cases edge with
-  | obj ho hn => exact .obj (by simpa [State.objAt] using ho) hn
-  | cell hc hn => exact .cell (by simpa [State.cellAt] using hc) hn
-
-theorem State.assign_writable (s : State W) (a : Addr) (v : Val) (c : Addr)
-    (h : Writable s c) : Writable (s.assign a v) c := by
-  obtain ⟨old, found⟩ := h
-  by_cases same : c = a
-  · subst c
-    exact ⟨v, by simp [State.cellAt_assign_self, found]⟩
-  · exact ⟨old, (State.cellAt_assign_other _ _ _ _ same).trans found⟩
-
-/-- Writing a reachable value into a reachable binding keeps the same closed envelope. -/
-theorem Access.assign {cells : List (Option Addr)} {A : HeapNode → Prop} {s : State W}
-    (h : Access cells A s) (a : Addr) (v : Val) (hv : SafeVal A v) :
-    Access cells A (s.assign a v) := by
-  refine ⟨h.handed, h.supplied, fun node target hn he => ?_⟩
-  cases he with
-  | obj ho hm => exact h.closed _ _ hn (.obj ho hm)
-  | @cell c binding target hb hm =>
-    by_cases hc : c = a
-    · subst c
-      rw [State.cellAt_assign_self] at hb
-      cases hcell : s.cellAt a with
-      | none => simp [hcell] at hb
-      | some b =>
-        simp only [hcell, Option.map_some, Option.some.injEq] at hb
-        subst hb
-        exact hv target (by simpa [Binding.nodes] using hm)
-    · rw [State.cellAt_assign_other _ _ _ _ hc] at hb
-      exact h.closed _ _ hn (.cell hb hm)
-
-/-- The store update frames every other region and each separately protected read binding. -/
-theorem State.assign_preserves {r : Nat} {R : Addr → Prop} {A : HeapNode → Prop} (away : Away r R A)
-    {a : Addr} (ha : A (.cell a)) (s : State W) (v : Val) : Preserves r R s (s.assign a v) := by
-  have har : a.region ≠ r := away.region _ ha
-  refine ⟨rfl, ?_, fun c hc => ?_, rfl, ?_, fun _ _ _ => rfl, fun _ _ _ _ h => h,
-    State.assign_writable s a v, ⟨rfl, by simp [State.assign]⟩⟩
-  · simp [State.assign, Array.getElem?_modify, har]
-  · apply State.cellAt_assign_other
-    intro hca
-    exact away.reads a ha (hca ▸ hc)
-  · intro c hc
-    by_cases eq : c = a
-    · subst c; simpa [State.cellAt_assign_self] using hc
-    · simpa [State.cellAt_assign_other _ _ _ _ eq] using hc
 
 end CoreJS
 
