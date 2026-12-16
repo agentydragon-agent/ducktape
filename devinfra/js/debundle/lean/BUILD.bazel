@@ -1986,7 +1986,7 @@ executable_test(
     src = "EsmSplit/CoreJS/Runtime/Web/Window/StorageTest.lean",
     module_system = True,
     deps = [
-        ":corejs_eval",
+        ":corejs_machine",
         ":corejs_runtime_web_window_storage",
     ],
 )
@@ -4756,7 +4756,7 @@ executable_test(
     name = "corejs_runtime_ecmascript_string_replace_test",
     src = "EsmSplit/CoreJS/Runtime/ECMAScript/String/ReplaceTest.lean",
     module_system = True,
-    deps = [":corejs_eval"],
+    deps = [":corejs_machine"],
 )
 
 lean_proof_test(
@@ -4857,7 +4857,7 @@ executable_test(
     name = "corejs_runtime_ecmascript_object_definition_test",
     src = "EsmSplit/CoreJS/Runtime/ECMAScript/Object/DefinitionTest.lean",
     module_system = True,
-    deps = [":corejs_eval"],
+    deps = [":corejs_machine"],
 )
 
 executable_test(
@@ -5323,7 +5323,7 @@ executable_test(
     name = "corejs_sealed_test",
     src = "EsmSplit/CoreJS/SealedTest.lean",
     module_system = True,
-    deps = [":corejs_eval"],
+    deps = [":corejs_machine"],
 )
 
 lean_library(
