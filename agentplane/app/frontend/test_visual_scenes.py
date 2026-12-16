@@ -608,6 +608,7 @@ async def test_session(view: VisualPage, app: AgentplaneFixture) -> None:
 @DESKTOP_AND_MOBILE
 async def test_session_deleted_sandbox(view: VisualPage, app: AgentplaneFixture) -> None:
     await app.mount_thread(DELETED_SANDBOX_THREAD)
+    await expect(view.page.get_by_role("button", name="Attach and resume")).to_be_visible()
     await view.page.wait_for_selector(
         '[aria-label="Session detached · previous Environment deleted"]', state="attached"
     )

@@ -39,7 +39,7 @@ func (a *commands) attachSessionCommand() *cobra.Command {
 	return &cobra.Command{
 		Use:   "attach SESSION_ID GENERATION ENVIRONMENT_NAME ENVIRONMENT_UID",
 		Short: "Resume a detached native Session on an exact Environment with its retained storage",
-		Long:  "Use the placement generation from list-sessions. After a timeout repeat the same arguments. Queued input resumes on success.",
+		Long:  "Use the placement generation from list. After a timeout repeat the same arguments. Queued input resumes on success.",
 		Args:  cobra.ExactArgs(4),
 		RunE: a.sessionCommand(func(ctx context.Context, client dispatcherpb.SessionDispatcherClient, args []string) error {
 			generation, err := strconv.ParseInt(args[1], 10, 64)
