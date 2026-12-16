@@ -11,8 +11,8 @@ public import EsmSplit.CoreJS.Runtime.EvaluatorOps
 
 `Approx m F`: wherever `m` finishes, `F k` finishes the same way for every large enough `k`. With a constant family
 it is `m ⊑ m'` of `Fuel.lean` (`Approx.le`). Every runtime operation that takes a call keeps `Approx` when its
-calls do (`Call.approx`), so the operations relate the evaluator's calls to the machine's (`MachineAdequacy.lean`)
-as well as two bounds of the same evaluator (`Fuel.lean`).
+calls do (`Call.approx`). Both the recursive evaluator and the suspending machine use these laws to compare
+runs at increasing bounds.
 -/
 
 namespace CoreJS

@@ -1,9 +1,9 @@
 module
 
-public import EsmSplit.CoreJS.LinkedPivotCheck
+public import EsmSplit.CoreJS.Fragment
 public import EsmSplit.CoreJS.Machine
-public import EsmSplit.CoreJS.MoveLocal
 public import EsmSplit.CoreJS.PrimitiveLiteral
+public import EsmSplit.CoreJS.RegionLocal
 
 @[expose] public section
 
@@ -28,11 +28,11 @@ theorem Uncaught.cons (h : Uncaught w k) (f : Frame)
 
 /-- Compose one local runtime operation with its successful machine
 continuation. The result may locate freshly allocated storage in r. -/
-theorem advance {α : Type} {m : M w α} {next : α → Next} {n : Nat}
+theorem advanceBind {α : Type} {m : M w α} {next : α → M w Next} {n : Nat}
     (h : Uncaught w k) (op : Local r R m)
     (cont : ∀ x, (∃ s t, s.region = r ∧ m s = .ok x t) →
-      Local r R (Machine.run true n ((next x).over k) : M w Ret)) :
-    Local r R (Next.over k <$> guarded (m >>= fun x => pure (next x)) >>= Machine.run true n) := by
+      Local r R (Next.over k <$> guarded (next x) >>= Machine.run true n)) :
+    Local r R (Next.over k <$> guarded (m >>= next) >>= Machine.run true n) := by
   intro s t v u sees ok
   simp only [map_eq_pure_bind, guarded, attempt, M.bind_apply] at ok ⊢
   cases hit : m s with
@@ -48,6 +48,13 @@ theorem advance {α : Type} {m : M w α} {next : α → Next} {n : Nat}
     rw [hit] at ok
     exact absurd ok (h n err a v u)
   | _ => rw [hit] at ok; cases ok
+
+theorem advance {α : Type} {m : M w α} {next : α → Next} {n : Nat}
+    (h : Uncaught w k) (op : Local r R m)
+    (cont : ∀ x, (∃ s t, s.region = r ∧ m s = .ok x t) →
+      Local r R (Machine.run true n ((next x).over k) : M w Ret)) :
+    Local r R (Next.over k <$> guarded (m >>= fun x => pure (next x)) >>= Machine.run true n) :=
+  advanceBind h op fun x hit => cont x hit
 
 def Operand (w : World) (r : Nat) (R : Addr → Prop) (env : Env) (e : Expr) : Prop :=
   ∀ {k}, Uncaught w k →
@@ -273,6 +280,121 @@ theorem Operand.record {ps : List PropDef} (fields : Fields w r R env ps) :
     | zero => exact local_outOfFuel
     | succ m => exact cont m (.obj a)
 
+/-- [ClassElementEvaluation](https://tc39.es/ecma262/#sec-runtime-semantics-classelementevaluation).
+A literal name is converted to a key, then a method or accessor is installed
+on the fresh home object. Field keys are collected in source order. -/
+theorem members {proto c : Addr} (hp : proto.region = r) (hc : c.region = r)
+    (env : Env) {ms : List ClassMember} (plain : literalClassMembers ms = true)
+    (h : Uncaught w k) (cont : ∀ n keys, Local r R (Machine.run true n (.ret (.keys keys), k) : M w Ret))
+    (n : Nat) : Local r R (Machine.run true n (.members env proto c ms, k) : M w Ret) := by
+  induction ms generalizing k n with
+  | nil =>
+    cases n with
+    | zero => exact local_outOfFuel
+    | succ n => exact cont n []
+  | cons m ms ih =>
+    have tail (ok : literalClassMembers ms = true) (field : Option (Bool × PropertyKey)) (i : Nat) :
+        Local r R (Machine.run true i (.members env proto c ms, .membersCons field :: k) : M w Ret) := by
+      refine ih ok (h.cons _ (fun _ _ => rfl)) ?_ i
+      intro j keys
+      cases j with
+      | zero => exact local_outOfFuel
+      | succ j => exact cont j (field.toList ++ keys)
+    cases m with
+    | staticBlock => simp [literalClassMembers] at plain
+    | method st key f | getter st key f | setter st key f | field st key f =>
+      cases key <;> simp only [literalClassMembers, Bool.false_eq_true] at plain
+      rename_i name
+      match n with
+      | 0 | 1 | 2 => exact local_outOfFuel
+      | n+3 =>
+        refine advanceBind (n := n) (m := toKey (.str name)) h (local_lift _) ?_
+        intro key _
+        first
+        | exact tail plain (some (st, key)) n
+        | have own : (if st then c else proto).region = r := by cases st <;> assumption
+          refine advanceBind (n := n) h (local_makeClassMethod env (if st then c else proto) key _ f) ?_
+          intro v _
+          refine advanceBind (n := n) h (local_defineOwn own key _) ?_
+          exact fun _ _ => tail plain none n
+
+def simpleStatic : ClassMember → Bool
+  | .field true _ init => init.literalValue?.isSome
+  | .staticBlock _ => false
+  | _ => true
+
+private theorem staticFields {c : Addr} (own : c.region = r) (env : Env) (n : Nat)
+    {ms : List ClassMember} (safe : ms.all simpleStatic = true) (keys : List (Bool × PropertyKey)) :
+    Local r R (evalStaticInitializers (fun e => Machine.run true n (.expr env e, []) >>= Ret.val?)
+      c (staticInitializers ms keys) : M w Unit) := by
+  induction ms generalizing keys with
+  | nil => exact local_pure _
+  | cons m ms ih =>
+    simp only [List.all_cons, Bool.and_eq_true] at safe
+    obtain ⟨head, rest⟩ := safe
+    cases m with
+    | method | getter | setter => exact ih rest keys
+    | staticBlock => contradiction
+    | field st key init =>
+      cases keys with
+      | nil => exact ih rest []
+      | cons pair ks =>
+        cases st with
+        | false => exact ih rest ks
+        | true =>
+          simp only [staticInitializers, ↓reduceIte, List.cons_append, List.nil_append, evalStaticInitializers]
+          refine Local.bind' ?_ fun v => (local_defineOwn own _ _).bind' fun _ => ih rest ks
+          cases n with
+          | zero => exact local_outOfFuel
+          | succ n =>
+            cases init <;> simp only [simpleStatic, Expr.literalValue?, Option.isSome_none, Bool.false_eq_true] at head
+            all_goals cases n <;> first | exact local_outOfFuel | exact local_pure _
+
+/-- [ClassDefinitionEvaluation](https://tc39.es/ecma262/#sec-runtime-semantics-classdefinitionevaluation)
+for base classes with string keys and primitive static field values.
+Member bodies and instance field initializers are stored, not executed. -/
+theorem Operand.baseClass (name : DisplayName) (self : Bool) (ctor : Func)
+    {ms : List ClassMember} (plain : literalClassMembers ms = true) (safe : ms.all simpleStatic = true) :
+    Operand w r R env (.cls name self ctor ms) := by
+  intro k h cont n
+  cases n with
+  | zero => exact local_outOfFuel
+  | succ n =>
+    refine advanceBind (n := n) h (local_selfScope env self name.spelling) ?_
+    rintro inner ⟨s, t, region, scope⟩
+    simp only [baseClassStart, bind_assoc, pure_bind]
+    refine advanceBind (n := n) h (local_alloc _) ?_
+    rintro proto ⟨_, _, hr, hp⟩
+    have protoOwn := (alloc_region hp).trans hr
+    refine advanceBind (n := n) h (local_alloc _) ?_
+    rintro c ⟨_, _, hr, hc⟩
+    have ctorOwn := (alloc_region hc).trans hr
+    refine advanceBind (n := n) h (local_initializeObj protoOwn _) ?_
+    intro _ _
+    let closed := { inner with home := some proto }.capture (ctor.free ++ freeMembers ms)
+    refine members protoOwn ctorOwn inner plain
+      (h.cons (.baseClassMembers inner name self ctor ms c closed) (fun _ _ => rfl)) ?_ n
+    intro i keys
+    cases i with
+    | zero => exact local_outOfFuel
+    | succ i =>
+      refine advance (n := i) (next := fun v => (.ret (.val v), [])) h ?_ (fun v _ => cont i v)
+      unfold baseClassFinish
+      refine (local_modifyObj ctorOwn _).bind' fun _ => ?_
+      refine Local.bind' ?_ fun _ => ?_
+      · unfold initSelf
+        split
+        · rename_i yes
+          rw [yes] at scope
+          obtain ⟨cell, found, own⟩ := selfScope_lookup scope
+          apply local_initVar
+          intro a lookup
+          rw [found] at lookup
+          cases lookup
+          exact own.trans region
+        · exact local_pure _
+      · exact (staticFields ctorOwn _ i safe keys).bind' fun _ => local_pure _
+
 theorem declaration {e : Expr} {x : Name} (operand : Operand w r R env e)
     (own : ∀ c, env.vars.lookup x = some c → c.region = r) (kind : DeclKind) (n : Nat) :
     Local r R (Machine.execStmt true n env (.decl kind x e) : M w Flow) := by
@@ -321,6 +443,10 @@ def check : (e : Expr) → Option (PLift (Operand w r (fun c => c.region ≠ pee
       return ⟨Operand.binary plain left right⟩
     else none
   | .func f => some ⟨Operand.func f⟩
+  | .cls name self ctor ms =>
+    if safe : literalClassMembers ms = true ∧ ms.all simpleStatic = true then
+      some ⟨Operand.baseClass name self ctor safe.1 safe.2⟩
+    else none
   | .regexp data => some ⟨Operand.regexp data⟩
   | .arr es => do
     let ⟨h⟩ ← elements es

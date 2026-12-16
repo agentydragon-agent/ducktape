@@ -181,7 +181,7 @@ private def ReportSink.check {ps before after} (sink : ReportSink) (display : Co
   let ⟨completed⟩ ← IO.ofExcept run.certificate
   let .isTrue exactProof := (inferInstance : Decidable (strength = .allOutcomes)) |
     throw (IO.userError s!"startup requires all-outcomes equivalence; the final layout proves {strength.label}")
-  -- The shared-fragment proof can run both schedules; bound that work too.
+  -- Checking an exchange can execute its prefix. Bound that work too.
   let installed ← IO.ofExcept candidate
   let transfer := Task.spawn (prio := .dedicated) fun _ =>
     checkStartup completed ⟨⟨original, installed⟩, proof⟩ exactProof

@@ -4,11 +4,13 @@ public import Operations.EffectBridge
 public import Operations.MachineConstruction
 public import Operations.MachineDenseSpread
 public import Operations.MachineProjection
+public import Operations.MachineLocalCall
 public import Operations.MachineRegion
-public import Operations.OrderedMachine
+public import Operations.MachineSchedule
+public import Operations.MachineWriter
 public import Operations.SharedPrefix
 public import EsmSplit.CoreJS.CellFootprint
-public import EsmSplit.CoreJS.ExactProjectedSwap
+public import EsmSplit.CoreJS.ExchangeScript
 public import EsmSplit.CoreJS.LinkedPivotCheck
 
 public section
@@ -18,15 +20,6 @@ namespace EsmSplit.Approaches.Operations.MachineExchange
 open CoreJS CoreJS.LinkedBehavior CoreJS.Machine
 
 variable {w : World}
-
-theorem append (fuel : Nat) (pre tail : List LinkedUnit) :
-    (Machine.runUnits true fuel (pre ++ tail) : M w Unit) =
-      (Machine.runUnits true fuel pre >>= fun _ => Machine.runUnits true fuel tail) := by
-  induction pre with
-  | nil => rfl
-  | cons u us ih =>
-    obtain ⟨id, stmt, env⟩ := u
-    simp only [List.cons_append, Machine.runUnits, ih, bind_assoc]
 
 /-- The unit always initializes a single cell. In particular, it cannot
 invoke code, enqueue a job or inspect an earlier suspended activation. -/
@@ -555,7 +548,7 @@ private def regions? (contract : MachineProjection.Contract w) (n : Nat) (s : St
     Option (PLift (Machine.runUnits true (n+8) [a, b] s =
       Machine.runUnits true (n+8) [b, a] s)) := do
   let reduce (peer : Nat) (u : LinkedUnit) : Option (MachineReduction.Reduction peer s n u) :=
-    match MachineRegion.local? w n peer u with
+    match MachineRegion.local? w n peer u <|> MachineLocalCall.local? w n peer u with
     | some ⟨frame⟩ => some ⟨_, frame, fun _ _ => rfl⟩
     | none => MachineDenseSpread.reduce? peer s n u <|> do
       let ⟨read⟩ ← contract.constructorRead
@@ -571,6 +564,29 @@ private def regions? (contract : MachineProjection.Contract w) (n : Nat) (s : St
     | _ => none
   else none
 
+/-- The call executes once in the proof of independence; its complete
+post-state, including the activation's bindings, commutes with the write. -/
+theorem commuteWriter (x : Write a)
+    (free : MachineWriter.Independent x.cell {s with region := b.id+1} n b.env b.stmt) :
+    Machine.runUnits true (n+8) [a,b] s = Machine.runUnits true (n+8) [b,a] s := by
+  obtain ⟨t, before, after⟩ := free x.value
+  have one := x.step w n s
+  have two := inRegion_of (s := s) (id := b.id) before
+  have left := inRegion_of (s := {s.assign x.cell x.value with region := 0}) (id := b.id) after
+  have right := x.step w n {t with region := 0}
+  obtain ⟨_, _, _⟩ := a
+  obtain ⟨_, _, _⟩ := b
+  simp only [LinkedUnit.id, LinkedUnit.env, LinkedUnit.stmt] at one two left right
+  simp only [Machine.runUnits, M.bind_apply, one, two, left, right]
+  rfl
+
+private def writerPair? (n : Nat) (s : State w) (a b : LinkedUnit) :
+    Option (PLift (Machine.runUnits true (n+8) [a,b] s =
+      Machine.runUnits true (n+8) [b,a] s)) := do
+  let x ← write? a
+  let ⟨free⟩ ← MachineWriter.check? x.cell {s with region := b.id+1} n b.env b.stmt
+  return ⟨commuteWriter x free⟩
+
 /-- At the reached state even the region reset must be a no-op. -/
 private def skipUndefined? (n : Nat) (s : State w) (u : LinkedUnit) :
     Option (PLift (Machine.runUnits true (n+8) [u] s = .ok () s)) := do
@@ -579,7 +595,7 @@ private def skipUndefined? (n : Nat) (s : State w) (u : LinkedUnit) :
   if ok : s.region = 0 ∧ x.value = .undef ∧ s.cellAt x.cell = some ⟨some .undef, true⟩ then
     return ⟨by
       have step := x.step s (.refl _ _) rfl
-      rw [ok.2.1, ExactProjectedSwap.assign_same ok.2.2 (value := .undef) rfl] at step
+      rw [ok.2.1, State.assign_same ok.2.2 (value := .undef) rfl] at step
       have reset : {s with region := 0} = s := by rw [← ok.1]
       rw [reset] at step
       obtain ⟨id, stmt, env⟩ := u
@@ -620,9 +636,6 @@ theorem commute {a b : LinkedUnit} (x : Write a) (y : Write b) (different : x.ce
     ⟨different, by simp [Write.effect], by simp [Write.effect]⟩
   simp only [append, M.bind_apply, same]
 
-abbrev EqualRuns (us vs : List LinkedUnit) :=
-  ∀ (w : World) n, (Machine.runUnits true (n+8) us : M w Unit) = Machine.runUnits true (n+8) vs
-
 /-- A literal exchange needs no execution of the prefix, even when
 the caller only wants equality at a particular state and bound. -/
 private def literalStep? (pre : List LinkedUnit) (a b : LinkedUnit) (tail : List LinkedUnit) :
@@ -645,21 +658,13 @@ private def replay.{u} {α : Type u} (observe : List LinkedUnit → α)
 where
   go (current : List LinkedUnit) : List Nat → Option (PLift (observe current = observe vs))
     | [] => do
-      let ⟨same⟩ ← sameUnits? current vs
-      if ok : OrderedMachine.compatible current vs then
-        return ⟨project (fun _ n => OrderedMachine.run_same same ok n)⟩
-      else none
+      let ⟨same⟩ ← (checkOrdered current vs).toOption
+      return ⟨project same⟩
     | index :: rest => do
-      match split : current.drop index with
-      | a :: b :: tail =>
-        let pre := current.take index
-        let ⟨swap⟩ ← step pre a b tail
-        let ⟨more⟩ ← go (pre ++ b :: a :: tail) rest
-        return ⟨by
-          have cut := List.take_append_drop index current
-          rw [split] at cut
-          exact (congrArg observe cut.symm).trans (swap.trans more)⟩
-      | _ => none
+      let ⟨pre, a, b, tail, cut⟩ ← ExchangeScript.position? current index
+      let ⟨swap⟩ ← step pre a b tail
+      let ⟨more⟩ ← go (pre ++ b :: a :: tail) rest
+      return ⟨(congrArg observe cut).trans (swap.trans more)⟩
 
 /-- Conditional exchanges use the state reached by the current prefix.
 Supplied rows, even an empty table, require the footprint proof at every
@@ -677,6 +682,8 @@ private def reachedStep? (contract : MachineProjection.Contract w) (rows : Optio
       guard rows.isNone
       regions? contract n reached a b <|> bindingPair? n reached a b <|>
         ((bindingPair? n reached b a).map fun ⟨swap⟩ => ⟨swap.symm⟩) <|>
+      writerPair? n reached a b <|>
+        ((writerPair? n reached b a).map fun ⟨swap⟩ => ⟨swap.symm⟩) <|>
         skipAcrossCall? n reached a b <|>
         (skipAcrossCall? n reached b a).map fun ⟨swap⟩ => ⟨swap.symm⟩)
     return ⟨by
@@ -688,7 +695,7 @@ private def reachedStep? (contract : MachineProjection.Contract w) (rows : Optio
   | _ => none
 
 private def schedule? (contract : MachineProjection.Contract w) (rows : Option UnitSummaries) (us vs : List LinkedUnit) (n : Nat) (initial : State w)
-    (plan : Option (List Nat) := ExactProjectedSwap.scriptFor us vs) :
+    (plan : Option (List Nat) := ExchangeScript.scriptFor us vs) :
     Option (PLift (Machine.runUnits true (n+8) us initial =
       Machine.runUnits true (n+8) vs initial)) := do
   replay (fun units => Machine.runUnits true (n+8) units initial)
@@ -705,17 +712,13 @@ def checkFootprintSchedule? (rows : UnitSummaries) (us vs : List LinkedUnit)
 /-- Infer summaries for reached lexical exchanges within a common scope.
 Retain the universal literal fast path and concrete cross-scope/call proofs. -/
 def checkSchedule? (us vs : List LinkedUnit) (n : Nat) (initial : State w)
-    (plan : Option (List Nat) := ExactProjectedSwap.scriptFor us vs)
+    (plan : Option (List Nat) := ExchangeScript.scriptFor us vs)
     (contract : MachineProjection.Contract w := .empty) :=
   schedule? contract none us vs n initial plan
 
-/-- Backward-compatible name for a reached-state schedule check. -/
-def checkReached? (us vs : List LinkedUnit) (n : Nat) (initial : State w) :=
-  checkSchedule? us vs n initial
-
 /-- Universal literal exchange script, checked against final captures and
 suffix scopes. Conditional reads use `checkSchedule?` instead. -/
-def checkStatic? (us vs : List LinkedUnit) (plan : Option (List Nat) := ExactProjectedSwap.scriptFor us vs) :
+def checkStatic? (us vs : List LinkedUnit) (plan : Option (List Nat) := ExchangeScript.scriptFor us vs) :
     Option (PLift (EqualRuns us vs)) := do
   let run := fun (units : List LinkedUnit) (w : World) (n : Nat) =>
     (Machine.runUnits true (n+8) units : M w Unit)
@@ -724,9 +727,5 @@ def checkStatic? (us vs : List LinkedUnit) (plan : Option (List Nat) := ExactPro
       let ⟨step⟩ ← literalStep? pre a b tail
       return ⟨funext fun w => funext (step w)⟩) us vs (← plan)
   return ⟨fun w n => congrFun (congrFun same w) n⟩
-
-/-- Backward-compatible name for the universal literal checker. -/
-def check? (us vs : List LinkedUnit) : Option (PLift (EqualRuns us vs)) :=
-  checkStatic? us vs
 
 end EsmSplit.Approaches.Operations.MachineExchange

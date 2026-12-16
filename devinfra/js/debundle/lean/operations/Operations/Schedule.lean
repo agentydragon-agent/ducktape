@@ -3,6 +3,7 @@ module
 public import Operations.OrderedExecution
 public import Operations.ScheduleEvidence
 public import Operations.StableRead
+public import EsmSplit.CoreJS.ExchangeScript
 public import EsmSplit.CoreJS.ExactProjectedSwap
 public import EsmSplit.CoreJS.HostPromise
 public import EsmSplit.CoreJS.HoistedFunctionLink
@@ -39,6 +40,9 @@ inductive MoveProof (promises : List HostPromise) (source candidate : Program) w
   | ordered (links : HoistedFunctionLink.OrderedLinks source candidate)
   | behavioral (strength : Strength) (holds : strength.Holds (HostPromise.Worlds promises) source candidate)
       (plan : Option (List Nat))
+  /-- Initialization precedes any move. This needs neither a successful
+  link nor an export check, and determines the machine run by reflexivity. -/
+  | unchanged (same : source = candidate)
 
 /-- Both probe links and the decision about their order survive layout
 checking. Only standalone transfers start without a layout. -/
@@ -53,12 +57,12 @@ def CheckedSchedule.ordered? {ps p q} (schedule : CheckedSchedule ps p q) :
     Option (PLift (OrderedMachine.Evidence p q)) :=
   match schedule.proof with
   | .ordered links => OrderedMachine.certify links schedule.pair.before schedule.pair.after
-  | .behavioral .. => none
+  | .behavioral .. | .unchanged _ => none
 
 variable {ps : List HostPromise} {a b : Program} {allow : Bool}
 
 def MoveProof.strength : MoveProof ps a b → Strength
-  | .ordered _ => .allOutcomes
+  | .ordered _ | .unchanged _ => .allOutcomes
   | .behavioral level .. => level
 
 theorem MoveProof.holds (proof : MoveProof ps a b) :
@@ -66,6 +70,7 @@ theorem MoveProof.holds (proof : MoveProof ps a b) :
   cases proof with
   | ordered links => exact fun w _ => links.equalRuns w
   | behavioral _ holds _ => exact holds
+  | unchanged same => subst b; exact Strength.Holds.refl .allOutcomes _ _
 
 /-- Only a check that permits exchanges can return a weaker schedule result.
 Both arms certify the entry's live export cells. -/
@@ -92,26 +97,6 @@ theorem Checked.exports (checked : Checked ps a b allow) : SameExports a b := by
   | ordered links => exact links.sameExports
   | exchanged _ result _ _ => exact result.exports
 
-/-- A live entry cell read after synchronous startup. A throw leaves its
-writes visible, and reading a still uninitialized export can itself throw. -/
-@[expose]
-def StartupRead (p : Program) {w : World} (display : Display) (fuel : Nat)
-    (name : Name) (cell : Addr) (ending : Except Val Unit) (reading : Res w Val) : Prop :=
-  (∃ cells, exports w p = some cells ∧ (name, cell) ∈ cells) ∧
-    ∃ final, (match ending with
-      | .ok () => runProgram w display fuel p = .ok () final
-      | .error v => runProgram w display fuel p = .throw v final) ∧ readCell cell final = reading
-
-/-- Exact exchanges as well as ordered moves preserve both the live cell
-identity and the result of reading it after either ending. -/
-theorem Checked.startupRead (checked : Checked ps a b allow) (exactRun : checked.proof.strength = .allOutcomes)
-    {w : World} (admitted : HostPromise.Worlds ps w) (display : Display) (fuel : Nat)
-    (name : Name) (cell : Addr) (ending : Except Val Unit) (reading : Res w Val) :
-    StartupRead a display fuel name cell ending reading ↔ StartupRead b display fuel name cell ending reading := by
-  have runs : Strength.Holds .allOutcomes (HostPromise.Worlds ps) a b := exactRun ▸ checked.proof.holds
-  obtain ⟨left, right, source, target, perm⟩ := checked.exports w
-  cases ending <;> simp [StartupRead, source, target, perm.mem_iff, runs w admitted display fuel]
-
 theorem Checked.orderedLinks (checked : Checked ps a b false) : HoistedFunctionLink.OrderedLinks a b := by
   cases checked with
   | ordered links => exact links
@@ -123,6 +108,9 @@ schedule needs to be compared. The initializer rule checks every adjacent
 exchange against the actual linked prefix. -/
 private def checkExactMove (promises : List HostPromise) {source candidate : Program} (pair : CheckedProbePair source candidate)
     (initial : Option (PLift (pair.before.ready = pair.after.ready)))
+    (first second : List LinkedUnit)
+    (sourceActive : OrderedMachine.active pair.before = first)
+    (candidateActive : OrderedMachine.active pair.after = second)
     (plan : Thunk (Option (List Nat)))
     (allowInitializerSwap : Bool) :
     Except ExactProjectedSwap.ExchangeRefusal (Checked promises source candidate allowInitializerSwap) := do
@@ -130,8 +118,6 @@ private def checkExactMove (promises : List HostPromise) {source candidate : Pro
     throw ({ reason := "hoisted link states differ" } : ExactProjectedSwap.ExchangeRefusal)
   let a := unitsOf pair.before.linked
   let b := unitsOf pair.after.linked
-  let first := a.filter fun u => !u.stmt.inert
-  let second := b.filter fun u => !u.stmt.inert
   -- Equal IDs give the empty exchange script. Keep the capture proof that
   -- replay would otherwise specialize to equality of evaluator runs.
   let order : Sum (PLift (SameUnits first second)) (PLift (allowInitializerSwap = true ∧
@@ -157,7 +143,9 @@ private def checkExactMove (promises : List HostPromise) {source candidate : Pro
   if exports : exportsMatchFrom pair.before pair.after = true then
     have exported := pair.sameExports exports
     match order with
-    | .inl ⟨same⟩ => return .ordered (.checked pair ready root empty same exported)
+    | .inl ⟨same⟩ => return .ordered (.checked pair ready root empty (by
+        rw [← sourceActive, ← candidateActive] at same
+        exact same) exported)
     | .inr ⟨allowed, runs⟩ =>
       return .exchanged allowed ⟨.allOutcomes, exported, by
         intro w hw display fuel
@@ -172,6 +160,7 @@ private def checkExactMove (promises : List HostPromise) {source candidate : Pro
         | succ fuel =>
           rw [HoistedFunctionLink.runUnits_filter_inert fuel a before.ready rootFor,
             HoistedFunctionLink.runUnits_filter_inert fuel b before.ready rootFor]
+          rw [← sourceActive, ← candidateActive] at runs
           exact runs w hw display (fuel + 1)⟩ none plan.get
   else
     throw ({ reason := "entry exports do not resolve to the same live cells" } : ExactProjectedSwap.ExchangeRefusal)
@@ -286,9 +275,10 @@ private def checkUnder (promises : List HostPromise) {source candidate : Program
   let initial := Thunk.mk fun _ => StateMatch.probe pair.before.ready pair.after.ready
   -- Do not plan exchanges for ordered moves. The exact proof, any
   -- diagnostic and the machine all use the same active-unit positions.
-  let plan := Thunk.mk fun _ => ExactProjectedSwap.scriptFor
-    (before.filter fun u => !u.stmt.inert) (after.filter fun u => !u.stmt.inert)
-  match checkExactMove promises pair initial.get plan allowInitializerSwap with
+  let first := before.filter fun u => !u.stmt.inert
+  let second := after.filter fun u => !u.stmt.inert
+  let plan := Thunk.mk fun _ => ExchangeScript.scriptFor first second
+  match checkExactMove promises pair initial.get first second rfl rfl plan allowInitializerSwap with
   | .ok checked => return checked
   | .error refusal => do
     let exact := refusal.reason
@@ -323,7 +313,7 @@ private def checkUnder (promises : List HostPromise) {source candidate : Program
             exchangeInventory := Thunk.mk fun _ => do
               guard (!refusal.units.isEmpty)
               let (checked, refusals) ← ExactProjectedSwap.diagnoseExchanges pair.before.ready
-                (before.filter fun u => !u.stmt.inert) (← plan.get)
+                first (← plan.get)
               let ids := refusals.toList.flatMap fun (earlier, later) => [earlier, later]
               return { checked, refusals, units := ids.eraseDups.map locate } })
       return .exchanged allowed ⟨strength, exports, holds⟩ allOutcomesFailure plan.get

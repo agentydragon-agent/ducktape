@@ -120,10 +120,6 @@ private def check (source : String) (outputDir : System.FilePath) (reject twice 
       let probe ← IO.ofExcept (checkLink graph.installed)
       let reference := ReferenceRun.of probe [.ecmascript] (display := next.startupDisplay)
       discard <| IO.ofExcept reference.certificate
-      let .unknown (.model stopped) _ := Machine.runProgram false world next.startupDisplay 256 graph.installed
-        | throw (IO.userError "the non-suspending machine did not stop")
-      unless stopped.contains "await" do
-        throw (IO.userError "unexpected synchronous stop")
       have observed := HostPremises.ecmascript.satisfied_specialize ECMAScriptStartup.world
       let src ← IO.ofExcept (MachineStartup.produce [.ecmascript] graph.installed next.startupDisplay 256 observed)
       let .error "machine evaluation exhausted" := MachineStartup.produce [.ecmascript] graph.installed next.startupDisplay 8 observed
@@ -156,6 +152,11 @@ private def check (source : String) (outputDir : System.FilePath) (reject twice 
             let .fuel := Machine.drainJobs 256 1 src.evaluated
               | throw (IO.userError "a single job should not finish both awaits")
             let cells ← IO.ofExcept (EntryExports.resolve graph.entry staged.target.linked.linked)
+            let some finished := cells.lookup "finished" | throw (IO.userError "missing async result")
+            let .ok (.obj promise) _ := readCell finished src.evaluated
+              | throw (IO.userError "missing result promise before the first resumption")
+            unless SuspendExchange.waiting src.evaluated finished promise false do
+              throw (IO.userError "first await did not save the activation of the exported promise")
             let some progress := cells.lookup "progress" | throw (IO.userError "missing progress")
             let .ok (.num 14) _ := readCell progress staged.target.final
               | throw (IO.userError "the second resumption did not update progress")
@@ -172,8 +173,8 @@ private def check (source : String) (outputDir : System.FilePath) (reject twice 
                 | throw (IO.userError "expected refusal of the stale physical readback")
               pure (.ok ())
           else if exchange then
-            let .isTrue strength := (inferInstance : Decidable (next.layout.strength = .allOutcomes))
-              | throw (IO.userError "expected all-outcomes layout")
+            unless next.layout.strength == .allOutcomes do
+              throw (IO.userError "expected all-outcomes layout")
             if callPrefix then
               let .error "unsupported source prefix" :=
                   SuspendExchange.check graph.installed next.layout.installed count 7
@@ -183,7 +184,7 @@ private def check (source : String) (outputDir : System.FilePath) (reject twice 
             | none => throw (IO.userError "missing entry module")
             | some m =>
               let run ← checkRun (c.pair.before.forWorld world next.startupDisplay) m.name reject
-              have transfer := SuspendExchange.staged (n := 248) initialized log strength decoded c
+              have transfer := SuspendExchange.staged (n := 248) initialized log decoded c
                 (List.mem_of_find?_eq_some h) run.resolved run.hit run.saved run.done
               match installed : reinstall actual next.templates with
               | .error why => throw (IO.userError why)

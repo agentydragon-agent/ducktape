@@ -1,9 +1,8 @@
 module
 
-public import Operations.OrderedMachine
+public import Operations.OrderedExecution
 public import EsmSplit.CoreJS.LinkWorld
 public import EsmSplit.CoreJS.Machine
-public import EsmSplit.CoreJS.Reachability
 
 public section
 
@@ -100,7 +99,9 @@ private def step? (s : State World.probe) (n id : Nat) (env : Env) (x : Name) (e
   match bound : env.vars.lookup x with
   | none => none
   | some dest =>
-    let write := fun v => {s.assign dest v with region := 0}
+    let write (v : Val) :=
+      let post : {t // setCell dest v s = .ok () t} := ⟨_, rfl⟩
+      {post.val with region := 0}
     match he : e with
     | .var f =>
       match linked : env.vars.lookup f with

@@ -62,6 +62,8 @@ public def main (args : List String) : IO Unit := do
   let .isTrue inOrder := (inferInstance : Decidable ((next.layout.proof matches .ordered _) = true))
     | throw (IO.userError "expected an ordered move")
   let world := HostPremises.ecmascript.specialize ECMAScriptStartup.world
+  let ⟨admitted⟩ ← IO.ofExcept (HostPromise.admitObservations
+    (HostPremises.satisfied_specialize HostPremises.ecmascript ECMAScriptStartup.world) [.ecmascript])
   let checked (p : Program) := (checkLink p).map (·.forWorld world next.startupDisplay)
   let left ← IO.ofExcept (checked graph.installed)
   let output := next.layout.installed
@@ -84,7 +86,7 @@ public def main (args : List String) : IO Unit := do
       let .fuel := Machine.runProgram true world next.startupDisplay fuel output
         | throw (IO.userError "short bound completed the asynchronous split")
   else throw (IO.userError "expected exact equivalence for declaration starts")
-  let some _ := transferSchedule [.ecmascript] left right 248
+  let some _ := transferSchedule admitted left right 248
     | throw (IO.userError "ordered machine transfer failed")
   checkDelivery left 42
   checkDelivery right 42
@@ -105,5 +107,5 @@ public def main (args : List String) : IO Unit := do
     let [z] := (OrderedMachine.active redirected).filter reader | throw (IO.userError "missing wrong reader")
     unless u.env != v.env && v.env.vars.lookup "twin" != z.env.vars.lookup "twin" do
       throw (IO.userError "expected a changed scope and a redirected capture")
-  if (transferSchedule [.ecmascript] left redirected 248).isSome then
+  if (transferSchedule admitted left redirected 248).isSome then
     throw (IO.userError "accepted a changed capture")

@@ -1,12 +1,11 @@
 module
 
 public import Operations.MachineExchange
+public import Operations.MachineSchedule
 public import Operations.OrderedMachine
 public import Operations.SharedPrefix
 public import Operations.GraphRealization
 public import EsmSplit.CoreJS.ExactProjectedSwap
-public import EsmSplit.CoreJS.LinkedPivotCheck
-public import EsmSplit.CoreJS.StateMatch
 
 @[expose] public section
 
@@ -16,15 +15,11 @@ open CoreJS CoreJS.LinkedBehavior CoreJS.HoistedFunctionLink OrderedMachine
 
 variable {p q : Program} {w : World} {d : Display}
 
-abbrev EqualPrefix (ready : State World.probe) (n : Nat) (us vs : List LinkedUnit) :=
-  ∀ w d, Machine.runUnits true (n+8) us (linkState w d ready) =
-    Machine.runUnits true (n+8) vs (linkState w d ready)
-
 /-- Try the universal machine rule first. Otherwise check the supplied
 exchanges at the probe link and transport the result to every world and display. -/
 def checkPrefix (ready : State World.probe) (n : Nat) (us vs : List LinkedUnit)
     (plan : Option (List Nat) := ExactProjectedSwap.scriptFor us vs) :
-    Except String (PLift (EqualPrefix ready n us vs)) := do
+    Except String (PLift (MachineFamily.EqualPrefix ready n us vs)) := do
   if let some ⟨direct⟩ := MachineExchange.checkStatic? us vs plan then
     return ⟨fun w d => congrFun (direct w n) (linkState w d ready)⟩
   let some ⟨_, left⟩ := SharedPrefix.check? ready n us | throw "unsupported source prefix"
@@ -38,51 +33,29 @@ def checkPrefix (ready : State World.probe) (n : Nat) (us vs : List LinkedUnit)
     have transported := congrArg (linkState w d) (Res.ok.inj same).2
     exact congrArg (Res.ok ()) transported⟩
 
-/-- A checked nonempty exchange on the actual linked prefix. The rest
-must agree on captures and meet the machine's scope restriction. -/
+/-- A prefix checked at one bound and the same scope evidence as the
+all-bounds checker. Retain the links for subsequent readback. -/
 structure Checked (p q : Program) (n : Nat) where
   pair : CheckedProbePair p q
-  ready : pair.before.ready = pair.after.ready
-  root : pair.before.ready.region = 0
   count : Nat
-  changed : ((active pair.before).take count).map LinkedUnit.id ≠
-    ((active pair.after).take count).map LinkedUnit.id
-  exchanged : EqualPrefix pair.before.ready n
+  schedule : MachineFamily.Schedule pair count
+  exchanged : MachineFamily.EqualPrefix pair.before.ready n
     ((active pair.before).take count) ((active pair.after).take count)
-  tail : SameUnits ((active pair.before).drop count) ((active pair.after).drop count)
-  scopes : compatible ((active pair.before).drop count) ((active pair.after).drop count) = true
 
 def check (p q : Program) (count n : Nat) : Except String (Checked p q n) := do
   let pair ← checkProbePair p q
-  let some ⟨ready⟩ := StateMatch.probe pair.before.ready pair.after.ready
-    | throw "changed link state"
-  let us := active pair.before
-  let vs := active pair.after
-  let .isTrue root := (inferInstance : Decidable (pair.before.ready.region = 0)) | throw "non-root region"
-  if same : (us.take count).map LinkedUnit.id = (vs.take count).map LinkedUnit.id then
-    throw "unchanged prefix"
-  else
-    let ⟨runs⟩ ← checkPrefix pair.before.ready n (us.take count) (vs.take count)
-    let some ⟨tail⟩ := sameUnits? (us.drop count) (vs.drop count)
-      | throw "changed suffix"
-    let .isTrue scopes := (inferInstance : Decidable (compatible (us.drop count) (vs.drop count) = true))
-      | throw "unsupported suffix scope"
-    return ⟨pair, ready, root, count, same, runs, tail, scopes⟩
+  let ⟨schedule⟩ ← MachineFamily.schedule pair count
+  let ⟨runs⟩ ← checkPrefix pair.before.ready n
+    ((active pair.before).take count) ((active pair.after).take count)
+  return ⟨pair, count, schedule, runs⟩
 
 def startup (l : CheckedLink p w d) (fuel : Nat) :=
   Machine.runUnits true fuel (unitsOf l.linked) l.ready
 
 theorem Checked.beforeDrain {n : Nat} (c : Checked p q n) (w : World) (d : Display) :
     startup (c.pair.before.forWorld w d) (n+8) = startup (c.pair.after.forWorld w d) (n+8) := by
-  simp only [startup, CheckedLink.forWorld, ← c.ready]
-  have root : (linkState w d c.pair.before.ready).region = 0 := c.root
-  rw [filter_inert (n+6) (unitsOf c.pair.before.linked) _ root,
-    filter_inert (n+6) (unitsOf c.pair.after.linked) _ root]
-  change Machine.runUnits true (n+8) (active c.pair.before) _ =
-    Machine.runUnits true (n+8) (active c.pair.after) _
-  rw [← List.take_append_drop c.count (active c.pair.before),
-    ← List.take_append_drop c.count (active c.pair.after), MachineExchange.append, MachineExchange.append,
-    run_same c.tail c.scopes n, M.bind_apply, M.bind_apply, c.exchanged w d]
+  simpa only [startup, beforeJobs, M.bind_apply, (c.pair.before.forWorld w d).equation,
+    (c.pair.after.forWorld w d).equation] using c.schedule.before c.exchanged w d
 
 /-- The saved activation must be the unique pending reaction and target
 the returned promise. The flag distinguishes normal resume from unwinding. -/
@@ -113,7 +86,6 @@ theorem staged {ps entry input} {state next : GraphState} {ops : List Operation}
     (initialized : GraphState.init ps entry input = .ok state)
     (log : applyKeepGoing (leveled (·.layout.strength) (·.apply · existing)) (state, #[]) ops =
       ((next, levels), refused))
-    (strength : next.layout.strength = .allOutcomes)
     {tree : EsmSplit.ModuleFiles.Readback}
     (decoded : GraphRealization.decode input next tree = .ok next.checked.program)
     {n : Nat} (c : Checked state.installed next.layout.installed n)
@@ -127,7 +99,8 @@ theorem staged {ps entry input} {state next : GraphState} {ops : List Operation}
       (Machine.drainJobs (n+8) (n+8) paused) = true) :
     reinstall (GraphRealization.decode input next tree) next.templates =
       .ok next.layout.installed ∧
-    Strength.Holds .allOutcomes (HostPromise.Worlds next.promises) state.installed next.layout.installed ∧
+    (∀ v display, beforeJobs v display (n+8) state.installed =
+      beforeJobs v display (n+8) next.layout.installed) ∧
     startup (c.pair.after.forWorld w next.startupDisplay) (n+8) = .ok () paused ∧
     waiting paused result promise reject = true ∧
     ∃ published final,
@@ -145,13 +118,11 @@ theorem staged {ps entry input} {state next : GraphState} {ops : List Operation}
     exports c.pair.before c.pair.after original member cells resolved
   obtain ⟨named, returned, final, drain, read, identity, settled⟩ := observed_success done
   have target := (c.beforeDrain w next.startupDisplay).symm.trans hit
-  refine ⟨?_, ?_, target, saved, published, final, resolve,
+  refine ⟨?_, c.schedule.before c.exchanged, target, saved, published, final, resolve,
     perm.mem_iff.mp (lookup_mem named), perm.mem_iff.mp (lookup_mem returned),
     completes _ hit drain, completes _ target drain, read, identity, settled⟩
-  · rw [decoded]
-    exact GraphState.applyAll_installation initialized (GraphState.applyKeepGoing_accepted log)
-  · rw [← baseline, ← strength]
-    exact next.layout.holds
+  rw [decoded]
+  exact GraphState.applyAll_installation initialized (GraphState.applyKeepGoing_accepted log)
 
 end EsmSplit.Approaches.Operations.SuspendExchange
 

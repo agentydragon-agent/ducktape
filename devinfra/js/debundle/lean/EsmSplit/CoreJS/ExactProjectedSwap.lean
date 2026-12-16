@@ -4,6 +4,7 @@ public import EsmSplit.CoreJS.CaughtAllocation
 public import EsmSplit.CoreJS.CellFootprint
 public import EsmSplit.CoreJS.ConstantCallSwap
 public import EsmSplit.CoreJS.EvaluatorFrame
+public import EsmSplit.CoreJS.ExchangeScript
 public import EsmSplit.CoreJS.IndepSwap
 public import EsmSplit.CoreJS.LinkedPivotReads
 public import EsmSplit.CoreJS.LinkedPivotCheck
@@ -104,28 +105,6 @@ private theorem runDecl {w : World} {expr : Expr} (closed : Closed expr)
           M.bind_apply, getState, active]
         rfl
 
-private theorem arrayModifyAt_eq_self {α : Type} {xs : Array α} {i : Nat} {f : α → α} {x : α}
-    (found : xs[i]? = some x) (same : f x = x) : xs.modify i f = xs := by
-  apply Array.ext_getElem?
-  intro j
-  by_cases h : i = j
-  · subst j
-    simp [Array.getElem?_modify, found, same]
-  · simp [Array.getElem?_modify, h]
-
-theorem assign_same {w : World} {s : State w} {a : Addr} {old : Binding} {value : Val}
-    (found : s.cellAt a = some old) (same : { old with value := some value } = old) :
-    s.assign a value = s := by
-  obtain ⟨row, rowFound, cellFound⟩ := Option.bind_eq_some_iff.mp found
-  let updateBinding : Binding → Binding := fun b => { b with value := some value }
-  have rowSame : row.modify a.index updateBinding = row :=
-    arrayModifyAt_eq_self cellFound (f := updateBinding) same
-  have cellsSame := arrayModifyAt_eq_self rowFound
-    (f := fun cells => cells.modify a.index updateBinding) rowSame
-  dsimp [updateBinding] at cellsSame
-  cases s
-  simp only [State.assign, cellsSame]
-
 /-- An initialized mutable `var` declaration whose initializer is `undefined`
 is a state identity. This lets the schedule checker move this precise
 initializer across a framed call, including calls that throw. -/
@@ -146,7 +125,7 @@ private theorem runVarUndefined {w : World} {id : Nat} {name : Name} {env : Env}
       have unchanged :
           ({ s with region := id + 1 } : State w).assign cell .undef =
             { s with region := id + 1 } :=
-        assign_same active (by rfl)
+        State.assign_same active (by rfl)
       have value : evalExpr (W := w) (fuel + 1) env .undef = (pure .undef : M w Val) :=
         by cases fuel <;> rfl
       simp only [runUnit, inRegion_result, execStmt, value, pure_bind, writeVar, linked,
@@ -656,9 +635,8 @@ private def checkSwap (ready : State World.probe) (before after : List LinkedUni
     Option (PLift (∀ w display n, runUnits n before (linkState w display ready) =
       runUnits n after (linkState w display ready))) := do
   let index ← (before.zip after).findIdx? fun (u, v) => u.id != v.id
-  let pre := before.take index
-  match rest : before.drop index with
-  | (i, .decl kindX x e, envX) :: (j, .decl kindY y f, envY) :: tail =>
+  match ExchangeScript.position? before index with
+  | some ⟨pre, (i, .decl kindX x e, envX), (j, .decl kindY y f, envY), tail, split⟩ =>
     let a ← checkClosed e
     let b ← checkClosed f
     match hx : envX.vars.lookup x, hy : envY.vars.lookup y with
@@ -670,11 +648,9 @@ private def checkSwap (ready : State World.probe) (before after : List LinkedUni
           (pre ++ (j, .decl kindY y f, envY) :: (i, .decl kindX x e, envX) :: tail) after
         return ⟨by
           intro w display fuel
-          have split := List.take_append_drop index before
-          rw [rest] at split
           have wx : kindX = .var → Writable (linkState w display ready) cx := writableX
           have wy : kindY = .var → Writable (linkState w display ready) cy := writableY
-          rw [← split, commute a b hx hy distinct i j fuel pre tail wx wy, runUnits_same fuel same]⟩
+          rw [split, commute a b hx hy distinct i j fuel pre tail wx wy, runUnits_same fuel same]⟩
       else none
     | _, _ => none
   | _ => none
@@ -689,19 +665,7 @@ def check (pivots : Std.HashSet Nat) (ready : State World.probe) (before after :
   let ⟨swap⟩ ← checkSwap ready left right
   return ⟨fun w display n => (source w display n).trans ((swap w display n).trans (candidate w display n).symm)⟩
 
-/-- Insertion into the requested order. Each inversion contributes exactly
-one adjacent exchange. Positions refer to the schedule after prior exchanges. -/
-def exchanges (remaining : List Nat) (start : Nat) : List Nat → Option (List Nat)
-  | [] => if remaining.isEmpty then some [] else none
-  | id :: ids => do
-    let width ← remaining.findIdx? (· == id)
-    let more ← exchanges (remaining.erase id) (start + 1) ids
-    return ((List.range width).reverse.map (start + ·)) ++ more
-
-/-- Plan once on the active units. The indices are only a proposal:
-each consumer proves its own swaps and checks the resulting target. -/
-def scriptFor (before after : List LinkedUnit) : Option (List Nat) :=
-  exchanges (before.map (·.id)) 0 (after.map (·.id))
+export ExchangeScript (exchanges scriptFor)
 
 /-- Why a schedule was refused, and the units it names. -/
 structure ExchangeRefusal where
@@ -1452,9 +1416,8 @@ private def replay {P : World → Prop} (extra : RuleFor P) (ready : State World
         intro w hw display n
         exact (grouped.runs w display n).trans (more w hw display n)⟩⟩
     | none => do
-      match restEq : units.drop index with
-      | a :: b :: tail =>
-        let pre := units.take index
+      match ExchangeScript.position? units index with
+      | some ⟨pre, a, b, tail, cut⟩ =>
         match extra ready pre a b <|> liftRule P checkExchange ready pre a b with
         | some ⟨step⟩ => do
           let next := pre ++ b :: a :: tail
@@ -1462,10 +1425,7 @@ private def replay {P : World → Prop} (extra : RuleFor P) (ready : State World
           return ⟨out, steps + 1, ⟨by
             intro w hw display n
             refine Eq.trans ?_ (more w hw display n)
-            have h := List.take_append_drop index units
-            -- Expose the common suffix so the checked prefix equality rewrites the bind.
-            rw [restEq] at h
-            have split : units = (pre ++ [a, b]) ++ tail := by simpa [pre] using h.symm
+            have split : units = (pre ++ [a, b]) ++ tail := by simpa using cut
             have moved : next = (pre ++ [b, a]) ++ tail := by simp [next]
             rw [split, moved]
             rw [runUnits_append n (pre ++ [a, b]) tail, runUnits_append n (pre ++ [b, a]) tail]

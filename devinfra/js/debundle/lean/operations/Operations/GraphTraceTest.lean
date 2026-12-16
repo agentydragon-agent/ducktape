@@ -58,7 +58,7 @@ def test : IO Unit := do
   let graph ← IO.ofExcept (GraphState.init [] "trace.mjs" graphInput)
   let .ok original := graph.originalLink | throw (IO.userError "failed to link trace fixture")
   let link := original.link
-  let units := linkedUnitsOf link
+  let units := unitsOf link.linked
   let traced := machineTrace 1000 0 units link.ready
   let report ← IO.ofExcept (graph.reportTrace units traced)
   match traced with
@@ -93,12 +93,11 @@ def test : IO Unit := do
 throw. Require a traced unit ending and its production continuation. -/
 private def checkedTrace {p q allow} (pair : CheckedProbePair p q) (checked : Checked [] p q allow)
     (w : World) (d : Display) (n : Nat) : IO (GraphTrace w) := do
-  if exactRun : checked.proof.strength = .allOutcomes then
+  if checked.proof.strength = .allOutcomes then
     have admitted : HostPromise.Worlds [] w := by simp [HostPromise.Worlds]
-    have runs : Strength.Holds .allOutcomes (HostPromise.Worlds []) p q := exactRun ▸ checked.proof.holds
     let source := pair.before.forWorld w d
     let target := pair.after.forWorld w d
-    let ⟨same⟩ ← IO.ofExcept (checkBeforeJobs runs admitted source target n (some ⟨pair, checked.proof⟩))
+    let ⟨same⟩ ← IO.ofExcept (transferUnits admitted source target n (some ⟨pair, checked.proof⟩))
     let trace := machineTrace (n+8) 0 (unitsOf source.linked) source.ready
     match hit : trace with
     | .normal _ final =>
@@ -490,8 +489,20 @@ private def graphReadbackTest : IO Unit := do
     let .ok link := checkLink exchanged.installed | throw (IO.userError "link failed")
     let ⟨completed⟩ ← IO.ofExcept (ReferenceRun.of link exchanged.promises (display := exchanged.startupDisplay)).certificate
     let target ← IO.ofExcept exchanged.layout.link
-    let ⟨matched⟩ ← IO.ofExcept (checkStartup completed ⟨⟨link, target⟩, exchanged.layout.proof⟩ exactRun)
-    have checked := exchanged.readback (placementOnly := false) (actual := raw) rfl installed (fun _ => matched)
+    let pair : CheckedProbePair exchanged.installed exchanged.layout.installed := ⟨link, target⟩
+    let ⟨cert⟩ ← IO.ofExcept (checkStartup completed ⟨pair, exchanged.layout.proof⟩ exactRun)
+    -- Keep both normally completing programs and the exact placement proof.
+    -- An empty script cannot witness their nonempty exchange.
+    let .behavioral .allOutcomes evidence (some (_ :: _)) := exchanged.layout.proof
+      | throw (IO.userError "expected a checked swap")
+    let stale : CheckedSchedule exchanged.promises exchanged.installed exchanged.layout.installed :=
+      ⟨pair, .behavioral .allOutcomes evidence (some [])⟩
+    let .isTrue exactStale := (inferInstance : Decidable (stale.proof.strength = .allOutcomes))
+      | throw (IO.userError "changing the script changed the proof strength")
+    let .error why := checkStartup completed stale exactStale
+      | throw (IO.userError "accepted an empty exchange script")
+    unless why == "cannot transfer startup: unsupported machine exchange" do throw (IO.userError why)
+    have checked := exchanged.readback (placementOnly := false) (actual := raw) rfl installed (fun _ => cert.matched)
     have _startup := checked.startup rfl _ installed
     pure ()
   else throw (IO.userError "expected exact startup evidence")

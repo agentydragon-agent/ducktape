@@ -141,7 +141,7 @@ def GraphState.checkDeploymentStartup (state : GraphState) (deployment : WindowD
           CheckedSchedule state.promises state.installed state.layout.installed)
       let split := schedule.pair.after.forWorld world state.startupDisplay
       let candidateSites ← collectionSites premises (unitsOf split.linked)
-      let ⟨equal⟩ ← checkMachineTransfer schedule.proof.holds admitted link split (referenceFuel - 8) (some schedule)
+      let ⟨equal⟩ ← checkMachineTransfer admitted link split (referenceFuel - 8) (some schedule)
       match outcome : Machine.runProgram true world state.startupDisplay referenceFuel candidate with
       | .ok () observed =>
         checkConsumed deployment.replay observed.world.state
