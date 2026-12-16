@@ -1,0 +1,4 @@
+source_matches:
+  - match: |
+      var coreSchema = [map, seq, string, nullTag, boolTag, coreIntOct, coreInt, coreIntHex, coreFloatNaN, coreFloatExp, coreFloat];
+    bindings: [coreSchema]
