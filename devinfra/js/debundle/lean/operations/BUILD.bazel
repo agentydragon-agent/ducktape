@@ -2541,6 +2541,8 @@ lean_proof_test(
     name = "machine_scope_statements_axioms_test",
     modules = ["Operations.MachineScopeStatements"],
     required_theorems = [
+        "EsmSplit.Approaches.Operations.MachineScope.ScopedStmt.bounded",
+        "EsmSplit.Approaches.Operations.MachineScope.ScopedStmt.varDecl",
         "EsmSplit.Approaches.Operations.MachineScope.ScopedStmt.block",
         "EsmSplit.Approaches.Operations.MachineScope.ScopedStmt.ite",
         "EsmSplit.Approaches.Operations.MachineScope.ScopedStmt.tryCatch",
@@ -2554,14 +2556,18 @@ lean_library(
     testonly = False,
     srcs = ["Operations/MachineScopeLoop.lean"],
     module_system = True,
-    deps = [":operations_machine_scope"],
+    deps = [":operations_machine_scope_statements"],
 )
 
 executable_test(
     name = "machine_scope_loop_test",
     src = "Operations/MachineScopeLoopTest.lean",
     module_system = True,
-    deps = [":operations_machine_scope_check"],
+    deps = [
+        ":operations_machine_scope_check",
+        ":operations_startup_transfer",
+        "//devinfra/js/debundle/lean/native_js:input",
+    ],
 )
 
 lean_library(
@@ -2599,6 +2605,7 @@ lean_proof_test(
         "Operations.MachineScopeLoop",
     ],
     required_theorems = [
+        "EsmSplit.Approaches.Operations.MachineScope.ResultKind.bounded",
         "EsmSplit.Approaches.Operations.MachineScope.Scoped.bounded",
         "EsmSplit.Approaches.Operations.MachineScope.Scoped.regexp",
         "EsmSplit.Approaches.Operations.MachineScope.Scoped.get",

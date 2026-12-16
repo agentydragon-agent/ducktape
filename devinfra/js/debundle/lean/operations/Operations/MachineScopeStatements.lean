@@ -22,6 +22,20 @@ def ScopedStmt (s : Stmt) : Prop :=
   ∀ {w : World} {e e' : Env}, Agree s.free e e' → ∀ {k l}, ReturnsFlow w k l →
     ∀ n, (Machine.run true n (.stmt e s, k) : M w Ret) = Machine.run true n (.stmt e' s, l)
 
+/-- For a recursive statement continuation it suffices to match all
+[Completion Records](https://tc39.es/ecma262/#sec-completion-record-specification-type)
+at the remaining step bounds, including nonlocal exits. -/
+theorem ScopedStmt.bounded (scope : ScopedStmt s) (agree : Agree s.free e e') (n : Nat)
+    (flow : ∀ m ≤ n, ∀ f, (Machine.run true m (.ret (.flow f), k) : M w Ret) =
+      Machine.run true m (.ret (.flow f), l))
+    (raised : ∀ m ≤ n, ∀ v, (Machine.run true m (.raise v, k) : M w Ret) =
+      Machine.run true m (.raise v, l)) :
+    (Machine.run true n (.stmt e s, k) : M w Ret) = Machine.run true n (.stmt e' s, l) := by
+  refine (scope agree (k := k) (l := k) ⟨fun _ _ => rfl, fun _ _ => rfl⟩ n).trans ?_
+  apply ResultKind.flow.bounded (.stmt e' s) n _ flow raised
+  intro i j ret err
+  exact scope (e := e') (e' := e') ⟨rfl, rfl, fun _ _ => rfl⟩ ⟨ret, err⟩ n
+
 def ScopedStmts (ss : List Stmt) : Prop :=
   ∀ {w : World} {e e' : Env}, Agree (freeStmts ss) e e' → ∀ {k l}, ReturnsFlow w k l →
     ∀ n, (Machine.run true n (.stmts e ss, k) : M w Ret) = Machine.run true n (.stmts e' ss, l)
@@ -55,11 +69,11 @@ theorem ScopedStmts.cons (head : ScopedStmt s) (tail : ScopedStmts ss) : ScopedS
 
 /-- A scope operation produces the same next computation on success,
 or the same abrupt completion before the new scope is entered. -/
-theorem ReturnsFlow.enter (ret : ReturnsFlow w k l) (m m' : M w Env) (ctrl : Env → Control) (n : Nat)
-    (same : (m >>= fun env => pure (Machine.run true n (ctrl env, k) : M w Ret)) =
-      (m' >>= fun env => pure (Machine.run true n (ctrl env, l) : M w Ret))) :
-    (Next.over k <$> guarded (do pure (ctrl (← m), [])) >>= Machine.run true n) =
-      (Next.over l <$> guarded (do pure (ctrl (← m'), [])) >>= Machine.run true n) := by
+theorem ReturnsFlow.enter (ret : ReturnsFlow w k l) (m m' : M w Env) (next : Env → Next) (n : Nat)
+    (same : (m >>= fun env => pure (Machine.run true n (Next.over k (next env)) : M w Ret)) =
+      (m' >>= fun env => pure (Machine.run true n (Next.over l (next env)) : M w Ret))) :
+    (Next.over k <$> guarded (do pure (next (← m))) >>= Machine.run true n) =
+      (Next.over l <$> guarded (do pure (next (← m'))) >>= Machine.run true n) := by
   funext state
   have eq := congrFun same state
   rw [M.bind_apply, M.bind_apply] at eq
@@ -82,6 +96,15 @@ theorem ScopedStmt.throwStmt (operand : Scoped a) : ScopedStmt (.throw a) := by
     constructor <;> intro m err <;> cases m with
     | zero => rfl
     | succ m => exact ret.raised m err
+
+/-- [Variable Statement](https://tc39.es/ecma262/#sec-variable-statement).
+Instantiation already created the binding. A declarator without an
+initializer must leave any earlier write intact. -/
+theorem ScopedStmt.varDecl (x : Name) : ScopedStmt (.varDecl x) := by
+  intro w e e' _ k l ret n
+  cases n with
+  | zero => rfl
+  | succ n => exact ret.flow n .normal
 
 theorem ScopedStmt.decl (kind : DeclKind) (x : Name) (operand : Scoped a) :
     ScopedStmt (.decl kind x a) := by
@@ -125,7 +148,7 @@ theorem ScopedStmt.block (body : ScopedStmts ss) : ScopedStmt (.block ss) := by
   cases n with
   | zero => rfl
   | succ n =>
-    refine ret.enter (enterBlock e ss) (enterBlock e' ss) (fun env => .stmts env ss) n ?_
+    refine ret.enter (enterBlock e ss) (enterBlock e' ss) (fun env => (.stmts env ss, [])) n ?_
     refine enterBlock_congr (N' := freeStmts ss) ss agree (fun x hx => ?_) (fun f hf x hx => ?_)
       fun env env' inner => congrArg pure (body inner ret n)
     · by_cases hc : x ∈ lexNames ss
@@ -174,7 +197,7 @@ theorem ScopedStmt.tryCatch {body handler : Stmt} (param : Option Name)
         | none => exact caught (agree.mono fun x hx => by simp [Stmt.free, hx]) ret m
         | some p =>
           let bindings : List (Name × Binding) := [(p, ⟨some err, true⟩)]
-          refine ret.enter (declare e bindings) (declare e' bindings) (fun env => .stmt env handler) m ?_
+          refine ret.enter (declare e bindings) (declare e' bindings) (fun env => (.stmt env handler, [])) m ?_
           refine declare_congr (N' := handler.free) bindings agree (fun x hx => ?_)
             fun env env' inner => congrArg pure (caught inner ret m)
           by_cases hp : x = p

@@ -1,6 +1,6 @@
 module
 
-public import Operations.MachineScope
+public import Operations.MachineScopeStatements
 
 @[expose] public section
 
@@ -8,158 +8,144 @@ namespace EsmSplit.Approaches.Operations.MachineScope
 
 open CoreJS CoreJS.Machine
 
-variable {w : World} {e e' : Env} {k l : List Frame} {init test update body : Expr}
+variable {w : World} {e e' : Env} {k l : List Frame} {init : List Stmt} {test update : Expr} {body : Stmt}
 
-/-- An await statement can pause before entering its expression. -/
-def enters : Expr → Bool
-  | .prim (.await _) _ => false
-  | _ => true
-
-theorem enterExpr (a : Expr) (h : enters a = true) (env : Env) (k : List Frame) (n : Nat) :
-    (Machine.run true (n+1) (.stmt env (.expr a), k) : M w Ret) =
-      Machine.run true n (.expr env a, .exprStmt :: k) := by
-  cases a <;> try rfl
-  case prim p es => cases p <;> first | rfl | contradiction
-
-/-- A normal expression statement runs the update before returning to
-the test. Either throw unwinds the remaining frames without another turn. -/
-private theorem iteration
-    (raised : ∀ m t, (Machine.run true m (.raise t, k) : M w Ret) = Machine.run true m (.raise t, l))
-    (hu : ScopedAt update) (hb : ScopedAt body) (start : enters body = true)
-    (atUpdate : Agree update.free e e') (atBody : Agree body.free e e') (n : Nat)
-    (next : ∀ j, j < n →
-      (Machine.run true j (.loop e [] test update (.expr body) false, k) : M w Ret) =
-        Machine.run true j (.loop e' [] test update (.expr body) false, l)) :
-    (Machine.run true n (.stmt e (.expr body), .loopBody e [] test update (.expr body) false :: k) : M w Ret) =
-      Machine.run true n (.stmt e' (.expr body), .loopBody e' [] test update (.expr body) false :: l) := by
-  cases n with
-  | zero => rfl
-  | succ m =>
-    rw [enterExpr body start, enterExpr body start]
-    apply hb atBody
-    · intro i hi result
-      match i with
-      | 0 | 1 => rfl
-      | i+2 =>
-        apply hu atUpdate (k := .loopUpdate e [] test update (.expr body) false :: k)
-          (l := .loopUpdate e' [] test update (.expr body) false :: l) i
-        · intro j hj val
-          cases j with
-          | zero => rfl
-          | succ j => exact next j (by omega)
-        · intro j _ err
-          cases j with
-          | zero => rfl
-          | succ j => exact raised j err
-    · intro i _ err
-      match i with
-      | 0 | 1 => rfl
-      | i+2 => exact raised i err
+/-- Both pre- and post-tests use ToBoolean. A false test finishes
+normally. A true test starts the body or proceeds to the update. -/
+private theorem condition (ret : ReturnsFlow w k l) (ht : ScopedAt test)
+    (agree : Agree test.free e e') (frame : Env → Frame) (yes : Env → M w Next)
+    (value : ∀ env stack m v,
+      (Machine.run true (m+1) (.ret (.val v), frame env :: stack) : M w Ret) =
+        advance stack m (do
+          if ← lift (toBoolean v w.hostObject) then yes env else give (.flow .normal)))
+    (raised : ∀ env stack m v,
+      (Machine.run true (m+1) (.raise v, frame env :: stack) : M w Ret) =
+        Machine.run true m (.raise v, stack))
+    (n : Nat) (onTrue : ∀ m < n, advance k m (yes e) = advance l m (yes e')) :
+    (Machine.run true n (.expr e test, frame e :: k) : M w Ret) =
+      Machine.run true n (.expr e' test, frame e' :: l) := by
+  apply ht agree
+  · intro m hm v
+    cases m with
+    | zero => rfl
+    | succ m =>
+      rw [value, value]
+      apply advanceBind (ret.raised m) rfl
+      intro choice
+      cases choice with
+      | true => exact onTrue m hm
+      | false => exact ret.flow m .normal
+  · intro m _ v
+    cases m with
+    | zero => rfl
+    | succ m => rw [raised, raised, ret.raised]
 
 /-- [ForBodyEvaluation](https://tc39.es/ecma262/#sec-forbodyevaluation)
-with an expression statement body and no per-iteration bindings.
-The step bound decreases even if no iteration terminates normally. -/
-private theorem turns
-    (done : ∀ m, (Machine.run true m (.ret (.flow .normal), k) : M w Ret) =
-      Machine.run true m (.ret (.flow .normal), l))
-    (raised : ∀ m t, (Machine.run true m (.raise t, k) : M w Ret) = Machine.run true m (.raise t, l))
-    (ht : ScopedAt test) (hu : ScopedAt update) (hb : ScopedAt body)
-    (start : enters body = true) (atTest : Agree test.free e e') (atUpdate : Agree update.free e e')
-    (atBody : Agree body.free e e') (n : Nat) :
-    (Machine.run true n (.loop e [] test update (.expr body) false, k) : M w Ret) =
-      Machine.run true n (.loop e' [] test update (.expr body) false, l) := by
-  induction n using Nat.strongRecOn with
+and the CoreJS post-test variant. Each recursive call has fewer steps,
+even for a body that never terminates normally. Normal and continue
+copy the current bindings before the update. A break exits the loop,
+and other abrupt completions bypass both the copy and the update. -/
+private theorem turns (ret : ReturnsFlow w k l) (ht : ScopedAt test) (hu : ScopedAt update)
+    (hb : ScopedStmt body) (fresh : List Name) (post : Bool)
+    (agree : Agree (fresh ++ (test.free ++ (update.free ++ body.free))) e e') (n : Nat) :
+    (Machine.run true n (.loop e fresh test update body post, k) : M w Ret) =
+      Machine.run true n (.loop e' fresh test update body post, l) := by
+  induction n using Nat.strongRecOn generalizing e e' with
   | ind n ih =>
     cases n with
     | zero => rfl
     | succ n =>
-      apply ht atTest (k := .loopTest e [] test update (.expr body) false :: k)
-        (l := .loopTest e' [] test update (.expr body) false :: l) n
-      · intro m hm v
-        cases m with
-        | zero => rfl
-        | succ m =>
-          let branch (env : Env) : M w Next := do
-            if ← lift (toBoolean v w.hostObject) then
-              pure (.stmt env (.expr body), [.loopBody env [] test update (.expr body) false])
-            else give (.flow .normal)
-          change (Next.over k <$> guarded (branch e) >>= Machine.run true m) =
-            (Next.over l <$> guarded (branch e') >>= Machine.run true m)
-          funext s
-          simp only [branch, map_eq_pure_bind, guarded, attempt, M.bind_apply]
-          cases (lift (toBoolean v w.hostObject) : M w Bool) s with
-          | ok choice t =>
-            cases choice with
-            | false => exact congrFun (done m) t
-            | true =>
-              exact congrFun (iteration raised hu hb start atUpdate atBody m
-                (fun j hj => ih j (by omega))) t
-          | throw err t => exact congrFun (raised m err) t
-          | _ => rfl
-      · intro m _ err
-        cases m with
-        | zero => rfl
-        | succ m => exact raised m err
+      have atTest : Agree test.free e e' := agree.mono fun x hx => by simp [hx]
+      have advanceTurn (i : Nat) (hi : i ≤ n) :
+          advance (w := w) k i (loopAdvance e fresh test update body post) =
+            advance l i (loopAdvance e' fresh test update body post) := by
+        refine ret.enter (copyBindings e fresh) (copyBindings e' fresh)
+          (fun env => (.expr env update, [.loopUpdate env fresh test update body post])) i ?_
+        refine copyBindings_congr fresh agree (fun x hx => List.mem_append_left _ hx)
+          fun env env' inner => congrArg pure ?_
+        apply hu (inner.mono fun x hx => by simp [hx])
+          (k := .loopUpdate env fresh test update body post :: k)
+          (l := .loopUpdate env' fresh test update body post :: l) i
+        · intro j hj v
+          cases j with
+          | zero => rfl
+          | succ j => exact ih j (by omega) inner
+        · intro j _ err
+          cases j with
+          | zero => rfl
+          | succ j => exact ret.raised j err
+      have runBody (i : Nat) (hi : i ≤ n) :
+          (Machine.run true i (.stmt e body, .loopBody e fresh test update body post :: k) : M w Ret) =
+            Machine.run true i (.stmt e' body, .loopBody e' fresh test update body post :: l) := by
+        apply hb.bounded (agree.mono fun x hx => by simp [hx])
+        · intro j hj f
+          cases j with
+          | zero => rfl
+          | succ j =>
+            cases f with
+            | normal | cont =>
+              cases post with
+              | false => exact advanceTurn j (by omega)
+              | true =>
+                exact condition ret ht atTest (fun env => .loopPostTest env fresh test update body true)
+                  (fun env => loopAdvance env fresh test update body true) (fun _ _ _ _ => rfl)
+                  (fun _ _ _ _ => rfl) j (fun m hm => advanceTurn m (by omega))
+            | brk => exact ret.flow j .normal
+            | ret v => exact ret.flow j (.ret v)
+            | breakTo label => exact ret.flow j (.breakTo label)
+            | continueTo label => exact ret.flow j (.continueTo label)
+        · intro j _ err
+          cases j with
+          | zero => rfl
+          | succ j => exact ret.raised j err
+      cases post with
+      | true => exact runBody n (Nat.le_refl _)
+      | false =>
+        exact condition ret ht atTest (fun env => .loopTest env fresh test update body false)
+          (fun env => pure (.stmt env body, [.loopBody env fresh test update body false]))
+          (fun _ _ _ _ => rfl) (fun _ _ _ _ => rfl) n (fun m hm => runBody m (Nat.le_of_lt hm))
 
-private theorem noLex (a : Expr) (h : enters a = true) : lexDecls [.expr a] = [] := by
-  cases a <;> try rfl
-  case prim p es => cases p <;> first | rfl | contradiction
-
-/-- [The for Statement](https://tc39.es/ecma262/#sec-for-statement)
-with an expression initializer and body. No loop-local declarations:
-CreatePerIterationEnvironment has no bindings to copy. -/
-theorem loop (hi : ScopedAt init) (ht : ScopedAt test) (hu : ScopedAt update) (hb : ScopedAt body)
-    (si : enters init = true) (sb : enters body = true)
-    (agree : Agree (Stmt.loop [.expr init] test update (.expr body) false).free e e')
-    (done : ∀ m, (Machine.run true m (.ret (.flow .normal), k) : M w Ret) =
-      Machine.run true m (.ret (.flow .normal), l))
-    (raised : ∀ m t, (Machine.run true m (.raise t, k) : M w Ret) = Machine.run true m (.raise t, l))
-    (n : Nat) :
-    (Machine.run true n (.stmt e (.loop [.expr init] test update (.expr body) false), k) : M w Ret) =
-      Machine.run true n (.stmt e' (.loop [.expr init] test update (.expr body) false), l) := by
-  have start (env : Env) (stack : List Frame) (m : Nat) :
-      (Machine.run true (m+1) (.stmt env (.loop [.expr init] test update (.expr body) false), stack) :
-        M w Ret) = Machine.run true m (.stmts env [.expr init],
-           .loopInit env [.expr init] test update (.expr body) false :: stack) := by
-    have block : (enterBlock env [.expr init] : M w Env) = pure env := by
-      unfold enterBlock
-      rw [noLex init si]
-      rfl
-    simp only [Machine.run, Config.stop?, Config.finished?, Config.pause?, step, enter, block]
-    rfl
-  simp [Stmt.free, lexNames, noLex init si, freeStmts] at agree
+/-- [The for Statement](https://tc39.es/ecma262/#sec-for-statement).
+The initializer sees its own lexical bindings. The first
+[CreatePerIterationEnvironment](https://tc39.es/ecma262/#sec-createperiterationenvironment)
+copies only mutable lexical bindings, leaving hoisted var cells shared. -/
+theorem loop (hi : ScopedStmts init) (ht : Scoped test) (hu : Scoped update)
+    (hb : ScopedStmt body) (post : Bool) : ScopedStmt (.loop init test update body post) := by
+  intro w e e' agree k l ret n
   cases n with
   | zero => rfl
   | succ n =>
-    rw [start, start]
-    let rest (env : Env) (stack : List Frame) : List Frame :=
-      .stmtsRest env [] :: .loopInit env [.expr init] test update (.expr body) false :: stack
-    match n with
-    | 0 | 1 => rfl
-    | n+2 =>
-      change (Machine.run true (n+1) (.stmt e (.expr init), rest e k) : M w Ret) =
-        Machine.run true (n+1) (.stmt e' (.expr init), rest e' l)
-      rw [enterExpr init si, enterExpr init si]
-      apply hi (agree.mono fun x hx => by simp [hx])
-      · intro m _ v
-        match m with
-        | 0 | 1 | 2 | 3 => rfl
-        | m+4 =>
-          let fresh := (lexDecls [.expr init]).filterMap
-            (fun (x, mutable) => if mutable then some x else none)
-          let finish (env : Env) (stack : List Frame) (xs : List Name) : M w Ret :=
-            Next.over stack <$> guarded (do
-              pure (.loop (← copyBindings env xs) xs test update (.expr body) false, []))
-              >>= Machine.run true m
-          change finish e k fresh = finish e' l fresh
-          have empty : fresh = [] := by unfold fresh; rw [noLex init si]; rfl
-          rw [empty]
-          exact turns done raised ht hu hb sb (agree.mono fun x hx => by simp [hx])
-            (agree.mono fun x hx => by simp [hx]) (agree.mono fun x hx => by simp [hx]) m
-      · intro m _ err
-        match m with
-        | 0 | 1 | 2 => rfl
-        | m+3 => exact raised m err
+    refine ret.enter (enterBlock e init) (enterBlock e' init)
+      (fun env => (.stmts env init, [.loopInit env init test update body post])) n ?_
+    refine enterBlock_congr (N' :=
+      (freeStmts init ++ (test.free ++ (update.free ++ body.free))) ++ lexNames init)
+      init agree (fun x hx => ?_) (fun f hf x hx => ?_) fun env env' inner => congrArg pure ?_
+    · by_cases localName : x ∈ lexNames init
+      · exact Or.inr localName
+      · exact Or.inl (by simpa [Stmt.free, localName] using hx)
+    · have member := free_mem_freeStmts (funDecl_of_mem hf) x (by simp [Stmt.free, hx])
+      exact List.mem_append_left _ (List.mem_append_left _ member)
+    apply hi (inner.mono fun x hx => by simp [hx])
+      (k := .loopInit env init test update body post :: k)
+      (l := .loopInit env' init test update body post :: l) _ n
+    constructor
+    · intro m f
+      cases m with
+      | zero => rfl
+      | succ m =>
+        let fresh := (lexDecls init).filterMap fun (x, mutable) => if mutable then some x else none
+        refine ret.enter (copyBindings env fresh) (copyBindings env' fresh)
+          (fun next => (.loop next fresh test update body post, [])) m ?_
+        refine copyBindings_congr fresh inner (fun x hx => List.mem_append_right _ (fresh_lex init x hx))
+          fun next next' same => congrArg pure (turns ret ht.bounded hu.bounded hb fresh post
+            (same.mono fun x hx => ?_) m)
+        rcases List.mem_append.1 hx with hx | hx
+        · exact List.mem_append_right _ (fresh_lex init x hx)
+        · exact List.mem_append_left _ (List.mem_append_right _ hx)
+    · intro m err
+      cases m with
+      | zero => rfl
+      | succ m => exact ret.raised m err
 
 end EsmSplit.Approaches.Operations.MachineScope
 
