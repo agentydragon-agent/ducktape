@@ -3512,7 +3512,10 @@ lean_proof_test(
     modules = ["Operations.StartupTransfer"],
     required_theorems = [
         "EsmSplit.Approaches.Operations.transferUnits_ordered",
-        "EsmSplit.Approaches.Operations.ordered_of_transfer",
+        "EsmSplit.Approaches.Operations.decideTransfer",
+        "EsmSplit.Approaches.Operations.MachineTransfer.before",
+        "EsmSplit.Approaches.Operations.MachineTransfer.run",
+        "EsmSplit.Approaches.Operations.MachineTransfer.ordered",
         "EsmSplit.Approaches.Operations.checkMachineTransfer",
         "EsmSplit.Approaches.Operations.checkStartup",
         "EsmSplit.Approaches.Operations.checkWorldStartup",
@@ -4507,7 +4510,7 @@ lean_library(
     deps = [
         ":operations_callable_source",
         ":operations_graph_trace",
-        "//devinfra/js/debundle/lean:corejs_eval",
+        "//devinfra/js/debundle/lean:corejs_machine",
         "//devinfra/js/debundle/lean/native_js:input",
     ],
 )
