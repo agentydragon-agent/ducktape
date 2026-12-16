@@ -1965,7 +1965,10 @@ lean_library(
     name = "corejs_class_origin",
     srcs = ["EsmSplit/CoreJS/ClassOrigin.lean"],
     module_system = True,
-    deps = [":corejs_reachability"],
+    deps = [
+        ":corejs_data_total",
+        ":corejs_reachability",
+    ],
 )
 
 lean_library(
@@ -3843,11 +3846,35 @@ lean_proof_test(
 )
 
 lean_library(
+    name = "corejs_data_total",
+    srcs = ["EsmSplit/CoreJS/DataTotal.lean"],
+    module_system = True,
+    deps = [":corejs_function_total"],
+)
+
+assert_no_deps(
+    name = "corejs_data_total_no_eval_test",
+    forbidden = ["//devinfra/js/debundle/lean:corejs_eval$"],
+    targets = ["//devinfra/js/debundle/lean:corejs_data_total"],
+)
+
+lean_proof_test(
+    name = "corejs_data_total_axioms_test",
+    modules = ["EsmSplit.CoreJS.DataTotal"],
+    required_theorems = [
+        "CoreJS.lookup_setOwn_ne",
+        "CoreJS.defineOwn_total",
+        "CoreJS.createData_fresh",
+    ],
+    deps = [":corejs_data_total"],
+)
+
+lean_library(
     name = "corejs_ready_completion",
     srcs = ["EsmSplit/CoreJS/ReadyCompletion.lean"],
     module_system = True,
     deps = [
-        ":corejs_function_total",
+        ":corejs_data_total",
         ":corejs_quiet_ahead",
     ],
 )
@@ -6070,6 +6097,7 @@ lean_proof_test(
         "EsmSplit.CoreJS.ClassOrigin",
         "EsmSplit.CoreJS.FactoryFrame",
         "EsmSplit.CoreJS.ClassParents",
+        "EsmSplit.CoreJS.DataTotal",
         "EsmSplit.CoreJS.DenseArraySpread",
         "EsmSplit.CoreJS.EvaluatorFrame",
         "EsmSplit.CoreJS.ExpressionFrame",
@@ -6357,6 +6385,7 @@ lean_proof_test(
         ":corejs_cell_footprint_examples",
         ":corejs_class_origin",
         ":corejs_class_parents",
+        ":corejs_data_total",
         ":corejs_dense_array_spread",
         ":corejs_evaluator_frame",
         ":corejs_expression_frame",

@@ -3,6 +3,7 @@ module
 public import Operations.MachineExchange
 import Operations.MachineWritable
 import Operations.MachineReachedRegExp
+import Operations.MachineReachedRecord
 
 public section
 
@@ -62,6 +63,12 @@ private def local? (ready : State World.probe) (ps : List HostPromise) {P : (w :
     let some dest := (env.vars.lookup x).attach | none
     let ⟨dst⟩ ← MachineUniform.destination? live kind dest.val peer
     match h : e with
+    | .obj props =>
+      let ⟨produce⟩ ← MachineReachedRecord.check? ready (MachineReachedRecord.simple? env) props
+      return ⟨fun w _ => ⟨locality w, by
+        subst u
+        subst e
+        exact fun _ reached => MachineUniform.available dest.property (dst reached) produce⟩⟩
     | .func _ =>
       return ⟨fun w _ => ⟨locality w, by
         subst u

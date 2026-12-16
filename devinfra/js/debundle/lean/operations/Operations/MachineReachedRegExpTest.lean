@@ -96,6 +96,17 @@ private def mixed (init : Expr) : IO Unit := do
     let .ok () t := Machine.runUnits 14 before start | throw (IO.userError "mixed declaration stopped")
     let .ok result _ := readVar y.env "y" t | throw (IO.userError "lost y")
     match init, result with
+    | .obj [.init _ value], .obj a =>
+      let some object := t.objAt a | throw (IO.userError "record missing")
+      let some (.data actual true true true) := object.props.lookup (.str "a")
+        | throw (IO.userError "missing own data property")
+      unless a.region == y.id+1 do throw (IO.userError "wrong record region")
+      match value, actual with
+      | .num n, .num m => unless n == m do throw (IO.userError "wrong field value")
+      | .func _, .obj b =>
+        let some nested := t.objAt b | throw (IO.userError "missing nested closure")
+        let some (.closure ..) := nested.code | throw (IO.userError "lost nested closure")
+      | _, _ => throw (IO.userError "wrong field type")
     | .binary .., .num n => unless n == 3 do throw (IO.userError "wrong sum")
     | .func f, .obj a =>
       let some object := t.objAt a | throw (IO.userError "closure missing")
@@ -113,9 +124,11 @@ private def mixed (init : Expr) : IO Unit := do
       unless addr.region == unit.id+1 && data == ⟨name, ""⟩ do throw (IO.userError "wrong RegExp")
 
 public def main : IO Unit := do
-  for init in [Expr.regexp ⟨"y", ""⟩, .binary .add (.num 1) (.num 2),
+  for init in [Expr.regexp ⟨"y", ""⟩, .binary .add (.num 1) (.num 2), .obj [.init (.str "a") (.num 1)],
       .arr [.num 1, .num 2], .prim (.sparseArray [1]) [.num 1, .num 2]] do
     mixed init
   for named in [false, true] do
-    mixed (.func (.mk (.fixed "self") (if named then .normal else .arrow) named [] [.ret (.num 0)]))
+    let fn := Expr.func (.mk (.fixed "self") (if named then .normal else .arrow) named [] [.ret (.num 0)])
+    mixed fn
+    mixed (.obj [.init (.str "a") fn])
   for kind in [DeclKind.var, .let_, .const] do check kind
