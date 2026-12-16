@@ -49,68 +49,90 @@ theorem createData_link {key : PropertyKey} {v : Val} (localAddr : a.region ≠ 
         State.rootWriteViolation_of_region localAddr]
       rfl
 
+/-- A field initializer may allocate objects before it returns. -/
+private structure Initializer (s : State World.probe) (e : Expr) where
+  cost : Nat
+  value : Val
+  next : State World.probe
+  run : ∀ w d env k n, Machine.run (n+cost) (.expr env e, k) (linkState w d s) =
+    Machine.run n (.ret (.val value), k) (linkState w d next)
+
 /-- PropertyDefinitionEvaluation (#sec-runtime-semantics-propertydefinitionevaluation).
-One field enters the key, reads it, converts it, reads the value, creates
-the data property, then resumes the remaining definitions. -/
-private theorem field {w : World} {s t : State w} {key : String} {e : Expr} {v : Val}
-    (lit : e.literalValue? = some v) (put : createData a (.str key) v s = .ok () t)
-    (env : Env) (ps : List PropDef) (k : List Frame) (n : Nat) :
-    Machine.run (n+6) (.props env a (.init (.str key) e :: ps), k) s =
+Entering, reading and converting the key cost three ticks; creating the
+property and resuming the remaining definitions cost two more. -/
+private theorem field {w : World} {s u t : State w} {key : String} {e : Expr} {v : Val}
+    {cost : Nat} {env : Env}
+    (rhs : ∀ k n, Machine.run (n+cost) (.expr env e, k) s = Machine.run n (.ret (.val v), k) u)
+    (put : createData a (.str key) v u = .ok () t)
+    (ps : List PropDef) (k : List Frame) (n : Nat) :
+    Machine.run (n+(cost+5)) (.props env a (.init (.str key) e :: ps), k) s =
       Machine.run n (.props env a ps, k) t := by
   let rest := Frame.propsRest env a ps :: k
-  change Machine.run (n+2+1) (.expr env e, .propValue a (.str key) :: rest) s = _
-  rw [Reads.literal lit _ (n+2)]
+  rw [show n+(cost+5) = n+2+cost+3 by omega]
+  change Machine.run (n+2+cost) (.expr env e, .propValue a (.str key) :: rest) s = _
+  rw [rhs]
   change ((Next.over rest <$> guarded (do createData a (.str key) v; give .unit)) >>=
-    Machine.run (n+1)) s = _
+    Machine.run (n+1)) u = _
   simp only [map_eq_pure_bind, guarded, attempt, M.bind_apply, put]
   rfl
 
+mutual
+/-- Object Initializer (#sec-object-initializer). Allocate before the fields;
+finish the list and return the object after the last write. -/
+private def initializer? (s : State World.probe) : (e : Expr) → Option (Initializer s e)
+  | .obj ps => do
+    let obj : Obj := {proto := some objectProto, props := []}
+    match made : alloc obj s with
+    | .ok a u =>
+      if localAddr : a.region ≠ 0 then
+        let ⟨cost, t, fields⟩ ← fields? a localAddr u ps
+        return ⟨cost+3, .obj a, t, by
+          intro w d env k n
+          have build : alloc obj (linkState w d s) = .ok a (linkState w d u) := by
+            simp only [alloc, linkState] at made ⊢
+            split at made
+            · cases made
+              rfl
+            · cases made
+          rw [show n+(cost+3) = n+2+cost+1 by omega]
+          change ((Next.over k <$> guarded (do
+            let a ← alloc obj
+            pure (.props env a ps, [.objectDone a]))) >>= Machine.run (n+2+cost))
+              (linkState w d s) = _
+          simp only [map_eq_pure_bind, guarded, attempt, M.bind_apply, build]
+          exact fields w d env (.objectDone a :: k) (n+2)⟩
+      else none
+    | _ => none
+  | e => do
+    let some v := e.literalValue?.attach | none
+    return ⟨1, v.val, s, fun _ _ _ => Reads.literal v.property⟩
+
 private def fields? (a : Addr) (localAddr : a.region ≠ 0) (s : State World.probe) :
-    (ps : List PropDef) → Option {t // ∀ w d env k n,
-      Machine.run (n + 6 * ps.length) (.props env a ps, k) (linkState w d s) =
-        Machine.run n (.props env a [], k) (linkState w d t)}
-  | [] => some ⟨s, fun _ _ _ _ _ => rfl⟩
+    (ps : List PropDef) → Option (Σ cost : Nat, {t // ∀ w d env k n,
+      Machine.run (n+cost) (.props env a ps, k) (linkState w d s) =
+        Machine.run n (.props env a [], k) (linkState w d t)})
+  | [] => some ⟨0, s, fun _ _ _ _ _ => rfl⟩
   | .init (.str (.text key)) e :: ps => do
     guard (key != "__proto__")
-    let some v := e.literalValue?.attach | none
-    match put : createData a (.str key) v.val s with
+    let rhs ← initializer? s e
+    match put : createData a (.str key) rhs.value rhs.next with
     | .ok () u =>
-      let ⟨t, rest⟩ ← fields? a localAddr u ps
-      return ⟨t, by
+      let ⟨cost, t, rest⟩ ← fields? a localAddr u ps
+      return ⟨cost+(rhs.cost+5), t, by
         intro w d env k n
-        rw [List.length_cons, Nat.mul_succ, ← Nat.add_assoc,
-          field v.property (createData_link localAddr put w d), rest]⟩
+        rw [← Nat.add_assoc, field (rhs.run w d env) (createData_link localAddr put w d), rest]⟩
     | _ => none
   | _ => none
+end
 
-/-- Object Initializer (#sec-object-initializer). The modeled subset admits
-string keys and primitive literal values, excluding prototype setters.
-Allocate once, process in source order, finish the list and return the object. -/
+/-- Plain object declarations with text keys, primitive literals and nested
+objects. Exclude prototype setters and accessors at every depth. -/
 def budget? (s : State World.probe) :
     (u : LinkedUnit) → Option (MachineDeclaration.Budget s u)
   | (id, .decl kind x (.obj ps), env) => do
-    let start := {s with region := id+1}
-    let obj : Obj := {proto := some objectProto, props := []}
-    match made : alloc obj start with
-    | .ok a u =>
-      have localAddr : a.region ≠ 0 := by rw [alloc_region made]; exact Nat.succ_ne_zero id
-      let ⟨t, fields⟩ ← fields? a localAddr u ps
-      MachineDeclaration.budget? s id env kind x (.obj ps) (6 * ps.length + 3) (.obj a) t (by
-        intro w d k n
-        have build : alloc obj (linkState w d start) = .ok a (linkState w d u) := by
-          simp only [alloc, linkState] at made ⊢
-          split at made
-          · cases made
-            rfl
-          · cases made
-        rw [show n+(6*ps.length+3) = n+2+6*ps.length+1 by omega]
-        change ((Next.over k <$> guarded (do
-          let a ← alloc obj
-          pure (.props env a ps, [.objectDone a]))) >>= Machine.run (n+2+6*ps.length))
-            (linkState w d start) = _
-        simp only [map_eq_pure_bind, guarded, attempt, M.bind_apply, build]
-        exact fields w d env (.objectDone a :: k) (n+2))
-    | _ => none
+    let rhs ← initializer? {s with region := id+1} (.obj ps)
+    MachineDeclaration.budget? s id env kind x (.obj ps) rhs.cost rhs.value rhs.next
+      (fun w d => rhs.run w d env)
   | _ => none
 
 end EsmSplit.Approaches.Operations.MachinePlainObject
