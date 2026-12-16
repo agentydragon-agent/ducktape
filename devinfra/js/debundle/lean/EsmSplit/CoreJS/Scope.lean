@@ -24,15 +24,6 @@ variable {W : World} {α β γ : Type}
 
 theorem M.map_congr {m m' : M W α} (f : α → β) (hm : m = m') : f <$> m = f <$> m' := by rw [hm]
 
-theorem forM_congr {f g : α → M W PUnit} :
-    ∀ (l : List α), (∀ a ∈ l, f a = g a) → l.forM f = l.forM g
-  | [], _ => rfl
-  | a :: l, h => by
-    show (f a >>= fun _ => l.forM f) = (g a >>= fun _ => l.forM g)
-    exact
-      M.bind_congr (h a (List.mem_cons_self ..)) fun _ =>
-        forM_congr l fun b hb => h b (List.mem_cons_of_mem _ hb)
-
 /-- The names an assignment looks up. -/
 def Ref.names : Ref → List Name
   | .name x | .frozen x => [x]
@@ -90,71 +81,6 @@ theorem makeClassMethod_agree {env env' : Env} {f : Func} (h : Agree f.free env 
     cases id with
     | wellKnown => exact makeFunc_agree (h.withHome (some home)) _
     | registered | fresh => rfl
-
-theorem boundCells_agree (s : State W) {env env' : Env} {names : List Name}
-    (h : ∀ x ∈ names, env.vars.lookup x = env'.vars.lookup x) :
-    boundCells s env names = boundCells s env' names := by
-  unfold boundCells
-  exact filterMap_congr _ fun x hx => by rw [h x hx]
-
-theorem copyBindings_congr {N : List Name} {env env' : Env} (names : List Name) {k k' : Env → M W β}
-    (h : Agree N env env') (hnames : ∀ x ∈ names, x ∈ N)
-    (hk : ∀ env1 env1', Agree N env1 env1' → k env1 = k' env1') :
-    copyBindings env names >>= k = copyBindings env' names >>= k' := by
-  unfold copyBindings
-  rw [bind_assoc, bind_assoc]
-  refine M.bind_congr rfl fun s => ?_
-  rw [boundCells_agree s fun x hx => h.vars x (hnames x hx)]
-  exact declare_congr _ h (fun x hx => Or.inl hx) hk
-
-/-! ## The names of the parts of a statement list -/
-
-theorem free_mem_freeStmts {s : Stmt} : ∀ {ss : List Stmt}, s ∈ ss → ∀ x ∈ s.free, x ∈ freeStmts ss
-  | t :: ss, hs, x, hx => by
-    unfold freeStmts
-    rcases List.mem_cons.1 hs with rfl | hs
-    · exact List.mem_append_left _ hx
-    · exact List.mem_append_right _ (free_mem_freeStmts hs x hx)
-
-theorem funDecl_of_mem {f : Func} {ss : List Stmt} (h : f ∈ funDecls ss) : Stmt.funDecl f ∈ ss := by
-  unfold funDecls at h
-  obtain ⟨s, hs, hf⟩ := List.mem_filterMap.1 h
-  cases s <;> simp at hf
-  subst hf
-  exact hs
-
-theorem funDecl_name_lex {f : Func} {ss : List Stmt} (h : Stmt.funDecl f ∈ ss) :
-    f.name ∈ lexNames ss := by
-  unfold lexNames lexDecls
-  exact List.mem_map.2 ⟨(f.name, true), List.mem_flatMap.2 ⟨_, h, by simp⟩, rfl⟩
-
-theorem lexBindings_names (ss : List Stmt) :
-    ((lexDecls ss).map fun (x, mutable) => (x, ({ value := none, mutable } : Binding))).map (·.1) =
-      lexNames ss := by
-  simp [lexNames, List.map_map, Function.comp_def]
-
-/-- A block entered from two scopes that agree on `N`: its functions are the same objects, and what follows may
-assume the scopes agree on `N'`, names of `N` and names the block declares. -/
-theorem enterBlock_congr {N N' : List Name} {env env' : Env} (ss : List Stmt) {k k' : Env → M W β}
-    (h : Agree N env env') (sub : ∀ x ∈ N', x ∈ N ∨ x ∈ lexNames ss)
-    (hfuns : ∀ f ∈ funDecls ss, ∀ x ∈ f.free, x ∈ N')
-    (hk : ∀ env1 env1', Agree N' env1 env1' → k env1 = k' env1') :
-    enterBlock env ss >>= k = enterBlock env' ss >>= k' := by
-  unfold enterBlock
-  rw [bind_assoc, bind_assoc]
-  refine declare_congr (N' := N' ++ lexNames ss) _ h (fun x hx => ?_) fun env1 env1' h1 => ?_
-  · rw [lexBindings_names]
-    rcases List.mem_append.1 hx with h' | h'
-    · exact sub x h'
-    · exact Or.inr h'
-  · rw [bind_assoc, bind_assoc]
-    refine M.bind_congr (forM_congr _ fun f hf => ?_) fun _ => ?_
-    · exact
-        M.bind_congr (makeFunc_agree (h1.mono fun x hx => List.mem_append_left _ (hfuns f hf x hx)))
-          fun v =>
-          initVar_agree (h1.vars _ (List.mem_append_right _ (funDecl_name_lex (funDecl_of_mem hf))))
-            v
-    · exact hk _ _ (h1.mono fun x hx => List.mem_append_left _ hx)
 
 /-- An opaque statement that only makes functions does the same in two scopes that agree on the names it declares. -/
 theorem initClosures_agree (code : Nat) (cells : List (Option Addr)) {env env' : Env} :
@@ -306,15 +232,6 @@ macro_rules
         first
         | same_part $ih $hN
         | same_step)
-
-theorem fresh_lex (ss : List Stmt) :
-    ∀ x ∈ (lexDecls ss).filterMap (fun (x, mutable) => if mutable then some x else none),
-      x ∈ lexNames ss := by
-  intro x hx
-  obtain ⟨⟨y, m⟩, hp, h⟩ := List.mem_filterMap.1 hx
-  cases m <;> simp at h
-  subst h
-  exact List.mem_map.2 ⟨_, hp, rfl⟩
 
 theorem fieldInits_free :
     ∀ (ms : List ClassMember), ∀ init ∈ fieldInits ms, ∀ x ∈ init.free, x ∈ freeMembers ms

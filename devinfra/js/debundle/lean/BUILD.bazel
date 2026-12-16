@@ -821,7 +821,7 @@ lean_library(
     srcs = ["EsmSplit/CoreJS/ScopeKernel.lean"],
     module_system = True,
     deps = [
-        ":corejs_runtime_eval_ops",
+        ":corejs_runtime_function_ops",
         ":corejs_unit_agreement",
     ],
 )
@@ -831,6 +831,8 @@ lean_proof_test(
     modules = ["EsmSplit.CoreJS.ScopeKernel"],
     required_theorems = [
         "CoreJS.M.bind_congr",
+        "CoreJS.copyBindings_congr",
+        "CoreJS.enterBlock_congr",
         "CoreJS.initVar_agree",
         "CoreJS.makeFunc_agree",
         "CoreJS.readVar_agree",
