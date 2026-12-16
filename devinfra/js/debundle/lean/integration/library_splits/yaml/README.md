@@ -9,10 +9,10 @@ then parses the result through the default namespace.
 
 ## Recovery on this pin
 
-The handwritten selectors recover all retained units of 63 files out of the
+The handwritten selectors recover all retained units of 71 files out of the
 [73 inputs](https://app.buildbuddy.io/invocation/b86fc0b9-9709-44d1-a2c0-620f4ff3cae6)
 with positive `bytesInOutput` in the 103,834-byte bundle. An independent
-[ownership check](https://app.buildbuddy.io/invocation/c261d97d-52b1-4f3b-8065-5ec6eb3e98a3)
+[ownership check](https://app.buildbuddy.io/invocation/f42ffc6d-0238-4b45-b576-87bb4a33e271)
 matched each recovered path to a unique esbuild input, ignoring case and
 mapping the upstream directory `yaml-1.1` to `yaml_1_1` and filename dashes to underscores.
 It compared the selected bindings with upstream top-level declarations
@@ -84,6 +84,14 @@ emitted module.
 | [compose/compose-node.js](modules/main/compose/compose_node.yaml)                             |     4 |           1,771 |
 | [compose/compose-doc.js](modules/main/compose/compose_doc.yaml)                               |     1 |             640 |
 | [compose/composer.js](modules/main/compose/composer.yaml)                                     |     3 |           3,109 |
+| [parse/cst-scalar.js](modules/main/parse/cst_scalar.yaml)                                     |     6 |           3,293 |
+| [parse/cst-stringify.js](modules/main/parse/cst_stringify.yaml)                               |     3 |             646 |
+| [parse/cst-visit.js](modules/main/parse/cst_visit.yaml)                                       |    10 |             892 |
+| [parse/cst.js](modules/main/parse/cst.yaml)                                                   |     8 |           1,343 |
+| [parse/lexer.js](modules/main/parse/lexer.yaml)                                               |     7 |           9,421 |
+| [parse/line-counter.js](modules/main/parse/line_counter.yaml)                                 |     1 |             328 |
+| [parse/parser.js](modules/main/parse/parser.yaml)                                             |     8 |          13,727 |
+| [public-api.js](modules/main/public_api.yaml)                                                 |     5 |           1,410 |
 
 The recovered paths include all 21 contributing files under `schema/`
 and all 16 under `compose/`.
@@ -92,14 +100,23 @@ The selectors qualify these bindings by family. The ownership check removed
 the corresponding `core`, `json` or `yaml11` prefix before comparing integer,
 float and schema names within each file.
 
-These 201 units comprise 185 bindings, 15 property assignments on the visitors,
-`Directives`, `Scalar`, `YAMLOMap` and `YAMLSet`, and the `try`/`catch` that
-initializes `blockEndNewlines`. A separate build with readable names confirmed
-that only `warn` survives from `log.js`; esbuild drops `debug`.
+The check also mapped CST names such as `cstVisit` and `cstScalar` back
+to `visit` and `SCALAR`, and `publicStringify` back to `stringify`.
 
-The [public entry replay](https://app.buildbuddy.io/invocation/3b94fb25-d7f8-4870-b30c-8057720b20a8)
-loaded 65 modules and completed startup normally across all 256 units.
-The emitted graph evaluates four units of [namespace](modules/main/namespace.yaml)
-setup first, followed by the files above in table order. The tag registry
-initializes after all three schema arrays and before the `Schema` class.
-The entry retains 51 units, including the parser and the public API.
+These 249 units comprise 228 bindings, 20 property assignments on the
+visitors, `Directives`, `Scalar`, `YAMLOMap` and `YAMLSet`, and the
+`try`/`catch` that initializes `blockEndNewlines`. A separate build with
+readable names confirmed that only `warn` survives from `log.js`;
+esbuild drops `debug`.
+
+The [public entry replay](https://app.buildbuddy.io/invocation/0e90f245-cba0-4c23-afa6-42106b84a609)
+loaded 74 modules and completed startup normally across all 256 units.
+The emitted graph evaluates the files in table order, with six units
+of bundler setup: four in the [public namespace](modules/main/namespace.yaml)
+before `nodes/identity`, and two in the [CST namespace](modules/main/parse/namespace.yaml)
+before `parse/cst-scalar`.
+
+The two other contributing inputs are `browser/dist/index.js` (465 bytes of
+re-exports) and `browser/index.js` (10 bytes for the default namespace alias).
+The entry keeps the export list and one executable unit: the alias that
+provides the default export.

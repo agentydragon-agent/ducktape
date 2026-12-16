@@ -72,3 +72,12 @@ import_order:
     - compose/compose_node
     - compose/compose_doc
     - compose/composer
+    - parse/namespace
+    - parse/cst_scalar
+    - parse/cst_stringify
+    - parse/cst_visit
+    - parse/cst
+    - parse/lexer
+    - parse/line_counter
+    - parse/parser
+    - public_api
