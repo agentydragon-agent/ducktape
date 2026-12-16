@@ -19,6 +19,10 @@ private def denseAdmission : IO Unit := do
   unless ok && [arrayProto, arrayIteratorProto].all (fun a =>
       sealed.lookup a.index == some "native-array-iteration") do
     throw (IO.userError "expected both native iterator seals")
+  let link ← IO.ofExcept (checkLink (Program.single closed))
+  let retained := ReferenceRun.ofWithExecution link ps World.probe
+  unless retained.startupExecution.isNone do
+    throw (IO.userError "reused a dense-spread execution in the unsealed startup world")
   let (ordinary, _) ← select closed [] World.probe
   unless ordinary.isEmpty do throw (IO.userError "unrequested iterator seals")
   let busy := {World.probe with sealed := [(arrayProto.index, "existing")]}
