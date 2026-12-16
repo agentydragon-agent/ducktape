@@ -3288,6 +3288,43 @@ lean_proof_test(
 )
 
 lean_library(
+    name = "operations_machine_writable",
+    testonly = False,
+    srcs = ["Operations/MachineWritable.lean"],
+    module_system = True,
+    deps = [
+        ":operations_machine_read",
+        ":operations_machine_uniform",
+        ":operations_machine_writer",
+    ],
+)
+
+assert_no_deps(
+    name = "operations_machine_writable_no_eval_test",
+    forbidden = ["//devinfra/js/debundle/lean:corejs_eval$"],
+    targets = ["//devinfra/js/debundle/lean/operations:operations_machine_writable"],
+)
+
+lean_proof_test(
+    name = "operations_machine_writable_axioms_test",
+    modules = ["Operations.MachineWritable"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.MachineWritable.Step.cons",
+        "EsmSplit.Approaches.Operations.MachineWritable.Step.confined",
+        "EsmSplit.Approaches.Operations.MachineWritable.Step.assign",
+        "EsmSplit.Approaches.Operations.MachineWritable.check",
+    ],
+    deps = [":operations_machine_writable"],
+)
+
+executable_test(
+    name = "operations_machine_writable_test",
+    src = "Operations/MachineWritableTest.lean",
+    module_system = True,
+    deps = [":operations_machine_writable"],
+)
+
+lean_library(
     name = "operations_machine_exchange",
     testonly = False,
     srcs = ["Operations/MachineExchange.lean"],
