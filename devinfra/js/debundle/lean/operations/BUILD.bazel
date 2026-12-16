@@ -3308,6 +3308,8 @@ lean_proof_test(
     ],
     required_theorems = [
         "EsmSplit.Approaches.Operations.MachineDenseSpread.reduce?",
+        "EsmSplit.Approaches.Operations.MachineDenseSpread.prefixStep?",
+        "EsmSplit.Approaches.Operations.MachineDenseSpread.checkPrefix?",
         "EsmSplit.Approaches.Operations.MachineReduction.commute",
         "EsmSplit.Approaches.Operations.MachineExchange.Scalar.finish",
         "EsmSplit.Approaches.Operations.MachineExchange.Scalar.check?",

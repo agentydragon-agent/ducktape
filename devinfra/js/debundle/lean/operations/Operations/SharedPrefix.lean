@@ -89,7 +89,7 @@ open CoreJS.LinkedBehavior
 /-- For the supported lexical initializers, evaluating the binding identifier
 and initializing the cell depend only on the linked heap and bindings.
 The world and display are parameters, not observations. -/
-private def Step (s : State World.probe) (n id : Nat) (env : Env) (stmt : Stmt)
+@[expose] def Step (s : State World.probe) (n id : Nat) (env : Env) (stmt : Stmt)
     (next : State World.probe) : Prop :=
   ∀ w d, inRegion id (Machine.execStmt true (n+8) env stmt) (linkState w d s) =
     .ok .normal (linkState w d next)
@@ -162,19 +162,24 @@ private def step? (s : State World.probe) (n id : Nat) (env : Env) (x : Name) (e
 /-- Construct a single post-state that describes the machine run for
 every instantiation of a link snapshot. Check each read in the state left
 by its predecessors, including writes to a callee's binding. -/
-def check? (s : State World.probe) (n : Nat) (us : List LinkedUnit) :
+def checkWith? (extra : (s : State World.probe) → (n : Nat) → (u : LinkedUnit) →
+    Option {next // Step s n u.id u.env u.stmt next}) (s : State World.probe) (n : Nat) (us : List LinkedUnit) :
     Option {next : State World.probe // ∀ w d,
       Machine.runUnits true (n+8) us (linkState w d s) = .ok () (linkState w d next)} :=
   match us with
   | [] => some ⟨s, fun _ _ => rfl⟩
-  | (id, .decl .const x e, env) :: tail => do
-    let ⟨mid, first⟩ ← step? s n id env x e
-    let ⟨last, rest⟩ ← check? mid n tail
+  | (id, stmt, env) :: tail => do
+    let basic : (st : Stmt) → Option {next // Step s n id env st next}
+      | .decl .const x e => step? s n id env x e
+      | _ => none
+    let ⟨mid, first⟩ ← basic stmt <|> extra s n (id, stmt, env)
+    let ⟨last, rest⟩ ← checkWith? extra mid n tail
     return ⟨last, by
       intro w d
       simp only [Machine.runUnits, M.bind_apply, first w d]
       exact rest w d⟩
-  | _ => none
+
+def check? := checkWith? (fun _ _ _ => none)
 
 end EsmSplit.Approaches.Operations.SharedPrefix
 

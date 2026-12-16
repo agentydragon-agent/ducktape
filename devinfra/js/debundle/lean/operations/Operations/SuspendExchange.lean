@@ -22,8 +22,8 @@ def checkPrefix (ready : State World.probe) (n : Nat) (us vs : List LinkedUnit)
     Except String (PLift (MachineFamily.EqualPrefix ready n us vs)) := do
   if let some ⟨direct⟩ := MachineExchange.checkUniform? ready us vs plan then
     return ⟨direct n⟩
-  let some ⟨_, left⟩ := SharedPrefix.check? ready n us | throw "unsupported source prefix"
-  let some ⟨_, right⟩ := SharedPrefix.check? ready n vs | throw "unsupported target prefix"
+  let some ⟨_, left⟩ := MachineDenseSpread.checkPrefix? ready n us | throw "unsupported source prefix"
+  let some ⟨_, right⟩ := MachineDenseSpread.checkPrefix? ready n vs | throw "unsupported target prefix"
   let some ⟨same⟩ := MachineExchange.checkSchedule? us vs n (linkState World.probe [] ready) plan
     | throw "unsupported machine exchange"
   return ⟨by
