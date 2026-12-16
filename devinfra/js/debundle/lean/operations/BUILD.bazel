@@ -2498,6 +2498,31 @@ lean_proof_test(
 )
 
 lean_library(
+    name = "operations_machine_scope_call",
+    testonly = False,
+    srcs = ["Operations/MachineScopeCall.lean"],
+    module_system = True,
+    deps = [":operations_machine_arguments"],
+)
+
+lean_proof_test(
+    name = "machine_scope_call_axioms_test",
+    modules = ["Operations.MachineScopeCall"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.MachineScope.ReturnsArgs.call",
+        "EsmSplit.Approaches.Operations.MachineScope.Scoped.call",
+    ],
+    deps = [":operations_machine_scope_call"],
+)
+
+executable_test(
+    name = "machine_scope_call_test",
+    src = "Operations/MachineScopeCallTest.lean",
+    module_system = True,
+    deps = [":operations_machine_scope_call"],
+)
+
+lean_library(
     name = "operations_ordered_call",
     testonly = False,
     srcs = ["Operations/OrderedCall.lean"],
