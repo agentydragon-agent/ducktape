@@ -37,8 +37,7 @@ inductive Interaction where
 /-- The machine retains both ordered stateful property replies when the
 following statement throws, constraining more than the final thrown value. -/
 @[expose] def preservesInteractionOrder : Bool :=
-  match Machine.execStmt 20 ⟨[], .undef, none⟩ (.block interactionStmts)
-      (initialState historyWorld 0 []) with
+  match Machine.runProgram historyWorld [] 20 (.single interactionStmts) with
   | .throw value s =>
     decide (value = .str "after window reads") &&
       decide ((show List Interaction from s.world.state) = expectedHistory)
