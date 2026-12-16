@@ -3185,6 +3185,7 @@ lean_library(
         ":operations_machine_plain_object",
         ":operations_machine_read_budget",
         ":operations_machine_regexp_literal",
+        ":operations_machine_writer",
         "//devinfra/js/debundle/lean:corejs_state_match",
     ],
 )

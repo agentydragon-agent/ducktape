@@ -157,6 +157,27 @@ private def indexedRead : IO Unit := do
     let .ok () unsafeRead := modifyObj addr (fun _ => obj) s | throw <| IO.userError "descriptor setup"
     if accepts unsafeRead then throw <| IO.userError "accepted hole, inherited data, accessor or proxy"
 
+private def literalAssignment : IO Unit := do
+  let make := Expr.func (.mk (.fixed "make") .normal true [] [.ret (.num 1)])
+  let p := Program.single [.decl .const "make" make, .decl .let_ "count" (.num 0),
+    .expr (.assign (.var "count") (.num 2)), .decl .const "retained" (.call (.var "make") []),
+    .decl .const "moved" (.str "marker"), .decl .const "copy" (.var "count")]
+  let .ok linked ready := link p (initialState World.probe p.regions [])
+    | throw <| IO.userError "assignment link"
+  let [fn, seed, write, call, marker, copy] := unitsOf linked | throw <| IO.userError "assignment units"
+  checkBudget ready [seed, write] 8
+  let some _ := MachinePrefix.checkBudget? ready [fn, seed, write, call, marker] [fn, seed, write, marker, call]
+    | throw <| IO.userError "constant call exchange after assignment"
+  if (MachinePrefix.checkBudget? ready [seed, write, copy] [seed, copy, write]).isSome then
+    throw <| IO.userError "moved read across assignment"
+  let .ok () live := Machine.runUnits 8 [seed, marker] ready | throw <| IO.userError "shadow setup"
+  let some slot := write.env.vars.lookup "moved" | throw <| IO.userError "immutable slot"
+  let shadow : LinkedUnit := (write.id, write.stmt, {write.env with vars := ("count", slot) :: write.env.vars})
+  for (s, u) in [(ready, write), (live, shadow)] do
+    let .throw _ _ := Machine.runUnits 8 [u] s | throw <| IO.userError "expected abrupt assignment"
+    if (MachinePrefix.unitBudget? s u).isSome then
+      throw <| IO.userError "assignment through TDZ or immutable shadow"
+
 private def declarations : IO Unit := do
   let f := Func.mk (.fixed "self") .normal true [] [.ret (.var "live")]
   let p := Program.single [.decl .let_ "live" (.num 7), .decl .var "copy" (.var "live"),
@@ -180,6 +201,7 @@ def main : IO Unit := do
   arrayStores
   elisions
   indexedRead
+  literalAssignment
   declarations
   let p := Program.single [.decl .const "seed" (.num 7), .decl .const "alias" (.var "seed"),
     .decl .const "marker" (.num 2)]
