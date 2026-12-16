@@ -195,13 +195,17 @@ placement rules in this order:
    each element to remain readable after the peer runs. No value
    prediction is necessary. Creating a closure preserves all existing
    bindings even when the function has a self binding and a prototype.
-   Use the same rule for fresh records and nested initializers.
+   [Initializer proofs](Operations/MachineReachedInitializer.lean) compose
+   this rule through fresh records and dense arrays in either order.
    Calling the closure needs a proof about the heap object it refers
    to and any reachable cells. [Host dispatch](../EsmSplit/CoreJS/MachineConversationFrame.lean)
    and [resuming an await](../EsmSplit/CoreJS/MachineResumeFrame.lean)
    use the same condition for returned and suspended values. Supply
-   the remaining body, argument and field proofs together by induction
-   on machine fuel. Include both fulfillment and rejection.
+   the [joint induction](../EsmSplit/CoreJS/MachineRunFrame.lean) with
+   entry and resume proofs for each control and continuation. Then
+   consume it at the redundant reset exchange: exclude the binding
+   from all reachable roots and preserve it on each normal return.
+   Include both fulfillment and rejection in the reachability proof.
    Recheck [exchange coverage](ENGINEERING_LOG.md#2026-12-16-measuring-the-remaining-placement-fallback)
    with the same schedules, host contracts and retained jobs.
 3. The saved ordered probe pair supplies the machine proof. Share the

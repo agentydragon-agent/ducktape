@@ -104,6 +104,36 @@ test("array elements capture the binding across a promised property read", async
   strictRefusal([...flags, eager.entry, eager.operation, eager.out]);
 });
 
+for (const kind of ["var", "const"]) {
+  test(`move Math.PI across a ${kind} array after a call changes an element source`, async () => {
+    const source = (first) => `
+      let live = 0;
+      (() => { live = 7; })();
+      ${kind} values = [${first}, () => saved, 1 + 2, live];
+      var saved = Math.PI;
+      export { values, saved };`;
+    const units = [0, 1, 3];
+    const { entry, operation, out } = stageMove(source("() => saved"), units);
+    strictRefusal([entry, operation, out + "-unpromised"]);
+    const flags = ["--host-promise", "ecmascript"];
+    certifyMove(entry, operation, out, flags);
+    for (const file of [entry, path.join(out, "entry.mjs")]) {
+      const { values, saved } = await import(file);
+      assert.equal(saved, Math.PI);
+      assert.notEqual(values[0], values[1]);
+      assert.equal(values[0](), saved);
+      assert.equal(values[1](), saved);
+      assert.deepEqual(values.slice(2), [3, 7]);
+    }
+
+    const eager = stageMove(source("saved"), units);
+    const { values } = await import(eager.entry);
+    assert.equal(values[0], undefined);
+    assert.equal(values[1](), Math.PI);
+    strictRefusal([...flags, eager.entry, eager.operation, eager.out]);
+  });
+}
+
 test("a fresh record can move without assuming the method is stable", async () => {
   const source = "var saved = Object.defineProperty; const record = { size: 1 }; export { record, saved };";
   const { entry, emitted } = previewMove(source, [1], { level: "up-to-stop", stop: "Object" });

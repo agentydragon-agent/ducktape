@@ -179,7 +179,57 @@ private def closedCalculations : IO Unit := do
     if (MachineWritableSwap.check? ready [] x changed []).isSome then
       throw (IO.userError "treated a read, call or coercion as closed arithmetic")
 
+/-- The call changes a captured binding before the exchange. A linked
+budget cannot predict this prefix, but its successful run keeps live cells. -/
+private def arraysAfterCall (kind : DeclKind) : IO Unit := do
+  let put := Expr.func (.mk (.fixed "") .arrow false [] [.expr (.assign (.var "live") (.num 7))])
+  let read := Expr.func (.mk (.fixed "self") .normal true [] [.ret (.var "saved")])
+  let sum := Expr.binary .add (.num 1) (.num 2)
+  let p := Program.single [
+    .decl .let_ "live" (.num 0), .expr (.call put []),
+    .decl kind "values" (.arr [read, sum, .var "live"]),
+    .decl .var "saved" StableIntrinsic.standardMathPI.readExpr]
+  let .ok linked ready := link p (initialState World.probe p.regions []) | throw (IO.userError "link array")
+  let [seed, call, values, saved] := unitsOf linked | throw (IO.userError "missing array units")
+  let pre := [seed, call]
+  let ps := [HostPromise.ecmascript]
+  if (MachinePrefix.prefixBudgetWith? (MachinePrefix.admitted ps) ready pre).isSome then
+    throw (IO.userError "expected a prefix outside the linked budget")
+  let start := LinkedBehavior.linkState (HostPremises.ecmascript.specialize World.probe) [] ready
+  let .ok () reached := Machine.runUnits 64 pre start | throw (IO.userError "prefix failed")
+  for (a, b) in [(values, saved), (saved, values)] do
+    let before := pre ++ [a, b]
+    let after := pre ++ [b, a]
+    if (MachineWritableSwap.scheduleIn? ps ready before after).isNone ||
+        (MachineWritableSwap.schedule? ready before after).isSome then
+      throw (IO.userError "wrong array exchange admission")
+    let .fuel := Machine.runUnits 21 [a, b] reached | throw (IO.userError "array finished early")
+    let .ok () t := Machine.runUnits 22 [a, b] reached | throw (IO.userError "array stopped")
+    let .ok (.obj addr) _ := readVar values.env "values" t | throw (IO.userError "missing values")
+    let some obj := t.objAt addr | throw (IO.userError "missing array object")
+    let some (.data (.obj fn) true true true) := obj.props.lookup (.str "0")
+      | throw (IO.userError "missing callback")
+    let .ok pi _ := readVar saved.env "saved" t | throw (IO.userError "missing peer value")
+    let .ok result _ := Machine.call 32 (.obj fn) .undef [] t | throw (IO.userError "callback failed")
+    unless result == pi && obj.props.lookup (.str "1") == some (.data (.num 3) true true true) &&
+        obj.props.lookup (.str "2") == some (.data (.num 7) true true true) do
+      throw (IO.userError "stale capture, arithmetic or reached read")
+  let array := fun e => ((values.id, .decl kind "values" (.arr [read, sum, e]), values.env) : LinkedUnit)
+  let accepts := fun u => (MachineWritableSwap.checkIn? ps ready pre u saved []).isSome
+  unless accepts (array (.arr [.var "live"])) do throw (IO.userError "lost nested array")
+  let nested := fun e => array (.obj [.init (.str "items") (.arr [sum, e])])
+  unless accepts (nested (.var "live")) do throw (IO.userError "lost live read in nested field")
+  if accepts (nested (.var "saved")) then throw (IO.userError "read a peer through a nested field")
+  let some peer := saved.env.vars.lookup "saved" | throw (IO.userError "missing peer cell")
+  let shadow := {values.env with vars := ("live", peer) :: values.env.vars}
+  if accepts (values.id, values.stmt, shadow) ||
+      (MachineWritableSwap.checkIn? ps ready [] values saved []).isSome then
+    throw (IO.userError "read a peer-owned or uninitialized binding")
+  for bad in [Expr.var "saved", .spreadArg (.arr []), .call read [], .binary .add (.obj []) (.num 1)] do
+    if accepts (array bad) then throw (IO.userError "accepted eager read, spread, call or object coercion")
+
 public def main : IO Unit := do
+  for kind in [DeclKind.var, .const] do arraysAfterCall kind
   member .var
   member .const
   exercise .const

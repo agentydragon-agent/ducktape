@@ -2631,6 +2631,7 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.MachineScope.ScopedStmt.block",
         "EsmSplit.Approaches.Operations.MachineScope.ScopedStmt.breakScope",
         "EsmSplit.Approaches.Operations.MachineScope.ScopedStmt.ite",
+        "EsmSplit.Approaches.Operations.MachineScope.ScopedStmt.opaqueStmt",
         "EsmSplit.Approaches.Operations.MachineScope.ScopedStmt.labelContinue",
         "EsmSplit.Approaches.Operations.MachineScope.ScopedStmt.labelScope",
         "EsmSplit.Approaches.Operations.MachineScope.ScopedStmt.tryCatch",
@@ -3752,6 +3753,9 @@ lean_proof_test(
     modules = ["Operations.MachineUniform"],
     required_theorems = [
         "EsmSplit.Approaches.Operations.MachineUniform.available",
+        "EsmSplit.Approaches.Operations.MachineUniform.availableAfter",
+        "EsmSplit.Approaches.Operations.MachineUniform.readOperand",
+        "EsmSplit.Approaches.Operations.MachineUniform.sizedAfter",
         "EsmSplit.Approaches.Operations.MachineUniform.closure",
         "EsmSplit.Approaches.Operations.MachineUniform.safeDeclaration",
         "EsmSplit.Approaches.Operations.MachineUniform.closedDeclaration",
@@ -3824,6 +3828,34 @@ lean_library(
 )
 
 lean_library(
+    name = "operations_machine_reached_initializer",
+    testonly = False,
+    srcs = ["Operations/MachineReachedInitializer.lean"],
+    module_system = True,
+    deps = [
+        ":operations_machine_plain_object",
+        ":operations_machine_read",
+        ":operations_machine_read_budget",
+        ":operations_machine_uniform",
+        ":operations_ordered_execution",
+        "//devinfra/js/debundle/lean:corejs_data_total",
+    ],
+)
+
+lean_proof_test(
+    name = "operations_machine_reached_initializer_axioms_test",
+    modules = ["Operations.MachineReachedInitializer"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.MachineReachedInitializer.Elements.cons",
+        "EsmSplit.Approaches.Operations.MachineReachedInitializer.Elements.array",
+        "EsmSplit.Approaches.Operations.MachineReachedInitializer.Fields.init",
+        "EsmSplit.Approaches.Operations.MachineReachedInitializer.record",
+        "EsmSplit.Approaches.Operations.MachineReachedInitializer.check?",
+    ],
+    deps = [":operations_machine_reached_initializer"],
+)
+
+lean_library(
     name = "operations_machine_reached_regexp",
     testonly = False,
     srcs = ["Operations/MachineReachedRegExp.lean"],
@@ -3864,6 +3896,7 @@ lean_library(
     module_system = True,
     deps = [
         ":operations_machine_exchange",
+        ":operations_machine_reached_initializer",
         ":operations_machine_reached_regexp",
         ":operations_machine_writable",
     ],
@@ -3895,7 +3928,10 @@ assert_no_deps(
         "//devinfra/js/debundle/lean:corejs_eval$",
         "//devinfra/js/debundle/lean:corejs_exact_projected_swap$",
     ],
-    targets = ["//devinfra/js/debundle/lean/operations:operations_machine_exchange"],
+    targets = [
+        "//devinfra/js/debundle/lean/operations:operations_machine_exchange",
+        "//devinfra/js/debundle/lean/operations:operations_machine_writable_swap",
+    ],
 )
 
 executable_test(

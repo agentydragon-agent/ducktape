@@ -54,7 +54,7 @@ theorem Runners.construct_succ (ih : Runners W n)
     (convert : ∀ v, Extent (toW v : M W WVal))
     (target callee : Val) (args : List Val) :
     Extent (Machine.construct (n + 1) target callee args : M W Val) := by
-  unfold Machine.construct initDerivedFields constructCollectionParent initCapturedReceiver initVar
+  unfold Machine.construct dispatchConstruct initDerivedFields constructCollectionParent initCapturedReceiver initVar
     constructorReceiver constructorProto baseConstructorResult
   repeat' first
     | with_reducible exact ih.run _

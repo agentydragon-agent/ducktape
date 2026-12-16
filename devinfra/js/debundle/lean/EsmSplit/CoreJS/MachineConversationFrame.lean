@@ -1,6 +1,6 @@
 module
 
-public import EsmSplit.CoreJS.HostConstructFrame
+public import EsmSplit.CoreJS.ConstructDispatchFrame
 public import EsmSplit.CoreJS.MachineActivationSafe
 public import EsmSplit.CoreJS.Request.Dispatch
 
@@ -87,6 +87,27 @@ same configuration that the activation runs. -/
   ∀ promise c, A (.obj promise) → ReachFrame G r R cells A (ActivationSafe A) (run c) →
     ReachFrame G r R cells A (SafeVal A) (asyncActivation call run promise c)
 
+private theorem StatementRunsFramed.flow {run : Config → M W Ret}
+    (stmts : StatementRunsFramed G r R cells A run) (env : Env) (ss : List Stmt) (he : Env.Safe A env) :
+    ReachFrame G r R cells A (fun flow => ∀ v, flow = .ret v → SafeVal A v)
+      (run (.stmts env ss, []) >>= Ret.flow?) := by
+  apply (stmts env ss he).bind
+  intro result allowed
+  cases result
+  case flow flow => exact reachFrame_pure r R cells A flow allowed
+  all_goals exact reachFrame_unknown r R cells A _ _
+
+private theorem enter_reachFrame (away : Away r R A)
+    (outside : ∀ a : Addr, Runs G r a.region → A (.obj a))
+    (cell : ∀ a : Addr, Runs G r a.region → A (.cell a))
+    (intrinsic : ∀ i, A (.obj ⟨0, i⟩))
+    (f : Func) (closed : Env) (this : Val) (args : List Val) (target : Val)
+    (safe : Env.Safe A closed) (ht : SafeVal A this) (ha : ∀ a ∈ args, SafeVal A a) (hn : SafeVal A target) :
+    ReachFrame G r R cells A (Env.Safe A) (enterFunction f closed this args target : M W Env) :=
+  reachFrame_enterFunction away cell (fun kind => by cases kind <;> exact intrinsic _)
+    (fun fn => by unfold Func.intrinsicProto; cases fn.kind <;> exact intrinsic _)
+    (intrinsic _) (fun o h => reachFrame_alloc o h outside) f closed safe this ht args ha target hn
+
 /-- [OrdinaryCallEvaluateBody](https://tc39.es/ecma262/#sec-ordinarycallevaluatebody)
 in the machine subset. Both paths share function entry and the same statement
 run. An async call allocates its promise before entry, so even an entry
@@ -102,10 +123,7 @@ theorem suspendingLocalCall_reachFrame (away : Away r R A)
     (safe : Env.Safe A closed) (ht : SafeVal A this) (ha : ∀ a ∈ args, SafeVal A a) :
     ReachFrame G r R cells A (SafeVal A) (suspendingLocalCall call run f closed this args) := by
   have enter : ReachFrame G r R cells A (Env.Safe A) (enterFunction f closed this args : M W Env) :=
-    reachFrame_enterFunction away cell (fun kind => by cases kind <;> exact intrinsic _)
-      (fun fn => by unfold Func.intrinsicProto; cases fn.kind <;> exact intrinsic _)
-      (intrinsic _) (fun o h => reachFrame_alloc o h outside)
-      f closed safe this ht args ha .undef (by simp [SafeVal, Val.nodes])
+    enter_reachFrame away outside cell intrinsic f closed this args .undef safe ht ha (by simp [SafeVal, Val.nodes])
   unfold suspendingLocalCall
   split
   · apply (AsyncPrefix.allocate_reachFrame promiseProto (intrinsic _) outside).bind
@@ -116,12 +134,7 @@ theorem suspendingLocalCall_reachFrame (away : Away r R A)
     | error reason => exact AsyncPrefix.settle_reachFrame away hp allowed true
     | ok env => exact activate promise _ hp (stmts env f.body allowed)
   · apply ordinaryCallBody_reachFrame enter
-    intro env he
-    apply (stmts env f.body he).bind
-    intro result allowed
-    cases result
-    case flow flow => exact reachFrame_pure r R cells A flow allowed
-    all_goals exact reachFrame_unknown r R cells A _ _
+    exact fun env he => stmts.flow env f.body he
 
 /-- Dispatch through the machine's actual conversation runner. A saved
 activation resumes with the first argument (or undefined); other callees
@@ -180,24 +193,34 @@ private theorem call_succ (away : Away r R A)
           (regular _ _ _ hc ht ha))
     | exact regular _ _ _ hc ht ha
 
-/-- [Construct](https://tc39.es/ecma262/#sec-construct) keeps the original
-newTarget even when a derived constructor delegates to a parent. Only
-object-backed constructors need additional body and field proofs. -/
+/-- Safety of all invocation bounds available to a smaller run. The
+machine can perform several steps before reentering dispatch. -/
+@[expose] def InvocationsThrough (W : World) (G : Nat → Prop) (r : Nat) (R : Addr → Prop)
+    (A : HeapNode → Prop) (n : Nat) : Prop :=
+  ∀ k, k ≤ n → InvocationFrames W G r R A k
+
+/-- [Construct](https://tc39.es/ecma262/#sec-construct) uses the same
+statement runner as ordinary calls. Field evaluation needs only state
+safety; argument evaluation also passes values to a smaller parent call. -/
 theorem invocationFrames (away : Away r R A)
     (outside : ∀ a : Addr, Runs G r a.region → A (.obj a))
     (intrinsic : ∀ i, A (.obj ⟨0, i⟩))
     (cell : ∀ a : Addr, Runs G r a.region → A (.cell a))
-    (stmts : ∀ n, InvocationFrames W G r R A n → StatementRunsFramed G r R [] A (run (W := W) n))
-    (activate : ∀ n, InvocationFrames W G r R A n → ActivationFramed G r R [] A (call (W := W) n) (run n))
-    (resume : ∀ n, InvocationFrames W G r R A n → ∀ k p b v,
+    (stmts : ∀ n, InvocationsThrough W G r R A n → StatementRunsFramed G r R [] A (run (W := W) n))
+    (activate : ∀ n, InvocationsThrough W G r R A n → ActivationFramed G r R [] A (call (W := W) n) (run n))
+    (resume : ∀ n, InvocationsThrough W G r R A n → ∀ k p b v,
       (∀ node ∈ (Code.awaitContinuation k p b).nodes, A node) → SafeVal A v →
       ReachFrame G r R [] A (SafeVal A)
         (asyncActivation (call n) (run n) p (if b then .raise v else .ret (.val v), k) : M W Val))
-    (objectCtor : ∀ n, InvocationFrames W G r R A n → ∀ target a args,
-      SafeVal A target → A (.obj a) → (∀ v ∈ args, SafeVal A v) →
-      ReachFrame G r R [] A (SafeVal A) (construct (n+1) target (.obj a) args : M W Val))
+    (fields : ∀ n, InvocationsThrough W G r R A n → ∀ env a fs, Env.Safe A env → A (.obj a) →
+      ReachFrame G r R [] A (fun _ => True) (run n (.fields env a fs, []) : M W Ret))
+    (arguments : ∀ n, InvocationsThrough W G r R A n → ∀ env es, Env.Safe A env →
+      ReachFrame G r R [] A (fun result => ∀ vs, result = .vals vs → ∀ v ∈ vs, SafeVal A v)
+        (run n (.args env es, []) : M W Ret))
     (fuel : Nat) : InvocationFrames W G r R A fuel := by
-  induction fuel with
+  induction fuel using Nat.strongRecOn with
+  | ind fuel ih =>
+  cases fuel with
   | zero =>
     constructor
     · intro _ _ _ _ _ _
@@ -206,21 +229,33 @@ theorem invocationFrames (away : Away r R A)
       exact ReachFrame.of_frames (frames_outOfFuel r R) fun _ _ _ => trivial
     · intro _ _ _ _
       exact ReachFrame.of_frames (frames_outOfFuel r R) fun _ _ _ => trivial
-  | succ n prev =>
+  | succ n =>
+    have lower : InvocationsThrough W G r R A n := fun k hk => ih k (Nat.lt_succ_of_le hk)
+    have prev := lower n (Nat.le_refl n)
     have errors : NativeErrorsFramed W G r R [] A := nativeErrorsFramed outside intrinsic
     refine ⟨call_succ away outside intrinsic prev ?_, ?_, converse_reachFrame away outside intrinsic prev⟩
     · exact dispatch_reachFrame away errors outside intrinsic n prev.conversation
-        (suspendingLocalCall_reachFrame away outside cell intrinsic (stmts n prev) (activate n prev))
-        (resume n prev)
+        (suspendingLocalCall_reachFrame away outside cell intrinsic (stmts n lower) (activate n lower))
+        (resume n lower)
     intro target callee args ht hc ha
-    cases callee
-    case obj a => exact objectCtor n prev target a args ht (safeVal_obj.1 hc) ha
-    case host name =>
-      exact reachFrame_constructHost away intrinsic errors
-        (fun k => by cases k <;> exact intrinsic _) (intrinsic _) (intrinsic _) (intrinsic _)
-        (fun o safe => reachFrame_alloc o safe outside)
-        (reachFrame_hostNew prev.conversation name target args ht ha) name target args ha
-    all_goals exact reachFrame_typeError _
+    simp only [construct]
+    refine dispatchConstruct_reachFrame away errors (intrinsic _) (intrinsic _)
+      (fun k => by cases k <;> exact intrinsic _) (intrinsic _) intrinsic (intrinsic _)
+      (fun o h => reachFrame_alloc o h outside) prev.calls prev.conversation ?_
+      (enter_reachFrame away outside cell intrinsic) (stmts n lower).flow ?_ prev.creates
+      target callee args ht hc ha
+    · intro env a fs he hs
+      apply (fields n lower env a fs he hs).bind
+      intro result _
+      cases result
+      case unit => exact reachFrame_pure r R [] A () trivial
+      all_goals exact reachFrame_unknown r R [] A _ _
+    · intro env es he
+      apply (arguments n lower env es he).bind
+      intro result safe
+      cases result
+      case vals vs => exact reachFrame_pure r R [] A vs (safe vs rfl)
+      all_goals exact reachFrame_unknown r R [] A _ _
 
 end CoreJS.Machine
 

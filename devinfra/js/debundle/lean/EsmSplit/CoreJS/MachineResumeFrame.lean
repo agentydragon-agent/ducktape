@@ -24,14 +24,26 @@ abbrev ActivationRuns (W : World) (G : Nat → Prop) (r : Nat) (R : Addr → Pro
   ∀ c (k : List Frame), ActivationEntry A c → (∀ node ∈ k.flatMap CoreJS.Frame.nodes, A node) →
     ReachFrame G r R [] A (ActivationSafe A) (run n (c, k) : M W Ret)
 
+/-- Both starting a body and resuming one process the same result and
+may query the constructor or thenable before storing a reaction. -/
+theorem activation_reachFrame (away : Away r R A)
+    (outside : ∀ a : Addr, Runs G r a.region → A (.obj a))
+    (intrinsic : ∀ i, A (.obj ⟨0, i⟩))
+    (n : Nat) (prev : InvocationFrames W G r R A n) :
+    ActivationFramed G r R [] A (call (W := W) n) (run n) := by
+  intro p c hp lower
+  have framed := AsyncPrefix.resolveObject_reachFrame away (nativeErrorsFramed outside intrinsic)
+    prev.calls (reachFrame_prim away (call n) prev.calls outside (intrinsic _) (intrinsic _) (intrinsic _) intrinsic)
+  exact asyncActivation_reachFrame away outside (intrinsic _) (intrinsic _) prev.calls framed hp lower
+
 /-- Discharge the resume premise of invocationFrames at the lower fuel
 bound. The handler's own edges supply both the promise and the stack;
 the delivered value need not originate in the saved activation. -/
 theorem resume_reachFrame (away : Away r R A)
     (outside : ∀ a : Addr, Runs G r a.region → A (.obj a))
     (intrinsic : ∀ i, A (.obj ⟨0, i⟩))
-    (lower : ∀ n, InvocationFrames W G r R A n → ActivationRuns W G r R A n)
-    (n : Nat) (prev : InvocationFrames W G r R A n)
+    (lower : ∀ n, InvocationsThrough W G r R A n → ActivationRuns W G r R A n)
+    (n : Nat) (prev : InvocationsThrough W G r R A n)
     (k : List Frame) (p : Addr) (b : Bool) (v : Val)
     (saved : ∀ node ∈ (Code.awaitContinuation k p b).nodes, A node) (safe : SafeVal A v) :
     ReachFrame G r R [] A (SafeVal A)
@@ -39,9 +51,7 @@ theorem resume_reachFrame (away : Away r R A)
   have hp := saved (.obj p) (by simp [Code.nodes])
   have hk : ∀ node ∈ k.flatMap CoreJS.Frame.nodes, A node :=
     fun node mem => saved node (by simp [Code.nodes, mem])
-  have framed := AsyncPrefix.resolveObject_reachFrame away (nativeErrorsFramed outside intrinsic)
-    prev.calls (reachFrame_prim away (call n) prev.calls outside (intrinsic _) (intrinsic _) (intrinsic _) intrinsic)
-  apply asyncActivation_reachFrame away outside (intrinsic _) (intrinsic _) prev.calls framed hp
+  apply activation_reachFrame away outside intrinsic n (prev n (Nat.le_refl n)) p _ hp
   refine lower n prev _ _ ?_ hk
   split
   · exact .reject safe

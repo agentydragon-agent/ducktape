@@ -5,6 +5,26 @@ proof, name the production caller and the property the caller consumes.
 For a regression, record the smallest failing case, the control and the
 remaining limitation. Link the library evaluation separately.
 
+## 2026-12-16: initializers after a call
+
+The [integration checks](https://app.buildbuddy.io/invocation/13220815-875f-4040-98a5-ea85a30fba50)
+covered array and object initializers separately. Checking each in
+isolation stranded the proof at a record containing an array. The
+[combined rule](Operations/MachineReachedInitializer.lean) supplies both
+confinement and successful execution to [writable swap](Operations/MachineWritableSwap.lean).
+Thread the same reached bindings through array elements and field
+values. Array allocation follows the elements. A record already has a
+receiver, so each field value must preserve it and its earlier fields.
+[Focused checks](https://app.buildbuddy.io/invocation/9e6a90ab-7899-4d83-8bf0-6f8fff8b0e36)
+exercise a live read under both kinds of initializer after a call, and
+reject a read of the peer in the same position. Capturing the peer in a
+closure is different from reading it.
+
+The [opaque statement probe](https://app.buildbuddy.io/invocation/5591a172-41e8-4def-9b94-87228b88ae8b)
+found machine evidence for both ordered previews after checking scope.
+Strict still refuses them. A proof about placement does not prove that
+the original program finishes startup.
+
 ## 2026-12-16: machine placement decision
 
 The [combined checks](https://app.buildbuddy.io/invocation/60526b52-a305-4cd3-9a5e-54d653d2a19a)
