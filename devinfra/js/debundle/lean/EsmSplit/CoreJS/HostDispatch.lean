@@ -1,6 +1,5 @@
 module
 
-public import EsmSplit.CoreJS.Eval
 public import EsmSplit.CoreJS.ExternalCall
 public import EsmSplit.CoreJS.OpenCall
 

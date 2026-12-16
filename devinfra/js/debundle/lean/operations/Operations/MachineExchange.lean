@@ -563,21 +563,19 @@ swap, check the actual target's captures and scope compatibility. -/
 def replay.{u} {α : Type u} (observe : List LinkedUnit → α)
     (project : ∀ {us vs}, EqualRuns us vs → observe us = observe vs)
     (us vs : List LinkedUnit)
-    (step : ∀ (pre : List LinkedUnit) (a b : LinkedUnit) (tail : List LinkedUnit), pre ⊆ us →
+    (step : ∀ (pre : List LinkedUnit) (a b : LinkedUnit) (tail : List LinkedUnit),
       Option (PLift (observe (pre ++ a :: b :: tail) = observe (pre ++ b :: a :: tail))))
     (script : List Nat) : Option (PLift (observe us = observe vs)) :=
-  go us (.refl us) script
+  go us script
 where
-  go (current : List LinkedUnit) (perm : current.Perm us) : List Nat → Option (PLift (observe current = observe vs))
+  go (current : List LinkedUnit) : List Nat → Option (PLift (observe current = observe vs))
     | [] => do
       let ⟨same⟩ ← (checkOrdered current vs).toOption
       return ⟨project same⟩
     | index :: rest => do
       let ⟨pre, a, b, tail, cut⟩ ← ExchangeScript.position? current index
-      have here : (pre ++ a :: b :: tail).Perm us := cut ▸ perm
-      let ⟨swap⟩ ← step pre a b tail (fun _ h => here.subset (List.mem_append_left _ h))
-      let ⟨more⟩ ← go (pre ++ b :: a :: tail)
-        ((List.Perm.append_left pre (List.Perm.swap a b tail)).trans here) rest
+      let ⟨swap⟩ ← step pre a b tail
+      let ⟨more⟩ ← go (pre ++ b :: a :: tail) rest
       return ⟨(congrArg observe cut).trans (swap.trans more)⟩
 
 /-- Conditional exchanges use the state reached by the current prefix.
@@ -612,7 +610,7 @@ private def schedule? (contract : MachineProjection.Contract w) (rows : Option U
       Machine.runUnits (n+8) vs initial)) := do
   replay (fun units => Machine.runUnits (n+8) units initial)
     (fun same => congrFun (same w (n+6)) initial) us vs
-    (fun pre a b tail _ => reachedStep? contract rows n initial pre a b tail) (← plan)
+    (reachedStep? contract rows n initial) (← plan)
 
 /-- Check every crossing against the supplied rows, indexed by source
 unit id. Even a literal pair must pass the summary and conflict checks.
@@ -637,32 +635,9 @@ def checkStatic? (us vs : List LinkedUnit) (plan : Option (List Nat) := Exchange
   let run := fun (units : List LinkedUnit) (w : World) (n : Nat) =>
     (Machine.runUnits (n+2) units : M w Unit)
   let ⟨same⟩ ← replay run (fun h => funext fun w => funext (h w))
-    us vs (fun pre a b tail _ => do
+    us vs (fun pre a b tail => do
       let ⟨step⟩ ← literalStep? pre a b tail
       return ⟨funext fun w => funext (step w)⟩) (← plan)
   return ⟨fun w n => congrFun (congrFun same w) n⟩
-
-/-- Replay a single script for every world and display at fuel `n+8`.
-Only the outer heap extent from the checked link is needed for local allocations. -/
-def checkUniform? (ready : State World.probe) (us vs : List LinkedUnit)
-    (plan : Option (List Nat) := ExchangeScript.scriptFor us vs) :
-    Option (PLift (∀ n, MachineFamily.EqualPrefix ready n us vs)) := do
-  let run := fun (units : List LinkedUnit) (n : Nat) (w : World) (d : Display) =>
-    Machine.runUnits (n+8) units (linkState w d ready)
-  have project : ∀ {as bs}, EqualRuns as bs → run as = run bs :=
-    fun {_ _} h => funext fun n => funext fun w => funext fun d =>
-      congrFun (h w (n+6)) (linkState w d ready)
-  let script ← plan
-  -- Share confinement only across multiple exchanges. Literal-only scripts
-  -- never force the thunk; an unsupported suffix leaves each prefix independent.
-  let shared := Thunk.mk fun _ => match script with
-    | _ :: _ :: _ => MachineUniform.frames? us
-    | _ => none
-  let ⟨same⟩ ← replay run project us vs (fun pre a b tail sub => do
-    if let some ⟨step⟩ := literalStep? pre a b tail then return ⟨project step⟩
-    let ⟨step⟩ ← MachineUniform.step? ready pre a b tail fun _ =>
-      shared.get.map fun ⟨frames⟩ => ⟨frames.restrict sub⟩
-    return ⟨funext fun n => funext fun w => funext (step n w)⟩) script
-  return ⟨fun n w d => congrFun (congrFun (congrFun same n) w) d⟩
 
 end EsmSplit.Approaches.Operations.MachineExchange

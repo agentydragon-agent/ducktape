@@ -1,6 +1,6 @@
 module
 
-public import Operations.MachineExchange
+public import Operations.MachineWritableSwap
 public import Operations.MachineSchedule
 public import EsmSplit.CoreJS.ExchangeScript
 
@@ -17,8 +17,8 @@ reached rule just once and transport its result over the shared prefixes. -/
 def uniformPrefix (ready : State World.probe) (n : Nat) (us vs : List LinkedUnit)
     (plan : Option (List Nat)) :
     Except String (PLift (MachineFamily.UniformPrefix ready n us vs)) := do
-  if let some ⟨uniform⟩ := MachineExchange.checkUniform? ready us vs plan then
-    return ⟨fun m _ => uniform m⟩
+  if let some ⟨uniform⟩ := MachineWritableSwap.schedule? ready us vs plan then
+    return ⟨fun m _ w d => uniform w d (m+6)⟩
   MachineFamily.uniformFromProbe ready n us vs fun _ =>
     MachineExchange.checkSchedule? us vs n (linkState World.probe [] ready) plan
 

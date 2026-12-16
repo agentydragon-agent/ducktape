@@ -148,11 +148,15 @@ public def main (args : List String) : IO Unit := do
       throw (IO.userError "wrong array exchange verdict")
     let probe ← IO.ofExcept (checkLink graph.installed)
     let ready := probe.ready
-    unless (MachineExchange.checkUniform? ready [a, b] [b, a]).isSome == (mode == "arrays") do
+    unless (MachineWritableSwap.schedule? ready [a, b] [b, a]).isSome == (mode == "arrays") do
       throw (IO.userError "wrong uniform array exchange verdict")
     if mode == "array-read" then return
-    if (MachineExchange.checkUniform? { ready with heap := #[] } [a, b] [b, a]).isSome ||
-        (MachineExchange.checkUniform? ready [a, b] [b, a] (some [])).isSome then
+    let op := Operation.move ⟨entry.name, "values.mjs", [1, 3], .exact [entry.name]⟩
+    let next ← IO.ofExcept ((graph.apply op []).mapError (·.reason))
+    let right ← transfer next true
+    deliveryAlias right (OrderedMachine.active right) 42
+    if (MachineWritableSwap.schedule? { ready with heap := #[] } [a, b] [b, a]).isSome ||
+        (MachineWritableSwap.schedule? ready [a, b] [b, a] (some [])).isSome then
       throw (IO.userError "uniform exchange ignored missing regions or wrong script")
     -- At the minimum bound the prefix itself exhausts fuel. Its successful
     -- runs still preserve the regions used by the following exchange.
@@ -160,17 +164,17 @@ public def main (args : List String) : IO Unit := do
     let earlier : LinkedUnit := (start.id, .decl kind key (.arr [.num 1, .num 2]), start.env)
     let before := [earlier, a, b]
     let after := [earlier, b, a]
-    unless (MachineExchange.checkUniform? ready before after).isSome do
+    unless (MachineWritableSwap.schedule? ready before after).isSome do
       throw (IO.userError "uniform exchange required a successful prefix")
     -- The last exchange sees a different leading unit. An unchanged throw
     -- after all exchanges does not need a confinement proof.
     let stop : LinkedUnit := (9, .throw (.num 0), start.env)
     let reverse := [b, a, earlier]
     for suffix in [[], [stop]] do
-      unless (MachineExchange.checkUniform? ready (before ++ suffix) (reverse ++ suffix)
+      unless (MachineWritableSwap.schedule? ready (before ++ suffix) (reverse ++ suffix)
           (some [1, 0, 1])).isSome do
         throw (IO.userError "uniform replay refused a reordered prefix")
-    if (MachineExchange.checkUniform? ready before reverse (some [1, 0])).isSome then
+    if (MachineWritableSwap.schedule? ready before reverse (some [1, 0])).isSome then
       throw (IO.userError "uniform replay accepted an unfinished reversal")
     let .fuel := Machine.runUnits 8 [earlier] ready | throw (IO.userError "expected exhausted prefix")
     if (MachineExchange.checkFootprintSchedule? [] us swapped 248 left.ready).isSome then

@@ -94,6 +94,10 @@ private def initializer? (s : State World.probe) (env : Env) :
       else none
     | _ => none
   | .func f => MachineClosureStep.initializer? s env f
+  | .unary op arg => do
+    let some operand := arg.literalValue?.attach | none
+    let ⟨v, step⟩ ← unary? s op operand.val
+    return ⟨1+2, v, s, fun _ _ => step (Reads.literal operand.property)⟩
   | e => do
     let some v := e.literalValue?.attach | none
     return ⟨1, v.val, s, fun _ _ => Reads.literal v.property⟩
@@ -116,8 +120,9 @@ private def fields? (env : Env) (a : Addr) (localAddr : a.region ≠ 0) (s : Sta
   | _ => none
 end
 
-/-- Plain object declarations with text keys and primitive, function or nested
-object values. Methods, accessors and prototype setters are excluded. -/
+/-- Plain object declarations with text keys, literals, direct unary
+operations on literals, functions or nested objects. Methods, accessors
+and prototype setters are excluded. -/
 def budget? (s : State World.probe) :
     (u : LinkedUnit) → Option (MachineDeclaration.Budget s u)
   | (id, .decl kind x (.obj ps), env) =>

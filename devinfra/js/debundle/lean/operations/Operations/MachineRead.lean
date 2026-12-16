@@ -60,17 +60,61 @@ private theorem resumeValue {m : M w Val} (hit : m s = .ok v s) (k : List Frame)
 theorem Reads.named {name : Name} (live : readVar env name s = .ok v s) : Reads s env (.var name) 1 v :=
   fun k n => resumeValue live k n
 
-/-- GetValue (#sec-getvalue) for a literal String key. In particular the
-receiver is evaluated before Get (#sec-get-o-p); a getter cannot be
-discarded on the strength of the receiver's spelling. -/
-theorem Reads.member {key : String} (base : Reads s env a i x)
-    (get : ∀ n, getProp (Machine.call n) x (.str key) s = .ok v s) :
-    Reads s env (.get a (.str key)) (i + 4) v := by
+/-- [GetValue](https://tc39.es/ecma262/#sec-getvalue) for a computed member:
+evaluate the base and then the key before performing the property read. -/
+theorem Reads.member (base : Reads s env a i x) (key : Reads s env b 1 y)
+    (get : ∀ n, getProp (Machine.call n) x y s = .ok v s) :
+    Reads s env (.get a b) (i + 4) v := by
   intro k n
   rw [show n + (i + 4) = n + 3 + i + 1 by omega]
-  change Machine.run (n + 3 + i) (.expr env a, .getBase env (.str key) :: k) s = _
+  change Machine.run (n + 3 + i) (.expr env a, .getBase env b :: k) s = _
   rw [base]
+  change Machine.run (n + 1 + 1) (.expr env b, .getKey x :: k) s = _
+  rw [key]
   exact resumeValue (get n) k n
+
+/-- Ordinary unary evaluation enters the operand and resumes its frame.
+The typeof identifier case instead performs a special reference lookup. -/
+theorem Reads.unary {op : UnOp} (arg : Reads s env a i x) (ordinary : op ≠ .typeof)
+    (hit : unop s op x = .ok v) : Reads s env (.unary op a) (i + 2) v := by
+  intro k n
+  rw [show n + (i + 2) = n+1+i+1 by omega]
+  have enter : Machine.run (n+1+i+1) (.expr env (.unary op a), k) s =
+      Machine.run (n+1+i) (.expr env a, .unaryOperand op :: k) s := by
+    cases op <;> first | contradiction | rfl
+  rw [enter, arg]
+  exact resumeValue (m := do lift (unop (← getState) op x)) (by
+    simp only [M.bind_apply, getState, hit]
+    rfl) k n
+
+/-- [Unary Minus](https://tc39.es/ecma262/#sec-unary-minus-operator) and
+[Unary Plus](https://tc39.es/ecma262/#sec-unary-plus-operator) on Numbers
+need no conversion hooks. Logical NOT uses
+[ToBoolean](https://tc39.es/ecma262/#sec-toboolean), which can depend on
+the world's HTMLDDA status for a host value. The void operator still
+requires the operand to be evaluated. -/
+private def directUnary : UnOp → Val → Bool
+  | .neg, .num _ | .pos, .num _ | .void, _ => true
+  | .not, .host _ => false
+  | .not, _ => true
+  | _, _ => false
+
+/-- Decide once using the production operator. Replay its result after
+the same operand read in any state, world or presentation. -/
+def unary? (s : State w) (op : UnOp) (x : Val) :
+    Option {v // ∀ {world : World} {t : State world} {env : Env} {a : Expr} {i : Nat},
+      Reads t env a i x → Reads t env (.unary op a) (i + 2) v} := do
+  if safe : directUnary op x then
+    match hit : unop s op x with
+    | .ok v => return ⟨v, by
+      intro world t env a i arg
+      apply arg.unary
+      · intro h
+        subst op
+        contradiction
+      · cases op <;> first | exact hit | contradiction | cases x <;> first | exact hit | contradiction⟩
+    | .error _ => none
+  else none
 
 theorem Reads.binary {op : BinOp} (left : Reads s env a i x) (right : Reads s env b j y)
     (operation : ∀ n, applyBinary (Machine.call n) op x y s = .ok v s) :
@@ -121,6 +165,26 @@ structure Path (stable : Addr → Prop) (s : State w) (env : Env) (e : Expr) whe
   replay : ∀ {v : World} (t : State v), t.cellAt root = s.cellAt root →
     (∀ a, stable a → t.objAt a = s.objAt a) → Reads t env e (pathExtra e + 1) value
 
+/-- [ToPropertyKey](https://tc39.es/ecma262/#sec-topropertykey) on
+literal primitives is independent of the heap and world. Numeric indices
+therefore select the same descriptor as their converted string keys. -/
+private theorem converted {key : String} {after : State w} {world : World}
+    (hit : toKey y s = .ok (.str key) after) (t : State world) :
+    toKey y t = .ok (.str key) t := by
+  unfold toKey at hit ⊢
+  suffices ∀ result : Except Abort PropertyKey, lift result s = .ok (.str key) after →
+      lift result t = .ok (.str key) t from this _ hit
+  intro result hit
+  cases result with
+  | ok => cases hit; rfl
+  | error err => cases err <;> cases hit
+
+private def literalKey? (s : State w) (raw : Val) :
+    Option {key : String // ∀ {world : World} (t : State world), toKey raw t = .ok (.str key) t} :=
+  match hit : toKey raw s with
+  | .ok (.str key) _ => some ⟨key, fun t => converted hit t⟩
+  | _ => none
+
 /-- GetValue (#sec-getvalue) at a live binding, followed by OrdinaryGet
 (#sec-ordinaryget) restricted to own data properties. A proxy, accessor,
 inherited property or unstable intermediate receiver rejects the path. -/
@@ -136,8 +200,10 @@ def path? (stable : Addr → Prop) [DecidablePred stable] (s : State w) (env : E
           simp only [readVar, linked, M.bind_apply, getState, same.trans live]
           rfl)⟩
       | _ => none
-  | .get base (.str (.text key)) => do
+  | .get base index => do
     let parent ← path? stable s env base
+    let some ⟨raw, lit⟩ := index.literalValue?.attach | none
+    let ⟨key, convertedKey⟩ ← literalKey? s raw
     match address : parent.value with
     | .obj addr =>
       if safe : stable addr then
@@ -149,7 +215,10 @@ def path? (stable : Addr → Prop) [DecidablePred stable] (s : State w) (env : E
               intro _ t same heap
               have read := parent.replay t same heap
               rw [address] at read
-              exact Reads.member read fun _ => getProp_ownData _ ((heap addr safe).trans found) plain field⟩
+              refine Reads.member read (Reads.literal lit) fun n => ?_
+              change (toKey raw >>= getFrom (Machine.call n) addr (.obj addr)) t = _
+              rw [M.bind_apply, convertedKey t]
+              exact getProp_ownData _ ((heap addr safe).trans found) plain field⟩
           | _, _ => none
         | none => none
       else none

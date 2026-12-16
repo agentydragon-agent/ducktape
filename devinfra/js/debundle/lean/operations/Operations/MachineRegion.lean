@@ -484,11 +484,11 @@ end
 
 def confined? (peer : Nat) : (u : LinkedUnit) →
     Option (PLift (∀ w n, Local (u.id+1) (fun c => c.region ≠ peer+1)
-      (Machine.execStmt (n+8) u.env u.stmt : M w Flow)))
+      (Machine.execStmt (n+2) u.env u.stmt : M w Flow)))
   | (id, .decl kind x e, env) => do
     if own : LinkedBehavior.inRegion (id+1) env x then
       let ⟨h⟩ ← check (id+1) peer env e
-      return ⟨fun w n => declaration (h w) (fun _ found => LinkedBehavior.inRegion_owns own found) kind (n+8)⟩
+      return ⟨fun w n => declaration (h w) (fun _ found => LinkedBehavior.inRegion_owns own found) kind (n+2)⟩
     else none
   | _ => none
 
@@ -496,7 +496,7 @@ def local? (w : World) (n peer : Nat) (u : LinkedUnit) :
     Option (PLift (Local (u.id+1) (fun c => c.region ≠ peer+1)
       (Machine.execStmt (n+8) u.env u.stmt : M w Flow))) := do
   let ⟨frame⟩ ← confined? peer u
-  return ⟨frame w n⟩
+  return ⟨frame w (n+6)⟩
 
 end EsmSplit.Approaches.Operations.MachineRegion
 

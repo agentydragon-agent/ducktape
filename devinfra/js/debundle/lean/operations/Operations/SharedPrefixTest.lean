@@ -109,6 +109,54 @@ private def arrayStores : IO Unit := do
     if (MachineDenseSpread.arrayBudget? s bad).isSome then
       throw <| IO.userError "accepted an uninitialized or immutable destination"
 
+private def elisions : IO Unit := do
+  let items := [Expr.undef, .num 1, .undef]
+  let sparse := Expr.prim (.sparseArray [0, 2]) items
+  let p := Program.single [.decl .let_ "seed" (.num 1), .decl .var "a" sparse,
+    .decl .const "b" (.prim (.sparseArray [0]) [.undef]), .decl .const "alias" (.var "a")]
+  let .ok linked ready := link p (initialState World.probe p.regions [])
+    | throw <| IO.userError "elision link"
+  let [seed, a, b, alias] := unitsOf linked | throw <| IO.userError "elision units"
+  checkBudget ready [seed, a, b, alias] 18
+  checkArray ready b 10
+  let some _ := MachinePrefix.checkBudget? ready [seed, a, b, alias] [seed, b, a, alias]
+    | throw <| IO.userError "independent arrays with elisions"
+  let dense : LinkedUnit := (a.id, .decl .var "a" (.arr items), a.env)
+  if (MachinePrefix.checkBudget? ready [a] [dense]).isSome then
+    throw <| IO.userError "treated holes as own undefined properties"
+  let early : LinkedUnit := (a.id, .decl .var "a" (.prim (.sparseArray [0]) [.undef, .var "seed"]), a.env)
+  if (MachinePrefix.prefixBudget? ready [early]).isSome then
+    throw <| IO.userError "skipped a read before lexical initialization"
+
+private def indexedRead : IO Unit := do
+  let p := Program.single [.decl .const "a" (.arr [.num 40]), .decl .const "alias" (.var "a"),
+    .decl .const "x" (.get (.var "a") (.num 0)),
+    .expr (.assign (.member (.var "alias") (.num 0)) (.num 42))]
+  let .ok linked ready := link p (initialState World.probe p.regions [])
+    | throw <| IO.userError "index link"
+  let [a, alias, x, write] := unitsOf linked | throw <| IO.userError "index units"
+  let accepts (s : State World.probe) := (MachinePrefix.unitBudget? s x).isSome
+  if accepts ready then throw <| IO.userError "array read before initialization"
+  let .ok () live := Machine.runUnits 10 [a, alias] ready | throw <| IO.userError "index setup"
+  checkBudget live [x] 8
+  let named : LinkedUnit := (x.id, .decl .const "x" (.get (.var "alias") (.str "0")), x.env)
+  let some _ := MachinePrefix.checkBudget? ready [a, alias, x] [a, alias, named]
+    | throw <| IO.userError "numeric and string keys through an alias"
+  let .ok () changed := Machine.runUnits 32 [write] live | throw <| IO.userError "alias write"
+  let some result := MachinePrefix.unitBudget? changed x | throw <| IO.userError "updated index"
+  let .ok (.num value) _ := readVar x.env "x" result.next | throw <| IO.userError "index value"
+  unless value == 42 do throw <| IO.userError "stale element after alias write"
+  let .ok (.obj addr) _ := readVar a.env "a" live | throw <| IO.userError "array address"
+  let hole := sparseArrayObject [0] [.undef]
+  let .ok () inherited := modifyObj arrayProto (fun o =>
+    {o with props := ("0", .data (.num 40) true true true) :: o.props}) live
+    | throw <| IO.userError "prototype setup"
+  for (s, obj) in [(live, hole), (inherited, hole),
+      (live, {hole with props := [("0", .accessor (.host "getter") .undef true true)]}),
+      (live, {(arrayObject [.num 40]) with kind := .proxy ⟨arrayProto, objectProto, false⟩})] do
+    let .ok () unsafeRead := modifyObj addr (fun _ => obj) s | throw <| IO.userError "descriptor setup"
+    if accepts unsafeRead then throw <| IO.userError "accepted hole, inherited data, accessor or proxy"
+
 private def declarations : IO Unit := do
   let f := Func.mk (.fixed "self") .normal true [] [.ret (.var "live")]
   let p := Program.single [.decl .let_ "live" (.num 7), .decl .var "copy" (.var "live"),
@@ -130,6 +178,8 @@ private def declarations : IO Unit := do
 def main : IO Unit := do
   denseSpreads
   arrayStores
+  elisions
+  indexedRead
   declarations
   let p := Program.single [.decl .const "seed" (.num 7), .decl .const "alias" (.var "seed"),
     .decl .const "marker" (.num 2)]

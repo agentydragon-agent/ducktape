@@ -169,11 +169,12 @@ placement rules in this order:
    numeric literal. For intrinsic reads quantify over exactly the admitted
    worlds. Regular expression literals and nested data records share the
    linker's allocation law. Compare snapshots only through the last displacement.
-2. [Literal and alias swaps](Operations/MachineWritableSwap.lean) track
+2. [Exchange replay](Operations/MachineWritableSwap.lean) tracks
    readability and writability. A successful assignment can reestablish
-   both after a suspension. Next carry the bounds on region tables across
-   calls, so later allocations need no prediction of the intervening jobs.
-   Recheck [exchange coverage](ENGINEERING_LOG.md#2026-12-16-machine-placement-under-host-promises)
+   both after a suspension. [Local allocations](Operations/MachineUniform.lean)
+   need only the number of regions. Next combine read and allocation
+   evidence when an array element refers to a binding.
+   Recheck [exchange coverage](ENGINEERING_LOG.md#2026-12-16-measuring-the-remaining-placement-fallback)
    with the same schedules, host contracts and retained jobs.
 3. The saved ordered probe pair now supplies the machine proof. The
    evaluator still supplies placement when the scope proof is missing or
@@ -184,14 +185,13 @@ placement rules in this order:
 4. Separate preview diagnostics from the legacy pivot proof. Preserve
    refusal locations, live exports and the independent startup gate.
 
-For the storage invariant in step 2, first compose the state operations
-used by a machine step. Then use one induction for calls, construction,
-host replies and execution. Preserve the number of heap and binding
-regions on every stateful result, including exceptions that a later
-frame can catch. Apply the resulting bound after an unchanged prefix.
-The first production test is two independent arrays after a call that
-suspends. Check that the suspended continuation and its job survive the
-exchange. Storage bounds alone say nothing about the values in the cells.
+The [storage invariant](../EsmSplit/CoreJS/MachineExtentAll.lean) in
+step 2 uses one induction for calls, construction, host replies and
+execution. Catching a throw can turn an abrupt step into a successful
+prefix, so preserve region counts on every stateful result. The
+[array exchange](Operations/MachineExchangeTest.lean) after suspension
+must preserve the actual continuation and job. The invariant says
+nothing about cell values. Obtain those from a separate binding proof.
 
 Agreement on free cells permits evaluating an expression in a changed
 scope at the same point. Moving it past another effect needs a separate

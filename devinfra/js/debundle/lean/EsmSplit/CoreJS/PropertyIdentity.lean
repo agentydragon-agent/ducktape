@@ -53,7 +53,8 @@ theorem converted (n : Nat) (rest : List Expr) {final : State W} {tail : List Va
     evalExpr (n + 4) env (.call convert (.get root (.str key) :: rest)) s =
       .ok (.obj b) final := by
   rw [arguments n rest callee read, M.bind_apply, effects]
-  simp only [callFn_object, List.headD, objectIdentityEligible, live, Option.isSome_some, ↓reduceIte]
+  change hostInvoke (fun run => run) (converse (n + 2)) IntrinsicName.object .undef (.obj b :: tail) final = _
+  simp only [hostInvoke_object, List.headD, objectIdentityEligible, live, Option.isSome_some, ↓reduceIte]
 
 end CoreJS.PropertyIdentity
 

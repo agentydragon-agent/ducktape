@@ -17,7 +17,7 @@ variable {w : World} {s : State w} {env : Env} {a : Expr} {v : Val} {i : Nat}
 theorem Reads.intrinsic {d : StableIntrinsic} (hw : d.Satisfied w) (direct : d.DirectRead) :
     Reads s env d.readExpr 7 d.property.value.val := by
   obtain ⟨route, owner, value⟩ := direct
-  refine Reads.member (i := 3) (x := .host d.binding.identity.handle) ?_ ?_
+  refine Reads.member (i := 3) (x := .host d.binding.identity.handle) ?_ (Reads.literal rfl) ?_
   · exact Reads.globalRef (congrFun (hw.1.readObservedRef_eq_pure owner) s)
   · intro n
     exact congrFun (StableIntrinsic.member_ok hw route value) s
@@ -61,25 +61,9 @@ private def binary? {left right : Expr} (op : BinOp) (a : Projection s env left)
 The unary subset excludes the typeof identifier path and coercion hooks. -/
 def scalar? (s : State w) (env : Env) : (e : Expr) → Option (Projection s env e)
   | .unary op a => do
-    if safe : localUnaryOperand op a then
-      let x ← scalar? s env a
-      match ok : unop s op x.value with
-      | .ok value =>
-        return ⟨x.cells, value, x.cost + 2, by
-          intro t agree heap k n
-          rw [show n + (x.cost + 2) = n+1+x.cost+1 by omega]
-          have enter : Machine.run (n+1+x.cost+1) (.expr env (.unary op a), k) t =
-              Machine.run (n+1+x.cost) (.expr env a, .unaryOperand op :: k) t := by
-            rcases localUnaryOperand_ops safe with rfl | rfl | rfl <;> rfl
-          rw [enter, x.replay t agree heap]
-          have result : unop t op x.value = .ok value := by
-            rcases localUnaryOperand_ops safe with rfl | rfl | rfl <;> exact ok
-          change ((Next.over k <$> guarded (do give (.val (← lift (unop (← getState) op x.value))))) >>=
-            Machine.run n) t = _
-          simp only [map_eq_pure_bind, guarded, attempt, M.bind_apply, getState, result]
-          rfl⟩
-      | _ => none
-    else none
+    let x ← scalar? s env a
+    let ⟨v, step⟩ ← unary? s op x.value
+    return ⟨x.cells, v, x.cost + 2, fun t agree heap => step (x.replay t agree heap)⟩
   | .binary op a b => do
     guard (Expr.binary op a b).literalArithmetic
     binary? op (← scalar? s env a) (← scalar? s env b)

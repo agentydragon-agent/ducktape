@@ -5,6 +5,42 @@ proof, name the production caller and the property the caller consumes.
 For a regression, record the smallest failing case, the control and the
 remaining limitation. Link the library evaluation separately.
 
+## 2026-12-16: exchange after suspension
+
+The [52 checks](https://app.buildbuddy.io/invocation/d620c5a8-68c9-41be-96d4-62e5e5c11465)
+cover the machine storage invariant, exchange replay and the native laws
+and tests migrated from the recursive evaluator. Layout and startup now
+use [the same exchange decision](Operations/MachineWritableSwap.lean).
+Two independent array declarations after an async call have an all-fuel
+proof. Reading one array from the other still blocks the exchange.
+
+Keep the predicate on stateful results beside `Res`. Importing a stronger
+reachability frame just to recover the heap size reintroduced the
+evaluator through its transitive dependencies. The no-Eval check caught
+that. Each machine callback now needs only the storage law at smaller
+fuel. The scheduler can discard the prefix confinement scan, its cache
+and the permutation proof maintained for that cache.
+
+## 2026-12-16: measuring the remaining placement fallback
+
+At [the deployment checkpoint](https://app.buildbuddy.io/invocation/8814bd8c-5327-4a57-ba4d-e0dcb5d261a3),
+compare [23 CLI targets](https://app.buildbuddy.io/invocation/96013c5c-2b3e-42ca-8ea4-3040b0420b1a)
+against their [earlier strict runs](https://app.buildbuddy.io/invocation/c299a653-f684-46f6-b43b-26f7208f72f5)
+and [previews](https://app.buildbuddy.io/invocation/c8236c49-69c1-4500-9104-87b467e22951).
+All 849 exit codes matched. All output matched after normalizing a single
+temporary directory in a direct eval refusal. Of 764 strict invocations,
+270 succeeded: 162 ordered and 108 reordered. Machine placement covered
+58 of the 108, up from 43. All 70 weak pivot placements were refused in
+strict mode. The 83 previews and two invalid arguments are separate.
+
+Of the 50 successful reorders still using evaluator placement, 24 missed
+before the first displacement, including 12 with the same async call on
+both sides. All 50 passed the suffix check. Requiring a full description
+of an unchanged call loses useful exchanges. Instead establish what
+the adjacent pair actually needs from **any** successful prefix. A bound
+on the number of regions suffices for local allocations. It says nothing
+about binding values, descriptors or which jobs are pending.
+
 ## 2026-12-16: reuse the completed source execution
 
 The [82-target integration](https://app.buildbuddy.io/invocation/91808dea-4d26-4c83-a96f-b2fa3eff5f22)

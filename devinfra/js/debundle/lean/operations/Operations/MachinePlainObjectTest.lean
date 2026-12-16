@@ -22,7 +22,9 @@ private def check (kind : DeclKind) (ps : List PropDef) (cost : Nat)
     inspect state a obj
   let getter := Func.mk (.fixed "") .normal false [] [.ret (.num 1)]
   for bad in [PropDef.proto .null, .init (.str "__proto__") .null, .getter (.str "label") getter,
-      .method (.str "label") getter, .spread (.var "opts"), .init (.str "label") (.var "opts")] do
+      .method (.str "label") getter, .spread (.var "opts"), .init (.str "label") (.var "opts"),
+      .init (.str "flag") (.unary .not (.var "missing")),
+      .init (.str "count") (.unary .pos (.str "1"))] do
     let nested := PropDef.init (.str "child") (.obj [bad])
     for extra in [[bad], [nested, .init (.str "child") .null]] do
       let unit : LinkedUnit := (u.id, .decl kind "opts" (.obj (ps ++ extra)), u.env)
@@ -40,6 +42,13 @@ private def child (obj : Obj) (key : String) : IO Addr := do
   return a
 
 public def main : IO Unit := do
+  -- Minified booleans still evaluate their operands before creating each own property.
+  check .var [.init (.str "north") (.unary .not (.num 0)), .init (.str "label") (.str "mask"),
+    .init (.str "south") (.unary .not (.num 1))] 28 fun _ _ obj => do
+      let some (.data (.bool true) true true true) := obj.props.lookup (.str "north")
+        | throw (IO.userError "wrong !0 property")
+      let some (.data (.bool false) true true true) := obj.props.lookup (.str "south")
+        | throw (IO.userError "wrong !1 property")
   -- The named expression shadows the outer opts and keeps its own name.
   let self := Func.mk (.fixed "opts") .normal true [] [.ret (.var "opts")]
   check .const [.init (.str "read") (.func self)] 12 fun state root obj => do

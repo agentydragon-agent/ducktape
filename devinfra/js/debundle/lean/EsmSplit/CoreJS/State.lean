@@ -79,6 +79,11 @@ def M (W : World) (α : Type) : Type :=
 
 variable {W : World}
 
+/-- A property of every stateful result, with no requirement for outcomes without a state. -/
+def Res.StateOutcome {α : Type} (P : State W → Prop) : Res W α → Prop
+  | .ok _ t | .throw _ t | .unknown _ t => P t
+  | .fuel | .violated _ => True
+
 instance : Monad (M W) where
   pure a := fun s => .ok a s
   bind m f := fun s =>

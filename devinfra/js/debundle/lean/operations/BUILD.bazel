@@ -3273,6 +3273,8 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.MachineProjection.Reads.named",
         "EsmSplit.Approaches.Operations.MachineProjection.Reads.result",
         "EsmSplit.Approaches.Operations.MachineProjection.Reads.run",
+        "EsmSplit.Approaches.Operations.MachineProjection.Reads.unary",
+        "EsmSplit.Approaches.Operations.MachineProjection.unary?",
         "EsmSplit.Approaches.Operations.MachineProjection.path?",
         "EsmSplit.Approaches.Operations.MachineProjection.scalar?",
         "EsmSplit.Approaches.Operations.MachineProjection.project",
@@ -3507,7 +3509,7 @@ lean_library(
     deps = [
         ":operations_machine_region",
         ":operations_machine_schedule",
-        ":operations_shared_prefix",
+        "//devinfra/js/debundle/lean:corejs_machine_extent_all",
     ],
 )
 
@@ -3521,8 +3523,6 @@ lean_proof_test(
     name = "operations_machine_uniform_axioms_test",
     modules = ["Operations.MachineUniform"],
     required_theorems = [
-        "EsmSplit.Approaches.Operations.MachineUniform.extent",
-        "EsmSplit.Approaches.Operations.MachineUniform.preserves?",
         "EsmSplit.Approaches.Operations.MachineUniform.safe?",
         "EsmSplit.Approaches.Operations.MachineUniform.commute",
         "EsmSplit.Approaches.Operations.MachineUniform.step?",
@@ -3679,7 +3679,6 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.MachineExchange.effect?",
         "EsmSplit.Approaches.Operations.MachineExchange.checkSchedule?",
         "EsmSplit.Approaches.Operations.MachineExchange.checkStatic?",
-        "EsmSplit.Approaches.Operations.MachineExchange.checkUniform?",
     ],
     deps = [
         ":operations_machine_dense_spread",
@@ -3734,8 +3733,8 @@ lean_library(
     srcs = ["Operations/SuspendExchange.lean"],
     module_system = True,
     deps = [
-        ":operations_machine_exchange",
         ":operations_machine_schedule",
+        ":operations_machine_writable_swap",
         "//devinfra/js/debundle/lean:corejs_exchange_script",
     ],
 )

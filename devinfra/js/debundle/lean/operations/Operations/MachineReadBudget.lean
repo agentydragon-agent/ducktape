@@ -20,6 +20,10 @@ result is independent of the world's host object identities. Read operands
 from the current linked cells and own data properties in evaluation order. -/
 private def calculate? (s : State World.probe) (env : Env) :
     (e : Expr) → Option (Calculation s env e)
+  | .unary op arg => do
+    let x ← calculate? s env arg
+    let ⟨v, step⟩ ← unary? s op x.value
+    return ⟨v, x.cost + 2, fun w d => step (x.run w d)⟩
   | .binary op left right => do
     let a ← calculate? s env left
     let b ← calculate? s env right

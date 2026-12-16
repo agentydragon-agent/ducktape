@@ -30,7 +30,7 @@ variable {c dst : Addr} {u : LinkedUnit} {before after : Fact} {w : World} {s t 
 
 def Step (c : Addr) (u : LinkedUnit) (before after : Fact) : Prop :=
   ∀ {w : World} {n : Nat} {s t : State w} {f : Flow},
-    action w n u s = .ok f t → Present c before s → Present c after t
+    action w (n+6) u s = .ok f t → Present c before s → Present c after t
 
 /-- Increasing the budget preserves a successful run. This lets a rule
 proved at n+8 cover even the smallest successful prefix. -/
@@ -41,7 +41,7 @@ theorem Step.cons {mutable : Bool} {us : List LinkedUnit} (head : Step c u befor
   rw [ok] at more
   rcases more with impossible | same
   · contradiction
-  have run : (action w n u >>= fun _ => Machine.runUnits (n+8) us) s = .ok () t := same.symm
+  have run : (action w (n+6) u >>= fun _ => Machine.runUnits (n+8) us) s = .ok () t := same.symm
   obtain ⟨_, _, first, rest⟩ := bind_ok run
   exact tail rest (head first live)
 
@@ -52,7 +52,7 @@ theorem Step.confined {peer : Nat} (frame : Confined peer u) (away : c.region �
   cases before
   · trivial
   obtain ⟨v, ran, rfl⟩ := inRegion_ok_state run
-  obtain ⟨H, C, rfl, _⟩ := frame w n _ _ _ _ (Sees.refl rfl) ran
+  obtain ⟨H, C, rfl, _⟩ := frame w (n+6) _ _ _ _ (Sees.refl rfl) ran
   obtain ⟨old, cell, bit⟩ := live
   exact ⟨old, (State.cellAt_put {s with region := u.id+1} _ H C c).trans
     ((ite_eq_right away).trans cell), bit⟩

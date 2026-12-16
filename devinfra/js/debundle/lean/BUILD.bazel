@@ -413,12 +413,12 @@ lean_library(
 )
 
 lean_library(
-    name = "corejs_global_resolution_eval",
-    srcs = ["EsmSplit/CoreJS/GlobalResolutionEval.lean"],
+    name = "corejs_machine_global_resolution",
+    srcs = ["EsmSplit/CoreJS/MachineGlobalResolution.lean"],
     module_system = True,
     deps = [
-        ":corejs_eval",
         ":corejs_global_resolution",
+        ":corejs_machine",
     ],
 )
 
@@ -426,7 +426,7 @@ lean_proof_test(
     name = "global_resolution_axioms_test",
     modules = [
         "EsmSplit.CoreJS.GlobalResolution",
-        "EsmSplit.CoreJS.GlobalResolutionEval",
+        "EsmSplit.CoreJS.MachineGlobalResolution",
     ],
     required_theorems = [
         "CoreJS.GlobalResolution.absent",
@@ -438,7 +438,7 @@ lean_proof_test(
     ],
     deps = [
         ":corejs_global_resolution",
-        ":corejs_global_resolution_eval",
+        ":corejs_machine_global_resolution",
     ],
 )
 
@@ -485,6 +485,379 @@ lean_library(
         ":corejs_eval",
         ":corejs_operation_fuel",
     ],
+)
+
+lean_library(
+    name = "corejs_machine_extent_async",
+    srcs = ["EsmSplit/CoreJS/MachineExtentAsync.lean"],
+    module_system = True,
+    deps = [":corejs_machine_extent"],
+)
+
+lean_proof_test(
+    name = "corejs_machine_extent_async_axioms_test",
+    modules = ["EsmSplit.CoreJS.MachineExtentAsync"],
+    required_theorems = [
+        "CoreJS.Machine.Extent.performThen",
+        "CoreJS.Machine.Extent.complete",
+        "CoreJS.Machine.Extent.awaited",
+        "CoreJS.Machine.Extent.activation",
+        "CoreJS.Machine.Extent.suspendingLocalCall",
+    ],
+    deps = [":corejs_machine_extent_async"],
+)
+
+lean_library(
+    name = "corejs_machine_extent_property",
+    srcs = ["EsmSplit/CoreJS/MachineExtentProperty.lean"],
+    module_system = True,
+    deps = [":corejs_machine_extent_host"],
+)
+
+lean_proof_test(
+    name = "corejs_machine_extent_property_axioms_test",
+    modules = ["EsmSplit.CoreJS.MachineExtentProperty"],
+    required_theorems = [
+        "CoreJS.Machine.Extent.toKey",
+        "CoreJS.Machine.Extent.lookupProp",
+        "CoreJS.Machine.Extent.inspectProxy",
+        "CoreJS.Machine.Extent.inspectProxyLookup",
+        "CoreJS.Machine.Extent.defaultProxyTarget",
+        "CoreJS.Machine.Extent.readOwnProperty",
+        "CoreJS.Machine.Extent.descriptorDisplay",
+        "CoreJS.Machine.Extent.getOwnProperty",
+        "CoreJS.Machine.Extent.worldAnswer",
+        "CoreJS.Machine.Extent.readHostRef",
+        "CoreJS.Machine.Extent.readObservedRef",
+        "CoreJS.Machine.Extent.hostMember",
+        "CoreJS.Machine.Extent.hasProp",
+        "CoreJS.Machine.Extent.getOrdinaryFromWith",
+        "CoreJS.Machine.Extent.getFromWithFuel",
+        "CoreJS.Machine.Extent.getFrom",
+        "CoreJS.Machine.Extent.getProp",
+        "CoreJS.Machine.Extent.getSuperProp",
+        "CoreJS.Machine.Extent.getRef",
+    ],
+    deps = [":corejs_machine_extent_property"],
+)
+
+lean_library(
+    name = "corejs_machine_extent_iterator",
+    srcs = ["EsmSplit/CoreJS/MachineExtentIterator.lean"],
+    module_system = True,
+    deps = [":corejs_machine_extent"],
+)
+
+lean_proof_test(
+    name = "corejs_machine_extent_iterator_axioms_test",
+    modules = ["EsmSplit.CoreJS.MachineExtentIterator"],
+    required_theorems = [
+        "CoreJS.Machine.Extent.nativeNext",
+        "CoreJS.Machine.Extent.lookupDescriptor",
+        "CoreJS.Machine.Extent.getIterator",
+        "CoreJS.Machine.Extent.iteratorStep",
+        "CoreJS.Machine.Extent.callIteratorReturn",
+        "CoreJS.Machine.Extent.iteratorClose",
+        "CoreJS.Machine.Extent.collectIterator",
+        "CoreJS.Machine.Extent.iteratorValues",
+    ],
+    deps = [":corejs_machine_extent_iterator"],
+)
+
+lean_library(
+    name = "corejs_machine_extent_step",
+    srcs = ["EsmSplit/CoreJS/MachineExtentStep.lean"],
+    module_system = True,
+    deps = [
+        ":corejs_machine_extent_bindings",
+        ":corejs_machine_extent_write",
+    ],
+)
+
+lean_proof_test(
+    name = "corejs_machine_extent_step_axioms_test",
+    modules = ["EsmSplit.CoreJS.MachineExtentStep"],
+    required_theorems = [
+        "CoreJS.Machine.Extent.unwindFrame",
+        "CoreJS.Machine.Extent.enterControl",
+        "CoreJS.Machine.Extent.resumeFrame",
+        "CoreJS.Machine.Extent.advance",
+    ],
+    deps = [":corejs_machine_extent_step"],
+)
+
+lean_library(
+    name = "corejs_machine_extent_host",
+    srcs = ["EsmSplit/CoreJS/MachineExtentHost.lean"],
+    module_system = True,
+    deps = [":corejs_machine_extent"],
+)
+
+lean_proof_test(
+    name = "corejs_machine_extent_host_axioms_test",
+    modules = ["EsmSplit.CoreJS.MachineExtentHost"],
+    required_theorems = [
+        "CoreJS.Machine.Extent.toW",
+        "CoreJS.Machine.Extent.fromW",
+        "CoreJS.Machine.Extent.fromWorld",
+    ],
+    deps = [":corejs_machine_extent_host"],
+)
+
+lean_library(
+    name = "corejs_machine_extent_write",
+    srcs = ["EsmSplit/CoreJS/MachineExtentWrite.lean"],
+    module_system = True,
+    deps = [":corejs_machine_extent_property"],
+)
+
+lean_proof_test(
+    name = "corejs_machine_extent_write_axioms_test",
+    modules = ["EsmSplit.CoreJS.MachineExtentWrite"],
+    required_theorems = [
+        "CoreJS.Machine.Extent.writeObj",
+        "CoreJS.Machine.Extent.writeVar",
+        "CoreJS.Machine.Extent.defineOwnWith",
+        "CoreJS.Machine.Extent.defineOwn",
+        "CoreJS.Machine.Extent.createData",
+        "CoreJS.Machine.Extent.deleteProp",
+        "CoreJS.Machine.Extent.writeHostProperty",
+        "CoreJS.Machine.Extent.setHostProperty",
+        "CoreJS.Machine.Extent.getForKeyOrder",
+        "CoreJS.Machine.Extent.ownKeys",
+        "CoreJS.Machine.Extent.forInList",
+        "CoreJS.Machine.Extent.setFromWithOutcomeFuel",
+        "CoreJS.Machine.Extent.setFromWithOutcome",
+        "CoreJS.Machine.Extent.setFromWithResult",
+        "CoreJS.Machine.Extent.setFromWith",
+        "CoreJS.Machine.Extent.setProp",
+        "CoreJS.Machine.Extent.putRef",
+        "CoreJS.Machine.Extent.reflectedSetWith",
+        "CoreJS.Machine.Extent.reflectedGetWith",
+        "CoreJS.Machine.Extent.proxyOwnKeys",
+        "CoreJS.Machine.Extent.copySpreadKeys",
+        "CoreJS.Machine.Extent.copySpread",
+    ],
+    deps = [":corejs_machine_extent_write"],
+)
+
+lean_library(
+    name = "corejs_machine_extent_collection",
+    srcs = ["EsmSplit/CoreJS/MachineExtentCollection.lean"],
+    module_system = True,
+    deps = [":corejs_machine_extent"],
+)
+
+lean_proof_test(
+    name = "corejs_machine_extent_collection_axioms_test",
+    modules = ["EsmSplit.CoreJS.MachineExtentCollection"],
+    required_theorems = [
+        "CoreJS.Machine.Extent.collectionCall",
+        "CoreJS.Machine.Extent.mapValues",
+        "CoreJS.Machine.Extent.arrayValues",
+        "CoreJS.Machine.Extent.iteratorResult",
+        "CoreJS.Machine.Extent.valueIteratorNext",
+    ],
+    deps = [":corejs_machine_extent_collection"],
+)
+
+lean_library(
+    name = "corejs_machine_extent_construct_host",
+    srcs = ["EsmSplit/CoreJS/MachineExtentConstructHost.lean"],
+    module_system = True,
+    deps = [":corejs_machine_extent_iterator"],
+)
+
+lean_proof_test(
+    name = "corejs_machine_extent_construct_host_axioms_test",
+    modules = ["EsmSplit.CoreJS.MachineExtentConstructHost"],
+    required_theorems = [
+        "CoreJS.Machine.Extent.denseArrayWith",
+        "CoreJS.Machine.Extent.constructHost",
+    ],
+    deps = [":corejs_machine_extent_construct_host"],
+)
+
+lean_library(
+    name = "corejs_machine_extent_construct",
+    srcs = ["EsmSplit/CoreJS/MachineExtentConstruct.lean"],
+    module_system = True,
+    deps = [":corejs_machine_extent_construct_host"],
+)
+
+lean_proof_test(
+    name = "corejs_machine_extent_construct_axioms_test",
+    modules = ["EsmSplit.CoreJS.MachineExtentConstruct"],
+    required_theorems = [
+        "CoreJS.Machine.Extent.Runners.construct_succ",
+    ],
+    deps = [":corejs_machine_extent_construct"],
+)
+
+lean_library(
+    name = "corejs_machine_extent_dispatch",
+    srcs = ["EsmSplit/CoreJS/MachineExtentDispatch.lean"],
+    module_system = True,
+    deps = [":corejs_machine_extent_host"],
+)
+
+lean_proof_test(
+    name = "corejs_machine_extent_dispatch_axioms_test",
+    modules = ["EsmSplit.CoreJS.MachineExtentDispatch"],
+    required_theorems = [
+        "CoreJS.Machine.Extent.hostInvoke",
+        "CoreJS.Machine.Extent.dispatchCall",
+        "CoreJS.Machine.Extent.dispatch",
+        "CoreJS.Machine.Extent.withKeyReflection",
+        "CoreJS.Machine.Extent.call_succ",
+        "CoreJS.Machine.Extent.requests",
+        "CoreJS.Machine.Extent.conversation",
+        "CoreJS.Machine.Extent.converse_succ",
+    ],
+    deps = [":corejs_machine_extent_dispatch"],
+)
+
+lean_library(
+    name = "corejs_machine_extent_class",
+    srcs = ["EsmSplit/CoreJS/MachineExtentClass.lean"],
+    module_system = True,
+    deps = [":corejs_machine_extent_property"],
+)
+
+lean_proof_test(
+    name = "corejs_machine_extent_class_axioms_test",
+    modules = ["EsmSplit.CoreJS.MachineExtentClass"],
+    required_theorems = [
+        "CoreJS.Machine.Extent.isConstructor",
+        "CoreJS.Machine.Extent.classParents",
+        "CoreJS.Machine.Extent.ordinaryPrimitiveStep",
+        "CoreJS.Machine.Extent.defaultPrimitive",
+        "CoreJS.Machine.Extent.applyBinary",
+    ],
+    deps = [":corejs_machine_extent_class"],
+)
+
+lean_library(
+    name = "corejs_machine_extent_host_call",
+    srcs = ["EsmSplit/CoreJS/MachineExtentHostCall.lean"],
+    module_system = True,
+    deps = [":corejs_machine_extent_write"],
+)
+
+lean_proof_test(
+    name = "corejs_machine_extent_host_call_axioms_test",
+    modules = ["EsmSplit.CoreJS.MachineExtentHostCall"],
+    required_theorems = [
+        "CoreJS.Machine.Extent.objectHasOwn",
+        "CoreJS.Machine.Extent.getOwnPropertyDescriptors",
+        "CoreJS.Machine.Extent.constructArray",
+        "CoreJS.Machine.Extent.hostCallWith",
+    ],
+    deps = [":corejs_machine_extent_host_call"],
+)
+
+lean_library(
+    name = "corejs_machine_extent_prim",
+    srcs = ["EsmSplit/CoreJS/MachineExtentPrim.lean"],
+    module_system = True,
+    deps = [
+        ":corejs_machine_extent_collection",
+        ":corejs_machine_extent_write",
+    ],
+)
+
+lean_proof_test(
+    name = "corejs_machine_extent_prim_axioms_test",
+    modules = ["EsmSplit.CoreJS.MachineExtentPrim"],
+    required_theorems = [
+        "CoreJS.Machine.Extent.toDesc",
+        "CoreJS.Machine.Extent.defineProperty",
+        "CoreJS.Machine.Extent.objectDefineProperties",
+        "CoreJS.Machine.Extent.prim",
+    ],
+    deps = [":corejs_machine_extent_prim"],
+)
+
+lean_library(
+    name = "corejs_machine_extent_bindings",
+    srcs = ["EsmSplit/CoreJS/MachineExtentBindings.lean"],
+    module_system = True,
+    deps = [
+        ":corejs_machine_extent",
+        ":corejs_runtime_function_ops",
+    ],
+)
+
+lean_proof_test(
+    name = "corejs_machine_extent_bindings_axioms_test",
+    modules = ["EsmSplit.CoreJS.MachineExtentBindings"],
+    required_theorems = [
+        "CoreJS.Machine.Extent.declare",
+        "CoreJS.Machine.Extent.initVar",
+        "CoreJS.Machine.Extent.initializeObj",
+        "CoreJS.Machine.Extent.forM",
+        "CoreJS.Machine.Extent.makeFunc",
+        "CoreJS.Machine.Extent.initializeFunction",
+        "CoreJS.Machine.Extent.initializeFunctions",
+        "CoreJS.Machine.Extent.enterBlock",
+        "CoreJS.Machine.Extent.strictArgumentsBindings",
+        "CoreJS.Machine.Extent.parameterBindings",
+        "CoreJS.Machine.Extent.enterFunction",
+    ],
+    deps = [":corejs_machine_extent_bindings"],
+)
+
+lean_library(
+    name = "corejs_machine_extent",
+    srcs = ["EsmSplit/CoreJS/MachineExtent.lean"],
+    module_system = True,
+    deps = [
+        ":corejs_machine",
+    ],
+)
+
+lean_proof_test(
+    name = "corejs_machine_extent_axioms_test",
+    modules = ["EsmSplit.CoreJS.MachineExtent"],
+    required_theorems = [
+        "CoreJS.Machine.Extent.mapM",
+        "CoreJS.Machine.Extent.step",
+        "CoreJS.Machine.Extent.lift",
+        "CoreJS.Machine.Extent.newCells",
+        "CoreJS.Machine.Extent.readVar",
+        "CoreJS.Machine.Extent.stop",
+        "CoreJS.Machine.Extent.run_succ",
+        "CoreJS.Machine.Extent.runners",
+        "CoreJS.Machine.Extent.runUnits",
+    ],
+    deps = [":corejs_machine_extent"],
+)
+
+lean_library(
+    name = "corejs_machine_extent_all",
+    srcs = ["EsmSplit/CoreJS/MachineExtentAll.lean"],
+    module_system = True,
+    deps = [
+        ":corejs_machine_extent_async",
+        ":corejs_machine_extent_bindings",
+        ":corejs_machine_extent_class",
+        ":corejs_machine_extent_construct",
+        ":corejs_machine_extent_dispatch",
+        ":corejs_machine_extent_host_call",
+        ":corejs_machine_extent_prim",
+        ":corejs_machine_extent_step",
+    ],
+)
+
+lean_proof_test(
+    name = "corejs_machine_extent_all_axioms_test",
+    modules = ["EsmSplit.CoreJS.MachineExtentAll"],
+    required_theorems = [
+        "CoreJS.Machine.Extent.effects",
+        "CoreJS.Machine.Extent.all",
+        "CoreJS.Machine.Extent.regions",
+    ],
+    deps = [":corejs_machine_extent_all"],
 )
 
 lean_library(
@@ -1575,7 +1948,7 @@ lean_library(
     name = "corejs_block_hoisting",
     srcs = ["EsmSplit/CoreJS/BlockHoisting.lean"],
     module_system = True,
-    deps = [":corejs_eval"],
+    deps = [":corejs_machine"],
 )
 
 lean_proof_test(
@@ -1986,7 +2359,7 @@ executable_test(
     src = "EsmSplit/CoreJS/Runtime/Web/Window/StorageTest.lean",
     module_system = True,
     deps = [
-        ":corejs_eval",
+        ":corejs_machine",
         ":corejs_runtime_web_window_storage",
     ],
 )
@@ -2115,7 +2488,7 @@ lean_library(
     srcs = ["EsmSplit/CoreJS/WeakMapToString.lean"],
     module_system = True,
     deps = [
-        ":corejs_eval",
+        ":corejs_machine",
         ":corejs_weak_map_tag",
     ],
 )
@@ -2127,7 +2500,7 @@ lean_proof_test(
         "EsmSplit.CoreJS.WeakMapToString",
     ],
     required_theorems = [
-        "CoreJS.callFn_objectToString",
+        "CoreJS.call_objectToString",
         "CoreJS.hostAnswers_objectToString",
         "CoreJS.reachFrame_weakMapToString",
         "CoreJS.weakMapToStringEligible_put",
@@ -2154,9 +2527,9 @@ lean_proof_test(
     name = "corejs_arguments_tag_axioms_test",
     modules = ["EsmSplit.CoreJS.ArgumentsTag"],
     required_theorems = [
-        "CoreJS.callFn_strictArguments_alias",
-        "CoreJS.callFn_strictArguments_copy",
-        "CoreJS.callFn_strictArguments_getter",
+        "CoreJS.call_strictArguments_alias",
+        "CoreJS.call_strictArguments_copy",
+        "CoreJS.call_strictArguments_getter",
     ],
     deps = [":corejs_arguments_tag"],
 )
@@ -2190,7 +2563,6 @@ lean_library(
     module_system = True,
     deps = [
         ":corejs_class_origin",
-        ":corejs_eval",
         ":corejs_frame",
         ":corejs_machine",
     ],
@@ -2203,10 +2575,13 @@ lean_proof_test(
         "EsmSplit.CoreJS.ObjectIdentity",
     ],
     required_theorems = [
-        "CoreJS.callFn_object",
-        "CoreJS.callFn_object_unclassified",
-        "CoreJS.constructTarget_derived_object",
-        "CoreJS.constructTarget_object",
+        "CoreJS.hostInvoke_object",
+        "CoreJS.call_object",
+        "CoreJS.call_object_live",
+        "CoreJS.call_object_preventExtensions",
+        "CoreJS.call_object_unclassified",
+        "CoreJS.construct_derived_object",
+        "CoreJS.construct_object",
         "CoreJS.construct_heap_object",
         "CoreJS.construct_object_alias",
         "CoreJS.construct_object_nullish",
@@ -3746,7 +4121,6 @@ lean_library(
     srcs = ["EsmSplit/CoreJS/HostDispatch.lean"],
     module_system = True,
     deps = [
-        ":corejs_eval",
         ":corejs_external_call",
         ":corejs_open_call",
     ],
@@ -4260,7 +4634,7 @@ lean_library(
     srcs = ["EsmSplit/CoreJS/NativeSourceCall.lean"],
     module_system = True,
     deps = [
-        ":corejs_eval",
+        ":corejs_machine",
         ":corejs_runtime_ecmascript_function_native_source",
     ],
 )
@@ -4272,8 +4646,8 @@ lean_proof_test(
         "EsmSplit.CoreJS.Runtime.ECMAScript.Function.NativeSource",
     ],
     required_theorems = [
-        "CoreJS.NativeSource.callFn_measured",
-        "CoreJS.NativeSource.callFn_toString",
+        "CoreJS.NativeSource.call_measured",
+        "CoreJS.NativeSource.call_toString",
         "CoreJS.NativeSource.dispatch",
         "CoreJS.NativeSource.recognizes_iff",
         "CoreJS.NativeSource.talk_frame",
@@ -4708,7 +5082,16 @@ lean_library(
     name = "corejs_runtime_ecmascript_function_instance_proof",
     srcs = ["EsmSplit/CoreJS/Runtime/ECMAScript/Function/InstanceProof.lean"],
     module_system = True,
-    deps = [":corejs_eval"],
+    deps = [":corejs_machine"],
+)
+
+assert_no_deps(
+    name = "corejs_instance_and_replace_proofs_no_eval_test",
+    forbidden = ["//devinfra/js/debundle/lean:corejs_eval$"],
+    targets = [
+        "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_function_instance_proof",
+        "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_string_replace_proof",
+    ],
 )
 
 lean_proof_test(
@@ -4749,14 +5132,14 @@ lean_library(
     name = "corejs_runtime_ecmascript_string_replace_proof",
     srcs = ["EsmSplit/CoreJS/Runtime/ECMAScript/String/ReplaceProof.lean"],
     module_system = True,
-    deps = [":corejs_eval"],
+    deps = [":corejs_machine"],
 )
 
 executable_test(
     name = "corejs_runtime_ecmascript_string_replace_test",
     src = "EsmSplit/CoreJS/Runtime/ECMAScript/String/ReplaceTest.lean",
     module_system = True,
-    deps = [":corejs_eval"],
+    deps = [":corejs_machine"],
 )
 
 lean_proof_test(
@@ -4857,7 +5240,7 @@ executable_test(
     name = "corejs_runtime_ecmascript_object_definition_test",
     src = "EsmSplit/CoreJS/Runtime/ECMAScript/Object/DefinitionTest.lean",
     module_system = True,
-    deps = [":corejs_eval"],
+    deps = [":corejs_machine"],
 )
 
 executable_test(
@@ -5323,7 +5706,7 @@ executable_test(
     name = "corejs_sealed_test",
     src = "EsmSplit/CoreJS/SealedTest.lean",
     module_system = True,
-    deps = [":corejs_eval"],
+    deps = [":corejs_machine"],
 )
 
 lean_library(

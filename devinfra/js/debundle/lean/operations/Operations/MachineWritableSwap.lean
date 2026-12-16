@@ -40,18 +40,20 @@ def check? (ready : State World.probe) (pre : List LinkedUnit) (a b : LinkedUnit
     (tail : List LinkedUnit) :
     Option (PLift (∀ w d n, Machine.runUnits (n+2) (pre ++ a :: b :: tail) (linkState w d ready) =
       Machine.runUnits (n+2) (pre ++ b :: a :: tail) (linkState w d ready))) := do
-  let ⟨same⟩ ← checkAt? ready pre a b tail
-  return ⟨fun w d n => same w (linkState w d ready) n rfl⟩
+  if let some ⟨same⟩ := checkAt? ready pre a b tail then
+    return ⟨fun w d n => same w (linkState w d ready) n rfl⟩
+  MachineUniform.step? ready pre a b tail
 
 /-- Recheck binding evidence after each change to the current prefix. -/
-def schedule? (ready : State World.probe) (us vs : List LinkedUnit) (plan : Option (List Nat)) :
+def schedule? (ready : State World.probe) (us vs : List LinkedUnit)
+    (plan : Option (List Nat) := ExchangeScript.scriptFor us vs) :
     Option (PLift (∀ w d n, Machine.runUnits (n+2) us (linkState w d ready) =
       Machine.runUnits (n+2) vs (linkState w d ready))) := do
   let run := fun (units : List LinkedUnit) (w : World) (d : Display) (n : Nat) =>
     Machine.runUnits (n+2) units (linkState w d ready)
   let ⟨same⟩ ← MachineExchange.replay run
     (fun h => funext fun w => funext fun d => funext fun n => congrFun (h w n) (linkState w d ready))
-    us vs (fun pre a b tail _ => do
+    us vs (fun pre a b tail => do
       let ⟨step⟩ ← check? ready pre a b tail
       return ⟨funext fun w => funext fun d => funext (step w d)⟩) (← plan)
   return ⟨fun w d n => congrFun (congrFun (congrFun same w) d) n⟩
