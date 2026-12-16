@@ -1,6 +1,7 @@
 module
 
 public import Operations.EffectBridge
+public import Operations.MachineConstruction
 public import Operations.MachineRegion
 public import Operations.OrderedMachine
 public import Operations.SharedPrefix
@@ -282,10 +283,14 @@ private def independent? (rows : Option UnitSummaries) (a b : LinkedUnit) (n : N
 
 /-- Check one successful pair at the reached state. Region commutation
 supplies the opposite order, including the same heap and pending jobs. -/
-private def regions? (n : Nat) (s : State w) (a b : LinkedUnit) :
+private def regions? (native : Option (PLift (MachineConstruction.Native w)))
+    (n : Nat) (s : State w) (a b : LinkedUnit) :
     Option (PLift (Machine.runUnits true (n+8) [a, b] s =
       Machine.runUnits true (n+8) [b, a] s)) := do
-  let ⟨left⟩ ← MachineRegion.local? w n b.id a
+  let left : MachineConstruction.Reduction s b.id n a ←
+    match MachineRegion.local? w n b.id a with
+    | some ⟨h⟩ => some ⟨_, h, fun _ _ _ => rfl⟩
+    | none => native.bind fun ⟨read⟩ => MachineConstruction.reduce? read s b.id n a
   let ⟨right⟩ ← MachineRegion.local? w n a.id b
   if diff : a.id ≠ b.id then
     match first : CoreJS.inRegion a.id (Machine.execStmt true (n+8) a.env a.stmt) s with
@@ -294,7 +299,7 @@ private def regions? (n : Nat) (s : State w) (a b : LinkedUnit) :
       | .ok y u =>
         return ⟨by
           obtain ⟨v, first', second'⟩ :=
-            local_inRegion_commute diff left right (fun _ h => h) (fun _ h => h) s t u x y first second
+            left.commute right diff first second
           obtain ⟨_, _, _⟩ := a
           obtain ⟨_, _, _⟩ := b
           simp only [LinkedUnit.id, LinkedUnit.env, LinkedUnit.stmt] at first second first' second'
@@ -396,7 +401,8 @@ where
 /-- Conditional exchanges use the state reached by the current prefix.
 Supplied rows, even an empty table, require the footprint proof at every
 crossing and disable the literal, array and call shortcuts. -/
-private def reachedStep? (rows : Option UnitSummaries) (n : Nat) (initial : State w)
+private def reachedStep? (native : Option (PLift (MachineConstruction.Native w)))
+    (rows : Option UnitSummaries) (n : Nat) (initial : State w)
     (pre : List LinkedUnit) (a b : LinkedUnit) (tail : List LinkedUnit) :
     Option (PLift (Machine.runUnits true (n+8) (pre ++ a :: b :: tail) initial =
       Machine.runUnits true (n+8) (pre ++ b :: a :: tail) initial)) := do
@@ -407,7 +413,7 @@ private def reachedStep? (rows : Option UnitSummaries) (n : Nat) (initial : Stat
   | .ok () reached =>
     let ⟨pair⟩ ← independent? rows a b n reached <|> (do
       guard rows.isNone
-      regions? n reached a b <|> skipAcrossCall? n reached a b <|>
+      regions? native n reached a b <|> skipAcrossCall? n reached a b <|>
         (skipAcrossCall? n reached b a).map fun ⟨swap⟩ => ⟨swap.symm⟩)
     return ⟨by
       change Machine.runUnits true (n+8) (pre ++ ([a, b] ++ tail)) initial =
@@ -417,12 +423,13 @@ private def reachedStep? (rows : Option UnitSummaries) (n : Nat) (initial : Stat
         append (n+8) [b, a] tail, pair]⟩
   | _ => none
 
-private def schedule? (rows : Option UnitSummaries) (us vs : List LinkedUnit) (n : Nat) (initial : State w)
+private def schedule? (native : Option (PLift (MachineConstruction.Native w)))
+    (rows : Option UnitSummaries) (us vs : List LinkedUnit) (n : Nat) (initial : State w)
     (plan : Option (List Nat) := ExactProjectedSwap.scriptFor us vs) :
     Option (PLift (Machine.runUnits true (n+8) us initial =
       Machine.runUnits true (n+8) vs initial)) := do
   replay (fun units => Machine.runUnits true (n+8) units initial)
-    (fun same => congrFun (same w n) initial) (reachedStep? rows n initial) us vs (← plan)
+    (fun same => congrFun (same w n) initial) (reachedStep? native rows n initial) us vs (← plan)
 
 /-- Check every crossing against the supplied rows, indexed by source
 unit id. Even a literal pair must pass the summary and conflict checks.
@@ -430,13 +437,14 @@ Unchanged units are not certified. The result is equality of the complete
 machine executions at this initial state and bound. -/
 def checkFootprintSchedule? (rows : UnitSummaries) (us vs : List LinkedUnit)
     (n : Nat) (initial : State w) :=
-  schedule? (some rows) us vs n initial
+  schedule? none (some rows) us vs n initial
 
 /-- Infer summaries for reached lexical exchanges within a common scope.
 Retain the universal literal fast path and concrete cross-scope/call proofs. -/
 def checkSchedule? (us vs : List LinkedUnit) (n : Nat) (initial : State w)
-    (plan : Option (List Nat) := ExactProjectedSwap.scriptFor us vs) :=
-  schedule? none us vs n initial plan
+    (plan : Option (List Nat) := ExactProjectedSwap.scriptFor us vs)
+    (native : Option (PLift (MachineConstruction.Native w)) := none) :=
+  schedule? native none us vs n initial plan
 
 /-- Backward-compatible name for a reached-state schedule check. -/
 def checkReached? (us vs : List LinkedUnit) (n : Nat) (initial : State w) :=

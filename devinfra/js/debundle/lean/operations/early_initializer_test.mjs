@@ -83,6 +83,19 @@ test("evaluating a constructor argument can read the previous value", async () =
   assert.notEqual(aux.source, new RegExp(item).source);
 });
 
+test("a reassigned constructor can observe the previous value", async () => {
+  const source =
+    "function RegExp() {} " +
+    reader +
+    "RegExp = function () { box.seen = box.read(); }; var aux = new RegExp('x');" +
+    marker;
+  const { entry, operation, out } = stageMove(source, [4]);
+  refuseStagedSchedule([...nativeGlobals, entry, operation, out], "structural_moved_region_access");
+  const { box, item } = await import(pathToFileURL(entry));
+  assert.equal(box.seen, undefined);
+  assert.equal(box.read(), item);
+});
+
 test("a throwing constructor can expose the reader before the write", async () => {
   const source = "function RegExp() { throw box; } " + reader + "var aux = new RegExp('x');" + marker;
   const { entry, operation, out } = stageMove(source, [3]);
