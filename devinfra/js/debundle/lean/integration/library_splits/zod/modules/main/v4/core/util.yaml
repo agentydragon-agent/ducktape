@@ -1,4 +1,70 @@
+imports:
+  - { module: v4/core/index }
+  - { module: runtime }
+  - { module: body }
+  - { module: v4/core/core }
 source_matches:
+  - match: |
+      EXPR(util_exports, {ANYTHING, BIGINT_FORMAT_RANGES: () => EXPR, ANYTHING});
+    bindings: [util_exports]
+  - match: |
+      EXPR(util_exports, {ANYTHING, BIGINT_FORMAT_RANGES: () => EXPR, ANYTHING});
+    claim_statement: true
+  - match: |
+      var Cached = class { STMT_LIST; };
+    bindings: [Cached]
+  - match: |
+      function cached(getter) {
+        return new Cached(getter);
+      }
+    bindings: [cached]
+  - match: |
+      var EVALUATING = EXPR;
+    bindings: [EVALUATING]
+  - match: |
+      var captureStackTrace = EXPR;
+    bindings: [captureStackTrace]
+  - match: |
+      var allowsEval = EXPR;
+    bindings: [allowsEval]
+  - match: |
+      var getParsedType = EXPR;
+    bindings: [getParsedType]
+  - match: |
+      var propertyKeyTypes = EXPR;
+    bindings: [propertyKeyTypes]
+  - match: |
+      var primitiveTypes = EXPR;
+    bindings: [primitiveTypes]
+  - match: |
+      var NUMBER_FORMAT_RANGES = EXPR;
+    bindings: [NUMBER_FORMAT_RANGES]
+  - match: |
+      var BIGINT_FORMAT_RANGES = EXPR;
+    bindings: [BIGINT_FORMAT_RANGES]
+  - match: |
+      var highSurrogate = EXPR;
+    bindings: [highSurrogate]
+  - match: |
+      var Class = class { STMT_LIST; };
+    bindings: [Class]
+  - match: |
+      var installing;
+    bindings: [installing]
+  - match: |
+      var broke = EXPR;
+    bindings: [broke]
+  - match: |
+      var breaker = EXPR;
+    bindings: [breaker]
+  - match: |
+      function defineLazyInternal(inst, key, compute) {
+        STMT_LIST;
+      }
+    bindings: [defineLazyInternal]
+  - match: |
+      var CONSTANT_CATCH = EXPR;
+    bindings: [CONSTANT_CATCH]
   - match: |
       function rawShape(def) {
         let desc = Object.getOwnPropertyDescriptor(def, "shape");
