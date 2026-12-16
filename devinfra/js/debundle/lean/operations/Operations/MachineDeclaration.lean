@@ -52,13 +52,14 @@ abbrev Budget := BudgetFor (fun _ => True)
 def Budget.restrict {s u} (step : Budget s u) (worlds : World → Prop) : BudgetFor worlds s u :=
   ⟨step.threshold, step.next, fun fuel w _ => step.run fuel w trivial⟩
 
-/-- Turn an expression cost and post-state into a linked step. Check that
-the destination existed before the expression ran. A var assignment also
-requires a live, writable binding in the post-state. -/
-def budgetFor? (worlds : World → Prop) (s : State World.probe) (id : Nat) (env : Env) (kind : DeclKind)
-    (x : Name) (e : Expr) (cost : Nat) (v : Val) (t : State World.probe)
-    (rhs : ∀ w, worlds w → ∀ d k n, Machine.run (n+cost) (.expr env e, k) (linkState w d {s with region := id+1}) =
-      Machine.run n (.ret (.val v), k) (linkState w d t)) :
+/-- Check the destination once for both expression costs and nested calls.
+A var assignment requires a live, writable binding in the post-state. -/
+def budgetFromRun? (worlds : World → Prop) (s : State World.probe) (id : Nat) (env : Env) (kind : DeclKind)
+    (x : Name) (e : Expr) (threshold : Nat) (v : Val) (t : State World.probe)
+    (run : ∀ w, worlds w → ∀ d final,
+      (if kind == .var then writeVar env x v else initVar env x v) (linkState w d t) = .ok () final →
+      ∀ fuel, Machine.execStmt fuel env (.decl kind x e) (linkState w d {s with region := id+1}) =
+        if fuel < threshold then .fuel else .ok .normal final) :
     Option (BudgetFor worlds s (id, .decl kind x e, env)) := do
   let some dest := (env.vars.lookup x).attach | none
   guard (s.cellAt dest.val).isSome
@@ -78,12 +79,21 @@ def budgetFor? (worlds : World → Prop) (s : State World.probe) (id : Nat) (env
       simp only [beq_iff_eq, var, ↓reduceIte, initVar, dest.property]
       rfl⟩
   let ⟨written⟩ ← stored
-  return ⟨cost+3, {t.assign dest.val v with region := 0}, by
+  return ⟨threshold, {t.assign dest.val v with region := 0}, by
     intro fuel w hw d
     simp only [LinkedUnit.id, LinkedUnit.env, LinkedUnit.stmt, inRegion_result]
     rw [show ({linkState w d s with region := id+1} : State w) =
-      linkState w d {s with region := id+1} from rfl, complete (rhs w hw d) (written w d)]
-    by_cases h : fuel < cost+3 <;> simp only [h, ↓reduceIte] <;> rfl⟩
+      linkState w d {s with region := id+1} from rfl, run w hw d _ (written w d) fuel]
+    by_cases h : fuel < threshold <;> simp only [h, ↓reduceIte] <;> rfl⟩
+
+/-- Turn an expression cost and post-state into a linked declaration. -/
+def budgetFor? (worlds : World → Prop) (s : State World.probe) (id : Nat) (env : Env) (kind : DeclKind)
+    (x : Name) (e : Expr) (cost : Nat) (v : Val) (t : State World.probe)
+    (rhs : ∀ w, worlds w → ∀ d k n, Machine.run (n+cost) (.expr env e, k) (linkState w d {s with region := id+1}) =
+      Machine.run n (.ret (.val v), k) (linkState w d t)) :
+    Option (BudgetFor worlds s (id, .decl kind x e, env)) :=
+  budgetFromRun? worlds s id env kind x e (cost+3) v t fun w hw d _ stored =>
+    complete (rhs w hw d) stored
 
 def budget? (s : State World.probe) (id : Nat) (env : Env) (kind : DeclKind)
     (x : Name) (e : Expr) (cost : Nat) (v : Val) (t : State World.probe)

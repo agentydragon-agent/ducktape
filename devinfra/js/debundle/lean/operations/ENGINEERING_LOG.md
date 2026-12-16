@@ -5,6 +5,22 @@ proof, name the production caller and the property the caller consumes.
 For a regression, record the smallest failing case, the control and the
 remaining limitation. Link the library evaluation separately.
 
+## 2026-12-16: nested calls and reached bindings
+
+The [25 checks](https://app.buildbuddy.io/invocation/bc6f8e81-6eb7-4495-aded-30040187b3a4)
+include prefix costs, array elements, assignments, arrow calls and
+ordinary RegExp construction. The direct constructor and the forwarding
+factory share a proof of construction. The factory needs the current
+closure and its parameter cell. A saved alias can still refer to the
+original function after the source variable is reassigned.
+
+Both forms need the existing RegExp host evidence. Check the actual
+declaration budget at 13/14 ticks for direct construction and 26/27 for
+the factory. A nested call can exhaust its budget before the enclosing
+declaration does. Share the [destination check](Operations/MachineDeclaration.lean)
+with single-return arrows while allowing each call rule to prove its own
+cutoff. Name reflection tests now use the machine's call operation too.
+
 ## 2026-12-16: exchange after suspension
 
 The [52 checks](https://app.buildbuddy.io/invocation/d620c5a8-68c9-41be-96d4-62e5e5c11465)

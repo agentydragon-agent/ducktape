@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import path from "node:path";
 import { test } from "node:test";
 import { pathToFileURL } from "node:url";
@@ -64,6 +65,7 @@ const marker = " var item = /tag/; export {box, aux, item};";
 test("a literal RegExp construction cannot invoke a stored reader", async () => {
   const source = reader + "var aux = new RegExp('x');" + marker;
   const { entry, operation, out } = stageMove(source, [2]);
+  execFileSync(process.env.CONSTRUCTION_BUDGET, [entry, operation]);
   certifyMove(entry, operation, out, nativeGlobals);
   for (const file of [entry, path.join(out, "entry.mjs")]) {
     const { box, aux, item } = await import(pathToFileURL(file));
@@ -117,6 +119,7 @@ test("a closed factory can cross independent initializers without invoking a sto
   ]) {
     const source = factory + reader + invoke + ` var item = ${value}; export {box, aux, item};`;
     const { entry, operation, out } = stageMove(source, [3]);
+    execFileSync(process.env.CONSTRUCTION_BUDGET, [entry, operation]);
     certifyMove(entry, operation, out, nativeGlobals);
     for (const file of [entry, path.join(out, "entry.mjs")]) {
       const { box, aux, item } = await import(pathToFileURL(file));
@@ -126,6 +129,28 @@ test("a closed factory can cross independent initializers without invoking a sto
     }
   }
   refuseMove(factory + reader + invoke + marker, [3]);
+});
+
+test("a saved factory still constructs a fresh instance after rebinding", async () => {
+  const source =
+    factory +
+    reader +
+    "const saved = build; var aux = saved('x');" +
+    marker +
+    " build = null; export { saved, build };";
+  const { entry, operation, out } = stageMove(source, [4]);
+  execFileSync(process.env.CONSTRUCTION_BUDGET, [entry, operation]);
+  certifyMove(entry, operation, out, nativeGlobals);
+  for (const file of [entry, path.join(out, "entry.mjs")]) {
+    const { aux, saved, build } = await import(pathToFileURL(file));
+    assert.equal(build, null);
+    assert.equal(aux.source, "x");
+    aux.lastIndex = 5;
+    const next = saved("x");
+    assert.equal(next.source, "x");
+    assert.equal(next.lastIndex, 0);
+    assert.notEqual(next, aux);
+  }
 });
 
 test("factory arguments, side effects and changes to the callee can observe an early write", async () => {

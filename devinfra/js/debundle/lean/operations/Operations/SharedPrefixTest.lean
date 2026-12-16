@@ -99,6 +99,17 @@ private def arrayStores : IO Unit := do
   let [a, middle, b, later, fixed] := unitsOf linked | throw <| IO.userError "array store units"
   checkArray ready middle 10
   checkArray ready later 6
+  let array (xs : List Expr) : LinkedUnit := (middle.id, .decl .var "middle" (.arr xs), middle.env)
+  let heading := array [.num 0, .unary .neg (.num 1)]
+  let flags := array [.unary .not (.num 0), .unary .not (.num 1)]
+  for (u, fuel) in [(heading, 16), (flags, 18)] do
+    checkArray ready u fuel
+    for (us, vs) in [([a, u], [u, a]), ([u, a], [a, u])] do
+      let some _ := MachinePrefix.checkBudget? ready us vs
+        | throw <| IO.userError "moving a unary array past a closure"
+  for arg in [Expr.unary .neg (.str "1"), .unary .not (.call (.var "first") [])] do
+    if (MachineDenseSpread.arrayBudget? ready (array [arg])).isSome then
+      throw <| IO.userError "accepted a conversion or skipped a call in an array element"
   let some _ := MachinePrefix.checkBudget? ready [a, middle, b] [a, b, middle]
     | throw <| IO.userError "gathering closures past a var array"
   let .ok () live := Machine.runUnits 10 [later, fixed] ready | throw <| IO.userError "binding setup"
@@ -157,6 +168,68 @@ private def indexedRead : IO Unit := do
     let .ok () unsafeRead := modifyObj addr (fun _ => obj) s | throw <| IO.userError "descriptor setup"
     if accepts unsafeRead then throw <| IO.userError "accepted hole, inherited data, accessor or proxy"
 
+private def literalAssignment : IO Unit := do
+  let make := Expr.func (.mk (.fixed "make") .normal true [] [.ret (.num 1)])
+  let p := Program.single [.decl .const "make" make, .decl .let_ "count" (.num 0),
+    .expr (.assign (.var "count") (.num 2)), .decl .const "retained" (.call (.var "make") []),
+    .decl .const "moved" (.str "marker"), .decl .const "copy" (.var "count")]
+  let .ok linked ready := link p (initialState World.probe p.regions [])
+    | throw <| IO.userError "assignment link"
+  let [fn, seed, write, call, marker, copy] := unitsOf linked | throw <| IO.userError "assignment units"
+  checkBudget ready [seed, write] 8
+  let some _ := MachinePrefix.checkBudget? ready [fn, seed, write, call, marker] [fn, seed, write, marker, call]
+    | throw <| IO.userError "constant call exchange after assignment"
+  if (MachinePrefix.checkBudget? ready [seed, write, copy] [seed, copy, write]).isSome then
+    throw <| IO.userError "moved read across assignment"
+  let .ok () live := Machine.runUnits 8 [seed, marker] ready | throw <| IO.userError "shadow setup"
+  let some slot := write.env.vars.lookup "moved" | throw <| IO.userError "immutable slot"
+  let shadow : LinkedUnit := (write.id, write.stmt, {write.env with vars := ("count", slot) :: write.env.vars})
+  for (s, u) in [(ready, write), (live, shadow)] do
+    let .throw _ _ := Machine.runUnits 8 [u] s | throw <| IO.userError "expected abrupt assignment"
+    if (MachinePrefix.unitBudget? s u).isSome then
+      throw <| IO.userError "assignment through TDZ or immutable shadow"
+
+private def lexicalArrayElements : IO Unit := do
+  let p := Program.single [
+    .decl .const "seed" (.num 7),
+    .decl .const "values" (.arr [.var "seed", .num 4]),
+    .decl .const "offset" (.num 2)]
+  let .ok linked ready := link p (initialState World.probe p.regions [])
+    | throw <| IO.userError "lexical array link"
+  let [seed, values, offset] := unitsOf linked | throw <| IO.userError "lexical array units"
+  if (MachineDenseSpread.arrayBudget? ready values).isSome then
+    throw <| IO.userError "accepted a lexical array element in its temporal dead zone"
+  if (MachinePrefix.checkBudget? ready [seed, values] [values, seed]).isSome then
+    throw <| IO.userError "moved a lexical array read ahead of its supplier"
+  let .ok () live := Machine.runUnits 4 [seed] ready
+    | throw <| IO.userError "lexical array supplier setup"
+  checkArray live values 14
+  let .ok () built := Machine.runUnits 14 [values] live
+    | throw <| IO.userError "lexical array execution"
+  let some cell := values.env.vars.lookup "values" | throw <| IO.userError "missing array binding"
+  let some (.obj address) := (built.cellAt cell).bind Binding.value
+    | throw <| IO.userError "missing lexical array result"
+  let some object := built.objAt address | throw <| IO.userError "missing lexical array object"
+  let some (.data (.num first) true true true) := object.props.lookup (.str "0")
+    | throw <| IO.userError "missing first lexical array element"
+  let some (.data (.num second) true true true) := object.props.lookup (.str "1")
+    | throw <| IO.userError "missing second lexical array element"
+  unless first == 7 && second == 4 do
+    throw <| IO.userError "lexical array element values"
+  let some _ := MachinePrefix.checkBudget? live [values, offset] [offset, values]
+    | throw <| IO.userError "lexical array read across an independent scalar"
+
+  let self := Program.single [.decl .var "self" (.arr [.var "self"])]
+  let .ok selfLinked selfReady := link self (initialState World.probe self.regions [])
+    | throw <| IO.userError "peer array link"
+  let [selfArray] := unitsOf selfLinked | throw <| IO.userError "peer array units"
+  let some selfCell := selfArray.env.vars.lookup "self" | throw <| IO.userError "missing peer binding"
+  match selfReady.cellAt selfCell with
+  | some ⟨some _, true⟩ => pure ()
+  | _ => throw <| IO.userError "peer fixture binding is not live"
+  if (MachineDenseSpread.arrayBudget? selfReady selfArray).isSome then
+    throw <| IO.userError "accepted a lexical array read from the peer region"
+
 private def declarations : IO Unit := do
   let f := Func.mk (.fixed "self") .normal true [] [.ret (.var "live")]
   let p := Program.single [.decl .let_ "live" (.num 7), .decl .var "copy" (.var "live"),
@@ -180,6 +253,9 @@ def main : IO Unit := do
   arrayStores
   elisions
   indexedRead
+  literalAssignment
+
+  lexicalArrayElements
   declarations
   let p := Program.single [.decl .const "seed" (.num 7), .decl .const "alias" (.var "seed"),
     .decl .const "marker" (.num 2)]
