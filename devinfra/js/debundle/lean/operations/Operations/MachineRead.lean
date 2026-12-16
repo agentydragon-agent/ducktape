@@ -72,6 +72,49 @@ theorem Reads.member {key : String} (base : Reads s env a i x)
   rw [base]
   exact resumeValue (get n) k n
 
+/-- Ordinary unary evaluation enters the operand and resumes its frame.
+The typeof identifier case instead performs a special reference lookup. -/
+theorem Reads.unary {op : UnOp} (arg : Reads s env a i x) (ordinary : op ≠ .typeof)
+    (hit : unop s op x = .ok v) : Reads s env (.unary op a) (i + 2) v := by
+  intro k n
+  rw [show n + (i + 2) = n+1+i+1 by omega]
+  have enter : Machine.run (n+1+i+1) (.expr env (.unary op a), k) s =
+      Machine.run (n+1+i) (.expr env a, .unaryOperand op :: k) s := by
+    cases op <;> first | contradiction | rfl
+  rw [enter, arg]
+  exact resumeValue (m := do lift (unop (← getState) op x)) (by
+    simp only [M.bind_apply, getState, hit]
+    rfl) k n
+
+/-- [Unary Minus](https://tc39.es/ecma262/#sec-unary-minus-operator) and
+[Unary Plus](https://tc39.es/ecma262/#sec-unary-plus-operator) on Numbers
+need no conversion hooks. Logical NOT uses
+[ToBoolean](https://tc39.es/ecma262/#sec-toboolean), which can depend on
+the world's HTMLDDA status for a host value. The void operator still
+requires the operand to be evaluated. -/
+private def directUnary : UnOp → Val → Bool
+  | .neg, .num _ | .pos, .num _ | .void, _ => true
+  | .not, .host _ => false
+  | .not, _ => true
+  | _, _ => false
+
+/-- Decide once using the production operator. Replay its result after
+the same operand read in any state, world or presentation. -/
+def unary? (s : State w) (op : UnOp) (x : Val) :
+    Option {v // ∀ {world : World} {t : State world} {env : Env} {a : Expr} {i : Nat},
+      Reads t env a i x → Reads t env (.unary op a) (i + 2) v} := do
+  if safe : directUnary op x then
+    match hit : unop s op x with
+    | .ok v => return ⟨v, by
+      intro world t env a i arg
+      apply arg.unary
+      · intro h
+        subst op
+        contradiction
+      · cases op <;> first | exact hit | contradiction | cases x <;> first | exact hit | contradiction⟩
+    | .error _ => none
+  else none
+
 theorem Reads.binary {op : BinOp} (left : Reads s env a i x) (right : Reads s env b j y)
     (operation : ∀ n, applyBinary (Machine.call n) op x y s = .ok v s) :
     Reads s env (.binary op a b) (1 + j + 1 + i + 1) v := by

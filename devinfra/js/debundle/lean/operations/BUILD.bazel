@@ -3273,6 +3273,8 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.MachineProjection.Reads.named",
         "EsmSplit.Approaches.Operations.MachineProjection.Reads.result",
         "EsmSplit.Approaches.Operations.MachineProjection.Reads.run",
+        "EsmSplit.Approaches.Operations.MachineProjection.Reads.unary",
+        "EsmSplit.Approaches.Operations.MachineProjection.unary?",
         "EsmSplit.Approaches.Operations.MachineProjection.path?",
         "EsmSplit.Approaches.Operations.MachineProjection.scalar?",
         "EsmSplit.Approaches.Operations.MachineProjection.project",
