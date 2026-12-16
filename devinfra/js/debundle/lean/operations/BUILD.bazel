@@ -344,54 +344,17 @@ lean_proof_test(
     deps = [":operations_host_stop_crossing"],
 )
 
-lean_library(
-    name = "operations_registration_frame",
-    testonly = True,
-    srcs = ["Operations/RegistrationFrame.lean"],
-    module_system = True,
-    deps = [
-        "//devinfra/js/debundle/lean:corejs_cell_footprint",
-        "//devinfra/js/debundle/lean:corejs_kept_pivot",
-        "//devinfra/js/debundle/lean:corejs_linked_pivot_check",
-        "//devinfra/js/debundle/lean:corejs_move_local",
-        "//devinfra/js/debundle/lean:corejs_private_frame",
-        "//devinfra/js/debundle/lean:corejs_schedule",
-        "//devinfra/js/debundle/lean:corejs_state_match",
-        "//devinfra/js/debundle/lean:corejs_throw_equivalent",
-    ],
-)
-
-lean_proof_test(
-    name = "registration_frame_axioms_test",
-    modules = ["Operations.RegistrationFrame"],
-    required_theorems = [
-        "EsmSplit.Approaches.Operations.RegistrationFrame.Certificate.normal",
-        "EsmSplit.Approaches.Operations.RegistrationFrame.Certificate.notAllOutcomes",
-        "EsmSplit.Approaches.Operations.RegistrationFrame.Matched.normal",
-        "EsmSplit.Approaches.Operations.RegistrationFrame.cross",
-        "EsmSplit.Approaches.Operations.RegistrationFrame.Corresponds.thrown",
-        "EsmSplit.Approaches.Operations.RegistrationFrame.Transfer.trans",
-        "EsmSplit.Approaches.Operations.RegistrationFrame.Transfer.preserves",
-        "EsmSplit.Approaches.Operations.RegistrationFrame.checkChain?",
-        "EsmSplit.Approaches.Operations.RegistrationFrame.checkChain_sound",
-    ],
-    deps = [":operations_registration_frame"],
-)
-
 executable_test(
-    name = "registration_frame_test",
-    src = "Operations/RegistrationFrameTest.lean",
+    name = "registration_readback_test",
+    src = "Operations/RegistrationReadbackTest.lean",
     module_system = True,
     deps = [
         ":operations_graph",
         ":operations_graph_realization",
         ":operations_graph_trace",
-        ":operations_normal_export",
-        ":operations_registration_frame",
         ":operations_registration_readback",
         ":operations_startup_transfer",
         "//devinfra/js/debundle/lean:corejs_constructed_output",
-        "//devinfra/js/debundle/lean:corejs_exact_projected_swap",
         "//devinfra/js/debundle/lean:estree_emit",
         "//devinfra/js/debundle/lean:module_files",
         "//devinfra/js/debundle/lean/native_js:input",
@@ -406,7 +369,6 @@ lean_library(
     deps = [
         ":operations_graph_trace",
         ":operations_machine_checkpoint",
-        ":operations_registration_frame",
         ":operations_startup_transfer",
     ],
 )
@@ -416,7 +378,6 @@ lean_proof_test(
     modules = ["Operations.RegistrationReadback"],
     required_theorems = [
         "EsmSplit.Approaches.Operations.GraphState.CertifiedOutput.registrationWrite",
-        "EsmSplit.Approaches.Operations.RegistrationFrame.Transfer.entryWrite",
     ],
     deps = [":operations_registration_readback"],
 )
@@ -5239,7 +5200,6 @@ lean_library(
     module_system = True,
     deps = [
         ":operations_graph_trace",
-        ":operations_registration_frame",
         "//devinfra/js/debundle/lean:corejs_cell_footprint",
         "//devinfra/js/debundle/lean:corejs_interaction_laws",
         "//devinfra/js/debundle/lean:corejs_open_call",
@@ -5255,7 +5215,6 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.HostExchange.Certificate.equivalent",
         "EsmSplit.Approaches.Operations.HostExchange.Certificate.exported",
         "EsmSplit.Approaches.Operations.HostExchange.Certificate.frame",
-        "EsmSplit.Approaches.Operations.HostExchange.Certificate.matched",
         "EsmSplit.Approaches.Operations.HostExchange.Certificate.realize",
         "EsmSplit.Approaches.Operations.HostExchange.Certificate.returns",
         "EsmSplit.Approaches.Operations.HostExchange.Certificate.stranded",
