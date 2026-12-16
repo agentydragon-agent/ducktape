@@ -127,6 +127,43 @@ theorem Reads.binary {op : BinOp} (left : Reads s env a i x) (right : Reads s en
   rw [right]
   exact resumeValue (operation n) k n
 
+/-- A conditional reads its test and then only the branch selected by
+ToBoolean. The test and branch each keep their ordinary machine costs. -/
+private theorem conditionalFrame {branch : Bool} {yes no : Expr}
+    (truth : toBoolean x w.hostObject = .ok branch) (k : List Frame) (n : Nat) :
+    (Machine.run (n + 1) (.ret (.val x), .condTest env yes no :: k) : M w Ret) =
+      Machine.run n (.expr env (if branch then yes else no), k) := by
+  change ((Next.over k <$> guarded (do
+      if ← lift (toBoolean x w.hostObject) then pure (.expr env yes, [])
+      else pure (.expr env no, []))) >>= Machine.run n) = _
+  funext t
+  simp only [map_eq_pure_bind, guarded, attempt, M.bind_apply]
+  rw [truth]
+  cases branch <;> simp [lift, pure, Next.over]
+
+theorem Reads.conditionalTrue (test : Reads s env a i x) (yes : Reads s env b j v)
+    (truth : toBoolean x w.hostObject = .ok true) : Reads s env (.cond a b c) (i + j + 2) v := by
+  intro k n
+  rw [show n + (i + j + 2) = (n + j + 1 + i) + 1 by omega]
+  have enter : Machine.run ((n + j + 1 + i) + 1) (.expr env (.cond a b c), k) s =
+      Machine.run (n + j + 1 + i) (.expr env a, .condTest env b c :: k) s := by rfl
+  rw [enter, test]
+  rw [show n + j + 1 = (n + j) + 1 by omega]
+  rw [conditionalFrame (env := env) (x := x) (yes := b) (no := c) truth k (n + j)]
+  exact yes k n
+
+/-- False conditional tests also skip the unselected branch entirely. -/
+theorem Reads.conditionalFalse (test : Reads s env a i x) (no : Reads s env c j v)
+    (truth : toBoolean x w.hostObject = .ok false) : Reads s env (.cond a b c) (i + j + 2) v := by
+  intro k n
+  rw [show n + (i + j + 2) = (n + j + 1 + i) + 1 by omega]
+  have enter : Machine.run ((n + j + 1 + i) + 1) (.expr env (.cond a b c), k) s =
+      Machine.run (n + j + 1 + i) (.expr env a, .condTest env b c :: k) s := by rfl
+  rw [enter, test]
+  rw [show n + j + 1 = (n + j) + 1 by omega]
+  rw [conditionalFrame (env := env) (x := x) (yes := b) (no := c) truth k (n + j)]
+  exact no k n
+
 /-- [ApplyStringOrNumericBinaryOperator](https://tc39.es/ecma262/#sec-applystringornumericbinaryoperator)
 on the direct path. Rule out object addition before using a successful
 operator result in the current world's host identity table. -/

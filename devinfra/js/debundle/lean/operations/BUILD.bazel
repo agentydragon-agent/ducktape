@@ -3442,7 +3442,10 @@ executable_test(
     name = "operations_machine_read_budget_test",
     src = "Operations/MachineReadBudgetTest.lean",
     module_system = True,
-    deps = [":operations_machine_read_budget"],
+    deps = [
+        ":operations_machine_prefix",
+        ":operations_machine_read_budget",
+    ],
 )
 
 lean_library(

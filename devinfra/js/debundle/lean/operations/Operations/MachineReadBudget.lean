@@ -14,6 +14,20 @@ private structure Calculation (s : State World.probe) (env : Env) (e : Expr) whe
   cost : Nat
   run : ∀ w d, Reads (linkState w d s) env e cost value
 
+/-- Truthiness is world-independent for modeled values except host values,
+whose HTMLDDA status comes from the active world. Internal error values also
+stay outside this alias rule. -/
+private def fixedTruthiness? (v : Val) :
+    Option { b : Bool // ∀ hostObject, toBoolean v hostObject = .ok b } :=
+  match v with
+  | .undef | .null => some ⟨false, by intro; rfl⟩
+  | .bool b => some ⟨b, by intro; rfl⟩
+  | .bigint n => some ⟨n != 0, by intro; rfl⟩
+  | .num n => some ⟨!(n == 0.0 || n.isNaN), by intro; rfl⟩
+  | .str value => some ⟨!value.isEmpty, by intro; rfl⟩
+  | .symbol _ | .obj _ => some ⟨true, by intro; rfl⟩
+  | .host _ | .error .. => none
+
 /-- [ApplyStringOrNumericBinaryOperator](https://tc39.es/ecma262/#sec-applystringornumericbinaryoperator)
 restricted to successful Number results with no object conversion. Such a
 result is independent of the world's host object identities. Read operands
@@ -34,6 +48,18 @@ private def calculate? (s : State World.probe) (env : Env) :
           Reads.directBinary (a.run w d) (b.run w d) direct (binop_numericResult hit w.hostObject)⟩
       | _ => none
     else none
+  | .cond test yes no => do
+    let condition ← calculate? s env test
+    match fixedTruthiness? condition.value with
+    | none => none
+    | some ⟨true, truth⟩ => do
+      let arm ← calculate? s env yes
+      return ⟨arm.value, condition.cost + arm.cost + 2, fun w d =>
+        Reads.conditionalTrue (condition.run w d) (arm.run w d) (truth w.hostObject)⟩
+    | some ⟨false, truth⟩ => do
+      let arm ← calculate? s env no
+      return ⟨arm.value, condition.cost + arm.cost + 2, fun w d =>
+        Reads.conditionalFalse (condition.run w d) (arm.run w d) (truth w.hostObject)⟩
   | e => do
     match lit : e.literalValue? with
     | some v => return ⟨v, 1, fun _ _ => Reads.literal lit⟩
