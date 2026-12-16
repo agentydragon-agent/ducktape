@@ -23,16 +23,17 @@ private theorem statement (frame : RunFrame w G r R A n) {env : Env} {stmt : Stm
   rw [← agree (Agree.capture env stmt.free) (k := []) ⟨fun _ _ => rfl, fun _ _ => rfl⟩ n]
   exact frame _ ⟨safe, by simp⟩
 
-/-- A successful prefix preserves the entire protected binding, including
-initialization and mutability. Carry heap closure to the next unit so calls
+/-- A successful prefix preserves the protected heap row and bindings,
+including initialization and mutability. Carry heap closure to the next unit so calls
 can allocate, mutate accessible state and hand objects to the host. -/
 theorem runUnits_ok (frame : RunFrame w G r R A n)
     (scope : units.all fun u => MachineScope.supported u.stmt)
     (roots : ∀ u ∈ units, Runs G r (u.id + 1) ∧ Env.Safe A (u.env.capture u.stmt.free))
     (access : Access [] A s) (root : s.region = 0) (normal : Machine.runUnits n units s = .ok () t) :
-    Access [] A t ∧ t.region = 0 ∧ ∀ c : Addr, c.region = r ∨ R c → t.cellAt c = s.cellAt c := by
+    Access [] A t ∧ t.region = 0 ∧ t.heap[r]? = s.heap[r]? ∧
+      ∀ c : Addr, c.region = r ∨ R c → t.cellAt c = s.cellAt c := by
   induction units generalizing s with
-  | nil => cases normal; exact ⟨access, root, fun _ _ => rfl⟩
+  | nil => cases normal; exact ⟨access, root, rfl, fun _ _ => rfl⟩
   | cons u us ih =>
     obtain ⟨id, stmt, env⟩ := u
     obtain ⟨head, tail⟩ := List.forall_mem_cons.mp roots
@@ -47,8 +48,8 @@ theorem runUnits_ok (frame : RunFrame w G r R A n)
     have kept := step.preserves _ active head.1
     have closed := step.accessible _ active head.1
     rw [ran] at kept closed
-    obtain ⟨after, zero, same⟩ := ih scope.2 tail (closed.2.withRegion 0) rfl rest
-    refine ⟨after, zero, fun c hc => (same c hc).trans ?_⟩
+    obtain ⟨after, zero, heap, same⟩ := ih scope.2 tail (closed.2.withRegion 0) rfl rest
+    refine ⟨after, zero, heap.trans kept.heap, fun c hc => (same c hc).trans ?_⟩
     rcases hc with privateRegion | read
     · simp only [State.cellAt, privateRegion, kept.cells]
     · exact kept.reads c read
@@ -64,7 +65,7 @@ theorem keepReset {c : Addr} (frames : ∀ n, RunFrame w G c.region R A n)
     ∀ n t, Machine.runUnits n units s = .ok () t →
       t.region = 0 ∧ t.cellAt c = some ⟨some .undef, true⟩ := by
   intro n t normal
-  obtain ⟨_, root, same⟩ := runUnits_ok (frames n) scope roots access before.1 normal
+  obtain ⟨_, root, _, same⟩ := runUnits_ok (frames n) scope roots access before.1 normal
   exact ⟨root, (same c (.inl rfl)).trans before.2⟩
 
 /-- Check the roots once at link time. For any successful prefix, recover
@@ -79,7 +80,7 @@ theorem afterPrefix {c : Addr} {pre : List LinkedUnit} (frames : ∀ n, RunFrame
       ∀ m u, Machine.runUnits m units t = .ok () u →
         u.region = 0 ∧ u.cellAt c = some ⟨some .undef, true⟩ := by
   simp only [List.all_append, Bool.and_eq_true] at scope
-  obtain ⟨closed, root, same⟩ := runUnits_ok (frames n) scope.1
+  obtain ⟨closed, root, _, same⟩ := runUnits_ok (frames n) scope.1
     (fun u hu => roots u (List.mem_append_left _ hu)) access initial.1 reached
   have before := And.intro root ((same c (.inl rfl)).trans initial.2)
   exact ⟨before, keepReset frames scope.2 (fun u hu => roots u (List.mem_append_right _ hu)) closed before⟩
