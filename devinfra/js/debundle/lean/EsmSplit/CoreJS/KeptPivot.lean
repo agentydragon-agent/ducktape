@@ -15,14 +15,6 @@ namespace CoreJS.LinkedBehavior
 
 variable {W : World}
 
-theorem Access.linkState {w cells A} {s : State World.probe} (access : Access cells A s) :
-    Access cells A (linkState w display s) := by
-  apply access.transport (t := CoreJS.LinkedBehavior.linkState w display s) access.handed
-  intro src dst hsrc edge
-  cases edge with
-  | obj ho hn => exact .obj (by simpa [CoreJS.LinkedBehavior.linkState, State.objAt] using ho) hn
-  | cell hc hn => exact .cell (by simpa [CoreJS.LinkedBehavior.linkState, State.cellAt] using hc) hn
-
 /-- Every record of region `g` lies in `A`, so a unit running there allocates inside it. -/
 @[expose] def Admits (A : HeapNode → Prop) (g : Nat) : Prop :=
   ∀ a : Addr, a.region = g → A (.obj a) ∧ A (.cell a)
