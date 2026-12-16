@@ -100,16 +100,7 @@ def arrayReads? (lookup : Lookup P) (peer : Nat) (env : Env) :
         intro w s reached t agree
         obtain ⟨vs, tail⟩ := rest reached t agree
         have read := atom.read reached t fun c mem => agree c (valid.2 c mem)
-        refine ⟨atom.value s reached :: vs, OrderedMachine.Arguments.cons ?_ tail⟩
-        intro k n
-        change ((Next.over k <$> guarded (enter (hooks w (n+2)) (.args env (e :: es)))) >>=
-          Machine.run (n+2)) t = _
-        have plain := valid.1
-        have arg : e.argument = (false, e) := by cases e <;> first | rfl | contradiction
-        rw [Machine.enter, arg]
-        change Machine.run (n+2) (.expr env e, .argHead env false es :: k) t = _
-        rw [read _ (n+1)]
-        rfl⟩
+        exact ⟨atom.value s reached :: vs, OrderedMachine.Arguments.cons (i := 1) valid.1 read tail⟩⟩
     else none
 
 def write? (lookup : Lookup P) : (u : LinkedUnit) → Option (Write P u)

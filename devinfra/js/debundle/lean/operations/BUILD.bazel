@@ -2962,6 +2962,7 @@ lean_library(
     module_system = True,
     deps = [
         ":operations_machine_checkpoint",
+        ":operations_machine_read",
         ":operations_machine_scope_check",
         ":operations_ordered_call",
         "//devinfra/js/debundle/lean:corejs_machine",
@@ -2991,6 +2992,7 @@ lean_proof_test(
         "Operations.OrderedMachine",
     ],
     required_theorems = [
+        "EsmSplit.Approaches.Operations.OrderedMachine.Arguments.cons",
         "EsmSplit.Approaches.Operations.OrderedMachine.beforeDrain",
         "EsmSplit.Approaches.Operations.OrderedMachine.direct_same",
         "EsmSplit.Approaches.Operations.OrderedMachine.evidence",
@@ -3458,6 +3460,7 @@ lean_library(
         ":operations_machine_declaration",
         ":operations_machine_read",
         ":operations_machine_read_budget",
+        ":operations_ordered_execution",
         "//devinfra/js/debundle/lean:corejs_link_world",
     ],
 )
@@ -3466,6 +3469,7 @@ lean_proof_test(
     name = "operations_machine_plain_object_axioms_test",
     modules = ["Operations.MachinePlainObject"],
     required_theorems = [
+        "EsmSplit.Approaches.Operations.MachinePlainObject.arrayExpression",
         "EsmSplit.Approaches.Operations.MachinePlainObject.createData_link",
         "EsmSplit.Approaches.Operations.MachinePlainObject.budget?",
     ],
