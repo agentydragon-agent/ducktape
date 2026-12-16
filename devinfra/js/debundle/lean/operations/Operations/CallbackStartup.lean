@@ -2,6 +2,9 @@ module
 
 public import Operations.DisplayDerived
 public import Operations.GraphTrace
+public import Operations.MachineSites
+public import Operations.SharedPrefix
+public import EsmSplit.CoreJS.MachineExternalCall
 public import Lean.Data.Json
 
 @[expose] public section
@@ -209,17 +212,148 @@ theorem Validated.uncaught (v : Validated state spec) (n : Nat) :
     e.derived.active e.checked.live spec.first
   exact ⟨live, kept _ _ e.snapshot.separate e.snapshot.uninitialized⟩
 
+section
+open CoreJS.Machine DisplayWriter
+variable {w : World}
+
+/-- A checked prefix contains only hoisted declarations and Boolean lexical
+initializers. Each statement gets the same budget, regardless of prefix length. -/
+private theorem prefixRun {us : List LinkedUnit} {s t : State World.probe}
+    (checked : initializeCells us s = some t) (w : World) (d : Display) (n : Nat) :
+    Machine.runUnits true (n + 5) us (linkState w d s) = .ok () (linkState w d t) := by
+  induction us generalizing s with
+  | nil => cases checked; rfl
+  | cons u rest ih =>
+    obtain ⟨id, stmt, env⟩ := u
+    unfold initializeCells at checked
+    split at checked
+    · exact ih checked
+    · split at checked
+      · rename_i cell found
+        have decl (x : Name) (b : Bool) :
+            (Machine.execStmt true (n + 5) env (.decl .let_ x (.bool b)) : M w Flow) =
+              (initVar env x (.bool b) >>= fun _ => pure .normal) :=
+          SharedPrefix.finish env .let_ x (.bool b) n
+        rw [Machine.runUnits]
+        simp only [CoreJS.inRegion, M.bind_apply, decl, initVar, found, setCell, modifyState]
+        exact ih checked
+      · contradiction
+    · contradiction
+
+/-- EvaluateCall (#sec-evaluatecall) for the registration expression statement:
+resolve the global, then read the argument in the resulting state. Only a
+normal return is discarded. -/
+private theorem registrationStmt {s t u : State w} {env : Env} {host arg : Name} {fn value : Val}
+    (lookup : readObservedRef (.binding host) s = .ok fn t)
+    (read : readVar env arg t = .ok value u) (n : Nat) :
+    Machine.execStmt true (n + 15) env (.expr (.call (.prim (.globalRef host) []) [.var arg])) s =
+      (Machine.call true (n + 3) fn .undef [value] >>= fun _ => pure .normal) u := by
+  let frames := [Frame.exprStmt]
+  change ((Next.over (.callCallee env [.var arg] :: frames) <$>
+    guarded (do give (.val (← readObservedRef (.binding host))))) >>=
+    Machine.run true (n + 10) >>= Ret.flow?) s = _
+  simp only [M.bind_apply, MachineSites.read_ok lookup]
+  change ((Next.over (.argHead env false [] :: .callArgs fn .undef :: frames) <$>
+    guarded (do give (.val (← readVar env arg)))) >>= Machine.run true (n + 7) >>= Ret.flow?) t = _
+  simp only [M.bind_apply, MachineSites.read_ok read]
+  let m := Machine.call true (W := w) (n + 3) fn .undef [value]
+  change ((Next.over frames <$> guarded (do give (.val (← m)))) >>=
+    Machine.run true (n + 3) >>= Ret.flow?) u = (m >>= fun _ => pure .normal) u
+  simp only [map_eq_pure_bind, guarded, attempt, M.bind_apply]
+  cases m u <;> rfl
+
+variable {first propagate : Bool} {e : Evidence state}
+
+/-- Spend twelve ticks reaching dispatch and one entering the conversation.
+One more reaches the callback with the delivery bound. -/
+def startupFuel (n : Nat) := deliveryFuel n + 14
+
+private theorem atHostCall (h : Delivery e.site w [.prim (.bool first)] propagate)
+    (d : Display) (route : hostFallback (e.site.atHost w d h.registered) h.handle e.checked.fn)
+    (n : Nat) :
+    let r := e.site
+    Machine.execStmt true (startupFuel n) r.env (.expr (.call (.prim (.globalRef r.host) []) [.var r.arg]))
+        {linkState w d e.checked.ready with region := r.id + 1} =
+      (Machine.converse true (deliveryFuel n + 1) hostCode [] (.host h.handle (.prim .undef) [.handle 0] false)
+        >>= fun _ => pure .normal) (r.entered w d h.registered) := by
+  intro r
+  let t := r.atHost w d h.registered
+  have saved : t.cellAt e.checked.fnCell = some ⟨some (.obj e.checked.fn), e.checked.mutable⟩ :=
+    e.checked.saved
+  have read : readVar r.env r.arg t = .ok (.obj e.checked.fn) t := by
+    simp only [readVar, r.target, M.bind_apply, getState, saved]
+    rfl
+  have hand : toW (.obj e.checked.fn) t = .ok (.handle 0) (r.entered w d h.registered) := by
+    have fresh : t.world.handed = #[] := e.checked.fresh
+    change toW (.obj e.checked.fn) (r.atHost w d h.registered) = _
+    unfold t at fresh
+    simp [toW, fresh, Registration.entered]
+    rfl
+  refine (registrationStmt (h.lookupHost d) read (n + 26)).trans ?_
+  have dispatched : Machine.call true (n + 29) (.host h.handle) .undef [.obj e.checked.fn] t =
+      Machine.converse true (deliveryFuel n + 1) hostCode [] (.host h.handle (.prim .undef) [.handle 0] false)
+        (r.entered w d h.registered) := by
+    rw [ExternalCall.machine route]
+    simp only [show (toW .undef : M w WVal) = pure (.prim .undef) from rfl,
+      List.mapM_cons, List.mapM_nil, bind_assoc, pure_bind]
+    erw [M.bind_apply, hand]
+    rfl
+  simp only [M.bind_apply, dispatched]
+
+/-- After a caught reply the last lexical declaration copies the live
+cell. A propagated exception skips both that declaration and the checkpoint. -/
+theorem machineStartup (h : Delivery e.site w [.prim (.bool first)] propagate)
+    (d : Display) (route : hostFallback (e.site.atHost w d h.registered) h.handle e.checked.fn)
+    (n : Nat) :
+    let returned := RetainedCallback.withHostState (e.derived.thrown h d) h.returned
+    Machine.runProgram true w d (startupFuel n) state.installed =
+      if propagate then .throw (.error .reference (diagnostic e.late)) returned
+      else .ok () {(returned.assign e.snapshot.delayed (.bool first)) with region := 0} := by
+  intro returned
+  have pre := prefixRun e.checked.startup w d (n + 36)
+  unfold through at pre
+  let start := linkState w d e.checked.ready
+  let rest := (e.site.id, CoreJS.Stmt.expr (.call (.prim (.globalRef e.site.host) []) [.var e.site.arg]),
+    e.site.env) :: e.site.rest
+  have cut : Machine.runProgram true w d (startupFuel n) state.installed =
+      (Machine.runUnits true (startupFuel n) rest >>= fun _ =>
+        drainJobs (startupFuel n) (startupFuel n)) start := by
+    simp only [Machine.runProgram, M.bind_apply, link_from_probe e.checked.link w d]
+    rw [← List.take_append_drop e.k (unitsOf e.checked.link.linked), e.site.suffix,
+      MachineExchange.append]
+    simp only [M.bind_apply]
+    erw [pre]
+  rw [cut]
+  unfold rest start
+  rw [Machine.runUnits]
+  simp only [CoreJS.inRegion, M.bind_apply, modifyState, atHostCall h d route n, e.derived.conversation h d n]
+  cases propagate
+  · let u := {returned with region := e.snapshot.id + 1}
+    have live : u.cellAt e.checked.cell = some ⟨some (.bool first), true⟩ :=
+      (e.derived.retained h d).1
+    have read : readVar e.snapshot.env e.snapshot.source u = .ok (.bool first) u := by
+      simp only [readVar, e.snapshot.fromLive, M.bind_apply, getState, live]
+      rfl
+    rw [e.snapshot.rest, Machine.runUnits]
+    simp only [Bool.false_eq_true, ↓reduceIte, CoreJS.inRegion, modifyState, M.bind_apply, pure]
+    erw [SharedPrefix.aliasInitializer read .let_ e.snapshot.localName (n + 33)]
+    simp only [initVar, e.snapshot.intoLate, M.bind_apply]
+    rfl
+  · rfl
+
+end
+
 /-- Both policies are validated against the same program. A validated
 propagating host witnesses a throw, never a normal startup certificate. -/
 structure CheckedHost (program : Program) where
   config : Config
   consumed : ∀ n, ∃ final : State (world config.spec config.propagate),
     if config.propagate then
-      runProgram (world config.spec config.propagate) [] (n + 8 + 2) program =
+      Machine.runProgram true (world config.spec config.propagate) [] (startupFuel n) program =
         .throw (.error .reference (DisplayWriter.diagnostic config.spec.late)) final ∧
       final.world.state = Phase.propagated
     else
-      runProgram (world config.spec config.propagate) [] (n + 8 + 2) program = .ok () final ∧
+      Machine.runProgram true (world config.spec config.propagate) [] (startupFuel n) program = .ok () final ∧
       final.world.state = Phase.completed
 
 def Validated.host (config : Config) (v : Validated state config.spec) : CheckedHost state.installed :=
@@ -227,8 +361,12 @@ def Validated.host (config : Config) (v : Validated state config.spec) : Checked
     intro n
     obtain ⟨spec, flag⟩ := config
     cases flag
-    · exact ⟨_, (v.completed n).1, (v.completed n).2.2.1⟩
-    · exact ⟨_, (v.uncaught n).1, rfl⟩⟩
+    · exact ⟨_, machineStartup v.delivery [] v.route n, rfl⟩
+    · have route : hostFallback (v.evidence.site.atHost (world spec true) [] v.propagating.registered)
+          v.propagating.handle v.evidence.checked.fn := v.route
+      have run := machineStartup v.propagating [] route n
+      simp only [↓reduceIte, v.expected] at run
+      exact ⟨_, run, rfl⟩⟩
 
 /-- Resolve the configured export, not just the name inferred by the
 graph scan. Before initialization the registered object throws; after
