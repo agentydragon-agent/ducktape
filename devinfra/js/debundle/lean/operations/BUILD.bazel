@@ -2506,7 +2506,10 @@ lean_library(
     testonly = False,
     srcs = ["Operations/MachineScope.lean"],
     module_system = True,
-    deps = [":operations_ordered_global_read"],
+    deps = [
+        ":operations_ordered_global_read",
+        "//devinfra/js/debundle/lean:corejs_machine_compose",
+    ],
 )
 
 lean_library(
@@ -2534,6 +2537,7 @@ lean_proof_test(
         "Operations.MachineScopeCheck",
     ],
     required_theorems = [
+        "EsmSplit.Approaches.Operations.MachineScope.Scoped.bounded",
         "EsmSplit.Approaches.Operations.MachineScope.Scoped.regexp",
         "EsmSplit.Approaches.Operations.MachineScope.Scoped.get",
         "EsmSplit.Approaches.Operations.MachineScope.Scoped.binary",
