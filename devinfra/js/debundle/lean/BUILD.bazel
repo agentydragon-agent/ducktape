@@ -525,6 +525,8 @@ lean_proof_test(
     name = "corejs_machine_extent_iterator_axioms_test",
     modules = ["EsmSplit.CoreJS.MachineExtentIterator"],
     required_theorems = [
+        "CoreJS.Machine.Extent.nativeNext",
+        "CoreJS.Machine.Extent.lookupDescriptor",
         "CoreJS.Machine.Extent.getIterator",
         "CoreJS.Machine.Extent.iteratorStep",
         "CoreJS.Machine.Extent.callIteratorReturn",
@@ -533,6 +535,40 @@ lean_proof_test(
         "CoreJS.Machine.Extent.iteratorValues",
     ],
     deps = [":corejs_machine_extent_iterator"],
+)
+
+lean_library(
+    name = "corejs_machine_extent_construct_host",
+    srcs = ["EsmSplit/CoreJS/MachineExtentConstructHost.lean"],
+    module_system = True,
+    deps = [":corejs_machine_extent_iterator"],
+)
+
+lean_proof_test(
+    name = "corejs_machine_extent_construct_host_axioms_test",
+    modules = ["EsmSplit.CoreJS.MachineExtentConstructHost"],
+    required_theorems = [
+        "CoreJS.Machine.Extent.mapList",
+        "CoreJS.Machine.Extent.denseArrayWith",
+        "CoreJS.Machine.Extent.constructHost",
+    ],
+    deps = [":corejs_machine_extent_construct_host"],
+)
+
+lean_library(
+    name = "corejs_machine_extent_construct",
+    srcs = ["EsmSplit/CoreJS/MachineExtentConstruct.lean"],
+    module_system = True,
+    deps = [":corejs_machine_extent_construct_host"],
+)
+
+lean_proof_test(
+    name = "corejs_machine_extent_construct_axioms_test",
+    modules = ["EsmSplit.CoreJS.MachineExtentConstruct"],
+    required_theorems = [
+        "CoreJS.Machine.Extent.Runners.construct_succ",
+    ],
+    deps = [":corejs_machine_extent_construct"],
 )
 
 lean_library(

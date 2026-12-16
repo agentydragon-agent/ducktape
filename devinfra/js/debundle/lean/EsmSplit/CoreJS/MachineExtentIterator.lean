@@ -13,11 +13,12 @@ private theorem requireObject (why : String) (v : Val) :
   unfold requireIteratorObject
   repeat' extent_step
 
-private theorem nativeNext : Extent (checkArrayIteratorNext : M W Unit) := by
+theorem nativeNext (why : String) : Extent (checkArrayIteratorNext why : M W Unit) := by
   unfold checkArrayIteratorNext checkOwnDataMethod
   repeat' extent_step
 
-private theorem nativeReturn : Extent (lookupProp arrayIteratorProto (.str "return") : M W (Option Property)) := by
+theorem lookupDescriptor (a : Addr) (key : PropertyKey) :
+    Extent (lookupProp a key : M W (Option Property)) := by
   intro s
   unfold lookupProp
   repeat' first | exact ⟨rfl, rfl⟩ | split
@@ -35,7 +36,7 @@ theorem getIterator (value : Val) : Extent (CoreJS.getIterator call value) := by
   refine bind (get _ _) ?_
   intro method
   split
-  · refine bind ?_ fun _ => nativeNext.bind fun _ => pure _
+  · refine bind ?_ fun _ => (nativeNext _).bind fun _ => pure _
     unfold arrayValuesSource
     repeat' extent_step
   · exact (calls _ _ _).bind fun v => (requireObject _ v).bind fun _ =>
@@ -60,7 +61,7 @@ theorem callIteratorReturn (cursor : IteratorCursor) :
   repeat' first
     | with_reducible exact calls _ _ _
     | with_reducible exact get _ _
-    | with_reducible exact nativeReturn
+    | with_reducible exact lookupDescriptor _ _
     | extent_step
 
 /-- [IteratorClose](https://tc39.es/ecma262/#sec-iteratorclose) attempts
