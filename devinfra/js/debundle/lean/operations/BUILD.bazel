@@ -3113,7 +3113,8 @@ lean_library(
     deps = [
         ":operations_machine_reduction",
         ":operations_shared_prefix",
-        "//devinfra/js/debundle/lean:corejs_regexp_factory",
+        "//devinfra/js/debundle/lean:corejs_fresh_cell",
+        "//devinfra/js/debundle/lean:corejs_regexp_factory_runtime",
     ],
 )
 

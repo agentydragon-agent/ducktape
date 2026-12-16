@@ -4,10 +4,11 @@ public import EsmSplit.CoreJS.CalleeReadPrefix
 public import EsmSplit.CoreJS.EvaluatorFrame
 public import EsmSplit.CoreJS.ExactProjectedSwap
 public import EsmSplit.CoreJS.HostPromise
-public import EsmSplit.CoreJS.LinkedCells
+public import EsmSplit.CoreJS.FreshCell
 public import EsmSplit.CoreJS.LinkWorld
 public import EsmSplit.CoreJS.OpaqueFrame
 public import EsmSplit.CoreJS.ReadyCompletion
+public import EsmSplit.CoreJS.RegExpFactoryRuntime
 
 public section
 
@@ -16,23 +17,6 @@ namespace CoreJS.RegExpFactory
 open LinkedBehavior
 
 variable {w : World}
-
-@[expose] def body (p : Name) : Expr :=
-  .new (.prim (.globalRef "RegExp") []) [.var p]
-
-@[expose] def factory (label : DisplayName) (self : Bool) (p : Name) (site : Option (Nat × Nat)) : Func :=
-  .mk label .normal self [p] [.ret (body p)] site
-
-theorem enter (closed : Env) (label : DisplayName) (self : Bool) (p : Name)
-    (site : Option (Nat × Nat)) (text : JSString)
-    (noArgs : "arguments" ∉ freeStmts [.ret (body p)])
-    (noTarget : newTargetName ∉ freeStmts [.ret (body p)]) :
-    enterFunction (W := w) (factory label self p site) closed .undef [.str text] =
-      (newCell { value := some (.str text), mutable := true } >>= fun c =>
-        pure { closed with this := .undef, vars := (p, c) :: closed.vars }) := by
-  simp [factory, enterFunction, enterBlock, strictArgumentsBindings, newTargetBindings, noArgs, noTarget,
-    parameterBindings, fixedParameterBindings, declare, varNamesOf, Stmt.varNames,
-    lexDecls, funDecls, newCells, pure_bind, Func.kind, Func.params, Func.body, FuncKind.isArrow]
 
 theorem body_eval {s : State w} {env : Env} {p : Name} {cell : Addr}
     {text : JSString} {data : RegExpData}
@@ -55,11 +39,6 @@ theorem body_eval {s : State w} {env : Env} {p : Name} {cell : Addr}
   unfold constructRegExp
   rw [valid]
   rfl
-
-@[expose] def allocate (text : JSString) (data : RegExpData) : M w Val := do
-  let _ ← newCell { value := some (.str text), mutable := true }
-  let a ← alloc (regexpObject data)
-  pure (.obj a)
 
 private theorem invoke {s : State w} {a : Addr} {o : Obj} {label : DisplayName}
     {self : Bool} {p : Name} {site : Option (Nat × Nat)} {closed : Env}

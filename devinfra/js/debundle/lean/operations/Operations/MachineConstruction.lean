@@ -2,7 +2,8 @@ module
 
 public import Operations.MachineReduction
 public import Operations.SharedPrefix
-public import EsmSplit.CoreJS.RegExpFactory
+public import EsmSplit.CoreJS.FreshCell
+public import EsmSplit.CoreJS.RegExpFactoryRuntime
 
 @[expose] public section
 
@@ -14,7 +15,8 @@ variable {w : World} {text : JSString} {data : RegExpData}
 
 /-- The existing realm contract for the constructor binding. A same-named
 lexical binding does not lower to a global reference. -/
-abbrev Native (w : World) := w.StableRead (.binding "RegExp") (.identity IntrinsicName.regExp)
+abbrev Native (w : World) :=
+  (readObservedRef (.binding "RegExp") : M w Val) = pure (.host IntrinsicName.regExp)
 
 /-- [EvaluateNew](https://tc39.es/ecma262/#sec-evaluatenew): the observed
 binding is resolved before evaluating the argument. -/
@@ -24,7 +26,7 @@ private theorem callee (read : Native w) (env : Env) (e : Expr) (k : List Frame)
   let stack := Frame.newCallee env [e] :: k
   change ((Next.over stack <$> guarded (do give (.val (← readObservedRef (.binding "RegExp"))))) >>=
     Machine.run true (n+1)) = _
-  rw [read.readObservedRef_eq_pure (by decide)]
+  rw [read]
   rfl
 
 private theorem construct (valid : regexpConstructorData [.str text] = .ok data)

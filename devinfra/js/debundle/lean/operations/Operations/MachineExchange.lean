@@ -559,7 +559,7 @@ private def regions? (contract : MachineProjection.Contract w) (n : Nat) (s : St
     | some ⟨frame⟩ => some ⟨_, frame, fun _ _ => rfl⟩
     | none => MachineDenseSpread.reduce? peer s n u <|> do
       let ⟨read⟩ ← contract.constructorRead
-      MachineConstruction.reduce? read s peer n u
+      MachineConstruction.reduce? (read.readObservedRef_eq_pure (by decide)) s peer n u
   let left ← reduce b.id a
   let right ← reduce a.id b
   if diff : a.id ≠ b.id then
