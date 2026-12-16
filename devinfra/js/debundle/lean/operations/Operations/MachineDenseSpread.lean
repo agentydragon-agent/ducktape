@@ -47,9 +47,15 @@ private theorem spreadHead (env : Env) (addr : Addr) (vs : List Val)
 
 open MachineProjection (pathExtra Reads)
 
+/-- Extra ArrayAccumulation ticks beyond a literal element. A unary
+operator on a literal enters the operand and resumes its frame. -/
+private def elementExtra : Expr → Nat
+  | .unary .. => 2
+  | e => pathExtra e
+
 private def cost : List Expr → Nat
   | [] => 0
-  | e :: es => cost es + pathExtra e + 4
+  | e :: es => cost es + elementExtra e + 4
 
 private structure Path (peer : Nat) (s : State w) (env : Env) (e : Expr) where
   value : Val
@@ -66,7 +72,7 @@ private structure Head (peer : Nat) (s : State w) (env : Env) (e : Expr) where
   values : List Val
   need : Nat
   run : ∀ {v : World} (t : State v), Stable peer s t → ∀ n tail k,
-    Machine.run (n + pathExtra e + 3) (.args env (e :: tail), k) t =
+    Machine.run (n + elementExtra e + 3) (.args env (e :: tail), k) t =
       if need ≤ n then Machine.run n (.args env tail, .argTail values :: k) t else .fuel
 
 private def head? (peer : Nat) (s : State w) (env : Env) :
@@ -90,12 +96,23 @@ private def head? (peer : Nat) (s : State w) (env : Env) :
             exact snapshot.iterate ((stable.heap addr safe).trans atObj) (nativeOfStable stable native) _ _⟩
       else none
     | _ => none
+  | .unary op arg => do
+    let some x := arg.literalValue?.attach | none
+    let ⟨v, step⟩ ← MachineProjection.unary? s op x.val
+    return ⟨[v], 0, by
+      intro _ t _ n tail k
+      rw [ite_eq_left (Nat.zero_le n)]
+      change Machine.run (n+1 + (1+2))
+        (.expr env (.unary op arg), .argHead env false tail :: k) t = _
+      rw [step (Reads.literal x.property)]
+      rfl⟩
   | .get base key => do
     let path ← path? peer s env (.get base key)
     return ⟨[path.value], 0, by
       intro _ t stable n tail k
       rw [ite_eq_left (Nat.zero_le n)]
-      rw [show n + pathExtra (.get base key) + 3 = n+1 + (pathExtra (.get base key) + 1) + 1 by omega]
+      rw [show n + elementExtra (.get base key) + 3 = n+1 + (pathExtra (.get base key) + 1) + 1 by
+        simp only [elementExtra]; omega]
       change Machine.run (n+1 + (pathExtra (.get base key) + 1))
         (.expr env (.get base key), .argHead env false tail :: k) t = _
       rw [path.run t stable]
@@ -106,7 +123,7 @@ private def head? (peer : Nat) (s : State w) (env : Env) :
     | some v => some ⟨[v], 0, by
         intro _ t _ n tail k
         rw [ite_eq_left (Nat.zero_le n)]
-        have zero : pathExtra e = 0 := by cases e <;> simp_all [pathExtra, Expr.literalValue?]
+        have zero : elementExtra e = 0 := by cases e <;> simp_all [elementExtra, pathExtra, Expr.literalValue?]
         rw [zero, Nat.add_zero]
         exact congrFun (OrderedMachine.literalHead lit env tail k n) t⟩
 
@@ -132,7 +149,7 @@ private def elements? (peer : Nat) (s : State w) (env : Env) :
     let need := max (head.need - (cost es + 2)) (tail.need - 1)
     return ⟨head.values ++ tail.values, need, by
       intro _ t stable n k
-      rw [show n + cost (e :: es) + 1 = n+1 + cost es + 1 + pathExtra e + 3 by
+      rw [show n + cost (e :: es) + 1 = n+1 + cost es + 1 + elementExtra e + 3 by
         simp only [cost]; omega, head.run t stable]
       by_cases enough : need ≤ n
       · rw [ite_eq_left enough, ite_eq_left (show head.need ≤ n+1 + cost es + 1 by unfold need at enough; omega),

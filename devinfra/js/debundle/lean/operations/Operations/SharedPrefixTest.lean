@@ -99,6 +99,17 @@ private def arrayStores : IO Unit := do
   let [a, middle, b, later, fixed] := unitsOf linked | throw <| IO.userError "array store units"
   checkArray ready middle 10
   checkArray ready later 6
+  let array (xs : List Expr) : LinkedUnit := (middle.id, .decl .var "middle" (.arr xs), middle.env)
+  let heading := array [.num 0, .unary .neg (.num 1)]
+  let flags := array [.unary .not (.num 0), .unary .not (.num 1)]
+  for (u, fuel) in [(heading, 16), (flags, 18)] do
+    checkArray ready u fuel
+    for (us, vs) in [([a, u], [u, a]), ([u, a], [a, u])] do
+      let some _ := MachinePrefix.checkBudget? ready us vs
+        | throw <| IO.userError "moving a unary array past a closure"
+  for arg in [Expr.unary .neg (.str "1"), .unary .not (.call (.var "first") [])] do
+    if (MachineDenseSpread.arrayBudget? ready (array [arg])).isSome then
+      throw <| IO.userError "accepted a conversion or skipped a call in an array element"
   let some _ := MachinePrefix.checkBudget? ready [a, middle, b] [a, b, middle]
     | throw <| IO.userError "gathering closures past a var array"
   let .ok () live := Machine.runUnits 10 [later, fixed] ready | throw <| IO.userError "binding setup"
