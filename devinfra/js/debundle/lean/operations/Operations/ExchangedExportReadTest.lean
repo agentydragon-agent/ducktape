@@ -36,7 +36,7 @@ def test : IO Unit := do
     | throw (IO.userError "the production checker refused the exact exported-cell exchange")
   match exchange : checked with
   | .ordered _ => throw (IO.userError "expected a genuine exchanged schedule")
-  | .machine .. | .exchanged .. =>
+  | .machine .. | .admitted .. | .exchanged .. =>
     unless checked.allOutcomesFailure.isNone do throw (IO.userError "the exact exchange had a fallback failure")
     if checked.proof.strength = .allOutcomes then
       let source := pair.before

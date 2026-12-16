@@ -1,7 +1,7 @@
 module
 
 public import Operations.MachineCheckpoint
-public import Operations.MachineDenseSpread
+public import Operations.MachinePrefix
 public import Operations.OrderedExecution
 public import EsmSplit.CoreJS.SuspendingFuel
 public import EsmSplit.CoreJS.StateMatch
@@ -70,8 +70,8 @@ def uniformFromProbe (ready : State World.probe) (n : Nat) (us vs : List LinkedU
     (probe : Unit → Option (PLift (Machine.runUnits (n+8) us (linkState World.probe [] ready) =
       Machine.runUnits (n+8) vs (linkState World.probe [] ready)))) :
     Except String (PLift (UniformPrefix ready n us vs)) := do
-  let some ⟨_, left⟩ := MachineDenseSpread.checkPrefix? ready n us | throw "unsupported source prefix"
-  let some ⟨_, right⟩ := MachineDenseSpread.checkPrefix? ready n vs | throw "unsupported target prefix"
+  let some ⟨_, left⟩ := MachinePrefix.checkPrefix? ready n us | throw "unsupported source prefix"
+  let some ⟨_, right⟩ := MachinePrefix.checkPrefix? ready n vs | throw "unsupported target prefix"
   let some ⟨same⟩ := probe () | throw "unsupported machine exchange"
   return ⟨by
     intro m ge w d

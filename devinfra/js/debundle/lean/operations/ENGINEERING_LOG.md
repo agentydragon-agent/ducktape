@@ -5,6 +5,24 @@ proof, name the production caller and the property the caller consumes.
 For a regression, record the smallest failing case, the control and the
 remaining limitation. Link the library evaluation separately.
 
+## 2026-12-16: changing a prefix
+
+After rejoining the unchanged suffix, the [baseline](https://app.buildbuddy.io/invocation/b70ec370-51c4-46de-8036-b4ea20afad64)
+and [instrumented CLI](https://app.buildbuddy.io/invocation/904538fa-c891-42ac-8683-5acaff1c960a)
+passed 42 targets each. The same 270 of 764 strict invocations succeeded.
+Of 96 evaluator placements, 14 moved to the machine. Seven needed the
+suffix split. Of the remaining 82, all passed the suffix check and 34
+missed on a unit preceding the first displacement. Fifteen of the 21
+first misses on calls involved async closures, 14 in an unchanged prefix.
+For these, reason about the store after a successful prefix and propagate
+every other result. A probe execution need not succeed.
+
+Separately, in a targeted sample of 48 ordered pairs, machine scope and
+small-fuel checks covered 41 at all bounds. Five worked from two ticks.
+Two class initializers reading a property via `super` lacked scope proofs
+and failed strict startup. This sample tests specific heads and captures;
+it does not estimate the frequency of such inputs in bundles.
+
 ## 2026-12-16: measure placement separately from startup
 
 After the writable-cell change, [baseline](https://app.buildbuddy.io/invocation/d681eed3-0d8b-490e-9c03-bfce1463c722)

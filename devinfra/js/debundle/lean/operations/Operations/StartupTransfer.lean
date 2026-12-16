@@ -32,12 +32,15 @@ def reachedFrom (pair : CheckedProbePair p q) (d : Display) (n : Nat)
     exact runs⟩
 
 /-- A uniform transfer retains its absolute cutoff and the full checkpoint
-family. A reached transfer applies only to this world, display and fuel.
+family. Admitted evidence covers every fuel and display under the host
+contract. A reached transfer applies only to this world, display and fuel.
 An ordered layout must pass the machine scope check to transfer. On
 success its checkpoint equality holds at every fuel of at least two. -/
 inductive MachineTransfer (proof : MoveProof ps p q) (w : World) (d : Display) (fuel : Nat) where
   | uniform (cutoff : Nat) (enough : cutoff ≤ fuel) (same : SameScheduleFrom cutoff p q)
       (ordered : (proof matches .ordered _) = true → cutoff ≤ 2)
+  | admitted (licensed : (proof matches .admitted _) = true) (hw : HostPromise.Worlds ps w)
+      (same : SameScheduleIn (HostPromise.Worlds ps) 0 p q)
   | reached (behavioral : (proof matches .behavioral ..) = true)
       (same : beforeJobs w d fuel p = beforeJobs w d fuel q)
 
@@ -49,6 +52,7 @@ theorem before (result : MachineTransfer proof w d fuel) :
     beforeJobs w d fuel p = beforeJobs w d fuel q := by
   cases result with
   | uniform _ enough same _ => exact same.before w d enough
+  | admitted _ hw same => exact same w hw d fuel
   | reached _ same => exact same
 
 theorem run (result : MachineTransfer proof w d fuel) :
@@ -61,7 +65,7 @@ theorem ordered (inOrder : (proof matches .ordered _) = true)
   | uniform _ _ same bound =>
     have le := bound inOrder
     exact fun v display n => same.before v display (by omega)
-  | reached behavioral _ => cases proof <;> contradiction
+  | admitted _ _ _ | reached _ _ => cases proof <;> contradiction
 
 end MachineTransfer
 
@@ -76,6 +80,7 @@ def decideTransfer (hw : HostPromise.Worlds ps w) (layout : CheckedSchedule ps p
     | some ⟨ev⟩ => .ok (.uniform 2 (by omega) (ev.schedule schedule.pair) (fun _ => Nat.le_refl 2))
   match h : layout.proof with
   | .machine same => return .uniform 0 (Nat.zero_le _) same (fun _ => Nat.zero_le _)
+  | .admitted same => return .admitted (by simp [h]) hw same
   | .unchanged same =>
     return .uniform 0 (Nat.zero_le _) (fun v display m => congrArg (beforeJobs v display (m+0)) same)
       (fun _ => Nat.zero_le _)

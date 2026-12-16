@@ -1,13 +1,12 @@
 module
 
-public import Operations.MachineClosureStep
+public import Operations.MachineDeclaration
 public import Operations.MachineRead
 public import Operations.MachineReduction
 public import Operations.MachineProjection
 public import Operations.SharedPrefix
 public import EsmSplit.CoreJS.DenseArraySpread
 public import EsmSplit.CoreJS.RegionLocal
-public import EsmSplit.CoreJS.StateMatch
 public import EsmSplit.CoreJS.SuspendingFuel
 
 public section
@@ -299,7 +298,7 @@ def arrayBudget? (s : State World.probe) (u : LinkedUnit) : Option (UnitBudget s
   let ⟨next, run⟩ ← linked? plan
   let threshold := plan.frames + 3 + max 3 plan.need
   return ⟨threshold, next, by
-    intro fuel w d
+    intro fuel w _ d
     by_cases large : plan.frames + 5 ≤ fuel
     · obtain ⟨m, rfl⟩ := Nat.exists_eq_add_of_le large
       rw [show plan.frames + 5 + m = m + plan.frames + 5 by omega, run]
@@ -315,30 +314,6 @@ def arrayBudget? (s : State World.probe) (u : LinkedUnit) : Option (UnitBudget s
         unfold CoreJS.inRegion Machine.execStmt
         repeat' first | exact mono.run _ | mono_step
       exact (le (linkState w d s)).elim id (·.trans small)⟩
-
-/-- A literal or [GetValue](https://tc39.es/ecma262/#sec-getvalue) of a
-live binding leaves the store unchanged before the declaration frame.
-The named path replays Reads.named against the reached cell. -/
-private def simple? (s : State World.probe) : (u : LinkedUnit) → Option (UnitBudget s u)
-  | (id, .decl kind x (.var name), env) => do
-    let path ← MachineProjection.path? (fun _ => True) s env (.var name)
-    MachineDeclaration.budget? s id env kind x (.var name) 1 path.value {s with region := id+1}
-      fun w d => path.replay (linkState w d {s with region := id+1}) rfl (fun _ _ => rfl)
-  | (id, .decl kind x e, env) =>
-    match lit : e.literalValue? with
-    | some v => MachineDeclaration.budget? s id env kind x e 1 v {s with region := id+1}
-        fun _ _ => Reads.literal lit
-    | none => none
-  | _ => none
-
-def unitBudget? (s : State World.probe) (u : LinkedUnit) : Option (UnitBudget s u) :=
-  simple? s u <|> MachineClosureStep.check? s u <|> arrayBudget? s u
-
-def prefixStep? (s : State World.probe) (n : Nat) (u : LinkedUnit) :
-    Option {next // SharedPrefix.Step s n u.id u.env u.stmt next} :=
-  (unitBudget? s u).bind (·.prefixStep? n)
-
-def checkPrefix? := SharedPrefix.checkWith? prefixStep?
 
 /-- Closed [ArrayAccumulation](https://tc39.es/ecma262/#sec-runtime-semantics-arrayaccumulation)
 syntax: string tables and scalar literals, with at least one declaration
@@ -361,54 +336,6 @@ def closedSpread (units : List LinkedUnit) : Bool := Id.run do
         | _ => return false
     | _ => return false
   return declared
-
-/-- Discarded scalar literals are also in the closed grammar. All array
-reads, iterator checks and allocations use the machine exchange proof. -/
-def denseStep? (s : State World.probe) (n : Nat) (u : LinkedUnit) :
-    Option {next // SharedPrefix.Step s n u.id u.env u.stmt next} :=
-  match u with
-  | (_, .expr (.str _), _) | (_, .expr (.num _), _) =>
-    some ⟨{s with region := 0}, by intro w d; rfl⟩
-  | unit => MachineDenseSpread.prefixStep? s n unit
-
-/-- Each statement starts with the same fuel. The first short statement
-exhausts the prefix; otherwise the next statement sees its post-state. -/
-structure PrefixBudget (s : State World.probe) (us : List LinkedUnit) where
-  threshold : Nat
-  next : State World.probe
-  run : ∀ fuel w d, Machine.runUnits fuel us (linkState w d s) =
-    if fuel < threshold then .fuel else .ok () (linkState w d next)
-
-def prefixBudgetWith? (step : (s : State World.probe) → (u : LinkedUnit) → Option (UnitBudget s u))
-    (s : State World.probe) : (us : List LinkedUnit) → Option (PrefixBudget s us)
-  | [] => some ⟨0, s, by intro fuel w d; rw [ite_eq_right (Nat.not_lt_zero fuel)]; rfl⟩
-  | u :: us => do
-    let first ← step s u
-    let rest ← prefixBudgetWith? step first.next us
-    return ⟨max first.threshold rest.threshold, rest.next, by
-      intro fuel w d
-      rw [Machine.runUnits, M.bind_apply, first.run]
-      by_cases h : fuel < first.threshold
-      · rw [ite_eq_left h, ite_eq_left (show fuel < max first.threshold rest.threshold by omega)]
-      · rw [ite_eq_right h]
-        change Machine.runUnits fuel us (linkState w d first.next) = _
-        rw [rest.run]
-        simp only [show (fuel < max first.threshold rest.threshold) ↔ fuel < rest.threshold by omega]⟩
-
-def prefixBudget? := prefixBudgetWith? unitBudget?
-
-/-- Compare active prefixes at every budget where inert statements can be skipped. -/
-def checkBudget? (s : State World.probe) (us vs : List LinkedUnit) :
-    Option (PLift (∀ w d n, Machine.runUnits (n+2) us (linkState w d s) =
-      Machine.runUnits (n+2) vs (linkState w d s))) := do
-  let left ← prefixBudget? s us
-  let right ← prefixBudget? s vs
-  if matchBudget : left.threshold = right.threshold then
-    let ⟨same⟩ ← StateMatch.probe left.next right.next
-    return ⟨by
-      intro w d n
-      rw [left.run, right.run, matchBudget, same]⟩
-  else none
 
 end EsmSplit.Approaches.Operations.MachineDenseSpread
 

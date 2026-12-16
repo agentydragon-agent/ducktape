@@ -304,32 +304,25 @@ theorem lowFuel {p q : Program} (pair : CheckedProbePair p q)
     link_from_probe pair.after w d, runUnits_lowFuel n small left, runUnits_lowFuel n small right,
     empty, ready]
 
-/-- Fill the two smallest budgets independently of how the remaining
-schedule was checked. This also applies to exchanged prefixes. -/
-theorem SameSchedule.allFuel {p q : Program} (same : SameSchedule p q)
-    (pair : CheckedProbePair p q) (ready : pair.before.ready = pair.after.ready)
-    (empty : (unitsOf pair.before.linked).isEmpty = (unitsOf pair.after.linked).isEmpty)
-    (left : pureStart (unitsOf pair.before.linked) = true)
-    (right : pureStart (unitsOf pair.after.linked) = true) : SameScheduleFrom 0 p q := by
-  intro w d n
-  by_cases small : n < 2
-  · exact lowFuel pair ready empty n small (fun _ => left) (fun _ => right) w d
-  · exact same.before w d (by omega)
+/-- Host-dependent reads can be replayed only in worlds satisfying the
+selected contract. Keep the scope when lifting an active-row proof. -/
+abbrev SameScheduleIn (worlds : World → Prop) (cutoff : Nat) (p q : Program) :=
+  ∀ w, worlds w → ∀ d n, beforeJobs w d (n + cutoff) p = beforeJobs w d (n + cutoff) q
 
 /-- Ordered checks and static exchanges both compare active rows. Link
 once, then put inert declarations back at the two-tick boundary. -/
-theorem SameSchedule.ofActive {p q : Program} (pair : CheckedProbePair p q)
+theorem SameSchedule.ofActive {worlds : World → Prop} {p q : Program} (pair : CheckedProbePair p q)
     (ready : pair.before.ready = pair.after.ready) (root : pair.before.ready.region = 0)
-    (runs : ∀ world display n,
+    (runs : ∀ world, worlds world → ∀ display n,
       Machine.runUnits (n+2) (active pair.before) (linkState world display pair.before.ready) =
       Machine.runUnits (n+2) (active pair.after) (linkState world display pair.before.ready)) :
-    SameSchedule p q := by
-  intro world display n
+    SameScheduleIn worlds 2 p q := by
+  intro world hw display n
   simp only [beforeJobs, M.bind_apply, link_from_probe pair.before world display,
     link_from_probe pair.after world display, ← ready]
   rw [filter_inert n (unitsOf pair.before.linked) (linkState world display pair.before.ready) root,
     filter_inert n (unitsOf pair.after.linked) (linkState world display pair.before.ready) root]
-  exact runs world display n
+  exact runs world hw display n
 
 /-- An expression statement cannot finish normally in one tick. A modeled
 [Await](https://tc39.es/ecma262/#sec-await) may read its operand and stop
@@ -362,28 +355,41 @@ theorem runUnits_one_expr (id : Nat) (e : Expr) (env : Env) (us vs : List Linked
 /-- Try the inexpensive first-step test before comparing the original
 expression heads. Both the active region and the operand scope matter
 when the first transition can report a stop. -/
-def SameSchedule.allFuel? {p q : Program} (same : SameSchedule p q)
+def SameSchedule.allFuelIn? {worlds : World → Prop} {p q : Program}
+    (same : SameScheduleIn worlds 2 p q)
     (pair : CheckedProbePair p q) (ready : pair.before.ready = pair.after.ready)
     (empty : (unitsOf pair.before.linked).isEmpty = (unitsOf pair.after.linked).isEmpty) :
-    Option (PLift (SameScheduleFrom 0 p q)) := do
+    Option (PLift (SameScheduleIn worlds 0 p q)) := do
   if safe : (pureStart (unitsOf pair.before.linked) && pureStart (unitsOf pair.after.linked)) = true then
     let ⟨a, b⟩ := Bool.and_eq_true_iff.mp safe
-    return ⟨same.allFuel pair ready empty a b⟩
+    return ⟨by
+      intro w hw d n
+      match n with
+      | 0 | 1 => exact lowFuel pair ready empty _ (by decide) (fun _ => a) (fun _ => b) w d
+      | k + 2 => exact same w hw d k⟩
   match left : unitsOf pair.before.linked, right : unitsOf pair.after.linked with
   | (i, .expr e, env) :: us, (j, .expr f, scope) :: vs =>
     let ⟨id⟩ ← SyntaxMatch.scalarEq i j
     let ⟨expr⟩ ← SyntaxMatch.exprEq e f
     let ⟨vars⟩ ← SyntaxMatch.scalarEq env scope
     return ⟨by
-      intro w d n
+      intro w hw d n
       match n with
       | 0 => exact lowFuel pair ready empty 0 (by decide) (by simp) (by simp) w d
       | 1 =>
         simp only [Nat.add_zero, beforeJobs, M.bind_apply, link_from_probe pair.before w d,
           link_from_probe pair.after w d, left, right, ← ready, ← id, ← expr, ← vars]
         rw [runUnits_one_expr i e env us vs]
-      | k + 2 => exact same w d k⟩
+      | k + 2 => exact same w hw d k⟩
   | _, _ => none
+
+def SameSchedule.allFuel? {p q : Program} (same : SameSchedule p q)
+    (pair : CheckedProbePair p q) (ready : pair.before.ready = pair.after.ready)
+    (empty : (unitsOf pair.before.linked).isEmpty = (unitsOf pair.after.linked).isEmpty) :
+    Option (PLift (SameScheduleFrom 0 p q)) := do
+  let ⟨all⟩ ← SameSchedule.allFuelIn? (worlds := fun _ => True)
+    (fun w _ => same w) pair ready empty
+  return ⟨fun w => all w trivial⟩
 
 /-- The machine agrees before the drain, including any captured continuations.
 For the first two budgets we also need to rule out effects on the first tick. -/
@@ -401,15 +407,19 @@ theorem evidence {p q : Program} {d : Display} (proof : OrderedLinks p q)
     (ok : compatible (active l) (active r) = true) : Evidence p q := by
   obtain ⟨pair, ready, root, empty, same, _⟩ := proof
   rw [unique l (pair.before.forWorld w d), unique r (pair.after.forWorld w d)] at ok
-  have schedule := SameSchedule.ofActive pair ready root (fun _ _ n => congrFun (runTwo same ok n) _)
+  have schedule := SameSchedule.ofActive (worlds := fun _ => True) pair ready root
+    (fun _ _ _ n => congrFun (runTwo same ok n) _)
   constructor
   intro world display left right n bound
   have checkpoint : beforeJobs world display n p = beforeJobs world display n q := by
-    rcases bound with enough | safe
-    · exact schedule.before world display enough
+    by_cases small : n < 2
+    case neg =>
+      obtain ⟨k, rfl⟩ : ∃ k, n = k + 2 := ⟨n-2, by omega⟩
+      exact schedule world trivial display k
+    have safe := bound.resolve_left (by omega)
     rw [unique left (pair.before.forWorld world display), unique right (pair.after.forWorld world display)] at safe
     obtain ⟨a, b⟩ := Bool.and_eq_true_iff.mp safe
-    exact schedule.allFuel pair ready empty a b world display n
+    exact lowFuel pair ready empty n small (fun _ => a) (fun _ => b) world display
   simpa only [beforeJobs, M.bind_apply, left.equation, right.equation] using checkpoint
 
 /-- Refuse an unsupported scope change before certifying the schedule.

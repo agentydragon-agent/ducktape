@@ -4,7 +4,7 @@ public import Operations.UnitTrace
 public import Operations.MachineCheckpoint
 public import EsmSplit.CoreJS.HostAdmission
 public import EsmSplit.CoreJS.LinkWorld
-import Operations.MachineDenseSpread
+import Operations.MachinePrefix
 public import EsmSplit.CoreJS.Runtime.Web.Startup
 public import Lean.Data.Json
 
@@ -103,7 +103,7 @@ private def denseWorld? {p : Program} (link : CheckedLink p World.probe []) (bas
   | [.nativeArrayIteration] =>
     let units := unitsOf link.linked
     if base.sealed.isEmpty && MachineDenseSpread.closedSpread units &&
-        (SharedPrefix.checkWith? MachineDenseSpread.denseStep? link.ready (referenceFuel - 8) units).isSome then
+        (SharedPrefix.checkWith? MachinePrefix.denseStep? link.ready (referenceFuel - 8) units).isSome then
       some ⟨_, nativeIteration_sealed base⟩
     else none
   | _ => none

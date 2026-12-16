@@ -7,7 +7,7 @@ public section
 open CoreJS EsmSplit EsmSplit.Approaches.Operations
 
 private def checkBudget (s : State World.probe) (us : List LinkedUnit) (fuel : Nat) : IO Unit := do
-  let some plan := MachineDenseSpread.prefixBudget? s us | throw <| IO.userError "missing prefix budget"
+  let some plan := MachinePrefix.prefixBudget? s us | throw <| IO.userError "missing prefix budget"
   unless plan.threshold == fuel do
     throw <| IO.userError s!"expected fuel {fuel}, got {plan.threshold}"
   let .ok () _ := Machine.runUnits fuel us s | throw <| IO.userError "prefix failed at threshold"
@@ -36,21 +36,21 @@ private def denseSpreads : IO Unit := do
   let [a, b, c, marker, version, keep, formats, keys] := us | throw <| IO.userError "table units"
   let vs := [a, b, c, formats, keys, marker, version, keep]
   let .ok _ := SuspendExchange.checkPrefix ready 32 us vs | throw <| IO.userError "table exchange"
-  let some _ := MachineDenseSpread.checkBudget? ready us vs
+  let some _ := MachinePrefix.checkBudget? ready us vs
     | throw <| IO.userError "two table exchanges at low fuel"
-  if (MachineDenseSpread.checkBudget? ready [a] [b]).isSome then
+  if (MachinePrefix.checkBudget? ready [a] [b]).isSome then
     throw <| IO.userError "equal budgets but different initialized cells"
   checkBudget ready us 14
   checkBudget ready vs 14
   checkArray ready keep 10
-  let some _ := MachineDenseSpread.prefixStep? ready 2 keep
+  let some _ := MachinePrefix.prefixStep? ready 2 keep
     | throw <| IO.userError "array step at exact threshold"
-  if (MachineDenseSpread.prefixStep? ready 1 keep).isSome then
+  if (MachinePrefix.prefixStep? ready 1 keep).isSome then
     throw <| IO.userError "accepted a short array step"
   for proto in [arrayProto, arrayIteratorProto] do
     let .ok () changed := modifyObj proto (fun o => {o with props := []}) ready
       | throw <| IO.userError "iterator change"
-    if (MachineDenseSpread.prefixBudget? changed us).isSome || (SuspendExchange.checkPrefix changed 32 us vs).isOk then
+    if (MachinePrefix.prefixBudget? changed us).isSome || (SuspendExchange.checkPrefix changed 32 us vs).isOk then
       throw <| IO.userError "accepted a missing iterator or next method"
   let .ok () live := Machine.runUnits 40 [a,b,c] ready | throw <| IO.userError "table setup"
   let some addr := a.env.vars.lookup "video" | throw <| IO.userError "missing source cell"
@@ -59,7 +59,7 @@ private def denseSpreads : IO Unit := do
     let .ok () changed := modifyObj source (fun o =>
       {o with props := (key, .data .undef true true true) :: o.props}) live
       | throw <| IO.userError "source change"
-    if (MachineDenseSpread.prefixBudget? changed [formats]).isSome ||
+    if (MachinePrefix.prefixBudget? changed [formats]).isSome ||
         (SuspendExchange.checkPrefix changed 32 [keep, formats] [formats, keep]).isOk then
       throw <| IO.userError "accepted a shadowed iterator or non-string element"
   for size in [0, 10] do
@@ -78,11 +78,11 @@ private def denseSpreads : IO Unit := do
     let before := sources ++ [z,copy]
     let after := sources ++ [copy,z]
     checkBudget ready before (if size == 0 then 10 else 46)
-    let some _ := MachineDenseSpread.checkBudget? ready before after
+    let some _ := MachinePrefix.checkBudget? ready before after
       | throw <| IO.userError "exchange across discarded array at low fuel"
     -- The same result from a flattened literal requires a different budget.
     let flat : LinkedUnit := (copy.id, table "copy" (strings (size / 2 + size)), copy.env)
-    if (MachineDenseSpread.checkBudget? live [copy] [flat]).isSome then
+    if (MachinePrefix.checkBudget? live [copy] [flat]).isSome then
       throw <| IO.userError "unequal thresholds"
     let .ok _ := SuspendExchange.checkPrefix ready 40 [x,y,z,copy] [x,y,copy,z]
       | throw <| IO.userError "empty or unequal spread exchange"
@@ -98,13 +98,13 @@ private def declarations : IO Unit := do
   let [seed, copy, reader, marker] := unitsOf linked | throw <| IO.userError "declaration units"
   let us := [seed, copy, reader, marker]
   checkBudget ready us 4
-  let some _ := MachineDenseSpread.checkBudget? ready us [reader, marker, seed, copy]
+  let some _ := MachinePrefix.checkBudget? ready us [reader, marker, seed, copy]
     | throw <| IO.userError "captured binding and live var alias"
   let write : LinkedUnit := (marker.id, .decl .var "live" (.num 9), marker.env)
   checkBudget ready [seed, write, copy] 4
-  if (MachineDenseSpread.checkBudget? ready [seed, write, copy] [seed, copy, write]).isSome then
+  if (MachinePrefix.checkBudget? ready [seed, write, copy] [seed, copy, write]).isSome then
     throw <| IO.userError "alias crossed a write to its source"
-  if (MachineDenseSpread.prefixBudget? ready [write, seed]).isSome then
+  if (MachinePrefix.prefixBudget? ready [write, seed]).isSome then
     throw <| IO.userError "accepted an abrupt write to an uninitialized binding"
 
 def main : IO Unit := do
@@ -119,9 +119,9 @@ def main : IO Unit := do
   let vs := [seed, marker, alias]
   checkBudget ready [] 0
   checkBudget ready us 4
-  let some _ := MachineDenseSpread.checkBudget? ready us vs
+  let some _ := MachinePrefix.checkBudget? ready us vs
     | throw <| IO.userError "exact alias budgets below eight"
-  if (MachineDenseSpread.prefixBudget? ready [alias, seed]).isSome then
+  if (MachinePrefix.prefixBudget? ready [alias, seed]).isSome then
     throw <| IO.userError "budget through temporal dead zone"
   if (MachineExchange.checkStatic? us vs).isSome then
     throw <| IO.userError "expected a crossing that requires a live read"

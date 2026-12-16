@@ -42,6 +42,7 @@ every world, including worlds outside the host promises. -/
 inductive MoveProof (promises : List HostPromise) (source candidate : Program) where
   | ordered (links : HoistedFunctionLink.OrderedLinks source candidate)
   | machine (same : SameScheduleFrom 0 source candidate)
+  | admitted (same : OrderedMachine.SameScheduleIn (HostPromise.Worlds promises) 0 source candidate)
   | behavioral (strength : Strength) (holds : strength.Holds (HostPromise.Worlds promises) source candidate)
       (plan : Option (List Nat))
   /-- Initialization precedes any move. This needs neither a successful
@@ -61,12 +62,12 @@ def CheckedSchedule.ordered? {ps p q} (schedule : CheckedSchedule ps p q) :
     Option (PLift (OrderedMachine.Evidence p q)) :=
   match schedule.proof with
   | .ordered links => OrderedMachine.certify links schedule.pair.before schedule.pair.after
-  | .machine _ | .behavioral .. | .unchanged _ => none
+  | .machine _ | .admitted _ | .behavioral .. | .unchanged _ => none
 
 variable {ps : List HostPromise} {a b : Program} {allow : Bool}
 
 def MoveProof.strength : MoveProof ps a b → Strength
-  | .ordered _ | .machine _ | .unchanged _ => .allOutcomes
+  | .ordered _ | .machine _ | .admitted _ | .unchanged _ => .allOutcomes
   | .behavioral level .. => level
 
 /-- Keep the statement tied to the semantics that supplied the evidence.
@@ -75,12 +76,15 @@ def MoveProof.Guarantee (proof : MoveProof ps a b) : Prop :=
   match proof with
   | .machine _ | .unchanged _ =>
     ∀ w d n, Machine.runProgram w d n a = Machine.runProgram w d n b
+  | .admitted _ =>
+    ∀ w, HostPromise.Worlds ps w → ∀ d n, Machine.runProgram w d n a = Machine.runProgram w d n b
   | .ordered _ | .behavioral .. => proof.strength.Holds (HostPromise.Worlds ps) a b
 
 theorem MoveProof.holds (proof : MoveProof ps a b) : proof.Guarantee := by
   cases proof with
   | ordered links => exact fun w _ => links.equalRuns w
   | machine same => exact fun w d n => same.run w d (Nat.zero_le n)
+  | admitted same => exact fun w hw d n => MachineCheckpoint.transfer (same w hw d n)
   | behavioral _ holds _ => exact holds
   | unchanged same => subst b; exact fun _ _ _ => rfl
 
@@ -90,6 +94,8 @@ inductive Checked (promises : List HostPromise) (source candidate : Program) (al
   | ordered (links : HoistedFunctionLink.OrderedLinks source candidate)
   | machine (allowed : allowInitializerSwap = true) (exports : SameExports source candidate)
       (same : SameScheduleFrom 0 source candidate)
+  | admitted (allowed : allowInitializerSwap = true) (exports : SameExports source candidate)
+      (same : OrderedMachine.SameScheduleIn (HostPromise.Worlds promises) 0 source candidate)
   | exchanged (allowed : allowInitializerSwap = true) (result : ScheduleResult promises source candidate)
       (allOutcomesFailure : Option (Thunk AllOutcomesFailure))
       (plan : Option (List Nat))
@@ -97,6 +103,7 @@ inductive Checked (promises : List HostPromise) (source candidate : Program) (al
 def Checked.proof : Checked ps a b allow → MoveProof ps a b
   | .ordered links => .ordered links
   | .machine _ _ same => .machine same
+  | .admitted _ _ same => .admitted same
   | .exchanged _ result _ plan => .behavioral result.strength result.holds plan
 
 theorem Checked.ordered_strength (links : HoistedFunctionLink.OrderedLinks a b) :
@@ -104,19 +111,19 @@ theorem Checked.ordered_strength (links : HoistedFunctionLink.OrderedLinks a b) 
   simp [Checked.proof, MoveProof.strength]
 
 def Checked.allOutcomesFailure : Checked ps a b allow → Option (Thunk AllOutcomesFailure)
-  | .ordered _ | .machine .. => none
+  | .ordered _ | .machine .. | .admitted .. => none
   | .exchanged _ _ failure _ => failure
 
 theorem Checked.exports (checked : Checked ps a b allow) : SameExports a b := by
   cases checked with
   | ordered links => exact links.sameExports
-  | machine _ exports _ => exact exports
+  | machine _ exports _ | admitted _ exports _ => exact exports
   | exchanged _ result _ _ => exact result.exports
 
 theorem Checked.orderedLinks (checked : Checked ps a b false) : HoistedFunctionLink.OrderedLinks a b := by
   cases checked with
   | ordered links => exact links
-  | exchanged allowed | machine allowed => contradiction
+  | exchanged allowed | machine allowed | admitted allowed => contradiction
 
 /-- Only direct spread arguments can enter the iterator rule of
 `MachineDenseSpread`. Keep iterator admission separate from the budget
@@ -129,20 +136,21 @@ private def usesSpread (units : List LinkedUnit) : Bool :=
 /-- A literal swap can rely on preserved writable cells. Otherwise prove
 equal costs and snapshots up to the last displacement. The untouched
 suffix need only match in scope and captures, even if it suspends. -/
-private def machineRuns? (promises : List HostPromise) (initial : State World.probe)
-    (first second : List LinkedUnit) (plan : Option (List Nat)) :
-    Option (PLift (∀ w d n, Machine.runUnits (n+2) first (linkState w d initial) =
+private def machineRuns? {worlds : World → Prop} (step : MachinePrefix.Step worlds)
+    (promises : List HostPromise) (initial : State World.probe)
+    (first second : List LinkedUnit) (plan : Option (List Nat)) (count : Nat) :
+    Option (PLift (∀ w, worlds w → ∀ d n, Machine.runUnits (n+2) first (linkState w d initial) =
       Machine.runUnits (n+2) second (linkState w d initial))) := do
-  if let some runs := MachineWritableSwap.schedule? initial first second plan then return runs
-  let count := MachineFamily.exchangeCount first second
+  if let some ⟨runs⟩ := MachineWritableSwap.schedule? initial first second plan then
+    return ⟨fun w _ => runs w⟩
   let left := first.take count
   let right := second.take count
   if usesSpread left || usesSpread right then
     guard (promises.contains .nativeArrayIteration && MachineDenseSpread.closedSpread first &&
       MachineDenseSpread.closedSpread second)
-  let ⟨same⟩ ← MachineDenseSpread.checkBudget? initial left right
+  let ⟨same⟩ ← MachinePrefix.compare? step initial left right
   let ⟨tail⟩ ← (MachineExchange.checkOrdered (first.drop count) (second.drop count)).toOption
-  return ⟨fun w d n => MachineExchange.join (same w d n) tail⟩
+  return ⟨fun w hw d n => MachineExchange.join (same w hw d n) tail⟩
 
 /-- Check that both actual links start with the same captured hoisted
 functions and export cells. Once those are installed, only the non-inert
@@ -163,13 +171,31 @@ private def checkExactMove (promises : List HostPromise) {source candidate : Pro
     -- the shared boundary check only after a successful replay.
     let boundaryCheck := Thunk.mk fun _ => (checkLinkBoundary pair).mapError fun reason =>
       ({ reason } : ExactProjectedSwap.ExchangeRefusal)
-    if let some ⟨runs⟩ := machineRuns? promises pair.before.ready first second plan.get then
+    let count := MachineFamily.exchangeCount first second
+    let checkMachine {worlds : World → Prop} (step : MachinePrefix.Step worlds)
+        (finish : SameExports source candidate →
+          OrderedMachine.SameScheduleIn worlds 0 source candidate →
+          Checked promises source candidate allowInitializerSwap) :
+        Except ExactProjectedSwap.ExchangeRefusal
+          (Option (Checked promises source candidate allowInitializerSwap)) := do
+      let some ⟨runs⟩ := machineRuns? step promises pair.before.ready first second plan.get count |
+        return none
       let ⟨boundary⟩ ← boundaryCheck.get
-      have same : OrderedMachine.SameSchedule source candidate := by
+      have same : OrderedMachine.SameScheduleIn worlds 2 source candidate := by
         rw [← sourceActive, ← candidateActive] at runs
         exact OrderedMachine.SameSchedule.ofActive pair ready boundary.root runs
-      if let some ⟨all⟩ := same.allFuel? pair ready boundary.empty then
-        return .machine swap.1 boundary.exports all
+      let some ⟨all⟩ := OrderedMachine.SameSchedule.allFuelIn? same pair ready boundary.empty |
+        return none
+      return some (finish boundary.exports all)
+    -- Choose a single traversal. No assumption is required for a host
+    -- read in the unchanged suffix.
+    let host := (first.take count).any fun u =>
+      u.stmt matches .decl _ _ (.get (.prim (.globalRef _) []) (.str _))
+    let placed ← if host then
+        checkMachine (MachinePrefix.admitted promises) (.admitted swap.1)
+      else checkMachine MachinePrefix.unitBudget? fun exports same =>
+        .machine swap.1 exports (fun w => same w trivial)
+    if let some checked := placed then return checked
     let ⟨runs⟩ ← StableRead.check promises pair.before.ready first second plan.get
     let ⟨boundary⟩ ← boundaryCheck.get
     return .exchanged swap.1 ⟨.allOutcomes, boundary.exports, by
@@ -375,6 +401,8 @@ def checkMoveNaming (promises : List HostPromise) {source candidate : Program}
   match checked with
   | .ordered links => return .ordered links
   | .machine allowed exports same => return .machine allowed exports same
+  | .admitted allowed exports same =>
+    return .admitted allowed exports fun w hw => same w (fun p hp => hw p (List.mem_filter.mp hp).1)
   | .exchanged allowed result failure plan =>
     return .exchanged allowed ⟨result.strength, result.exports,
       result.holds.mono (fun _ hw p hp => hw p (List.mem_filter.mp hp).1)⟩ failure plan

@@ -132,10 +132,29 @@ private def checkedTrace {p q allow} (pair : CheckedProbePair p q) (checked : Ch
     | _ => throw (IO.userError "source did not reach a machine ending")
   else throw (IO.userError "lost exact run evidence")
 
+private def promisedExchange : IO Unit := do
+  let marker : Nat × CoreJS.Stmt := (0, .decl .const "marker" (.num 1))
+  let capture : Nat × CoreJS.Stmt := (1, .decl .var "saved" StableIntrinsic.objectDefineProperty.readExpr)
+  let program := fun rows => CoreJS.Program.mk "entry" [⟨"entry", [], rows, []⟩]
+  let pair ← IO.ofExcept (checkProbePair (program [marker, capture]) (program [capture, marker]))
+  let checked ← IO.ofExcept ((checkMoveNaming [.ecmascript] pair true).mapError (·.reason))
+  let .admitted .. := checked | throw (IO.userError "missing contract-scoped exchange")
+  let w := HostPremises.ecmascript.specialize World.probe
+  have admitted : HostPromise.Worlds [.ecmascript] w := by
+    intro p hp
+    obtain rfl := List.mem_singleton.mp hp
+    exact HostPremises.ecmascript.satisfied_specialize World.probe
+  let .admitted _ _ same ← IO.ofExcept (decideTransfer admitted ⟨pair, checked.proof⟩ [] 0)
+    | throw (IO.userError "lost promised transfer")
+  have _early := same w admitted [] 1
+  have _late := same w admitted [] 10
+  if let .ok (.admitted ..) := checkMoveNaming [] pair true then
+    throw (IO.userError "capture without a host promise")
+
 private def exchangedTrace (p q : CoreJS.Program) (n : Nat) : IO (GraphTrace World.probe) := do
   let pair ← IO.ofExcept (checkProbePair p q)
   let checked ← IO.ofExcept ((checkMoveNaming [] pair true).mapError (·.reason))
-  unless checked matches .machine .. | .exchanged _ _ none _ do
+  unless checked matches .machine .. | .admitted .. | .exchanged _ _ none _ do
     throw (IO.userError "expected an exact exchange")
   checkedTrace pair checked World.probe [] n
 
@@ -654,6 +673,7 @@ end EsmSplit.Approaches.Operations
 public def main : IO Unit := do
   EsmSplit.Approaches.Operations.test
   EsmSplit.Approaches.Operations.scheduleTest
+  EsmSplit.Approaches.Operations.promisedExchange
   EsmSplit.Approaches.Operations.throwTest
   EsmSplit.Approaches.Operations.endingReadTest false
   EsmSplit.Approaches.Operations.endingReadTest true

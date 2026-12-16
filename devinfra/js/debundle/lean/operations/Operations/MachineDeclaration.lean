@@ -41,20 +41,25 @@ theorem complete {e : Expr} {cost : Nat} {kind : DeclKind} {x : Name}
     rfl
 
 /-- Fuel is the absolute machine bound, including the final return. -/
-structure Budget (s : State World.probe) (u : LinkedUnit) where
+structure BudgetFor (worlds : World → Prop) (s : State World.probe) (u : LinkedUnit) where
   threshold : Nat
   next : State World.probe
-  run : ∀ fuel w d, CoreJS.inRegion u.id (Machine.execStmt fuel u.env u.stmt) (linkState w d s) =
+  run : ∀ fuel w, worlds w → ∀ d, CoreJS.inRegion u.id (Machine.execStmt fuel u.env u.stmt) (linkState w d s) =
     if fuel < threshold then .fuel else .ok .normal (linkState w d next)
+
+abbrev Budget := BudgetFor (fun _ => True)
+
+def Budget.restrict {s u} (step : Budget s u) (worlds : World → Prop) : BudgetFor worlds s u :=
+  ⟨step.threshold, step.next, fun fuel w _ => step.run fuel w trivial⟩
 
 /-- Turn an expression cost and post-state into a linked step. Check that
 the destination existed before the expression ran. A var assignment also
 requires a live, writable binding in the post-state. -/
-def budget? (s : State World.probe) (id : Nat) (env : Env) (kind : DeclKind)
+def budgetFor? (worlds : World → Prop) (s : State World.probe) (id : Nat) (env : Env) (kind : DeclKind)
     (x : Name) (e : Expr) (cost : Nat) (v : Val) (t : State World.probe)
-    (rhs : ∀ w d k n, Machine.run (n+cost) (.expr env e, k) (linkState w d {s with region := id+1}) =
+    (rhs : ∀ w, worlds w → ∀ d k n, Machine.run (n+cost) (.expr env e, k) (linkState w d {s with region := id+1}) =
       Machine.run n (.ret (.val v), k) (linkState w d t)) :
-    Option (Budget s (id, .decl kind x e, env)) := do
+    Option (BudgetFor worlds s (id, .decl kind x e, env)) := do
   let some dest := (env.vars.lookup x).attach | none
   guard (s.cellAt dest.val).isSome
   let stored : Option (PLift (∀ w d,
@@ -74,17 +79,24 @@ def budget? (s : State World.probe) (id : Nat) (env : Env) (kind : DeclKind)
       rfl⟩
   let ⟨written⟩ ← stored
   return ⟨cost+3, {t.assign dest.val v with region := 0}, by
-    intro fuel w d
+    intro fuel w hw d
     simp only [LinkedUnit.id, LinkedUnit.env, LinkedUnit.stmt, inRegion_result]
     rw [show ({linkState w d s with region := id+1} : State w) =
-      linkState w d {s with region := id+1} from rfl, complete (rhs w d) (written w d)]
+      linkState w d {s with region := id+1} from rfl, complete (rhs w hw d) (written w d)]
     by_cases h : fuel < cost+3 <;> simp only [h, ↓reduceIte] <;> rfl⟩
+
+def budget? (s : State World.probe) (id : Nat) (env : Env) (kind : DeclKind)
+    (x : Name) (e : Expr) (cost : Nat) (v : Val) (t : State World.probe)
+    (rhs : ∀ w d k n, Machine.run (n+cost) (.expr env e, k) (linkState w d {s with region := id+1}) =
+      Machine.run n (.ret (.val v), k) (linkState w d t)) :
+    Option (Budget s (id, .decl kind x e, env)) :=
+  budgetFor? (fun _ => True) s id env kind x e cost v t (fun w _ => rhs w)
 
 /-- Use an absolute threshold with the shared prefix checker's eight-tick offset. -/
 def Budget.prefixStep? {s : State World.probe} {u : LinkedUnit} (step : Budget s u) (n : Nat) :
     Option {next // SharedPrefix.Step s n u.id u.env u.stmt next} :=
   if fits : step.threshold ≤ n+8 then
-    some ⟨step.next, fun w d => (step.run (n+8) w d).trans (ite_eq_right (by omega))⟩
+    some ⟨step.next, fun w d => (step.run (n+8) w trivial d).trans (ite_eq_right (by omega))⟩
   else none
 
 end EsmSplit.Approaches.Operations.MachineDeclaration

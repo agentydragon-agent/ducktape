@@ -1895,7 +1895,7 @@ theorem GraphState.orderedLinks (state : GraphState)
     HoistedFunctionLink.OrderedLinks state.installed state.layout.installed := by
   cases h : state.layout.proof with
   | ordered links => exact links
-  | behavioral | machine | unchanged => simp [h] at ordered
+  | behavioral | machine | admitted | unchanged => simp [h] at ordered
 
 /-- The ordered tag on a successful graph operation certifies the original
 installed graph and the actual resulting layout, including template setup.

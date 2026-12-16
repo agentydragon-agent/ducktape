@@ -164,16 +164,22 @@ literal and closed spread exchanges now use the machine. The native
 iteration depth estimate is gone. Replace the remaining evaluator
 placement rules in this order:
 
-1. [Declarations](Operations/MachineDeclaration.lean), closures and
-   arrays share one absolute cost. Only compare snapshots through the
-   last displacement. Next cover computed values, ordinary objects and
-   stable reads. For host reads quantify over exactly the admitted worlds.
+1. [Prefix checking](Operations/MachinePrefix.lean) now covers local reads,
+   arithmetic, plain data objects, arrays, closures and calls returning a
+   numeric literal. For intrinsic reads quantify over exactly the admitted
+   worlds. Extend the allocation laws to regular expressions and nested
+   records. Compare snapshots only through the last displacement.
 2. [Literal swaps](Operations/MachineWritableSwap.lean) can now rely on
    writability after an earlier effect. Extend the invariant to readable
    cells without assuming the old value survived. Recheck the
    [exchange misses](ENGINEERING_LOG.md#2026-12-16-exchange-coverage)
    with the same real schedules, host contracts and retained jobs.
-3. Separate preview diagnostics from the legacy pivot proof. Preserve
+3. Use the saved ordered probe pair to prove machine equality. A move can
+   preserve order and still expose an await at one tick. Account for that
+   case and for unsupported changes of scope before retiring the ordered
+   evaluator proof. [Measurements](ENGINEERING_LOG.md#2026-12-16-changing-a-prefix)
+   distinguish these gaps from failures to exchange initializers.
+4. Separate preview diagnostics from the legacy pivot proof. Preserve
    refusal locations, live exports and the independent startup gate.
 
 Agreement on free cells permits evaluating an expression in a changed
