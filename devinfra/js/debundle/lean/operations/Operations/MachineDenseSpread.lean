@@ -6,8 +6,8 @@ public import EsmSplit.CoreJS.LinkedPivotCheck
 
 public section
 
-/-! Reached-state ArrayAccumulation for primitive literals and spreads of
-dense string arrays held in lexical cells. This does not infer a host
+/-! Reached-state ArrayAccumulation for primitive literals, own data paths
+and spreads of dense string arrays held in lexical cells. This does not infer a host
 promise: it checks the actual iterator and index descriptors after the
 prefix. An unsupported operand, a possible interference or insufficient
 iterator fuel leaves the exchange unproved. -/
@@ -34,75 +34,150 @@ theorem Stable.native (h : Stable peer s t) (native : NativeArrayIteration s) :
 spread of a live lexical array. GetIterator (#sec-getiterator) and the
 native iterator steps consume the machine's remaining iterator budget,
 even when the operand produces no elements. -/
-private theorem spreadHead (env : Env) (name : Name) (addr : Addr) (vs : List Val)
+private theorem spreadHead (env : Env) (addr : Addr) (vs : List Val)
     (tail : List Expr) (k : List Frame) (n : Nat)
-    (read : readVar env name s = .ok (.obj addr) s)
     (values : iteratorValues n (Machine.call true n) (.obj addr) s = .ok vs s) :
-    Machine.run true (n+3) (.args env (.spreadArg (.var name) :: tail), k) s =
+    Machine.run true (n+1) (.ret (.val (.obj addr)), .argHead env true tail :: k) s =
       Machine.run true n (.args env tail, .argTail vs :: k) s := by
-  change (Next.over (.argHead env true tail :: k) <$> guarded (do give (.val (← readVar env name))) >>=
-    Machine.run true (n+1)) s = _
-  simp only [map_eq_pure_bind, guarded, attempt, M.bind_apply, read]
   change (Next.over k <$> guarded (do
     let front ← iteratorValues n (Machine.call true n) (.obj addr)
     pure (.args env tail, [.argTail front])) >>= Machine.run true n) s = _
   simp only [map_eq_pure_bind, guarded, attempt, M.bind_apply, values]
   rfl
 
+/-- Each static member adds four transitions: enter the base, resume
+GetValue, evaluate the string key and perform the property read. -/
+private def extra : Expr → Nat
+  | .get base _ => extra base + 4
+  | _ => 0
+
+private def cost : List Expr → Nat
+  | [] => 0
+  | e :: es => cost es + extra e + 4
+
+private structure Path (peer : Nat) (s : State w) (env : Env) (e : Expr) where
+  value : Val
+  run : ∀ t, Stable peer s t → ∀ n k,
+    Machine.run true (n + extra e + 1) (.expr env e, k) t =
+      Machine.run true n (.ret (.val value), k) t
+
+/-- [GetValue](https://tc39.es/ecma262/#sec-getvalue) for a live binding
+and [OrdinaryGet](https://tc39.es/ecma262/#sec-ordinaryget) for successive
+own data descriptors. Check the receiver at every hop, including aliases.
+No inference about host lookups, accessors, proxies or prototype chains. -/
+private def path? (peer : Nat) (s : State w) (env : Env) :
+    (e : Expr) → Option (Path peer s env e)
+  | .var name => do
+    match found : env.vars.lookup name with
+    | none => none
+    | some src =>
+      match live : s.cellAt src with
+      | some ⟨some value, _⟩ =>
+        if safe : src.region ≠ peer+1 then
+          return ⟨value, by
+            intro t stable n k
+            change (Next.over k <$> guarded (do give (.val (← readVar env name))) >>=
+              Machine.run true n) t = _
+            simp only [map_eq_pure_bind, guarded, attempt, M.bind_apply, readVar, found, getState,
+              stable.cells src safe, live]
+            rfl⟩
+        else none
+      | _ => none
+  | .get base (.str (.text key)) => do
+    let parent ← path? peer s env base
+    match recv : parent.value with
+    | .obj addr =>
+      if safe : addr.region ≠ peer+1 then
+        match atObj : s.objAt addr with
+        | none => none
+        | some o =>
+          if plain : o.proxy = none then
+            match data : o.props.lookup (.str key) with
+            | some (.data value _ _ _) =>
+              return ⟨value, by
+                intro t stable n k
+                have get := getProp_ownData (Machine.call true n) ((stable.heap addr safe).trans atObj) plain data
+                rw [show n + extra (.get base (.str (.text key))) + 1 = n+3 + extra base + 1 + 1 by
+                  simp only [extra]; omega]
+                change Machine.run true (n+3 + extra base + 1)
+                  (.expr env base, .getBase env (.str key) :: k) t = _
+                rw [parent.run t stable, recv]
+                change (Next.over k <$> guarded (do give (.val (← getProp (Machine.call true n)
+                  (.obj addr) (.str key)))) >>= Machine.run true n) t = _
+                simp only [map_eq_pure_bind, guarded, attempt, M.bind_apply, get]
+                rfl⟩
+            | _ => none
+          else none
+      else none
+    | _ => none
+  | _ => none
+
 private structure Head (peer : Nat) (s : State w) (env : Env) (e : Expr) (n : Nat) where
   values : List Val
   run : ∀ t, Stable peer s t → ∀ tail k,
-    Machine.run true (n+3) (.args env (e :: tail), k) t =
+    Machine.run true (n + extra e + 3) (.args env (e :: tail), k) t =
       Machine.run true n (.args env tail, .argTail values :: k) t
 
 private def head? (peer : Nat) (s : State w) (env : Env) (n : Nat) :
     (e : Expr) → Option (Head peer s env e n)
   | .spreadArg (.var name) => do
-    match found : env.vars.lookup name with
-    | none => none
-    | some src =>
-      match live : s.cellAt src with
-      | some ⟨some (.obj addr), _⟩ =>
-        if safe : src.region ≠ peer+1 ∧ addr.region ≠ peer+1 then
-          match atObj : s.objAt addr with
-          | none => none
-          | some o =>
-            let ⟨native⟩ ← nativeArrayIteration? s
-            let snapshot ← denseStringSnapshot? o
-            if enough : snapshot.texts.length < n then
-              return ⟨snapshot.texts.map Val.str, by
-                intro t stable tail k
-                refine spreadHead env name addr _ tail k n ?_ ?_
-                · simp only [readVar, found, M.bind_apply, getState, stable.cells src safe.1, live]
-                  rfl
-                · rw [snapshot.iterate ((stable.heap addr safe.2).trans atObj) (stable.native native),
-                    ite_eq_left enough]⟩
-            else none
-        else none
-      | _ => none
+    let path ← path? peer s env (.var name)
+    match recv : path.value with
+    | .obj addr =>
+      if safe : addr.region ≠ peer+1 then
+        match atObj : s.objAt addr with
+        | none => none
+        | some o =>
+          let ⟨native⟩ ← nativeArrayIteration? s
+          let snapshot ← denseStringSnapshot? o
+          if enough : snapshot.texts.length < n then
+            return ⟨snapshot.texts.map Val.str, by
+              intro t stable tail k
+              change Machine.run true (n+1 + extra (.var name) + 1)
+                (.expr env (.var name), .argHead env true tail :: k) t = _
+              rw [path.run t stable, recv]
+              apply spreadHead
+              rw [snapshot.iterate ((stable.heap addr safe).trans atObj) (stable.native native),
+                  ite_eq_left enough]⟩
+          else none
+      else none
+    | _ => none
+  | .get base key => do
+    let path ← path? peer s env (.get base key)
+    return ⟨[path.value], by
+      intro t stable tail k
+      rw [show n + extra (.get base key) + 3 = n+1 + extra (.get base key) + 1 + 1 by omega]
+      change Machine.run true (n+1 + extra (.get base key) + 1)
+        (.expr env (.get base key), .argHead env false tail :: k) t = _
+      rw [path.run t stable]
+      rfl⟩
   | e =>
     match lit : e.literalValue? with
     | none => none
-    | some v => some ⟨[v], fun t _ tail k => congrFun (OrderedMachine.literalHead lit env tail k n) t⟩
+    | some v => some ⟨[v], by
+        intro t _ tail k
+        have zero : extra e = 0 := by cases e <;> simp_all [extra, Expr.literalValue?]
+        rw [zero, Nat.add_zero]
+        exact congrFun (OrderedMachine.literalHead lit env tail k n) t⟩
 
 private structure Elements (peer : Nat) (s : State w) (env : Env) (es : List Expr) (n : Nat) where
   values : List Val
   run : ∀ t, Stable peer s t → ∀ k,
-    Machine.run true (n + 4 * es.length + 1) (.args env es, k) t =
+    Machine.run true (n + cost es + 1) (.args env es, k) t =
       Machine.run true n (.ret (.vals values), k) t
 
 /-- Count expressions, not yielded values: one argTail is saved per
 operand. Each spread must finish at the fuel at its own argHead. -/
 private def elements? (peer : Nat) (s : State w) (env : Env) :
     (es : List Expr) → (n : Nat) → Option (Elements peer s env es n)
-  | [], _ => some ⟨[], by intro t _ k; simp only [List.length_nil, Nat.mul_zero, Nat.add_zero]; rfl⟩
+  | [], _ => some ⟨[], by intro t _ k; simp only [cost, Nat.add_zero]; rfl⟩
   | e :: es, n => do
-    let head ← head? peer s env (n+1 + 4 * es.length + 1) e
+    let head ← head? peer s env (n+1 + cost es + 1) e
     let tail ← elements? peer s env es (n+1)
     return ⟨head.values ++ tail.values, by
       intro t stable k
-      rw [show n + 4 * (e :: es).length + 1 = n+1 + 4 * es.length + 1 + 3 by
-        simp only [List.length_cons]; omega, head.run t stable, tail.run t stable]
+      rw [show n + cost (e :: es) + 1 = n+1 + cost es + 1 + extra e + 3 by
+        simp only [cost]; omega, head.run t stable, tail.run t stable]
       match tail.values with
       | [] | [_] | _ :: _ :: _ => rfl⟩
 
@@ -128,9 +203,22 @@ private theorem discard (vs : List Val) (n : Nat) :
 
 def reduce? (peer : Nat) (s : State w) (n : Nat) :
     (u : LinkedUnit) → Option (Reduction peer s n u)
+  | (id, .decl .const x (.get base key), env) => do
+    let e := Expr.get base key
+    if ready : LinkedBehavior.inRegion (id+1) env x ∧ extra e ≤ n+3 then
+      let path ← path? peer s env e
+      let m := n+3 - extra e
+      return ⟨(initVar env x path.value >>= fun _ => pure .normal),
+        (local_initVar (fun _ h => inRegion_owns ready.1 h) _).bind' fun _ => local_pure _, by
+        intro t stable
+        change (Machine.run true (n+7) (.expr env e, [.declStmt env .const x]) >>= Ret.flow?) t = _
+        have budget : n+7 = m+3 + extra e + 1 := by unfold m; omega
+        rw [budget, M.bind_apply, path.run t stable, ← M.bind_apply, SharedPrefix.finish]
+        rfl⟩
+    else none
   | (id, .decl .const x (.arr es), env) => do
-    if ready : LinkedBehavior.inRegion (id+1) env x ∧ 4 * es.length ≤ n+1 then
-      let m := n+1 - 4 * es.length
+    if ready : LinkedBehavior.inRegion (id+1) env x ∧ cost es ≤ n+1 then
+      let m := n+1 - cost es
       let args ← elements? peer s env es (m+4)
       let obj := arrayObject args.values
       return ⟨(alloc obj >>= fun a => initVar env x (.obj a) >>= fun _ => pure .normal),
@@ -138,20 +226,20 @@ def reduce? (peer : Nat) (s : State w) (n : Nat) :
           (local_initVar (fun _ h => inRegion_owns ready.1 h) _).bind' fun _ => local_pure _, by
         intro t stable
         change (Machine.run true (n+6) (.args env es, [.arrayDone, .declStmt env .const x]) >>= Ret.flow?) t = _
-        have budget : n+6 = m+4 + 4 * es.length + 1 := by unfold m; omega
+        have budget : n+6 = m+4 + cost es + 1 := by unfold m; omega
         rw [budget, M.bind_apply, args.run t stable, ← M.bind_apply, OrderedMachine.arrayValues,
           OrderedMachine.arrayRun, bind_assoc]
         exact congrFun (M.bind_congr rfl fun a => SharedPrefix.finish env .const x (.obj a) m) t⟩
     else none
   | (_, .expr (.arr es), env) => do
-    if ready : 4 * es.length ≤ n+1 then
-      let m := n+1 - 4 * es.length
+    if ready : cost es ≤ n+1 then
+      let m := n+1 - cost es
       let args ← elements? peer s env es (m+4)
       let obj := arrayObject args.values
       return ⟨(alloc obj >>= fun _ => pure .normal), (local_alloc obj).bind' fun _ => local_pure _, by
         intro t stable
         change (Machine.run true (n+6) (.args env es, [.arrayDone, .exprStmt]) >>= Ret.flow?) t = _
-        have budget : n+6 = m+4 + 4 * es.length + 1 := by unfold m; omega
+        have budget : n+6 = m+4 + cost es + 1 := by unfold m; omega
         rw [budget, M.bind_apply, args.run t stable, ← M.bind_apply, discard]⟩
     else none
   | _ => none
