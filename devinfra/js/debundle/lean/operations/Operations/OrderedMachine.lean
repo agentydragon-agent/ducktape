@@ -52,7 +52,7 @@ theorem stagedEvidence {ps entry input} {state next : GraphState} {ops : List Op
     (r : CheckedLink next.layout.installed w next.startupDisplay)
     (ok : compatible (active l) (active r) = true) :
     reinstall actual next.templates = .ok next.layout.installed ∧
-    l.ready = r.ready ∧ executableUnits l = executableUnits r ∧
+    l.ready = r.ready ∧ captureUnits (active l) = captureUnits (active r) ∧
     Evidence state.installed next.layout.installed ∧
     ∀ m ∈ state.before.modules, ∀ cells, EntryExports.resolve m.name l.linked = .ok cells →
       ∃ published, EntryExports.resolve m.name r.linked = .ok published ∧ cells.Perm published := by
@@ -74,7 +74,7 @@ theorem staged {ps entry input} {state next : GraphState} {ops : List Operation}
     (r : CheckedLink next.layout.installed w next.startupDisplay)
     (ok : compatible (active l) (active r) = true) (n : Nat) :
     reinstall actual next.templates = .ok next.layout.installed ∧
-    l.ready = r.ready ∧ executableUnits l = executableUnits r ∧
+    l.ready = r.ready ∧ captureUnits (active l) = captureUnits (active r) ∧
     Machine.runProgram w next.startupDisplay (n+8) state.installed =
       Machine.runProgram w next.startupDisplay (n+8) next.layout.installed ∧
     ∀ m ∈ state.before.modules, ∀ cells, EntryExports.resolve m.name l.linked = .ok cells →

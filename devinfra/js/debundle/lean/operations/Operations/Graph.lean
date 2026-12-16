@@ -9,7 +9,6 @@ public import EsmSplit.CoreJS.EntryExports
 public import EsmSplit.CoreJS.LinkedInput
 public import EsmSplit.CoreJS.ModuleInput
 public import EsmSplit.CoreJS.ModuleLocation
-public import EsmSplit.CoreJS.OpenCall
 import EsmSplit.CoreJS.Reachability
 public import EsmSplit.CoreJS.StandIn
 public import EsmSplit.ESTree.StandInSummary
@@ -625,7 +624,7 @@ original live cells, including when a generated module now owns a cell. -/
     ∀ cells, EntryExports.resolve original.name before.linked = .ok cells →
       ∃ published, EntryExports.resolve original.name after.linked = .ok published ∧ cells.Perm published
 
-private theorem linkedScopes_eq {p : Program} {w : World} {display : Display}
+theorem linkedScopes_eq {p : Program} {w : World} {display : Display}
     (a b : CheckedLink p w display) : a.linked = b.linked := by
   have same := a.equation.symm.trans b.equation
   simp only [Res.ok.injEq] at same
@@ -1911,27 +1910,6 @@ theorem GraphState.apply_orderedLinks {state next : GraphState} {op : Operation}
   rw [← (GraphState.apply_installed accepted).1]
   exact next.orderedLinks ordered
 
-open CoreJS.HoistedFunctionLink in
-/-- After any number of checked direct initializer replies, the ordered result
-has the same live state and the same remaining executable units. The next
-call and the suffix need not have returned. -/
-theorem GraphState.apply_afterPrefix {state next : GraphState} {op : Operation} {existing : List String}
-    (accepted : state.apply op existing = .ok next)
-    (ordered : (next.layout.proof matches .ordered _) = true)
-    {w : World} {display : Display} {dispatch : Nat → Call w} {n : Nat}
-    {rest : List LinkedUnit} {s : State w}
-    (before : AfterPrefix state.installed display dispatch n rest s) :
-    AfterPrefix next.layout.installed display dispatch n rest s := by
-  obtain ⟨pair, ready, root, _, same, _⟩ := GraphState.apply_orderedLinks accepted ordered
-  induction before with
-  | start linked =>
-    have eq := linked.equation.symm.trans (link_from_probe pair.before w display)
-    simp only [Res.ok.injEq] at eq
-    rw [executableUnits, eq.1, OrderedRegion.sameUnits_capture same, eq.2, ready]
-    exact .start (pair.after.forWorld w display) (by rw [ready] at root; exact root)
-  | runUnit _ ran ih => exact ih.runUnit ran
-  | resume _ checked reply ih => exact ih.resume checked reply
-
 private theorem sameUnits_of_common {source left right : List LinkedUnit}
     (a : SameUnits source left) (b : SameUnits source right) : SameUnits left right := by
   induction a generalizing right with
@@ -2077,43 +2055,6 @@ theorem GraphState.applyAll_orderedLinks {state next : GraphState} {ops : List O
     HoistedFunctionLink.OrderedLinks state.installed next.layout.installed := by
   rw [← (GraphState.applyAll_installed accepted).1]
   exact next.orderedLinks ordered
-
-open HoistedFunctionLink in
-/-- An exported terminal call keeps its public cell after a checked log.
-A return writes only that cell, provided the handler left it allocated.
-A throw keeps the handler's entire state. Neither case assumes completion
-of a reference run. -/
-theorem GraphState.applyAll_terminalExport {state next : GraphState} {ops : List Operation}
-    {existing : List String}
-    (accepted : applyAll (·.apply · existing) state ops = .ok next)
-    (ordered : (next.layout.proof matches .ordered _) = true)
-    {linked : CheckedLink state.installed World.probe []} {site : TerminalCall}
-    (checked : terminalCall? linked = some site) {cells : EntryExports.Bindings} {name : Name}
-    (resolved : EntryExports.resolve state.installed.entry linked.linked = .ok cells)
-    (exported : (name, site.result) ∈ cells)
-    {w : World} (display : Display) (dispatch : Nat → Call w) (n : Nat) :
-    let output := next.layout.installed
-    let atCall := { linkState w display linked.ready with region := site.id + 1 }
-    let reply := dispatch (n + 2) site.callee .undef [site.argument] atCall
-    let run := (link output >>= fun ms => DirectCallSchedule.run dispatch (n + 4) (unitsOf ms))
-      (initialState w output.regions display)
-    (∃ published, exports w output = some published ∧ (name, site.result) ∈ published) ∧
-    (∀ v after, reply = .ok v after → ∃ final, run = .ok () final ∧
-      final.cellAt site.result = (after.cellAt site.result).map (fun b => { b with value := some v }) ∧
-      ∀ other, other ≠ site.result → final.cellAt other = after.cellAt other) ∧
-    (∀ e after, reply = .throw e after → run = .throw e after) := by
-  have links := GraphState.applyAll_orderedLinks accepted ordered
-  obtain ⟨returns, throws⟩ := links.terminalReplies checked display dispatch n
-  refine ⟨?_, ?_, fun e after h => (throws e after h).2⟩
-  · obtain ⟨before, published, original, output, same⟩ := links.sameExports w
-    rw [exports, link_from_probe linked w [], readExports, resolved] at original
-    cases original
-    exact ⟨published, output, same.mem_iff.mp exported⟩
-  · intro v after h
-    obtain ⟨final, resumed, _, run⟩ := returns v after h
-    refine ⟨final, run, ?_⟩
-    cases resumed
-    exact ⟨after.cellAt_assign_self site.result v, after.cellAt_assign_other site.result v⟩
 
 /-- Apply `step` to each operation in order, skipping refused ones. A refusal
 leaves the state as it was, so the result is the state `applyAll` reaches on
@@ -2424,7 +2365,8 @@ theorem GraphState.applyKeepGoing_checkedLayout {ps entry input} {state next : G
     (ordered : (next.layout.proof matches .ordered _) = true) (w : World) (display : Display) :
     LinkedInput.installTemplates next.checked.program next.templates = .ok next.layout.installed ∧
     ∃ before : CheckedLink state.installed w display, ∃ after : CheckedLink next.layout.installed w display,
-      before.ready = after.ready ∧ executableUnits before = executableUnits after ∧
+      before.ready = after.ready ∧
+      captureUnits (OrderedMachine.active before) = captureUnits (OrderedMachine.active after) ∧
       ∀ m ∈ state.before.modules, ∀ cells, EntryExports.resolve m.name before.linked = .ok cells →
         ∃ published, EntryExports.resolve m.name after.linked = .ok published ∧ cells.Perm published := by
   obtain ⟨base, original, install⟩ := applyAll_installed (applyKeepGoing_accepted run)
@@ -2444,52 +2386,6 @@ theorem GraphState.init_promises {ps entry input state}
   repeat' first | contradiction | split at initialized
   cases initialized
   rfl
-
-/-- Observe a public binding in the state left by normal completion or
-an uncaught throw. The address distinguishes aliases from equal values.
-A model stop or fuel exhaustion gives no observation. -/
-abbrev ExportRead {w : World} (p : Program) (display : Display) (dispatch : Nat → Call w) (fuel : Nat)
-    (module name : String) (addr : Addr) (outcome : Except Val Unit) (reading : Res w Val) : Prop :=
-  (∃ linked : CheckedLink p w display, ∃ cells,
-    EntryExports.resolve module linked.linked = .ok cells ∧ (name, addr) ∈ cells) ∧
-  ∃ final, attempt (link p >>= fun ms => DirectCallSchedule.run dispatch fuel (unitsOf ms))
-    (initialState w p.regions display) = .ok outcome final ∧ readCell addr final = reading
-
-/-- For every resolved original namespace, the same public reads are
-possible in both installed programs. Dispatch can reenter and update a
-binding or throw. Only resolution at link time is a premise, never a run. -/
-theorem GraphState.applyKeepGoing_exportReads {ps entry input} {state next : GraphState}
-    {ops : List Operation} {existing : List String} {levels : Array (Option Level)} {refused : List LogRefusal}
-    (initialized : GraphState.init ps entry input = .ok state)
-    (run : applyKeepGoing (leveled (·.layout.strength) (·.apply · existing)) (state, #[]) ops =
-      ((next, levels), refused))
-    (ordered : (next.layout.proof matches .ordered _) = true)
-    {m : CoreJS.Module} (original : m ∈ state.before.modules)
-    {probe : CheckedLink state.installed World.probe []} {cells : EntryExports.Bindings}
-    (resolved : EntryExports.resolve m.name probe.linked = .ok cells)
-    {w : World} (display : Display) (dispatch : Nat → Call w) (fuel : Nat)
-    (name : Name) (addr : Addr) (outcome : Except Val Unit) (reading : Res w Val) :
-    ExportRead state.installed display dispatch fuel m.name name addr outcome reading ↔
-      ExportRead next.layout.installed display dispatch fuel m.name name addr outcome reading := by
-  obtain ⟨_, before, after, _, _, exports⟩ := applyKeepGoing_checkedLayout initialized run ordered w display
-  have source : EntryExports.resolve m.name before.linked = .ok cells := by
-    rw [linkedScopes_eq before (probe.forWorld w display)]
-    exact resolved
-  obtain ⟨published, target, same⟩ := exports m original cells source
-  have member {p : Program} {table} (checked : CheckedLink p w display)
-      (found : EntryExports.resolve m.name checked.linked = .ok table) :
-      (∃ linked : CheckedLink p w display, ∃ bindings,
-        EntryExports.resolve m.name linked.linked = .ok bindings ∧ (name, addr) ∈ bindings) ↔
-        (name, addr) ∈ table := by
-    refine ⟨?_, fun h => ⟨checked, table, found, h⟩⟩
-    rintro ⟨linked, bindings, resolved', h⟩
-    rw [linkedScopes_eq linked checked, found] at resolved'
-    cases resolved'
-    exact h
-  have links := applyKeepGoing_orderedLinks run ordered
-  unfold ExportRead
-  rw [member before source, member after target, same.mem_iff]
-  simp only [attempt, links.directCalls w display dispatch fuel]
 
 end EsmSplit.Approaches.Operations
 
