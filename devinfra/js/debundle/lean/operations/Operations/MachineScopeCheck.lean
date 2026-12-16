@@ -3,7 +3,7 @@ module
 public import Operations.MachineArguments
 public import Operations.MachineScope
 public import Operations.OrderedObject
-public import EsmSplit.CoreJS.LiteralValue
+public import EsmSplit.CoreJS.PrimitiveLiteral
 
 @[expose] public section
 
