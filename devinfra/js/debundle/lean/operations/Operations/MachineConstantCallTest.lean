@@ -26,6 +26,14 @@ public def main : IO Unit := do
   let .ok () before := Machine.runUnits 32 [seed, alias] ready | throw <| IO.userError "seed"
   check before live "y" 7
   let .ok () after := Machine.runUnits 32 [write] before | throw <| IO.userError "rebind"
+  let some original := SharedPrefix.constant? before live.env "f" | throw <| IO.userError "original function"
+  let some kept := SharedPrefix.constant? before saved.env "alias" | throw <| IO.userError "saved alias"
+  let some updated := SharedPrefix.constant? after live.env "f" | throw <| IO.userError "updated function"
+  unless kept.src != original.src && kept.fn == original.fn && updated.src == original.src &&
+      updated.fn != original.fn do
+    throw <| IO.userError "constant call confused the binding with its function object"
+  let .ok (.obj retained) _ := readVar saved.env "alias" after | throw <| IO.userError "lost alias"
+  unless retained == kept.fn do throw <| IO.userError "rebinding changed the saved function"
   check after live "y" 9
   check after saved "x" 7
   let fail : LinkedUnit := (live.id, .decl .var "alias" (.call (.var "f") []), live.env)

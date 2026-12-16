@@ -108,7 +108,7 @@ placement proof. Machine exchanges compare every bound, including the
 drain, either in every world or under the declared host promises.
 Ordered placements use this result when the saved machine evidence
 covers the first tick. Otherwise they use the ordered evaluator law.
-The [projected exchange](Operations/StableRead.lean) and the linked
+The [direct exchange fallback](Operations/StableRead.lean) and the linked
 pivot check still depend on the evaluator. A weaker pivot can support
 a preview but fails the certified startup gate. Even an exact evaluator
 result needs [machine transfer](Operations/StartupTransfer.lean) before

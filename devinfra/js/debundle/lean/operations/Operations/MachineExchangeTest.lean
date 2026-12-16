@@ -64,9 +64,6 @@ public def main (args : List String) : IO Unit := do
     if allFuel then
       let .uniform 0 _ _ _ := decision
         | throw (IO.userError "expected an all-budget exchange after suspension")
-    else if mode == "constant" then
-      let .reached .. := decision
-        | throw (IO.userError "expected a reached-state transfer after suspension")
     have _run := decision.run
     return layout.pair.after.forWorld world []
   let original := (← IO.ofExcept graph.originalLink).link
@@ -285,7 +282,7 @@ public def main (args : List String) : IO Unit := do
       | throw (IO.userError "unexpected constant-call schedule")
     let op := Operation.move ⟨entry.name, "values.mjs", [0, 1, 2, 3, 5, 7], .exact []⟩
     let next ← IO.ofExcept ((graph.apply op []).mapError (·.reason))
-    let right ← transfer next
+    let right ← transfer next true
     let vs := OrderedMachine.active right
     let moved := [start, seed, alias, call, spare, marker]
     unless vs.map (·.id) == moved.map (·.id) && next.layout.strength == .allOutcomes do

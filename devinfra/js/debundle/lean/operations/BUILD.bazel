@@ -1884,7 +1884,6 @@ lean_library(
         ":operations_lexical_exchange",
         "//devinfra/js/debundle/lean:corejs_host_promise",
         "//devinfra/js/debundle/lean:corejs_regexp_factory",
-        "//devinfra/js/debundle/lean:corejs_stable_intrinsic",
     ],
 )
 
@@ -1893,9 +1892,6 @@ lean_proof_test(
     modules = ["Operations.StableRead"],
     required_theorems = [
         "EsmSplit.Approaches.Operations.StableRead.check",
-        "EsmSplit.Approaches.Operations.StableRead.project_runs",
-        "EsmSplit.Approaches.Operations.StableRead.read_eq",
-        "EsmSplit.Approaches.Operations.StableRead.regexp_eq",
     ],
     deps = [":operations_stable_read"],
 )
@@ -3658,6 +3654,27 @@ executable_test(
 )
 
 lean_library(
+    name = "operations_machine_constant_peer",
+    testonly = False,
+    srcs = ["Operations/MachineConstantPeer.lean"],
+    module_system = True,
+    deps = [":operations_machine_exchange"],
+)
+
+assert_no_deps(
+    name = "operations_machine_constant_peer_no_eval_test",
+    forbidden = ["//devinfra/js/debundle/lean:corejs_eval$"],
+    targets = ["//devinfra/js/debundle/lean/operations:operations_machine_constant_peer"],
+)
+
+lean_proof_test(
+    name = "operations_machine_constant_peer_axioms_test",
+    modules = ["Operations.MachineConstantPeer"],
+    required_theorems = ["EsmSplit.Approaches.Operations.MachineConstantPeer.commute"],
+    deps = [":operations_machine_constant_peer"],
+)
+
+lean_library(
     name = "operations_machine_constant_call",
     testonly = False,
     srcs = ["Operations/MachineConstantCall.lean"],
@@ -3677,7 +3694,10 @@ assert_no_deps(
 lean_proof_test(
     name = "operations_machine_constant_call_axioms_test",
     modules = ["Operations.MachineConstantCall"],
-    required_theorems = ["EsmSplit.Approaches.Operations.MachineConstantCall.check?"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.SharedPrefix.Constant.run",
+        "EsmSplit.Approaches.Operations.MachineConstantCall.check?",
+    ],
     deps = [":operations_machine_constant_call"],
 )
 
@@ -3869,7 +3889,11 @@ lean_library(
     testonly = False,
     srcs = ["Operations/MachineCalleeFrame.lean"],
     module_system = True,
-    deps = [":operations_machine_reset_frame"],
+    deps = [
+        ":operations_machine_reset_frame",
+        "//devinfra/js/debundle/lean:corejs_machine_all_frames",
+        "//devinfra/js/debundle/lean:corejs_machine_reset_roots",
+    ],
 )
 
 assert_no_deps(
@@ -3884,7 +3908,10 @@ assert_no_deps(
 lean_proof_test(
     name = "operations_machine_callee_frame_axioms_test",
     modules = ["Operations.MachineCalleeFrame"],
-    required_theorems = ["EsmSplit.Approaches.Operations.MachineCalleeFrame.retain"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.MachineCalleeFrame.check?",
+        "EsmSplit.Approaches.Operations.MachineCalleeFrame.retain",
+    ],
     deps = [":operations_machine_callee_frame"],
 )
 
@@ -3894,7 +3921,7 @@ executable_test(
     module_system = True,
     deps = [
         ":operations_machine_callee_frame",
-        "//devinfra/js/debundle/lean:corejs_reachability",
+        ":operations_machine_writable_swap",
     ],
 )
 
@@ -3944,6 +3971,7 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.MachineReachedInitializer.Elements.cons",
         "EsmSplit.Approaches.Operations.MachineReachedInitializer.Elements.array",
         "EsmSplit.Approaches.Operations.MachineReachedInitializer.Fields.init",
+        "EsmSplit.Approaches.Operations.MachineReachedInitializer.emptyClass",
         "EsmSplit.Approaches.Operations.MachineReachedInitializer.record",
         "EsmSplit.Approaches.Operations.MachineReachedInitializer.check?",
     ],
@@ -3990,6 +4018,9 @@ lean_library(
     srcs = ["Operations/MachineWritableSwap.lean"],
     module_system = True,
     deps = [
+        ":operations_machine_callee_frame",
+        ":operations_machine_constant_call",
+        ":operations_machine_constant_peer",
         ":operations_machine_exchange",
         ":operations_machine_reached_initializer",
         ":operations_machine_reached_regexp",

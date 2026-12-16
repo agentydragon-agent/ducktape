@@ -5,6 +5,38 @@ proof, name the production caller and the property the caller consumes.
 For a regression, record the smallest failing case, the control and the
 remaining limitation. Link the library evaluation separately.
 
+## 2026-12-16: retire the evaluator's projected retry
+
+An empty base class can allocate its constructor, prototype and inner
+binding in its own region. Its body need not execute. Static fields are
+different: their initializers can read or overwrite the peer. After
+adding the empty class rule, all 708 paired cases agree
+[with](https://app.buildbuddy.io/invocation/9c9a2a37-24fe-4e7c-9a2c-5dc00d409bc1)
+and [without](https://app.buildbuddy.io/invocation/a4942b95-b2ea-4248-9ce0-5d9e01f55162)
+the retry, including diagnostic reasons and intermediate strengths.
+476 succeed strictly. The [42 checks after deletion](https://app.buildbuddy.io/invocation/a317ca27-0d06-48df-b242-6730f62c38cd)
+include all six minified library workflows. The synchronous checker
+can still run once on the original units.
+
+The [reset comparison](https://app.buildbuddy.io/invocation/a4d30930-b562-4dd2-a346-79276fa9a6fb)
+matched all 861 CLI results. All reset moves use machine placement,
+including the case where startup throws. The machine now checks 112 of
+113 accepted strict exchanges in that sample.
+
+The last case calls a constant function after an await. Check the
+callee's frame at the reached state, then commute the call and its
+peer using the same initializer law as for other expressions.
+The regression now requires a uniform proof at every bound after
+suspension. [20 focused checks](https://app.buildbuddy.io/invocation/beebf74f-ce3b-4125-89cc-eb6379122883)
+pass, including the machine placement dependency checks.
+
+Keep the ordered fallback for now. Among 42 deliberately targeted calls,
+[requiring every tick](https://app.buildbuddy.io/invocation/d752e6da-9b4f-459a-9e07-49d5daa43cb5)
+lost eight strict successes and changed five import lists relative to the
+[baseline](https://app.buildbuddy.io/invocation/b8eee8fc-ba91-42c8-817c-7367812a7ab7).
+Moving an inert declaration ahead of a lexical block exposes a first
+tick obligation. Logical assignment exposes a different scope obligation.
+
 ## 2026-12-16: execution frames close the reset proof
 
 [Execution frames](../EsmSplit/CoreJS/MachineAllFrames.lean) cover every

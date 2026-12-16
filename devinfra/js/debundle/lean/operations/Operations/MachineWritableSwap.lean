@@ -2,6 +2,9 @@ module
 
 public import Operations.MachineExchange
 import Operations.MachineWritable
+import Operations.MachineCalleeFrame
+import Operations.MachineConstantCall
+import Operations.MachineConstantPeer
 import Operations.MachineResetShort
 import Operations.MachineResetFrame
 import EsmSplit.CoreJS.MachineResetRoots
@@ -106,6 +109,32 @@ private def reset? (ready : State World.probe) (pre tail : List LinkedUnit) :
     else none
   | _, _ => none
 
+/-- [EvaluateCall](https://tc39.es/ecma262/#sec-evaluatecall) can reuse
+the linked closure only if the prefix preserves both its binding and its
+code. A peer that assigns a binding never replaces a heap object. -/
+private def constant? (ready : State World.probe) (pre tail : List LinkedUnit) :
+    (a b : LinkedUnit) → Option (PLift (∀ w d n,
+      Machine.runUnits (n+2) (pre ++ a :: b :: tail) (linkState w d ready) =
+      Machine.runUnits (n+2) (pre ++ b :: a :: tail) (linkState w d ready)))
+  | (i, .decl .const x (.call (.var f) []), env), b => do
+    let some ⟨dest, dst⟩ := (env.vars.lookup x).attach | none
+    let peer ← write? (lookup ready pre) b
+    let call ← SharedPrefix.constant? ready env f
+    if safe : peer.cell ≠ call.src ∧ dest ≠ peer.cell ∧ dest ∉ peer.reads then
+      let ⟨keep⟩ ← MachineCalleeFrame.check? ready pre call.src call.fn
+      return ⟨by
+        intro w d n
+        let a : LinkedUnit := (i, .decl .const x (.call (.var f) []), env)
+        refine underPrefix (us := [a,b]) (vs := [b,a]) (tail := tail) ?_
+        intro t reached
+        obtain ⟨cell, obj⟩ := keep w d (n+2) t reached
+        have live : Reached ready pre w t := ⟨_, _, rfl, reached⟩
+        exact MachineConstantPeer.commute (src := call.src) (fn := call.fn)
+          (v := call.value) (f := f) i peer live dst (fun fuel u hc ho =>
+            call.run u (hc.trans cell) (ho.trans obj) .const x fuel) safe n⟩
+    else none
+  | _, _ => none
+
 /-- The same successful-prefix evidence, restricted to the admitted worlds.
 Each declaration can independently use either a binding or a stable read. -/
 def checkIn? (ps : List HostPromise) (ready : State World.probe) (pre : List LinkedUnit)
@@ -120,6 +149,10 @@ def checkIn? (ps : List HostPromise) (ready : State World.probe) (pre : List Lin
   if let some ⟨same⟩ := reset? ready pre tail a b then
     return ⟨fun w _ => same w⟩
   if let some ⟨same⟩ := reset? ready pre tail b a then
+    return ⟨fun w _ d n => (same w d n).symm⟩
+  if let some ⟨same⟩ := constant? ready pre tail a b then
+    return ⟨fun w _ => same w⟩
+  if let some ⟨same⟩ := constant? ready pre tail b a then
     return ⟨fun w _ d n => (same w d n).symm⟩
   guard (!ps.isEmpty)
   let P := fun w s => HostPromise.Worlds ps w ∧ Reached ready pre w s
