@@ -1,5 +1,6 @@
 module
 
+import Operations.MachineReadBudget
 public import Operations.MachineRegion
 public import Operations.MachineSchedule
 public import EsmSplit.CoreJS.MachineExtentAll
@@ -151,19 +152,70 @@ theorem commute (left : Confined b.id a) (right : Confined a.id b) (diff : a.id 
     · exact (swap right left diff.symm first second).symm
   · exact swap left right diff first second
 
+/-- [BindingInitialization](https://tc39.es/ecma262/#sec-runtime-semantics-bindinginitialization)
+of a closed scalar writes only the linked lexical cell. Replay the exact
+expression cost in every reached state, including short runs. In particular
+a numeric `+` needs no general assumption about object conversion. -/
+theorem closedDeclaration {id cost : Nat} {kind : DeclKind} {x : Name} {e : Expr}
+    {env : Env} {dst : Addr} {v : Val} (lexical : kind ≠ .var)
+    (found : env.vars.lookup x = some dst) (own : dst.region = id+1)
+    (read : ∀ w (t : State w), MachineProjection.Reads t env e cost v) :
+    Safe (id, .decl kind x e, env) ∧ Confined peer (id, .decl kind x e, env) := by
+  constructor
+  · intro w n s _
+    let active := {s with region := id+1}
+    have store : (if kind == .var then writeVar env x v else initVar env x v) active =
+        .ok () (active.assign dst v) := by
+      simp only [beq_iff_eq, lexical, ↓reduceIte, initVar, found]
+      rfl
+    simp only [action, LinkedUnit.id, LinkedUnit.env, LinkedUnit.stmt, inRegion_result]
+    rw [MachineDeclaration.complete (read w active) store]
+    by_cases short : n+2 < cost+3
+    · rw [ite_eq_left short]
+      exact .inl rfl
+    · rw [ite_eq_right short]
+      exact .inr ⟨_, rfl⟩
+  · intro w n
+    refine MachineRegion.declaration ?_ ?_ kind (n+2)
+    · intro k _ cont m
+      have run : (Machine.run m (.expr env e, k) : M w Ret) =
+          Machine.run (m-cost) (.ret (.val v), k) :=
+        funext fun t => MachineProjection.Reads.run (read w t) k m
+      rw [run]
+      exact cont _ _
+    · intro c h
+      rw [found] at h
+      exact (Option.some.inj h) ▸ own
+
+private def closed? (ready : State World.probe) (peer : Nat) :
+    (u : LinkedUnit) → Option (PLift (Safe u ∧ Confined peer u))
+  | (id, .decl kind x e, env) => do
+    let some dst := (env.vars.lookup x).attach | none
+    if ok : kind ≠ .var ∧ dst.val.region = id+1 then
+      let rhs ← MachineReadBudget.closed? ready env e
+      return ⟨closedDeclaration ok.1 dst.property ok.2 rhs.run⟩
+    else none
+  | _ => none
+
+abbrev AvailableAfter (ready : State World.probe) (pre : List LinkedUnit) (u : LinkedUnit) (peer : Nat) :=
+  ∀ {w : World} {s t : State w} {n : Nat},
+    s.cells = ready.cells → Machine.runUnits n pre s = .ok () t → Available u peer t
+
 /-- Check extent at link time. A prefix that throws, violates a contract or
 runs out of fuel never executes the exchanged units. -/
 def step? (ready : State World.probe) (pre : List LinkedUnit) (a b : LinkedUnit) (tail : List LinkedUnit)
-    (canRun : ∀ u peer, Option (PLift (∀ {w : World} {s t : State w} {n : Nat},
-      s.cells = ready.cells → Machine.runUnits n pre s = .ok () t → Available u peer t))) :
+    (canRun : ∀ u peer, Option (PLift (AvailableAfter ready pre u peer))) :
     Option (PLift (∀ w d n,
       Machine.runUnits (n+2) (pre ++ a :: b :: tail) (linkState w d ready) =
       Machine.runUnits (n+2) (pre ++ b :: a :: tail) (linkState w d ready))) := do
   if ok : a.id ≠ b.id ∧ a.id+1 < ready.heap.size ∧ b.id+1 < ready.heap.size then
-    let ⟨x⟩ ← canRun a b.id
-    let ⟨y⟩ ← canRun b a.id
-    let ⟨left⟩ ← MachineRegion.confined? b.id a
-    let ⟨right⟩ ← MachineRegion.confined? a.id b
+    let check (u : LinkedUnit) (peer : Nat) : Option (PLift (AvailableAfter ready pre u peer ∧ Confined peer u)) := do
+      if let some ⟨run⟩ := canRun u peer then
+        if let some ⟨frame⟩ := MachineRegion.confined? peer u then return ⟨run, frame⟩
+      let ⟨safe, frame⟩ ← closed? ready peer u
+      return ⟨fun _ _ m v _ size => safe _ m v size, frame⟩
+    let ⟨x, left⟩ ← check a b.id
+    let ⟨y, right⟩ ← check b a.id
     return ⟨by
       intro w d n
       rw [MachineExchange.append, MachineExchange.append, M.bind_apply, M.bind_apply]

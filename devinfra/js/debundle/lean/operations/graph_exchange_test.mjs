@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { copyFileSync, mkdtempSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
@@ -94,7 +95,9 @@ for (const [entry, trace, modules] of [
   test(`move right across two initializers using ${entry} as the input`, () => {
     const input = path.join(fixture, entry);
     const out = path.join(process.env.TEST_TMPDIR, entry);
-    const verdict = certify(input, path.join(fixture, "operations.json"), out);
+    const recipe = path.join(fixture, "operations.json");
+    execFileSync(process.env.CLOSED_EXCHANGE, [fixture, entry, recipe]);
+    const verdict = certify(input, recipe, out);
     assert.deepEqual(verdict.modules.toSorted(), modules);
     const original = observeModule(input);
     assert.deepEqual(original, { exports: { total: 59, trace }, output: "" });
@@ -171,5 +174,30 @@ for (const [prefix, supplier, values, total] of [
     assert.notEqual(verdict.guarantee, "all-outcomes");
     writeFileSync(entry, [prefix, values, supplier, sum].join("\n"));
     assert.deepEqual(observeModule(entry), { output: "", error: "ReferenceError" });
+  });
+}
+
+for (const abrupt of [false, true]) {
+  test(`closed arithmetic after a replaced method that ${abrupt ? "throws" : "writes"}`, () => {
+    const source = `let seen = 0;
+      const receiver = { push() { seen = 1; } };
+      const alias = receiver;
+      alias.push = () => { seen = 9; ${abrupt ? 'throw { name: "PrefixFailure" };' : ""} };
+      receiver.push();
+      const left = -(2 + 3);
+      const right = 3 * 4;
+      export const result = seen + left + right;`;
+    const { entry, operation, out } = stageMove(source, [0, 1, 2, 3, 4, 6]);
+    execFileSync(process.env.CLOSED_EXCHANGE, [path.dirname(entry), path.basename(entry), operation]);
+    if (abrupt) {
+      const verdict = strictRefusal([entry, operation, out]);
+      assert.equal(verdict.reference.end, "threw");
+      assert.deepEqual(observeModule(entry), { output: "", error: "PrefixFailure" });
+      return;
+    }
+    certify(entry, operation, out);
+    const original = observeModule(entry);
+    assert.deepEqual(original, { output: "", exports: { result: 16 } });
+    assert.deepEqual(observeModule(path.join(out, "entry.mjs")), original);
   });
 }

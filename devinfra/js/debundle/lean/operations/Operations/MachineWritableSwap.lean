@@ -39,8 +39,7 @@ def checkAt? (ready : State World.probe) (pre : List LinkedUnit) (a b : LinkedUn
 /-- The actual value read from the prefix need not be predictable.
 Only the peer's region can change before the second declaration runs. -/
 private def available? (ready : State World.probe) (pre : List LinkedUnit) (u : LinkedUnit) (peer : Nat) :
-    Option (PLift (∀ {w : World} {s t : State w} {n : Nat},
-      s.cells = ready.cells → Machine.runUnits n pre s = .ok () t → MachineUniform.Available u peer t)) := do
+    Option (PLift (MachineUniform.AvailableAfter ready pre u peer)) := do
   if let some ⟨safe⟩ := MachineUniform.safe? u then
     return ⟨fun _ _ m v _ size => safe _ m v size⟩
   let write ← MachineExchange.write? (lookup ready pre) u

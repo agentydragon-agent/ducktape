@@ -617,6 +617,16 @@ js_test(
     env = {"OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)"},
 )
 
+test_runner(
+    name = "machine_closed_exchange_runner",
+    src = "Operations/MachineClosedExchangeTest.lean",
+    module_system = True,
+    deps = [
+        ":operations_discover",
+        ":operations_operation_log",
+    ],
+)
+
 js_test(
     name = "graph_exchange_test",
     data = [
@@ -627,11 +637,15 @@ js_test(
         "fixtures/graph_exchange/startup.mjs",
         "fixtures/graph_exchange/trace.mjs",
         "fixtures/graph_exchange/values.mjs",
+        ":machine_closed_exchange_runner",
         "//devinfra/js/debundle/lean:observe_module",
         "//devinfra/js/debundle/lean:operations",
     ],
     entry_point = "graph_exchange_test.mjs",
-    env = {"OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)"},
+    env = {
+        "CLOSED_EXCHANGE": "$(rootpath :machine_closed_exchange_runner)",
+        "OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)",
+    },
 )
 
 js_test(
@@ -3493,7 +3507,10 @@ assert_no_deps(
 lean_proof_test(
     name = "operations_machine_read_budget_axioms_test",
     modules = ["Operations.MachineReadBudget"],
-    required_theorems = ["EsmSplit.Approaches.Operations.MachineReadBudget.check?"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.MachineReadBudget.check?",
+        "EsmSplit.Approaches.Operations.MachineReadBudget.closed?",
+    ],
     deps = [":operations_machine_read_budget"],
 )
 
@@ -3654,6 +3671,7 @@ lean_library(
     srcs = ["Operations/MachineUniform.lean"],
     module_system = True,
     deps = [
+        ":operations_machine_read_budget",
         ":operations_machine_region",
         ":operations_machine_schedule",
         "//devinfra/js/debundle/lean:corejs_machine_extent_all",
@@ -3671,6 +3689,7 @@ lean_proof_test(
     modules = ["Operations.MachineUniform"],
     required_theorems = [
         "EsmSplit.Approaches.Operations.MachineUniform.safe?",
+        "EsmSplit.Approaches.Operations.MachineUniform.closedDeclaration",
         "EsmSplit.Approaches.Operations.MachineUniform.commute",
         "EsmSplit.Approaches.Operations.MachineUniform.step?",
     ],

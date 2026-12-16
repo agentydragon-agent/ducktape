@@ -72,7 +72,33 @@ private def readsAfterWrites : IO Unit := do
   let .throw (.error .type _) _ := Machine.runUnits 32 [seed, denied, copy, y] queued
     | throw (IO.userError "lost the error assigning a constant")
 
+private def closedCalculations : IO Unit := do
+  let sum := Expr.binary .add (.num 2) (.num 3)
+  let p := Program.single [.decl .const "x" (.unary .neg sum), .decl .let_ "y" (.binary .mul (.num 3) (.num 4))]
+  let .ok linked ready := link p (initialState World.probe p.regions []) | throw (IO.userError "link arithmetic")
+  let [x, y] := unitsOf linked | throw (IO.userError "missing arithmetic declarations")
+  let some ⟨same⟩ := MachineWritableSwap.check? ready [] x y []
+    | throw (IO.userError "rejected closed arithmetic")
+  -- Two literals and three binary steps, two for negation and three for the declaration.
+  have _short := same World.probe [] 7
+  have _exact := same World.probe [] 8
+  for order in [[x, y], [y, x]] do
+    let .fuel := Machine.runUnits 9 order ready | throw (IO.userError "arithmetic completed early")
+    let .ok () t := Machine.runUnits 10 order ready | throw (IO.userError "wrong arithmetic cost")
+    let .ok (.num a) _ := readVar x.env "x" t | throw (IO.userError "missing x")
+    let .ok (.num b) _ := readVar y.env "y" t | throw (IO.userError "missing y")
+    unless a == -5 && b == 12 do throw (IO.userError "wrong arithmetic values")
+  let some dest := x.env.vars.lookup "x" | throw (IO.userError "missing target")
+  let alias := {y.env with vars := ("y", dest) :: y.env.vars}
+  if (MachineWritableSwap.check? ready [] x (y.id, y.stmt, alias) []).isSome then
+    throw (IO.userError "arithmetic overwrote the other destination")
+  for operand in [Expr.var "x", .call (.var "read") [], .obj []] do
+    let changed : LinkedUnit := (y.id, .decl .let_ "y" (.binary .add operand (.num 1)), y.env)
+    if (MachineWritableSwap.check? ready [] x changed []).isSome then
+      throw (IO.userError "treated a read, call or coercion as closed arithmetic")
+
 public def main : IO Unit := do
   exercise .const
   exercise .var
   readsAfterWrites
+  closedCalculations
