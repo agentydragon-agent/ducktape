@@ -534,6 +534,29 @@ lean_proof_test(
 )
 
 lean_library(
+    name = "corejs_machine_extent_dispatch",
+    srcs = ["EsmSplit/CoreJS/MachineExtentDispatch.lean"],
+    module_system = True,
+    deps = [":corejs_machine_extent_host"],
+)
+
+lean_proof_test(
+    name = "corejs_machine_extent_dispatch_axioms_test",
+    modules = ["EsmSplit.CoreJS.MachineExtentDispatch"],
+    required_theorems = [
+        "CoreJS.Machine.Extent.hostInvoke",
+        "CoreJS.Machine.Extent.dispatchCall",
+        "CoreJS.Machine.Extent.dispatch",
+        "CoreJS.Machine.Extent.withKeyReflection",
+        "CoreJS.Machine.Extent.call_succ",
+        "CoreJS.Machine.Extent.requests",
+        "CoreJS.Machine.Extent.conversation",
+        "CoreJS.Machine.Extent.converse_succ",
+    ],
+    deps = [":corejs_machine_extent_dispatch"],
+)
+
+lean_library(
     name = "corejs_machine_fuel",
     srcs = ["EsmSplit/CoreJS/MachineFuel.lean"],
     module_system = True,
