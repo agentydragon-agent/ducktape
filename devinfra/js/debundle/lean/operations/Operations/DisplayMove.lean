@@ -5,6 +5,7 @@ public import Operations.Graph
 public import Operations.OrderedMachine
 public import Operations.Rename
 public import EsmSplit.CoreJS.EntryExports
+public import EsmSplit.CoreJS.RetainedCallbackState
 public import EsmSplit.CoreJS.SyntaxMatch
 
 @[expose] public section

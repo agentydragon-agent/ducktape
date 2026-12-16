@@ -1086,11 +1086,19 @@ lean_library(
 )
 
 lean_library(
+    name = "corejs_retained_callback_state",
+    srcs = ["EsmSplit/CoreJS/RetainedCallbackState.lean"],
+    module_system = True,
+    deps = [":corejs_state"],
+)
+
+lean_library(
     name = "corejs_retained_callback",
     srcs = ["EsmSplit/CoreJS/RetainedCallback.lean"],
     module_system = True,
     deps = [
         ":corejs_reachability",
+        ":corejs_retained_callback_state",
         ":corejs_split",
     ],
 )
@@ -3690,7 +3698,7 @@ lean_library(
     name = "corejs_external_call",
     srcs = ["EsmSplit/CoreJS/ExternalCall.lean"],
     module_system = True,
-    deps = [":corejs_eval"],
+    deps = [":corejs_call_dispatch"],
 )
 
 lean_library(
@@ -3703,6 +3711,12 @@ lean_library(
     ],
 )
 
+assert_no_deps(
+    name = "corejs_machine_external_call_no_eval_test",
+    forbidden = ["//devinfra/js/debundle/lean:corejs_eval$"],
+    targets = ["//devinfra/js/debundle/lean:corejs_machine_external_call"],
+)
+
 lean_proof_test(
     name = "corejs_external_call_axioms_test",
     modules = [
@@ -3711,8 +3725,6 @@ lean_proof_test(
     ],
     required_theorems = [
         "CoreJS.ExternalCall.dispatch",
-        "CoreJS.ExternalCall.eval",
-        "CoreJS.ExternalCall.eval_object",
         "CoreJS.ExternalCall.machine",
         "CoreJS.ExternalCall.machine_num",
     ],
@@ -3723,7 +3735,10 @@ executable_test(
     name = "corejs_external_call_test",
     src = "ExternalCallTest.lean",
     module_system = True,
-    deps = [":corejs_machine_external_call"],
+    deps = [
+        ":corejs_eval",
+        ":corejs_machine_external_call",
+    ],
 )
 
 lean_library(
@@ -3731,6 +3746,7 @@ lean_library(
     srcs = ["EsmSplit/CoreJS/HostDispatch.lean"],
     module_system = True,
     deps = [
+        ":corejs_eval",
         ":corejs_external_call",
         ":corejs_open_call",
     ],
@@ -3740,6 +3756,8 @@ lean_proof_test(
     name = "corejs_host_dispatch_axioms_test",
     modules = ["EsmSplit.CoreJS.HostDispatch"],
     required_theorems = [
+        "CoreJS.ExternalCall.eval",
+        "CoreJS.ExternalCall.eval_object",
         "CoreJS.HoistedFunctionLink.OpenCall.invoke_host",
         "CoreJS.HoistedFunctionLink.OrderedLinks.hostDispatch",
     ],

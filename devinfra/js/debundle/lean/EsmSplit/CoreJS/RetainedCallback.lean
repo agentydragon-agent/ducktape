@@ -1,6 +1,7 @@
 module
 
 public import EsmSplit.CoreJS.Reachability
+public import EsmSplit.CoreJS.RetainedCallbackState
 public import EsmSplit.CoreJS.Split
 
 @[expose] public section
@@ -118,11 +119,6 @@ private def Registered (result : Res W WVal) : Prop :=
       s.cellAt ⟨1, 0⟩ = some ⟨some (.bool false), true⟩
     | none => False
   | _ => False
-
-/-- A host step can remember a handle in private state without changing the
-table that resolves handles or the store that the closure reads. -/
-def withHostState (s : State W) (state : W.σ) : State W :=
-  { s with world := { s.world with state } }
 
 private theorem observations_of_registered {result : Res W WVal} (ready : Registered result) :
     ∃ s, result = .ok (.handle 0) s ∧ s.world.handed[0]? = some ⟨2, 0⟩ ∧

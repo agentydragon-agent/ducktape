@@ -1,7 +1,6 @@
 module
 
 public import Operations.DisplayRegistration
-public import EsmSplit.CoreJS.Frame
 public import EsmSplit.CoreJS.Machine
 
 @[expose] public section
