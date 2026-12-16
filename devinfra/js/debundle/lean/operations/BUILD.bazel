@@ -1916,9 +1916,8 @@ lean_proof_test(
     name = "operations_ordered_check_axioms_test",
     modules = ["Operations.OrderedCheck"],
     required_theorems = [
-        "EsmSplit.Approaches.Operations.CheckedOrder.machine?",
+        "EsmSplit.Approaches.Operations.SavedOrder.allFuel?",
         "EsmSplit.Approaches.Operations.checkLinkBoundary",
-        "EsmSplit.Approaches.Operations.checkOrderedLinks",
         "EsmSplit.Approaches.Operations.checkOrderedPair",
     ],
     deps = [":operations_ordered_check"],

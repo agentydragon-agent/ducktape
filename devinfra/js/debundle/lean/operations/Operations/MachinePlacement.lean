@@ -98,8 +98,7 @@ def check (promises : List HostPromise) {source candidate : Program} (pair : Che
         .machine swap.1 exports (fun w => same w trivial)
     return placed.getD (.unsupported swap.1 ready boundaryCheck)
   else
-    let ⟨order⟩ ← checkOrderedPair pair initial rows
-    return .ordered (order.save rows)
+    return .ordered (← checkOrderedPair pair initial rows)
 
 end MachinePlacement
 

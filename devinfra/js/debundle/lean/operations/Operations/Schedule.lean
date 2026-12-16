@@ -58,7 +58,10 @@ not establish that the machine respects a changed scope. -/
 @[expose] def CheckedSchedule.ordered? {ps p q} (schedule : CheckedSchedule ps p q) :
     Option (PLift (OrderedMachine.Evidence p q)) :=
   match schedule.proof with
-  | .ordered saved => saved.machine.get.map Prod.fst
+  | .ordered saved =>
+    match saved.machine.get with
+    | .unsupported => none
+    | .fromTwo ev | .allFuel ev _ => some ⟨ev⟩
   | .machine _ | .admitted _ | .behavioral .. | .unchanged _ => none
 
 variable {ps : List HostPromise} {a b : Program} {allow : Bool}

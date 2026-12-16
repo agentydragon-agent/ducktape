@@ -357,14 +357,13 @@ private def installedMoveTest : IO Unit := do
     match accepted : graph.apply (.move move) [] with
     | .error why => throw (IO.userError why.reason)
     | .ok next =>
-      let .isTrue ordered := (inferInstance : Decidable ((next.layout.proof matches .ordered _) = true))
+      let .ordered saved := next.layout.proof
         | throw (IO.userError "the move lost ordered links")
       have _sourceInstallation := GraphState.init_installation initialized
       have _candidateInstallation := GraphState.applyAll_installation initialized
         (applyAll_snoc (applyAll_nil (·.apply · []) graph) accepted)
-      let pair ← IO.ofExcept (checkProbePair graph.installed next.layout.installed)
-      let ⟨saved⟩ ← IO.ofExcept ((checkOrderedPair pair).mapError (·.reason))
-      let checked : Checked [] graph.installed next.layout.installed false := .ordered saved.save
+      let pair ← IO.ofExcept next.savedLinks
+      let checked : Checked [] next.installed next.layout.installed false := .ordered saved
       let output ← IO.ofExcept (LinkedInput.installTemplates next.checked.program next.templates)
       unless (next.checked.program.find templateProviderName).isNone && (output.find templateProviderName).isSome &&
           (output.find move.target).isSome && (SyntaxMatch.programEq output next.layout.installed).isSome do
