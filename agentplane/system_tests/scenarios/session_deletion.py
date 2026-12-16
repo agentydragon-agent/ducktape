@@ -564,10 +564,11 @@ async def deployed_session_command_cannot_cross_deletion(
                         restored = await dispatcher.AttachSession(attach, timeout=30)
                         break
                     except grpc.aio.AioRpcError as error:
-                        if (
-                            error.code() != grpc.StatusCode.FAILED_PRECONDITION
-                            or error.details() != "destination is not ready"
-                        ):
+                        waiting = (
+                            error.code() == grpc.StatusCode.FAILED_PRECONDITION
+                            and error.details() == "destination is not ready"
+                        )
+                        if not waiting and error.code() != grpc.StatusCode.UNAVAILABLE:
                             raise
                         await asyncio.sleep(1)
             assert restored.session.session_id == session
