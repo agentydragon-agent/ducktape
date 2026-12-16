@@ -2590,6 +2590,24 @@ executable_test(
 )
 
 lean_library(
+    name = "operations_machine_scope_class",
+    testonly = False,
+    srcs = ["Operations/MachineScopeClass.lean"],
+    module_system = True,
+    deps = [":operations_machine_scope_call"],
+)
+
+lean_proof_test(
+    name = "machine_scope_class_axioms_test",
+    modules = ["Operations.MachineScopeClass"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.MachineScope.Scoped.cls",
+        "EsmSplit.Approaches.Operations.MachineScope.Scoped.derived",
+    ],
+    deps = [":operations_machine_scope_class"],
+)
+
+lean_library(
     name = "operations_machine_scope_method",
     testonly = False,
     srcs = ["Operations/MachineScopeMethod.lean"],

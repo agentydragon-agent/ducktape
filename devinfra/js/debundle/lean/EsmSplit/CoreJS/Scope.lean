@@ -482,7 +482,7 @@ theorem fieldInits_free :
       unfold fieldInits at hinit
       exact List.mem_append_right _ (fieldInits_free ms init hinit x hx)
 
-private theorem staticInitializers_free (ms : List ClassMember) (keys : List (Bool × PropertyKey))
+theorem staticInitializers_free (ms : List ClassMember) (keys : List (Bool × PropertyKey))
     (step : Option PropertyKey × Expr) (hstep : step ∈ staticInitializers ms keys) :
     ∀ x ∈ step.2.free, x ∈ freeMembers ms := by
   induction ms generalizing keys with
@@ -511,7 +511,7 @@ private theorem staticInitializers_free (ms : List ClassMember) (keys : List (Bo
           · exact List.mem_append_left _ (List.mem_append_right key.free hx)
           · exact tail ks h
 
-private theorem evalStaticInitializers_eq {eval eval' : Expr → M W Val} (target : Addr)
+theorem evalStaticInitializers_eq {eval eval' : Expr → M W Val} (target : Addr)
     (plan : List (Option PropertyKey × Expr)) (h : ∀ step ∈ plan, eval step.2 = eval' step.2) :
     evalStaticInitializers eval target plan = evalStaticInitializers eval' target plan := by
   induction plan with
@@ -520,6 +520,31 @@ private theorem evalStaticInitializers_eq {eval eval' : Expr → M W Val} (targe
     rcases step with ⟨key, init⟩
     unfold evalStaticInitializers
     rw [h _ List.mem_cons_self, ih (fun step hstep => h step (List.mem_cons_of_mem _ hstep))]
+
+/-- Instance fields keep the initializer's bindings even though their keys
+have already been evaluated when the constructor is installed. -/
+theorem instanceFields_free (members : List ClassMember) (keys : List (Bool × PropertyKey)) :
+    let fields := (keys.zip (fieldInits members)).filterMap fun ((static, k), init) =>
+      if static then none else some (k, init)
+    ∀ x ∈ fields.flatMap (·.2.free), x ∈ freeMembers members := by
+  intro fields x hx
+  obtain ⟨⟨k, init⟩, hmem, hx⟩ := List.mem_flatMap.1 hx
+  obtain ⟨⟨⟨static, k'⟩, init'⟩, hzip, hsome⟩ := List.mem_filterMap.1 hmem
+  cases static <;> simp at hsome
+  obtain ⟨rfl, rfl⟩ := hsome
+  exact fieldInits_free members _ (List.of_mem_zip hzip).2 x hx
+
+theorem derivedCtorCode_agree {env env' : Env} {members : List ClassMember}
+    {ctor : Option (List Stmt × SuperCall × Func)}
+    (h : Agree (derivedCtorFree ctor ++ freeMembers members) env env')
+    (proto : Addr) (fields : List (PropertyKey × Expr))
+    (hfree : ∀ x ∈ fields.flatMap (·.2.free), x ∈ freeMembers members) :
+    derivedCtorCode { env with home := some proto } ctor fields =
+      derivedCtorCode { env' with home := some proto } ctor fields := by
+  have agree : Agree (derivedCtorFree ctor ++ fields.flatMap (·.2.free)) env env' :=
+    h.mono fun x hx => List.mem_append.mpr ((List.mem_append.mp hx).imp_right (hfree x))
+  unfold derivedCtorCode
+  rw [capture_agree (agree.withHome (some proto))]
 
 /-- `typeof` of a name: a name that does not resolve gives "undefined". -/
 theorem evalExpr_typeof_var (n : Nat) (env : Env) (x : Name) :
@@ -611,17 +636,11 @@ theorem Same.derived_succ (env env' : Env) (name : DisplayName) (self : Bool) (p
       M.bind_congr (ih.expr _ _ _ (h2.mono fun x hx => List.mem_append_left _ hx)) fun base => ?_
     refine M.bind_congr rfl fun parents => ?_
     unfold finishDerived
-    have sameCode (proto : Addr) (fields : List (PropertyKey × Expr))
-      (hfree : ∀ x ∈ fields.flatMap (·.2.free), x ∈ freeMembers members) :
-      derivedCtorCode { env1 with home := some proto } ctor fields =
-        derivedCtorCode { env1' with home := some proto } ctor fields := by
-      have agree : Agree (derivedCtorFree ctor ++ fields.flatMap (·.2.free)) env1 env1' :=
-        both.mono fun x hx => by
-          rcases List.mem_append.1 hx with hc | hf
-          · exact List.mem_append_right _ hc
-          · exact List.mem_append_left _ (List.mem_append_right _ (hfree x hf))
-      unfold derivedCtorCode
-      rw [capture_agree (agree.withHome (some proto))]
+    have sameCode := derivedCtorCode_agree (members := members) (ctor := ctor)
+      (both.mono fun x hx => by
+        rcases List.mem_append.mp hx with h | h
+        · exact List.mem_append_right _ h
+        · exact List.mem_append_left _ (List.mem_append_right _ h))
     refine M.bind_congr rfl fun proto => ?_
     dsimp only
     rw [sameCode proto [] (by simp)]
@@ -632,13 +651,7 @@ theorem Same.derived_succ (env env' : Env) (name : DisplayName) (self : Bool) (p
     let fields :=
       (keys.zip (fieldInits members)).filterMap fun ((static, k), init) =>
         if static then none else some (k, init)
-    have hcode :=
-      sameCode proto fields fun x hx => by
-        obtain ⟨⟨k, init⟩, hmem, hx⟩ := List.mem_flatMap.1 hx
-        obtain ⟨⟨⟨static, k'⟩, init'⟩, hzip, hsome⟩ := List.mem_filterMap.1 hmem
-        cases static <;> simp at hsome
-        obtain ⟨rfl, rfl⟩ := hsome
-        exact fieldInits_free members _ (List.of_mem_zip hzip).2 x hx
+    have hcode := sameCode proto fields (instanceFields_free members keys)
     have hself := initSelf_agree (W := W) self (.obj c) fun hs => h1.vars name.spelling (by simp [hs])
     rw [hcode, hself]
     refine M.bind_congr rfl fun _ => M.bind_congr rfl fun _ => M.bind_congr ?_ fun _ => rfl
