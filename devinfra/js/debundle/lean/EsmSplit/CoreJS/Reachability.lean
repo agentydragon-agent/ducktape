@@ -1,7 +1,7 @@
 module
 
-public import EsmSplit.CoreJS.OpaqueFrame
 public import EsmSplit.CoreJS.ReachFrame
+public import Std.Data.HashSet
 
 @[expose] public section
 

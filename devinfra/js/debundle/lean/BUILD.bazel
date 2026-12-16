@@ -1878,7 +1878,6 @@ lean_library(
     srcs = ["EsmSplit/CoreJS/Reachability.lean"],
     module_system = True,
     deps = [
-        ":corejs_opaque_frame",
         ":corejs_reach_frame",
     ],
 )
@@ -1929,7 +1928,10 @@ lean_library(
     name = "corejs_class_origin",
     srcs = ["EsmSplit/CoreJS/ClassOrigin.lean"],
     module_system = True,
-    deps = [":corejs_reachability"],
+    deps = [
+        ":corejs_move_local",
+        ":corejs_reachability",
+    ],
 )
 
 lean_library(
@@ -2096,6 +2098,7 @@ lean_library(
     srcs = ["EsmSplit/CoreJS/Request/EvaluatorFrame.lean"],
     module_system = True,
     deps = [
+        ":corejs_opaque_frame",
         ":corejs_reachability",
         ":corejs_request_frame",
     ],
@@ -2890,6 +2893,17 @@ lean_library(
 )
 
 lean_library(
+    name = "corejs_linked_isolation",
+    srcs = ["EsmSplit/CoreJS/LinkedIsolation.lean"],
+    module_system = True,
+    deps = [
+        ":corejs_link_world",
+        ":corejs_reachability",
+        ":corejs_request_allocation",
+    ],
+)
+
+lean_library(
     name = "corejs_linked_pivot_check",
     srcs = ["EsmSplit/CoreJS/LinkedPivotCheck.lean"],
     module_system = True,
@@ -2897,15 +2911,52 @@ lean_library(
         ":corejs_frame",
         ":corejs_host_promise",
         ":corejs_intrinsic_initializer",
+        ":corejs_linked_isolation",
         ":corejs_linked_pivot",
-        ":corejs_reachability",
         ":corejs_region_local",
-        ":corejs_request_allocation",
         ":corejs_stable_intrinsic",
         ":corejs_string_initializer",
         ":corejs_structural_refusal",
         ":corejs_unit_match",
     ],
+)
+
+lean_library(
+    name = "corejs_machine_reset_roots",
+    srcs = ["EsmSplit/CoreJS/MachineResetRoots.lean"],
+    module_system = True,
+    deps = [":corejs_linked_isolation"],
+)
+
+assert_no_deps(
+    name = "corejs_machine_reset_roots_no_eval_test",
+    forbidden = ["//devinfra/js/debundle/lean:corejs_eval$"],
+    targets = ["//devinfra/js/debundle/lean:corejs_machine_reset_roots"],
+)
+
+lean_proof_test(
+    name = "corejs_machine_reset_roots_axioms_test",
+    modules = [
+        "EsmSplit.CoreJS.LinkedIsolation",
+        "EsmSplit.CoreJS.MachineResetRoots",
+    ],
+    required_theorems = [
+        "CoreJS.LinkedBehavior.isolatedUnits_of_check",
+        "CoreJS.Machine.ResetRoots.forWorld",
+        "CoreJS.Machine.ResetRoots.runs",
+        "CoreJS.Machine.ResetRoots.safe",
+    ],
+    deps = [
+        ":corejs_linked_isolation",
+        ":corejs_machine_reset_roots",
+    ],
+)
+
+executable_test(
+    name = "machine_reset_roots_test",
+    src = "MachineResetRootsTest.lean",
+    module_system = True,
+    deps = [":corejs_machine_reset_roots"],
 )
 
 executable_test(
