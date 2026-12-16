@@ -756,6 +756,17 @@ func (o *Session) AuthorizeCreateRetry(caller Caller) error {
 	return ErrNotFound
 }
 
+func (o *Session) CreationEnvironmentName() (string, error) {
+	if o.creationSpec == nil {
+		return o.SandboxName, nil
+	}
+	var spec sessionpb.SessionSpec
+	if err := proto.Unmarshal(o.creationSpec, &spec); err != nil {
+		return "", err
+	}
+	return sessionplacement.Target(spec.GetPlacement()).GetName(), nil
+}
+
 func (o *Session) MatchRequest(sandboxName, sandboxUID string, placement placement.SessionPlacement, identity *identitypb.Identity, spec *sessionpb.SessionSpec, setupScript *string) error {
 	if spec == nil || !SameIdentity(o.ExecutionIdentity, identity) {
 		return ErrSessionConflict

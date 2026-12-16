@@ -803,6 +803,9 @@ func TestDetachedHandoffRetainsTerminalReceiptsAndMovesOnlyPendingWork(t *testin
 	if err := store.BeginHandoff(ctx, &other, caller); !errors.Is(err, ErrHandoff) {
 		t.Fatalf("competing placement: %v", err)
 	}
+	if _, err := store.CloseSession(ctx, h.SessionID, caller); !errors.Is(err, ErrHandoff) {
+		t.Fatalf("close during restore: %v", err)
+	}
 	if err := store.CompleteHandoff(ctx, h, caller); !errors.Is(err, ErrHandoff) {
 		t.Fatalf("premature completion: %v", err)
 	}
