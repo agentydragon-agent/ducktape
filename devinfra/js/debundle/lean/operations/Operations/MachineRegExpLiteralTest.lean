@@ -1,6 +1,7 @@
 module
 
 import Operations.MachineRegExpLiteral
+import Operations.MachineUniform
 
 open CoreJS EsmSplit.Approaches.Operations
 
@@ -9,6 +10,17 @@ private def check (kind : DeclKind) : IO Unit := do
   let p := Program.single [.decl .const "RegExp" .undef, .decl kind "rx" (.regexp data)]
   let .ok linked ready := link p (initialState World.probe p.regions []) | throw (IO.userError "link")
   let [shadow, unit] := unitsOf linked | throw (IO.userError "units")
+  if kind == .var then
+    if (MachineUniform.safe? unit).isSome then throw (IO.userError "unchecked var assignment")
+  else
+    let some ⟨same⟩ := MachineUniform.step? ready [] shadow unit []
+      | throw (IO.userError "literal allocation cannot cross its shadowing declaration")
+    have _short := same World.probe [] 1
+    have _exact := same World.probe [] 2
+    let some peer := shadow.env.vars.lookup "RegExp" | throw (IO.userError "missing peer")
+    let redirected := {unit.env with vars := ("rx", peer) :: unit.env.vars}
+    if (MachineRegion.confined? shadow.id (unit.id, unit.stmt, redirected)).isSome then
+      throw (IO.userError "literal declaration wrote outside its region")
   let .ok () s := Machine.runUnits 4 [shadow] ready | throw (IO.userError "shadow")
   let some plan := MachineRegExpLiteral.check? s unit | throw (IO.userError "missing literal budget")
   unless plan.threshold == 4 do throw (IO.userError "wrong threshold")
@@ -33,6 +45,8 @@ private def check (kind : DeclKind) : IO Unit := do
   for other in [bad, (p.regions, unit.stmt, unit.env),
       (unit.id, .decl kind "rx" (.new (.var "RegExp") [.str "a"]), unit.env),
       (unit.id, .decl kind "rx" (.call (.var "RegExp") [.str "a"]), unit.env)] do
+    if (MachineUniform.step? ready [] shadow other []).isSome then
+      throw (IO.userError "unsupported uniform literal step")
     if (MachineRegExpLiteral.check? s other).isSome then throw (IO.userError "unsupported literal step")
 
 public def main : IO Unit := do

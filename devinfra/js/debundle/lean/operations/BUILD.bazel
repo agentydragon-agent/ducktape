@@ -3129,10 +3129,12 @@ lean_proof_test(
     required_theorems = [
         "EsmSplit.Approaches.Operations.MachineRegion.advance",
         "EsmSplit.Approaches.Operations.MachineRegion.Operand.binary",
+        "EsmSplit.Approaches.Operations.MachineRegion.Operand.regexp",
         "EsmSplit.Approaches.Operations.MachineRegion.advanceBind",
         "EsmSplit.Approaches.Operations.MachineRegion.members",
         "EsmSplit.Approaches.Operations.MachineRegion.Operand.baseClass",
         "EsmSplit.Approaches.Operations.MachineRegion.declaration",
+        "EsmSplit.Approaches.Operations.MachineRegion.confined?",
         "EsmSplit.Approaches.Operations.MachineRegion.local?",
     ],
     deps = [":operations_machine_region"],
@@ -3498,7 +3500,10 @@ executable_test(
     name = "operations_machine_regexp_literal_test",
     src = "Operations/MachineRegExpLiteralTest.lean",
     module_system = True,
-    deps = [":operations_machine_regexp_literal"],
+    deps = [
+        ":operations_machine_regexp_literal",
+        ":operations_machine_uniform",
+    ],
 )
 
 lean_library(

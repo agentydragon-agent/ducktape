@@ -24,9 +24,24 @@ def Safe (u : LinkedUnit) : Prop :=
   ∀ w n (s : State w), u.id+1 < s.heap.size →
     action w n u s = .fuel ∨ ∃ t, action w n u s = .ok .normal t
 
+private inductive Initializer : Expr → Prop where
+  | literal {e : Expr} {v : Val} (lit : e.literalValue? = some v) : Initializer e
+  | regexp (data : RegExpData) : Initializer (.regexp data)
+  | array {e cost o} (arr : array? e = some (cost, o)) : Initializer e
+
+private def initializer? : (e : Expr) → Option (PLift (Initializer e))
+  | .regexp data => some ⟨.regexp data⟩
+  | e =>
+    match lit : e.literalValue? with
+    | some _ => some ⟨.literal lit⟩
+    | none =>
+      match arr : array? e with
+      | some (_, _) => some ⟨.array arr⟩
+      | none => none
+
 private theorem safeDeclaration {env : Env} {x : Name} {dest : Addr} {kind : DeclKind}
     {id : Nat} {e : Expr} (lexical : kind ≠ .var) (found : env.vars.lookup x = some dest)
-    (rhs : (∃ v, e.literalValue? = some v) ∨ (∃ cost o, array? e = some (cost, o))) :
+    (rhs : Initializer e) :
     Safe (id, .decl kind x e, env) := by
   intro w n s size
   have done (v : Val) (m : Nat) (t : State w) :
@@ -46,41 +61,45 @@ private theorem safeDeclaration {env : Env} {x : Name} {dest : Addr} {kind : Dec
       | zero => exact .inl rfl
       | succ => exact .inr ⟨_, rfl⟩
   change id+1 < s.heap.size at size
-  simp only [action, LinkedUnit.id, LinkedUnit.env, LinkedUnit.stmt, CoreJS.inRegion,
-    modifyState, M.bind_apply]
-  rcases rhs with ⟨v, lit⟩ | ⟨cost, o, arr⟩
-  · rw [literalTwo lit]
-    rcases done v n {s with region := id+1} with out | ⟨_, out⟩ <;> rw [out]
+  have allocate (o : Obj) : ∃ a t, alloc o { s with region := id+1 } = .ok a t := by
+    simp only [alloc, Array.getElem?_eq_getElem size]
+    exact ⟨_, _, rfl⟩
+  simp only [action, LinkedUnit.id, LinkedUnit.env, LinkedUnit.stmt, inRegion_result]
+  suffices Machine.execStmt (n+2) env (.decl kind x e) {s with region := id+1} = .fuel ∨
+      ∃ t, Machine.execStmt (n+2) env (.decl kind x e) {s with region := id+1} = .ok .normal t by
+    rcases this with out | ⟨_, out⟩ <;> rw [out]
     · exact .inl rfl
     · exact .inr ⟨_, rfl⟩
-  · rw [arrayDecl arr env kind x n]
+  cases rhs with
+  | literal lit =>
+    rw [literalTwo lit]
+    exact done _ _ _
+  | regexp data =>
+    obtain ⟨a, t, ok⟩ := allocate (regexpObject data)
+    have run := MachineRegExpLiteral.expression (env := env) ok [.declStmt env kind x] n
+    have finish := done (.obj a) n t
+    simp only [M.bind_apply] at finish
+    rw [← run] at finish
+    exact finish
+  | @array _ cost o arr =>
+    rw [arrayDecl arr env kind x n]
     cases n-cost with
     | zero => exact .inl rfl
     | succ m =>
-      have hit : ∃ a t, alloc o { s with region := id+1 } = .ok a t := by
-        simp only [alloc, Array.getElem?_eq_getElem size]
-        exact ⟨_, _, rfl⟩
-      obtain ⟨a, t, ok⟩ := hit
+      obtain ⟨a, t, ok⟩ := allocate o
       rw [arrayRun, bind_assoc, bind_of_ok ok]
-      rcases done (.obj a) m t with out | ⟨_, out⟩ <;> rw [out]
-      · exact .inl rfl
-      · exact .inr ⟨_, rfl⟩
+      exact done (.obj a) m t
 
 /-- [ArrayAccumulation](https://tc39.es/ecma262/#sec-runtime-semantics-arrayaccumulation)
-for literal elements and elisions only. A lexical declaration initializes
+for literal elements and elisions, or [RegExpCreate](https://tc39.es/ecma262/#sec-regexpcreate)
+for a parsed literal. A lexical declaration initializes
 a linked binding; assignment to a live var could throw. -/
 def safe? : (u : LinkedUnit) → Option (PLift (Safe u))
   | (_, .decl kind x e, env) => do
     if lexical : kind ≠ .var then
-      match found : env.vars.lookup x with
-      | some _ =>
-        match lit : e.literalValue? with
-        | some v => return ⟨safeDeclaration lexical found (.inl ⟨v, lit⟩)⟩
-        | none =>
-          match arr : array? e with
-          | some (cost, o) => return ⟨safeDeclaration lexical found (.inr ⟨cost, o, arr⟩)⟩
-          | none => none
-      | none => none
+      let some dest := (env.vars.lookup x).attach | none
+      let ⟨rhs⟩ ← initializer? e
+      return ⟨safeDeclaration lexical dest.property rhs⟩
     else none
   | _ => none
 
