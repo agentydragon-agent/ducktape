@@ -1,7 +1,6 @@
 module
 
 public import EsmSplit.CoreJS.ClassAliasWindow
-public import EsmSplit.CoreJS.ExactProjectedSwap
 public import EsmSplit.CoreJS.FreshEnum
 public import EsmSplit.CoreJS.HiddenRegion
 public import EsmSplit.CoreJS.HoistedFunctionLink
@@ -1123,7 +1122,7 @@ private def finishProjected {promises : List HostPromise} {source candidate : Pr
 /-- Compare the linked initial states and entry exports before checking the unit order. -/
 private def checkSchedulesWith (promises : List HostPromise) {source candidate : Program}
     (before : CheckedLink source World.probe []) (after : CheckedLink candidate World.probe [])
-    (recordPivots : Std.HashSet Nat) (exactProjectedSwap := false)
+    (recordPivots : Std.HashSet Nat)
     (incoming : Thunk (Option (IncomingRegions before.ready)) :=
       Thunk.mk fun _ => IncomingRegions.prepare? before.ready)
     (initial : Thunk (Option (PLift (before.ready = after.ready))) :=
@@ -1160,9 +1159,6 @@ private def checkSchedulesWith (promises : List HostPromise) {source candidate :
       exact runs w display n⟩
   if let some ⟨same⟩ := sameUnits? sourceUnits candidateUnits then
     return finishExact fun _ _ n => congrFun (runUnits_same n same) _
-  if exactProjectedSwap then
-    if let some ⟨runs⟩ := ExactProjectedSwap.check recordPivots before.ready sourceUnits candidateUnits then
-      return finishExact runs
   match checkRuns promises before.ready incoming sourceUnits candidateUnits with
   | .ok ⟨stops, ⟨middle⟩⟩ =>
     return finishProjected before after initial sameExports sourceUnits candidateUnits 0
@@ -1267,7 +1263,7 @@ Drop host reads contradicted by visible source writes before checking the
 schedule. A proof using fewer assumptions still holds under the supplied contract. -/
 def checkLinkedSchedules (promises : List HostPromise) {source candidate : Program}
     (before : CheckedLink source World.probe []) (after : CheckedLink candidate World.probe [])
-    (recordPivots : Std.HashSet Nat) (exactProjectedSwap := false)
+    (recordPivots : Std.HashSet Nat)
     (incoming : Thunk (Option (IncomingRegions before.ready)) :=
       Thunk.mk fun _ => IncomingRegions.prepare? before.ready)
     (initial : Thunk (Option (PLift (before.ready = after.ready))) :=
@@ -1275,18 +1271,18 @@ def checkLinkedSchedules (promises : List HostPromise) {source candidate : Progr
     Except StructuralRefusal (ScheduleResult promises source candidate) := do
   let written := writtenReads promises (unitsOf before.linked)
   if written.isEmpty then
-    return ← checkSchedulesWith promises before after recordPivots exactProjectedSwap incoming initial
+    return ← checkSchedulesWith promises before after recordPivots incoming initial
   let ⟨kept, valid⟩ := HostPromise.withoutReads written promises
-  let result ← checkSchedulesWith kept before after recordPivots exactProjectedSwap incoming initial
+  let result ← checkSchedulesWith kept before after recordPivots incoming initial
   return ⟨result.strength, result.exports, result.holds.mono valid⟩
 
 /-- Link both programs and check their schedules. Call `checkLinkedSchedules`
 directly if the caller already has both checked links. -/
 def checkStructuralSchedule (promises : List HostPromise) (source candidate : Program)
-    (recordPivots : Std.HashSet Nat) (exactProjectedSwap := false) :
+    (recordPivots : Std.HashSet Nat) :
     Except StructuralRefusal (ScheduleResult promises source candidate) := do
   let before ← (checkLink source).mapError fun why => .unclassified ("original linker: " ++ why)
   let after ← (checkLink candidate).mapError fun why => .unclassified ("candidate linker: " ++ why)
-  checkLinkedSchedules promises before after recordPivots exactProjectedSwap
+  checkLinkedSchedules promises before after recordPivots
 
 end CoreJS.LinkedBehavior

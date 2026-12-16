@@ -4049,7 +4049,6 @@ lean_library(
     module_system = True,
     deps = [
         ":corejs_class_alias_window",
-        ":corejs_exact_projected_swap",
         ":corejs_fresh_enum",
         ":corejs_hidden_region",
         ":corejs_kept_pivot",
@@ -4063,6 +4062,12 @@ lean_library(
         ":corejs_throw_pivot",
         ":hoisted_function_link",
     ],
+)
+
+assert_no_deps(
+    name = "corejs_linked_pivot_certificate_no_exact_projected_swap_test",
+    forbidden = ["//devinfra/js/debundle/lean:corejs_exact_projected_swap$"],
+    targets = ["//devinfra/js/debundle/lean:corejs_linked_pivot_certificate"],
 )
 
 lean_library(
