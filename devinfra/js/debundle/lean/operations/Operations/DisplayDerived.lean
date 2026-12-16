@@ -1,6 +1,6 @@
 module
 
-public import Operations.DisplayTwo
+public import Operations.DisplayRegistration
 public import EsmSplit.CoreJS.Frame
 public import EsmSplit.CoreJS.Machine
 
@@ -47,9 +47,11 @@ theorem survives (region : s.cells[s.region]? = some row)
 /-- ECMA-262 Call (#sec-call) via the retained handle. This performs one
 request, without a job checkpoint. The checked writer is an ordinary
 function; the exact final stores below preserve even a nonempty job queue. -/
-def issue (n : Nat) (arg : Primitive) : M w Told :=
+def runRequest (n : Nat) : Request → M w Told :=
   perform (Machine.call true n) (fun fn args => Machine.construct true n fn fn args) hostCode []
-    (.call (.handle 0) (.prim .undef) [.prim arg])
+
+def issue (n : Nat) (arg : Primitive) : M w Told :=
+  runRequest n (.call (.handle 0) (.prim .undef) [.prim arg])
 
 /-- One dispatch, up to eleven steps for the optional guard, fourteen
 for assignment and return, then the terminal check. A sufficient bound,
@@ -57,6 +59,25 @@ never extra fuel supplied by the runner. -/
 def deliveryFuel (n : Nat) := n + 27
 
 def request (n : Nat) (bit : Bool) : M w Told := issue n (.bool bit)
+
+section
+variable {state : GraphState} {valueName callback late : Name} {k : Nat} {param : Option Name}
+  {c : Checked state valueName callback (.tdz late) (some k) param} {r : Registration c}
+  {inputs : List WVal}
+
+theorem Delivery.conversationAfter {propagate : Bool} (h : Delivery r w inputs propagate) (d : Display) (n : Nat)
+    (first : State w) (held : first.world.state = h.calling)
+    (reply : (attempt (runRequest (deliveryFuel n)
+      (.call (.handle 0) (.prim .undef) inputs)) >>= toldOf) (r.entered w d h.calling) =
+        .ok (.threw (.error .reference (diagnostic late))) first) :
+    Machine.converse true (deliveryFuel n + 1) hostCode [] (.host h.handle (.prim .undef) [.handle 0] false)
+      (r.entered w d h.registered) =
+      if propagate then .throw (.error .reference (diagnostic late)) (withHostState first h.returned)
+      else .ok .undef (withHostState first h.returned) := by
+  exact h.twoTurns d (runRequest (deliveryFuel n)) (runRequest (n + 26))
+    (Machine.converse true (n + 26) hostCode []) first held reply
+
+end
 
 variable {state : GraphState} {valueName callback late param : Name} {k : Nat}
   {c : Checked state valueName callback (.tdz late) (some k) (some param)} {r : Registration c}
@@ -146,16 +167,17 @@ private theorem machineGuard {env : Env} {arg : Val} {addr : Addr}
     attempt, M.bind_apply, read, getState, typed]
   rfl
 
-private theorem machineBody {env : Env} {target : Name} {bit : Bool} {t : State w}
-    (read : readVar env param s = .ok (.bool bit) s)
+theorem machineBody {rhs : Expr} {env : Env} {target : Name} {bit : Bool} {t : State w}
+    (read : ∀ (k : List Frame) (m : Nat), Machine.run true (m + 1) (.expr env rhs, k) s =
+      Machine.run true m (.ret (.val (.bool bit)), k) s)
     (write : writeVar env target (.bool bit) s = .ok () t)
     (late : Name) (n : Nat) :
-    Machine.run true (n + 15) (.stmts env [.expr (.assign (.var target) (.var param)),
+    Machine.run true (n + 15) (.stmts env [.expr (.assign (.var target) rhs),
       .ret (.var late)], []) s =
       (readVar env late >>= fun v => pure (.flow (.ret v))) t := by
   let k : List Frame := [.exprStmt, .stmtsRest env [.ret (.var late)]]
-  change Machine.run true (n + 10) (.expr env (.var param), .assignPut env (.name target) :: k) s = _
-  rw [machineRead read]
+  change Machine.run true (n + 10) (.expr env rhs, .assignPut env (.name target) :: k) s = _
+  rw [read]
   change ((Next.over k <$> guarded (do
     writeVar env target (.bool bit)
     give (.val (.bool bit)))) >>= Machine.run true (n + 8)) s = _
@@ -176,10 +198,10 @@ private theorem machineBit {env : Env} {target : Name} {bit : Bool} {t : State w
       [.expr (.assign (.var target) (.var param)), .ret (.var late)]), []) s =
       (readVar env late >>= fun v => pure (.flow (.ret v))) t := by
   cases guard
-  · exact machineBody read write late (n + 11)
+  · exact machineBody (machineRead read) write late (n + 11)
   · simp only [↓reduceIte, List.cons_append, List.nil_append]
     rw [machineGuard bound read (kind := .str "boolean") rfl]
-    exact machineBody read write late n
+    exact machineBody (machineRead read) write late n
 
 end
 
@@ -319,10 +341,7 @@ theorem Derived.conversation {propagate : Bool} (e : Derived copy)
       (r.entered w d h.registered) =
       if propagate then .throw (.error .reference (diagnostic late)) (withHostState (e.thrown h d) h.returned)
       else .ok .undef (withHostState (e.thrown h d) h.returned) := by
-  let run (m : Nat) := perform (W := w) (Machine.call true m)
-    (fun f args => Machine.construct true m f f args) hostCode []
-  exact h.twoTurns d (run (deliveryFuel n)) (run (n + 26)) (Machine.converse true (n + 26) hostCode [])
-    (e.thrown h d) rfl (e.early h d n)
+  exact h.conversationAfter d n (e.thrown h d) rfl (e.early h d n)
 
 theorem Derived.retained (e : Derived copy) (h : Delivery r w [.prim (.bool first)]) (d : Display) :
     (e.thrown h d).cellAt c.cell = some ⟨some (.bool first), true⟩ ∧

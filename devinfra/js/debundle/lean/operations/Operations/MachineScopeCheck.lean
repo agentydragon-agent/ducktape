@@ -6,6 +6,7 @@ public import Operations.MachineScopeAssign
 public import Operations.MachineScopeCall
 public import Operations.MachineScopeClass
 public import Operations.MachineScopeLogic
+public import Operations.MachineScopeLoop
 public import Operations.MachineScopeMethod
 public import Operations.MachineScopeStatements
 public import Operations.OrderedObject
@@ -189,17 +190,6 @@ example (xs : Name) : (Args.check [.num 2, .spreadArg (.var xs)]).isSome = false
 
 example (p : Name) : (Args.check [.num 2, .prim .awaitValue [.var p]]).isSome = false := rfl
 
-/-- An await statement can pause before entering its expression. -/
-def enters : Expr → Bool
-  | .prim (.await _) _ => false
-  | _ => true
-
-private theorem enterExpr (a : Expr) (h : enters a = true) (env : Env) (stack : List Frame) (n : Nat) :
-    (Machine.run true (n+1) (.stmt env (.expr a), stack) : M w Ret) =
-      Machine.run true n (.expr env a, .exprStmt :: stack) := by
-  cases a <;> try rfl
-  case prim p es => cases p <;> first | rfl | contradiction
-
 theorem ScopedStmt.expr {a : Expr} (start : enters a = true) (operand : Scoped a) :
     ScopedStmt (.expr a) := by
   intro w e e' agree k l ret n
@@ -239,6 +229,17 @@ def checkStmt : (s : Stmt) → Option (PLift (ScopedStmt s))
   | .block ss => do
     let ⟨body⟩ ← checkStmts ss
     return ⟨ScopedStmt.block body⟩
+  | .loop [.expr i] t u (.expr b) false => do
+    if start : enters i = true ∧ enters b = true then
+      let ⟨init⟩ ← check i
+      let ⟨test⟩ ← check t
+      let ⟨update⟩ ← check u
+      let ⟨body⟩ ← check b
+      return ⟨by
+        intro w e e' agree k l ret n
+        exact loop init.bounded test.bounded update.bounded body.bounded start.1 start.2 agree
+          (fun m => ret.flow m .normal) ret.raised n⟩
+    else none
   | .tryCatch body param handler => do
     let ⟨protectedBody⟩ ← checkStmt body
     let ⟨caught⟩ ← checkStmt handler

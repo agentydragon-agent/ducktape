@@ -2108,7 +2108,6 @@ lean_proof_test(
     required_theorems = [
         "EsmSplit.Approaches.Operations.DisplayWriter.initializeCells_run",
         "EsmSplit.Approaches.Operations.DisplayWriter.invoke",
-        "EsmSplit.Approaches.Operations.DisplayWriter.invokeInitialized",
         "EsmSplit.Approaches.Operations.DisplayWriter.readName",
         "EsmSplit.Approaches.Operations.DisplayWriter.readNameWith",
         "EsmSplit.Approaches.Operations.DisplayWriter.report",
@@ -2150,6 +2149,7 @@ lean_library(
     module_system = True,
     deps = [
         ":operations_display_move",
+        "//devinfra/js/debundle/lean:corejs_host_dispatch",
         "//devinfra/js/debundle/lean:corejs_schedule",
     ],
 )
@@ -2158,6 +2158,8 @@ lean_proof_test(
     name = "display_registration_axioms_test",
     modules = ["Operations.DisplayRegistration"],
     required_theorems = [
+        "EsmSplit.Approaches.Operations.DisplayMove.Delivery.lookupHost",
+        "EsmSplit.Approaches.Operations.DisplayMove.Delivery.twoTurns",
         "EsmSplit.Approaches.Operations.DisplayMove.Registration.argument",
         "EsmSplit.Approaches.Operations.DisplayMove.Registration.fromLog",
         "EsmSplit.Approaches.Operations.DisplayMove.Registration.linked",
@@ -2172,8 +2174,8 @@ lean_library(
     srcs = ["Operations/DisplayTwo.lean"],
     module_system = True,
     deps = [
-        ":operations_display_registration",
-        "//devinfra/js/debundle/lean:corejs_host_dispatch",
+        ":operations_callback_startup",
+        ":operations_machine_checkpoint",
     ],
 )
 
@@ -2183,11 +2185,9 @@ lean_proof_test(
     required_theorems = [
         "EsmSplit.Approaches.Operations.DisplayMove.Delivery.atCall",
         "EsmSplit.Approaches.Operations.DisplayMove.Delivery.conversation",
-        "EsmSplit.Approaches.Operations.DisplayMove.Delivery.conversationAfter",
-        "EsmSplit.Approaches.Operations.DisplayMove.Delivery.twoTurns",
         "EsmSplit.Approaches.Operations.DisplayMove.Delivery.live",
-        "EsmSplit.Approaches.Operations.DisplayMove.Delivery.lookupHost",
         "EsmSplit.Approaches.Operations.DisplayMove.LateCopy.fromLog",
+        "EsmSplit.Approaches.Operations.DisplayMove.LateCopy.continueWith",
         "EsmSplit.Approaches.Operations.DisplayMove.LateCopy.initialize",
         "EsmSplit.Approaches.Operations.DisplayMove.LateCopy.resume",
         "EsmSplit.Approaches.Operations.DisplayMove.LateCopy.resumeAfter",
@@ -2204,7 +2204,7 @@ lean_library(
     srcs = ["Operations/DisplayDerived.lean"],
     module_system = True,
     deps = [
-        ":operations_display_two",
+        ":operations_display_registration",
         "//devinfra/js/debundle/lean:corejs_frame",
         "//devinfra/js/debundle/lean:corejs_machine",
     ],
@@ -2215,9 +2215,11 @@ lean_proof_test(
     modules = ["Operations.DisplayDerived"],
     required_theorems = [
         "EsmSplit.Approaches.Operations.DisplayMove.Checked.raise",
+        "EsmSplit.Approaches.Operations.DisplayMove.Delivery.conversationAfter",
         "EsmSplit.Approaches.Operations.DisplayMove.Derived.conversation",
         "EsmSplit.Approaches.Operations.DisplayMove.Derived.early",
         "EsmSplit.Approaches.Operations.DisplayMove.Derived.machineCall",
+        "EsmSplit.Approaches.Operations.DisplayMove.machineBody",
         "EsmSplit.Approaches.Operations.DisplayMove.Derived.observe",
         "EsmSplit.Approaches.Operations.DisplayMove.Derived.ready",
         "EsmSplit.Approaches.Operations.DisplayMove.Derived.retained",
@@ -2326,6 +2328,8 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.CallbackStartup.Validated.uncaught",
         "EsmSplit.Approaches.Operations.CallbackStartup.Validated.completed",
         "EsmSplit.Approaches.Operations.CallbackStartup.machineStartup",
+        "EsmSplit.Approaches.Operations.CallbackStartup.copyLayoutRun",
+        "EsmSplit.Approaches.Operations.CallbackStartup.prefixRun",
         "EsmSplit.Approaches.Operations.CallbackStartup.layoutRun",
         "EsmSplit.Approaches.Operations.CallbackStartup.publishedNames",
         "EsmSplit.Approaches.Operations.DisplayMove.Evidence.fromLog",
@@ -2546,6 +2550,21 @@ lean_proof_test(
 )
 
 lean_library(
+    name = "operations_machine_scope_loop",
+    testonly = False,
+    srcs = ["Operations/MachineScopeLoop.lean"],
+    module_system = True,
+    deps = [":operations_machine_scope"],
+)
+
+executable_test(
+    name = "machine_scope_loop_test",
+    src = "Operations/MachineScopeLoopTest.lean",
+    module_system = True,
+    deps = [":operations_machine_scope_check"],
+)
+
+lean_library(
     name = "operations_machine_scope_check",
     testonly = False,
     srcs = ["Operations/MachineScopeCheck.lean"],
@@ -2557,6 +2576,7 @@ lean_library(
         ":operations_machine_scope_call",
         ":operations_machine_scope_class",
         ":operations_machine_scope_logic",
+        ":operations_machine_scope_loop",
         ":operations_machine_scope_method",
         ":operations_machine_scope_statements",
         ":operations_ordered_object",
@@ -2576,6 +2596,7 @@ lean_proof_test(
     modules = [
         "Operations.MachineScope",
         "Operations.MachineScopeCheck",
+        "Operations.MachineScopeLoop",
     ],
     required_theorems = [
         "EsmSplit.Approaches.Operations.MachineScope.Scoped.bounded",
@@ -2583,11 +2604,13 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.MachineScope.Scoped.get",
         "EsmSplit.Approaches.Operations.MachineScope.Scoped.binary",
         "EsmSplit.Approaches.Operations.MachineScope.Scoped.nullary",
+        "EsmSplit.Approaches.Operations.MachineScope.loop",
         "EsmSplit.Approaches.Operations.MachineScope.statement",
     ],
     deps = [
         ":operations_machine_scope",
         ":operations_machine_scope_check",
+        ":operations_machine_scope_loop",
     ],
 )
 
@@ -3115,6 +3138,7 @@ lean_proof_test(
     required_theorems = [
         "EsmSplit.Approaches.Operations.sharedEnd",
         "EsmSplit.Approaches.Operations.beforeTransfer",
+        "EsmSplit.Approaches.Operations.beforeTransfer_ordered",
         "EsmSplit.Approaches.Operations.checkBeforeJobs",
         "EsmSplit.Approaches.Operations.checkMachineTransfer",
         "EsmSplit.Approaches.Operations.checkStartup",
