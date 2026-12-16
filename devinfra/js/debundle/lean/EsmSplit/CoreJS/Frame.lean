@@ -805,6 +805,21 @@ theorem decl_allocOnly {e : Expr} (h : e.allocOnly = true) (fuel : Nat) (env : E
       refine keeps_bind_but (allocOnly_extends h n env s) fun v s1 hb1 => ?_
       exact keepsBut_bind_inert (initVar_keepsBut env x v hb1) fun _ => inert_pure _
 
+namespace AsyncPrefix
+
+theorem allocate_fresh {prototype addr : Addr} {s t : State W}
+    (step : allocate prototype s = .ok addr t) :
+    s.objAt addr = none ∧ t.objAt addr = some (pendingObject prototype) ∧ Extends s t := by
+  refine ⟨(alloc_ok step).1, ?_, (alloc_ok step).2⟩
+  unfold allocate alloc at step
+  split at step
+  · rename_i _ found
+    cases step
+    simp only [objAt_push found, ite_true]
+  · cases step
+
+end AsyncPrefix
+
 end CoreJS
 
 end

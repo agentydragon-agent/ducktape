@@ -1,6 +1,7 @@
 module
 
-public import EsmSplit.CoreJS.Reachability
+public import EsmSplit.CoreJS.ReachFrame
+public import EsmSplit.CoreJS.Runtime.HostInteraction
 
 @[expose] public section
 
@@ -15,54 +16,47 @@ namespace CoreJS
 
 variable {W : World} {α β : Type}
 
-/-- A successful crossed unit preserves the condition needed at the next swap. -/
-theorem ReachFrame.runUnit_access {r R cells A Q n j env st}
-    (hf : ReachFrame G r R cells A Q (execStmt n env st : M W Flow)) (hj : Runs G r (j + 1)) {s t : State W}
-    {f : Flow} (hs : Access cells A s) (run : runUnit n env j st s = .ok f t) :
-    Access cells A t := by
-  obtain ⟨u, hu, rfl⟩ := runUnit_ok run
-  have hp := hf.accessible _ (hs.withRegion _) hj
-  rw [hu] at hp
-  exact hp.2.withRegion 0
+theorem frames_talk (r : Nat) (R : Addr → Prop) (told : Told) :
+    Frames r R (talk told : M W Request) :=
+  ⟨fun _ _ _ _ => rfl, fun _ _ => ⟨rfl, rfl, fun _ _ => rfl, rfl, fun _ h => h, fun _ _ _ => rfl, fun _ _ _ _ h => h,
+      fun _ h => h, ⟨rfl, rfl⟩⟩⟩
 
-/-- Both orders have the same successful outcomes from states with the required capability envelope. -/
-theorem ReachFrame.local_commuteOn {n i j : Nat} {e1 e2 : Env} {st1 st2 : Stmt} {R cells A Q}
-    (hf : ReachFrame G (i + 1) R cells A Q (execStmt n e2 st2 : M W Flow)) (hij : i ≠ j)
-    (hg : G (j + 1)) (hl : Local (i + 1) R (execStmt n e1 st1 : M W Flow)) :
-    CommuteOn (Access cells A) (runUnit n e1 i st1 : M W Flow) (runUnit n e2 j st2) ∧
-      CommuteOn (Access cells A) (runUnit n e2 j st2 : M W Flow) (runUnit n e1 i st1) := by
-  have hj : Runs G (i + 1) (j + 1) := ⟨by omega, hg⟩
-  have frame (s : State W) (hs : Access cells A s) :
-    FramesAt (i + 1) R (execStmt n e2 st2) { s with region := j + 1 } :=
-    hf.framesAt _ (hs.withRegion _) hj
-  exact ⟨local_frame_units_commuteOn hl frame, frame_local_units_commuteOn hl frame⟩
+theorem frames_toW (r : Nat) (R : Addr → Prop) (v : Val) : Frames r R (toW v : M W WVal) := by
+  cases v <;>
+    try
+      first
+      | exact frames_pure r R _
+      | exact frames_unknown r R _
+  case symbol id => cases id <;> exact frames_unknown r R _
+  case obj a =>
+    constructor
+    · intro s H C hr
+      simp only [toW, State.put]
+      split <;> rfl
+    · intro s hr
+      simp only [toW]
+      split <;> exact ⟨rfl, rfl, fun _ _ => rfl, rfl, fun _ h => h, fun _ _ _ => rfl, fun _ _ _ _ h => h,
+      fun _ h => h, ⟨rfl, rfl⟩⟩
 
-/-- Move a local unit across a block with one closed heap envelope. Each crossed
-unit may receive different binding cells, all of which must lie inside the envelope. -/
-theorem runUnits_reachFrame_pivot (n i : Nat) (env : Env) (st : Stmt) (R : Addr → Prop)
-    (A : HeapNode → Prop) (pre crossed suffix : List LinkedUnit) (s s' : State W)
-    (localUnit : Local (i + 1) R (execStmt n env st : M W Flow))
-    (hprefix : ∀ t, runUnits n pre s = .ok () t → Access [] A t)
-    (framed :
-      ∀ u ∈ crossed,
-        i ≠ u.1 ∧ G (u.1 + 1) ∧
-          ∃ cells,
-            (∀ a, some a ∈ cells → A (.cell a)) ∧
-              ReachFrame G (i + 1) R cells A (fun _ => True) (execStmt n u.2.2 u.2.1 : M W Flow)) :
-    runUnits n (pre ++ [(i, st, env)] ++ crossed ++ suffix) s = .ok () s' ↔
-      runUnits n (pre ++ crossed ++ [(i, st, env)] ++ suffix) s = .ok () s' := by
-  apply runUnits_pivot n pre crossed suffix (i, st, env) (Access [] A) s s' hprefix
-  · intro u hu t t' f ht run
-    obtain ⟨hij, hg, cells, roots, hf⟩ := framed u hu
-    have next :=
-      hf.runUnit_access ⟨show u.1 + 1 ≠ i + 1 by omega, hg⟩ (s := t) (ht.withCells roots) run
-    exact next.withCells (by simp)
-  · intro u hu
-    obtain ⟨hij, hg, cells, roots, hf⟩ := framed u hu
-    obtain ⟨forward, backward⟩ := hf.local_commuteOn hij hg localUnit
-    exact
-      ⟨fun t ht => forward t (ht.withCells roots), fun t ht =>
-        backward t (ht.withCells roots)⟩
+theorem frames_fromW (r : Nat) (R : Addr → Prop) (v : WVal) : Frames r R (fromW v : M W Val) := by
+  cases v with
+  | prim => exact frames_pure r R _
+  | handle k =>
+    constructor
+    · intro s H C hr
+      simp only [fromW, State.put]
+      split <;> rfl
+    · intro s hr
+      simp only [fromW]
+      split <;> exact Preserves.refl r R s
+  | error => exact frames_pure r R _
+  | host | wellKnownSymbol => exact frames_pure r R _
+
+theorem frames_toldOf (r : Nat) (R : Addr → Prop) (result : Except Val Told) :
+    Frames r R (toldOf result : M W Told) := by
+  cases result with
+  | ok told => exact frames_pure r R told
+  | error v => exact (frames_toW r R v).bind' fun _ => frames_pure r R _
 
 theorem reachFrame_fromW (r R cells A) (v : WVal) :
     ReachFrame G r R cells A (SafeVal A) (fromW v : M W Val) := by
@@ -438,61 +432,109 @@ private theorem reachFrame_toldOf (r R cells A) (result : Except Val Told)
       (reachFrame_toW r R cells A v safe).bind fun w _ =>
         reachFrame_pure r R cells A (Told.threw w) trivial
 
-/-- A whole opaque conversation frames the protected region when the requests this world can issue
-preserve the same closed envelope. Returned and thrown object handles resolve inside that envelope.
-Exceptions from individual requests can be reported to the world and the conversation can continue. -/
-theorem converse_reachFrame (r R cells A) (code n : Nat)
-    (requests :
-      ∀ k < n,
-        ∀ req,
-          (∃ msg state, (W.talk msg state).1 = req) →
-            ReachFrame G r R cells A (fun _ => True)
-              (perform (callFn k) (construct k) code cells req : M W Told))
-    (told : Told) : ReachFrame G r R cells A (SafeVal A) (converse n code cells told : M W Val) := by
-  induction n generalizing told with
-  | zero => exact ReachFrame.of_frames (frames_outOfFuel r R) fun _ _ _ => trivial
-  | succ n ih =>
-    unfold converse
-    apply (reachFrame_talk r R cells A told).bind
-    intro req ⟨state, issued⟩
-    cases req with
-    | done v => exact reachFrame_fromW r R cells A v
-    | throw v =>
-      exact
-        (reachFrame_fromW r R cells A v).bind fun value safe =>
-          ReachFrame.of_frames (frames_throwVal r R value) fun _ hs _ => ⟨safe, hs⟩
-    | unknown why => exact ReachFrame.of_frames (frames_worldUnknown r R why) fun _ hs _ => hs
-    | _ =>
-      apply ReachFrame.request (requests n (by omega) _ ⟨told, state, issued⟩)
-      intro result safe
-      exact
-        (reachFrame_toldOf r R cells A result (by cases result <;> exact safe)).bind fun next _ =>
-          ih (fun k hk req possible => requests k (by omega) req possible) next
+/-- One host interaction, independent of the runner. A throwing request
+can publish the exception to the host before the next interaction. -/
+theorem conversationStep_reachFrame {r R cells A} {request : Request → M W Told}
+    {next : Told → M W Val} (told : Told)
+    (requests : ∀ req, (∃ msg state, (W.talk msg state).1 = req) →
+      ReachFrame G r R cells A (fun _ => True) (request req))
+    (resume : ∀ reply, ReachFrame G r R cells A (SafeVal A) (next reply)) :
+    ReachFrame G r R cells A (SafeVal A)
+      (conversationStep (fun run => run) attempt request next told) := by
+  apply (reachFrame_talk r R cells A told).bind
+  intro req ⟨state, issued⟩
+  cases req with
+  | done v => exact reachFrame_fromW r R cells A v
+  | throw v =>
+    exact
+      (reachFrame_fromW r R cells A v).bind fun value safe =>
+        ReachFrame.of_frames (frames_throwVal r R value) fun _ hs _ => ⟨safe, hs⟩
+  | unknown why => exact ReachFrame.of_frames (frames_worldUnknown r R why) fun _ hs _ => hs
+  | _ =>
+    apply ReachFrame.request (requests _ ⟨told, state, issued⟩)
+    intro result safe
+    exact
+      (reachFrame_toldOf r R cells A result (by cases result <;> exact safe)).bind fun next _ =>
+        resume next
 
-/-- Execute a world-backed statement, including publishing its receiver and handing the conversation
-its actual declaration and capture cells. -/
-theorem opaque_world_reachFrame (r R A) (n : Nat) (env : Env) (code : Nat)
-    (decls : List (Name × DeclKind)) (funs : List OpaqueHoist) (free : List Name)
-    (receiver : SafeVal A env.this)
-    (requests :
-      ∀ k < n,
-        ∀ req,
-          (∃ msg state, (W.talk msg state).1 = req) →
-            ReachFrame G r R (opaqueCells env decls funs free) A (fun _ => True)
-              (perform (callFn k) (construct k) code (opaqueCells env decls funs free) req :
-                M W Told)) :
-    ReachFrame G r R (opaqueCells env decls funs free) A (fun _ => True)
-      (execStmt n env (.opaque code decls funs free .world) : M W Flow) := by
-  cases n with
-  | zero => exact ReachFrame.of_frames (frames_outOfFuel r R) fun _ _ _ => trivial
-  | succ n =>
-    unfold execStmt
-    apply (reachFrame_toW r R _ A env.this receiver).bind
-    intro this _
-    apply
-      (converse_reachFrame r R _ A code n (fun k hk req hp => requests k (by omega) req hp)
-          (.run code 0 (.prim .undef) this [] false)).bind
-    exact fun _ _ => reachFrame_pure r R _ A Flow.normal trivial
+def CallFramed (G : Nat → Prop) (r : Nat) (R : Addr → Prop) (cells : List (Option Addr)) (A : HeapNode → Prop)
+    (call : Call W) : Prop :=
+  ∀ f this args,
+    SafeVal A f →
+      SafeVal A this →
+      (∀ arg ∈ args, SafeVal A arg) → ReachFrame G r R cells A (SafeVal A) (call f this args)
+
+/-- Invoke a reachable callable with a reachable receiver and arguments. -/
+theorem perform_call {r R cells A} (call : Call W) (construct : Val → List Val → M W Val) (code)
+    (hf : CallFramed G r R cells A call) (f this : WVal) (args : List WVal) :
+    ReachFrame G r R cells A (fun _ => True)
+      (perform call construct code cells (.call f this args)) :=
+  (reachFrame_fromW r R cells A f).bind fun callee hc =>
+    (reachFrame_fromW r R cells A this).bind fun receiver hr =>
+      (reachFrame_fromWList r R cells A args).bind fun vs hv =>
+        (hf callee receiver vs hc hr hv).bind fun v safe =>
+          (reachFrame_toW r R cells A v safe).bind fun w _ =>
+            reachFrame_pure r R cells A (Told.value w) trivial
+
+/-- Invoke a reachable constructor with reachable arguments. -/
+theorem perform_construct {r R cells A} (call : Call W) (construct : Val → List Val → M W Val)
+    (code)
+    (hf :
+      ∀ f args,
+        SafeVal A f →
+          (∀ arg ∈ args, SafeVal A arg) → ReachFrame G r R cells A (SafeVal A) (construct f args))
+    (f : WVal) (args : List WVal) :
+    ReachFrame G r R cells A (fun _ => True)
+      (perform call construct code cells (.construct f args)) :=
+  (reachFrame_fromW r R cells A f).bind fun callee hc =>
+    (reachFrame_fromWList r R cells A args).bind fun vs hv =>
+      (hf callee vs hc hv).bind fun v safe =>
+        (reachFrame_toW r R cells A v safe).bind fun w _ =>
+          reachFrame_pure r R cells A (Told.value w) trivial
+
+private theorem unop_nodes (s : State W) (op : UnOp) (a v : Val) (h : unop s op a = .ok v) :
+    v.nodes = [] := by
+  cases op <;> simp only [unop, Functor.map, Except.map, pure, Except.pure] at h
+  all_goals
+    repeat' (split at h)
+    all_goals cases h <;> rfl
+
+theorem reachFrame_unop {r R cells A} (away : Away r R A) (op : UnOp) (v : Val)
+    (safe : SafeVal A v) :
+    ReachFrame G r R cells A (SafeVal A)
+      (do
+        lift (unop (← getState) op v) : M W Val) := by
+  constructor
+  · intro s H C _ _
+    have same : unop (s.put r H C) op v = unop s op v := by
+      cases op <;> try rfl
+      cases v <;> try rfl
+      case obj a =>
+        have outside : a.region ≠ r := away.region _ (safeVal_obj.1 safe)
+        simp [unop, typeOf, isCallable, State.objAt_put, outside]
+        rfl
+    simp only [M.bind_apply, getState]
+    rw [same]
+    cases unop s op v with
+    | ok value => rfl
+    | error why => cases why <;> rfl
+  · intro s _ _
+    simp only [M.bind_apply, getState]
+    cases unop s op v with
+    | ok value => exact Preserves.refl r R s
+    | error why => cases why <;> exact Preserves.refl r R s
+  · intro s hs _
+    simp only [M.bind_apply, getState]
+    cases h : unop s op v with
+    | ok value =>
+      exact
+        ⟨(fun node edge => by
+            rw [unop_nodes s op v value h] at edge; cases edge),
+          hs⟩
+    | error why =>
+      cases why with
+      | error kind message => exact ⟨(fun _ hn => by cases hn), hs⟩
+      | unknown why => exact hs
 
 end CoreJS
 

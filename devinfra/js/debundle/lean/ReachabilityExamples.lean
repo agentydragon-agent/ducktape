@@ -1,6 +1,6 @@
 module
 
-public import EsmSplit.CoreJS.Request.Frame
+public import EsmSplit.CoreJS.Request.EvaluatorFrame
 import Std.Data.String.ToNat
 
 public section

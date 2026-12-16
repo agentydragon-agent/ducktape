@@ -1,6 +1,7 @@
 module
 
 public import EsmSplit.CoreJS.Fuel
+public import EsmSplit.CoreJS.Lookup
 public import EsmSplit.CoreJS.Scope
 public import EsmSplit.CoreJS.Schedule
 public import EsmSplit.CoreJS.SplitProgram
@@ -477,11 +478,6 @@ theorem lookup_none_iff_not_mem_keys [LawfulBEq α] {k : α} {l : List (α × γ
     l.lookup k = none ↔ k ∉ l.map Prod.fst := by
   simp only [List.lookup_eq_none_iff, bne_iff_ne, List.mem_map, not_exists, not_and]
   exact forall_congr' fun p => forall_congr' fun _ => ne_comm
-
-theorem lookup_mem [LawfulBEq α] {k : α} {v : γ} {l : List (α × γ)} (h : l.lookup k = some v) :
-    (k, v) ∈ l := by
-  obtain ⟨pre, post, rfl, _⟩ := List.lookup_eq_some_iff.mp h
-  simp
 
 theorem lookup_of_mem [LawfulBEq α] {k : α} {v : γ} {l : List (α × γ)} (h : (k, v) ∈ l)
     (unique : ∀ v', (k, v') ∈ l → v' = v) : l.lookup k = some v := by

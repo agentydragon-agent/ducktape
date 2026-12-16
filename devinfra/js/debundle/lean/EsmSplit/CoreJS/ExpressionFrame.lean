@@ -118,50 +118,6 @@ theorem reachFrame_applyBinary {r R cells A} (away : Away r R A) {call : Call W}
       (reachFrame_defaultPrimitive away framed y hy).bind fun right _ => reachFrame_binop op left right
   · exact reachFrame_binop op x y
 
-private theorem unop_nodes (s : State W) (op : UnOp) (a v : Val) (h : unop s op a = .ok v) :
-    v.nodes = [] := by
-  cases op <;> simp only [unop, Functor.map, Except.map, pure, Except.pure] at h
-  all_goals
-    repeat' (split at h)
-    all_goals cases h <;> rfl
-
-theorem reachFrame_unop {r R cells A} (away : Away r R A) (op : UnOp) (v : Val)
-    (safe : SafeVal A v) :
-    ReachFrame G r R cells A (SafeVal A)
-      (do
-        lift (unop (← getState) op v) : M W Val) := by
-  constructor
-  · intro s H C _ _
-    have same : unop (s.put r H C) op v = unop s op v := by
-      cases op <;> try rfl
-      cases v <;> try rfl
-      case obj a =>
-        have outside : a.region ≠ r := away.region _ (safeVal_obj.1 safe)
-        simp [unop, typeOf, isCallable, State.objAt_put, outside]
-        rfl
-    simp only [M.bind_apply, getState]
-    rw [same]
-    cases unop s op v with
-    | ok value => rfl
-    | error why => cases why <;> rfl
-  · intro s _ _
-    simp only [M.bind_apply, getState]
-    cases unop s op v with
-    | ok value => exact Preserves.refl r R s
-    | error why => cases why <;> exact Preserves.refl r R s
-  · intro s hs _
-    simp only [M.bind_apply, getState]
-    cases h : unop s op v with
-    | ok value =>
-      exact
-        ⟨(fun node edge => by
-            rw [unop_nodes s op v value h] at edge; cases edge),
-          hs⟩
-    | error why =>
-      cases why with
-      | error kind message => exact ⟨(fun _ hn => by cases hn), hs⟩
-      | unknown why => exact hs
-
 def RefSafe (A : HeapNode → Prop) : Ref → Prop
   | .name _ | .frozen _ => True
   | .prop o k => SafeVal A o ∧ SafeVal A k

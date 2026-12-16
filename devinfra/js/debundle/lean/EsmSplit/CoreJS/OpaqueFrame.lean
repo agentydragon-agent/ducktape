@@ -1,7 +1,7 @@
 module
 
 public import EsmSplit.CoreJS.MoveLocal
-public import EsmSplit.CoreJS.RegionFrame
+public import EsmSplit.CoreJS.Request.Frame
 
 @[expose] public section
 
@@ -16,48 +16,6 @@ These are conditional semantic lemmas; `mayMove` does not yet accept opaque `.wo
 namespace CoreJS
 
 variable {W : World} {α β : Type}
-
-theorem frames_talk (r : Nat) (R : Addr → Prop) (told : Told) :
-    Frames r R (talk told : M W Request) :=
-  ⟨fun _ _ _ _ => rfl, fun _ _ => ⟨rfl, rfl, fun _ _ => rfl, rfl, fun _ h => h, fun _ _ _ => rfl, fun _ _ _ _ h => h,
-      fun _ h => h, ⟨rfl, rfl⟩⟩⟩
-
-theorem frames_toW (r : Nat) (R : Addr → Prop) (v : Val) : Frames r R (toW v : M W WVal) := by
-  cases v <;>
-    try
-      first
-      | exact frames_pure r R _
-      | exact frames_unknown r R _
-  case symbol id => cases id <;> exact frames_unknown r R _
-  case obj a =>
-    constructor
-    · intro s H C hr
-      simp only [toW, State.put]
-      split <;> rfl
-    · intro s hr
-      simp only [toW]
-      split <;> exact ⟨rfl, rfl, fun _ _ => rfl, rfl, fun _ h => h, fun _ _ _ => rfl, fun _ _ _ _ h => h,
-      fun _ h => h, ⟨rfl, rfl⟩⟩
-
-theorem frames_fromW (r : Nat) (R : Addr → Prop) (v : WVal) : Frames r R (fromW v : M W Val) := by
-  cases v with
-  | prim => exact frames_pure r R _
-  | handle k =>
-    constructor
-    · intro s H C hr
-      simp only [fromW, State.put]
-      split <;> rfl
-    · intro s hr
-      simp only [fromW]
-      split <;> exact Preserves.refl r R s
-  | error => exact frames_pure r R _
-  | host | wellKnownSymbol => exact frames_pure r R _
-
-theorem frames_toldOf (r : Nat) (R : Addr → Prop) (result : Except Val Told) :
-    Frames r R (toldOf result : M W Told) := by
-  cases result with
-  | ok told => exact frames_pure r R told
-  | error v => exact (frames_toW r R v).bind' fun _ => frames_pure r R _
 
 /-- The actual interpreter conversation frames `r` when each request the world can choose frames it, including callbacks executed by
 `callFn` and `construct`. The private state and choices need not be fixed; every possible request must meet the premise. -/

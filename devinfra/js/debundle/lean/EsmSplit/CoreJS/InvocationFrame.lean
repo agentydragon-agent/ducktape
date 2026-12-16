@@ -3,6 +3,7 @@ module
 public import EsmSplit.CoreJS.AsyncPrefixFrame
 public import EsmSplit.CoreJS.BindingFrame
 public import EsmSplit.CoreJS.HostFrame
+public import EsmSplit.CoreJS.Request.EvaluatorFrame
 public import EsmSplit.CoreJS.Request.Property
 
 @[expose] public section
@@ -37,41 +38,6 @@ theorem ReachFrame.withCells {r R inside outside A P} {m : M W α} (hf : ReachFr
     · exact result.withCells hs.supplied
     · exact trivial
     · exact trivial
-
-def CallFramed (G : Nat → Prop) (r : Nat) (R : Addr → Prop) (cells : List (Option Addr)) (A : HeapNode → Prop)
-    (call : Call W) : Prop :=
-  ∀ f this args,
-    SafeVal A f →
-      SafeVal A this →
-      (∀ arg ∈ args, SafeVal A arg) → ReachFrame G r R cells A (SafeVal A) (call f this args)
-
-/-- Invoke a reachable callable with a reachable receiver and arguments. -/
-theorem perform_call {r R cells A} (call : Call W) (construct : Val → List Val → M W Val) (code)
-    (hf : CallFramed G r R cells A call) (f this : WVal) (args : List WVal) :
-    ReachFrame G r R cells A (fun _ => True)
-      (perform call construct code cells (.call f this args)) :=
-  (reachFrame_fromW r R cells A f).bind fun callee hc =>
-    (reachFrame_fromW r R cells A this).bind fun receiver hr =>
-      (reachFrame_fromWList r R cells A args).bind fun vs hv =>
-        (hf callee receiver vs hc hr hv).bind fun v safe =>
-          (reachFrame_toW r R cells A v safe).bind fun w _ =>
-            reachFrame_pure r R cells A (Told.value w) trivial
-
-/-- Invoke a reachable constructor with reachable arguments. -/
-theorem perform_construct {r R cells A} (call : Call W) (construct : Val → List Val → M W Val)
-    (code)
-    (hf :
-      ∀ f args,
-        SafeVal A f →
-          (∀ arg ∈ args, SafeVal A arg) → ReachFrame G r R cells A (SafeVal A) (construct f args))
-    (f : WVal) (args : List WVal) :
-    ReachFrame G r R cells A (fun _ => True)
-      (perform call construct code cells (.construct f args)) :=
-  (reachFrame_fromW r R cells A f).bind fun callee hc =>
-    (reachFrame_fromWList r R cells A args).bind fun vs hv =>
-      (hf callee vs hc hv).bind fun v safe =>
-        (reachFrame_toW r R cells A v safe).bind fun w _ =>
-          reachFrame_pure r R cells A (Told.value w) trivial
 
 private theorem env_cells_safe {A : HeapNode → Prop} {env} (h : Env.Safe A env)
     {names : List Name} {a : Addr} (hmem : some a ∈ names.map (env.vars.lookup ·)) :
