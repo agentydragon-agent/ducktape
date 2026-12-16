@@ -1,0 +1,186 @@
+module
+
+public import Operations.MachineScopeLogic
+
+@[expose] public section
+
+namespace EsmSplit.Approaches.Operations.MachineScope
+
+open CoreJS CoreJS.Machine
+
+variable {w : World} {e e' : Env} {k l : List Frame} {a : Expr} {s : Stmt} {ss : List Stmt}
+
+/-- Two stacks agree on every completion of a statement, including a
+throw with the state left by the failing operation. -/
+structure ReturnsFlow (w : World) (k l : List Frame) : Prop where
+  flow : ∀ n f, (Machine.run true n (.ret (.flow f), k) : M w Ret) =
+    Machine.run true n (.ret (.flow f), l)
+  raised : ∀ n v, (Machine.run true n (.raise v, k) : M w Ret) =
+    Machine.run true n (.raise v, l)
+
+def ScopedStmt (s : Stmt) : Prop :=
+  ∀ {w : World} {e e' : Env}, Agree s.free e e' → ∀ {k l}, ReturnsFlow w k l →
+    ∀ n, (Machine.run true n (.stmt e s, k) : M w Ret) = Machine.run true n (.stmt e' s, l)
+
+def ScopedStmts (ss : List Stmt) : Prop :=
+  ∀ {w : World} {e e' : Env}, Agree (freeStmts ss) e e' → ∀ {k l}, ReturnsFlow w k l →
+    ∀ n, (Machine.run true n (.stmts e ss, k) : M w Ret) = Machine.run true n (.stmts e' ss, l)
+
+theorem ScopedStmts.nil : ScopedStmts [] := by
+  intro w e e' _ k l ret n
+  cases n with
+  | zero => rfl
+  | succ n => exact ret.flow n .normal
+
+theorem ScopedStmts.cons (head : ScopedStmt s) (tail : ScopedStmts ss) : ScopedStmts (s :: ss) := by
+  intro w e e' agree k l ret n
+  cases n with
+  | zero => rfl
+  | succ n =>
+    simp only [freeStmts] at agree
+    apply head (agree.mono fun x hx => List.mem_append_left _ hx)
+      (k := .stmtsRest e ss :: k) (l := .stmtsRest e' ss :: l) _ n
+    constructor
+    · intro m f
+      cases m with
+      | zero => rfl
+      | succ m =>
+        cases f with
+        | normal => exact tail (agree.mono fun x hx => List.mem_append_right _ hx) ret m
+        | _ => exact ret.flow m _
+    · intro m err
+      cases m with
+      | zero => rfl
+      | succ m => exact ret.raised m err
+
+/-- A scope operation produces the same next computation on success,
+or the same abrupt completion before the new scope is entered. -/
+theorem ReturnsFlow.enter (ret : ReturnsFlow w k l) (m m' : M w Env) (ctrl : Env → Control) (n : Nat)
+    (same : (m >>= fun env => pure (Machine.run true n (ctrl env, k) : M w Ret)) =
+      (m' >>= fun env => pure (Machine.run true n (ctrl env, l) : M w Ret))) :
+    (Next.over k <$> guarded (do pure (ctrl (← m), [])) >>= Machine.run true n) =
+      (Next.over l <$> guarded (do pure (ctrl (← m'), [])) >>= Machine.run true n) := by
+  funext state
+  have eq := congrFun same state
+  rw [M.bind_apply, M.bind_apply] at eq
+  simp only [map_eq_pure_bind, guarded, attempt, M.bind_apply]
+  cases h : m state <;> cases h' : m' state <;> simp only [h, h', pure] at eq <;> try contradiction
+  case ok.ok =>
+    obtain ⟨runEq, rfl⟩ := Res.ok.inj eq
+    exact congrFun runEq _
+  case throw.throw =>
+    cases eq
+    exact congrFun (ret.raised n _) _
+  all_goals cases eq <;> rfl
+
+theorem ScopedStmt.throwStmt (operand : Scoped a) : ScopedStmt (.throw a) := by
+  intro w e e' agree k l ret n
+  cases n with
+  | zero => rfl
+  | succ n =>
+    apply operand agree (k := .throwStmt :: k) (l := .throwStmt :: l) _ n
+    constructor <;> intro m err <;> cases m with
+    | zero => rfl
+    | succ m => exact ret.raised m err
+
+theorem ScopedStmt.decl (kind : DeclKind) (x : Name) (operand : Scoped a) :
+    ScopedStmt (.decl kind x a) := by
+  intro w e e' agree k l ret n
+  cases n with
+  | zero => rfl
+  | succ n =>
+    have same := agree.vars x (by simp [Stmt.free])
+    apply operand (agree.mono fun y hy => by simp [Stmt.free, hy])
+      (k := .declStmt e kind x :: k) (l := .declStmt e' kind x :: l) _ n
+    constructor
+    · intro m v
+      cases m with
+      | zero => rfl
+      | succ m =>
+        let init (env : Env) : M w Unit :=
+          if kind == .var then writeVar env x v else initVar env x v
+        have initEq : init e = init e' := by
+          simp only [init, writeVar_agree same, initVar_agree same]
+        have step (env : Env) (stack : List Frame) :
+            (Machine.run true (m+1) (.ret (.val v), .declStmt env kind x :: stack) : M w Ret) =
+            (Next.over stack <$> guarded (do init env; give (.flow .normal)) >>= Machine.run true m) := by
+          cases kind <;> rfl
+        rw [step, step]
+        rw [initEq]
+        funext state
+        simp only [map_eq_pure_bind, guarded, attempt, M.bind_apply]
+        cases init e' state with
+        | ok _ t => exact congrFun (ret.flow m .normal) t
+        | throw err t => exact congrFun (ret.raised m err) t
+        | _ => rfl
+    · intro m err
+      cases m with
+      | zero => rfl
+      | succ m => exact ret.raised m err
+
+/-- [BlockDeclarationInstantiation](https://tc39.es/ecma262/#sec-blockdeclarationinstantiation)
+allocates the lexical frame before any statement executes. -/
+theorem ScopedStmt.block (body : ScopedStmts ss) : ScopedStmt (.block ss) := by
+  intro w e e' agree k l ret n
+  cases n with
+  | zero => rfl
+  | succ n =>
+    refine ret.enter (enterBlock e ss) (enterBlock e' ss) (fun env => .stmts env ss) n ?_
+    refine enterBlock_congr (N' := freeStmts ss) ss agree (fun x hx => ?_) (fun f hf x hx => ?_)
+      fun env env' inner => congrArg pure (body inner ret n)
+    · by_cases hc : x ∈ lexNames ss
+      · exact Or.inr hc
+      · exact Or.inl (by simp [Stmt.free, hx, hc])
+    · exact free_mem_freeStmts (funDecl_of_mem hf) x (by simp [Stmt.free, hx])
+
+/-- [The if Statement](https://tc39.es/ecma262/#sec-if-statement).
+ToBoolean selects one arm; a throwing test runs neither. -/
+theorem ScopedStmt.ite {t f : Stmt} (test : Scoped a) (yes : ScopedStmt t) (no : ScopedStmt f) :
+    ScopedStmt (.ite a t f) := by
+  intro w e e' agree k l ret n
+  cases n with
+  | zero => rfl
+  | succ n =>
+    apply test (agree.mono fun x hx => List.mem_append_left _ hx) _ n
+    have arms : Agree (t.free ++ f.free) e e' := agree.mono fun x hx => List.mem_append_right _ hx
+    exact branch ret.raised (fun env => .iteTest env t f) (fun v => lift (toBoolean v w.hostObject))
+      (fun _ env => (.stmt env t, [])) (fun _ env => (.stmt env f, []))
+      (fun _ _ _ _ => rfl) (fun _ _ _ _ => rfl)
+      (fun _ m => yes (arms.mono fun x hx => List.mem_append_left _ hx) ret m)
+      (fun _ m => no (arms.mono fun x hx => List.mem_append_right _ hx) ret m)
+
+/-- [CatchClauseEvaluation](https://tc39.es/ecma262/#sec-runtime-semantics-catchclauseevaluation)
+with no parameter or a single binding identifier. Only a throw enters
+the handler; the catch binding shadows the outer name only there. -/
+theorem ScopedStmt.tryCatch {body handler : Stmt} (param : Option Name)
+    (protectedBody : ScopedStmt body) (caught : ScopedStmt handler) :
+    ScopedStmt (.tryCatch body param handler) := by
+  intro w e e' agree k l ret n
+  cases n with
+  | zero => rfl
+  | succ n =>
+    apply protectedBody (agree.mono fun x hx => by simp [Stmt.free, hx])
+      (k := .catch e param handler :: k) (l := .catch e' param handler :: l) _ n
+    constructor
+    · intro m f
+      cases m with
+      | zero => rfl
+      | succ m => exact ret.flow m f
+    · intro m err
+      cases m with
+      | zero => rfl
+      | succ m =>
+        cases param with
+        | none => exact caught (agree.mono fun x hx => by simp [Stmt.free, hx]) ret m
+        | some p =>
+          let bindings : List (Name × Binding) := [(p, ⟨some err, true⟩)]
+          refine ret.enter (declare e bindings) (declare e' bindings) (fun env => .stmt env handler) m ?_
+          refine declare_congr (N' := handler.free) bindings agree (fun x hx => ?_)
+            fun env env' inner => congrArg pure (caught inner ret m)
+          by_cases hp : x = p
+          · exact Or.inr (by simp [bindings, hp])
+          · exact Or.inl (by simp [Stmt.free, hx, Ne.symm hp])
+
+end EsmSplit.Approaches.Operations.MachineScope
+
+end

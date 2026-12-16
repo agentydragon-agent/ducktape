@@ -7,6 +7,7 @@ public import Operations.MachineScopeCall
 public import Operations.MachineScopeClass
 public import Operations.MachineScopeLogic
 public import Operations.MachineScopeMethod
+public import Operations.MachineScopeStatements
 public import Operations.OrderedObject
 public import EsmSplit.CoreJS.PrimitiveLiteral
 
@@ -15,7 +16,7 @@ public import EsmSplit.CoreJS.PrimitiveLiteral
 namespace EsmSplit.Approaches.Operations.MachineScope
 
 open CoreJS CoreJS.Machine
-open OrderedGlobalRead (Immediate resumeRead initializeDecl)
+open OrderedGlobalRead (Immediate resumeRead)
 
 variable {w : World} {e e' : Env}
 
@@ -177,33 +178,73 @@ def enters : Expr → Bool
   | .prim (.await _) _ => false
   | _ => true
 
-private theorem enterExpr (a : Expr) (h : enters a = true) (env : Env) (n : Nat) :
-    (Machine.run true (n+1) (.stmt env (.expr a), []) : M w Ret) =
-      Machine.run true n (.expr env a, [.exprStmt]) := by
+private theorem enterExpr (a : Expr) (h : enters a = true) (env : Env) (stack : List Frame) (n : Nat) :
+    (Machine.run true (n+1) (.stmt env (.expr a), stack) : M w Ret) =
+      Machine.run true n (.expr env a, .exprStmt :: stack) := by
   cases a <;> try rfl
   case prim p es => cases p <;> first | rfl | contradiction
 
-def supported : Stmt → Bool
-  | .expr a => enters a && (check a).isSome
-  | .decl _ _ a => (check a).isSome
-  | _ => false
+theorem ScopedStmt.expr {a : Expr} (start : enters a = true) (operand : Scoped a) :
+    ScopedStmt (.expr a) := by
+  intro w e e' agree k l ret n
+  cases n with
+  | zero => rfl
+  | succ n =>
+    rw [enterExpr a start, enterExpr a start]
+    apply operand agree _ n
+    constructor
+    · intro m _
+      cases m with
+      | zero => rfl
+      | succ m => exact ret.flow m .normal
+    · intro m err
+      cases m with
+      | zero => rfl
+      | succ m => exact ret.raised m err
+
+mutual
+def checkStmt : (s : Stmt) → Option (PLift (ScopedStmt s))
+  | .expr a => do
+    if start : enters a then
+      let ⟨operand⟩ ← check a
+      return ⟨ScopedStmt.expr start operand⟩
+    else none
+  | .decl kind x a => do
+    let ⟨operand⟩ ← check a
+    return ⟨ScopedStmt.decl kind x operand⟩
+  | .throw a => do
+    let ⟨operand⟩ ← check a
+    return ⟨ScopedStmt.throwStmt operand⟩
+  | .ite a t f => do
+    let ⟨test⟩ ← check a
+    let ⟨yes⟩ ← checkStmt t
+    let ⟨no⟩ ← checkStmt f
+    return ⟨ScopedStmt.ite test yes no⟩
+  | .block ss => do
+    let ⟨body⟩ ← checkStmts ss
+    return ⟨ScopedStmt.block body⟩
+  | .tryCatch body param handler => do
+    let ⟨protectedBody⟩ ← checkStmt body
+    let ⟨caught⟩ ← checkStmt handler
+    return ⟨ScopedStmt.tryCatch param protectedBody caught⟩
+  | _ => none
+
+def checkStmts : (ss : List Stmt) → Option (PLift (ScopedStmts ss))
+  | [] => some ⟨ScopedStmts.nil⟩
+  | s :: ss => do
+    let ⟨head⟩ ← checkStmt s
+    let ⟨tail⟩ ← checkStmts ss
+    return ⟨ScopedStmts.cons head tail⟩
+end
+
+def supported (stmt : Stmt) : Bool := (checkStmt stmt).isSome
 
 /-- For the statement obligation of an ordered pair of linked units. -/
 theorem statement {stmt : Stmt} (agree : Agree stmt.free e e') (ok : supported stmt = true) (n : Nat) :
     (Machine.execStmt true (n+2) e stmt : M w Flow) = Machine.execStmt true (n+2) e' stmt := by
-  unfold supported at ok
-  split at ok
-  · rename_i a
-    obtain ⟨start, hit⟩ := Bool.and_eq_true_iff.mp ok
-    obtain ⟨⟨proof⟩, _⟩ := Option.isSome_iff_exists.mp hit
-    unfold Machine.execStmt
-    rw [enterExpr a start, enterExpr a start]
-    exact M.bind_congr (proof agree ⟨fun _ _ => rfl, fun _ _ => rfl⟩ (n+1)) (fun _ => rfl)
-  · rename_i kind x a
-    obtain ⟨⟨proof⟩, _⟩ := Option.isSome_iff_exists.mp ok
-    apply initializeDecl (agree.vars x (by simp [Stmt.free])) kind n
-    exact fun ret => proof (agree.mono fun y hy => by simp [Stmt.free, hy]) ret
-  · contradiction
+  obtain ⟨⟨proof⟩, _⟩ := Option.isSome_iff_exists.mp (show (checkStmt stmt).isSome = true from ok)
+  unfold Machine.execStmt
+  exact M.bind_congr (proof agree ⟨fun _ _ => rfl, fun _ _ => rfl⟩ (n+2)) (fun _ => rfl)
 
 end EsmSplit.Approaches.Operations.MachineScope
 
