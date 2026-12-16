@@ -8,4 +8,4 @@ source_matches:
       - local: errorMap
         name: azErrorMap
       - local: locale
-        name: az
+        name: localeAz

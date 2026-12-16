@@ -2,7 +2,8 @@
 
 `zod_split_test` runs the complete minified `zod@4.6.7` entry. The
 [handwritten YAML](modules/main/v4/core/) recovers five upstream core files,
-the Arabic and Azerbaijani locales, and three namespace registrations. The
+the Arabic, Azerbaijani, and Belarusian locales, and three namespace
+registrations. The
 pre-locale layout had 230 specific owners and 840 units in the `body` catchall
 out of 1,070 executable units; the locale selectors move additional units.
 The public entry retains the export list.
@@ -27,8 +28,13 @@ the generated namespace pairs in `util` and `regexes`. The names agree
 apart from `util_exports` → `util`, `regexes_exports` → `regexes` and
 `_a` → `configTarget`. The CLI receives neither a map nor upstream sources.
 
-The Arabic and Azerbaijani locale selectors recover their error maps and
-locale factories from `v4/locales/ar.js` and `v4/locales/az.js`, respectively.
+The Arabic, Azerbaijani, and Belarusian selectors recover their error maps and
+locale factories under the internal names `localeAr`, `localeAz`, and
+`localeBe`. The Belarusian selector also includes its plural helper, which has
+the same implementation as a Russian helper in this bundle; the adjacent
+Belarusian error-map text anchors the correct group. The pinned ownership
+comparison maps these source units from the matching distribution files back
+to `zod/src/v4/locales/{ar,az,be}.ts`.
 
 ## Selecting the implementations
 

@@ -8,4 +8,4 @@ source_matches:
       - local: errorMap
         name: arErrorMap
       - local: locale
-        name: ar
+        name: localeAr
