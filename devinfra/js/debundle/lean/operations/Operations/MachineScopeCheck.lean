@@ -4,6 +4,7 @@ public import Operations.MachineArguments
 public import Operations.MachineScope
 public import Operations.MachineScopeAssign
 public import Operations.MachineScopeCall
+public import Operations.MachineScopeClass
 public import Operations.MachineScopeLogic
 public import Operations.MachineScopeMethod
 public import Operations.OrderedObject
@@ -42,6 +43,13 @@ def check : (a : Expr) → Option (PLift (Scoped a))
     | n+3 =>
       exact resumeRead (prim (Machine.call true n) (.globalRef name) [])
         k l n (ret.value n) (ret.raised n)⟩
+  | .cls name self ctor ms => do
+    let ⟨members⟩ ← checkElements ms
+    return ⟨Scoped.cls name self ctor members⟩
+  | .derived name self parent ms ctor => do
+    let ⟨heritage⟩ ← check parent
+    let ⟨members⟩ ← checkElements ms
+    return ⟨Scoped.derived name self heritage members ctor⟩
   | .get base key => do
     let ⟨left⟩ ← check base
     let ⟨right⟩ ← check key
@@ -89,6 +97,24 @@ def check : (a : Expr) → Option (PLift (Scoped a))
     match hit : a.literalValue? with
     | some _ => return ⟨Scoped.literal hit⟩
     | none => none
+
+def checkElements : (ms : List ClassMember) → Option (PLift (Elements ms))
+  | [] => some ⟨.nil⟩
+  | m :: ms => do
+    let ⟨head⟩ ← checkElement m
+    let ⟨tail⟩ ← checkElements ms
+    return ⟨.cons head tail⟩
+
+def checkElement : (m : ClassMember) → Option (PLift (Element m))
+  | .method _ key _ | .getter _ key _ | .setter _ key _ => check key
+  | .field false key _ => do
+    let ⟨k⟩ ← check key
+    return ⟨⟨k, by simp⟩⟩
+  | .field true key init => do
+    let ⟨k⟩ ← check key
+    let ⟨v⟩ ← check init
+    return ⟨⟨k, fun _ => v⟩⟩
+  | .staticBlock _ => some ⟨trivial⟩
 
 /-- Data property definitions evaluate keys and values in the enclosing scope.
 Prototype setters, spreads and methods require different frame proofs. -/
