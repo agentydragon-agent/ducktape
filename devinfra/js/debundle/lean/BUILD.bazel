@@ -5894,6 +5894,36 @@ lean_proof_test(
 )
 
 lean_library(
+    name = "corejs_machine_enter_bind_frame",
+    srcs = ["EsmSplit/CoreJS/MachineEnterBindFrame.lean"],
+    module_system = True,
+    deps = [
+        ":corejs_binding_frame",
+        ":corejs_iterator_frame",
+        ":corejs_machine_run_frame",
+        ":corejs_request_allocation",
+    ],
+)
+
+assert_no_deps(
+    name = "corejs_machine_enter_bind_frame_no_eval_test",
+    forbidden = ["//devinfra/js/debundle/lean:corejs_eval$"],
+    targets = [":corejs_machine_enter_bind_frame"],
+)
+
+lean_proof_test(
+    name = "corejs_machine_enter_bind_frame_axioms_test",
+    modules = ["EsmSplit.CoreJS.MachineEnterBindFrame"],
+    required_theorems = [
+        "CoreJS.Machine.enter_bind_reachFrame",
+        "CoreJS.Machine.enter_bindProps_reachFrame",
+        "CoreJS.Machine.enter_bindElems_reachFrame",
+        "CoreJS.Machine.enter_bindRest_reachFrame",
+    ],
+    deps = [":corejs_machine_enter_bind_frame"],
+)
+
+lean_library(
     name = "corejs_machine_conversation_frame",
     srcs = ["EsmSplit/CoreJS/MachineConversationFrame.lean"],
     module_system = True,
