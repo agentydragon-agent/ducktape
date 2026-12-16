@@ -54,6 +54,31 @@ theorem Agree.withHome {N : List Name} {env env' : Env} (h : Agree N env env')
     (home : Option Addr) : Agree N { env with home } { env' with home } :=
   ⟨h.this, rfl, h.vars⟩
 
+theorem lookup_filterMap (f : Name → Option Addr) (x : Name) :
+    ∀ (l : List Name),
+      (l.filterMap fun y => (f y).map (y, ·)).lookup x = if x ∈ l then f x else none
+  | [] => rfl
+  | y :: l => by
+    have ih := lookup_filterMap f x l
+    by_cases hxy : x = y
+    · subst hxy
+      cases hf : f x with
+      | none =>
+        simp only [List.filterMap_cons, hf, Option.map_none, List.mem_cons, true_or, ite_true]
+        rw [ih]
+        split <;> simp [hf]
+      | some a => simp [hf]
+    · have hne : (x == y) = false := by simpa using hxy
+      cases hf : f y with
+      | none => simp [hf, ih, hxy]
+      | some a => simp [hf, List.lookup_cons, hne, ih, hxy]
+
+/-- Capturing only the selected names preserves their lookups, including
+missing names and the innermost binding of a shadowed name. -/
+theorem Agree.capture (env : Env) (names : List Name) : Agree names (env.capture names) env := by
+  refine ⟨rfl, rfl, fun x hx => ?_⟩
+  simp only [Env.capture, lookup_filterMap, List.mem_eraseDups, hx, ite_true]
+
 theorem capture_agree {N : List Name} {env env' : Env} (h : Agree N env env') :
     env.capture N = env'.capture N := by
   unfold Env.capture
