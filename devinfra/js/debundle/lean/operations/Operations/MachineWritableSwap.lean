@@ -2,6 +2,7 @@ module
 
 public import Operations.MachineExchange
 import Operations.MachineWritable
+import Operations.MachineReachedRegExp
 
 public section
 
@@ -9,10 +10,7 @@ namespace EsmSplit.Approaches.Operations.MachineWritableSwap
 
 open CoreJS CoreJS.Machine CoreJS.LinkedBehavior MachineExchange
 
-/-- Only the binding table is fixed before the prefix. The reached
-state includes the actual heap, jobs and world after a successful run. -/
-private def Reached (ready : State World.probe) (pre : List LinkedUnit) (w : World) (s : State w) : Prop :=
-  ∃ (start : State w) (n : Nat), start.cells = ready.cells ∧ Machine.runUnits n pre start = .ok () s
+open MachineUniform (Reached)
 
 private def lookup (ready : State World.probe) (pre : List LinkedUnit) : Lookup (Reached ready pre) :=
   fun c => do
@@ -38,30 +36,24 @@ def checkAt? (ready : State World.probe) (pre : List LinkedUnit) (a b : LinkedUn
 
 /-- The actual value read from the prefix need not be predictable.
 Only the peer's region can change before the second declaration runs. -/
-private def available? (ready : State World.probe) (pre : List LinkedUnit) (u : LinkedUnit) (peer : Nat) :
-    Option (PLift (∀ {w : World} {s t : State w} {n : Nat},
-      s.cells = ready.cells → Machine.runUnits n pre s = .ok () t → MachineUniform.Available u peer t)) := do
+private def local? (ps : List HostPromise) {P : (w : World) → State w → Prop}
+    (live : Lookup P) (u : LinkedUnit) (peer : Nat) :
+    Option (PLift (∀ w, HostPromise.Worlds ps w → MachineUniform.Confined w peer u ∧
+      ∀ s, P w s → MachineUniform.Available u peer s)) := do
+  if let some proof := MachineReachedRegExp.check? ps live u peer then return proof
+  let ⟨locality⟩ ← MachineRegion.confined? peer u
   if let some ⟨safe⟩ := MachineUniform.safe? u then
-    return ⟨fun _ _ m v _ size => safe _ m v size⟩
-  let write ← MachineExchange.write? (lookup ready pre) u
+    return ⟨fun w _ => ⟨locality w, fun _ _ m v _ size => safe _ m v size⟩⟩
+  let write ← MachineExchange.write? live u
   if away : ∀ c ∈ write.cell :: write.reads, c.region ≠ peer+1 then
-    return ⟨by
-      intro w s t n cells ran m v agree _
-      have reached : Reached ready pre w t := ⟨s, n, cells, ran⟩
+    return ⟨fun w _ => ⟨locality w, by
+      intro t reached m v agree _
       unfold MachineUniform.action
       rw [write.run reached m v (fun c mem => agree c (away c mem))]
       split
       · exact .inl rfl
-      · exact .inr ⟨_, rfl⟩⟩
+      · exact .inr ⟨_, rfl⟩⟩⟩
   else none
-
-def check? (ready : State World.probe) (pre : List LinkedUnit) (a b : LinkedUnit)
-    (tail : List LinkedUnit) :
-    Option (PLift (∀ w d n, Machine.runUnits (n+2) (pre ++ a :: b :: tail) (linkState w d ready) =
-      Machine.runUnits (n+2) (pre ++ b :: a :: tail) (linkState w d ready))) := do
-  if let some ⟨same⟩ := checkAt? ready pre a b tail then
-    return ⟨fun w d n => same w (linkState w d ready) n rfl⟩
-  MachineUniform.step? ready pre a b tail (available? ready pre)
 
 /-- The same successful-prefix evidence, restricted to the admitted worlds.
 Each declaration can independently use either a binding or a stable read. -/
@@ -70,8 +62,10 @@ def checkIn? (ps : List HostPromise) (ready : State World.probe) (pre : List Lin
     Option (PLift (∀ w, HostPromise.Worlds ps w → ∀ d n,
       Machine.runUnits (n+2) (pre ++ a :: b :: tail) (linkState w d ready) =
       Machine.runUnits (n+2) (pre ++ b :: a :: tail) (linkState w d ready))) := do
-  if let some ⟨same⟩ := check? ready pre a b tail then
-    return ⟨fun w _ => same w⟩
+  if let some ⟨same⟩ := checkAt? ready pre a b tail then
+    return ⟨fun w _ d n => same w (linkState w d ready) n rfl⟩
+  if let some proof := MachineUniform.step? (HostPromise.Worlds ps) ready pre a b tail
+      (local? ps (lookup ready pre)) then return proof
   guard (!ps.isEmpty)
   let P := fun w s => HostPromise.Worlds ps w ∧ Reached ready pre w s
   let live : Lookup P := fun c => do
@@ -85,6 +79,13 @@ def checkIn? (ps : List HostPromise) (ready : State World.probe) (pre : List Lin
   let ⟨same⟩ ← writeSwap? pre x y tail
   return ⟨fun w hw d n => same w n (linkState w d ready) fun _ ran =>
     ⟨hw, linkState w d ready, n+2, rfl, ran⟩⟩
+
+def check? (ready : State World.probe) (pre : List LinkedUnit) (a b : LinkedUnit)
+    (tail : List LinkedUnit) :
+    Option (PLift (∀ w d n, Machine.runUnits (n+2) (pre ++ a :: b :: tail) (linkState w d ready) =
+      Machine.runUnits (n+2) (pre ++ b :: a :: tail) (linkState w d ready))) := do
+  let ⟨same⟩ ← checkIn? [] ready pre a b tail
+  return ⟨fun w => same w (by simp [HostPromise.Worlds])⟩
 
 /-- Recheck binding evidence after each change to the current prefix. -/
 def scheduleIn? (ps : List HostPromise) (ready : State World.probe) (us vs : List LinkedUnit)
