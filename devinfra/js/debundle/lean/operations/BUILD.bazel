@@ -3150,6 +3150,7 @@ lean_library(
         ":operations_shared_prefix",
         "//devinfra/js/debundle/lean:corejs_dense_array_spread",
         "//devinfra/js/debundle/lean:corejs_region_local",
+        "//devinfra/js/debundle/lean:corejs_suspending_fuel",
     ],
 )
 
@@ -3345,6 +3346,7 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.MachineDenseSpread.reduce?",
         "EsmSplit.Approaches.Operations.MachineDenseSpread.prefixStep?",
         "EsmSplit.Approaches.Operations.MachineDenseSpread.checkPrefix?",
+        "EsmSplit.Approaches.Operations.MachineDenseSpread.prefixBudget?",
         "EsmSplit.Approaches.Operations.MachineReduction.commute",
         "EsmSplit.Approaches.Operations.MachineExchange.commute",
         "EsmSplit.Approaches.Operations.MachineExchange.commuteBinding",

@@ -6,6 +6,14 @@ public section
 
 open CoreJS EsmSplit EsmSplit.Approaches.Operations
 
+private def checkBudget (s : State World.probe) (us : List LinkedUnit) (fuel : Nat) : IO Unit := do
+  let some plan := MachineDenseSpread.prefixBudget? s us | throw <| IO.userError "missing spread budget"
+  unless plan.minimum + 8 == fuel do
+    throw <| IO.userError s!"expected fuel {fuel}, got {plan.minimum + 8}"
+  let .ok () _ := Machine.runUnits fuel us s | throw <| IO.userError "spread failed at threshold"
+  if fuel > 8 then
+    let .fuel := Machine.runUnits (fuel-1) us s | throw <| IO.userError "spread finished too early"
+
 private def denseSpreads : IO Unit := do
   let table := fun (name : String) (xs : List Expr) => Stmt.decl .const name (.arr xs)
   let spread := fun name => Expr.spreadArg (.var name)
@@ -21,10 +29,13 @@ private def denseSpreads : IO Unit := do
   let [a, b, c, marker, version, keep, formats, keys] := us | throw <| IO.userError "table units"
   let vs := [a, b, c, formats, keys, marker, version, keep]
   let .ok _ := SuspendExchange.checkPrefix ready 32 us vs | throw <| IO.userError "table exchange"
+  checkBudget ready us 14
+  checkBudget ready vs 14
+  checkBudget ready [keep] 10
   for proto in [arrayProto, arrayIteratorProto] do
     let .ok () changed := modifyObj proto (fun o => {o with props := []}) ready
       | throw <| IO.userError "iterator change"
-    if (SuspendExchange.checkPrefix changed 32 us vs).isOk then
+    if (MachineDenseSpread.prefixBudget? changed us).isSome || (SuspendExchange.checkPrefix changed 32 us vs).isOk then
       throw <| IO.userError "accepted a missing iterator or next method"
   let .ok () live := Machine.runUnits 40 [a,b,c] ready | throw <| IO.userError "table setup"
   let some addr := a.env.vars.lookup "video" | throw <| IO.userError "missing source cell"
@@ -33,7 +44,8 @@ private def denseSpreads : IO Unit := do
     let .ok () changed := modifyObj source (fun o =>
       {o with props := (key, .data .undef true true true) :: o.props}) live
       | throw <| IO.userError "source change"
-    if (SuspendExchange.checkPrefix changed 32 [keep, formats] [formats, keep]).isOk then
+    if (MachineDenseSpread.prefixBudget? changed [formats]).isSome ||
+        (SuspendExchange.checkPrefix changed 32 [keep, formats] [formats, keep]).isOk then
       throw <| IO.userError "accepted a shadowed iterator or non-string element"
   for size in [0, 10] do
     let strings := fun n => List.replicate n (Expr.str "entry")
@@ -42,6 +54,10 @@ private def denseSpreads : IO Unit := do
     let .ok linked ready := link p (initialState World.probe p.regions [])
       | throw <| IO.userError "spread link"
     let [x,y,z,copy] := unitsOf linked | throw <| IO.userError "spread units"
+    -- Measure the consumer separately: constructing b would dominate
+    -- the second iterator's budget (ten strings after one earlier spread).
+    let .ok () live := Machine.runUnits 48 [x,y] ready | throw <| IO.userError "spread setup"
+    checkBudget live [copy] (if size == 0 then 10 else 19)
     let .ok _ := SuspendExchange.checkPrefix ready 40 [x,y,z,copy] [x,y,copy,z]
       | throw <| IO.userError "empty or unequal spread exchange"
     if (SuspendExchange.checkPrefix ready 0 [x,y,z,copy] [x,y,copy,z]).isOk then
@@ -56,6 +72,9 @@ def main : IO Unit := do
   let [seed, alias, marker] := unitsOf linked | throw <| IO.userError "prefix schedule"
   let us := [seed, alias, marker]
   let vs := [seed, marker, alias]
+  checkBudget ready us 8
+  if (MachineDenseSpread.prefixBudget? ready [alias, seed]).isSome then
+    throw <| IO.userError "budget through temporal dead zone"
   if (MachineExchange.checkStatic? us vs).isSome then
     throw <| IO.userError "expected a crossing that requires a live read"
   let check target plan := SuspendExchange.checkPrefix ready 8 us target plan
