@@ -1,0 +1,10 @@
+source_matches:
+  - match: |
+      var Renderer = class { ANYTHING; space(ANYTHING) { return ""; } ANYTHING; };
+    bindings: [Renderer]
+  - match: |
+      function imageTextTokens(tokens, ANYTHING) {
+        STMT_LIST;
+        return EXPR || tokens;
+      }
+    bindings: [imageTextTokens]
