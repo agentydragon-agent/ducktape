@@ -84,33 +84,53 @@ private def tinyBounds : IO Unit := do
   let .unknown .. := Machine.runProgram World.probe [] 2 q
     | throw (IO.userError "missing the same stop after the inert row")
 
-/-- BlockDeclarationInstantiation (#sec-blockdeclarationinstantiation)
-allocates a local binding on the first tick. Move the block into a
-different scope, or move an inert declaration ahead of the block. -/
-private def firstBlock (source : String) (unit : Nat) : IO Unit := do
+private def firstHead (source : String) (unit : Nat)
+    (check : State World.probe → LinkedUnit → LinkedUnit → IO Unit) : IO Unit := do
   let parsed ← IO.ofExcept (NativeJs.resolveSource source)
   let entry ← IO.ofExcept (GraphModule.fromAST "entry.mjs" parsed.program)
   let input ← IO.ofExcept (({} : GraphInput).push entry)
   let graph ← IO.ofExcept (GraphState.init [] entry.name input)
   let op := Operation.move ⟨entry.name, "worker.mjs", [unit], .exact []⟩
   let next ← IO.ofExcept ((graph.apply op []).mapError (·.reason))
-  let .ordered saved := next.layout.proof | throw (IO.userError "expected an ordered block")
+  let .ordered saved := next.layout.proof | throw (IO.userError "expected an ordered move")
   let pair ← IO.ofExcept next.savedLinks
-  let a :: _ := unitsOf pair.before.linked | throw (IO.userError "missing source block")
+  let a :: _ := unitsOf pair.before.linked | throw (IO.userError "missing source head")
   let b :: _ := unitsOf pair.after.linked | throw (IO.userError "missing candidate head")
-  unless a.stmt matches .block _ do throw (IO.userError "expected a block")
-  if unit == 0 then
-    unless (b.stmt matches .block _) && a.env != b.env do
-      throw (IO.userError "expected a block in a changed scope")
-  else
-    unless b.stmt.inert do throw (IO.userError "expected an inert row ahead of the block")
-  -- The lexical binding requires its cell row, even at one tick.
-  if OrderedMachine.pureStart [a] then throw (IO.userError "ignored block allocation")
-  let .unknown .. := Machine.runUnits 1 [a] (initialState World.probe 0 [])
-    | throw (IO.userError "entered a lexical block without its allocation row")
-  let .fuel := Machine.runUnits 1 [a] pair.before.ready | throw (IO.userError "block entry stopped")
-  let some ⟨same⟩ := saved.allFuel? | throw (IO.userError "lost the first block at one tick")
+  check pair.before.ready a b
+  let some ⟨same⟩ := saved.allFuel? | throw (IO.userError "lost first-tick agreement")
   have _one := same.run World.probe [] (Nat.zero_le 1)
+
+/-- BlockDeclarationInstantiation (#sec-blockdeclarationinstantiation)
+allocates a local binding on the first tick. Move the block into a
+different scope, or move an inert declaration ahead of the block. -/
+private def firstBlock (source : String) (unit : Nat) : IO Unit :=
+  firstHead source unit fun ready a b => do
+    unless a.stmt matches .block _ do throw (IO.userError "expected a block")
+    if unit == 0 then
+      unless (b.stmt matches .block _) && a.env != b.env do
+        throw (IO.userError "expected a block in a changed scope")
+    else
+      unless b.stmt.inert do throw (IO.userError "expected an inert row ahead of the block")
+    -- The lexical binding requires its cell row, even at one tick.
+    if OrderedMachine.pureStart [a] then throw (IO.userError "ignored block allocation")
+    let .unknown .. := Machine.runUnits 1 [a] (initialState World.probe 0 [])
+      | throw (IO.userError "entered a lexical block without its allocation row")
+    let .fuel := Machine.runUnits 1 [a] ready | throw (IO.userError "block entry stopped")
+
+-- Moving an inert var ahead of an opaque block changes the first row but
+-- cannot buy the host conversation any fuel. More fuel still permits a stop.
+private def firstWorld : IO Unit :=
+  firstHead "{ function f() {} f(); } export var x;" 1 fun ready a b => do
+    unless (a.stmt matches .opaque _ _ _ _ .world) && b.stmt.inert do
+      throw (IO.userError "expected an inert declaration moved ahead of an opaque action")
+    let .fuel := Machine.runUnits 1 [a] ready | throw (IO.userError "contacted the host early")
+    let .unknown .. := Machine.runUnits 8 [a] ready | throw (IO.userError "lost opaque stop")
+    let symbol : LinkedUnit := (a.id, a.stmt, {a.env with this := .symbol (.wellKnown .iterator)})
+    let closure : LinkedUnit := (a.id, .opaque 0 [("read", .const)] [] [] (.closures [("read", 0, false)]), a.env)
+    for head in [symbol, closure] do
+      if (OrderedMachine.fuelAtOne? ready head).isSome then
+        throw (IO.userError "ignored a possible stop before the conversation")
+      let .unknown .. := Machine.runUnits 1 [head] ready | throw (IO.userError "expected a first-tick stop")
 
 -- An opaque action sees the captured cell even when the rest of the
 -- provider's bindings disappear. Equal initial values cannot replace it.
@@ -133,6 +153,7 @@ public def main (args : List String) : IO Unit := do
   tinyBounds
   firstBlock "{ let x = 1; x; } export const x = 2;" 0
   firstBlock "{ let z = 1; z; } export var x;" 1
+  firstWorld
   opaqueCapture
   let file :: flags := args | throw (IO.userError "expected an entry file")
   let parsed ← IO.ofExcept (NativeJs.resolveSource (← IO.FS.readFile file))
