@@ -3747,6 +3747,7 @@ lean_library(
     module_system = True,
     deps = [
         ":operations_machine_exchange",
+        ":operations_machine_regexp_literal",
         "//devinfra/js/debundle/lean:corejs_suspending_fuel",
     ],
 )
@@ -3769,6 +3770,7 @@ executable_test(
     deps = [
         ":operations_machine_reached_regexp",
         ":operations_machine_writable_swap",
+        ":operations_schedule",
     ],
 )
 

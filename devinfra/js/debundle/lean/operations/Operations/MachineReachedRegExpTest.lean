@@ -2,6 +2,7 @@ module
 
 import Operations.MachineReachedRegExp
 import Operations.MachineWritableSwap
+import Operations.Schedule
 
 open CoreJS CoreJS.LinkedBehavior EsmSplit.Approaches.Operations
 
@@ -53,5 +54,47 @@ private def check (kind : DeclKind) : IO Unit := do
     let .regexp data := obj.kind | throw (IO.userError "wrong instance")
     unless a.region == rx.id+1 && data == ⟨"x", ""⟩ do throw (IO.userError "wrong region or pattern")
 
+/-- The common prefix is not a declaration with a fixed budget. The
+exchange must use the two independent allocations at the reached state. -/
+private def mixed : IO Unit := do
+  let first : Nat × Stmt := (0, .expr (.num 1))
+  let literal : Nat × Stmt := (1, .decl .var "y" (.regexp ⟨"y", ""⟩))
+  let ctor : Nat × Stmt := (2, .decl .var "x" (.new (.prim (.globalRef "RegExp") []) [.str "x"]))
+  let program := fun a b => Program.mk "entry" [⟨"entry", [], [first, a, b], [("x", "x"), ("y", "y")]⟩]
+  let ps := [HostPromise.observations "constructor" facts]
+  let w := facts.specialize World.probe
+  let pair ← IO.ofExcept (checkProbePair (program literal ctor) (program ctor literal))
+  let .admitted .. ← IO.ofExcept ((checkMoveNaming ps pair true).mapError (·.reason))
+    | throw (IO.userError "missing all-fuel RegExp exchange")
+  let [pre, y, x] := unitsOf pair.before.linked | throw (IO.userError "mixed units")
+  let ready := pair.before.ready
+  let live := MachineReachedRegExp.check? [] (lookup ready)
+  let some _ := live y x.id | throw (IO.userError "literal needed a constructor promise")
+  let blind := MachineReachedRegExp.check? [] (P := fun _ _ => True) (fun _ => none)
+  if (blind y x.id).isSome || (live y y.id).isSome then
+    throw (IO.userError "unchecked var or peer-owned destination")
+  let some dst := y.env.vars.lookup "y" | throw (IO.userError "missing literal binding")
+  let cells := ready.cells.modify dst.region (·.modify dst.index fun b => {b with mutable := false})
+  let frozen := {ready with cells}
+  if (MachineWritableSwap.checkIn? ps frozen [pre] y x []).isSome then
+    throw (IO.userError "accepted an immutable literal destination")
+  let .throw _ _ := Machine.runUnits 14 [pre, y, x] (linkState w [] frozen)
+    | throw (IO.userError "expected immutable write to throw")
+  for (a, b) in [(y, x), (x, y)] do
+    let before := [pre, a, b]
+    let after := [pre, b, a]
+    if (MachineWritableSwap.scheduleIn? ps ready before after).isNone ||
+        (MachineWritableSwap.schedule? ready before after).isSome then
+      throw (IO.userError "wrong mixed exchange admission")
+    let start := linkState w [] ready
+    let .fuel := Machine.runUnits 13 before start | throw (IO.userError "mixed declaration finished early")
+    let .ok () t := Machine.runUnits 14 before start | throw (IO.userError "mixed declaration stopped")
+    for (unit, name) in [(y, "y"), (x, "x")] do
+      let .ok (.obj addr) _ := readVar unit.env name t | throw (IO.userError "lost binding")
+      let some obj := t.objAt addr | throw (IO.userError "lost allocation")
+      let .regexp data := obj.kind | throw (IO.userError "wrong object")
+      unless addr.region == unit.id+1 && data == ⟨name, ""⟩ do throw (IO.userError "wrong RegExp")
+
 public def main : IO Unit := do
+  mixed
   for kind in [DeclKind.var, .let_, .const] do check kind
