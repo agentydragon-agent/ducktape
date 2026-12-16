@@ -21,7 +21,7 @@ theorem lookupDescriptor (a : Addr) (key : PropertyKey) :
     Extent (lookupProp a key : M W (Option Property)) := by
   intro s
   unfold lookupProp
-  repeat' first | exact ⟨rfl, rfl⟩ | split
+  repeat' first | exact unchanged rfl rfl | split
 
 variable (calls : ∀ f receiver args, Extent (call f receiver args))
   (get : ∀ base key, Extent (CoreJS.getProp call base key))

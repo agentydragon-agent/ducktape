@@ -30,7 +30,7 @@ private theorem directObject (callee : Addr) (args : List Val) :
   repeat' first | extent_step | dsimp only
   intro s
   unfold objectIdentity
-  split <;> exact ⟨rfl, rfl⟩
+  split <;> exact unchanged rfl rfl
 
 private theorem host (ih : Runners W n) (convert : ∀ v, Extent (toW v : M W WVal))
     (name : String) (target : Val) (args : List Val) :

@@ -15,9 +15,10 @@ variable {w : World} {s t final : State w} {env : Env} {v : Val}
 or [PutValue](https://tc39.es/ecma262/#sec-putvalue) follows the initializer in
 its resulting state. Entering the declaration, resuming its frame and returning
 cost three more ticks than the expression. -/
-theorem complete {e : Expr} {cost : Nat} {kind : DeclKind} {x : Name}
+private theorem completeWith {e : Expr} {cost : Nat} {kind : DeclKind} {x : Name}
     (rhs : ∀ k n, Machine.run (n + cost) (.expr env e, k) s =
-      Machine.run n (.ret (.val v), k) t)
+      Machine.run n (.ret (.val v), k) t ∨
+      (n < 2 ∧ Machine.run (n + cost) (.expr env e, k) s = .fuel))
     (stored : (if kind == .var then writeVar env x v else initVar env x v) t = .ok () final)
     (fuel : Nat) :
     Machine.execStmt fuel env (.decl kind x e) s =
@@ -26,7 +27,12 @@ theorem complete {e : Expr} {cost : Nat} {kind : DeclKind} {x : Name}
   have finish (n : Nat) :
       Machine.run (n+1+cost+1) (start, []) s = Machine.run n (.ret (.flow .normal), []) final := by
     change Machine.run (n+1+cost) (.expr env e, [.declStmt env kind x]) s = _
-    rw [rhs]
+    rcases rhs [.declStmt env kind x] (n+1) with ok | ⟨small, short⟩
+    case inr =>
+      have : n = 0 := by omega
+      subst n
+      exact short
+    rw [ok]
     change ((Next.over [] <$> guarded (do
       if kind == .var then writeVar env x v else initVar env x v
       give (.flow .normal))) >>= Machine.run n) t = _
@@ -39,6 +45,15 @@ theorem complete {e : Expr} {cost : Nat} {kind : DeclKind} {x : Name}
     rw [ite_eq_left h, execStmt, M.bind_apply, out]
   · rw [ite_eq_right h, execStmt, M.bind_apply, show fuel = (fuel-(cost+3))+1+1+cost+1 by omega, finish]
     rfl
+
+theorem complete {e : Expr} {cost : Nat} {kind : DeclKind} {x : Name}
+    (rhs : ∀ k n, Machine.run (n + cost) (.expr env e, k) s =
+      Machine.run n (.ret (.val v), k) t)
+    (stored : (if kind == .var then writeVar env x v else initVar env x v) t = .ok () final)
+    (fuel : Nat) :
+    Machine.execStmt fuel env (.decl kind x e) s =
+      if fuel < cost + 3 then .fuel else .ok .normal final :=
+  completeWith (fun k n => Or.inl (rhs k n)) stored fuel
 
 /-- Fuel is the absolute machine bound, including the final return. -/
 structure BudgetFor (worlds : World → Prop) (s : State World.probe) (u : LinkedUnit) where
@@ -87,13 +102,21 @@ def budgetFromRun? (worlds : World → Prop) (s : State World.probe) (id : Nat) 
     by_cases h : fuel < threshold <;> simp only [h, ↓reduceIte] <;> rfl⟩
 
 /-- Turn an expression cost and post-state into a linked declaration. -/
+def budgetWithin? (worlds : World → Prop) (s : State World.probe) (id : Nat) (env : Env) (kind : DeclKind)
+    (x : Name) (e : Expr) (cost : Nat) (v : Val) (t : State World.probe)
+    (rhs : ∀ w, worlds w → ∀ d k n, Machine.run (n+cost) (.expr env e, k) (linkState w d {s with region := id+1}) =
+      Machine.run n (.ret (.val v), k) (linkState w d t) ∨
+      (n < 2 ∧ Machine.run (n+cost) (.expr env e, k) (linkState w d {s with region := id+1}) = .fuel)) :
+    Option (BudgetFor worlds s (id, .decl kind x e, env)) :=
+  budgetFromRun? worlds s id env kind x e (cost+3) v t fun w hw d _ stored =>
+    completeWith (rhs w hw d) stored
+
 def budgetFor? (worlds : World → Prop) (s : State World.probe) (id : Nat) (env : Env) (kind : DeclKind)
     (x : Name) (e : Expr) (cost : Nat) (v : Val) (t : State World.probe)
     (rhs : ∀ w, worlds w → ∀ d k n, Machine.run (n+cost) (.expr env e, k) (linkState w d {s with region := id+1}) =
       Machine.run n (.ret (.val v), k) (linkState w d t)) :
     Option (BudgetFor worlds s (id, .decl kind x e, env)) :=
-  budgetFromRun? worlds s id env kind x e (cost+3) v t fun w hw d _ stored =>
-    complete (rhs w hw d) stored
+  budgetWithin? worlds s id env kind x e cost v t (fun w hw d k n => Or.inl (rhs w hw d k n))
 
 def budget? (s : State World.probe) (id : Nat) (env : Env) (kind : DeclKind)
     (x : Name) (e : Expr) (cost : Nat) (v : Val) (t : State World.probe)

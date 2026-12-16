@@ -13,12 +13,12 @@ open CoreJS CoreJS.Machine CoreJS.LinkedBehavior MachineProjection
 
 variable {s t : State World.probe} {a : Addr}
 
-/-- CreateDataPropertyOrThrow (#sec-createdatapropertyorthrow) on a non-root
-object. Neither host sealing nor the root's absent-key promises guard it. -/
-theorem createData_link {key : PropertyKey} {v : Val} (localAddr : a.region ≠ 0)
-    (ok : createData a key v s = .ok () t) (w : World) (d : Display) :
-    createData a key v (linkState w d s) = .ok () (linkState w d t) := by
-  unfold createData defineOwn defineOwnWith at ok ⊢
+/-- A non-root [[DefineOwnProperty]] write is independent of host sealing
+and of the root's absent-key promises. -/
+theorem defineOwn_link {key : PropertyKey} {desc : Desc} (localAddr : a.region ≠ 0)
+    (ok : defineOwn a key desc s = .ok () t) (w : World) (d : Display) :
+    defineOwn a key desc (linkState w d s) = .ok () (linkState w d t) := by
+  unfold defineOwn defineOwnWith at ok ⊢
   obtain ⟨o, u, got, rest⟩ := bind_ok ok
   obtain ⟨found, plain, eq⟩ := getNonProxyObj_ok got
   subst u
@@ -36,11 +36,10 @@ theorem createData_link {key : PropertyKey} {v : Val} (localAddr : a.region ≠ 
   · cases rest
   rw [ite_eq_right h]
   obtain ⟨p, u, applied, written⟩ := bind_ok rest
-  cases desc : applyDesc (o.props.lookup key)
-      {value := some v, writable := some true, enumerable := some true, configurable := some true} with
-  | error err => rw [desc] at applied; cases err <;> cases applied
+  cases result : applyDesc (o.props.lookup key) desc with
+  | error err => rw [result] at applied; cases err <;> cases applied
   | ok value =>
-    rw [desc] at applied
+    rw [result] at applied
     cases applied
     cases p with
     | none => cases written
@@ -50,6 +49,13 @@ theorem createData_link {key : PropertyKey} {v : Val} (localAddr : a.region ≠ 
       simp only [lift, pure_bind, writeObj, World.sealedBy_of_region localAddr,
         State.rootWriteViolation_of_region localAddr]
       rfl
+
+/-- CreateDataPropertyOrThrow (#sec-createdatapropertyorthrow). -/
+theorem createData_link {key : PropertyKey} {v : Val} (localAddr : a.region ≠ 0)
+    (ok : createData a key v s = .ok () t) (w : World) (d : Display) :
+    createData a key v (linkState w d s) = .ok () (linkState w d t) :=
+  defineOwn_link (desc :=
+    {value := some v, writable := some true, enumerable := some true, configurable := some true}) localAddr ok w d
 
 /-- PropertyDefinitionEvaluation (#sec-runtime-semantics-propertydefinitionevaluation).
 Entering, reading and converting the key cost three ticks; creating the

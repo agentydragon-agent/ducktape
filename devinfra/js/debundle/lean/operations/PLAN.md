@@ -164,11 +164,14 @@ literal and closed spread exchanges now use the machine. The native
 iteration depth estimate is gone. Replace the remaining evaluator
 placement rules in this order:
 
-1. [Prefix checking](Operations/MachinePrefix.lean) now covers local reads,
-   arithmetic, plain data objects, arrays, closures and calls returning a
-   numeric literal. For intrinsic reads quantify over exactly the admitted
-   worlds. Regular expression literals and nested data records share the
-   linker's allocation law. Compare snapshots only through the last displacement.
+1. [Prefix checking](Operations/MachinePrefix.lean) covers local reads,
+   arithmetic, plain data objects, arrays, closures and selected calls.
+   Simple and compound assignments share [PutValue](Operations/MachineAssignment.lean).
+   [Class definitions](Operations/MachineClass.lean) reuse the actual
+   constructor, method and field transitions. Check the admitted worlds for
+   intrinsic reads and RegExp construction. Next measure the remaining
+   computed keys, nested reads and branches. Compare snapshots only
+   through the last displacement.
 2. [Exchange replay](Operations/MachineWritableSwap.lean) tracks
    readability and writability. A successful assignment can reestablish
    both after a suspension. [Local allocations](Operations/MachineUniform.lean)
@@ -190,8 +193,10 @@ step 2 uses one induction for calls, construction, host replies and
 execution. Catching a throw can turn an abrupt step into a successful
 prefix, so preserve region counts on every stateful result. The
 [array exchange](Operations/MachineExchangeTest.lean) after suspension
-must preserve the actual continuation and job. The invariant says
-nothing about cell values. Obtain those from a separate binding proof.
+must preserve the actual continuation and job. Existing cells survive
+with the same mutability, and initialized cells stay initialized. A call
+can still change the value. Only use a binding's identity and liveness
+after an unknown call unless a stronger proof supplies its value.
 
 Agreement on free cells permits evaluating an expression in a changed
 scope at the same point. Moving it past another effect needs a separate

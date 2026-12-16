@@ -5,6 +5,15 @@ proof, name the production caller and the property the caller consumes.
 For a regression, record the smallest failing case, the control and the
 remaining limitation. Link the library evaluation separately.
 
+## 2026-12-16: live cells through arbitrary calls
+
+The [53 checks](https://app.buildbuddy.io/invocation/3e63659e-f60d-46b3-a133-287f3f8a79ef)
+cover the strengthened storage invariant, class definitions, compound
+assignment and exchange after suspension. The same induction now proves
+that the machine cannot remove a binding or return an initialized
+binding to the temporal dead zone. This includes throws caught before
+the next unit and callbacks that write through a captured cell.
+
 ## 2026-12-16: nested calls and reached bindings
 
 The [25 checks](https://app.buildbuddy.io/invocation/bc6f8e81-6eb7-4495-aded-30040187b3a4)

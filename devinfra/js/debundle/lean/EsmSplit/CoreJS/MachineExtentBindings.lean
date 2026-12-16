@@ -31,7 +31,7 @@ theorem initializeObj (addr : Addr) (update : Obj → Obj) :
   unfold CoreJS.initializeObj
   split
   · exact CoreJS.Machine.Extent.modifyObj addr update s
-  · exact ⟨rfl, rfl⟩
+  · exact unchanged rfl rfl
 
 /-- Repeated monadic setup actions preserve extent when each member does. -/
 theorem forM {α : Type} (values : List α) (action : α → M W PUnit)
