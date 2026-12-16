@@ -3849,6 +3849,7 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.MachineReachedInitializer.Elements.cons",
         "EsmSplit.Approaches.Operations.MachineReachedInitializer.Elements.array",
         "EsmSplit.Approaches.Operations.MachineReachedInitializer.Fields.init",
+        "EsmSplit.Approaches.Operations.MachineReachedInitializer.emptyClass",
         "EsmSplit.Approaches.Operations.MachineReachedInitializer.record",
         "EsmSplit.Approaches.Operations.MachineReachedInitializer.check?",
     ],

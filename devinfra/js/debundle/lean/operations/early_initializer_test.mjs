@@ -178,3 +178,26 @@ test("a shadowed factory constructor can throw the reader before initialization"
     return true;
   });
 });
+
+test("an empty class can cross a property read after a prefix", async () => {
+  for (const kind of ["var", "const"]) {
+    const decl = `${kind} y = class {};`;
+    for (const body of [`var x = Math.PI; ${decl} void 0;`, `${decl} var x = Math.PI;`]) {
+      const { entry, operation, out } = stageMove(`1; ${body} export { x, y };`, [0, 2]);
+      certifyMove(entry, operation, out, nativeGlobals);
+      for (const file of [entry, path.join(out, "entry.mjs")]) {
+        const { x, y } = await import(pathToFileURL(file));
+        assert.equal(x, Math.PI);
+        assert.equal(y.prototype.constructor, y);
+        assert.equal(y.name, "y");
+      }
+    }
+  }
+});
+
+test("static initialization can observe or overwrite the crossed binding", () => {
+  for (const member of ["static seen = x;", "static { x = 0; }"]) {
+    const source = `1; var x = Math.PI; var y = class { ${member} }; void 0; export { x, y };`;
+    refuseMove(source, [0, 2], nativeGlobals);
+  }
+});

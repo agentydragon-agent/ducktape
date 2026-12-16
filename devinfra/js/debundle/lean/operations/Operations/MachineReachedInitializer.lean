@@ -107,6 +107,53 @@ theorem record {ps : List PropDef} {keys : List String} (fields : Fields P peer 
   obtain ⟨cost, t, stable, run⟩ := fields.run inputs absent keep sized fresh
   exact ⟨cost+3, .obj a, t, stable, MachinePlainObject.objectRun made run⟩
 
+/-- [ClassDefinitionEvaluation](https://tc39.es/ecma262/#sec-runtime-semantics-classdefinitionevaluation)
+for a base class with no elements. Only the fresh prototype, constructor
+and optional inner binding are written; the constructor body is deferred. -/
+theorem emptyClass (name : DisplayName) (self : Bool) (ctor : Func) :
+    Element P peer env (.cls name self ctor []) := by
+  refine ⟨fun _ _ => MachineRegion.Operand.baseClass name self ctor rfl rfl, ?_⟩
+  intro w s _ size
+  obtain ⟨inner, u, scope, rows, found⟩ := total_selfScope env self name.spelling s size
+  have keep := selfScope_keeps env self name.spelling (Extends.refl s)
+  rw [scope] at keep
+  have start : Total (Sized (W := w)) (baseClassStart inner name ctor []) := by
+    unfold baseClassStart
+    exact (total_alloc _).bind fun _ _ => (total_alloc _).bind fun _ _ =>
+      (total_initializeObj _ _).bind fun _ _ => total_pure _ _
+  obtain ⟨⟨proto, c, closed⟩, t, made, sized, _⟩ := start u rows
+  have fresh : s.objAt c = none ∧ Extends s t := by
+    unfold baseClassStart at made
+    obtain ⟨p, a, hp, rest⟩ := bind_ok made
+    obtain ⟨q, b, hq, rest⟩ := bind_ok rest
+    obtain ⟨_, d, link, result⟩ := bind_ok rest
+    have first := keep.trans (alloc_ok hp).2
+    have last := initializeObj_keeps p (fun o =>
+      {o with props := [("constructor", .data (.obj q) true false true)]}) (first.trans (alloc_ok hq).2) (keep.fresh (alloc_ok hp).1)
+    rw [link] at last
+    cases result
+    exact ⟨first.fresh (alloc_ok hq).1, last⟩
+  let install := fun o : Obj => {o with code := some (.closure ctor closed [])}
+  obtain ⟨_, v, write, rows', _⟩ := total_modifyObj c install t sized
+  have saved := modifyObj_keeps c install fresh.2 fresh.1
+  rw [write] at saved
+  obtain ⟨_, final, init, _⟩ := total_initSelf found (.obj c) v rows'
+  have done := initSelf_keeps (.obj c) scope (Extends.refl s) saved
+  rw [init] at done
+  refine ⟨3, .obj c, final, done, ?_⟩
+  intro k n
+  change ((Next.over k <$> guarded (do
+    let e ← selfScope env self name.spelling
+    let (p, a, f) ← baseClassStart e name ctor []
+    pure (.members e p a [], [.baseClassMembers e name self ctor [] a f]))) >>= Machine.run (n+2)) s = _
+  simp only [map_eq_pure_bind, guarded, attempt, M.bind_apply, scope, made]
+  change ((Next.over k <$> guarded (do
+    give (.val (← baseClassFinish (hooks w n).expr inner name self ctor [] c closed [])))) >>= Machine.run n) t = _
+  unfold install at write
+  simp only [baseClassFinish, List.zip_nil_left, List.filterMap_nil, map_eq_pure_bind,
+    guarded, attempt, M.bind_apply, write, init]
+  rfl
+
 mutual
 /-- [OrdinaryFunctionCreate](https://tc39.es/ecma262/#sec-ordinaryfunctioncreate)
 captures addresses. An immediate [GetBindingValue](https://tc39.es/ecma262/#sec-declarative-environment-records-getbindingvalue-n-s)
@@ -120,6 +167,7 @@ private def element? (ready : State World.probe) (lookup : MachineExchange.Looku
   | .arr es => do
     let ⟨xs⟩ ← elements? ready lookup peer env es
     return ⟨xs.array⟩
+  | .cls name self ctor [] => some ⟨emptyClass name self ctor⟩
   | .func f => some ⟨⟨fun _ _ => MachineRegion.Operand.func f, fun _ size => closure size⟩⟩
   | .var x => do
     let some src := (env.vars.lookup x).attach | none
