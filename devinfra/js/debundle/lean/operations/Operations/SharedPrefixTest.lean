@@ -109,6 +109,25 @@ private def arrayStores : IO Unit := do
     if (MachineDenseSpread.arrayBudget? s bad).isSome then
       throw <| IO.userError "accepted an uninitialized or immutable destination"
 
+private def elisions : IO Unit := do
+  let items := [Expr.undef, .num 1, .undef]
+  let sparse := Expr.prim (.sparseArray [0, 2]) items
+  let p := Program.single [.decl .let_ "seed" (.num 1), .decl .var "a" sparse,
+    .decl .const "b" (.prim (.sparseArray [0]) [.undef]), .decl .const "alias" (.var "a")]
+  let .ok linked ready := link p (initialState World.probe p.regions [])
+    | throw <| IO.userError "elision link"
+  let [seed, a, b, alias] := unitsOf linked | throw <| IO.userError "elision units"
+  checkBudget ready [seed, a, b, alias] 18
+  checkArray ready b 10
+  let some _ := MachinePrefix.checkBudget? ready [seed, a, b, alias] [seed, b, a, alias]
+    | throw <| IO.userError "independent arrays with elisions"
+  let dense : LinkedUnit := (a.id, .decl .var "a" (.arr items), a.env)
+  if (MachinePrefix.checkBudget? ready [a] [dense]).isSome then
+    throw <| IO.userError "treated holes as own undefined properties"
+  let early : LinkedUnit := (a.id, .decl .var "a" (.prim (.sparseArray [0]) [.undef, .var "seed"]), a.env)
+  if (MachinePrefix.prefixBudget? ready [early]).isSome then
+    throw <| IO.userError "skipped a read before lexical initialization"
+
 private def declarations : IO Unit := do
   let f := Func.mk (.fixed "self") .normal true [] [.ret (.var "live")]
   let p := Program.single [.decl .let_ "live" (.num 7), .decl .var "copy" (.var "live"),
@@ -130,6 +149,7 @@ private def declarations : IO Unit := do
 def main : IO Unit := do
   denseSpreads
   arrayStores
+  elisions
   declarations
   let p := Program.single [.decl .const "seed" (.num 7), .decl .const "alias" (.var "seed"),
     .decl .const "marker" (.num 2)]

@@ -221,22 +221,38 @@ private structure ArrayStep (peer : Nat) (s : State w) (u : LinkedUnit) where
 
 private def arrayStep? (peer : Nat) (s : State w) :
     (u : LinkedUnit) → Option (ArrayStep peer s u)
-  | (id, .decl kind x (.arr es), env) => do
+  | (id, .decl kind x e, env) => do
     if ready : LinkedBehavior.inRegion (id+1) env x then
       let some dest := (env.vars.lookup x).attach | none
       let ⟨live⟩ ← store? kind s dest.val
-      let args ← elements? peer s env es
-      return ⟨arrayObject args.values, some dest.val, fun a ha => inRegion_owns ready (dest.property.trans ha),
-        cost es, args.need, by
-        intro _ t stable same n
-        change (Machine.run (n + cost es + 3) (.args env es, [.arrayDone, .declStmt env kind x]) >>= Ret.flow?) t = _
-        rw [show n + cost es + 3 = n+2 + cost es + 1 by omega, M.bind_apply, args.run t stable]
-        by_cases h : args.need ≤ n+2
-        · rw [ite_eq_left h, ite_eq_left h, ← M.bind_apply, OrderedMachine.arrayValues (kind := kind)]
+      have own := fun a (ha : some dest.val = some a) => inRegion_owns ready (dest.property.trans ha)
+      match expr : e with
+      | .arr es =>
+        let args ← elements? peer s env es
+        return ⟨arrayObject args.values, some dest.val, own,
+          cost es, args.need, by
+          intro _ t stable same n
+          simp only [LinkedUnit.stmt, LinkedUnit.env, expr]
+          change (Machine.run (n + cost es + 3) (.args env es, [.arrayDone, .declStmt env kind x]) >>= Ret.flow?) t = _
+          rw [show n + cost es + 3 = n+2 + cost es + 1 by omega, M.bind_apply, args.run t stable]
+          by_cases h : args.need ≤ n+2
+          · rw [ite_eq_left h, ite_eq_left h, ← M.bind_apply, OrderedMachine.arrayValues (kind := kind)]
+            apply declare dest.property
+            rw [same dest.val rfl]
+            exact live
+          · rw [ite_eq_right h, ite_eq_right h]⟩
+      | _ =>
+        -- [ArrayAccumulation](https://tc39.es/ecma262/#sec-runtime-semantics-arrayaccumulation):
+        -- the literal plan retains elisions and counts the empty argument step.
+        let some ⟨(frames + 1, obj), hit⟩ := (OrderedMachine.array? e).attach | none
+        return ⟨obj, some dest.val, own, frames, 0, by
+          intro _ t _ same n
+          simp only [LinkedUnit.stmt, LinkedUnit.env]
+          rw [ite_eq_left (Nat.zero_le _), show n + frames + 5 = n + 2 + (frames + 1) + 2 by omega,
+            OrderedMachine.arrayDecl hit, Nat.add_sub_cancel]
           apply declare dest.property
           rw [same dest.val rfl]
-          exact live
-        · rw [ite_eq_right h, ite_eq_right h]⟩
+          exact live⟩
     else none
   | (_, .expr (.arr es), env) => do
     let args ← elements? peer s env es
