@@ -1,14 +1,14 @@
 module
 
 public import Operations.MachineProjection
-public import Operations.MachineSchedule
 public import Operations.MachineWriter
+public import EsmSplit.CoreJS.StateMatch
 
 public section
 
 namespace EsmSplit.Approaches.Operations.MachineStableSwap
 
-open CoreJS CoreJS.LinkedBehavior MachineProjection OrderedMachine
+open CoreJS CoreJS.LinkedBehavior MachineProjection
 
 /-- GetValue (#sec-getvalue) on the reached store. Link instantiation leaves
 bindings and heap intact; the world itself must satisfy each host read. -/
@@ -30,10 +30,7 @@ def read? (ps : List HostPromise) (s : State World.probe) (env : Env) :
         exact Reads.intrinsic (HostPromise.intrinsics_worlds hw d mem) direct⟩
   | e => do
     match lit : e.literalValue? with
-    | some v => return ⟨v, 1, by
-        intro w _ d r k n
-        cases e <;> simp only [Expr.literalValue?, Option.some.injEq, reduceCtorEq] at lit <;>
-          subst v <;> rfl⟩
+    | some v => return ⟨v, 1, fun _ _ _ _ => Reads.literal lit⟩
     | none =>
       let path ← path? (fun _ => True) s env e
       return ⟨path.value, pathExtra e + 1, fun _ _ _ _ => path.replay _ rfl (fun _ _ => rfl)⟩
@@ -41,17 +38,6 @@ def read? (ps : List HostPromise) (s : State World.probe) (env : Env) :
 open CoreJS.Machine
 
 variable {w : World} {s t : State w} {env : Env} {e : Expr} {cost : Nat} {v : Val}
-
-private theorem readRun (h : Reads s env e cost v) (n : Nat) (k : List Frame) :
-    Machine.run n (.expr env e, k) s = Machine.run (n-cost) (.ret (.val v), k) s := by
-  by_cases enough : cost ≤ n
-  · simpa only [Nat.sub_add_cancel enough] using h k (n-cost)
-  rw [Nat.sub_eq_zero_of_le (by omega : n ≤ cost)]
-  have atCost := h k 0
-  rw [Nat.zero_add] at atCost
-  rcases (Machine.Suspending.mono n cost (by omega)).run (.expr env e, k) s with short | same
-  · exact short
-  · exact same.trans atCost
 
 /-- For a single identifier, successful BindingInitialization
 (#sec-runtime-semantics-bindinginitialization) or PutValue (#sec-putvalue)
@@ -66,7 +52,7 @@ theorem declaration (h : Reads s env e cost v) (kind : DeclKind) (x : Name)
   | zero => rfl
   | succ n =>
     change (Machine.run n (.expr env e, [.declStmt env kind x]) >>= Ret.flow?) s = _
-    rw [M.bind_apply, readRun h n, ← M.bind_apply]
+    rw [M.bind_apply, h.run, ← M.bind_apply]
     cases rem : n-cost with
     | zero => rw [ite_eq_right (by omega)]; rfl
     | succ m =>
@@ -93,24 +79,23 @@ def step? (ps : List HostPromise) (s : State World.probe) :
     match linked : env.vars.lookup x with
     | none => none
     | some dest =>
-      let ⟨live⟩ ← (show Option (PLift (kind = .var → ∃ old, s.cellAt dest = some ⟨some old, true⟩)) from
+      let ⟨write⟩ ← (show Option (PLift (∀ (w : World) (u : State w), u.cellAt dest = s.cellAt dest →
+          (if kind == .var then writeVar env x rhs.value else initVar env x rhs.value) u =
+            .ok () (u.assign dest rhs.value))) from
         if var : kind = .var then
           match s.cellAt dest with
-          | some ⟨some old, true⟩ => some ⟨fun _ => ⟨old, rfl⟩⟩
+          | some ⟨some _, true⟩ => some ⟨by
+              intro w u live
+              subst kind
+              exact MachineWriter.writeLive linked live rhs.value⟩
           | _ => none
-        else some ⟨fun h => (var h).elim⟩)
+        else some ⟨by
+          intro w u _
+          simp only [beq_iff_eq, var, ↓reduceIte, initVar, linked]
+          rfl⟩)
       return ⟨rhs.cost+3, {s.assign dest rhs.value with region := 0}, by
         intro w hw d fuel
-        let u := {linkState w d s with region := id+1}
-        have write : (if kind == .var then writeVar env x rhs.value else initVar env x rhs.value) u =
-            .ok () (u.assign dest rhs.value) := by
-          cases kind with
-          | var =>
-            obtain ⟨old, active⟩ := live rfl
-            have ready : u.cellAt dest = some ⟨some old, true⟩ := active
-            exact MachineWriter.writeLive linked ready rhs.value
-          | let_ | «const» => simp only [initVar, linked]; rfl
-        have done := declaration (rhs.run w hw d (id+1)) kind x write fuel
+        have done := declaration (rhs.run w hw d (id+1)) kind x (write w _ rfl) fuel
         simp only [LinkedUnit.id, LinkedUnit.env, LinkedUnit.stmt, CoreJS.inRegion, modifyState, M.bind_apply]
         rw [done]
         by_cases h : rhs.cost+3 ≤ fuel <;> simp only [h, ↓reduceIte] <;> rfl⟩
@@ -156,37 +141,6 @@ def checkAt? (ps : List HostPromise) (ready : State World.probe) (cutoff : Nat) 
       · rfl
       · rw [ite_eq_left (by omega : i ≤ fuel), ite_eq_left (by omega : j ≤ fuel)]⟩
   else none
-
-/-- Translate the linked schedule's offset to the machine fuel budget. -/
-def check? (ps : List HostPromise) (ready : State World.probe) (n : Nat) (us vs : List LinkedUnit) :
-    Option (PLift (∀ w, HostPromise.Worlds ps w → ∀ d m, n ≤ m →
-      Machine.runUnits (m+8) us (linkState w d ready) =
-        Machine.runUnits (m+8) vs (linkState w d ready))) := do
-  let ⟨same⟩ ← checkAt? ps ready (n+8) us vs
-  return ⟨fun w hw d m ge => same w hw d (m+8) (Nat.add_le_add_right ge 8)⟩
-
-/-- Reuse the actual checked links and ordered suffix. Only the exchanged
-prefix needs a normal witness; the suffix can throw, suspend or stop. -/
-def linked? {p q : Program} (ps : List HostPromise) (pair : CheckedProbePair p q) (n : Nat) :
-    Except String (PLift (∀ w, HostPromise.Worlds ps w → ∀ d m, n ≤ m →
-      beforeJobs w d (m+8) p = beforeJobs w d (m+8) q)) := do
-  let us := active pair.before
-  let vs := active pair.after
-  let count := MachineFamily.exchangeCount us vs
-  let ⟨schedule⟩ ← MachineFamily.schedule pair count
-  let some ⟨same⟩ := check? ps pair.before.ready n (us.take count) (vs.take count)
-    | throw "unsupported stable prefix"
-  return ⟨by
-    intro w hw d m ge
-    have initial : (linkState w d pair.before.ready).region = 0 := schedule.root
-    simp only [beforeJobs, M.bind_apply, link_from_probe pair.before w d,
-      link_from_probe pair.after w d, ← schedule.ready]
-    rw [filter_inert (m+6) (unitsOf pair.before.linked) _ initial,
-      filter_inert (m+6) (unitsOf pair.after.linked) _ initial]
-    change Machine.runUnits (m+8) us _ = Machine.runUnits (m+8) vs _
-    rw [← List.take_append_drop count us, ← List.take_append_drop count vs,
-      MachineExchange.append, MachineExchange.append, schedule.tail w m, M.bind_apply, M.bind_apply,
-      same w hw d m ge]⟩
 
 end EsmSplit.Approaches.Operations.MachineStableSwap
 

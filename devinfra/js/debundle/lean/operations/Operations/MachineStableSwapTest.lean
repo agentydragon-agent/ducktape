@@ -18,7 +18,7 @@ private def checkPair (s : State World.probe) (a b : LinkedUnit) : IO Unit := do
     checkBoundary s [x,y] 10
     unless (MachineStableSwap.checkAt? [.ecmascript] s 0 [x,y] [y,x]).isSome do
       throw (IO.userError "missing promised swap")
-    if (MachineStableSwap.check? [] s 3 [x,y] [y,x]).isSome then
+    if (MachineStableSwap.checkAt? [] s 0 [x,y] [y,x]).isSome then
       throw (IO.userError "accepted an unpromised intrinsic")
 
 public def main : IO Unit := do
@@ -29,11 +29,6 @@ public def main : IO Unit := do
   checkBoundary s [marker] 4
   checkBoundary s [saved] 10
   checkPair s marker saved
-  let moved := {p with modules := p.modules.map fun m => {m with body := m.body.reverse}}
-  let pair ← IO.ofExcept (LinkedBehavior.checkProbePair p moved)
-  let _ ← IO.ofExcept (MachineStableSwap.linked? [.ecmascript] pair 0)
-  if (MachineStableSwap.linked? [] pair 0).isOk then
-    throw (IO.userError "missing promise on actual links")
   let .decl _ _ rhs := saved.stmt | throw (IO.userError "capture declaration")
   let invalid : LinkedUnit := (saved.id, .decl .var "marker" rhs, saved.env)
   if (MachineStableSwap.step? [.ecmascript] s invalid).isSome then
@@ -56,12 +51,12 @@ public def main : IO Unit := do
   let .ok () getter := defineOwn addr (.str "label") {get := some .undef} reached
     | throw (IO.userError "descriptor change")
   for state in [t, getter] do
-    if (MachineStableSwap.check? [.ecmascript] state 3 [label,angle] [angle,label]).isSome then
+    if (MachineStableSwap.checkAt? [.ecmascript] state 0 [label,angle] [angle,label]).isSome then
       throw (IO.userError "TDZ or accessor")
   let .decl _ _ read := angle.stmt | throw (IO.userError "angle declaration")
   let immutable : LinkedUnit := (angle.id, .decl .var "options" read, angle.env)
   if (MachineStableSwap.step? [.ecmascript] reached immutable).isSome then
     throw (IO.userError "immutable destination")
   let clobber : LinkedUnit := (angle.id, .decl .const "options" read, angle.env)
-  if (MachineStableSwap.check? [.ecmascript] reached 3 [label,clobber] [clobber,label]).isSome then
+  if (MachineStableSwap.checkAt? [.ecmascript] reached 0 [label,clobber] [clobber,label]).isSome then
     throw (IO.userError "overwrote the receiver binding")

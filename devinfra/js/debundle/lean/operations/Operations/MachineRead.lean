@@ -4,6 +4,7 @@ public import EsmSplit.CoreJS.CellsAgree
 public import EsmSplit.CoreJS.Machine
 public import EsmSplit.CoreJS.OwnData
 public import EsmSplit.CoreJS.PrimitiveLiteral
+import EsmSplit.CoreJS.SuspendingFuel
 
 public section
 
@@ -17,6 +18,38 @@ variable {w : World} {s : State w} {env : Env} {a b : Expr} {x y v : Val} {i j :
 expression's own transitions, preserving the state and the saved frames. -/
 @[expose] def Reads (s : State w) (env : Env) (a : Expr) (cost : Nat) (v : Val) : Prop :=
   ∀ k n, Machine.run (n + cost) (.expr env a, k) s = Machine.run n (.ret (.val v), k) s
+
+/-- At the read cost there are no ticks left to observe the returned value
+or resume a saved frame. A smaller budget cannot have finished either. -/
+theorem Reads.fuel (read : Reads s env a i v) (k : List Frame) {n : Nat} (bound : n ≤ i) :
+    Machine.run n (.expr env a, k) s = .fuel := by
+  have atCost := read k 0
+  rw [Nat.zero_add] at atCost
+  rcases (Machine.Suspending.mono n i bound).run (.expr env a, k) s with empty | same
+  · exact empty
+  · exact same.trans atCost
+
+/-- Charge the read once at any budget. Truncated subtraction gives the
+zero-tick run when the read exhausts the budget. -/
+theorem Reads.run (read : Reads s env a i v) (k : List Frame) (n : Nat) :
+    Machine.run n (.expr env a, k) s = Machine.run (n - i) (.ret (.val v), k) s := by
+  rcases Nat.le_total i n with enough | short
+  · simpa only [Nat.sub_add_cancel enough] using read k (n - i)
+  · rw [Nat.sub_eq_zero_of_le short]
+    exact read.fuel k short
+
+/-- With no pending frames, one tick beyond the cost observes the value. -/
+theorem Reads.result (read : Reads s env a i v) (n : Nat) :
+    Machine.run n (.expr env a, []) s = if i < n then .ok (.val v) s else .fuel := by
+  split
+  · rw [read.run, show n - i = (n - i - 1) + 1 by omega]
+    rfl
+  · exact read.fuel [] (by omega)
+
+theorem Reads.literal (lit : a.literalValue? = some v) : Reads s env a 1 v := by
+  intro k n
+  cases a <;> simp only [Expr.literalValue?, Option.some.injEq, reduceCtorEq] at lit <;>
+    subst v <;> rfl
 
 private theorem resumeValue {m : M w Val} (hit : m s = .ok v s) (k : List Frame) (n : Nat) :
     ((Next.over k <$> guarded (do give (.val (← m)))) >>= Machine.run n) s =
@@ -122,10 +155,7 @@ def atom (s : State w) (env : Env) : (e : Expr) → Option (Projection s env e)
   | .var name => projectPath s env (.var name)
   | e =>
     match lit : e.literalValue? with
-    | some v => some ⟨[], v, 1, by
-        intro t _ _ k n
-        cases e <;> simp only [Expr.literalValue?, Option.some.injEq, reduceCtorEq] at lit <;>
-          subst v <;> rfl⟩
+    | some v => some ⟨[], v, 1, fun _ _ _ => Reads.literal lit⟩
     | none => none
 
 end EsmSplit.Approaches.Operations.MachineProjection
