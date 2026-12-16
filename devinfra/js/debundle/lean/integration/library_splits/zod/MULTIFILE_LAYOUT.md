@@ -1,10 +1,11 @@
 # Zod 4 multi-file Operations layout
 
 `zod_split_test` runs the complete minified `zod@4.6.7` entry. The
-[handwritten YAML](modules/main/v4/core/) recovers five upstream files
-and three namespace registrations. Of 1,070 executable units, 230 have
-specific owners and 840 remain in the `body` catchall. The public entry
-retains the export list.
+[handwritten YAML](modules/main/v4/core/) recovers five upstream core files,
+the Arabic and Azerbaijani locales, and three namespace registrations. The
+pre-locale layout had 230 specific owners and 840 units in the `body` catchall
+out of 1,070 executable units; the locale selectors move additional units.
+The public entry retains the export list.
 
 ## Ownership on this pin
 
@@ -25,6 +26,9 @@ byte for byte. The selected sets matched the five files under
 the generated namespace pairs in `util` and `regexes`. The names agree
 apart from `util_exports` → `util`, `regexes_exports` → `regexes` and
 `_a` → `configTarget`. The CLI receives neither a map nor upstream sources.
+
+The Arabic and Azerbaijani locale selectors recover their error maps and
+locale factories from `v4/locales/ar.js` and `v4/locales/az.js`, respectively.
 
 ## Selecting the implementations
 
@@ -72,7 +76,7 @@ Node results do not serve as Operations proof evidence.
 
 ## Remaining work
 
-The catchall includes the locales and classic schemas, checks, ISO and
-coercion namespaces. Each of these still has its own registration pair in
+The catchall still includes the other locales and classic schemas, checks, ISO
+and coercion namespaces. Each of these still has its own registration pair in
 `body`. Count a file as recovered only after checking its implementations,
 including private dependencies, against the upstream source.
