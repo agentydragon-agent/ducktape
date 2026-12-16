@@ -21,7 +21,7 @@ private def lookup (ready : State World.probe) (pre : List LinkedUnit) : Lookup 
       let ⟨next, keep⟩ ← MachineWritable.check c pre (.bound old.isSome mutable)
       return ⟨next, by
         rintro w s ⟨start, n, cells, ran⟩
-        refine keep ran ⟨old, ?_, rfl⟩
+        refine keep ran ⟨old, ?_, id⟩
         simp only [State.cellAt, cells]
         exact live⟩
     | none => none

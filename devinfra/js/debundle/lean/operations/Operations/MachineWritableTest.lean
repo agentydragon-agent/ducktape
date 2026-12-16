@@ -32,3 +32,40 @@ public def main : IO Unit := do
     | throw (IO.userError "write before lexical initialization did not throw")
   let .throw (.error .type _) _ := Machine.runUnits 32 [(put.id, write, shadow)] t
     | throw (IO.userError "write to a constant did not throw")
+
+  let arrays := Program.single [
+    .decl .const "seed" (.arr [.num 32]),
+    .decl .let_ "peer" (.prim (.sparseArray [0]) [.undef]),
+    .decl .var "reset" (.arr [])]
+  let .ok linked start := link arrays (initialState World.probe arrays.regions [])
+    | throw (IO.userError "failed to link array declarations")
+  let [seed, peer, reset] := unitsOf linked | throw (IO.userError "missing arrays")
+  let some a := seed.env.vars.lookup "seed" | throw (IO.userError "missing seed")
+  let some b := peer.env.vars.lookup "peer" | throw (IO.userError "missing peer")
+  let some d := reset.env.vars.lookup "reset" | throw (IO.userError "missing reset")
+  -- This nonliteral assignment falls outside the recognized stores.
+  let effect : LinkedUnit :=
+    (reset.id, .expr (.assign (.var "reset") (.var "reset")), reset.env)
+  let pre := [effect, seed, effect, peer, reset]
+  let some ⟨false, _⟩ := MachineWritable.check a pre (.bound false false)
+    | throw (IO.userError "lost immutable dense array")
+  let some ⟨true, _⟩ := MachineWritable.check b pre (.bound false true)
+    | throw (IO.userError "lost mutable sparse array")
+  let some ⟨true, _⟩ := MachineWritable.check d pre .unknown
+    | throw (IO.userError "successful var store requires a writable destination")
+  if (MachineWritable.check a pre .unknown).isSome then
+    throw (IO.userError "lexical initialization assumed an existing binding")
+  if (MachineWritable.check b [seed] (.bound false true)).isSome then
+    throw (IO.userError "array declaration initialized a different binding")
+  -- A prior effect may have changed the contents of the slot.
+  let .ok () done := Machine.runUnits 32 pre (start.assign b (.num 7))
+    | throw (IO.userError "array declarations stopped")
+  let some ⟨some (.obj _), false⟩ := done.cellAt a | throw (IO.userError "const not initialized")
+  let some ⟨some (.obj _), true⟩ := done.cellAt b | throw (IO.userError "let not overwritten")
+  let some ⟨some (.obj _), true⟩ := done.cellAt d | throw (IO.userError "var not written")
+  let .fuel := Machine.runUnits 2 [seed] start | throw (IO.userError "unexpected array completion")
+  -- In this machine initVar can succeed without inserting a missing slot.
+  let .ok () missing := Machine.runUnits 32 [seed] {start with cells := #[]}
+    | throw (IO.userError "missing-slot control failed")
+  unless (missing.cellAt a).isNone do
+    throw (IO.userError "missing-slot control created a binding")

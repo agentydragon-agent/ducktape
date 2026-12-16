@@ -223,8 +223,9 @@ public def main (args : List String) : IO Unit := do
       throw (IO.userError "missing exact linked alias swap")
     let some _ := MachineWritableSwap.schedule? original.ready us vs (some [3])
       | throw (IO.userError "earlier async startup hid two successful var initializers")
-    if (MachineWritableSwap.check? original.ready [start, first] a b []).isSome then
-      throw (IO.userError "assumed the second binding stayed live across startup")
+    -- Even before its initializer, the second var is hoisted and live.
+    let some _ := MachineWritableSwap.check? original.ready [start, first] a b []
+      | throw (IO.userError "lost the hoisted second binding across startup")
     let some _ := MachineExchange.checkSchedule? vs us 248 left.ready
       | throw (IO.userError "reverse alias pair refused")
     deliveryAlias left us 42
@@ -357,7 +358,7 @@ public def main (args : List String) : IO Unit := do
     let [start, seed, spare, alias] := us | throw (IO.userError "unexpected alias schedule")
     let moved := [start, seed, alias, spare]
     let next ← IO.ofExcept ((graph.apply move []).mapError (·.reason))
-    let allFuel := mode == "alias" && !(spare.stmt matches .decl .var ..) && !(alias.stmt matches .decl .var ..)
+    let allFuel := !(spare.stmt matches .decl _ _ (.regexp _))
     let right ← transfer next allFuel
     let vs := OrderedMachine.active right
     unless vs.map (·.id) == moved.map (·.id) do
@@ -426,6 +427,8 @@ public def main (args : List String) : IO Unit := do
     if mode == "lexical" then
       let some ⟨none, _⟩ := left.ready.cellAt source
         | throw (IO.userError "expected a lexical binding in the temporal dead zone")
+      if (MachineWritableSwap.check? original.ready [start] alias spare [seed]).isSome then
+        throw (IO.userError "startup alone proved an uninitialized lexical source live")
       if (MachineExchange.checkSchedule? uninitializedSource uninitializedTarget 248 left.ready).isSome then
         throw (IO.userError "accepted an alias with a source in the temporal dead zone")
 
