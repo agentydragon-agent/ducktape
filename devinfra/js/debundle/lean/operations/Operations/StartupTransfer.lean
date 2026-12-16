@@ -76,9 +76,9 @@ def decideTransfer (hw : HostPromise.Worlds ps w) (layout : CheckedSchedule ps p
     (d : Display) (n : Nat) : Except String (MachineTransfer layout.proof w d (n+8)) := do
   let ordered (saved : SavedOrder p q) : Except String (MachineTransfer layout.proof w d (n+8)) :=
     match saved.machine.get with
-    | none => Except.error "unsupported ordered machine scope"
-    | some (_, some ⟨all⟩) => .ok (.uniform 0 (Nat.zero_le _) all (fun _ => Nat.zero_le _))
-    | some (⟨ev⟩, none) => .ok (.uniform 2 (by omega) (ev.schedule layout.pair) (fun _ => Nat.le_refl 2))
+    | .unsupported => Except.error "unsupported ordered machine scope"
+    | .allFuel _ all => .ok (.uniform 0 (Nat.zero_le _) all (fun _ => Nat.zero_le _))
+    | .fromTwo ev => .ok (.uniform 2 (by omega) (ev.schedule layout.pair) (fun _ => Nat.le_refl 2))
   match h : layout.proof with
   | .machine same => return .uniform 0 (Nat.zero_le _) same (fun _ => Nat.zero_le _)
   | .admitted same => return .admitted (by simp [h]) hw same
@@ -88,10 +88,10 @@ def decideTransfer (hw : HostPromise.Worlds ps w) (layout : CheckedSchedule ps p
   | .ordered saved => ordered saved
   | .behavioral _ _ plan =>
     let pair := layout.pair
-    let count := MachineFamily.exchangeCount (active pair.before) (active pair.after)
+    let rows := scheduleRows pair
+    let count := MachineFamily.exchangeCount rows.before.units rows.after.units
     if count == 0 then
-      let ⟨checked⟩ ← (checkOrderedPair pair).mapError (·.reason)
-      return ← ordered checked.save
+      return ← ordered (← (checkOrderedPair pair (units := rows)).mapError (·.reason))
     if let .ok checked := SuspendExchange.checkPair pair count n plan then
       return .uniform (n+8) (Nat.le_refl _) checked.schedule (by simp [h])
     let some ⟨same⟩ := reachedFrom pair d n plan (.admitted hw) | throw "unsupported machine exchange"
@@ -109,11 +109,7 @@ theorem transferUnits_ordered (hw : HostPromise.Worlds ps w) (pair : CheckedProb
     (d : Display) (n : Nat) :
     (transferUnits hw ⟨pair, .ordered links⟩ d n).isOk =
       (CheckedSchedule.ordered? (ps := ps) ⟨pair, .ordered links⟩).isSome := by
-  cases hit : links.machine.get with
-  | none => simp only [transferUnits, decideTransfer, CheckedSchedule.ordered?, hit]; rfl
-  | some ev =>
-    obtain ⟨⟨evidence⟩, all⟩ := ev
-    cases all <;> simp only [transferUnits, decideTransfer, CheckedSchedule.ordered?, hit] <;> rfl
+  cases hit : links.machine.get <;> simp only [transferUnits, decideTransfer, CheckedSchedule.ordered?, hit] <;> rfl
 
 /-- Equality extends through the same job drain. Normal completion still
 requires a separate witness from the reference execution. -/

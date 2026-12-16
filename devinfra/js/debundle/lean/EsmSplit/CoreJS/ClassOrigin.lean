@@ -1,6 +1,7 @@
 module
 
 public import EsmSplit.CoreJS.DataTotal
+public import EsmSplit.CoreJS.MoveLocal
 public import EsmSplit.CoreJS.Reachability
 
 @[expose] public section

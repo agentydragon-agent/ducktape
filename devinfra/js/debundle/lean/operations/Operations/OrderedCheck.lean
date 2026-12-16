@@ -38,54 +38,44 @@ def OrderFailure.reason : OrderFailure → String
   | .units => "move changes executable source order or captures"
   | .link message => message
 
-/- Store the facts for this particular pair: the existential witness in
-`OrderedLinks` need not expose the links used by the caller. -/
-structure CheckedOrder (pair : CheckedProbePair p q) : Prop where
-  links : OrderedLinks p q
-  ready : pair.before.ready = pair.after.ready
-  boundary : LinkBoundary pair
+/-- Missing scope evidence is different from a proof starting at two ticks.
+Only the last case proves machine equality at every bound. Failure of the
+first-tick check is not itself a proof of different outcomes. -/
+inductive OrderedMachine.Decision (p q : Program) where
+  | unsupported
+  | fromTwo (ev : OrderedMachine.Evidence p q)
+  | allFuel (ev : OrderedMachine.Evidence p q) (same : SameScheduleFrom 0 p q)
 
-/-- Compare the actual probe links, without any host assumption, exchange
-script or execution. Placement can reuse its link-state comparison. -/
+/-- Preserve the ordered links even if machine placement is unavailable.
+Force the scope and first-tick checks together, only on demand. -/
+structure SavedOrder (p q : Program) where
+  links : OrderedLinks p q
+  machine : Thunk (OrderedMachine.Decision p q)
+
+def SavedOrder.allFuel? (saved : SavedOrder p q) : Option (PLift (SameScheduleFrom 0 p q)) :=
+  match saved.machine.get with
+  | .allFuel _ same => some ⟨same⟩
+  | _ => none
+
+/-- Compare the actual probe links without any host assumption or execution.
+The deferred machine decision reuses the very same full and active rows. -/
 def checkOrderedPair (pair : CheckedProbePair p q)
     (initial : Option (PLift (pair.before.ready = pair.after.ready)) :=
       StateMatch.probe pair.before.ready pair.after.ready)
     (units : ScheduleRows pair := scheduleRows pair) :
-    Except OrderFailure (PLift (CheckedOrder pair)) := do
+    Except OrderFailure (SavedOrder p q) := do
   let some ⟨ready⟩ := initial | throw (.link "hoisted link states differ")
   let some ⟨same⟩ := sameUnits? units.before.units units.after.units | throw .units
   let ⟨boundary⟩ ← (checkLinkBoundary pair units).mapError OrderFailure.link
-  return ⟨.checked pair ready boundary.root boundary.empty
-    (by rw [← units.before.active_eq, ← units.after.active_eq] at same; exact same) boundary.exports, ready, boundary⟩
-
-def checkOrderedLinks (pair : CheckedProbePair p q)
-    (initial : Option (PLift (pair.before.ready = pair.after.ready)) :=
-      StateMatch.probe pair.before.ready pair.after.ready) :
-    Except OrderFailure (PLift (OrderedLinks p q)) := do
-  let ⟨checked⟩ ← checkOrderedPair pair initial
-  return ⟨checked.links⟩
-
-/-- An unsupported scope gives no machine certificate. Otherwise retain the
-two-tick schedule even when the first tick prevents an all-fuel proof. -/
-def CheckedOrder.machine? {pair : CheckedProbePair p q} (checked : CheckedOrder pair)
-    (units : ScheduleRows pair := scheduleRows pair) :
-    Option (PLift (OrderedMachine.Evidence p q) × Option (PLift (SameScheduleFrom 0 p q))) := do
-  let some ⟨ev⟩ := OrderedMachine.certify checked.links pair.before pair.after units.before units.after | none
-  let same := ev.schedule pair
-  return (⟨ev⟩, same.allFuel? pair checked.ready checked.boundary.empty units)
-
-/-- Keep the order tag and the same checked links even if the first tick
-distinguishes the programs. Force scope compatibility only for the final layout. -/
-structure SavedOrder (p q : Program) where
-  links : OrderedLinks p q
-  machine : Thunk (Option (PLift (OrderedMachine.Evidence p q) × Option (PLift (SameScheduleFrom 0 p q))))
-
-def CheckedOrder.save {pair : CheckedProbePair p q} (checked : CheckedOrder pair)
-    (units : ScheduleRows pair := scheduleRows pair) : SavedOrder p q :=
-  ⟨checked.links, Thunk.mk fun _ => checked.machine? units⟩
-
-def SavedOrder.allFuel? (saved : SavedOrder p q) : Option (PLift (SameScheduleFrom 0 p q)) :=
-  saved.machine.get.bind Prod.snd
+  have links : OrderedLinks p q := .checked pair ready boundary.root boundary.empty
+    (by rw [← units.before.active_eq, ← units.after.active_eq] at same; exact same) boundary.exports
+  return ⟨links, Thunk.mk fun _ =>
+    match OrderedMachine.certify links pair.before pair.after units.before units.after with
+    | none => .unsupported
+    | some ⟨ev⟩ =>
+      match (ev.schedule pair).allFuel? pair ready boundary.empty units with
+      | none => .fromTwo ev
+      | some ⟨all⟩ => .allFuel ev all⟩
 
 end EsmSplit.Approaches.Operations
 

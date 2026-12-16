@@ -24,6 +24,19 @@ theorem append (fuel : Nat) (pre tail : List LinkedUnit) :
     obtain ⟨id, stmt, env⟩ := u
     simp only [List.cons_append, Machine.runUnits, ih, bind_assoc]
 
+/-- A local schedule change is observable only after a normal prefix.
+Keep the actual reached state and reuse the remaining units unchanged. -/
+theorem underPrefix {pre us vs tail : List LinkedUnit} {n : Nat} {s : State w}
+    (same : ∀ t, Machine.runUnits n pre s = .ok () t →
+      Machine.runUnits n us t = Machine.runUnits n vs t) :
+    Machine.runUnits n (pre ++ (us ++ tail)) s = Machine.runUnits n (pre ++ (vs ++ tail)) s := by
+  rw [append, append n pre (vs ++ tail), M.bind_apply, M.bind_apply]
+  cases ran : Machine.runUnits n pre s with
+  | ok v t =>
+    cases v
+    simp only [append, M.bind_apply, same t ran]
+  | _ => rfl
+
 abbrev EqualRuns (us vs : List LinkedUnit) :=
   ∀ (w : World) n, (Machine.runUnits (n+2) us : M w Unit) = Machine.runUnits (n+2) vs
 

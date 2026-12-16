@@ -16,6 +16,13 @@ def IteratorCursor.Safe (A : HeapNode → Prop) : IteratorCursor → Prop
   | .array source _ => A (.obj source)
   | .object receiver next => A (.obj receiver) ∧ SafeVal A next
 
+theorem IteratorCursor.Safe.of_nodes {A : HeapNode → Prop} {cursor : IteratorCursor}
+    (safe : ∀ node ∈ cursor.nodes, A node) : cursor.Safe A := by
+  cases cursor with
+  | array => exact safe _ (by simp [IteratorCursor.nodes])
+  | object => exact ⟨safe _ (by simp [IteratorCursor.nodes]),
+      fun node mem => safe node (List.mem_cons_of_mem _ mem)⟩
+
 def IteratorStepSafe (A : HeapNode → Prop) : Option (Val × IteratorCursor) → Prop
   | none => True
   | some (value, cursor) => SafeVal A value ∧ cursor.Safe A

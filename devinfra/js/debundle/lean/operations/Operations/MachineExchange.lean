@@ -7,6 +7,7 @@ public import Operations.MachineDenseSpread
 public import Operations.MachineProjection
 public import Operations.MachineLocalCall
 public import Operations.MachineRegion
+public import Operations.MachineResetShort
 public import Operations.MachineSchedule
 public import Operations.MachineUniform
 public import Operations.MachineWriter
@@ -494,7 +495,7 @@ private def regions? (contract : MachineProjection.Contract w) (n : Nat) (s : St
 
 /-- [PutValue](https://tc39.es/ecma262/#sec-putvalue) on a resolved mutable
 binding already holding undefined. The region reset must be inert too. -/
-def Redundant (c : Addr) (s : State w) : Prop :=
+@[expose] def Redundant (c : Addr) (s : State w) : Prop :=
   s.region = 0 ∧ s.cellAt c = some ⟨some .undef, true⟩
 
 private theorem reset {s : State w} {env : Env} {x : Name} {c : Addr}
@@ -545,30 +546,28 @@ def checkReset? (bound : Nat) (s : State w) (calls : List LinkedUnit) :
   | (id, .decl .var x .undef, env) => do
     let some ⟨c, linked⟩ := (env.vars.lookup x).attach | none
     if before : s.region = 0 ∧ s.cellAt c = some ⟨some .undef, true⟩ then
-      match short : Machine.runUnits 3 calls s with
-      | .fuel =>
-        have unique (n : Nat) (t : State w) (normal : Machine.runUnits n calls s = .ok () t)
-            (done : Machine.runUnits bound calls s ≠ .fuel) : Machine.runUnits bound calls s = .ok () t := by
-          rcases Nat.le_total bound n with le | le
-          · exact ((Suspending.runUnits_le le calls s).resolve_left done).trans normal
-          · have more := Suspending.runUnits_le le calls s
-            rw [normal] at more
-            exact (more.resolve_left (by intro h; cases h)).symm
-        match ran : Machine.runUnits bound calls s with
-        | .ok () t =>
-          if after : t.region = 0 ∧ t.cellAt c = some ⟨some .undef, true⟩ then
-            return ⟨swapReset linked before short (by
-              intro n u ok
-              have eq := (unique n u ok (by rw [ran]; intro h; cases h)).symm.trans ran
-              cases eq
-              exact after) id⟩
-          else none
-        | .throw _ _ =>
-          return ⟨swapReset linked before short (by
+      let ⟨short⟩ ← MachineResetShort.check? bound s calls
+      have unique (n : Nat) (t : State w) (normal : Machine.runUnits n calls s = .ok () t)
+          (done : Machine.runUnits bound calls s ≠ .fuel) : Machine.runUnits bound calls s = .ok () t := by
+        rcases Nat.le_total bound n with le | le
+        · exact ((Suspending.runUnits_le le calls s).resolve_left done).trans normal
+        · have more := Suspending.runUnits_le le calls s
+          rw [normal] at more
+          exact (more.resolve_left (by intro h; cases h)).symm
+      match ran : Machine.runUnits bound calls s with
+      | .ok () t =>
+        if after : t.region = 0 ∧ t.cellAt c = some ⟨some .undef, true⟩ then
+          return ⟨swapReset linked before (short (by rw [ran]; trivial)) (by
             intro n u ok
             have eq := (unique n u ok (by rw [ran]; intro h; cases h)).symm.trans ran
-            contradiction) id⟩
-        | _ => none
+            cases eq
+            exact after) id⟩
+        else none
+      | .throw _ _ =>
+        return ⟨swapReset linked before (short (by rw [ran]; trivial)) (by
+          intro n u ok
+          have eq := (unique n u ok (by rw [ran]; intro h; cases h)).symm.trans ran
+          contradiction) id⟩
       | _ => none
     else none
   | _ => none
@@ -619,10 +618,8 @@ def writeSwap? {i j : Nat}
   if safe : x.cell ≠ y.cell ∧ y.cell ∉ x.reads ∧ x.cell ∉ y.reads then
     return ⟨by
       intro w n s post
-      simp only [append, M.bind_apply]
-      cases ran : Machine.runUnits (n+2) pre s with
-      | ok _ t => exact commute x y safe tail n (post t ran)
-      | _ => rfl⟩
+      exact underPrefix (us := [a,b]) (vs := [b,a]) (tail := tail)
+        fun t ran => commute x y safe [] n (post t ran)⟩
   else none
 
 def atomSwap? (lookup : Lookup P)

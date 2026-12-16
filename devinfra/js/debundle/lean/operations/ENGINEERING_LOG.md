@@ -5,6 +5,61 @@ proof, name the production caller and the property the caller consumes.
 For a regression, record the smallest failing case, the control and the
 remaining limitation. Link the library evaluation separately.
 
+## 2026-12-16: execution frames close the reset proof
+
+[Execution frames](../EsmSplit/CoreJS/MachineAllFrames.lean) cover every
+control and continuation at every bound. The [caller](Operations/MachineWritableSwap.lean)
+uses the result for a call crossing a redundant reset. Check the active
+prefix and call without the common suffix. An inert function declaration
+can still capture the protected binding through the heap. Its body need
+not run during linking for that edge to matter. Even an isolated target
+needs a short-run proof: reading a missing callee can stop early.
+
+[32 checks](https://app.buildbuddy.io/invocation/d670bcf9-e896-4d74-9b16-939b7aea4922)
+cover the integrated rule, including directed swaps with and without a
+hidden write, and ordered decision reuse. In the async regression both
+calls queue one reaction. Comparing only job counts would miss the write.
+
+## 2026-12-16: which placements still need the evaluator?
+
+After composing reached initializers, replaying the same 708 placements
+[with projection](https://app.buildbuddy.io/invocation/439e2f10-df7c-4d9b-b978-d326d1a7d436)
+and [without it](https://app.buildbuddy.io/invocation/1f07561b-f716-4d9c-af1c-b04dce765e1a)
+gave the same 468 strict successes, closing the previous 14 losses.
+The intermediate decisions still differ. Moving a promised Math.PI read
+past an empty class accounts for four exact placements that become weak
+without projection. Both variants refuse publication in all four cases.
+Preserve intermediate decisions too: partial ownership recovery can
+depend on them.
+
+In the [ordered CLI sample](https://app.buildbuddy.io/invocation/896e9795-d6f0-4bf8-8f79-4327ecacb496)
+all 98 ordered operations (83 strict, 15 preview) have machine evidence
+at every tick. This includes intermediate decisions. The temporary trace
+forced the saved decision. All 109 successful or partial CLI results
+matched the earlier sample. These are measurements, not a completeness
+claim about ordered programs.
+
+The [12 remaining evaluator previews in this sample](https://app.buildbuddy.io/invocation/3ad622ec-c19d-4f85-ab8a-9ae14ac319e0)
+are exchanges. Four stop on a host operation. Eight finish startup but
+move a class definition across an array push without an exact exchange
+proof. All twelve strict twins refused and wrote no tree. Matching one
+diagnostic trace cannot justify publishing any of these.
+
+The [class probe](https://app.buildbuddy.io/invocation/39160e91-0f00-46ef-8e52-3d834797aa16)
+gives a concrete counterexample to exact state equality. An admitted host
+can decline Array.prototype.push. Both machines stop at the same call,
+but one has already allocated the class. To compare observations directly,
+account for private objects, retained callbacks and jobs on abrupt exits.
+Do not infer host progress from a successful property lookup.
+
+The [23-suite exchange audit](https://app.buildbuddy.io/invocation/44918718-d27f-409f-bf00-23a5f881a5ed)
+matched all 852 existing CLI calls, normalizing one temporary path.
+Nine new calls include three successful moves and six refusals. Of
+113 strict exchanges, 109 used the machine. The four remaining evaluator
+placements are three redundant resets and a constant call crossing
+an alias. All four still needed successful startup on the machine.
+This measurement predates the reset rule.
+
 ## 2026-12-16: initializers after a call
 
 The [integration checks](https://app.buildbuddy.io/invocation/13220815-875f-4040-98a5-ea85a30fba50)

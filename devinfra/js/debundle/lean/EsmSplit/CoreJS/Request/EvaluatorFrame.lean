@@ -1,5 +1,6 @@
 module
 
+public import EsmSplit.CoreJS.OpaqueFrame
 public import EsmSplit.CoreJS.Reachability
 public import EsmSplit.CoreJS.Request.Frame
 

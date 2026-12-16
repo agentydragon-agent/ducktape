@@ -162,7 +162,9 @@ def checkTarget : (t : Target) → Option (PLift (ScopedTarget t))
     let ⟨receiver⟩ ← check base
     let ⟨property⟩ ← check key
     return ⟨ScopedTarget.member receiver property⟩
-  | .superMember _ => none
+  | .superMember key => do
+    let ⟨property⟩ ← check key
+    return ⟨ScopedTarget.superMember property⟩
 
 def checkElements : (ms : List ClassMember) → Option (PLift (Elements ms))
   | [] => some ⟨.nil⟩

@@ -305,20 +305,14 @@ def step? (worlds : World → Prop) (ready : State World.probe)
     let ⟨y⟩ ← check b a.id
     return ⟨by
       intro w hw d n
-      rw [MachineExchange.append, MachineExchange.append, M.bind_apply, M.bind_apply]
-      cases ran : Machine.runUnits (n+2) pre (linkState w d ready) with
-      | ok v t =>
-        cases v
-        have size (u : LinkedUnit) : HasRows u ready → HasRows u t := by
-          rw [HasRows, HasRows, (Extent.regions ran).1, (Extent.regions ran).2]
-          exact id
-        have reached : Reached ready pre w t := ⟨_, _, rfl, ran⟩
-        have same := commute (x w hw).1 (y w hw).1 ok.1 ((x w hw).2 t reached)
-          ((y w hw).2 t reached) (size _ ok.2.1) (size _ ok.2.2) n
-        change Machine.runUnits (n+2) ([a,b] ++ tail) t =
-          Machine.runUnits (n+2) ([b,a] ++ tail) t
-        simp only [MachineExchange.append, M.bind_apply, same]
-      | _ => rfl⟩
+      refine MachineExchange.underPrefix (us := [a,b]) (vs := [b,a]) (tail := tail) ?_
+      intro t ran
+      have size (u : LinkedUnit) : HasRows u ready → HasRows u t := by
+        rw [HasRows, HasRows, (Extent.regions ran).1, (Extent.regions ran).2]
+        exact id
+      have reached : Reached ready pre w t := ⟨_, _, rfl, ran⟩
+      exact commute (x w hw).1 (y w hw).1 ok.1 ((x w hw).2 t reached)
+        ((y w hw).2 t reached) (size _ ok.2.1) (size _ ok.2.2) n⟩
   else none
 
 end EsmSplit.Approaches.Operations.MachineUniform

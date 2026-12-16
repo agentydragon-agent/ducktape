@@ -2,6 +2,10 @@ module
 
 public import Operations.MachineExchange
 import Operations.MachineWritable
+import Operations.MachineResetShort
+import Operations.MachineResetFrame
+import EsmSplit.CoreJS.MachineResetRoots
+import EsmSplit.CoreJS.MachineAllFrames
 import Operations.MachineReachedInitializer
 import Operations.MachineReachedRegExp
 
@@ -71,6 +75,37 @@ private def local? (ready : State World.probe) (ps : List HostPromise) {P : (w :
       exact MachineUniform.safeDeclaration (dst reached v agree) dest.property arr m size.1⟩⟩
   | _ => none
 
+/-- [VariableStatement](https://tc39.es/ecma262/#sec-variable-statement).
+The reset is inert before and after a normal call, including after a
+prefix that could mutate other bindings. On abrupt exit, the call's
+effects and pending jobs survive; a later reset never runs. -/
+private def reset? (ready : State World.probe) (pre tail : List LinkedUnit) :
+    (a b : LinkedUnit) → Option (PLift (∀ w d n,
+      Machine.runUnits (n+2) (pre ++ a :: b :: tail) (linkState w d ready) =
+      Machine.runUnits (n+2) (pre ++ b :: a :: tail) (linkState w d ready)))
+  | (i, .decl .var x .undef, env), (j, .decl k y (.call (.var f) args), e) => do
+    let some ⟨c, dst⟩ := (env.vars.lookup x).attach | none
+    let some ⟨a, src⟩ := (e.vars.lookup f).attach | none
+    let calls : List LinkedUnit := [(j, .decl k y (.call (.var f) args), e)]
+    if initial : ready.region = 0 ∧ ready.cellAt c = some ⟨some .undef, true⟩ then
+      let ⟨_, live⟩ ← lookup ready pre a
+      if scope : (pre ++ calls).all fun u => MachineScope.supported u.stmt then
+        let ⟨roots⟩ ← CoreJS.Machine.checkResetRoots? ready c (pre ++ calls)
+        return ⟨by
+          intro w d n
+          let reset : LinkedUnit := (i, .decl .var x .undef, env)
+          refine underPrefix (us := [reset] ++ calls) (vs := calls ++ [reset]) (tail := tail) ?_
+          intro t reached
+          have h := roots.forWorld w d
+          have frames := fun m => (CoreJS.Machine.allFrames (W := w) h.away h.objects h.cells h.intrinsic m).2
+          obtain ⟨before, keep⟩ := MachineResetFrame.afterPrefix (pre := pre) (units := calls)
+            frames scope (fun u hu => ⟨h.runs u hu, h.safe u hu⟩) h.access initial reached
+          obtain ⟨_, hit⟩ := live (w := w) (s := t) ⟨_, _, rfl, reached⟩
+          exact swapReset (calls := calls) dst before (MachineResetShort.liveCallee src hit) keep i (n+2)⟩
+      else none
+    else none
+  | _, _ => none
+
 /-- The same successful-prefix evidence, restricted to the admitted worlds.
 Each declaration can independently use either a binding or a stable read. -/
 def checkIn? (ps : List HostPromise) (ready : State World.probe) (pre : List LinkedUnit)
@@ -82,6 +117,10 @@ def checkIn? (ps : List HostPromise) (ready : State World.probe) (pre : List Lin
     return ⟨fun w _ d n => same w (linkState w d ready) n rfl⟩
   if let some proof := MachineUniform.step? (HostPromise.Worlds ps) ready pre a b tail
       (local? ready ps (lookup ready pre)) then return proof
+  if let some ⟨same⟩ := reset? ready pre tail a b then
+    return ⟨fun w _ => same w⟩
+  if let some ⟨same⟩ := reset? ready pre tail b a then
+    return ⟨fun w _ d n => (same w d n).symm⟩
   guard (!ps.isEmpty)
   let P := fun w s => HostPromise.Worlds ps w ∧ Reached ready pre w s
   let live : Lookup P := admittedLookup ps (lookup ready pre)

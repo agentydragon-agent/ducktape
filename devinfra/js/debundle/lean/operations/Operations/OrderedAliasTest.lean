@@ -47,10 +47,8 @@ private def tinyBounds : IO Unit := do
   let q := program [idle, pause, later]
   let allFuel (p target : Program) : IO (Option (PLift (SameScheduleFrom 0 p target))) := do
     let pair ← IO.ofExcept (checkProbePair p target)
-    let ⟨checked⟩ ← IO.ofExcept ((checkOrderedPair pair).mapError (·.reason))
-    let some (_, all) := checked.machine?
-      | throw (IO.userError "missing ordered proof")
-    return all
+    let saved ← IO.ofExcept ((checkOrderedPair pair).mapError (·.reason))
+    return saved.allFuel?
   -- Only enter the operand or body. A throw inside a block, a loop
   -- test and iterator acquisition must all wait until a later tick.
   -- Put the inert unit first on one side so the heads cannot match.
@@ -71,13 +69,10 @@ private def tinyBounds : IO Unit := do
   have _one := same.run World.probe [] (fuel := 1) (by decide)
   let .unknown .. := Machine.runProgram World.probe [] 1 moved
     | throw (IO.userError "moved suffix changed the first-tick stop")
-  if (← allFuel p q).isSome then
-    throw (IO.userError "ignored an inert row before the first await")
   let pair ← IO.ofExcept (checkProbePair p q)
-  let ⟨order⟩ ← IO.ofExcept ((checkOrderedPair pair).mapError (·.reason))
-  let schedule : CheckedSchedule [] p q := ⟨pair, .ordered order.save⟩
-  let some ⟨ev⟩ := schedule.ordered?
-    | throw (IO.userError "lost the offset proof")
+  let order ← IO.ofExcept ((checkOrderedPair pair).mapError (·.reason))
+  let .fromTwo ev := order.machine.get | throw (IO.userError "expected only the offset proof")
+  if order.allFuel?.isSome then throw (IO.userError "ignored an inert row before the first await")
   if OrderedMachine.pureStart (unitsOf pair.before.linked) then
     throw (IO.userError "claimed every bound after dropping an inert row")
   let .unknown .. := Machine.runProgram World.probe [] 1 p
@@ -124,8 +119,8 @@ private def opaqueCapture : IO Unit := do
       ⟨"provider", [], values, [("x", "x"), ("y", "y")]⟩,
       ⟨"entry", [⟨"provider", [(binding, "x")]⟩], retained, []⟩]⟩
     let pair ← IO.ofExcept (checkProbePair before (split "x"))
-    let ⟨checked⟩ ← IO.ofExcept ((checkOrderedPair pair).mapError (·.reason))
-    unless checked.save.allFuel?.isSome do throw (IO.userError "lost opaque capture")
+    let checked ← IO.ofExcept ((checkOrderedPair pair).mapError (·.reason))
+    unless checked.allFuel?.isSome do throw (IO.userError "lost opaque capture")
     let changed ← IO.ofExcept (checkProbePair before (split "y"))
     if (checkOrderedPair changed).isOk then throw (IO.userError "redirected opaque capture")
 
@@ -187,5 +182,5 @@ public def main (args : List String) : IO Unit := do
     let [z] := (OrderedMachine.active redirected).filter reader | throw (IO.userError "missing wrong reader")
     unless u.env != v.env && v.env.vars.lookup "twin" != z.env.vars.lookup "twin" do
       throw (IO.userError "expected a changed scope and a redirected capture")
-  if (checkOrderedLinks ⟨layout.pair.before, otherLink⟩).isOk then
+  if (checkOrderedPair ⟨layout.pair.before, otherLink⟩).isOk then
     throw (IO.userError "accepted a changed capture")

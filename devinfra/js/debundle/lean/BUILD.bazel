@@ -1916,7 +1916,6 @@ lean_library(
     srcs = ["EsmSplit/CoreJS/Reachability.lean"],
     module_system = True,
     deps = [
-        ":corejs_opaque_frame",
         ":corejs_reach_frame",
     ],
 )
@@ -1969,6 +1968,7 @@ lean_library(
     module_system = True,
     deps = [
         ":corejs_data_total",
+        ":corejs_move_local",
         ":corejs_reachability",
     ],
 )
@@ -2137,6 +2137,7 @@ lean_library(
     srcs = ["EsmSplit/CoreJS/Request/EvaluatorFrame.lean"],
     module_system = True,
     deps = [
+        ":corejs_opaque_frame",
         ":corejs_reachability",
         ":corejs_request_frame",
     ],
@@ -2931,6 +2932,17 @@ lean_library(
 )
 
 lean_library(
+    name = "corejs_linked_isolation",
+    srcs = ["EsmSplit/CoreJS/LinkedIsolation.lean"],
+    module_system = True,
+    deps = [
+        ":corejs_link_world",
+        ":corejs_reachability",
+        ":corejs_request_allocation",
+    ],
+)
+
+lean_library(
     name = "corejs_linked_pivot_check",
     srcs = ["EsmSplit/CoreJS/LinkedPivotCheck.lean"],
     module_system = True,
@@ -2938,14 +2950,54 @@ lean_library(
         ":corejs_alloc_only_frame",
         ":corejs_host_promise",
         ":corejs_intrinsic_initializer",
+        ":corejs_linked_isolation",
         ":corejs_linked_pivot",
-        ":corejs_reachability",
         ":corejs_region_local",
-        ":corejs_request_allocation",
         ":corejs_stable_intrinsic",
         ":corejs_string_initializer",
         ":corejs_structural_refusal",
         ":corejs_unit_match",
+    ],
+)
+
+lean_library(
+    name = "corejs_machine_reset_roots",
+    srcs = ["EsmSplit/CoreJS/MachineResetRoots.lean"],
+    module_system = True,
+    deps = [":corejs_linked_isolation"],
+)
+
+assert_no_deps(
+    name = "corejs_machine_reset_roots_no_eval_test",
+    forbidden = ["//devinfra/js/debundle/lean:corejs_eval$"],
+    targets = ["//devinfra/js/debundle/lean:corejs_machine_reset_roots"],
+)
+
+lean_proof_test(
+    name = "corejs_machine_reset_roots_axioms_test",
+    modules = [
+        "EsmSplit.CoreJS.LinkedIsolation",
+        "EsmSplit.CoreJS.MachineResetRoots",
+    ],
+    required_theorems = [
+        "CoreJS.LinkedBehavior.isolatedUnits_of_check",
+        "CoreJS.Machine.ResetRoots.forWorld",
+        "CoreJS.Machine.ResetRoots.runs",
+        "CoreJS.Machine.ResetRoots.safe",
+    ],
+    deps = [
+        ":corejs_linked_isolation",
+        ":corejs_machine_reset_roots",
+    ],
+)
+
+executable_test(
+    name = "machine_reset_roots_test",
+    src = "MachineResetRootsTest.lean",
+    module_system = True,
+    deps = [
+        ":corejs_fragment",
+        ":corejs_machine_reset_roots",
     ],
 )
 
@@ -3032,6 +3084,7 @@ lean_proof_test(
     name = "corejs_primitive_conversion_axioms_test",
     modules = [
         "EsmSplit.CoreJS.ExpressionFrame",
+        "EsmSplit.CoreJS.ExpressionOpsFrame",
         "EsmSplit.CoreJS.Fuel",
     ],
     required_theorems = [
@@ -3041,7 +3094,18 @@ lean_proof_test(
     ],
     deps = [
         ":corejs_expression_frame",
+        ":corejs_expression_ops_frame",
         ":corejs_fuel",
+    ],
+)
+
+lean_library(
+    name = "corejs_expression_ops_frame",
+    srcs = ["EsmSplit/CoreJS/ExpressionOpsFrame.lean"],
+    module_system = True,
+    deps = [
+        ":corejs_request_property",
+        ":corejs_runtime_evaluator_ops",
     ],
 )
 
@@ -3049,7 +3113,10 @@ lean_library(
     name = "corejs_expression_frame",
     srcs = ["EsmSplit/CoreJS/ExpressionFrame.lean"],
     module_system = True,
-    deps = [":corejs_invocation_frame"],
+    deps = [
+        ":corejs_expression_ops_frame",
+        ":corejs_invocation_frame",
+    ],
 )
 
 lean_library(
@@ -3063,12 +3130,37 @@ lean_library(
 )
 
 lean_library(
+    name = "corejs_object_ops_frame",
+    srcs = ["EsmSplit/CoreJS/ObjectOpsFrame.lean"],
+    module_system = True,
+    deps = [":corejs_request_property"],
+)
+
+assert_no_deps(
+    name = "corejs_object_ops_frame_no_eval_test",
+    forbidden = ["//devinfra/js/debundle/lean:corejs_eval$"],
+    targets = ["//devinfra/js/debundle/lean:corejs_object_ops_frame"],
+)
+
+lean_proof_test(
+    name = "corejs_object_ops_frame_axioms_test",
+    modules = ["EsmSplit.CoreJS.ObjectOpsFrame"],
+    required_theorems = [
+        "CoreJS.reachFrame_copySpread",
+        "CoreJS.reachFrame_createData",
+        "CoreJS.reachFrame_directProto",
+        "CoreJS.reachFrame_makeClassMethod",
+    ],
+    deps = [":corejs_object_ops_frame"],
+)
+
+lean_library(
     name = "corejs_object_frame",
     srcs = ["EsmSplit/CoreJS/ObjectFrame.lean"],
     module_system = True,
     deps = [
+        ":corejs_class_ops_frame",
         ":corejs_invocation_frame",
-        ":corejs_request_allocation",
     ],
 )
 
@@ -3115,12 +3207,23 @@ lean_library(
 )
 
 lean_library(
+    name = "corejs_init_closures_frame",
+    srcs = ["EsmSplit/CoreJS/InitClosuresFrame.lean"],
+    module_system = True,
+    deps = [
+        ":corejs_binding_frame",
+        ":corejs_request_allocation",
+        ":corejs_runtime_function_ops",
+    ],
+)
+
+lean_library(
     name = "corejs_opaque_closure_frame",
     srcs = ["EsmSplit/CoreJS/OpaqueClosureFrame.lean"],
     module_system = True,
     deps = [
+        ":corejs_init_closures_frame",
         ":corejs_invocation_frame",
-        ":corejs_request_allocation",
         ":corejs_statement_frame",
     ],
 )
@@ -4157,7 +4260,9 @@ lean_proof_test(
         "CoreJS.LinkedBehavior.link_from_probe",
         "CoreJS.LinkedBehavior.sameUnits?",
         "CoreJS.OrderedRegion.sameUnits_capture",
+        "CoreJS.Agree.capture",
         "CoreJS.capture_agree",
+        "CoreJS.lookup_filterMap",
         "CoreJS.inRegion_ok_state",
         "CoreJS.sameUnit_ids",
     ],
@@ -5979,6 +6084,26 @@ lean_proof_test(
 )
 
 lean_library(
+    name = "corejs_machine_resume_binding_frame",
+    srcs = ["EsmSplit/CoreJS/MachineResumeBindingFrame.lean"],
+    module_system = True,
+    deps = [":corejs_machine_resume_step"],
+)
+
+assert_no_deps(
+    name = "corejs_machine_resume_binding_frame_no_eval_test",
+    forbidden = ["//devinfra/js/debundle/lean:corejs_eval$"],
+    targets = ["//devinfra/js/debundle/lean:corejs_machine_resume_binding_frame"],
+)
+
+lean_proof_test(
+    name = "corejs_machine_resume_binding_frame_axioms_test",
+    modules = ["EsmSplit.CoreJS.MachineResumeBindingFrame"],
+    required_theorems = ["CoreJS.Machine.resumeBinding_reachFrame"],
+    deps = [":corejs_machine_resume_binding_frame"],
+)
+
+lean_library(
     name = "corejs_machine_resume_frame",
     srcs = ["EsmSplit/CoreJS/MachineResumeFrame.lean"],
     module_system = True,
@@ -5999,6 +6124,78 @@ lean_proof_test(
     modules = ["EsmSplit.CoreJS.MachineResumeFrame"],
     required_theorems = ["CoreJS.Machine.resume_reachFrame"],
     deps = [":corejs_machine_resume_frame"],
+)
+
+lean_library(
+    name = "corejs_machine_resume_assignment_frame",
+    srcs = ["EsmSplit/CoreJS/MachineResumeAssignmentFrame.lean"],
+    module_system = True,
+    deps = [
+        ":corejs_expression_ops_frame",
+        ":corejs_machine_resume_step",
+    ],
+)
+
+assert_no_deps(
+    name = "corejs_machine_resume_assignment_frame_no_eval_test",
+    forbidden = ["//devinfra/js/debundle/lean:corejs_eval$"],
+    targets = ["//devinfra/js/debundle/lean:corejs_machine_resume_assignment_frame"],
+)
+
+lean_proof_test(
+    name = "corejs_machine_resume_assignment_frame_axioms_test",
+    modules = ["EsmSplit.CoreJS.MachineResumeAssignmentFrame"],
+    required_theorems = [
+        "CoreJS.Machine.refSafe_iff_nodes",
+        "CoreJS.Machine.resumeAssignment_reachFrame",
+    ],
+    deps = [":corejs_machine_resume_assignment_frame"],
+)
+
+lean_library(
+    name = "corejs_machine_resume_expressions",
+    srcs = ["EsmSplit/CoreJS/MachineResumeExpressions.lean"],
+    module_system = True,
+    deps = [
+        ":corejs_expression_ops_frame",
+        ":corejs_machine_resume_step",
+    ],
+)
+
+assert_no_deps(
+    name = "corejs_machine_resume_expressions_no_eval_test",
+    forbidden = ["//devinfra/js/debundle/lean:corejs_eval$"],
+    targets = ["//devinfra/js/debundle/lean:corejs_machine_resume_expressions"],
+)
+
+lean_proof_test(
+    name = "corejs_machine_resume_expressions_axioms_test",
+    modules = ["EsmSplit.CoreJS.MachineResumeExpressions"],
+    required_theorems = ["CoreJS.Machine.resumeExpressions_reachFrame"],
+    deps = [":corejs_machine_resume_expressions"],
+)
+
+lean_library(
+    name = "corejs_machine_resume_properties_frame",
+    srcs = ["EsmSplit/CoreJS/MachineResumePropertiesFrame.lean"],
+    module_system = True,
+    deps = [
+        ":corejs_expression_ops_frame",
+        ":corejs_machine_resume_step",
+    ],
+)
+
+assert_no_deps(
+    name = "corejs_machine_resume_properties_frame_no_eval_test",
+    forbidden = ["//devinfra/js/debundle/lean:corejs_eval$"],
+    targets = ["//devinfra/js/debundle/lean:corejs_machine_resume_properties_frame"],
+)
+
+lean_proof_test(
+    name = "corejs_machine_resume_properties_frame_axioms_test",
+    modules = ["EsmSplit.CoreJS.MachineResumePropertiesFrame"],
+    required_theorems = ["CoreJS.Machine.resumeProperties_reachFrame"],
+    deps = [":corejs_machine_resume_properties_frame"],
 )
 
 lean_library(
@@ -6028,6 +6225,41 @@ lean_proof_test(
         "CoreJS.Machine.resumeStep_reachFrame",
     ],
     deps = [":corejs_machine_resume_step"],
+)
+
+lean_library(
+    name = "corejs_machine_enter_statements_frame",
+    srcs = ["EsmSplit/CoreJS/MachineEnterStatementsFrame.lean"],
+    module_system = True,
+    deps = [
+        ":corejs_init_closures_frame",
+        ":corejs_machine_run_frame",
+    ],
+)
+
+assert_no_deps(
+    name = "corejs_machine_enter_statements_frame_no_eval_test",
+    forbidden = ["//devinfra/js/debundle/lean:corejs_eval$"],
+    targets = ["//devinfra/js/debundle/lean:corejs_machine_enter_statements_frame"],
+)
+
+lean_proof_test(
+    name = "corejs_machine_enter_statements_frame_axioms_test",
+    modules = [
+        "EsmSplit.CoreJS.InitClosuresFrame",
+        "EsmSplit.CoreJS.MachineEnterStatementsFrame",
+    ],
+    required_theorems = [
+        "CoreJS.reachFrame_initClosures",
+        "CoreJS.Machine.enter_stmt_reachFrame",
+        "CoreJS.Machine.enter_stmts_reachFrame",
+        "CoreJS.Machine.enter_loop_reachFrame",
+        "CoreJS.Machine.enter_forOfNext_reachFrame",
+        "CoreJS.Machine.enter_forOfTurn_reachFrame",
+        "CoreJS.Machine.enter_ret_reachFrame",
+        "CoreJS.Machine.enter_raise_reachFrame",
+    ],
+    deps = [":corejs_machine_enter_statements_frame"],
 )
 
 lean_library(
@@ -6283,6 +6515,7 @@ lean_proof_test(
         "EsmSplit.CoreJS.Fuel",
         "EsmSplit.CoreJS.FunctionTotal",
         "EsmSplit.CoreJS.HostFrame",
+        "EsmSplit.CoreJS.InitClosuresFrame",
         "EsmSplit.CoreJS.IntrinsicInitializer",
         "EsmSplit.CoreJS.InvocationFrame",
         "EsmSplit.CoreJS.LinkWorld",
@@ -6571,6 +6804,7 @@ lean_proof_test(
         ":corejs_fuel",
         ":corejs_function_total",
         ":corejs_host_frame",
+        ":corejs_init_closures_frame",
         ":corejs_invocation_frame",
         ":corejs_kept_pivot",
         ":corejs_link_world",
@@ -6744,4 +6978,207 @@ test_runner(
         ":estree_units",
         ":module_files",
     ],
+)
+
+lean_library(
+    name = "corejs_machine_enter_frame",
+    srcs = ["EsmSplit/CoreJS/MachineEnterFrame.lean"],
+    module_system = True,
+    deps = [":corejs_machine_run_frame"],
+)
+
+assert_no_deps(
+    name = "corejs_machine_enter_frame_no_eval_test",
+    forbidden = ["//devinfra/js/debundle/lean:corejs_eval$"],
+    targets = ["//devinfra/js/debundle/lean:corejs_machine_enter_frame"],
+)
+
+lean_proof_test(
+    name = "corejs_machine_enter_frame_axioms_test",
+    modules = ["EsmSplit.CoreJS.MachineEnterFrame"],
+    required_theorems = [
+        "CoreJS.Machine.enter_expr_reachFrame",
+        "CoreJS.Machine.enter_args_reachFrame",
+        "CoreJS.Machine.enter_target_reachFrame",
+        "CoreJS.Machine.enter_props_reachFrame",
+        "CoreJS.Machine.enter_members_reachFrame",
+        "CoreJS.Machine.enter_fields_reachFrame",
+        "CoreJS.Machine.enter_chain_reachFrame",
+    ],
+    deps = [":corejs_machine_enter_frame"],
+)
+
+lean_library(
+    name = "corejs_machine_resume_statements_frame",
+    srcs = ["EsmSplit/CoreJS/MachineResumeStatementsFrame.lean"],
+    module_system = True,
+    deps = [":corejs_machine_resume_step"],
+)
+
+assert_no_deps(
+    name = "corejs_machine_resume_statements_frame_no_eval_test",
+    forbidden = ["//devinfra/js/debundle/lean:corejs_eval$"],
+    targets = ["//devinfra/js/debundle/lean:corejs_machine_resume_statements_frame"],
+)
+
+lean_proof_test(
+    name = "corejs_machine_resume_statements_frame_axioms_test",
+    modules = ["EsmSplit.CoreJS.MachineResumeStatementsFrame"],
+    required_theorems = ["CoreJS.Machine.resumeStatements_reachFrame"],
+    deps = [":corejs_machine_resume_statements_frame"],
+)
+
+lean_library(
+    name = "corejs_machine_resume_objects_frame",
+    srcs = ["EsmSplit/CoreJS/MachineResumeObjectsFrame.lean"],
+    module_system = True,
+    deps = [
+        ":corejs_machine_resume_step",
+        ":corejs_object_ops_frame",
+    ],
+)
+
+assert_no_deps(
+    name = "corejs_machine_resume_objects_frame_no_eval_test",
+    forbidden = ["//devinfra/js/debundle/lean:corejs_eval$"],
+    targets = ["//devinfra/js/debundle/lean:corejs_machine_resume_objects_frame"],
+)
+
+lean_proof_test(
+    name = "corejs_machine_resume_objects_frame_axioms_test",
+    modules = ["EsmSplit.CoreJS.MachineResumeObjectsFrame"],
+    required_theorems = ["CoreJS.Machine.resumeObjects_reachFrame"],
+    deps = [":corejs_machine_resume_objects_frame"],
+)
+
+lean_library(
+    name = "corejs_class_ops_frame",
+    srcs = ["EsmSplit/CoreJS/ClassOpsFrame.lean"],
+    module_system = True,
+    deps = [
+        ":corejs_construct_dispatch_frame",
+        ":corejs_object_ops_frame",
+        ":corejs_runtime_class_ops",
+    ],
+)
+
+lean_proof_test(
+    name = "corejs_class_ops_frame_axioms_test",
+    modules = ["EsmSplit.CoreJS.ClassOpsFrame"],
+    required_theorems = [
+        "CoreJS.derivedCtorCode_safe",
+        "CoreJS.reachFrame_classParents",
+        "CoreJS.reachFrame_constructorCode",
+        "CoreJS.reachFrame_constructorLink",
+        "CoreJS.reachFrame_staticInitializers",
+    ],
+    deps = [":corejs_class_ops_frame"],
+)
+
+lean_library(
+    name = "corejs_machine_resume_classes_frame",
+    srcs = ["EsmSplit/CoreJS/MachineResumeClassesFrame.lean"],
+    module_system = True,
+    deps = [
+        ":corejs_class_ops_frame",
+        ":corejs_machine_resume_step",
+    ],
+)
+
+assert_no_deps(
+    name = "corejs_machine_resume_classes_frame_no_eval_test",
+    forbidden = ["//devinfra/js/debundle/lean:corejs_eval$"],
+    targets = ["//devinfra/js/debundle/lean:corejs_machine_resume_classes_frame"],
+)
+
+lean_proof_test(
+    name = "corejs_machine_resume_classes_frame_axioms_test",
+    modules = ["EsmSplit.CoreJS.MachineResumeClassesFrame"],
+    required_theorems = ["CoreJS.Machine.resumeClasses_reachFrame"],
+    deps = [":corejs_machine_resume_classes_frame"],
+)
+
+lean_library(
+    name = "corejs_machine_resume_all",
+    srcs = ["EsmSplit/CoreJS/MachineResumeAll.lean"],
+    module_system = True,
+    deps = [
+        ":corejs_machine_resume_assignment_frame",
+        ":corejs_machine_resume_binding_frame",
+        ":corejs_machine_resume_classes_frame",
+        ":corejs_machine_resume_expressions",
+        ":corejs_machine_resume_objects_frame",
+        ":corejs_machine_resume_properties_frame",
+        ":corejs_machine_resume_statements_frame",
+    ],
+)
+
+assert_no_deps(
+    name = "corejs_machine_resume_all_no_eval_test",
+    forbidden = ["//devinfra/js/debundle/lean:corejs_eval$"],
+    targets = ["//devinfra/js/debundle/lean:corejs_machine_resume_all"],
+)
+
+lean_proof_test(
+    name = "corejs_machine_resume_all_axioms_test",
+    modules = ["EsmSplit.CoreJS.MachineResumeAll"],
+    required_theorems = ["CoreJS.Machine.resume_reachFrame_all"],
+    deps = [":corejs_machine_resume_all"],
+)
+
+lean_library(
+    name = "corejs_machine_enter_bind_frame",
+    srcs = ["EsmSplit/CoreJS/MachineEnterBindFrame.lean"],
+    module_system = True,
+    deps = [
+        ":corejs_binding_frame",
+        ":corejs_heap_graph",
+        ":corejs_iterator_frame",
+        ":corejs_machine_run_frame",
+        ":corejs_request_allocation",
+    ],
+)
+
+assert_no_deps(
+    name = "corejs_machine_enter_bind_frame_no_eval_test",
+    forbidden = ["//devinfra/js/debundle/lean:corejs_eval$"],
+    targets = ["//devinfra/js/debundle/lean:corejs_machine_enter_bind_frame"],
+)
+
+lean_proof_test(
+    name = "corejs_machine_enter_bind_frame_axioms_test",
+    modules = ["EsmSplit.CoreJS.MachineEnterBindFrame"],
+    required_theorems = [
+        "CoreJS.Machine.enter_bind_reachFrame",
+        "CoreJS.Machine.enter_bindProps_reachFrame",
+        "CoreJS.Machine.enter_bindElems_reachFrame",
+        "CoreJS.Machine.enter_bindRest_reachFrame",
+    ],
+    deps = [":corejs_machine_enter_bind_frame"],
+)
+
+lean_library(
+    name = "corejs_machine_all_frames",
+    srcs = ["EsmSplit/CoreJS/MachineAllFrames.lean"],
+    module_system = True,
+    deps = [
+        ":corejs_machine_enter_bind_frame",
+        ":corejs_machine_enter_frame",
+        ":corejs_machine_enter_statements_frame",
+        ":corejs_machine_resume_all",
+        ":corejs_machine_step_frame",
+    ],
+)
+
+assert_no_deps(
+    name = "corejs_machine_all_frames_no_eval_test",
+    forbidden = ["//devinfra/js/debundle/lean:corejs_eval$"],
+    targets = ["//devinfra/js/debundle/lean:corejs_machine_all_frames"],
+)
+
+lean_proof_test(
+    name = "corejs_machine_all_frames_axioms_test",
+    modules = ["EsmSplit.CoreJS.MachineAllFrames"],
+    required_theorems = ["CoreJS.Machine.allFrames"],
+    deps = [":corejs_machine_all_frames"],
 )

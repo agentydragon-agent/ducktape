@@ -1916,9 +1916,8 @@ lean_proof_test(
     name = "operations_ordered_check_axioms_test",
     modules = ["Operations.OrderedCheck"],
     required_theorems = [
-        "EsmSplit.Approaches.Operations.CheckedOrder.machine?",
+        "EsmSplit.Approaches.Operations.SavedOrder.allFuel?",
         "EsmSplit.Approaches.Operations.checkLinkBoundary",
-        "EsmSplit.Approaches.Operations.checkOrderedLinks",
         "EsmSplit.Approaches.Operations.checkOrderedPair",
     ],
     deps = [":operations_ordered_check"],
@@ -2862,6 +2861,7 @@ lean_proof_test(
     modules = ["Operations.MachineScopeReference"],
     required_theorems = [
         "EsmSplit.Approaches.Operations.MachineScope.ScopedTarget.member",
+        "EsmSplit.Approaches.Operations.MachineScope.ScopedTarget.superMember",
         "EsmSplit.Approaches.Operations.MachineScope.Scoped.delete",
         "EsmSplit.Approaches.Operations.MachineScope.Scoped.update",
     ],
@@ -3805,6 +3805,100 @@ executable_test(
 )
 
 lean_library(
+    name = "operations_machine_reset_frame",
+    testonly = False,
+    srcs = ["Operations/MachineResetFrame.lean"],
+    module_system = True,
+    deps = [
+        ":operations_machine_scope_check",
+        "//devinfra/js/debundle/lean:corejs_machine_run_frame",
+    ],
+)
+
+assert_no_deps(
+    name = "operations_machine_reset_frame_no_eval_test",
+    forbidden = [
+        "//devinfra/js/debundle/lean:corejs_eval$",
+        "//devinfra/js/debundle/lean:corejs_exact_projected_swap$",
+    ],
+    targets = ["//devinfra/js/debundle/lean/operations:operations_machine_reset_frame"],
+)
+
+lean_proof_test(
+    name = "operations_machine_reset_frame_axioms_test",
+    modules = ["Operations.MachineResetFrame"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.MachineResetFrame.runUnits_ok",
+        "EsmSplit.Approaches.Operations.MachineResetFrame.keepReset",
+        "EsmSplit.Approaches.Operations.MachineResetFrame.afterPrefix",
+    ],
+    deps = [":operations_machine_reset_frame"],
+)
+
+executable_test(
+    name = "operations_machine_reset_frame_test",
+    src = "Operations/MachineResetFrameTest.lean",
+    module_system = True,
+    deps = [
+        ":operations_machine_writable_swap",
+        "//devinfra/js/debundle/lean:corejs_reachability",
+    ],
+)
+
+lean_library(
+    name = "operations_machine_reset_short",
+    testonly = False,
+    srcs = ["Operations/MachineResetShort.lean"],
+    module_system = True,
+    deps = ["//devinfra/js/debundle/lean:corejs_suspending_fuel"],
+)
+
+lean_proof_test(
+    name = "operations_machine_reset_short_axioms_test",
+    modules = ["Operations.MachineResetShort"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.MachineResetShort.liveCallee",
+        "EsmSplit.Approaches.Operations.MachineResetShort.completedCall",
+        "EsmSplit.Approaches.Operations.MachineResetShort.check?",
+    ],
+    deps = [":operations_machine_reset_short"],
+)
+
+lean_library(
+    name = "operations_machine_callee_frame",
+    testonly = False,
+    srcs = ["Operations/MachineCalleeFrame.lean"],
+    module_system = True,
+    deps = [":operations_machine_reset_frame"],
+)
+
+assert_no_deps(
+    name = "operations_machine_callee_frame_no_eval_test",
+    forbidden = [
+        "//devinfra/js/debundle/lean:corejs_eval$",
+        "//devinfra/js/debundle/lean:corejs_exact_projected_swap$",
+    ],
+    targets = ["//devinfra/js/debundle/lean/operations:operations_machine_callee_frame"],
+)
+
+lean_proof_test(
+    name = "operations_machine_callee_frame_axioms_test",
+    modules = ["Operations.MachineCalleeFrame"],
+    required_theorems = ["EsmSplit.Approaches.Operations.MachineCalleeFrame.retain"],
+    deps = [":operations_machine_callee_frame"],
+)
+
+executable_test(
+    name = "operations_machine_callee_frame_test",
+    src = "Operations/MachineCalleeFrameTest.lean",
+    module_system = True,
+    deps = [
+        ":operations_machine_callee_frame",
+        "//devinfra/js/debundle/lean:corejs_reachability",
+    ],
+)
+
+lean_library(
     name = "operations_machine_exchange",
     testonly = False,
     srcs = ["Operations/MachineExchange.lean"],
@@ -3817,6 +3911,7 @@ lean_library(
         ":operations_machine_local_call",
         ":operations_machine_projection",
         ":operations_machine_region",
+        ":operations_machine_reset_short",
         ":operations_machine_schedule",
         ":operations_machine_uniform",
         ":operations_machine_writer",
@@ -3898,7 +3993,11 @@ lean_library(
         ":operations_machine_exchange",
         ":operations_machine_reached_initializer",
         ":operations_machine_reached_regexp",
+        ":operations_machine_reset_frame",
+        ":operations_machine_reset_short",
         ":operations_machine_writable",
+        "//devinfra/js/debundle/lean:corejs_machine_all_frames",
+        "//devinfra/js/debundle/lean:corejs_machine_reset_roots",
     ],
 )
 

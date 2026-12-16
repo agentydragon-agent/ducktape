@@ -26,13 +26,6 @@ theorem Next.over_safe {k : List Frame} {next : Next}
   simp only [Next.over, List.flatMap_append, List.mem_append]
   exact fun node mem => mem.elim (safe.2 node) (tail node)
 
-private theorem cursor_safe {cursor : IteratorCursor}
-    (safe : ∀ node ∈ cursor.nodes, A node) : cursor.Safe A := by
-  cases cursor with
-  | array => exact safe _ (by simp [IteratorCursor.nodes])
-  | object => exact ⟨safe _ (by simp [IteratorCursor.nodes]),
-      fun node mem => safe node (List.mem_cons_of_mem _ mem)⟩
-
 /-- [CatchClauseEvaluation](https://tc39.es/ecma262/#sec-runtime-semantics-catchclauseevaluation)
 may introduce a binding for the thrown value. A finally frame retains it.
 [IteratorClose](https://tc39.es/ecma262/#sec-iteratorclose) may call user
@@ -66,12 +59,12 @@ theorem unwind_reachFrame (away : Away r R A)
       List.append_nil, List.mem_append] at hf
     apply (iteratorClose_reachFrame (P := fun next : Option IteratorCursor => ∀ c ∈ next, c.Safe A)
       away h.call calls (intrinsic _) (intrinsic _) intrinsic (intrinsic _) cursor
-      (cursor_safe fun n mem => hf n (.inr mem)) (.error v) hv).bind
+      (IteratorCursor.Safe.of_nodes fun n mem => hf n (.inr mem)) (.error v) hv).bind
     exact fun _ safe => reachFrame_pure r R [] A _ ⟨⟨fun n mem => hf n (.inl mem), safe⟩, by simp⟩
   · rename_i env kind pattern body cursor
     apply (iteratorClose_reachFrame (P := fun flow : Flow => ∀ x, flow = .ret x → SafeVal A x)
       away h.call calls (intrinsic _) (intrinsic _) intrinsic (intrinsic _) cursor
-      (cursor_safe fun n mem => hf n (List.mem_append_right _ mem)) (.error v) hv).bind
+      (IteratorCursor.Safe.of_nodes fun n mem => hf n (List.mem_append_right _ mem)) (.error v) hv).bind
     exact fun _ safe => reachFrame_pure r R [] A _ ⟨safe, by simp⟩
   · exact propagate
 

@@ -200,15 +200,20 @@ placement rules in this order:
    Calling the closure needs a proof about the heap object it refers
    to and any reachable cells. [Host dispatch](../EsmSplit/CoreJS/MachineConversationFrame.lean)
    and [resuming an await](../EsmSplit/CoreJS/MachineResumeFrame.lean)
-   use the same condition for returned and suspended values. Supply
-   the [joint induction](../EsmSplit/CoreJS/MachineRunFrame.lean) with
-   entry and resume proofs for each control and continuation. Then
-   consume it at the redundant reset exchange: exclude the binding
-   from all reachable roots and preserve it on each normal return.
-   Include both fulfillment and rejection in the reachability proof.
+   use the same condition for returned and suspended values.
+   [Execution frames](../EsmSplit/CoreJS/MachineAllFrames.lean) close
+   the induction over entry, resume and unwind, including fulfillment
+   and rejection. The [reset decision](Operations/MachineWritableSwap.lean)
+   needs three premises: an initially redundant binding, no path to
+   its region through the prefix or call, and a live callee at the
+   first read. For a constant call crossing an alias, carry the saved
+   binding and function object together. Liveness alone says nothing
+   about which code runs.
    Recheck [exchange coverage](ENGINEERING_LOG.md#2026-12-16-measuring-the-remaining-placement-fallback)
    with the same schedules, host contracts and retained jobs.
-3. The saved ordered probe pair supplies the machine proof. Share the
+3. The [saved ordered probe pair](Operations/OrderedCheck.lean) distinguishes
+   missing evidence, agreement from tick two and agreement at every tick.
+   Share the
    full schedule for naming, boundary and first-tick checks and its
    active subsequence for alignment, scope checks and exchanges. Reuse
    the generic statement proof for guarded calls. The evaluator still

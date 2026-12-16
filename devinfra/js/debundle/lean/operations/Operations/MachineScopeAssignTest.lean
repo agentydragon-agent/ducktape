@@ -90,11 +90,16 @@ private def references : IO Unit := do
   let post := Expr.update target true false
   let remove := Expr.delete (.var "x") (.var "y")
   let add := Expr.assignOp target .add
+  let inherited := Target.superMember (.var "x")
+  checkScopes (.assign inherited (.var "y"))
+  checkScopes (.assignOp inherited .add (.var "y"))
+  checkScopes (.update (.superMember (.seq (.var "x") (.var "y"))) true false)
   for a in [post, remove, add (.num 1)] do
     checkScopes a
     unless supported (.expr a) do throw (IO.userError "rejected a reference statement")
   let pause := Expr.prim .awaitValue [.num 1]
-  for a in [Expr.update (.member pause .undef) false true, Expr.delete .undef pause, add pause] do
+  for a in [Expr.update (.member pause .undef) false true, Expr.delete .undef pause, add pause,
+      Expr.assign (.superMember pause) (.num 1)] do
     if supported (.expr a) then throw (IO.userError "accepted a suspending operand")
   let run := fun props stmts => Machine.runProgram World.probe [] 256 (.single ([
     .decl .let_ "x" (.obj props), .decl .let_ "y" (.num 1),
