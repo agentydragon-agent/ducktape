@@ -300,7 +300,7 @@ private def checkUnder (promises : List HostPromise) {source candidate : Program
       let obligation := s!"unit {id} may throw ahead of units it follows in the source" ++
         (crossed.map fun earlier => s!", including unit {earlier}").getD ""
       throw (located (refusal.units ++ [id]) s!"{exact}; {obligation}" obligation exact
-        (some (.initializerMayThrowAhead id missing)) (crossed := crossed))
+        (some (.initializerMayThrowAhead id (missing.map HostPromise.id))) (crossed := crossed))
     match checkLinkedSchedules promises pair.before pair.after {} (incoming := incoming)
         (initial := initial) with
     | .ok ⟨strength, exports, holds⟩ =>

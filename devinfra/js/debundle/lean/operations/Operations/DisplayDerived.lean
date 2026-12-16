@@ -44,19 +44,8 @@ theorem survives (region : s.cells[s.region]? = some row)
   · intro a b ne bound
     rw [store, State.cellAt_assign_other _ _ _ _ ne, frame, frameValue_keeps region bound]
 
-/-- ECMA-262 Call (#sec-call) via the retained handle. This performs one
-request, without a job checkpoint. The checked writer is an ordinary
-function; the exact final stores below preserve even a nonempty job queue. -/
-def runRequest (n : Nat) : Request → M w Told :=
-  perform (Machine.call true n) (fun fn args => Machine.construct true n fn fn args) hostCode []
-
 def issue (n : Nat) (arg : Primitive) : M w Told :=
   runRequest n (.call (.handle 0) (.prim .undef) [.prim arg])
-
-/-- One dispatch, up to eleven steps for the optional guard, fourteen
-for assignment and return, then the terminal check. A sufficient bound,
-never extra fuel supplied by the runner. -/
-def deliveryFuel (n : Nat) := n + 27
 
 def request (n : Nat) (bit : Bool) : M w Told := issue n (.bool bit)
 
@@ -166,28 +155,6 @@ private theorem machineGuard {env : Env} {arg : Val} {addr : Addr}
   simp only [bound, Option.isNone_some, Bool.false_eq_true, ↓reduceIte, map_eq_pure_bind, guarded,
     attempt, M.bind_apply, read, getState, typed]
   rfl
-
-theorem machineBody {rhs : Expr} {env : Env} {target : Name} {bit : Bool} {t : State w}
-    (read : ∀ (k : List Frame) (m : Nat), Machine.run true (m + 1) (.expr env rhs, k) s =
-      Machine.run true m (.ret (.val (.bool bit)), k) s)
-    (write : writeVar env target (.bool bit) s = .ok () t)
-    (late : Name) (n : Nat) :
-    Machine.run true (n + 15) (.stmts env [.expr (.assign (.var target) rhs),
-      .ret (.var late)], []) s =
-      (readVar env late >>= fun v => pure (.flow (.ret v))) t := by
-  let k : List Frame := [.exprStmt, .stmtsRest env [.ret (.var late)]]
-  change Machine.run true (n + 10) (.expr env rhs, .assignPut env (.name target) :: k) s = _
-  rw [read]
-  change ((Next.over k <$> guarded (do
-    writeVar env target (.bool bit)
-    give (.val (.bool bit)))) >>= Machine.run true (n + 8)) s = _
-  simp only [map_eq_pure_bind, guarded, attempt, M.bind_apply, write]
-  change Machine.run true (n + 4) (.expr env (.var late), [.retStmt, .stmtsRest env []]) t = _
-  let rest : List Frame := [.retStmt, .stmtsRest env []]
-  change ((Next.over rest <$> guarded (do give (.val (← readVar env late)))) >>=
-    Machine.run true (n + 3)) t = _
-  simp only [map_eq_pure_bind, guarded, attempt, M.bind_apply]
-  cases readVar env late t <;> rfl
 
 private theorem machineBit {env : Env} {target : Name} {bit : Bool} {t : State w} {addr : Addr}
     (bound : env.vars.lookup param = some addr)

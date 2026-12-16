@@ -1,5 +1,6 @@
 module
 
+public import EsmSplit.CoreJS.HeapNode
 public import EsmSplit.CoreJS.OpaqueFrame
 
 @[expose] public section
@@ -16,14 +17,6 @@ additional roots. No assertion about callback execution or prototype-search fuel
 namespace CoreJS
 
 variable {W : World}
-
-inductive HeapNode where
-  | obj (addr : Addr)
-  | cell (addr : Addr)
-  deriving DecidableEq, Hashable, Repr
-
-def HeapNode.addr : HeapNode → Addr
-  | .obj a | .cell a => a
 
 /-- Only object values grant access to heap records. Symbol addresses carry identity only. -/
 def Val.nodes : Val → List HeapNode
@@ -599,19 +592,6 @@ theorem Access.world {cells : List (Option Addr)} {A : HeapNode → Prop} {s : S
   | obj ho hn => exact .obj (by simpa [State.objAt] using ho) hn
   | cell hc hn => exact .cell (by simpa [State.cellAt] using hc) hn
 
-/-- The actual state update used by `setCell`. It cannot create a binding at a missing address. -/
-def State.assign (s : State W) (a : Addr) (v : Val) : State W :=
-  { s with cells := s.cells.modify a.region (·.modify a.index fun b => { b with value := some v }) }
-
-theorem State.cellAt_assign_self (s : State W) (a : Addr) (v : Val) :
-    (s.assign a v).cellAt a = (s.cellAt a).map (fun b => { b with value := some v }) := by
-  simp only [State.assign, State.cellAt, Array.getElem?_modify, ↓reduceIte]
-  cases s.cells[a.region]? <;> simp [Array.getElem?_modify]
-
-theorem State.cellAt_assign_other (s : State W) (a : Addr) (v : Val) (c : Addr) (hne : c ≠ a) :
-    (s.assign a v).cellAt c = s.cellAt c :=
-  cellAt_modify s a _ c hne
-
 theorem State.assign_writable (s : State W) (a : Addr) (v : Val) (c : Addr)
     (h : Writable s c) : Writable (s.assign a v) c := by
   obtain ⟨old, found⟩ := h
@@ -654,18 +634,6 @@ theorem State.assign_preserves {r : Nat} {R : Addr → Prop} {A : HeapNode → P
     by_cases eq : c = a
     · subst c; simpa [State.cellAt_assign_self] using hc
     · simpa [State.cellAt_assign_other _ _ _ _ eq] using hc
-
-/-- An update outside a replaced region commutes with that replacement. -/
-theorem State.assign_put {r : Nat} (s : State W) (a : Addr) (v : Val) (ha : a.region ≠ r)
-    (H : Array Obj) (C : Array Binding) : (s.put r H C).assign a v = (s.assign a v).put r H C := by
-  have hh : (s.cells.set! r C)[a.region]? = s.cells[a.region]? := by simp [Ne.symm ha]
-  have he :
-    (s.cells.set! r C).modify a.region (·.modify a.index fun b => { b with value := some v }) =
-      (s.cells.modify a.region (·.modify a.index fun b => { b with value := some v })).set! r
-        C := by
-    rw [modify_eq_set! _ _ _ #[], modify_eq_set! _ _ _ #[], hh, set!_comm _ (Ne.symm ha)]
-  simp only [State.assign, State.put]
-  rw [he]
 
 end CoreJS
 

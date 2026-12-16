@@ -405,7 +405,9 @@ lean_library(
     module_system = True,
     deps = [
         ":operations_graph_trace",
+        ":operations_machine_checkpoint",
         ":operations_registration_frame",
+        ":operations_startup_transfer",
     ],
 )
 
@@ -1844,43 +1846,34 @@ filegroup(
     ]),
 )
 
+assert_no_deps(
+    name = "schedule_diagnostics_no_eval_test",
+    forbidden = ["//devinfra/js/debundle/lean:corejs_eval$"],
+    targets = [
+        "//devinfra/js/debundle/lean/operations:operations_schedule_evidence",
+        "//devinfra/js/debundle/lean/operations:operations_schedule_report",
+    ],
+)
+
 lean_library(
     name = "operations_schedule_evidence",
     testonly = False,
     srcs = ["Operations/ScheduleEvidence.lean"],
     module_system = True,
     deps = [
-        "//devinfra/js/debundle/lean:corejs_linked_behavior",
+        "//devinfra/js/debundle/lean:corejs_program_link",
         "//devinfra/js/debundle/lean:corejs_structural_refusal",
     ],
-)
-
-lean_library(
-    name = "operations_missed_reply",
-    srcs = ["Operations/MissedReply.lean"],
-    module_system = True,
-    deps = [
-        ":operations_schedule",
-        "//devinfra/js/debundle/lean:corejs_open_call",
-    ],
-)
-
-lean_proof_test(
-    name = "missed_reply_axioms_test",
-    modules = ["Operations.MissedReply"],
-    required_theorems = [
-        "EsmSplit.Approaches.Operations.MissedReply.Reached.observed_eq",
-        "EsmSplit.Approaches.Operations.MissedReply.same_iff_masked",
-        "EsmSplit.Approaches.Operations.MissedReply.refuses",
-    ],
-    deps = [":operations_missed_reply"],
 )
 
 executable_test(
     name = "operations_reply_branch_test",
     src = "Operations/ReplyBranchTest.lean",
     module_system = True,
-    deps = [":operations_missed_reply"],
+    deps = [
+        ":operations_machine_checkpoint",
+        ":operations_schedule",
+    ],
 )
 
 lean_library(
@@ -2096,7 +2089,9 @@ lean_library(
     srcs = ["Operations/DisplayWriter.lean"],
     module_system = True,
     deps = [
+        ":operations_shared_prefix",
         "//devinfra/js/debundle/lean:corejs_class_parents",
+        "//devinfra/js/debundle/lean:corejs_machine",
         "//devinfra/js/debundle/lean:corejs_reachability",
         "//devinfra/js/debundle/lean:corejs_retained_callback",
         "//devinfra/js/debundle/lean:hoisted_function_link",
@@ -2109,7 +2104,9 @@ lean_proof_test(
     required_theorems = [
         "EsmSplit.Approaches.Operations.DisplayWriter.initializeCells_run",
         "EsmSplit.Approaches.Operations.DisplayWriter.invoke",
-        "EsmSplit.Approaches.Operations.DisplayWriter.readName",
+        "EsmSplit.Approaches.Operations.DisplayWriter.invoke_tail",
+        "EsmSplit.Approaches.Operations.DisplayWriter.machineBody",
+        "EsmSplit.Approaches.Operations.DisplayWriter.machineWrite",
         "EsmSplit.Approaches.Operations.DisplayWriter.readNameWith",
         "EsmSplit.Approaches.Operations.DisplayWriter.report",
     ],
@@ -2124,6 +2121,7 @@ lean_library(
     deps = [
         ":operations_display_writer",
         ":operations_graph",
+        ":operations_ordered_machine",
         ":operations_rename",
         "//devinfra/js/debundle/lean:corejs_entry_exports",
         "//devinfra/js/debundle/lean:corejs_syntax_match",
@@ -2137,6 +2135,7 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.DisplayMove.Checked.fromLog",
         "EsmSplit.Approaches.Operations.DisplayMove.Checked.observe",
         "EsmSplit.Approaches.Operations.DisplayMove.Checked.observeAt",
+        "EsmSplit.Approaches.Operations.DisplayMove.Checked.publishedNames",
         "EsmSplit.Approaches.Operations.DisplayMove.published_of_exports",
         "EsmSplit.Approaches.Operations.DisplayMove.Checked.transfer",
     ],
@@ -2150,8 +2149,8 @@ lean_library(
     module_system = True,
     deps = [
         ":operations_display_move",
+        ":operations_machine_exchange",
         "//devinfra/js/debundle/lean:corejs_host_dispatch",
-        "//devinfra/js/debundle/lean:corejs_schedule",
     ],
 )
 
@@ -2220,7 +2219,6 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.DisplayMove.Derived.conversation",
         "EsmSplit.Approaches.Operations.DisplayMove.Derived.early",
         "EsmSplit.Approaches.Operations.DisplayMove.Derived.machineCall",
-        "EsmSplit.Approaches.Operations.DisplayMove.machineBody",
         "EsmSplit.Approaches.Operations.DisplayMove.Derived.observe",
         "EsmSplit.Approaches.Operations.DisplayMove.Derived.ready",
         "EsmSplit.Approaches.Operations.DisplayMove.Derived.retained",
@@ -2329,8 +2327,6 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.CallbackStartup.Validated.uncaught",
         "EsmSplit.Approaches.Operations.CallbackStartup.Validated.completed",
         "EsmSplit.Approaches.Operations.CallbackStartup.machineStartup",
-        "EsmSplit.Approaches.Operations.CallbackStartup.copyLayoutRun",
-        "EsmSplit.Approaches.Operations.CallbackStartup.prefixRun",
         "EsmSplit.Approaches.Operations.CallbackStartup.layoutRun",
         "EsmSplit.Approaches.Operations.CallbackStartup.publishedNames",
         "EsmSplit.Approaches.Operations.DisplayMove.Evidence.fromLog",
@@ -2358,6 +2354,7 @@ assert_no_deps(
     targets = [
         "//devinfra/js/debundle/lean/operations:operations_effect_bridge",
         "//devinfra/js/debundle/lean/operations:operations_machine_checkpoint",
+        "//devinfra/js/debundle/lean/operations:operations_machine_reduction",
         "//devinfra/js/debundle/lean/operations:operations_machine_region",
         "//devinfra/js/debundle/lean/operations:operations_machine_schedule",
         "//devinfra/js/debundle/lean/operations:operations_machine_scope_check",
@@ -3108,7 +3105,7 @@ lean_library(
     module_system = True,
     deps = [
         "//devinfra/js/debundle/lean:corejs_machine",
-        "//devinfra/js/debundle/lean:corejs_move_local",
+        "//devinfra/js/debundle/lean:corejs_region_local",
     ],
 )
 
@@ -3120,7 +3117,8 @@ lean_library(
     deps = [
         ":operations_machine_reduction",
         ":operations_shared_prefix",
-        "//devinfra/js/debundle/lean:corejs_regexp_factory",
+        "//devinfra/js/debundle/lean:corejs_fresh_cell",
+        "//devinfra/js/debundle/lean:corejs_regexp_factory_runtime",
     ],
 )
 
@@ -3145,8 +3143,27 @@ lean_library(
         ":operations_machine_reduction",
         ":operations_shared_prefix",
         "//devinfra/js/debundle/lean:corejs_dense_array_spread",
-        "//devinfra/js/debundle/lean:corejs_linked_pivot_check",
+        "//devinfra/js/debundle/lean:corejs_region_local",
     ],
+)
+
+lean_library(
+    name = "operations_machine_read",
+    testonly = False,
+    srcs = ["Operations/MachineRead.lean"],
+    module_system = True,
+    deps = [
+        "//devinfra/js/debundle/lean:corejs_cells_agree",
+        "//devinfra/js/debundle/lean:corejs_machine",
+        "//devinfra/js/debundle/lean:corejs_own_data",
+        "//devinfra/js/debundle/lean:corejs_primitive_literal",
+    ],
+)
+
+assert_no_deps(
+    name = "machine_read_no_eval_test",
+    forbidden = ["//devinfra/js/debundle/lean:corejs_eval$"],
+    targets = ["//devinfra/js/debundle/lean/operations:operations_machine_read"],
 )
 
 lean_library(
@@ -3155,11 +3172,9 @@ lean_library(
     srcs = ["Operations/MachineProjection.lean"],
     module_system = True,
     deps = [
+        ":operations_machine_read",
         ":operations_shared_prefix",
-        "//devinfra/js/debundle/lean:corejs_cell_footprint",
-        "//devinfra/js/debundle/lean:corejs_class_parents",
         "//devinfra/js/debundle/lean:corejs_host_promise",
-        "//devinfra/js/debundle/lean:corejs_primitive_literal",
     ],
 )
 
@@ -3176,10 +3191,16 @@ lean_library(
 
 lean_proof_test(
     name = "operations_machine_projection_axioms_test",
-    modules = ["Operations.MachineProjection"],
+    modules = [
+        "Operations.MachineProjection",
+        "Operations.MachineRead",
+    ],
     required_theorems = [
         "EsmSplit.Approaches.Operations.MachineProjection.Reads.binary",
         "EsmSplit.Approaches.Operations.MachineProjection.Reads.declaration",
+        "CoreJS.CellsAgree.mono",
+        "CoreJS.getProp_ownData",
+        "EsmSplit.Approaches.Operations.MachineProjection.Reads.globalRef",
         "EsmSplit.Approaches.Operations.MachineProjection.Reads.intrinsic",
         "EsmSplit.Approaches.Operations.MachineProjection.Reads.member",
         "EsmSplit.Approaches.Operations.MachineProjection.Reads.named",
@@ -3236,7 +3257,7 @@ lean_library(
         ":operations_shared_prefix",
         "//devinfra/js/debundle/lean:corejs_cell_footprint",
         "//devinfra/js/debundle/lean:corejs_exchange_script",
-        "//devinfra/js/debundle/lean:corejs_linked_pivot_check",
+        "//devinfra/js/debundle/lean:corejs_unit_match",
     ],
 )
 

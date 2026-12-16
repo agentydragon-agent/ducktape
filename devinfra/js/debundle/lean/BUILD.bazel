@@ -761,10 +761,7 @@ lean_library(
     name = "corejs_structural_refusal",
     srcs = ["EsmSplit/CoreJS/StructuralRefusal.lean"],
     module_system = True,
-    deps = [
-        ":corejs_host_promise",
-        ":corejs_reachability",
-    ],
+    deps = [":corejs_heap_node"],
 )
 
 lean_library(
@@ -913,11 +910,19 @@ lean_library(
 )
 
 lean_library(
+    name = "corejs_own_data",
+    srcs = ["EsmSplit/CoreJS/OwnData.lean"],
+    module_system = True,
+    deps = [":corejs_runtime_object_access"],
+)
+
+lean_library(
     name = "corejs_class_parents",
     srcs = ["EsmSplit/CoreJS/ClassParents.lean"],
     module_system = True,
     deps = [
         ":corejs_class_origin",
+        ":corejs_own_data",
         ":corejs_scope",
     ],
 )
@@ -977,8 +982,8 @@ lean_library(
     srcs = ["EsmSplit/CoreJS/FreshObject.lean"],
     module_system = True,
     deps = [
-        ":corejs_dense_array_spread",
         ":corejs_link_world",
+        ":corejs_own_data",
         ":corejs_writable_global",
     ],
 )
@@ -1315,6 +1320,7 @@ lean_proof_test(
     modules = ["EsmSplit.CoreJS.RegionLocal"],
     required_theorems = [
         "CoreJS.Sees.refl",
+        "CoreJS.State.assign_put",
         "CoreJS.inRegion_of",
         "CoreJS.local_inRegion_commute",
         "CoreJS.localWithObjects_inRegion_commute",
@@ -1363,10 +1369,20 @@ lean_proof_test(
 )
 
 lean_library(
+    name = "corejs_fresh_cell",
+    srcs = ["EsmSplit/CoreJS/FreshCell.lean"],
+    module_system = True,
+    deps = [":corejs_state"],
+)
+
+lean_library(
     name = "corejs_linked_cells",
     srcs = ["EsmSplit/CoreJS/LinkedCells.lean"],
     module_system = True,
-    deps = [":corejs_move"],
+    deps = [
+        ":corejs_fresh_cell",
+        ":corejs_move",
+    ],
 )
 
 lean_library(
@@ -1389,17 +1405,62 @@ lean_library(
 )
 
 lean_library(
+    name = "corejs_heap_node",
+    srcs = ["EsmSplit/CoreJS/HeapNode.lean"],
+    module_system = True,
+    deps = [":corejs_object_model"],
+)
+
+lean_library(
     name = "corejs_reachability",
     srcs = ["EsmSplit/CoreJS/Reachability.lean"],
     module_system = True,
-    deps = [":corejs_opaque_frame"],
+    deps = [
+        ":corejs_heap_node",
+        ":corejs_opaque_frame",
+    ],
+)
+
+lean_library(
+    name = "corejs_cells_agree",
+    srcs = ["EsmSplit/CoreJS/CellsAgree.lean"],
+    module_system = True,
+    deps = [":corejs_state"],
 )
 
 lean_library(
     name = "corejs_cell_footprint",
     srcs = ["EsmSplit/CoreJS/CellFootprint.lean"],
     module_system = True,
-    deps = [":corejs_reachability"],
+    deps = [
+        ":corejs_cells_agree",
+        ":corejs_region_local",
+    ],
+)
+
+assert_no_deps(
+    name = "corejs_cell_footprint_no_eval_test",
+    forbidden = ["//devinfra/js/debundle/lean:corejs_eval$"],
+    targets = ["//devinfra/js/debundle/lean:corejs_cell_footprint"],
+)
+
+lean_proof_test(
+    name = "corejs_cell_footprint_axioms_test",
+    modules = [
+        "CellFootprintExamples",
+        "EsmSplit.CoreJS.CellFootprint",
+    ],
+    required_theorems = [
+        "CoreJS.State.assign_comm",
+        "CoreJS.CellFootprint.inRegion_commute",
+        "CoreJS.CellFootprintExamples.dependent_read_does_not_commute",
+        "CoreJS.CellFootprintExamples.tdz_write",
+        "CoreJS.CellFootprintExamples.immutable_write",
+    ],
+    deps = [
+        ":corejs_cell_footprint",
+        ":corejs_cell_footprint_examples",
+    ],
 )
 
 lean_library(
@@ -2085,9 +2146,16 @@ lean_library(
     srcs = ["EsmSplit/CoreJS/DenseArraySpread.lean"],
     module_system = True,
     deps = [
-        ":corejs_class_parents",
-        ":corejs_runtime_ecmascript_array_prototype",
+        ":corejs_iterator",
+        ":corejs_own_data",
+        ":corejs_runtime_ecmascript_array_snapshot",
     ],
+)
+
+assert_no_deps(
+    name = "corejs_dense_array_spread_no_eval_test",
+    forbidden = ["//devinfra/js/debundle/lean:corejs_eval$"],
+    targets = ["//devinfra/js/debundle/lean:corejs_dense_array_spread"],
 )
 
 lean_library(
@@ -2768,6 +2836,25 @@ lean_proof_test(
 )
 
 lean_library(
+    name = "corejs_regexp_factory_runtime",
+    srcs = ["EsmSplit/CoreJS/RegExpFactoryRuntime.lean"],
+    module_system = True,
+    deps = [
+        ":corejs_runtime_ecmascript_reg_exp_operations",
+        ":corejs_runtime_function_ops",
+    ],
+)
+
+assert_no_deps(
+    name = "corejs_regexp_factory_runtime_no_eval_test",
+    forbidden = ["//devinfra/js/debundle/lean:corejs_eval$"],
+    targets = [
+        "//devinfra/js/debundle/lean:corejs_fresh_cell",
+        "//devinfra/js/debundle/lean:corejs_regexp_factory_runtime",
+    ],
+)
+
+lean_library(
     name = "corejs_regexp_factory",
     srcs = ["EsmSplit/CoreJS/RegExpFactory.lean"],
     module_system = True,
@@ -2775,11 +2862,12 @@ lean_library(
         ":corejs_callee_read_prefix",
         ":corejs_evaluator_frame",
         ":corejs_exact_projected_swap",
+        ":corejs_fresh_cell",
         ":corejs_host_promise",
         ":corejs_link_world",
-        ":corejs_linked_cells",
         ":corejs_opaque_frame",
         ":corejs_ready_completion",
+        ":corejs_regexp_factory_runtime",
     ],
 )
 

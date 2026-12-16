@@ -312,6 +312,18 @@ theorem modify_eq_set! {α : Type} [Inhabited α] (xs : Array α) (i : Nat) (f :
     · simp [hlt]
   · simp [hij]
 
+/-- An update outside a replaced region commutes with that replacement. -/
+theorem State.assign_put {r : Nat} (s : State W) (a : Addr) (v : Val) (ha : a.region ≠ r)
+    (H : Array Obj) (C : Array Binding) : (s.put r H C).assign a v = (s.assign a v).put r H C := by
+  have hh : (s.cells.set! r C)[a.region]? = s.cells[a.region]? := by simp [Ne.symm ha]
+  have he :
+    (s.cells.set! r C).modify a.region (·.modify a.index fun b => { b with value := some v }) =
+      (s.cells.modify a.region (·.modify a.index fun b => { b with value := some v })).set! r
+        C := by
+    rw [modify_eq_set! _ _ _ #[], modify_eq_set! _ _ _ #[], hh, set!_comm _ (Ne.symm ha)]
+  simp only [State.assign, State.put]
+  rw [he]
+
 theorem local_modifyObj {a : Addr} (ha : a.region = r) (f : Obj → Obj) :
     Local r R (modifyObj a f : M W Unit) := by
   intro s t u s' hst h
@@ -343,7 +355,7 @@ theorem local_writeObj {a : Addr} (ha : a.region = r) (f : Obj → Obj) :
 theorem local_setCell {c : Addr} (hc : c.region = r) (v : Val) :
     Local r R (setCell c v : M W Unit) := by
   intro s t u s' hst h
-  unfold setCell at h ⊢
+  unfold setCell State.assign at h ⊢
   cases h
   refine
     ⟨s.heap[r]?.getD #[], (s.cells[r]?.getD #[]).modify c.index fun b => { b with value := some v },

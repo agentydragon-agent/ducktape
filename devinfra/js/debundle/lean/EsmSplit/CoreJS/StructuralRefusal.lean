@@ -1,7 +1,6 @@
 module
 
-public import EsmSplit.CoreJS.HostPromise
-public import EsmSplit.CoreJS.Reachability
+public import EsmSplit.CoreJS.HeapNode
 
 @[expose] public section
 
@@ -47,7 +46,7 @@ inductive StructuralRefusalCode where
   | movedRegionAccess
   | opaqueUnitContext
   | unsupportedSparseArrayHole
-  | initializerMayThrowAhead (pivot : Nat) (missingHostPromises : List HostPromise := [])
+  | initializerMayThrowAhead (pivot : Nat) (missingHostPromiseIds : List String := [])
   deriving Repr, DecidableEq, Inhabited
 
 def StructuralRefusalCode.label : StructuralRefusalCode → String

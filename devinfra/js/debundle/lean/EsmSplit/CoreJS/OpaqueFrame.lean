@@ -364,17 +364,6 @@ theorem State.put_congr_view {s t : State W} {r : Nat} {H H' : Array Obj} {C C' 
   simp only [State.put]
   rw [hH, hC]
 
-theorem inRegion_result (id : Nat) (m : M W α) (s : State W) :
-    inRegion id m s =
-      match m { s with region := id + 1 } with
-      | .ok a t => .ok a { t with region := 0 }
-      | .throw v t => .throw v t
-      | .unknown why t => .unknown why t
-      | .fuel => .fuel
-      | .violated promise => .violated promise := by
-  simp only [inRegion, M.bind_apply, modifyState]
-  cases m { s with region := id + 1 } <;> rfl
-
 /-- The two observations needed for a swap, required only at its starting state. -/
 structure FramesAt (r : Nat) (R : Addr → Prop) (m : M W α) (s : State W) : Prop where
   replace : ∀ H C, m (s.put r H C) = (m s).put r H C

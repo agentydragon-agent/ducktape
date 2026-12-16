@@ -189,9 +189,7 @@ theorem Pair.observe (v : Pair state spec second) (d : Display) (n : Nat) :
 theorem Pair.layout (v : Pair state spec second) (w : World) (d : Display) (n : Nat) :
     Machine.runProgram true w d (startupFuel n) state.installed =
       Machine.runProgram true w d (startupFuel n) state.layout.installed := by
-  apply CallbackStartup.layoutRun v.e _ w d n
-  simp only [List.forall_mem_cons, List.not_mem_nil, false_implies, implies_true, and_true]
-  exact CallbackStartup.stableCall _ _
+  exact CallbackStartup.layoutRun v.e w d n
 
 theorem Pair.output (v : Pair state spec second) (d : Display) (n : Nat) :
     v.Observed state.layout.installed d n := by

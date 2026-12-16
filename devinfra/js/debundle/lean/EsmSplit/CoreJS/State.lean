@@ -401,10 +401,74 @@ def newCellInPlace (b : Binding) : M W Addr := fun s =>
   · simp only [h, ↓reduceDIte]
     rw [Array.getElem?_eq_none (by omega)]
 
+private def rowAt (rows : Array (Array α)) (a : Addr) : Option α :=
+  (rows[a.region]?).bind (·[a.index]?)
+
+private theorem rowAt_push {rows : Array (Array α)} {r : Nat} {row : Array α}
+    (h : rows[r]? = some row) (x : α) (a : Addr) :
+    rowAt (rows.set! r (row.push x)) a = if a = ⟨r, row.size⟩ then some x else rowAt rows a := by
+  have hlt : r < rows.size := by
+    rcases Nat.lt_or_ge r rows.size with lt | ge
+    · exact lt
+    · rw [Array.getElem?_eq_none ge] at h; cases h
+  rcases a with ⟨q, i⟩
+  by_cases hr : q = r
+  · subst q
+    have heq : rows[r] = row := by simpa [Array.getElem?_eq_getElem hlt] using h
+    by_cases hi : i = row.size
+    · subst i; simp [rowAt, hlt]
+    · simp [rowAt, hlt, hi, Array.getElem?_push, heq]
+  · have hne : ¬r = q := fun eq => hr eq.symm
+    simp [rowAt, hr, hne]
+
+private theorem rowAt_modify (rows : Array (Array α)) (a : Addr) (f : α → α) (a' : Addr)
+    (h : a' ≠ a) : rowAt (rows.modify a.region (·.modify a.index f)) a' = rowAt rows a' := by
+  rcases a with ⟨r, i⟩
+  rcases a' with ⟨r', i'⟩
+  by_cases hr : r = r'
+  · subst hr
+    have hi : ¬i = i' := fun h' => h (by rw [h'])
+    simp only [rowAt, Array.getElem?_modify, ite_true]
+    cases rows[r]? <;> simp [Array.getElem?_modify, hi]
+  · simp [rowAt, Array.getElem?_modify, hr]
+
+theorem objAt_push {s : State W} {objs : Array Obj} (h : s.heap[s.region]? = some objs) (o : Obj)
+    (a : Addr) :
+    ({ s with heap := s.heap.set! s.region (objs.push o) } : State W).objAt a =
+      if a = ⟨s.region, objs.size⟩ then some o else s.objAt a :=
+  rowAt_push h o a
+
+theorem cellAt_push {s : State W} {bs : Array Binding} (h : s.cells[s.region]? = some bs)
+    (b : Binding) (a : Addr) :
+    ({ s with cells := s.cells.set! s.region (bs.push b) } : State W).cellAt a =
+      if a = ⟨s.region, bs.size⟩ then some b else s.cellAt a :=
+  rowAt_push h b a
+
+theorem objAt_modify (s : State W) (a : Addr) (f : Obj → Obj) (a' : Addr) (h : a' ≠ a) :
+    ({ s with heap := s.heap.modify a.region (·.modify a.index f) } : State W).objAt a' =
+      s.objAt a' :=
+  rowAt_modify s.heap a f a' h
+
+theorem cellAt_modify (s : State W) (a : Addr) (f : Binding → Binding) (a' : Addr) (h : a' ≠ a) :
+    ({ s with cells := s.cells.modify a.region (·.modify a.index f) } : State W).cellAt a' =
+      s.cellAt a' :=
+  rowAt_modify s.cells a f a' h
+
+/-- The actual state update used by `setCell`. It cannot create a binding at a missing address. -/
+def State.assign (s : State W) (a : Addr) (v : Val) : State W :=
+  { s with cells := s.cells.modify a.region (·.modify a.index fun b => { b with value := some v }) }
+
+theorem State.cellAt_assign_self (s : State W) (a : Addr) (v : Val) :
+    (s.assign a v).cellAt a = (s.cellAt a).map (fun b => { b with value := some v }) := by
+  simp only [State.assign, State.cellAt, Array.getElem?_modify, ↓reduceIte]
+  cases s.cells[a.region]? <;> simp [Array.getElem?_modify]
+
+theorem State.cellAt_assign_other (s : State W) (a : Addr) (v : Val) (c : Addr) (hne : c ≠ a) :
+    (s.assign a v).cellAt c = s.cellAt c :=
+  cellAt_modify s a _ c hne
+
 def setCell (a : Addr) (v : Val) : M W Unit := fun s =>
-  .ok ()
-    { s with
-      cells := s.cells.modify a.region (·.modify a.index fun b => { b with value := some v }) }
+  .ok () (s.assign a v)
 
 /-- New bindings, in order: each name with where its binding is. -/
 def newCells : List (Name × Binding) → M W (List (Name × Addr))
