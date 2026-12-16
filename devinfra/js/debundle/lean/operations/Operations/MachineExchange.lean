@@ -1,6 +1,7 @@
 module
 
 public import Operations.EffectBridge
+public import Operations.MachineDenseSpread
 public import Operations.OrderedMachine
 public import Operations.SharedPrefix
 public import EsmSplit.CoreJS.CellFootprint
@@ -362,20 +363,22 @@ private def arrayLocal? (w : World) (n peer : Nat) : (u : LinkedUnit) →
             · intro c found
               exact .inl (by simpa [found] using safe.1)⟩
         else none
-      | .num v => return ⟨by
-          simp only [LinkedUnit.id, LinkedUnit.env, LinkedUnit.stmt, shape]
-          rw [OrderedMachine.literal (e := .num v) (v := .num v) rfl]
-          exact finish _ (n+3)⟩
       | _ =>
-        match hit : OrderedMachine.array? e with
-        | some (cost, obj) =>
-          if ok : cost ≤ n+2 then
-            return ⟨by
-              simp only [LinkedUnit.id, LinkedUnit.env, LinkedUnit.stmt]
-              rw [OrderedMachine.arrayDecl hit env .const x (n+6), show n+6-cost = n+2-cost+4 by omega]
-              exact array _ _⟩
-          else none
-        | none => none
+        match lit : e.literalValue? with
+        | some v => return ⟨by
+            simp only [LinkedUnit.id, LinkedUnit.env, LinkedUnit.stmt]
+            rw [OrderedMachine.literal lit]
+            exact finish _ (n+3)⟩
+        | none =>
+          match hit : OrderedMachine.array? e with
+          | some (cost, obj) =>
+            if ok : cost ≤ n+2 then
+              return ⟨by
+                simp only [LinkedUnit.id, LinkedUnit.env, LinkedUnit.stmt]
+                rw [OrderedMachine.arrayDecl hit env .const x (n+6), show n+6-cost = n+2-cost+4 by omega]
+                exact array _ _⟩
+            else none
+          | none => none
     else none
   | _ => none
 
@@ -384,20 +387,17 @@ supplies the opposite order, including the same heap and pending jobs. -/
 private def arrays? (n : Nat) (s : State w) (a b : LinkedUnit) :
     Option (PLift (Machine.runUnits true (n+8) [a, b] s =
       Machine.runUnits true (n+8) [b, a] s)) := do
-  let ⟨left⟩ ← arrayLocal? w n b.id a
-  let ⟨right⟩ ← arrayLocal? w n a.id b
+  let reduce (peer : Nat) (u : LinkedUnit) : Option (MachineDenseSpread.Reduction peer s n u) :=
+    match arrayLocal? w n peer u with
+    | some ⟨frame⟩ => some ⟨_, frame, fun _ _ => rfl⟩
+    | none => MachineDenseSpread.reduce? peer s n u
+  let left ← reduce b.id a
+  let right ← reduce a.id b
   if diff : a.id ≠ b.id then
-    match first : CoreJS.inRegion a.id (Machine.execStmt true (n+8) a.env a.stmt) s with
-    | .ok x t =>
-      match second : CoreJS.inRegion b.id (Machine.execStmt true (n+8) b.env b.stmt) t with
-      | .ok y u =>
-        return ⟨by
-          obtain ⟨v, first', second'⟩ :=
-            local_inRegion_commute diff left right (fun _ h => h) (fun _ h => h) s t u x y first second
-          obtain ⟨_, _, _⟩ := a
-          obtain ⟨_, _, _⟩ := b
-          simp only [LinkedUnit.id, LinkedUnit.env, LinkedUnit.stmt] at first second first' second'
-          simp only [Machine.runUnits, M.bind_apply, first, second, first', second']⟩
+    match first : CoreJS.inRegion a.id left.action s with
+    | .ok _ t =>
+      match second : CoreJS.inRegion b.id right.action t with
+      | .ok _ _ => return ⟨MachineDenseSpread.commute left right diff first second⟩
       | _ => none
     | _ => none
   else none
