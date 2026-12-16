@@ -3608,11 +3608,27 @@ lean_proof_test(
 )
 
 lean_library(
+    name = "operations_machine_await_frame",
+    testonly = False,
+    srcs = ["Operations/MachineAwaitFrame.lean"],
+    module_system = True,
+    deps = ["//devinfra/js/debundle/lean:corejs_machine"],
+)
+
+lean_proof_test(
+    name = "operations_machine_await_frame_axioms_test",
+    modules = ["Operations.MachineAwaitFrame"],
+    required_theorems = ["EsmSplit.Approaches.Operations.MachineAwaitFrame.suspended"],
+    deps = [":operations_machine_await_frame"],
+)
+
+lean_library(
     name = "operations_machine_reached_constant",
     testonly = False,
     srcs = ["Operations/MachineReachedConstant.lean"],
     module_system = True,
     deps = [
+        ":operations_machine_await_frame",
         ":operations_machine_constant_call",
         ":operations_machine_exchange",
     ],

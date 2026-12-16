@@ -129,6 +129,7 @@ structure Constant (s : State w) (env : Env) (f : Name) where
   src : Addr
   addr : Addr
   value : Float
+  present : ∃ o, s.objAt addr = some o
   boundary : ∀ {world : World} (t : State world), t.cellAt src = s.cellAt src →
     t.objAt addr = s.objAt addr → ∀ kind x n,
     Machine.execStmt (n+12) env (.decl kind x (.call (.var f) [])) t =
@@ -144,7 +145,7 @@ def constant? (s : State w) (env : Env) (f : Name) : Option (Constant s env f) :
     let some o := (s.objAt a).attach | none
     match plain : o.val.proxy, code : o.val.code with
     | none, some (.closure (.mk _ .normal _ [] [.ret (.num value)] _) _ []) =>
-      return ⟨src.val, a, value, fun t binding object =>
+      return ⟨src.val, a, value, ⟨_, o.property⟩, fun t binding object =>
         constantBoundary (s := t) src.property (binding.trans cell) (object.trans o.property) plain code⟩
     | _, _ => none
   | _ => none

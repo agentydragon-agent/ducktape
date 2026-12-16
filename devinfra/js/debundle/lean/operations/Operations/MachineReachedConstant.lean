@@ -1,5 +1,6 @@
 module
 
+public import Operations.MachineAwaitFrame
 public import Operations.MachineConstantCall
 public import Operations.MachineExchange
 
@@ -7,7 +8,7 @@ public section
 
 namespace EsmSplit.Approaches.Operations.MachineReachedConstant
 
-open CoreJS CoreJS.LinkedBehavior MachineExchange
+open CoreJS CoreJS.LinkedBehavior MachineExchange MachineAwaitFrame
 
 variable {source w : World} {s : State source} {P : (w : World) → State w → Prop}
 
@@ -20,22 +21,21 @@ theorem commuteCall {env : Env} {f x : Name} {kind : DeclKind} {i : Nat} {peer :
     (other : Write P peer)
     (safe : literal.cell ≠ other.cell ∧ other.cell ∉ literal.reads ∧ literal.cell ∉ other.reads)
     (away : call.src ≠ other.cell) (tail : List LinkedUnit) (n : Nat) {t : State w}
-    (reached : P w t) (binding : t.cellAt call.src = s.cellAt call.src)
-    (object : t.objAt call.addr = s.objAt call.addr) :
+    (reached : P w t) (kept : Keeps call.src (· = call.addr) s t) :
     Machine.runUnits (n+2) ((i, .decl kind x (.call (.var f) []), env) :: peer :: tail) t =
     Machine.runUnits (n+2) (peer :: (i, .decl kind x (.call (.var f) []), env) :: tail) t := by
-  have run (u : State w) (cell : u.cellAt call.src = s.cellAt call.src)
-      (obj : u.objAt call.addr = s.objAt call.addr) :
+  have run (u : State w) (frame : Keeps call.src (· = call.addr) s u) :
       inRegion i (Machine.execStmt (n+2) env (.decl kind x (.call (.var f) []))) u =
         if n+2 < 13 then .fuel else inRegion i (Machine.execStmt (n+2) env (.decl kind x (.num call.value))) u := by
-    rw [inRegion_result, MachineConstantCall.replay call {u with region := i+1} cell obj]
+    obtain ⟨o, present⟩ := call.present
+    have obj := (frame.old _ rfl o present).trans present.symm
+    rw [inRegion_result, MachineConstantCall.replay call {u with region := i+1} frame.binding obj]
     by_cases low : n+2 < 13
     · rw [ite_eq_left low, ite_eq_left low]
     · rw [ite_eq_right low, ite_eq_right low, inRegion_result]
   obtain ⟨j, stmt, vars⟩ := peer
-  have before := run t binding object
-  have after := run {t.assign other.cell (other.value t reached) with region := 0}
-    ((State.cellAt_assign_other t other.cell _ call.src away).trans binding) object
+  have before := run t kept
+  have after := run _ (kept.trans (.assigned away (other.value t reached)))
   have one := other.run reached n t (.refl _ _)
   simp only [LinkedUnit.id, LinkedUnit.env, LinkedUnit.stmt] at one
   by_cases low : n < 2
@@ -56,7 +56,7 @@ structure Swap (s : State source) (P : (w : World) → State w → Prop) (a b : 
   addr : Addr
   run : ∀ {w : World} (start : State w) (pre tail : List LinkedUnit) (n : Nat),
     (∀ t, Machine.runUnits (n+2) pre start = .ok () t →
-      P w t ∧ t.cellAt src = s.cellAt src ∧ t.objAt addr = s.objAt addr) →
+      P w t ∧ Keeps src (· = addr) s t) →
     Machine.runUnits (n+2) (pre ++ a :: b :: tail) start =
       Machine.runUnits (n+2) (pre ++ b :: a :: tail) start
 
@@ -74,8 +74,8 @@ def check? (s : State source) (lookup : Lookup P) : (a b : LinkedUnit) → Optio
         simp only [MachineExchange.append, M.bind_apply]
         cases ran : Machine.runUnits (n+2) pre start with
         | ok _ t =>
-          obtain ⟨reached, binding, object⟩ := post t ran
-          exact commuteCall call literal other safe.1 safe.2 tail n reached binding object
+          obtain ⟨reached, kept⟩ := post t ran
+          exact commuteCall call literal other safe.1 safe.2 tail n reached kept
         | _ => rfl⟩
     else none
   | _, _ => none
