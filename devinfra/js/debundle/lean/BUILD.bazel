@@ -985,11 +985,19 @@ lean_library(
 )
 
 lean_library(
+    name = "corejs_own_data",
+    srcs = ["EsmSplit/CoreJS/OwnData.lean"],
+    module_system = True,
+    deps = [":corejs_runtime_object_access"],
+)
+
+lean_library(
     name = "corejs_class_parents",
     srcs = ["EsmSplit/CoreJS/ClassParents.lean"],
     module_system = True,
     deps = [
         ":corejs_class_origin",
+        ":corejs_own_data",
         ":corejs_scope",
     ],
 )
@@ -1448,10 +1456,20 @@ lean_library(
 )
 
 lean_library(
+    name = "corejs_cells_agree",
+    srcs = ["EsmSplit/CoreJS/CellsAgree.lean"],
+    module_system = True,
+    deps = [":corejs_state"],
+)
+
+lean_library(
     name = "corejs_cell_footprint",
     srcs = ["EsmSplit/CoreJS/CellFootprint.lean"],
     module_system = True,
-    deps = [":corejs_reachability"],
+    deps = [
+        ":corejs_cells_agree",
+        ":corejs_reachability",
+    ],
 )
 
 lean_library(

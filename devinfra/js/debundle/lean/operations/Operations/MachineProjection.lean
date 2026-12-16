@@ -1,10 +1,8 @@
 module
 
+public import Operations.MachineRead
 public import Operations.SharedPrefix
-public import EsmSplit.CoreJS.CellFootprint
-public import EsmSplit.CoreJS.ClassParents
 public import EsmSplit.CoreJS.HostPromise
-public import EsmSplit.CoreJS.PrimitiveLiteral
 
 public section
 
@@ -12,52 +10,13 @@ namespace EsmSplit.Approaches.Operations.MachineProjection
 
 open CoreJS CoreJS.Machine
 
-variable {w : World} {s : State w} {env : Env} {a b : Expr} {x y v : Val} {i j : Nat}
-
-/-- A projection is relative to the reached store. It consumes exactly the
-expression's own transitions, preserving the state and the saved frames. -/
-@[expose] def Reads (s : State w) (env : Env) (a : Expr) (cost : Nat) (v : Val) : Prop :=
-  ∀ k n, Machine.run true (n + cost) (.expr env a, k) s = Machine.run true n (.ret (.val v), k) s
-
-private theorem resumeValue {m : M w Val} (hit : m s = .ok v s) (k : List Frame) (n : Nat) :
-    ((Next.over k <$> guarded (do give (.val (← m)))) >>= Machine.run true n) s =
-      Machine.run true n (.ret (.val v), k) s := by
-  simp only [map_eq_pure_bind, guarded, attempt, M.bind_apply, hit]
-  rfl
-
-theorem Reads.named {name : Name} (live : readVar env name s = .ok v s) : Reads s env (.var name) 1 v :=
-  fun k n => resumeValue live k n
-
-/-- GetValue (#sec-getvalue) for a literal String key. In particular the
-receiver is evaluated before Get (#sec-get-o-p); a getter cannot be
-discarded on the strength of the receiver's spelling. -/
-theorem Reads.member {key : String} (base : Reads s env a i x)
-    (get : ∀ n, getProp (Machine.call true n) x (.str key) s = .ok v s) :
-    Reads s env (.get a (.str key)) (i + 4) v := by
-  intro k n
-  rw [show n + (i + 4) = n + 3 + i + 1 by omega]
-  change Machine.run true (n + 3 + i) (.expr env a, .getBase env (.str key) :: k) s = _
-  rw [base]
-  exact resumeValue (get n) k n
-
-theorem Reads.binary {op : BinOp} (left : Reads s env a i x) (right : Reads s env b j y)
-    (operation : ∀ n, applyBinary (Machine.call true n) op x y s = .ok v s) :
-    Reads s env (.binary op a b) (1 + j + 1 + i + 1) v := by
-  intro k n
-  simp only [← Nat.add_assoc]
-  change Machine.run true (n + 1 + j + 1 + i) (.expr env a, .binaryLeft env op b :: k) s = _
-  rw [left]
-  change Machine.run true (n + 1 + j) (.expr env b, .binaryRight op x :: k) s = _
-  rw [right]
-  exact resumeValue (operation n) k n
+variable {w : World} {s : State w} {env : Env} {a : Expr} {v : Val} {i : Nat}
 
 theorem Reads.intrinsic {d : StableIntrinsic} (hw : d.Satisfied w) (direct : d.DirectRead) :
     Reads s env d.readExpr 7 d.property.value.val := by
   obtain ⟨route, owner, value⟩ := direct
   refine Reads.member (i := 3) (x := .host d.binding.identity.handle) ?_ ?_
-  · intro k n
-    exact resumeValue (m := readObservedRef (.binding d.binding.name))
-      (congrFun (hw.1.readObservedRef_eq_pure owner) s) k n
+  · exact Reads.globalRef (congrFun (hw.1.readObservedRef_eq_pure owner) s)
   · intro n
     exact congrFun (StableIntrinsic.member_ok hw route value) s
 
@@ -77,78 +36,6 @@ def Contract.empty : Contract w := ⟨[], by simp [StableIntrinsic.Worlds]⟩
 
 def Contract.admitted {ps : List HostPromise} (hw : HostPromise.Worlds ps w) : Contract w :=
   ⟨HostPromise.intrinsics ps, HostPromise.intrinsics_worlds hw⟩
-
-/-- Revalidate at each current prefix. Adjacent cell-only effects preserve
-the heap, but must also leave every read binding unchanged. -/
-structure Projection (s : State w) (env : Env) (e : Expr) where
-  cells : List Addr
-  value : Val
-  cost : Nat
-  replay : ∀ t : State w, CellsAgree (· ∈ cells) t s → t.heap = s.heap → Reads t env e cost value
-
-/-- Four additional transitions per static member: enter the base,
-resume it, evaluate the key and perform the read. The root costs one. -/
-@[expose] def pathExtra : Expr → Nat
-  | .get base _ => pathExtra base + 4
-  | _ => 0
-
-/-- A path depends on its root cell and each ordinary receiver traversed.
-The caller chooses which heap addresses are stable across the peer. -/
-structure Path (stable : Addr → Prop) (s : State w) (env : Env) (e : Expr) where
-  root : Addr
-  value : Val
-  replay : ∀ t : State w, t.cellAt root = s.cellAt root →
-    (∀ a, stable a → t.objAt a = s.objAt a) → Reads t env e (pathExtra e + 1) value
-
-/-- GetValue (#sec-getvalue) at a live binding, followed by OrdinaryGet
-(#sec-ordinaryget) restricted to own data properties. A proxy, accessor,
-inherited property or unstable intermediate receiver rejects the path. -/
-def path? (stable : Addr → Prop) [DecidablePred stable] (s : State w) (env : Env) :
-    (e : Expr) → Option (Path stable s env e)
-  | .var name => do
-    match linked : env.vars.lookup name with
-    | none => none
-    | some src =>
-      match live : s.cellAt src with
-      | some ⟨some v, _⟩ =>
-        return ⟨src, v, fun t same _ => Reads.named (by
-          simp only [readVar, linked, M.bind_apply, getState, same.trans live]
-          rfl)⟩
-      | _ => none
-  | .get base (.str (.text key)) => do
-    let parent ← path? stable s env base
-    match address : parent.value with
-    | .obj addr =>
-      if safe : stable addr then
-        match found : s.objAt addr with
-        | some obj =>
-          match plain : obj.proxy, field : obj.props.lookup (.str key) with
-          | none, some (.data value _ _ _) =>
-            return ⟨parent.root, value, by
-              intro t same heap
-              have read := parent.replay t same heap
-              rw [address] at read
-              exact Reads.member read fun _ => getProp_ownData _ ((heap addr safe).trans found) plain field⟩
-          | _, _ => none
-        | none => none
-      else none
-    | _ => none
-  | _ => none
-
-private def projectPath (s : State w) (env : Env) (e : Expr) : Option (Projection s env e) := do
-  let path ← path? (fun _ => True) s env e
-  return ⟨[path.root], path.value, pathExtra e + 1, fun t agree heap =>
-    path.replay t (agree path.root (by simp)) fun _ _ => by simp only [State.objAt, heap]⟩
-
-private def atom (s : State w) (env : Env) : (e : Expr) → Option (Projection s env e)
-  | .var name => projectPath s env (.var name)
-  | e =>
-    match lit : e.literalValue? with
-    | some v => some ⟨[], v, 1, by
-        intro t _ _ k n
-        cases e <;> simp only [Expr.literalValue?, Option.some.injEq, reduceCtorEq] at lit <;>
-          subst v <;> rfl⟩
-    | none => none
 
 private def host (contract : Contract w) (s : State w) (env : Env) (e : Expr) :
     Option (Projection s env e) :=
