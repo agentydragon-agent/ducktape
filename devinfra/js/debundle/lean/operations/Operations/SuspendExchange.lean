@@ -17,8 +17,8 @@ open CoreJS CoreJS.LinkedBehavior CoreJS.HoistedFunctionLink OrderedMachine
 variable {p q : Program} {w : World} {d : Display}
 
 abbrev EqualPrefix (ready : State World.probe) (n : Nat) (us vs : List LinkedUnit) :=
-  ∀ w d, Machine.runUnits true (n+8) us (linkState w d ready) =
-    Machine.runUnits true (n+8) vs (linkState w d ready)
+  ∀ w d, Machine.runUnits (n+8) us (linkState w d ready) =
+    Machine.runUnits (n+8) vs (linkState w d ready)
 
 /-- Try the universal machine rule first. Otherwise check the supplied
 exchanges at the probe link and transport the result to every world and display. -/
@@ -70,7 +70,7 @@ def check (p q : Program) (count n : Nat) : Except String (Checked p q n) := do
     return ⟨pair, ready, root, count, same, runs, tail, scopes⟩
 
 def startup (l : CheckedLink p w d) (fuel : Nat) :=
-  Machine.runUnits true fuel (unitsOf l.linked) l.ready
+  Machine.runUnits fuel (unitsOf l.linked) l.ready
 
 theorem Checked.beforeDrain {n : Nat} (c : Checked p q n) (w : World) (d : Display) :
     startup (c.pair.before.forWorld w d) (n+8) = startup (c.pair.after.forWorld w d) (n+8) := by
@@ -78,8 +78,8 @@ theorem Checked.beforeDrain {n : Nat} (c : Checked p q n) (w : World) (d : Displ
   have root : (linkState w d c.pair.before.ready).region = 0 := c.root
   rw [filter_inert (n+6) (unitsOf c.pair.before.linked) _ root,
     filter_inert (n+6) (unitsOf c.pair.after.linked) _ root]
-  change Machine.runUnits true (n+8) (active c.pair.before) _ =
-    Machine.runUnits true (n+8) (active c.pair.after) _
+  change Machine.runUnits (n+8) (active c.pair.before) _ =
+    Machine.runUnits (n+8) (active c.pair.after) _
   rw [← List.take_append_drop c.count (active c.pair.before),
     ← List.take_append_drop c.count (active c.pair.after), MachineExchange.append, MachineExchange.append,
     run_same c.tail c.scopes n, M.bind_apply, M.bind_apply, c.exchanged w d]
@@ -101,7 +101,7 @@ def waiting (s : State w) (result promise : Addr) (reject : Bool) : Bool :=
 theorem completes (l : CheckedLink p w d) {fuel : Nat} {paused final : State w}
     (hit : startup l fuel = .ok () paused)
     (done : Machine.drainJobs fuel fuel paused = .ok () final) :
-    Machine.runProgram true w d fuel p = .ok () final := by
+    Machine.runProgram w d fuel p = .ok () final := by
   unfold startup at hit
   simp only [Machine.runProgram, M.bind_apply, l.equation, hit, done]
 
@@ -133,8 +133,8 @@ theorem staged {ps entry input} {state next : GraphState} {ops : List Operation}
     ∃ published final,
       EntryExports.resolve original.name c.pair.after.linked = .ok published ∧
       ("live", live) ∈ published ∧ ("result", result) ∈ published ∧
-      Machine.runProgram true w next.startupDisplay (n+8) state.installed = .ok () final ∧
-      Machine.runProgram true w next.startupDisplay (n+8) next.layout.installed = .ok () final ∧
+      Machine.runProgram w next.startupDisplay (n+8) state.installed = .ok () final ∧
+      Machine.runProgram w next.startupDisplay (n+8) next.layout.installed = .ok () final ∧
       readCell live final = .ok value final ∧ readCell result final = .ok (.obj promise) final ∧
       (final.objAt promise).bind Obj.promise = some (.fulfilled answer) := by
   have baseline := GraphState.applyKeepGoing_baseline log

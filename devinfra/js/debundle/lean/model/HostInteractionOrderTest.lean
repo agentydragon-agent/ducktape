@@ -74,7 +74,7 @@ private def checkReentry : IO Unit := do
     .expr (.assign (.member .this (.str "seen")) (.var "a")),
     .expr mathRandom,
     .throw (.var "b")])
-  let run (forge : Bool) := Machine.runProgram true (reentrant forge) [] 100 (.single [
+  let run (forge : Bool) := Machine.runProgram (reentrant forge) [] 100 (.single [
     .expr (.call (.host "invoke") [callback])])
   match run false with
   | .throw (.str "last") s =>

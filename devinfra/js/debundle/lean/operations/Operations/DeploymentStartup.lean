@@ -65,8 +65,8 @@ structure DeploymentStartup (promises : List HostPromise) (deployment : WindowDe
   collectionSites : Lean.Json
   observations : List (String × Lean.Json)
   completed : let w := (HostPromise.premisesFor promises).startupWorld deployment.world
-              ∃ final, Machine.runProgram true w display referenceFuel baseline = .ok () final ∧
-                Machine.runProgram true w display referenceFuel candidate = .ok () final ∧
+              ∃ final, Machine.runProgram w display referenceFuel baseline = .ok () final ∧
+                Machine.runProgram w display referenceFuel candidate = .ok () final ∧
                 observations = deployedObservations deployment promises final
 
 /-- Installing templates on the independent decode yields the very program
@@ -76,8 +76,8 @@ def DeploymentStartup.Verified (startup : DeploymentStartup ps d baseline progra
     (actual : Except String Program) : Prop :=
   reinstall actual templates = .ok startup.candidate ∧
     let w := (HostPromise.premisesFor ps).startupWorld d.world
-    ∃ final, Machine.runProgram true w display referenceFuel baseline = .ok () final ∧
-      Machine.runProgram true w display referenceFuel startup.candidate = .ok () final ∧
+    ∃ final, Machine.runProgram w display referenceFuel baseline = .ok () final ∧
+      Machine.runProgram w display referenceFuel startup.candidate = .ok () final ∧
       startup.observations = deployedObservations d ps final
 
 theorem DeploymentStartup.readback (startup : DeploymentStartup ps d baseline program templates display)
@@ -142,7 +142,7 @@ def GraphState.checkDeploymentStartup (state : GraphState) (deployment : WindowD
       let split := schedule.pair.after.forWorld world state.startupDisplay
       let candidateSites ← collectionSites premises (unitsOf split.linked)
       let ⟨equal⟩ ← checkMachineTransfer admitted link split (referenceFuel - 8) (some schedule)
-      match outcome : Machine.runProgram true world state.startupDisplay referenceFuel candidate with
+      match outcome : Machine.runProgram world state.startupDisplay referenceFuel candidate with
       | .ok () observed =>
         checkConsumed deployment.replay observed.world.state
         let expected := deployedObservations (deployment := deployment) (ps := state.promises) final

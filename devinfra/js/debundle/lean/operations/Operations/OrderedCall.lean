@@ -22,8 +22,8 @@ private theorem direct {f : Expr} {args : List Expr}
   · exact SameArgs.cons (fun ret => Immediate.eval (.named same) ret) SameArgs.nil
 
 private theorem branch {t : Stmt}
-    (body : ∀ n, (Machine.run true n (.stmt e t, []) : M w Ret) =
-      Machine.run true n (.stmt e' t, [])) :
+    (body : ∀ n, (Machine.run n (.stmt e t, []) : M w Ret) =
+      Machine.run n (.stmt e' t, [])) :
     Returns w [.iteTest e t (.block [])] [.iteTest e' t (.block [])] := by
   constructor
   · intro n v
@@ -33,24 +33,24 @@ private theorem branch {t : Stmt}
       let choose (env : Env) (b : Except Abort Bool) : M w Ret :=
         Next.over [] <$> guarded (do
           if ← lift b then pure (.stmt env t, []) else pure (.stmt env (.block []), []))
-          >>= Machine.run true n
+          >>= Machine.run n
       change choose e (toBoolean v w.hostObject) = choose e' (toBoolean v w.hostObject)
       cases toBoolean v w.hostObject with
       | error err => cases err <;> rfl
       | ok b =>
         cases b
-        · change (Machine.run true n (.stmt e (.block []), []) : M w Ret) =
-            Machine.run true n (.stmt e' (.block []), [])
+        · change (Machine.run n (.stmt e (.block []), []) : M w Ret) =
+            Machine.run n (.stmt e' (.block []), [])
           match n with
           | 0 | 1 | _+2 => rfl
         · exact body n
   · intro n v; cases n <;> rfl
 
 private theorem guardNot {x : Name} (test : e.vars.lookup x = e'.vars.lookup x)
-    {t : Stmt} (body : ∀ n, (Machine.run true n (.stmt e t, []) : M w Ret) =
-      Machine.run true n (.stmt e' t, [])) (n : Nat) :
-    (Machine.run true (n+2) (.stmt e (.ite (.unary .not (.var x)) t (.block [])), []) : M w Ret) =
-      Machine.run true (n+2) (.stmt e' (.ite (.unary .not (.var x)) t (.block [])), []) := by
+    {t : Stmt} (body : ∀ n, (Machine.run n (.stmt e t, []) : M w Ret) =
+      Machine.run n (.stmt e' t, [])) (n : Nat) :
+    (Machine.run (n+2) (.stmt e (.ite (.unary .not (.var x)) t (.block [])), []) : M w Ret) =
+      Machine.run (n+2) (.stmt e' (.ite (.unary .not (.var x)) t (.block [])), []) := by
   let stack (env : Env) := [Frame.iteTest env t (.block [])]
   apply Immediate.eval (w := w) (k := .unaryOperand .not :: stack e) (l := .unaryOperand .not :: stack e')
     (.named test) _ n
@@ -85,16 +85,16 @@ theorem declaration {x f : Name} {args : List Expr}
     (callee : e.vars.lookup f = e'.vars.lookup f)
     (argv : args = [] ∨ ∃ x, args = [.var x] ∧ e.vars.lookup x = e'.vars.lookup x)
     (kind : DeclKind) (n : Nat) :
-    (Machine.execStmt true (n+2) e (.decl kind x (.call (.var f) args)) : M w Flow) =
-      Machine.execStmt true (n+2) e' (.decl kind x (.call (.var f) args)) :=
+    (Machine.execStmt (n+2) e (.decl kind x (.call (.var f) args)) : M w Flow) =
+      Machine.execStmt (n+2) e' (.decl kind x (.call (.var f) args)) :=
   OrderedGlobalRead.initializeDecl dest kind n (direct (.named callee) argv)
 
 private theorem expression {f : Name} {args : List Expr}
     (callee : e.vars.lookup f = e'.vars.lookup f)
     (argv : args = [] ∨ ∃ x, args = [.var x] ∧ e.vars.lookup x = e'.vars.lookup x)
     (n : Nat) :
-    (Machine.run true n (.stmt e (.expr (.call (.var f) args)), []) : M w Ret) =
-      Machine.run true n (.stmt e' (.expr (.call (.var f) args)), []) := by
+    (Machine.run n (.stmt e (.expr (.call (.var f) args)), []) : M w Ret) =
+      Machine.run n (.stmt e' (.expr (.call (.var f) args)), []) := by
   cases n with
   | zero => rfl
   | succ n =>
@@ -108,7 +108,7 @@ def supported : Stmt → Bool
   | _ => false
 
 theorem same {stmt : Stmt} (agree : Agree stmt.free e e') (ok : supported stmt = true) (n : Nat) :
-    (Machine.execStmt true (n+2) e stmt : M w Flow) = Machine.execStmt true (n+2) e' stmt := by
+    (Machine.execStmt (n+2) e stmt : M w Flow) = Machine.execStmt (n+2) e' stmt := by
   unfold supported at ok
   split at ok
   · unfold Machine.execStmt

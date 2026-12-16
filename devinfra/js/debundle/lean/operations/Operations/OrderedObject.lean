@@ -16,16 +16,16 @@ private abbrev rest (e : Env) (a : Addr) (ps : List PropDef) (k : List Frame) :=
 
 private theorem unwindRest (ret : Returns w k l) (a : Addr) (ps : List PropDef)
     (n : Nat) (v : Val) :
-    (Machine.run true n (.raise v, rest e a ps k) : M w Ret) =
-      Machine.run true n (.raise v, rest e' a ps l) := by
+    (Machine.run n (.raise v, rest e a ps k) : M w Ret) =
+      Machine.run n (.raise v, rest e' a ps l) := by
   match n with
   | 0 | 1 => rfl
   | n+2 => exact ret.raised n v
 
 private abbrev Remaining (w : World) (e e' : Env) (a : Addr) (ps : List PropDef)
     (k l : List Frame) :=
-  ∀ n, (Machine.run true n (.props e a ps, .objectDone a :: k) : M w Ret) =
-    Machine.run true n (.props e' a ps, .objectDone a :: l)
+  ∀ n, (Machine.run n (.props e a ps, .objectDone a :: k) : M w Ret) =
+    Machine.run n (.props e' a ps, .objectDone a :: l)
 
 /-- Both CreateDataPropertyOrThrow (#sec-createdatapropertyorthrow) and
 CopyDataProperties (#sec-copydataproperties) consume the operand before
@@ -34,11 +34,11 @@ and unwinds with all effects up to that point. -/
 private theorem write (ret : Returns w k l) {a : Addr} {ps : List PropDef}
     (tail : Remaining w e e' a ps k l) (frame : Frame) (action : Nat → Val → M w Unit)
     (value : ∀ stack n v,
-      (Machine.run true (n+1) (.ret (.val v), frame :: stack) : M w Ret) =
-        (Next.over stack <$> guarded (do action n v; give .unit) >>= Machine.run true n))
+      (Machine.run (n+1) (.ret (.val v), frame :: stack) : M w Ret) =
+        (Next.over stack <$> guarded (do action n v; give .unit) >>= Machine.run n))
     (raised : ∀ stack n v,
-      (Machine.run true (n+1) (.raise v, frame :: stack) : M w Ret) =
-        Machine.run true n (.raise v, stack)) :
+      (Machine.run (n+1) (.raise v, frame :: stack) : M w Ret) =
+        Machine.run n (.raise v, stack)) :
     Returns w (frame :: rest e a ps k) (frame :: rest e' a ps l) := by
   constructor
   · intro n v
@@ -110,7 +110,7 @@ private theorem visit {ps : List PropDef} (fields : Fields ps)
     | zero => rfl
     | succ n =>
       exact operand input (write ret tail (.propSpread a excluded)
-        (fun m => copySpread (Machine.call true m) a excluded)
+        (fun m => copySpread (Machine.call m) a excluded)
         (fun _ _ _ => rfl) (fun _ _ _ => rfl)) n
   | @cons key value ps sk sv _ ih =>
     have tail := ih (agree.mono fun x hx => List.mem_append_right _ hx)
@@ -166,7 +166,7 @@ theorem Scoped.obj {ps : List PropDef} (fields : Fields ps) : Scoped (.obj ps) :
       let a ← create
       pure (.props env a ps, [.objectDone a])
     let run (env : Env) (stack : List Frame) : M w Ret :=
-      Next.over stack <$> guarded (start env) >>= Machine.run true n
+      Next.over stack <$> guarded (start env) >>= Machine.run n
     change run e k = run e' l
     funext s
     simp only [run, start, map_eq_pure_bind, guarded, attempt, M.bind_apply]

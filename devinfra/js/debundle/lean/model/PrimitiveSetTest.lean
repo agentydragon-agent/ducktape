@@ -135,7 +135,7 @@ private def checkTraversal : IO Unit := do
     log (.get values (.str "size")),
     .tryCatch (.expr (forEach values [stop])) (some "caught") (log (.var "caught")),
     log (forEach (setExpr []) [callback, receiver])]
-  match Machine.runProgram true traversalWorld [] 1000 (.single body) with
+  match Machine.runProgram traversalWorld [] 1000 (.single body) with
   | .ok _ state => IO.println (String.intercalate "\n" state.out.toList)
   | .unknown why _ => throw (IO.userError why.message)
   | _ => throw (IO.userError "Set traversal did not complete")

@@ -17,8 +17,8 @@ theorem variableDeclaration {env env' : Env} {x source : Name}
     (destCell : env.vars.lookup x = env'.vars.lookup x)
     (sourceCell : env.vars.lookup source = env'.vars.lookup source)
     (kind : DeclKind) (n : Nat) :
-    (Machine.execStmt true (n+8) env (.decl kind x (.var source)) : M w Flow) =
-      Machine.execStmt true (n+8) env' (.decl kind x (.var source)) :=
+    (Machine.execStmt (n+8) env (.decl kind x (.var source)) : M w Flow) =
+      Machine.execStmt (n+8) env' (.decl kind x (.var source)) :=
   initializeDecl destCell kind (n+6) (Immediate.eval (.named sourceCell))
 
 /-- GetValue (#sec-getvalue) for literal keys. Pass the actual base as
@@ -30,7 +30,7 @@ private theorem Returns.getBase {e e' : Env} {k l : List Frame}
   constructor
   · intro n receiver
     have get := MachineScope.effect ret (.getKey receiver)
-      (fun m v => getProp (Machine.call true m) receiver v)
+      (fun m v => getProp (Machine.call m) receiver v)
       (fun _ _ _ => rfl) (fun _ _ _ => rfl)
     match n with
     | 0 | 1 => rfl
@@ -42,9 +42,9 @@ private theorem Returns.getBase {e e' : Env} {k l : List Frame}
 
 theorem declaration {env env' : Env} {x : Name} (same : env.vars.lookup x = env'.vars.lookup x)
     (kind : DeclKind) (binding : String) (key : JSString) (n : Nat) :
-    (Machine.execStmt true (n+8) env
+    (Machine.execStmt (n+8) env
       (.decl kind x (.get (.prim (.globalRef binding) []) (.str key))) : M w Flow) =
-    Machine.execStmt true (n+8) env'
+    Machine.execStmt (n+8) env'
       (.decl kind x (.get (.prim (.globalRef binding) []) (.str key))) := by
   apply initializeDecl same kind (n+6)
   intro ret fuel
@@ -56,9 +56,9 @@ theorem aliasDeclaration {env env' : Env} {x alias : Name}
     (destCell : env.vars.lookup x = env'.vars.lookup x)
     (receiverCell : env.vars.lookup alias = env'.vars.lookup alias)
     (kind : DeclKind) (key : JSString) (n : Nat) :
-    (Machine.execStmt true (n+8) env
+    (Machine.execStmt (n+8) env
       (.decl kind x (.get (.var alias) (.str key))) : M w Flow) =
-    Machine.execStmt true (n+8) env'
+    Machine.execStmt (n+8) env'
       (.decl kind x (.get (.var alias) (.str key))) := by
   apply initializeDecl destCell kind (n+6)
   intro ret fuel
@@ -77,14 +77,14 @@ def live : Stmt → Bool
 
 theorem live_two {env env' : Env} {stmt : Stmt}
     (agree : Agree stmt.free env env') (ok : live stmt = true) (n : Nat) :
-    (Machine.execStmt true (n+2) env stmt : M w Flow) = Machine.execStmt true (n+2) env' stmt := by
+    (Machine.execStmt (n+2) env stmt : M w Flow) = Machine.execStmt (n+2) env' stmt := by
   apply MachineScope.statement agree _ n
   unfold live at ok
   split at ok <;> first | rfl | contradiction
 
 theorem live_same {env env' : Env} {stmt : Stmt}
     (agree : Agree stmt.free env env') (ok : live stmt = true) (n : Nat) :
-    (Machine.execStmt true (n+8) env stmt : M w Flow) = Machine.execStmt true (n+8) env' stmt :=
+    (Machine.execStmt (n+8) env stmt : M w Flow) = Machine.execStmt (n+8) env' stmt :=
   live_two agree ok (n+6)
 
 end EsmSplit.Approaches.Operations.OrderedGlobalRead

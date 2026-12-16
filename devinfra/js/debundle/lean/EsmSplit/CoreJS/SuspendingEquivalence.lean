@@ -8,7 +8,7 @@ public import EsmSplit.CoreJS.SuspendingFuel
 /-!
 # Equivalence on the suspending machine
 
-The bound covers the linked statements and the FIFO drain in `runProgram true`.
+The bound covers the linked statements and the FIFO drain in `runProgram`.
 Only `allOutcomes` compares the results at each bound, including exhaustion
 and broken world promises. The other strengths quantify over observations
 at some sufficient bound on each side. They record the queue and the heap
@@ -33,7 +33,7 @@ def Reaches (w : World) (d : Display) (p : Program) (exit : Exit) (obs : Snapsho
 /-- Use an observation of an actual bounded run directly. An abrupt
 observation already rules out fuel exhaustion. -/
 theorem reaches_iff_run :
-    Reaches w d p exit obs ↔ ∃ n, Observes (runProgram true w d n p) exit obs := by
+    Reaches w d p exit obs ↔ ∃ n, Observes (runProgram w d n p) exit obs := by
   constructor
   · rintro ⟨_, ⟨n, run, _⟩, seen⟩
     exact ⟨n, by rw [run]; exact seen⟩
@@ -62,7 +62,7 @@ def SameExit (worlds : World → Prop) (p q : Program) (exit : Exit) : Prop :=
 Only `upToStop` also compares abrupt observations of model stops and
 uncaught engine errors. Neither compares the diagnostic text of a stop. -/
 def Equivalent : Strength → (World → Prop) → Program → Program → Prop
-  | .allOutcomes, worlds, p, q => ∀ w, worlds w → ∀ d n, runProgram true w d n p = runProgram true w d n q
+  | .allOutcomes, worlds, p, q => ∀ w, worlds w → ∀ d n, runProgram w d n p = runProgram w d n q
   | .upToStop, worlds, p, q => SameNormal worlds p q ∧ ∀ exit, SameExit worlds p q exit
   | .endings, worlds, p, q => SameNormal worlds p q ∧ ∀ v, SameExit worlds p q (.user v)
 
@@ -73,12 +73,12 @@ theorem Equivalent.of_ends (same : ∀ w, worlds w → ∀ d result, Ends w d p 
   simp only [Reaches, same w hw d]
 
 theorem Equivalent.of_offset {k : Nat}
-    (same : ∀ w, worlds w → ∀ d n, runProgram true w d (n + k) p = runProgram true w d (n + k) q) :
+    (same : ∀ w, worlds w → ∀ d n, runProgram w d (n + k) p = runProgram w d (n + k) q) :
     Equivalent .upToStop worlds p q :=
   of_ends (ends_of_offset same)
 
 theorem Equivalent.of_runs (s : Strength)
-    (same : ∀ w, worlds w → ∀ d n, runProgram true w d n p = runProgram true w d n q) :
+    (same : ∀ w, worlds w → ∀ d n, runProgram w d n p = runProgram w d n q) :
     Equivalent s worlds p q := by
   have up := of_offset (k := 0) same
   cases s

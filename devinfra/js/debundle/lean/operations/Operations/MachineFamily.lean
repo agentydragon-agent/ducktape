@@ -24,9 +24,9 @@ theorem globalCall {e e' : Env} {x arg : Name}
     (dest : e.vars.lookup x = e'.vars.lookup x)
     (read : e.vars.lookup arg = e'.vars.lookup arg)
     (kind : DeclKind) (binding : String) (n : Nat) :
-    (Machine.execStmt true (n+8) e
+    (Machine.execStmt (n+8) e
       (.decl kind x (.call (.prim (.globalRef binding) []) [.var arg])) : M w Flow) =
-    Machine.execStmt true (n+8) e'
+    Machine.execStmt (n+8) e'
       (.decl kind x (.call (.prim (.globalRef binding) []) [.var arg])) := by
   apply OrderedGlobalRead.initializeDecl dest kind (n+6)
   intro ret
@@ -38,8 +38,8 @@ call. Include short bounds, failed lookups and abrupt calls, and preserve
 the callee cell for lexical resolution. -/
 theorem callback {e e' : Env} (site : MachineSites.Kind) (kind : DeclKind) (x f arg : Name)
     (agree : Agree (Stmt.decl kind x (.call (site.callee f) [.var arg])).free e e') (n : Nat) :
-    (Machine.execStmt true (n+8) e (.decl kind x (.call (site.callee f) [.var arg])) : M w Flow) =
-      Machine.execStmt true (n+8) e' (.decl kind x (.call (site.callee f) [.var arg])) := by
+    (Machine.execStmt (n+8) e (.decl kind x (.call (site.callee f) [.var arg])) : M w Flow) =
+      Machine.execStmt (n+8) e' (.decl kind x (.call (site.callee f) [.var arg])) := by
   have dest := agree.vars x (by simp [Stmt.free])
   have read := agree.vars arg (by simp [Stmt.free, Expr.free, freeExprs])
   cases site with
@@ -106,7 +106,7 @@ theorem Schedule.before {pair : CheckedProbePair p q} {count n : Nat}
     filter_inert (n+6) (unitsOf pair.after.linked) _ initial]
   let us := active pair.before
   let vs := active pair.after
-  change Machine.runUnits true (n+8) us _ = Machine.runUnits true (n+8) vs _
+  change Machine.runUnits (n+8) us _ = Machine.runUnits (n+8) vs _
   rw [← List.take_append_drop count us, ← List.take_append_drop count vs,
     MachineExchange.append, MachineExchange.append, c.tail w n, M.bind_apply, M.bind_apply, exchanged w d]
 
@@ -124,7 +124,7 @@ def check (p q : Program) : Except String (Checked p q) := do
     checked.before (n := n) (fun v display => congrFun (direct v n) (linkState v display pair.before.ready)) w d⟩
 
 theorem finish (w : World) (d : Display) (fuel : Nat) (p : Program) :
-    Machine.runProgram true w d fuel p =
+    Machine.runProgram w d fuel p =
       (beforeJobs w d fuel p).bindM (fun _ => Machine.drainJobs fuel fuel) :=
   MachineCheckpoint.finish w d fuel p
 
@@ -135,7 +135,7 @@ variable (c : Checked p q)
 include c
 
 theorem run (w : World) (d : Display) (n : Nat) :
-    Machine.runProgram true w d (n+8) p = Machine.runProgram true w d (n+8) q :=
+    Machine.runProgram w d (n+8) p = Machine.runProgram w d (n+8) q :=
   MachineCheckpoint.transfer (c.before w d n)
 
 theorem beforeAt (w : World) (d : Display) (fuel : Nat) (h : 8 ≤ fuel) :
@@ -143,7 +143,7 @@ theorem beforeAt (w : World) (d : Display) (fuel : Nat) (h : 8 ≤ fuel) :
   simpa only [Nat.sub_add_cancel h] using c.before w d (fuel-8)
 
 theorem runAt (w : World) (d : Display) (fuel : Nat) (h : 8 ≤ fuel) :
-    Machine.runProgram true w d fuel p = Machine.runProgram true w d fuel q :=
+    Machine.runProgram w d fuel p = Machine.runProgram w d fuel q :=
   MachineCheckpoint.transfer (c.beforeAt w d fuel h)
 
 end Checked
@@ -159,7 +159,7 @@ structure Observed (p : Program) (w : World) (d : Display) (fuel : Nat)
   user : ∀ e, error = some e → e.engineError = false
   before : beforeJobs w d fuel p = ending error paused paused
   drained : Machine.drainJobs fuel fuel paused = .ok () final
-  run : Machine.runProgram true w d fuel p = ending error paused final
+  run : Machine.runProgram w d fuel p = ending error paused final
 
 variable {error : Option Val} {paused final : State w}
 

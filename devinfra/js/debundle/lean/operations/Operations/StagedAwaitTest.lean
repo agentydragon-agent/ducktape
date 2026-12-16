@@ -28,7 +28,7 @@ private def observe {p : Program} {w : World} {d : Display} (link : CheckedLink 
 
 private def observeSync {p : Program} {w : World} {d : Display} (link : CheckedLink p w d)
     (live : Addr) : IO Unit := do
-  let .ok () final := Machine.runUnits true 256 (unitsOf link.linked) link.ready
+  let .ok () final := Machine.runUnits 256 (unitsOf link.linked) link.ready
     | throw (IO.userError "synchronous control stopped")
   unless final.jobs.isEmpty do throw (IO.userError "unexpected synchronous job")
   let .ok (.num 42) _ := readCell live final | throw (IO.userError "wrong synchronous write")

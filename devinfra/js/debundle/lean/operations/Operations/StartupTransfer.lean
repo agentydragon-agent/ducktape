@@ -15,8 +15,8 @@ Check the links in the probe world, then establish each conditional pair at
 the end of its current prefix in the selected world and display. -/
 def reachedFrom (pair : CheckedProbePair p q) (l : CheckedLink p w d) (r : CheckedLink q w d)
     (n : Nat) (plan : Option (List Nat)) :
-    Option (PLift (Machine.runUnits true (n+8) (unitsOf l.linked) l.ready =
-      Machine.runUnits true (n+8) (unitsOf r.linked) r.ready)) := do
+    Option (PLift (Machine.runUnits (n+8) (unitsOf l.linked) l.ready =
+      Machine.runUnits (n+8) (unitsOf r.linked) r.ready)) := do
   let ⟨readySame⟩ ← StateMatch.probe pair.before.ready pair.after.ready
   let .isTrue root := (inferInstance : Decidable (pair.before.ready.region = 0)) | none
   let us := active pair.before
@@ -76,13 +76,13 @@ theorem transferUnits_ordered (hw : HostPromise.Worlds ps w) (pair : CheckedProb
 requires a separate witness from the reference execution. -/
 def checkMachineTransfer (hw : HostPromise.Worlds ps w) (l : CheckedLink p w d)
     (r : CheckedLink q w d) (n : Nat) (layout : Option (CheckedSchedule ps p q) := none) :
-    Except String (PLift (Machine.runProgram true w d (n+8) p = Machine.runProgram true w d (n+8) q)) := do
+    Except String (PLift (Machine.runProgram w d (n+8) p = Machine.runProgram w d (n+8) q)) := do
   let ⟨same⟩ ← (transferUnits hw l r n layout).mapError ("cannot transfer startup: " ++ ·)
   return ⟨MachineCheckpoint.transfer same⟩
 
 def transferSchedule (hw : HostPromise.Worlds ps w) (l : CheckedLink p w d)
     (r : CheckedLink q w d) (n : Nat) :
-    Option (PLift (Machine.runProgram true w d (n+8) p = Machine.runProgram true w d (n+8) q)) :=
+    Option (PLift (Machine.runProgram w d (n+8) p = Machine.runProgram w d (n+8) q)) :=
   (checkMachineTransfer hw l r n).toOption
 
 /-- Preserve the universal machine proof on an ordered layout, independently
@@ -127,7 +127,7 @@ def checkWorldStartup (state : GraphState) (exactLevel : state.layout.strength =
       state.startupDisplay)) := do
   let layout : CheckedSchedule state.promises state.installed state.layout.installed :=
     ⟨⟨(← state.originalLink).link, ← state.layout.link⟩, state.layout.proof⟩
-  match hit : Machine.runProgram true w state.startupDisplay referenceFuel state.installed with
+  match hit : Machine.runProgram w state.startupDisplay referenceFuel state.installed with
   | .ok () final =>
     let ⟨checked⟩ ← checkStartup (w := w) (d := state.startupDisplay) ⟨hw, final, hit⟩ layout exactLevel
     return ⟨checked.matched⟩
