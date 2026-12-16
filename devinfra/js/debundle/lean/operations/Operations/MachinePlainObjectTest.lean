@@ -22,7 +22,7 @@ private def check (kind : DeclKind) (ps : List PropDef) (cost : Nat)
     inspect state a obj
   let getter := Func.mk (.fixed "") .normal false [] [.ret (.num 1)]
   for bad in [PropDef.proto .null, .init (.str "__proto__") .null, .getter (.str "label") getter,
-      .method (.str "label") getter, .spread (.var "opts"), .init (.str "label") (.var "opts"),
+      .method (.str "label") getter, .spread (.var "opts"), .init (.str "label") (.var "missing"),
       .init (.str "flag") (.unary .not (.var "missing")),
       .init (.str "count") (.unary .pos (.str "1"))] do
     let nested := PropDef.init (.str "child") (.obj [bad])
@@ -42,6 +42,10 @@ private def child (obj : Obj) (key : String) : IO Addr := do
   return a
 
 public def main : IO Unit := do
+  -- A var binding already holds undefined during its initializer.
+  check .var [.init (.str "before") (.var "opts")] 12 fun _ _ obj => do
+    let some (.data .undef ..) := obj.props.lookup (.str "before")
+      | throw (IO.userError "wrong pre-initializer value")
   -- Minified booleans still evaluate their operands before creating each own property.
   check .var [.init (.str "north") (.unary .not (.num 0)), .init (.str "label") (.str "mask"),
     .init (.str "south") (.unary .not (.num 1))] 28 fun _ _ obj => do

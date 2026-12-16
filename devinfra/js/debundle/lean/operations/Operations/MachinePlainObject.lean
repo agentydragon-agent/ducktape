@@ -4,6 +4,7 @@ public import Operations.MachineDeclaration
 import EsmSplit.CoreJS.LinkWorld
 import Operations.MachineClosureStep
 import Operations.MachineRead
+import Operations.MachineReadBudget
 
 public section
 
@@ -94,13 +95,13 @@ private def initializer? (s : State World.probe) (env : Env) :
       else none
     | _ => none
   | .func f => MachineClosureStep.initializer? s env f
-  | .unary op arg => do
-    let some operand := arg.literalValue?.attach | none
-    let ⟨v, step⟩ ← unary? s op operand.val
-    return ⟨1+2, v, s, fun _ _ => step (Reads.literal operand.property)⟩
-  | e => do
-    let some v := e.literalValue?.attach | none
-    return ⟨1, v.val, s, fun _ _ => Reads.literal v.property⟩
+  | .get base index => do
+    let receiver ← initializer? s env base
+    let field ← ownMember? (fun _ => True) receiver.next receiver.value index
+    return ⟨receiver.cost + 4, field.value, receiver.next, fun w d =>
+      memberRun (receiver.run w d) (Reads.literal field.literal)
+        (field.get _ fun _ _ => rfl)⟩
+  | e => MachineReadBudget.initializer? s env e
 
 private def fields? (env : Env) (a : Addr) (localAddr : a.region ≠ 0) (s : State World.probe) :
     (ps : List PropDef) → Option (Σ cost : Nat, {t // ∀ w d k n,
@@ -120,13 +121,16 @@ private def fields? (env : Env) (a : Addr) (localAddr : a.region ≠ 0) (s : Sta
   | _ => none
 end
 
-/-- Plain object declarations with text keys, literals, direct unary
-operations on literals, functions or nested objects. Methods, accessors
-and prototype setters are excluded. -/
+/-- Plain objects with text keys, live reads, functions and nested objects.
+Member reads retain all allocations made by their receiver. Methods,
+accessors and prototype setters are excluded. -/
 def budget? (s : State World.probe) :
     (u : LinkedUnit) → Option (MachineDeclaration.Budget s u)
   | (id, .decl kind x (.obj ps), env) =>
     MachineDeclaration.fromInitializer? s id env kind x (.obj ps) fun active => initializer? active env (.obj ps)
+  | (id, .decl kind x (.get base index), env) =>
+    MachineDeclaration.fromInitializer? s id env kind x (.get base index) fun active =>
+      initializer? active env (.get base index)
   | _ => none
 
 end EsmSplit.Approaches.Operations.MachinePlainObject
