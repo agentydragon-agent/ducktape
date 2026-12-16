@@ -157,6 +157,16 @@ public def main (args : List String) : IO Unit := do
     let after := [earlier, b, a]
     unless (MachineExchange.checkUniform? ready before after).isSome do
       throw (IO.userError "uniform exchange required a successful prefix")
+    -- The last exchange sees a different leading unit. An unchanged throw
+    -- after all exchanges does not need a confinement proof.
+    let stop : LinkedUnit := (9, .throw (.num 0), start.env)
+    let reverse := [b, a, earlier]
+    for suffix in [[], [stop]] do
+      unless (MachineExchange.checkUniform? ready (before ++ suffix) (reverse ++ suffix)
+          (some [1, 0, 1])).isSome do
+        throw (IO.userError "uniform replay refused a reordered prefix")
+    if (MachineExchange.checkUniform? ready before reverse (some [1, 0])).isSome then
+      throw (IO.userError "uniform replay accepted an unfinished reversal")
     let .fuel := Machine.runUnits 8 [earlier] ready | throw (IO.userError "expected exhausted prefix")
     if (MachineExchange.checkFootprintSchedule? [] us swapped 248 left.ready).isSome then
       throw (IO.userError "array exchange bypassed supplied rows")

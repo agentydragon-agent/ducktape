@@ -30,20 +30,41 @@ theorem extent (frame : Confined peer u) {f : Flow} (ok : action w n u s = .ok f
 def Preserves (pre : List LinkedUnit) : Prop :=
   ∀ w n (s t : State w), Machine.runUnits (n+8) pre s = .ok () t → t.heap.size = s.heap.size
 
-def preserves? : (pre : List LinkedUnit) → Option (PLift (Preserves pre))
-  | [] => some ⟨by intro w n s t ok; cases ok; rfl⟩
+/-- Membership, independent of execution order, suffices for extent. -/
+def Frames (us : List LinkedUnit) : Prop := ∀ u ∈ us, Confined u.id u
+
+theorem Frames.restrict {pre us : List LinkedUnit} (frames : Frames us) (sub : pre ⊆ us) :
+    Frames pre := fun u h => frames u (sub h)
+
+def frames? : (us : List LinkedUnit) → Option (PLift (Frames us))
+  | [] => some ⟨by simp [Frames]⟩
   | u :: us => do
     let ⟨frame⟩ ← MachineRegion.confined? u.id u
-    let ⟨rest⟩ ← preserves? us
+    let ⟨rest⟩ ← frames? us
     return ⟨by
-      intro w n s t ok
-      change (action w n u >>= fun _ => Machine.runUnits (n+8) us) s = _ at ok
-      rw [M.bind_apply] at ok
-      cases step : action w n u s with
-      | ok f v =>
-        rw [step] at ok
-        exact (rest w n v t ok).trans (extent frame step)
-      | _ => rw [step] at ok; contradiction⟩
+      intro v hv
+      rcases List.mem_cons.mp hv with rfl | h
+      · exact frame
+      · exact rest v h⟩
+
+theorem Frames.preserves {pre : List LinkedUnit} (frames : Frames pre) : Preserves pre := by
+  induction pre with
+  | nil => intro w n s t ok; cases ok; rfl
+  | cons u us ih =>
+    intro w n s t ok
+    change (action w n u >>= fun _ => Machine.runUnits (n+8) us) s = _ at ok
+    rw [M.bind_apply] at ok
+    cases step : action w n u s with
+    | ok f v =>
+      rw [step] at ok
+      have rest := ih fun a ha => frames a (List.mem_cons_of_mem _ ha)
+      exact (rest w n v t ok).trans (extent (frames u List.mem_cons_self) step)
+    | _ => rw [step] at ok; contradiction
+
+def preserves? (pre : List LinkedUnit) (shared : Option (PLift (Frames pre)) := none) :
+    Option (PLift (Preserves pre)) := do
+  let ⟨frames⟩ ← shared <|> frames? pre
+  return ⟨frames.preserves⟩
 
 /-- No observable abrupt exit. Fuel exhaustion carries no partial state. -/
 def Safe (u : LinkedUnit) : Prop :=
@@ -141,7 +162,8 @@ theorem commute (left : Confined b.id a) (right : Confined a.id b) (diff : a.id 
 
 /-- Check extent at link time. A prefix that throws, violates a contract or
 runs out of fuel never executes the exchanged units. -/
-def step? (ready : State World.probe) (pre : List LinkedUnit) (a b : LinkedUnit) (tail : List LinkedUnit) :
+def step? (ready : State World.probe) (pre : List LinkedUnit) (a b : LinkedUnit) (tail : List LinkedUnit)
+    (shared : Unit → Option (PLift (Frames pre)) := fun _ => none) :
     Option (PLift (∀ n, MachineFamily.EqualPrefix ready n (pre ++ a :: b :: tail)
       (pre ++ b :: a :: tail))) := do
   if ok : a.id ≠ b.id ∧ a.id+1 < ready.heap.size ∧ b.id+1 < ready.heap.size then
@@ -149,7 +171,7 @@ def step? (ready : State World.probe) (pre : List LinkedUnit) (a b : LinkedUnit)
     let ⟨y⟩ ← safe? b
     let ⟨left⟩ ← MachineRegion.confined? b.id a
     let ⟨right⟩ ← MachineRegion.confined? a.id b
-    let ⟨keeps⟩ ← preserves? pre
+    let ⟨keeps⟩ ← preserves? pre (shared ())
     return ⟨by
       intro n w d
       rw [MachineExchange.append, MachineExchange.append, M.bind_apply, M.bind_apply]
