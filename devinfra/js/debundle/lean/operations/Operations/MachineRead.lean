@@ -61,17 +61,24 @@ theorem Reads.named {name : Name} (live : readVar env name s = .ok v s) : Reads 
   fun k n => resumeValue live k n
 
 /-- [GetValue](https://tc39.es/ecma262/#sec-getvalue) for a computed member:
-evaluate the base and then the key before performing the property read. -/
-theorem Reads.member (base : Reads s env a i x) (key : Reads s env b 1 y)
-    (get : ∀ n, getProp (Machine.call n) x y s = .ok v s) :
-    Reads s env (.get a b) (i + 4) v := by
+the receiver can allocate. Evaluate the key and perform the property
+read in the receiver's resulting state. -/
+theorem memberRun {t : State w}
+    (base : ∀ k n, Machine.run (n+i) (.expr env a, k) s = Machine.run n (.ret (.val x), k) t)
+    (key : Reads t env b 1 y) (get : ∀ n, getProp (Machine.call n) x y t = .ok v t) :
+    ∀ k n, Machine.run (n+(i+4)) (.expr env (.get a b), k) s = Machine.run n (.ret (.val v), k) t := by
   intro k n
   rw [show n + (i + 4) = n + 3 + i + 1 by omega]
   change Machine.run (n + 3 + i) (.expr env a, .getBase env b :: k) s = _
   rw [base]
-  change Machine.run (n + 1 + 1) (.expr env b, .getKey x :: k) s = _
+  change Machine.run (n + 1 + 1) (.expr env b, .getKey x :: k) t = _
   rw [key]
   exact resumeValue (get n) k n
+
+theorem Reads.member (base : Reads s env a i x) (key : Reads s env b 1 y)
+    (get : ∀ n, getProp (Machine.call n) x y s = .ok v s) :
+    Reads s env (.get a b) (i + 4) v :=
+  memberRun base key get
 
 /-- Ordinary unary evaluation enters the operand and resumes its frame.
 The typeof identifier case instead performs a special reference lookup. -/
@@ -165,9 +172,6 @@ structure Path (stable : Addr → Prop) (s : State w) (env : Env) (e : Expr) whe
   replay : ∀ {v : World} (t : State v), t.cellAt root = s.cellAt root →
     (∀ a, stable a → t.objAt a = s.objAt a) → Reads t env e (pathExtra e + 1) value
 
-/-- [ToPropertyKey](https://tc39.es/ecma262/#sec-topropertykey) on
-literal primitives is independent of the heap and world. Numeric indices
-therefore select the same descriptor as their converted string keys. -/
 private theorem converted {key : String} {after : State w} {world : World}
     (hit : toKey y s = .ok (.str key) after) (t : State world) :
     toKey y t = .ok (.str key) t := by
@@ -179,10 +183,44 @@ private theorem converted {key : String} {after : State w} {world : World}
   | ok => cases hit; rfl
   | error err => cases err <;> cases hit
 
-private def literalKey? (s : State w) (raw : Val) :
+/-- [ToPropertyKey](https://tc39.es/ecma262/#sec-topropertykey) for
+primitive inputs yielding a String. Reads and own data definitions share
+the same conversion; object coercions and Symbol results are excluded. -/
+def stringKey? (s : State w) (raw : Val) :
     Option {key : String // ∀ {world : World} (t : State world), toKey raw t = .ok (.str key) t} :=
   match hit : toKey raw s with
   | .ok (.str key) _ => some ⟨key, fun t => converted hit t⟩
+  | _ => none
+
+/-- [OrdinaryGet](https://tc39.es/ecma262/#sec-ordinaryget) on a literal
+key and an own data descriptor. Replay needs only the stable receivers. -/
+structure OwnMember (stable : Addr → Prop) (s : State w) (receiver : Val) (index : Expr) where
+  key : Val
+  value : Val
+  literal : index.literalValue? = some key
+  get : ∀ {world : World} (t : State world), (∀ a, stable a → t.objAt a = s.objAt a) →
+    ∀ n, getProp (Machine.call n) receiver key t = .ok value t
+
+def ownMember? (stable : Addr → Prop) [DecidablePred stable] (s : State w) (receiver : Val) (index : Expr) :
+    Option (OwnMember stable s receiver index) := do
+  let some ⟨raw, lit⟩ := index.literalValue?.attach | none
+  let ⟨key, convertedKey⟩ ← stringKey? s raw
+  match address : receiver with
+  | .obj addr =>
+    if safe : stable addr then
+      match found : s.objAt addr with
+      | some obj =>
+        match plain : obj.proxy, field : obj.props.lookup (.str key) with
+        | none, some (.data value _ _ _) =>
+          return ⟨raw, value, lit, by
+            intro _ t heap n
+            rw [address]
+            change (toKey raw >>= getFrom (Machine.call n) addr (.obj addr)) t = _
+            rw [M.bind_apply, convertedKey t]
+            exact getProp_ownData _ ((heap addr safe).trans found) plain field⟩
+        | _, _ => none
+      | none => none
+    else none
   | _ => none
 
 /-- GetValue (#sec-getvalue) at a live binding, followed by OrdinaryGet
@@ -202,27 +240,9 @@ def path? (stable : Addr → Prop) [DecidablePred stable] (s : State w) (env : E
       | _ => none
   | .get base index => do
     let parent ← path? stable s env base
-    let some ⟨raw, lit⟩ := index.literalValue?.attach | none
-    let ⟨key, convertedKey⟩ ← literalKey? s raw
-    match address : parent.value with
-    | .obj addr =>
-      if safe : stable addr then
-        match found : s.objAt addr with
-        | some obj =>
-          match plain : obj.proxy, field : obj.props.lookup (.str key) with
-          | none, some (.data value _ _ _) =>
-            return ⟨parent.root, value, by
-              intro _ t same heap
-              have read := parent.replay t same heap
-              rw [address] at read
-              refine Reads.member read (Reads.literal lit) fun n => ?_
-              change (toKey raw >>= getFrom (Machine.call n) addr (.obj addr)) t = _
-              rw [M.bind_apply, convertedKey t]
-              exact getProp_ownData _ ((heap addr safe).trans found) plain field⟩
-          | _, _ => none
-        | none => none
-      else none
-    | _ => none
+    let field ← ownMember? stable s parent.value index
+    return ⟨parent.root, field.value, fun t same heap =>
+      Reads.member (parent.replay t same heap) (Reads.literal field.literal) (field.get t heap)⟩
   | _ => none
 
 def projectPath (s : State w) (env : Env) (e : Expr) : Option (Projection s env e) := do

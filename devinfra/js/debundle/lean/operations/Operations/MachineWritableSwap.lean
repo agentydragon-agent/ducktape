@@ -43,17 +43,29 @@ private def available? (ready : State World.probe) (pre : List LinkedUnit) (u : 
       s.cells = ready.cells → Machine.runUnits n pre s = .ok () t → MachineUniform.Available u peer t)) := do
   if let some ⟨safe⟩ := MachineUniform.safe? u then
     return ⟨fun _ _ m v _ size => safe _ m v size⟩
-  let write ← MachineExchange.write? (lookup ready pre) u
-  if away : ∀ c ∈ write.cell :: write.reads, c.region ≠ peer+1 then
-    return ⟨by
-      intro w s t n cells ran m v agree _
-      have reached : Reached ready pre w t := ⟨s, n, cells, ran⟩
-      unfold MachineUniform.action
-      rw [write.run reached m v (fun c mem => agree c (away c mem))]
-      split
-      · exact .inl rfl
-      · exact .inr ⟨_, rfl⟩⟩
-  else none
+  match hit : u with
+  | (id, .decl kind x (.arr es), env) =>
+    if lexical : kind ≠ .var then
+      let some dest := (env.vars.lookup x).attach | none
+      let ⟨reads⟩ ← MachineExchange.arrayReads? (lookup ready pre) peer env es
+      return ⟨by
+        subst u
+        intro w s t n cells ran m v agree size
+        obtain ⟨vs, args⟩ := reads (s := t) ⟨s, n, cells, ran⟩ {v with region := id+1} agree
+        exact MachineUniform.safeDeclaration lexical dest.property (.elements args) m size⟩
+    else none
+  | _ =>
+    let write ← MachineExchange.write? (lookup ready pre) u
+    if away : ∀ c ∈ write.cell :: write.reads, c.region ≠ peer+1 then
+      return ⟨by
+        intro w s t n cells ran m v agree _
+        have reached : Reached ready pre w t := ⟨s, n, cells, ran⟩
+        unfold MachineUniform.action
+        rw [write.run reached m v (fun c mem => agree c (away c mem))]
+        split
+        · exact .inl rfl
+        · exact .inr ⟨_, rfl⟩⟩
+    else none
 
 def check? (ready : State World.probe) (pre : List LinkedUnit) (a b : LinkedUnit)
     (tail : List LinkedUnit) :

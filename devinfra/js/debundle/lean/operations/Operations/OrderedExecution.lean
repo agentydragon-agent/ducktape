@@ -93,32 +93,52 @@ theorem literalHead {e : Expr} {v : Val} (lit : e.literalValue? = some v)
       Machine.run n (.args env tail, .argTail [v] :: k) := by
   cases e <;> simp only [Expr.literalValue?, Option.some.injEq, reduceCtorEq] at lit <;> subst v <;> rfl
 
-/-- Literal arguments use four transitions each and one for the empty tail.
-Truncated subtraction also captures exhaustion on the way to the frame. -/
-private theorem arguments {es : List Expr} {vs : List Val} (hit : elements? es = some vs)
+/-- A sequence of ordinary one-tick reads. The values depend on the
+reached state. Truncated subtraction accounts for exhaustion at any frame. -/
+def Arguments (s : State w) (env : Env) (es : List Expr) (vs : List Val) : Prop :=
+  ∀ k n, Machine.run n (.args env es, k) s =
+    Machine.run (n - (4 * vs.length + 1)) (.ret (.vals vs), k) s
+
+variable {s : State w} {env : Env} {es : List Expr} {vs : List Val}
+
+theorem Arguments.nil : Arguments s env [] [] := by
+  intro k n
+  cases n <;> rfl
+
+theorem Arguments.cons {e : Expr} {v : Val}
+    (head : ∀ k n, Machine.run (n+3) (.args env (e :: es), k) s =
+      Machine.run n (.args env es, .argTail [v] :: k) s)
+    (tail : Arguments s env es vs) : Arguments s env (e :: es) (v :: vs) := by
+  intro k n
+  by_cases short : n ≤ 3
+  · rw [List.length_cons, Nat.sub_eq_zero_of_le (by omega)]
+    rcases (Machine.Suspending.mono n 3 short).run (.args env (e :: es), k) s with out | same
+    · exact out
+    · exact same.trans (head k 0)
+  obtain ⟨n, rfl⟩ : ∃ m, n = m+3 := ⟨n-3, by omega⟩
+  rw [head, tail _ _, List.length_cons,
+    show n + 3 - (4 * (vs.length + 1) + 1) = n - (4 * vs.length + 1) - 1 by omega]
+  cases n - (4 * vs.length + 1) with
+  | zero => rfl
+  | succ =>
+    match vs with
+    | [] | [_] | _ :: _ :: _ => rfl
+
+private theorem arguments (hit : elements? es = some vs)
     (env : Env) (k : List Frame) (n : Nat) :
     (Machine.run n (.args env es, k) : M w Ret) =
       Machine.run (n - (4 * vs.length + 1)) (.ret (.vals vs), k) := by
-  induction es generalizing vs k n with
+  suffices ∀ s : State w, Arguments s env es vs from funext fun s => this s k n
+  intro s
+  induction es generalizing vs with
   | nil =>
     simp only [elements?, Option.some.injEq] at hit
     subst vs
-    cases n <;> rfl
+    exact Arguments.nil
   | cons e es ih =>
     simp only [elements?, bind, Option.bind_eq_some_iff, pure, Option.some.injEq] at hit
     obtain ⟨v, lit, tail, rest, rfl⟩ := hit
-    match n with
-    | 0 | 1 | 2 =>
-      rw [List.length_cons, Nat.sub_eq_zero_of_le (by omega)]
-      cases e <;> simp only [Expr.literalValue?, reduceCtorEq] at lit <;> rfl
-    | n + 3 =>
-      rw [literalHead lit env es k n, ih rest, List.length_cons,
-        show n + 3 - (4 * (tail.length + 1) + 1) = n - (4 * tail.length + 1) - 1 by omega]
-      cases n - (4 * tail.length + 1) with
-      | zero => rfl
-      | succ =>
-        match tail with
-        | [] | [_] | _ :: _ :: _ => rfl
+    exact Arguments.cons (fun k n => congrFun (literalHead lit env es k n) s) (ih rest)
 
 def array? : Expr → Option (Nat × Obj)
   | .arr es => do

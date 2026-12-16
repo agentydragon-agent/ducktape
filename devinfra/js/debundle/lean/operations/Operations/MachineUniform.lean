@@ -24,26 +24,28 @@ abbrev Confined (peer : Nat) (u : LinkedUnit) :=
   ∀ w n (s : State w), u.id+1 < s.heap.size →
     action w n u s = .fuel ∨ ∃ t, action w n u s = .ok .normal t
 
-private inductive Initializer : Expr → Prop where
-  | literal {e : Expr} {v : Val} (lit : e.literalValue? = some v) : Initializer e
-  | regexp (data : RegExpData) : Initializer (.regexp data)
-  | array {e cost o} (arr : array? e = some (cost, o)) : Initializer e
+inductive Initializer (s : State w) (env : Env) : Expr → Prop where
+  | literal {e : Expr} {v : Val} (lit : e.literalValue? = some v) : Initializer s env e
+  | regexp (data : RegExpData) : Initializer s env (.regexp data)
+  | array {e cost o} (arr : array? e = some (cost, o)) : Initializer s env e
 
-private def initializer? : (e : Expr) → Option (PLift (Initializer e))
-  | .regexp data => some ⟨.regexp data⟩
+  | elements {es vs} (args : Arguments s env es vs) : Initializer s env (.arr es)
+
+private def initializer? : (e : Expr) → Option (PLift (∀ {w : World} {s : State w} {env : Env}, Initializer s env e))
+  | .regexp data => some ⟨by intros; exact .regexp data⟩
   | e =>
     match lit : e.literalValue? with
-    | some _ => some ⟨.literal lit⟩
+    | some _ => some ⟨by intros; exact .literal lit⟩
     | none =>
       match arr : array? e with
-      | some (_, _) => some ⟨.array arr⟩
+      | some (_, _) => some ⟨by intros; exact .array arr⟩
       | none => none
 
-private theorem safeDeclaration {env : Env} {x : Name} {dest : Addr} {kind : DeclKind}
+theorem safeDeclaration {env : Env} {x : Name} {dest : Addr} {kind : DeclKind}
     {id : Nat} {e : Expr} (lexical : kind ≠ .var) (found : env.vars.lookup x = some dest)
-    (rhs : Initializer e) :
-    Safe (id, .decl kind x e, env) := by
-  intro w n s size
+    (rhs : Initializer {s with region := id+1} env e) (n : Nat) (size : id+1 < s.heap.size) :
+    action w n (id, .decl kind x e, env) s = .fuel ∨
+      ∃ t, action w n (id, .decl kind x e, env) s = .ok .normal t := by
   have done (v : Val) (m : Nat) (t : State w) :
       (Machine.run m (.ret (.val v), [.declStmt env kind x]) >>= Ret.flow?) t = .fuel ∨
       ∃ z, (Machine.run m (.ret (.val v), [.declStmt env kind x]) >>= Ret.flow?) t =
@@ -70,6 +72,15 @@ private theorem safeDeclaration {env : Env} {x : Name} {dest : Addr} {kind : Dec
     rcases this with out | ⟨_, out⟩ <;> rw [out]
     · exact .inl rfl
     · exact .inr ⟨_, rfl⟩
+  have array (o : Obj) (m : Nat) :
+      (arrayRun env kind x o m >>= Ret.flow?) {s with region := id+1} = .fuel ∨
+        ∃ t, (arrayRun env kind x o m >>= Ret.flow?) {s with region := id+1} = .ok .normal t := by
+    cases m with
+    | zero => exact .inl rfl
+    | succ m =>
+      obtain ⟨a, t, ok⟩ := allocate o
+      rw [arrayRun, bind_assoc, bind_of_ok ok]
+      exact done (.obj a) m t
   cases rhs with
   | literal lit =>
     rw [literalTwo lit]
@@ -83,12 +94,18 @@ private theorem safeDeclaration {env : Env} {x : Name} {dest : Addr} {kind : Dec
     exact finish
   | @array _ cost o arr =>
     rw [arrayDecl arr env kind x n]
-    cases n-cost with
+    exact array o _
+  | @elements es vs args =>
+    change (Machine.run n (.args env es, [.arrayDone, .declStmt env kind x]) >>= Ret.flow?)
+      {s with region := id+1} = .fuel ∨ ∃ t,
+      (Machine.run n (.args env es, [.arrayDone, .declStmt env kind x]) >>= Ret.flow?)
+        {s with region := id+1} = .ok .normal t
+    simp only [M.bind_apply, args _ n]
+    cases n - (4 * vs.length + 1) with
     | zero => exact .inl rfl
     | succ m =>
-      obtain ⟨a, t, ok⟩ := allocate o
-      rw [arrayRun, bind_assoc, bind_of_ok ok]
-      exact done (.obj a) m t
+      rw [OrderedMachine.arrayValues (kind := kind)]
+      exact array (arrayObject vs) (m+1)
 
 /-- [ArrayAccumulation](https://tc39.es/ecma262/#sec-runtime-semantics-arrayaccumulation)
 for literal elements and elisions, or [RegExpCreate](https://tc39.es/ecma262/#sec-regexpcreate)
@@ -99,7 +116,7 @@ def safe? : (u : LinkedUnit) → Option (PLift (Safe u))
     if lexical : kind ≠ .var then
       let some dest := (env.vars.lookup x).attach | none
       let ⟨rhs⟩ ← initializer? e
-      return ⟨safeDeclaration lexical dest.property rhs⟩
+      return ⟨fun _ n _ size => safeDeclaration lexical dest.property rhs n size⟩
     else none
   | _ => none
 

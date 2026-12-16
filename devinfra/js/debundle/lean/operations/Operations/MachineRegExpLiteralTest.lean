@@ -2,6 +2,7 @@ module
 
 import Operations.MachineRegExpLiteral
 import Operations.MachineUniform
+import Operations.MachineWritableSwap
 
 open CoreJS EsmSplit.Approaches.Operations
 
@@ -13,7 +14,7 @@ private def check (kind : DeclKind) : IO Unit := do
   if kind == .var then
     if (MachineUniform.safe? unit).isSome then throw (IO.userError "unchecked var assignment")
   else
-    let some ⟨same⟩ := MachineUniform.step? ready [] shadow unit []
+    let some ⟨same⟩ := MachineWritableSwap.check? ready [] shadow unit []
       | throw (IO.userError "literal allocation cannot cross its shadowing declaration")
     have _short := same World.probe [] 1
     have _exact := same World.probe [] 2
@@ -45,7 +46,7 @@ private def check (kind : DeclKind) : IO Unit := do
   for other in [bad, (p.regions, unit.stmt, unit.env),
       (unit.id, .decl kind "rx" (.new (.var "RegExp") [.str "a"]), unit.env),
       (unit.id, .decl kind "rx" (.call (.var "RegExp") [.str "a"]), unit.env)] do
-    if (MachineUniform.step? ready [] shadow other []).isSome then
+    if (MachineWritableSwap.check? ready [] shadow other []).isSome then
       throw (IO.userError "unsupported uniform literal step")
     if (MachineRegExpLiteral.check? s other).isSome then throw (IO.userError "unsupported literal step")
 

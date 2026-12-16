@@ -24,6 +24,11 @@ private def parse (source : String) : IO GraphState := do
 -- same value, but only the moved order leaves the record allocated.
 private def checkRethrow : IO Unit := do
   let state ← parse (source.replace "return e;" "throw e;")
+  if let .ok moved := state.apply (.move ⟨state.entry, "early.mjs", [1, 2], .exact []⟩) [] then
+    -- A weaker proof may compare just the outcomes. Machine placement
+    -- would also have to preserve the heap on the escaping throw.
+    if let .machine _ := moved.layout.proof then
+      throw (IO.userError "certified machine placement across an escaping throw")
   let linked := (← IO.ofExcept state.originalLink).link
   let call :: record :: _ := unitsOf linked.linked | throw (IO.userError "missing rethrow schedule")
   if (CaughtAllocation.check? linked.ready [] call record).isSome then
@@ -39,7 +44,8 @@ public def main : IO Unit := do
   checkRethrow
   let state ← parse source
   let moved ← IO.ofExcept ((state.apply (.move ⟨state.entry, "early.mjs", [1, 2], .exact []⟩) []).mapError (·.reason))
-  unless moved.layout.strength = .allOutcomes do throw (IO.userError "graph lost the exact exchange")
+  let .machine _ := moved.layout.proof
+    | throw (IO.userError "missing all-fuel machine placement across a caught throw")
   let linked := (← IO.ofExcept state.originalLink).link
   let call :: record :: labels :: _ := unitsOf linked.linked | throw (IO.userError "missing linked units")
   unless (CaughtAllocation.check? linked.ready [] call record).isSome do

@@ -115,20 +115,23 @@ public def main (args : List String) : IO Unit := do
     let [start, seed, peer, array] := us | throw (IO.userError "unexpected lexical array schedule")
     let swapped := [start, seed, array, peer]
     let accepts := fun before after => (MachineExchange.checkSchedule? before after 248 left.ready).isSome
+    let uniform := fun before after => (MachineWritableSwap.schedule? original.ready before after).isSome
     if mode == "array-dependency" then
-      if accepts us swapped then throw (IO.userError "array crossed its element initializer")
+      if accepts us swapped || uniform us swapped || uniform swapped us then
+        throw (IO.userError "array crossed its element initializer")
       return
-    unless accepts us swapped && accepts swapped us do
+    unless accepts us swapped && accepts swapped us && uniform us swapped && uniform swapped us do
       throw (IO.userError "missing lexical array exchange")
     let op := Operation.move ⟨entry.name, "values.mjs", [1, 2, 4], .exact [entry.name]⟩
     let next ← IO.ofExcept ((graph.apply op []).mapError (·.reason))
-    let _ ← transfer next
+    let _ ← transfer next true
     let some decoy := peer.env.vars.lookup "a" | throw (IO.userError "missing peer cell")
     let redirected : LinkedUnit := (array.id, array.stmt,
       {array.env with vars := ("seed", decoy) :: array.env.vars.filter (·.1 != "seed")})
-    if accepts us [start, seed, redirected, peer] then
+    if accepts us [start, seed, redirected, peer] || uniform us [start, seed, redirected, peer] then
       throw (IO.userError "accepted a changed array element binding")
-    if accepts [start, peer, array, seed] [start, array, peer, seed] then
+    if accepts [start, peer, array, seed] [start, array, peer, seed] ||
+        uniform [start, peer, array, seed] [start, array, peer, seed] then
       throw (IO.userError "accepted an array element in the temporal dead zone")
     if (MachineExchange.checkFootprintSchedule? [] us swapped 248 left.ready).isSome then
       throw (IO.userError "lexical array exchange bypassed supplied rows")

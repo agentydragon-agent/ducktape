@@ -3262,6 +3262,13 @@ lean_library(
     ],
 )
 
+executable_test(
+    name = "operations_machine_if_budget_test",
+    src = "Operations/MachineIfBudgetTest.lean",
+    module_system = True,
+    deps = [":operations_machine_prefix"],
+)
+
 lean_library(
     name = "operations_machine_dense_spread",
     testonly = False,
@@ -3349,6 +3356,9 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.MachineProjection.Reads.run",
         "EsmSplit.Approaches.Operations.MachineProjection.Reads.unary",
         "EsmSplit.Approaches.Operations.MachineProjection.unary?",
+        "EsmSplit.Approaches.Operations.MachineProjection.memberRun",
+        "EsmSplit.Approaches.Operations.MachineProjection.ownMember?",
+        "EsmSplit.Approaches.Operations.MachineProjection.stringKey?",
         "EsmSplit.Approaches.Operations.MachineProjection.path?",
         "EsmSplit.Approaches.Operations.MachineProjection.scalar?",
         "EsmSplit.Approaches.Operations.MachineProjection.project",
@@ -3446,6 +3456,7 @@ lean_library(
         ":operations_machine_closure_step",
         ":operations_machine_declaration",
         ":operations_machine_read",
+        ":operations_machine_read_budget",
         "//devinfra/js/debundle/lean:corejs_link_world",
     ],
 )
@@ -3493,7 +3504,10 @@ assert_no_deps(
 lean_proof_test(
     name = "operations_machine_read_budget_axioms_test",
     modules = ["Operations.MachineReadBudget"],
-    required_theorems = ["EsmSplit.Approaches.Operations.MachineReadBudget.check?"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.MachineReadBudget.check?",
+        "EsmSplit.Approaches.Operations.MachineReadBudget.withIf?",
+    ],
     deps = [":operations_machine_read_budget"],
 )
 
@@ -3555,6 +3569,7 @@ lean_library(
     module_system = True,
     deps = [
         ":operations_machine_closure_step",
+        ":operations_machine_local_call",
         ":operations_machine_read_budget",
         "//devinfra/js/debundle/lean:corejs_suspending_fuel",
     ],
@@ -3645,6 +3660,7 @@ executable_test(
     deps = [
         ":operations_machine_regexp_literal",
         ":operations_machine_uniform",
+        ":operations_machine_writable_swap",
     ],
 )
 
@@ -3685,6 +3701,7 @@ lean_library(
     deps = [
         ":operations_machine_read",
         ":operations_machine_uniform",
+        "//devinfra/js/debundle/lean:corejs_machine_compose",
         "//devinfra/js/debundle/lean:corejs_machine_extent_all",
     ],
 )
@@ -3703,7 +3720,6 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.MachineWritable.Step.persistent",
         "EsmSplit.Approaches.Operations.MachineWritable.Step.assign",
         "EsmSplit.Approaches.Operations.MachineWritable.Step.declaration",
-        "EsmSplit.Approaches.Operations.MachineWritable.Step.array",
         "EsmSplit.Approaches.Operations.MachineWritable.check",
     ],
     deps = [":operations_machine_writable"],

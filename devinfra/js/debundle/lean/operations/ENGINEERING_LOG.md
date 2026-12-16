@@ -5,6 +5,45 @@ proof, name the production caller and the property the caller consumes.
 For a regression, record the smallest failing case, the control and the
 remaining limitation. Link the library evaluation separately.
 
+## 2026-12-16: reads after suspension
+
+The [123 checks](https://app.buildbuddy.io/invocation/20eade94-7f9a-43eb-9f72-3f04f4d53813)
+include all six minified splits. For `[seed, 4]` after suspension,
+derive the element values from initialized bindings when execution
+reaches the array. Check both orders and reject a peer that initializes
+the source. Reuse the argument-list proof for literal elements.
+The actual declaration frame now establishes initialization for any
+successful initializer, including calls. A paused frame does not.
+
+For `({read}).read`, check the descriptor in the receiver's resulting
+state. Evaluate a computed key before its value. Keep the address of a
+closure even when it is reached through a temporary object. The same
+run exercises branch selection, a caught throw in an immediate call and
+the RegExp literal test through the production exchange decision.
+
+## 2026-12-16: measure placement independently of startup
+
+Compare [the binding checkpoint](https://app.buildbuddy.io/invocation/abe31bc3-a0cc-40a0-b1eb-81105848e2d5)
+to [the deployment checkpoint](https://app.buildbuddy.io/invocation/96013c5c-2b3e-42ca-8ea4-3040b0420b1a)
+on the same 849 calls across 23 CLI targets. All exit statuses, 393 strict
+plans and 61 preview plans matched. One output contains a randomized
+temporary directory. The other 848 matched byte for byte. Keep the
+additional saved factory case out of paired counts.
+
+Of 270 successful strict calls, 162 used the saved ordered proof. Machine
+placement covered 91 of 108 exchanges, up from 58. Of those 91, 17 used
+binding stores alone, 14 used the general region rule, 54 used ordinary
+prefix budgets and six required host premises. The 17 remaining exchanges
+used direct evaluator placement and machine startup. All 70 weaker pivot
+placements still failed the strict gate. Among 83 previews, 58 used pivots.
+
+All 17 misses first failed in the source prefix. Eleven were before
+any displacement: five async calls, four reads from temporary objects,
+a conditional alias and a push. Six were inside the displacement: three
+calls crossing a var reset, computed keys, a caught throw in an immediate
+call and an if statement. All 17 suffix checks succeeded. Keep the suffix
+join: nine newly successful prefixes failed a whole-program comparison.
+
 ## 2026-12-16: live cells through arbitrary calls
 
 The [53 checks](https://app.buildbuddy.io/invocation/3e63659e-f60d-46b3-a133-287f3f8a79ef)

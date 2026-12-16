@@ -4,6 +4,7 @@ public import Operations.MachineDeclaration
 import EsmSplit.CoreJS.LinkWorld
 import Operations.MachineClosureStep
 import Operations.MachineRead
+import Operations.MachineReadBudget
 
 public section
 
@@ -58,18 +59,26 @@ theorem createData_link {key : PropertyKey} {v : Val} (localAddr : a.region ≠ 
     {value := some v, writable := some true, enumerable := some true, configurable := some true}) localAddr ok w d
 
 /-- PropertyDefinitionEvaluation (#sec-runtime-semantics-propertydefinitionevaluation).
-Entering, reading and converting the key cost three ticks; creating the
-property and resuming the remaining definitions cost two more. -/
-private theorem field {w : World} {s u t : State w} {key : String} {e : Expr} {v : Val}
-    {cost : Nat} {env : Env}
-    (rhs : ∀ k n, Machine.run (n+cost) (.expr env e, k) s = Machine.run n (.ret (.val v), k) u)
+Evaluate the name and convert it before evaluating the value. Entering,
+converting, creating the property and resuming cost four additional ticks. -/
+private theorem field {w : World} {s r u t : State w} {key : String} {name e : Expr} {raw v : Val}
+    {i j : Nat} {env : Env}
+    (read : ∀ k n, Machine.run (n+i) (.expr env name, k) s = Machine.run n (.ret (.val raw), k) r)
+    (converted : toKey raw r = .ok (.str key) r)
+    (rhs : ∀ k n, Machine.run (n+j) (.expr env e, k) r = Machine.run n (.ret (.val v), k) u)
     (put : createData a (.str key) v u = .ok () t)
     (ps : List PropDef) (k : List Frame) (n : Nat) :
-    Machine.run (n+(cost+5)) (.props env a (.init (.str key) e :: ps), k) s =
+    Machine.run (n+(i+j+4)) (.props env a (.init name e :: ps), k) s =
       Machine.run n (.props env a ps, k) t := by
   let rest := Frame.propsRest env a ps :: k
-  rw [show n+(cost+5) = n+2+cost+3 by omega]
-  change Machine.run (n+2+cost) (.expr env e, .propValue a (.str key) :: rest) s = _
+  rw [show n+(i+j+4) = n+2+j+1+i+1 by omega]
+  change Machine.run (n+2+j+1+i) (.expr env name, .propKey env a (.init name e) :: rest) s = _
+  rw [read]
+  change ((Next.over rest <$> guarded (do
+    let key ← toKey raw
+    pure (.expr env e, [.propValue a key]))) >>= Machine.run (n+2+j)) r = _
+  simp only [map_eq_pure_bind, guarded, attempt, M.bind_apply, converted]
+  change Machine.run (n+2+j) (.expr env e, .propValue a (.str key) :: rest) r = _
   rw [rhs]
   change ((Next.over rest <$> guarded (do createData a (.str key) v; give .unit)) >>=
     Machine.run (n+1)) u = _
@@ -100,39 +109,44 @@ private def initializer? (s : State World.probe) (env : Env) :
       else none
     | _ => none
   | .func f => MachineClosureStep.initializer? s env f
-  | .unary op arg => do
-    let some operand := arg.literalValue?.attach | none
-    let ⟨v, step⟩ ← unary? s op operand.val
-    return ⟨1+2, v, s, fun _ _ => step (Reads.literal operand.property)⟩
-  | e => do
-    let some v := e.literalValue?.attach | none
-    return ⟨1, v.val, s, fun _ _ => Reads.literal v.property⟩
+  | .get base index => do
+    let receiver ← initializer? s env base
+    let field ← ownMember? (fun _ => True) receiver.next receiver.value index
+    return ⟨receiver.cost + 4, field.value, receiver.next, fun w d =>
+      memberRun (receiver.run w d) (Reads.literal field.literal)
+        (field.get _ fun _ _ => rfl)⟩
+  | e => MachineReadBudget.initializer? s env e
 
 private def fields? (env : Env) (a : Addr) (localAddr : a.region ≠ 0) (s : State World.probe) :
     (ps : List PropDef) → Option (Σ cost : Nat, {t // ∀ w d k n,
       Machine.run (n+cost) (.props env a ps, k) (linkState w d s) =
         Machine.run n (.props env a [], k) (linkState w d t)})
   | [] => some ⟨0, s, fun _ _ _ _ => rfl⟩
-  | .init (.str (.text key)) e :: ps => do
-    guard (key != "__proto__")
-    let rhs ← initializer? s env e
+  | .init name e :: ps => do
+    let read ← MachineReadBudget.initializer? s env name
+    let ⟨key, converted⟩ ← stringKey? read.next read.value
+    let rhs ← initializer? read.next env e
     match put : createData a (.str key) rhs.value rhs.next with
     | .ok () u =>
       let ⟨cost, t, rest⟩ ← fields? env a localAddr u ps
-      return ⟨cost+(rhs.cost+5), t, by
+      return ⟨cost+(read.cost+rhs.cost+4), t, by
         intro w d k n
-        rw [← Nat.add_assoc, field (rhs.run w d) (createData_link localAddr put w d), rest]⟩
+        rw [← Nat.add_assoc, field (read.run w d) (converted _) (rhs.run w d)
+          (createData_link localAddr put w d), rest]⟩
     | _ => none
   | _ => none
 end
 
-/-- Plain object declarations with text keys, literals, direct unary
-operations on literals, functions or nested objects. Methods, accessors
-and prototype setters are excluded. -/
+/-- Own data definitions with computed String keys and literal, unary,
+function or nested object values. Only the colon-form prototype setter
+lowers to `.proto`; a computed "__proto__" is an own data property. -/
 def budget? (s : State World.probe) :
     (u : LinkedUnit) → Option (MachineDeclaration.Budget s u)
   | (id, .decl kind x (.obj ps), env) =>
     MachineDeclaration.fromInitializer? s id env kind x (.obj ps) fun active => initializer? active env (.obj ps)
+  | (id, .decl kind x (.get base index), env) =>
+    MachineDeclaration.fromInitializer? s id env kind x (.get base index) fun active =>
+      initializer? active env (.get base index)
   | _ => none
 
 end EsmSplit.Approaches.Operations.MachinePlainObject

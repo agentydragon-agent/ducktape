@@ -256,6 +256,32 @@ private def compoundAssignment : IO Unit := do
   if (MachinePrefix.prefixBudget? ready [num, mixed]).isSome then
     throw <| IO.userError "treated a numeric binding as a string"
 
+private def memberInitializer : IO Unit := do
+  let fn := Expr.func (.mk (.fixed "read") .arrow false [] [.ret (.num 7)])
+  let wrap (e : Expr) := Expr.get (.obj [.init (.str "read") e]) (.str "read")
+  let p := Program.single [.decl .const "read" fn, .decl .const "marker" (.num 1),
+    .decl .const "saved" (wrap (.var "read")), .decl .const "again" (wrap (wrap (.var "read")))]
+  let .ok linked ready := link p (initialState World.probe p.regions [])
+    | throw <| IO.userError "member initializer link"
+  let [read, marker, saved, again] := unitsOf linked | throw <| IO.userError "member initializer units"
+  checkBudget ready [read, saved] 16
+  checkBudget ready [read, again] 28
+  let some plan := MachinePrefix.prefixBudget? ready [read, saved] | throw <| IO.userError "saved budget"
+  let .ok (.obj original) _ := readVar read.env "read" plan.next | throw <| IO.userError "original reader"
+  let .ok (.obj alias) _ := readVar saved.env "saved" plan.next | throw <| IO.userError "saved reader"
+  unless original == alias do throw <| IO.userError "changed reader identity"
+  let some row := plan.next.heap[saved.id+1]? | throw <| IO.userError "temporary object region"
+  unless row.size == 1 do throw <| IO.userError "lost or duplicated receiver allocation"
+  let some _ := MachinePrefix.checkBudget? ready [read, marker, saved] [read, saved, marker]
+    | throw <| IO.userError "moving saved reader across marker"
+  if (MachinePrefix.prefixBudget? ready [saved, read]).isSome then
+    throw <| IO.userError "object shorthand read before initialization"
+  let getter := Func.mk (.fixed "read") .normal false [] [.throw (.num 1)]
+  let access := Expr.get (.obj [.getter (.str "read") getter]) (.str "read")
+  let bad : LinkedUnit := (saved.id, .decl .const "saved" access, saved.env)
+  if (MachinePrefix.unitBudget? ready bad).isSome then
+    throw <| IO.userError "ignored a throwing getter on a temporary"
+
 private def declarations : IO Unit := do
   let f := Func.mk (.fixed "self") .normal true [] [.ret (.var "live")]
   let p := Program.single [.decl .let_ "live" (.num 7), .decl .var "copy" (.var "live"),
@@ -275,6 +301,7 @@ private def declarations : IO Unit := do
     throw <| IO.userError "accepted an abrupt write to an uninitialized binding"
 
 def main : IO Unit := do
+  memberInitializer
   denseSpreads
   arrayStores
   elisions

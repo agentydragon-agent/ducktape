@@ -182,12 +182,17 @@ placement rules in this order:
    constructor, method and field transitions. Check the admitted worlds for
    intrinsic reads and RegExp construction. Next measure the remaining
    computed keys, nested reads and branches. Compare snapshots only
-   through the last displacement.
+   through the last displacement. Share the cost of reading a member
+   whether its receiver is a saved binding or a newly allocated object.
 2. [Exchange replay](Operations/MachineWritableSwap.lean) tracks
    readability and writability. A successful assignment can reestablish
-   both after a suspension. [Local allocations](Operations/MachineUniform.lean)
-   need only the number of regions. Next combine read and allocation
-   evidence when an array element refers to a binding.
+   both after a suspension. A successful declaration establishes
+   initialization through the saved declaration frame, independently
+   of the shape of its initializer. [Local allocations](Operations/MachineUniform.lean)
+   need the number of regions. For an array of live bindings, require
+   each element to remain readable after the peer runs. No value
+   prediction is necessary. A call through a binding also needs a
+   proof about the heap object it refers to.
    Recheck [exchange coverage](ENGINEERING_LOG.md#2026-12-16-measuring-the-remaining-placement-fallback)
    with the same schedules, host contracts and retained jobs.
 3. The saved ordered probe pair now supplies the machine proof. The
