@@ -1921,11 +1921,11 @@ lean_library(
     srcs = ["Operations/Move.lean"],
     module_system = True,
     deps = [
-        ":operations_schedule",
-        "//devinfra/js/debundle/lean:corejs_linked_input",
+        "//devinfra/js/debundle/lean:corejs_fragment",
         "//devinfra/js/debundle/lean:corejs_module_location",
-        "//devinfra/js/debundle/lean:corejs_order_preserving_split",
         "//devinfra/js/debundle/lean:corejs_primitive_rhs",
+        "//devinfra/js/debundle/lean:corejs_statement_summary",
+        "//devinfra/js/debundle/lean:corejs_strength",
         "//devinfra/js/debundle/lean:lower_module",
         "//devinfra/js/debundle/lean:module_path",
     ],
@@ -1954,6 +1954,17 @@ lean_library(
         ":operations_move",
         "//devinfra/js/debundle/lean:corejs_deployment_placement",
         "//devinfra/js/debundle/lean:corejs_syntax_match",
+    ],
+)
+
+# Planning and comparing guarantee levels need no execution proof.
+assert_no_deps(
+    name = "operations_move_no_eval_test",
+    forbidden = ["//devinfra/js/debundle/lean:corejs_eval$"],
+    targets = [
+        "//devinfra/js/debundle/lean:corejs_strength",
+        "//devinfra/js/debundle/lean/operations:operations_move",
+        "//devinfra/js/debundle/lean/operations:operations_placement_intent",
     ],
 )
 
@@ -1986,6 +1997,7 @@ lean_library(
         ":operations_move",
         ":operations_placement_intent",
         ":operations_rename",
+        ":operations_schedule",
         ":operations_schedule_report",
         "//devinfra/js/debundle/lean:corejs_entry_exports",
         "//devinfra/js/debundle/lean:corejs_linked_input",
@@ -2063,7 +2075,8 @@ executable_test(
     deps = [
         ":operations_deployment_startup",
         ":operations_graph",
-        "//devinfra/js/debundle/lean:corejs_eval",
+        ":operations_startup_transfer",
+        "//devinfra/js/debundle/lean:corejs_machine",
         "//devinfra/js/debundle/lean/native_js:input",
     ],
 )
@@ -3551,7 +3564,8 @@ lean_library(
     deps = [
         ":operations_deployment_startup",
         ":operations_graph",
-        "//devinfra/js/debundle/lean:corejs_direct_call_schedule",
+        ":operations_machine_checkpoint",
+        ":operations_ordered_execution",
         "//devinfra/js/debundle/lean:corejs_entry_exports",
     ],
 )
@@ -3595,8 +3609,9 @@ executable_test(
     src = "Operations/OrderedPublicationTest.lean",
     module_system = True,
     deps = [
+        ":operations_checkpoint_selection",
         ":operations_ordered_publication",
-        "//devinfra/js/debundle/lean:corejs_eval",
+        "//devinfra/js/debundle/lean:corejs_machine",
         "//devinfra/js/debundle/lean/native_js:input",
     ],
 )
@@ -3641,7 +3656,8 @@ executable_test(
     deps = [
         ":operations_graph",
         ":operations_initializer_output",
-        "//devinfra/js/debundle/lean:corejs_eval",
+        ":operations_startup_transfer",
+        "//devinfra/js/debundle/lean:corejs_machine",
         "//devinfra/js/debundle/lean:corejs_state_match",
         "//devinfra/js/debundle/lean/native_js:input",
     ],
@@ -5354,7 +5370,6 @@ lean_proof_test(
     name = "reply_tree_axioms_test",
     modules = ["Operations.ReplyTree"],
     required_theorems = [
-        "EsmSplit.Approaches.Operations.ReplyTree.root",
         "EsmSplit.Approaches.Operations.ReplyTree.child",
         "EsmSplit.Approaches.Operations.ReplyTree.uniform",
         "EsmSplit.Approaches.Operations.ReplyTree.Cursor.resume",
@@ -5375,7 +5390,6 @@ lean_proof_test(
     modules = ["Operations.ReplyEffects"],
     required_theorems = [
         "EsmSplit.Approaches.Operations.ProtocolBranching.Certificate.unchanged",
-        "EsmSplit.Approaches.Operations.ProtocolBranching.Handles.runs",
         "EsmSplit.Approaches.Operations.ProtocolBranching.installedEffects",
     ],
     deps = [":operations_reply_effects"],
@@ -5498,6 +5512,8 @@ lean_proof_test(
     name = "protocol_branching_axioms_test",
     modules = ["Operations.ProtocolBranching"],
     required_theorems = [
+        "EsmSplit.Approaches.Operations.ReplyTree.root",
+        "EsmSplit.Approaches.Operations.ProtocolBranching.Handles.runs",
         "EsmSplit.Approaches.Operations.ProtocolBranching.Certificate.installed",
         "EsmSplit.Approaches.Operations.ProtocolBranching.Certificate.realize",
     ],
@@ -5509,13 +5525,17 @@ lean_library(
     testonly = True,
     srcs = ["Operations/PrefixOutcomes.lean"],
     module_system = True,
-    deps = [":operations_exchange_cut"],
+    deps = [
+        ":operations_exchange_cut",
+        ":operations_intrinsic_move",
+    ],
 )
 
 lean_proof_test(
     name = "prefix_outcomes_axioms_test",
     modules = ["Operations.PrefixOutcomes"],
     required_theorems = [
+        "EsmSplit.Approaches.Operations.PrefixOutcomes.ends",
         "EsmSplit.Approaches.Operations.PrefixOutcomes.installed",
         "EsmSplit.Approaches.Operations.PrefixOutcomes.reaches_iff",
     ],

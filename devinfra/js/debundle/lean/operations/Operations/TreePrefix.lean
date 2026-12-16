@@ -94,8 +94,7 @@ theorem Follows.observe {route : Route} {xs : Trace}
     Correspond p q (host.world path) d n route.frontier := by
   induction route generalizing xs with
   | pending s =>
-    exact ⟨⟨c.toRequest⟩, ⟨⟨c.site, c.rest, c.atCall, c.operation, c.receiver, c.arguments,
-      c.target, c.source⟩⟩⟩
+    exact ⟨⟨c.toRequest⟩, ⟨c.toRequest.reverse⟩⟩
   | last s r e =>
     obtain ⟨_, ⟨ran, _⟩, _, observed⟩ := ok
     obtain ⟨left, right⟩ := ran.runs

@@ -1,6 +1,7 @@
 module
 
 public import Operations.ExchangeCut
+public import Operations.IntrinsicMove
 
 @[expose] public section
 
@@ -42,134 +43,108 @@ def advance (p : Program) (w : World) (d : Display) (n : Nat) :
     | .ok () next => advance p w d n count rest next (before.runUnit ran)
     | _ => .error "prefix did not finish"
 
-/-- Both calls are actual suspensions with the same request, state and
-continuation. A denied reply must throw at the guard, before dispatching
-the next initializer. A grant must reach register and finish normally. -/
+open MachineSites
+
+/-- The checked exchange precedes both direct lexical calls. Their prefixes
+run in the original linked scopes, with every intervening effect included. -/
+def locateCall (cut : ExchangeCut.Checked p q) (w : World) (d : Display) (n count : Nat) :
+    Except String { c : Cut w n .lexical // IntrinsicMove.Transfer p q d c } := do
+  let l := cut.pair.before.forWorld w d
+  let r := cut.pair.after.forWorld w d
+  let .isTrue root := (inferInstance : Decidable (l.ready.region = 0)) | throw "not at root"
+  let initial : l.ready = r.ready := congrArg (linkState w d) cut.ready
+  IntrinsicMove.locateWith l r ⟨initial, root⟩ (fun us vs => do
+    let some ⟨same⟩ := MachineExchange.checkStatic? us vs | throw "unsupported machine prefix"
+    return ⟨same w (n+7)⟩) count
+
+/-- Both programs reach the same request and retain equal continuations for
+every reply. A denial throws at the guard, before registration. A grant
+hands out the actual callback and completes including the job drain. -/
+def Located (cut : ExchangeCut.Checked p q) (d : Display) (count : Nat)
+    (site : Cut w n .lexical) : Prop :=
+  ∃ h, locateCall cut w d n count = .ok ⟨site, h⟩
+
 def Branch (p q : Program) (w : World) (d : Display) (n : Nat) (allow : Bool) : Prop :=
-  ∃ (first : TerminalCall) (guard second : LinkedUnit) (rest : List LinkedUnit) (atAsk next : State w),
+  ∃ (cut : ExchangeCut.Checked p q) (count : Nat) (first : Cut w n .lexical) (guard second : LinkedUnit) (rest : List LinkedUnit) (next : State w),
+    Located cut d count first ∧ IntrinsicMove.Transfer p q d first ∧ first.rest = guard :: second :: rest ∧
     first.callee = .host "ask" ∧ first.argument = .bool true ∧
-    (∀ r, r = p ∨ r = q → Reaches r d callFn (n + 2) first.id
-      (first.withRest callFn n (guard :: second :: rest)) atAsk) ∧
-    callFn (n + 2) first.callee .undef [first.argument] atAsk = .ok (.bool allow) next ∧
-    let start := { next.assign first.result (.bool allow) with region := 0 }
+    first.production = .ok (.bool allow) next ∧
+    let start := first.after (.bool allow) next
     if allow then
-      ∃ (mid : State w) (site : TerminalCall) (a : Addr) (o : Obj) (final : State w),
-        DirectCallSchedule.run callFn (n + 4) [guard] start = .ok () mid ∧
-        directInitializer? mid second = some site ∧
-        site.callee = .host "register" ∧ site.argument = .obj a ∧
-        let atCall := { mid with region := site.id + 1 }
-        (∀ r, r = p ∨ r = q → Reaches r d callFn (n + 2) site.id
-          (site.withRest callFn n rest) atCall ∧ runProgram w d (n + 4) r = .ok () final) ∧
-        RetainedReplyTransfer (source := p) (candidate := q) d n site rest atCall "register" a o
+      ∃ (mid : State w) (site : Cut w n .lexical) (a : Addr) (o : Obj) (final : State w),
+        Machine.runUnits true (n+15) [guard] start = .ok () mid ∧
+        Located cut d (count+2) site ∧ IntrinsicMove.Transfer p q d site ∧ site.callee = .host "register" ∧ site.argument = .obj a ∧
+        hostFallback site.atCall "register" a ∧
+        (∃ slot handed, toW (.obj a) site.atCall = .ok (.handle slot) handed ∧
+          CallbackHandle.Holds handed slot a o) ∧
+        Machine.runProgram true w d (n+15) p = .ok () final ∧
+        Machine.runProgram true w d (n+15) q = .ok () final
     else
-      ∃ final, DirectCallSchedule.run callFn (n + 4) [guard] start = .throw (.str "denied") final ∧
-        ∀ r, r = p ∨ r = q → runProgram w d (n + 4) r = .throw (.str "denied") final
+      ∃ final, Machine.runUnits true (n+15) [guard] start = .throw (.str "denied") final ∧
+        Machine.runProgram true w d (n+15) p = .throw (.str "denied") final ∧
+        Machine.runProgram true w d (n+15) q = .throw (.str "denied") final
 
-theorem ends {site : TerminalCall} {guard second : LinkedUnit} {rest : List LinkedUnit}
-    {s next final : State w}
-    (hit : Reaches p d callFn (n + 2) site.id (site.withRest callFn n (guard :: second :: rest)) s)
-    (answer : callFn (n + 2) site.callee .undef [site.argument] s = .ok (.bool false) next)
-    (denied : DirectCallSchedule.run callFn (n + 4) [guard]
-      { next.assign site.result (.bool false) with region := 0 } = .throw (.str "denied") final) :
-    runProgram w d (n + 4) p = .throw (.str "denied") final := by
-  rw [hit.runProgram]
-  change (callFn (n + 2) site.callee .undef [site.argument] >>= fun v =>
-    site.pending.resume v >>= fun _ => DirectCallSchedule.run callFn (n + 4)
-      ([guard] ++ second :: rest)) s = _
-  rw [run_append]
-  simp only [M.bind_apply, answer]
-  change (DirectCallSchedule.run callFn (n + 4) [guard] >>= fun _ =>
-    DirectCallSchedule.run callFn (n + 4) (second :: rest))
-    { next.assign site.result (.bool false) with region := 0 } = _
-  simp only [M.bind_apply, denied]
-
-theorem same : ∀ units : List LinkedUnit, SameUnits units units
-  | [] => .nil
-  | (_, stmt, env) :: rest => .cons ⟨rfl, rfl, Agree.refl stmt.free env⟩ (same rest)
+theorem ends {site : Cut w n .lexical} {guard : LinkedUnit} {rest : List LinkedUnit}
+    {next final : State w} (hit : MachineSites.Reached p d site) (shape : site.rest = guard :: rest)
+    (answer : site.production = .ok (.bool false) next)
+    (denied : Machine.runUnits true (n+15) [guard] (site.after (.bool false) next) =
+      .throw (.str "denied") final) :
+    Machine.runProgram true w d (n+15) p = .throw (.str "denied") final := by
+  rw [hit.program, answer, Cut.resume, shape, show guard :: rest = [guard] ++ rest from rfl,
+    MachineExchange.append, M.bind_apply, denied]
+  rfl
 
 def checkBranch (cut : ExchangeCut.Checked p q) (w : World) (d : Display) (n count : Nat)
     (allow : Bool) : Except String (PLift (Branch p q w d n allow)) := do
-  let linked := cut.pair.before.forWorld w d
-  let .isTrue root := (inferInstance : Decidable (linked.ready.region = 0)) | throw "not at root"
-  let ⟨s, ⟨before⟩⟩ ← advance p w d n count (executableUnits linked) linked.ready (.start linked root)
-  match shape : (executableUnits linked).drop count with
-  | u :: guard :: second :: rest =>
-    have cursor : AfterPrefix p d callFn n (u :: guard :: second :: rest) s := shape ▸ before
-    match firstCheck : directInitializer? s u with
-    | none => throw "expected question"
-    | some first =>
-      let atAsk := { s with region := first.id + 1 }
-      let .isTrue ask := (inferInstance : Decidable (first.callee = .host "ask" ∧ first.argument = .bool true))
-        | throw "changed question"
-      let .isTrue outside := (inferInstance : Decidable (first.id ∉ cut.left.map LinkedUnit.id))
-        | throw "question within exchange"
-      have hit := cursor.reaches firstCheck
-      have both : ∀ r, r = p ∨ r = q → Reaches r d callFn (n + 2) first.id
-          (first.withRest callFn n (guard :: second :: rest)) atAsk := by
-        rintro _ (rfl | rfl)
-        · exact hit
-        · exact cut.reaches outside hit
-      match answer : callFn (n + 2) first.callee .undef [first.argument] atAsk with
-      | .ok (.bool answerValue) next =>
-        let .isTrue answers := (inferInstance : Decidable (answerValue = allow))
-          | throw "unexpected earlier reply"
-        have reply : callFn (n + 2) first.callee .undef [first.argument] atAsk =
-            .ok (.bool allow) next := by rw [← answers]; exact answer
-        let start := { next.assign first.result (.bool allow) with region := 0 }
-        if granted : allow = true then
-          have resumed : AfterPrefix p d callFn n (guard :: second :: rest) start :=
-            cursor.resume firstCheck (by
-              change first.pending.invoke (callFn (n + 2)) atAsk = _
-              simp only [OpenCall.invoke, M.bind_apply, reply, TerminalCall.pending]
-              rfl)
-          match guardRun : DirectCallSchedule.run callFn (n + 4) [guard] start with
-          | .ok () mid =>
-            match check : directInitializer? mid second with
-            | none => throw "expected registration"
-            | some site =>
-              let atCall := { mid with region := site.id + 1 }
-              let .isTrue callee := (inferInstance : Decidable (site.callee = .host "register"))
-                | throw "changed registration"
-              let .isTrue later := (inferInstance : Decidable (site.id ∉ cut.left.map LinkedUnit.id))
-                | throw "registration within exchange"
-              match argument : site.argument with
-              | .obj a =>
-                let .isTrue route := (inferInstance : Decidable (hostFallback atCall "register" a = true))
-                  | throw "not host dispatch"
-                match allocated : atCall.objAt a with
-                | none => throw "missing callback"
-                | some o =>
-                  have src := (resumed.runUnit guardRun).reaches check
-                  have dst := cut.reaches later src
-                  match done : runProgram w d (n + 4) p with
-                  | .ok () final =>
-                    return ⟨by
-                      refine ⟨first, guard, second, rest, atAsk, next, ask.1, ask.2, both, reply, ?_⟩
-                      dsimp only
-                      rw [ite_eq_left granted]
-                      refine ⟨mid, site, a, o, final, guardRun, check, callee, argument, ?_, ?_⟩
-                      · rintro _ (rfl | rfl)
-                        · exact ⟨src, done⟩
-                        · exact ⟨dst, by rw [dst.runProgram, ← src.runProgram]; exact done⟩
-                      · exact matchedReaches_retainedReplies src dst (same rest) callee argument route allocated⟩
-                  | _ => throw "registration did not complete"
-              | _ => throw "missing handle"
-          | _ => throw "grant did not reach registration"
-        else
-          match guardRun : DirectCallSchedule.run callFn (n + 4) [guard] start with
-          | .throw (.str "denied") final =>
-            return ⟨by
-              refine ⟨first, guard, second, rest, atAsk, next, ask.1, ask.2, both, reply, ?_⟩
-              dsimp only
-              rw [ite_eq_right granted]
-              refine ⟨final, guardRun, ?_⟩
-              intro r side
-              have denied := Bool.eq_false_iff.mpr granted
-              cases denied
-              exact ends (both r side) reply guardRun⟩
-          | _ => throw "denial did not throw before registration"
+  match firstAt : locateCall cut w d n count with
+  | .error why => throw why
+  | .ok ⟨first, hit⟩ =>
+    let ⟨ask⟩ ← first.expect (.host "ask") (.bool true)
+    match shape : first.rest with
+    | guard :: second :: rest =>
+      match answer : first.production with
+      | .ok (.bool b) next =>
+        let .isTrue answers := (inferInstance : Decidable (b = allow)) | throw "unexpected earlier reply"
+        have reply : first.production = .ok (.bool allow) next := by rw [← answers]; exact answer
+        let start := first.after (.bool allow) next
+        match ran : Machine.runUnits true (n+15) [guard] start with
+        | .ok () mid =>
+          let .isTrue grant := (inferInstance : Decidable (allow = true))
+            | throw "denial did not throw before registration"
+          match laterAt : locateCall cut w d n (count+2) with
+          | .error why => throw why
+          | .ok ⟨site, reached⟩ =>
+            let .isTrue callee := (inferInstance : Decidable (site.callee = .host "register"))
+              | throw "changed registration"
+            match argument : site.argument with
+            | .obj a =>
+              let .isTrue route := (inferInstance : Decidable (hostFallback site.atCall "register" a = true))
+                | throw "not host dispatch"
+              match allocated : site.atCall.objAt a with
+              | some o =>
+                match done : Machine.runProgram true w d (n+15) p with
+                | .ok () final =>
+                  return ⟨by
+                    refine ⟨cut, count, first, guard, second, rest, next, ⟨hit, firstAt⟩, hit, shape, ask.1, ask.2, reply, ?_⟩
+                    dsimp only
+                    rw [ite_eq_left grant]
+                    exact ⟨mid, site, a, o, final, ran, ⟨reached, laterAt⟩, reached, callee, argument, route,
+                      CallbackHandle.handoff allocated, done, reached.production.symm.trans done⟩⟩
+                | _ => throw "registration did not complete"
+              | none => throw "missing callback"
+            | _ => throw "missing handle"
+        | .throw (.str "denied") final =>
+          let .isTrue denied := (inferInstance : Decidable (allow = false))
+            | throw "grant did not reach registration"
+          return ⟨by
+            refine ⟨cut, count, first, guard, second, rest, next, ⟨hit, firstAt⟩, hit, shape, ask.1, ask.2, reply, ?_⟩
+            clear answers
+            subst allow
+            have done := ends hit.source shape reply ran
+            exact ⟨final, ran, done, hit.production.symm.trans done⟩⟩
+        | _ => throw "denial did not throw before registration"
       | _ => throw "earlier call did not return a Boolean"
-  | _ => throw "missing two-call sequence"
+    | _ => throw "missing two-call sequence"
 
 /-- Both alternatives are mandatory, and use the same linked programs,
 display, bound and first request position. -/

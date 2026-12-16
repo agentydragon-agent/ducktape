@@ -2,7 +2,8 @@ module
 
 import Operations.DeploymentStartup
 import Operations.Graph
-import EsmSplit.CoreJS.Eval
+import Operations.StartupTransfer
+import EsmSplit.CoreJS.Machine
 import NativeJs.Input
 
 public section
@@ -134,14 +135,23 @@ def main : IO Unit := do
     have ⟨_empty, same⟩ := GraphState.checkDeploymentStartup_fullLayout accepted
     have _installed : LinkedInput.installTemplates moved.checked.program moved.templates =
         .ok moved.layout.installed := startup.installed.trans (congrArg Except.ok same)
-    for p in [initial.installed, startup.candidate] do
-      let some names := exports World.probe p | throw (IO.userError "missing exports")
-      let some addr := names.lookup "later" | throw (IO.userError "lost the function")
-      let .ok () final := Machine.runProgram true World.probe [] 32 p | throw (IO.userError "startup failed")
-      let .ok fn s := readCell addr final | throw (IO.userError "uninitialized export")
-      let .unknown (.model reason) _ := Machine.call true 32 fn .undef [] s
-        | throw (IO.userError "unexpected outcome from the deferred function")
-      unless reason.contains "unsupported array hole" do throw (IO.userError reason)
+    let pair ← IO.ofExcept moved.savedLinks
+    let schedule : CheckedSchedule moved.promises moved.installed moved.layout.installed :=
+      ⟨pair, moved.layout.proof⟩
+    let .isTrue empty := (inferInstance : Decidable (moved.promises = []))
+      | throw (IO.userError "unexpected host promises")
+    have admitted : HostPromise.Worlds moved.promises World.probe := by simp [empty, HostPromise.Worlds]
+    let ⟨runs⟩ ← IO.ofExcept (checkMachineTransfer admitted schedule [] 24)
+    have _published : Machine.runProgram true World.probe [] 32 moved.installed =
+        Machine.runProgram true World.probe [] 32 startup.candidate := by rw [same]; exact runs
+    let .ok () final := Machine.runProgram true World.probe [] 32 moved.installed
+      | throw (IO.userError "startup failed")
+    let some names := exports World.probe startup.candidate | throw (IO.userError "missing exports")
+    let some addr := names.lookup "later" | throw (IO.userError "lost the function")
+    let .ok fn s := readCell addr final | throw (IO.userError "uninitialized export")
+    let .unknown (.model reason) _ := Machine.call true 32 fn .undef [] s
+      | throw (IO.userError "unexpected outcome from the deferred function")
+    unless reason.contains "unsupported array hole" do throw (IO.userError reason)
   providerOrigin ("const define = Object.defineProperty; " ++
     "const write = (o,k,v) => k in o ? define(o,k,{value:v}) : o[k] = v; " ++
     "const field = (o,k,v) => (write(o,k,v), v); export { field };") true
