@@ -1,5 +1,6 @@
 module
 
+public import EsmSplit.CoreJS.HeapNode
 public import EsmSplit.CoreJS.OpaqueFrame
 
 @[expose] public section
@@ -16,14 +17,6 @@ additional roots. No assertion about callback execution or prototype-search fuel
 namespace CoreJS
 
 variable {W : World}
-
-inductive HeapNode where
-  | obj (addr : Addr)
-  | cell (addr : Addr)
-  deriving DecidableEq, Hashable, Repr
-
-def HeapNode.addr : HeapNode → Addr
-  | .obj a | .cell a => a
 
 /-- Only object values grant access to heap records. Symbol addresses carry identity only. -/
 def Val.nodes : Val → List HeapNode

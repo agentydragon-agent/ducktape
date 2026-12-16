@@ -1,6 +1,6 @@
 module
 
-public import EsmSplit.CoreJS.LinkedBehavior
+public import EsmSplit.CoreJS.ProgramLink
 public import EsmSplit.CoreJS.StructuralRefusal
 
 public section
@@ -26,12 +26,21 @@ structure ScheduleUnit where
   candidate : ScheduleLocation
   deriving Repr, BEq
 
-def locateScheduleUnit (source candidate : Program) (before after : List LinkedUnit) (id : Nat) :
-    ScheduleUnit :=
-  let locate (program : Program) (units : List LinkedUnit) : ScheduleLocation :=
-    { module := ((program.modules.find? (·.body.any (·.1 == id))).map (·.name)).getD "no module"
-      position := units.findIdx? (·.id == id) }
-  { id, source := locate source before, candidate := locate candidate after }
+/-- Keep module ownership even for units absent from the linked order.
+Build each index once for the whole refusal or exchange inventory. -/
+private def locations (program : Program) (units : List LinkedUnit) : Nat → ScheduleLocation :=
+  let positions : Std.HashMap Nat Nat :=
+    units.zipIdx.foldl (fun index (unit, position) => index.insertIfNew unit.id position) {}
+  let owners : Std.HashMap Nat String :=
+    program.modules.foldl (fun index module =>
+      module.body.foldl (fun index (id, _) => index.insertIfNew id module.name) index) {}
+  fun id => { module := (owners[id]?).getD "no module", position := positions[id]? }
+
+def locateScheduleUnit (source candidate : Program) (before after : List LinkedUnit) :
+    Nat → ScheduleUnit :=
+  let left := locations source before
+  let right := locations candidate after
+  fun id => { id, source := left id, candidate := right id }
 
 /-- One module on the first-visit route to a named unit. Positions count all
 candidate modules. Request indices count even imports outside these routes. -/
@@ -109,23 +118,7 @@ def explainScheduleFailure (source candidate : Program) (before after : List Lin
     (ids : List Nat) (reason obligation exactExchange : String) (obligationCode : Option StructuralRefusalCode)
     (regionWitness : Option RegionWitness)
     (scheduleDifference : Option LinkedScheduleDifference := none) : String × ScheduleFailure := Id.run do
-  let positions (units : List LinkedUnit) : Std.HashMap Nat Nat :=
-    units.zipIdx.foldl (fun index (unit, position) => index.insert unit.id position) {}
-  let modules (program : Program) : Std.HashMap Nat String :=
-    program.modules.foldl (fun index module =>
-      module.body.foldl (fun index (id, _) => index.insert id module.name) index) {}
-  let sourcePositions := positions before
-  let candidatePositions := positions after
-  let sourceModules := modules source
-  let candidateModules := modules candidate
-  let unit (id : Nat) : ScheduleUnit := {
-    id,
-    source := {
-      module := (sourceModules[id]?).getD "no module",
-      position := sourcePositions[id]? },
-    candidate := {
-      module := (candidateModules[id]?).getD "no module",
-      position := candidatePositions[id]? } }
+  let unit := locateScheduleUnit source candidate before after
   let witnessIds := regionWitness.toList.flatMap fun witness =>
     [witness.subject.pivot] ++ (regionOwner? witness.subject.region).toList ++
       witness.windowUnit?.toList.map (·.id)
@@ -135,27 +128,25 @@ def explainScheduleFailure (source candidate : Program) (before after : List Lin
     let message := if ids.isEmpty then reason else
       s!"{reason} ({describeUnits source.evalOrder evaluated (ids.eraseDups.map unit)})"
     (message, candidateVisits candidate entered evaluated (namedUnits.map (·.candidate.module)))
-  let scheduleIds := before.map (·.id)
-  let advances := scheduleIds.filter fun id =>
-    match sourcePositions[id]?, candidatePositions[id]? with
-    | some sourcePosition, some candidatePosition => candidatePosition < sourcePosition
-    | _, _ => false
+  let mut advances := []
   let mut crossed := []
   let mut minLaterAdvancer : Option Nat := none
-  for id in scheduleIds.reverse do
-    match sourcePositions[id]?, candidatePositions[id]? with
+  for u in before.reverse do
+    let row := unit u.id
+    match row.source.position, row.candidate.position with
     | some sourcePosition, some candidatePosition =>
       if let some minCandidatePosition := minLaterAdvancer then
-        if minCandidatePosition < candidatePosition then crossed := id :: crossed
+        if minCandidatePosition < candidatePosition then crossed := row :: crossed
       if candidatePosition < sourcePosition then
+        advances := row :: advances
         minLaterAdvancer := some <| match minLaterAdvancer with
           | some position => min position candidatePosition
           | none => candidatePosition
     | _, _ => pure ()
   return (reason, {
     obligation, exactExchange, namedUnits, candidateOrder,
-    movedUnits := advances.map unit,
-    crossedUnits := crossed.map unit,
+    movedUnits := advances,
+    crossedUnits := crossed,
     regionWitness, obligationCode, scheduleDifference })
 
 end EsmSplit.Approaches.Operations

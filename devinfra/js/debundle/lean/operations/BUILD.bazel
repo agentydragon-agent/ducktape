@@ -1844,13 +1844,22 @@ filegroup(
     ]),
 )
 
+assert_no_deps(
+    name = "schedule_diagnostics_no_eval_test",
+    forbidden = ["//devinfra/js/debundle/lean:corejs_eval$"],
+    targets = [
+        "//devinfra/js/debundle/lean/operations:operations_schedule_evidence",
+        "//devinfra/js/debundle/lean/operations:operations_schedule_report",
+    ],
+)
+
 lean_library(
     name = "operations_schedule_evidence",
     testonly = False,
     srcs = ["Operations/ScheduleEvidence.lean"],
     module_system = True,
     deps = [
-        "//devinfra/js/debundle/lean:corejs_linked_behavior",
+        "//devinfra/js/debundle/lean:corejs_program_link",
         "//devinfra/js/debundle/lean:corejs_structural_refusal",
     ],
 )

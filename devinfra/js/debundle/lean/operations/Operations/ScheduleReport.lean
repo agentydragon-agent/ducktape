@@ -150,7 +150,7 @@ def ScheduleFailure.toJson (failure : ScheduleFailure) : Lean.Json :=
       [("obligationCode", .str code.label)] ++ match code with
       | .initializerMayThrowAhead pivot missing =>
         [("pivotUnit", Lean.toJson pivot)] ++
-          (if missing.isEmpty then [] else [("missingHostPromises", Lean.toJson (missing.map HostPromise.id))])
+          (if missing.isEmpty then [] else [("missingHostPromises", Lean.toJson missing)])
       | _ => [])
 
 end EsmSplit.Approaches.Operations
