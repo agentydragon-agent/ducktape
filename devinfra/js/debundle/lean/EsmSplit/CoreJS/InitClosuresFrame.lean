@@ -1,0 +1,83 @@
+module
+
+public import EsmSplit.CoreJS.BindingFrame
+public import EsmSplit.CoreJS.Request.Allocation
+public import EsmSplit.CoreJS.Runtime.FunctionOps
+
+public section
+
+/-! Opaque closure allocation and initialization share the captured cells
+of the enclosing environment in both runners. -/
+
+namespace CoreJS
+
+variable {W : World}
+
+private theorem reachFrame_makeOpaque {r R cells A} (away : Away r R A)
+    (objects : ∀ a : Addr, Runs G r a.region → A (.obj a)) (objectRoot : A (.obj objectProto))
+    (functionRoot : A (.obj functionProto)) (code part : Nat) (captures : List (Option Addr))
+    (roots : ∀ a, some a ∈ captures → A (.cell a)) (name : DisplayName) (length : Nat)
+    (constructor : Bool) :
+    ReachFrame G r R cells A (SafeVal A)
+      (makeOpaque code part captures name length constructor : M W Val) := by
+  unfold makeOpaque
+  apply (reachFrame_alloc _ ?_ objects).bind
+  · intro a ha
+    have prototypeFrame :
+      ReachFrame G r R cells A (fun _ => True)
+        (if constructor then addPrototype a else pure () : M W Unit) := by
+      cases constructor
+      · exact reachFrame_pure r R cells A () trivial
+      · exact
+          reachFrame_addPrototype (kind := .normal) away objectRoot
+            (fun o hs => reachFrame_alloc o hs objects) a ha
+    exact prototypeFrame.bind fun _ _ => reachFrame_pure r R cells A (Val.obj a) (safeVal_obj.2 ha)
+  · intro n hn
+    cases name <;> simp [Obj.nodes, DisplayName.property, Property.nodes, Code.nodes, Val.nodes] at hn
+    all_goals
+      rcases hn with rfl | member
+      · exact functionRoot
+      · obtain ⟨a, ha, b, eq, rfl⟩ := member
+        exact roots b (eq ▸ ha)
+
+theorem reachFrame_initClosures {r R cells A} (away : Away r R A)
+    (objects : ∀ a : Addr, Runs G r a.region → A (.obj a)) (objectRoot : A (.obj objectProto))
+    (functionRoot : A (.obj functionProto)) (code : Nat) (captures : List (Option Addr))
+    (roots : ∀ a, some a ∈ captures → A (.cell a)) (env : Env) (safe : Env.Safe A env)
+    (decls : List (Name × DeclKind)) (fns : List (String × Nat × Bool)) (part : Nat) :
+    ReachFrame G r R cells A (fun _ => True)
+      (initClosures code captures env decls fns part : M W Unit) := by
+  induction decls generalizing fns part with
+  | nil =>
+    cases fns
+    · exact reachFrame_pure r R cells A () trivial
+    · exact reachFrame_unknown r R cells A _ _
+  | cons decl rest ih =>
+    cases fns with
+    | nil => exact reachFrame_unknown r R cells A _ _
+    | cons f restFns =>
+      obtain ⟨x, kind⟩ := decl
+      obtain ⟨name, length, ctor⟩ := f
+      simp only [initClosures]
+      apply
+        (reachFrame_makeOpaque away objects objectRoot functionRoot code part captures roots (.fixed name)
+            length ctor).bind
+      intro v hv
+      have write :
+        ReachFrame G r R cells A (fun _ => True)
+          (if kind == .var then writeVar env x v else initVar env x v : M W Unit) := by
+        split
+        · exact reachFrame_writeVar away env x v safe hv
+        · exact reachFrame_initVar away env x v safe hv
+      exact write.bind fun _ _ => ih restFns (part + 1)
+
+theorem opaqueCells_nodes {A : HeapNode → Prop} {env : Env}
+    (safe : Env.Safe A env) (decls : List (Name × DeclKind)) (funs : List OpaqueHoist)
+    (free : List Name) : ∀ a, some a ∈ opaqueCells env decls funs free → A (.cell a) := by
+  intro a ha
+  obtain ⟨name, _, h⟩ := List.mem_map.mp ha
+  exact safe.lookup h
+
+end CoreJS
+
+end
