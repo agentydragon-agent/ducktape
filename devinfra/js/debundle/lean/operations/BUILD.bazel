@@ -2504,6 +2504,7 @@ lean_library(
         ":operations_machine_scope",
         ":operations_machine_scope_assign",
         ":operations_machine_scope_call",
+        ":operations_machine_scope_class",
         ":operations_machine_scope_logic",
         ":operations_machine_scope_method",
         ":operations_ordered_object",
@@ -2518,6 +2519,7 @@ lean_proof_test(
         "Operations.MachineScopeCheck",
     ],
     required_theorems = [
+        "EsmSplit.Approaches.Operations.MachineScope.Scoped.regexp",
         "EsmSplit.Approaches.Operations.MachineScope.Scoped.get",
         "EsmSplit.Approaches.Operations.MachineScope.Scoped.binary",
         "EsmSplit.Approaches.Operations.MachineScope.statement",
@@ -2582,7 +2584,9 @@ lean_proof_test(
     modules = ["Operations.MachineScopeCall"],
     required_theorems = [
         "EsmSplit.Approaches.Operations.MachineScope.ReturnsArgs.call",
+        "EsmSplit.Approaches.Operations.MachineScope.ReturnsArgs.construct",
         "EsmSplit.Approaches.Operations.MachineScope.Scoped.call",
+        "EsmSplit.Approaches.Operations.MachineScope.Scoped.new",
     ],
     deps = [":operations_machine_scope_call"],
 )
@@ -2591,7 +2595,7 @@ executable_test(
     name = "machine_scope_call_test",
     src = "Operations/MachineScopeCallTest.lean",
     module_system = True,
-    deps = [":operations_machine_scope_call"],
+    deps = [":operations_machine_scope_check"],
 )
 
 lean_library(
@@ -2614,6 +2618,24 @@ executable_test(
     src = "Operations/MachineScopeAssignTest.lean",
     module_system = True,
     deps = [":operations_machine_scope_assign"],
+)
+
+lean_library(
+    name = "operations_machine_scope_class",
+    testonly = False,
+    srcs = ["Operations/MachineScopeClass.lean"],
+    module_system = True,
+    deps = [":operations_machine_scope_call"],
+)
+
+lean_proof_test(
+    name = "machine_scope_class_axioms_test",
+    modules = ["Operations.MachineScopeClass"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.MachineScope.Scoped.cls",
+        "EsmSplit.Approaches.Operations.MachineScope.Scoped.derived",
+    ],
+    deps = [":operations_machine_scope_class"],
 )
 
 lean_library(

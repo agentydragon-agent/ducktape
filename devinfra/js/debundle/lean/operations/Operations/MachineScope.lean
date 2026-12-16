@@ -20,6 +20,22 @@ def Scoped (a : Expr) : Prop :=
   ∀ {w : World} {e e' : Env}, Agree a.free e e' → ∀ {k l : List Frame}, Returns w k l →
     ∀ n, (Machine.run true n (.expr e a, k) : M w Ret) = Machine.run true n (.expr e' a, l)
 
+/-- [RegExpCreate](https://tc39.es/ecma262/#sec-regexpcreate) for a
+validated literal: allocate a fresh object in the current region with
+`lastIndex` zero. Neither allocation nor its failure reads the scope. -/
+theorem Scoped.regexp (data : RegExpData) : Scoped (.regexp data) := by
+  intro w e e' _ k l ret n
+  cases n with
+  | zero => rfl
+  | succ n =>
+    funext s
+    simp only [Machine.run, Config.stop?, Config.finished?, Config.pause?, step, enter,
+      map_eq_pure_bind, guarded, attempt, M.bind_apply]
+    cases alloc (W := w) (regexpObject data) s with
+    | ok a t => exact congrFun (ret.value n (.obj a)) t
+    | throw v t => exact congrFun (ret.raised n v) t
+    | _ => rfl
+
 /-- A value-consuming frame whose effect is independent of the saved
 environment. The effect may run user code; unwinding bypasses it. -/
 theorem effect (ret : Returns w k l) (frame : Frame) (action : Nat → Val → M w Val)
