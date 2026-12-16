@@ -61,12 +61,20 @@ private def local? (ready : State World.probe) (ps : List HostPromise) {P : (w :
   | (id, .decl kind x e, env) =>
     let some dest := (env.vars.lookup x).attach | none
     let ⟨dst⟩ ← MachineUniform.destination? live kind dest.val peer
+    match h : e with
+    | .func _ =>
+      return ⟨fun w _ => ⟨locality w, by
+        subst u
+        subst e
+        exact fun _ reached => MachineUniform.available dest.property (dst reached)
+          fun _ sized => MachineUniform.closure sized⟩⟩
+    | _ => pure ()
     match arr : OrderedMachine.array? e with
     | some (_, _) =>
       return ⟨fun w _ => ⟨locality w, by
         subst u
         intro t reached m v agree size
-        exact MachineUniform.safeDeclaration (dst reached v agree) dest.property (.array arr) m size⟩⟩
+        exact MachineUniform.safeDeclaration (dst reached v agree) dest.property (.array arr) m size.1⟩⟩
     | none =>
       match h : e with
       | .arr es =>
@@ -76,7 +84,7 @@ private def local? (ready : State World.probe) (ps : List HostPromise) {P : (w :
           subst e
           intro t reached m v agree size
           obtain ⟨vs, args⟩ := reads reached {v with region := id+1} agree
-          exact MachineUniform.safeDeclaration (dst reached v agree) dest.property (.elements args) m size⟩⟩
+          exact MachineUniform.safeDeclaration (dst reached v agree) dest.property (.elements args) m size.1⟩⟩
       | _ => none
   | _ => none
 

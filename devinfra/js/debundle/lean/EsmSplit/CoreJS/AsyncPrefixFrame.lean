@@ -1,25 +1,14 @@
 module
 
 public import EsmSplit.CoreJS.AsyncPrefix
-public import EsmSplit.CoreJS.Frame
 public import EsmSplit.CoreJS.Request.Allocation
+public import EsmSplit.CoreJS.Runtime.AsyncOps
 
 @[expose] public section
 
 namespace CoreJS.AsyncPrefix
 
 variable {W : World}
-
-theorem allocate_fresh {prototype addr : Addr} {s t : State W}
-    (step : allocate prototype s = .ok addr t) :
-    s.objAt addr = none ∧ t.objAt addr = some (pendingObject prototype) ∧ Extends s t := by
-  refine ⟨(alloc_ok step).1, ?_, (alloc_ok step).2⟩
-  unfold allocate alloc at step
-  split at step
-  · rename_i _ found
-    cases step
-    simp only [objAt_push found, ite_true]
-  · cases step
 
 theorem allocate_reachFrame {r R cells A} (prototype : Addr) (root : A (.obj prototype))
     (outside : ∀ addr : Addr, Runs G r addr.region → A (.obj addr)) :

@@ -3694,10 +3694,12 @@ lean_library(
     srcs = ["Operations/MachineUniform.lean"],
     module_system = True,
     deps = [
+        ":operations_machine_closure_step",
         ":operations_machine_read_budget",
         ":operations_machine_region",
         ":operations_machine_schedule",
         ":operations_machine_writer",
+        "//devinfra/js/debundle/lean:corejs_function_total",
         "//devinfra/js/debundle/lean:corejs_machine_extent_all",
     ],
 )
@@ -3712,6 +3714,8 @@ lean_proof_test(
     name = "operations_machine_uniform_axioms_test",
     modules = ["Operations.MachineUniform"],
     required_theorems = [
+        "EsmSplit.Approaches.Operations.MachineUniform.available",
+        "EsmSplit.Approaches.Operations.MachineUniform.closure",
         "EsmSplit.Approaches.Operations.MachineUniform.safeDeclaration",
         "EsmSplit.Approaches.Operations.MachineUniform.closedDeclaration",
         "EsmSplit.Approaches.Operations.MachineUniform.confinedRead",

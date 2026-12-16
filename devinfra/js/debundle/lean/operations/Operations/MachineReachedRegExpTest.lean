@@ -97,6 +97,12 @@ private def mixed (init : Expr) : IO Unit := do
     let .ok result _ := readVar y.env "y" t | throw (IO.userError "lost y")
     match init, result with
     | .binary .., .num n => unless n == 3 do throw (IO.userError "wrong sum")
+    | .func f, .obj a =>
+      let some object := t.objAt a | throw (IO.userError "closure missing")
+      let some (.closure _ env []) := object.code | throw (IO.userError "missing code")
+      if f.self then
+        let .ok (.obj self) _ := readVar env "self" t | throw (IO.userError "missing self")
+        unless self == a do throw (IO.userError "self identity changed")
     | .regexp .., .obj _ | .arr .., .obj _ | .prim .., .obj _ => pure ()
     | _, _ => throw (IO.userError "wrong initializer result")
     let regexps := if let .regexp _ := init then [(y, "y"), (x, "x")] else [(x, "x")]
@@ -110,4 +116,6 @@ public def main : IO Unit := do
   for init in [Expr.regexp ⟨"y", ""⟩, .binary .add (.num 1) (.num 2),
       .arr [.num 1, .num 2], .prim (.sparseArray [1]) [.num 1, .num 2]] do
     mixed init
+  for named in [false, true] do
+    mixed (.func (.mk (.fixed "self") (if named then .normal else .arrow) named [] [.ret (.num 0)]))
   for kind in [DeclKind.var, .let_, .const] do check kind

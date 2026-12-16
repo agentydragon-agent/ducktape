@@ -141,26 +141,6 @@ private def usesSpread (units : List LinkedUnit) : Bool :=
     | .decl _ _ (.arr es) | .expr (.arr es) => es.any (fun e => e matches .spreadArg _)
     | _ => false
 
-/-- A literal swap can rely on preserved writable cells. Otherwise prove
-equal costs and snapshots up to the last displacement. The untouched
-suffix need only match in scope and captures, even if it suspends. -/
-private def machineRuns? {worlds : World → Prop} (step : MachinePrefix.Step worlds)
-    (ps : List HostPromise) (admit : ∀ w, worlds w → HostPromise.Worlds ps w)
-    (promises : List HostPromise) (initial : State World.probe)
-    (first second : List LinkedUnit) (plan : Option (List Nat)) (count : Nat) :
-    Option (PLift (∀ w, worlds w → ∀ d n, Machine.runUnits (n+2) first (linkState w d initial) =
-      Machine.runUnits (n+2) second (linkState w d initial))) := do
-  if let some ⟨runs⟩ := MachineWritableSwap.scheduleIn? ps initial first second plan then
-    return ⟨fun w hw => runs w (admit w hw)⟩
-  let left := first.take count
-  let right := second.take count
-  if usesSpread left || usesSpread right then
-    guard (promises.contains .nativeArrayIteration && MachineDenseSpread.closedSpread first &&
-      MachineDenseSpread.closedSpread second)
-  let ⟨same⟩ ← MachinePrefix.compare? step initial left right
-  let ⟨tail⟩ ← (MachineExchange.checkOrdered (first.drop count) (second.drop count)).toOption
-  return ⟨fun w hw d n => MachineExchange.join (same w hw d n) tail⟩
-
 /-- Check that both actual links start with the same captured hoisted
 functions and export cells. Once those are installed, only the non-inert
 schedule needs to be compared. The initializer rule checks every adjacent
@@ -181,6 +161,8 @@ private def checkExactMove (promises : List HostPromise) {source candidate : Pro
     let boundaryCheck := Thunk.mk fun _ => (checkLinkBoundary pair rows).mapError fun reason =>
       ({ reason } : ExactProjectedSwap.ExchangeRefusal)
     let count := MachineFamily.exchangeCount first second
+    -- Host eligibility and the prefix proof use the same displaced rows.
+    let left := first.take count
     let checkMachine {worlds : World → Prop} (step : MachinePrefix.Step worlds)
         (ps : List HostPromise) (admit : ∀ w, worlds w → HostPromise.Worlds ps w)
         (finish : SameExports source candidate →
@@ -188,8 +170,22 @@ private def checkExactMove (promises : List HostPromise) {source candidate : Pro
           Checked promises source candidate allowInitializerSwap) :
         Except ExactProjectedSwap.ExchangeRefusal
           (Option (Checked promises source candidate allowInitializerSwap)) := do
-      let some ⟨runs⟩ := machineRuns? step ps admit promises pair.before.ready first second plan.get count |
-        return none
+      let start := pair.before.ready
+      -- Try writable cells first. Only the budget fallback splits the
+      -- candidate and checks scope agreement on the unchanged suffix.
+      let runs? : Option (PLift (∀ w, worlds w → ∀ d n,
+          Machine.runUnits (n+2) first (linkState w d start) =
+          Machine.runUnits (n+2) second (linkState w d start))) := do
+        if let some ⟨runs⟩ := MachineWritableSwap.scheduleIn? ps start first second plan.get then
+          return ⟨fun w hw => runs w (admit w hw)⟩
+        let right := second.take count
+        if usesSpread left || usesSpread right then
+          guard (promises.contains .nativeArrayIteration && MachineDenseSpread.closedSpread first &&
+            MachineDenseSpread.closedSpread second)
+        let ⟨same⟩ ← MachinePrefix.compare? step start left right
+        let ⟨tail⟩ ← (MachineExchange.checkOrdered (first.drop count) (second.drop count)).toOption
+        return ⟨fun w hw d n => MachineExchange.join (same w hw d n) tail⟩
+      let some ⟨runs⟩ := runs? | return none
       let ⟨boundary⟩ ← boundaryCheck.get
       have same : OrderedMachine.SameScheduleIn worlds 2 source candidate := by
         dsimp only [first, second] at runs
@@ -201,7 +197,7 @@ private def checkExactMove (promises : List HostPromise) {source candidate : Pro
     -- Choose a single traversal for possible host reads. The prefix
     -- checker resolves the actual callee and checks its host evidence.
     -- The unchanged suffix needs no such evidence.
-    let host := (first.take count).any fun u =>
+    let host := left.any fun u =>
       u.stmt matches .decl _ _ (.get (.prim (.globalRef _) []) (.str _)) |
         .decl _ _ (.new (.prim (.globalRef _) []) [.str _]) | .decl _ _ (.call (.var _) [.str _])
     let placed ← if host then

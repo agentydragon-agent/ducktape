@@ -5,6 +5,41 @@ proof, name the production caller and the property the caller consumes.
 For a regression, record the smallest failing case, the control and the
 remaining limitation. Link the library evaluation separately.
 
+## 2026-12-16: separating placement from evaluator evidence
+
+The [ordered sample](https://app.buildbuddy.io/invocation/c68f077a-312f-4af1-8232-086ab34df2c0)
+covered 22 CLI integrations. Count each accepted move or batch, including
+accepted portions of partial requests. Of 98 ordered operations, 96 had
+machine evidence at every bound, including all 83 in certified results.
+The two remaining cases came from one preview in `opaque_var_blocks_test`:
+an opaque unit's environment changed. None needed a first-tick exception.
+Do not infer that an exception is safe. The synthetic direct await in
+`OrderedAliasTest` really does distinguish `unknown` from `fuel` at one.
+
+Repeat the 708 mixed probes after sharing mutable stores and member
+reads. Compare [projection enabled](https://app.buildbuddy.io/invocation/91f0df9c-3bae-431c-bd97-9e9d72645e64)
+with [disabled](https://app.buildbuddy.io/invocation/ad59e557-8314-4f0d-8be7-9da4b1cb4c73).
+Removing projection now weakens 74 placements and causes no new placement
+refusals. Strict successes fall from 360 to 346. Four losses involve a
+fresh object, four a function and six two exchanges with a function in
+an array. A working rule for the first pair need not cover the second.
+
+The [61 combined checks](https://app.buildbuddy.io/invocation/36692b92-4ae9-4773-99a9-4b4efd6cfdcc)
+include arrows and named functions. Creation may allocate a prototype
+and a private self binding. Check both storage rows, then use
+`Extends.cells` to preserve the writable destination. The declaration
+proof now also handles a primitive result with no new storage. A closure
+that has been created still needs a separate proof before it can be
+called across another statement.
+
+The [23 CLI suites and 12 audits](https://app.buildbuddy.io/invocation/8e7864fc-a475-4c21-9c8f-951e8e1bd45b)
+matched all 850 previous outputs and exit statuses after normalizing one
+temporary directory. Machine placement rose from 103 to 105 of the 109
+accepted exchanges. The conditional and post-call arithmetic now pass.
+Four direct evaluator successes remain: one call after suspension and
+three exchanges involving a reset. No projection success occurred in
+these suites; the broader mixed probes above remain necessary.
+
 ## 2026-12-16: mixed initializers and conditional reads
 
 Compare [baseline previews](https://app.buildbuddy.io/invocation/1c4628ea-f36d-4a31-af8a-3586999b2bf7)

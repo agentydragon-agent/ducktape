@@ -8,7 +8,7 @@ public import EsmSplit.CoreJS.Syntax
 # CoreJS: the statements whose footprint is proved
 
 Total functions on the model's syntax, which the proofs and the tools share. `Expr.allocOnly` is the shape of an
-expression that only allocates ([`Frame.lean`](Frame.lean), [`Move.lean`](Move.lean)); `MayMove` says which two
+expression that only allocates ([`AllocOnlyFrame.lean`](AllocOnlyFrame.lean), [`Move.lean`](Move.lean)); `MayMove` says which two
 statements of a bundle may run in either order (`moves_preserve`).
 -/
 

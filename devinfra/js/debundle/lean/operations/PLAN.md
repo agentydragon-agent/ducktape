@@ -191,10 +191,15 @@ placement rules in this order:
    both after a suspension. A successful declaration establishes
    initialization through the saved declaration frame, independently
    of the shape of its initializer. [Local allocations](Operations/MachineUniform.lean)
-   need the number of regions. For an array of live bindings, require
+   need both heap and binding rows. For an array of live bindings, require
    each element to remain readable after the peer runs. No value
-   prediction is necessary. A call through a binding also needs a
-   proof about the heap object it refers to.
+   prediction is necessary. For a closure, preserve all existing bindings
+   even when the function has a self binding and a prototype. Use the
+   same rule for fresh records and nested initializers. A call through
+   a binding also needs a proof about the heap object it refers to.
+   [Host dispatch](../EsmSplit/CoreJS/MachineConversationFrame.lean)
+   needs smaller calls, constructors and saved continuations. Supply
+   these together by induction on machine fuel.
    Recheck [exchange coverage](ENGINEERING_LOG.md#2026-12-16-measuring-the-remaining-placement-fallback)
    with the same schedules, host contracts and retained jobs.
 3. The saved ordered probe pair supplies the machine proof. Share the
@@ -207,8 +212,12 @@ placement rules in this order:
    tick, while an unchanged first statement can survive a scope change.
    [Measurements](ENGINEERING_LOG.md#2026-12-16-changing-a-prefix)
    distinguish these gaps from failures to exchange initializers.
-4. Separate preview diagnostics from the legacy pivot proof. Preserve
-   refusal locations, live exports and the independent startup gate.
+4. Extract machine placement with a dependency check against Eval.
+   Keep preview diagnostics separate from the legacy pivot proof.
+   Compare intermediate verdicts, including attempts discarded by
+   request recovery. A weaker provisional plan can change which
+   ownership requests reach the final check. Preserve refusal locations,
+   live exports and the independent startup gate.
 
 The [storage invariant](../EsmSplit/CoreJS/MachineExtentAll.lean) in
 step 2 uses one induction for calls, construction, host replies and

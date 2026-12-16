@@ -1,6 +1,8 @@
 module
 
+import Operations.MachineClosureStep
 import Operations.MachineReadBudget
+public import EsmSplit.CoreJS.FunctionTotal
 public import Operations.MachineRegion
 import Operations.MachineWriter
 public import Operations.MachineSchedule
@@ -136,16 +138,57 @@ theorem safeDeclaration {env : Env} {x : Name} {dest : Addr} {kind : DeclKind}
 
 variable {a b : LinkedUnit}
 
+/-- OrdinaryFunctionCreate can allocate a binding as well as an object.
+Both rows survive every successful machine prefix. -/
+abbrev HasRows (u : LinkedUnit) (s : State w) :=
+  u.id+1 < s.heap.size ∧ u.id+1 < s.cells.size
+
 /-- A prefix can establish that a read will succeed. It must still succeed
 after the peer has changed its own region. -/
 @[expose] def Available (u : LinkedUnit) (peer : Nat) (s : State w) : Prop :=
   ∀ n (t : State w), (∀ c : Addr, c.region ≠ peer+1 → t.cellAt c = s.cellAt c) →
-    u.id+1 < t.heap.size →
+    HasRows u t →
     action w n u t = .fuel ∨ ∃ z, action w n u t = .ok .normal z
+
+/-- Execution can allocate new objects and bindings, but preserves all
+existing cells. The cost and value may depend on the reached state. -/
+@[expose] def Produces (s : State w) (env : Env) (e : Expr) :=
+  ∃ (cost : Nat) (v : Val) (u : State w), Extends s u ∧
+    ∀ k n, Machine.run (n+cost) (.expr env e, k) s = Machine.run n (.ret (.val v), k) u
+
+theorem closure {env : Env} {f : Func} (size : Sized s) : Produces s env (.func f) := by
+  obtain ⟨v, t, made, _⟩ := total_makeFunc env f f.display s size
+  have keep := makeFunc_keeps env f (Extends.refl s)
+  rw [made] at keep
+  exact ⟨1, v, t, keep, MachineClosureStep.expression made⟩
+
+theorem available {env : Env} {x : Name} {dst : Addr} {kind : DeclKind} {id : Nat} {e : Expr}
+    (linked : env.vars.lookup x = some dst)
+    (live : ∀ t : State w, (∀ c : Addr, c.region ≠ peer+1 → t.cellAt c = s.cellAt c) →
+      Writable kind dst t)
+    (rhs : ∀ t : State w, Sized t → Produces t env e) :
+    Available (id, .decl kind x e, env) peer s := by
+  intro n t same ⟨heap, cells⟩
+  let active := {t with region := id+1}
+  change id+1 < t.heap.size at heap
+  change id+1 < t.cells.size at cells
+  have size : Sized active := by
+    simp only [Sized, active, Array.getElem?_eq_getElem heap, Array.getElem?_eq_getElem cells,
+      Option.isSome_some, Nat.succ_ne_zero, ne_eq, not_false_eq_true, and_self]
+  obtain ⟨cost, v, u, keep, run⟩ := rhs active size
+  have ready : Writable kind dst u := by
+    intro h
+    obtain ⟨old, cell⟩ := live active same h
+    exact ⟨old, keep.cells _ _ cell⟩
+  simp only [action, LinkedUnit.id, LinkedUnit.env, LinkedUnit.stmt, inRegion_result]
+  rw [MachineDeclaration.complete run (store linked ready v)]
+  by_cases h : n+2 < cost+3
+  · rw [ite_eq_left h]; exact .inl rfl
+  · rw [ite_eq_right h]; exact .inr ⟨_, rfl⟩
 
 private theorem outcomes (left : Confined w b.id a)
     (x : Available a b.id s) (y : Available b a.id s)
-    (ha : a.id+1 < s.heap.size) (hb : b.id+1 < s.heap.size) (n : Nat) :
+    (ha : HasRows a s) (hb : HasRows b s) (n : Nat) :
     Machine.runUnits (n+2) [a,b] s = .fuel ∨
       ∃ v t, action w n a s = .ok .normal v ∧ action w n b v = .ok .normal t := by
   change (action w n a >>= fun _ => action w n b >>= fun _ => pure ()) s = .fuel ∨ _
@@ -159,7 +202,7 @@ private theorem outcomes (left : Confined w b.id a)
     obtain ⟨z, done, rfl⟩ := inRegion_ok_state first
     obtain ⟨H, C, rfl, _⟩ := left n _ _ _ _ (Sees.refl rfl) done
     exact (State.cellAt_put {s with region := a.id+1} _ H C c).trans (ite_eq_right away)
-  rcases y n v stable (by rwa [(Extent.regions ran).1]) with out | ⟨t, second⟩
+  rcases y n v stable (by rwa [HasRows, (Extent.regions ran).1, (Extent.regions ran).2]) with out | ⟨t, second⟩
   · left; simp only [M.bind_apply, first, out]
   exact .inr ⟨v, t, first, second⟩
 
@@ -174,7 +217,7 @@ private theorem swap (left : Confined w b.id a) (right : Confined w a.id b)
   rw [bind_of_ok first, bind_of_ok second, bind_of_ok one, bind_of_ok two]
 
 theorem commute (left : Confined w b.id a) (right : Confined w a.id b) (diff : a.id ≠ b.id)
-    (x : Available a b.id s) (y : Available b a.id s) (ha : a.id+1 < s.heap.size) (hb : b.id+1 < s.heap.size) (n : Nat) :
+    (x : Available a b.id s) (y : Available b a.id s) (ha : HasRows a s) (hb : HasRows b s) (n : Nat) :
     Machine.runUnits (n+2) [a,b] s = Machine.runUnits (n+2) [b,a] s := by
   rcases outcomes left x y ha hb n with out | ⟨_, _, first, second⟩
   · rcases outcomes right y x hb ha n with out' | ⟨_, _, first, second⟩
@@ -215,16 +258,8 @@ theorem closedDeclaration {id cost : Nat} {kind : DeclKind} {x : Name} {e : Expr
     (∀ {w} {s : State w}, P w s → Available (id, .decl kind x e, env) peer s) ∧
       ∀ w, Confined w peer (id, .decl kind x e, env) := by
   constructor
-  · intro w s reached n t same _
-    let active := {t with region := id+1}
-    have stored := store found (live reached active same) v
-    simp only [action, LinkedUnit.id, LinkedUnit.env, LinkedUnit.stmt, inRegion_result]
-    rw [MachineDeclaration.complete (read w active) stored]
-    by_cases short : n+2 < cost+3
-    · rw [ite_eq_left short]
-      exact .inl rfl
-    · rw [ite_eq_right short]
-      exact .inr ⟨_, rfl⟩
+  · intro w s reached
+    exact available found (live reached) fun t _ => ⟨cost, v, t, Extends.refl _, read w t⟩
   · exact fun w => confinedRead found own (read w)
 
 def closed? (ready : State World.probe) {P : (w : World) → State w → Prop}
@@ -254,7 +289,7 @@ def step? (worlds : World → Prop) (ready : State World.probe)
     Option (PLift (∀ w, worlds w → ∀ d n,
       Machine.runUnits (n+2) (pre ++ a :: b :: tail) (linkState w d ready) =
       Machine.runUnits (n+2) (pre ++ b :: a :: tail) (linkState w d ready))) := do
-  if ok : a.id ≠ b.id ∧ a.id+1 < ready.heap.size ∧ b.id+1 < ready.heap.size then
+  if ok : a.id ≠ b.id ∧ HasRows a ready ∧ HasRows b ready then
     let ⟨x⟩ ← check a b.id
     let ⟨y⟩ ← check b a.id
     return ⟨by
@@ -263,10 +298,12 @@ def step? (worlds : World → Prop) (ready : State World.probe)
       cases ran : Machine.runUnits (n+2) pre (linkState w d ready) with
       | ok v t =>
         cases v
-        have size : t.heap.size = ready.heap.size := (Extent.regions ran).1
+        have size (u : LinkedUnit) : HasRows u ready → HasRows u t := by
+          rw [HasRows, HasRows, (Extent.regions ran).1, (Extent.regions ran).2]
+          exact id
         have reached : Reached ready pre w t := ⟨_, _, rfl, ran⟩
         have same := commute (x w hw).1 (y w hw).1 ok.1 ((x w hw).2 t reached)
-          ((y w hw).2 t reached) (size ▸ ok.2.1) (size ▸ ok.2.2) n
+          ((y w hw).2 t reached) (size _ ok.2.1) (size _ ok.2.2) n
         change Machine.runUnits (n+2) ([a,b] ++ tail) t =
           Machine.runUnits (n+2) ([b,a] ++ tail) t
         simp only [MachineExchange.append, M.bind_apply, same]

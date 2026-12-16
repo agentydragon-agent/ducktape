@@ -1,5 +1,6 @@
 module
 
+public import EsmSplit.CoreJS.Lookup
 public import EsmSplit.CoreJS.Request.Frame
 
 @[expose] public section

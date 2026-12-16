@@ -65,24 +65,12 @@ theorem available {e : Expr} (rhs : Allocation w env e)
       MachineUniform.Writable kind dst t) :
     MachineUniform.Available (id, .decl kind x e, env) peer s := by
   obtain ⟨obj, cost, run⟩ := rhs.run
-  intro n t same size
-  change id+1 < t.heap.size at size
-  let active := {t with region := id+1}
-  have allocate : ∃ a u, alloc obj active = .ok a u := by
-    simp only [alloc, active, Array.getElem?_eq_getElem size]
-    exact ⟨_, _, rfl⟩
-  obtain ⟨a, u, made⟩ := allocate
-  have cells : u.cells = t.cells := by
-    unfold alloc at made
-    split at made <;> cases made
-    rfl
-  have store := MachineUniform.store linked (live u (by simpa only [State.cellAt, cells] using same)) (.obj a)
-  have done := MachineDeclaration.complete (run made) store (n+2)
-  simp only [MachineUniform.action, LinkedUnit.id, LinkedUnit.env, LinkedUnit.stmt, inRegion_result]
-  rw [done]
-  by_cases h : n+2 < cost+3
-  · rw [ite_eq_left h]; exact .inl rfl
-  · rw [ite_eq_right h]; exact .inr ⟨_, rfl⟩
+  apply MachineUniform.available linked live
+  intro t sized
+  obtain ⟨a, u, made, _⟩ := total_alloc obj t sized
+  have keep := alloc_keeps obj (Extends.refl t)
+  rw [made] at keep
+  exact ⟨cost, .obj a, u, keep, run made⟩
 
 /-- Check the destination once for both forms. The prefix may have
 changed the entire heap; the var binding must still be writable. -/
