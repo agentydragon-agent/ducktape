@@ -2115,7 +2115,7 @@ lean_library(
     srcs = ["EsmSplit/CoreJS/WeakMapToString.lean"],
     module_system = True,
     deps = [
-        ":corejs_eval",
+        ":corejs_machine",
         ":corejs_weak_map_tag",
     ],
 )
@@ -2127,7 +2127,7 @@ lean_proof_test(
         "EsmSplit.CoreJS.WeakMapToString",
     ],
     required_theorems = [
-        "CoreJS.callFn_objectToString",
+        "CoreJS.call_objectToString",
         "CoreJS.hostAnswers_objectToString",
         "CoreJS.reachFrame_weakMapToString",
         "CoreJS.weakMapToStringEligible_put",
@@ -2154,9 +2154,9 @@ lean_proof_test(
     name = "corejs_arguments_tag_axioms_test",
     modules = ["EsmSplit.CoreJS.ArgumentsTag"],
     required_theorems = [
-        "CoreJS.callFn_strictArguments_alias",
-        "CoreJS.callFn_strictArguments_copy",
-        "CoreJS.callFn_strictArguments_getter",
+        "CoreJS.call_strictArguments_alias",
+        "CoreJS.call_strictArguments_copy",
+        "CoreJS.call_strictArguments_getter",
     ],
     deps = [":corejs_arguments_tag"],
 )
@@ -2190,7 +2190,6 @@ lean_library(
     module_system = True,
     deps = [
         ":corejs_class_origin",
-        ":corejs_eval",
         ":corejs_frame",
         ":corejs_machine",
     ],
@@ -2203,10 +2202,13 @@ lean_proof_test(
         "EsmSplit.CoreJS.ObjectIdentity",
     ],
     required_theorems = [
-        "CoreJS.callFn_object",
-        "CoreJS.callFn_object_unclassified",
-        "CoreJS.constructTarget_derived_object",
-        "CoreJS.constructTarget_object",
+        "CoreJS.hostInvoke_object",
+        "CoreJS.call_object",
+        "CoreJS.call_object_live",
+        "CoreJS.call_object_preventExtensions",
+        "CoreJS.call_object_unclassified",
+        "CoreJS.construct_derived_object",
+        "CoreJS.construct_object",
         "CoreJS.construct_heap_object",
         "CoreJS.construct_object_alias",
         "CoreJS.construct_object_nullish",
@@ -3746,7 +3748,6 @@ lean_library(
     srcs = ["EsmSplit/CoreJS/HostDispatch.lean"],
     module_system = True,
     deps = [
-        ":corejs_eval",
         ":corejs_external_call",
         ":corejs_open_call",
     ],
@@ -4260,7 +4261,7 @@ lean_library(
     srcs = ["EsmSplit/CoreJS/NativeSourceCall.lean"],
     module_system = True,
     deps = [
-        ":corejs_eval",
+        ":corejs_machine",
         ":corejs_runtime_ecmascript_function_native_source",
     ],
 )
@@ -4272,8 +4273,8 @@ lean_proof_test(
         "EsmSplit.CoreJS.Runtime.ECMAScript.Function.NativeSource",
     ],
     required_theorems = [
-        "CoreJS.NativeSource.callFn_measured",
-        "CoreJS.NativeSource.callFn_toString",
+        "CoreJS.NativeSource.call_measured",
+        "CoreJS.NativeSource.call_toString",
         "CoreJS.NativeSource.dispatch",
         "CoreJS.NativeSource.recognizes_iff",
         "CoreJS.NativeSource.talk_frame",
