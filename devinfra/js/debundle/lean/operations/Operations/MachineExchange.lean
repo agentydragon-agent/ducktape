@@ -1,6 +1,7 @@
 module
 
 public import Operations.EffectBridge
+public import Operations.MachineRegion
 public import Operations.OrderedMachine
 public import Operations.SharedPrefix
 public import EsmSplit.CoreJS.CellFootprint
@@ -279,113 +280,13 @@ private def independent? (rows : Option UnitSummaries) (a b : LinkedUnit) (n : N
         return ← checkRows? [left, right] 0 1 x y
     if safe : Independent x y then return ⟨commuteIndependent x y safe⟩ else none
 
-/-- [ArrayAccumulation](https://tc39.es/ecma262/#sec-runtime-semantics-arrayaccumulation)
-for a dense pair with one identifier and one primitive literal. The literal
-cannot observe the read. Preserve element order and propagate an abrupt
-GetValue before allocation, including when the first value is on the stack. -/
-private theorem mixedPair {e : Expr} {v : Val} (lit : e.literalValue? = some v)
-    (env : Env) (x source : Name) (first : Bool) (n : Nat) :
-    (Machine.execStmt true (n+12) env (.decl .const x
-      (.arr (if first then [.var source, e] else [e, .var source]))) : M w Flow) =
-      ((readVar env source >>= fun value => OrderedMachine.arrayRun env .const x
-        (arrayObject (if first then [value, v] else [v, value])) (n+1)) >>= Ret.flow?) := by
-  unfold Machine.execStmt
-  apply M.bind_congr _ (fun _ => rfl)
-  let k := [Frame.arrayDone, .declStmt env .const x]
-  cases first with
-  | true =>
-    change (Next.over (.argHead env false [e] :: k) <$> guarded (do give (.val (← readVar env source))) >>=
-      Machine.run true (n+8)) = _
-    funext s
-    simp only [map_eq_pure_bind, guarded, attempt, M.bind_apply]
-    cases readVar env source s with
-    | ok a t =>
-      change Machine.run true (n+7) (.args env [e], .argTail [a] :: k) t = _
-      rw [OrderedMachine.literalHead lit env [] _ (n+4)]
-      exact congrFun (OrderedMachine.arrayValues env x [a, v] n) t
-    | _ => rfl
-  | false =>
-    change Machine.run true (n+10) (.args env [e, .var source], k) = _
-    rw [OrderedMachine.literalHead lit env [.var source] k (n+7)]
-    change (Next.over (.argHead env false [] :: .argTail [v] :: k) <$> guarded
-      (do give (.val (← readVar env source))) >>= Machine.run true (n+5)) = _
-    funext s
-    simp only [map_eq_pure_bind, guarded, attempt, M.bind_apply]
-    cases readVar env source s with
-    | ok b t => exact congrFun (OrderedMachine.arrayValues env x [v, b] n) t
-    | _ => rfl
-
-/-- Array allocation and its scalar peer write only their own unit region.
-A lexical element can read any binding outside the peer's region. -/
-private def arrayLocal? (w : World) (n peer : Nat) : (u : LinkedUnit) →
-    Option (PLift (Local (u.id+1) (fun c => c.region ≠ peer+1)
-      (Machine.execStmt true (n+8) u.env u.stmt : M w Flow)))
-  | (id, .decl .const x e, env) => do
-    if own : LinkedBehavior.inRegion (id+1) env x then
-      have finish (v : Val) (k : Nat) :
-          Local (id+1) (fun c => c.region ≠ peer+1)
-            (Machine.run true (k+3) (.ret (.val v), [.declStmt env .const x]) >>= Ret.flow? : M w Flow) := by
-        rw [SharedPrefix.finish]
-        exact (local_initVar (fun _ h => inRegion_owns own h) _).bind' fun _ => local_pure _
-      have array (obj : Obj) (k : Nat) :
-          Local (id+1) (fun c => c.region ≠ peer+1)
-            (OrderedMachine.arrayRun env .const x obj (k+4) >>= Ret.flow? : M w Flow) := by
-        rw [OrderedMachine.arrayRun, bind_assoc]
-        exact (local_alloc _).bind' fun a => finish (.obj a) k
-      let mixed? (source : Name) (operand : Expr) (first : Bool)
-          (shape : e = .arr (if first then [.var source, operand] else [operand, .var source])) :
-          Option (PLift (Local (id+1) (fun c => c.region ≠ peer+1)
-            (Machine.execStmt true (n+8) env (.decl .const x e) : M w Flow))) := do
-        match lit : operand.literalValue? with
-        | none => none
-        | some _ =>
-          if safe : (env.vars.lookup source).any (fun c => c.region != peer+1) ∧ 7 ≤ n then
-            return ⟨by
-              rw [shape, show n+8 = n-7+3+12 by omega, mixedPair lit, bind_assoc]
-              apply (local_readVar _).bind'
-              · intro value
-                exact array _ (n-7)
-              · intro c found
-                exact .inl (by simpa [found] using safe.1)⟩
-          else none
-      match shape : e with
-      | .arr [.var source, operand] => mixed? source operand true shape
-      | .arr [operand, .var source] => mixed? source operand false shape
-      | .arr [.var source] =>
-        if safe : (env.vars.lookup source).any (fun c => c.region != peer+1) ∧ 3 ≤ n then
-          return ⟨by
-            simp only [LinkedUnit.id, LinkedUnit.env, LinkedUnit.stmt, shape, OrderedMachine.readArray, bind_assoc]
-            apply (local_readVar _).bind'
-            · intro v
-              rw [show n+1 = n-3+4 by omega]
-              exact array _ _
-            · intro c found
-              exact .inl (by simpa [found] using safe.1)⟩
-        else none
-      | .num v => return ⟨by
-          simp only [LinkedUnit.id, LinkedUnit.env, LinkedUnit.stmt, shape]
-          rw [OrderedMachine.literal (e := .num v) (v := .num v) rfl]
-          exact finish _ (n+3)⟩
-      | _ =>
-        match hit : OrderedMachine.array? e with
-        | some (cost, obj) =>
-          if ok : cost ≤ n+2 then
-            return ⟨by
-              simp only [LinkedUnit.id, LinkedUnit.env, LinkedUnit.stmt]
-              rw [OrderedMachine.arrayDecl hit env .const x (n+6), show n+6-cost = n+2-cost+4 by omega]
-              exact array _ _⟩
-          else none
-        | none => none
-    else none
-  | _ => none
-
 /-- Check one successful pair at the reached state. Region commutation
 supplies the opposite order, including the same heap and pending jobs. -/
-private def arrays? (n : Nat) (s : State w) (a b : LinkedUnit) :
+private def regions? (n : Nat) (s : State w) (a b : LinkedUnit) :
     Option (PLift (Machine.runUnits true (n+8) [a, b] s =
       Machine.runUnits true (n+8) [b, a] s)) := do
-  let ⟨left⟩ ← arrayLocal? w n b.id a
-  let ⟨right⟩ ← arrayLocal? w n a.id b
+  let ⟨left⟩ ← MachineRegion.local? w n b.id a
+  let ⟨right⟩ ← MachineRegion.local? w n a.id b
   if diff : a.id ≠ b.id then
     match first : CoreJS.inRegion a.id (Machine.execStmt true (n+8) a.env a.stmt) s with
     | .ok x t =>
@@ -506,7 +407,7 @@ private def reachedStep? (rows : Option UnitSummaries) (n : Nat) (initial : Stat
   | .ok () reached =>
     let ⟨pair⟩ ← independent? rows a b n reached <|> (do
       guard rows.isNone
-      arrays? n reached a b <|> skipAcrossCall? n reached a b <|>
+      regions? n reached a b <|> skipAcrossCall? n reached a b <|>
         (skipAcrossCall? n reached b a).map fun ⟨swap⟩ => ⟨swap.symm⟩)
     return ⟨by
       change Machine.runUnits true (n+8) (pre ++ ([a, b] ++ tail)) initial =

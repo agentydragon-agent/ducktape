@@ -2972,12 +2972,37 @@ lean_proof_test(
 )
 
 lean_library(
+    name = "operations_machine_region",
+    testonly = False,
+    srcs = ["Operations/MachineRegion.lean"],
+    module_system = True,
+    deps = [
+        "//devinfra/js/debundle/lean:corejs_linked_pivot_check",
+        "//devinfra/js/debundle/lean:corejs_machine",
+        "//devinfra/js/debundle/lean:corejs_move_local",
+        "//devinfra/js/debundle/lean:corejs_primitive_literal",
+    ],
+)
+
+lean_proof_test(
+    name = "operations_machine_region_axioms_test",
+    modules = ["Operations.MachineRegion"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.MachineRegion.advance",
+        "EsmSplit.Approaches.Operations.MachineRegion.declaration",
+        "EsmSplit.Approaches.Operations.MachineRegion.local?",
+    ],
+    deps = [":operations_machine_region"],
+)
+
+lean_library(
     name = "operations_machine_exchange",
     testonly = False,
     srcs = ["Operations/MachineExchange.lean"],
     module_system = True,
     deps = [
         ":operations_effect_bridge",
+        ":operations_machine_region",
         ":operations_ordered_machine",
         ":operations_shared_prefix",
         "//devinfra/js/debundle/lean:corejs_cell_footprint",
