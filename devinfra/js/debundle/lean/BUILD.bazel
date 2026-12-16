@@ -3388,6 +3388,13 @@ lean_library(
     deps = [":corejs_program_link"],
 )
 
+executable_test(
+    name = "corejs_exchange_script_test",
+    src = "ExchangeScriptTest.lean",
+    module_system = True,
+    deps = [":corejs_exchange_script"],
+)
+
 assert_no_deps(
     name = "corejs_exchange_script_no_eval_test",
     forbidden = ["//devinfra/js/debundle/lean:corejs_eval$"],
