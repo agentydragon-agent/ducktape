@@ -2903,6 +2903,7 @@ lean_library(
     srcs = ["EsmSplit/CoreJS/UnitMatch.lean"],
     module_system = True,
     deps = [
+        ":corejs_structural_refusal",
         ":corejs_syntax_match",
         ":corejs_unit_agreement",
     ],
@@ -4218,6 +4219,7 @@ lean_proof_test(
         "CoreJS.HoistedFunctionLink.OrderedLinks.sameExports",
         "CoreJS.LinkedBehavior.CheckedProbePair.sameExports",
         "CoreJS.LinkedBehavior.exportsMatch_from_checked",
+        "CoreJS.LinkedBehavior.firstLinkedScheduleDifference",
         "CoreJS.LinkedBehavior.link_from_probe",
         "CoreJS.LinkedBehavior.sameUnits?",
         "CoreJS.OrderedRegion.sameUnits_capture",
