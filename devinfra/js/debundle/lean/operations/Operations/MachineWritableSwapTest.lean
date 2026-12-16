@@ -33,6 +33,46 @@ private def exercise (kind : DeclKind) : IO Unit := do
     if (MachineWritableSwap.check? (ready.assign target (.num 1)) [] x writeY []).isSome then
       throw (IO.userError "accepted a var write to a read-only cell")
 
+private def readsAfterWrites : IO Unit := do
+  let p := Program.single [
+    .decl .const "seed" (.num 7),
+    .expr (.assign (.var "x") (.num 9)),
+    .expr (.assign (.var "y") (.num 3)),
+    .decl .var "y" (.var "seed"),
+    .decl .const "copy" (.var "x"),
+    .decl .var "x" (.num 5),
+    .throw (.binary .add (.var "y") (.var "copy"))]
+  let .ok linked ready := link p (initialState World.probe p.regions [])
+    | throw (IO.userError "could not link alias declarations")
+  let [seed, putX, putY, y, copy, x, last] := unitsOf linked
+    | throw (IO.userError "missing alias units")
+  let pre := [seed, putX, putY]
+  let queued := {ready with jobs := #[.reaction .fulfill none none (.num 1)]}
+  let some ⟨same⟩ := MachineWritableSwap.checkAt? ready pre y copy [x, last]
+    | throw (IO.userError "rejected independent reads after writes")
+  have _withJobs := same World.probe queued 30 rfl
+  let .throw (.num result) final := Machine.runUnits 32 (pre ++ [copy, y, x, last]) queued
+    | throw (IO.userError "lost the tail after two alias reads")
+  unless result == 16 && final.jobs == queued.jobs do
+    throw (IO.userError "alias used a stale value or changed a pending reaction")
+  let accepted := fun a b => (MachineWritableSwap.check? ready pre a b []).isSome
+  unless accepted x y && accepted y x do
+    throw (IO.userError "rejected a literal crossing an independent alias")
+  if accepted x copy || accepted copy x then
+    throw (IO.userError "moved a write across a read of its binding")
+  if (MachineWritableSwap.check? ready [putX, putY] y copy []).isSome then
+    throw (IO.userError "accepted an alias before its const was initialized")
+  let some source := seed.env.vars.lookup "seed" | throw (IO.userError "missing seed")
+  let hidden := {copy.env with vars := ("x", source) :: copy.env.vars}
+  if (MachineWritableSwap.check? ready [putX, putY] (copy.id, copy.stmt, hidden) x []).isSome then
+    throw (IO.userError "ignored a shadowing uninitialized source")
+  let denied : LinkedUnit := (putX.id, putX.stmt, {putX.env with vars := ("x", source) :: putX.env.vars})
+  let some ⟨_⟩ := MachineWritableSwap.check? ready [seed, denied] y copy []
+    | throw (IO.userError "needed a successful prefix to certify a shared throw")
+  let .throw (.error .type _) _ := Machine.runUnits 32 [seed, denied, copy, y] queued
+    | throw (IO.userError "lost the error assigning a constant")
+
 public def main : IO Unit := do
   exercise .const
   exercise .var
+  readsAfterWrites

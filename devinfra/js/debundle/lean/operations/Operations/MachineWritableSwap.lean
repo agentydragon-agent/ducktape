@@ -9,32 +9,41 @@ namespace EsmSplit.Approaches.Operations.MachineWritableSwap
 
 open CoreJS CoreJS.Machine CoreJS.LinkedBehavior MachineExchange
 
-/-- A prefix is run in any world and presentation. Writability is needed
-only if it finishes successfully. -/
+/-- Only the binding table is fixed before the prefix. The reached
+state includes the actual heap, jobs and world after a successful run. -/
 private def Reached (ready : State World.probe) (pre : List LinkedUnit) (w : World) (s : State w) : Prop :=
-  ∃ d n, Machine.runUnits n pre (linkState w d ready) = .ok () s
+  ∃ (start : State w) (n : Nat), start.cells = ready.cells ∧ Machine.runUnits n pre start = .ok () s
 
-private def writable? (ready : State World.probe) (pre : List LinkedUnit) (c : Addr) :
-    Option (PLift (WritableUnder (Reached ready pre) c)) := do
-  match live : ready.cellAt c with
-  | some ⟨some old, true⟩ =>
-    let ⟨keep⟩ ← MachineWritable.check c pre
-    return ⟨by
-      rintro w s ⟨d, n, ran⟩
-      exact keep (old := old) ran live⟩
-  | _ => none
+private def lookup (ready : State World.probe) (pre : List LinkedUnit) : Lookup (Reached ready pre) :=
+  fun c => do
+    match live : ready.cellAt c with
+    | some ⟨old, mutable⟩ =>
+      let ⟨next, keep⟩ ← MachineWritable.check c pre (.bound old.isSome mutable)
+      return ⟨next, by
+        rintro w s ⟨start, n, cells, ran⟩
+        refine keep ran ⟨old, ?_, rfl⟩
+        simp only [State.cellAt, cells]
+        exact live⟩
+    | none => none
 
-/-- Hoisted bindings must remain writable through the prefix; lexical
-initialization needs no such evidence. -/
+/-- Alias sources must be readable and var destinations writable when
+the adjacent declarations are reached. -/
+def checkAt? (ready : State World.probe) (pre : List LinkedUnit) (a b : LinkedUnit)
+    (tail : List LinkedUnit) :
+    Option (PLift (∀ (w : World) (s : State w) n, s.cells = ready.cells →
+      Machine.runUnits (n+2) (pre ++ a :: b :: tail) s =
+      Machine.runUnits (n+2) (pre ++ b :: a :: tail) s)) := do
+  let ⟨same⟩ ← atomSwap? (lookup ready pre) pre a b tail
+  return ⟨fun w s n cells => same w n s fun _ ran => ⟨s, n+2, cells, ran⟩⟩
+
 def check? (ready : State World.probe) (pre : List LinkedUnit) (a b : LinkedUnit)
     (tail : List LinkedUnit) :
     Option (PLift (∀ w d n, Machine.runUnits (n+2) (pre ++ a :: b :: tail) (linkState w d ready) =
       Machine.runUnits (n+2) (pre ++ b :: a :: tail) (linkState w d ready))) := do
-  let ⟨same⟩ ← literalSwap? (writable? ready pre) pre a b tail
-  return ⟨fun w d n => same w n (linkState w d ready) fun _ ran => ⟨d, n+2, ran⟩⟩
+  let ⟨same⟩ ← checkAt? ready pre a b tail
+  return ⟨fun w d n => same w (linkState w d ready) n rfl⟩
 
-/-- Replay the saved plan once. Lexical writes are unconditional; a
-hoisted target must still be writable after each current prefix. -/
+/-- Recheck binding evidence after each change to the current prefix. -/
 def schedule? (ready : State World.probe) (us vs : List LinkedUnit) (plan : Option (List Nat)) :
     Option (PLift (∀ w d n, Machine.runUnits (n+2) us (linkState w d ready) =
       Machine.runUnits (n+2) vs (linkState w d ready))) := do
