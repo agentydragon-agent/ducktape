@@ -3697,6 +3697,7 @@ lean_library(
         ":operations_machine_read_budget",
         ":operations_machine_region",
         ":operations_machine_schedule",
+        ":operations_machine_writer",
         "//devinfra/js/debundle/lean:corejs_machine_extent_all",
     ],
 )
@@ -3711,8 +3712,9 @@ lean_proof_test(
     name = "operations_machine_uniform_axioms_test",
     modules = ["Operations.MachineUniform"],
     required_theorems = [
-        "EsmSplit.Approaches.Operations.MachineUniform.safe?",
+        "EsmSplit.Approaches.Operations.MachineUniform.safeDeclaration",
         "EsmSplit.Approaches.Operations.MachineUniform.closedDeclaration",
+        "EsmSplit.Approaches.Operations.MachineUniform.confinedRead",
         "EsmSplit.Approaches.Operations.MachineUniform.commute",
         "EsmSplit.Approaches.Operations.MachineUniform.step?",
     ],
@@ -3787,6 +3789,7 @@ lean_library(
     module_system = True,
     deps = [
         ":operations_machine_exchange",
+        ":operations_machine_regexp_literal",
         "//devinfra/js/debundle/lean:corejs_suspending_fuel",
     ],
 )
@@ -3809,6 +3812,7 @@ executable_test(
     deps = [
         ":operations_machine_reached_regexp",
         ":operations_machine_writable_swap",
+        ":operations_schedule",
     ],
 )
 
@@ -3896,6 +3900,7 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.MachineReduction.commute",
         "EsmSplit.Approaches.Operations.MachineExchange.commute",
         "EsmSplit.Approaches.Operations.MachineExchange.memberWrite?",
+        "EsmSplit.Approaches.Operations.MachineExchange.Write.available?",
         "EsmSplit.Approaches.Operations.MachineExchange.writeSwap?",
         "EsmSplit.Approaches.Operations.MachineExchange.commuteBinding",
         "EsmSplit.Approaches.Operations.MachineExchange.Initializer.effect?",

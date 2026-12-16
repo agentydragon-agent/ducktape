@@ -16,6 +16,13 @@ Try `1; var y=[1,,2]; var x=new RegExp("x");` with the first and
 third statements together. A proof about two literal arrays alone
 will never cover this pair. Combine guarantees per initializer.
 
+The [mixed exchange checks](https://app.buildbuddy.io/invocation/9dc424dd-cab8-448e-911e-6ecd61b1c51a)
+exercise both orders of a constructor with a RegExp literal, arithmetic,
+a dense array or an array with an elision. The construction runs out of
+fuel at 13 and succeeds at 14. The same store rule checks mutable
+destinations after the prefix. A frozen cell throws and a destination
+redirected to the peer fails the independence check.
+
 The [conditional and frame checks](https://app.buildbuddy.io/invocation/5dc57060-fa0c-4a09-becc-18da641071ba)
 exercise the selected arm and its exact tick boundary. An unresolved
 name in the other arm need not be readable. Diagnostic replay now

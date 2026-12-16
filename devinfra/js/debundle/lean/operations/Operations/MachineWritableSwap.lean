@@ -34,40 +34,52 @@ def checkAt? (ready : State World.probe) (pre : List LinkedUnit) (a b : LinkedUn
   let ⟨same⟩ ← atomSwap? (lookup ready pre) pre a b tail
   return ⟨fun w s n cells => same w n s fun _ ran => ⟨s, n+2, cells, ran⟩⟩
 
+private def admittedLookup (ps : List HostPromise) {P : (w : World) → State w → Prop}
+    (live : Lookup P) : Lookup (fun w s => HostPromise.Worlds ps w ∧ P w s) := fun c => do
+  let ⟨mutable, ok⟩ ← live c
+  return ⟨mutable, fun h => ok h.2⟩
+
 /-- The actual value read from the prefix need not be predictable.
 Only the peer's region can change before the second declaration runs. -/
 private def local? (ready : State World.probe) (ps : List HostPromise) {P : (w : World) → State w → Prop}
     (live : Lookup P) (u : LinkedUnit) (peer : Nat) :
     Option (PLift (∀ w, HostPromise.Worlds ps w → MachineUniform.Confined w peer u ∧
       ∀ s, P w s → MachineUniform.Available u peer s)) := do
+  if let some ⟨write, frame⟩ := memberWrite? ps (fun h => h.1) (admittedLookup ps live) u then
+    if own : write.cell.region = u.id+1 then
+      let ⟨ok⟩ ← write.available? peer
+      return ⟨fun w hw => ⟨frame own w hw peer, fun _ reached => ok ⟨hw, reached⟩⟩⟩
+    else none
   if let some proof := MachineReachedRegExp.check? ps live u peer then return proof
-  if let some ⟨safe, frame⟩ := MachineUniform.closed? ready peer u then
-    return ⟨fun w _ => ⟨frame w, fun _ _ m v _ size => safe _ m v size⟩⟩
+  if let some ⟨safe, frame⟩ := MachineUniform.closed? ready live peer u then
+    return ⟨fun w _ => ⟨frame w, fun _ reached => safe reached⟩⟩
   let ⟨locality⟩ ← MachineRegion.confined? peer u
-  if let some ⟨safe⟩ := MachineUniform.safe? u then
-    return ⟨fun w _ => ⟨locality w, fun _ _ m v _ size => safe _ m v size⟩⟩
+  if let some write := MachineExchange.write? live u then
+    let ⟨ok⟩ ← write.available? peer
+    return ⟨fun w _ => ⟨locality w, fun _ reached => ok reached⟩⟩
   match hit : u with
-  | (id, .decl kind x (.arr es), env) =>
-    if lexical : kind ≠ .var then
-      let some dest := (env.vars.lookup x).attach | none
-      let ⟨reads⟩ ← MachineExchange.arrayReads? live peer env es
+  | (id, .decl kind x e, env) =>
+    let some dest := (env.vars.lookup x).attach | none
+    let ⟨dst⟩ ← MachineUniform.destination? live kind dest.val peer
+    match arr : OrderedMachine.array? e with
+    | some (_, _) =>
       return ⟨fun w _ => ⟨locality w, by
         subst u
         intro t reached m v agree size
-        obtain ⟨vs, args⟩ := reads reached {v with region := id+1} agree
-        exact MachineUniform.safeDeclaration lexical dest.property (.elements args) m size⟩⟩
-    else none
-  | _ =>
-    let write ← MachineExchange.write? live u
-    if away : ∀ c ∈ write.cell :: write.reads, c.region ≠ peer+1 then
-      return ⟨fun w _ => ⟨locality w, by
-        intro t reached m v agree _
-        unfold MachineUniform.action
-        rw [write.run reached m v (fun c mem => agree c (away c mem))]
-        split
-        · exact .inl rfl
-        · exact .inr ⟨_, rfl⟩⟩⟩
-    else none
+        exact MachineUniform.safeDeclaration (dst reached v agree) dest.property (.array arr) m size⟩⟩
+    | none =>
+      match h : e with
+      | .arr es =>
+        let ⟨reads⟩ ← MachineExchange.arrayReads? live peer env es
+        return ⟨fun w _ => ⟨locality w, by
+          subst u
+          subst e
+          intro t reached m v agree size
+          obtain ⟨vs, args⟩ := reads reached {v with region := id+1} agree
+          exact MachineUniform.safeDeclaration (dst reached v agree) dest.property (.elements args) m size⟩⟩
+      | _ => none
+  | _ => none
+
 
 /-- The same successful-prefix evidence, restricted to the admitted worlds.
 Each declaration can independently use either a binding or a stable read. -/
@@ -82,12 +94,10 @@ def checkIn? (ps : List HostPromise) (ready : State World.probe) (pre : List Lin
       (local? ready ps (lookup ready pre)) then return proof
   guard (!ps.isEmpty)
   let P := fun w s => HostPromise.Worlds ps w ∧ Reached ready pre w s
-  let live : Lookup P := fun c => do
-    let ⟨mutable, ok⟩ ← lookup ready pre c
-    return ⟨mutable, fun h => ok h.2⟩
+  let live : Lookup P := admittedLookup ps (lookup ready pre)
   let operand (u : LinkedUnit) : Option ((cost : Nat) × Write P u cost) :=
     (write? live u).map (fun x => ⟨1, x⟩) <|>
-    (memberWrite? ps (fun h => h.1) live u).map (fun x => ⟨7, x⟩)
+    (memberWrite? ps (fun h => h.1) live u).map (fun x => ⟨7, x.1⟩)
   let ⟨_, x⟩ ← operand a
   let ⟨_, y⟩ ← operand b
   let ⟨same⟩ ← writeSwap? pre x y tail

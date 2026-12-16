@@ -27,14 +27,6 @@ variable {P : (w : World) → State w → Prop}
 
 open MachineWriter (writeLive)
 
-/-- GetBindingValue (#sec-declarative-environment-records-getbindingvalue-n-s)
-needs an initialized binding. Only a var destination requires mutability. -/
-abbrev LiveUnder (P : (w : World) → State w → Prop) (c : Addr) (mutable : Bool) :=
-  ∀ {w : World} {s : State w}, P w s → ∃ v, s.cellAt c = some ⟨some v, mutable⟩
-
-abbrev Lookup (P : (w : World) → State w → Prop) :=
-  (c : Addr) → Option {mutable // LiveUnder P c mutable}
-
 /-- An initializer's value is determined at the reached state. A copied
 object reference must originate in one of its declared reads. -/
 structure Source (P : (w : World) → State w → Prop) where
@@ -112,51 +104,60 @@ def arrayReads? (lookup : Lookup P) (peer : Nat) (env : Env) :
         rfl⟩
     else none
 
-private def writeWith? {cost : Nat} (lookup : Lookup P)
-    (operand : (env : Env) → (e : Expr) → Option (Atom P env e cost)) :
-    (u : LinkedUnit) → Option (Write P u cost)
-  | (id, .decl kind x e, env) => do
+private def declare? {cost id : Nat} {kind : DeclKind} {env : Env} {x : Name} {e : Expr}
+    (lookup : Lookup P) (rhs : Atom P env e cost) :
+    Option {write : Write P (id, .decl kind x e, env) cost // env.vars.lookup x = some write.cell} := do
     let some dest := (env.vars.lookup x).attach | none
-    let rhs ← operand env e
-    let ⟨live⟩ ← (show Option (PLift (kind = .var → LiveUnder P dest.val true)) from
-      if h : kind = .var then do
-        let ⟨true, ok⟩ ← lookup dest.val | none
-        return ⟨fun _ => ok⟩
-      else some ⟨fun isVar => (h isVar).elim⟩)
-    return ⟨rhs.toSource, dest.val, by
+    let ⟨live⟩ ← writable? lookup kind dest.val
+    return ⟨⟨rhs.toSource, dest.val, by
       intro w s reached n t agree
       let active := {t with region := id+1}
       let v := rhs.value s reached
-      have write : (if kind == .var then writeVar env x v else initVar env x v) active =
-          .ok () (active.assign dest.val v) := by
-        by_cases h : kind = .var
-        · obtain ⟨old, ok⟩ := live h reached
-          have ready : active.cellAt dest.val = some ⟨some old, true⟩ :=
-            (agree dest.val (by simp)).trans ok
-          rw [ite_eq_left (by simp [h])]
-          exact writeLive dest.property ready v
-        · simp only [beq_iff_eq, h, ↓reduceIte, initVar, dest.property]
-          rfl
+      have write := MachineUniform.store (s := active) dest.property (kind := kind) (by
+        intro h
+        obtain ⟨old, ok⟩ := live h reached
+        exact ⟨old, (agree dest.val (by simp)).trans ok⟩) v
       have read := rhs.read reached active fun c mem => agree c (List.mem_cons_of_mem _ mem)
       have done := MachineDeclaration.complete read write (n+2)
       simp only [LinkedUnit.id, LinkedUnit.stmt, LinkedUnit.env, inRegion_result]
       rw [done]
       by_cases h : n < cost + 1
       · rw [ite_eq_left h, ite_eq_left (by omega)]
-      · rw [ite_eq_right h, ite_eq_right (by omega)] <;> rfl⟩
+      · rw [ite_eq_right h, ite_eq_right (by omega)] <;> rfl⟩, dest.property⟩
+
+def write? (lookup : Lookup P) : (u : LinkedUnit) → Option (Write P u 1)
+  | (_, .decl _ _ e, env) => do
+    let atom ← atom? lookup env e
+    return (← declare? lookup atom).val
   | _ => none
 
-def write? (lookup : Lookup P) := writeWith? lookup (atom? lookup)
-
-/-- The direct host read returns a primitive or a host identity, never
-a fresh reference into the program heap. -/
+/-- Region ownership is only needed to cross an allocation. Independent
+writes can still exchange by cell when the destination belongs elsewhere. -/
 def memberWrite? (ps : List HostPromise) (admit : ∀ {w s}, P w s → HostPromise.Worlds ps w)
-    (lookup : Lookup P) : (u : LinkedUnit) → Option (Write P u 7) :=
-  writeWith? lookup fun env e => do
+    (lookup : Lookup P) : (u : LinkedUnit) → Option {write : Write P u 7 //
+      write.cell.region = u.id+1 → ∀ w, HostPromise.Worlds ps w → ∀ peer, MachineUniform.Confined w peer u}
+  | (id, .decl kind x e, env) => do
     let ⟨value, read⟩ ← MachineProjection.stableMember? ps e
-    return ⟨⟨[], fun _ => some value.val, fun _ => rfl, by
+    let rhs : Atom P env e 7 := ⟨⟨[], fun _ => some value.val, fun _ => rfl, by
       intro w s a h
       cases value <;> simp [HostValue.val] at h⟩, fun reached t _ => read (admit reached) t env⟩
+    let ⟨write, linked⟩ ← declare? (id := id) (kind := kind) (x := x) lookup rhs
+    return ⟨write, fun own _ hw _ => MachineUniform.confinedRead linked own (fun t => read hw t env)⟩
+  | _ => none
+
+/-- A peer may change only its own region. The reached value and the
+writability of the destination are therefore sufficient at every cost. -/
+def Write.available? {cost : Nat} {u : LinkedUnit} (write : Write P u cost) (peer : Nat) :
+    Option (PLift (∀ {w : World} {s : State w}, P w s → MachineUniform.Available u peer s)) := do
+  if away : ∀ c ∈ write.cell :: write.reads, c.region ≠ peer+1 then
+    return ⟨by
+      intro w t reached m v agree _
+      unfold MachineUniform.action
+      rw [write.run reached m v (fun c mem => agree c (away c mem))]
+      split
+      · exact .inl rfl
+      · exact .inr ⟨_, rfl⟩⟩
+  else none
 
 private def unconditional : Lookup (fun _ _ => True) := fun _ => none
 

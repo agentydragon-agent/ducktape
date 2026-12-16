@@ -2,10 +2,32 @@ module
 
 import Operations.MachineReadBudget
 public import Operations.MachineRegion
+import Operations.MachineWriter
 public import Operations.MachineSchedule
 public import EsmSplit.CoreJS.MachineExtentAll
 
 public section
+
+namespace EsmSplit.Approaches.Operations.MachineExchange
+
+open CoreJS
+
+/-- GetBindingValue (#sec-declarative-environment-records-getbindingvalue-n-s)
+needs an initialized binding. Only a var destination requires mutability. -/
+abbrev LiveUnder (P : (w : World) → State w → Prop) (c : Addr) (mutable : Bool) :=
+  ∀ {w : World} {s : State w}, P w s → ∃ v, s.cellAt c = some ⟨some v, mutable⟩
+
+abbrev Lookup (P : (w : World) → State w → Prop) :=
+  (c : Addr) → Option {mutable // LiveUnder P c mutable}
+
+def writable? {P : (w : World) → State w → Prop} (lookup : Lookup P) (kind : DeclKind) (dst : Addr) :
+    Option (PLift (kind = .var → LiveUnder P dst true)) :=
+  if h : kind = .var then do
+    let ⟨true, ok⟩ ← lookup dst | none
+    return ⟨fun _ => ok⟩
+  else some ⟨fun eq => (h eq).elim⟩
+
+end EsmSplit.Approaches.Operations.MachineExchange
 
 namespace EsmSplit.Approaches.Operations.MachineUniform
 
@@ -20,53 +42,67 @@ abbrev Confined (w : World) (peer : Nat) (u : LinkedUnit) :=
   ∀ n, Local (u.id+1) (fun c => c.region ≠ peer+1)
     (Machine.execStmt (n+2) u.env u.stmt : M w Flow)
 
-/-- No observable abrupt exit. Fuel exhaustion carries no partial state. -/
-@[expose] def Safe (u : LinkedUnit) : Prop :=
-  ∀ w n (s : State w), u.id+1 < s.heap.size →
-    action w n u s = .fuel ∨ ∃ t, action w n u s = .ok .normal t
-
 inductive Initializer (s : State w) (env : Env) : Expr → Prop where
-  | literal {e : Expr} {v : Val} (lit : e.literalValue? = some v) : Initializer s env e
-  | regexp (data : RegExpData) : Initializer s env (.regexp data)
   | array {e cost o} (arr : array? e = some (cost, o)) : Initializer s env e
 
   | elements {es vs} (args : Arguments s env es vs) : Initializer s env (.arr es)
 
-private def initializer? : (e : Expr) → Option (PLift (∀ {w : World} {s : State w} {env : Env}, Initializer s env e))
-  | .regexp data => some ⟨by intros; exact .regexp data⟩
-  | e =>
-    match lit : e.literalValue? with
-    | some _ => some ⟨by intros; exact .literal lit⟩
-    | none =>
-      match arr : array? e with
-      | some (_, _) => some ⟨by intros; exact .array arr⟩
-      | none => none
+/-- A lexical declaration initializes its cell. A var declaration uses
+PutValue, so the reached mutable binding must still be initialized. -/
+abbrev Writable (kind : DeclKind) (dst : Addr) (s : State w) :=
+  kind = .var → ∃ old, s.cellAt dst = some ⟨some old, true⟩
+
+/-- The peer may change cells in its own region before the assignment. -/
+def destination? {P : (w : World) → State w → Prop} (lookup : MachineExchange.Lookup P)
+    (kind : DeclKind) (dst : Addr) (peer : Nat) :
+    Option (PLift (∀ {w} {s : State w}, P w s → ∀ t : State w,
+      (∀ c : Addr, c.region ≠ peer+1 → t.cellAt c = s.cellAt c) → Writable kind dst t)) := do
+  let ⟨live⟩ ← MachineExchange.writable? lookup kind dst
+  if away : kind = .var → dst.region ≠ peer+1 then
+    return ⟨by
+      intro w s reached t agree isVar
+      obtain ⟨old, cell⟩ := live isVar reached
+      exact ⟨old, (agree dst (away isVar)).trans cell⟩⟩
+  else none
+
+theorem store {env : Env} {x : Name} {dest : Addr} {kind : DeclKind}
+    (found : env.vars.lookup x = some dest) (live : Writable kind dest s) (v : Val) :
+    (if kind == .var then writeVar env x v else initVar env x v) s = .ok () (s.assign dest v) := by
+  split
+  · rename_i isVar
+    obtain ⟨old, cell⟩ := live (beq_iff_eq.mp isVar)
+    exact MachineWriter.writeLive found cell v
+  · simp only [initVar, found]; rfl
 
 theorem safeDeclaration {env : Env} {x : Name} {dest : Addr} {kind : DeclKind}
-    {id : Nat} {e : Expr} (lexical : kind ≠ .var) (found : env.vars.lookup x = some dest)
+    {id : Nat} {e : Expr} (live : Writable kind dest s) (found : env.vars.lookup x = some dest)
     (rhs : Initializer {s with region := id+1} env e) (n : Nat) (size : id+1 < s.heap.size) :
     action w n (id, .decl kind x e, env) s = .fuel ∨
       ∃ t, action w n (id, .decl kind x e, env) s = .ok .normal t := by
-  have done (v : Val) (m : Nat) (t : State w) :
+  have done (v : Val) (m : Nat) (t : State w) (cells : t.cells = s.cells) :
       (Machine.run m (.ret (.val v), [.declStmt env kind x]) >>= Ret.flow?) t = .fuel ∨
       ∃ z, (Machine.run m (.ret (.val v), [.declStmt env kind x]) >>= Ret.flow?) t =
         .ok .normal z := by
     cases m with
     | zero => exact .inl rfl
     | succ m =>
-      have step : (Machine.run (m+1) (.ret (.val v), [.declStmt env kind x]) : M w Ret) =
-          (setCell dest v >>= fun _ => Machine.run m (.ret (.flow .normal), [])) := by
-        simp only [Machine.run, Config.stop?, Config.finished?, Config.pause?, Machine.step,
-          resume, Ret.val?, pure_bind, beq_iff_eq, lexical, ↓reduceIte, initVar, found]
-        rfl
-      rw [step]
+      have writable : Writable kind dest t := by simpa only [Writable, State.cellAt, cells] using live
+      have step : Machine.run (m+1) (.ret (.val v), [.declStmt env kind x]) t =
+          Machine.run m (.ret (.flow .normal), []) (t.assign dest v) := by
+        change ((Next.over [] <$> guarded (do
+          if kind == .var then writeVar env x v else initVar env x v
+          give (.flow .normal))) >>= Machine.run m) t = _
+        have finish := store found writable v
+        cases kind <;> simp only [map_eq_pure_bind, guarded, attempt, beq_iff_eq, reduceCtorEq,
+          ↓reduceIte, M.bind_apply] at finish ⊢ <;> rw [finish] <;> rfl
+      simp only [M.bind_apply, step]
       cases m with
       | zero => exact .inl rfl
       | succ => exact .inr ⟨_, rfl⟩
   change id+1 < s.heap.size at size
-  have allocate (o : Obj) : ∃ a t, alloc o { s with region := id+1 } = .ok a t := by
+  have allocate (o : Obj) : ∃ a t, alloc o { s with region := id+1 } = .ok a t ∧ t.cells = s.cells := by
     simp only [alloc, Array.getElem?_eq_getElem size]
-    exact ⟨_, _, rfl⟩
+    exact ⟨_, _, rfl, rfl⟩
   simp only [action, LinkedUnit.id, LinkedUnit.env, LinkedUnit.stmt, inRegion_result]
   suffices Machine.execStmt (n+2) env (.decl kind x e) {s with region := id+1} = .fuel ∨
       ∃ t, Machine.execStmt (n+2) env (.decl kind x e) {s with region := id+1} = .ok .normal t by
@@ -79,20 +115,10 @@ theorem safeDeclaration {env : Env} {x : Name} {dest : Addr} {kind : DeclKind}
     cases m with
     | zero => exact .inl rfl
     | succ m =>
-      obtain ⟨a, t, ok⟩ := allocate o
+      obtain ⟨a, t, ok, cells⟩ := allocate o
       rw [arrayRun, bind_assoc, bind_of_ok ok]
-      exact done (.obj a) m t
+      exact done (.obj a) m t cells
   cases rhs with
-  | literal lit =>
-    rw [literalTwo lit]
-    exact done _ _ _
-  | regexp data =>
-    obtain ⟨a, t, ok⟩ := allocate (regexpObject data)
-    have run := MachineRegExpLiteral.expression (env := env) ok [.declStmt env kind x] n
-    have finish := done (.obj a) n t
-    simp only [M.bind_apply] at finish
-    rw [← run] at finish
-    exact finish
   | @array _ cost o arr =>
     rw [arrayDecl arr env kind x n]
     exact array o _
@@ -107,19 +133,6 @@ theorem safeDeclaration {env : Env} {x : Name} {dest : Addr} {kind : DeclKind}
     | succ m =>
       rw [OrderedMachine.arrayValues (kind := kind)]
       exact array (arrayObject vs) (m+1)
-
-/-- [ArrayAccumulation](https://tc39.es/ecma262/#sec-runtime-semantics-arrayaccumulation)
-for literal elements and elisions, or [RegExpCreate](https://tc39.es/ecma262/#sec-regexpcreate)
-for a parsed literal. A lexical declaration initializes
-a linked binding; assignment to a live var could throw. -/
-def safe? : (u : LinkedUnit) → Option (PLift (Safe u))
-  | (_, .decl kind x e, env) => do
-    if lexical : kind ≠ .var then
-      let some dest := (env.vars.lookup x).attach | none
-      let ⟨rhs⟩ ← initializer? e
-      return ⟨fun _ n _ size => safeDeclaration lexical dest.property rhs n size⟩
-    else none
-  | _ => none
 
 variable {a b : LinkedUnit}
 
@@ -169,48 +182,61 @@ theorem commute (left : Confined w b.id a) (right : Confined w a.id b) (diff : a
     · exact (swap right left diff.symm first second).symm
   · exact swap left right diff first second
 
+/-- [GetValue](https://tc39.es/ecma262/#sec-getvalue) returning the same
+value without changing the store in any state of this world. Only the
+linked destination may change, even with a saved continuation. -/
+theorem confinedRead {id cost : Nat} {kind : DeclKind} {x : Name} {e : Expr}
+    {env : Env} {dst : Addr} {v : Val} (found : env.vars.lookup x = some dst)
+    (own : dst.region = id+1) (read : ∀ t : State w, MachineProjection.Reads t env e cost v) :
+    Confined w peer (id, .decl kind x e, env) := by
+  intro n
+  refine MachineRegion.declaration ?_ ?_ kind (n+2)
+  · intro k _ cont m
+    have run : (Machine.run m (.expr env e, k) : M w Ret) =
+        Machine.run (m-cost) (.ret (.val v), k) :=
+      funext fun t => MachineProjection.Reads.run (read t) k m
+    rw [run]
+    exact cont _ _
+  · intro c h
+    rw [found] at h
+    exact (Option.some.inj h) ▸ own
+
 /-- [BindingInitialization](https://tc39.es/ecma262/#sec-runtime-semantics-bindinginitialization)
-of a closed scalar writes only the linked lexical cell. Replay the exact
+of a closed scalar writes only its own linked cell. Replay the exact
 expression cost in every reached state, including short runs. In particular
 a numeric `+` needs no general assumption about object conversion. -/
 theorem closedDeclaration {id cost : Nat} {kind : DeclKind} {x : Name} {e : Expr}
-    {env : Env} {dst : Addr} {v : Val} (lexical : kind ≠ .var)
+    {env : Env} {dst : Addr} {v : Val}
+    {P : (w : World) → State w → Prop}
+    (live : ∀ {w} {s : State w}, P w s → ∀ t : State w,
+      (∀ c : Addr, c.region ≠ peer+1 → t.cellAt c = s.cellAt c) → Writable kind dst t)
     (found : env.vars.lookup x = some dst) (own : dst.region = id+1)
     (read : ∀ w (t : State w), MachineProjection.Reads t env e cost v) :
-    Safe (id, .decl kind x e, env) ∧ ∀ w, Confined w peer (id, .decl kind x e, env) := by
+    (∀ {w} {s : State w}, P w s → Available (id, .decl kind x e, env) peer s) ∧
+      ∀ w, Confined w peer (id, .decl kind x e, env) := by
   constructor
-  · intro w n s _
-    let active := {s with region := id+1}
-    have store : (if kind == .var then writeVar env x v else initVar env x v) active =
-        .ok () (active.assign dst v) := by
-      simp only [beq_iff_eq, lexical, ↓reduceIte, initVar, found]
-      rfl
+  · intro w s reached n t same _
+    let active := {t with region := id+1}
+    have stored := store found (live reached active same) v
     simp only [action, LinkedUnit.id, LinkedUnit.env, LinkedUnit.stmt, inRegion_result]
-    rw [MachineDeclaration.complete (read w active) store]
+    rw [MachineDeclaration.complete (read w active) stored]
     by_cases short : n+2 < cost+3
     · rw [ite_eq_left short]
       exact .inl rfl
     · rw [ite_eq_right short]
       exact .inr ⟨_, rfl⟩
-  · intro w n
-    refine MachineRegion.declaration ?_ ?_ kind (n+2)
-    · intro k _ cont m
-      have run : (Machine.run m (.expr env e, k) : M w Ret) =
-          Machine.run (m-cost) (.ret (.val v), k) :=
-        funext fun t => MachineProjection.Reads.run (read w t) k m
-      rw [run]
-      exact cont _ _
-    · intro c h
-      rw [found] at h
-      exact (Option.some.inj h) ▸ own
+  · exact fun w => confinedRead found own (read w)
 
-def closed? (ready : State World.probe) (peer : Nat) :
-    (u : LinkedUnit) → Option (PLift (Safe u ∧ ∀ w, Confined w peer u))
+def closed? (ready : State World.probe) {P : (w : World) → State w → Prop}
+    (lookup : MachineExchange.Lookup P) (peer : Nat) :
+    (u : LinkedUnit) → Option (PLift ((∀ {w} {s : State w}, P w s → Available u peer s) ∧
+      ∀ w, Confined w peer u))
   | (id, .decl kind x e, env) => do
     let some dst := (env.vars.lookup x).attach | none
-    if ok : kind ≠ .var ∧ dst.val.region = id+1 then
+    if ok : dst.val.region = id+1 then
       let rhs ← MachineReadBudget.closed? ready env e
-      return ⟨closedDeclaration ok.1 dst.property ok.2 rhs.run⟩
+      let ⟨live⟩ ← destination? lookup kind dst.val peer
+      return ⟨closedDeclaration live dst.property ok rhs.run⟩
     else none
   | _ => none
 

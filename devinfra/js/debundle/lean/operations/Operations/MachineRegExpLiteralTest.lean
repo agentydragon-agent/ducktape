@@ -12,7 +12,9 @@ private def check (kind : DeclKind) : IO Unit := do
   let .ok linked ready := link p (initialState World.probe p.regions []) | throw (IO.userError "link")
   let [shadow, unit] := unitsOf linked | throw (IO.userError "units")
   if kind == .var then
-    if (MachineUniform.safe? unit).isSome then throw (IO.userError "unchecked var assignment")
+    let some dst := unit.env.vars.lookup "rx" | throw (IO.userError "unlinked var")
+    if (MachineUniform.destination? (P := fun _ _ => True) (fun _ => none) kind dst shadow.id).isSome then
+      throw (IO.userError "unchecked var assignment")
   else
     let some ⟨same⟩ := MachineWritableSwap.check? ready [] shadow unit []
       | throw (IO.userError "literal allocation cannot cross its shadowing declaration")

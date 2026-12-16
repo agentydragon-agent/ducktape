@@ -74,10 +74,11 @@ private def readsAfterWrites : IO Unit := do
 
 private def member (kind : DeclKind) : IO Unit := do
   let get := Expr.get (.prim (.globalRef "Object") []) (.str "defineProperty")
-  let p := Program.single [.expr (.num 1), .decl kind "x" get, .decl .var "y" (.num 42)]
+  let p := Program.single [.expr (.num 1), .decl kind "x" get, .decl .var "y" (.num 42),
+    .decl .const "z" (.regexp ⟨"a", ""⟩)]
   let .ok linked ready := link p (initialState World.probe p.regions [])
     | throw (IO.userError "could not link member declarations")
-  let [pre, x, y] := unitsOf linked | throw (IO.userError "missing member units")
+  let [pre, x, y, alloc] := unitsOf linked | throw (IO.userError "missing member units")
   let world := HostPremises.ecmascript.specialize World.probe
   let ps := [HostPromise.ecmascript]
   let ⟨admitted⟩ ← IO.ofExcept (HostPromise.admitObservations
@@ -96,6 +97,26 @@ private def member (kind : DeclKind) : IO Unit := do
     let .ok (.host name) _ := readVar x.env "x" t | throw (IO.userError "lost member value")
     unless name == Object.definePropertyHandle do throw (IO.userError "wrong member value")
   let some dst := x.env.vars.lookup "x" | throw (IO.userError "missing destination")
+  let sum : LinkedUnit := (y.id, .decl .var "y" (.binary .add (.num 1) (.num 2)), y.env)
+  for (a, b) in [(sum, x), (x, sum)] do
+    let some _ := MachineWritableSwap.scheduleIn? ps ready [pre, a, b] [pre, b, a]
+      | throw (IO.userError "member could not cross arithmetic assignment")
+    let .ok () t := Machine.runUnits 10 [pre, a, b] start | throw (IO.userError "failed member and sum")
+    let .ok (.num n) _ := readVar y.env "y" t | throw (IO.userError "lost sum")
+    unless n == 3 do throw (IO.userError "wrong sum")
+  for (a, b) in [(x, alloc), (alloc, x)] do
+    for first in [pre, stop] do
+      if (MachineWritableSwap.scheduleIn? ps ready [first, a, b] [first, b, a]).isNone then
+        throw (IO.userError "member cannot cross an independent allocation")
+    let .ok () t := Machine.runUnits 10 [pre, a, b] start | throw (IO.userError "failed allocation")
+    let .ok (.obj obj) _ := readVar alloc.env "z" t | throw (IO.userError "missing allocation")
+    unless obj.region == alloc.id+1 do throw (IO.userError "wrong allocation region")
+  let foreign : LinkedUnit := (pre.id, x.stmt, x.env)
+  if (MachineWritableSwap.checkIn? ps ready [] foreign y []).isNone then
+    throw (IO.userError "independent writes need only disjoint cells")
+  if (MachineWritableSwap.check? ready [pre] x alloc []).isSome ||
+      (MachineWritableSwap.checkIn? ps ready [] foreign alloc []).isSome then
+    throw (IO.userError "ignored missing host evidence or foreign destination")
   let alias : LinkedUnit := (y.id, y.stmt, {y.env with vars := ("y", dst) :: y.env.vars})
   let shadow : LinkedUnit := (x.id, .decl kind "x" (.get (.var "y") (.str "defineProperty")), x.env)
   if (MachineWritableSwap.checkIn? [] ready [pre] x y []).isSome ||
