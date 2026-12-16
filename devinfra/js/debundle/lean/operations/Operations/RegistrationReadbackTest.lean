@@ -45,7 +45,9 @@ private def stage : IO (GraphInput × GraphState) := do
   return (input, moved)
 
 private def checkWrite (state : GraphState) {actual : Except String Program}
-    (checked : state.Readback false actual) (fail : Bool) : IO Unit := do
+    (checked : state.Readback false actual)
+    (strength : state.layout.strength = .allOutcomes) (empty : state.promises = [])
+    (fail : Bool) : IO Unit := do
   let world := host fail
   let pair ← IO.ofExcept (checkProbePair state.installed state.layout.installed)
   match foundModule : state.before.modules.find? (·.name == state.entry) with
@@ -61,9 +63,13 @@ private def checkWrite (state : GraphState) {actual : Except String Program}
       let display := state.startupDisplay
       let schedule : CheckedSchedule state.promises state.installed state.layout.installed :=
         ⟨pair, state.layout.proof⟩
-      let .ok (some ⟨checkpoint⟩) := transferUnits state.promises
-          (pair.before.forWorld world display) (pair.after.forWorld world display) 92 (some schedule)
-        | throw (IO.userError "machine checkpoint transfer failed")
+      let holds : Strength.Holds .allOutcomes (HostPromise.Worlds state.promises)
+          state.installed state.layout.installed := strength ▸ state.layout.holds
+      let admitted : HostPromise.Worlds state.promises world := by
+        rw [empty]
+        simp [HostPromise.Worlds]
+      let ⟨checkpoint⟩ ← IO.ofExcept (checkBeforeJobs holds admitted
+        (pair.before.forWorld world display) (pair.after.forWorld world display) 92 (some schedule))
       let verify (outcome : Except Val Unit) (final : State world)
           (run : Machine.runProgram true world display 100 state.installed = (match outcome with
             | .ok () => .ok () final
@@ -139,7 +145,7 @@ private def stagedCrossing : IO Unit := do
       let ⟨startup⟩ ← IO.ofExcept (checkWorldStartup state.startupDisplay holds allowed)
       have checkedFiles := state.readback (placementOnly := false) decoded installed (fun _ => startup)
       for fail in [false, true] do
-        checkWrite state checkedFiles fail
+        checkWrite state checkedFiles strength empty fail
       pure (.ok ())
     IO.ofExcept result
 
