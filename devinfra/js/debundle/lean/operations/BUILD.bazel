@@ -3087,6 +3087,7 @@ lean_proof_test(
     modules = ["Operations.MachineRegion"],
     required_theorems = [
         "EsmSplit.Approaches.Operations.MachineRegion.advance",
+        "EsmSplit.Approaches.Operations.MachineRegion.Operand.binary",
         "EsmSplit.Approaches.Operations.MachineRegion.declaration",
         "EsmSplit.Approaches.Operations.MachineRegion.local?",
     ],
