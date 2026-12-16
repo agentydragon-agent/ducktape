@@ -515,6 +515,39 @@ lean_proof_test(
 )
 
 lean_library(
+    name = "corejs_machine_extent_property",
+    srcs = ["EsmSplit/CoreJS/MachineExtentProperty.lean"],
+    module_system = True,
+    deps = [":corejs_machine_extent"],
+)
+
+lean_proof_test(
+    name = "corejs_machine_extent_property_axioms_test",
+    modules = ["EsmSplit.CoreJS.MachineExtentProperty"],
+    required_theorems = [
+        "CoreJS.Machine.Extent.toKey",
+        "CoreJS.Machine.Extent.lookupProp",
+        "CoreJS.Machine.Extent.inspectProxy",
+        "CoreJS.Machine.Extent.inspectProxyLookup",
+        "CoreJS.Machine.Extent.defaultProxyTarget",
+        "CoreJS.Machine.Extent.readOwnProperty",
+        "CoreJS.Machine.Extent.getOwnProperty",
+        "CoreJS.Machine.Extent.worldAnswer",
+        "CoreJS.Machine.Extent.readHostRef",
+        "CoreJS.Machine.Extent.readObservedRef",
+        "CoreJS.Machine.Extent.hostMember",
+        "CoreJS.Machine.Extent.hasProp",
+        "CoreJS.Machine.Extent.getOrdinaryFromWith",
+        "CoreJS.Machine.Extent.getFromWithFuel",
+        "CoreJS.Machine.Extent.getFrom",
+        "CoreJS.Machine.Extent.getProp",
+        "CoreJS.Machine.Extent.getSuperProp",
+        "CoreJS.Machine.Extent.getRef",
+    ],
+    deps = [":corejs_machine_extent_property"],
+)
+
+lean_library(
     name = "corejs_machine_fuel",
     srcs = ["EsmSplit/CoreJS/MachineFuel.lean"],
     module_system = True,
