@@ -2917,15 +2917,25 @@ executable_test(
 )
 
 lean_library(
-    name = "corejs_invocation_frame",
-    srcs = ["EsmSplit/CoreJS/InvocationFrame.lean"],
+    name = "corejs_call_dispatch_frame",
+    srcs = ["EsmSplit/CoreJS/CallDispatchFrame.lean"],
     module_system = True,
     deps = [
         ":corejs_async_prefix_frame",
         ":corejs_binding_frame",
+        ":corejs_call_dispatch",
         ":corejs_host_frame",
-        ":corejs_request_evaluator_frame",
         ":corejs_request_property",
+    ],
+)
+
+lean_library(
+    name = "corejs_invocation_frame",
+    srcs = ["EsmSplit/CoreJS/InvocationFrame.lean"],
+    module_system = True,
+    deps = [
+        ":corejs_call_dispatch_frame",
+        ":corejs_request_evaluator_frame",
     ],
 )
 
@@ -5801,6 +5811,41 @@ executable_test(
 )
 
 lean_library(
+    name = "corejs_machine_conversation_frame",
+    srcs = ["EsmSplit/CoreJS/MachineConversationFrame.lean"],
+    module_system = True,
+    deps = [
+        ":corejs_call_dispatch_frame",
+        ":corejs_machine",
+        ":corejs_request_dispatch",
+    ],
+)
+
+assert_no_deps(
+    name = "corejs_machine_conversation_frame_no_eval_test",
+    forbidden = ["//devinfra/js/debundle/lean:corejs_eval$"],
+    targets = ["//devinfra/js/debundle/lean:corejs_machine_conversation_frame"],
+)
+
+lean_proof_test(
+    name = "corejs_machine_conversation_frame_axioms_test",
+    modules = [
+        "EsmSplit.CoreJS.CallDispatchFrame",
+        "EsmSplit.CoreJS.MachineConversationFrame",
+    ],
+    required_theorems = [
+        "CoreJS.dispatchCall_reachFrame",
+        "CoreJS.reachFrame_hostNew",
+        "CoreJS.Machine.converse_reachFrame",
+        "CoreJS.Machine.dispatch_reachFrame",
+    ],
+    deps = [
+        ":corejs_call_dispatch_frame",
+        ":corejs_machine_conversation_frame",
+    ],
+)
+
+lean_library(
     name = "corejs_machine",
     srcs = ["EsmSplit/CoreJS/Machine.lean"],
     module_system = True,
@@ -5943,6 +5988,7 @@ lean_proof_test(
     allow_empty = True,
     modules = [
         "EsmSplit.CoreJS.BindingFrame",
+        "EsmSplit.CoreJS.CallDispatchFrame",
         "EsmSplit.CoreJS.CellFootprint",
         "CellFootprintExamples",
         "EsmSplit.CoreJS.ClassOrigin",
@@ -6228,6 +6274,7 @@ lean_proof_test(
     ],
     deps = [
         ":corejs_binding_frame",
+        ":corejs_call_dispatch_frame",
         ":corejs_cell_footprint",
         ":corejs_cell_footprint_examples",
         ":corejs_class_origin",
