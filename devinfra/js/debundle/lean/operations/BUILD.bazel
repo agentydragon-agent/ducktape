@@ -1925,6 +1925,7 @@ lean_library(
         ":operations_schedule_evidence",
         ":operations_stable_read",
         "//devinfra/js/debundle/lean:corejs_exact_projected_swap",
+        "//devinfra/js/debundle/lean:corejs_exchange_script",
         "//devinfra/js/debundle/lean:corejs_host_promise",
         "//devinfra/js/debundle/lean:corejs_link_world",
         "//devinfra/js/debundle/lean:corejs_linked_pivot_certificate",
@@ -3114,12 +3115,18 @@ lean_library(
         ":operations_effect_bridge",
         ":operations_machine_dense_spread",
         ":operations_machine_region",
-        ":operations_ordered_machine",
+        ":operations_ordered_execution",
         ":operations_shared_prefix",
         "//devinfra/js/debundle/lean:corejs_cell_footprint",
-        "//devinfra/js/debundle/lean:corejs_exact_projected_swap",
+        "//devinfra/js/debundle/lean:corejs_exchange_script",
         "//devinfra/js/debundle/lean:corejs_linked_pivot_check",
     ],
+)
+
+assert_no_deps(
+    name = "operations_machine_exchange_no_projection_test",
+    forbidden = ["//devinfra/js/debundle/lean:corejs_exact_projected_swap$"],
+    targets = ["//devinfra/js/debundle/lean/operations:operations_machine_exchange"],
 )
 
 executable_test(
@@ -3164,7 +3171,7 @@ lean_library(
     srcs = ["Operations/SharedPrefix.lean"],
     module_system = True,
     deps = [
-        ":operations_ordered_machine",
+        ":operations_ordered_execution",
         "//devinfra/js/debundle/lean:corejs_link_world",
         "//devinfra/js/debundle/lean:corejs_machine",
         "//devinfra/js/debundle/lean:corejs_reachability",
@@ -3274,6 +3281,7 @@ lean_library(
     module_system = True,
     deps = [
         ":operations_machine_family",
+        "//devinfra/js/debundle/lean:corejs_exchange_script",
         "//devinfra/js/debundle/lean:corejs_machine_shared",
     ],
 )

@@ -1,6 +1,7 @@
 module
 
 public import Operations.MachineFamily
+public import EsmSplit.CoreJS.ExchangeScript
 public import EsmSplit.CoreJS.MachineShared
 
 @[expose] public section
@@ -69,7 +70,7 @@ def transferUnits (ps : List HostPromise) (l : CheckedLink p w d)
   else
     let plan := match layout with
       | some ⟨_, .behavioral _ _ plan⟩ => plan
-      | _ => ExactProjectedSwap.scriptFor (active pair.before) (active pair.after)
+      | _ => ExchangeScript.scriptFor (active pair.before) (active pair.after)
     if let .ok ⟨checked⟩ := MachineFamily.schedule pair count then
       if let .ok ⟨prefixRuns⟩ := SuspendExchange.checkPrefix pair.before.ready n
           ((active pair.before).take count) ((active pair.after).take count) plan then
