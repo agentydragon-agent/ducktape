@@ -1,7 +1,8 @@
 module
 
 import EsmSplit.CoreJS.Runtime.ECMAScript.Premises
-import EsmSplit.CoreJS.Eval
+import EsmSplit.CoreJS.Machine
+import ModelMachineExpr
 
 public section
 
@@ -17,16 +18,14 @@ private def host (observedApply : Option HostValue) : World :=
 private def read (binding member : String) : Expr :=
   .get (.get (.prim (.globalRef binding) []) (.str member)) (.str "apply")
 
-private def eval {w : World} : Expr → M w Val := evalExpr 30 ⟨[], .undef, none⟩
-
 private def callback : Expr := .func (.mk (.fixed "callback") .normal false [] [.ret .undef])
 
 private def initial (w : World) : State w := { initialState w 1 [] with region := 1 }
 
 private def afterUpdate (w : World) (update : Val → M w Unit) : IO (State w) := do
   let change : M w Unit := do
-    let function ← eval callback
-    let prototype ← prim (callFn 30) .getPrototypeOf [function]
+    let function ← CoreJS.ModelTest.runValue 30 ⟨[], .undef, none⟩ callback
+    let prototype ← prim (Machine.call 30) .getPrototypeOf [function]
     update prototype
   match change (initial w) with
   | .ok _ state => pure state
@@ -37,7 +36,7 @@ private def checkReads {w : World} (state : State w) (expected : String → Exce
   let reads := [("%Object.assign%", read "Object" "assign"),
     ("%String.fromCharCode%", read "String" "fromCharCode")]
   for (owner, expr) in reads do
-    match expected owner, eval expr state with
+    match expected owner, CoreJS.ModelTest.runValue 30 ⟨[], .undef, none⟩ expr state with
     | .ok value, .ok observed _ =>
       unless value == observed do throw (IO.userError s!"unexpected value for {owner}.apply")
     | .error reason, .unknown observed _ =>
@@ -54,7 +53,8 @@ def main : IO Unit := do
     .error (.model s!"cannot verify {owner}.apply after Function.prototype.apply changed")
   checkReads (← afterUpdate native remove) changed
   let replaced ← afterUpdate native fun prototype => do
-    setProp (callFn 30) prototype (.str "apply") (← eval callback)
+    setProp (Machine.call 30) prototype (.str "apply")
+      (← CoreJS.ModelTest.runValue 30 ⟨[], .undef, none⟩ callback)
   checkReads replaced changed
   let own := host (some (.identity "own apply"))
   checkReads (← afterUpdate own remove) (fun _ => .ok (.host "own apply"))

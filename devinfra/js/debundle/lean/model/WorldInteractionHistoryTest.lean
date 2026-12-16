@@ -1,6 +1,6 @@
 module
 
-public import EsmSplit.CoreJS.Eval
+public import EsmSplit.CoreJS.Machine
 
 public section
 
@@ -34,10 +34,11 @@ inductive Interaction where
   [.reply (.property "window" "innerWidth") (.number 0x3ff0000000000000),
     .reply (.property "window" "innerHeight") (.number 0x4000000000000000)]
 
-/-- The real evaluator retains both ordered stateful property replies when the
+/-- The machine retains both ordered stateful property replies when the
 following statement throws, constraining more than the final thrown value. -/
 @[expose] def preservesInteractionOrder : Bool :=
-  match execStmts 20 ⟨[], .undef, none⟩ interactionStmts (initialState historyWorld 0 []) with
+  match Machine.execStmt 20 ⟨[], .undef, none⟩ (.block interactionStmts)
+      (initialState historyWorld 0 []) with
   | .throw value s =>
     decide (value = .str "after window reads") &&
       decide ((show List Interaction from s.world.state) = expectedHistory)
@@ -48,6 +49,6 @@ theorem property_replies_then_throw_records_order : preservesInteractionOrder = 
 
 def main : IO Unit := do
   unless preservesInteractionOrder do
-    throw (IO.userError "the evaluator did not preserve the ordered window reply history")
+    throw (IO.userError "the machine did not preserve the ordered window reply history")
 
 end
