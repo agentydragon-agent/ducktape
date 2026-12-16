@@ -47,13 +47,10 @@ private def tinyBounds : IO Unit := do
   let q := program [idle, pause, later]
   let allFuel (target : Program) : IO (Option (PLift (SameScheduleFrom 0 p target))) := do
     let pair ← IO.ofExcept (checkProbePair p target)
-    let some ⟨ready⟩ := StateMatch.probe pair.before.ready pair.after.ready
-      | throw (IO.userError "changed initial state")
-    let ⟨boundary⟩ ← IO.ofExcept (checkLinkBoundary pair)
-    let ⟨links⟩ ← IO.ofExcept ((checkOrderedLinks pair (some ⟨ready⟩)).mapError (·.reason))
-    let some ⟨ev⟩ := OrderedMachine.certify links pair.before pair.after
+    let ⟨checked⟩ ← IO.ofExcept ((checkOrderedPair pair).mapError (·.reason))
+    let some (_, all) := checked.machine?
       | throw (IO.userError "missing ordered proof")
-    return OrderedMachine.SameSchedule.allFuel? (ev.schedule pair) pair ready boundary.empty
+    return all
   let moved := program [pause, later, idle]
   let some ⟨same⟩ ← allFuel moved | throw (IO.userError "lost the common first await")
   have _one := same.run World.probe [] (fuel := 1) (by decide)

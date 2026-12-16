@@ -37,16 +37,38 @@ def OrderFailure.reason : OrderFailure → String
   | .units => "move changes executable source order or captures"
   | .link message => message
 
+/- Store the facts for this particular pair: the existential witness in
+`OrderedLinks` need not expose the links used by the caller. -/
+structure CheckedOrder (pair : CheckedProbePair p q) : Prop where
+  links : OrderedLinks p q
+  ready : pair.before.ready = pair.after.ready
+  boundary : LinkBoundary pair
+
 /-- Compare the actual probe links, without any host assumption, exchange
 script or execution. Placement can reuse its link-state comparison. -/
+def checkOrderedPair (pair : CheckedProbePair p q)
+    (initial : Option (PLift (pair.before.ready = pair.after.ready)) :=
+      StateMatch.probe pair.before.ready pair.after.ready) :
+    Except OrderFailure (PLift (CheckedOrder pair)) := do
+  let some ⟨ready⟩ := initial | throw (.link "hoisted link states differ")
+  let some ⟨same⟩ := sameUnits? (active pair.before) (active pair.after) | throw .units
+  let ⟨boundary⟩ ← (checkLinkBoundary pair).mapError OrderFailure.link
+  return ⟨.checked pair ready boundary.root boundary.empty same boundary.exports, ready, boundary⟩
+
 def checkOrderedLinks (pair : CheckedProbePair p q)
     (initial : Option (PLift (pair.before.ready = pair.after.ready)) :=
       StateMatch.probe pair.before.ready pair.after.ready) :
     Except OrderFailure (PLift (OrderedLinks p q)) := do
-  let some ⟨ready⟩ := initial | throw (.link "hoisted link states differ")
-  let some ⟨same⟩ := sameUnits? (active pair.before) (active pair.after) | throw .units
-  let ⟨boundary⟩ ← (checkLinkBoundary pair).mapError OrderFailure.link
-  return ⟨.checked pair ready boundary.root boundary.empty same boundary.exports⟩
+  let ⟨checked⟩ ← checkOrderedPair pair initial
+  return ⟨checked.links⟩
+
+/-- An unsupported scope gives no machine certificate. Otherwise retain the
+two-tick schedule even when the first tick prevents an all-fuel proof. -/
+def CheckedOrder.machine? {pair : CheckedProbePair p q} (checked : CheckedOrder pair) :
+    Option (PLift (SameSchedule p q) × Option (PLift (SameScheduleFrom 0 p q))) := do
+  let some ⟨ev⟩ := OrderedMachine.certify checked.links pair.before pair.after | none
+  let same := ev.schedule pair
+  return (⟨same⟩, same.allFuel? pair checked.ready checked.boundary.empty)
 
 end EsmSplit.Approaches.Operations
 
