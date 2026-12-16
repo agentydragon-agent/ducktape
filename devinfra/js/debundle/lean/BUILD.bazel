@@ -2058,6 +2058,8 @@ lean_proof_test(
         "CoreJS.Res.Accessible.attempt",
         "CoreJS.ReachFrame.framesAt",
         "CoreJS.ReachFrame.request",
+        "CoreJS.conversationStep_reachFrame",
+        "CoreJS.converse_reachFrame",
     ],
     deps = [":corejs_request_frame"],
 )
@@ -5707,6 +5709,23 @@ executable_test(
     src = "EsmSplit/CoreJS/SealedTest.lean",
     module_system = True,
     deps = [":corejs_machine"],
+)
+
+lean_library(
+    name = "corejs_machine_conversation_frame",
+    srcs = ["EsmSplit/CoreJS/MachineConversationFrame.lean"],
+    module_system = True,
+    deps = [
+        ":corejs_machine",
+        ":corejs_request_dispatch",
+    ],
+)
+
+lean_proof_test(
+    name = "corejs_machine_conversation_frame_axioms_test",
+    modules = ["EsmSplit.CoreJS.MachineConversationFrame"],
+    required_theorems = ["CoreJS.Machine.converse_reachFrame"],
+    deps = [":corejs_machine_conversation_frame"],
 )
 
 lean_library(

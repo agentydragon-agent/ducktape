@@ -686,6 +686,31 @@ private theorem reachFrame_toldOf (r R cells A) (result : Except Val Told)
       (reachFrame_toW r R cells A v safe).bind fun w _ =>
         reachFrame_pure r R cells A (Told.threw w) trivial
 
+/-- One host interaction, independent of the runner. A throwing request
+can publish the exception to the host before the next interaction. -/
+theorem conversationStep_reachFrame {r R cells A} {request : Request → M W Told}
+    {next : Told → M W Val} (told : Told)
+    (requests : ∀ req, (∃ msg state, (W.talk msg state).1 = req) →
+      ReachFrame G r R cells A (fun _ => True) (request req))
+    (resume : ∀ reply, ReachFrame G r R cells A (SafeVal A) (next reply)) :
+    ReachFrame G r R cells A (SafeVal A)
+      (conversationStep (fun run => run) attempt request next told) := by
+  apply (reachFrame_talk r R cells A told).bind
+  intro req ⟨state, issued⟩
+  cases req with
+  | done v => exact reachFrame_fromW r R cells A v
+  | throw v =>
+    exact
+      (reachFrame_fromW r R cells A v).bind fun value safe =>
+        ReachFrame.of_frames (frames_throwVal r R value) fun _ hs _ => ⟨safe, hs⟩
+  | unknown why => exact ReachFrame.of_frames (frames_worldUnknown r R why) fun _ hs _ => hs
+  | _ =>
+    apply ReachFrame.request (requests _ ⟨told, state, issued⟩)
+    intro result safe
+    exact
+      (reachFrame_toldOf r R cells A result (by cases result <;> exact safe)).bind fun next _ =>
+        resume next
+
 /-- A whole opaque conversation frames the protected region when the requests this world can issue
 preserve the same closed envelope. Returned and thrown object handles resolve inside that envelope.
 Exceptions from individual requests can be reported to the world and the conversation can continue. -/
@@ -700,22 +725,8 @@ theorem converse_reachFrame (r R cells A) (code n : Nat)
   induction n generalizing told with
   | zero => exact ReachFrame.of_frames (frames_outOfFuel r R) fun _ _ _ => trivial
   | succ n ih =>
-    unfold converse
-    apply (reachFrame_talk r R cells A told).bind
-    intro req ⟨state, issued⟩
-    cases req with
-    | done v => exact reachFrame_fromW r R cells A v
-    | throw v =>
-      exact
-        (reachFrame_fromW r R cells A v).bind fun value safe =>
-          ReachFrame.of_frames (frames_throwVal r R value) fun _ hs _ => ⟨safe, hs⟩
-    | unknown why => exact ReachFrame.of_frames (frames_worldUnknown r R why) fun _ hs _ => hs
-    | _ =>
-      apply ReachFrame.request (requests n (by omega) _ ⟨told, state, issued⟩)
-      intro result safe
-      exact
-        (reachFrame_toldOf r R cells A result (by cases result <;> exact safe)).bind fun next _ =>
-          ih (fun k hk req possible => requests k (by omega) req possible) next
+    exact conversationStep_reachFrame told (requests n (by omega))
+      (ih (fun k hk req possible => requests k (by omega) req possible))
 
 /-- Execute a world-backed statement, including publishing its receiver and handing the conversation
 its actual declaration and capture cells. -/
