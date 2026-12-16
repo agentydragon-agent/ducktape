@@ -1057,8 +1057,8 @@ lean_library(
     srcs = ["EsmSplit/CoreJS/FreshObject.lean"],
     module_system = True,
     deps = [
-        ":corejs_dense_array_spread",
         ":corejs_link_world",
+        ":corejs_own_data",
         ":corejs_writable_global",
     ],
 )
@@ -2155,9 +2155,16 @@ lean_library(
     srcs = ["EsmSplit/CoreJS/DenseArraySpread.lean"],
     module_system = True,
     deps = [
-        ":corejs_class_parents",
-        ":corejs_runtime_ecmascript_array_prototype",
+        ":corejs_iterator",
+        ":corejs_own_data",
+        ":corejs_runtime_ecmascript_array_snapshot",
     ],
+)
+
+assert_no_deps(
+    name = "corejs_dense_array_spread_no_eval_test",
+    forbidden = ["//devinfra/js/debundle/lean:corejs_eval$"],
+    targets = ["//devinfra/js/debundle/lean:corejs_dense_array_spread"],
 )
 
 lean_library(
