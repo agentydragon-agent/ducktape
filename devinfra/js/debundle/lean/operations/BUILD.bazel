@@ -3658,6 +3658,27 @@ executable_test(
 )
 
 lean_library(
+    name = "operations_machine_constant_peer",
+    testonly = False,
+    srcs = ["Operations/MachineConstantPeer.lean"],
+    module_system = True,
+    deps = [":operations_machine_exchange"],
+)
+
+assert_no_deps(
+    name = "operations_machine_constant_peer_no_eval_test",
+    forbidden = ["//devinfra/js/debundle/lean:corejs_eval$"],
+    targets = ["//devinfra/js/debundle/lean/operations:operations_machine_constant_peer"],
+)
+
+lean_proof_test(
+    name = "operations_machine_constant_peer_axioms_test",
+    modules = ["Operations.MachineConstantPeer"],
+    required_theorems = ["EsmSplit.Approaches.Operations.MachineConstantPeer.commute"],
+    deps = [":operations_machine_constant_peer"],
+)
+
+lean_library(
     name = "operations_machine_constant_call",
     testonly = False,
     srcs = ["Operations/MachineConstantCall.lean"],
