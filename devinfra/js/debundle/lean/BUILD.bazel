@@ -515,6 +515,26 @@ lean_proof_test(
 )
 
 lean_library(
+    name = "corejs_machine_extent_async",
+    srcs = ["EsmSplit/CoreJS/MachineExtentAsync.lean"],
+    module_system = True,
+    deps = [":corejs_machine_extent"],
+)
+
+lean_proof_test(
+    name = "corejs_machine_extent_async_axioms_test",
+    modules = ["EsmSplit.CoreJS.MachineExtentAsync"],
+    required_theorems = [
+        "CoreJS.Machine.Extent.performThen",
+        "CoreJS.Machine.Extent.complete",
+        "CoreJS.Machine.Extent.awaited",
+        "CoreJS.Machine.Extent.activation",
+        "CoreJS.Machine.Extent.suspendingLocalCall",
+    ],
+    deps = [":corejs_machine_extent_async"],
+)
+
+lean_library(
     name = "corejs_machine_fuel",
     srcs = ["EsmSplit/CoreJS/MachineFuel.lean"],
     module_system = True,
