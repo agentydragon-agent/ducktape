@@ -374,31 +374,32 @@ theorem evalMembers_reachFrame_step {r R cells A n} (away : Away r R A) (env : E
       cases static
       · exact hp
       · exact hc
+    have install (static : Bool) (key : PropertyKey) (kind : Machine.MethodKind) (f : Func) :=
+      (defineMethod_frame away env _ _ (hs static) key false kind f
+        (fun affix => make _ (hs static) key affix f)).bind
+          (fun _ _ => (rest tail).bind fun xs _ => reachFrame_pure r R cells A xs trivial)
     cases head with
     | method static k f =>
       apply (eval k).bind
       intro kv _
       apply (reachFrame_toKey r R cells A kv).bind
       intro key _
-      simpa only [Machine.defineMethod, bind_assoc, pure_bind, createData] using
-        (defineMethod_frame away env (if static then c else proto) (if static then c else proto) (hs static) key false .method f
-          (fun affix => make _ (hs static) key affix f)).bind (fun _ _ => (rest tail).bind fun xs _ => reachFrame_pure r R cells A xs trivial)
+      simpa only [Machine.defineMethod, bind_assoc, pure_bind, Option.toList, List.nil_append] using
+        install static key .method f
     | getter static k f =>
       apply (eval k).bind
       intro kv _
       apply (reachFrame_toKey r R cells A kv).bind
       intro key _
-      simpa only [Machine.defineMethod, bind_assoc, pure_bind, createData] using
-        (defineMethod_frame away env (if static then c else proto) (if static then c else proto) (hs static) key false .getter f
-          (fun affix => make _ (hs static) key affix f)).bind (fun _ _ => (rest tail).bind fun xs _ => reachFrame_pure r R cells A xs trivial)
+      simpa only [Machine.defineMethod, bind_assoc, pure_bind, Option.toList, List.nil_append] using
+        install static key .getter f
     | setter static k f =>
       apply (eval k).bind
       intro kv _
       apply (reachFrame_toKey r R cells A kv).bind
       intro key _
-      simpa only [Machine.defineMethod, bind_assoc, pure_bind, createData] using
-        (defineMethod_frame away env (if static then c else proto) (if static then c else proto) (hs static) key false .setter f
-          (fun affix => make _ (hs static) key affix f)).bind (fun _ _ => (rest tail).bind fun xs _ => reachFrame_pure r R cells A xs trivial)
+      simpa only [Machine.defineMethod, bind_assoc, pure_bind, Option.toList, List.nil_append] using
+        install static key .setter f
     | field static k _ =>
       apply (eval k).bind
       intro kv _
@@ -1109,12 +1110,12 @@ theorem evaluatorFramesIn (W : World) {G : Nat → Prop} {r : Nat} {R : Addr →
       · intro cells env a ps safe ha
         exact
           evalProps_reachFrame_step away env ha (prev.call cells)
-            (fun e => prev.expr cells env e safe) (reachFrame_makeClassMethod (make cells) env safe)
+            (fun e => prev.expr cells env e safe) (reachFrame_makeClassMethod (fun e he f name => make cells e he f name) env safe)
             (fun ps => prev.props cells env a ps safe ha) ps
       · intro cells env p c ms safe hp hc
         exact
           evalMembers_reachFrame_step away env hp hc (fun e => prev.expr cells env e safe)
-            (reachFrame_makeClassMethod (make cells) env safe) (fun ms => prev.members cells env p c ms safe hp hc) ms
+            (reachFrame_makeClassMethod (fun e he f name => make cells e he f name) env safe) (fun ms => prev.members cells env p c ms safe hp hc) ms
       · intro cells env a fs safe ha
         exact
           evalFields_reachFrame_step away env ha (fun e => prev.expr cells env e safe)
