@@ -105,24 +105,27 @@ theorem commute (x : Step a) (y : Step b)
     obtain ⟨_, _, _⟩ := b
     exact commuteBindingWrites safe (fun t agree _ => hx t agree) (fun t agree _ => hy t agree)
 
-/-- Only successful evaluator runs need a postcondition. The machine
-certificate supplies every write, independently of the fuel cutoff. -/
-private theorem reached {s last : State World.probe} {known out : List Addr}
+/-- The machine recorded each resolved write in the state reached by
+the previous declaration. The evaluator exhausts a nonempty prefix below
+two ticks and otherwise makes exactly those writes. -/
+theorem lexicalRun {s last : State World.probe} {known out : List Addr}
     {us : List LinkedUnit} (h : MachinePrefix.Lexical s known us last out)
-    (d : Display) (n : Nat) (t : State w)
-    (run : runUnits n us (linkState w d s) = .ok () t) : t = linkState w d last := by
+    (w : World) (d : Display) (n : Nat) :
+    runUnits n us (linkState w d s) =
+      if n < 2 ∧ us.isEmpty = false then .fuel else .ok () (linkState w d last) := by
   induction h with
-  | nil => cases run; rfl
+  | nil => simp [runUnits] <;> rfl
   | @cons s known id kind x e env us next out v r lex _ _ value _ ih =>
-    rw [runUnits_cons_apply] at run
+    rw [runUnits_cons_apply]
     by_cases small : n < 2
-    · rw [short n _ small] at run; contradiction
-    · obtain ⟨k, rfl⟩ : ∃ k, n = k + 2 := ⟨n-2, by omega⟩
+    · rw [short n _ small, if_pos ⟨small, rfl⟩]
+    · simp only [small, false_and, ↓reduceIte] at ih ⊢
+      obtain ⟨k, rfl⟩ : ∃ k, n = k + 2 := ⟨n-2, by omega⟩
       have observed : SharedPrefix.Source.Value (linkState w d s) r.source v := by
         cases r with
         | mk dest bound rhs => cases rhs <;> exact value
-      rw [write (id := id) r lex observed k] at run
-      exact ih run
+      rw [write (id := id) r lex observed k]
+      exact ih
 
 /-- Validate both footprints and discharge the TDZ obligations from the
 current schedule. The equal result includes the prefix's abrupt states. -/
@@ -141,7 +144,8 @@ def check? (ready : State World.probe) (pre : List LinkedUnit) (a b : LinkedUnit
       simp only [runUnits_append, M.bind_apply]
       cases ran : runUnits n pre (linkState w display ready) with
       | ok _ s =>
-        rw [reached budget.lexical display n s ran]
+        rw [lexicalRun budget.lexical] at ran
+        split at ran <;> cases ran
         exact commute x y safe n _
           (fun c h => Option.isSome_iff_exists.mp (live c (List.mem_append_left _ h)).2)
           (fun c h => Option.isSome_iff_exists.mp (live c (List.mem_append_right _ h)).2)
