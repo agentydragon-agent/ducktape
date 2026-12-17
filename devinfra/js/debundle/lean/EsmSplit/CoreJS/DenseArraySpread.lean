@@ -1,6 +1,7 @@
 module
 
-public import EsmSplit.CoreJS.ClassParents
+public import EsmSplit.CoreJS.Iterator
+public import EsmSplit.CoreJS.OwnDataRead
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Array.Prototype
 
 @[expose] public section

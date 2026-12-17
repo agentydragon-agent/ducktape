@@ -2172,7 +2172,7 @@ lean_library(
     srcs = ["Operations/DisplayWriter.lean"],
     module_system = True,
     deps = [
-        "//devinfra/js/debundle/lean:corejs_class_parents",
+        "//devinfra/js/debundle/lean:corejs_own_data_read",
         "//devinfra/js/debundle/lean:corejs_reachability",
         "//devinfra/js/debundle/lean:corejs_retained_callback",
         "//devinfra/js/debundle/lean:hoisted_function_link",
@@ -6496,8 +6496,8 @@ lean_library(
         ":operations_machine_exchange",
         ":operations_machine_sites",
         ":operations_ordered_machine",
-        "//devinfra/js/debundle/lean:corejs_class_parents",
         "//devinfra/js/debundle/lean:corejs_open_call",
+        "//devinfra/js/debundle/lean:corejs_own_data_read",
         "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_array_prototype",
     ],
 )
