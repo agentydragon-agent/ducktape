@@ -72,7 +72,26 @@ public def main : IO Unit := do
       | throw (IO.userError "missing reached-record exchange")
     if (RecordRotation.check? [] work boundary).isSome then throw (IO.userError "accepted without Math binding")
     let published ← IO.ofExcept (checkLinkedMove [.ecmascript] pair true)
-    unless published.proof.strength == .allOutcomes do throw (IO.userError "lost original exact placement")
+    let layout : CheckedSchedule [.ecmascript] _ _ := ⟨pair, published.proof⟩
+    let a := rows.before.units
+    let b := rows.after.units
+    let expected := if a.map (·.id) == [0,1,2,3,4] then [1,2,3] else [3,2,1]
+    let plan := some expected
+    let l := pair.before.forWorld w []
+    let r := pair.after.forWorld w []
+    let raw := (ExactProjectedSwap.checkSchedule pair.before.ready a b plan).isOk
+    let exact := (StableRead.check [.ecmascript] pair.before.ready a b plan).isOk
+    let missing := (StableRead.check [] pair.before.ready a b plan).isOk
+    let unpromised := (checkLinkedMove [] pair true).toOption.any (·.proof.strength == .allOutcomes)
+    let low := (scheduleBefore? [.ecmascript] l r 3 (some layout) .empty).isSome
+    let stripped := (scheduleBefore? [.ecmascript] l r 4 (some layout) .empty).isSome
+    let bounded := (checkBeforeJobs admitted l r 4 (some layout)).isOk
+    let started := (checkBeforeJobs admitted l r (referenceFuel-8) (some layout)).isOk
+    let .behavioral .allOutcomes _ (.script _ steps) := layout.proof
+      | throw (IO.userError s!"wrong record startup route: family={layout.checkedFor?.isSome}, exact={exact}")
+    unless steps == plan && !layout.checkedFor?.isSome && !raw && exact && !missing && !unpromised &&
+        low && !stripped && bounded && started do
+      throw (IO.userError s!"record route: steps={steps}, raw={raw}, exact={exact}, missing={missing}, unpromised={unpromised}, low={low}, stripped={stripped}, bounded={bounded}, startup={started}")
     let some (_,env) := pair.before.linked.find? (·.1.name == "entry") | throw (IO.userError "missing entry")
     let refs := [("label", Val.str "short"),("threshold", Val.num 6),("angle",StableIntrinsic.standardMathPI.property.value.val)]
     let start := linkState w [] pair.before.ready
