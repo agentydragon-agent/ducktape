@@ -220,8 +220,8 @@ inputs from `CheckedSchedule`. The CLI still needs the layout proof.
   [queued initializer](Operations/InitializerOutputTest.lean) as a control.
   An unchanged thrown value and handed heap do not imply that a resumed
   job sees the same bindings.
-- Remove the [synchronous scheduler](../EsmSplit/CoreJS/Schedule.lean)
-  from state and allocation proofs that only need local effects. Check
+- Use [single steps](../EsmSplit/CoreJS/LinkedStep.lean) for local effects
+  and [state images](../EsmSplit/CoreJS/LinkedImage.lean) for successful runs. Check
   the CLI import graph after each split. Preserve the [frame dependency
   guard](../BUILD.bazel) and both Graph and Main [guards](BUILD.bazel).
 
