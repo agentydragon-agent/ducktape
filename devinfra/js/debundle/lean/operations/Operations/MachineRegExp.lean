@@ -221,7 +221,7 @@ private def budget? (ps : List HostPromise) :=
 
 def compare? (ps : List HostPromise) (s : State World.probe) (us vs : List LinkedUnit) :
     Option (PLift (∀ w, HostPromise.Worlds ps w → ∀ d n,
-      Machine.runUnits (n+2) us (linkState w d s) = Machine.runUnits (n+2) vs (linkState w d s))) := do
+      Machine.runUnits n us (linkState w d s) = Machine.runUnits n vs (linkState w d s))) := do
   guard (us.any fun u => match u.stmt with
     | .decl .var _ (.call (.var _) [.str _]) => true
     | .decl .var _ (.new (.prim (.globalRef "RegExp") []) [.str _]) => true
@@ -229,7 +229,7 @@ def compare? (ps : List HostPromise) (s : State World.probe) (us vs : List Linke
   let left ← budget? ps s us
   let right ← budget? ps s vs
   let ⟨_, runs⟩ ← MachinePrefix.compareBudgets? left right
-  return ⟨fun w hw d n => runs w hw d (n+2)⟩
+  return ⟨runs⟩
 
 end EsmSplit.Approaches.Operations.MachineRegExp
 
