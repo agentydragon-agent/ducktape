@@ -18,7 +18,7 @@ public def main : IO Unit := do
   let reversed := program [b, idle, a]
   unless (checkStructuralSchedule [] src moved {}).isOk do
     throw (IO.userError "moving a hoisted declaration across a log was refused")
-  unless (checkStructuralSchedule [] src reversed {}).isError do
+  let .error _ := checkStructuralSchedule [] src reversed {} |
     throw (IO.userError "filtering the declaration admitted reversed logs")
   let ready := initialState World.probe 1 []
   let row : LinkedUnit := (0, idle.2, { vars := [], this := .undef })
