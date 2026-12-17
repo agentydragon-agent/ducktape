@@ -1,6 +1,7 @@
 module
 
 import Operations.Graph
+import Operations.ReaderAudit
 import Operations.StartupTransfer
 import Operations.MachineRegExp
 import Operations.MachineExchange
@@ -85,6 +86,20 @@ private def checkPlacement (source : String) (index : Nat) (cost : Option Nat)
     let .decl .var _ (.regexp _) := lit.stmt | throw (IO.userError "expected the literal")
     unless (MachineExchange.checkOrdered [lit,box,call] work.right).isOk do
       throw (IO.userError "unexpected reader placement")
+    let some ⟨budget, savedReader⟩ := MachineObject.reader? original.link.ready box
+      | throw (IO.userError "missing reader evidence")
+    let ready := linkState world [] original.link.ready
+    for n in [:13] do
+      have _audit := savedReader.run world [] n
+      have _machine := budget.run n world trivial []
+      match Machine.runUnits n [box] ready with
+      | .fuel => unless n < 12 do throw (IO.userError "reader machine exhausted at 12")
+      | .ok () _ => unless n == 12 do throw (IO.userError "reader machine finished early")
+      | _ => throw (IO.userError "unexpected reader machine result")
+      match runUnits n [box] ready with
+      | .fuel => unless n < 4 do throw (IO.userError "reader audit exhausted at 4")
+      | .ok () _ => unless n ≥ 4 do throw (IO.userError "reader audit finished early")
+      | _ => throw (IO.userError "unexpected reader audit result")
     let us := work.rows.before.units
     let vs := work.rows.after.units
     let script := ExactProjectedSwap.scriptFor us vs

@@ -3781,6 +3781,7 @@ executable_test(
         ":operations_graph",
         ":operations_machine_exchange",
         ":operations_machine_regexp",
+        ":operations_reader_audit",
         ":operations_startup_transfer",
         "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_startup",
         "//devinfra/js/debundle/lean/native_js:input",
@@ -4056,6 +4057,30 @@ lean_library(
         ":operations_machine_class_static",
         ":operations_machine_declaration",
     ],
+)
+
+lean_library(
+    name = "operations_reader_audit",
+    testonly = False,
+    srcs = ["Operations/ReaderAudit.lean"],
+    module_system = True,
+    deps = [
+        ":operations_machine_object",
+        "//devinfra/js/debundle/lean:corejs_exact_projected_swap",
+    ],
+)
+
+lean_proof_test(
+    name = "operations_reader_audit_axioms_test",
+    modules = [
+        "Operations.MachineObject",
+        "Operations.ReaderAudit",
+    ],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.MachineObject.reader?",
+        "EsmSplit.Approaches.Operations.MachineObject.Reader.run",
+    ],
+    deps = [":operations_reader_audit"],
 )
 
 lean_library(
