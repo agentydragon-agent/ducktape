@@ -3850,6 +3850,7 @@ lean_proof_test(
     required_theorems = [
         "EsmSplit.Approaches.Operations.MachineReadSequence.single",
         "EsmSplit.Approaches.Operations.MachineReadSequence.cross",
+        "EsmSplit.Approaches.Operations.MachineReadSequence.crossLocal",
     ],
     deps = [":operations_machine_read_sequence"],
 )

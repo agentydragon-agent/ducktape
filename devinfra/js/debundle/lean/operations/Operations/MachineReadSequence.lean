@@ -71,5 +71,39 @@ theorem cross (n : Nat) (pre suffix : List LinkedUnit) {initial : State w}
     intro t done_
     exact single n head rest (after s ran t done_)
 
+/-- A local pivot cannot change an exterior cell. This discharges liveness
+for the whole read sequence once, including when readers have different
+linked environments. Only the low-fuel pivot outcomes still need a budget. -/
+theorem crossLocal (n : Nat) (pre suffix : List LinkedUnit) {initial reached : State w}
+    {r pivot : LinkedUnit} {rs : List LinkedUnit}
+    (head : Reads c r) (rest : ∀ u ∈ rs, Reads c u)
+    (here : ∀ mid, Machine.runUnits n pre initial = .ok () mid → mid = reached)
+    (live : Live reached c) (away : c.region ≠ pivot.id + 1)
+    (loc : Local (pivot.id + 1) R (Machine.execStmt n pivot.env pivot.stmt : M w Flow))
+    (low : n < 4 → MachineReadWindow.step n pivot reached = .fuel ∨
+      ∃ f t, MachineReadWindow.step n pivot reached = .ok f t) :
+    Machine.runUnits n (pre ++ (r :: rs) ++ pivot :: suffix) initial =
+      Machine.runUnits n (pre ++ pivot :: ((r :: rs) ++ suffix)) initial := by
+  have keeps {f t} (ran : MachineReadWindow.step n pivot reached = .ok f t) :
+      Live t c ∧ {t with region := 0} = t := by
+    obtain ⟨H, C, rfl⟩ := loc.inRegion_put ran
+    obtain ⟨v, m, cell⟩ := live
+    refine ⟨⟨v, m, ?_⟩, rfl⟩
+    change (reached.put _ H C).cellAt c = _
+    rwa [State.cellAt_put, ite_eq_right away]
+  apply cross n pre suffix head rest (fun s ran => here s ran ▸ live)
+  · intro s ran t done_
+    rw [here s ran] at done_
+    change ((MachineReadWindow.step n pivot >>= fun _ => pure ()) reached) = .ok () t at done_
+    obtain ⟨_, _, ok, last⟩ := bind_ok done_
+    cases last
+    exact (keeps ok).1
+  · obtain ⟨id, x, env, bound⟩ := head
+    obtain ⟨v, m, cell⟩ := live
+    apply MachineReadWindow.cross n 4 pre suffix _ _ here (LinkedPivotRead.discard bound cell id n) _ low
+    intro f t ok
+    obtain ⟨⟨value, mutable, current⟩, root⟩ := keeps ok
+    simpa only [root] using LinkedPivotRead.discard bound current id n
+
 end EsmSplit.Approaches.Operations.MachineReadSequence
 end
