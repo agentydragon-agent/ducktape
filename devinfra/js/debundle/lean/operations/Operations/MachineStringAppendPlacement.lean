@@ -110,12 +110,13 @@ private def row? (s : State World.probe) : (u : LinkedUnit) →
         have hit := wi_initClosures (display := d) w code cells env decls fs (funs.length+1) {s with region := id+1}
         rw [made, transportResult] at hit
         change initClosures code cells env decls fs _ {linkState w d s with region := id+1} = _ at hit
+        dsimp only [cells] at hit
         match fuel with
         | 0 => rfl
         | n+1 =>
           change CoreJS.inRegion id (Machine.execStmt (n+1) env _) _ = _
           rw [inRegion_result]
-          simp only [LinkedUnit.stmt, Machine.execStmt, Machine.run, Machine.Config.stop?,
+          simp only [Machine.execStmt, Machine.run, Machine.Config.stop?,
             Machine.Config.finished?, Machine.Config.pause?, Machine.step, Machine.enter, map_eq_pure_bind,
             Machine.guarded, attempt, M.bind_apply, hit]
           cases n <;> rfl⟩, .retained (by
