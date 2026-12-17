@@ -2,6 +2,7 @@ module
 
 import Operations.StringAppendAudit
 import Operations.Schedule
+import Operations.StartupTransfer
 
 open CoreJS CoreJS.LinkedBehavior EsmSplit.Approaches.Operations
 
@@ -76,3 +77,18 @@ public def main : IO Unit := do
     (Thunk.mk fun _ => some [0])).isSome
   unless replay reached do throw (IO.userError "refused already-initialized text")
   if replay (reached.assign addr (.num 1)) then throw (IO.userError "reused a stale text binding")
+  let stash : Nat × Stmt := (capture.1, .opaque 17 [("read", .const)] [] ["helper"]
+    (.closures [("read", 0, false)]))
+  let op ← IO.ofExcept (checkProbePair (graph [stash, seed, append, helper, twin])
+    (split [stash, helper] [seed, append, twin]))
+  let checked ← IO.ofExcept (checkLinkedMove [] op true)
+  let route := match checked with
+    | .exchanged _ _ _ (.machine _) => "machine"
+    | .exchanged _ _ _ (.conditional ..) => "conditional"
+    | .exchanged _ _ _ (.script ..) => "script"
+    | _ => "ordered/initial"
+  let layout : CheckedSchedule [] _ _ := ⟨op, checked.proof⟩
+  IO.println s!"opaque route={route} allFuel={layout.checkedFor?.isSome}"
+  for n in [0, 2, 24] do
+    let bounded := scheduleBefore? [] (op.before.forWorld World.probe []) (op.after.forWorld World.probe []) n (some layout)
+    IO.println s!"opaque bounded {n+8}: {bounded.isSome}"

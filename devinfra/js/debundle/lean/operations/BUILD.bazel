@@ -3775,6 +3775,7 @@ executable_test(
     module_system = True,
     deps = [
         ":operations_schedule",
+        ":operations_startup_transfer",
         ":operations_string_append_audit",
     ],
 )
