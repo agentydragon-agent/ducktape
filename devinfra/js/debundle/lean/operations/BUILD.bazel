@@ -3805,6 +3805,7 @@ executable_test(
     deps = [
         ":operations_schedule",
         "//devinfra/js/debundle/lean:corejs_suspending_equivalence",
+        "//devinfra/js/debundle/lean:corejs_visible_frame_check",
     ],
 )
 
