@@ -104,7 +104,7 @@ private theorem normal_probe (s : State w) (n count : Nat) :
     cases n with
     | zero => rfl
     | succ n =>
-      rw [Nat.succ_lt_succ_iff]
+      simp only [Nat.succ_lt_succ_iff]
       exact ih n
 
 private theorem callee_budget {m n : Nat} {x y : Val} {s t : State w}
@@ -307,7 +307,7 @@ private theorem statement {e e' : Env} {stmt : Stmt}
     exact checkedCallee dispatch (a := .discard) (b := .discard) ⟨fun _ _ => rfl, fun _ _ => rfl⟩
       (scope (agree.mono fun y hy => by simp [Stmt.free, Expr.free, hy]))
       (OrderedCall.inputs inputs fun y hy => agree.vars y (by simp [Stmt.free, Expr.free, hy])) n
-  · rename_i _ _ noDecl noExpr
+  · rename_i noDecl noExpr
     have ordinary (env : Env) : exec dispatch (n+2) env stmt = Machine.execStmt (n+2) env stmt := by
       funext s
       unfold exec inspectStmt
