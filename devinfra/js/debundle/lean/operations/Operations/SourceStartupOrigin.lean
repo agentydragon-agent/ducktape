@@ -32,7 +32,7 @@ structure Position (c : SourceReplayWorld.Certified p tree) (n : Nat)
 
 def reached? (c : SourceReplayWorld.Certified p tree) (n : Nat) (s : S) (pre : List LinkedUnit) :
     Option {t // units (invoke c) n pre s = .ok () t} :=
-  match ran : units (invoke c) n pre s with
+  match units (invoke c) n pre s with
   | .ok () t => some ⟨t, rfl⟩
   | _ => none
 
@@ -202,7 +202,7 @@ def startup? (h : Hoist origin program) (k makeId readId : Nat)
   let a ← allocate? origin make.inside h.fn (.num arg)
   match initialized : initVar make.env name (.obj a.addr) a.state with
   | .ok () saved =>
-    let ⟨read, receiver, live, capture, intrinsic⟩ ← positionWith?
+    let checked ← positionWith?
         (P := fun id env t => AtRead a { t with region := id + 1 } env name k)
         c (k + 6) make.rest { saved with region := 0 } readId fun id dest pre => do
       match path with
@@ -213,6 +213,8 @@ def startup? (h : Hoist origin program) (k makeId readId : Nat)
         let ⟨receiver⟩ ← SourceMethod.returns? (readVar dest name) inside (.obj a.addr) inside
         let ⟨live, capture, intrinsic⟩ ← a.observe? inside a.addr k
         return ⟨t, reached, receiver, live, capture, intrinsic⟩
+    let read := checked.val
+    let ⟨receiver, live, capture, intrinsic⟩ := checked.property
     let .decl .const result _ := read.stmt | none
     let ⟨source⟩ ← SyntaxMatch.stmtEq read.stmt (.decl .const result (SourceMethod.expression name))
     let ⟨method⟩ ← SourceMethod.checked? (callFn (k + 4)) a.addr read.inside
