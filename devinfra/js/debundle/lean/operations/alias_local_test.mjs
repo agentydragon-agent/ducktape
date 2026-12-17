@@ -13,7 +13,7 @@ test("extracting root and an independent record preserves the intervening alias"
 
 test("extracting the alias preserves the intervening record", async () => {
   const { verdict, importOutput } = runSpec("alias_local", { entry: "reverse.mjs" });
-  assert.deepEqual(verdict.modules.sort(), ["entry.mjs", "main/values.mjs"]);
+  assert.deepEqual(verdict.modules.sort(), ["main/values.mjs", "reverse.mjs"]);
   const { copy, marker } = await importOutput();
   assert.deepEqual(copy, { tag: 7 });
   assert.equal(marker, 42);
