@@ -3337,6 +3337,7 @@ lean_library(
     module_system = True,
     deps = [
         ":corejs_invocation_frame",
+        ":corejs_machine",
         ":corejs_request_allocation",
         ":corejs_runtime_class_ops",
     ],
@@ -3363,7 +3364,12 @@ lean_proof_test(
         "CoreJS.Machine.stepPropsRest_raise",
         "CoreJS.Machine.stepPropsRest_unit",
         "CoreJS.Machine.stepSpread_reachFrame",
+        "CoreJS.baseClassFinish_frame",
+        "CoreJS.baseClassStart_frame",
         "CoreJS.classAfterScope_frame",
+        "CoreJS.derivedClassFinish_frame",
+        "CoreJS.derivedClassStart_frame",
+        "CoreJS.reachFrame_finishDerived",
         "CoreJS.reachFrame_copySpread",
     ],
     deps = [
