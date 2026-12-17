@@ -1,5 +1,6 @@
 module
 
+public import EsmSplit.CoreJS.AbruptRegion
 public import EsmSplit.CoreJS.JobObservation
 public import EsmSplit.CoreJS.Machine
 public import EsmSplit.CoreJS.Reachability
@@ -154,6 +155,33 @@ theorem other_exits (flag : Bool) :
   refine ⟨.inl ⟨.model "unresolved dynamic import ../missing.mjs from main", afterWrite flag,
     ?_, rfl, rfl, hidden flag .undef rfl⟩, rfl, rfl, (saved_read flag).1⟩
   cbv
+
+/-- At the unresolved import, erasing the activation row loses a queued
+capture without changing the legacy stop, even though the FIFO is identical. -/
+theorem erase_saved_stop (flag : Bool) :
+    let s := afterWrite flag
+    let run := Machine.runUnits 8 (tailUnit unresolved) s
+    run.StopsWith #[] start.world (fun _ => none) ∧
+      (run.put 1 #[] #[]).StopsWith #[] start.world (fun _ => none) ∧
+      (s.put 1 #[] #[]).jobs = #[reaction] ∧
+      retainedView (s.put 1 #[] #[]) (.cell live) ≠ retainedView s (.cell live) := by
+  let s := afterWrite flag
+  have run : Machine.runUnits 8 (tailUnit unresolved) s =
+      .unknown (.model "unresolved dynamic import ../missing.mjs from main") s := by cbv
+  have access : Access [] (fun _ => False) s := by
+    refine ⟨?_, by simp, fun _ _ h _ => h⟩
+    have empty : s.world.handed = #[] := rfl
+    simp [empty]
+  have hiddenRow := view_put (v := .undef) (r := 1) access (by simp [SafeVal, Val.nodes])
+    (fun _ no => no.elim) #[] #[]
+  have gone : (s.put 1 #[] #[]).cellAt live = none := rfl
+  refine ⟨(other_exits flag).1, .inl ⟨_, _, by rw [run]; rfl, rfl, rfl,
+    hiddenRow.trans (hidden flag .undef rfl)⟩, (saved_read flag).1, ?_⟩
+  have erased : retainedView (s.put 1 #[] #[]) (.cell live) = none := by
+    unfold retainedView
+    simp [content, gone]
+  rw [erased, retained_cell]
+  simp
 
 /-- Swapping two pending jobs preserves every heap path from their
 roots. Even identical retained views cannot justify a different FIFO. -/
