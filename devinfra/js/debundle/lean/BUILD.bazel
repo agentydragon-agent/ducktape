@@ -3698,23 +3698,34 @@ lean_library(
 )
 
 lean_library(
+    name = "corejs_append_exchange",
+    srcs = ["EsmSplit/CoreJS/AppendExchange.lean"],
+    module_system = True,
+    deps = [
+        ":corejs_linked_pivot_structure",
+        ":corejs_region_frame",
+        ":corejs_string_append_prefix",
+    ],
+)
+
+lean_library(
     name = "corejs_string_append_swap",
     srcs = ["EsmSplit/CoreJS/StringAppendSwap.lean"],
     module_system = True,
     deps = [
+        ":corejs_append_exchange",
         ":corejs_binding_update",
         ":corejs_link_world",
         ":corejs_linked_pivot_check",
         ":corejs_reached_string_eval",
         ":corejs_schedule",
-        ":corejs_string_append_prefix",
     ],
 )
 
 lean_proof_test(
     name = "corejs_string_append_swap_axioms_test",
     modules = ["EsmSplit.CoreJS.StringAppendSwap"],
-    required_theorems = ["CoreJS.StringAppendSwap.check?"],
+    required_theorems = ["CoreJS.StringAppendSwap.replay"],
     deps = [":corejs_string_append_swap"],
 )
 
