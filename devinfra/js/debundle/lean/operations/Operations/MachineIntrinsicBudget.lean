@@ -93,7 +93,8 @@ theorem Capture.after?_eq_capture? {ps : List HostPromise} {s : State World.prob
 private theorem memberDescriptor {entries : List StableIntrinsic} {base key : Expr}
     (source : Intrinsic entries (.get base key)) :
     ∃ d ∈ entries, Expr.get base key = d.readExpr := by
-  cases source.derivation with
+  obtain ⟨v, _, derivation, _⟩ := source
+  cases derivation with
   | literal hit => cases hit
   | direct mem _ => exact ⟨_, mem, rfl⟩
 
