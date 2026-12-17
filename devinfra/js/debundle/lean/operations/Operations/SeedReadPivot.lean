@@ -85,7 +85,7 @@ theorem Rows.machine (h : Rows s us vs) : MachineFamily.PrefixRuns (fun _ => Tru
     change ((CoreJS.inRegion seed (Machine.execStmt (n+2) writer (.decl .const x (.num v))) >>=
       fun _ => pure ()) (linkState w d s)) = .ok () mid at run
     rw [M.bind_apply, put] at run
-    split at run <;> cases run
+    by_cases low : n < 2 <;> simp only [low, ↓reduceIte] at run <;> cases run
     rfl
 
 end EsmSplit.Approaches.Operations.SeedReadPivot
