@@ -3768,7 +3768,11 @@ lean_library(
 
 assert_no_deps(
     name = "machine_field_argument_no_eval_test",
-    forbidden = ["//devinfra/js/debundle/lean:corejs_eval$"],
+    forbidden = [
+        "//devinfra/js/debundle/lean:corejs_eval$",
+        "//devinfra/js/debundle/lean:corejs_open_call$",
+        "//devinfra/js/debundle/lean:corejs_scope$",
+    ],
     targets = ["//devinfra/js/debundle/lean/operations:operations_machine_field_argument"],
 )
 
@@ -3776,6 +3780,7 @@ lean_proof_test(
     name = "machine_field_argument_axioms_test",
     modules = ["Operations.MachineFieldArgument"],
     required_theorems = [
+        "EsmSplit.Approaches.Operations.MachineReadArgument.crosses",
         "EsmSplit.Approaches.Operations.MachineReadArgument.field_alias",
         "EsmSplit.Approaches.Operations.MachineReadArgument.field_frame",
         "EsmSplit.Approaches.Operations.MachineReadArgument.field_rest",

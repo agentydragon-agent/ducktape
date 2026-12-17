@@ -132,6 +132,46 @@ theorem field_alias {i j : Nat} {other : Env} {name y : Name} {key : JSString} (
     CommuteOn (· = s) call row ∧ CommuteOn (· = s) row call :=
   commute site (alias_local_fuel (kind := kind) a fuel) fuel (field_rest site calls _)
 
+/-- A successful pair can be exchanged before an arbitrary suffix.
+The suffix may read the new binding or finish abruptly. -/
+def Crosses (s : State w) (fuel : Nat) (a b : LinkedUnit) : Prop :=
+  ∀ t, Machine.runUnits fuel [a, b] s = .ok () t → ∀ suffix,
+    Machine.runUnits fuel (b :: a :: suffix) s = Machine.runUnits fuel suffix t
+
+theorem crosses {a b : LinkedUnit} {fuel : Nat}
+    (swap : CommuteOn (· = s) (inRegion a.id (Machine.execStmt fuel a.env a.stmt))
+      (inRegion b.id (Machine.execStmt fuel b.env b.stmt))) :
+    Crosses s fuel a b := by
+  obtain ⟨i, x, e⟩ := a
+  obtain ⟨j, y, f⟩ := b
+  intro t pair suffix
+  simp only [Machine.runUnits] at pair
+  obtain ⟨u, z, first, rest⟩ := bind_ok pair
+  obtain ⟨v, r, second, done⟩ := bind_ok rest
+  change Res.ok () r = Res.ok () t at done
+  obtain rfl : r = t := by cases done; rfl
+  obtain ⟨z', left, right⟩ := swap s rfl z _ u v first second
+  simp only [LinkedUnit.id, LinkedUnit.stmt, LinkedUnit.env] at left right
+  simp only [Machine.runUnits, M.bind_apply, left, right] <;> rfl
+
+structure FieldAlias (s : State w) (field alias : LinkedUnit) where
+  source : Addr
+  resume : (∀ n, CallFramed (· ≠ source.region) (alias.id+1) (· = source) []
+      (ArgumentEnvelope (alias.id+1) source) (Machine.call (W := w) n)) → ∀ fuel,
+    Crosses s fuel field alias ∧ Crosses s fuel alias field
+
+/-- Read both scopes at the crossing. The certificate is quantified over
+the call hook frame and the full statement budget; it runs neither unit. -/
+def checkFieldAlias (s : State w) : (field alias : LinkedUnit) → Option (FieldAlias s field alias)
+  | (j, .expr (.call (.var fn) [.var x, .str key, .new (.host "%WeakMap%") []]), env),
+      (i, .decl kind name (.var y), other) => do
+    let a ← argumentAlias? (i+1) other name y
+    let hit ← check { s with region := j+1 } (i+1) a.source env fn x (fieldTail key)
+    return ⟨a.source, fun calls fuel => by
+      obtain ⟨forward, backward⟩ := field_alias (s := s) (j := j) kind a hit calls fuel
+      exact ⟨crosses forward, crosses backward⟩⟩
+  | _, _ => none
+
 end EsmSplit.Approaches.Operations.MachineReadArgument
 
 end

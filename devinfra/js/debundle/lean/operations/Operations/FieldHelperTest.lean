@@ -73,23 +73,11 @@ private def checkField (program : Program) (mode : String) : IO Unit := do
     throw (IO.userError s!"expected the reached call's outer-cell frame to be {expected}, got {accepted}")
   let .ok () reached := Machine.runUnits 256 (units.take pos) (LinkedBehavior.linkState (world none) [] ready) |
     throw (IO.userError "machine receiver did not initialize")
-  let .decl kind name (.var y) := alias.stmt | throw (IO.userError "expected a plain alias")
-  let .expr (.call (.var fn) (.var x :: tail)) := field.stmt | throw (IO.userError "expected a field call")
-  let some a := argumentAlias? (alias.id + 1) alias.env name y | throw (IO.userError "nonlocal alias")
-  -- The machine checks the reached reads and the tail grammar. The
-  -- field argument proof leaves only the call hook to be framed.
-  match MachineReadArgument.check { reached with region := field.id + 1 }
-      (alias.id + 1) a.source field.env fn x tail with
+  match MachineReadArgument.checkFieldAlias reached field alias with
   | some site =>
     unless expected do throw (IO.userError "accepted a write to the outer binding")
-    match shape : tail with
-    | [.str key, .new (.host "%WeakMap%") []] =>
-      have site' : MachineReadArgument.Checked { reached with region := field.id + 1 }
-          (alias.id + 1) a.source field.env fn x (MachineReadArgument.fieldTail key) := shape ▸ site
-      have _frame := MachineReadArgument.field_frame site'
-      have _swap := MachineReadArgument.field_alias (s := reached) (j := field.id) kind a site'
-      pure ()
-    | _ => throw (IO.userError "expected a string key and empty WeakMap construction")
+    have _swap := site.resume
+    pure ()
   | none =>
     if expected then throw (IO.userError "rejected a safe field alias")
 
