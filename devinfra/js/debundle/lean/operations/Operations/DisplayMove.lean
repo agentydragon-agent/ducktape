@@ -187,12 +187,12 @@ private theorem compatible_of_supported {us vs : List LinkedUnit} (same : SameUn
 
 /-- With no registration cut the checked initializers cover the entire
 source. Each active row depends only on its checked bindings. Thus the
-installed candidate reaches exactly the same state before the job drain
-under any display, including the one presenting the renamed binding. -/
+installed candidate reaches the same state under any display. These rows
+enqueue no jobs, so the production drain also returns this state. -/
 theorem Checked.initializedMachine {param : Option Name}
     (c : Checked state valueName callback mode none param) (w : World) (d : Display) (n : Nat) :
-    beforeJobs w d (n+5) state.installed = .ok () (linkState w d c.ready) ∧
-    beforeJobs w d (n+5) state.layout.installed = .ok () (linkState w d c.ready) := by
+    Machine.runProgram w d (n+5) state.installed = .ok () (linkState w d c.ready) ∧
+    Machine.runProgram w d (n+5) state.layout.installed = .ok () (linkState w d c.ready) := by
   have source : beforeJobs w d (n+5) state.installed = .ok () (linkState w d c.ready) := by
     simp only [beforeJobs, M.bind_apply, link_from_probe c.link w d]
     exact initializeCells_machine c.startup w d n
@@ -206,7 +206,12 @@ theorem Checked.initializedMachine {param : Option Name}
     have runs : u.stmt.inert = false := by simpa using active
     simpa [runs] using scopes u member
   have ev := OrderedMachine.evidence (state.orderedLinks c.ordered) pair.before pair.after compatible
-  exact ⟨source, (ev.before pair (n+5) (by omega) w d).symm.trans source⟩
+  have candidate := (ev.before pair (n+5) (by omega) w d).symm.trans source
+  constructor
+  · rw [MachineCheckpoint.finish, source]
+    rfl
+  · rw [MachineCheckpoint.finish, candidate]
+    rfl
 
 /-- Give the host the exported function, then let it deliver a no-argument
 call with any private state. The reply and namespace reflect the same write

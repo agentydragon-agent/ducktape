@@ -37,9 +37,10 @@ private def checked (source : String) : Except String GraphState := do
   unless evidence.scalar.unit == 0 && evidence.printed == "changed" && evidence.key.spelling == "commit" do
     throw "unexpected display keys"
   let d : CoreJS.Display := [(evidence.scalar, evidence.printed)]
-  have _checkpoint := evidence.initializedMachine CoreJS.World.probe d 0
-  for program in [state.installed, state.layout.installed] do
-    let .ok () final := CoreJS.Machine.runProgram CoreJS.World.probe d 5 program
+  have _source := (evidence.initializedMachine CoreJS.World.probe [] 0).1
+  have _candidate := (evidence.initializedMachine CoreJS.World.probe d 0).2
+  for (program, display) in [(state.installed, []), (state.layout.installed, d)] do
+    let .ok () final := CoreJS.Machine.runProgram CoreJS.World.probe display 5 program
       | throw "display startup did not finish"
     unless (final.cellAt evidence.cell).bind CoreJS.Binding.value == some (.bool evidence.old) &&
         (final.cellAt evidence.fnCell).bind CoreJS.Binding.value == some (.obj evidence.fn) do
