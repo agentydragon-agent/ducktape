@@ -104,7 +104,7 @@ private def fold? (nativeSpread : Bool) (s : State World.probe) :
     let first ← MachineDeclaration.varLiteral? s u <|> MachineDeclaration.scalar? s u <|>
       MachineDeclaration.emptyObject? s u <|>
       (if nativeSpread || literalArray then MachineDenseSpread.arrayBudget? s u else none)
-      <|> MachineDeclaration.varFunction? s u
+      <|> MachineDeclaration.function? s u
     let rest ← fold? nativeSpread first.next us .ordinary
     return prepend first rest
   | (id, .decl kind x e, env) :: us, .lexical known => do
