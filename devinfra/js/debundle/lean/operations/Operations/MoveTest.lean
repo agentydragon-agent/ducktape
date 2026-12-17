@@ -427,6 +427,29 @@ private def testWriteBeforeCallPlacement : IO Unit := do
     if moved.layout.proof.strength == .allOutcomes then
       throw (IO.userError "reused a callee before its replacement")
 
+  -- This prefix passes the literal-assignment check. Dispatch must inspect
+  -- its post-state: treating the original hoisted closure as live masks the throw.
+  let fn : Nat × CoreJS.Stmt := (0, .funDecl (.mk (.fixed "make") .normal false [] [.ret (.num 1)] none))
+  let replace : Nat × CoreJS.Stmt := (1, .expr (.assign (.var "make") (.num 0)))
+  let invoke : Nat × CoreJS.Stmt := (2, .decl .const "result" (.call (.var "make") []))
+  let mark : Nat × CoreJS.Stmt := (3, .decl .const "marker" (.str "moved"))
+  let pair ← IO.ofExcept (checkProbePair (placementEntry [fn, replace, invoke, mark])
+    (placementEntry [fn, replace, mark, invoke]))
+  let rows := OrderedMachine.scheduleRows pair
+  let ⟨empty, _, exported⟩ ← IO.ofExcept ((checkLinkBoundary pair rows).mapError (·.reason))
+  if (ConstantCallPlacement.check? (MachineFamily.prepare pair rows)
+      (Thunk.mk fun _ => some ⟨exported, empty⟩)).isSome then
+    throw (IO.userError "reused the hoisted closure after assigning a number to its binding")
+  for (link, first) in [(pair.before.linked, false), (pair.after.linked, true)] do
+    let some (_, env) := link.head? | throw (IO.userError "missing module environment")
+    let some dst := env.vars.lookup "marker" | throw (IO.userError "missing marker")
+    let some supplier := env.vars.lookup "make" | throw (IO.userError "missing supplier")
+    let .throw _ stopped := Machine.runUnits 32 (unitsOf link) pair.before.ready
+      | throw (IO.userError "calling the numeric replacement did not throw")
+    unless (stopped.cellAt supplier).bind Binding.value == some (.num 0) &&
+        (stopped.cellAt dst).bind Binding.value == (if first then some (.str "moved") else none) do
+      throw (IO.userError "lost the state at the failed call")
+
 private def testSpreadPlacement : IO Unit := do
   -- The CLI moves the producer and its spread together across an allocation.
   -- Inspect the installed graph's saved proof, without checking the move again.
