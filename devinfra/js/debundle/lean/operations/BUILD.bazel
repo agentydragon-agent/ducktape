@@ -3824,10 +3824,7 @@ executable_test(
     name = "operations_machine_projection_test",
     src = "Operations/MachineProjectionTest.lean",
     module_system = True,
-    deps = [
-        ":operations_legacy_holds",
-        ":operations_startup_transfer",
-    ],
+    deps = [":operations_startup_transfer"],
 )
 
 executable_test(
@@ -7207,7 +7204,6 @@ executable_test(
         ":operations_graph",
         ":operations_graph_trace",
         ":operations_host_branch",
-        ":operations_legacy_holds",
         ":operations_machine_direct_call",
         ":operations_machine_export_read",
         ":operations_move",
