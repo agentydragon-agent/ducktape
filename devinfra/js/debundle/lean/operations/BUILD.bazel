@@ -3985,6 +3985,66 @@ lean_library(
 )
 
 lean_library(
+    name = "operations_dense_decision",
+    testonly = False,
+    srcs = ["Operations/DenseDecision.lean"],
+    module_system = True,
+    deps = [
+        ":operations_machine_schedule",
+        "//devinfra/js/debundle/lean:corejs_dense_array_spread",
+        "//devinfra/js/debundle/lean:corejs_exchange_script",
+        "//devinfra/js/debundle/lean:corejs_unit_match",
+    ],
+)
+
+assert_no_deps(
+    name = "dense_decision_no_eval_test",
+    forbidden = [
+        "//devinfra/js/debundle/lean:corejs_eval$",
+        "//devinfra/js/debundle/lean:corejs_schedule$",
+    ],
+    targets = ["//devinfra/js/debundle/lean/operations:operations_dense_decision"],
+)
+
+lean_library(
+    name = "operations_dense_audit",
+    testonly = True,
+    srcs = ["Operations/DenseAudit.lean"],
+    module_system = True,
+    deps = [
+        ":operations_dense_decision",
+        "//devinfra/js/debundle/lean:corejs_throw_equivalent",
+    ],
+)
+
+lean_proof_test(
+    name = "dense_decision_axioms_test",
+    modules = [
+        "Operations.DenseDecision",
+        "Operations.DenseAudit",
+    ],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.DenseDecision.check?",
+        "EsmSplit.Approaches.Operations.DenseDecision.Trace.run",
+        "EsmSplit.Approaches.Operations.DenseDecision.Checked.holds",
+    ],
+    deps = [
+        ":operations_dense_audit",
+        ":operations_dense_decision",
+    ],
+)
+
+executable_test(
+    name = "dense_decision_test",
+    src = "Operations/DenseDecisionTest.lean",
+    module_system = True,
+    deps = [
+        ":operations_dense_audit",
+        "//devinfra/js/debundle/lean:corejs_linked_pivot_certificate",
+    ],
+)
+
+lean_library(
     name = "operations_machine_schedule",
     testonly = False,
     srcs = ["Operations/MachineSchedule.lean"],
