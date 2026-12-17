@@ -9860,6 +9860,7 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.MachinePrivate.Matched.production",
         "EsmSplit.Approaches.Operations.MachinePrivate.Matched.program",
         "EsmSplit.Approaches.Operations.MachinePrivate.Matched.resume",
+        "EsmSplit.Approaches.Operations.MachinePrivate.ReturnsTo.of_preserves",
         "EsmSplit.Approaches.Operations.MachinePrivate.Suffix.commutes",
         "EsmSplit.Approaches.Operations.MachinePrivate.Suffix.run",
     ],
@@ -9884,6 +9885,7 @@ lean_proof_test(
     modules = ["Operations.MachinePrivateObservation"],
     required_theorems = [
         "EsmSplit.Approaches.Operations.MachinePrivate.Matched.observe",
+        "EsmSplit.Approaches.Operations.MachinePrivate.Matched.observeFramed",
         "EsmSplit.Approaches.Operations.MachinePrivate.Matched.preserves",
         "EsmSplit.Approaches.Operations.MachinePrivate.Suffix.preserves",
         "EsmSplit.Approaches.Operations.MachinePrivate.exported",
