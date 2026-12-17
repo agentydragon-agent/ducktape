@@ -1,6 +1,7 @@
 module
 
 import Operations.Graph
+import Operations.RegExpReaderAudit
 import Operations.StartupTransfer
 import Operations.MachineRegExp
 import Operations.MachineExchange
@@ -38,6 +39,18 @@ public def main : IO Unit := do
   let w := HostPremises.ecmascript.specialize ECMAScriptStartup.world
   let ⟨hw⟩ ← IO.ofExcept (HostPromise.admitObservations
     (HostPremises.satisfied_specialize HostPremises.ecmascript ECMAScriptStartup.world) ps)
+  let plan := Thunk.mk fun _ => script
+  let check := fun promises start => MachineRegExp.directReader? promises start work.left work.right plan
+  let some ⟨swap⟩ := check ps s | throw (IO.userError "lost the direct reader swap")
+  have _machine := swap.machine w hw
+  have _audit := swap.directRuns w hw
+  let ⟨filtered, _⟩ := HostPromise.withoutReads [.binding "RegExp"] ps
+  if (check filtered s).isSome then throw (IO.userError "accepted an overwritten constructor")
+  let some dest := ctor.env.vars.lookup "aux" | throw (IO.userError "missing constructor destination")
+  let cells := s.cells.modify dest.region (·.modify dest.index fun b => {b with mutable := false})
+  if (check ps {s with cells}).isSome then throw (IO.userError "accepted a read-only constructor destination")
+  if (MachineRegExp.directReader? ps s work.left work.right (Thunk.mk fun _ => some [0,1])).isSome then
+    throw (IO.userError "accepted a different permutation")
   let ready := linkState w [] s
   for rows in [us,vs] do
     for n in [:15] do

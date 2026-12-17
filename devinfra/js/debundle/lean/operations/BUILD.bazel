@@ -3750,6 +3750,7 @@ assert_no_deps(
         "//devinfra/js/debundle/lean/operations:operations_machine_family",
         "//devinfra/js/debundle/lean/operations:operations_machine_regexp",
         "//devinfra/js/debundle/lean/operations:operations_machine_regexp_direct",
+        "//devinfra/js/debundle/lean/operations:operations_machine_regexp_reader",
         "//devinfra/js/debundle/lean/operations:operations_machine_schedule",
         "//devinfra/js/debundle/lean/operations:operations_suspended_prefix",
     ],
@@ -3788,6 +3789,44 @@ executable_test(
     ],
 )
 
+lean_library(
+    name = "operations_machine_regexp_reader",
+    testonly = False,
+    srcs = ["Operations/MachineRegExpReader.lean"],
+    module_system = True,
+    deps = [
+        ":operations_machine_object",
+        ":operations_machine_regexp_direct",
+    ],
+)
+
+lean_library(
+    name = "operations_regexp_reader_audit",
+    testonly = False,
+    srcs = ["Operations/RegExpReaderAudit.lean"],
+    module_system = True,
+    deps = [
+        ":operations_machine_regexp_reader",
+        ":operations_reader_audit",
+        ":operations_regexp_audit",
+    ],
+)
+
+lean_proof_test(
+    name = "operations_regexp_reader_audit_axioms_test",
+    modules = [
+        "Operations.MachineRegExpReader",
+        "Operations.RegExpReaderAudit",
+    ],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.MachineRegExp.readerSwap?",
+        "EsmSplit.Approaches.Operations.MachineRegExp.directReader?",
+        "EsmSplit.Approaches.Operations.MachineRegExp.ReaderSwap.runs",
+        "EsmSplit.Approaches.Operations.MachineRegExp.ReaderSwap.directRuns",
+    ],
+    deps = [":operations_regexp_reader_audit"],
+)
+
 executable_test(
     name = "regexp_reader_test",
     src = "Operations/RegExpReaderTest.lean",
@@ -3796,6 +3835,7 @@ executable_test(
         ":operations_graph",
         ":operations_machine_exchange",
         ":operations_machine_regexp",
+        ":operations_regexp_reader_audit",
         ":operations_startup_transfer",
         "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_startup",
         "//devinfra/js/debundle/lean/native_js:input",
