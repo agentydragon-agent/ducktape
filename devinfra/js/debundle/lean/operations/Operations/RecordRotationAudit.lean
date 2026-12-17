@@ -1,6 +1,7 @@
 module
 
 public import Operations.RecordRotation
+public import EsmSplit.CoreJS.RecordInitializer
 public import EsmSplit.CoreJS.Schedule
 public import EsmSplit.CoreJS.StableIntrinsic
 public import EsmSplit.CoreJS.EvalLiteralValue
@@ -30,12 +31,15 @@ theorem ReachedRecord.Built.eval {s u next a} (built : ReachedRecord.Built s u n
         modifyState, M.bind_apply, execStmt, evalExpr, allocW, evalProps]
       rfl
     | k+4 =>
-      have expr := evalExpr_literalValue (W := w) lit k env
-      simp only [unitStep, runUnit, LinkedUnit.id, LinkedUnit.env, LinkedUnit.stmt, CoreJS.inRegion,
-        modifyState, M.bind_apply, execStmt, evalExpr, allocW, evalProps, expr, pure_bind,
+      have props : evalProps (k+2) env a [.init (.str (.text key)) rhs] (linkState w d allocated) =
+          .ok () (linkState w d defined) := by
+        rw [RecordInitializer.evalCons (text := .text key) (name := key) rfl, evalExpr_literalValue lit, pure_bind]
+        simp only [M.bind_apply, wrote]
+        rfl
+      simp only [unitStep, runUnit, LinkedUnit.id, LinkedUnit.env, CoreJS.inRegion,
+        modifyState, M.bind_apply, execStmt, evalExpr, allocW, props,
         initVar, linked, show ¬k+4 < 4 by omega, ↓reduceIte]
-      have keyRun := congrFun (stringKey (w := w) (a := .text key) (key := key) rfl) (linkState w d allocated)
-      simp only [returned, keyRun, wrote, M.bind_apply] <;> rfl
+      rfl
 
 namespace RecordRotation
 
