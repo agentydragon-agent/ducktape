@@ -2451,6 +2451,7 @@ lean_library(
     module_system = True,
     deps = [
         ":operations_joint_placement_machine",
+        ":operations_machine_exchange",
         "//devinfra/js/debundle/lean:corejs_binding_update",
     ],
 )
