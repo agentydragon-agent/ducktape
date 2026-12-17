@@ -333,7 +333,7 @@ def intrinsic? (entries : List StableIntrinsic) : (e : Expr) → Option (Intrins
     leaf := closedLeaf entries
     string := fun _ => none
     binary := closedBinary
-    select := fun test yes no => do
+    select := fun test _yes _no => do
       match hit : toBoolean test.value with
       | .ok chosen =>
         return ⟨chosen, fun branch => ⟨branch.value, test.cost + branch.cost + 2,
@@ -363,7 +363,7 @@ def project (contract : Contract w) (s : State w) (env : Env) : (e : Expr) → O
           Reads.toString (h ▸ p.replay t agree heap)⟩
       | _ => none
     binary := binary?
-    select := fun test yes no => do
+    select := fun test _yes _no => do
       match hit : toBoolean test.value w.hostObject with
       | .ok chosen => return ⟨chosen, fun branch => conditional test hit branch⟩
       | .error _ => none
