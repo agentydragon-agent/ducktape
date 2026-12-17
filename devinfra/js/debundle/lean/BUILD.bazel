@@ -946,7 +946,17 @@ lean_library(
     name = "corejs_undefined_call",
     srcs = ["EsmSplit/CoreJS/UndefinedCall.lean"],
     module_system = True,
-    deps = [":corejs_scope"],
+    deps = [":corejs_machine_expression"],
+)
+
+assert_no_deps(
+    name = "corejs_undefined_call_no_eval_test",
+    forbidden = [
+        "//devinfra/js/debundle/lean:corejs_eval$",
+        "//devinfra/js/debundle/lean:corejs_open_call$",
+        "//devinfra/js/debundle/lean:corejs_scope$",
+    ],
+    targets = ["//devinfra/js/debundle/lean:corejs_undefined_call"],
 )
 
 lean_proof_test(
