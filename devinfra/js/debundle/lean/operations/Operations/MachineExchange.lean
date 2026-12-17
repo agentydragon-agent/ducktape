@@ -680,8 +680,18 @@ def commonPrefixLength : List LinkedUnit → List LinkedUnit → Nat
   | u :: us, v :: vs => if u.id == v.id then 1 + commonPrefixLength us vs else 0
   | _, _ => 0
 
-/-- Compare an exactly shared linked prefix first, then check the remaining
-exchange at the state that prefix actually reaches. Full scope agreement is
+/-- A literal pair at the first difference commutes in every state. The
+remaining linked rows must still match, including their captures. -/
+private def literalHeadSwap? (left right : List LinkedUnit) : Option (PLift (EqualRuns left right)) := do
+  let a :: b :: tail := left | none
+  let b' :: a' :: _ := right | none
+  guard (b.id == b'.id && a.id == a'.id)
+  let ⟨swap⟩ ← literalStep? [] a b tail
+  let ⟨same⟩ ← (checkOrdered (b :: a :: tail) right).toOption
+  return ⟨fun w n => (swap w n).trans (same.runs w n)⟩
+
+/-- Compare the shared linked prefix, then check the remaining exchange.
+Only a state-dependent crossing needs to execute the prefix. Full scope agreement is
 required at the split; a failed comparison cannot be repaired by unit IDs. -/
 def checkAfterCommonPrefix? (us vs : List LinkedUnit) (n : Nat) (initial : State w)
     (contract : MachineProjection.Contract w := .empty) :
@@ -701,6 +711,12 @@ def checkAfterCommonPrefix? (us vs : List LinkedUnit) (n : Nat) (initial : State
       Machine.runUnits fuel (before ++ suffix) initial =
         Machine.runUnits fuel (candidateBefore ++ suffix) initial := by
     rw [append, append, M.bind_apply, M.bind_apply, prefixSame]
+  if count != 0 then
+    if let some ⟨swap⟩ := literalHeadSwap? left right then
+      return ⟨by
+        rw [← leftShape, ← rightShape]
+        exact (afterPrefix fuel initial before left right (fun mid _ => congrFun (swap w (n+6)) mid)).trans
+          (appendSame right)⟩
   let prefixRun := Machine.runUnits fuel before initial
   let afterFailure (notReached : ∀ state, prefixRun ≠ Res.ok () state) :
       PLift (Machine.runUnits fuel us initial = Machine.runUnits fuel vs initial) := by
