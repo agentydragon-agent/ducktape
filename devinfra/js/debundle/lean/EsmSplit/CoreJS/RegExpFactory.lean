@@ -134,7 +134,8 @@ private def checkCall (ready : State World.probe) (pre : List LinkedUnit)
                   have atCell : active.cellAt src = some ⟨some (.obj fn), mutability⟩ := cell.trans binding
                   simp [readVar, linked, M.bind_apply, getState, atCell]; rfl
                 obtain ⟨_, _, made, _⟩ := total_newCell ⟨some (.str text), true⟩ active sized
-                exact evalCall read valid noArgs noTarget (obj.trans found) plain code made readFn fuel⟩
+                exact evalCall (s := active) read valid noArgs noTarget (obj.trans found)
+                  plain code made readFn fuel⟩
             else none
           | _, _ => none
         | none => none
