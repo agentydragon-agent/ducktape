@@ -137,8 +137,10 @@ private def checkPlacement (source : String) (index : Nat) (cost : Option Nat)
       throw (IO.userError "accepted a reversed exchange script")
     if (MachineRegExp.factoryReader? moved.promises initial [box,aliasCall,lit] [lit,box,aliasCall] plan).isSome then
       throw (IO.userError "accepted a cross-region callee")
-    obtain ⟨_, timing⟩ := swap.timing 8 (fun step _ hw d n => step.run hw d n)
-    have _factory := timing world admitted []
+    have _factory : ∃ t, MachineRegExp.AtCost work.left ready t 8 ∧
+        MachineRegExp.AtCost work.right ready t 8 := by
+      obtain ⟨t, timing⟩ := swap.timing 8 (fun step _ hw d n => step.run hw d n)
+      exact ⟨_, timing world admitted []⟩
   let compare := fun ps => MachineRegExp.compare? ps original.link.ready work.left work.right
   unless (compare moved.promises).isSome do
     throw (IO.userError "lost the RegExp budget on the actual move")
