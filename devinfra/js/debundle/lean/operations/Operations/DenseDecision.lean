@@ -250,23 +250,38 @@ inductive Checked (ps : List HostPromise) (p q : Program) : Prop where
       (left : Trace work.pair.before.ready work.left last n cost)
       (right : Trace work.pair.before.ready work.right last n cost) : Checked ps p q
 
-/-- A single swap of a native copy across a local declaration or discarded
-literal array. All rows are active, so the script selects the same pair
-before and after flattening. Matching the unprojected units checks the
-captured supplier as well as the declaration destinations. The producer
+/-- One copy crosses a contiguous group of peers. The prefix ends
+at the last displaced row, so the script must enumerate every crossed
+position once, in travel order. No intermediate store is replayed. -/
+private def rotation? (us : List LinkedUnit) (script : List Nat) : Option (List LinkedUnit) := do
+  let width := script.length
+  guard (0 < width && width < us.length)
+  let start := us.length - (width + 1)
+  let positions := (List.range width).map (start + ·)
+  let (pre, group) := us.splitAt start
+  let some first := group.head? | none
+  let later := copy first
+  let some moving := (if later then some first else group.getLast?) | none
+  let peers := if later then group.drop 1 else group.dropLast
+  guard (copy moving && peers.all fun u => u.id != moving.id && !copy u)
+  guard (script == if later then positions else positions.reverse)
+  return pre ++ (if later then peers ++ [moving] else moving :: peers)
+
+/-- All rows are active, so the script selects the same positions
+before and after flattening. Matching the original units checks the
+captured suppliers as well as the declaration destinations. Each producer
 must already be a reusable dense table on both sides. -/
 def joint? (ps : List HostPromise) (work : MachineFamily.Prepared p q) (plan : Option (List Nat))
     (boundary : MachineFamily.Boundary work.pair) :
     Option (MachineFamily.Checked p q × PLift (Checked ps p q)) := do
-  let some [index] := plan | none
+  let script ← plan
   let .isTrue offered := (inferInstance : Decidable (HostPromise.nativeArrayIteration ∈ ps)) | none
   guard (work.rows.before.full.all (fun u => !u.stmt.inert) &&
     work.rows.after.full.all (fun u => !u.stmt.inert))
   let us := work.left
   let vs := work.right
-  let pos ← ExchangeScript.position? us index
-  guard (copy pos.left != copy pos.right && pos.left.id != pos.right.id && pos.tail.isEmpty)
-  let _ ← sameUnits? (pos.pre ++ [pos.right, pos.left]) vs
+  let rotated ← rotation? us script
+  let _ ← sameUnits? rotated vs
   guard ((work.rows.before.units.drop work.count).all (literalTail work.pair.before.ready))
   let start := work.pair.before.ready
   let _ ← nativeArrayIteration? start

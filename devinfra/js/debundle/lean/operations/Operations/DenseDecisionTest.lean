@@ -100,5 +100,7 @@ public def main : IO Unit := do
   for first in [marker, discarded] do
     let late := [table, first, peer, copy]
     let early := [table, copy, first, peer]
-    check late early false (some true) (some [2, 1])
-    check early late false (some true) (some [1, 2])
+    check late early true none (some [2, 1])
+    check early late true none (some [1, 2])
+  check [table, twin, marker, peer, copy] [table, twin, changed, marker, peer] false
+  check [table, marker, peer, copy] [copy, table, marker, peer] false
