@@ -5,7 +5,13 @@ import Operations.Schedule
 
 open CoreJS CoreJS.LinkedBehavior EsmSplit.Approaches.Operations
 
-private def graph (rows : List (Nat × Stmt)) : Program := ⟨"entry", [⟨"entry", [], rows, []⟩]⟩
+private def exports := [("read", "read"), ("helper", "helper"), ("trace", "trace"), ("twin", "twin")]
+
+private def graph (rows : List (Nat × Stmt)) : Program := ⟨"entry", [⟨"entry", [], rows, exports⟩]⟩
+
+private def split (moved retained : List (Nat × Stmt)) : Program :=
+  let names := [("read", "read"), ("helper", "helper")]
+  ⟨"entry", [⟨"entry", [⟨"helpers", names⟩], retained, exports⟩, ⟨"helpers", [], moved, names⟩]⟩
 
 public def main : IO Unit := do
   let reader := Expr.func (.mk (.fixed "") .arrow false [] [.ret (.var "helper")])
@@ -16,7 +22,7 @@ public def main : IO Unit := do
   let helper : Nat × Stmt := (3, .decl .const "helper" constant)
   let twin : Nat × Stmt := (4, .decl .const "twin" constant)
   let p := graph [capture, seed, append, helper, twin]
-  let q := graph [capture, helper, seed, append, twin]
+  let q := split [capture, helper] [seed, append, twin]
   let pair ← IO.ofExcept (checkProbePair p q)
   let work := MachineFamily.prepare pair (OrderedMachine.scheduleRows pair)
   let plan := Thunk.mk fun _ => ExchangeScript.scriptFor work.rows.before.units work.rows.after.units
@@ -39,10 +45,10 @@ public def main : IO Unit := do
       | .fuel => unless n < 3 do throw (IO.userError "audit exhausted at its threshold")
       | .ok () _ => unless n ≥ 3 do throw (IO.userError "audit finished early")
       | _ => throw (IO.userError "unexpected audit result")
-  let changed := graph [capture, helper, seed, append, (twin.1, .decl .const "twin" (.num 7))]
+  let changed := split [capture, helper] [seed, append, (twin.1, .decl .const "twin" (.num 7))]
   let changedPair ← IO.ofExcept (checkProbePair p changed)
   let changedWork := MachineFamily.prepare changedPair (OrderedMachine.scheduleRows changedPair)
-  unless !changedWork.suffix.get.isOk do throw (IO.userError "accepted changed shared suffix")
+  if changedWork.suffix.get.isOk then throw (IO.userError "accepted changed shared suffix")
   let check := MachineStringAppendPlacement.check? pair.before.ready work.left work.right
   if (check (Thunk.mk fun _ => some [0])).isSome then throw (IO.userError "accepted stale script")
   let [read, init, write, fn] := work.left | throw (IO.userError "missing displaced rows")

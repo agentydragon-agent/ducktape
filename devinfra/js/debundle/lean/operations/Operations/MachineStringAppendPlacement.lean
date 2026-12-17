@@ -55,8 +55,8 @@ private def trace? (s : State World.probe) : (us : List LinkedUnit) →
 
 /-- Only move a closure across independent string initialization or append
 rows. Replay the proposed positions and check the target syntax and scopes. -/
-private def displaced? (units : List LinkedUnit) : List Nat → Option (List LinkedUnit)
-  | [] => some units
+private def displaced? (units : List LinkedUnit) (crossed : Bool) : List Nat → Option (List LinkedUnit)
+  | [] => if crossed then some units else none
   | index :: rest => do
     let cut ← ExchangeScript.position? units index
     let a := cut.left
@@ -65,11 +65,14 @@ private def displaced? (units : List LinkedUnit) : List Nat → Option (List Lin
     let dest ← b.env.vars.lookup name
     guard (a.id != b.id && dest.region == b.id+1)
     let cell ← match a.stmt with
-      | .decl _ x (.str _) => a.env.vars.lookup x
+      | .decl _ x (.str _) => do
+        let c ← a.env.vars.lookup x
+        guard (c.region == a.id+1)
+        return c
       | .expr (.assignOp (.var x) .add (.str (.text _))) => a.env.vars.lookup x
       | _ => none
     guard (cell.region != b.id+1 && cell.region != 0)
-    displaced? (cut.pre ++ b :: a :: cut.tail) rest
+    displaced? (cut.pre ++ b :: a :: cut.tail) (crossed || (a.stmt matches .expr _)) rest
 
 @[expose] def rowDepth (u : LinkedUnit) : Nat :=
   if u.stmt matches .expr _ then 3 else 2
@@ -86,7 +89,7 @@ structure Comparison (s : State World.probe) (us vs : List LinkedUnit) : Prop wh
 def check? (s : State World.probe) (us vs : List LinkedUnit) (plan : Thunk (Option (List Nat))) :
     Option (PLift (Comparison s us vs)) := do
   guard (us.any fun u => u.stmt matches .expr (.assignOp _ .add _))
-  let out ← displaced? us (← plan.get)
+  let out ← displaced? us false (← plan.get)
   let .ok _ := MachineExchange.checkOrdered out vs | none
   let ⟨left, before⟩ ← trace? s us
   let ⟨right, after⟩ ← trace? s vs

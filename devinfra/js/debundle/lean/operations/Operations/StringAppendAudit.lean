@@ -35,7 +35,7 @@ private theorem Row.step {s u t} (row : Row s u t) (w : World) (d : Display) (n 
       cases kind with
       | var => contradiction
       | let_ | «const» =>
-        simp only [unitStep, LinkedUnit.env, LinkedUnit.id, LinkedUnit.stmt, runUnit, inRegion_result,
+        simp only [unitStep, LinkedUnit.env, LinkedUnit.id, runUnit, inRegion_result,
           execStmt, evalExpr, M.bind_apply, alloc, initVar, bound]
         rfl
   | append write =>
@@ -57,7 +57,8 @@ private theorem Trace.run {s us t} (trace : Trace s us t) (w : World) (d : Displ
   | @cons _ u _ us _ head tail ih =>
     rw [runUnits_cons_apply, head.step]
     by_cases h : n < rowDepth u
-    · simp only [depth, ite_eq_left h, ite_eq_left (show n < max (rowDepth u) (depth us) by omega)]
+    · simp only [depth, ite_eq_left h]
+      rw [if_pos (show n < max (rowDepth u) (depth us) by omega)]
     · simp only [depth, ite_eq_right h, ih, show (n < max (rowDepth u) (depth us)) ↔ n < depth us by omega]
 
 theorem Comparison.runs {s us vs} (comparison : Comparison s us vs) (w : World) (d : Display) (n : Nat) :
