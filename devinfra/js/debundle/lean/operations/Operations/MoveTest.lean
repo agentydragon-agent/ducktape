@@ -396,6 +396,37 @@ private def testSavedCallPlacement : IO Unit := do
       if accepted.proof.strength == .allOutcomes then
         throw (IO.userError "certified a saved callee which reads the displaced binding")
 
+private def testWriteBeforeCallPlacement : IO Unit := do
+  let marker := "const moved = 'marker';"
+  let call := "const retained = make();"
+  for (rows, units) in [(call ++ marker, [1,2,4]), (marker ++ call, [0,1,2,4])] do
+    let text := "function make(){ return 1; } let count=0; count=2;" ++ rows ++ "export { count, retained, moved };"
+    let graph ← graphSource text
+    let moved ← IO.ofExcept (moveIn graph (extract "moved.mjs" units))
+    let .behavioral .allOutcomes _ (.machine proof) := moved.layout.proof
+      | throw (IO.userError "lost the call checkpoint after a separate assignment")
+    let p := moved.layout.installed
+    let link ← IO.ofExcept (checkLink p)
+    let cells ← IO.ofExcept (EntryExports.resolve p.entry link.linked)
+    let some count := cells.lookup "count" | throw (IO.userError "missing count export")
+    let some result := cells.lookup "retained" | throw (IO.userError "missing call export")
+    let .fuel := beforeJobs World.probe [] 12 p | throw (IO.userError "call completed early")
+    let .ok () final := beforeJobs World.probe [] 13 p | throw (IO.userError "call after assignment failed")
+    unless (final.cellAt count).bind Binding.value == some (.num 2) &&
+        (final.cellAt result).bind Binding.value == some (.num 1) do
+      throw (IO.userError "assignment or function result lost in placement")
+    let [init, write, _, _] := OrderedMachine.active link | throw (IO.userError "wrong active prefix")
+    let .ok () first := Machine.runUnits 4 [init] link.ready | throw (IO.userError "count not initialized")
+    let .fuel := Machine.runUnits 7 [write] first | throw (IO.userError "assignment returned early")
+    let .ok () second := Machine.runUnits 8 [write] first | throw (IO.userError "assignment failed at its bound")
+    unless (second.cellAt count).bind Binding.value == some (.num 2) do
+      throw (IO.userError "assignment wrote the wrong cell")
+    have _ := proof.before World.probe [] 13
+  let changed ← graphSource ("function make(){ return 1; } make=()=>moved;" ++ call ++ marker ++ "export { moved, retained };")
+  if let .ok moved := moveIn changed (extract "moved.mjs" [3]) then
+    if moved.layout.proof.strength == .allOutcomes then
+      throw (IO.userError "reused a callee before its replacement")
+
 private def testSpreadPlacement : IO Unit := do
   -- The CLI moves the producer and its spread together across an allocation.
   -- Inspect the installed graph's saved proof, without checking the move again.
@@ -891,6 +922,7 @@ def test : IO Unit := do
   testInitializerPlacement
   testConstantPlacement
   testSavedCallPlacement
+  testWriteBeforeCallPlacement
   testSpreadPlacement
   testPrivatePivot
   testDirectCallContinuation
