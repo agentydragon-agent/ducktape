@@ -10,14 +10,14 @@ namespace EsmSplit.Approaches.Operations.DenseDecision
 open CoreJS CoreJS.LinkedBehavior
 
 variable {s t : State World.probe} {env : Env} {es : List Expr} {vs : List Val}
-  {v : Val} {e : Expr} {n : Nat} {u : LinkedUnit} {us : List LinkedUnit}
+  {v : Val} {e : Expr} {n frames need cost : Nat} {u : LinkedUnit} {us : List LinkedUnit}
 
-private theorem Arguments.run (args : Arguments s env es vs n) (w : World) (d : Display) (fuel : Nat) :
+private theorem Arguments.run (args : Arguments s env es vs n frames need) (w : World) (d : Display) (fuel : Nat) :
     evalArgs fuel env es (linkState w d s) =
       if n ≤ fuel then .ok vs (linkState w d s) else .fuel := by
   induction args generalizing fuel with
   | nil => cases fuel <;> rfl
-  | @text es vs n x tail ih =>
+  | @text es vs n frames need x tail ih =>
     match fuel with
     | 0 => rfl
     | 1 => rw [ite_eq_right (by omega)]; rfl
@@ -47,12 +47,12 @@ private theorem Arguments.run (args : Arguments s env es vs n) (w : World) (d : 
         rfl
       · rw [ite_eq_right h, ite_eq_right (by omega)]
 
-private theorem Value.run (value : Value s env e v t n) (w : World) (d : Display) (fuel : Nat) :
+private theorem Value.run (value : Value s env e v t n cost) (w : World) (d : Display) (fuel : Nat) :
     evalExpr fuel env e (linkState w d s) =
       if n ≤ fuel then .ok v (linkState w d t) else .fuel := by
   cases value with
   | text | number => cases fuel <;> rfl
-  | @array es vs n a t args made =>
+  | @array es vs n frames need a t args made =>
     have allocated := wi_alloc (display := d) w (arrayObject vs) s
     rw [made, transportResult] at allocated
     cases fuel with
@@ -61,11 +61,11 @@ private theorem Value.run (value : Value s env e v t n) (w : World) (d : Display
       simp only [evalExpr, M.bind_apply, args.run w d m, Nat.add_le_add_iff_right]
       by_cases h : n ≤ m <;> simp only [h, ↓reduceIte, allocated] <;> rfl
 
-private theorem Step.run (row : Step s u t n) (w : World) (d : Display) (fuel : Nat) :
+private theorem Step.run (row : Step s u t n cost) (w : World) (d : Display) (fuel : Nat) :
     unitStep fuel u (linkState w d s) =
       if n ≤ fuel then .ok .normal (linkState w d t) else .fuel := by
   cases row with
-  | @declare id env x e v mid n c bound value =>
+  | @declare id env x e v mid n cost c bound value =>
     cases fuel with
     | zero => rfl
     | succ m =>
@@ -74,7 +74,7 @@ private theorem Step.run (row : Step s u t n) (w : World) (d : Display) (fuel : 
       simp only [unitStep, runUnit, LinkedUnit.env, LinkedUnit.id, CoreJS.inRegion,
         modifyState, M.bind_apply, execStmt, ran, Nat.add_le_add_iff_right]
       by_cases h : n ≤ m <;> simp only [h, ↓reduceIte, initVar, bound] <;> rfl
-  | @discard id env es v mid n value =>
+  | @discard id env es v mid n cost value =>
     cases fuel with
     | zero => rfl
     | succ m =>
@@ -84,12 +84,12 @@ private theorem Step.run (row : Step s u t n) (w : World) (d : Display) (fuel : 
         modifyState, M.bind_apply, execStmt, ran, Nat.add_le_add_iff_right]
       by_cases h : n ≤ m <;> simp only [h, ↓reduceIte] <;> rfl
 
-theorem Trace.run (rows : Trace s us t n) (w : World) (d : Display) (fuel : Nat) :
+theorem Trace.run (rows : Trace s us t n cost) (w : World) (d : Display) (fuel : Nat) :
     runUnits fuel us (linkState w d s) =
       if n ≤ fuel then .ok () (linkState w d t) else .fuel := by
   induction rows with
   | nil => rw [ite_eq_left (Nat.zero_le fuel)]; rfl
-  | @cons s u mid n us last m first rest ih =>
+  | @cons s u mid n cost us last m price first rest ih =>
     rw [runUnits_cons_apply, first.run w d]
     by_cases h : n ≤ fuel
     · simp only [Nat.max_le, h, true_and, ↓reduceIte]

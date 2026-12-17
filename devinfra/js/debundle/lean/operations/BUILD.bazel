@@ -4024,7 +4024,8 @@ lean_proof_test(
         "Operations.DenseAudit",
     ],
     required_theorems = [
-        "EsmSplit.Approaches.Operations.DenseDecision.check?",
+        "EsmSplit.Approaches.Operations.DenseDecision.joint?",
+        "EsmSplit.Approaches.Operations.DenseDecision.Trace.machine",
         "EsmSplit.Approaches.Operations.DenseDecision.Trace.run",
         "EsmSplit.Approaches.Operations.DenseDecision.Checked.holds",
     ],
