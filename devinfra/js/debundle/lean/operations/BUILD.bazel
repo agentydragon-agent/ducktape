@@ -2041,7 +2041,7 @@ executable_test(
     deps = [
         ":operations_joint_placement",
         ":operations_property_read_audit",
-        ":operations_schedule",
+        ":operations_startup_transfer",
     ],
 )
 
