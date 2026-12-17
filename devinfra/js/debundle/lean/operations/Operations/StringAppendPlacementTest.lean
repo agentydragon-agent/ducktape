@@ -82,13 +82,31 @@ public def main : IO Unit := do
   let op ← IO.ofExcept (checkProbePair (graph [stash, seed, append, helper, twin])
     (split [stash, helper] [seed, append, twin]))
   let checked ← IO.ofExcept (checkLinkedMove [] op true)
-  let route := match checked with
-    | .exchanged _ _ _ (.machine _) => "machine"
-    | .exchanged _ _ _ (.conditional ..) => "conditional"
-    | .exchanged _ _ _ (.script ..) => "script"
-    | _ => "ordered/initial"
+  let .exchanged _ _ _ (.script ..) := checked | throw (IO.userError "lost retained-prefix script")
   let layout : CheckedSchedule [] _ _ := ⟨op, checked.proof⟩
-  IO.println s!"opaque route={route} allFuel={layout.checkedFor?.isSome}"
+  if layout.checkedFor?.isSome then throw (IO.userError "exposed unconditional retained-prefix startup")
+  IO.println s!"historical opaque allOutcomes: {checked.proof.strength == .allOutcomes}"
   for n in [0, 2, 24] do
     let bounded := scheduleBefore? [] (op.before.forWorld World.probe []) (op.after.forWorld World.probe []) n (some layout)
-    IO.println s!"opaque bounded {n+8}: {bounded.isSome}"
+    unless bounded.isSome do throw (IO.userError s!"opaque script refused at {n+8}")
+  let ow := MachineFamily.prepare op (OrderedMachine.scheduleRows op)
+  let perm := Thunk.mk fun _ => ExchangeScript.scriptFor ow.rows.before.units ow.rows.after.units
+  let some ⟨proof⟩ := MachineStringAppendPlacement.checkRetained? op.before.ready ow.left ow.right perm
+    | throw (IO.userError "refused a common retained closure prefix")
+  for units in [ow.left, ow.right] do
+    for n in [:9] do
+      have _ := proof.machine World.probe [] n
+      have _ := proof.runs World.probe [] n
+      match Machine.runUnits n units op.before.ready with
+      | .fuel => unless n < 8 do throw (IO.userError "retained prefix missed machine threshold")
+      | .ok () _ => unless n ≥ 8 do throw (IO.userError "retained prefix finished early")
+      | _ => throw (IO.userError "unexpected retained-prefix machine exit")
+  let [opaqueRow, stringRow, appendRow, pivot] := ow.left | throw (IO.userError "missing retained row")
+  let some foreign := stringRow.env.vars.lookup "trace" | throw (IO.userError "missing foreign binding")
+  let redirected : LinkedUnit := (opaqueRow.id, opaqueRow.stmt,
+    {opaqueRow.env with vars := ("read", foreign) :: opaqueRow.env.vars})
+  let invalid := fun (head : LinkedUnit) => (MachineStringAppendPlacement.checkRetained? op.before.ready
+    [head, stringRow, appendRow, pivot] [head, pivot, stringRow, appendRow] perm).isSome
+  if invalid redirected then throw (IO.userError "retained prefix wrote outside its own region")
+  if invalid (opaqueRow.id, .opaque 17 [("read", .const)] [] ["helper"] .world, opaqueRow.env) then
+    throw (IO.userError "treated a world callback as retained closure creation")
