@@ -48,16 +48,16 @@ public def main : IO Unit := do
   let _paired := cert.equivalent
   let _production := cert.production
   let some cell := cert.names.lookup "live" | throw (IO.userError "missing live export")
-  let [prefix, gap] := plan | throw (IO.userError "expected a read and call")
+  let [skip, gap] := plan | throw (IO.userError "expected a read and call")
   let budget := 98
   let rows : List LinkedUnit := unitsOf cert.source.linked
-  let some row := rows[prefix]? | throw (IO.userError "missing property initializer")
+  let some row := rows[skip]? | throw (IO.userError "missing property initializer")
   let .decl .const dest (.get base (.str (.text key))) := row.stmt
     | throw (IO.userError "expected a literal property initializer")
-  let .ok () prior := Machine.runUnits (budget+2) (rows.take prefix) cert.source.ready | throw (IO.userError "prefix stopped")
+  let .ok () prior := Machine.runUnits (budget+2) (rows.take skip) cert.source.ready | throw (IO.userError "prefix stopped")
   let ⟨site, hit⟩ ← IO.ofExcept (MachineCallBoundary.findRead (budget+2) row.env dest base key {prior with region := row.id+1})
   have _ := MachineCallBoundary.ReadRequest.initializer hit
-  let readPath := EsmSplit.Approaches.Operations.InteractivePath.readCallPath site budget (rows.drop (prefix+1))
+  let readPath := EsmSplit.Approaches.Operations.InteractivePath.readCallPath site budget (rows.drop (skip+1))
   let tree := readPath gap
   let .ask (.get (.host "options") (.str "seed")) before read := tree
     | throw (IO.userError "did not reach property")
