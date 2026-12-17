@@ -1859,6 +1859,19 @@ eslint_test(
     srcs = [":lint_sources"],
 )
 
+exports_files(
+    ["fixtures/cli/memoized_sequence_tail.mjs"],
+    visibility = ["//devinfra/js/debundle/lean/model:__pkg__"],
+)
+
+exports_files(
+    [
+        "fixtures/cli/return_object_provider_import/main.mjs",
+        "fixtures/cli/return_object_provider_import/provider_module.mjs",
+    ],
+    visibility = ["//devinfra/js/debundle/lean/cases:__pkg__"],
+)
+
 filegroup(
     name = "native_js_fixtures",
     srcs = glob([
