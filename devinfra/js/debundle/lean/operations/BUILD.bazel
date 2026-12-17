@@ -91,7 +91,7 @@ test_runner(
     module_system = True,
     deps = [
         ":operations_discover",
-        ":operations_machine_read_argument",
+        ":operations_machine_field_argument",
         "//devinfra/js/debundle/lean:corejs_class_alias_window",
         "//devinfra/js/debundle/lean:corejs_machine",
         "//devinfra/js/debundle/lean:corejs_read_argument_frame",
@@ -3707,6 +3707,34 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.MachineScope.Scoped.sparseArray",
     ],
     deps = [":operations_machine_arguments"],
+)
+
+lean_library(
+    name = "operations_machine_field_argument",
+    testonly = False,
+    srcs = ["Operations/MachineFieldArgument.lean"],
+    module_system = True,
+    deps = [
+        ":operations_machine_read_argument",
+        "//devinfra/js/debundle/lean:corejs_request_allocation",
+        "//devinfra/js/debundle/lean:corejs_request_call",
+    ],
+)
+
+assert_no_deps(
+    name = "machine_field_argument_no_eval_test",
+    forbidden = ["//devinfra/js/debundle/lean:corejs_eval$"],
+    targets = ["//devinfra/js/debundle/lean/operations:operations_machine_field_argument"],
+)
+
+lean_proof_test(
+    name = "machine_field_argument_axioms_test",
+    modules = ["Operations.MachineFieldArgument"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.MachineReadArgument.field_frame",
+        "EsmSplit.Approaches.Operations.MachineReadArgument.field_rest",
+    ],
+    deps = [":operations_machine_field_argument"],
 )
 
 lean_library(
