@@ -5869,6 +5869,16 @@ lean_proof_test(
 )
 
 executable_test(
+    name = "machine_outer_operand_test",
+    src = "Operations/MachineOuterOperandTest.lean",
+    module_system = True,
+    deps = [
+        ":operations_machine_outer_export_reads",
+        "//devinfra/js/debundle/lean/native_js:input",
+    ],
+)
+
+executable_test(
     name = "machine_outer_export_reads_test",
     src = "Operations/MachineOuterExportReadsTest.lean",
     module_system = True,
