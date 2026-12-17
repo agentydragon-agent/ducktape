@@ -43,8 +43,9 @@ theorem check_after_member_write (ps : List HostPromise) {written : List HostRef
     obtain ⟨a, b, rows, seen, _⟩ := result.2.down.comparison.rows
     dsimp only at order
     rw [rows] at order
-    rcases order with h | h <;> cases h <;> rcases seen with first | first <;> cases first with
-    | read capture _ _ _ =>
+    rcases order with h | h <;> cases h <;> rcases seen with first | first <;> cases first
+    all_goals
+      rename_i capture literal marker apart
       exact (MachineIntrinsicBudget.noCapture_after_member_write ps hw receiver observed hit capture).elim
 
 end EsmSplit.Approaches.Operations.PropertyRead
