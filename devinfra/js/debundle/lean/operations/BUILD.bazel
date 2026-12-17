@@ -3704,6 +3704,7 @@ lean_proof_test(
     ],
     required_theorems = [
         "EsmSplit.Approaches.Operations.MachineScope.ResultKind.bounded",
+        "EsmSplit.Approaches.Operations.MachineScope.pause_under",
         "EsmSplit.Approaches.Operations.MachineScope.Scoped.bounded",
         "EsmSplit.Approaches.Operations.MachineScope.Scoped.regexp",
         "EsmSplit.Approaches.Operations.MachineScope.Scoped.get",
@@ -5903,7 +5904,9 @@ lean_proof_test(
     modules = ["Operations.MachineOuterExportReads"],
     required_theorems = [
         "EsmSplit.Approaches.Operations.MachineOuter.Ready.runAt_eq",
+        "EsmSplit.Approaches.Operations.MachineOuter.applyKeepGoing_batchReads",
         "EsmSplit.Approaches.Operations.MachineOuter.applyKeepGoing_exportReads",
+        "EsmSplit.Approaches.Operations.MachineOuter.applyKeepGoing_exportReads_small",
         "EsmSplit.Approaches.Operations.MachineOuter.readExport_iff",
         "EsmSplit.Approaches.Operations.MachineOuter.runAt_machine",
     ],
@@ -8240,6 +8243,7 @@ lean_library(
     deps = [
         ":operations_graph",
         ":operations_graph_trace",
+        ":operations_machine_outer_export_reads",
     ],
 )
 
