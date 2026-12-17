@@ -19,13 +19,14 @@ private theorem Arguments.run (args : Arguments s env es vs n) (w : World) (d : 
   | nil => cases fuel <;> rfl
   | @text es vs n x tail ih =>
     match fuel with
-    | 0 | 1 => rfl
+    | 0 => rfl
+    | 1 => rw [ite_eq_right (by omega)]; rfl
     | m+2 =>
       change (evalArgs (m+1) env es >>= fun ys => pure (.str x :: ys)) (linkState w d s) = _
       rw [M.bind_apply, ih]
-      simp only [Nat.add_le_add_iff_right, Nat.max_le, Nat.succ_le_succ_iff,
+      simp only [Nat.max_le, Nat.succ_le_succ_iff,
         Nat.zero_le, true_and]
-      split <;> rfl
+      by_cases h : n ≤ m+1 <;> simp only [h, ↓reduceIte] <;> rfl
   | @spread x c a b o bound live found snapshot native =>
     have read : readVar env x (linkState w d s) = .ok (.obj a) (linkState w d s) := by
       have cell : (linkState w d s).cellAt c = some ⟨some (.obj a), b⟩ := live
@@ -45,7 +46,6 @@ private theorem Arguments.run (args : Arguments s env es vs n) (w : World) (d : 
       · rw [ite_eq_left h, ite_eq_left (by omega)]
         rfl
       · rw [ite_eq_right h, ite_eq_right (by omega)]
-        rfl
 
 private theorem Value.run (value : Value s env e v t n) (w : World) (d : Display) (fuel : Nat) :
     evalExpr fuel env e (linkState w d s) =
@@ -71,7 +71,7 @@ private theorem Step.run (row : Step s u t n) (w : World) (d : Display) (fuel : 
     | succ m =>
       have ran := value.run w d m
       change evalExpr m env e {linkState w d s with region := id+1} = _ at ran
-      simp only [unitStep, runUnit, LinkedUnit.env, LinkedUnit.id, LinkedUnit.stmt, CoreJS.inRegion,
+      simp only [unitStep, runUnit, LinkedUnit.env, LinkedUnit.id, CoreJS.inRegion,
         modifyState, M.bind_apply, execStmt, ran, Nat.add_le_add_iff_right]
       by_cases h : n ≤ m <;> simp only [h, ↓reduceIte, initVar, bound] <;> rfl
   | @discard id env es v mid n value =>
@@ -80,9 +80,9 @@ private theorem Step.run (row : Step s u t n) (w : World) (d : Display) (fuel : 
     | succ m =>
       have ran := value.run w d m
       change evalExpr m env (.arr es) {linkState w d s with region := id+1} = _ at ran
-      simp only [unitStep, runUnit, LinkedUnit.env, LinkedUnit.id, LinkedUnit.stmt, CoreJS.inRegion,
+      simp only [unitStep, runUnit, LinkedUnit.env, LinkedUnit.id, CoreJS.inRegion,
         modifyState, M.bind_apply, execStmt, ran, Nat.add_le_add_iff_right]
-      split <;> rfl
+      by_cases h : n ≤ m <;> simp only [h, ↓reduceIte] <;> rfl
 
 theorem Trace.run (rows : Trace s us t n) (w : World) (d : Display) (fuel : Nat) :
     runUnits fuel us (linkState w d s) =
@@ -90,11 +90,11 @@ theorem Trace.run (rows : Trace s us t n) (w : World) (d : Display) (fuel : Nat)
   induction rows with
   | nil => rw [ite_eq_left (Nat.zero_le fuel)]; rfl
   | @cons s u mid n us last m first rest ih =>
-    rw [runUnits_cons_apply, first.run w d, Nat.max_le]
+    rw [runUnits_cons_apply, first.run w d]
     by_cases h : n ≤ fuel
-    · rw [ite_eq_left h, and_iff_right h]
+    · simp only [Nat.max_le, h, true_and, ↓reduceIte]
       exact ih
-    · rw [ite_eq_right h, ite_eq_right (fun p => h p.1)]
+    · simp only [Nat.max_le, h, false_and, ↓reduceIte]
 
 theorem Checked.holds {ps p q} (checked : Checked ps p q) :
     Strength.allOutcomes.Holds (HostPromise.Worlds ps) p q := by
