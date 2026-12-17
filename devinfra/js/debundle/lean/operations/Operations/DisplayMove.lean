@@ -161,6 +161,53 @@ def check (state : GraphState) (valueName callback : Name) (mode := Exit.normal)
 
 variable {cut : Option Nat} {mode : Exit} {state : GraphState} {valueName callback : Name}
 
+private theorem initializedScopes {us : List LinkedUnit} {s t : State World.probe}
+    (ran : initializeCells us s = some t) :
+    ∀ u ∈ us, (u.stmt.inert || OrderedMachine.supported u.stmt) = true := by
+  induction us generalizing s with
+  | nil => simp
+  | cons u us ih =>
+    obtain ⟨id, stmt, env⟩ := u
+    unfold initializeCells at ran
+    split at ran
+    · exact List.forall_mem_cons.mpr ⟨rfl, ih ran⟩
+    · split at ran
+      · exact List.forall_mem_cons.mpr ⟨rfl, ih ran⟩
+      · contradiction
+    · contradiction
+
+private theorem compatible_of_supported {us vs : List LinkedUnit} (same : SameUnits us vs)
+    (covered : ∀ u ∈ us, OrderedMachine.supported u.stmt = true) :
+    OrderedMachine.compatible us vs = true := by
+  induction same with
+  | nil => rfl
+  | cons _ _ ih =>
+    obtain ⟨head, tail⟩ := List.forall_mem_cons.mp covered
+    simp [OrderedMachine.compatible, head, ih tail]
+
+/-- With no registration cut the checked initializers cover the entire
+source. Each active row depends only on its checked bindings. Thus the
+installed candidate reaches exactly the same state before the job drain
+under any display, including the one presenting the renamed binding. -/
+theorem Checked.initializedMachine {param : Option Name}
+    (c : Checked state valueName callback mode none param) (w : World) (d : Display) (n : Nat) :
+    beforeJobs w d (n+5) state.installed = .ok () (linkState w d c.ready) ∧
+    beforeJobs w d (n+5) state.layout.installed = .ok () (linkState w d c.ready) := by
+  have source : beforeJobs w d (n+5) state.installed = .ok () (linkState w d c.ready) := by
+    simp only [beforeJobs, M.bind_apply, link_from_probe c.link w d]
+    exact initializeCells_machine c.startup w d n
+  have scopes := initializedScopes c.startup
+  change ∀ u ∈ unitsOf c.link.linked, _ at scopes
+  have links := state.orderedLinks c.ordered
+  obtain ⟨pair, _, _, _, same, _⟩ := links
+  rw [OrderedMachine.unique c.link pair.before] at scopes
+  have compatible := compatible_of_supported same fun u mem => by
+    obtain ⟨member, active⟩ := List.mem_filter.mp mem
+    have runs : u.stmt.inert = false := by simpa using active
+    simpa [runs] using scopes u member
+  have ev := OrderedMachine.evidence (state.orderedLinks c.ordered) pair.before pair.after compatible
+  exact ⟨source, (ev.before pair (n+5) (by omega) w d).symm.trans source⟩
+
 /-- Give the host the exported function, then let it deliver a no-argument
 call with any private state. The reply and namespace reflect the same write
 even when the callback throws. -/

@@ -36,6 +36,14 @@ private def checked (source : String) : Except String GraphState := do
   let evidence ← DisplayMove.check state "selected" "commit"
   unless evidence.scalar.unit == 0 && evidence.printed == "changed" && evidence.key.spelling == "commit" do
     throw "unexpected display keys"
+  let d : CoreJS.Display := [(evidence.scalar, evidence.printed)]
+  have _checkpoint := evidence.initializedMachine CoreJS.World.probe d 0
+  for program in [state.installed, state.layout.installed] do
+    let .ok () final := CoreJS.Machine.runProgram CoreJS.World.probe d 5 program
+      | throw "display startup did not finish"
+    unless (final.cellAt evidence.cell).bind CoreJS.Binding.value == some (.bool evidence.old) &&
+        (final.cellAt evidence.fnCell).bind CoreJS.Binding.value == some (.obj evidence.fn) do
+      throw "startup did not retain the exported writer and its live cell"
   let .error "renamed declaration does not own the export" := DisplayMove.check state "backup" "commit"
     | throw "accepted an equal-valued second cell"
   let rebound ← plan (source.replace "flag as selected" "spare as selected") "flag"
