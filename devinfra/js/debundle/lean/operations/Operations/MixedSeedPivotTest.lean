@@ -18,6 +18,10 @@ public def main : IO Unit := do
   let p := prog [a,b,c,d,r]
   let q := prog [a,r,b,c,d]
   let pair ← IO.ofExcept (checkProbePair p q)
+  -- Keep the legacy result as a differential control on these same real links.
+  let .ok old := checkLinkedSchedules [] pair.before pair.after {}
+    | throw (IO.userError "fixture was not an accepted linked-pivot exchange")
+  unless old.strength == .upToStop do throw (IO.userError "baseline published a different strength")
   let .exchanged _ verdict (some first) plan ← IO.ofExcept (checkLinkedMove [] pair true)
     | throw (IO.userError "missing first exact refusal")
   let .seed _ := verdict | throw (IO.userError "mixed crossing still used the legacy decision")
@@ -27,6 +31,9 @@ public def main : IO Unit := do
   unless raw.reason == first.get.reason && steps == some [3,2,1] && verdict.strength == .upToStop &&
       (plan.checkedFor? pair).isNone do throw (IO.userError "changed refusal, strength, or startup route")
   let index := Thunk.mk fun _ => IncomingRegions.prepare? work.pair.before.ready
+  let missing := {work with initial := none}
+  if (SeedReadPivot.check? missing steps index).isSome then
+    throw (IO.userError "missing store equality admitted the mixed schedule")
   let saved := SeedReadPivot.check? work
   let some ⟨hit⟩ := saved steps index | throw (IO.userError "missing mixed seed evidence")
   have _machine := hit.rows.machine World.probe trivial [] 0

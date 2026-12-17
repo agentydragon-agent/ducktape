@@ -68,7 +68,7 @@ theorem Rows.machine (h : Rows s us vs) : MachineFamily.PrefixRuns (fun _ => Tru
       rw [State.cellAt_assign_self, cell]
       rfl
     · exact away
-    · exact MachineRegion.declaration (.regexp data) (localPivotOk_decl owned).2.1 .const (n+2)
+    · exact MachineRegion.declaration (MachineRegion.Operand.regexp data) (localPivotOk_decl owned).2.1 .const (n+2)
     · intro _
       have ran := budget.run (n+2) w trivial d
       split at ran
