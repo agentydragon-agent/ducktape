@@ -19,8 +19,8 @@ theorem classMethod_frame {r source} (nz : r ≠ 0) (env : Env)
     ReachFrame (fun _ => True) r (· = source) [] (ArgumentEnvelope r source) (fun _ => True)
       (do
         let value ← makeClassMethod env home k "" f
-        defineOwn home k { value := some value, writable := some true,
-          enumerable := some false, configurable := some true } : M W Unit) := by
+        defineOwn home k
+          { value := some value, writable := some true, enumerable := some false, configurable := some true } : M W Unit) := by
   have method : ReachFrame (fun _ => True) r (· = source) [] (ArgumentEnvelope r source)
       (SafeVal (ArgumentEnvelope r source)) (makeClassMethod env home k "" f : M W Val) := by
     rcases k with _ | (_ | _ | _) <;> unfold makeClassMethod
