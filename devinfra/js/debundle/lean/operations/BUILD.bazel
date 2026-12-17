@@ -3944,6 +3944,16 @@ lean_library(
 )
 
 executable_test(
+    name = "linked_class_pivot_test",
+    src = "Operations/LinkedClassPivotTest.lean",
+    module_system = True,
+    deps = [
+        ":operations_exchange_transfer",
+        ":operations_schedule",
+    ],
+)
+
+executable_test(
     name = "linked_object_pivot_test",
     src = "Operations/LinkedObjectPivotTest.lean",
     module_system = True,
