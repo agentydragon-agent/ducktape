@@ -155,3 +155,17 @@ test("both factories escape the same computed-key record and arrays", async () =
   first.last.push(31);
   assert.deepEqual(second.last, [29, 31]);
 });
+
+test("a retained field call initializes the class observed through its split alias", async () => {
+  const { importOutput } = runSpec("initialization_field_alias", { ecmascript: true });
+  const { Bounds, Alias } = await importOutput();
+  const cache = await importOutput("main/cache.mjs");
+  assert.equal(Alias, Bounds);
+  assert.equal(cache.Alias, Alias);
+  assert.equal(Alias.cache, 42);
+});
+
+test("splitting a class alias refuses a retained argument that replaces its binding", () => {
+  const { verdict } = runSpec("initialization_field_alias", { entry: "tail.mjs", ecmascript: true, expected: 1 });
+  assert.match(verdict.reason, /assignment to imported binding Bounds/);
+});
