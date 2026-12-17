@@ -27,12 +27,14 @@ inductive Rows (s : State World.probe) : List LinkedUnit → List LinkedUnit →
         ((seed,.decl .const x (.num v),writer) :: (id,.decl .const name (.regexp data),env) :: first :: rest) vs) :
       Rows s ((seed,.decl .const x (.num v),writer) :: (first :: rest) ++ [(id,.decl .const name (.regexp data),env)]) vs
 
-def rows? (s : State World.probe) (incoming : Thunk (Option (IncomingRegions s))) :
-    (us vs : List LinkedUnit) → Option (PLift (Rows s us vs))
-  | [(seed,.decl .const x (.num v),writer),first,middle,last,(id,.decl .const name (.regexp data),env)], vs => do
+private def insert? (s : State World.probe) (incoming : Thunk (Option (IncomingRegions s)))
+    (seed : Nat) (x : Name) (v : Float) (writer : Env) (first : LinkedUnit) (rest : List LinkedUnit)
+    (id : Nat) (name : Name) (data : RegExpData) (env : Env) (vs : List LinkedUnit) :
+    Option (PLift (Rows s ((seed,.decl .const x (.num v),writer) :: (first :: rest) ++
+      [(id,.decl .const name (.regexp data),env)]) vs)) := do
     let a : LinkedUnit := (seed,.decl .const x (.num v),writer)
     let p : LinkedUnit := (id,.decl .const name (.regexp data),env)
-    let rs := [first,middle,last]
+    let rs := first :: rest
     let ⟨c, write⟩ ← (writer.vars.lookup x).attach
     let ⟨_, cell⟩ ← (s.cellAt c).attach
     let ⟨reads⟩ ← LinkedPivotPlacement.readers? c rs
@@ -41,10 +43,21 @@ def rows? (s : State World.probe) (incoming : Thunk (Option (IncomingRegions s))
         let ⟨frame⟩ ← (checkPivot s incoming [.ofUnit a] (rs.map PreparedUnit.ofUnit) p).toOption
         let budget ← MachineDeclaration.literalObject? (reached s c v) p
         let ⟨target⟩ ← (MachineExchange.checkOrdered (a :: p :: rs) vs).toOption
-        return ⟨.swap write cell reads away owned frame budget target⟩
+        return ⟨.swap write cell reads away owned (by simpa [rs, List.map_map, PreparedUnit.ofUnit] using frame) budget target⟩
       else none
     else none
-  | _, _ => none
+
+/-- Keep the script length tied to the full linked window; never treat a
+partial insertion as the complete before/after schedule. -/
+def rows? (s : State World.probe) (incoming : Thunk (Option (IncomingRegions s))) :
+    List Nat → (us vs : List LinkedUnit) → Option (PLift (Rows s us vs))
+  | [3,2,1], [(seed,.decl .const x (.num v),writer),first,middle,last,
+      (id,.decl .const name (.regexp data),env)], vs =>
+    insert? s incoming seed x v writer first [middle,last] id name data env vs
+  | [2,1], [(seed,.decl .const x (.num v),writer),first,last,
+      (id,.decl .const name (.regexp data),env)], vs =>
+    insert? s incoming seed x v writer first [last] id name data env vs
+  | _, _, _ => none
 
 theorem Rows.machine (h : Rows s us vs) : MachineFamily.PrefixRuns (fun _ => True) s us vs := by
   cases h with

@@ -19,6 +19,11 @@ private def check (mixed : Bool) : IO Unit := do
   let pair ← IO.ofExcept (checkProbePair p q)
   let .exchanged _ result _ plan ← IO.ofExcept (checkLinkedMove [] pair true)
     | throw (IO.userError "missing actual exchange")
+  if mixed then
+    let .seed _ := result | throw (IO.userError "two-read window fell back to the legacy checker")
+    let .ok baseline := checkLinkedSchedules [] pair.before pair.after {}
+      | throw (IO.userError "two-read window was refused by the linked checker")
+    unless baseline.strength == result.strength do throw (IO.userError "changed the two-read verdict")
   let .script work steps := plan | throw (IO.userError "padded read already has a family")
   unless result.strength == .upToStop && (plan.checkedFor? pair).isNone &&
       steps == some (if mixed then [2,1] else [1]) do

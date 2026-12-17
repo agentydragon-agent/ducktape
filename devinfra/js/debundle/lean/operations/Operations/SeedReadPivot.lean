@@ -68,7 +68,7 @@ def check? (work : MachineFamily.Prepared p q) (steps : Option (List Nat))
   let vs := work.rows.after.full
   let ⟨rows⟩ : PLift (Window work.pair.before.ready us vs) ← match steps with
     | some [1] => (rows? work.pair.before.ready incoming us vs).map fun h => ⟨.single h.down⟩
-    | some [3,2,1] => (MixedSeedPivot.rows? work.pair.before.ready incoming us vs).map fun h => ⟨.mixed h.down⟩
+    | some plan => (MixedSeedPivot.rows? work.pair.before.ready incoming plan us vs).map fun h => ⟨.mixed h.down⟩
     | _ => none
   if exports : exportsMatchFrom work.pair.before work.pair.after then
     return ⟨initial, work.pair.sameExports exports,
