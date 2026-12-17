@@ -79,12 +79,12 @@ theorem stepRaise_frame (away : Away r R A) (h : Hooks W)
   have head : ∀ n ∈ CoreJS.Frame.nodes f, A n := fun n hn => roots n (List.mem_append_left _ hn)
   have tail : SavedRoots A stack := fun n hn => roots n (List.mem_append_right _ hn)
   cases f
-  case catch env param handler =>
+  case «catch» env param handler =>
     apply weakenStep (stepCatch_frame away outside h env param handler v hv stack roots)
     rintro _ ⟨saved, (⟨localEnv, he, rfl⟩ | ⟨w, hw, rfl⟩)⟩
     · exact ⟨saved, .inr ⟨localEnv, handler, he, rfl⟩⟩
     · exact ⟨saved, .inl ⟨w, hw, rfl⟩⟩
-  case finally env stmt =>
+  case «finally» env stmt =>
     apply weakenStep (stepFinally_frame h env stmt (.error v) hv stack roots)
     rintro _ ⟨rfl, he, saved⟩
     exact ⟨saved, .inr ⟨env, stmt, he, rfl⟩⟩
