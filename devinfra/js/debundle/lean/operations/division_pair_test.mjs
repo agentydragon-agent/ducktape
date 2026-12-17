@@ -24,6 +24,7 @@ for (const [entry, expected] of [
   ["reciprocal.mjs", 1 / Math.PI],
   ["sum_over_pi.mjs", (Math.PI + 1) / Math.PI],
   ["branch_over_pi.mjs", (Math.PI + 1) / Math.PI],
+  ["division_in_branch.mjs", (Math.PI + 1) / Math.PI],
 ]) {
   test(`extracts the original initializer in ${entry}`, async () => {
     const { verdict, importOutput } = runSpec("division_pair", { entry, ecmascript: true });
