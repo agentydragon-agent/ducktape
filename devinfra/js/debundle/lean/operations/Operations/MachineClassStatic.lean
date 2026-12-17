@@ -18,7 +18,7 @@ private theorem literal {e : Expr} {v : Val} (hit : e.literalValue? = some v)
     cases e <;> simp only [Expr.literalValue?, Option.some.injEq, reduceCtorEq] at hit <;>
       subst hit <;> rfl
   | k + 2 =>
-    rw [if_neg (by omega)]
+    rw [ite_eq_right (by omega)]
     cases e <;> simp only [Expr.literalValue?, Option.some.injEq, reduceCtorEq] at hit <;>
       subst hit <;> rfl
 
@@ -97,10 +97,11 @@ def check? (s : State World.probe) (env : Env) (name : DisplayName) (self : Bool
         have ready := installWorld w d env name self ctor ms c closed keys s
         rw [made, transportResult] at ready
         simp only [finish, M.bind_apply, ready, writes]
-        split <;> rfl
+        by_cases low : n < 2 ∧ (staticInitializers ms keys).isEmpty = false <;>
+          simp only [low, ↓reduceIte] <;> rfl
       constructor
       · intro w d n
-        rw [ran, if_neg (by omega)]
+        rw [ran, ite_eq_right (by omega)]
       · intro w d n _
         rw [ran]
         split <;> simp⟩
