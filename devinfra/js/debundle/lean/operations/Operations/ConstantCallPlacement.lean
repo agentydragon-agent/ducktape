@@ -41,7 +41,7 @@ private def direct? (ready : State World.probe) : (a b : LinkedUnit) → Option 
                 call t = if n+2 < 13 then .fuel else .ok .normal {t.assign dst (.num value) with region := 0} := by
               have run := SharedPrefix.constantBudget (s := {t with region := i+1})
                 source (live.trans cell) heap plain code x (n+2)
-              simp only [call, inRegion, modifyState, M.bind_apply, run, initVar, target]
+              simp only [call, CoreJS.inRegion, modifyState, M.bind_apply, run, initVar, target]
               by_cases low : n+2 < 13 <;> simp only [low, ↓reduceIte] <;> rfl
             have right (t : State w) :
                 label t = if n < 2 then .fuel else .ok .normal {t.assign mark (.str marker) with region := 0} :=
@@ -58,8 +58,9 @@ private def direct? (ready : State World.probe) : (a b : LinkedUnit) → Option 
                 simp only [M.bind_apply, first, right, after, low, short, ↓reduceIte]
             · have enough : ¬n < 2 := by omega
               simp only [M.bind_apply, first, right, after, low, enough, ↓reduceIte]
-              exact congrArg (fun t : State w => Res.ok () {t with region := 0})
-                (s.assign_comm dst mark (.num value) (.str marker) sep.2.2)⟩⟩
+              have same := congrArg (fun t : State w => Res.ok () {t with region := 0})
+                (s.assign_comm dst mark (.num value) (.str marker) sep.2.2)
+              exact same⟩⟩
         | _, _ => none
       | none => none
     | _ => none
@@ -154,20 +155,21 @@ def check? (work : MachineFamily.Prepared p q) (saved : Thunk (Option (PLift (Ma
         runUnits fuel work.rows.after.units (linkState w d work.pair.before.ready))) := do
   let us := work.rows.before.units
   let vs := work.rows.after.units
-  let ⟨prefix⟩ ← exchanged? work.pair.before.ready (us.take work.count) (vs.take work.count)
+  let ⟨swapped⟩ ← exchanged? work.pair.before.ready (us.take work.count) (vs.take work.count)
   let ⟨boundary⟩ ← saved.get
-  let ⟨checked, _⟩ ← (MachineFamily.checkedSuffix work (some ⟨boundary⟩)).toOption
+  let evidence ← (MachineFamily.checkedSuffix work (some ⟨boundary⟩)).toOption
+  let checked := evidence.down.left
   let .isTrue start := (inferInstance : Decidable
     (OrderedMachine.sameStart work.rows.before.full work.rows.after.full = true)) | none
   have tail := checked.tail.same
   rw [work.rows.before.active_eq, work.rows.after.active_eq] at tail
   return (⟨boundary.exported, checked.beforeAll boundary.empty
     (by rwa [work.rows.before.all_eq, work.rows.after.all_eq])
-    (by rw [work.rows.before.active_eq, work.rows.after.active_eq]; exact prefix.machine)⟩, ⟨by
+    (by rw [work.rows.before.active_eq, work.rows.after.active_eq]; exact swapped.machine)⟩, ⟨by
       intro w d n
       change runUnits n us _ = runUnits n vs _
       rw [← List.take_append_drop work.count us, ← List.take_append_drop work.count vs,
-        runUnits_append, runUnits_append, runUnits_same n tail, M.bind_apply, M.bind_apply, prefix.eval w d n]⟩)
+        runUnits_append, runUnits_append, runUnits_same n tail, M.bind_apply, M.bind_apply, swapped.eval w d n]⟩)
 
 end EsmSplit.Approaches.Operations.ConstantCallPlacement
 
