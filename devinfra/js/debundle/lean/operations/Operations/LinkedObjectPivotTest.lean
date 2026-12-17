@@ -17,10 +17,12 @@ public def main : IO Unit := do
   let pair ← IO.ofExcept (checkProbePair p q)
   let .exchanged _ verdict _ plan ← IO.ofExcept (checkLinkedMove [] pair true)
     | throw (IO.userError "expected an exchange")
-  IO.println s!"object pivot strength {verdict.strength.label}, family {(plan.checkedFor? pair).isSome}"
+  unless verdict.strength == .upToStop && (plan.checkedFor? pair).isNone do
+    throw (IO.userError "changed the allocation placement guarantee")
   let .script work steps := plan | throw (IO.userError "object pivot already has a saved family")
   let atBound (k : Nat) := MachineRoute.before? [] pair.before pair.after k (some (.script work steps))
-  IO.println s!"script {reprStr steps}, beforeJobs at 8: {(atBound 0).isSome}, at 12: {(atBound 4).isSome}"
+  unless (atBound 0).isSome && (atBound 4).isSome do
+    throw (IO.userError "missing bounded object transfer")
   unless steps == some [1] do throw (IO.userError "expected the swap after the seed")
   for fuel in [0,3,4,8,11,12] do
     for (rows,ready) in [(unitsOf pair.before.linked, pair.before.ready),

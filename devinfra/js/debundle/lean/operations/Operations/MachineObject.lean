@@ -3,6 +3,7 @@ module
 public import Operations.MachineClassWorld
 public import Operations.MachineDeclaration
 public import Operations.MachineProjection
+public import Operations.MachineRegion
 
 public section
 
@@ -40,13 +41,14 @@ Its allocation must be visible when the property is defined. -/
 private structure Value (s : State World.probe) (env : Env) (rhs : Expr) where
   result : Val
   next : State World.probe
+  operand : ∀ w r, MachineRegion.Operand w r (fun _ => False) env rhs
   step : ∀ w d k n, Machine.run (n+1) (.expr env rhs, k) (linkState w d s) =
     Machine.run n (.ret (.val result), k) (linkState w d next)
 
 private def value? (s : State World.probe) (env : Env) : (rhs : Expr) → Option (Value s env rhs)
   | .func f =>
     match made : makeFunc env f f.display s with
-    | .ok v t => some ⟨v, t, by
+    | .ok v t => some ⟨v, t, fun _ _ => MachineRegion.Operand.func f, by
         intro w d k n
         have linked := makeFunc_from_probe made w d
         change ((Next.over k <$> guarded (do
@@ -56,7 +58,8 @@ private def value? (s : State World.probe) (env : Env) : (rhs : Expr) → Option
     | _ => none
   | rhs => do
     let some v := rhs.literalValue?.attach | none
-    return ⟨v.val, s, fun _ _ => MachineProjection.Reads.literal v.property⟩
+    return ⟨v.val, s, fun _ _ => MachineRegion.Operand.literal v.property,
+      fun _ _ => MachineProjection.Reads.literal v.property⟩
 
 private theorem initStep {mid : State w} (hit : text.toString? = some key)
     (read : ∀ k n, Machine.run (n+1) (.expr env rhs, k) s = Machine.run n (.ret (.val v), k) mid)
@@ -98,12 +101,13 @@ The empty tail consumes four ticks: props, objectDone, the declaration and retur
 private def properties? (kind : DeclKind) (env : Env) (x : Name) (dest a : Addr)
     (bound : env.vars.lookup x = some dest) (own : a.region ≠ 0) (s : State World.probe) :
     (ps : List PropDef) → Option {t : State World.probe //
+      (∀ w r, MachineRegion.Fields w r (fun _ => False) env ps) ∧
       ∀ w d n, (Machine.run n (.props env a ps, [.objectDone a, .declStmt env kind x]) >>=
         Ret.flow?) (linkState w d s) =
         if n < ps.length * 6 + 4 then .fuel else .ok .normal (linkState w d t)}
   | [] => do
     let some ⟨_, written⟩ := publish? s kind env x dest a bound | none
-    return ⟨s.assign dest (.obj a), by
+    return ⟨s.assign dest (.obj a), fun _ _ => MachineRegion.Fields.nil, by
       intro w d n
       match n with
       | 0 | 1 | 2 => rfl
@@ -124,8 +128,9 @@ private def properties? (kind : DeclKind) (env : Env) (x : Name) (dest a : Addr)
     let value ← value? s env rhs
     match made : createData a (.str key.val) value.result value.next with
     | .ok () mid =>
-      let some ⟨t, tail⟩ := properties? kind env x dest a bound own mid ps | none
-      return ⟨t, by
+      let some ⟨t, fields, tail⟩ := properties? kind env x dest a bound own mid ps | none
+      return ⟨t, fun w r => MachineRegion.Fields.init
+          (MachineRegion.Operand.literal (v := .str text) rfl) (value.operand w r) (fields w r), by
         intro w d n
         have written := createData_from_probe own made w d
         rw [M.bind_apply, initStep key.property (value.step w d) written]
@@ -149,15 +154,17 @@ private theorem objectRun {kind : DeclKind} {ps : List PropDef} {x : Name}
   rfl
 
 /-- Two entry ticks, six per property and four for the final continuation. -/
-def check? (s : State World.probe) : (u : LinkedUnit) → Option (MachineDeclaration.Budget s u)
-  | (id, .decl kind x (.obj ps), env) => do
+def budget? (s : State World.probe) (id : Nat) (kind : DeclKind) (x : Name)
+    (ps : List PropDef) (env : Env) : Option
+      {b : MachineDeclaration.Budget s (id, .decl kind x (.obj ps), env) //
+        ∀ w, MachineRegion.Operand w (id+1) (fun _ => False) env (.obj ps)} := do
     let some dest := (env.vars.lookup x).attach | none
     guard (s.cellAt dest.val).isSome
     match made : alloc { proto := some objectProto, props := [] } {s with region := id+1} with
     | .ok a t =>
       let .isTrue own := (inferInstance : Decidable (a.region ≠ 0)) | none
-      let ⟨u, done⟩ ← properties? kind env x dest.val a dest.property own t ps
-      return ⟨ps.length * 6 + 6, {u with region := 0}, by
+      let ⟨u, fields, done⟩ ← properties? kind env x dest.val a dest.property own t ps
+      return ⟨⟨ps.length * 6 + 6, {u with region := 0}, by
         intro fuel w _ d
         match fuel with
         | 0 | 1 => rw [ite_eq_left (by omega)] <;> rfl
@@ -173,6 +180,9 @@ def check? (s : State World.probe) : (u : LinkedUnit) → Option (MachineDeclara
             modifyState, M.bind_apply, ran, show n+2 < ps.length * 6 + 6 ↔ n < ps.length * 6 + 4 by omega]
           by_cases low : n < ps.length * 6 + 4 <;> simp only [low, ↓reduceIte] <;> rfl⟩
     | _ => none
+
+def check? (s : State World.probe) : (u : LinkedUnit) → Option (MachineDeclaration.Budget s u)
+  | (id, .decl kind x (.obj ps), env) => (budget? s id kind x ps env).map Subtype.val
   | _ => none
 
 end EsmSplit.Approaches.Operations.MachineObject
