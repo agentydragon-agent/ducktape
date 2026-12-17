@@ -2014,6 +2014,7 @@ lean_library(
     srcs = ["Operations/ConstantCallPlacement.lean"],
     module_system = True,
     deps = [
+        ":operations_lexical_exchange",
         ":operations_machine_schedule",
         "//devinfra/js/debundle/lean:corejs_constant_call_swap",
     ],
@@ -6974,6 +6975,7 @@ lean_proof_test(
     ],
     required_theorems = [
         "EsmSplit.Approaches.Operations.LexicalExchange.commute",
+        "EsmSplit.Approaches.Operations.LexicalExchange.postWrite",
         "EsmSplit.Approaches.Operations.LexicalExchange.check?",
         "EsmSplit.Approaches.Operations.MachineDeclaration.lexicalBudget?",
         "EsmSplit.Approaches.Operations.MachinePrefix.lexicalBudget?",

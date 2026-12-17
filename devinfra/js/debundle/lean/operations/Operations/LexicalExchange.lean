@@ -113,6 +113,23 @@ theorem commute (x : Step a) (y : Step b)
     simp only [hx s (.refl _ _), hy s (.refl _ _), runUnits_cons_apply,
       hy _ (kept _ _ v safe.2.2), hx _ (kept _ _ u safe.2.1), states]
 
+/-- A lexical row checked against its live store by the machine also
+supplies the evaluator's successful post-state. At lower recursive fuel
+the declaration has not finished evaluating its right-hand side. -/
+theorem postWrite {s : State World.probe} {id : Nat} {kind : DeclKind} {env : Env} {x : Name} {e : Expr}
+    (r : SharedPrefix.ResolvedWrite env x e) (lex : kind ≠ .var)
+    {v : Val} (value : SharedPrefix.Source.Value s r.source v) (w : World) (d : Display) (n : Nat) :
+    unitStep n (id, .decl kind x e, env) (linkState w d s) =
+      if n < 2 then .fuel else .ok .normal (linkState w d {s.assign r.dest v with region := 0}) := by
+  match n with
+  | 0 | 1 => exact short _ _ (by decide)
+  | k + 2 =>
+    rw [ite_eq_right (show ¬k+2 < 2 by omega)]
+    have live : SharedPrefix.Source.Value (linkState w d s) r.source v := by
+      cases r with
+      | mk dest bound rhs => cases rhs <;> exact value
+    exact write r lex live k
+
 /-- Only successful evaluator runs need a postcondition. The machine
 certificate supplies every write, independently of the fuel cutoff. -/
 private theorem reached {s last : State World.probe} {known out : List Addr}
@@ -122,15 +139,10 @@ private theorem reached {s last : State World.probe} {known out : List Addr}
   induction h with
   | nil => cases run; rfl
   | @cons s known id kind x e env us next out v r lex _ _ value _ ih =>
-    rw [runUnits_cons_apply] at run
-    by_cases small : n < 2
-    · rw [short n _ small] at run; contradiction
-    · obtain ⟨k, rfl⟩ : ∃ k, n = k + 2 := ⟨n-2, by omega⟩
-      have observed : SharedPrefix.Source.Value (linkState w d s) r.source v := by
-        cases r with
-        | mk dest bound rhs => cases rhs <;> exact value
-      rw [write (id := id) r lex observed k] at run
-      exact ih run
+    rw [runUnits_cons_apply, postWrite r lex value] at run
+    split at run
+    · contradiction
+    · exact ih run
 
 /-- Validate both footprints and discharge the TDZ obligations from the
 current schedule. The equal result includes the prefix's abrupt states. -/
