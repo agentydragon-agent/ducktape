@@ -155,26 +155,44 @@ theorem rowRun {ps ready env x e kind w}
         initVar, bound, M.bind_apply, modifyState, ok]
       rfl
 
+/-- An independent row may be a call or a pure initializer. Either row
+can exhaust first; only the success case needs commutative writes. -/
+theorem swapWith {ps ready env x e kind w} (p : MachineIntrinsicBudget.Capture ps ready env x e kind)
+    (hw : HostPromise.Worlds ps w) (j : Nat) (d : Display) (n : Nat)
+    {a : LinkedUnit} {dst : Addr} {v : Val} {P : State w → Prop}
+    (apart : dst ≠ p.dest) (free : dst ∉ p.source.cells)
+    (run : (∀ t, P t → unitStep n a t = .fuel) ∨
+      (∀ t, P t → unitStep n a t = .ok .normal {t.assign dst v with region := 0}))
+    (start : P (linkState w d ready))
+    (keep : P ({(linkState w d ready).assign p.dest p.source.value with region := 0})) :
+    let b : LinkedUnit := (j, .decl kind x e, env)
+    runUnits n [a,b] (linkState w d ready) = runUnits n [b,a] (linkState w d ready) := by
+  intro b
+  let s := linkState w d ready
+  change P ({s.assign p.dest p.source.value with region := 0}) at keep
+  have kept : MachineProjection.Preserves ready (p.dest :: p.source.cells)
+      ({s.assign dst v with region := 0} : State w) := by
+    have miss : dst ∉ p.dest :: p.source.cells := by simp [apart, free]
+    exact fun c mem => s.cellAt_assign_other dst v c fun h => miss (h ▸ mem)
+  dsimp only [b]
+  change runUnits n _ s = runUnits n _ s
+  rcases run with low | ok <;> rcases rowRun p hw j n with miss | done
+  · simp only [runUnits_cons_apply, low s start, miss s (fun _ _ => rfl)]
+  · simp only [runUnits_cons_apply, low s start, done s (fun _ _ => rfl), low _ keep]
+  · simp only [runUnits_cons_apply, miss s (fun _ _ => rfl), ok s start, miss _ kept]
+  · simp only [runUnits_cons_apply, ok s start, done s (fun _ _ => rfl), done _ kept, ok _ keep]
+    simpa only [State.assign] using congrArg (fun t : State w => runUnits n [] {t with region := 0})
+      (s.assign_comm dst p.dest v p.source.value apart)
+
 theorem firstRuns {ps : List HostPromise} {ready : State World.probe} {a b : LinkedUnit}
     (first : MachineCapture.First ps ready a b) :
     ExactProjectedSwap.RunsFor (HostPromise.Worlds ps) ready [a,b] [b,a] := by
   cases first with
   | @read i j env scope x y kind other e rhs c p apart left right =>
     intro w hw d n
-    let s := linkState w d ready
-    change runUnits n _ s = runUnits n _ s
-    have keep (a : Addr) (v : Val) (cells : List Addr) (miss : a ∉ cells) :
-        MachineProjection.Preserves ready cells ({s.assign a v with region := 0} : State w) :=
-      fun b mem => s.cellAt_assign_other a v b fun h => miss (h ▸ mem)
-    have cp := keep c.dest c.source.value (p.dest :: p.source.cells) (by simp [apart, right])
-    have pc := keep p.dest p.source.value (c.dest :: c.source.cells) (by simp [Ne.symm apart, left])
-    rcases rowRun c hw i n with low | ok <;> rcases rowRun p hw j n with miss | done
-    · simp only [runUnits_cons_apply, low s (fun _ _ => rfl), miss s (fun _ _ => rfl)]
-    · simp only [runUnits_cons_apply, low s (fun _ _ => rfl), done s (fun _ _ => rfl), low _ pc]
-    · simp only [runUnits_cons_apply, miss s (fun _ _ => rfl), ok s (fun _ _ => rfl), miss _ cp]
-    · simp only [runUnits_cons_apply, ok s (fun _ _ => rfl), done s (fun _ _ => rfl), done _ cp, ok _ pc]
-      simpa only [State.assign] using congrArg (fun t : State w => runUnits n [] {t with region := 0})
-        (s.assign_comm c.dest p.dest c.source.value p.source.value apart)
+    refine swapWith p hw j d n apart right (rowRun c hw i n) (fun _ _ => rfl) ?_
+    have miss : p.dest ∉ c.dest :: c.source.cells := by simp [Ne.symm apart, left]
+    exact fun a mem => (linkState w d ready).cellAt_assign_other _ _ a fun h => miss (h ▸ mem)
 
 private theorem Step.runs {ps ready us vs} (step : Step ps ready us vs) :
     ExactProjectedSwap.RunsFor (HostPromise.Worlds ps) ready us vs := by

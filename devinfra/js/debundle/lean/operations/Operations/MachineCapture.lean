@@ -41,7 +41,7 @@ inductive First (ps : List HostPromise) (s : State World.probe) : LinkedUnit →
       (left : peer.dest ∉ capture.source.cells) (right : capture.dest ∉ peer.source.cells) :
       First ps s (i, .decl kind x e, env) (j, .decl peerKind y rhs, scope)
 
-private def frame {ps s env x e kind} (id : Nat)
+@[expose] def frame {ps s env x e kind} (id : Nat)
     (c : MachineIntrinsicBudget.Capture ps s env x e kind)
     {w : World} (hw : HostPromise.Worlds ps w) (d : Display) :
     MachineExchange.Framed (id, .decl kind x e, env) (linkState w d s) :=
