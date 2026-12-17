@@ -117,7 +117,7 @@ private def checkPlacement (source : String) (index : Nat) (cost : Option Nat)
     have _reader : MachineRegExp.AtCost [box] ready (linkState world [] budget.next) 4 := by
       intro n
       rw [runUnits_cons_apply, savedReader.run world [] n]
-      split <;> rfl
+      by_cases low : n < 4 <;> simp only [low, ↓reduceIte] <;> rfl
     for n in [:13] do
       have _machine := budget.run n world trivial []
       match Machine.runUnits n [box] ready with
