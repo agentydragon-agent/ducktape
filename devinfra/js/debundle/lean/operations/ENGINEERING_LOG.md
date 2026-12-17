@@ -5,6 +5,20 @@ proof, name the production caller and the property the caller consumes.
 For a regression, record the smallest failing case, the control and the
 remaining limitation. Link the library evaluation separately.
 
+## 2026-12-16: every machine activation can pause
+
+The [shared bridge](https://github.com/agentydragon/ducktape/pull/25355)
+is gone. The [ordered startup test](https://github.com/agentydragon/ducktape/pull/25354)
+checks the frames saved at the first await. The machine now always
+resumes through promise handlers and drains queued work after normal
+module evaluation. An abrupt exit can leave jobs pending.
+
+The scope proof needs to know what can finish an activation. Inspect
+the control and stack directly: only a return or throw on an empty stack
+can finish. Running a second machine to recover that fact had pulled
+an unused semantics into composition and fuel proofs. Removing this
+switch leaves a separate obligation: migrate the layout proof off Eval.
+
 ## 2026-12-16: startup uses machine schedules exclusively
 
 [Startup transfer](https://github.com/agentydragon/ducktape/pull/25349)

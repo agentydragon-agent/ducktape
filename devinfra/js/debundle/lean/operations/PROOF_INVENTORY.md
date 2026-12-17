@@ -66,10 +66,10 @@ the [engineering log](ENGINEERING_LOG.md). A standalone lemma does not retire it
   converting the right. In `a - prepare()`, log the right expression,
   then the left hook, then the right hook. If the left hook returns
   a Symbol, numeric conversion throws before the right hook.
-- **E2. Purity depends on values.** `MachineExchange.Scalar.binary`,
-  `MachineWriter.binary` and `MachineProjection.Reads.binary` repeat
-  frame steps or checks for a successful primitive operation.
-  Use a common costed read proof under explicit cell and heap stability.
+- **E2. Purity depends on values.** [Scalar and writer proofs](https://github.com/agentydragon/ducktape/pull/25356)
+  now share `MachineProjection.Reads.binary` under explicit cell and
+  heap stability. `directBinary?` must succeed independently of which
+  implementation handles calls.
   Compare `2 * spacing` at 3 and at `{valueOf(){seen++; return 3}}`.
   Equal numbers do not imply equal effects. Before expanding conversion,
   revisit `MachineRegion.Operand.binary`: excluding addition will no

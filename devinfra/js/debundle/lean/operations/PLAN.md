@@ -147,7 +147,7 @@ that use case, not a general interaction proof.
    separate obligation. [Global references](https://github.com/agentydragon/ducktape/pull/25229)
    now live in the runtime. [Site replay](https://github.com/agentydragon/ducktape/pull/25232)
    uses the same machine step as the reference trace.
-4. Retire the remaining non-suspending machine mode. Delete the recursive evaluator, its rules and
+4. Delete the recursive evaluator, its rules and
    build edges. Check the production import closure and the test runners
    for remaining uses. Run proof audits and the ordinary minified splits.
    A missing transfer rule must refuse the move; never promote a stop or
@@ -168,7 +168,7 @@ from eagerly reading its value and distinguish a computed key from a
 getter. Keep dense spreads and native constructors separate until the
 corresponding iterator and constructor obligations have machine proofs.
 
-Remove the remaining Boolean mode parameter. Require machine evidence at every bound for ordered
+The machine always suspends at await. Require machine evidence at every bound for ordered
 and exchanged placement. Preserve a separate normal startup witness.
 Finally move the remaining preview pivot proofs onto the same machine.
 A throw may expose different private state after a reorder: compare
@@ -217,8 +217,8 @@ constructor and its allocation effect are still specific to RegExp.
 **Next checkpoint.** [All six splits](ENGINEERING_LOG.md#2026-12-16-six-ordered-splits)
 passed with both replays disabled. [The exchange controls](ENGINEERING_LOG.md#2026-12-16-removing-exchange-replay)
 exposed gaps the library splits did not. Repeat the full matrix with
-replay deleted and the fixes combined. Then remove the machine's unused
-non-suspending mode and the placement dependency on the depth evaluator.
+replay deleted and the fixes combined. Then remove the placement
+dependency on the depth evaluator.
 
 Keep one linked schedule and one script. For unchanged order, transport
 evaluation through the change of scope. For a swap, prove that each

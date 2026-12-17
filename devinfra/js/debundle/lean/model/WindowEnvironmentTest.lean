@@ -18,7 +18,7 @@ def main : IO Unit := do
     readOnlyRefs := [(.binding "present", .undef)] }
   let s := { initialState world 1 [] with region := 1 }
   let direct := fun (bindings : Startup.Bindings) name =>
-    bindings.read (Machine.call true 10) ⟨[], .undef, none⟩ name
+    bindings.read (Machine.call 10) ⟨[], .undef, none⟩ name
   let .unknown (.unansweredHostRef (.binding "missing")) _ := direct (.ambient []) "missing" s |
     throw (IO.userError "a typeof observation cannot establish absence")
   let .ok .undef _ := direct (.ambient []) "present" s |
