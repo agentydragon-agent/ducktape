@@ -42,7 +42,7 @@ private theorem Row.step {s u t} (row : Row s u t) (w : World) (d : Display) (n 
         simp only [unitStep, LinkedUnit.env, LinkedUnit.id, runUnit, inRegion_result,
           execStmt, evalExpr, M.bind_apply, alloc, initVar, bound]
         rfl
-  | @retained id env code decls funs free fs mid made =>
+  | @retained id env code decls funs free fs mid _ made =>
     match n with
     | 0 => rfl
     | k+1 =>

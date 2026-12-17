@@ -1,5 +1,6 @@
 module
 
+public import Operations.MachineRegion
 public import Operations.MachinePrefix
 public import Operations.MachineSegments
 public import EsmSplit.CoreJS.ExchangeScript
@@ -67,6 +68,7 @@ inductive Row (s : State World.probe) : LinkedUnit → State World.probe → Pro
       Row s (id, .decl kind x (.func f), env) {t.assign dest v with region := 0}
   | retained {id : Nat} {env : Env} {code : Nat} {decls : List (Name × DeclKind)}
       {funs : List OpaqueHoist} {free : List Name} {fs : List (String × Nat × Bool)} {mid : State World.probe}
+      (owned : ∀ x ∈ decls.map (·.1), ∀ c, env.vars.lookup x = some c → c.region = id+1)
       (made : initClosures code (opaqueCells env decls funs free) env decls fs (funs.length+1)
         {s with region := id+1} = .ok () mid) :
       Row s (id, .opaque code decls funs free (.closures fs), env) {mid with region := 0}
@@ -98,7 +100,8 @@ private def row? (s : State World.probe) : (u : LinkedUnit) →
     let ⟨b, _, facts⟩ ← MachineDeclaration.lexicalBudget? s id lex r
     return ⟨b, by obtain ⟨v, value, eq⟩ := facts; rw [eq]; exact .seed lex r value⟩
   | (id, .opaque code decls funs free (.closures fs), env) => do
-    guard (decls.all (fun d => LinkedBehavior.inRegion (id+1) env d.1))
+    let .isTrue localNames := (inferInstance : Decidable (decls.all
+      (fun d => LinkedBehavior.inRegion (id+1) env d.1) = true)) | none
     let cells := opaqueCells env decls funs free
     match made : initClosures code cells env decls fs (funs.length+1) {s with region := id+1} with
     | .ok () mid =>
@@ -115,11 +118,14 @@ private def row? (s : State World.probe) : (u : LinkedUnit) →
           change (match ((Machine.Next.over [] <$> Machine.guarded (do
             initClosures code cells env decls fs (funs.length+1); Machine.give (.flow .normal))) >>=
             Machine.run n >>= Machine.Ret.flow?) {linkState w d s with region := id+1} with
-            | .ok f t => .ok f {t with region := 0}
-            | .throw v t => .throw v t | .unknown e t => .unknown e t
-            | .fuel => .fuel | .violated p => .violated p) = _
+            | .ok f t => Res.ok f {t with region := 0}
+            | .throw v t => Res.throw v t | .unknown e t => Res.unknown e t
+            | .fuel => Res.fuel | .violated p => Res.violated p) = _
           simp only [map_eq_pure_bind, Machine.guarded, attempt, M.bind_apply, hit]
-          cases n <;> rfl⟩, .retained made⟩
+          cases n <;> rfl⟩, .retained (by
+          intro x member c found
+          obtain ⟨decl, belongs, rfl⟩ := List.mem_map.mp member
+          exact inRegion_owns (List.all_eq_true.mp localNames decl belongs) found) made⟩
     | _ => none
   | u => do
     let write ← MachineStringAppend.write? s u

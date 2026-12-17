@@ -3628,6 +3628,7 @@ lean_library(
     module_system = True,
     deps = [
         ":operations_machine_prefix",
+        ":operations_machine_region",
         ":operations_machine_segments",
         "//devinfra/js/debundle/lean:corejs_exchange_script",
     ],
@@ -3651,6 +3652,7 @@ lean_proof_test(
         "Operations.StringAppendAudit",
     ],
     required_theorems = [
+        "EsmSplit.Approaches.Operations.MachineStringAppendPlacement.appendAfterRetained",
         "EsmSplit.Approaches.Operations.MachineStringAppendPlacement.check?",
         "EsmSplit.Approaches.Operations.MachineStringAppendPlacement.Comparison.runs",
     ],
