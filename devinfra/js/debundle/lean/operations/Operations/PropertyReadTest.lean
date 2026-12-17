@@ -41,6 +41,13 @@ private def checkProjectedPrefix : IO Unit := do
   unless layout.checkedFor?.isSome && layout.proof.strength == .allOutcomes do
     throw (IO.userError "missing admitted transfer after the shared seed")
 
+/-- The swap certificate transfers this complete result to the other order at
+each fuel. Observe the reference order to pin down the actual boundary and value. -/
+private def auditCell {w : World} (units : List LinkedUnit) (start : State w) (addr : Addr) : IO (Option CoreJS.Binding) := do
+  let .fuel := runUnits 3 units start | throw (IO.userError "property read finished at three")
+  let .ok () final := runUnits 4 units start | throw (IO.userError "property read exhausted at four")
+  return final.cellAt addr
+
 public def main : IO Unit := do
   checkProjectedPrefix
   let w := HostPremises.ecmascript.specialize World.probe
@@ -78,15 +85,15 @@ public def main : IO Unit := do
     have _ := saved.checked.before w admitted []
     let some (_, env) := pair.before.linked.head? | throw (IO.userError "missing entry")
     let some addr := env.vars.lookup "saved" | throw (IO.userError "missing export")
+    let start := linkState w [] ready
+    if !flip then
+      let some ⟨some (.host Object.definePropertyHandle), true⟩ ← auditCell a start addr
+        | throw (IO.userError "wrong evaluator property identity or destination")
     for units in [a,b] do
-      let start := linkState w [] ready
-      let .fuel := runUnits 3 units start | throw (IO.userError "property read finished at three")
-      let .ok () final := runUnits 4 units start | throw (IO.userError "property read exhausted at four")
       let .fuel := Machine.runUnits 9 units start | throw (IO.userError "machine finished at nine")
       let .ok () done := Machine.runUnits 10 units start | throw (IO.userError "machine exhausted at ten")
-      for cell in [done.cellAt addr, final.cellAt addr] do
-        let some ⟨some (.host Object.definePropertyHandle), true⟩ := cell
-          | throw (IO.userError "lost property identity or writable destination")
+      let some ⟨some (.host Object.definePropertyHandle), true⟩ := done.cellAt addr
+        | throw (IO.userError "lost property identity or writable destination")
   let write := Stmt.expr (.assign (.member (.prim (.globalRef "Object") []) (.str "defineProperty")) (.num 0))
   for flip in [false,true] do
     let pair ← IO.ofExcept (checkProbePair (program flip write) (program (!flip) write))
@@ -118,11 +125,12 @@ public def main : IO Unit := do
     have _ := saved.extendRuns facts.runs w admitted []
     let some (_, env) := pair.before.linked.head? | throw (IO.userError "missing entry")
     let some addr := env.vars.lookup "saved" | throw (IO.userError "missing angle")
+    if !flip then
+      let cell ← auditCell work.left start addr
+      unless (cell.bind Binding.value) == some StableIntrinsic.standardMathPI.property.value.val do
+        throw (IO.userError "wrong evaluator value for Math.PI")
     for units in [work.left,work.right] do
       let .fuel := Machine.runUnits 9 units start | throw (IO.userError "early lexical machine write")
       let .ok () t := Machine.runUnits 10 units start | throw (IO.userError "missing lexical machine write")
-      let .fuel := runUnits 3 units start | throw (IO.userError "early lexical evaluator write")
-      let .ok () u := runUnits 4 units start | throw (IO.userError "missing lexical evaluator write")
-      for cell in [t.cellAt addr,u.cellAt addr] do
-        unless (cell.bind Binding.value) == some StableIntrinsic.standardMathPI.property.value.val do
-          throw (IO.userError "wrong value for Math.PI")
+      unless (t.cellAt addr).bind Binding.value == some StableIntrinsic.standardMathPI.property.value.val do
+        throw (IO.userError "wrong machine value for Math.PI")
