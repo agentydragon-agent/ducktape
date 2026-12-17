@@ -3482,6 +3482,7 @@ assert_no_deps(
         "//devinfra/js/debundle/lean/operations:operations_exchange_transfer",
         "//devinfra/js/debundle/lean/operations:operations_machine_before_jobs",
         "//devinfra/js/debundle/lean/operations:operations_machine_capture",
+        "//devinfra/js/debundle/lean/operations:operations_machine_class_static",
         "//devinfra/js/debundle/lean/operations:operations_machine_construction",
         "//devinfra/js/debundle/lean/operations:operations_machine_exchange",
         "//devinfra/js/debundle/lean/operations:operations_machine_exchange_plan",
@@ -3706,6 +3707,32 @@ lean_proof_test(
         ":operations_machine_prefix",
         ":operations_shared_prefix",
     ],
+)
+
+lean_library(
+    name = "operations_machine_class_static",
+    testonly = False,
+    srcs = ["Operations/MachineClassStatic.lean"],
+    module_system = True,
+    deps = [
+        ":operations_machine_class_world",
+        "//devinfra/js/debundle/lean:corejs_machine",
+        "//devinfra/js/debundle/lean:corejs_primitive_literal",
+    ],
+)
+
+lean_proof_test(
+    name = "operations_machine_class_static_axioms_test",
+    modules = ["Operations.MachineClassStatic"],
+    required_theorems = ["EsmSplit.Approaches.Operations.MachineClassStatic.check?"],
+    deps = [":operations_machine_class_static"],
+)
+
+executable_test(
+    name = "operations_machine_class_static_test",
+    src = "Operations/MachineClassStaticTest.lean",
+    module_system = True,
+    deps = [":operations_machine_class_static"],
 )
 
 lean_library(
