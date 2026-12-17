@@ -85,7 +85,7 @@ public def main : IO Unit := do
   let .exchanged _ _ _ (.script ..) := checked | throw (IO.userError "lost retained-prefix script")
   let layout : CheckedSchedule [] _ _ := ⟨op, checked.proof⟩
   if layout.checkedFor?.isSome then throw (IO.userError "exposed unconditional retained-prefix startup")
-  IO.println s!"historical opaque allOutcomes: {checked.proof.strength == .allOutcomes}"
+  unless checked.proof.strength == .allOutcomes do throw (IO.userError "weakened opaque placement strength")
   for n in [0, 2, 24] do
     let bounded := scheduleBefore? [] (op.before.forWorld World.probe []) (op.after.forWorld World.probe []) n (some layout)
     unless bounded.isSome do throw (IO.userError s!"opaque script refused at {n+8}")
