@@ -1814,6 +1814,7 @@ filegroup(
     for group in [
         "admission",
         "bindings",
+        "emission",
         "initialization",
         "loaders",
         "realizability",
