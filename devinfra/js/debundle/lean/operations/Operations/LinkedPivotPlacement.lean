@@ -87,7 +87,9 @@ def compare? (ready : State World.probe) (us vs : List LinkedUnit) (script : Opt
     let ⟨ordered⟩ ← (MachineExchange.checkOrdered (pre ++ pivot :: ((head :: rs) ++ tail)) vs).toOption
     have source : us = pre ++ (head :: rs) ++ pivot :: tail := by
       rw [← found, cut]
-      simp only [pre, crossed, ← List.append_assoc, List.take_append_drop, List.append_cons, List.nil_append]
+      change before ++ lastRead :: pivot :: tail =
+        (before.take start ++ (before.drop start ++ [lastRead])) ++ pivot :: tail
+      rw [← List.append_assoc, List.take_append_drop, List.append_assoc]
     return ⟨fun w hw d n => by
       rw [source]
       exact (swap w hw d n).trans (congrFun (ordered.runs w n) _)⟩
