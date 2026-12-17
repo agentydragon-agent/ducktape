@@ -449,7 +449,7 @@ private theorem agrees_of_same_active {ready : State World.probe} {a b : List Li
   | succ n =>
     have filtered (us : List LinkedUnit) := ScheduleLaws.filterIdle (runUnits (n+1)) (unitStep (n+1))
       (fun _ _ => rfl) (fun u => u.stmt.inert) (fun _ h => inert_step_root h n)
-      (fun _ _ _ ran => runUnit_region ran) us (linkState w display ready) root
+      (fun _ _ {_ _} _ ran => runUnit_region ran) us (linkState w display ready) root
     rw [filtered a, filtered b, same]
 
 private def executing (us : List PreparedUnit) := us.filter fun u => !u.unit.stmt.inert
