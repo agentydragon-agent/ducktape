@@ -66,7 +66,8 @@ private theorem invoke {a b : Use} (ret : OrderedGlobalRead.Returns w [a.frame] 
     have h := OrderedGlobalRead.resumeRead (dispatch n callee .undef args)
       [a.frame] [b.frame] n (ret.value n) (ret.raised n)
     have done := M.bind_congr h (fun _ => rfl : ∀ r, (Ret.flow? r : M w Flow) = Ret.flow? r)
-    cases a <;> cases b <;> exact done
+    match args with
+    | [] | [_] | _ :: _ :: _ => cases a <;> cases b <;> exact done
 
 private theorem arguments {e e' : Env} {args : List Expr} {a b : Use}
     (ret : OrderedGlobalRead.Returns w [a.frame] [b.frame])
