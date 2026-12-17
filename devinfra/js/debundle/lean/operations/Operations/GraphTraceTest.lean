@@ -488,12 +488,13 @@ private def reentrantOrderedGraphTest : IO Unit := do
       have _links := GraphState.apply_orderedLinks accepted ordered
       have moves := applyAll_snoc (applyAll_nil (·.apply · []) graph) accepted
       have _installed := GraphState.applyAll_installation initialized moves
-      let checked : Checked [] graph.installed moved.layout.installed false :=
-        .ordered (Eq.mp (congrArg (fun p => OrderedPlacement p moved.layout.installed)
-          (GraphState.applyAll_context moves).1) saved)
       let output ← IO.ofExcept (LinkedInput.installTemplates moved.checked.program moved.templates)
-      unless (SyntaxMatch.programEq output moved.layout.installed).isSome do
-        throw (IO.userError "the published graph differs from its ordered installation")
+      let some ⟨publishedEq⟩ := SyntaxMatch.programEq output moved.layout.installed
+        | throw (IO.userError "the published graph differs from its ordered installation")
+      let orderedSource := Eq.mp (congrArg (fun p => OrderedPlacement p moved.layout.installed)
+        (GraphState.applyAll_context moves).1) saved
+      let checked : Checked [] graph.installed output false :=
+        .ordered (Eq.mpr (congrArg (fun p => OrderedPlacement graph.installed p) publishedEq) orderedSource)
       let pair ← IO.ofExcept (checkProbePair graph.installed output)
       let some sourceBindings := exports World.probe graph.installed
         | throw (IO.userError "could not resolve source exports")
