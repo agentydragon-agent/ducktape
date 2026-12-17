@@ -295,14 +295,15 @@ inductive Derivation (entries : List StableIntrinsic) : Expr → Val → Prop wh
 structure Intrinsic (entries : List StableIntrinsic) (e : Expr) where
   value : Val
   cost : Nat
+  usesHost : Bool
   derivation : Derivation entries e value
   read : ∀ w, StableIntrinsic.Worlds entries w → ∀ (s : State w) (env : Env), Reads s env e cost value
 
 private def closedLeaf (entries : List StableIntrinsic) (e : Expr) : Option (Intrinsic entries e) := do
   if let some ⟨v, lit⟩ := e.literalValue?.attach then
-    return ⟨v, 1, .literal lit, fun _ _ _ _ => Reads.literal lit⟩
+    return ⟨v, 1, false, .literal lit, fun _ _ _ _ => Reads.literal lit⟩
   let ⟨d, mem, same, direct⟩ ← StableIntrinsic.selectDirect? entries e
-  return ⟨d.property.value.val, 7, by rw [same]; exact .direct mem direct, by
+  return ⟨d.property.value.val, 7, true, by rw [same]; exact .direct mem direct, by
     intro w hw s env
     rw [same]
     exact Reads.intrinsic (hw d mem) direct⟩
@@ -322,14 +323,16 @@ private def closedBinary {entries : List StableIntrinsic} (op : BinOp)
         simp only [applyBinary, direct, Bool.false_eq_true, ↓reduceIte, binop_numericResult hit]
         rfl
       return ⟨.num result, left.cost + right.cost + 3,
-        .binary left.derivation right.derivation (fun w _ => ok w), fun w hw s env =>
+        left.usesHost || right.usesHost, .binary left.derivation right.derivation (fun w _ => ok w), fun w hw s env =>
           Reads.binary (left.read w hw s env) (right.read w hw s env)
             fun n => congrFun (ok w (Machine.call n)) s⟩
     | _ => none
   else none
 
-def intrinsic? (entries : List StableIntrinsic) : (e : Expr) → Option (Intrinsic entries e) :=
-  fold (P := Intrinsic entries) {
+/-- Do not downgrade an unconditional literal exchange into a host-dependent
+one. Only the leaves actually visited by the fold count. -/
+def intrinsic? (entries : List StableIntrinsic) (e : Expr) : Option (Intrinsic entries e) := do
+  let result ← fold (P := Intrinsic entries) {
     leaf := closedLeaf entries
     string := fun _ => none
     binary := closedBinary
@@ -337,11 +340,13 @@ def intrinsic? (entries : List StableIntrinsic) : (e : Expr) → Option (Intrins
       match hit : toBoolean test.value with
       | .ok chosen =>
         return ⟨chosen, fun branch => ⟨branch.value, test.cost + branch.cost + 2,
-          .conditional test.derivation (fun w _ => uniformTruth hit w) branch.derivation,
+          test.usesHost || branch.usesHost, .conditional test.derivation (fun w _ => uniformTruth hit w) branch.derivation,
           fun w hw s env => Reads.conditional (test.read w hw s env) (uniformTruth hit w)
             (branch.read w hw s env)⟩⟩
       | .error _ => none
-  }
+  } e
+  guard result.usesHost
+  return result
 
 private def projectLeaf (contract : Contract w) (s : State w) (env : Env) :
     (e : Expr) → Option (Projection s env e)
