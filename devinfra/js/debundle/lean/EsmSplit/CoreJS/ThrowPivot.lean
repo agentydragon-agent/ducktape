@@ -506,34 +506,17 @@ theorem region_reset {s : State W} (h : s.region = 0) (r : Nat) :
   subst h
   rfl
 
+/-- A hoisted declaration returns normally without changing a reset state. -/
+theorem inert_step_root {u : LinkedUnit} (idle : u.stmt.inert = true) (n : Nat)
+    (s : State W) (root : s.region = 0) : unitStep (n + 1) u s = .ok .normal s := by
+  obtain ⟨id, st, env⟩ := u
+  apply Stmt.inertCases (P := fun st => unitStep (n+1) (id, st, env) s = .ok .normal s) idle
+    <;> intros <;> exact congrArg (Res.ok Flow.normal) (region_reset root (id+1))
+
 /-- An inert unit leaves every reset state as it is. -/
 theorem inert_idle {n : Nat} {u : LinkedUnit} (h : u.stmt.inert = true) (hn : 1 ≤ n) (t : State W)
     (ht : t.region = 0) : ∃ f, unitStep n u t = .ok f t := by
   obtain ⟨m, rfl⟩ : ∃ m, n = m + 1 := ⟨n - 1, by omega⟩
-  obtain ⟨id, st, env⟩ := u
-  refine ⟨.normal, ?_⟩
-  simp only [unitStep, runUnit, inRegion_result]
-  cases st <;> simp only [LinkedUnit.stmt, Stmt.inert, Bool.false_eq_true] at h
-  case funDecl f =>
-    rw [show execStmt (m + 1) env (.funDecl f) { t with region := id + 1 } =
-      .ok .normal { t with region := id + 1 } from rfl]
-    exact congrArg (Res.ok _) (region_reset ht _)
-  case varDecl x =>
-    rw [show execStmt (m + 1) env (.varDecl x) { t with region := id + 1 } =
-      .ok .normal { t with region := id + 1 } from rfl]
-    exact congrArg (Res.ok _) (region_reset ht _)
-  case «opaque» code decls funs free action =>
-    cases decls with
-    | cons _ _ => simp at h
-    | nil =>
-      cases action with
-      | world => simp at h
-      | closures fns =>
-        cases fns with
-        | cons _ _ => simp at h
-        | nil =>
-          rw [show execStmt (m + 1) env (.opaque code [] funs free (.closures []))
-            { t with region := id + 1 } = .ok .normal { t with region := id + 1 } from rfl]
-          exact congrArg (Res.ok _) (region_reset ht _)
+  exact ⟨_, inert_step_root h m t ht⟩
 
 end CoreJS.LinkedBehavior
