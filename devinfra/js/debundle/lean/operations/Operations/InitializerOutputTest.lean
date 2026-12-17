@@ -1,6 +1,7 @@
 module
 
 import Operations.InitializerOutput
+import Operations.InitializerStoreCut
 import Operations.InitializerWrapperCut
 import Operations.Reference
 import EsmSplit.CoreJS.AbruptRegion
@@ -178,7 +179,20 @@ private def queuedInitializer (early : Bool) : IO Unit := do
       unless done.jobs.isEmpty && (done.objAt promise).bind Obj.promise == some (.fulfilled (.num 42)) do
         throw (IO.userError "job did not finish with its captured value")
 
+open CoreJS in
+private def separateStores : IO Unit := do
+  let input := original.replace "var result = factory()" "const result = factory"
+  let prior := ReadbackContext.ofGraph (← IO.ofExcept (stock input))
+  let out ← IO.ofExcept (check prior (caller.replace "var result" "const result")
+    (provider.replace "=> factory()" "=> factory"))
+  let compared ← IO.ofExcept (InitializerStore.atSite out 2 (referenceFuel - 12))
+  let .ok (.obj a) after := compared.wrapped | throw (IO.userError "helper did not return the factory")
+  let .ok (.obj b) before := compared.original | throw (IO.userError "source did not return the factory")
+  unless a == b && (after.objAt a).isSome && (before.objAt b).isSome do
+    throw (IO.userError "different captured factory object")
+
 public def main : IO Unit := do
+  separateStores
   oneExtraction
   twoExtractions false
   twoExtractions true

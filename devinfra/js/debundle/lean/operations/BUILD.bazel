@@ -3189,6 +3189,37 @@ lean_proof_test(
 )
 
 lean_library(
+    name = "operations_initializer_store_cut",
+    testonly = True,
+    srcs = ["Operations/InitializerStoreCut.lean"],
+    module_system = True,
+    deps = [
+        ":operations_initializer_store",
+        ":operations_initializer_wrapper_cut",
+        "//devinfra/js/debundle/lean:corejs_state_match",
+    ],
+)
+
+lean_library(
+    name = "operations_initializer_store",
+    testonly = False,
+    srcs = ["Operations/InitializerStore.lean"],
+    module_system = True,
+    deps = [
+        ":operations_machine_initializer_wrapper",
+        "//devinfra/js/debundle/lean:corejs_abrupt_region",
+        "//devinfra/js/debundle/lean:corejs_host_frame",
+    ],
+)
+
+lean_proof_test(
+    name = "initializer_store_axioms_test",
+    modules = ["Operations.InitializerStore"],
+    required_theorems = ["EsmSplit.Approaches.Operations.InitializerStore.named"],
+    deps = [":operations_initializer_store"],
+)
+
+lean_library(
     name = "operations_machine_initializer_wrapper",
     testonly = False,
     srcs = ["Operations/MachineInitializerWrapper.lean"],
@@ -4894,6 +4925,7 @@ executable_test(
     deps = [
         ":operations_graph",
         ":operations_initializer_output",
+        ":operations_initializer_store_cut",
         ":operations_initializer_wrapper_cut",
         ":operations_reference",
         "//devinfra/js/debundle/lean:corejs_abrupt_region",
