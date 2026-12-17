@@ -184,7 +184,7 @@ private theorem callee_cut_aux (e : Env) (args : List Expr) (a : Use)
         simp only [Config.stop?, Config.finished?_under hc, MachineScope.pause_under hc, hp,
           Option.map, away, step_under _ _ _ hc, map_eq_pure_bind, M.bind_apply]
         have bare := advance []
-        simp only [Config.under, List.append_nil, Prod.mk.eta] at bare
+        simp only [Config.under, List.append_nil] at bare
         cases h : step (hooks w n) c s with
         | ok d t =>
           rcases ih d t with ⟨v, m, u, hit, same⟩ | ⟨r, done, miss⟩
