@@ -3712,6 +3712,7 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.MachineExchange.Scalar.finish",
         "EsmSplit.Approaches.Operations.MachineExchange.Scalar.check?",
         "EsmSplit.Approaches.Operations.MachineExchange.append",
+        "EsmSplit.Approaches.Operations.MachineExchange.afterPrefix",
         "EsmSplit.Approaches.Operations.MachineExchange.commute",
         "EsmSplit.Approaches.Operations.MachineExchange.commuteBinding",
         "EsmSplit.Approaches.Operations.MachineExchange.commuteWriter",
@@ -3723,6 +3724,7 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.MachineExchange.checkOrdered",
         "EsmSplit.Approaches.Operations.MachineExchange.Ordered.runs",
         "EsmSplit.Approaches.Operations.MachineExchange.checkSchedule?",
+        "EsmSplit.Approaches.Operations.MachineExchange.checkAfterCommonPrefix?",
         "EsmSplit.Approaches.Operations.MachineExchange.checkStatic?",
     ],
     deps = [
@@ -3768,6 +3770,7 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.SharedPrefix.varWrite",
         "EsmSplit.Approaches.Operations.SharedPrefix.varLiteral",
         "EsmSplit.Approaches.Operations.SharedPrefix.varStep?",
+        "EsmSplit.Approaches.Operations.SharedPrefix.exchangeStep?",
         "EsmSplit.Approaches.Operations.MachineDeclaration.varLiteral?",
         "EsmSplit.Approaches.Operations.MachineDeclaration.varFunction?",
         "EsmSplit.Approaches.Operations.MachineDeclaration.function?",
