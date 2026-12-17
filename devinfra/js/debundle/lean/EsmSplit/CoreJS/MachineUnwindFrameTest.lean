@@ -21,6 +21,15 @@ theorem exhaustedBindingCaught (handler : Stmt) :
       [.bindElemGuard env kind remaining none none, .catch env none handler]) s =
       run n (.stmt env handler, []) s := rfl
 
+/-- Assignment preserves an arbitrary saved reference (including super) across evaluation of the RHS. -/
+theorem assignmentSavesRef {G r R cells A} (h : Hooks W) (out : Ret) (rhs : Expr)
+    (he : Env.Safe A env) (ok : ResultSafe A out) :
+    ReachFrame G r R cells A (ConfigSafe A) (resume h out (.assignTarget env rhs)) := by
+  simp only [resume]
+  apply ok.safeRef_frame.bind
+  intro ref safe
+  machine_next_safe
+
 end CoreJS.Machine
 
 end

@@ -3482,6 +3482,7 @@ lean_proof_test(
     ],
     required_theorems = [
         "CoreJS.Machine.cursorSafe_of_nodes",
+        "CoreJS.Machine.assignmentSavesRef",
         "CoreJS.Machine.exhaustedBindingCaught",
         "CoreJS.Machine.exhaustedBindingRethrows",
         "CoreJS.Machine.guardedOver_frame",
@@ -7091,13 +7092,49 @@ executable_test(
 )
 
 lean_library(
+    name = "corejs_machine_frame_rules",
+    srcs = ["EsmSplit/CoreJS/MachineFrameRules.lean"],
+    module_system = True,
+    deps = [
+        ":corejs_machine_run_frame",
+        ":corejs_operator_frame",
+    ],
+)
+
+lean_proof_test(
+    name = "corejs_machine_frame_rules_axioms_test",
+    modules = ["EsmSplit.CoreJS.MachineFrameRules"],
+    required_theorems = [
+        "CoreJS.Machine.ResultSafe.flow_frame",
+        "CoreJS.Machine.ResultSafe.keys_frame",
+        "CoreJS.Machine.ResultSafe.ref_frame",
+        "CoreJS.Machine.ResultSafe.safeRef_frame",
+        "CoreJS.Machine.ResultSafe.unit_frame",
+        "CoreJS.Machine.ResultSafe.val_frame",
+        "CoreJS.Machine.ResultSafe.vals_frame",
+        "CoreJS.Machine.afterFinallyNodes_safe",
+        "CoreJS.Machine.cursorNodes_safe",
+        "CoreJS.Machine.flowNodes_safe",
+        "CoreJS.Machine.optionalCursorNodes_safe",
+        "CoreJS.Machine.refNodes_safe",
+        "CoreJS.Machine.guardedOverCases_frame",
+        "CoreJS.Machine.hooksExpr_frame",
+        "CoreJS.Machine.pureNext_frame",
+        "CoreJS.Machine.savedRoots_cons",
+        "CoreJS.Machine.savedRoots_nil",
+        "CoreJS.Machine.weakenFrame",
+    ],
+    deps = [":corejs_machine_frame_rules"],
+)
+
+lean_library(
     name = "corejs_machine_invocation_frame",
     srcs = ["EsmSplit/CoreJS/MachineInvocationFrame.lean"],
     module_system = True,
     deps = [
         ":corejs_machine_continuation_frame",
         ":corejs_machine_conversation_frame",
-        ":corejs_machine_run_frame",
+        ":corejs_machine_frame_rules",
     ],
 )
 
@@ -7159,10 +7196,7 @@ lean_library(
     name = "corejs_machine_exception_frame",
     srcs = ["EsmSplit/CoreJS/MachineExceptionFrame.lean"],
     module_system = True,
-    deps = [
-        ":corejs_machine_stop_frame",
-        ":corejs_statement_frame",
-    ],
+    deps = [":corejs_machine_frame_rules"],
 )
 
 assert_no_deps(
