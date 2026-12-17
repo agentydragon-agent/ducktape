@@ -2,6 +2,7 @@ module
 
 public import Operations.MachineOuterOrdered
 public import Operations.MachineSites
+public import Operations.MachinePrivate
 
 @[expose] public section
 
@@ -45,6 +46,27 @@ theorem Request.program (a : Request l n) :
       MachineSites.checkpoint (n+2) (a.call.invoke Machine.call (n+2) a.state) := by
   rw [← a.before]
   exact MachineCheckpoint.finish w d (n+2) p
+
+/-- A returned value is initialized and then re-read by the throwing
+suffix. No checkpoint changes the thrown state. -/
+theorem Request.raiseResult (a : Request l (n+13)) {env : Env} {x : Name} {id : Nat}
+    {result hidden : Addr} {v : Val} {s : State w} {cell : Binding}
+    (enough : 3 ≤ a.call.spare)
+    (bind : a.call.site.use = .bindResult env x) (dest : env.vars.lookup x = some result)
+    (tail : Suffix hidden result a.call.rest (.raiseResult id))
+    (reply : Machine.call a.call.spare a.call.site.callee .undef a.call.site.args a.state = .ok v s)
+    (bound : s.cellAt result = some cell) :
+    Machine.runProgram w d (n+15) p = .throw v { s.assign result v with region := id+1 } := by
+  let after := { s.assign result v with region := 0 }
+  have live : after.cellAt result = some ⟨some v, cell.mutable⟩ := by
+    change (s.assign result v).cellAt result = _
+    rw [State.cellAt_assign_self, bound]
+    rfl
+  rw [a.program, Pending.invoke, Pending.reply enough, M.bind_apply, reply]
+  simp only [M.bind_apply, bind, Use.accept, initVar, dest, setCell, modifyState]
+  change MachineSites.checkpoint (n+15) (MachineOuter.run Machine.call (n+15) a.call.rest after) = _
+  rw [MachineOuter.run_machine, tail.run rfl live]
+  rfl
 
 def request (l : CheckedLink p w d) (n count : Nat) : Except String (Request l n) := do
   let .isTrue root := (inferInstance : Decidable (l.ready.region = 0)) | throw "not at root"

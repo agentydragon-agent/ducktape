@@ -9350,6 +9350,7 @@ lean_library(
     module_system = True,
     deps = [
         ":operations_machine_outer_ordered",
+        ":operations_machine_private",
         ":operations_machine_sites",
     ],
 )
@@ -9360,7 +9361,15 @@ lean_proof_test(
     required_theorems = [
         "EsmSplit.Approaches.Operations.MachinePrivate.Request.before",
         "EsmSplit.Approaches.Operations.MachinePrivate.Request.program",
+        "EsmSplit.Approaches.Operations.MachinePrivate.Request.raiseResult",
     ],
+    deps = [":operations_machine_private_numeric"],
+)
+
+executable_test(
+    name = "machine_private_numeric_test",
+    src = "Operations/MachinePrivateNumericTest.lean",
+    module_system = True,
     deps = [":operations_machine_private_numeric"],
 )
 
