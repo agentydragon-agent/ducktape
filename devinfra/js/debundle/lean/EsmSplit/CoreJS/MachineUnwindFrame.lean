@@ -13,10 +13,7 @@ variable {W : World} {G : Nat → Prop} {r : Nat} {R : Addr → Prop}
 
 theorem cursorSafe_of_nodes (cursor : IteratorCursor)
     (roots : ∀ node ∈ cursor.nodes, A node) : cursor.Safe A := by
-  cases cursor with
-  | array a _ => exact roots _ List.mem_cons_self
-  | object a next =>
-    exact ⟨roots _ List.mem_cons_self, fun n hn => roots n (List.mem_cons_of_mem _ hn)⟩
+  exact (cursorNodes_safe cursor).mp roots
 
 /-- Abrupt array binding closes a live iterator. An exhausted guard
 rethrows directly. Neither path reaches the remaining pattern. -/
