@@ -48,7 +48,8 @@ private def check (source : String) (expected : Bool) (inspectArrays := false) :
           single.props.lookup (.str "0") == some (.data (.str "2") true true true) do
         throw (IO.userError "new Array('2') must store one string")
 
-private def checkPlacement (source : String) (index : Nat) (cost : Option Nat) : IO Unit := do
+private def checkPlacement (source : String) (index : Nat) (cost : Option Nat)
+    (readerFactory := false) : IO Unit := do
   let parsed ← IO.ofExcept (NativeJs.resolveSource source)
   let entry ← IO.ofExcept (GraphModule.fromAST "entry.mjs" parsed.program)
   let input ← IO.ofExcept (({} : GraphInput).push entry)
@@ -75,6 +76,21 @@ private def checkPlacement (source : String) (index : Nat) (cost : Option Nat) :
     | .ok () _ => unless fuel == threshold do throw (IO.userError "RegExp completed early")
     | _ => throw (IO.userError "unexpected RegExp outcome")
   let work := MachineFamily.prepare layout.pair (OrderedMachine.scheduleRows layout.pair)
+  if readerFactory then
+    let [box,call,lit] := work.left | throw (IO.userError "expected three active rows")
+    let .decl .var _ (.obj [.init (.str _) (.func _)]) := box.stmt
+      | throw (IO.userError "expected the stored reader")
+    let .decl .var _ (.call (.var _) [.str _]) := call.stmt
+      | throw (IO.userError "expected the factory call")
+    let .decl .var _ (.regexp _) := lit.stmt | throw (IO.userError "expected the literal")
+    unless (MachineExchange.checkOrdered [lit,box,call] work.right).isOk do
+      throw (IO.userError "unexpected reader placement")
+    let us := work.rows.before.units
+    let vs := work.rows.after.units
+    let script := ExactProjectedSwap.scriptFor us vs
+    unless script == some [1,0] do throw (IO.userError s!"unexpected reader script: {repr script}")
+    unless (StableRead.check moved.promises original.link.ready us vs script).isOk do
+      throw (IO.userError "reader move does not pass the original projection")
   let compare := fun ps => MachineRegExp.compare? ps original.link.ready work.left work.right
   unless (compare moved.promises).isSome do
     throw (IO.userError "lost the RegExp budget on the actual move")
@@ -110,7 +126,7 @@ public def main : IO Unit := do
   for value in ["/tag/", "7", "{tag: 1}"] do
     let source := factory ++ reader ++ invoke ++ "var item = " ++ value ++ "; export {box, aux, item};"
     check source true
-    checkPlacement source 3 (some 27)
+    checkPlacement source 3 (some 27) (readerFactory := value == "/tag/")
   check (reader ++ "var aux = new RegExp(box.read()); " ++ marker) false
   check (factory ++ reader ++ "build = () => box.read(); " ++ invoke ++ marker) false
   check ("function RegExp() { throw box; } " ++ factory ++ reader ++ invoke ++ marker) false
