@@ -38,7 +38,7 @@ def checkSegments? (us vs : List LinkedUnit) : Option (PLift (EqualRuns us vs)) 
           refine Eq.trans ?_ (target.runs w n)
           have sameCell := (SegmentOrder.inOrder_sound cell rank keys).2
           have walls := (LocationOrder.scan_iff_pairwise rank _ us).mp barriers
-          refine SegmentOrder.reorder rank (MachRun w n) (fun x => ?_) blocked (fun a b free tail => ?_)
+          refine SegmentOrder.reorder rank (fun xs => (Machine.runUnits (n+2) xs : M w Unit)) (fun x => ?_) blocked (fun a b free tail => ?_)
             us sorted (List.mergeSort_perm _ _).symm ?_ ?_
           · intro l r eq
             change Machine.runUnits (n+2) ([x] ++ l) = Machine.runUnits (n+2) ([x] ++ r)
@@ -55,8 +55,6 @@ def checkSegments? (us vs : List LinkedUnit) : Option (PLift (EqualRuns us vs)) 
           · exact pairwiseEither sameCell walls
           · simpa using (LocationOrder.scan_iff_pairwise rank (fun _ => true) sorted).mp unique⟩
   none
-where
-  MachRun (w : World) (n : Nat) (xs : List LinkedUnit) : M w Unit := Machine.runUnits (n+2) xs
 
 end EsmSplit.Approaches.Operations.MachineExchange
 end
