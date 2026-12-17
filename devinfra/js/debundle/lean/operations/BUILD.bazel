@@ -2424,6 +2424,7 @@ lean_library(
     srcs = ["Operations/MachineCapture.lean"],
     module_system = True,
     deps = [
+        ":operations_machine_exchange",
         ":operations_machine_intrinsic_budget",
         ":operations_machine_schedule",
     ],

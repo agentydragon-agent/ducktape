@@ -1,5 +1,6 @@
 module
 
+public import Operations.MachineExchange
 public import Operations.MachineIntrinsicBudget
 public import Operations.MachineSchedule
 
@@ -86,7 +87,7 @@ private def captureFirst? (allowPair : DeclKind → Expr → Expr → Bool) (ps 
     guard (s.cellAt dest.val).isSome
     if primitive : (capture.source.value matches .obj _) = false then
       return ⟨⟨.read capture literal dest.property apart, fun w hw d n =>
-        exchange capture primitive literal dest.property apart w hw d (n+2)⟩⟩
+        exchange (j := j) capture primitive literal dest.property apart w hw d (n+2)⟩⟩
     else none
   | _, _ => none
 
