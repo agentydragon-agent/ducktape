@@ -41,16 +41,26 @@ private def primitive : IO Unit := do
   let allowed : HeapNode → Bool := fun
     | .obj a => a.region == globalObject.region
     | .cell _ => false
-  let .throw v s := Machine.runProgram World.probe [] 4 p | throw (IO.userError "missing source throw")
-  let .throw u t := Machine.runProgram World.probe [] 4 q | throw (IO.userError "missing target throw")
-  unless v == .str "interrupted" && u == v && s.cellAt c == some ⟨none, false⟩ &&
-      t.cellAt c == some ⟨some (.bool true), false⟩ do
-    throw (IO.userError "expected equal throw values and distinct private bindings")
-  let ⟨frame⟩ ← IO.ofExcept (VisibleFrame.check allowed [] [v] s t)
-  have _same : snapshot s v = snapshot t v := frame.toVisibleFrame.snapshot_eq (frame.values v (by simp))
-  let publicCell : HeapNode → Bool := fun n => n == .cell c || allowed n
-  let .error "different visible cells" := VisibleFrame.check publicCell [c] [v] s t
-    | throw (IO.userError "exposing the changed binding did not distinguish the executions")
+  match leftEq : Machine.runProgram World.probe [] 4 p, rightEq : Machine.runProgram World.probe [] 4 q with
+  | .throw v s, .throw u t =>
+    unless v == .str "interrupted" && s.cellAt c == some ⟨none, false⟩ &&
+        t.cellAt c == some ⟨some (.bool true), false⟩ do
+      throw (IO.userError "expected equal throw values and distinct private bindings")
+    let ⟨frame⟩ ← IO.ofExcept (VisibleFrame.check allowed [] [v] s t)
+    have same : snapshot s v = snapshot t v := frame.toVisibleFrame.snapshot_eq (frame.values v (by simp))
+    have source : Machine.Suspending.Ends World.probe [] p (.throw v s) := ⟨4, leftEq, by simp⟩
+    have target : Machine.Suspending.Ends World.probe [] q (.throw u t) := ⟨4, rightEq, by simp⟩
+    if eq : u = v then
+      have _observed (exit : Exit) (obs : Snapshot World.probe) :
+          Reaches World.probe [] p exit obs ↔ Reaches World.probe [] q exit obs := by
+        rw [reaches_iff source, reaches_iff target, eq]
+        simp only [Observes, same]
+      pure ()
+    else throw (IO.userError "changed the thrown value")
+    let publicCell : HeapNode → Bool := fun n => n == .cell c || allowed n
+    let .error "different visible cells" := VisibleFrame.check publicCell [c] [v] s t
+      | throw (IO.userError "exposing the changed binding did not distinguish the executions")
+  | _, _ => throw (IO.userError "missing primitive throw")
 
 public def main : IO Unit := do
   primitive
