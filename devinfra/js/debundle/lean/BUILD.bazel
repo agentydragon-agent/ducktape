@@ -3482,6 +3482,7 @@ lean_proof_test(
     ],
     required_theorems = [
         "CoreJS.Machine.cursorSafe_of_nodes",
+        "CoreJS.Machine.argTailSavesValues",
         "CoreJS.Machine.assignmentSavesRef",
         "CoreJS.Machine.exhaustedBindingCaught",
         "CoreJS.Machine.exhaustedBindingRethrows",
@@ -3547,6 +3548,36 @@ lean_proof_test(
     modules = ["EsmSplit.CoreJS.MachineLoopFrame"],
     required_theorems = ["CoreJS.Machine.resumeLoop_frame"],
     deps = [":corejs_machine_loop_frame"],
+)
+
+lean_library(
+    name = "corejs_machine_resume_frame",
+    srcs = ["EsmSplit/CoreJS/MachineResumeFrame.lean"],
+    module_system = True,
+    deps = [
+        ":corejs_expression_frame",
+        ":corejs_machine_frame_rules",
+        ":corejs_machine_invocation_frame",
+        ":corejs_machine_loop_frame",
+        ":corejs_object_frame",
+    ],
+)
+
+assert_no_deps(
+    name = "corejs_machine_resume_frame_no_eval_test",
+    forbidden = [
+        "//devinfra/js/debundle/lean:corejs_eval$",
+        "//devinfra/js/debundle/lean:corejs_open_call$",
+        "//devinfra/js/debundle/lean:corejs_schedule$",
+    ],
+    targets = ["//devinfra/js/debundle/lean:corejs_machine_resume_frame"],
+)
+
+lean_proof_test(
+    name = "corejs_machine_resume_frame_axioms_test",
+    modules = ["EsmSplit.CoreJS.MachineResumeFrame"],
+    required_theorems = ["CoreJS.Machine.resume_frame"],
+    deps = [":corejs_machine_resume_frame"],
 )
 
 lean_library(
@@ -7205,6 +7236,7 @@ lean_proof_test(
         "CoreJS.Machine.pureNext_frame",
         "CoreJS.Machine.savedRoots_cons",
         "CoreJS.Machine.savedRoots_nil",
+        "CoreJS.Machine.valuesNodes_safe",
         "CoreJS.Machine.weakenFrame",
     ],
     deps = [":corejs_machine_frame_rules"],
