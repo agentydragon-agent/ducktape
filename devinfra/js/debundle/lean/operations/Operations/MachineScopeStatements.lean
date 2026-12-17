@@ -22,6 +22,15 @@ def ScopedStmt (s : Stmt) : Prop :=
   ∀ {w : World} {e e' : Env}, Agree s.free e e' → ∀ {k l}, ReturnsFlow w k l →
     ∀ n, (Machine.run n (.stmt e s, k) : M w Ret) = Machine.run n (.stmt e' s, l)
 
+/-- Close an open statement transfer at the unit boundary. The frame
+relation is reflexive for the empty continuation, so the complete machine
+result and exposed state remain equal. -/
+theorem ScopedStmt.execStmt {s : Stmt} (scope : ScopedStmt s) {e e' : Env}
+    (agree : Agree s.free e e') (fuel : Nat) :
+    (Machine.execStmt fuel e s : M w Flow) = Machine.execStmt fuel e' s := by
+  unfold Machine.execStmt
+  rw [scope agree (k := []) (l := []) (by constructor <;> intros <;> rfl) fuel]
+
 /-- For a recursive statement continuation it suffices to match all
 [Completion Records](https://tc39.es/ecma262/#sec-completion-record-specification-type)
 at the remaining step bounds, including nonlocal exits. -/
