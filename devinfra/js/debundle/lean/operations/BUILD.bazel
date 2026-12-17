@@ -3639,6 +3639,7 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.MachineExchange.Scalar.finish",
         "EsmSplit.Approaches.Operations.MachineExchange.Scalar.check?",
         "EsmSplit.Approaches.Operations.MachineExchange.append",
+        "EsmSplit.Approaches.Operations.MachineExchange.afterPrefix",
         "EsmSplit.Approaches.Operations.MachineExchange.commute",
         "EsmSplit.Approaches.Operations.MachineExchange.commuteBinding",
         "EsmSplit.Approaches.Operations.MachineExchange.commuteWriter",
