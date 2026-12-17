@@ -12,6 +12,7 @@ import_order:
       runtime,
       index,
       v4/classic/external,
+      v4/core/registries,
       v4/core/index,
       v4/core/util,
       v4/core/core,
@@ -27,6 +28,5 @@ import_order:
       v4/locales/az,
       v4/locales/be,
       v4/locales/index,
-      v4/core/registries,
       body,
     ]
