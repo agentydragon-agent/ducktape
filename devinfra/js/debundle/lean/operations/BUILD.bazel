@@ -3440,7 +3440,9 @@ executable_test(
     src = "Operations/EffectBridgeTest.lean",
     module_system = True,
     deps = [
+        ":operations_lexical_exchange",
         ":operations_machine_exchange",
+        ":operations_machine_prefix",
         ":operations_stable_read",
     ],
 )
@@ -6624,6 +6626,7 @@ lean_library(
     module_system = True,
     deps = [
         ":operations_effect_bridge",
+        ":operations_machine_prefix",
         ":operations_shared_prefix",
         "//devinfra/js/debundle/lean:corejs_exact_projected_swap",
     ],
@@ -6631,10 +6634,16 @@ lean_library(
 
 lean_proof_test(
     name = "operations_lexical_exchange_axioms_test",
-    modules = ["Operations.LexicalExchange"],
+    modules = [
+        "Operations.LexicalExchange",
+        "Operations.MachineDeclaration",
+        "Operations.MachinePrefix",
+    ],
     required_theorems = [
         "EsmSplit.Approaches.Operations.LexicalExchange.commute",
         "EsmSplit.Approaches.Operations.LexicalExchange.check?",
+        "EsmSplit.Approaches.Operations.MachineDeclaration.lexicalBudget?",
+        "EsmSplit.Approaches.Operations.MachinePrefix.lexicalBudget?",
     ],
     deps = [":operations_lexical_exchange"],
 )
