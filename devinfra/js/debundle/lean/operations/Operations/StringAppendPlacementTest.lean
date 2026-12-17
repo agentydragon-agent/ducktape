@@ -59,3 +59,13 @@ public def main : IO Unit := do
     [read, init, altered, fn] [read, fn, init, altered] plan).isSome
   if hit (relink (("trace", cell) :: write.env.vars)) then throw (IO.userError "accepted redirected append")
   if hit (relink []) then throw (IO.userError "accepted missing append binding")
+  -- A saved script can also start from an already-initialized binding.
+  -- Replacing that value invalidates the witness even if the address and
+  -- both linked orders are unchanged.
+  let .ok () reached := Machine.runUnits 8 [read, init] pair.before.ready
+    | throw (IO.userError "setup did not initialize the string")
+  let some addr := write.env.vars.lookup "trace" | throw (IO.userError "missing live binding")
+  let replay := fun state => (MachineStringAppendPlacement.check? state [write, fn] [fn, write]
+    (Thunk.mk fun _ => some [0])).isSome
+  unless replay reached do throw (IO.userError "refused already-initialized text")
+  if replay (reached.assign addr (.num 1)) then throw (IO.userError "reused a stale text binding")

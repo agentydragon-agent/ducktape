@@ -68,7 +68,7 @@ private def displaced? (units : List LinkedUnit) (crossed : Bool) : List Nat →
       | .decl _ x (.str _) => do
         let c ← a.env.vars.lookup x
         guard (c.region == a.id+1)
-        return c
+        pure c
       | .expr (.assignOp (.var x) .add (.str (.text _))) => a.env.vars.lookup x
       | _ => none
     guard (cell.region != b.id+1 && cell.region != 0)
