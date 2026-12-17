@@ -320,7 +320,9 @@ it("reads the complete Runtime assignment inventory across tokenized pages", asy
 });
 
 it("stops when the Runtime assignment page token repeats", async () => {
-  const fetchMock = vi.fn().mockResolvedValue(Response.json({ items: [], nextPageToken: "same" }));
+  const fetchMock = vi
+    .fn()
+    .mockImplementation(() => Promise.resolve(Response.json({ items: [], nextPageToken: "same" })));
   vi.stubGlobal("fetch", fetchMock);
 
   await expect(listRuntimeAssignments()).rejects.toThrow("repeated a Runtime assignment page token");

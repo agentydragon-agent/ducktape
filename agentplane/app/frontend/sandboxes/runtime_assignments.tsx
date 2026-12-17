@@ -2,7 +2,8 @@ import { Button, Group, Stack, Table, Text, Title } from "@mantine/core";
 import { type JSX, useEffect, useState } from "react";
 
 import { displayableError } from "../transport/client";
-import { listRuntimeAssignments, type RuntimeAssignment } from "./client";
+import { listRuntimeAssignments } from "./client";
+import type { RuntimeAssignment } from "../../../environments/v1/environment_service_pb";
 
 export function RuntimeAssignments({ onOpen }: { onOpen: (name: string) => void }): JSX.Element {
   const [items, setItems] = useState<RuntimeAssignment[] | null>(null);

@@ -176,6 +176,7 @@ ts_library(
         "//:node_modules/@types/react",
         "//:node_modules/react",
         "//agentplane/app/frontend/transport:client",
+        "//agentplane/environments/v1:environment_service_pb",
     ],
 )
 
