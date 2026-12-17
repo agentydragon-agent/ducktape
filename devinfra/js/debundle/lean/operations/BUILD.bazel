@@ -2387,6 +2387,7 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.StableRead.Replay.runs",
         "EsmSplit.Approaches.Operations.StableRead.capture?",
         "EsmSplit.Approaches.Operations.StableRead.check",
+        "EsmSplit.Approaches.Operations.StableRead.firstRuns",
         "EsmSplit.Approaches.Operations.StableRead.projectedRows",
         "EsmSplit.Approaches.Operations.StableRead.projected_after_write",
         "EsmSplit.Approaches.Operations.StableRead.project_runs",
