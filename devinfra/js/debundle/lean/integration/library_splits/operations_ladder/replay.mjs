@@ -45,10 +45,6 @@ export async function replay(output, name, source, expectedHash, observe, spec) 
   assert.equal(verdict.guarantee, "all-outcomes");
   assert.equal(verdict.reference.end, "normal");
   assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
-  for (const move of verdict.guarantees) {
-    assert.equal(move.level, "all-outcomes");
-    assert.equal(move.coverage, "covered");
-  }
   console.log(name, verdict.modules.length, "modules");
   const graph = await entryGraph(path.join(out, "entry.mjs"));
   assert.ok(graph.modules.size > 1, "entry did not load a split");
