@@ -38,8 +38,8 @@ inductive Replay (ps : List HostPromise) (ready : State World.probe) (a b : List
 
 private def captureFirst? (ps : List HostPromise) (ready : State World.probe) :
     (a b : LinkedUnit) → Option (PLift (MachineCapture.First ps ready a b))
-  | (i, .decl .var x e, env), (_, .decl .const y (.num _), scope) => do
-    let capture ← MachineIntrinsicBudget.capture? ps ready i env x e
+  | (_, .decl .var x e, env), (_, .decl .const y (.num _), scope) => do
+    let capture ← MachineIntrinsicBudget.capture? ps ready env x e
     let some marker := (scope.vars.lookup y).attach | none
     let .isTrue apart := (inferInstance : Decidable (capture.dest ≠ marker.val)) | none
     return ⟨.read capture rfl marker.property apart⟩

@@ -36,7 +36,7 @@ structure PairBudget (ps : List HostPromise) (s : State World.probe) (a b : Link
 The recursive evaluator can reuse this witness without resolving the read again. -/
 inductive First (ps : List HostPromise) (s : State World.probe) : LinkedUnit → LinkedUnit → Prop where
   | read {i j : Nat} {env scope : Env} {x y : Name} {kind : DeclKind} {e : Expr} {rhs : Expr} {value : Val} {dest : Addr}
-      (capture : MachineIntrinsicBudget.Capture ps s i env x e kind)
+      (capture : MachineIntrinsicBudget.Capture ps s env x e kind)
       (literal : rhs.literalValue? = some value) (marker : scope.vars.lookup y = some dest) (apart : capture.dest ≠ dest) :
       First ps s (i, .decl kind x e, env) (j, .decl .const y rhs, scope)
 
@@ -44,7 +44,7 @@ inductive First (ps : List HostPromise) (s : State World.probe) : LinkedUnit →
 binding read is the var destination; the literal has no inputs. -/
 private theorem exchange {ps s} {i j : Nat} {env scope : Env} {x y : Name} {kind : DeclKind}
     {e rhs : Expr} {value : Val} {dest : Addr}
-    (capture : MachineIntrinsicBudget.Capture ps s i env x e kind)
+    (capture : MachineIntrinsicBudget.Capture ps s env x e kind)
     (primitive : (capture.source.value matches .obj _) = false)
     (literal : rhs.literalValue? = some value) (marker : scope.vars.lookup y = some dest)
     (apart : capture.dest ≠ dest) :
@@ -58,11 +58,7 @@ private theorem exchange {ps s} {i j : Nat} {env scope : Env} {x y : Name} {kind
       capture.source.read w (HostPromise.intrinsics_worlds hw) t env⟩
   let lit : MachineProjection.Projection (linkState w d s) scope rhs :=
     ⟨[], value, 1, fun _ _ _ => MachineProjection.Reads.literal literal⟩
-  have live : kind = .var → ∃ old, (linkState w d s).cellAt capture.dest = some ⟨some old, true⟩ := by
-    cases capture.access with
-    | var cell => exact fun _ => ⟨_, cell⟩
-    | lexical lex _ => exact fun h => (lex h).elim
-  refine ⟨MachineExchange.Framed.declaration read capture.bound live ?_,
+  refine ⟨MachineExchange.Framed.declaration read capture.bound capture.access.live ?_,
     MachineExchange.Framed.declaration lit marker (by simp) ?_, ?_⟩
   · intro a h
     change capture.source.value = .obj a at h
@@ -80,13 +76,12 @@ private def captureFirst? (ps : List HostPromise) (s : State World.probe) :
       Machine.runUnits (n+2) [a,b] (linkState w d s) = Machine.runUnits (n+2) [b,a] (linkState w d s)))
   | (i, .decl kind x e, env), (j, .decl .const y rhs, scope) => do
     let ⟨_, literal⟩ ← rhs.literalValue?.attach
-    let capture ← MachineIntrinsicBudget.capture? ps s i env x e kind
-    let some dest := (scope.vars.lookup y).attach | none
-    let .isTrue apart := (inferInstance : Decidable (capture.dest ≠ dest.val)) | none
-    guard (s.cellAt dest.val).isSome
+    let capture ← MachineIntrinsicBudget.capture? ps s env x e kind
+    let ⟨dest, marker, _⟩ ← MachineProjection.destination? s scope y .const
+    let .isTrue apart := (inferInstance : Decidable (capture.dest ≠ dest)) | none
     if primitive : (capture.source.value matches .obj _) = false then
-      return ⟨⟨.read capture literal dest.property apart, fun w hw d n =>
-        exchange (j := j) capture primitive literal dest.property apart w hw d (n+2)⟩⟩
+      return ⟨⟨.read capture literal marker apart, fun w hw d n =>
+        exchange (i := i) (j := j) capture primitive literal marker apart w hw d (n+2)⟩⟩
     else none
   | _, _ => none
 
@@ -156,7 +151,7 @@ theorem Comparison.capture {ps : List HostPromise} {s : State World.probe}
     (order : let read : LinkedUnit := (i, .decl kind x e, env)
              let marker : LinkedUnit := (j, .decl .const y rhs, scope)
              us = [read, marker] ∨ us = [marker, read]) :
-    Nonempty (MachineIntrinsicBudget.Capture ps s i env x e kind) := by
+    Nonempty (MachineIntrinsicBudget.Capture ps s env x e kind) := by
   obtain ⟨a, b, rows, first, _⟩ := seen.rows
   dsimp only at order
   rw [rows] at order

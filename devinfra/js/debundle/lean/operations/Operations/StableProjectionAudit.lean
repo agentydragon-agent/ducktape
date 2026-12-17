@@ -123,7 +123,7 @@ succeeds from two ticks on, even when the initializer still exhausts fuel. -/
 private theorem captureSwap {w : World} {s : State w}
     {x y : Name} {env scope : Env} {dest marker : Addr} {kind : DeclKind}
     {e : Expr} {v : Val} (read : BoundedRead w e v)
-    (bound : env.vars.lookup x = some dest) (access : MachineIntrinsicBudget.Access s dest kind)
+    (bound : env.vars.lookup x = some dest) (access : MachineProjection.Access (s.cellAt dest) kind)
     (target : scope.vars.lookup y = some marker) (apart : dest ≠ marker)
     {rhs : Expr} {value : Val} (literalValue : rhs.literalValue? = some value) (i j fuel : Nat) :
     let capture : LinkedUnit := (i, .decl kind x e, env)
@@ -173,12 +173,8 @@ theorem firstRuns {ps : List HostPromise} {ready : State World.probe} {a b : Lin
   cases first with
   | @read i j env scope x y kind e rhs value dest capture literal marker apart =>
     intro w hw d n
-    have access : MachineIntrinsicBudget.Access (linkState w d ready) capture.dest kind := by
-      cases capture.access with
-      | var live => exact .var live
-      | lexical lex present => exact .lexical lex present
     exact captureSwap (derivationRead capture.source.derivation (HostPromise.intrinsics_worlds hw)) capture.bound
-      access marker apart literal _ _ n
+      capture.access marker apart literal _ _ n
 
 private theorem Step.runs {ps ready us vs} (step : Step ps ready us vs) :
     ExactProjectedSwap.RunsFor (HostPromise.Worlds ps) ready us vs := by

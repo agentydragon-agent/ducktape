@@ -43,14 +43,17 @@ private def check (readFirst numeric lexical : Bool) (read : String) (casesToChe
   let plan := ExactProjectedSwap.scriptFor us vs
   unless plan == some [0] do throw (IO.userError "missing installed property exchange")
   let markerFirst := if readFirst then work.left.reverse else work.left
-  let [marker, (id, .decl kind x e, env)] := markerFirst | throw (IO.userError "expected a declaration read")
-  let some first := MachineIntrinsicBudget.capture? moved.promises layout.pair.before.ready id env x e kind
+  let [marker, (_, .decl kind x e, env)] := markerFirst | throw (IO.userError "expected a declaration read")
+  let capture := fun s => MachineIntrinsicBudget.capture? moved.promises s env x e kind
+  let some first := capture layout.pair.before.ready
     | throw (IO.userError "missing initial descriptor")
   let .ok () reached := Machine.runUnits 10 [marker] layout.pair.before.ready
     | throw (IO.userError "marker failed")
-  unless (first.after? reached).isSome do throw (IO.userError "lost descriptor after marker")
+  unless (capture reached).isSome do throw (IO.userError "lost descriptor after marker")
   let cells := reached.cells.modify first.dest.region (·.modify first.dest.index fun b => {b with mutable := false})
-  unless (first.after? {reached with cells}).isSome == lexical do
+  let frozen := {reached with cells}
+  unless (capture frozen).isSome == lexical &&
+      (MachineCapture.compare? moved.promises frozen work.left work.right).isSome == lexical do
     throw (IO.userError "confused lexical initialization with writable assignment")
   for (writes, expected) in casesToCheck do
     let ⟨ps, _⟩ := HostPromise.withoutReads writes moved.promises

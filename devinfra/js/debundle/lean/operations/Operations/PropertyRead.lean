@@ -28,7 +28,7 @@ private theorem check_of_noCapture (ps : List HostPromise) {e : Expr}
     (boundary : Thunk (Option (PLift (MachineFamily.Boundary work.pair))))
     {i j : Nat} {x y : Name} {env scope : Env} {rhs : Expr} {kind : DeclKind}
     (notLiteral : e.literalValue? = none)
-    (absent : MachineIntrinsicBudget.Capture ps work.pair.before.ready i env x e kind → False)
+    (absent : MachineIntrinsicBudget.Capture ps work.pair.before.ready env x e kind → False)
     (order : let read : LinkedUnit := (i, .decl kind x e, env)
              let marker : LinkedUnit := (j, .decl .const y rhs, scope)
              work.left = [read, marker] ∨ work.left = [marker, read]) :

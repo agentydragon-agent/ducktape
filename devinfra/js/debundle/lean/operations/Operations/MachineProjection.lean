@@ -144,6 +144,30 @@ theorem Reads.declarationBudget {id dest} {kind : DeclKind} {name : Name}
     exact Machine.Suspending.unitStep_fuel_of_le (by omega) small
   · rw [ite_eq_right low, show fuel = fuel - (i+2) + 1 + i + 1 by omega, run, ite_eq_right (by omega)]
 
+/-- Lexical initialization needs a linked cell. Assignment to a hoisted
+var reads that cell, so it must already contain a writable binding. -/
+inductive Access (cell : Option Binding) : DeclKind → Prop where
+  | var {old} (live : cell = some ⟨some old, true⟩) : Access cell .var
+  | lexical {kind} (lex : kind ≠ .var) (present : cell.isSome) : Access cell kind
+
+theorem Access.live {cell kind} (access : Access cell kind) :
+    kind = .var → ∃ old, cell = some ⟨some old, true⟩ := by
+  rintro rfl
+  cases access with
+  | var live => exact ⟨_, live⟩
+  | lexical lex _ => exact (lex rfl).elim
+
+def destination? (s : State w) (env : Env) (x : Name) (kind : DeclKind) :
+    Option {dest : Addr // env.vars.lookup x = some dest ∧ Access (s.cellAt dest) kind} := do
+  let ⟨dest, bound⟩ ← (env.vars.lookup x).attach
+  if var : kind = .var then
+    match live : s.cellAt dest with
+    | some ⟨some _, true⟩ => return ⟨dest, bound, var ▸ .var live⟩
+    | _ => none
+  else
+    let .isTrue present := (inferInstance : Decidable ((s.cellAt dest).isSome = true)) | none
+    return ⟨dest, bound, .lexical var present⟩
+
 /-- Only selected promises already discharged for this world are usable. -/
 structure Contract (w : World) where
   constructorRead : ∀ binding identity : String,
