@@ -30,14 +30,14 @@ structure Position (c : SourceReplayWorld.Certified p tree) (n : Nat)
   schedule : xs = pre ++ (id, stmt, env) :: rest
   reached : units (invoke c) n pre s = .ok () before
 
-private def reached? (c : SourceReplayWorld.Certified p tree) (n : Nat) (s : S) (pre : List LinkedUnit) :
+def reached? (c : SourceReplayWorld.Certified p tree) (n : Nat) (s : S) (pre : List LinkedUnit) :
     Option {t // units (invoke c) n pre s = .ok () t} :=
   match ran : units (invoke c) n pre s with
-  | .ok () t => some ⟨t, ran⟩
+  | .ok () t => some ⟨t, rfl⟩
   | _ => none
 
 /-- The prefix checker supplies the reached state and any facts needed at that position. -/
-private def positionWith? {P : Nat → Env → S → Prop} (c : SourceReplayWorld.Certified p tree)
+def positionWith? {P : Nat → Env → S → Prop} (c : SourceReplayWorld.Certified p tree)
     (n : Nat) (xs : List LinkedUnit) (s : S) (unit : Nat)
     (check : ∀ id env pre, Option {t // units (invoke c) n pre s = .ok () t ∧ P id env t}) :
     Option {r : Position c n xs s // P r.id r.env r.before} := do
