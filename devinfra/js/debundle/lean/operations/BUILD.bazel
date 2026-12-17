@@ -4034,9 +4034,19 @@ lean_library(
     module_system = True,
     deps = [
         ":operations_seed_read_pivot",
+        "//devinfra/js/debundle/lean:corejs_captured_run",
         "//devinfra/js/debundle/lean:corejs_linked_pivot_check",
-        "//devinfra/js/debundle/lean:corejs_ordered_run_comparison",
         "//devinfra/js/debundle/lean:corejs_throw_equivalent",
+    ],
+)
+
+executable_test(
+    name = "seed_read_pivot_test",
+    src = "Operations/SeedReadPivotTest.lean",
+    module_system = True,
+    deps = [
+        ":operations_schedule",
+        ":operations_seed_read_pivot_audit",
     ],
 )
 

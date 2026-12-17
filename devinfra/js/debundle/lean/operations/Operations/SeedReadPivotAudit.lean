@@ -2,7 +2,7 @@ module
 
 public import Operations.SeedReadPivot
 public import EsmSplit.CoreJS.LinkedPivotCheck
-public import EsmSplit.CoreJS.OrderedRunComparison
+public import EsmSplit.CoreJS.CapturedRun
 public import EsmSplit.CoreJS.ThrowEquivalent
 
 public section
@@ -25,14 +25,13 @@ private theorem readRun {s : State w} (bound : env.vars.lookup x = some c)
     have cell : start.cellAt c = some ⟨some v,m⟩ := live
     simp only [readVar, bound, getState, M.bind_apply, cell]
     rfl
-  change runUnit (n+2) env id (.expr (.var x)) s = _
-  simp only [runUnit, inRegion_result, execStmt, evalExpr, M.bind_apply]
-  change (match ((readVar env x >>= fun _ => pure Flow.normal) start) with
-    | .ok a t => .ok a {t with region := 0}
-    | .throw e t => .throw e t | .unknown why t => .unknown why t
-    | .violated p => .violated p | .fuel => .fuel) = _
-  rw [M.bind_apply, hit]
-  rfl
+  have step : execStmt (n+2) env (.expr (.var x)) start = .ok .normal start := by
+    change ((readVar env x >>= fun _ => pure Flow.normal) start) = _
+    rw [M.bind_apply, hit]
+    rfl
+  simp only [runUnit, inRegion_result]
+  rw [step]
+
 
 /-- Interpret the retained frame on the recursive semantics. A completed read
 only restores the region; a successful pivot preserves the foreign cell. -/
