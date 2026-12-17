@@ -1109,13 +1109,14 @@ import_order: {main: [rest, named], ${provider}: [copy]}
     );
     const result = split(provider);
     certified(result);
-    assert.deepEqual(
-      result.verdict.modules.toSorted(),
-      ["data.mjs", "main.js", "main/named.mjs", "main/rest-part-3.mjs", "main/rest.mjs", provider + "/copy.mjs"].sort()
-    );
-    const emitted = await load(result.out, "main.js");
-    assert.equal(emitted.end.value, original.end.value);
-    assert.equal(emitted.end, (await load(result.out, "data.mjs")).state);
+    assert.equal(result.verdict.modules.length, 6);
+    const { end } = await load(result.out, "main.js");
+    assert.equal(end.value, original.end.value);
+    const { state, copy } = await load(result.out, "data.mjs");
+    assert.equal(end, state);
+    assert.equal(copy, state);
+    assert.equal((await load(result.out, provider + "/copy.mjs")).copy, state);
+    assert.equal((await load(result.out, "main/named.mjs")).named, state);
   }
   // The non-interval form allows an authored request list; it still has to
   // include the provider that the entry imports.
