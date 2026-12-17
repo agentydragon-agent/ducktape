@@ -5185,12 +5185,21 @@ lean_library(
     ],
 )
 
+lean_library(
+    name = "operations_record_test_boundary",
+    testonly = True,
+    srcs = ["Operations/RecordTestBoundary.lean"],
+    module_system = True,
+    deps = [":operations_joint_placement"],
+)
+
 executable_test(
     name = "record_rotation_test",
     src = "Operations/RecordRotationTest.lean",
     module_system = True,
     deps = [
         ":operations_record_rotation_audit",
+        ":operations_record_test_boundary",
         ":operations_schedule",
         ":operations_startup_transfer",
     ],
@@ -10738,6 +10747,7 @@ executable_test(
     module_system = True,
     deps = [
         ":operations_record_scalar_audit",
+        ":operations_record_test_boundary",
         ":operations_schedule",
         ":operations_startup_transfer",
     ],
@@ -10749,6 +10759,7 @@ executable_test(
     module_system = True,
     deps = [
         ":operations_record_scalar_audit",
+        ":operations_record_test_boundary",
         ":operations_schedule",
         ":operations_startup_transfer",
     ],

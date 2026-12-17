@@ -1,6 +1,7 @@
 module
 
 import Operations.RecordRotationAudit
+import Operations.RecordTestBoundary
 import Operations.StartupTransfer
 import Operations.Schedule
 
@@ -98,12 +99,10 @@ public def main : IO Unit := do
     let refs := [("label", Val.str "short"),("threshold", Val.num 6),("angle",StableIntrinsic.standardMathPI.property.value.val)]
     let start := linkState w [] pair.before.ready
     have _ := saved.checked.before w admitted []
-    have _ := comparison.runs w admitted []
+    let ⟨u, _⟩ ← RecordTest.evalCut start a b 3 (saved.extendRuns comparison.runs w admitted [])
     for us in [rows.before.units, rows.after.units] do
       let .fuel := Machine.runUnits 11 us start | throw (IO.userError "object ended early")
       let .ok () t := Machine.runUnits 12 us start | throw (IO.userError "object failed at twelve")
-      let .fuel := runUnits 3 us start | throw (IO.userError "evaluator ended early")
-      let .ok () u := runUnits 4 us start | throw (IO.userError "evaluator failed at four")
       for (name,v) in refs do
         let some cell := env.vars.lookup name | throw (IO.userError name)
         unless (t.cellAt cell).bind Binding.value == some v && (u.cellAt cell).bind Binding.value == some v do

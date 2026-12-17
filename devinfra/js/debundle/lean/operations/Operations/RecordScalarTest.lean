@@ -1,6 +1,7 @@
 module
 
 import Operations.RecordScalarAudit
+import Operations.RecordTestBoundary
 import Operations.StartupTransfer
 import Operations.Schedule
 
@@ -44,16 +45,15 @@ public def main : IO Unit := do
     let ⟨empty, _, exports⟩ ← IO.ofExcept ((checkLinkBoundary pair rows).mapError (·.reason))
     let boundary := Thunk.mk fun _ => some (PLift.up (MachineFamily.Boundary.mk exports empty))
     let some (saved,⟨witness⟩) := RecordScalar.check? work steps boundary | throw (IO.userError "record exchange missed")
-    have _ := witness.runs World.probe []
     have _ := saved.checked.before World.probe trivial []
     if (RecordScalar.check? work (some []) boundary).isSome ||
         (RecordScalar.check? work steps (Thunk.mk fun _ => none)).isSome then
       throw (IO.userError "lost script or boundary check")
+    let ⟨evaluated, _⟩ ← RecordTest.evalCut ready work.left work.right 4 (by
+      simpa only [RecordTest.probeReady pair.before] using witness.runs World.probe [])
     for us in [work.left,work.right] do
       let .fuel := Machine.runUnits 17 us ready | throw (IO.userError "record finished early")
       let .ok () machine := Machine.runUnits 18 us ready | throw (IO.userError "record failed at 18")
-      let .fuel := runUnits 4 us ready | throw (IO.userError "recursive record finished early")
-      let .ok () evaluated := runUnits 5 us ready | throw (IO.userError "recursive record failed at 5")
       let some u := us.find? (·.id == 0) | throw (IO.userError "missing record row")
       let some dest := u.env.vars.lookup "record" | throw (IO.userError "missing record dest")
       for t in [machine,evaluated] do

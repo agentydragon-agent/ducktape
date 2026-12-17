@@ -1,6 +1,7 @@
 module
 
 import Operations.RecordScalarAudit
+import Operations.RecordTestBoundary
 import Operations.StartupTransfer
 import Operations.Schedule
 
@@ -39,8 +40,14 @@ public def main : IO Unit := do
       let some cell := head.env.vars.lookup "first" | throw (IO.userError "missing prefix destination")
       let .fuel := Machine.runUnits 3 [head] pair.before.ready | throw (IO.userError "prefix finished too early")
       let .ok () mid := Machine.runUnits 4 [head] pair.before.ready | throw (IO.userError "prefix failed")
-      let .fuel := runUnits 1 [head] pair.before.ready | throw (IO.userError "early evaluator prefix")
-      let .ok () other := runUnits 2 [head] pair.before.ready | throw (IO.userError "evaluator prefix failed")
+      let some budget := MachinePrefix.lexicalBudget? pair.before.ready [head]
+        | throw (IO.userError "missing lexical prefix budget")
+      let other := linkState World.probe [] budget.next
+      have eval := LexicalExchange.lexicalRun budget.lexical World.probe []
+      have _ : runUnits 1 [head] pair.before.ready = .fuel := by
+        simpa [RecordTest.probeReady pair.before] using eval 1
+      have _ : runUnits 2 [head] pair.before.ready = .ok () other := by
+        simpa [RecordTest.probeReady pair.before] using eval 2
       let .fuel := Machine.runUnits 11 us pair.before.ready | throw (IO.userError "early full run")
       let .ok () last := Machine.runUnits 12 us pair.before.ready | throw (IO.userError "full run failed")
       for state in [mid,other,last] do
