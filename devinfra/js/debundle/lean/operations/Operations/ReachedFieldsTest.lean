@@ -25,7 +25,7 @@ private def moved (source : String) : IO (Program × Program) := do
 
 private def exercise (p : Program) (owner key : String) (v : Val) (count : Nat) : IO Unit := do
   let linked ← IO.ofExcept (checkLink p)
-  let some record := (unitsOf linked.linked).find? fun u => u.stmt matches .decl _ _ (.obj _)
+  let some record := (unitsOf linked.linked).find? (fun u => u.stmt matches .decl _ _ (.obj _))
     | throw (IO.userError "missing record")
   let some ⟨mid,addr,⟨built⟩⟩ := ReachedRecord.build? linked.ready record | throw (IO.userError "record refused")
   let some field := ReachedRecord.field? mid addr record.env owner key | throw (IO.userError "field refused")
