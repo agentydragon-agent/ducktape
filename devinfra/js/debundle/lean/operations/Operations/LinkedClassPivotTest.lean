@@ -16,9 +16,22 @@ public def main : IO Unit := do
   let ctor := Func.mk name .classCtor false [] []
   let cls := (2, Stmt.decl .let_ "Box" (.cls name false ctor [.field true (.str "tag") (.num 1)]))
   let pair ← IO.ofExcept (checkProbePair (program [seed,read,cls]) (program [seed,cls,read]))
-  let .exchanged _ result _ plan ← IO.ofExcept (checkLinkedMove [] pair true)
+  let .exchanged _ result (some firstFailure) plan ← IO.ofExcept (checkLinkedMove [] pair true)
     | throw (IO.userError "expected an actual class exchange")
   let .script work steps := plan | throw (IO.userError "class already has a family")
+  let .ordinary _ := result | throw (IO.userError "expected the original class fallback")
+  let .ok prior := checkLinkedSchedules [] pair.before pair.after {}
+    | throw (IO.userError "class pivot was not an accepted linked schedule")
+  let .error exact := StableRead.check [] pair.before.ready work.rows.before.units work.rows.after.units steps
+    | throw (IO.userError "class fixture no longer needs the linked fallback")
+  unless prior.strength == result.strength && exact.reason == firstFailure.get.reason do
+    throw (IO.userError "class pivot lost its original strength or exact refusal")
+  let early := (1,Stmt.expr (.var "Box"))
+  let changed ← IO.ofExcept (checkProbePair (program [seed,early,cls]) (program [seed,cls,early]))
+  if (checkLinkedMove [] changed true).isOk then throw (IO.userError "accepted a read of the uninitialized class")
+  for route in [none, some (.script work (some [0]))] do
+    if (MachineRoute.before? [] pair.before pair.after 0 route).isSome then
+      throw (IO.userError "accepted a missing or stale class script")
   unless result.strength == .upToStop && steps == some [1] && (plan.checkedFor? pair).isNone do
     throw (IO.userError "unexpected class script or guarantee")
   for n in [0,2] do
