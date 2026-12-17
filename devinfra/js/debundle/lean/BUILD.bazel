@@ -2850,10 +2850,15 @@ lean_library(
     srcs = ["EsmSplit/CoreJS/SetConstructorFrame.lean"],
     module_system = True,
     deps = [
-        ":corejs_eval",
+        ":corejs_construct_dispatch",
         ":corejs_frame",
-        ":corejs_host_promise",
     ],
+)
+
+assert_no_deps(
+    name = "corejs_set_constructor_frame_no_eval_test",
+    forbidden = ["//devinfra/js/debundle/lean:corejs_eval$"],
+    targets = ["//devinfra/js/debundle/lean:corejs_set_constructor_frame"],
 )
 
 lean_library(
@@ -4868,6 +4873,7 @@ lean_proof_test(
         "EsmSplit.CoreJS.PrefixProjection",
     ],
     required_theorems = [
+        "CoreJS.intrinsicSet_extends",
         "CoreJS.LinkedBehavior.exactAtDepth",
         "CoreJS.LinkedBehavior.checkDenseExchange?",
         "CoreJS.LinkedBehavior.checkLinkedSchedules",
@@ -7399,7 +7405,7 @@ lean_proof_test(
         "CoreJS.classParents_extends",
         "CoreJS.classParents_replay",
         "CoreJS.plainClassMembers_fieldInits",
-        "CoreJS.intrinsicSet_extends",
+        "CoreJS.dispatchIntrinsicSet_extends",
         "CoreJS.evalMembers_plain_keeps",
         "CoreJS.local_evalMembers_plain",
         "CoreJS.finishDerived_plain_keeps",

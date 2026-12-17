@@ -1,8 +1,7 @@
 module
 
-public import EsmSplit.CoreJS.Eval
+public import EsmSplit.CoreJS.ConstructDispatch
 public import EsmSplit.CoreJS.Frame
-public import EsmSplit.CoreJS.HostPromise
 
 @[expose] public section
 
@@ -59,35 +58,29 @@ private theorem inert_setEntries (input : Val) : Inert (primitiveSetEntries inpu
         · exact inert_unknown _
     · exact inert_unknown _
 
-/-- Successful construction with the actual intrinsic only reads the input,
-iterator and adder descriptors and allocates a fresh Set. A failed guard can
-still stop the constructor. -/
-theorem intrinsicSet_extends {w : World} {n : Nat} {env : Env} {args : List Expr} {s t : State w}
-    (stable : (HostPromise.unreplacedCollection .set).Satisfied w)
-    (inputs : ∀ m vs mid, evalArgs m env args s = .ok vs mid → Extends s mid)
-    (run : evalExpr n env (.new (.prim (.globalRef "Set") []) args) s = .ok v t) : Extends s t := by
-  match n with
-  | 0 | 1 | 2 => cases run
-  | n + 3 =>
-    change ((readObservedRef (.binding "Set") >>= fun ctor => evalArgs (n + 2) env args >>=
-      fun vs => constructTarget (n + 2) ctor ctor vs) s) = _ at run
-    change w.StableRead (.binding "Set") (.identity "%Set%") at stable
-    rw [stable.readObservedRef_eq_pure (by decide), pure_bind] at run
-    obtain ⟨vs, mid, arguments, made⟩ := bind_ok run
-    have before := inputs _ _ _ arguments
-    have allocated (o : Obj) (made : ((Val.obj <$> alloc o) : M w Val) mid = .ok v t) :
-        Extends s t := by
-      obtain ⟨a, final, allocates, returns⟩ := bind_ok (m := alloc o) (f := fun a => pure (Val.obj a)) made
-      cases returns
-      exact before.trans (alloc_ok allocates).2
-    cases vs with
-    | nil => exact allocated (collectionObject .set) made
-    | cons input rest =>
-      change constructPrimitiveSet input mid = _ at made
-      obtain ⟨entries, readState, read, allocates⟩ := bind_ok (m := primitiveSetEntries input)
-        (f := fun entries => Val.obj <$> alloc { collectionObject .set with kind := .set (entries.map SetKey.prim) }) made
-      rw [(inert_setEntries input).ok read] at allocates
-      exact allocated _ allocates
+/-- Once the arguments are values, constructing the intrinsic Set with itself as
+new target reads descriptors and allocates a fresh object. The frame is independent
+of the caller's evaluator and of the hooks for user-defined constructors. -/
+theorem dispatchIntrinsicSet_extends {w : World} {mid t : State w}
+    {call : Call w} {construct : Val → Val → List Val → M w Val}
+    {conversation : Nat → List (Option Addr) → Told → M w Val}
+    {statements : Env → List Stmt → M w Flow} {arguments : Env → List Expr → M w (List Val)}
+    {runFields : Env → Addr → List (PropertyKey × Expr) → M w Unit}
+    {vs : List Val} (made : dispatchConstruct call construct conversation statements arguments runFields
+      (.host "%Set%") (.host "%Set%") vs mid = .ok v t) : Extends mid t := by
+  have allocated (o : Obj) (made : ((Val.obj <$> alloc o) : M w Val) mid = .ok v t) :
+      Extends mid t := by
+    obtain ⟨a, final, allocates, returns⟩ := bind_ok (m := alloc o) (f := fun a => pure (Val.obj a)) made
+    cases returns
+    exact (alloc_ok allocates).2
+  cases vs with
+  | nil => exact allocated (collectionObject .set) made
+  | cons input rest =>
+    change constructPrimitiveSet input mid = _ at made
+    obtain ⟨entries, readState, read, allocates⟩ := bind_ok (m := primitiveSetEntries input)
+      (f := fun entries => Val.obj <$> alloc { collectionObject .set with kind := .set (entries.map SetKey.prim) }) made
+    rw [(inert_setEntries input).ok read] at allocates
+    exact allocated _ allocates
 
 end CoreJS
 

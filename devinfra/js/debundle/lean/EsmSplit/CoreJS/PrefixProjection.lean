@@ -26,6 +26,29 @@ public section
 actual linked prefixes. The replacements exist only in the scheduling proof.
 Unrecognized operations forget values and shapes, including aliased receivers. -/
 
+namespace CoreJS
+
+/-- The prefix proof supplies the stable binding and the argument frame.
+The shared constructor handles the resulting values. -/
+theorem intrinsicSet_extends {w : World} {n : Nat} {env : Env} {args : List Expr} {s t : State w}
+    (stable : (HostPromise.unreplacedCollection .set).Satisfied w)
+    (inputs : ∀ m vs mid, evalArgs m env args s = .ok vs mid → Extends s mid)
+    (run : evalExpr n env (.new (.prim (.globalRef "Set") []) args) s = .ok v t) : Extends s t := by
+  match n with
+  | 0 | 1 | 2 => cases run
+  | n + 3 =>
+    change ((readObservedRef (.binding "Set") >>= fun ctor => evalArgs (n + 2) env args >>=
+      fun vs => constructTarget (n + 2) ctor ctor vs) s) = _ at run
+    change w.StableRead (.binding "Set") (.identity "%Set%") at stable
+    rw [stable.readObservedRef_eq_pure (by decide), pure_bind] at run
+    obtain ⟨vs, mid, arguments, made⟩ := bind_ok run
+    exact (inputs _ _ _ arguments).trans (dispatchIntrinsicSet_extends (call := callFn (n + 1))
+      (construct := constructTarget (n + 1)) (conversation := converse (n + 1))
+      (statements := execStmts (n + 1)) (arguments := evalArgs (n + 1)) (runFields := evalFields (n + 1))
+      (vs := vs) (v := v) made)
+
+end CoreJS
+
 namespace CoreJS.PrefixProjection
 
 private inductive Shape where
