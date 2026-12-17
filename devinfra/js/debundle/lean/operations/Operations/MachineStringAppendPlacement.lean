@@ -115,13 +115,9 @@ private def row? (s : State World.probe) : (u : LinkedUnit) →
         | n+1 =>
           change CoreJS.inRegion id (Machine.execStmt (n+1) env _) _ = _
           rw [inRegion_result]
-          change (match ((Machine.Next.over [] <$> Machine.guarded (do
-            initClosures code cells env decls fs (funs.length+1); Machine.give (.flow .normal))) >>=
-            Machine.run n >>= Machine.Ret.flow?) {linkState w d s with region := id+1} with
-            | .ok f t => Res.ok f {t with region := 0}
-            | .throw v t => Res.throw v t | .unknown e t => Res.unknown e t
-            | .fuel => Res.fuel | .violated p => Res.violated p) = _
-          simp only [map_eq_pure_bind, Machine.guarded, attempt, M.bind_apply, hit]
+          simp only [LinkedUnit.stmt, Machine.execStmt, Machine.run, Machine.Config.stop?,
+            Machine.Config.finished?, Machine.Config.pause?, Machine.step, Machine.enter, map_eq_pure_bind,
+            Machine.guarded, attempt, M.bind_apply, hit]
           cases n <;> rfl⟩, .retained (by
           intro x member c found
           obtain ⟨decl, belongs, rfl⟩ := List.mem_map.mp member
