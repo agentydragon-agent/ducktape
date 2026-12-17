@@ -6,17 +6,11 @@ source_matches:
       var $input = Symbol("ZodInput");
     bindings: [$input]
   - match: |
-      var $ZodRegistry = class {
-        add(schema, ..._meta) { STMT_LIST; }
-        ANYTHING
-      };
+      var $ZodRegistry = EXPR;
     bindings: [$ZodRegistry]
   - match: |
       function registry() { return new $ZodRegistry(); }
     bindings: [registry]
   - match: |
-      globalThis.__zod_globalRegistry ??= registry();
-    claim_statement: true
-  - match: |
-      var globalRegistry = globalThis.__zod_globalRegistry;
+      var globalRegistry = EXPR;
     bindings: [globalRegistry]
