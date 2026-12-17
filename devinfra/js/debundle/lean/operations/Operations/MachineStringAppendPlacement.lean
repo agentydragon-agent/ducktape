@@ -36,7 +36,7 @@ inductive Trace : State World.probe → List LinkedUnit → State World.probe �
   | nil : Trace s [] s
   | cons (head : Row s u t) (tail : Trace t us last) : Trace s (u :: us) last
 
-private def row? (s : State World.probe) : (u : LinkedUnit) →
+private def row? (regexp : Bool) (s : State World.probe) : (u : LinkedUnit) →
     Option {b : MachineDeclaration.Budget s u // Row s u b.next}
   | (id, .decl kind x (.func f), env) => do
     let .isTrue lex := (inferInstance : Decidable (kind ≠ .var)) | none
@@ -57,6 +57,7 @@ private def row? (s : State World.probe) : (u : LinkedUnit) →
     let ⟨b, _, facts⟩ ← MachineDeclaration.lexicalBudget? s id lex r
     return ⟨b, by obtain ⟨v, value, eq⟩ := facts; rw [eq]; exact .seed lex r value⟩
   | (id, .decl .const x (.regexp data), env) => do
+    guard regexp
     let ⟨b, facts⟩ ← MachineDeclaration.regexpBudget? s id env x data
     return ⟨b, by obtain ⟨dest, a, mid, bound, made, eq⟩ := facts; rw [eq]; exact .regexp bound made⟩
   | u => do
@@ -64,12 +65,12 @@ private def row? (s : State World.probe) : (u : LinkedUnit) →
     return ⟨⟨8, {s.assign write.cell write.value with region := 0}, fun fuel w _ d =>
       write.run (linkState w d s) rfl fuel⟩, .append write.resolved⟩
 
-private def trace? (s : State World.probe) : (us : List LinkedUnit) →
+private def trace? (regexp : Bool) (s : State World.probe) : (us : List LinkedUnit) →
     Option {b : MachinePrefix.PrefixBudget s us // Trace s us b.next}
   | [] => some ⟨MachinePrefix.PrefixBudget.empty s, .nil⟩
   | u :: us => do
-    let ⟨head, row⟩ ← row? s u
-    let ⟨tail, trace⟩ ← trace? head.next us
+    let ⟨head, row⟩ ← row? regexp s u
+    let ⟨tail, trace⟩ ← trace? regexp head.next us
     return ⟨MachinePrefix.PrefixBudget.prepend head tail, .cons row trace⟩
 
 /-- Only move a closure or RegExp allocation across independent string initialization or append
@@ -113,8 +114,8 @@ private def compare? (regexp : Bool) (s : State World.probe) (us vs : List Linke
   guard (us.any fun u => u.stmt matches .expr (.assignOp _ .add _))
   let out ← displaced? regexp us false (← plan.get)
   let .ok _ := MachineExchange.checkOrdered out vs | none
-  let ⟨left, before⟩ ← trace? s us
-  let ⟨right, after⟩ ← trace? s vs
+  let ⟨left, before⟩ ← trace? regexp s us
+  let ⟨right, after⟩ ← trace? regexp s vs
   let ⟨same, runs⟩ ← MachinePrefix.compareBudgets? left right
   let .isTrue cost := (inferInstance : Decidable (depth us = depth vs)) | none
   return ⟨⟨⟨left.next, before, same.symm ▸ after⟩, cost, runs⟩⟩

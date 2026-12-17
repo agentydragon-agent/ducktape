@@ -99,7 +99,7 @@ public def main : IO Unit := do
     throw (IO.userError "startup producer admitted a RegExp pivot")
   for n in [0, 2, 24] do
     let bounded := scheduleBefore? [] (rp.before.forWorld World.probe []) (rp.after.forWorld World.probe []) n (some layout)
-    IO.println s!"RegExp bounded script at {n+8}: {bounded.isSome}"
+    unless bounded.isSome do throw (IO.userError s!"RegExp bounded script refused at {n+8}")
   let some ⟨cert⟩ := MachineStringAppendPlacement.checkAllocating? rp.before.ready rwk.left rwk.right proposal
     | throw (IO.userError "refused a linked RegExp allocation pivot")
   let [_, _, _, pivot] := rwk.left | throw (IO.userError "missing pivot")
