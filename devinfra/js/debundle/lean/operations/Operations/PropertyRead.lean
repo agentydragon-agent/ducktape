@@ -18,7 +18,7 @@ def check? (ps : List HostPromise) (work : MachineFamily.Prepared p q)
     (boundary : Thunk (Option (PLift (MachineFamily.Boundary work.pair)))) :
     Option (JointPlacement.Saved (HostPromise.Worlds ps) work ×
       PLift (Rows ps work.pair.before.ready work.left work.right)) := do
-  let ⟨comparison⟩ ← MachineCapture.comparedWith? (fun k e rhs => !MachineCapture.useConditional k e rhs) ps
+  let ⟨comparison⟩ ← MachineCapture.comparedWith? MachineCapture.boundedProperty ps
     work.pair.before.ready work.left work.right
   let saved ← JointPlacement.finishMachineFor (HostPromise.Worlds ps) work boundary comparison.machine
   return (saved, ⟨⟨comparison⟩⟩)

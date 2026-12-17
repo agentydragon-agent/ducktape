@@ -39,7 +39,7 @@ theorem Write.step {u : LinkedUnit} (x : Write u) (w : World) (n : Nat) (s : Sta
       .ok .normal {s.assign x.cell x.value with region := 0} := by
   rw [x.budget w (n+6), ite_eq_right (by omega)]
 
-private theorem literalPrimitive {e : Expr} {v : Val} (lit : e.literalValue? = some v) :
+theorem literalPrimitive {e : Expr} {v : Val} (lit : e.literalValue? = some v) :
     ∀ obj, v ≠ .obj obj := by
   cases e <;> simp only [Expr.literalValue?, Option.some.injEq, reduceCtorEq] at lit <;>
     subst v <;> simp
@@ -400,7 +400,7 @@ def Framed.effect (x : Framed a s) (enough : x.threshold ≤ n+8) : LocalEffect 
 
 /-- Assignment observes the entire destination binding. Lexical initialization
 does not read its previous value. Both execute at the original machine fuel. -/
-def Framed.declaration {id dest kind env name e}
+@[expose] def Framed.declaration {id dest kind env name e}
     (p : MachineProjection.Projection s env e) (linked : env.vars.lookup name = some dest)
     (live : kind = DeclKind.var → ∃ old, s.cellAt dest = some ⟨some old, true⟩)
     (escape : ∀ a, p.value = .obj a →
@@ -460,29 +460,33 @@ theorem commuteFramedFor {worlds : World → Prop} {ready : State World.probe}
   obtain ⟨x, y, safe⟩ := rows w hw d
   exact x.commute y safe fuel
 
-/-- A projected value may be stored only when its evaluation fits the
-actual remaining fuel. The var write itself observes the destination. -/
-private def projectedEffect? (contract : MachineProjection.Contract w) (n : Nat) (s : State w) :
-    (u : LinkedUnit) → Option (LocalEffect u n s)
+/-- Produce the complete frame before specializing it to a particular
+startup budget. Check the linked destination in the reached store. -/
+def framed? (contract : MachineProjection.Contract w) (s : State w) :
+    (u : LinkedUnit) → Option (Framed u s)
   | (id, .decl kind x e, env) => do
     let p ← MachineProjection.project contract s env e
     let ⟨dest, linked⟩ ← (env.vars.lookup x).attach
-    if enough : p.cost + 3 ≤ n + 8 then
-      if primitive : (p.value matches .obj _) = false then
-        let ⟨live⟩ ← (show Option (PLift (kind = .var → ∃ old, s.cellAt dest = some ⟨some old, true⟩)) from
-          if var : kind = .var then
-            match s.cellAt dest with
-            | some ⟨some old, true⟩ => some ⟨fun _ => ⟨old, rfl⟩⟩
-            | _ => none
-          else some ⟨fun h => (var h).elim⟩)
-        let row := Framed.declaration (id := id) p linked live (by
-          intro a h
-          rw [h] at primitive
-          contradiction)
-        return row.effect enough
-      else none
+    guard (s.cellAt dest).isSome
+    if primitive : (p.value matches .obj _) = false then
+      let ⟨live⟩ ← (show Option (PLift (kind = .var → ∃ old, s.cellAt dest = some ⟨some old, true⟩)) from
+        if var : kind = .var then
+          match s.cellAt dest with
+          | some ⟨some old, true⟩ => some ⟨fun _ => ⟨old, rfl⟩⟩
+          | _ => none
+        else some ⟨fun h => (var h).elim⟩)
+      return Framed.declaration p linked live (by
+        intro a h
+        rw [h] at primitive
+        contradiction)
     else none
   | _ => none
+
+private def projectedEffect? (contract : MachineProjection.Contract w) (n : Nat) (s : State w)
+    (u : LinkedUnit) : Option (LocalEffect u n s) := do
+  let row ← framed? contract s u
+  if enough : row.threshold ≤ n + 8 then return row.effect enough
+  else none
 
 def effect? (n : Nat) (s : State w) (u : LinkedUnit) : Option (LocalEffect u n s) :=
   scalarEffect? n s u <|> aliasEffect? n s u <|> ((reachedWrite? n s u).map (·.effect))

@@ -5068,6 +5068,7 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.MachineExchange.commuteReached",
         "EsmSplit.Approaches.Operations.MachineExchange.Framed.declaration",
         "EsmSplit.Approaches.Operations.MachineExchange.Framed.effect",
+        "EsmSplit.Approaches.Operations.MachineExchange.framed?",
         "EsmSplit.Approaches.Operations.MachineExchange.Framed.commute",
         "EsmSplit.Approaches.Operations.MachineExchange.commuteFramedFor",
         "EsmSplit.Approaches.Operations.MachineExchange.commuteIndependent",
