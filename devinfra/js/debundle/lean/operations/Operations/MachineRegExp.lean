@@ -92,11 +92,9 @@ private def row? (ps : List HostPromise) (s : State World.probe) :
   | (id, .decl .var x (.call (.var f) [.str text]), env) => do
     match h : regexpConstructorData [.str text] with
     | .error _ => none
-    | .ok data => ps.attach.findSome? fun
-      | ⟨.observations _ obs, mem⟩ => do
-        let ⟨read⟩ ← HostPromise.readEvidence obs (.binding "RegExp") (.identity IntrinsicName.regExp)
-        factory? ps s id env x f text data h (fun w hw => read w (hw _ mem))
-      | _ => none
+    | .ok data => do
+      let ⟨read⟩ ← HostPromise.observedBinding? ps "RegExp" IntrinsicName.regExp
+      factory? ps s id env x f text data h read
   | u => (direct? ps s u).map fun row => row.budget
 
 private structure Budget (ps : List HostPromise) (s : State World.probe) (us : List LinkedUnit) where

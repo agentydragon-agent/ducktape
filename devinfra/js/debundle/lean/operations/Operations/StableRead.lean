@@ -64,12 +64,10 @@ private def initializer? (ps : List HostPromise) (e : Expr) :
   | .new (.prim (.globalRef "RegExp") []) [.str text] =>
     match h : regexpConstructorData [.str text] with
     | .error _ => none
-    | .ok data => ps.attach.findSome? fun
-      | ⟨.observations _ obs, mem⟩ => do
-        let ⟨read⟩ ← HostPromise.readEvidence obs (.binding "RegExp") (.identity IntrinsicName.regExp)
-        return ⟨.seq .undef (.seq .undef (.regexp data)), ⟨fun w hw n env =>
-          regexp_eq (read w (hw _ mem)) h env n⟩⟩
-      | _ => none
+    | .ok data => do
+      let ⟨read⟩ ← HostPromise.observedBinding? ps "RegExp" IntrinsicName.regExp
+      return ⟨.seq .undef (.seq .undef (.regexp data)), ⟨fun w hw n env =>
+        regexp_eq (read w hw) h env n⟩⟩
   | .get (.prim (.globalRef binding) []) (.str key) => do
     let ⟨r, ⟨same⟩⟩ ← replacement? (HostPromise.intrinsics ps) (.get (.prim (.globalRef binding) []) (.str key))
     return ⟨r, ⟨fun w hw => same w (HostPromise.intrinsics_worlds hw)⟩⟩

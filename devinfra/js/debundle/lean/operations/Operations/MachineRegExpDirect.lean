@@ -124,14 +124,12 @@ def direct? (ps : List HostPromise) (s : State World.probe) :
   | (id, .decl .var x (.new (.prim (.globalRef "RegExp") []) [.str text]), env) => do
     match h : regexpConstructorData [.str text] with
     | .error _ => none
-    | .ok data => ps.attach.findSome? fun
-      | ⟨.observations _ obs, mem⟩ => do
-        let ⟨read⟩ ← HostPromise.readEvidence obs (.binding "RegExp") (.identity IntrinsicName.regExp)
-        allocation? ps s id env x (.new (.prim (.globalRef "RegExp") []) [.str text]) data 12
-          (.native (fun w hw => read w (hw _ mem)) h) (by
-            intro w hw r t a made k n
-            exact constructed (read w (hw _ mem)) h made env k n)
-      | _ => none
+    | .ok data => do
+      let ⟨read⟩ ← HostPromise.observedBinding? ps "RegExp" IntrinsicName.regExp
+      allocation? ps s id env x (.new (.prim (.globalRef "RegExp") []) [.str text]) data 12
+        (.native read h) (by
+          intro w hw r t a made k n
+          exact constructed (read w hw) h made env k n)
   | _ => none
 
 /-- One native constructor and one literal, in either order. -/
