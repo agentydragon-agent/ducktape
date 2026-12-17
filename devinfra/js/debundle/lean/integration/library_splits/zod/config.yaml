@@ -27,5 +27,6 @@ import_order:
       v4/locales/az,
       v4/locales/be,
       v4/locales/index,
+      v4/core/registries,
       body,
     ]

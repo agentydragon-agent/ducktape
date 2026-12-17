@@ -237,7 +237,17 @@ if (library === "zod") {
   const original = await entryGraph(input, { observe });
   // Compare plain results across realms without requiring shared prototypes.
   const expected = structuredClone(zodSmoke(original.api));
-  assert.deepEqual(expected, [{ name: "sample" }, false]);
+  assert.deepEqual(expected, {
+    parsed: { name: "sample" },
+    safeParseSuccess: false,
+    registry: {
+      wasRegistered: true,
+      metadata: { id: "smoke:string", title: "String" },
+      wasRemoved: true,
+      wasCleared: true,
+      sharedGlobal: true,
+    },
+  });
   assert.deepEqual(structuredClone(zodSmoke(graph.api)), expected);
   assert.deepEqual(baseline.value, expected);
 

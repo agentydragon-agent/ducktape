@@ -22,7 +22,27 @@ const tests = {
 
 export function zodSmoke({ z }) {
   const schema = z.object({ name: z.string() });
-  return [schema.parse({ name: "sample" }), schema.safeParse({ name: 1 }).success];
+  const registry = z.registry();
+  const registeredSchema = z.string();
+  registry.add(registeredSchema, { id: "smoke:string", title: "String" });
+  const metadata = registry.get(registeredSchema);
+  const wasRegistered = registry.has(registeredSchema);
+  registry.remove(registeredSchema);
+  const wasRemoved = !registry.has(registeredSchema) && registry.get(registeredSchema) === undefined;
+  registry.add(registeredSchema, { title: "cleared" });
+  registry.clear();
+  const wasCleared = !registry.has(registeredSchema) && registry.get(registeredSchema) === undefined;
+  return {
+    parsed: schema.parse({ name: "sample" }),
+    safeParseSuccess: schema.safeParse({ name: 1 }).success,
+    registry: {
+      wasRegistered,
+      metadata: { id: metadata.id, title: metadata.title },
+      wasRemoved,
+      wasCleared,
+      sharedGlobal: z.globalRegistry === z.core.globalRegistry,
+    },
+  };
 }
 
 export async function smoke(name, modulePath) {
