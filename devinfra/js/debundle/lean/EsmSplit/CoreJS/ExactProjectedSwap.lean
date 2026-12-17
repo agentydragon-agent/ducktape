@@ -1418,7 +1418,7 @@ private theorem discardUniform {ready : State World.probe} {id : Nat} {env : Env
 
 /-- A discarded array still allocates. Only cross a local declaration
 when the two allocations use distinct regions. -/
-def discardArray (ready : State World.probe) (pre : List LinkedUnit) :
+private def discardFirst (ready : State World.probe) (pre : List LinkedUnit) :
     (a b : LinkedUnit) → Option (PLift (EqualRuns ready (pre ++ [a, b]) (pre ++ [b, a])))
   | (id, .expr (.arr es), env), peer => do
     let ⟨checked⟩ ← literalElements? es
@@ -1433,6 +1433,12 @@ def discardArray (ready : State World.probe) (pre : List LinkedUnit) :
           (localPeer w n) nofun nofun⟩
     else none
   | _, _ => none
+
+/-- Orient the proof once, regardless of which row the move advances. -/
+def discardArray : ExchangeRule := fun ready pre a b =>
+  if a.stmt matches .expr (.arr _) then discardFirst ready pre a b
+  else (discardFirst ready pre b a).map fun ⟨same⟩ =>
+    ⟨fun w d n => (same w d n).symm⟩
 
 /-- Diagnostic replay assumes the earlier requested swaps even after a refusal.
 The result supplies no proof about the requested schedule. -/
