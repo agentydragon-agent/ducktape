@@ -135,3 +135,83 @@ test("a rename cannot capture a sibling binding", async () => {
   assert.deepEqual([source.origin_name, source.sibling_name], ["A", "R"]);
   assert.match(verdict.reason, /`sibling_name` already names/);
 });
+
+test("returned object properties preserve provider, residual, and global values", async () => {
+  const { entry, importOutput } = runSpec("emission_extra_return_object", {
+    chunks: ["provider=provider.mjs"],
+  });
+  const source = await import(entry);
+  const emitted = await importOutput();
+  const result = await importOutput("main/result.mjs");
+  const values = await importOutput("provider/values.mjs");
+
+  assert.equal(result.makeRecord, emitted.makeRecord);
+  assert.equal(result.readLabel, emitted.readLabel);
+  assert.equal(values.label, emitted.readLabel());
+  for (const api of [source, emitted]) {
+    const first = api.makeRecord();
+    assert.deepEqual(Object.keys(first), ["label", "suffix", "logger"]);
+    assert.equal(first.label, "from provider");
+    assert.equal(first.suffix, "tail");
+    assert.equal(first.logger, console);
+    assert.equal(first.label, api.readLabel());
+    assert.notEqual(first, api.makeRecord());
+  }
+});
+
+test("module renames leave shadowed bindings and label names in their scopes", async () => {
+  const { entry, importOutput, ast, verdict } = runSpec("emission_extra_rename_scope", {
+    flags: ["--renames=on"],
+  });
+  const source = await import(entry);
+  const emitted = await importOutput();
+  const renamed = await importOutput("main/value.mjs");
+
+  assert.deepEqual(
+    verdict.renames.map(({ binding, to }) => [binding, to]),
+    [["source_value", "taken_name"]]
+  );
+  assert.equal(renamed.taken_name, "outer");
+  assert.equal(renamed.labeledValue, emitted.labeledValue);
+  for (const api of [source, emitted]) {
+    assert.equal(api.source_value, "outer");
+    assert.equal(api.localValue(), "inner");
+    assert.equal(api.labeledValue(), "outer");
+  }
+
+  const body = ast("main/value.mjs").body;
+  const localValue = body.find(
+    (statement) => statement.type === "FunctionDeclaration" && statement.id.name === "localValue"
+  );
+  assert.equal(localValue.body.body[0].declarations[0].id.name, "source_value");
+  assert.equal(localValue.body.body[1].argument.name, "source_value");
+  const labeledValue = body.find(
+    (statement) => statement.type === "FunctionDeclaration" && statement.id.name === "labeledValue"
+  );
+  const label = labeledValue.body.body[0];
+  assert.equal(label.label.name, "source_value");
+  assert.equal(label.body.body[0].label.name, "source_value");
+  assert.equal(labeledValue.body.body[1].argument.name, "taken_name");
+});
+
+test("module renames preserve property keys in destructuring and object shorthand", async () => {
+  const { entry, importOutput, verdict } = runSpec("emission_extra_rename_shorthand", {
+    flags: ["--renames=on"],
+  });
+  const source = await import(entry);
+  const emitted = await importOutput();
+  const valueModule = await importOutput("main/value.mjs");
+
+  assert.deepEqual(
+    verdict.renames.map(({ binding, to }) => [binding, to]),
+    [["source_value", "display_value"]]
+  );
+  assert.equal(valueModule.display_value, "A");
+  assert.equal(valueModule.readRecord, emitted.readRecord);
+  for (const api of [source, emitted]) {
+    assert.equal(api.source_value, "A");
+    const record = api.readRecord({ source_value: "B" });
+    assert.deepEqual(Object.keys(record), ["source_value", "received"]);
+    assert.deepEqual(record, { source_value: "A", received: "B" });
+  }
+});
