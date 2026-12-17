@@ -23,14 +23,9 @@ structure PairBudget (ps : List HostPromise) (s : State World.probe) (a b : Link
     PairBudget ps s a b :=
   ⟨max left.threshold right.threshold, right.next, by
     intro fuel w hw d
-    rw [MachinePrefix.runCons a [b] (left.run fuel w hw d)]
-    by_cases short : fuel < left.threshold
-    · rw [ite_eq_left short, ite_eq_left (show fuel < max left.threshold right.threshold by omega)]
-    · rw [ite_eq_right short, MachinePrefix.runCons b [] (right.run fuel w hw d)]
-      by_cases late : fuel < right.threshold
-      · rw [ite_eq_left late, ite_eq_left (show fuel < max left.threshold right.threshold by omega)]
-      · rw [ite_eq_right late, ite_eq_right (show ¬ fuel < max left.threshold right.threshold by omega)]
-        rfl⟩
+    apply MachinePrefix.runConsBudget a [b] (left.run fuel w hw d)
+    rw [MachinePrefix.runCons b [] (right.run fuel w hw d)]
+    rfl⟩
 
 /-- Both initializers are closed in every admitted world. Only assignment
 to a hoisted var needs the original contents of its own destination. -/

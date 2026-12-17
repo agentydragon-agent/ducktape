@@ -52,17 +52,24 @@ theorem runCons {w : World} {s mid : State w} {fuel : Nat} (u : LinkedUnit)
   rw [Machine.runUnits, M.bind_apply, first]
   by_cases h : short <;> simp only [h, ↓reduceIte] <;> rfl
 
+/-- A row and its tail receive the same budget, in the state produced by the row.
+This law also applies when row execution needs a fact about the current world. -/
+theorem runConsBudget {w : World} {s mid next : State w} {fuel h t : Nat} (u : LinkedUnit)
+    (us : List LinkedUnit)
+    (head : CoreJS.inRegion u.id (Machine.execStmt fuel u.env u.stmt) s =
+      if fuel < h then .fuel else .ok .normal mid)
+    (tail : Machine.runUnits fuel us mid = if fuel < t then .fuel else .ok () next) :
+    Machine.runUnits fuel (u :: us) s = if fuel < max h t then .fuel else .ok () next := by
+  rw [runCons u us head, tail]
+  by_cases low : fuel < h
+  · rw [ite_eq_left low, ite_eq_left (by omega)]
+  · simp only [low, ↓reduceIte, show (fuel < max h t) ↔ fuel < t by omega]
+
 @[expose] def PrefixBudget.prepend {s : State World.probe} {u : LinkedUnit} {us : List LinkedUnit}
     (first : MachineDeclaration.Budget s u) (rest : PrefixBudget first.next us) :
     PrefixBudget s (u :: us) :=
-  ⟨max first.threshold rest.threshold, rest.next, by
-    intro fuel w d
-    rw [runCons u us (first.run fuel w trivial d)]
-    by_cases h : fuel < first.threshold
-    · rw [ite_eq_left h, ite_eq_left (show fuel < max first.threshold rest.threshold by omega)]
-    · rw [ite_eq_right h]
-      rw [rest.run fuel w]
-      simp only [show (fuel < max first.threshold rest.threshold) ↔ fuel < rest.threshold by omega]⟩
+  ⟨max first.threshold rest.threshold, rest.next, fun fuel w d =>
+    runConsBudget u us (first.run fuel w trivial d) (rest.run fuel w d)⟩
 
 /-- Only lexical mode tracks prior writes. Exchange mode checks const
 rows at the caller's bound, including calls with a minimum budget. -/
@@ -92,6 +99,18 @@ private def Result (s : State World.probe) (us : List LinkedUnit) : Mode → Typ
   | .lexical known => LexicalBudget s us known
   | .exchange n => ExchangeBudget s us n
 
+/-- The ordinary row check, also usable as a fallback in world-restricted prefixes. -/
+def rowBudget? (s : State World.probe) (u : LinkedUnit) (nativeSpread : Bool) :
+    Option (MachineDeclaration.Budget s u) :=
+  let literalArray := match u.stmt with
+    | .decl .const _ (.arr es) | .expr (.arr es) => es.all fun e => e.literalValue?.isSome
+    | _ => false
+  MachineDeclaration.varLiteral? s u <|> MachineDeclaration.scalar? s u <|>
+    MachineDeclaration.literalObject? s u <|> MachineObject.check? s u <|>
+    MachineDeclaration.baseClass? s u <|>
+    (if nativeSpread || literalArray then MachineDenseSpread.arrayBudget? s u else none)
+    <|> MachineDeclaration.function? s u
+
 private def fold? (nativeSpread : Bool) (s : State World.probe) :
     (us : List LinkedUnit) → (mode : Mode) → Option (Result s us mode)
   | [], .ordinary => some (PrefixBudget.empty s)
@@ -100,14 +119,7 @@ private def fold? (nativeSpread : Bool) (s : State World.probe) :
       intro w d k _
       simp [Machine.runUnits] <;> rfl⟩
   | u :: us, .ordinary => do
-    let literalArray := match u.stmt with
-      | .decl .const _ (.arr es) | .expr (.arr es) => es.all fun e => e.literalValue?.isSome
-      | _ => false
-    let first ← MachineDeclaration.varLiteral? s u <|> MachineDeclaration.scalar? s u <|>
-      MachineDeclaration.literalObject? s u <|> MachineObject.check? s u <|>
-      MachineDeclaration.baseClass? s u <|>
-      (if nativeSpread || literalArray then MachineDenseSpread.arrayBudget? s u else none)
-      <|> MachineDeclaration.function? s u
+    let first ← rowBudget? s u nativeSpread
     let rest ← fold? nativeSpread first.next us .ordinary
     return PrefixBudget.prepend first rest
   | (id, .decl kind x e, env) :: us, .lexical known => do

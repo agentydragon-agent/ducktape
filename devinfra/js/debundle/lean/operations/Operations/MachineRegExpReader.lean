@@ -41,14 +41,8 @@ private theorem triple (first : RowBudget ps s a) (second : RowBudget ps first.n
     Machine.runUnits fuel [a,b,c] (linkState w d s) =
       if fuel < max first.threshold (max second.threshold third.threshold) then .fuel
       else .ok () (linkState w d third.next) := by
-  rw [MachinePrefix.runCons a [b,c] (first.run fuel w hw d)]
-  by_cases short : fuel < first.threshold
-  · rw [ite_eq_left short, ite_eq_left (by omega)]
-  rw [ite_eq_right short, (MachineCapture.pair second third).run fuel w hw d]
-  simp only [MachineCapture.pair,
-    show fuel < max first.threshold (max second.threshold third.threshold) ↔
-      fuel < max second.threshold third.threshold by omega]
-  rfl
+  exact MachinePrefix.runConsBudget a [b,c] (first.run fuel w hw d)
+    ((MachineCapture.pair second third).run fuel w hw d)
 
 /-- Move only the literal, one exchange at a time, preserving captures
 and checking the actual destination in both orders. -/

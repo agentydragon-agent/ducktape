@@ -221,36 +221,21 @@ private structure Budget (ps : List HostPromise) (s : State World.probe) (us : L
     Machine.runUnits fuel us (linkState w d s) =
       if fuel < threshold then .fuel else .ok () (linkState w d next)
 
-private def singleton? (ps : List HostPromise) (s : State World.probe) (u : LinkedUnit) :
-    Option (Budget ps s [u]) := do
-  if let some first := row? ps s u then
-    return ⟨first.threshold, first.next, by
-      intro fuel w hw d
-      rw [MachinePrefix.runCons u [] (first.run fuel w hw d)]
-      rfl⟩
-  let ordinary ← MachinePrefix.prefixBudget? s [u] false
-  return ⟨ordinary.threshold, ordinary.next, fun fuel w _ => ordinary.run fuel w⟩
-
 /-- Other initializers still need the ordinary budget proof at the
 reached state. No array iterator assumption is introduced here. -/
 private def budget? (ps : List HostPromise) (s : State World.probe) :
     (us : List LinkedUnit) → Option (Budget ps s us)
   | [] => some ⟨0, s, by intro fuel w _ d; rw [ite_eq_right (Nat.not_lt_zero fuel)]; rfl⟩
   | u :: us => do
-    let first ← singleton? ps s u
+    let first ← row? ps s u <|> (MachinePrefix.rowBudget? s u false).map fun b =>
+      ⟨b.threshold, b.next, fun fuel w _ => b.run fuel w trivial⟩
     let rest ← budget? ps first.next us
-    return ⟨max first.threshold rest.threshold, rest.next, by
-      intro fuel w hw d
-      rw [← List.singleton_append, MachineExchange.append, M.bind_apply, first.run fuel w hw d]
-      by_cases h : fuel < first.threshold
-      · rw [ite_eq_left h, ite_eq_left (show fuel < max first.threshold rest.threshold by omega)]
-      rw [ite_eq_right h]
-      simp only [show (fuel < max first.threshold rest.threshold) ↔ fuel < rest.threshold by omega]
-      exact rest.run fuel w hw d⟩
+    return ⟨max first.threshold rest.threshold, rest.next, fun fuel w hw d =>
+      MachinePrefix.runConsBudget u us (first.run fuel w hw d) (rest.run fuel w hw d)⟩
 
 def compare? (ps : List HostPromise) (s : State World.probe) (us vs : List LinkedUnit) :
     Option (PLift (∀ w, HostPromise.Worlds ps w → ∀ d n,
-      Machine.runUnits (n+2) us (linkState w d s) = Machine.runUnits (n+2) vs (linkState w d s))) := do
+      Machine.runUnits n us (linkState w d s) = Machine.runUnits n vs (linkState w d s))) := do
   guard (us.any fun u => match u.stmt with
     | .decl .var _ (.call (.var _) [.str _]) => true
     | .decl .var _ (.new (.prim (.globalRef "RegExp") []) [.str _]) => true
