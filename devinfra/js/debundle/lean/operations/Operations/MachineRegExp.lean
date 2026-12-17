@@ -132,8 +132,8 @@ private def row? (ps : List HostPromise) (s : State World.probe) :
       intro fuel w _ d
       match fuel with
       | 0 | 1 | _+2 => rfl⟩
-  | u@(_, .decl .var _ (.call (.var _) [.str _]), _) =>
-    (resolved? ps s none u).map Subtype.val
+  | (id, .decl .var x (.call (.var f) [.str text]), env) =>
+    (resolved? ps s none (id, .decl .var x (.call (.var f) [.str text]), env)).map fun row => row.val
   | u => (direct? ps s u).map fun row => row.budget
 
 /-- As in RegExpFactory.check?, the call precedes the local pivot.
