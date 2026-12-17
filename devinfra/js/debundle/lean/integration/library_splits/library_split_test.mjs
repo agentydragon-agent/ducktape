@@ -148,17 +148,7 @@ const flags = { lodash: lodashHost, semver: isolatedHost, zod: zodHost }[library
 if (library === "zod" && process.env.ZOD_ORDER_DIAGNOSTIC === "1") {
   const previewOut = path.join(process.env.TEST_TMPDIR, "zod-order-diagnostic");
   const preview = runSplit(["--placement-only"], spec, input, previewOut);
-  console.log(
-    "ZOD_PLACEMENT_VERDICT",
-    JSON.stringify({
-      keys: Object.keys(preview),
-      status: preview.status,
-      reason: preview.reason,
-      modules: preview.modules,
-      moves: preview.moves?.map(({ owner, target, units }) => ({ owner, target, units })),
-      refusal: preview.refusal,
-    })
-  );
+  assert.equal(preview.status, "accepted", preview.reason);
   function emittedImports(directory) {
     return readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
       const absolute = path.join(directory, entry.name);
@@ -173,9 +163,7 @@ if (library === "zod" && process.env.ZOD_ORDER_DIAGNOSTIC === "1") {
       ];
     });
   }
-  if (preview.status === "accepted") {
-    console.log("ZOD_PLACEMENT_IMPORTS", JSON.stringify(emittedImports(previewOut)));
-  }
+  console.log("ZOD_PLACEMENT_IMPORTS", JSON.stringify(emittedImports(previewOut)));
 }
 const verdict = runSplit(flags, spec, input, out);
 assert.equal(verdict.status, library === "lodash" ? "rejected" : "accepted", verdict.reason);
