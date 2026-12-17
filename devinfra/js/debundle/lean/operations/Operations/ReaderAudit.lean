@@ -26,6 +26,9 @@ theorem Reader.run {s t : State World.probe} {unit : LinkedUnit} (step : Reader 
           have linked := wi_alloc (display := d) w { proto := some objectProto, props := [] }
             {s with region := id+1}
           rw [made, transportResult] at linked
+          change alloc { proto := some objectProto, props := [] }
+            {linkState w d s with region := id+1} = _ at linked
+          have ret {α : Type} (v : α) (r : State w) : (pure v : M w α) r = .ok v r := rfl
           have closure := makeFunc_from_probe (fn f rfl) w d
           have defined := createData_from_probe own created w d
           have stored := written w d
@@ -34,7 +37,7 @@ theorem Reader.run {s t : State World.probe} {unit : LinkedUnit} (step : Reader 
           | 0 | 1 => rfl
           | 2 | 3 | _+4 =>
             simp only [unitStep, LinkedUnit.id, LinkedUnit.env, runUnit, inRegion_result,
-              execStmt, evalExpr, evalProps, M.bind_apply, linked, closure, stringKey hit,
+              execStmt, evalExpr, evalProps, M.bind_apply, linked, ret, closure, stringKey hit,
               defined, stored] <;> first | rfl | (rw [ite_eq_right (by omega)]; rfl)
 
 end EsmSplit.Approaches.Operations.MachineObject
