@@ -60,16 +60,16 @@ def capture? (ps : List HostPromise) (s : State World.probe) (id : Nat) (env : E
           cases n <;> rfl
         simp only [LinkedUnit.id, LinkedUnit.env, LinkedUnit.stmt]
         by_cases low : fuel < 10
-        · rw [if_pos low]
+        · rw [ite_eq_left low]
           have small := run 0
-          rw [if_pos rfl] at small
+          rw [ite_eq_left rfl] at small
           have region : (CoreJS.inRegion id (Machine.execStmt fuel env (.decl .var x e)) : M w Flow) ⊑
               CoreJS.inRegion id (Machine.execStmt (0+9) env (.decl .var x e)) := by
             have mono := Machine.Suspending.mono (W := w) fuel (0+9) (by omega)
             unfold CoreJS.inRegion Machine.execStmt
             repeat' first | exact mono.run _ | mono_step
           exact (region (linkState w d s)).elim (fun h => h) (·.trans small)
-        · rw [if_neg low, show fuel = fuel - 9 + 9 by omega, run, if_neg (by omega)]⟩, rfl, rfl⟩
+        · rw [ite_eq_right low, show fuel = fuel - 9 + 9 by omega, run, ite_eq_right (by omega)]⟩, rfl, rfl⟩
   | _ => none
 
 end EsmSplit.Approaches.Operations.MachineIntrinsicBudget

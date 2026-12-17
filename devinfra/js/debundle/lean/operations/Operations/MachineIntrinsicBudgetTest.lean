@@ -4,7 +4,7 @@ import Operations.MachineIntrinsicBudget
 
 open CoreJS CoreJS.LinkedBehavior EsmSplit.Approaches.Operations.MachineIntrinsicBudget
 
-def main : IO Unit := do
+public def main : IO Unit := do
   let capture := Expr.get (.prim (.globalRef "Object") []) (.str "defineProperty")
   let p := Program.single [.decl .const "marker" (.num 1), .decl .var "saved" capture]
   let .ok linked ready := link p (initialState World.probe p.regions []) | throw (IO.userError "link")
