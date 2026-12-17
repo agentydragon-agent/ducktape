@@ -3280,7 +3280,6 @@ lean_library(
     module_system = True,
     deps = [
         ":corejs_class_alias_window",
-        ":corejs_exact_projected_swap",
         ":corejs_fresh_enum",
         ":corejs_hidden_region",
         ":corejs_kept_pivot",
@@ -3297,16 +3296,22 @@ lean_library(
 )
 
 lean_proof_test(
-    name = "corejs_dense_depth_axioms_test",
+    name = "corejs_weak_pivot_axioms_test",
     modules = [
         "EsmSplit.CoreJS.LinkedPivotCertificate",
         "EsmSplit.CoreJS.PrefixProjection",
     ],
-    required_theorems = ["CoreJS.LinkedBehavior.exactAtDepth"],
+    required_theorems = ["CoreJS.LinkedBehavior.WeakStrength.not_allOutcomes"],
     deps = [
         ":corejs_linked_pivot_certificate",
         ":corejs_prefix_projection",
     ],
+)
+
+assert_no_deps(
+    name = "corejs_linked_pivot_certificate_no_exact_projected_swap_test",
+    forbidden = ["//devinfra/js/debundle/lean:corejs_exact_projected_swap$"],
+    targets = ["//devinfra/js/debundle/lean:corejs_linked_pivot_certificate"],
 )
 
 lean_library(
