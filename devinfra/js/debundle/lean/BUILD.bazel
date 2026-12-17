@@ -3196,6 +3196,7 @@ lean_proof_test(
         "CoreJS.ExactProjectedSwap.check",
         "CoreJS.ExactProjectedSwap.checkAliasPair",
         "CoreJS.ExactProjectedSwap.checkSchedule",
+        "CoreJS.ExactProjectedSwap.discardArray",
         "CoreJS.ExactProjectedSwap.swapVarUndefinedAcrossCall",
         "CoreJS.ExactProjectedSwap.swapVarUndefinedAcrossCalls",
     ],

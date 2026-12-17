@@ -361,7 +361,7 @@ private def testSpreadPlacement : IO Unit := do
     "const xs = [\"a\"]; xs[0] = \"b\"; const copy = [...xs]; export { copy };" native
   if (moveIn changed request).isOk then
     throw (IO.userError "moved a spread before its producer's write")
-  -- Crossing a discarded allocation still needs the general pivot.
+  -- ArrayAccumulation still allocates when the expression result is discarded.
   let text := "const empty = []; [\"retained\"]; const copy = [...empty]; export { copy };"
   let request := extract "early.mjs" [0, 2]
   let graph ← graphSource text [.nativeArrayIteration]
@@ -369,8 +369,8 @@ private def testSpreadPlacement : IO Unit := do
   let pair ← IO.ofExcept (checkProbePair graph.installed moved.layout.installed)
   let rows := OrderedMachine.scheduleRows pair
   let plan := Thunk.mk fun _ => ExactProjectedSwap.scriptFor rows.before.units rows.after.units
-  if (checkDensePlacement? native pair rows (StateMatch.probe pair.before.ready pair.after.ready) plan).isSome then
-    throw (IO.userError "treated the retained expression as a declaration")
+  unless (checkDensePlacement? native pair rows (StateMatch.probe pair.before.ready pair.after.ready) plan).isSome do
+    throw (IO.userError "missed the discarded array exchange")
   let .behavioral .allOutcomes _ (.machine checkpoint) := moved.layout.proof
     | throw (IO.userError "missing installed spread checkpoint")
   have _exports : SameExports moved.installed moved.layout.installed := checkpoint.sameExports
