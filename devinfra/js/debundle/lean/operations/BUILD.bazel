@@ -3699,6 +3699,7 @@ lean_proof_test(
     ],
     required_theorems = [
         "EsmSplit.Approaches.Operations.MachineScope.ResultKind.bounded",
+        "EsmSplit.Approaches.Operations.MachineScope.pause_under",
         "EsmSplit.Approaches.Operations.MachineScope.Scoped.bounded",
         "EsmSplit.Approaches.Operations.MachineScope.Scoped.regexp",
         "EsmSplit.Approaches.Operations.MachineScope.Scoped.get",
