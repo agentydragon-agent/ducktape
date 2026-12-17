@@ -200,4 +200,12 @@ def varStep? (s : State World.probe) (n id : Nat) (env : Env) (x : Name) (e : Ex
     ⟩
   | _ => none
 
+/-- Both declarations hand the next row a reached state at the same
+budget. The const rule alone admits a bounded constant call. -/
+def exchangeStep? (s : State World.probe) (n id : Nat) (env : Env) :
+    (stmt : Stmt) → Option {next // Step s n id env stmt next}
+  | .decl .const x e => step? s n id env x e
+  | .decl .var x e => varStep? s n id env x e
+  | _ => none
+
 end EsmSplit.Approaches.Operations.SharedPrefix
