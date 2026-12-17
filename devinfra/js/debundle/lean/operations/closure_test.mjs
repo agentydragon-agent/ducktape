@@ -6,7 +6,7 @@ import { test } from "node:test";
 import { pathToFileURL } from "node:url";
 import { observeModule } from "../TestSupport/observe_module.mjs";
 import { parseModule } from "../native_js/parse_module.mjs";
-import { certify, previewAfterStop } from "./exchange_checks.mjs";
+import { certify, previewAfterRefusal, stageMove, strictRefusal } from "./check_move.mjs";
 
 function namedImports(file) {
   return parseModule(file)
@@ -143,7 +143,10 @@ const crossedCapture = path.join(import.meta.dirname, "fixtures", "crossed_captu
 test("advance a var initializer past a deferred reader and independent startup effects", () => {
   const source = path.join(crossedCapture, "entry.mjs");
   const out = path.join(mkdtempSync(path.join(process.env.TEST_TMPDIR, "crossed-capture-")), "out");
-  previewAfterStop(source, path.join(crossedCapture, "operations.json"), out, "console", "up-to-stop");
+  previewAfterRefusal([source, path.join(crossedCapture, "operations.json"), out], {
+    stop: "console",
+    level: "up-to-stop",
+  });
   assert.deepEqual(namedImports(path.join(out, "entry.mjs")), [["./helper.mjs", ["helper"]]]);
   assert.match(readFileSync(path.join(out, "helper.mjs"), "utf8"), /var helper/);
 
@@ -180,7 +183,7 @@ test("advance a var initializer past a deferred reader and its immediate alias",
   writeFileSync(source, crossedAliasProgram('console.log("between");'));
   writeFileSync(operations, JSON.stringify([{ source: "entry.mjs", target: "helper.mjs", units: [4] }]));
 
-  previewAfterStop(source, operations, out, "console", "up-to-stop");
+  previewAfterRefusal([source, operations, out], { stop: "console", level: "up-to-stop" });
   const original = observeModule(source);
   assert.equal(original.output, "before\nbetween\ntrue 10\n");
   assert.deepEqual(observeModule(path.join(out, "entry.mjs")), original);
@@ -216,20 +219,8 @@ test("retain a function with a deferred body and link its moved capture", () => 
 });
 
 function rejectMove(input, units, reason) {
-  const root = mkdtempSync(path.join(process.env.TEST_TMPDIR, "closure-refusal-"));
-  const source = path.join(root, "entry.mjs");
-  const operations = path.join(root, "operation.json");
-  const out = path.join(root, "out");
-  writeFileSync(source, input);
-  writeFileSync(operations, JSON.stringify([{ source: "entry.mjs", target: "moved.mjs", units }]));
-  const run = spawnSync(process.env.OPERATIONS, [source, operations, out], { encoding: "utf8" });
-  assert.ifError(run.error);
-  assert.equal(run.status, 1, run.stdout + run.stderr);
-  const verdict = JSON.parse(run.stdout);
-  assert.equal(verdict.status, "rejected");
-  assert.equal(verdict.certificateStartup, undefined);
-  assert.match(verdict.reason, reason);
-  assert.equal(existsSync(out), false);
+  const { entry, operation, out } = stageMove(input, units);
+  assert.match(strictRefusal([entry, operation, out]).reason, reason);
 }
 
 test("refuse to split a mutable function binding from a closure that writes it", () => {
