@@ -3237,7 +3237,10 @@ lean_proof_test(
     name = "initializer_outcome_axioms_test",
     modules = ["Operations.InitializerOutcome"],
     required_theorems = [
+        "EsmSplit.Approaches.Operations.InitializerStartup.Halt.covered_iff",
+        "EsmSplit.Approaches.Operations.InitializerStartup.Halt.drainReason",
         "EsmSplit.Approaches.Operations.InitializerStartup.Halt.run",
+        "EsmSplit.Approaches.Operations.InitializerStartup.Halt.suffixUnit",
         "EsmSplit.Approaches.Operations.InitializerStartup.Stopped.noCompletion",
     ],
     deps = [":operations_initializer_outcome"],
