@@ -149,6 +149,51 @@ import_order: {main: [rest, left, right]}
   assert.equal(existsSync(interleaved.out), false);
 });
 
+test("D3 slice keeps its receiver and the following map read in catchall intervals", async () => {
+  const root = path.join(tmp, "d3-slice");
+  const entry = path.join(root, "main.js");
+  const spec = path.join(root, "config.yaml");
+  const owners = path.join(root, "modules");
+  mkdirSync(path.join(owners, "main"), { recursive: true });
+  writeFileSync(entry, "var dn=Array.prototype,Jn=dn.slice;dn.map;export {Jn as slice};");
+  writeFileSync(
+    path.join(owners, "main/array.yaml"),
+    'source_matches: [{match: "var slice = EXPR.slice;", bindings: [slice]}]'
+  );
+  function split(intervals) {
+    writeFileSync(
+      spec,
+      `main_chunk_id: main
+module_roots: {main: main}
+inputs: {root: ., js_list_path: js-files.txt}
+unassigned_mode: {main: {kind: catchall_file, target: residual, split_intervals: ${intervals}}}
+import_order: {main: [residual, array]}
+`
+    );
+    return run("d3-slice-" + intervals, {
+      entry,
+      spec,
+      owners,
+      flags: ["--host-promise", "ecmascript", "--renames=on"],
+    });
+  }
+
+  // One residual file evaluates dn.map before the named slice initializer.
+  const whole = split(false);
+  assert.equal(whole.status, 1);
+  assert.match(whole.verdict.reason, /cannot exchange units 1 and 2/);
+  assert.equal(existsSync(whole.out), false);
+
+  const parts = split(true);
+  certified(parts);
+  assert.deepEqual(Object.fromEntries(parts.verdict.moves.map(({ owner, units }) => [owner, units])), {
+    residual: [0],
+    array: [1],
+    "residual-part-2": [2],
+  });
+  assert.equal((await load(parts.out, "main.js")).slice, Array.prototype.slice);
+});
+
 function registrationCycle(label, order) {
   const root = path.join(tmp, label);
   const entry = path.join(root, "main.js");
