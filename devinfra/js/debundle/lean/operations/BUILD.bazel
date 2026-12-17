@@ -9379,6 +9379,7 @@ lean_library(
         ":operations_shared_prefix",
         "//devinfra/js/debundle/lean:corejs_binding_update",
         "//devinfra/js/debundle/lean:corejs_key_lookup",
+        "//devinfra/js/debundle/lean:corejs_machine_call_isolation",
     ],
 )
 
@@ -9390,6 +9391,7 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.HostExchange.AtRequest.thrown",
         "EsmSplit.Approaches.Operations.HostExchange.AtRequest.returned",
         "EsmSplit.Approaches.Operations.HostExchange.WriterWindow.joined",
+        "EsmSplit.Approaches.Operations.HostExchange.WriterWindow.realize",
         "EsmSplit.Approaches.Operations.HostExchange.WriterWindow.aliases",
         "EsmSplit.Approaches.Operations.HostExchange.WriterWindow.machineWriter",
         "EsmSplit.Approaches.Operations.HostExchange.WriterWindow.writerAfterThrow",
