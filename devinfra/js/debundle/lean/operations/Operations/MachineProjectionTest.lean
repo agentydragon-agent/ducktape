@@ -134,9 +134,9 @@ private def binary (reached : State World.probe) (env : Env) (scaled : Expr) : I
   let .fuel := runNested nested.cost | throw (IO.userError "conditional returned early")
   let .ok (.val answer) _ := runNested (nested.cost + 1) | throw (IO.userError "conditional budget")
   unless answer == nested.value do throw (IO.userError "wrong machine result")
-  let unsafe := Expr.cond (.bool false) sum (.var "label")
-  if (project unsafe).isSome then throw (IO.userError "accepted a selected TDZ read")
-  let .throw _ _ := Machine.run 64 (.expr env unsafe, []) reached | throw (IO.userError "expected TDZ throw")
+  let tdzRead := Expr.cond (.bool false) sum (.var "label")
+  if (project tdzRead).isSome then throw (IO.userError "accepted a selected TDZ read")
+  let .throw _ _ := Machine.run 64 (.expr env tdzRead, []) reached | throw (IO.userError "expected TDZ throw")
   -- The same object admits an identity comparison but not a direct conversion.
   let compare := fun op => MachineProjection.project .empty reached env (.binary op (.var "alias") (.var "options"))
   let some same := compare .strictEq | throw (IO.userError "lost object identity")
