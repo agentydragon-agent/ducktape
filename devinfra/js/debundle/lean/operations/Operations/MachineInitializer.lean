@@ -37,12 +37,12 @@ private theorem constant {s : State w} {a : Addr} {o : Obj} {name : DisplayName}
 
 /-- Once the initializer returns, the declaration frame performs the binding
 operation and propagates its outcome, including a failed assignment. -/
-theorem finish (env : Env) (kind : DeclKind) (x : Name) (v : Val) (n : Nat) :
-    (Machine.run (n+3) (.ret (.val v), [.declStmt env kind x]) >>= Ret.flow? : M w Flow) =
+theorem finishBinding (env : Env) (kind : DeclKind) (x : Name) (v : Val) (n : Nat) :
+    (Machine.run (n+2) (.ret (.val v), [.declStmt env kind x]) >>= Ret.flow? : M w Flow) =
       ((if kind == .var then writeVar env x v else initVar env x v) >>= fun _ => pure .normal) := by
   let complete (m : M w Unit) :=
     (Next.over [] <$> guarded (do m; give (.flow .normal))) >>=
-      Machine.run (n+2) >>= Ret.flow?
+      Machine.run (n+1) >>= Ret.flow?
   have done (m : M w Unit) : complete m = (m >>= fun _ => pure .normal) := by
     funext s
     simp only [complete, map_eq_pure_bind, guarded, attempt, M.bind_apply]
@@ -50,6 +50,11 @@ theorem finish (env : Env) (kind : DeclKind) (x : Name) (v : Val) (n : Nat) :
   cases kind with
   | var => exact done (writeVar env x v)
   | let_ | «const» => exact done (initVar env x v)
+
+theorem finish (env : Env) (kind : DeclKind) (x : Name) (v : Val) (n : Nat) :
+    (Machine.run (n+3) (.ret (.val v), [.declStmt env kind x]) >>= Ret.flow? : M w Flow) =
+      ((if kind == .var then writeVar env x v else initVar env x v) >>= fun _ => pure .normal) :=
+  finishBinding env kind x v (n+1)
 
 theorem value_ok {s : State w} {m : M w Val} {v : Val} (ok : m s = .ok v s)
     (k : List Frame) :

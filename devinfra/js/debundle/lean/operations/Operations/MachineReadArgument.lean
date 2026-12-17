@@ -160,18 +160,18 @@ theorem commute {i j : Nat} {row : M w Flow}
 
 /-- A plain alias reads the protected source but writes only its own row.
 An abrupt lookup or binding operation cannot witness local success. -/
-theorem alias_local {name y : Name} {kind : DeclKind} (a : ArgumentAlias r env name y) (n : Nat) :
-    Local r (· = a.source) (Machine.execStmt (n+8) env (.decl kind name (.var y)) : M w Flow) := by
+private theorem alias_ready {name y : Name} {kind : DeclKind} (a : ArgumentAlias r env name y) (n : Nat) :
+    Local r (· = a.source) (Machine.execStmt (n+4) env (.decl kind name (.var y)) : M w Flow) := by
   let store := fun v => if kind == .var then writeVar (W := w) env name v else initVar env name v
-  have step : (Machine.execStmt (n+8) env (.decl kind name (.var y)) : M w Flow) =
+  have step : (Machine.execStmt (n+4) env (.decl kind name (.var y)) : M w Flow) =
       (readVar env y >>= fun v => store v >>= fun _ => pure .normal) := by
     funext t
     change ((Next.over [.declStmt env kind name] <$> guarded (do give (.val (← readVar env y)))) >>=
-      Machine.run (n+6) >>= Ret.flow?) t = _
+      Machine.run (n+2) >>= Ret.flow?) t = _
     simp only [map_eq_pure_bind, guarded, attempt, M.bind_apply]
     cases readVar env y t with
     | ok v u =>
-      have finish := congrFun (SharedPrefix.finish (w := w) env kind name v (n+3)) u
+      have finish := congrFun (SharedPrefix.finishBinding (w := w) env kind name v n) u
       simp only [M.bind_apply] at finish
       exact finish
     | _ => rfl
@@ -185,6 +185,38 @@ theorem alias_local {name y : Name} {kind : DeclKind} (a : ArgumentAlias r env n
   split
   · exact local_writeVar own v
   · exact local_initVar own v
+
+theorem alias_local_fuel {name y : Name} {kind : DeclKind} (a : ArgumentAlias r env name y) (fuel : Nat) :
+    Local r (· = a.source) (Machine.execStmt fuel env (.decl kind name (.var y)) : M w Flow) := by
+  match fuel with
+  | 0 | 1 => exact local_outOfFuel
+  | n+4 => exact alias_ready a n
+  | 2 =>
+    intro t _ f t' _ ok
+    change ((Next.over [.declStmt env kind name] <$> guarded (do give (.val (← readVar env y)))) >>=
+      Machine.run 0 >>= Ret.flow?) t = .ok f t' at ok
+    simp only [map_eq_pure_bind, guarded, attempt, M.bind_apply] at ok
+    cases h : readVar env y t <;> rw [h] at ok <;> cases ok
+  | 3 =>
+    intro t _ f t' _ ok
+    have short (m : M w Unit) (v : State w) :
+        ((Next.over [] <$> guarded (do m; give (.flow .normal))) >>= Machine.run 0 >>= Ret.flow?) v ≠ .ok f t' := by
+      simp only [map_eq_pure_bind, guarded, attempt, M.bind_apply]
+      cases m v <;> intro eq <;> cases eq
+    change ((Next.over [.declStmt env kind name] <$> guarded (do give (.val (← readVar env y)))) >>=
+      Machine.run 1 >>= Ret.flow?) t = .ok f t' at ok
+    simp only [map_eq_pure_bind, guarded, attempt, M.bind_apply] at ok
+    cases h : readVar env y t with
+    | ok v z =>
+      rw [h] at ok
+      cases kind with
+      | var => exact False.elim (short (writeVar env name v) z ok)
+      | let_ | «const» => exact False.elim (short (initVar env name v) z ok)
+    | _ => rw [h] at ok; cases ok
+
+theorem alias_local {name y : Name} {kind : DeclKind} (a : ArgumentAlias r env name y) (n : Nat) :
+    Local r (· = a.source) (Machine.execStmt (n+8) env (.decl kind name (.var y)) : M w Flow) :=
+  alias_local_fuel a (n+8)
 
 /-- Cross a checked call with the declaration of an alias for its first
 argument. The two scopes need only share the source address. -/

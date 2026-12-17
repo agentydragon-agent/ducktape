@@ -2,7 +2,7 @@ module
 
 import EsmSplit.CoreJS.Machine
 import Operations.Discover
-import Operations.MachineReadArgument
+import Operations.MachineFieldArgument
 import EsmSplit.CoreJS.ClassAliasWindow
 import EsmSplit.CoreJS.ReadArgumentFrame
 import EsmSplit.CoreJS.UndefinedCall
@@ -77,13 +77,19 @@ private def checkField (program : Program) (mode : String) : IO Unit := do
   let .expr (.call (.var fn) (.var x :: tail)) := field.stmt | throw (IO.userError "expected a field call")
   let some a := argumentAlias? (alias.id + 1) alias.env name y | throw (IO.userError "nonlocal alias")
   -- The machine checks the reached reads and the tail grammar. The
-  -- remaining frame is an explicit premise of the successful swap.
+  -- field argument proof leaves only the call hook to be framed.
   match MachineReadArgument.check { reached with region := field.id + 1 }
       (alias.id + 1) a.source field.env fn x tail with
   | some site =>
     unless expected do throw (IO.userError "accepted a write to the outer binding")
-    have _cross := MachineReadArgument.alias_commute (s := reached) (j := field.id) kind a site
-    pure ()
+    match shape : tail with
+    | [.str key, .new (.host "%WeakMap%") []] =>
+      have site' : MachineReadArgument.Checked { reached with region := field.id + 1 }
+          (alias.id + 1) a.source field.env fn x (MachineReadArgument.fieldTail key) := shape ▸ site
+      have _frame := MachineReadArgument.field_frame site'
+      have _swap := MachineReadArgument.field_alias (s := reached) (j := field.id) kind a site'
+      pure ()
+    | _ => throw (IO.userError "expected a string key and empty WeakMap construction")
   | none =>
     if expected then throw (IO.userError "rejected a safe field alias")
 
