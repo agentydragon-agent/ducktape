@@ -10,8 +10,8 @@ open CoreJS CoreJS.LinkedBehavior EsmSplit.Approaches.Operations
 
 /-- Exercise the installed rows and export boundary with the precise host
 reads kept after a write. A surviving observation group is not sufficient. -/
-private def check (readFirst : Bool) (read : String) (casesToCheck : List (List HostRef × Bool)) : IO Unit := do
-  let markerDecl := "const marker = true; "
+private def check (readFirst numeric : Bool) (read : String) (casesToCheck : List (List HostRef × Bool)) : IO Unit := do
+  let markerDecl := if numeric then "const marker = 1; " else "const marker = true; "
   let captureDecl := "var saved = " ++ read ++ "; "
   let decls := if readFirst then captureDecl ++ markerDecl else markerDecl ++ captureDecl
   let source := decls ++ "export {marker,saved};"
@@ -48,13 +48,23 @@ private def check (readFirst : Bool) (read : String) (casesToCheck : List (List 
     let ⟨ps, _⟩ := HostPromise.withoutReads writes moved.promises
     let current := PropertyRead.check? ps work boundary
     let originalCheck := StableRead.check ps original.link.ready us vs plan
-    unless current.isSome == expected && originalCheck.isOk == expected do
+    let machine := MachineCapture.compare? ps original.link.ready work.left work.right
+    let joint := JointDecision.capture? ps work boundary
+    unless machine.isSome == (numeric && expected) && joint.isSome == (numeric && expected) &&
+        current.isSome == (!numeric && expected) && originalCheck.isOk == expected do
       throw (IO.userError s!"wrong effective property read for {read} after {repr writes}")
     if let some (placement, ⟨facts⟩) := current then
       have _audit := placement.extendRuns facts.runs
       pure ()
     -- Refusing the exact exchange may still allow a weaker pivot proof.
     let published ← IO.ofExcept (checkLinkedMove ps layout.pair true)
+    if expected then
+      match published.proof with
+      | .behavioral .allOutcomes _ (.conditional _ _ script) =>
+        unless numeric && script == some [0] do throw (IO.userError "unexpected conditional route")
+      | .behavioral .allOutcomes _ (.script ..) =>
+        if numeric then throw (IO.userError "numeric capture fell back to script")
+      | _ => throw (IO.userError "lost exact capture route")
     unless (published.proof.strength == .allOutcomes) == expected do
       throw (IO.userError s!"wrong installed proof strength for {read} after {repr writes}")
 
@@ -62,8 +72,9 @@ public def main : IO Unit := do
   let owner := StableIntrinsic.objectDefineProperty.binding.identity.handle
   let math := StableIntrinsic.standardMathPI.binding.identity.handle
   for readFirst in [false, true] do
-    check readFirst "Object.defineProperty" [([], true), ([.property owner "freeze"], true),
-      ([.property math "defineProperty"], true), ([.binding "Object"], false),
-      ([.property owner "defineProperty"], false)]
-    -- The property of an ECMAScript constant is not an observed host read.
-    check readFirst "Math.PI" [([], true), ([.property math "PI"], true), ([.binding "Math"], false)]
+    for numeric in [false, true] do
+      check readFirst numeric "Object.defineProperty" [([], true), ([.property owner "freeze"], true),
+        ([.property math "defineProperty"], true), ([.binding "Object"], false),
+        ([.property owner "defineProperty"], false)]
+      -- The property of an ECMAScript constant is not an observed host read.
+      check readFirst numeric "Math.PI" [([], true), ([.property math "PI"], true), ([.binding "Math"], false)]
