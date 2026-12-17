@@ -46,7 +46,7 @@ theorem Rows.above (h : Rows s us vs) (w : World) (d : Display) (n : Nat) :
       rfl
     let pivot : LinkedUnit := (id,.decl .const name (.regexp data),env)
     have seedStep := SeedReadPivot.seedRun (s := linkState w d s) write seed (n+1) v
-    simp only [runUnits_cons_apply (n+3) (seed,.decl .const x (.num v),writer),
+    simp only [List.cons_append, runUnits_cons_apply (n+3) (seed,.decl .const x (.num v),writer),
       unitStep, LinkedUnit.env, LinkedUnit.stmt, LinkedUnit.id, seedStep]
     change runUnits (n+3) ((first :: rest) ++ [pivot]) mid = runUnits (n+3) (pivot :: first :: rest) mid
     rw [window n _ [pivot] reads live rfl]
@@ -73,7 +73,8 @@ theorem Rows.holds {pair : CheckedProbePair p q}
     intro n enough
     obtain ⟨k, rfl⟩ : ∃ k, n = k+3 := ⟨n-3, by omega⟩
     rw [run_after_link _ (pair.before.forWorld w d), run_after_link _ (pair.after.forWorld w d)]
-    change Q (runUnits _ _ (linkState w d pair.before.ready)) ↔ Q (runUnits _ _ (linkState w d pair.after.ready))
+    change Q (runUnits (k+3) (unitsOf pair.before.linked) (linkState w d pair.before.ready)) ↔
+      Q (runUnits (k+3) (unitsOf pair.after.linked) (linkState w d pair.after.ready))
     rw [← initial, h.above w d k]
   refine ⟨⟨?_,?_⟩,?_⟩
   · intro w _ d final
