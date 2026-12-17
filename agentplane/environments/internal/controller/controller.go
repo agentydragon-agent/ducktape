@@ -195,6 +195,11 @@ func (r *Reconciler) Reconcile(ctx context.Context, req reconcile.Request) (ctrl
 	} else if gate == nil {
 		gate = launchGate
 	}
+	if blocked == nil {
+		if blocked, err = r.validateCompute(ctx, &sandbox, w); err != nil {
+			return ctrl.Result{}, err
+		}
+	}
 	var idle idleCheck
 	if blocked == nil && sandboxRunning(&sandbox) && !sandboxQuiescing(&sandbox) {
 		if idle, err = r.suspendIfIdle(ctx, &sandbox, w); err != nil {
@@ -206,14 +211,8 @@ func (r *Reconciler) Reconcile(ctx context.Context, req reconcile.Request) (ctrl
 			return ctrl.Result{}, err
 		}
 	}
-	if blocked == nil && isFirecrackerPod(w.pod) {
-		blocked, err = r.convergeFirecracker(ctx, &sandbox, w.pod, sandboxRunning(&sandbox))
-		if err != nil {
-			return ctrl.Result{}, err
-		}
-	}
-	if blocked == nil && !isFirecrackerPod(w.pod) {
-		if w, blocked, err = r.converge(ctx, &sandbox, w, sandboxRunning(&sandbox), gate); err != nil {
+	if blocked == nil {
+		if w, blocked, err = r.reconcileCompute(ctx, &sandbox, w, sandboxRunning(&sandbox), gate); err != nil {
 			return ctrl.Result{}, err
 		}
 	}
