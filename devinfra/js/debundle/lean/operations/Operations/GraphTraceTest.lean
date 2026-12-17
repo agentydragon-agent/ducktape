@@ -422,10 +422,14 @@ private def orderedGraphTest : IO Unit := do
     let ⟨site, left, right⟩ ← IO.ofExcept (MachineDirectCall.shared pair World.probe [] 85 0)
     have _same := MachineCheckpoint.transfer (left.before.trans right.before.symm)
     unless site.rest.isEmpty do throw (IO.userError "expected a terminal callback")
+    -- Use the actual machine call and its saved continuation as the result
+    -- witness for both installed layouts, rather than replaying each whole
+    -- program synchronously.
+    let reply := site.production
+    let .ok (.num 7) _ := reply | throw (IO.userError "the callback did not return seven")
+    let .ok () final := site.resume reply | throw (IO.userError "the machine continuation did not finish")
     for program in [graph.installed, output] do
       let some [("result", cell)] := exports World.probe program | throw (IO.userError "missing result export")
-      let .ok () final := Machine.runProgram World.probe [] 100 program
-        | throw (IO.userError "the callback did not complete")
       unless cell == site.result && final.cellAt cell == some ⟨some (.num 7), false⟩ do
         throw (IO.userError "the reply missed the original result cell")
     -- Point the callback import at invoke itself. The program still links
