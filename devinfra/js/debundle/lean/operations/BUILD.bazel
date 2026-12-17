@@ -4019,6 +4019,7 @@ executable_test(
 
 lean_library(
     name = "operations_seed_read_pivot",
+    testonly = False,
     srcs = ["Operations/SeedReadPivot.lean"],
     module_system = True,
     deps = [

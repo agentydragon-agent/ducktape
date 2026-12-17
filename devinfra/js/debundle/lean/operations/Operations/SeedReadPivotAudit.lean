@@ -68,10 +68,11 @@ theorem Rows.runs (h : Rows s us vs) (w : World) (d : Display) (n : Nat) :
         obtain ⟨H,C,rfl⟩ := loc.inRegion_put ran
         have kept : (mid.put (id+1) H C).cellAt c = mid.cellAt c := by
           rw [State.cellAt_put, ite_eq_right away]
-        rw [runUnits_cons_apply, show unitStep (n+2) (peer,.expr (.var y),reader)
-          {mid.put (id+1) H C with region := 0} = .ok .normal {mid.put (id+1) H C with region := 0}
-          from readRun read (kept.trans live) peer n]
-        rfl
+        let final : State w := {mid.put (id+1) H C with region := 0}
+        change runUnits (n+2) [] final = runUnits (n+2) [(peer,.expr (.var y),reader)] final
+        have last : unitStep (n+2) (peer,.expr (.var y),reader) final = .ok .normal final :=
+          readRun read (kept.trans live) peer n
+        simp only [runUnits_cons_apply, last]
       | _ => rfl
 
 /-- The [1] case keeps the former weak verdict even though these particular
