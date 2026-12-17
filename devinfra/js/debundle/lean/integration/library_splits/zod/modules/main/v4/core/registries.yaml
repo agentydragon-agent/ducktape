@@ -8,7 +8,7 @@ source_matches:
   - match: |
       var $ZodRegistry = class {
         constructor() { this._map = new WeakMap, this._idmap = new Map; }
-        add(ANYTHING) { STMT_LIST; }
+        add(ANYTHING, ANYTHING) { STMT_LIST; }
         ANYTHING
       };
     bindings: [$ZodRegistry]
