@@ -2303,6 +2303,15 @@ lean_library(
     deps = [":operations_machine_regexp"],
 )
 
+lean_proof_test(
+    name = "operations_machine_regexp_dispatch_axioms_test",
+    modules = ["Operations.MachineRegExpDispatch"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.MachineRegExp.dispatch_after_write",
+    ],
+    deps = [":operations_machine_regexp_dispatch"],
+)
+
 executable_test(
     name = "machine_regexp_dispatch_test",
     src = "Operations/MachineRegExpDispatchTest.lean",

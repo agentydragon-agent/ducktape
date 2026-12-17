@@ -40,6 +40,25 @@ def dispatch? (ps : List HostPromise) (s : State World.probe)
     | _, _ => none
   | _ => none
 
+/-- Dispatch cannot recover a written constructor by choosing another
+recognizer. Check both direct orders, the forward factory, and both
+reader rotations for arbitrary captures, candidate rows and scripts. -/
+theorem dispatch_after_write (ps : List HostPromise) {written : List HostRef}
+    (hit : HostRef.binding "RegExp" ∈ written) (s : State World.probe)
+    (id j : Nat) (x f y : Name) (text : JSString) (env scope : Env) (data : RegExpData)
+    (reader a b c : LinkedUnit) (plan : Thunk (Option (List Nat))) :
+    let ctor : LinkedUnit := (id, .decl .var x (.new (.prim (.globalRef "RegExp") []) [.str text]), env)
+    let call : LinkedUnit := (id, .decl .var x (.call (.var f) [.str text]), env)
+    let lit : LinkedUnit := (j, .decl .var y (.regexp data), scope)
+    let check := dispatch? (HostPromise.withoutReads written ps).1 s
+    check [ctor,lit] [a,b] plan = none ∧ check [lit,ctor] [a,b] plan = none ∧
+    check [call,lit] [a,b] plan = none ∧ check [reader,ctor,lit] [a,b,c] plan = none ∧
+    check [reader,call,lit] [a,b,c] plan = none := by
+  have direct := directSwap_after_write ps hit s id x text env
+    (j, .decl .var y (.regexp data), scope) a b plan
+  simp [dispatch?, LinkedUnit.stmt, direct.1, direct.2, factorySwap_after_write ps hit,
+    directReader_after_write ps hit, factoryReader_after_write ps hit]
+
 end EsmSplit.Approaches.Operations.MachineRegExp
 
 end
