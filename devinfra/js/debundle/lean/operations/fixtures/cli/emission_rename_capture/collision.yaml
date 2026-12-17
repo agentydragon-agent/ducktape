@@ -1,0 +1,9 @@
+inputs: { root: ., js_list_path: js-files.txt }
+main_chunk_id: main
+chunk_renames:
+  main:
+    members:
+      - name: sibling_name
+        selector: { binding: { name: origin_name } }
+unassigned_mode: { main: { kind: inline_in_entry } }
+import_order: { main: [] }
