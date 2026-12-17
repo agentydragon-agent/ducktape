@@ -53,7 +53,7 @@ private def callFrame {ready env f} (c : SharedPrefix.ConstantCallee ready env f
     have run := SharedPrefix.constantBudget (s := {t with region := i+1})
       c.linked cell obj c.plain c.code x fuel
     simp only [LinkedUnit.id, LinkedUnit.env, LinkedUnit.stmt, CoreJS.inRegion, modifyState, M.bind_apply, run, initVar, target]
-    split <;> rfl⟩
+    by_cases low : fuel < 13 <;> simp only [low, ↓reduceIte] <;> rfl⟩
 
 private def direct? (ready : State World.probe) : (a b : LinkedUnit) → Option (PLift (Runs ready [a,b] [b,a]))
   | (i, .decl .const x (.call (.var f) []), env), (j, .decl .const y rhs, other) => do
@@ -68,7 +68,11 @@ private def direct? (ready : State World.probe) : (a b : LinkedUnit) → Option 
         ⟨[], v, 1, fun _ _ _ => MachineProjection.Reads.literal lit⟩
       apply MachineExchange.Framed.commute (callFrame c target i w d)
         (MachineExchange.Framed.declaration p peer (by simp) (fun a h => (MachineExchange.literalPrimitive lit a h).elim))
-      exact ⟨sep.2.2, by simpa [callFrame] using sep.2.1.symm, by simp [MachineExchange.Framed.declaration, p]⟩⟩⟩
+      refine ⟨sep.2.2, ?_, ?_⟩
+      · change mark ∉ [c.src]
+        simpa using sep.2.1.symm
+      · change dst ∉ ([] : List Addr)
+        simp⟩⟩
   | _, _ => none
 
 private def pair? (s : State World.probe) (a b : LinkedUnit) : Option (PLift (Runs s [a,b] [b,a])) :=
