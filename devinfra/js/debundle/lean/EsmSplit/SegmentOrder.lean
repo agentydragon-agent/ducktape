@@ -23,8 +23,8 @@ theorem inOrder_sound {xs : List α} {bounds : Std.HashMap κ Nat}
   induction xs generalizing bounds with
   | nil => simp
   | cons a xs ih =>
-    obtain ⟨next, rest⟩ := Bool.and_eq_true.mp ok
-    have head := of_decide_eq_true next
+    simp only [inOrder, Bool.and_eq_true, decide_eq_true_eq] at ok
+    obtain ⟨head, rest⟩ := ok
     obtain ⟨tail, pairs⟩ := ih rest
     have atTail (b) (hb : b ∈ xs) := tail b hb
     simp only [Std.HashMap.getElem?_insert] at atTail
@@ -44,6 +44,8 @@ variable {β : Type} (run : List α → β)
 variable (consEq : ∀ x {a b}, run a = run b → run (x :: a) = run (x :: b))
 variable (blocked : α → α → Prop)
 variable (swap : ∀ a b, ¬ blocked a b → ∀ tail, run (a :: b :: tail) = run (b :: a :: tail))
+
+include consEq swap
 
 private theorem pull (x : α) (tail : List α) : ∀ (pre : List α),
     (∀ y ∈ pre, ¬ blocked y x) → run (pre ++ x :: tail) = run (x :: (pre ++ tail))

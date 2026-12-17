@@ -5392,14 +5392,25 @@ lean_library(
 )
 
 lean_library(
+    name = "operations_static_segment",
+    testonly = False,
+    srcs = ["Operations/StaticSegment.lean"],
+    module_system = True,
+    deps = [
+        ":operations_machine_exchange",
+        "//devinfra/js/debundle/lean:segment_order",
+    ],
+)
+
+lean_library(
     name = "operations_suspended_prefix",
     testonly = False,
     srcs = ["Operations/SuspendedPrefix.lean"],
     module_system = True,
     deps = [
-        ":operations_machine_exchange",
         ":operations_machine_prefix",
         ":operations_machine_schedule",
+        ":operations_static_segment",
         "//devinfra/js/debundle/lean:corejs_exchange_script",
     ],
 )

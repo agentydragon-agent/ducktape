@@ -129,7 +129,10 @@ def MachineRoute.before? (ps : List HostPromise) (l : CheckedLink p w d)
           MachineDenseSpread.closedSpread rows.after.units then
         if let some ⟨same⟩ := MachinePrefix.compare? pair.before.ready work.left work.right then
           return ⟨finish (fun w d => same w d (n+8))⟩
-      if let .ok ⟨runs⟩ := SuspendExchange.checkPrefix pair.before.ready n work.left work.right plan.get then
+      let prefixPlan := match route with
+        | some (.script _ steps) => SuspendExchange.PrefixPlan.supplied steps
+        | _ => .generated plan
+      if let .ok ⟨runs⟩ := SuspendExchange.checkPrefix pair.before.ready n work.left work.right prefixPlan then
         return ⟨finish runs⟩
     if let some ⟨same⟩ := reachedFrom pair rows ready l r n plan.get contract then
       return ⟨by simp only [beforeJobs, M.bind_apply, l.equation, r.equation, same]⟩
