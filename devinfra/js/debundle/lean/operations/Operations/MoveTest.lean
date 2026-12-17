@@ -1178,6 +1178,25 @@ private def testVarSeedMachineMove : IO Unit := do
   if (checkLinkedMove [] pair true).isOk then
     throw (IO.userError "accepted a moved alias after changing the var seed value")
 
+private def testDecodedOuterCoverage : IO Unit := do
+  let classGraph ← graphSource
+    "const key = 'answer'; class C { [key] = 1; static [key] = key; static { this[key] = key; } } if (key) { const x = 1; }"
+  let classLink ← IO.ofExcept classGraph.originalLink
+  let classRows := OrderedMachine.active classLink.link
+  unless classRows.all (fun (_, stmt, _) => MachineOuter.supported stmt) do
+    throw (IO.userError "decoded class keys, static initialization, or structured control lack outer support")
+
+  let nestedGraph ← graphSource
+    "const marker = 0; const result = apply(identity()); function apply(x) { return x; } function identity() { return 1; } export { result };"
+  let moved ← IO.ofExcept (moveIn nestedGraph (extract "marker.mjs" [0]))
+  let before ← IO.ofExcept nestedGraph.originalLink
+  let after ← IO.ofExcept moved.layout.link
+  let unsupportedChanged := (OrderedMachine.active before.link).zip (OrderedMachine.active after)
+    |>.filter fun (u, v) => u.1 == v.1 && u.2.1 == v.2.1 && u.2.2 != v.2.2 &&
+      !MachineOuter.supported u.2.1
+  unless !unsupportedChanged.isEmpty do
+    throw (IO.userError "expected a decoded nested call to expose changed-scope support gap")
+
 def test : IO Unit := do
   testExportReads false
   testExportReads true
@@ -1190,6 +1209,7 @@ def test : IO Unit := do
   testSavedCallPlacement
   testWriteBeforeCallPlacement
   testVarSeedMachineMove
+  testDecodedOuterCoverage
   testDiscardedArrayPrefix
   testSpreadPlacement
   testRegExpPlacement
