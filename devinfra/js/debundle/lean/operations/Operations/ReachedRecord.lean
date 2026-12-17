@@ -46,7 +46,7 @@ private def publish? (kind : DeclKind) (env : Env) (x : Name) (dest a : Addr) (s
     | _ => none
   else some ⟨by intro w d; simp only [ite_eq_right mutable, initVar, bound]; rfl⟩
 
-def width (u : LinkedUnit) : Nat :=
+@[expose] def width (u : LinkedUnit) : Nat :=
   match u.stmt with
   | .decl _ _ (.obj ps) => ps.length
   | _ => 0

@@ -50,7 +50,7 @@ theorem ReachedRecord.Built.eval {s u next a} (built : ReachedRecord.Built s u n
           modifyState, M.bind_apply, execStmt, evalExpr, allocW, props, ReachedRecord.width] <;>
         by_cases low : k < (p :: ps).length + 1 <;>
         simp only [low, show k+2 < (p :: ps).length+3 ↔ k < (p :: ps).length+1 by omega, ↓reduceIte,
-          stored] <;> rfl
+          returned, stored] <;> rfl
 
 namespace RecordRotation
 
