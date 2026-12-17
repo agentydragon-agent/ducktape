@@ -64,7 +64,7 @@ def checkWriter (p q : Program) (w : World) [DecidableEq w.σ] (d : Display) (n 
     let ⟨remaining⟩ ← MachineExchange.checkOrdered b.rest
       [(swap.id, .decl .const swap.x (.bool swap.flag), swap.env)]
     have earlyRoute : ExternalCall.eligible written op .undef [b.argument] := by
-      rwa [ExternalCall.eligible_assign_undef]
+      exact (ExternalCall.eligible_undef_of_heap (s := written) (t := b.atCall) rfl _ _).trans route
     return ⟨swap, op, b.argument, b.result, distinct, b.atCall, pending,
       ⟨a, left, early, dest, same, earlyRoute⟩, ⟨b, right, late, rfl, rfl, route⟩, safe, terminal, remaining⟩
   throw "not a host conversation"

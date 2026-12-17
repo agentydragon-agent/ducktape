@@ -27,12 +27,12 @@ def eligible (s : State w) (name : String) (this : Val) (args : List Val) : Bool
   !(s.programGenerator this && IntrinsicName.resumesGenerator name) &&
   !hostAnswers s name this args
 
-/-- A lexical write preserves the routing decision for a direct host call:
-even the object identity check reads the heap, not the binding store. -/
-theorem eligible_assign_undef (s : State w) (cell : Addr) (v : Val) (name : String) (args : List Val) :
-    eligible (s.assign cell v) name .undef args = eligible s name .undef args := by
-  have identity (arg : Val) : objectIdentityEligible (s.assign cell v) arg = objectIdentityEligible s arg := by
-    cases arg <;> rfl
+/-- For a direct call with undefined receiver, states with the same object
+heap agree on the host route, including the object identity check. -/
+theorem eligible_undef_of_heap {s t : State w} (heap : s.heap = t.heap) (name : String) (args : List Val) :
+    eligible s name .undef args = eligible t name .undef args := by
+  have identity (arg : Val) : objectIdentityEligible s arg = objectIdentityEligible t arg := by
+    cases arg <;> simp only [objectIdentityEligible, State.objAt, heap]
   simp only [eligible, hostAnswers, identity] <;> rfl
 
 theorem ordinary_of_eligible (route : eligible s name this args) :
