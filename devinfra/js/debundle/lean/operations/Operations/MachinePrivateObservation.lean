@@ -2,6 +2,8 @@ module
 
 public import Operations.MachinePrivate
 public import EsmSplit.CoreJS.RegionFrame
+public import EsmSplit.CoreJS.PrivateRoot
+import EsmSplit.CoreJS.KeyLookup
 
 @[expose] public section
 
@@ -73,6 +75,33 @@ theorem Matched.observe (matched : Matched hidden a b)
   refine ⟨matched.program left right flag equal valid empty, ?_, publicCells _ _ _⟩
   rw [left.program]
   exact checkpoint_preserves empty (matched.preserves valid kept) (n+14)
+
+/-- Observe the actual entry names on both layouts. Unique public names
+allow aliases for a public cell but exclude ambiguous first matches. -/
+theorem exported {pair : CheckedProbePair p q} (roots : PrivateRoot.Evidence pair hidden)
+    (unique : (roots.bindings.map Prod.fst).Nodup) (flag : Val) (source : Res w Unit) :
+    ∃ ys, exports w p = some roots.bindings ∧ exports w q = some ys ∧
+      roots.bindings.Perm ys ∧ ∀ name,
+        roots.bindings.lookup name = ys.lookup name ∧
+        source.StateOutcome (fun s =>
+          (ys.lookup name).bind (s.assign hidden flag).cellAt =
+          (roots.bindings.lookup name).bind s.cellAt) := by
+  obtain ⟨xs, ys, left, right, perm, cover⟩ := roots.coverage w
+  have linked : exports w p = some roots.bindings := by
+    unfold exports
+    rw [link_from_probe pair.before]
+    exact roots.resolved
+  have eq := Option.some.inj (left.symm.trans linked)
+  subst xs
+  refine ⟨ys, linked, right, perm, fun name => ?_⟩
+  have same := EntryExports.lookup_eq_of_perm perm unique name
+  refine ⟨same, ?_⟩
+  rw [← same]
+  cases found : roots.bindings.lookup name with
+  | none => cases source <;> first | trivial | rfl
+  | some addr =>
+    have stable := (cover name addr (Or.inl (lookup_mem found))).2.2
+    cases source <;> first | exact stable _ _ | trivial
 
 end EsmSplit.Approaches.Operations.MachinePrivate
 

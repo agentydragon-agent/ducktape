@@ -5,6 +5,7 @@ import Operations.JointPlacement
 import Operations.Move
 import Operations.PrivateRegistrationFixture
 import Operations.MachineExportRead
+import Operations.MachinePrivateRegistration
 import Operations.MachineDirectCall
 import Operations.HostBranch
 import Operations.Graph
@@ -911,6 +912,9 @@ private def testPrivateChain (expose abrupt throwSuffix : Bool) : IO Unit := do
   let moved ← IO.ofExcept (moveIn input (extract "worker.mjs" [3]))
   let links ← IO.ofExcept (checkLinkedMove [] (← IO.ofExcept (checkProbePair input.installed moved.layout.installed)))
   let actual ← IO.ofExcept (checkProbePair p moved.layout.installed)
+  let ⟨_, left⟩ ← IO.ofExcept (MachineDirectCall.locate actual.before 85 1)
+  let ⟨_, right⟩ ← IO.ofExcept (MachineDirectCall.locate actual.after 85 1)
+  MachinePrivate.checkRegistration actual left right e.cell expose abrupt suffix
   if let some checked := PrivateChain.check e actual World.probe [] then
     if expose then throw (IO.userError "accepted a capturing callback")
     have _runs := checked.exports links.orderedLinks 96
@@ -939,6 +943,11 @@ private def testPrivateAlias : IO Unit := do
   let some e := PrivatePrefix.check pair.before pair.after | throw (IO.userError "missing prefix")
   let moved ← IO.ofExcept (moveIn input (extract "worker.mjs" [3]))
   let actual ← IO.ofExcept (checkProbePair p moved.layout.installed)
+  let ⟨a, _⟩ ← IO.ofExcept (MachineDirectCall.locate actual.before 85 1)
+  let ⟨b, _⟩ ← IO.ofExcept (MachineDirectCall.locate actual.after 85 1)
+  let _ ← IO.ofExcept (MachinePrivate.checkPair e.cell a b)
+  if (PrivateRoot.check actual e.cell).isSome then
+    throw (IO.userError "machine accepted an exported private alias")
   unless PrivateChain.eligible e World.probe [] [] do throw (IO.userError "expected result-only guard to pass")
   if (PrivateChain.check e actual World.probe []).isSome then
     throw (IO.userError "accepted alias for private cell")
