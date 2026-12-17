@@ -3798,6 +3798,13 @@ executable_test(
     ],
 )
 
+executable_test(
+    name = "machine_read_window_fuel_test",
+    src = "Operations/MachineReadWindowFuelTest.lean",
+    module_system = True,
+    deps = ["//devinfra/js/debundle/lean:corejs_machine"],
+)
+
 lean_library(
     name = "operations_linked_pivot_read",
     testonly = False,
