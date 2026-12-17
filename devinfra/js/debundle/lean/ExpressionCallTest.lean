@@ -26,9 +26,12 @@ private def splitProgram (callback : Name) (abrupt : Bool) : Program :=
 private def checkRegistration (p : Program) (abrupt wrote : Bool) : IO Unit := do
   let .ok linked ready := link p (initialState World.probe p.regions []) | throw (IO.userError "link failed")
   let rows := unitsOf linked
-  let some suffix := rows.getLast? | throw (IO.userError "missing entry suffix")
-  let .fuel := Machine.runUnits 1 rows ready | throw (IO.userError "completed below registration budget")
-  let .throw reason s := Machine.runUnits 128 rows ready | throw (IO.userError "expected a throw")
+  let setupSize := (setup abrupt).length
+  let [registration, suffix] := rows.drop setupSize | throw (IO.userError "missing registration or suffix")
+  let .ok () atCall := Machine.runUnits 128 (rows.take setupSize) ready | throw (IO.userError "setup failed")
+  let .ok (.bool false) _ := readVar suffix.env "live" atCall | throw (IO.userError "unexpected write before call")
+  let .fuel := Machine.runUnits 1 [registration] atCall | throw (IO.userError "completed below registration budget")
+  let .throw reason s := Machine.runUnits 128 [registration, suffix] atCall | throw (IO.userError "expected a throw")
   let .ok (.bool live) _ := readVar suffix.env "live" s | throw (IO.userError "missing linked live binding")
   unless live == wrote do throw (IO.userError "wrong callback write")
   if abrupt then
