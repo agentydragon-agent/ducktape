@@ -4103,6 +4103,7 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.MachineSites.Found.prepend",
         "EsmSplit.Approaches.Operations.MachineSites.Reached.before",
         "EsmSplit.Approaches.Operations.MachineSites.Reached.program",
+        "EsmSplit.Approaches.Operations.MachineSites.Reached.withRest",
         "EsmSplit.Approaches.Operations.MachineSites.Reached.returned",
         "EsmSplit.Approaches.Operations.MachineSites.Reached.thrown",
         "EsmSplit.Approaches.Operations.MachineSites.Reached.exhausted",
