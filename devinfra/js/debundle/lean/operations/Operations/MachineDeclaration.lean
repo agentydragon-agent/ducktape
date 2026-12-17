@@ -228,12 +228,14 @@ def allocation? (s : State World.probe) (id : Nat) (env : Env) (x : Name) (e : E
     (run : ∀ {w : World} {s t : State w} {a dest : Addr}, env.vars.lookup x = some dest →
       alloc o s = .ok a t → ∀ n, Machine.execStmt (n+2) env (.decl .const x e) s =
         if n < cost then .fuel else .ok .normal (t.assign dest (.obj a))) :
-    Option (Budget s (id, .decl .const x e, env)) := do
+    Option {b : Budget s (id, .decl .const x e, env) //
+      ∃ dest a mid, env.vars.lookup x = some dest ∧ alloc o {s with region := id+1} = .ok a mid ∧
+        b.next = {mid.assign dest (.obj a) with region := 0}} := do
   let some dest := (env.vars.lookup x).attach | none
   guard (s.cellAt dest.val).isSome
   match made : alloc o {s with region := id+1} with
   | .ok a t =>
-    return ⟨cost+2, {t.assign dest.val (.obj a) with region := 0}, by
+    return ⟨⟨cost+2, {t.assign dest.val (.obj a) with region := 0}, by
       intro fuel w _ d
       match fuel with
       | 0 | 1 => rw [ite_eq_left (by omega)] <;> rfl
@@ -244,14 +246,17 @@ def allocation? (s : State World.probe) (id : Nat) (env : Env) (x : Name) (e : E
           rfl
         simp only [LinkedUnit.id, LinkedUnit.env, LinkedUnit.stmt, CoreJS.inRegion,
           modifyState, M.bind_apply, run dest.property linked n, show n+2 < cost+2 ↔ n < cost by omega]
-        by_cases low : n < cost <;> simp only [low, ↓reduceIte] <;> rfl⟩
+        by_cases low : n < cost <;> simp only [low, ↓reduceIte] <;> rfl⟩, dest.val, a, t, dest.property, made, rfl⟩
   | _ => none
+
+def regexpBudget? (s : State World.probe) (id : Nat) (env : Env) (x : Name) (data : RegExpData) :=
+  allocation? s id env x (.regexp data) (regexpObject data) 2 (regexpRun data)
 
 def literalObject? (s : State World.probe) : (u : LinkedUnit) → Option (Budget s u)
   | (id, .decl .const x (.obj []), env) =>
-    allocation? s id env x (.obj []) { proto := some objectProto, props := [] } 4 emptyRun
+    (allocation? s id env x (.obj []) { proto := some objectProto, props := [] } 4 emptyRun).map Subtype.val
   | (id, .decl .const x (.regexp data), env) =>
-    allocation? s id env x (.regexp data) (regexpObject data) 2 (regexpRun data)
+    (regexpBudget? s id env x data).map Subtype.val
   | _ => none
 
 end EsmSplit.Approaches.Operations.MachineDeclaration

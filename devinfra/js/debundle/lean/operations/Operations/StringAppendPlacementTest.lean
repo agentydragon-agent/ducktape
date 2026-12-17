@@ -13,14 +13,6 @@ private def split (moved retained : List (Nat × Stmt)) : Program :=
   let names := [("read", "read"), ("helper", "helper")]
   ⟨"entry", [⟨"entry", [⟨"helpers", names⟩], retained, exports⟩, ⟨"helpers", [], moved, names⟩]⟩
 
-private def originalPlan {p q} (pair : CheckedProbePair p q) : String :=
-  match checkLinkedMove [] pair true with
-  | .ok (.exchanged _ _ _ (.machine _)) => "machine"
-  | .ok (.exchanged _ _ _ (.conditional ..)) => "conditional"
-  | .ok (.exchanged _ _ _ (.script ..)) => "script"
-  | .ok _ => "ordered or initial"
-  | .error e => s!"refused: {e}"
-
 public def main : IO Unit := do
   let reader := Expr.func (.mk (.fixed "") .arrow false [] [.ret (.var "helper")])
   let constant := Expr.func (.mk (.fixed "") .arrow false [] [.ret (.num 7)])
@@ -94,8 +86,32 @@ public def main : IO Unit := do
   let regex : Nat × Stmt := (helper.1, .decl .const "helper" (.regexp ⟨"tag", "g"⟩))
   let rp ← IO.ofExcept (checkProbePair (graph [capture, seed, append, regex, twin])
     (split [capture, regex] [seed, append, twin]))
-  IO.println s!"original plans: var={originalPlan hoistedPair}; regexp={originalPlan rp}"
+  let .ok (.exchanged _ _ _ (.machine _)) := checkLinkedMove [] hoistedPair true
+    | throw (IO.userError "the hoisted seed lost its original machine plan")
   let rwk := MachineFamily.prepare rp (OrderedMachine.scheduleRows rp)
   let proposal := Thunk.mk fun _ => ExchangeScript.scriptFor rwk.rows.before.units rwk.rows.after.units
-  if (MachineStringAppendPlacement.check? rp.before.ready rwk.left rwk.right proposal).isSome then
-    throw (IO.userError "baseline unexpectedly selected the regexp pivot")
+  let some ⟨cert⟩ := MachineStringAppendPlacement.check? rp.before.ready rwk.left rwk.right proposal
+    | throw (IO.userError "refused a linked RegExp allocation pivot")
+  let [_, _, _, pivot] := rwk.left | throw (IO.userError "missing pivot")
+  let some dest := pivot.env.vars.lookup "helper" | throw (IO.userError "missing RegExp binding")
+  let start := linkState World.probe [] rp.before.ready
+  for units in [rwk.left, rwk.right] do
+    for n in [:10] do
+      have _ := cert.machine World.probe [] n
+      have _ := cert.runs World.probe [] n
+      match Machine.runUnits n units start with
+      | .fuel => unless n < 8 do throw (IO.userError "RegExp machine exceeded eight ticks")
+      | .ok () last =>
+        unless n ≥ 8 do throw (IO.userError "RegExp machine returned early")
+        let some ⟨some (.obj obj), _⟩ := last.cellAt dest | throw (IO.userError "missing allocated object")
+        unless (last.objAt obj).map (·.kind) == some (.regexp ⟨"tag", "g"⟩) do
+          throw (IO.userError "wrong RegExp payload")
+      | _ => throw (IO.userError "unexpected RegExp result")
+      match runUnits n units start with
+      | .fuel => unless n < 3 do throw (IO.userError "RegExp audit exceeded three ticks")
+      | .ok () _ => unless n ≥ 3 do throw (IO.userError "RegExp audit returned early")
+      | _ => throw (IO.userError "unexpected RegExp audit result")
+  let [head, _, initRow, appRow] := rwk.right | throw (IO.userError "missing target pivot")
+  let altered : LinkedUnit := (pivot.id, .decl .const "helper" (.regexp ⟨"tag", "i"⟩), pivot.env)
+  if (MachineStringAppendPlacement.check? rp.before.ready rwk.left [head, altered, initRow, appRow] proposal).isSome then
+    throw (IO.userError "accepted changed RegExp flags at the projected position")

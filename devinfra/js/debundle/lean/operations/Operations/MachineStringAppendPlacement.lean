@@ -26,6 +26,9 @@ inductive Row (s : State World.probe) : LinkedUnit → State World.probe → Pro
       {dest : Addr} {v : Val} {t : State World.probe} (lex : kind ≠ .var)
       (bound : env.vars.lookup x = some dest) (made : makeFunc env f f.display {s with region := id+1} = .ok v t) :
       Row s (id, .decl kind x (.func f), env) {t.assign dest v with region := 0}
+  | regexp {id : Nat} {env : Env} {x : Name} {data : RegExpData} {dest a : Addr} {mid : State World.probe}
+      (bound : env.vars.lookup x = some dest) (made : alloc (regexpObject data) {s with region := id+1} = .ok a mid) :
+      Row s (id, .decl .const x (.regexp data), env) {mid.assign dest (.obj a) with region := 0}
   | append {u cell value} (write : MachineStringAppend.Resolved s u cell value) :
       Row s u {s.assign cell value with region := 0}
 
@@ -53,6 +56,9 @@ private def row? (s : State World.probe) : (u : LinkedUnit) →
     let r ← SharedPrefix.resolve? env x (.str a)
     let ⟨b, _, facts⟩ ← MachineDeclaration.lexicalBudget? s id lex r
     return ⟨b, by obtain ⟨v, value, eq⟩ := facts; rw [eq]; exact .seed lex r value⟩
+  | (id, .decl .const x (.regexp data), env) => do
+    let ⟨b, facts⟩ ← MachineDeclaration.regexpBudget? s id env x data
+    return ⟨b, by obtain ⟨dest, a, mid, bound, made, eq⟩ := facts; rw [eq]; exact .regexp bound made⟩
   | u => do
     let write ← MachineStringAppend.write? s u
     return ⟨⟨8, {s.assign write.cell write.value with region := 0}, fun fuel w _ d =>
@@ -66,7 +72,7 @@ private def trace? (s : State World.probe) : (us : List LinkedUnit) →
     let ⟨tail, trace⟩ ← trace? head.next us
     return ⟨MachinePrefix.PrefixBudget.prepend head tail, .cons row trace⟩
 
-/-- Only move a closure across independent string initialization or append
+/-- Only move a closure or RegExp allocation across independent string initialization or append
 rows. Replay the proposed positions and check the target syntax and scopes. -/
 private def displaced? (units : List LinkedUnit) (crossed : Bool) : List Nat → Option (List LinkedUnit)
   | [] => if crossed then some units else none
@@ -74,7 +80,9 @@ private def displaced? (units : List LinkedUnit) (crossed : Bool) : List Nat →
     let cut ← ExchangeScript.position? units index
     let a := cut.left
     let b := cut.right
-    let .decl _ name (.func _) := b.stmt | none
+    let name ← match b.stmt with
+      | .decl _ name (.func _) | .decl .const name (.regexp _) => some name
+      | _ => none
     let dest ← b.env.vars.lookup name
     guard (a.id != b.id && dest.region == b.id+1)
     let cell ← match a.stmt with

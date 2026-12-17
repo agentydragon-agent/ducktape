@@ -42,6 +42,18 @@ private theorem Row.step {s u t} (row : Row s u t) (w : World) (d : Display) (n 
         simp only [unitStep, LinkedUnit.env, LinkedUnit.id, runUnit, inRegion_result,
           execStmt, evalExpr, M.bind_apply, alloc, initVar, bound]
         rfl
+  | @regexp id env x data dest a mid bound made =>
+    match n with
+    | 0 | 1 => rfl
+    | k+2 =>
+      change _ = if k+2 < 2 then .fuel else _
+      rw [ite_eq_right (show ¬k+2 < 2 by omega)]
+      have linked := wi_alloc (display := d) w (regexpObject data) {s with region := id+1}
+      rw [made, transportResult] at linked
+      change alloc _ {linkState w d s with region := id+1} = _ at linked
+      simp only [unitStep, LinkedUnit.env, LinkedUnit.id, runUnit, inRegion_result, execStmt,
+        evalExpr, M.bind_apply, linked, initVar, bound]
+      rfl
   | append write =>
     cases write with
     | @append id env x c a b bound live =>
