@@ -3804,6 +3804,7 @@ executable_test(
     module_system = True,
     deps = [
         ":operations_exchange_transfer",
+        ":operations_linked_pivot_placement",
         ":operations_schedule",
     ],
 )

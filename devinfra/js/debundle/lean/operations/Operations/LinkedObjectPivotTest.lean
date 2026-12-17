@@ -1,6 +1,7 @@
 module
 
 import Operations.ExchangeTransfer
+import Operations.LinkedPivotPlacement
 import Operations.Schedule
 
 open CoreJS CoreJS.LinkedBehavior EsmSplit.Approaches.Operations
@@ -24,6 +25,12 @@ public def main : IO Unit := do
   unless (atBound 0).isSome && (atBound 4).isSome do
     throw (IO.userError "missing bounded object transfer")
   unless steps == some [1] do throw (IO.userError "expected the swap after the seed")
+  let [first, peer, (id, .decl .const name _, env)] := work.left
+    | throw (IO.userError "unexpected linked object fixture")
+  let cyclic : LinkedUnit := (id, .decl .const name (.obj [.init (.str "tag") (.var name)]), env)
+  if (LinkedPivotPlacement.compare? pair.before.ready [first, peer, cyclic]
+        [first, cyclic, peer] steps).isSome then
+    throw (IO.userError "certified an object initializer that reads its own TDZ cell")
   for fuel in [0,3,4,8,11,12] do
     for (rows,ready) in [(unitsOf pair.before.linked, pair.before.ready),
         (unitsOf pair.after.linked, pair.after.ready)] do

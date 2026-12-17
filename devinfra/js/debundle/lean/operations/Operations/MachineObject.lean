@@ -178,7 +178,7 @@ def budget? (s : State World.probe) (id : Nat) (kind : DeclKind) (x : Name)
             {linkState w d s with region := id+1} = _ at ran
           simp only [LinkedUnit.id, LinkedUnit.env, LinkedUnit.stmt, CoreJS.inRegion,
             modifyState, M.bind_apply, ran, show n+2 < ps.length * 6 + 6 ↔ n < ps.length * 6 + 4 by omega]
-          by_cases low : n < ps.length * 6 + 4 <;> simp only [low, ↓reduceIte] <;> rfl⟩, fields⟩
+          by_cases low : n < ps.length * 6 + 4 <;> simp only [low, ↓reduceIte] <;> rfl⟩, fun w => MachineRegion.Operand.record (fields w (id+1))⟩
     | _ => none
 
 def check? (s : State World.probe) : (u : LinkedUnit) → Option (MachineDeclaration.Budget s u)
