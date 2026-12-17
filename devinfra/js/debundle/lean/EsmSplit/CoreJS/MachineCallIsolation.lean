@@ -1,6 +1,7 @@
 module
 
 public import EsmSplit.CoreJS.CallIsolation
+import EsmSplit.CoreJS.MachineEntryFrame
 public import EsmSplit.CoreJS.MachineUnwindFrame
 public import EsmSplit.CoreJS.PrivateReplay
 
@@ -33,15 +34,9 @@ theorem isolatedCallFrame {W : World} {s : State W} {a : Addr}
 /-- A full dispatch may reenter through a host request. The frame at the
 dispatch budget covers those calls as well as the returned or thrown value;
 the job checkpoint is a separate computation. -/
-theorem isolatedCall_of_enter_resume {W : World} {s : State W} {a : Addr}
+theorem isolatedCall_of_resume {W : World} {s : State W} {a : Addr}
     {roots : List (Option Addr)} {callee : Val} {args : List Val}
     (ok : CallIsolation.isolated s a roots callee args) (n : Nat)
-    (entry : ∀ k < n, MachineFramed W (fun _ => True) a.region (fun _ => False) (OutsideRow a.region) k →
-      ∀ inner, (∀ b, some b ∈ inner → OutsideRow a.region (.cell b)) →
-      ∀ control, ControlSafe (OutsideRow a.region) control →
-        (∀ out, control ≠ .ret out) → (∀ v, control ≠ .raise v) →
-        ReachFrame (fun _ => True) a.region (fun _ => False) inner (OutsideRow a.region)
-          (ConfigSafe (OutsideRow a.region)) (enter (hooks W k) control))
     (resumeFrame : ∀ k < n, MachineFramed W (fun _ => True) a.region (fun _ => False) (OutsideRow a.region) k →
       ∀ inner, (∀ b, some b ∈ inner → OutsideRow a.region (.cell b)) →
       ∀ out f, ResultSafe (OutsideRow a.region) out → (∀ b ∈ CoreJS.Frame.nodes f, OutsideRow a.region b) →
@@ -56,7 +51,10 @@ theorem isolatedCall_of_enter_resume {W : World} {s : State W} {a : Addr}
     simp only [CallIsolation.isolated, Bool.and_eq_true, bne_iff_ne] at ok
     exact ok.1.1.1.1
   have framed := machineFrames_of_enter_resume n (unprotected_away a.region (fun _ => False))
-    (fun _ h => h.1) (fun _ h => ⟨h.1, id⟩) (fun _ => Ne.symm nz) entry resumeFrame
+    (fun _ h => h.1) (fun _ h => ⟨h.1, id⟩) (fun _ => Ne.symm nz)
+    (fun k _ prev inner roots control safe _ _ => enter_frame k prev
+      (unprotected_away a.region _) (fun _ h => h.1) (fun _ h => ⟨h.1, id⟩)
+      (fun _ => Ne.symm nz) inner roots control safe) resumeFrame
   obtain ⟨frame, access⟩ := isolatedCallFrame ok framed
   obtain ⟨same, keep⟩ := frame.replayAssign a value
   exact ⟨same, access, keep⟩

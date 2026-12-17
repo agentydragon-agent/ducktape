@@ -3653,6 +3653,7 @@ lean_library(
     module_system = True,
     deps = [
         ":corejs_call_isolation",
+        ":corejs_machine_entry_frame",
         ":corejs_machine_unwind_frame",
         ":corejs_private_replay",
     ],
@@ -3663,7 +3664,7 @@ lean_proof_test(
     modules = ["EsmSplit.CoreJS.MachineCallIsolation"],
     required_theorems = [
         "CoreJS.Machine.isolatedCallFrame",
-        "CoreJS.Machine.isolatedCall_of_enter_resume",
+        "CoreJS.Machine.isolatedCall_of_resume",
     ],
     deps = [":corejs_machine_call_isolation"],
 )
