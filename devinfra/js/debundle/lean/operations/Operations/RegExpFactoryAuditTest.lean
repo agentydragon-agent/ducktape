@@ -51,3 +51,16 @@ public def main : IO Unit := do
     throw (IO.userError "accepted a call without the native promise")
   if (MachineRegExp.factorySwap? ps reached us vs (Thunk.mk fun _ => some [1])).isSome then
     throw (IO.userError "accepted an unrelated swap script")
+  -- Both orders can agree when the new parameter aliases a missing destination.
+  let some cells := s.cells[call.id+1]? | throw (IO.userError "missing call region")
+  let fresh : Addr := ⟨call.id+1, cells.size⟩
+  let redirected : LinkedUnit := (call.id, call.stmt,
+    {call.env with vars := ("aux", fresh) :: call.env.vars.filter (·.1 != "aux")})
+  let before := [redirected,lit]
+  let after := [lit,redirected]
+  unless (MachineRegExp.compare? ps s before after).isSome do
+    throw (IO.userError "expected matching machine budgets for the aliased parameter")
+  if (RegExpFactory.check? ps s [] redirected lit).isSome then
+    throw (IO.userError "old factory rule accepted a missing destination")
+  if (MachineRegExp.factorySwap? ps s before after plan).isSome then
+    throw (IO.userError "used the parameter allocation to initialize the destination")

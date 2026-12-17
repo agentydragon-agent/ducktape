@@ -44,14 +44,17 @@ matching function declaration alone cannot justify invoking it. -/
 private def factory? (ps : List HostPromise) (s : State World.probe) (id : Nat)
     (env : Env) (x f : Name) (text : JSString) (data : RegExpData)
     (valid : regexpConstructorData [.str text] = .ok data)
-    (native : ∀ w, HostPromise.Worlds ps w → Native w) (avoid : Option Nat) :
+    (native : ∀ w, HostPromise.Worlds ps w → Native w) (pivotRegion : Option Nat) :
     Option (Factory ps s
       (id, .decl .var x (.call (.var f) [.str text]), env)) := do
   let some dest := (env.vars.lookup x).attach | none
   let some src := (env.vars.lookup f).attach | none
   match cell : s.cellAt src.val with
   | some ⟨some (.obj a), mutable⟩ =>
-    guard (avoid.all fun r => src.val.region != r && a.region != r)
+    -- The old exchange rule requires the destination to be writable
+    -- before the parameter cell is allocated. A later live cell could be that parameter.
+    guard (pivotRegion.all fun r => src.val.region != r && a.region != r &&
+      (s.cellAt dest.val).any fun binding => binding.value.isSome && binding.mutable)
     let some obj := (s.objAt a).attach | none
     match plain : obj.val.proxy, code : obj.val.code with
     | none, some (.closure (.mk label .normal self [p] [.ret
@@ -113,7 +116,7 @@ private def factory? (ps : List HostPromise) (s : State World.probe) (id : Nat)
 
 /-- Require a read guaranteed by the effective promises for the global
 constructor. A literal never looks up the global binding. -/
-private def resolved? (ps : List HostPromise) (s : State World.probe) (avoid : Option Nat) :
+private def resolved? (ps : List HostPromise) (s : State World.probe) (pivotRegion : Option Nat) :
     (u : LinkedUnit) → Option (Factory ps s u)
   | (id, .decl .var x (.call (.var f) [.str text]), env) => do
     match h : regexpConstructorData [.str text] with
@@ -121,7 +124,7 @@ private def resolved? (ps : List HostPromise) (s : State World.probe) (avoid : O
     | .ok data => ps.attach.findSome? fun
       | ⟨.observations _ obs, mem⟩ => do
         let ⟨read⟩ ← HostPromise.readEvidence obs (.binding "RegExp") (.identity IntrinsicName.regExp)
-        factory? ps s id env x f text data h (fun w hw => read w (hw _ mem)) avoid
+        factory? ps s id env x f text data h (fun w hw => read w (hw _ mem)) pivotRegion
       | _ => none
   | _ => none
 
