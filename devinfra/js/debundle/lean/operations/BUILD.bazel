@@ -9937,6 +9937,46 @@ executable_test(
 )
 
 lean_library(
+    name = "operations_machine_private_queue",
+    testonly = True,
+    srcs = ["Operations/MachinePrivateQueue.lean"],
+    module_system = True,
+    deps = [
+        ":operations_machine_private_observation",
+        "//devinfra/js/debundle/lean:corejs_checked_queue",
+        "//devinfra/js/debundle/lean:corejs_state_match",
+    ],
+)
+
+lean_proof_test(
+    name = "machine_private_queue_axioms_test",
+    modules = ["Operations.MachinePrivateQueue"],
+    required_theorems = ["EsmSplit.Approaches.Operations.MachinePrivate.Matched.observeQueued"],
+    deps = [":operations_machine_private_queue"],
+)
+
+assert_no_deps(
+    name = "machine_private_queue_no_eval_test",
+    forbidden = [
+        "//devinfra/js/debundle/lean:corejs_direct_call_schedule$",
+        "//devinfra/js/debundle/lean:corejs_eval$",
+        "//devinfra/js/debundle/lean:corejs_open_call$",
+        "//devinfra/js/debundle/lean:corejs_private_call$",
+    ],
+    targets = ["//devinfra/js/debundle/lean/operations:operations_machine_private_queue"],
+)
+
+executable_test(
+    name = "machine_private_queue_test",
+    src = "Operations/MachinePrivateQueueTest.lean",
+    module_system = True,
+    deps = [
+        ":operations_machine_private_queue",
+        "//devinfra/js/debundle/lean:corejs_link_world",
+    ],
+)
+
+lean_library(
     name = "operations_machine_private_registration",
     testonly = True,
     srcs = ["Operations/MachinePrivateRegistration.lean"],
