@@ -3,7 +3,6 @@ module
 public import Operations.RecordRotation
 public import EsmSplit.CoreJS.CapturedRun
 public import EsmSplit.CoreJS.RecordInitializer
-public import EsmSplit.CoreJS.Schedule
 public import EsmSplit.CoreJS.StableIntrinsic
 public import EsmSplit.CoreJS.EvalLiteralValue
 
@@ -32,7 +31,7 @@ private theorem ReachedRecord.Definitions.eval {a s ps t} (defs : ReachedRecord.
       simp only [show k+2 < ps.length+1+1 ↔ k+1 < ps.length+1 by omega]
 
 theorem ReachedRecord.Built.eval {s u next a} (built : ReachedRecord.Built s u next a) (w : World)
-    (d : Display) (fuel : Nat) : unitStep fuel u (linkState w d s) =
+    (d : Display) (fuel : Nat) : runUnit fuel u.env u.id u.stmt (linkState w d s) =
       if fuel < ReachedRecord.width u + 3 then .fuel else .ok .normal (linkState w d next) := by
   cases built with
   | @record id env kind name dest a p ps allocated defined made own defs pub =>
@@ -47,7 +46,7 @@ theorem ReachedRecord.Built.eval {s u next a} (built : ReachedRecord.Built s u n
       cases kind <;>
         (first | change writeVar env name (.obj a) (linkState w d defined) = _ at stored
                | change initVar env name (.obj a) (linkState w d defined) = _ at stored) <;>
-        simp only [unitStep, runUnit, LinkedUnit.id, LinkedUnit.env, CoreJS.inRegion,
+        simp only [runUnit, LinkedUnit.id, LinkedUnit.env, CoreJS.inRegion,
           modifyState, M.bind_apply, execStmt, evalExpr, allocW, props, ReachedRecord.width] <;>
         by_cases low : k < (p :: ps).length + 1 <;>
         simp only [low, show k+2 < (p :: ps).length+3 ↔ k < (p :: ps).length+1 by omega, ↓reduceIte,
@@ -84,8 +83,7 @@ private theorem Rows.eval {ps a s us next} (r : Rows ps a s us next)
   | nil => rfl
   | @cons s id env x e dest v m us next bound value tail ih =>
     have step := value.eval w hw d id k
-    rw [runUnits_cons_apply]
-    simp only [unitStep, runUnit, LinkedUnit.id, LinkedUnit.env, LinkedUnit.stmt, CoreJS.inRegion,
+    simp only [runUnits, runUnit, LinkedUnit.id, LinkedUnit.env, LinkedUnit.stmt, CoreJS.inRegion,
       modifyState, M.bind_apply, execStmt, step, initVar, bound]
     exact ih
 
@@ -95,9 +93,11 @@ theorem Comparison.runs {ps s us vs} (c : Comparison ps s us vs) :
   | backwards _ ih => exact fun w hw d n => (ih w hw d n).symm
   | @rotate u read peers vs mid a next built source target ordered =>
     intro w hw d n
-    rw [← runUnits_same n ordered.same, runUnits_cons_apply, runUnits_cons_apply, built.eval]
+    rw [← runUnits_same n ordered.same]
+    obtain ⟨id, stmt, env⟩ := u
+    simp only [runUnits, M.bind_apply, built.eval]
     have positive := built.nonempty
-    by_cases low : n < ReachedRecord.width u + 3
+    by_cases low : n < ReachedRecord.width (id,stmt,env) + 3
     · simp only [low, ↓reduceIte]
     · obtain ⟨k,rfl⟩ : ∃ k, n = k+4 := ⟨n-4, by omega⟩
       simp only [low, ↓reduceIte, source.eval w hw d k, target.eval w hw d k]

@@ -107,7 +107,7 @@ private theorem Definitions.machine {a s ps t} (defs : Definitions a s ps t) (ow
       simp only [show n-6 < ps.length*6+4 ↔ n < (ps.length+1)*6+4 by omega]
 
 theorem Built.machine {s u next a} (built : Built s u next a) (w : World) (d : Display) (fuel : Nat) :
-    inRegion u.id (Machine.execStmt fuel u.env u.stmt) (linkState w d s) =
+    CoreJS.inRegion u.id (Machine.execStmt fuel u.env u.stmt) (linkState w d s) =
       if fuel < width u * 6 + 6 then .fuel else .ok .normal (linkState w d next) := by
   cases built with
   | @record id env kind name dest a p ps allocated defined made own defs pub =>
