@@ -8795,6 +8795,7 @@ executable_test(
     module_system = True,
     deps = [
         ":operations_interactive_path",
+        ":operations_machine_call_boundary",
         "//devinfra/js/debundle/lean/native_js:input",
     ],
 )
@@ -9129,6 +9130,7 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.MachineCallBoundary.Reached.run",
         "EsmSplit.Approaches.Operations.MachineCallBoundary.Reached.initializer",
         "EsmSplit.Approaches.Operations.MachineCallBoundary.Reached.number",
+        "EsmSplit.Approaches.Operations.MachineCallBoundary.ReadRequest.initializer",
         "EsmSplit.Approaches.Operations.MachineCallBoundary.Segment.run",
         "EsmSplit.Approaches.Operations.MachineCallBoundary.Next.run",
         "EsmSplit.Approaches.Operations.MachineCallBoundary.Cut.before",

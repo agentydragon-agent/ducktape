@@ -1,6 +1,7 @@
 module
 
 import Operations.InteractivePath
+import Operations.MachineCallBoundary
 import NativeJs.Input
 
 open CoreJS CoreJS.InteractivePath CoreJS.InteractivePath.Schedule
@@ -54,7 +55,17 @@ public def main : IO Unit := do
     | _ => none
   unless check (exactState (W := host)) (protocol answers [] [cell]) 2 (path cert.source 97 plan) partialPath matches
       .error "missing reply" do throw (IO.userError "accepted missing reply")
-  unless before.world.state == ["options", "decide"] do throw (IO.userError "prefix effects lost")
+  let rows : List LinkedUnit := unitsOf cert.source.linked
+  let some row := rows[3]? | throw (IO.userError "missing property initializer")
+  let .decl .const dest (.get base (.str (.text key))) := row.stmt
+    | throw (IO.userError "expected a literal property initializer")
+  let .ok () prior := Machine.runUnits 100 (rows.take 3) cert.source.ready | throw (IO.userError "prefix stopped")
+  let ⟨site, hit⟩ ← IO.ofExcept (MachineCallBoundary.findRead 100 row.env dest base key {prior with region := row.id+1})
+  have _ := MachineCallBoundary.ReadRequest.initializer hit
+  unless site.receiver == .host "options" && site.key == "seed" && site.state.world.state == ["options", "decide"] &&
+      (StateMatch.state site.state before).isSome do throw (IO.userError "property request or prefix effects changed")
+  let .ok (.num 1) supplied := site.dispatch site.state | throw (IO.userError "production read failed")
+  unless supplied.world.state == ["options", "decide", "seed"] do throw (IO.userError "lost host read")
   let some (.ask (.call (.host "decide") .undef [.num n]) mid decide) := read (.returned (.num 5))
     | throw (IO.userError "did not resume to second site")
   unless n == 7 && mid.cellAt cell == some ⟨some (.num 5), true⟩ do

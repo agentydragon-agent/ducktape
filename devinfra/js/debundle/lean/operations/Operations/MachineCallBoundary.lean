@@ -27,17 +27,17 @@ def Request.dispatch (a : Request w) : M w Val :=
   Machine.call (a.spare + 3) a.callee .undef a.args
 
 /-- Each step uses the remaining bound, including nested calls. -/
-inductive Reached (a : Request w) : Nat → Config → State w → Prop where
-  | here : Reached a (a.spare + 4) a.config a.state
+inductive StepsTo (remaining : Nat) (target : Config) (endState : State w) : Nat → Config → State w → Prop where
+  | here : StepsTo remaining target endState remaining target endState
   | next {n : Nat} {c c' : Config} {s t : State w}
       (running : c.stop? = (none : Option (M w Ret)))
       (moved : step (Machine.hooks w n) c s = .ok c' t)
-      (later : Reached a n c' t) : Reached a (n + 1) c s
+      (later : StepsTo remaining target endState n c' t) : StepsTo remaining target endState (n + 1) c s
 
 variable {a : Request w} {fuel : Nat} {cfg : Config} {s : State w}
 
-theorem Reached.run (h : Reached a fuel cfg s) :
-    Machine.run fuel cfg s = Machine.run (a.spare + 4) a.config a.state := by
+theorem StepsTo.run (h : StepsTo remaining target endState fuel cfg s) :
+    Machine.run fuel cfg s = Machine.run remaining target endState := by
   induction h with
   | here => rfl
   | @next n c _ start _ running moved _ ih =>
@@ -45,6 +45,11 @@ theorem Reached.run (h : Reached a fuel cfg s) :
     change (step (Machine.hooks w n) c >>= Machine.run n) start = _
     simp only [M.bind_apply, moved]
     exact ih
+
+abbrev Reached (a : Request w) := StepsTo (a.spare + 4) a.config a.state
+
+theorem Reached.run (h : Reached a fuel cfg s) :
+    Machine.run fuel cfg s = Machine.run (a.spare + 4) a.config a.state := StepsTo.run h
 
 theorem Reached.initializer {env : Env} {x : Name} {f : Expr} {args : List Expr}
     (h : Reached a fuel (.stmt env (.decl .const x (.call f args)), []) s) :
@@ -82,19 +87,58 @@ def boundary : (n : Nat) → (c : Config) → (s : State w) →
     some ⟨⟨env, x, callee, args, t, n⟩, .here⟩
   | _, _, _ => none
 
-def locate : (n : Nat) → (c : Config) → (s : State w) →
-    Except String { a : Request w // Reached a n c s }
+def locateWith {α : Type} {ticks : α → Nat} {target : α → Config} {finish : α → State w}
+    (recognize : ∀ n c s, Option {a : α // StepsTo (ticks a) (target a) (finish a) n c s}) : (n : Nat) → (c : Config) → (s : State w) →
+    Except String {a : α // StepsTo (ticks a) (target a) (finish a) n c s}
   | 0, _, _ => throw "initializer exhausted fuel"
   | n + 1, c, t => do
-    if let some hit := boundary (n + 1) c t then return hit
+    if let some hit := recognize (n + 1) c t then return hit
     match running : c.stop? (W := w) with
     | some _ => throw "initializer stopped before dispatch"
     | none =>
       match moved : step (Machine.hooks w n) c t with
       | .ok c' u =>
-        let ⟨found, later⟩ ← locate n c' u
+        let ⟨found, later⟩ ← locateWith recognize n c' u
         return ⟨found, .next running moved later⟩
       | _ => throw "initializer step failed"
+
+def locate (n : Nat) (c : Config) (s : State w) : Except String {a : Request w // Reached a n c s} :=
+  locateWith boundary n c s
+
+/-- A literal-key read stopped after evaluating its receiver and key. -/
+structure ReadRequest (w : World) where
+  env : Env
+  dest : Name
+  receiver : Val
+  key : String
+  state : State w
+  spare : Nat
+
+def ReadRequest.config (a : ReadRequest w) : Config :=
+  (.ret (.val (.str (.text a.key))), [.getKey a.receiver, .declStmt a.env .const a.dest])
+
+def ReadRequest.dispatch (a : ReadRequest w) : M w Val :=
+  getProp (Machine.call (a.spare + 3)) a.receiver (.str (.text a.key))
+
+def readBoundary : (n : Nat) → (c : Config) → (s : State w) →
+    Option {a : ReadRequest w // StepsTo (a.spare + 4) a.config a.state n c s}
+  | n + 4, (.ret (.val (.str (.text key))), [.getKey base, .declStmt env .const x]), t =>
+    some ⟨⟨env, x, base, key, t, n⟩, .here⟩
+  | _, _, _ => none
+
+def findRead (fuel : Nat) (env : Env) (dest : Name) (base : Expr) (key : String) (s : State w) :=
+  locateWith readBoundary fuel (.stmt env (.decl .const dest (.get base (.str (.text key)))), []) s
+
+theorem ReadRequest.initializer {a : ReadRequest w} {env : Env} {dest : Name} {rhs : Expr}
+    (h : StepsTo (a.spare + 4) a.config a.state fuel (.stmt env (.decl .const dest rhs), []) s) :
+    Machine.execStmt fuel env (.decl .const dest rhs) s =
+      (a.dispatch >>= fun v => initVar a.env a.dest v >>= fun _ => pure .normal) a.state := by
+  have cut : Machine.execStmt fuel env (.decl .const dest rhs) s =
+      (Machine.run (a.spare + 4) a.config >>= Ret.flow?) a.state := by
+    simp only [Machine.execStmt, M.bind_apply, h.run]
+  refine cut.trans ?_
+  rw [Machine.run, show a.config.stop? = (none : Option (M w Ret)) from rfl]
+  exact congrFun (MachineSites.applyCall a.env a.dest a.dispatch a.spare) a.state
 
 open CoreJS.LinkedBehavior
 
