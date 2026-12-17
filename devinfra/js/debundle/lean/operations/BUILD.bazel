@@ -428,6 +428,7 @@ lean_library(
     module_system = True,
     deps = [
         ":operations_graph_trace",
+        ":operations_machine_family",
         ":operations_registration_frame",
     ],
 )
@@ -436,6 +437,7 @@ lean_proof_test(
     name = "registration_readback_axioms_test",
     modules = ["Operations.RegistrationReadback"],
     required_theorems = [
+        "EsmSplit.Approaches.Operations.GraphState.CertifiedOutput.machineRegistrationWrite",
         "EsmSplit.Approaches.Operations.GraphState.CertifiedOutput.registrationWrite",
         "EsmSplit.Approaches.Operations.RegistrationFrame.Transfer.entryWrite",
     ],
