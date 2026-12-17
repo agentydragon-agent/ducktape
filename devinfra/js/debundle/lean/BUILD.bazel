@@ -721,6 +721,7 @@ executable_test(
     src = "EsmSplit/CoreJS/JobPrefixTest.lean",
     module_system = True,
     deps = [
+        ":corejs_checked_queue",
         ":corejs_job_simulation",
         ":corejs_runtime_web_startup",
     ],
@@ -3802,6 +3803,40 @@ assert_no_deps(
         "//devinfra/js/debundle/lean:corejs_open_call$",
     ],
     targets = ["//devinfra/js/debundle/lean:corejs_machine_call_isolation"],
+)
+
+lean_library(
+    name = "corejs_checked_queue",
+    srcs = ["EsmSplit/CoreJS/CheckedQueue.lean"],
+    module_system = True,
+    deps = [
+        ":corejs_checkpoint_roots",
+        ":corejs_machine_call_isolation",
+        ":corejs_machine_job_frame",
+        ":corejs_private_drain",
+        ":corejs_suspending_fuel",
+    ],
+)
+
+lean_proof_test(
+    name = "corejs_checked_queue_axioms_test",
+    modules = ["EsmSplit.CoreJS.CheckedQueue"],
+    required_theorems = [
+        "CoreJS.Machine.CheckedQueue.mono",
+        "CoreJS.Machine.CheckedQueue.roots",
+        "CoreJS.Machine.CheckedQueue.step",
+    ],
+    deps = [":corejs_checked_queue"],
+)
+
+assert_no_deps(
+    name = "corejs_checked_queue_no_eval_test",
+    forbidden = [
+        "//devinfra/js/debundle/lean:corejs_direct_call_schedule$",
+        "//devinfra/js/debundle/lean:corejs_eval$",
+        "//devinfra/js/debundle/lean:corejs_open_call$",
+    ],
+    targets = ["//devinfra/js/debundle/lean:corejs_checked_queue"],
 )
 
 lean_library(
