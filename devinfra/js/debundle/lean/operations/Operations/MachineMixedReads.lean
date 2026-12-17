@@ -6,7 +6,8 @@ public section
 
 namespace EsmSplit.Approaches.Operations.MachineMixedReads
 
-open CoreJS MachineReadSequence (Live)
+open CoreJS
+open MachineReadSequence (Live)
 
 /-- A discarded read of the protected address, with optional numeric padding. -/
 inductive Reads (c : Addr) : LinkedUnit → Prop where
@@ -36,7 +37,7 @@ private theorem one (n : Nat) (r : Reads c u) (live : Live s c) (suffix : List L
     | padded id k x env h => exact MachineReadSequence.paddedDiscard h cell k id n
   change ((MachineReadWindow.step n u >>= fun _ => Machine.runUnits n suffix) s) = _
   rw [M.bind_apply, step]
-  split <;> rfl
+  by_cases h : n < cost u <;> simp only [h, ↓reduceIte]
 
 private theorem join {α : Type} (a b : α) (n p q : Nat) :
     (if n < p then a else if n < q then a else b) = if n < max p q then a else b := by
