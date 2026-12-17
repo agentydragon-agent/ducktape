@@ -22,7 +22,7 @@ private theorem cons_read (n : Nat) (reader : Reads c u) (live : Live s c) (suff
   obtain ⟨id, x, env, bound⟩ := reader
   obtain ⟨v, m, cell⟩ := live
   rw [Machine.runUnits, M.bind_apply, LinkedPivotRead.discard bound cell]
-  split <;> rfl
+  by_cases short : n < 4 <;> simp only [short, ↓reduceIte]
 
 private theorem skip (n : Nat) (enough : ¬n < 4) (live : Live s c)
     (us suffix : List LinkedUnit) (readers : ∀ u ∈ us, Reads c u) :
@@ -32,7 +32,7 @@ private theorem skip (n : Nat) (enough : ¬n < 4) (live : Live s c)
   | nil => rfl
   | cons u us ih =>
     rw [List.cons_append, cons_read n (readers u List.mem_cons_self) (s := {s with region := 0}) live,
-      if_neg enough]
+      ite_eq_right enough]
     exact ih fun r hr => readers r (List.mem_cons_of_mem _ hr)
 
 /-- Every row gets the same fuel. Below four ticks the first read exhausts;
