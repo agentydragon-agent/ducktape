@@ -26,9 +26,9 @@ theorem ReaderSwap.timing (swap : ReaderSwap ps M s us vs) (cost : Nat)
       AtCost vs (linkState w d s) (linkState w d t) (max 4 cost) := by
   obtain ⟨a,b,c,x,y,z,l,m,r,q,t,rfl,rfl,first,mid,lit,moved,again,last⟩ := swap.rows
   refine ⟨t, fun w hw d => ⟨fun n => ?_, fun n => ?_⟩⟩
-  · simpa only [show max 4 (max cost 2) = max 4 cost by omega] using
+  · simpa only [Bool.false_eq_true, if_false, show max 4 (max cost 2) = max 4 cost by omega] using
       runWithHead (first.run w d n) (runPair (run mid w hw d n) (lit.run hw d n))
-  · simpa only [show max 2 (max 4 cost) = max 4 cost by omega] using
+  · simpa only [Bool.false_eq_true, if_false, show max 2 (max 4 cost) = max 4 cost by omega] using
       runWithHead (moved.run hw d n) (runPair (again.run w d n) (run last w hw d n))
 
 theorem ReaderSwap.runs (swap : ReaderSwap ps M s us vs) (cost : Nat)
