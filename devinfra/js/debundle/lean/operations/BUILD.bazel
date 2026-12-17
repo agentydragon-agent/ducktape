@@ -8956,6 +8956,24 @@ lean_proof_test(
     deps = [":operations_machine_outer_requests"],
 )
 
+lean_library(
+    name = "operations_machine_outer_residual",
+    testonly = True,
+    srcs = ["Operations/MachineOuterResidual.lean"],
+    module_system = True,
+    deps = [":operations_machine_outer_requests"],
+)
+
+lean_proof_test(
+    name = "machine_outer_residual_axioms_test",
+    modules = ["Operations.MachineOuterResidual"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.MachineOuter.Split.request_eq",
+        "EsmSplit.Approaches.Operations.MachineOuter.inspect_request_eq",
+    ],
+    deps = [":operations_machine_outer_residual"],
+)
+
 executable_test(
     name = "machine_outer_test",
     src = "Operations/MachineOuterTest.lean",
