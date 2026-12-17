@@ -13,6 +13,14 @@ private def split (moved retained : List (Nat × Stmt)) : Program :=
   let names := [("read", "read"), ("helper", "helper")]
   ⟨"entry", [⟨"entry", [⟨"helpers", names⟩], retained, exports⟩, ⟨"helpers", [], moved, names⟩]⟩
 
+private def originalPlan {p q} (pair : CheckedProbePair p q) : String :=
+  match checkLinkedMove [] pair true with
+  | .ok (.exchanged _ _ _ (.machine _)) => "machine"
+  | .ok (.exchanged _ _ _ (.conditional ..)) => "conditional"
+  | .ok (.exchanged _ _ _ (.script ..)) => "script"
+  | .ok _ => "ordered or initial"
+  | .error e => s!"refused: {e.reason}"
+
 public def main : IO Unit := do
   let reader := Expr.func (.mk (.fixed "") .arrow false [] [.ret (.var "helper")])
   let constant := Expr.func (.mk (.fixed "") .arrow false [] [.ret (.num 7)])
@@ -83,3 +91,11 @@ public def main : IO Unit := do
   let ready := hoistedPair.before.ready
   let locked := {ready with cells := ready.cells.modify varAddr.region (·.modify varAddr.index fun b => {b with mutable := false})}
   if accepts locked then throw (IO.userError "accepted an immutable var initializer")
+  let regex : Nat × Stmt := (helper.1, .decl .const "helper" (.regexp ⟨"tag", "g"⟩))
+  let rp ← IO.ofExcept (checkProbePair (graph [capture, seed, append, regex, twin])
+    (split [capture, regex] [seed, append, twin]))
+  IO.println s!"original plans: var={originalPlan hoistedPair}; regexp={originalPlan rp}"
+  let rwk := MachineFamily.prepare rp (OrderedMachine.scheduleRows rp)
+  let proposal := Thunk.mk fun _ => ExchangeScript.scriptFor rwk.rows.before.units rwk.rows.after.units
+  if (MachineStringAppendPlacement.check? rp.before.ready rwk.left rwk.right proposal).isSome then
+    throw (IO.userError "baseline unexpectedly selected the regexp pivot")
