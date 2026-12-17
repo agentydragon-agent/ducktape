@@ -3,7 +3,8 @@ module
 public import Operations.MachinePrivate
 public import EsmSplit.CoreJS.RegionFrame
 public import EsmSplit.CoreJS.PrivateRoot
-public import EsmSplit.CoreJS.VisibleFrame
+public import EsmSplit.CoreJS.CheckpointRoots
+public import EsmSplit.CoreJS.Request.Frame
 import EsmSplit.CoreJS.KeyLookup
 
 @[expose] public section
@@ -28,23 +29,61 @@ theorem Suffix.preserves {units : List LinkedUnit} {action : Action}
   | copy _ _ apart => exact State.cellAt_assign_other _ _ _ _ apart.symm
   | _ => rfl
 
+/-- Recover the actual action once the returned value has been published. -/
+theorem Matched.returned (matched : Matched hidden a b) {v : Val} {s : State w}
+    (valid : ReturnsTo a.result (.ok v s)) :
+    ∃ action, Suffix hidden a.result a.rest action ∧
+      a.resume (.ok v s) = action.finish v (a.after v s) := by
+  obtain ⟨action, tail, _⟩ := matched.rest
+  obtain ⟨cell, bound⟩ := Option.isSome_iff_exists.mp (show (s.cellAt a.result).isSome = true from valid)
+  refine ⟨action, tail, tail.run (s := a.after v s) (v := v) rfl (writable := cell.mutable) ?_ n⟩
+  change (s.assign a.result v).cellAt a.result = _
+  rw [State.cellAt_assign_self, bound]
+  rfl
+
 theorem Matched.preserves (matched : Matched hidden a b) {reply : Res w Val}
     (valid : ReturnsTo a.result reply)
     (kept : reply.StateOutcome fun s => s.cellAt hidden = a.atCall.cellAt hidden) :
     (a.resume reply).StateOutcome fun t => t.cellAt hidden = a.atCall.cellAt hidden := by
   cases reply with
   | ok v s =>
-    obtain ⟨action, tail, _⟩ := matched.rest
-    obtain ⟨cell, bound⟩ := Option.isSome_iff_exists.mp (show (s.cellAt a.result).isSome = true from valid)
-    have source : (a.after v s).cellAt a.result = some ⟨some v, cell.mutable⟩ := by
-      change (s.assign a.result v).cellAt a.result = _
-      rw [State.cellAt_assign_self, bound]
-      rfl
+    obtain ⟨action, tail, ran⟩ := matched.returned (v := v) (s := s) valid
     have frame : (a.after v s).cellAt hidden = a.atCall.cellAt hidden :=
       (State.cellAt_assign_other s a.result v hidden matched.apart.symm).trans kept
-    rw [Cut.resume, tail.run rfl source, ← frame]
+    rw [ran, ← frame]
     exact tail.preserves _ _
   | _ => exact kept
+
+/-- Publication and copying store only the safe return value. Neither
+changes the FIFO or the callback errors. A throw keeps the reply's roots
+even when no job will run. -/
+theorem Matched.suffixFrame (matched : Matched hidden a b) {reply : Res w Val}
+    {A : HeapNode → Prop} {cells : List (Option Addr)} (flag : Val)
+    (valid : ReturnsTo a.result reply) (away : ¬ A (.cell hidden))
+    (graph : reply.Accessible cells A (SafeVal A))
+    (pending : reply.StateOutcome (CheckpointRoots A)) :
+    (a.resume reply).StateOutcome fun t => VisibleFrame A t (t.assign hidden flag) := by
+  cases reply with
+  | ok v s =>
+    obtain ⟨action, _, ran⟩ := matched.returned (v := v) (s := s) valid
+    rw [ran]
+    obtain ⟨safe, access⟩ := graph
+    have after : Access cells A (a.after v s) := (access.assign a.result v safe).withRegion 0
+    have saved : CheckpointRoots A s := pending
+    have roots : CheckpointRoots A (a.after v s) := ⟨saved.queued, saved.errors⟩
+    cases action with
+    | done => exact roots.visible after away flag
+    | copy dest =>
+      have saved : CheckpointRoots A ((a.after v s).assign dest v) := ⟨roots.queued, roots.errors⟩
+      exact saved.visible (after.assign dest v safe) away flag
+    | raiseResult id | raiseNull id =>
+      have saved : CheckpointRoots A { a.after v s with region := id+1 } := ⟨roots.queued, roots.errors⟩
+      exact saved.visible (after.withRegion (id+1)) away flag
+  | throw _ s =>
+    exact CheckpointRoots.visible (s := s) pending graph.2 away flag
+  | unknown _ s =>
+    exact CheckpointRoots.visible (s := s) pending graph away flag
+  | fuel | violated => trivial
 
 private theorem checkpoint_preserves {P : State w → Prop} {r : Res w Unit}
     (empty : NoJobs r) (h : r.StateOutcome P) (n : Nat) :
@@ -60,6 +99,17 @@ private theorem checkpoint_preserves {P : State w → Prop} {r : Res w Unit}
 
 variable {p q : Program} {d : Display}
 
+/-- The whole-program observation also retains the client's invariant
+and the closed roots on every stateful exit. -/
+def ObservedWithJobs (a : Cut w n .lexical) (hidden : Addr) (flag : Val) (d : Display)
+    (p q : Program) (A : HeapNode → Prop) (P : State w → Prop) : Prop :=
+  let source := Machine.runProgram w d (n+15) p
+  Machine.runProgram w d (n+15) q = replay hidden flag source ∧
+  source.StateOutcome (fun s => (P s ∧ VisibleFrame A s (s.assign hidden flag)) ∧
+    s.cellAt hidden = a.atCall.cellAt hidden) ∧
+  source.StateOutcome (fun s => ∀ cell, cell ≠ hidden →
+    (s.assign hidden flag).cellAt cell = s.cellAt cell)
+
 /-- In addition to private replay, retain the closed envelope of handed
 objects, queued callbacks, capabilities, arguments and callback errors.
 The client may restrict the step to reachable states with P. Every
@@ -73,12 +123,7 @@ theorem Matched.observeWithJobs (matched : Matched hidden a b)
     (ready : (a.resume a.production).StateOutcome fun s => P s ∧ VisibleFrame A s (s.assign hidden flag))
     (step : ∀ t, a.resume a.production = .ok () t →
       PrivateFrame.DrainStep (n+15) hidden flag (fun s => P s ∧ VisibleFrame A s (s.assign hidden flag))) :
-    let source := Machine.runProgram w d (n+15) p
-    Machine.runProgram w d (n+15) q = replay hidden flag source ∧
-    source.StateOutcome (fun s => (P s ∧ VisibleFrame A s (s.assign hidden flag)) ∧
-      s.cellAt hidden = a.atCall.cellAt hidden) ∧
-    source.StateOutcome (fun s => ∀ cell, cell ≠ hidden →
-      (s.assign hidden flag).cellAt cell = s.cellAt cell) := by
+    ObservedWithJobs a hidden flag d p q A P := by
   have before := matched.preserves valid kept
   obtain ⟨same, after⟩ := checkpoint_of_steps (r := a.resume a.production) step
     (by intro s ran; rw [ran] at ready; exact ready)
@@ -92,6 +137,28 @@ theorem Matched.observeWithJobs (matched : Matched hidden a b)
       rw [← cell, ← ran]
       exact after s ran
     all_goals first | exact ⟨ready, before⟩ | trivial
+
+/-- With an accessible call reply, only the saved jobs and errors need
+a separate root check. The step law remains necessary for descendants. -/
+theorem Matched.observeFromReply (matched : Matched hidden a b)
+    (left : Reached p d a) (right : Reached q d b) (flag : Val)
+    (state : b.atCall = a.atCall.assign hidden flag)
+    (frame : FramesAt hidden.region (fun _ => False)
+      (Machine.call (Kind.dispatch .lexical n) a.callee .undef [a.argument]) a.atCall)
+    (valid : ReturnsTo a.result a.production)
+    {A : HeapNode → Prop} {cells : List (Option Addr)} {P : State w → Prop}
+    (away : ¬ A (.cell hidden))
+    (graph : a.production.Accessible cells A (SafeVal A))
+    (pending : a.production.StateOutcome (CheckpointRoots A))
+    (ready : (a.resume a.production).StateOutcome P)
+    (step : ∀ t, a.resume a.production = .ok () t →
+      PrivateFrame.DrainStep (n+15) hidden flag (fun s => P s ∧ VisibleFrame A s (s.assign hidden flag))) :
+    ObservedWithJobs a hidden flag d p q A P := by
+  obtain ⟨equal, kept⟩ := matched.production flag state frame
+  have visible := matched.suffixFrame flag valid away graph pending
+  refine matched.observeWithJobs left right flag equal valid kept ?_ step
+  cases ran : a.resume a.production <;> rw [ran] at ready visible <;>
+    first | exact ⟨ready, visible⟩ | trivial
 
 /-- One source ending determines all the public bindings at once.
 Preserving the hidden binding on the source additionally needs the
