@@ -37,7 +37,8 @@ def handoff (k : BindingSpec) (c : Cursor p q w d n spec) : Except String (Hando
 
 /-- Keep the actual request, not a predicted callback result. In particular
 the callback may throw after writing the captured cell. -/
-structure Delivery (k : BindingSpec) (o : Obj) (n : Nat) (msg : Told) (s : State w) where
+structure DeliveryFor (issue : Nat → CoreJS.Request → M w Told)
+    (k : BindingSpec) (o : Obj) (n : Nat) (msg : Told) (s : State w) where
   receiver : WVal
   args : List WVal
   entered : State w
@@ -45,8 +46,7 @@ structure Delivery (k : BindingSpec) (o : Obj) (n : Nat) (msg : Told) (s : State
   before : CallbackHandle.Holds entered k.slot k.callback o
   result : Except Val Told
   next : State w
-  called : attempt (perform (callFn n) (construct n) hostCode []
-    (.call (.handle k.slot) receiver args)) entered = .ok result next
+  called : attempt (issue n (.call (.handle k.slot) receiver args)) entered = .ok result next
   event : Told
   after : State w
   reported : toldOf result next = .ok event after
@@ -54,20 +54,22 @@ structure Delivery (k : BindingSpec) (o : Obj) (n : Nat) (msg : Told) (s : State
   value : Val
   written : after.cellAt k.cell = some ⟨some value, true⟩
 
-theorem Delivery.prepend (e : Delivery k o n msg s) {reply : Except Val Val} {t : State w}
-    (tail : RetainedReply k.slot n e.event e.after reply t) :
-    RetainedReply k.slot (n + 1) msg s reply t :=
+variable {issue : Nat → CoreJS.Request → M w Told}
+
+theorem DeliveryFor.prepend (e : DeliveryFor issue k o n msg s) {reply : Except Val Val} {t : State w}
+    (tail : ReplyFor issue k.slot n e.event e.after reply t) :
+    ReplyFor issue k.slot (n + 1) msg s reply t :=
   .call e.asked e.called e.reported tail
 
-def deliver (k : BindingSpec) (o : Obj) (n : Nat) (msg : Told) (s : State w)
+def deliverFor (issue : Nat → CoreJS.Request → M w Told)
+    (k : BindingSpec) (o : Obj) (n : Nat) (msg : Told) (s : State w)
     (held : CallbackHandle.Holds s k.slot k.callback o) :
-    Except String (Delivery k o n msg s) := do
+    Except String (DeliveryFor issue k o n msg s) := do
   match ask : talk msg s with
   | .ok (.call (.handle slot) receiver args) entered =>
     let .isTrue same := (inferInstance : Decidable (slot = k.slot)) | throw "wrong reentry slot"
     have asked : talk msg s = .ok (.call (.handle k.slot) receiver args) entered := same ▸ ask
-    match ran : attempt (perform (callFn n) (construct n) hostCode []
-        (.call (.handle k.slot) receiver args)) entered with
+    match ran : attempt (issue n (.call (.handle k.slot) receiver args)) entered with
     | .ok result next =>
       match reported : toldOf result next with
       | .ok event after =>
@@ -88,16 +90,33 @@ def deliver (k : BindingSpec) (o : Obj) (n : Nat) (msg : Told) (s : State w)
 
 /-- Propagating the primitive reported by the callback leaves the captured
 write and canonical handle in the actual state returned by the conversation. -/
-theorem Delivery.rethrow (e : Delivery k o (n + 1) msg s) {v : Primitive} {t : State w}
+theorem DeliveryFor.rethrow (e : DeliveryFor issue k o (n + 1) msg s) {v : Primitive} {t : State w}
     (reported : e.event = .threw (.prim v))
     (host : talk (.threw (.prim v)) e.after = .ok (.throw (.prim v)) t) :
-    RetainedReply k.slot (n + 2) msg s (.error v.val) t ∧
+    ReplyFor issue k.slot (n + 2) msg s (.error v.val) t ∧
       t.cellAt k.cell = some ⟨some e.value, true⟩ ∧ CallbackHandle.Holds t k.slot k.callback o := by
   rw [← reported] at host
   refine ⟨e.prepend (.threw host rfl), ?_, e.kept.after_talk host⟩
   rw [talk_apply] at host
   rw [← (Res.ok.inj host).2]
   exact e.written
+
+/-- The startup API uses the same delivery checks with the recursive interpreter. -/
+abbrev Delivery := DeliveryFor (w := w) startupRequest
+
+abbrev deliver := deliverFor (w := w) startupRequest
+
+theorem Delivery.prepend (e : Delivery k o n msg s) {reply : Except Val Val} {t : State w}
+    (tail : RetainedReply k.slot n e.event e.after reply t) :
+    RetainedReply k.slot (n + 1) msg s reply t :=
+  DeliveryFor.prepend e tail
+
+theorem Delivery.rethrow (e : Delivery k o (n + 1) msg s) {v : Primitive} {t : State w}
+    (reported : e.event = .threw (.prim v))
+    (host : talk (.threw (.prim v)) e.after = .ok (.throw (.prim v)) t) :
+    RetainedReply k.slot (n + 2) msg s (.error v.val) t ∧
+      t.cellAt k.cell = some ⟨some e.value, true⟩ ∧ CallbackHandle.Holds t k.slot k.callback o :=
+  DeliveryFor.rethrow e reported host
 
 end EsmSplit.Approaches.Operations.CallbackDelivery
 
