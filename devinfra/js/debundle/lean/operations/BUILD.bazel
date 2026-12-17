@@ -8686,6 +8686,66 @@ lean_proof_test(
     deps = [":operations_machine_outer_requests"],
 )
 
+lean_library(
+    name = "operations_machine_outer_log",
+    testonly = True,
+    srcs = ["Operations/MachineOuterLog.lean"],
+    module_system = True,
+    deps = [
+        ":operations_machine_outer_prefix",
+        ":operations_machine_outer_requests",
+    ],
+)
+
+lean_proof_test(
+    name = "machine_outer_log_axioms_test",
+    modules = ["Operations.MachineOuterLog"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.MachineOuter.collect_iff",
+        "EsmSplit.Approaches.Operations.MachineOuter.collect_machine",
+        "EsmSplit.Approaches.Operations.MachineOuter.collect_observe",
+        "EsmSplit.Approaches.Operations.MachineOuter.collect_ordered",
+    ],
+    deps = [":operations_machine_outer_log"],
+)
+
+assert_no_deps(
+    name = "machine_outer_log_no_eval_test",
+    forbidden = [
+        "//devinfra/js/debundle/lean:corejs_direct_call_schedule$",
+        "//devinfra/js/debundle/lean:corejs_eval$",
+        "//devinfra/js/debundle/lean:corejs_open_call$",
+    ],
+    targets = ["//devinfra/js/debundle/lean/operations:operations_machine_outer_log"],
+)
+
+test_runner(
+    name = "machine_outer_log_runner",
+    src = "Operations/MachineOuterLogTest.lean",
+    module_system = True,
+    deps = [
+        ":operations_graph",
+        ":operations_machine_outer_log",
+        "//devinfra/js/debundle/lean/native_js:input",
+    ],
+)
+
+js_test(
+    name = "machine_outer_log_test",
+    data = [":machine_outer_log_runner"],
+    entry_point = "machine_outer_log_test.mjs",
+    env = {"OUTER_LOG_RUNNER": "$(rootpath :machine_outer_log_runner)"},
+)
+
+assert_no_deps(
+    name = "machine_outer_log_no_scheduler_test",
+    forbidden = [
+        "//devinfra/js/debundle/lean:corejs_direct_call_schedule$",
+        "//devinfra/js/debundle/lean:corejs_open_call$",
+    ],
+    targets = ["//devinfra/js/debundle/lean/operations:machine_outer_log_runner"],
+)
+
 executable_test(
     name = "machine_outer_test",
     src = "Operations/MachineOuterTest.lean",
