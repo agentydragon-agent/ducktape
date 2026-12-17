@@ -7989,9 +7989,17 @@ lean_library(
     module_system = True,
     deps = [
         ":operations_graph",
-        ":operations_graph_open_call",
         ":operations_graph_trace",
     ],
+)
+
+assert_no_deps(
+    name = "operations_graph_retained_reply_readback_no_open_call_test",
+    forbidden = [
+        "//devinfra/js/debundle/lean:corejs_open_call$",
+        "//devinfra/js/debundle/lean:corejs_direct_call_schedule$",
+    ],
+    targets = [":operations_graph_retained_reply_readback"],
 )
 
 lean_library(
@@ -8022,7 +8030,6 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.GraphState.applyAll_successfulReplyPrefix",
         "EsmSplit.Approaches.Operations.GraphState.applyKeepGoing_retainedReplies",
         "EsmSplit.Approaches.Operations.GraphState.Readback.orderedTransfer",
-        "EsmSplit.Approaches.Operations.GraphState.applyKeepGoing_batchReadback_transfer",
     ],
     deps = [
         ":operations_graph_retained_reply",
@@ -8035,6 +8042,7 @@ lean_proof_test(
     modules = ["Operations.GraphRetainedReplyReadbackRecursive"],
     required_theorems = [
         "EsmSplit.Approaches.Operations.GraphState.Readback.retainedReplies",
+        "EsmSplit.Approaches.Operations.GraphState.applyKeepGoing_batchReadback_transfer",
         "EsmSplit.Approaches.Operations.GraphState.applyKeepGoing_batchReadback_retainedReplies",
     ],
     deps = [":operations_graph_retained_reply_readback_recursive"],

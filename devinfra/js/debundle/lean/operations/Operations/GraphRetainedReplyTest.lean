@@ -431,23 +431,24 @@ private def printedBatchReadback {ps entry input} {graph moved : GraphState}
   | .error why => throw (IO.userError (toString why))
   | .ok readback => return readback
 
-private def checkKeepGoingWorld {ps entry input} (graph moved : GraphState)
-    (initialized : GraphState.init ps entry input = .ok graph)
-    {ops pre post : List Operation} {moves : List MoveOperation} {imports : List (String × List String)}
-    {levels : Array (Option Level)} {refused : List LogRefusal}
+private def checkKeepGoingWorld (graph moved : GraphState)
+    {ops : List Operation} {levels : Array (Option Level)} {refused : List LogRefusal}
     (run : applyKeepGoing (leveled (·.layout.strength) (·.apply · [])) (graph, #[]) ops =
       ((moved, levels), refused))
-    (kept : acceptedOperations ops refused = pre ++ .batch moves imports :: post)
     (ordered : (moved.layout.proof matches .ordered _) = true)
     (readback : DecodedBatchReadback moved)
     (throwReply : Bool) : IO Unit := do
   let display := moved.startupDisplay
   let reached ← registration graph.installed moved.layout.installed display throwReply
-  have _batchReadback := GraphState.applyKeepGoing_batchReadback_transfer initialized run
-    kept ordered readback.readback
-    (fun output => Nonempty (MachineDirectCall.Retained graph.installed output display
-      reached.cut "register" reached.address reached.object))
-    (fun _ => ⟨reached.transfer⟩)
+  let contract : Program → Prop := fun output =>
+    Nonempty (MachineDirectCall.Retained graph.installed output display
+      reached.cut "register" reached.address reached.object)
+  have _orderedReadback := readback.readback.orderedTransfer
+    (source := graph.installed)
+    (contract := contract)
+    (baseline := GraphState.applyKeepGoing_baseline run)
+    (links := GraphState.applyKeepGoing_orderedLinks run ordered)
+    (checked := ⟨reached.transfer⟩)
   checkActualWorld graph moved.layout.installed display (some "reader") throwReply reached
 
 /-- Follow the two saved callbacks through the actual intervening reads.
@@ -839,8 +840,8 @@ def test : IO Unit := do
             have admitted : HostPromise.Worlds [] (replyWorld false) := by
               simp [HostPromise.Worlds]
             let readback ← printedBatchReadback initializedGraph.initialized run acceptedSubset ordered admitted
-            checkKeepGoingWorld graph moved initializedGraph.initialized run kept ordered readback false
-            checkKeepGoingWorld graph moved initializedGraph.initialized run kept ordered readback true
+            checkKeepGoingWorld graph moved run ordered readback false
+            checkKeepGoingWorld graph moved run ordered readback true
           else throw (IO.userError "the keep-going accepted batch lost ordered links")
         | _ => throw (IO.userError "the accepted-operation selector lost the batch after the refusal")
       else throw (IO.userError "keep-going refused a different operation")
