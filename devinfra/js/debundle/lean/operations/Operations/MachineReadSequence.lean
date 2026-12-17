@@ -1,0 +1,75 @@
+module
+
+public import Operations.LinkedPivotRead
+
+public section
+
+namespace EsmSplit.Approaches.Operations.MachineReadSequence
+
+open CoreJS
+
+/-- Readers may have different spellings, scopes and region IDs. The resolved
+address, not the spelling or the value alone, identifies the protected cell. -/
+inductive Reads (c : Addr) : LinkedUnit → Prop where
+  | lexical (id : Nat) (x : Name) (env : Env) :
+      env.vars.lookup x = some c → Reads c (id, .expr (.var x), env)
+
+abbrev Live (s : State w) (c : Addr) := ∃ v m, s.cellAt c = some ⟨some v, m⟩
+
+private theorem cons_read (n : Nat) (reader : Reads c u) (live : Live s c) (suffix : List LinkedUnit) :
+    Machine.runUnits n (u :: suffix) s =
+      if n < 4 then .fuel else Machine.runUnits n suffix {s with region := 0} := by
+  obtain ⟨id, x, env, bound⟩ := reader
+  obtain ⟨v, m, cell⟩ := live
+  rw [Machine.runUnits, M.bind_apply, LinkedPivotRead.discard bound cell]
+  split <;> rfl
+
+private theorem skip (n : Nat) (enough : ¬n < 4) (live : Live s c)
+    (us suffix : List LinkedUnit) (readers : ∀ u ∈ us, Reads c u) :
+    Machine.runUnits n (us ++ suffix) {s with region := 0} =
+      Machine.runUnits n suffix {s with region := 0} := by
+  induction us with
+  | nil => rfl
+  | cons u us ih =>
+    rw [List.cons_append, cons_read n (readers u List.mem_cons_self) (s := {s with region := 0}) live,
+      if_neg enough]
+    exact ih fun r hr => readers r (List.mem_cons_of_mem _ hr)
+
+/-- Every row gets the same fuel. Below four ticks the first read exhausts;
+at four or more all reads finish and leave just the usual region reset. -/
+theorem single (n : Nat) {r : LinkedUnit} {rs suffix : List LinkedUnit}
+    (head : Reads c r) (rest : ∀ u ∈ rs, Reads c u) (live : Live s c) :
+    Machine.runUnits n (r :: rs ++ suffix) s = Machine.runUnits n (r :: suffix) s := by
+  rw [List.cons_append, cons_read n head live, cons_read n head live]
+  split
+  · rfl
+  · exact skip n (by assumption) live rs suffix rest
+
+/-- Lift the existing one-read exchange, with its fuel and abrupt-outcome
+obligations, to a nonempty sequence. Only successful pivot execution needs
+to leave the source live. Failed prefixes and abrupt pivots skip the suffix. -/
+theorem cross (n : Nat) (pre suffix : List LinkedUnit) {initial : State w}
+    {r pivot : LinkedUnit} {rs : List LinkedUnit}
+    (head : Reads c r) (rest : ∀ u ∈ rs, Reads c u)
+    (before : ∀ s, Machine.runUnits n pre initial = .ok () s → Live s c)
+    (after : ∀ s, Machine.runUnits n pre initial = .ok () s → ∀ t,
+      Machine.runUnits n [pivot] s = .ok () t → Live t c)
+    (one : Machine.runUnits n (pre ++ r :: pivot :: suffix) initial =
+      Machine.runUnits n (pre ++ pivot :: r :: suffix) initial) :
+    Machine.runUnits n (pre ++ (r :: rs) ++ pivot :: suffix) initial =
+      Machine.runUnits n (pre ++ pivot :: ((r :: rs) ++ suffix)) initial := by
+  rw [List.append_assoc]
+  refine Eq.trans (MachineExchange.afterPrefix n initial pre _ _ ?_) (one.trans ?_)
+  · intro s ran
+    exact single n head rest (before s ran)
+  · apply MachineExchange.afterPrefix
+    intro s ran
+    symm
+    change Machine.runUnits n ([pivot] ++ ((r :: rs) ++ suffix)) s =
+      Machine.runUnits n ([pivot] ++ r :: suffix) s
+    apply MachineExchange.afterPrefix
+    intro t done_
+    exact single n head rest (after s ran t done_)
+
+end EsmSplit.Approaches.Operations.MachineReadSequence
+end
