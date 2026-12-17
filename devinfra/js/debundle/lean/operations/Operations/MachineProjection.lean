@@ -239,25 +239,26 @@ private def binary? (op : BinOp) (left : Projection s env a) (right : Projection
       (right.replay t (agree.mono fun _ h => List.mem_append_right _ h) heap)
       fun n => congrFun (ok (Machine.call n)) t⟩
 
-/-- Besides atomic operands, recognize the nested String additions and
-ToString operations used by untagged templates. -/
-private def operand (s : State w) (env : Env) : (e : Expr) → Option (Projection s env e)
-  | .var name => projectPath s env (.var name)
-  | .unary .toString arg => do
-    let p ← operand s env arg
-    match h : p.value with
-    | .str text => return ⟨p.cells, .str text, p.cost + 2, fun t agree heap =>
-        Reads.toString (h ▸ p.replay t agree heap)⟩
-    | _ => none
-  | .binary .add a b => do
-    let left ← operand s env a
-    let right ← operand s env b
-    guard (left.value matches .str _)
-    guard (right.value matches .str _)
-    binary? .add left right
-  | e => do
-    let ⟨v, hit⟩ ← e.literalValue?.attach
-    return ⟨[], v, 1, fun _ _ _ => Reads.literal hit⟩
+theorem Reads.conditional {yes no : Expr} {chosen : Bool} (test : Reads s env a i x)
+    (truth : toBoolean x w.hostObject = .ok chosen)
+    (branch : Reads s env (if chosen then yes else no) j v) :
+    Reads s env (.cond a yes no) (i + j + 2) v := by
+  intro k n
+  rw [show n + (i + j + 2) = n + j + 1 + i + 1 by omega]
+  change Machine.run (n + j + 1 + i) (.expr env a, .condTest env yes no :: k) s = _
+  rw [test]
+  change ((Next.over k <$> guarded (do
+    if ← lift (toBoolean x w.hostObject) then pure (.expr env yes, []) else pure (.expr env no, []))) >>=
+    Machine.run (n + j)) s = _
+  rw [truth]
+  cases chosen <;> exact branch k n
+
+private def conditional {yes no : Expr} (test : Projection s env a) {chosen : Bool}
+    (truth : toBoolean test.value w.hostObject = .ok chosen)
+    (branch : Projection s env (if chosen then yes else no)) : Projection s env (.cond a yes no) :=
+  ⟨test.cells ++ branch.cells, branch.value, test.cost + branch.cost + 2, fun t agree heap =>
+    Reads.conditional (test.replay t (agree.mono fun _ h => List.mem_append_left _ h) heap) truth
+      (branch.replay t (agree.mono fun _ h => List.mem_append_right _ h) heap)⟩
 
 /-- A promise-backed initializer is independent of the reached store. Both
 projection and declaration capture specialize this same read to their world. -/
@@ -300,16 +301,30 @@ private def host (contract : Contract w) (s : State w) (env : Env) (e : Expr) :
   let result ← intrinsic? contract.entries e
   return ⟨[], result.value, result.cost, fun t _ _ => result.read w contract.holds t env⟩
 
+/-- Fold the same state-preserving reads at every depth. A conditional
+depends on its test and only the arm selected by the observed value. -/
 def project (contract : Contract w) (s : State w) (env : Env) : (e : Expr) → Option (Projection s env e)
+  | .var name => projectPath s env (.var name)
   | .get (.prim (.globalRef name) []) (.str key) =>
     host contract s env (.get (.prim (.globalRef name) []) (.str key))
   | .get base key => projectPath s env (.get base key)
-  | .unary .toString arg => operand s env (.unary .toString arg)
-  | .binary .div (.get (.prim (.globalRef name) []) (.str key)) (.num denominator) =>
-    host contract s env (.binary .div (.get (.prim (.globalRef name) []) (.str key)) (.num denominator))
+  | .unary .toString arg => do
+    let p ← project contract s env arg
+    match h : p.value with
+    | .str text => return ⟨p.cells, .str text, p.cost + 2, fun t agree heap =>
+        Reads.toString (h ▸ p.replay t agree heap)⟩
+    | _ => none
   | .binary op left right => do
-    binary? op (← operand s env left) (← operand s env right)
-  | _ => none
+    binary? op (← project contract s env left) (← project contract s env right)
+  | .cond test yes no => do
+    let c ← project contract s env test
+    match truth : toBoolean c.value w.hostObject with
+    | .ok true => return conditional c truth (← project contract s env yes)
+    | .ok false => return conditional c truth (← project contract s env no)
+    | .error _ => none
+  | e => do
+    let ⟨v, hit⟩ ← e.literalValue?.attach
+    return ⟨[], v, 1, fun _ _ _ => Reads.literal hit⟩
 
 end EsmSplit.Approaches.Operations.MachineProjection
 
