@@ -23,13 +23,16 @@ private def compare (a b : Program) (expected : Bool) (positions : List Nat := [
   -- Machine equality also holds for discarded scalars. It cannot
   -- stand in for the original exchange or the production caller.
   unless (MachineFamily.checkPair work ps).isOk do throw (IO.userError "lost machine comparison")
-  unless legacy.isSome == expected && joint.isSome == (expected && positions == [1]) && (dense ps).isSome == expected do
+  unless legacy.isSome == expected && joint.isSome == expected && (dense ps).isSome == expected do
     throw (IO.userError "changed scalar admission")
   unless published.isOk == expected &&
       (published.toOption.any fun c => c.proof.strength == .allOutcomes) == expected do
     throw (IO.userError "changed linked move")
   if (checkDensePlacement? ps pair rows work.initial (Thunk.mk fun _ => some [0])).isSome then
     throw (IO.userError "accepted the wrong script")
+  for wrong in [positions.dropLast, positions ++ [1,1]] do
+    if (DenseDecision.joint? ps work (some wrong) ⟨exported, empty⟩).isSome then
+      throw (IO.userError "accepted a truncated or redundant script")
   if (dense []).isSome then throw (IO.userError "accepted without native iteration")
 
 public def main : IO Unit := do
