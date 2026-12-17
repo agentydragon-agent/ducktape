@@ -5,6 +5,7 @@ import Operations.PublicIdentity
 import EsmSplit.CoreJS.JobObservation
 import EsmSplit.CoreJS.Reachability
 import EsmSplit.CoreJS.SuspendingEquivalence
+import EsmSplit.CoreJS.VisibleFrameCheck
 import NativeJs.Input
 
 open CoreJS CoreJS.LinkedBehavior EsmSplit.Approaches.Operations
@@ -18,11 +19,12 @@ private structure Pending (replaceFirst : Bool) where
   state : State World.probe
   hidden : Addr
   seen : Addr
+  allowed : HeapNode → Bool
   reached : Reaches World.probe [] program (.user (.num 3)) (snapshot state (.num 3))
   kept : Retained state (.cell hidden) ↔ replaceFirst = false
 
 private def retention (s : State World.probe) (hidden read seen : Addr) (replaceFirst : Bool) :
-    Except String (PLift (Retained s (.cell hidden) ↔ replaceFirst = false)) := do
+    Except String ((HeapNode → Bool) × PLift (Retained s (.cell hidden) ↔ replaceFirst = false)) := do
   let .ok (.obj current) _ := readCell read s | throw "missing replacement"
   match queue : s.jobs.toList with
   | [.reaction .fulfill none (some (.obj handler)) (.num 0)] =>
@@ -54,22 +56,25 @@ private def retention (s : State World.probe) (hidden read seen : Addr) (replace
       let ⟨jobs⟩ ← requireFact (s.jobs.all fun j => j.nodes.all (allowed true)) "missing a queued root"
       let ⟨closed⟩ ← requireFact (accessOk s [some seen] (allowed true) = replaceFirst)
         "unexpected reachability from the pending activation"
-      return ⟨by
+      -- For the comparison, include the saved callee and its own edges.
+      -- Even the late case must reach the cell comparison with a closed heap.
+      let visible (n : HeapNode) := allowed true n || n == .obj saved || fn.nodes.contains n
+      return (visible, ⟨by
         refine ⟨fun h => Bool.eq_false_iff.mpr fun early => ?_,
           fun late => kept.edge (.obj callee (capture.mpr late))⟩
         have inside := h.envelope (A := fun n => allowed true n = true)
           (fun j hj => List.all_eq_true.mp (Array.all_eq_true_iff_forall_mem.mp jobs j hj))
           (accessOk_sound (closed.trans early)).closed
         rw [excluded] at inside
-        contradiction⟩
+        contradiction⟩)
     | _ => throw "missing saved activation"
   | _ => throw "throw did not preserve the pending await"
 
 /-- EvaluateCall saves the callee before awaiting the argument. Only that
 saved object can still reach hidden once the read binding is overwritten. -/
-private def pending (replaceFirst writeFirst : Bool) : IO (Pending replaceFirst) := do
+private def pending (replaceFirst writeFirst : Bool) (args : String := "await 0") : IO (Pending replaceFirst) := do
   let source := "let hidden = 1; let read = () => hidden; export let seen = 0; " ++
-    "async function later() { seen = read(await 0); } " ++
+    "async function later() { seen = read(" ++ args ++ "); } " ++
     (if replaceFirst then "read = () => 9; later(); " else "later(); read = () => 9; ") ++
     (if writeFirst then "hidden = 2; throw 3;" else "throw 3; hidden = 2;")
   let parsed ← IO.ofExcept (NativeJs.resolveSource source)
@@ -92,14 +97,21 @@ private def pending (replaceFirst writeFirst : Bool) : IO (Pending replaceFirst)
   unless s.world.handed.isEmpty && s.out.isEmpty && s.cellAt seen == some ⟨some (.num 0), true⟩ &&
       s.cellAt hidden == some ⟨some expected, true⟩ do
     throw (IO.userError "wrong state at the throw")
-  let ⟨kept⟩ ← IO.ofExcept (retention s hidden read seen replaceFirst)
+  let (allowed, ⟨kept⟩) ← IO.ofExcept (retention s hidden read seen replaceFirst)
 
   -- A separate diagnostic drain, never part of the throwing run above.
   let .ok () resumed := Machine.drainJobs 128 1 s | throw (IO.userError "resume failed")
   let .ok value _ := readCell seen resumed | throw (IO.userError "missing resumed write")
   unless resumed.jobs.isEmpty && value == (if replaceFirst then .num 9 else expected) do
     throw (IO.userError "resume lost the saved function or read a stale value")
-  return ⟨graph.installed, s, hidden, seen, reached, kept⟩
+  return ⟨graph.installed, s, hidden, seen, allowed, reached, kept⟩
+
+private instance : DecidableEq World.probe.σ := by
+  change DecidableEq Unit
+  infer_instance
+
+private def comparePending {early} (a b : Pending early) :=
+  VisibleFrame.check a.allowed [a.seen] [.num 3] a.state b.state
 
 public def main : IO Unit := do
   for replaceFirst in [false, true] do
@@ -111,9 +123,28 @@ public def main : IO Unit := do
     let ⟨different⟩ ← IO.ofExcept (requireFact (after.state.cellAt before.hidden ≠ some binding)
       "moving the private write had no effect")
     if late : replaceFirst = false then
+      let .error "different visible cells" := comparePending before after
+        | throw (IO.userError "expected a mismatch in the retained cell")
       have _different : ¬ Equivalent .endings (HostPromise.Worlds []) before.program after.program := by
         intro same
         have admitted : HostPromise.Worlds [] World.probe := by simp [HostPromise.Worlds]
         exact different ((same.2 (.num 3)).retained_cell admitted before.reached after.reached
           (before.kept.mpr late) live).2
       pure ()
+    else
+      let ⟨checked⟩ ← IO.ofExcept (comparePending before after)
+      have _shared : Reaches World.probe [] after.program (.user (.num 3)) (snapshot before.state (.num 3)) := by
+        rw [checked.observations.values (.num 3) (by simp)]
+        exact after.reached
+      pure ()
+
+  -- The replacement ignores its arguments, so every drain still writes 9.
+  -- Compare both the value saved before await and the expression after it.
+  let original ← pending true false "1, await 0, 2"
+  let moved ← pending true true "1, await 0, 2"
+  discard <| IO.ofExcept (comparePending original moved)
+  for args in ["3, await 0, 2", "1, await 0, 3"] do
+    let changed ← pending true false args
+    let .error "different visible objects" := comparePending original changed
+      | throw (IO.userError s!"missed changed pending arguments: {args}")
+    pure ()
