@@ -149,6 +149,48 @@ import_order: {main: [rest, left, right]}
   assert.equal(existsSync(interleaved.out), false);
 });
 
+test("private helper capture cannot interleave a named module across another owner", async () => {
+  const root = path.join(tmp, "private-helper-runs");
+  const entry = path.join(root, "main.js");
+  const owners = path.join(root, "modules");
+  const spec = path.join(root, "config.yaml");
+  mkdirSync(path.join(owners, "main"), { recursive: true });
+  writeFileSync(
+    entry,
+    "function helper(x){return x+1} export const middle=40; export function quantile(){return helper(middle)}"
+  );
+  writeFileSync(
+    spec,
+    `main_chunk_id: main
+module_roots: {main: main}
+inputs: {root: ., js_list_path: js-files.txt}
+unassigned_mode: {main: {kind: catchall_file, target: rest, split_intervals: true}}
+import_order: {main: [rest, middle, quantile]}
+`
+  );
+  writeFileSync(path.join(owners, "main/middle.yaml"), "members: [{selector: {export: middle}}]");
+  function split(capture) {
+    writeFileSync(
+      path.join(owners, "main/quantile.yaml"),
+      `private_helpers: ${capture}
+members: [{selector: {export: quantile}}]`
+    );
+    return run("private-helper-runs-" + capture, { entry, owners, spec });
+  }
+  const ownership = ({ verdict }) => Object.fromEntries(verdict.moves.map(({ owner, units }) => [owner, units]));
+
+  const captured = split(true);
+  assert.equal(captured.status, 1);
+  assert.match(captured.verdict.reason, /could not preserve exact startup order/);
+  assert.deepEqual(ownership(captured), { quantile: [0, 2], middle: [1] });
+  assert.equal(existsSync(captured.out), false);
+
+  const separate = split(false);
+  certified(separate);
+  assert.deepEqual(ownership(separate), { rest: [0], middle: [1], quantile: [2] });
+  assert.equal((await load(separate.out, "main.js")).quantile(), 41);
+});
+
 function registrationCycle(label, order) {
   const root = path.join(tmp, label);
   const entry = path.join(root, "main.js");
