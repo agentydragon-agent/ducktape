@@ -12,7 +12,7 @@ open CoreJS
 
 /-- A resolved host identity is a value, not another global lookup. Two
 sequence nodes preserve the cost of evaluating the receiver and key. -/
-def padded (v : HostValue) : Expr :=
+@[expose] def padded (v : HostValue) : Expr :=
   .seq .undef (.seq .undef (match v with
     | .number bits => .num (Float.ofBits bits)
     | .identity name => .host name
