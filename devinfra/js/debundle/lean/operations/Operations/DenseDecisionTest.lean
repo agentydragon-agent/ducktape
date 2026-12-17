@@ -114,5 +114,13 @@ public def main : IO Unit := do
   let fixed := [five, ten, blank]
   let late := fixed ++ [marker, keep, combined, label, small]
   let early := fixed ++ [combined, label, small, marker, keep]
-  check late early false (some true) (some [4,3,5,4,6,5])
-  check early late false (some true) (some [5,4,3,6,5,4])
+  check late early false (some false) (some [4,3,5,4,6,5])
+  check early late false (some false) (some [5,4,3,6,5,4])
+  let short := [table, ten, blank]
+  check (short ++ [marker, keep, combined, label, small])
+    (short ++ [combined, label, small, marker, keep]) false (some true) (some [4,3,5,4,6,5])
+  check (short ++ [combined, label, small, marker, keep])
+    (short ++ [marker, keep, combined, label, small]) false (some true) (some [5,4,3,6,5,4])
+  -- A failed shape inference forgets all supplier facts, even for
+  -- an unrelated read in the next adjacent exchange.
+  check (fixed ++ [combined, marker, label]) (fixed ++ [combined, label, marker]) true (some false)
