@@ -3641,6 +3641,7 @@ lean_library(
     module_system = True,
     deps = [
         ":corejs_abrupt_observation",
+        ":corejs_job_observation",
         ":corejs_request_frame",
     ],
 )
