@@ -3,6 +3,7 @@ module
 public import Operations.ConstantCallAudit
 public import Operations.JointPlacement
 public import Operations.DenseAudit
+public import Operations.RecordRotationAudit
 public import Operations.PropertyReadAudit
 public import Operations.RegExpFactoryAudit
 public import Operations.RegExpAudit
@@ -25,6 +26,7 @@ theorem JointDecision.Placement.runs {worlds : World → Prop} {work : MachineFa
   apply placed.saved.extendRuns
   cases placed.rows with
   | factory rows => exact rows.runs
+  | record comparison => exact comparison.runs
   | directReader rows => exact rows.directRuns
   | factoryReader rows => exact rows.factoryRuns
   | regexp rows => exact rows.runs
