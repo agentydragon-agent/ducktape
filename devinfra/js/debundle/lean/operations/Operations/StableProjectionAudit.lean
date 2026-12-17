@@ -172,7 +172,8 @@ private theorem captureSwap {w : World} {s : State w} {x y : Name} {env scope : 
     · simp only [runUnits_cons_apply, declShort miss, declWrite ok bound i s live]
     · simp only [runUnits_cons_apply, declWrite ok bound i s live, declWrite done target j s writable,
         declWrite done target j _ kept, declWrite ok bound i _ kept']
-      exact congrArg (fun t : State w => Res.ok () {t with region := 0}) (s.assign_comm dest peer v value apart)
+      simpa only [State.assign] using congrArg (fun t : State w => Res.ok () {t with region := 0})
+        (s.assign_comm dest peer v value apart)
 
 theorem firstRuns {ps : List HostPromise} {ready : State World.probe} {a b : LinkedUnit}
     (first : MachineCapture.First ps ready a b) :
