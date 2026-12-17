@@ -8,8 +8,7 @@ import NativeJs.Input
 
 open CoreJS CoreJS.LinkedBehavior EsmSplit.Approaches.Operations
 
-private def movePair (readFirst numeric lexical : Bool) (read : String) (prefixed := false) : IO GraphState := do
-  let markerDecl := if numeric then "const marker = 1; " else "const marker = true; "
+private def movePair (readFirst lexical : Bool) (read markerDecl : String) (prefixed := false) : IO GraphState := do
   let captureDecl := (if lexical then "const" else "var") ++ " saved = " ++ read ++ "; "
   let decls := if readFirst then captureDecl ++ markerDecl else markerDecl ++ captureDecl
   let source := if prefixed then "const seed = 42; " ++ decls ++ "export {seed,marker,saved};"
@@ -32,7 +31,7 @@ private def installed (moved : GraphState) :
 /-- Exercise the installed rows and export boundary with the precise host
 reads kept after a write. A surviving observation group is not sufficient. -/
 private def check (readFirst numeric lexical : Bool) (read : String) (casesToCheck : List (List HostRef × Bool)) : IO Unit := do
-  let moved ← movePair readFirst numeric lexical read
+  let moved ← movePair readFirst lexical read (if numeric then "const marker = 1; " else "const marker = true; ")
   let layout ← installed moved
   let rows := OrderedMachine.scheduleRows layout.pair
   let work := MachineFamily.prepare layout.pair rows
@@ -79,11 +78,26 @@ public def main : IO Unit := do
   let owner := StableIntrinsic.objectDefineProperty.binding.identity.handle
   let math := StableIntrinsic.standardMathPI.binding.identity.handle
   for readFirst in [false, true] do
+    -- Both cells are live var bindings. Either initializer can be the
+    -- longer one, and freezing either cell must block the exchange.
+    for peer in ["var marker = 9; ", "var marker = Math.PI * 2; "] do
+      let layout ← installed (← movePair readFirst false "Math.PI - 1" peer)
+      unless layout.checkedFor?.isSome && layout.proof.strength == .allOutcomes do
+        throw (IO.userError "missing independent var transfer")
+      let work := MachineFamily.prepare layout.pair (OrderedMachine.scheduleRows layout.pair)
+      let checkPair := fun s => MachineCapture.compare? [.ecmascript] s work.left work.right
+      let ready := layout.pair.before.ready
+      unless (checkPair ready).isSome do throw (IO.userError "missing var exchange")
+      for u in work.left do
+        let (_, .decl _ x _, env) := u | throw (IO.userError "expected declaration")
+        let some dest := env.vars.lookup x | throw (IO.userError "missing var")
+        let cells := ready.cells.modify dest.region (·.modify dest.index fun b => {b with mutable := false})
+        if (checkPair {ready with cells}).isSome then throw (IO.userError "accepted frozen var")
     -- A bounded script cannot supply this certificate. Check the actual
     -- installed layout for a division crossing a Boolean declaration.
     for lexical in [false, true] do
       for prefixed in [false, true] do
-        let moved ← movePair readFirst false lexical "Math.PI / 2" prefixed
+        let moved ← movePair readFirst lexical "Math.PI / 2" "const marker = true; " prefixed
         let layout ← installed moved
         unless layout.checkedFor?.isSome do throw (IO.userError "missing all-fuel division transfer")
     for numeric in [false, true] do

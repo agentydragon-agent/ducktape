@@ -353,10 +353,10 @@ private def closedBinary {entries : List StableIntrinsic} (op : BinOp)
     | _ => none
   else none
 
-/-- Do not downgrade an unconditional literal exchange into a host-dependent
-one. Only the leaves actually visited by the fold count. -/
-def intrinsic? (entries : List StableIntrinsic) (e : Expr) : Option (Intrinsic entries e) := do
-  let result ← fold (P := Intrinsic entries) {
+/-- Record host use only for leaves visited by the fold. A closed literal
+can be the independent peer of a descriptor-dependent expression. -/
+def intrinsic? (entries : List StableIntrinsic) (e : Expr) : Option (Intrinsic entries e) :=
+  fold (P := Intrinsic entries) {
     leaf := closedLeaf entries
     string := fun _ => none
     binary := closedBinary
@@ -369,8 +369,6 @@ def intrinsic? (entries : List StableIntrinsic) (e : Expr) : Option (Intrinsic e
             (branch.read w hw s env)⟩⟩
       | .error _ => none
   } e
-  guard result.usesHost
-  return result
 
 private def projectLeaf (contract : Contract w) (s : State w) (env : Env) :
     (e : Expr) → Option (Projection s env e)

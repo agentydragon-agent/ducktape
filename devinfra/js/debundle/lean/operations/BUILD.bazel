@@ -2440,6 +2440,8 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.MachineCapture.compare?",
         "EsmSplit.Approaches.Operations.MachineCapture.compare_after_member_write",
         "EsmSplit.Approaches.Operations.MachineCapture.compared?",
+        "EsmSplit.Approaches.Operations.MachineCapture.First.machine",
+        "EsmSplit.Approaches.Operations.MachineCapture.first?",
     ],
     deps = [":operations_machine_capture"],
 )
@@ -4971,7 +4973,10 @@ executable_test(
     name = "operations_machine_intrinsic_budget_test",
     src = "Operations/MachineIntrinsicBudgetTest.lean",
     module_system = True,
-    deps = [":operations_machine_intrinsic_budget"],
+    deps = [
+        ":operations_machine_intrinsic_budget",
+        "//devinfra/js/debundle/lean:corejs_link_world",
+    ],
 )
 
 lean_library(

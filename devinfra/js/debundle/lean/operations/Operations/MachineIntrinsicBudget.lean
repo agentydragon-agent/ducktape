@@ -15,6 +15,7 @@ structure Capture (ps : List HostPromise) (s : State World.probe)
   source : Intrinsic (HostPromise.intrinsics ps) e
   bound : env.vars.lookup x = some dest
   access : Access (s.cellAt dest) kind
+  primitive : ∀ a, source.value ≠ .obj a
 
 /-- Closed primitive expressions use direct descriptor reads only from the
 effective promise list. No call is authorized by recognizing a property. -/
@@ -22,7 +23,12 @@ def capture? (ps : List HostPromise) (s : State World.probe) (env : Env)
     (x : Name) (e : Expr) (kind : DeclKind := .var) : Option (Capture ps s env x e kind) := do
   let ⟨dest, bound, access⟩ ← destination? s env x kind
   let source ← intrinsic? (HostPromise.intrinsics ps) e
-  return ⟨dest, source, bound, access⟩
+  if primitive : (source.value matches .obj _) = false then
+    return ⟨dest, source, bound, access, by
+      intro a h
+      rw [h] at primitive
+      contradiction⟩
+  else none
 
 private theorem memberDescriptor {entries : List StableIntrinsic} {base key : Expr}
     (source : Intrinsic entries (.get base key)) :
