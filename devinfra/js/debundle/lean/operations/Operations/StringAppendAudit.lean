@@ -52,7 +52,7 @@ private theorem Row.step {s u t} (row : Row s u t) (w : World) (d : Display) (n 
       rw [made, transportResult] at linked
       change alloc _ {linkState w d s with region := id+1} = _ at linked
       simp only [unitStep, LinkedUnit.env, LinkedUnit.id, runUnit, inRegion_result, execStmt,
-        evalExpr, M.bind_apply, linked, initVar, bound]
+        evalExpr, map_eq_pure_bind, M.bind_apply, linked, initVar, bound]
       rfl
   | append write =>
     cases write with
