@@ -46,16 +46,12 @@ theorem GraphState.applyKeepGoing_batchReadback_transfer
     (readback : next.Readback false actual)
     (contract : Program → Prop)
     (certify : OrderedLinks state.installed next.layout.installed → contract next.layout.installed) :
-    BatchReadbackTransfer state next existing pre post moves imports levels actual contract := by
-  have reads : BatchReadbackExportReads state next := by
-    intro (m : CoreJS.Module) original (probe : CheckedLink state.installed World.probe [])
-      (cells : EntryExports.Bindings) resolved (w : World) (exportDisplay : Display)
-      (dispatch : Nat → Call w) (fuel : Nat) (name : Name) (addr : Addr)
-      (outcome : Except Val Unit) (reading : Res w Val)
-    exact GraphState.applyKeepGoing_exportReads initialized run ordered original resolved
-      exportDisplay dispatch fuel name addr outcome reading
-  exact GraphState.applyKeepGoing_batchReadback_transfer_withContract initialized run kept ordered
-    readback contract (BatchReadbackExportReads state next) reads certify
+    BatchReadbackTransfer state next existing pre post moves imports levels actual contract :=
+  GraphState.applyKeepGoing_batchReadback_transfer_withContract initialized run kept ordered
+    readback contract (BatchReadbackExportReads state next)
+    (fun _ original _ _ resolved _ display dispatch =>
+      GraphState.applyKeepGoing_exportReads initialized run ordered original resolved display dispatch)
+    certify
 
 /-- A retained-reply transfer whose candidate is the installed program
 reconstructed from the CLI's decoded graph readback. -/
@@ -108,7 +104,8 @@ theorem GraphState.applyKeepGoing_batchReadback_retainedReplies
   GraphState.applyKeepGoing_batchReadback_transfer initialized run kept ordered readback
     (fun output => RetainedReplyTransfer (source := state.installed) (candidate := output)
       next.startupDisplay n site rest s name a o)
-    (fun links => links.retainedReplies hit callee arg route atObj)
+    (fun _ => GraphState.applyKeepGoing_retainedReplies run ordered next.startupDisplay
+      hit callee arg route atObj)
 
 end EsmSplit.Approaches.Operations
 

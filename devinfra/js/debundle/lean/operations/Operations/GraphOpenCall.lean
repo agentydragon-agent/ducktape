@@ -22,16 +22,8 @@ theorem GraphState.apply_afterPrefix {state next : GraphState} {op : Operation} 
     {w : World} {display : Display} {dispatch : Nat → Call w} {n : Nat}
     {rest : List LinkedUnit} {s : State w}
     (before : AfterPrefix state.installed display dispatch n rest s) :
-    AfterPrefix next.layout.installed display dispatch n rest s := by
-  obtain ⟨pair, ready, root, _, same, _⟩ := GraphState.apply_orderedLinks accepted ordered
-  induction before with
-  | start linked =>
-    have eq := linked.equation.symm.trans (link_from_probe pair.before w display)
-    simp only [Res.ok.injEq] at eq
-    rw [executableUnits, eq.1, OrderedRegion.sameUnits_capture same, eq.2, ready]
-    exact .start (pair.after.forWorld w display) (by rw [ready] at root; exact root)
-  | runUnit _ ran ih => exact ih.runUnit ran
-  | resume _ checked reply ih => exact ih.resume checked reply
+    AfterPrefix next.layout.installed display dispatch n rest s :=
+  (GraphState.apply_orderedLinks accepted ordered).afterPrefix before
 
 open HoistedFunctionLink in
 /-- An exported terminal call keeps its public cell after a checked log.
