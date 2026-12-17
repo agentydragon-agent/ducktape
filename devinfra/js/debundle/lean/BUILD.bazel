@@ -3482,6 +3482,7 @@ lean_proof_test(
     ],
     required_theorems = [
         "CoreJS.Machine.cursorSafe_of_nodes",
+        "CoreJS.Machine.argTailSavesValues",
         "CoreJS.Machine.assignmentSavesRef",
         "CoreJS.Machine.exhaustedBindingCaught",
         "CoreJS.Machine.exhaustedBindingRethrows",
@@ -7145,6 +7146,7 @@ lean_proof_test(
         "CoreJS.Machine.pureNext_frame",
         "CoreJS.Machine.savedRoots_cons",
         "CoreJS.Machine.savedRoots_nil",
+        "CoreJS.Machine.valuesNodes_safe",
         "CoreJS.Machine.weakenFrame",
     ],
     deps = [":corejs_machine_frame_rules"],

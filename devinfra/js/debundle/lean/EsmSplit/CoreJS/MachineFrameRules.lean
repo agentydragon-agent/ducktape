@@ -67,14 +67,27 @@ theorem pureNext_frame {control : Control} {stack : List Frame}
     ReachFrame G r R cells A (ConfigSafe A) (pure (control, stack) : M W Next) :=
   reachFrame_pure r R cells A _ ⟨safe, roots⟩
 
+theorem valuesNodes_safe (vs : List Val) :
+    (∀ n ∈ vs.flatMap Val.nodes, A n) ↔ ∀ v ∈ vs, SafeVal A v := by
+  constructor
+  · exact fun h v hv n hn => h n (List.mem_flatMap.mpr ⟨v, hv, hn⟩)
+  · intro h n hn
+    obtain ⟨v, hv, member⟩ := List.mem_flatMap.mp hn
+    exact h v hv n member
+
+theorem envNodes_safe (env : Env) : (∀ n ∈ env.nodes, A n) ↔ Env.Safe A env := Iff.rfl
+
+theorem valNodes_safe (v : Val) : (∀ n ∈ v.nodes, A n) ↔ SafeVal A v := Iff.rfl
+
 /-- Finish a pure successor from the current operands and the actual saved frame nodes. -/
 macro "machine_next_safe" : tactic =>
   `(tactic| (apply pureNext_frame <;>
     simp_all only [ConfigSafe, ControlSafe, ResultSafe, savedRoots_cons, savedRoots_nil,
       afterFinallyNodes_safe, CoreJS.Frame.nodes, List.forall_mem_append, List.forall_mem_cons,
       List.not_mem_nil, false_implies, implies_true, and_true, refNodes_safe,
-      optionalCursorNodes_safe, cursorNodes_safe, flowNodes_safe] <;>
-    solve_by_elim [And.intro, Env.Safe.this, Env.Safe.home]))
+      optionalCursorNodes_safe, cursorNodes_safe, flowNodes_safe, valuesNodes_safe,
+      envNodes_safe, valNodes_safe] <;>
+    first | solve_by_elim [And.intro, Env.Safe.this, Env.Safe.home] | grind only [Env.Safe.this, Env.Safe.home]))
 
 /-- A guard keeps the pushed frames on success and only the original tail on a throw. -/
 theorem guardedOverCases_frame {P Q : Next → Prop} {m : M W Next} (tail : List Frame)

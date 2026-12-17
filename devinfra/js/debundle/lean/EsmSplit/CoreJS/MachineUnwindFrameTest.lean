@@ -30,6 +30,15 @@ theorem assignmentSavesRef {G r R cells A} (h : Hooks W) (out : Ret) (rhs : Expr
   intro ref safe
   machine_next_safe
 
+/-- Resuming an argument tail preserves both the saved prefix and the returned arguments. -/
+theorem argTailSavesValues {G r R cells A} (h : Hooks W) (out : Ret) (vs : List Val)
+    (saved : ∀ n ∈ CoreJS.Frame.nodes (.argTail vs), A n) (ok : ResultSafe A out) :
+    ReachFrame G r R cells A (ConfigSafe A) (resume h out (.argTail vs)) := by
+  simp only [resume]
+  apply ok.vals_frame.bind
+  intro tail safe
+  machine_next_safe
+
 end CoreJS.Machine
 
 end
