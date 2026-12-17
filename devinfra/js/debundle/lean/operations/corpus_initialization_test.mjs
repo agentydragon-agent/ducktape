@@ -165,6 +165,16 @@ test("a retained field call initializes the class observed through its split ali
   assert.equal(Alias.cache, 42);
 });
 
+test("moving the alias ahead of the field call requires an all-outcomes exchange", () => {
+  const { verdict } = runSpec("initialization_field_alias", { entry: "cross.mjs", ecmascript: true, expected: 1 });
+  assert.equal(verdict.reference.end, "normal");
+  assert.match(verdict.allOutcomesFailure.reason, /cannot exchange/);
+  assert.deepEqual(
+    verdict.allOutcomesFailure.namedUnits.map((unit) => unit.candidate.module),
+    ["cross.mjs", "main/cache.mjs"]
+  );
+});
+
 test("splitting a class alias refuses a retained argument that replaces its binding", () => {
   const { verdict } = runSpec("initialization_field_alias", { entry: "tail.mjs", ecmascript: true, expected: 1 });
   assert.match(verdict.reason, /assignment to imported binding Bounds/);
