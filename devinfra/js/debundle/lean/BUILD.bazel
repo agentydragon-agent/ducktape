@@ -7099,6 +7099,7 @@ lean_proof_test(
         "CoreJS.Machine.ResultSafe.unit_frame",
         "CoreJS.Machine.ResultSafe.val_frame",
         "CoreJS.Machine.ResultSafe.vals_frame",
+        "CoreJS.Machine.guardedOverCases_frame",
         "CoreJS.Machine.hooksExpr_frame",
         "CoreJS.Machine.pureNext_frame",
         "CoreJS.Machine.savedRoots_cons",

@@ -39,7 +39,7 @@ structure InvocationsFramed (W : World) (G : Nat → Prop) (r : Nat) (R : Addr �
 theorem invocations_zero : InvocationsFramed W G r R A 0 := by
   refine ⟨reentry_zero, ?_⟩
   intro inner roots callee this args hc ht ha
-  exact ReachFrame.of_frames (frames_outOfFuel r R) fun _ _ _ => trivial
+  exact reachFrame_fuel
 
 /-- Calls, construction and world requests each run at the smaller fuel
 when reached through another invocation. Only run frames are external. -/
@@ -134,7 +134,7 @@ theorem machineFrames_of_steps (fuel : Nat) (away : Away r R A)
   | zero =>
     refine ⟨invocations_zero, ?_⟩
     intro inner roots c safe
-    exact ReachFrame.of_frames (frames_outOfFuel r R) fun _ _ _ => trivial
+    exact reachFrame_fuel
   | succ n ih =>
     have prev := ih (fun k hk => steps k (by omega))
     refine ⟨invocations_succ n prev.toInvocationsFramed away objects cell intrinsic
