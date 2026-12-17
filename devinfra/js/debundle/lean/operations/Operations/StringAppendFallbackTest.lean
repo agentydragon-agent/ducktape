@@ -19,11 +19,10 @@ private def checkCase (name : String) (ready : State World.probe) (us vs : List 
   let certified := (do
     let pos ← script.head?
     let cut ← ExchangeScript.position? us pos
-    let ⟨cert⟩ ← AppendExchange.check? ready cut.pre cut.left cut.right
-    let ⟨_⟩ ← AppendExchangeMachine.place? ready cut.pre cut.left cut.right cert
-    if script.length == 1 then
-      let .ok _ := MachineExchange.checkOrdered (cut.pre ++ cut.right :: cut.left :: cut.tail) vs | none
-    else guard direct
+    let next := cut.pre ++ cut.right :: cut.left :: cut.tail
+    let target := if script.length == 1 then vs else next
+    let ⟨_⟩ ← AppendExchangeMachine.checkAt? ready us target pos
+    guard (script.length == 1 || direct)
     pure () : Option Unit).isSome
   IO.println s!"{name}: core={got} placed={direct} certified={certified}"
   return got == exact && direct == placed && certified == exact

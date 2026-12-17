@@ -1,5 +1,6 @@
 module
 
+public import EsmSplit.CoreJS.AppendExchangeReplay
 public import EsmSplit.CoreJS.CaughtAllocation
 public import EsmSplit.CoreJS.CellFootprint
 public import EsmSplit.CoreJS.ConstantCallSwap
@@ -13,7 +14,6 @@ public import EsmSplit.CoreJS.LinkedScheduleDifference
 public import EsmSplit.CoreJS.LiteralArray
 public import EsmSplit.CoreJS.PrefixProjection
 public import EsmSplit.CoreJS.ReadyCompletion
-public import EsmSplit.CoreJS.StringAppendSwap
 
 public section
 
@@ -1366,7 +1366,7 @@ abbrev ExchangeRule :=
 
 private theorem certReplay {ready pre u pivot} (cert : AppendExchange.Certificate ready pre u pivot) :
     EqualRuns ready (pre ++ [u, pivot]) (pre ++ [pivot, u]) := by
-  apply StringAppendSwap.replay cert
+  apply AppendExchange.replay cert
   intro peer
   cases peer with
   | decl bound writable rows => exact uniformFresh bound writable rows rfl rfl rfl rfl rfl
@@ -1374,7 +1374,8 @@ private theorem certReplay {ready pre u pivot} (cert : AppendExchange.Certificat
 private def checkExchange (ready : State World.probe) (pre : List LinkedUnit)
     (a b : LinkedUnit) :
     Option (PLift (EqualRuns ready (pre ++ [a, b]) (pre ++ [b, a]))) :=
-  checkLocalSwap ready pre a b <|>
+  ((AppendExchange.check? ready pre a b).map fun ⟨cert⟩ => ⟨certReplay cert⟩) <|>
+    checkLocalSwap ready pre a b <|>
     checkIndepSwap ready pre a b <|>
     checkMemberArrays ready pre a b <|>
     ConstantCallSwap.check? ready pre a b <|>
@@ -1382,7 +1383,6 @@ private def checkExchange (ready : State World.probe) (pre : List LinkedUnit)
     checkScalarArray ready pre a b <|>
     ((checkScalarArray ready pre b a).map fun ⟨reverse⟩ => ⟨fun w display n => (reverse w display n).symm⟩) <|>
     trueWriteSwap? ready pre a b <|>
-    ((AppendExchange.check? ready pre a b).map fun ⟨cert⟩ => ⟨certReplay cert⟩) <|>
     CaughtAllocation.check? ready pre a b <|>
     varUndefinedCallSwap? ready pre a b <|>
     ((varUndefinedCallSwap? ready pre b a).map fun ⟨reverse⟩ => ⟨fun w display n => (reverse w display n).symm⟩) <|>

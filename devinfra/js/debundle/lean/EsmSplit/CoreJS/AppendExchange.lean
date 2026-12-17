@@ -39,7 +39,7 @@ private def closure? (ready : State World.probe) : (u : LinkedUnit) → Option (
 
 def check? (ready : State World.probe) (pre : List LinkedUnit) :
     (u v : LinkedUnit) → Option (PLift (Certificate ready pre u v))
-  | (id, .expr (.assignOp (.var x) .add (.str (.text b))), env), pivot => do
+  | (_, .expr (.assignOp (.var x) .add (.str (.text _))), env), pivot => do
     let ⟨peer⟩ ← closure? ready pivot
     let some c := (env.vars.lookup x).attach | none
     if ok : c.val.region ≠ 0 ∧ localPivotOk pivot = true ∧ c.val.region ≠ pivot.id + 1 then

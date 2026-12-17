@@ -9,9 +9,9 @@ public import EsmSplit.CoreJS.AppendExchange
 
 public section
 
-namespace CoreJS.StringAppendSwap
+namespace CoreJS.AppendExchange
 
-open LinkedBehavior
+open LinkedBehavior StringAppendSwap
 
 variable {w : World} {c : Addr} {v : Option Val}
 
@@ -133,6 +133,6 @@ theorem replay {ready pre u pivot} (cert : AppendExchange.Certificate ready pre 
       (fun _ seen live => direct _ locality away (peer closure) seen ⟨linked, live⟩)
       ⟨[], rfl⟩ initial
 
-end CoreJS.StringAppendSwap
+end CoreJS.AppendExchange
 
 end

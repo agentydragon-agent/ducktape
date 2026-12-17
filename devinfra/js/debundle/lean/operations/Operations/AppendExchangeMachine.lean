@@ -4,6 +4,7 @@ public import Operations.MachineAdvance
 public import Operations.MachinePrefix
 public import Operations.MachineSegments
 public import EsmSplit.CoreJS.AppendExchange
+public import EsmSplit.CoreJS.ExchangeScript
 
 public section
 
@@ -105,6 +106,19 @@ def place? (s : State World.probe) (pre : List LinkedUnit) (u v : LinkedUnit)
   if sameWrite : last.cell = write.cell ∧ last.value = write.value then
     return ⟨.reached start left right same cost write.resolved peer (sameWrite.1 ▸ sameWrite.2 ▸ last.resolved)⟩
   else none
+
+/-- Apply the witnessed crossing at its proposed position, including the
+unchanged suffix and the scope check against the requested target. -/
+def checkAt? (s : State World.probe) (us vs : List LinkedUnit) (index : Nat) :
+    Option (PLift (∀ w d n, Machine.runUnits (n+2) us (linkState w d s) =
+      Machine.runUnits (n+2) vs (linkState w d s))) := do
+  let cut ← ExchangeScript.position? us index
+  let ⟨cert⟩ ← AppendExchange.check? s cut.pre cut.left cut.right
+  let ⟨placement⟩ ← place? s cut.pre cut.left cut.right cert
+  let ⟨ordered⟩ ← (MachineExchange.checkOrdered (cut.pre ++ cut.right :: cut.left :: cut.tail) vs).toOption
+  return ⟨fun w d n => by
+    rw [cut.split]
+    exact (placement.runs cut.tail w d (n+2)).trans (congrFun (ordered.runs w n) _)⟩
 
 end EsmSplit.Approaches.Operations.AppendExchangeMachine
 

@@ -1,5 +1,6 @@
 module
 
+public import Operations.AppendExchangeMachine
 public import Operations.MachineRegion
 public import Operations.MachinePrefix
 public import Operations.MachineSegments
@@ -174,13 +175,21 @@ private def compare? (retained : Bool) (s : State World.probe) (us vs : List Lin
     Option (PLift (Comparison s us vs)) := do
   guard ((us.any fun u => u.stmt matches .opaque ..) == retained)
   guard (us.any fun u => u.stmt matches .expr (.assignOp _ .add _))
-  let out ← displaced? us false (← plan.get)
+  let script ← plan.get
+  let out ← displaced? us false script
   let .ok _ := MachineExchange.checkOrdered out vs | none
   let ⟨left, before⟩ ← trace? s us
   let ⟨right, after⟩ ← trace? s vs
   let ⟨same, runs⟩ ← MachinePrefix.compareBudgets? left right
   let .isTrue cost := (inferInstance : Decidable (depth us = depth vs)) | none
-  return ⟨⟨⟨left.next, before, same.symm ▸ after⟩, cost, runs⟩⟩
+  let rows := And.intro before (same.symm ▸ after)
+  if let [index] := script then
+    if let some ⟨placed⟩ := AppendExchangeMachine.checkAt? s us vs index then
+      return ⟨⟨⟨left.next, rows⟩, cost, fun w d n => by
+        match n with
+        | 0 | 1 => exact runs w d _
+        | k+2 => exact placed w d k⟩⟩
+  return ⟨⟨⟨left.next, rows⟩, cost, runs⟩⟩
 
 /-- Original unconditional startup input. -/
 def check? := compare? false
