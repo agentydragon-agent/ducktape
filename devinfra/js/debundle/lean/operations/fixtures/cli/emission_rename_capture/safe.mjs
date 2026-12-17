@@ -1,7 +1,7 @@
 const source_value = "A";
-function read() {
+function read(flag) {
   const before = typeof taken_name;
-  if (false) {
+  if (flag) {
     var taken_name;
   }
   return before;

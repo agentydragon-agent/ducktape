@@ -1,9 +1,5 @@
 inputs: { root: ., js_list_path: js-files.txt }
 main_chunk_id: main
-chunk_renames:
-  main:
-    members:
-      - name: taken_name
-        selector: { binding: { name: source_value } }
+module_roots: { safe: main }
 unassigned_mode: { main: { kind: inline_in_entry } }
-import_order: { main: [] }
+import_order: { main: [value] }
