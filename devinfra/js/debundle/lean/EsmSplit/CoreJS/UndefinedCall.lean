@@ -37,7 +37,14 @@ private theorem arguments {env : Env} {s : State w} (names : List Name)
       | succ n =>
         change run n (.args env (xs.map Expr.var), .argTail [v] :: k) s = _
         rw [tail, show n + 3 - (4 * (xs.length + 1) + 1) = n - (4 * xs.length + 1) - 1 by omega]
-        cases n - (4 * xs.length + 1) <;> rfl
+        cases n - (4 * xs.length + 1) with
+        | zero => rfl
+        | succ m =>
+          rw [Machine.run, show Config.stop? (W := w) (.ret (.vals vs), .argTail [v] :: k) = none by
+            cases vs with
+            | nil => rfl
+            | cons _ ys => cases ys <;> rfl]
+          rfl
 
 /-- The call step and one nested dispatch tick are required to reach
 raiseType. A throw then needs two unwinds and a terminal step; a model
@@ -55,18 +62,26 @@ private theorem dispatch (s : State w) (env : Env) (kind : DeclKind)
     run fuel (.ret (.vals vs),
       [.callArgs .undef .undef, .bindStmt env kind pattern, .stmtsRest env tail]) s =
       failure s fuel := by
-  match fuel with
-  | 0 | 1 => rfl
-  | n + 2 =>
-    change ((Next.over [.bindStmt env kind pattern, .stmtsRest env tail] <$>
-      guarded (do give (.val (← Error.raiseType "not a function")))) >>= run (n + 1)) s = _
-    simp only [map_eq_pure_bind, guarded, attempt, M.bind_apply]
-    match n with
-    | 0 | 1 | n + 2 =>
-      cases hp : Error.prototype? w.errorRealm (some .type) <;>
-        cases row : s.heap[s.region]? <;>
-        simp only [failure, Error.raiseType, Error.raiseNative, hp, M.bind_apply, alloc, row,
-          throwVal, throwErr] <;> rfl
+  cases fuel with
+  | zero => rfl
+  | succ fuel =>
+    rw [Machine.run, show Config.stop? (W := w) (.ret (.vals vs),
+      [.callArgs .undef .undef, .bindStmt env kind pattern, .stmtsRest env tail]) = none by
+        cases vs with
+        | nil => rfl
+        | cons _ ys => cases ys <;> rfl]
+    cases fuel with
+    | zero => rfl
+    | succ n =>
+      change ((Next.over [.bindStmt env kind pattern, .stmtsRest env tail] <$>
+        guarded (do give (.val (← Error.raiseType "not a function")))) >>= run (n + 1)) s = _
+      simp only [map_eq_pure_bind, guarded, attempt, M.bind_apply]
+      match n with
+      | 0 | 1 | n + 2 =>
+        cases hp : Error.prototype? w.errorRealm (some .type) <;>
+          cases row : s.heap[s.region]? <;>
+          simp only [failure, Error.raiseType, Error.raiseNative, hp, M.bind_apply, alloc, row,
+            throwVal, throwErr] <;> rfl
 
 /-- The binding pattern and the suffix are never reached. Five steps
 enter the statement and call and read the callee, then the argument
