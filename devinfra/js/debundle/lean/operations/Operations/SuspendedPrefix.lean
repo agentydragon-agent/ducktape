@@ -45,10 +45,6 @@ inductive PrefixPlan where
 
 instance : Coe (Option (List Nat)) PrefixPlan := ⟨.supplied⟩
 
-private def fallbackSteps : PrefixPlan → Option (List Nat)
-  | .generated lazySteps => lazySteps.get
-  | .supplied steps => steps
-
 /-- A static exchange works as soon as inert rows can be skipped.
 For reached reads, compare the post-states at the probe bound, then
 use each prefix's exhaustion threshold at every requested budget. -/
@@ -62,7 +58,10 @@ def budgetPrefix (ready : State World.probe) (n : Nat) (us vs : List LinkedUnit)
     | .supplied steps => MachineExchange.checkStatic? us vs steps
   if let some ⟨direct⟩ := direct then
     return ⟨fun w d k _ => congrFun (direct w k) (linkState w d ready)⟩
-  let some (⟨_, left⟩, replay) := budgetedSource? ready n us vs (fallbackSteps plan) | throw "unsupported source prefix"
+  let steps := match plan with
+    | .generated lazySteps => lazySteps.get
+    | .supplied steps => steps
+  let some (⟨_, left⟩, replay) := budgetedSource? ready n us vs steps | throw "unsupported source prefix"
   let some ⟨_, right⟩ := MachinePrefix.checkBudget? ready n vs | throw "unsupported target prefix"
   let .isTrue empty := (inferInstance : Decidable (us.isEmpty = vs.isEmpty))
     | throw "different prefix exhaustion"
