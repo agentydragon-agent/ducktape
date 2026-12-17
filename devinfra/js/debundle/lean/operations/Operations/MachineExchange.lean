@@ -60,6 +60,12 @@ def writeWith? : (u : LinkedUnit) → (lookup : Name → Option Addr) →
 def write? (u : LinkedUnit) : Option (Write u) :=
   writeWith? u (fun x => u.env.vars.lookup x) (fun _ => rfl)
 
+theorem writeWith_eq (u : LinkedUnit) (lookup : Name → Option Addr)
+    (correct : ∀ x, lookup x = u.env.vars.lookup x) : writeWith? u lookup correct = write? u := by
+  have h : (fun x => u.env.vars.lookup x) = lookup := (funext correct).symm
+  cases h
+  rfl
+
 /-- A closed scalar initializer leaves every machine state untouched, including
 the continuation and pending jobs. Count its exact cost so a crossing cannot
 turn fuel exhaustion into a successful write. -/
