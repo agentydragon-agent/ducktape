@@ -7999,7 +7999,7 @@ assert_no_deps(
         "//devinfra/js/debundle/lean:corejs_open_call$",
         "//devinfra/js/debundle/lean:corejs_direct_call_schedule$",
     ],
-    targets = [":operations_graph_retained_reply_readback"],
+    targets = ["//devinfra/js/debundle/lean/operations:operations_graph_retained_reply_readback"],
 )
 
 lean_library(
