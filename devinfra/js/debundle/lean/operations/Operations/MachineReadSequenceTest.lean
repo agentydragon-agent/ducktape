@@ -38,3 +38,19 @@ public def main : IO Unit := do
   let same : LinkedUnit := (middle.id, middle.stmt, first.env)
   check (source same)
   check (moved same)
+
+  -- The bare head finishes at four ticks; the later padded read needs seven.
+  -- The uninitialized import throws as soon as it runs, so the order matters.
+  let padded : LinkedUnit := (last.id, .expr (.seq (.num 0) (.var "seed")), last.env)
+  let checkThrow (n : Nat) (rows : List LinkedUnit) : IO Unit := do
+    let .throw (.error .reference _) t := Machine.runUnits n rows ready
+      | throw (IO.userError "expected the uninitialized import to throw")
+    unless t.region == middle.id + 1 && t.cellAt dest == some ⟨none, false⟩ do
+      throw (IO.userError "expected the middle import's throw state")
+  for n in [4, 5, 6] do
+    let .fuel := Machine.runUnits n [seed, first, padded, middle] ready
+      | throw (IO.userError "expected the later padded read to exhaust")
+    checkThrow n [seed, first, middle]
+    checkThrow n [seed, middle, first, padded]
+  checkThrow 7 [seed, first, padded, middle]
+  checkThrow 7 [seed, middle, first, padded]
