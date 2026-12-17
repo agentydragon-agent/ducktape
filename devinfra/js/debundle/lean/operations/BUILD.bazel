@@ -2225,7 +2225,9 @@ lean_proof_test(
     name = "operations_machine_capture_axioms_test",
     modules = ["Operations.MachineCapture"],
     required_theorems = [
+        "EsmSplit.Approaches.Operations.MachineCapture.Comparison.capture",
         "EsmSplit.Approaches.Operations.MachineCapture.compare?",
+        "EsmSplit.Approaches.Operations.MachineCapture.compare_after_member_write",
         "EsmSplit.Approaches.Operations.MachineCapture.compared?",
     ],
     deps = [":operations_machine_capture"],
