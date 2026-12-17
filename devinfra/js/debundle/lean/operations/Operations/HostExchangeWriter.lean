@@ -213,14 +213,13 @@ private theorem WriterWindow.resumeReturn (c : WriterWindow p q w d n) (v : Val)
 host reenters JS before answering. A return rejoins at the FIFO checkpoint;
 a throw keeps its raw value and the private write only on the early side. -/
 theorem WriterWindow.realize (c : WriterWindow p q w d n)
-    (framed : Machine.MachineFramed w (fun _ => True) c.cell.region (fun _ => False)
-      (Machine.OutsideRow c.cell.region) (n+5)) {r : Res w Val} (reply : c.late.cut.production = r) :
+    {r : Res w Val} (reply : c.late.cut.production = r) :
     let late := c.late.cut.resume r
     Machine.runProgram w d (n+15) q = MachineSites.checkpoint (n+15) late ∧
       Machine.runProgram w d (n+15) p = MachineSites.checkpoint (n+15) (match r with
         | .ok .. => late
         | _ => PrivateFrame.replay c.cell (.bool c.flag) late) := by
-  obtain ⟨frame, _⟩ := Machine.isolatedCallFrame c.safe.isolated framed
+  obtain ⟨frame, _⟩ := Machine.isolatedCallFrame c.safe.isolated (n+5)
   have early : c.early.cut.production = PrivateFrame.replay c.cell (.bool c.flag) r := by
     rw [← reply]
     unfold MachineSites.Cut.production
