@@ -8,7 +8,8 @@ open CoreJS CoreJS.LinkedBehavior EsmSplit.Approaches.Operations
 private def program (rows : List (Nat × Stmt)) : Program :=
   ⟨"main", [⟨"main", [], rows, []⟩]⟩
 
-private def check (src dst : List (Nat × Stmt)) (expected : Bool) : IO Unit := do
+private def check (src dst : List (Nat × Stmt)) (expected : Bool)
+    (projection : Option Bool := none) : IO Unit := do
   let pair ← IO.ofExcept (checkProbePair (program src) (program dst))
   let rows := OrderedMachine.scheduleRows pair
   let work := MachineFamily.prepare pair rows
@@ -24,10 +25,10 @@ private def check (src dst : List (Nat × Stmt)) (expected : Bool) : IO Unit := 
     ⟨pair.sameExports exported, by rwa [rows.before.all_eq, rows.after.all_eq]⟩
   let result := DenseDecision.joint? ps work script boundary
   unless result.isSome == expected do throw (IO.userError "wrong dense decision")
-  if expected then
+  if expected || projection.isSome then
     let some ⟨ready⟩ := work.initial | throw (IO.userError "missing common state")
-    unless (checkDenseExchange? ps pair.before pair.after ready script).isSome do
-      throw (IO.userError "admitted an exchange rejected by projection")
+    unless (checkDenseExchange? ps pair.before pair.after ready script).isSome == projection.getD true do
+      throw (IO.userError "unexpected result from original projection")
     unless (MachineFamily.checkPair work ps).isOk do
       throw (IO.userError "missing machine checkpoint")
   if let some (machine, ⟨checked⟩) := result then
@@ -79,3 +80,11 @@ public def main : IO Unit := do
     let .ok () _ := Machine.runUnits 19 rows reached | throw (IO.userError "iterator exhausted at 19 ticks")
     let .fuel := runUnits 14 rows reached | throw (IO.userError "iterator completed at depth 14")
     let .ok () _ := runUnits 15 rows reached | throw (IO.userError "iterator exhausted at depth 15")
+  -- A copied table may supply another spread only where the original
+  -- depth checker can retain its dense shape for the following rows.
+  let reuse := (4, Stmt.decl .const "reuse" (.arr [.spreadArg (.var "copy")]))
+  check [table, copy, marker, reuse] [table, copy, reuse, marker] false (some true)
+  check [empty, copy, marker, reuse] [empty, copy, reuse, marker] false (some false)
+  let three := (0, Stmt.decl .const "table" (.arr (List.replicate 3 (.str "t"))))
+  check [table, twin, combined, marker, reuse] [table, twin, combined, reuse, marker] false (some true)
+  check [three, twin, combined, marker, reuse] [three, twin, combined, reuse, marker] false (some false)
