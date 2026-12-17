@@ -3856,6 +3856,13 @@ lean_proof_test(
 )
 
 executable_test(
+    name = "machine_read_sequence_test",
+    src = "Operations/MachineReadSequenceTest.lean",
+    module_system = True,
+    deps = ["//devinfra/js/debundle/lean:corejs_machine"],
+)
+
+executable_test(
     name = "machine_read_window_fuel_test",
     src = "Operations/MachineReadWindowFuelTest.lean",
     module_system = True,
