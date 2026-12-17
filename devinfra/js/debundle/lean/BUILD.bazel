@@ -2320,6 +2320,13 @@ lean_library(
 )
 
 lean_library(
+    name = "corejs_prefix_read_shape",
+    srcs = ["EsmSplit/CoreJS/PrefixReadShape.lean"],
+    module_system = True,
+    deps = [":corejs_fragment"],
+)
+
+lean_library(
     name = "corejs_prefix_projection",
     srcs = ["EsmSplit/CoreJS/PrefixProjection.lean"],
     module_system = True,
@@ -2334,6 +2341,7 @@ lean_library(
         ":corejs_linked_cells",
         ":corejs_linked_pivot_reads",
         ":corejs_move",
+        ":corejs_prefix_read_shape",
         ":corejs_property_read_footprint",
         ":corejs_ready_completion",
         ":corejs_record_origin",
@@ -3397,8 +3405,14 @@ lean_library(
     deps = [
         ":corejs_linked_pivot_reads",
         ":corejs_ordinary_enum_admission",
-        ":corejs_prefix_projection",
+        ":corejs_prefix_read_shape",
     ],
+)
+
+assert_no_deps(
+    name = "corejs_run_ahead_no_prefix_projection_test",
+    forbidden = ["//devinfra/js/debundle/lean:corejs_prefix_projection$"],
+    targets = ["//devinfra/js/debundle/lean:corejs_run_ahead"],
 )
 
 lean_library(
