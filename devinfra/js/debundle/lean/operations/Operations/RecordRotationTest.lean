@@ -99,7 +99,11 @@ public def main : IO Unit := do
     let refs := [("label", Val.str "short"),("threshold", Val.num 6),("angle",StableIntrinsic.standardMathPI.property.value.val)]
     let start := linkState w [] pair.before.ready
     have _ := saved.checked.before w admitted []
-    let ⟨u, _⟩ ← RecordTest.evalCut start a b 3 (saved.extendRuns comparison.runs w admitted [])
+    let ⟨u, _⟩ ← RecordTest.evalCut start a b 3 (by
+      simpa only [a, b, start, ← rows.before.active_eq, ← rows.after.active_eq,
+        ← work.rows.before.active_eq, ← work.rows.after.active_eq,
+        OrderedMachine.unique work.pair.before pair.before, OrderedMachine.unique work.pair.after pair.after]
+        using saved.extendRuns comparison.runs w admitted [])
     for us in [rows.before.units, rows.after.units] do
       let .fuel := Machine.runUnits 11 us start | throw (IO.userError "object ended early")
       let .ok () t := Machine.runUnits 12 us start | throw (IO.userError "object failed at twelve")
