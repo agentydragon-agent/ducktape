@@ -1,6 +1,7 @@
 module
 
 public import EsmSplit.CoreJS.MachineRunFrame
+public import EsmSplit.CoreJS.OperatorFrame
 
 @[expose] public section
 
@@ -28,10 +29,52 @@ theorem weakenFrame {P Q : α → Prop} {m : M W α}
   exact ⟨fun h => ⟨fun n hn => h n (.inl hn), fun n hn => h n (.inr hn)⟩,
     fun ⟨head, tail⟩ n hn => hn.elim (head n) (tail n)⟩
 
+/-- The root lists saved by the machine contain precisely the operands needed by the runtime laws. -/
+@[simp] theorem refNodes_safe (ref : Ref) :
+    (∀ n ∈ ref.nodes, A n) ↔ RefSafe A ref := by
+  cases ref with
+  | name | frozen => simp [Ref.nodes, RefSafe]
+  | prop base key => exact List.forall_mem_append
+  | superProp home parent receiver key =>
+    simp only [Ref.nodes, RefSafe, List.forall_mem_cons, List.forall_mem_append, SafeVal]
+    cases parent <;> simp [and_assoc]
+
+@[simp] theorem cursorNodes_safe (it : IteratorCursor) :
+    (∀ n ∈ it.nodes, A n) ↔ it.Safe A := by
+  cases it <;> simp [IteratorCursor.nodes, IteratorCursor.Safe, SafeVal]
+
+@[simp] theorem optionalCursorNodes_safe (cursor : Option IteratorCursor) :
+    (∀ n ∈ cursor.toList.flatMap IteratorCursor.nodes, A n) ↔ ∀ it, cursor = some it → it.Safe A := by
+  cases cursor <;> simp
+
+@[simp] theorem flowNodes_safe (flow : Flow) :
+    (∀ n ∈ flow.nodes, A n) ↔ FlowSafe A flow := by
+  cases flow <;> simp [Flow.nodes, FlowSafe, SafeVal]
+
+/-- A finalizer saves either the body's flow or its thrown value. -/
+def CompletionSafe (A : HeapNode → Prop) : Except Val Flow → Prop
+  | .ok flow => FlowSafe A flow
+  | .error v => SafeVal A v
+
+@[simp] theorem afterFinallyNodes_safe (body : Except Val Flow) :
+    (∀ n ∈ CoreJS.Frame.nodes (.afterFinally body), A n) ↔ CompletionSafe A body := by
+  cases body with
+  | ok flow => exact flowNodes_safe flow
+  | error _ => exact Iff.rfl
+
 theorem pureNext_frame {control : Control} {stack : List Frame}
     (safe : ControlSafe A control) (roots : SavedRoots A stack) :
     ReachFrame G r R cells A (ConfigSafe A) (pure (control, stack) : M W Next) :=
   reachFrame_pure r R cells A _ ⟨safe, roots⟩
+
+/-- Finish a pure successor from the current operands and the actual saved frame nodes. -/
+macro "machine_next_safe" : tactic =>
+  `(tactic| (apply pureNext_frame <;>
+    simp_all only [ConfigSafe, ControlSafe, ResultSafe, savedRoots_cons, savedRoots_nil,
+      afterFinallyNodes_safe, CoreJS.Frame.nodes, List.forall_mem_append, List.forall_mem_cons,
+      List.not_mem_nil, false_implies, implies_true, and_true, refNodes_safe,
+      optionalCursorNodes_safe, cursorNodes_safe, flowNodes_safe] <;>
+    solve_by_elim [And.intro, Env.Safe.this, Env.Safe.home]))
 
 /-- A guard keeps the pushed frames on success and only the original tail on a throw. -/
 theorem guardedOverCases_frame {P Q : Next → Prop} {m : M W Next} (tail : List Frame)
@@ -57,6 +100,10 @@ theorem ResultSafe.vals_frame {out : Ret} (safe : ResultSafe A out) :
 theorem ResultSafe.ref_frame {out : Ret} (safe : ResultSafe A out) :
     ReachFrame G r R cells A (fun ref => ∀ node ∈ ref.nodes, A node) (out.ref? : M W Ref) := by
   cases out <;> first | exact reachFrame_pure r R cells A _ safe | exact reachFrame_unknown r R cells A _ _
+
+theorem ResultSafe.safeRef_frame {out : Ret} (safe : ResultSafe A out) :
+    ReachFrame G r R cells A (RefSafe A) (out.ref? : M W Ref) :=
+  weakenFrame safe.ref_frame fun ref => (refNodes_safe ref).mp
 
 theorem ResultSafe.flow_frame {out : Ret} (safe : ResultSafe A out) :
     ReachFrame G r R cells A (FlowSafe A) (out.flow? : M W Flow) := by
