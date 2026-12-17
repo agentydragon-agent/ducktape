@@ -14,13 +14,16 @@ open CoreJS.LinkedBehavior.JobObservation (Retained snapshot)
 open CoreJS.Machine.Suspending (Reaches Equivalent)
 open PublicIdentity (need requireFact)
 
-private structure Pending (replaceFirst : Bool) where
+private structure AtThrow where
   program : Program
   state : State World.probe
-  hidden : Addr
+  env : Env
   seen : Addr
-  allowed : HeapNode → Bool
   reached : Reaches World.probe [] program (.user (.num 3)) (snapshot state (.num 3))
+
+private structure Pending (replaceFirst : Bool) extends AtThrow where
+  hidden : Addr
+  allowed : HeapNode → Bool
   kept : Retained state (.cell hidden) ↔ replaceFirst = false
 
 private def retention (s : State World.probe) (hidden read seen : Addr) (replaceFirst : Bool) :
@@ -70,21 +73,13 @@ private def retention (s : State World.probe) (hidden read seen : Addr) (replace
     | _ => throw "missing saved activation"
   | _ => throw "throw did not preserve the pending await"
 
-/-- EvaluateCall saves the callee before awaiting the argument. Only that
-saved object can still reach hidden once the read binding is overwritten. -/
-private def pending (replaceFirst writeFirst : Bool) (args : String := "await 0") : IO (Pending replaceFirst) := do
-  let source := "let hidden = 1; let read = () => hidden; export let seen = 0; " ++
-    "async function later() { seen = read(" ++ args ++ "); } " ++
-    (if replaceFirst then "read = () => 9; later(); " else "later(); read = () => 9; ") ++
-    (if writeFirst then "hidden = 2; throw 3;" else "throw 3; hidden = 2;")
+private def atThrow (source : String) (expected : Val) : IO AtThrow := do
   let parsed ← IO.ofExcept (NativeJs.resolveSource source)
   let file ← IO.ofExcept (GraphModule.fromAST "entry.mjs" parsed.program)
   let input ← IO.ofExcept (({} : GraphInput).push file)
   let graph ← IO.ofExcept (GraphState.init [] file.name input)
   let link := (← IO.ofExcept graph.originalLink).link
   let some (_, env) := link.linked.head? | throw (IO.userError "missing entry")
-  let some hidden := env.vars.lookup "hidden" | throw (IO.userError "missing private cell")
-  let some read := env.vars.lookup "read" | throw (IO.userError "missing callee binding")
   let [("seen", seen)] ← IO.ofExcept (EntryExports.resolve file.name link.linked)
     | throw (IO.userError "only seen should be public")
 
@@ -93,18 +88,31 @@ private def pending (replaceFirst writeFirst : Bool) (args : String := "await 0"
     match hit : Machine.runProgram World.probe [] 128 graph.installed with
     | .throw (.num 3) s => .ok ⟨s, ⟨_, ⟨128, hit, by simp⟩, rfl, rfl⟩⟩
     | _ => .error "expected the module throw")
-  let expected := Val.num (if writeFirst then 2 else 1)
-  unless s.world.handed.isEmpty && s.out.isEmpty && s.cellAt seen == some ⟨some (.num 0), true⟩ &&
-      s.cellAt hidden == some ⟨some expected, true⟩ do
+  unless s.world.handed.isEmpty && s.out.isEmpty && s.cellAt seen == some ⟨some (.num 0), true⟩ do
     throw (IO.userError "wrong state at the throw")
-  let (allowed, ⟨kept⟩) ← IO.ofExcept (retention s hidden read seen replaceFirst)
 
   -- A separate diagnostic drain, never part of the throwing run above.
   let .ok () resumed := Machine.drainJobs 128 1 s | throw (IO.userError "resume failed")
   let .ok value _ := readCell seen resumed | throw (IO.userError "missing resumed write")
-  unless resumed.jobs.isEmpty && value == (if replaceFirst then .num 9 else expected) do
-    throw (IO.userError "resume lost the saved function or read a stale value")
-  return ⟨graph.installed, s, hidden, seen, allowed, reached, kept⟩
+  unless resumed.jobs.isEmpty && value == expected do
+    throw (IO.userError "resume lost the saved call or read a stale value")
+  return ⟨graph.installed, s, env, seen, reached⟩
+
+/-- EvaluateCall saves the callee before awaiting the argument. Only that
+saved object can still reach hidden once the read binding is overwritten. -/
+private def pending (replaceFirst writeFirst : Bool) (args : String := "await 0") : IO (Pending replaceFirst) := do
+  let source := "let hidden = 1; let read = () => hidden; export let seen = 0; " ++
+    "async function later() { seen = read(" ++ args ++ "); } " ++
+    (if replaceFirst then "read = () => 9; later(); " else "later(); read = () => 9; ") ++
+    (if writeFirst then "hidden = 2; throw 3;" else "throw 3; hidden = 2;")
+  let expected := Val.num (if writeFirst then 2 else 1)
+  let run ← atThrow source (if replaceFirst then .num 9 else expected)
+  let some hidden := run.env.vars.lookup "hidden" | throw (IO.userError "missing private cell")
+  let some read := run.env.vars.lookup "read" | throw (IO.userError "missing callee binding")
+  unless run.state.cellAt hidden == some ⟨some expected, true⟩ do
+    throw (IO.userError "wrong private value at the throw")
+  let (allowed, ⟨kept⟩) ← IO.ofExcept (retention run.state hidden read run.seen replaceFirst)
+  return ⟨run, hidden, allowed, kept⟩
 
 private instance : DecidableEq World.probe.σ := by
   change DecidableEq Unit
@@ -113,7 +121,46 @@ private instance : DecidableEq World.probe.σ := by
 private def comparePending {early} (a b : Pending early) :=
   VisibleFrame.check a.allowed [a.seen] [.num 3] a.state b.state
 
+/-- EvaluateCall saves the receiver along with the method. Both boxes share
+the same function, and the binding points to the second box at both throws. -/
+private def checkReceiver : IO Unit := do
+  -- Keep the call in the same unit so both jobs have the same handler address.
+  let source (initial : String) := "function read() { return this.value; } " ++
+    "const first = {read: read, value: 1}; const next = {read: read, value: 2}; " ++
+    "let box = " ++ initial ++ "; export let seen = 0; " ++
+    "async function later() { seen = box.read(await 0); } later(); box = next; throw 3;"
+  let late ← atThrow (source "first") (.num 1)
+  let early ← atThrow (source "next") (.num 2)
+  let some box := late.env.vars.lookup "box" | throw (IO.userError "missing receiver binding")
+  let .ok (.obj current) _ := readCell box late.state | throw (IO.userError "missing replacement box")
+  let [.reaction .fulfill none (some (.obj handler)) (.num 0)] := late.state.jobs.toList
+    | throw (IO.userError "missing queued method call")
+  let some (.awaitContinuation (head :: .callArgs (.obj fn) (.obj saved) :: rest) promise false) :=
+      (late.state.objAt handler).bind Obj.code | throw (IO.userError "missing saved method and receiver")
+  let some method := late.state.objAt fn | throw (IO.userError "missing method")
+  unless late.seen == early.seen && late.state.jobs == early.state.jobs && saved != current do
+    throw (IO.userError "expected a replaced receiver with the same export and FIFO")
+
+  -- Await allocates two handlers. Only the queued one retains this call.
+  let allowed : HeapNode → Bool := fun
+    | .cell a => a == late.seen || a == box
+    | .obj a => a.region == globalObject.region || [handler, promise, fn, saved, current].contains a ||
+        method.nodes.contains (.obj a)
+  let check (s : State World.probe) := VisibleFrame.check allowed [late.seen] [.num 3] s early.state
+  match check late.state with
+  | .error "different visible objects" => pure ()
+  | .error reason => throw (IO.userError s!"wrong receiver refusal: {reason}")
+  | .ok _ => throw (IO.userError "missed the saved receiver")
+
+  -- Changing just the receiver must make the visible heap match, including
+  -- the original callee, the argument frames and both boxes.
+  let redirected := head :: .callArgs (.obj fn) (.obj current) :: rest
+  let code := Code.awaitContinuation redirected promise false
+  let heap := late.state.heap.modify handler.region (·.modify handler.index fun o => {o with code := some code})
+  discard <| IO.ofExcept (check {late.state with heap})
+
 public def main : IO Unit := do
+  checkReceiver
   for replaceFirst in [false, true] do
     let before ← pending replaceFirst false
     let after ← pending replaceFirst true
