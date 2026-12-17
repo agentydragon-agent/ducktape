@@ -15,12 +15,3 @@ source_matches:
   - match: |
       function registry() { return new $ZodRegistry(); }
     bindings: [registry]
-  - match: |
-      (configTarget = globalThis).__zod_globalRegistry ?? (configTarget.__zod_globalRegistry = EXPR);
-    bindings: [configTarget]
-  - match: |
-      (configTarget = globalThis).__zod_globalRegistry ?? (configTarget.__zod_globalRegistry = EXPR);
-    claim_statement: true
-  - match: |
-      var globalRegistry = globalThis.__zod_globalRegistry;
-    bindings: [globalRegistry]
