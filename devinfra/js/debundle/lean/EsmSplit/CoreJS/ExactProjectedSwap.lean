@@ -1364,26 +1364,31 @@ abbrev ExchangeRule :=
   (ready : State World.probe) → (pre : List LinkedUnit) → (a b : LinkedUnit) →
     Option (PLift (EqualRuns ready (pre ++ [a, b]) (pre ++ [b, a])))
 
-private theorem certReplay {ready pre u pivot} (cert : AppendExchange.Certificate ready pre u pivot) :
+theorem certReplay {ready pre u pivot} (cert : AppendExchange.Certificate ready pre u pivot) :
     EqualRuns ready (pre ++ [u, pivot]) (pre ++ [pivot, u]) := by
   apply AppendExchange.replay cert
   intro peer
   cases peer with
   | decl bound writable rows => exact uniformFresh bound writable rows rfl rfl rfl rfl rfl
 
-private def checkExchange (ready : State World.probe) (pre : List LinkedUnit)
-    (a b : LinkedUnit) :
-    Option (PLift (EqualRuns ready (pre ++ [a, b]) (pre ++ [b, a]))) :=
-  checkLocalSwap ready pre a b <|>
+/-- Keep the recognized append at its original priority. A trace consumer
+can store that certificate; other successful rules supply their usual audit. -/
+def checkExchangeWithAppend {α : Type} (ready : State World.probe) (pre : List LinkedUnit)
+    (a b : LinkedUnit)
+    (ordinary : EqualRuns ready (pre ++ [a, b]) (pre ++ [b, a]) → α)
+    (append : AppendExchange.Certificate ready pre a b → α) : Option α :=
+  let use := fun (h : Option (PLift (EqualRuns ready (pre ++ [a, b]) (pre ++ [b, a])))) =>
+    h.map fun ⟨proof⟩ => ordinary proof
+  use (checkLocalSwap ready pre a b <|>
     checkIndepSwap ready pre a b <|>
     checkMemberArrays ready pre a b <|>
     ConstantCallSwap.check? ready pre a b <|>
     ((ConstantCallSwap.check? ready pre b a).map fun ⟨reverse⟩ => ⟨fun w display n => (reverse w display n).symm⟩) <|>
     checkScalarArray ready pre a b <|>
     ((checkScalarArray ready pre b a).map fun ⟨reverse⟩ => ⟨fun w display n => (reverse w display n).symm⟩) <|>
-    trueWriteSwap? ready pre a b <|>
-    ((AppendExchange.check? ready pre a b).map fun ⟨cert⟩ => ⟨certReplay cert⟩) <|>
-    CaughtAllocation.check? ready pre a b <|>
+    trueWriteSwap? ready pre a b) <|>
+    ((AppendExchange.check? ready pre a b).map fun ⟨cert⟩ => append cert) <|>
+    use (CaughtAllocation.check? ready pre a b <|>
     varUndefinedCallSwap? ready pre a b <|>
     ((varUndefinedCallSwap? ready pre b a).map fun ⟨reverse⟩ => ⟨fun w display n => (reverse w display n).symm⟩) <|>
     checkAliasPair ready pre a b <|>
@@ -1392,7 +1397,11 @@ private def checkExchange (ready : State World.probe) (pre : List LinkedUnit)
     checkKeyedWrite ready pre a b <|>
     (do
       guard (mayProjectClosed a && mayProjectClosed b)
-      check {} ready (pre ++ [a, b]) (pre ++ [b, a]))
+      check {} ready (pre ++ [a, b]) (pre ++ [b, a])))
+
+private def checkExchange (ready : State World.probe) (pre : List LinkedUnit)
+    (a b : LinkedUnit) : Option (PLift (EqualRuns ready (pre ++ [a, b]) (pre ++ [b, a]))) :=
+  checkExchangeWithAppend ready pre a b PLift.up (fun cert => ⟨certReplay cert⟩)
 
 private theorem discardUniform {ready : State World.probe} {id : Nat} {env : Env} {es : List Expr}
     (checked : LiteralElements es)
