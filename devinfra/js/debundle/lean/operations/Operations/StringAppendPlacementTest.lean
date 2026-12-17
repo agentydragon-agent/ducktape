@@ -2,6 +2,7 @@ module
 
 import Operations.StringAppendAudit
 import Operations.Schedule
+import Operations.StartupTransfer
 
 open CoreJS CoreJS.LinkedBehavior EsmSplit.Approaches.Operations
 
@@ -90,7 +91,16 @@ public def main : IO Unit := do
     | throw (IO.userError "the hoisted seed lost its original machine plan")
   let rwk := MachineFamily.prepare rp (OrderedMachine.scheduleRows rp)
   let proposal := Thunk.mk fun _ => ExchangeScript.scriptFor rwk.rows.before.units rwk.rows.after.units
-  let some ⟨cert⟩ := MachineStringAppendPlacement.check? rp.before.ready rwk.left rwk.right proposal
+  let checked ← IO.ofExcept (checkLinkedMove [] rp true)
+  let .exchanged _ _ _ (.script ..) := checked | throw (IO.userError "RegExp startup lost its bounded script")
+  let layout : CheckedSchedule [] _ _ := ⟨rp, checked.proof⟩
+  if layout.checkedFor?.isSome then throw (IO.userError "treated bounded RegExp startup as unconditional")
+  if (MachineStringAppendPlacement.check? rp.before.ready rwk.left rwk.right proposal).isSome then
+    throw (IO.userError "startup producer admitted a RegExp pivot")
+  for n in [0, 2, 24] do
+    let bounded := scheduleBefore? [] (rp.before.forWorld World.probe []) (rp.after.forWorld World.probe []) n (some layout)
+    IO.println s!"RegExp bounded script at {n+8}: {bounded.isSome}"
+  let some ⟨cert⟩ := MachineStringAppendPlacement.checkAllocating? rp.before.ready rwk.left rwk.right proposal
     | throw (IO.userError "refused a linked RegExp allocation pivot")
   let [_, _, _, pivot] := rwk.left | throw (IO.userError "missing pivot")
   let some dest := pivot.env.vars.lookup "helper" | throw (IO.userError "missing RegExp binding")
@@ -113,5 +123,5 @@ public def main : IO Unit := do
       | _ => throw (IO.userError "unexpected RegExp audit result")
   let [head, _, initRow, appRow] := rwk.right | throw (IO.userError "missing target pivot")
   let altered : LinkedUnit := (pivot.id, .decl .const "helper" (.regexp ⟨"tag", "i"⟩), pivot.env)
-  if (MachineStringAppendPlacement.check? rp.before.ready rwk.left [head, altered, initRow, appRow] proposal).isSome then
+  if (MachineStringAppendPlacement.checkAllocating? rp.before.ready rwk.left [head, altered, initRow, appRow] proposal).isSome then
     throw (IO.userError "accepted changed RegExp flags at the projected position")

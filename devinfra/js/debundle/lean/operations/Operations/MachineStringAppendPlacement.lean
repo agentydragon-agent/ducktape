@@ -74,14 +74,15 @@ private def trace? (s : State World.probe) : (us : List LinkedUnit) →
 
 /-- Only move a closure or RegExp allocation across independent string initialization or append
 rows. Replay the proposed positions and check the target syntax and scopes. -/
-private def displaced? (units : List LinkedUnit) (crossed : Bool) : List Nat → Option (List LinkedUnit)
+private def displaced? (regexp : Bool) (units : List LinkedUnit) (crossed : Bool) : List Nat → Option (List LinkedUnit)
   | [] => if crossed then some units else none
   | index :: rest => do
     let cut ← ExchangeScript.position? units index
     let a := cut.left
     let b := cut.right
     let name ← match b.stmt with
-      | .decl _ name (.func _) | .decl .const name (.regexp _) => some name
+      | .decl _ name (.func _) => some name
+      | .decl .const name (.regexp _) => if regexp then some name else none
       | _ => none
     let dest ← b.env.vars.lookup name
     guard (a.id != b.id && dest.region == b.id+1)
@@ -93,7 +94,7 @@ private def displaced? (units : List LinkedUnit) (crossed : Bool) : List Nat →
       | .expr (.assignOp (.var x) .add (.str (.text _))) => a.env.vars.lookup x
       | _ => none
     guard (cell.region != b.id+1 && cell.region != 0)
-    displaced? (cut.pre ++ b :: a :: cut.tail) (crossed || (a.stmt matches .expr _)) rest
+    displaced? regexp (cut.pre ++ b :: a :: cut.tail) (crossed || (a.stmt matches .expr _)) rest
 
 @[expose] def rowDepth (u : LinkedUnit) : Nat :=
   if u.stmt matches .expr _ then 3 else 2
@@ -107,16 +108,23 @@ structure Comparison (s : State World.probe) (us vs : List LinkedUnit) : Prop wh
   sameDepth : depth us = depth vs
   machine : ∀ w d n, Machine.runUnits n us (linkState w d s) = Machine.runUnits n vs (linkState w d s)
 
-def check? (s : State World.probe) (us vs : List LinkedUnit) (plan : Thunk (Option (List Nat))) :
+private def compare? (regexp : Bool) (s : State World.probe) (us vs : List LinkedUnit) (plan : Thunk (Option (List Nat))) :
     Option (PLift (Comparison s us vs)) := do
   guard (us.any fun u => u.stmt matches .expr (.assignOp _ .add _))
-  let out ← displaced? us false (← plan.get)
+  let out ← displaced? regexp us false (← plan.get)
   let .ok _ := MachineExchange.checkOrdered out vs | none
   let ⟨left, before⟩ ← trace? s us
   let ⟨right, after⟩ ← trace? s vs
   let ⟨same, runs⟩ ← MachinePrefix.compareBudgets? left right
   let .isTrue cost := (inferInstance : Decidable (depth us = depth vs)) | none
   return ⟨⟨⟨left.next, before, same.symm ▸ after⟩, cost, runs⟩⟩
+
+/-- The joint startup decision uses closure pivots. -/
+def check? := compare? false
+
+/-- Additional comparison for an allocation pivot. Keep the original
+bounded startup script when using this proof for an audit. -/
+def checkAllocating? := compare? true
 
 end EsmSplit.Approaches.Operations.MachineStringAppendPlacement
 end
