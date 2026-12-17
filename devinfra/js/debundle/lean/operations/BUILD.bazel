@@ -4384,6 +4384,7 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.MachineProjection.Reads.named",
         "EsmSplit.Approaches.Operations.MachineProjection.Reads.stableBinding",
         "EsmSplit.Approaches.Operations.MachineProjection.directBinary?",
+        "EsmSplit.Approaches.Operations.MachineProjection.intrinsic?",
         "EsmSplit.Approaches.Operations.MachineProjection.path?",
         "EsmSplit.Approaches.Operations.MachineProjection.project",
     ],

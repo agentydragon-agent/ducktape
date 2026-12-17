@@ -260,71 +260,114 @@ private def conditional {yes no : Expr} (test : Projection s env a) {chosen : Bo
     Reads.conditional (test.replay t (agree.mono fun _ h => List.mem_append_left _ h) heap) truth
       (branch.replay t (agree.mono fun _ h => List.mem_append_right _ h) heap)⟩
 
-/-- A promise-backed initializer is independent of the reached store. Both
-projection and declaration capture specialize this same read to their world. -/
+/-- The expression traversal is shared by concrete-world projections and
+closed reads valid in every admitted world. Only the selected arm is visited. -/
+private structure Algebra (P : Expr → Type) where
+  leaf : (e : Expr) → Option (P e)
+  string : ∀ {a}, P a → Option (P (.unary .toString a))
+  binary : ∀ {a b}, (op : BinOp) → P a → P b → Option (P (.binary op a b))
+  select : ∀ {test}, P test → (yes no : Expr) →
+    Option ((chosen : Bool) × (P (if chosen then yes else no) → P (.cond test yes no)))
+
+private def fold {P : Expr → Type} (alg : Algebra P) : (e : Expr) → Option (P e)
+  | .unary .toString arg => do alg.string (← fold alg arg)
+  | .binary op left right => do alg.binary op (← fold alg left) (← fold alg right)
+  | .cond test yes no => do
+    match ← alg.select (← fold alg test) yes no with
+    | ⟨true, finish⟩ => return finish (← fold alg yes)
+    | ⟨false, finish⟩ => return finish (← fold alg no)
+  | e => alg.leaf e
+
+/-- Retain the original operands and all-world operator equations for the
+audit; machine costs do not describe the evaluator's fuel. -/
+inductive Derivation (entries : List StableIntrinsic) : Expr → Val → Prop where
+  | literal {e v} (hit : Expr.literalValue? e = some v) : Derivation entries e v
+  | direct {d : StableIntrinsic} (mem : d ∈ entries) (read : d.DirectRead) :
+      Derivation entries d.readExpr d.property.value.val
+  | binary {a b x y op v} (left : Derivation entries a x) (right : Derivation entries b y)
+      (ok : ∀ w, StableIntrinsic.Worlds entries w → ∀ call : Call w, applyBinary call op x y = pure v) :
+      Derivation entries (.binary op a b) v
+  | conditional {test yes no : Expr} {x : Val} {chosen : Bool} {v : Val} (condition : Derivation entries test x)
+      (truth : ∀ w, StableIntrinsic.Worlds entries w → toBoolean x w.hostObject = .ok chosen)
+      (branch : Derivation entries (if chosen then yes else no) v) :
+      Derivation entries (.cond test yes no) v
+
 structure Intrinsic (entries : List StableIntrinsic) (e : Expr) where
   value : Val
   cost : Nat
-  descriptor : ∃ d ∈ entries, d.ValueShape e
+  derivation : Derivation entries e value
   read : ∀ w, StableIntrinsic.Worlds entries w → ∀ (s : State w) (env : Env), Reads s env e cost value
 
-private theorem Reads.divide {k result : Float} (left : Reads s env a 7 x)
-    (direct : objectAddition .div x (.num k) = false)
-    (hit : binop .div x (.num k) = .ok (.num result)) :
-    Reads s env (.binary .div a (.num k)) (7 + 1 + 3) (.num result) := by
-  have right : Reads s env (.num k) 1 (.num k) := Reads.literal rfl
-  refine Reads.binary left right ?_
-  intro n
-  simp only [applyBinary, direct, Bool.false_eq_true, ↓reduceIte, binop_numericResult hit]
-  rfl
+private def closedLeaf (entries : List StableIntrinsic) (e : Expr) : Option (Intrinsic entries e) := do
+  if let some ⟨v, lit⟩ := e.literalValue?.attach then
+    return ⟨v, 1, .literal lit, fun _ _ _ _ => Reads.literal lit⟩
+  let ⟨d, mem, same, direct⟩ ← StableIntrinsic.selectDirect? entries e
+  return ⟨d.property.value.val, 7, by rw [same]; exact .direct mem direct, by
+    intro w hw s env
+    rw [same]
+    exact Reads.intrinsic (hw d mem) direct⟩
 
-def intrinsic? (entries : List StableIntrinsic) : (e : Expr) → Option (Intrinsic entries e)
-  | .binary .div left (.num k) => do
-    let ⟨d, mem, shape⟩ ← StableIntrinsic.selectValue? entries (.binary .div left (.num k))
-    match hit : binop .div d.property.value.val (.num k) with
+private theorem uniformTruth {v : Val} {chosen : Bool} (hit : toBoolean v = .ok chosen) (w : World) :
+    toBoolean v w.hostObject = .ok chosen := by
+  cases v <;> first | exact hit | cases hit
+
+private def closedBinary {entries : List StableIntrinsic} (op : BinOp)
+    (left : Intrinsic entries a) (right : Intrinsic entries b) :
+    Option (Intrinsic entries (.binary op a b)) := do
+  if direct : objectAddition op left.value right.value = false then
+    match hit : binop op left.value right.value with
     | .ok (.num result) =>
-      return ⟨.num result, 7 + 1 + 3, ⟨d, mem, shape⟩, by
-        intro w hw s env
-        cases shape with
-        | divide direct number _ =>
-          exact Reads.divide (Reads.intrinsic (hw d mem) direct) (by rw [number]; rfl) hit⟩
+      have ok (w : World) (call : Call w) :
+          applyBinary call op left.value right.value = pure (.num result) := by
+        simp only [applyBinary, direct, Bool.false_eq_true, ↓reduceIte, binop_numericResult hit]
+        rfl
+      return ⟨.num result, left.cost + right.cost + 3,
+        .binary left.derivation right.derivation (fun w _ => ok w), fun w hw s env =>
+          Reads.binary (left.read w hw s env) (right.read w hw s env)
+            fun n => congrFun (ok w (Machine.call n)) s⟩
     | _ => none
-  | e => do
-    let ⟨d, mem, same, direct⟩ ← StableIntrinsic.selectDirect? entries e
-    return ⟨d.property.value.val, 7, ⟨d, mem, by rw [same]; exact .read direct⟩, by
-      intro w hw s env
-      rw [same]
-      exact Reads.intrinsic (hw d mem) direct⟩
+  else none
 
-private def host (contract : Contract w) (s : State w) (env : Env) (e : Expr) :
-    Option (Projection s env e) := do
-  let result ← intrinsic? contract.entries e
-  return ⟨[], result.value, result.cost, fun t _ _ => result.read w contract.holds t env⟩
+def intrinsic? (entries : List StableIntrinsic) : (e : Expr) → Option (Intrinsic entries e) :=
+  fold (P := Intrinsic entries) {
+    leaf := closedLeaf entries
+    string := fun _ => none
+    binary := closedBinary
+    select := fun test yes no => do
+      match hit : toBoolean test.value with
+      | .ok chosen =>
+        return ⟨chosen, fun branch => ⟨branch.value, test.cost + branch.cost + 2,
+          .conditional test.derivation (fun w _ => uniformTruth hit w) branch.derivation,
+          fun w hw s env => Reads.conditional (test.read w hw s env) (uniformTruth hit w)
+            (branch.read w hw s env)⟩⟩
+      | .error _ => none
+  }
 
-/-- Fold the same state-preserving reads at every depth. A conditional
-depends on its test and only the arm selected by the observed value. -/
-def project (contract : Contract w) (s : State w) (env : Env) : (e : Expr) → Option (Projection s env e)
+private def projectLeaf (contract : Contract w) (s : State w) (env : Env) :
+    (e : Expr) → Option (Projection s env e)
   | .var name => projectPath s env (.var name)
-  | .get (.prim (.globalRef name) []) (.str key) =>
-    host contract s env (.get (.prim (.globalRef name) []) (.str key))
+  | .get (.prim (.globalRef name) []) (.str key) => do
+    let result ← closedLeaf contract.entries (.get (.prim (.globalRef name) []) (.str key))
+    return ⟨[], result.value, result.cost, fun t _ _ => result.read w contract.holds t env⟩
   | .get base key => projectPath s env (.get base key)
-  | .unary .toString arg => do
-    let p ← project contract s env arg
-    match h : p.value with
-    | .str text => return ⟨p.cells, .str text, p.cost + 2, fun t agree heap =>
-        Reads.toString (h ▸ p.replay t agree heap)⟩
-    | _ => none
-  | .binary op left right => do
-    binary? op (← project contract s env left) (← project contract s env right)
-  | .cond test yes no => do
-    let c ← project contract s env test
-    match truth : toBoolean c.value w.hostObject with
-    | .ok true => return conditional c truth (← project contract s env yes)
-    | .ok false => return conditional c truth (← project contract s env no)
-    | .error _ => none
   | e => do
     let ⟨v, hit⟩ ← e.literalValue?.attach
     return ⟨[], v, 1, fun _ _ _ => Reads.literal hit⟩
+
+def project (contract : Contract w) (s : State w) (env : Env) : (e : Expr) → Option (Projection s env e) :=
+  fold (P := Projection s env) {
+    leaf := projectLeaf contract s env
+    string := fun p => do
+      match h : p.value with
+      | .str text => return ⟨p.cells, .str text, p.cost + 2, fun t agree heap =>
+          Reads.toString (h ▸ p.replay t agree heap)⟩
+      | _ => none
+    binary := binary?
+    select := fun test yes no => do
+      match hit : toBoolean test.value w.hostObject with
+      | .ok chosen => return ⟨chosen, fun branch => conditional test hit branch⟩
+      | .error _ => none
+  }
 
 end EsmSplit.Approaches.Operations.MachineProjection
 
