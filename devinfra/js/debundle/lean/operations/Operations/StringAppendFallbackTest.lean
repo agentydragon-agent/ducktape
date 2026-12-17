@@ -1,5 +1,6 @@
 module
 
+import Operations.AppendExchangeMachine
 import Operations.MachineStringAppendPlacement
 import EsmSplit.CoreJS.ExactProjectedSwap
 
@@ -13,8 +14,19 @@ private def checkCase (name : String) (ready : State World.probe) (us vs : List 
   let plan := Thunk.mk fun _ => some script
   let direct := (MachineStringAppendPlacement.check? ready us vs plan).isSome ||
     (MachineStringAppendPlacement.checkRetained? ready us vs plan).isSome
-  IO.println s!"{name}: core={got} placed={direct}"
-  return got == exact && direct == placed
+  -- The certificate concerns the append cut. The second exchange in the
+  -- insertion script crosses the seed; the existing placement checks that.
+  let certified := (do
+    let pos ← script.head?
+    let cut ← ExchangeScript.position? us pos
+    let ⟨cert⟩ ← AppendExchange.check? ready cut.pre cut.left cut.right
+    let ⟨_⟩ ← AppendExchangeMachine.place? ready cut.pre cut.left cut.right cert
+    if script.length == 1 then
+      let .ok _ := MachineExchange.checkOrdered (cut.pre ++ cut.right :: cut.left :: cut.tail) vs | none
+    else guard direct
+    pure () : Option Unit).isSome
+  IO.println s!"{name}: core={got} placed={direct} certified={certified}"
+  return got == exact && direct == placed && certified == exact
 
 public def main : IO Unit := do
   let fn := Expr.func (.mk (.fixed "") .arrow false [] [.ret (.var "trace")])
