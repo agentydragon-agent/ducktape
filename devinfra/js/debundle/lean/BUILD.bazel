@@ -1069,8 +1069,8 @@ lean_library(
     srcs = ["EsmSplit/CoreJS/FreshObject.lean"],
     module_system = True,
     deps = [
-        ":corejs_dense_array_spread",
         ":corejs_link_world",
+        ":corejs_own_data_read",
         ":corejs_writable_global",
     ],
 )
