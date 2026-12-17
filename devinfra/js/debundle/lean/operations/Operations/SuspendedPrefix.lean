@@ -45,7 +45,7 @@ inductive PrefixPlan where
 
 instance : Coe (Option (List Nat)) PrefixPlan := ⟨.supplied⟩
 
-private def PrefixPlan.steps : PrefixPlan → Option (List Nat)
+private def fallbackSteps : PrefixPlan → Option (List Nat)
   | .generated lazySteps => lazySteps.get
   | .supplied steps => steps
 
@@ -62,7 +62,7 @@ def budgetPrefix (ready : State World.probe) (n : Nat) (us vs : List LinkedUnit)
     | .supplied steps => MachineExchange.checkStatic? us vs steps
   if let some ⟨direct⟩ := direct then
     return ⟨fun w d k _ => congrFun (direct w k) (linkState w d ready)⟩
-  let some (⟨_, left⟩, replay) := budgetedSource? ready n us vs plan.steps | throw "unsupported source prefix"
+  let some (⟨_, left⟩, replay) := budgetedSource? ready n us vs (fallbackSteps plan) | throw "unsupported source prefix"
   let some ⟨_, right⟩ := MachinePrefix.checkBudget? ready n vs | throw "unsupported target prefix"
   let .isTrue empty := (inferInstance : Decidable (us.isEmpty = vs.isEmpty))
     | throw "different prefix exhaustion"
