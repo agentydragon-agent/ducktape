@@ -45,12 +45,15 @@ private theorem scan_cut (us vs : List LinkedUnit) (i cut k : Nat)
       · split at last
         · exact .inl last
         · rename_i different
-          subst k
-          exact .inr ⟨by omega, by simpa using different⟩
+          right
+          refine ⟨by omega, ?_⟩
+          rw [show k-i = 1 by omega]
+          simpa using different
       · right
         refine ⟨by omega, ?_⟩
         rw [show k-i = k-(i+1)+1 by omega]
-        simp [changed]
+        intro equal
+        exact changed (List.cons.inj equal).2
 
 theorem exchangeCount_changed (us vs : List LinkedUnit) {k : Nat}
     (hit : exchangeCount us vs = k) (positive : k ≠ 0) :
