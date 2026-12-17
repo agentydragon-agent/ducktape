@@ -9934,9 +9934,9 @@ lean_library(
     srcs = ["Operations/MachinePrivateRegistration.lean"],
     module_system = True,
     deps = [
-        ":operations_interactive_call",
         ":operations_machine_private_observation",
-        "//devinfra/js/debundle/lean:corejs_call_isolation",
+        "//devinfra/js/debundle/lean:corejs_machine_call_isolation",
+        "//devinfra/js/debundle/lean:corejs_state_match",
     ],
 )
 
@@ -9971,7 +9971,6 @@ executable_test(
         ":operations_machine_direct_call",
         ":operations_machine_private_registration",
         ":operations_private_registration_fixture",
-        "//devinfra/js/debundle/lean:corejs_state_match",
     ],
 )
 
