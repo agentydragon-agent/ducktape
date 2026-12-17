@@ -205,10 +205,9 @@ theorem applyKeepGoing_exportReads_small {ps entry input} {state next : GraphSta
     exact applyKeepGoing_exportReads initialized log ordered aligned original resolved
       before after point dispatch fuel name addr
   | false =>
-    have matched := readback.startup rfl _ readback.installed
-    rw [GraphState.applyKeepGoing_baseline log] at matched
-    obtain ⟨_, _, started⟩ := matched
+    obtain ⟨_, _, started⟩ := readback.startup rfl _ readback.installed
     obtain ⟨_, source, target⟩ := started.normal
+    rw [GraphState.applyKeepGoing_baseline log] at source
     rw [OrderedMachine.unique before (pair.before.forWorld w d),
         OrderedMachine.unique after (pair.after.forWorld w d),
         readExport_none_of_normal source pair.before left point dispatch low,
