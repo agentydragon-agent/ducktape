@@ -19,7 +19,7 @@ private def originalPlan {p q} (pair : CheckedProbePair p q) : String :=
   | .ok (.exchanged _ _ _ (.conditional ..)) => "conditional"
   | .ok (.exchanged _ _ _ (.script ..)) => "script"
   | .ok _ => "ordered or initial"
-  | .error e => s!"refused: {e.reason}"
+  | .error e => s!"refused: {e}"
 
 public def main : IO Unit := do
   let reader := Expr.func (.mk (.fixed "") .arrow false [] [.ret (.var "helper")])
