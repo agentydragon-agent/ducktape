@@ -1817,8 +1817,10 @@ filegroup(
         "emission",
         "initialization",
         "loaders",
+        "member",
         "proxy",
         "realizability",
+        "scopes",
         "syntax",
     ]
 ]
