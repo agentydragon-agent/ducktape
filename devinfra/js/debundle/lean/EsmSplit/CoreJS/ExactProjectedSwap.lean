@@ -382,12 +382,24 @@ theorem swapVarUndefinedAcrossCalls {ready : State World.probe} {pre calls suffi
       simpa [List.append_assoc, pivot, callUnit] using rest w display fuel
     simpa [List.append_assoc, pivot, callUnit] using firstStep.trans restStep
 
-private structure GroupedVarCallExchange (ready : State World.probe)
-    (units : List LinkedUnit) (indices : List Nat) where
-  remaining : List Nat
-  out : List LinkedUnit
-  shorter : remaining.length < indices.length
-  runs : EqualRuns ready units out
+/-- A live, initialized pivot and the checked isolation frame for the
+actual prefix and calls. No execution equality is needed to select it. -/
+inductive VarCallFrame (ready : State World.probe) (pre calls : List LinkedUnit) :
+    LinkedUnit → Prop where
+  | checked {id : Nat} {name : Name} {env : Env} {cell : Addr}
+      (linked : env.vars.lookup name = some cell) (region : cell.region = id + 1)
+      (initialized : ready.cellAt cell = some ⟨some .undef, true⟩)
+      (root : ready.region = 0) (access : Access [] (Outside (id + 1)) ready)
+      (direct : ∀ call ∈ calls, IsDirectCallInitializer call)
+      (safe : ∀ unit ∈ pre ++ calls, IsolatedUnit (id + 1) unit) :
+      VarCallFrame ready pre calls (id, .decl .var name .undef, env)
+
+theorem VarCallFrame.runs {ready pre calls pivot} (frame : VarCallFrame ready pre calls pivot)
+    (suffix : List LinkedUnit) :
+    EqualRuns ready (pre ++ [pivot] ++ calls ++ suffix) (pre ++ calls ++ [pivot] ++ suffix) := by
+  cases frame with
+  | checked linked region initialized root access direct safe =>
+    exact swapVarUndefinedAcrossCalls linked region initialized root access direct safe
 
 /-- Count only adjacent direct calls crossed by this pivot. An insertion
 script can continue in the same direction across unrelated initializers.
@@ -397,6 +409,48 @@ private def callRun (forward : Bool) (expected : Nat) : List Nat → List Linked
     if index != expected then 0
     else 1 + callRun forward (if forward then expected + 1 else expected - 1) rest calls
   | _, _ => 0
+
+/-- Keep the direction, source cut and exact unconsumed script with the
+checked frame. A single-call fallback cannot be a grouped step. -/
+inductive VarCallScan (ready : State World.probe) (units : List LinkedUnit) :
+    List Nat → List LinkedUnit → List Nat → Prop where
+  | forward {first rest pre pivot calls suffix count afterPivot}
+      (cut : units.drop first = pivot :: afterPivot)
+      (scan : count = callRun true first (first :: rest) afterPivot)
+      (enough : 2 ≤ count) (width : List.length calls = count)
+      (source : units = pre ++ [pivot] ++ calls ++ suffix)
+      (frame : VarCallFrame ready pre calls pivot) :
+      VarCallScan ready units (first :: rest) (pre ++ calls ++ [pivot] ++ suffix)
+        ((first :: rest).drop count)
+  | backward {first rest pre pivot calls suffix count}
+      (scan : count = callRun false first (first :: rest) (units.take (first + 1)).reverse)
+      (endpoint : first + 1 - count + count = first + 1)
+      (enough : 2 ≤ count) (width : List.length calls = count)
+      (source : units = pre ++ calls ++ [pivot] ++ suffix)
+      (frame : VarCallFrame ready pre calls pivot) :
+      VarCallScan ready units (first :: rest) (pre ++ [pivot] ++ calls ++ suffix)
+        ((first :: rest).drop count)
+
+def VarCallBatch (ready : State World.probe) (units out : List LinkedUnit) : Prop :=
+  ∃ indices remaining, VarCallScan ready units indices out remaining
+
+theorem VarCallBatch.runs {ready units out} (batch : VarCallBatch ready units out) :
+    EqualRuns ready units out := by
+  obtain ⟨_, _, scan⟩ := batch
+  cases scan with
+  | forward _ _ _ _ source frame =>
+    rw [source]
+    exact frame.runs _
+  | backward _ _ _ _ source frame =>
+    rw [source]
+    exact fun w d n => (frame.runs _ w d n).symm
+
+private structure GroupedVarCallExchange (ready : State World.probe)
+    (units : List LinkedUnit) (indices : List Nat) where
+  remaining : List Nat
+  out : List LinkedUnit
+  shorter : remaining.length < indices.length
+  checked : VarCallScan ready units indices out remaining
 
 private def directCallInitializer? (unit : LinkedUnit) :
     Option (PLift (IsDirectCallInitializer unit)) :=
@@ -422,10 +476,9 @@ private def directCallInitializers? : (calls : List LinkedUnit) →
 /-- Apply the list theorem only to a contiguous direct-call run whose full
 prefix and calls stay outside the moving binding's frame. -/
 private def checkVarUndefinedCallGroup (ready : State World.probe)
-    (pre calls suffix : List LinkedUnit) (pivot : LinkedUnit) :
-    Option (PLift (EqualRuns ready (pre ++ [pivot] ++ calls ++ suffix)
-      (pre ++ calls ++ [pivot] ++ suffix))) := do
-  match pivotEq : pivot with
+    (pre calls : List LinkedUnit) (pivot : LinkedUnit) :
+    Option (PLift (VarCallFrame ready pre calls pivot)) := do
+  match pivot with
   | (id, .decl .var name .undef, env) =>
     if root : ready.region = 0 then
       match linked : env.vars.lookup name with
@@ -445,9 +498,7 @@ private def checkVarUndefinedCallGroup (ready : State World.probe)
                 exact member
               exact isolated unit preparedMember
             let some ⟨directCalls⟩ := directCallInitializers? calls | none
-            let exchanged := swapVarUndefinedAcrossCalls (pre := pre) (calls := calls)
-              (suffix := suffix) linked cellRegion initialized root access directCalls safe
-            return ⟨by simpa [pivotEq] using exchanged⟩
+            return ⟨.checked linked cellRegion initialized root access directCalls safe⟩
           else none
         else none
     else none
@@ -459,8 +510,8 @@ private def varUndefinedCallSwap? (ready : State World.probe) (pre : List Linked
     Option (PLift (EqualRuns ready (pre ++ [a, b]) (pre ++ [b, a]))) := do
   let .decl .var _ .undef := a.stmt | none
   let .decl _ _ (.call ..) := b.stmt | none
-  let ⟨runs⟩ ← checkVarUndefinedCallGroup ready pre [b] [] a
-  return ⟨by simpa [List.append_assoc] using runs⟩
+  let ⟨frame⟩ ← checkVarUndefinedCallGroup ready pre [b] a
+  return ⟨by simpa [List.append_assoc] using frame.runs []⟩
 
 private def groupedVarCallForward? (ready : State World.probe) (units : List LinkedUnit)
     (first : Nat) (rest : List Nat) : Option (GroupedVarCallExchange ready units (first :: rest)) := do
@@ -474,7 +525,7 @@ private def groupedVarCallForward? (ready : State World.probe) (units : List Lin
       let calls := afterPivot.take count
       if callsLength : calls.length = count then
         let suffix := afterPivot.drop count
-        let some ⟨groupRuns⟩ := checkVarUndefinedCallGroup ready pre calls suffix pivot | none
+        let some ⟨frame⟩ := checkVarUndefinedCallGroup ready pre calls pivot | none
         have sourceSplit : units = pre ++ [pivot] ++ calls ++ suffix := by
           have callsSplit := (List.take_append_drop count afterPivot).symm
           calc
@@ -490,10 +541,7 @@ private def groupedVarCallForward? (ready : State World.probe) (units : List Lin
           remaining := indices.drop count
           out := pre ++ calls ++ [pivot] ++ suffix
           shorter
-          runs := by
-            intro w display fuel
-            rw [sourceSplit]
-            exact groupRuns w display fuel
+          checked := .forward dropEq rfl countEnough callsLength sourceSplit frame
         }
       else none
     else none
@@ -514,7 +562,7 @@ private def groupedVarCallBackward? (ready : State World.probe) (units : List Li
       if callsLength : calls.length = count then
         match tailEq : tail with
         | pivot :: suffix => do
-          let some ⟨groupRuns⟩ := checkVarUndefinedCallGroup ready pre calls suffix pivot | none
+          let some ⟨frame⟩ := checkVarUndefinedCallGroup ready pre calls pivot | none
           have segmentSplit : segment = calls ++ pivot :: suffix := by
             calc
               segment = segment.take count ++ segment.drop count :=
@@ -536,10 +584,7 @@ private def groupedVarCallBackward? (ready : State World.probe) (units : List Li
             remaining := indices.drop count
             out := pre ++ [pivot] ++ calls ++ suffix
             shorter
-            runs := by
-              intro w display fuel
-              rw [sourceSplit]
-              exact (groupRuns w display fuel).symm
+            checked := .backward rfl endpoint countEnough callsLength sourceSplit frame
           }
         | [] => none
       else none
@@ -1458,8 +1503,28 @@ abbrev RuleFor (P : World → Prop) :=
 def liftRule (P : World → Prop) (rule : ExchangeRule) : RuleFor P :=
   fun ready pre a b => (rule ready pre a b).map fun ⟨step⟩ => ⟨fun w _ => step w⟩
 
+/-- Map a verified group into a caller's trace without auditing the group
+or rescanning the script. -/
+def groupedVarCallBatch? (ready : State World.probe)
+    {Step : List LinkedUnit → List LinkedUnit → Prop}
+    (embed : ∀ {a b}, VarCallBatch ready a b → Step a b)
+    (units : List LinkedUnit) (indices : List Nat) : Option (Batch Step units indices) := do
+  let batch ← groupedVarCallExchange? ready units indices
+  return ⟨batch.remaining, batch.out, batch.shorter, embed ⟨indices, batch.remaining, batch.checked⟩⟩
+
+inductive TraceStep (P : World → Prop) (ready : State World.probe)
+    (before after : List LinkedUnit) : Prop where
+  | batch (checked : VarCallBatch ready before after)
+  | adjacent (runs : RunsFor P ready before after)
+
+theorem TraceStep.runs {P ready before after} (step : TraceStep P ready before after) :
+    RunsFor P ready before after := by
+  cases step with
+  | batch checked => exact fun w _ => checked.runs w
+  | adjacent runs => exact runs
+
 abbrev TraceFor (P : World → Prop) (ready : State World.probe) :=
-  ExchangeTrace (RunsFor P ready)
+  ExchangeTrace (TraceStep P ready)
 
 /-- Retain the checked steps. A grouped exchange counts once, and extra
 rules take precedence over ordinary adjacent exchanges. -/
@@ -1468,10 +1533,10 @@ def checkTraceFor {P : World → Prop} (extra : RuleFor P) (ready : State World.
     Except ExchangeRefusal (Nat × PLift (TraceFor P ready before after)) := do
   let some script := plan |
     throw ("move does not enumerate the original executable units" : ExchangeRefusal)
-  replay (Step := RunsFor P ready)
-    (fun units indices => (groupedVarCallExchange? ready units indices).map fun batch =>
-      ⟨batch.remaining, batch.out, batch.shorter, fun w _ => batch.runs w⟩)
-    (fun pre a b => extra ready pre a b <|> liftRule P checkExchange ready pre a b)
+  replay (Step := TraceStep P ready)
+    (groupedVarCallBatch? ready (fun batch => .batch batch))
+    (fun pre a b => (extra ready pre a b <|> liftRule P checkExchange ready pre a b).map
+      fun ⟨step⟩ => ⟨.adjacent step⟩)
     after before script
 
 /-- Audit an accepted trace at any display and fuel. A prefix that throws
@@ -1481,7 +1546,7 @@ theorem TraceFor.runs {P : World → Prop} {ready : State World.probe} {before a
   intro w hw display n
   induction trace with
   | done same => exact congrFun (runUnits_same n same) _
-  | grouped step _ ih => exact (step w hw display n).trans ih
+  | grouped step _ ih => exact (step.runs w hw display n).trans ih
   | @adjacent units target pos step _ ih =>
     obtain ⟨pre, a, b, tail, cut⟩ := pos
     refine Eq.trans ?_ ih
@@ -1490,8 +1555,8 @@ theorem TraceFor.runs {P : World → Prop} {ready : State World.probe} {before a
     change runUnits n units _ = runUnits n (pre ++ b :: a :: tail) _
     rw [left, right]
     rw [runUnits_append n (pre ++ [a, b]) tail, runUnits_append n (pre ++ [b, a]) tail]
-    change RunsFor P ready (pre ++ [a, b]) (pre ++ [b, a]) at step
-    simp only [M.bind_apply, step w hw display n]
+    change TraceStep P ready (pre ++ [a, b]) (pre ++ [b, a]) at step
+    simp only [M.bind_apply, step.runs w hw display n]
 
 /-- Compatibility for callers that still request an immediate audit. -/
 def checkScheduleFor {P : World → Prop} (extra : RuleFor P) (ready : State World.probe) (before after : List LinkedUnit)
