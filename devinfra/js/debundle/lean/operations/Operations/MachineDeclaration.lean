@@ -45,21 +45,25 @@ private theorem enterScalar {env : Env} {e : Expr} (source : SharedPrefix.Source
   | alias => rfl
   | literal _ hit => cases e <;> simp only [Expr.literalValue?, reduceCtorEq] at hit <;> rfl
 
-/-- A simple assignment reads the RHS in the state reached by this row.
-The destination must already be initialized and writable. -/
+/-- A resolved name assignment spends eight ticks, independently of
+whether its RHS is a literal or a live read from the reached state. -/
+@[expose] def assignmentBudget {s : State World.probe} {env : Env} {x : Name} {rhs : Expr}
+    (r : SharedPrefix.ResolvedWrite env x rhs) {v old : Val}
+    (value : SharedPrefix.Source.Value s r.source v) (live : s.cellAt r.dest = some ⟨some old, true⟩)
+    (id : Nat) : Budget s (id, .expr (.assign (.var x) rhs), env) :=
+  ⟨8, {s.assign r.dest v with region := 0}, by
+    intro fuel w _ d
+    change inRegion id (Machine.execStmt fuel env (.expr (.assign (.var x) rhs))) _ = _
+    rw [inRegion_result, SharedPrefix.assignReadBudget (s := {linkState w d s with region := id+1})
+      r.bound live (r.source.run value w d id)]
+    by_cases low : fuel < 8 <;> simp only [low, ↓reduceIte] <;> rfl⟩
+
 private def assignment? (s : State World.probe) (id : Nat) (env : Env) (x : Name) (rhs : Expr) :
     Option (Budget s (id, .expr (.assign (.var x) rhs), env)) := do
   let r ← SharedPrefix.resolve? env x rhs
   let ⟨v, value⟩ ← r.source.value? s
   match cell : s.cellAt r.dest with
-  | some ⟨some old, true⟩ =>
-    return ⟨8, {s.assign r.dest v with region := 0}, by
-      intro fuel w _ d
-      let t := {linkState w d s with region := id+1}
-      have live : t.cellAt r.dest = some ⟨some old, true⟩ := cell
-      change inRegion id (Machine.execStmt fuel env (.expr (.assign (.var x) rhs))) _ = _
-      rw [inRegion_result, SharedPrefix.assignReadBudget r.bound live (r.source.run value w d id)]
-      by_cases low : fuel < 8 <;> simp only [low, ↓reduceIte] <;> rfl⟩
+  | some ⟨some _, true⟩ => return assignmentBudget r value cell id
   | _ => none
 
 /-- Discarding a scalar or initializing a declaration takes four ticks.

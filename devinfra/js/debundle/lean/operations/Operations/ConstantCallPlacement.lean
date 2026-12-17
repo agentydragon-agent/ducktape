@@ -78,12 +78,8 @@ private def row? (s : State World.probe) : (u : LinkedUnit) → Option (Row s u)
     let ⟨v, lit⟩ ← rhs.literalValue?.attach
     match live : s.cellAt dest with
     | some ⟨some old, true⟩ =>
-      let next : State World.probe := {s.assign dest v with region := 0}
-      return ⟨⟨8, next, by
-        intro fuel w _ d
-        change inRegion id (Machine.execStmt fuel env (.expr (.assign (.var x) rhs))) _ = _
-        rw [inRegion_result, SharedPrefix.assignBudget (s := {linkState w d s with region := id+1}) bound live lit]
-        by_cases low : fuel < 8 <;> simp only [low, ↓reduceIte] <;> rfl⟩, .assign bound live lit⟩
+      return ⟨MachineDeclaration.assignmentBudget ⟨dest, bound, .literal v lit⟩ rfl live id,
+        .assign bound live lit⟩
     | _ => none
   | _ => none
 
@@ -91,12 +87,7 @@ private theorem Row.prepend {s : State World.probe} {u : LinkedUnit} {us vs : Li
     (r : Row s u) (rest : Runs r.budget.next us vs) : Runs s (u :: us) (u :: vs) := by
   refine ⟨.prepend r.write rest.exchange, ?_⟩
   · intro w d n
-    obtain ⟨id, stmt, env⟩ := u
-    have ran := r.budget.run (n+2) w trivial d
-    simp only [LinkedUnit.id, LinkedUnit.env, LinkedUnit.stmt] at ran
-    simp only [Machine.runUnits, M.bind_apply, ran]
-    by_cases low : n+2 < r.budget.threshold <;> simp only [low, ↓reduceIte] <;>
-      first | rfl | exact rest.machine w d n
+    simp only [MachinePrefix.runCons u _ (r.budget.run (n+2) w trivial d), rest.machine w d n]
 
 /-- Only the last two rows of the displaced prefix may exchange. Pass the
 store actually established by each preceding row to the callee check. -/
