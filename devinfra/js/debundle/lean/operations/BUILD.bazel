@@ -5595,6 +5595,7 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.GraphState.checkSavedStartup",
         "EsmSplit.Approaches.Operations.transferSchedule",
         "EsmSplit.Approaches.Operations.reachedFrom",
+        "EsmSplit.Approaches.Operations.reachedFrom_isSome_iff",
         "EsmSplit.Approaches.Operations.transferUnits",
     ],
     deps = [
