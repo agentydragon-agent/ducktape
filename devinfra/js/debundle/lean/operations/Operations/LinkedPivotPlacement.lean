@@ -1,6 +1,7 @@
 module
 
 public import Operations.MachineReadSequence
+public import Operations.MachineBaseClass
 public import Operations.MachineObject
 public import Operations.MachineSchedule
 public import EsmSplit.CoreJS.ExchangeScript
@@ -11,16 +12,21 @@ namespace EsmSplit.Approaches.Operations.LinkedPivotPlacement
 
 open CoreJS CoreJS.LinkedBehavior
 
-/-- Both branches use the budget for the actual allocation at the reached
-state. Object properties carry their operand proof from the same walk. -/
+/-- Use the reached budget for the supported declaration kind. Static
+initializers run during class allocation, so check their operands too. -/
 private def allocation? (s : State World.probe) (id : Nat) (env : Env) (name : Name) :
-    (e : Expr) → Option {b : MachineDeclaration.Budget s (id, .decl .const name e, env) //
+    (kind : DeclKind) → (e : Expr) → Option {_b : MachineDeclaration.Budget s (id, .decl kind name e, env) //
       ∀ w, MachineRegion.Operand w (id+1) (fun _ => False) env e}
-  | .regexp data => do
+  | .const, .regexp data => do
     let budget ← MachineDeclaration.literalObject? s (id, .decl .const name (.regexp data), env)
     return ⟨budget, fun _ => MachineRegion.Operand.regexp data⟩
-  | .obj ps => MachineObject.budget? s id .const name ps env
-  | _ => none
+  | .const, .obj ps => MachineObject.budget? s id .const name ps env
+  | .let_, .cls label self ctor ms => do
+    if safe : literalClassMembers ms = true ∧ ms.all MachineRegion.simpleStatic = true then
+      let budget ← MachineDeclaration.baseClass? s (id, .decl .let_ name (.cls label self ctor ms), env)
+      return ⟨budget, fun _ => MachineRegion.Operand.baseClass label self ctor safe.1 safe.2⟩
+    else none
+  | _, _ => none
 
 /-- Interpret one actual insertion. The prefix budget determines the
 binding read at that position. Reads of the moved region may see a different
@@ -40,8 +46,8 @@ private def step? (ready : State World.probe) (pre : List LinkedUnit) :
     (head : LinkedUnit) → (rest : List LinkedUnit) → (pivot : LinkedUnit) → (tail : List LinkedUnit) →
     Option (PLift (MachineFamily.PrefixRuns (fun _ => True) ready
       (pre ++ (head :: rest) ++ pivot :: tail) (pre ++ pivot :: ((head :: rest) ++ tail))))
-  | (peer, .expr (.var x), reader), rest, (id, .decl .const name e, env), tail => do
-    let pivot : LinkedUnit := (id, .decl .const name e, env)
+  | (peer, .expr (.var x), reader), rest, (id, .decl kind name e, env), tail => do
+    let pivot : LinkedUnit := (id, .decl kind name e, env)
     if owned : localPivotOk pivot then
       let ⟨c, bound⟩ ← (reader.vars.lookup x).attach
       if away : c.region ≠ id+1 then
@@ -49,7 +55,7 @@ private def step? (ready : State World.probe) (pre : List LinkedUnit) :
         let prefixBudget ← MachinePrefix.prefixBudget? ready pre false
         match live : prefixBudget.next.cellAt c with
         | some ⟨some _, _⟩ =>
-          let ⟨budget, operand⟩ ← allocation? prefixBudget.next id env name e
+          let ⟨budget, operand⟩ ← allocation? prefixBudget.next id env name kind e
           return ⟨fun w _ d n => by
             apply MachineReadSequence.crossLocal (n+2) pre tail (.lexical peer x reader bound) peers
               (reached := linkState w d prefixBudget.next)
@@ -59,7 +65,7 @@ private def step? (ready : State World.probe) (pre : List LinkedUnit) :
               rfl
             · exact ⟨_, _, live⟩
             · exact away
-            · exact MachineRegion.declaration (operand w) (localPivotOk_decl owned).2.1 .const (n+2)
+            · exact MachineRegion.declaration (operand w) (localPivotOk_decl owned).2.1 kind (n+2)
             · intro _
               have ran := budget.run (n+2) w trivial d
               split at ran

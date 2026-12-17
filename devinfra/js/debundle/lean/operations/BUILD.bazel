@@ -3936,6 +3936,7 @@ lean_library(
     srcs = ["Operations/LinkedPivotPlacement.lean"],
     module_system = True,
     deps = [
+        ":operations_machine_base_class",
         ":operations_machine_object",
         ":operations_machine_read_sequence",
         ":operations_machine_schedule",
@@ -3949,6 +3950,7 @@ executable_test(
     module_system = True,
     deps = [
         ":operations_exchange_transfer",
+        ":operations_linked_pivot_placement",
         ":operations_schedule",
     ],
 )

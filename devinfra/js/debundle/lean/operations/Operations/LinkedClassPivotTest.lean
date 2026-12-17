@@ -1,6 +1,7 @@
 module
 
 import Operations.ExchangeTransfer
+import Operations.LinkedPivotPlacement
 import Operations.Schedule
 
 open CoreJS CoreJS.LinkedBehavior EsmSplit.Approaches.Operations
@@ -21,8 +22,12 @@ public def main : IO Unit := do
   unless result.strength == .upToStop && steps == some [1] && (plan.checkedFor? pair).isNone do
     throw (IO.userError "unexpected class script or guarantee")
   for n in [0,2] do
-    if (MachineRoute.before? [] pair.before pair.after n (some (.script work steps))).isSome then
-      throw (IO.userError "existing route covers the class")
+    unless (MachineRoute.before? [] pair.before pair.after n (some (.script work steps))).isSome do
+      throw (IO.userError "missing bounded class transfer")
+  let [first, peer, (id, .decl .let_ x _, env)] := work.left | throw (IO.userError "missing class pivot")
+  let effect : LinkedUnit := (id, .decl .let_ x (.cls name false ctor [.field true (.str "tag") (.var x)]), env)
+  if (LinkedPivotPlacement.compare? pair.before.ready [first,peer,effect] [first,effect,peer] steps).isSome then
+    throw (IO.userError "certified a static initializer reading its own TDZ")
   for n in [8,9,10] do
     for (rows,s) in [(work.left,pair.before.ready), (work.right,pair.after.ready)] do
       match Machine.runUnits n rows s with
