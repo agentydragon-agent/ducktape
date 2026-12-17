@@ -40,10 +40,10 @@ theorem Registration.atRegistration (r : Registration c) (w : World) (d : Displa
     beforeJobs w d (n+5) state.installed =
       Machine.runUnits (n+5) ((r.id, .expr (.call (.prim (.globalRef r.host) []) [.var r.arg]), r.env) :: r.rest)
         (linkState w d c.ready) := by
-  have prefix := initializeCells_machine c.startup w d n
-  unfold through at prefix
+  have ran := initializeCells_machine c.startup w d n
+  unfold through at ran
   simp only [beforeJobs, M.bind_apply, link_from_probe c.link w d]
-  rw [← List.take_append_drop k (unitsOf c.link.linked), r.suffix, MachineExchange.append, M.bind_apply, prefix]
+  rw [← List.take_append_drop k (unitsOf c.link.linked), r.suffix, MachineExchange.append, M.bind_apply, ran]
 
 /-- After the registration returns, the next declaration copies
 the live export into the lexical cell captured by the registered writer.
