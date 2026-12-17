@@ -7200,10 +7200,12 @@ executable_test(
     src = "Operations/MoveTest.lean",
     module_system = True,
     deps = [
+        ":operations_constant_call_audit",
         ":operations_deployment_startup",
         ":operations_graph",
         ":operations_graph_trace",
         ":operations_host_branch",
+        ":operations_joint_placement",
         ":operations_machine_direct_call",
         ":operations_machine_export_read",
         ":operations_move",

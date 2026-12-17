@@ -1,5 +1,7 @@
 module
 
+import Operations.ConstantCallAudit
+import Operations.JointPlacement
 import Operations.Move
 import Operations.MachineExportRead
 import Operations.MachineDirectCall
