@@ -48,7 +48,7 @@ func (s *Store) PreviewJournalPrefix(ctx context.Context, historyDB *sql.DB, id 
 		if err := o.BeforeBatch(ctx, 0); err != nil {
 			return result, err
 		}
-		page, err := s.auditJournalSession(ctx, historyDB, id, audit, nil)
+		page, err := s.auditJournalSession(ctx, historyDB, id, audit)
 		if err != nil {
 			return result, err
 		}

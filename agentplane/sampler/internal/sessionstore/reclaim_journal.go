@@ -178,16 +178,5 @@ func reclaimBoundary(ctx context.Context, tx *sql.Tx, state journalProtectionSta
 	if reasons := auditQuiescenceReasons(header); len(reasons) > 0 {
 		return 0, fmt.Errorf("Session is not quiescent: %v", reasons)
 	}
-	// The old target may still need the original reference after a target change.
-	var pending sql.NullInt64
-	if err := tx.QueryRowContext(ctx, `SELECT min(sequence) FROM sampler_http_body WHERE session_id=$1 AND sequence<=$2`, id, last).Scan(&pending); err != nil {
-		return 0, err
-	}
-	if pending.Valid {
-		if pending.Int64 <= int64(state.reclaimed) {
-			return 0, errors.New("pending HTTP body below journal floor")
-		}
-		return uint64(pending.Int64) - 1, nil
-	}
 	return last, nil
 }

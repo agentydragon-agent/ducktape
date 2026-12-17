@@ -15,7 +15,6 @@ go_library(
         "main.go",
         "ownership.go",
         "protect_journal.go",
-        "prune_http_bodies.go",
         "verify_journal.go",
     ],
     importpath = "github.com/agentydragon/ducktape/agentplane/sampler/cmd",
@@ -69,7 +68,6 @@ go_test(
         "compact_journal_test.go",
         "main_test.go",
         "protect_journal_test.go",
-        "prune_http_bodies_test.go",
     ],
     embed = [":main_lib"],
     deps = [

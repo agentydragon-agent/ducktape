@@ -49,7 +49,7 @@ func newExportQueue(config workqueue.TypedRateLimitingQueueConfig[string], expor
 // scanPending enqueues pending Sessions after each outbox change and optional periodic rescan until
 // ctx ends. A failed scan (a DB timeout or failover) is retried after a backoff rather than ending
 // the export loop.
-func (q *exportQueue) scanPending(ctx context.Context, outbox Outbox, target string, changed <-chan struct{}, rescan <-chan time.Time, generation func() uint64, paging Paging) error {
+func (q *exportQueue) scanPending(ctx context.Context, outbox Outbox, target string, changed <-chan struct{}, generation func() uint64, paging Paging) error {
 	const scanKey = "pending-scan"
 	catchUp := true
 	var lastGeneration uint64
@@ -57,7 +57,6 @@ func (q *exportQueue) scanPending(ctx context.Context, outbox Outbox, target str
 		currentGeneration := generation()
 		catchUp = catchUp || currentGeneration != lastGeneration
 		wake, again := changed, (<-chan struct{})(q.scanAgain)
-		rescanWake := rescan
 		var retry <-chan time.Time
 		if err := q.enqueuePending(ctx, outbox, target, catchUp, paging); err == nil {
 			q.scanBackoff.Forget(scanKey)
@@ -65,15 +64,13 @@ func (q *exportQueue) scanPending(ctx context.Context, outbox Outbox, target str
 		} else if ctx.Err() == nil {
 			delay := q.scanBackoff.When(scanKey)
 			slog.Warn("History export pending-Session scan failed; retrying", "target", target, "error", err, "retry_in", delay)
-			wake, again, rescanWake, retry = nil, nil, nil, time.After(delay)
+			wake, again, retry = nil, nil, time.After(delay)
 		}
 		select {
 		case <-ctx.Done():
 			return ctx.Err()
 		case <-wake:
 		case <-again:
-		case <-rescanWake:
-			catchUp = true
 		case <-retry:
 		}
 	}

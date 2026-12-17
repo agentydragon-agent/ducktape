@@ -6,7 +6,7 @@ go_library(
     name = "historyexport",
     srcs = [
         "exporter.go",
-        "http_body_handoff.go",
+        "journal_maintenance.go",
         "queue.go",
     ],
     importpath = "github.com/agentydragon/ducktape/agentplane/sampler/historyexport",
@@ -31,7 +31,7 @@ go_test(
     name = "historyexport_test",
     srcs = [
         "exporter_test.go",
-        "http_body_handoff_test.go",
+        "journal_maintenance_test.go",
         "queue_test.go",
     ],
     embed = [":historyexport"],
