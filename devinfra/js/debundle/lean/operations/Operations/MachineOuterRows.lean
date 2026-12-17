@@ -174,7 +174,7 @@ private theorem cut (kind : Operand pack first) (a : Use)
         intro x t
         rw [Machine.run]
         simp only [Config.stop?, hc, hp, map_eq_pure_bind, M.bind_apply]
-        cases read s <;> intro bad <;> cases bad
+        cases kind <;> cases read s <;> intro bad <;> cases bad
       | none =>
         have advance (i : List Frame) : Machine.run (n+1) (c.under i) s =
             (step (hooks w n) c >>= fun d => Machine.run n (d.under i)) s := by
