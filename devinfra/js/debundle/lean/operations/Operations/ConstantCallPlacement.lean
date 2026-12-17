@@ -38,23 +38,6 @@ structure Runs (ready : State World.probe) (us vs : List LinkedUnit) : Prop wher
   machine : ∀ w d n, Machine.runUnits (n+2) us (linkState w d ready) =
     Machine.runUnits (n+2) vs (linkState w d ready)
 
-/-- Only the callee cell and its closure object are read. The numeric result cannot
-introduce any new object into the destination. -/
-private def callFrame {ready env f} (c : SharedPrefix.ConstantCallee ready env f)
-    {dst x} (target : env.vars.lookup x = some dst) (i : Nat) (w : World) (d : Display) :
-    MachineExchange.Framed (i, .decl .const x (.call (.var f) []), env) (linkState w d ready) :=
-  ⟨[c.src], dst, .num c.value, 13, fun _ h => by contradiction, by
-    intro fuel t agree heap
-    have cell := (agree c.src (by simp)).trans c.cell
-    have obj : t.objAt c.fn = some c.obj := by
-      change (t.heap[c.fn.region]?).bind (·[c.fn.index]?) = _
-      rw [heap]
-      exact c.found
-    have run := SharedPrefix.constantBudget (s := {t with region := i+1})
-      c.linked cell obj c.plain c.code x fuel
-    simp only [LinkedUnit.id, LinkedUnit.env, LinkedUnit.stmt, CoreJS.inRegion, modifyState, M.bind_apply, run, initVar, target]
-    by_cases low : fuel < 13 <;> simp only [low, ↓reduceIte] <;> rfl⟩
-
 private def direct? (ready : State World.probe) : (a b : LinkedUnit) → Option (PLift (Runs ready [a,b] [b,a]))
   | (i, .decl .const x (.call (.var f) []), env), (j, .decl .const y rhs, other) => do
     let c ← SharedPrefix.constantCallee? ready env f
@@ -66,7 +49,7 @@ private def direct? (ready : State World.probe) : (a b : LinkedUnit) → Option 
       intro w d n
       let p : MachineProjection.Projection (linkState w d ready) other rhs :=
         ⟨[], v, 1, fun _ _ _ => MachineProjection.Reads.literal lit⟩
-      apply MachineExchange.Framed.commute (callFrame c target i w d)
+      apply MachineExchange.Framed.commute (MachineExchange.Framed.constantCall c target i (linkState w d ready) rfl c.found)
         (MachineExchange.Framed.declaration p peer (by simp) (fun a h => (MachineExchange.literalPrimitive lit a h).elim))
       refine ⟨sep.2.2, ?_, ?_⟩
       · change mark ∉ [c.src]

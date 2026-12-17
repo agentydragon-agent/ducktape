@@ -37,7 +37,7 @@ private theorem constant {s : State w} {a : Addr} {o : Obj} {name : DisplayName}
 
 /-- A lexical callee resolved in the reached store. Declare its cell and object once,
 so prefix execution and exchange use the very same dispatch check. -/
-structure ConstantCallee (s : State World.probe) (env : Env) (f : Name) where
+structure ConstantCallee (s : State w) (env : Env) (f : Name) where
   src : Addr
   fn : Addr
   obj : Obj
@@ -53,7 +53,7 @@ structure ConstantCallee (s : State World.probe) (env : Env) (f : Name) where
   plain : obj.proxy = none
   code : obj.code = some (.closure (.mk name .normal self [] [.ret (.num value)] site) closed [])
 
-def constantCallee? (s : State World.probe) (env : Env) (f : Name) : Option (ConstantCallee s env f) := do
+def constantCallee? (s : State w) (env : Env) (f : Name) : Option (ConstantCallee s env f) := do
   let ⟨src, linked⟩ ← (env.vars.lookup f).attach
   match cell : s.cellAt src with
   | some ⟨some (.obj fn), writable⟩ =>
