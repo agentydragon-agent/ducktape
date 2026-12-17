@@ -21,20 +21,20 @@ theorem ExitFrame.paired (frame : ExitFrame v s t) : Paired (.throw v s) (.throw
 
 /-- Only the fresh linked entry uses the new world's initial host state.
 The two pure rows preserve the entry queue and callback errors on either path. -/
-private theorem frameAtEntry {s : State World.probe} {i : Nat} {c : Addr} {v x : Val}
-    (frame : ExitFrame v {s with region := i+1} {s.assign c x with region := i+1})
-    (w : World) (d : Display) :
-    ExitFrame v {linkState w d s with region := i+1}
-      {(linkState w d s).assign c x with region := i+1} := by
-  obtain ⟨A, h, hv⟩ := frame
-  refine ⟨A, ⟨rfl, rfl, rfl, rfl, h.handed, ?_, ?_, ?_, h.objs, h.cells⟩, hv⟩
-  · simp [linkState]
-  · simp [linkState]
-  · intro a b ha edge
-    apply h.closed a b ha
-    cases edge with
-    | obj found mem => exact .obj found mem
-    | cell found mem => exact .cell found mem
+private theorem Rows.atEntry {s : State World.probe} (rows : Rows s us vs) (w : World) (d : Display) :
+    Rows (linkState w d s) us vs := by
+  cases rows with
+  | swap thrown written bound fresh frame target =>
+    obtain ⟨A, h, hv⟩ := frame
+    refine .swap thrown written bound fresh ?_ target
+    refine ⟨A, ⟨rfl, rfl, rfl, rfl, h.handed, ?_, ?_, ?_, h.objs, h.cells⟩, hv⟩
+    · simp [linkState]
+    · simp [linkState]
+    · intro a b ha edge
+      apply h.closed a b ha
+      cases edge with
+      | obj found mem => exact .obj found mem
+      | cell found mem => exact .cell found mem
 
 private theorem machineStop {arg : Expr} (hit : arg.literalValue? = some v)
     (t : State w) (i k : Nat) (reader : Env) :
@@ -54,37 +54,30 @@ theorem Rows.machineFrom {s : State w} (h : Rows s us vs) (k : Nat) :
     simp only [Machine.runUnits, M.bind_apply, machineStop thrown, write]
     exact frame.paired
 
-private theorem Rows.atEntry {s : State World.probe} (h : Rows s us vs) (w : World) (d : Display) :
-    Rows (linkState w d s) us vs := by
-  cases h with
-  | swap thrown written bound fresh frame target =>
-    exact .swap thrown written bound fresh (frameAtEntry frame w d) target
-
 theorem Rows.machine (h : Rows s us vs) (w : World) (d : Display) (k : Nat) :
     Paired (Machine.runUnits (k+4) us (linkState w d s)) (Machine.runUnits (k+4) vs (linkState w d s)) :=
   (h.atEntry w d).machineFrom k
 
-private theorem Rows.runs (h : Rows s us vs) (w : World) (d : Display) (k : Nat) :
-    Paired (runUnits (k+2) us (linkState w d s)) (runUnits (k+2) vs (linkState w d s)) := by
+private theorem Rows.runs {s : State w} (h : Rows s us vs) (k : Nat) :
+    Paired (runUnits (k+2) us s) (runUnits (k+2) vs s) := by
   cases h with
   | @swap i j arg rhs name v x reader writer c vs thrown written bound _ frame target =>
     rw [← runUnits_same (k+2) target.same]
-    let start := linkState w d s
-    have write : runUnit (k+2) writer j (.decl .const name rhs) start =
-        .ok .normal {start.assign c x with region := 0} := by
+    have write : runUnit (k+2) writer j (.decl .const name rhs) s =
+        .ok .normal {s.assign c x with region := 0} := by
       simp only [runUnit, inRegion_result, execStmt, evalExpr_literalValue written, pure_bind, initVar, bound]
       rfl
     have stop (t : State w) : runUnit (k+2) reader i (.throw arg) t =
         .throw v {t with region := i+1} := by
       cases arg <;> simp only [Expr.literalValue?, Option.some.injEq, reduceCtorEq] at thrown <;> subst thrown <;> rfl
-    simp only [runUnits, M.bind_apply, write, stop, start]
-    exact (frameAtEntry frame w d).paired
+    simp only [runUnits, M.bind_apply, write, stop]
+    exact frame.paired
 
 theorem Checked.holds {pair : CheckedProbePair p q} (h : Checked pair) (ps : List HostPromise) :
     Strength.upToStop.Holds (HostPromise.Worlds ps) p q := by
   apply pair.upToStop_of_above h.initial 2
   intro w _ d k
-  obtain ⟨v, s, t, left, right, same⟩ := h.rows.runs w d k
+  obtain ⟨v, s, t, left, right, same⟩ := (h.rows.atEntry w d).runs k
   dsimp only
   rw [left, right]
   have raw (u out host view) : (Res.throw v s : Res w Unit).ThrowsWith u out host view ↔
