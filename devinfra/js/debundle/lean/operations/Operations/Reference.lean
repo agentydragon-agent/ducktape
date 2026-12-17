@@ -1,9 +1,10 @@
 module
 
+import Operations.MachineDenseSpread
+import Operations.MachinePrefix
 public import Operations.MachineTrace
 public import EsmSplit.CoreJS.HostAdmission
 public import EsmSplit.CoreJS.LinkWorld
-import EsmSplit.CoreJS.PrefixProjection
 public import EsmSplit.CoreJS.Runtime.Web.Startup
 public import Lean.Data.Json
 
@@ -105,16 +106,17 @@ theorem nativeIteration_sealed (base : World) :
 
 /-- A stable read table cannot establish a heap seal. For a checked closed
 spread schedule, run with both native iterator seals enforced from the start.
-The linked descriptor check is part of denseDepth?; the trace must still
-complete normally in this very world. Never override another seal. -/
+The machine checks spread descriptors in the state reached by each unit.
+The trace must still complete in the selected world, including queued jobs. -/
 private def denseWorld? {p : Program} (link : CheckedLink p World.probe []) (base : World) :
     (ps : List HostPromise) → Option { w : World // HostPromise.Worlds ps w }
-  | [.nativeArrayIteration] =>
+  | [.nativeArrayIteration] => do
+    guard base.sealed.isEmpty
     let units := unitsOf link.linked
-    if base.sealed.isEmpty &&
-        (PrefixProjection.denseDepth? [.nativeArrayIteration] link.ready units).isSome then
-      some ⟨_, nativeIteration_sealed base⟩
-    else none
+    guard (MachineDenseSpread.closedSpread units)
+    let budget ← MachinePrefix.prefixBudget? link.ready units
+    guard (budget.threshold ≤ referenceFuel)
+    return ⟨_, nativeIteration_sealed base⟩
   | _ => none
 
 private inductive ReferenceRun.Selection {p : Program} (link : CheckedLink p World.probe [])

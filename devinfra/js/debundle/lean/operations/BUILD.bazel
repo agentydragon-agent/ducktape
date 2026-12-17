@@ -4407,10 +4407,11 @@ lean_library(
     srcs = ["Operations/Reference.lean"],
     module_system = True,
     deps = [
+        ":operations_machine_dense_spread",
+        ":operations_machine_prefix",
         ":operations_machine_trace",
         "//devinfra/js/debundle/lean:corejs_host_admission",
         "//devinfra/js/debundle/lean:corejs_link_world",
-        "//devinfra/js/debundle/lean:corejs_prefix_projection",
         "//devinfra/js/debundle/lean:corejs_runtime_web_startup",
     ],
 )
