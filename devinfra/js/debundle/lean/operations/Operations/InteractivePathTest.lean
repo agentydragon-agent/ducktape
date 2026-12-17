@@ -48,24 +48,38 @@ public def main : IO Unit := do
   let _paired := cert.equivalent
   let _production := cert.production
   let some cell := cert.names.lookup "live" | throw (IO.userError "missing live export")
-  let .ask (.get (.host "options") (.str "seed")) before read := path cert.source 97 plan
+  let [prefix, gap] := plan | throw (IO.userError "expected a read and call")
+  let budget := 98
+  let rows : List LinkedUnit := unitsOf cert.source.linked
+  let some row := rows[prefix]? | throw (IO.userError "missing property initializer")
+  let .decl .const dest (.get base (.str (.text key))) := row.stmt
+    | throw (IO.userError "expected a literal property initializer")
+  let .ok () prior := Machine.runUnits (budget+2) (rows.take prefix) cert.source.ready | throw (IO.userError "prefix stopped")
+  let ⟨site, hit⟩ ← IO.ofExcept (MachineCallBoundary.findRead (budget+2) row.env dest base key {prior with region := row.id+1})
+  have _ := MachineCallBoundary.ReadRequest.initializer hit
+  let readPath := EsmSplit.Approaches.Operations.InteractivePath.readCallPath site budget (rows.drop (prefix+1))
+  let tree := readPath gap
+  let .ask (.get (.host "options") (.str "seed")) before read := tree
     | throw (IO.userError "did not reach property")
   let partialPath : Tree host := .ask (.get (.host "options") (.str "seed")) before fun
     | .production => read .production
     | _ => none
-  unless check (exactState (W := host)) (protocol answers [] [cell]) 2 (path cert.source 97 plan) partialPath matches
+  unless check (exactState (W := host)) (protocol answers [] [cell]) 2 tree partialPath matches
       .error "missing reply" do throw (IO.userError "accepted missing reply")
-  let rows : List LinkedUnit := unitsOf cert.source.linked
-  let some row := rows[3]? | throw (IO.userError "missing property initializer")
-  let .decl .const dest (.get base (.str (.text key))) := row.stmt
-    | throw (IO.userError "expected a literal property initializer")
-  let .ok () prior := Machine.runUnits 100 (rows.take 3) cert.source.ready | throw (IO.userError "prefix stopped")
-  let ⟨site, hit⟩ ← IO.ofExcept (MachineCallBoundary.findRead 100 row.env dest base key {prior with region := row.id+1})
-  have _ := MachineCallBoundary.ReadRequest.initializer hit
-  unless site.receiver == .host "options" && site.key == "seed" && site.state.world.state == ["options", "decide"] &&
-      (StateMatch.state site.state before).isSome do throw (IO.userError "property request or prefix effects changed")
-  let .ok (.num 1) supplied := site.dispatch site.state | throw (IO.userError "production read failed")
-  unless supplied.world.state == ["options", "decide", "seed"] do throw (IO.userError "lost host read")
+  unless before.world.state == ["options", "decide"] do throw (IO.userError "prefix effects lost")
+  let some (.ask (.call (.host "decide") .undef [.num actual]) dispatched finish) := read .production
+    | throw (IO.userError "production read did not reach the call")
+  unless actual == 3 && dispatched.world.state == ["options", "decide", "seed"] do
+    throw (IO.userError "lost production read value or effects")
+  let some (.finish (.ok () machine)) := finish .production | throw (IO.userError "production path stopped")
+  let .ok () direct := Machine.runUnits (budget+2) rows cert.source.ready | throw (IO.userError "machine stopped")
+  unless (StateMatch.state machine direct).isSome do throw (IO.userError "production path changed the final state")
+  let some (.finish (.throw (.str "read failed") stopped)) := read (.raised (.str "read failed"))
+    | throw (IO.userError "read exception did not stop the path")
+  unless (StateMatch.state stopped before).isSome do throw (IO.userError "raised read ran its continuation")
+  let .ask _ _ wrong := readPath (gap+1) | throw (IO.userError "lost read before wrong call position")
+  unless wrong (.returned (.num 5)) matches some (.finish (.unknown (.model _) _)) do
+    throw (IO.userError "accepted a call position in the suffix")
   let some (.ask (.call (.host "decide") .undef [.num n]) mid decide) := read (.returned (.num 5))
     | throw (IO.userError "did not resume to second site")
   unless n == 7 && mid.cellAt cell == some ⟨some (.num 5), true⟩ do

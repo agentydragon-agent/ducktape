@@ -8778,6 +8778,7 @@ lean_library(
     module_system = True,
     deps = [
         ":operations_graph_trace",
+        ":operations_machine_call_boundary",
         "//devinfra/js/debundle/lean:corejs_interactive_schedule",
     ],
 )
