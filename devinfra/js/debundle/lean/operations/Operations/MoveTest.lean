@@ -1191,10 +1191,16 @@ private def testDecodedOuterCoverage : IO Unit := do
   let moved ← IO.ofExcept (moveIn nestedGraph (extract "marker.mjs" [0]))
   let before ← IO.ofExcept nestedGraph.originalLink
   let after ← IO.ofExcept moved.layout.link
+  let isNestedCall : CoreJS.Stmt → Bool
+    | .decl .const "result" (.call (.var "apply") [.call (.var "identity") []]) => true
+    | _ => false
   let unsupportedChanged := (OrderedMachine.active before.link).zip (OrderedMachine.active after)
-    |>.filter fun (u, v) => u.1 == v.1 && u.2.2 != v.2.2 && !MachineOuter.supported u.2.1
+    |>.filter fun (u, v) => u.1 == v.1 && u.2.2 != v.2.2 && isNestedCall u.2.1 &&
+      !MachineOuter.supported u.2.1
   unless !unsupportedChanged.isEmpty do
     throw (IO.userError "expected a decoded nested call to expose changed-scope support gap")
+  unless !MachineOuter.compatible (OrderedMachine.active before.link) (OrderedMachine.active after) do
+    throw (IO.userError "outer compatibility hid the accepted nested-call support gap")
 
 def test : IO Unit := do
   testExportReads false
