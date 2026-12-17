@@ -14,14 +14,24 @@ import (
 // controllerCompute adapts the Sandbox controller's scoped request to the generic lifecycle
 // contract. Kubernetes observations and every workload transition pass through KubernetesBackend.
 type controllerCompute struct {
-	reconciler *Reconciler
-	sandbox    *sandboxapi.Sandbox
-	workload   workload
-	running    bool
-	gate       *unready
-	blocked    *unready
-	err        error
+	reconciler     *Reconciler
+	sandbox        *sandboxapi.Sandbox
+	workload       workload
+	running        bool
+	gate           *unready
+	step           computeStep
+	needsRuntime   bool
+	blocked        *unready
+	credentialGate *unready
+	err            error
 }
+
+type computeStep uint8
+
+const (
+	computeStepCredentials computeStep = iota
+	computeStepWorkload
+)
 
 func (c *controllerCompute) Capabilities(context.Context, compute.ProfileRevision) (compute.Capabilities, error) {
 	return compute.Capabilities{
@@ -51,11 +61,54 @@ func (c *controllerCompute) Reconcile(ctx context.Context, intent compute.Intent
 	if intent.Assignment != assignment {
 		return compute.Progress{}, lifecycle.ErrIncompleteObservation
 	}
-	if (intent.Goal == compute.GoalRunning) != c.running || intent.Goal == compute.GoalRemoved {
+	if intent.Goal == compute.GoalRemoved {
+		if c.step != computeStepWorkload {
+			return compute.Progress{}, errors.New("compute removal is not valid during credential reconciliation")
+		}
+		c.blocked, c.err = c.reconciler.Kube.teardown(ctx, c.sandbox, c.workload)
+		return compute.Progress{Kind: compute.ProgressSubmitted}, nil
+	}
+	if (intent.Goal == compute.GoalRunning) != c.running {
 		return compute.Progress{}, errors.New("compute intent does not match the active Sandbox reconciliation")
 	}
-	c.workload, c.blocked, c.err = c.reconciler.Kube.reconcileWorkload(ctx, c.reconciler, c.sandbox, c.workload, c.running, c.gate)
+	switch c.step {
+	case computeStepCredentials:
+		c.workload, c.credentialGate, c.err = c.reconciler.ensureRuntimeCredential(ctx, c.sandbox, c.workload, c.needsRuntime)
+	case computeStepWorkload:
+		c.workload, c.blocked, c.err = c.reconciler.Kube.reconcileWorkload(ctx, c.reconciler, c.sandbox, c.workload, c.running, c.gate)
+	default:
+		return compute.Progress{}, errors.New("unknown Kubernetes compute step")
+	}
 	return compute.Progress{Kind: compute.ProgressSubmitted}, nil
+}
+
+func (r *Reconciler) reconcileComputeCredentials(ctx context.Context, sandbox *sandboxapi.Sandbox, w workload, needsRuntime bool) (workload, *unready, error) {
+	if sandbox.Spec.TemplateUID == "" {
+		return w, &unready{reason: "TemplateNotFound", message: "Sandbox has no recorded UID for template " + sandbox.Spec.Template}, nil
+	}
+	assignment := compute.Assignment{EnvironmentUID: string(sandbox.UID), Installation: sandbox.Namespace, Epoch: string(sandbox.UID)}
+	requirements := computeRequirements(sandbox, w)
+	goal := compute.GoalSuspended
+	if sandboxRunning(sandbox) {
+		goal = compute.GoalRunning
+	}
+	intent := compute.Intent{Assignment: assignment, Generation: uint64(max(sandbox.Generation, 0)), Goal: goal, Preserve: requirements.Continuity}
+	backend := &controllerCompute{
+		reconciler: r, sandbox: sandbox, workload: w, running: goal == compute.GoalRunning,
+		step: computeStepCredentials, needsRuntime: needsRuntime,
+	}
+	_, err := (lifecycle.Engine{Compute: backend}).Reconcile(ctx,
+		compute.ProfileRevision{UID: sandbox.Spec.TemplateUID, Revision: sandbox.Spec.TemplateUID}, requirements, intent)
+	if err != nil {
+		if errors.Is(err, lifecycle.ErrIncompleteObservation) {
+			return w, &unready{reason: "ComputeObservationIncomplete", message: err.Error(), retryAfter: 2 * time.Second}, nil
+		}
+		return w, nil, err
+	}
+	if backend.err != nil {
+		return backend.workload, nil, backend.err
+	}
+	return backend.workload, backend.credentialGate, nil
 }
 
 func (r *Reconciler) reconcileCompute(ctx context.Context, sandbox *sandboxapi.Sandbox, w workload, running bool, gate *unready) (workload, *unready, error) {
@@ -67,7 +120,7 @@ func (r *Reconciler) reconcileCompute(ctx context.Context, sandbox *sandboxapi.S
 		goal = compute.GoalRunning
 	}
 	intent := compute.Intent{Assignment: assignment, Generation: uint64(max(sandbox.Generation, 0)), Goal: goal, Preserve: requirements.Continuity}
-	backend := &controllerCompute{reconciler: r, sandbox: sandbox, workload: w, running: running, gate: gate}
+	backend := &controllerCompute{reconciler: r, sandbox: sandbox, workload: w, running: running, gate: gate, step: computeStepWorkload}
 	progress, err := (lifecycle.Engine{Compute: backend}).Reconcile(ctx, profile, requirements, intent)
 	if err != nil {
 		if !errors.Is(err, lifecycle.ErrIncompleteObservation) {
@@ -95,6 +148,27 @@ func (r *Reconciler) validateCompute(ctx context.Context, sandbox *sandboxapi.Sa
 		return &unready{reason: "UnsupportedLifecycle", message: err.Error()}, nil
 	}
 	return nil, err
+}
+
+func (r *Reconciler) reconcileComputeRemoval(ctx context.Context, sandbox *sandboxapi.Sandbox, w workload) (*unready, error) {
+	if sandbox.Spec.TemplateUID == "" {
+		return &unready{reason: "TemplateNotFound", message: "Sandbox has no recorded UID for template " + sandbox.Spec.Template}, nil
+	}
+	backend := &controllerCompute{reconciler: r, sandbox: sandbox, workload: w, step: computeStepWorkload}
+	profile := compute.ProfileRevision{UID: sandbox.Spec.TemplateUID, Revision: sandbox.Spec.TemplateUID}
+	requirements := computeRequirements(sandbox, w)
+	intent := compute.Intent{
+		Assignment: compute.Assignment{EnvironmentUID: string(sandbox.UID), Installation: sandbox.Namespace, Epoch: string(sandbox.UID)},
+		Generation: uint64(max(sandbox.Generation, 0)), Goal: compute.GoalRemoved, Preserve: requirements.Continuity,
+	}
+	_, err := (lifecycle.Engine{Compute: backend}).Reconcile(ctx, profile, requirements, intent)
+	if err != nil {
+		if errors.Is(err, lifecycle.ErrIncompleteObservation) {
+			return &unready{reason: "ComputeObservationIncomplete", message: err.Error(), retryAfter: 2 * time.Second}, nil
+		}
+		return nil, err
+	}
+	return backend.blocked, backend.err
 }
 
 func computeRequirements(sandbox *sandboxapi.Sandbox, w workload) compute.Requirements {
