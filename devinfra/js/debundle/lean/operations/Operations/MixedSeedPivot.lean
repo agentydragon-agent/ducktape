@@ -53,7 +53,7 @@ theorem Rows.machine (h : Rows s us vs) : MachineFamily.PrefixRuns (fun _ => Tru
     apply Eq.trans _ (congrFun (target.runs w n) _)
     let mid := linkState w d (reached s c v)
     conv => rhs; rw [← List.append_nil (first :: rest)]
-    apply MachineMixedReads.crossLocal (n+2) [(seed,.decl .const x (.num v),writer)] []
+    apply MachineMixedReads.crossLocal (R := fun _ => False) (n+2) [(seed,.decl .const x (.num v),writer)] []
       (reads first List.mem_cons_self) (fun u hu => reads u (List.mem_cons_of_mem _ hu)) (reached := mid)
     · intro t ran
       have put := SharedPrefix.literalWrite (s := linkState w d s) (id := seed) (kind := .const)
