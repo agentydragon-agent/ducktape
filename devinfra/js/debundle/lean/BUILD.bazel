@@ -3675,6 +3675,7 @@ executable_test(
     module_system = True,
     deps = [
         ":corejs_link_world",
+        ":corejs_machine",
         ":corejs_private_frame",
     ],
 )
@@ -3928,6 +3929,7 @@ executable_test(
     deps = [
         ":corejs_link_world",
         ":corejs_linked_initializer",
+        ":corejs_machine",
         ":corejs_state_match",
     ],
 )
@@ -3979,6 +3981,7 @@ executable_test(
     deps = [
         ":corejs_initializer_chain",
         ":corejs_link_world",
+        ":corejs_machine",
         ":corejs_state_match",
     ],
 )
