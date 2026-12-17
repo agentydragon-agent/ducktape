@@ -58,12 +58,12 @@ theorem stop_frame (away : Away r R A) (errors : NativeErrorsFramed W G r R cell
       cases stop
       unfold Config.pause? at pause
       split at pause
-      · rename_i value rest
+      · rename_i value rest _
         cases pause
         have hv : SafeVal A value := safe.1 value List.mem_cons_self
         have roots : SavedRoots A rest := fun node hn => safe.2 node (List.mem_append_right _ hn)
         exact reachFrame_pure r R cells A (Ret.paused value rest) ⟨hv, roots⟩
-      · rename_i env target x rest
+      · rename_i env target x rest _
         cases pause
         simp only [map_eq_pure_bind]
         apply (reachFrame_readVar away errors env x safe.1).bind
