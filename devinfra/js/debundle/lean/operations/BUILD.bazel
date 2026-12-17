@@ -3621,6 +3621,45 @@ lean_library(
     deps = [":operations_machine_initializer"],
 )
 
+lean_library(
+    name = "operations_machine_string_append_placement",
+    testonly = False,
+    srcs = ["Operations/MachineStringAppendPlacement.lean"],
+    module_system = True,
+    deps = [
+        ":operations_machine_prefix",
+        ":operations_machine_segments",
+        "//devinfra/js/debundle/lean:corejs_exchange_script",
+    ],
+)
+
+lean_library(
+    name = "operations_string_append_audit",
+    testonly = False,
+    srcs = ["Operations/StringAppendAudit.lean"],
+    module_system = True,
+    deps = [
+        ":operations_lexical_exchange",
+        ":operations_machine_string_append_placement",
+    ],
+)
+
+lean_proof_test(
+    name = "operations_string_append_placement_axioms_test",
+    modules = [
+        "Operations.MachineStringAppendPlacement",
+        "Operations.StringAppendAudit",
+    ],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.MachineStringAppendPlacement.check?",
+        "EsmSplit.Approaches.Operations.MachineStringAppendPlacement.Comparison.runs",
+    ],
+    deps = [
+        ":operations_machine_string_append_placement",
+        ":operations_string_append_audit",
+    ],
+)
+
 executable_test(
     name = "operations_machine_string_append_test",
     src = "Operations/MachineStringAppendTest.lean",
