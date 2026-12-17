@@ -404,7 +404,7 @@ theorem VarCallFrame.runs {ready pre calls pivot} (frame : VarCallFrame ready pr
 /-- Count only adjacent direct calls crossed by this pivot. An insertion
 script can continue in the same direction across unrelated initializers.
 Stop at that boundary before preparing or checking the isolation frame. -/
-private def callRun (forward : Bool) (expected : Nat) : List Nat → List LinkedUnit → Nat
+def callRun (forward : Bool) (expected : Nat) : List Nat → List LinkedUnit → Nat
   | index :: rest, (_, .decl _ _ (.call ..), _) :: calls =>
     if index != expected then 0
     else 1 + callRun forward (if forward then expected + 1 else expected - 1) rest calls
@@ -415,7 +415,7 @@ checked frame. A single-call fallback cannot be a grouped step. -/
 inductive VarCallScan (ready : State World.probe) (units : List LinkedUnit) :
     List Nat → List LinkedUnit → List Nat → Prop where
   | forward {first rest pre pivot calls suffix count afterPivot}
-      (cut : units.drop first = pivot :: afterPivot)
+      (start : pre = units.take first) (cut : units.drop first = pivot :: afterPivot)
       (scan : count = callRun true first (first :: rest) afterPivot)
       (enough : 2 ≤ count) (width : List.length calls = count)
       (source : units = pre ++ [pivot] ++ calls ++ suffix)
@@ -424,6 +424,7 @@ inductive VarCallScan (ready : State World.probe) (units : List LinkedUnit) :
         ((first :: rest).drop count)
   | backward {first rest pre pivot calls suffix count}
       (scan : count = callRun false first (first :: rest) (units.take (first + 1)).reverse)
+      (start : pre = units.take (first + 1 - count))
       (endpoint : first + 1 - count + count = first + 1)
       (enough : 2 ≤ count) (width : List.length calls = count)
       (source : units = pre ++ calls ++ [pivot] ++ suffix)
@@ -438,10 +439,10 @@ theorem VarCallBatch.runs {ready units out} (batch : VarCallBatch ready units ou
     EqualRuns ready units out := by
   obtain ⟨_, _, scan⟩ := batch
   cases scan with
-  | forward _ _ _ _ source frame =>
+  | forward _ _ _ _ _ source frame =>
     rw [source]
     exact frame.runs _
-  | backward _ _ _ _ source frame =>
+  | backward _ _ _ _ _ source frame =>
     rw [source]
     exact fun w d n => (frame.runs _ w d n).symm
 
@@ -478,7 +479,7 @@ prefix and calls stay outside the moving binding's frame. -/
 private def checkVarUndefinedCallGroup (ready : State World.probe)
     (pre calls : List LinkedUnit) (pivot : LinkedUnit) :
     Option (PLift (VarCallFrame ready pre calls pivot)) := do
-  match pivot with
+  match pivotEq : pivot with
   | (id, .decl .var name .undef, env) =>
     if root : ready.region = 0 then
       match linked : env.vars.lookup name with
@@ -498,7 +499,7 @@ private def checkVarUndefinedCallGroup (ready : State World.probe)
                 exact member
               exact isolated unit preparedMember
             let some ⟨directCalls⟩ := directCallInitializers? calls | none
-            return ⟨.checked linked cellRegion initialized root access directCalls safe⟩
+            return ⟨by rw [pivotEq]; exact .checked linked cellRegion initialized root access directCalls safe⟩
           else none
         else none
     else none
@@ -541,7 +542,7 @@ private def groupedVarCallForward? (ready : State World.probe) (units : List Lin
           remaining := indices.drop count
           out := pre ++ calls ++ [pivot] ++ suffix
           shorter
-          checked := .forward dropEq rfl countEnough callsLength sourceSplit frame
+          checked := .forward rfl dropEq rfl countEnough callsLength sourceSplit frame
         }
       else none
     else none
@@ -584,7 +585,7 @@ private def groupedVarCallBackward? (ready : State World.probe) (units : List Li
             remaining := indices.drop count
             out := pre ++ [pivot] ++ calls ++ suffix
             shorter
-            checked := .backward rfl endpoint countEnough callsLength sourceSplit frame
+            checked := .backward rfl rfl endpoint countEnough callsLength sourceSplit frame
           }
         | [] => none
       else none
