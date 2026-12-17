@@ -8414,3 +8414,14 @@ lean_proof_test(
     ],
     deps = [":operations_lexical_exchange"],
 )
+
+executable_test(
+    name = "reached_fields_test",
+    src = "Operations/ReachedFieldsTest.lean",
+    module_system = True,
+    deps = [
+        ":operations_record_rotation_audit",
+        ":operations_startup_transfer",
+        "//devinfra/js/debundle/lean/native_js:input",
+    ],
+)
