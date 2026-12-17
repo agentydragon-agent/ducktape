@@ -1,0 +1,67 @@
+module
+
+import Operations.RecordRotationAudit
+import Operations.StartupTransfer
+import Operations.Schedule
+
+open CoreJS CoreJS.LinkedBehavior EsmSplit.Approaches.Operations
+
+private def common : Nat × Stmt :=
+  (0, .decl .const "options" (.obj [.init (.str "label") (.str "short")]))
+private def label : Nat × Stmt := (1, .decl .const "label" (.get (.var "options") (.str "label")))
+private def angle : Nat × Stmt := (2, .decl .const "angle" (.get (.prim (.globalRef "Math") []) (.str "PI")))
+private def spacing : Nat × Stmt := (3, .decl .const "spacing" (.num 3))
+private def threshold : Nat × Stmt := (4, .decl .const "threshold" (.binary .mul (.num 2) (.var "spacing")))
+private def entry (xs : List (Nat × Stmt)) : Program :=
+  ⟨"entry", [⟨"entry", [], xs, [("label","label"),("angle","angle"),("threshold","threshold")]⟩]⟩
+
+private def refused (p q : Program) (why : String) : IO Unit := do
+  let pair ← IO.ofExcept (checkProbePair p q)
+  let rows := OrderedMachine.scheduleRows pair
+  let work := MachineFamily.prepare pair rows
+  if (RecordRotation.compare? [.ecmascript] pair.before.ready work.left work.right).isSome then
+    throw (IO.userError why)
+
+public def main : IO Unit := do
+  let w := HostPremises.ecmascript.specialize World.probe
+  have admitted : HostPromise.Worlds [.ecmascript] w := by
+    intro p hp
+    obtain rfl := List.mem_singleton.mp hp
+    exact HostPremises.ecmascript.satisfied_specialize World.probe
+  let original := entry [common,label,angle,spacing,threshold]
+  let rotated := entry [common,angle,spacing,threshold,label]
+  for (p,q) in [(original,rotated),(rotated,original)] do
+    let pair ← IO.ofExcept (checkProbePair p q)
+    let rows := OrderedMachine.scheduleRows pair
+    let work := MachineFamily.prepare pair rows
+    let ⟨empty, _, exported⟩ ← IO.ofExcept ((checkLinkBoundary pair rows).mapError (·.reason))
+    let boundary := Thunk.mk fun _ => some (PLift.up (MachineFamily.Boundary.mk exported empty))
+    let some (saved, ⟨comparison⟩) := RecordRotation.check? [.ecmascript] work boundary
+      | throw (IO.userError "missing reached-record exchange")
+    if (RecordRotation.check? [] work boundary).isSome then throw (IO.userError "accepted without Math binding")
+    let published ← IO.ofExcept (checkLinkedMove [.ecmascript] pair true)
+    unless published.proof.strength == .allOutcomes do throw (IO.userError "lost original exact placement")
+    let some (_,env) := pair.before.linked.head? | throw (IO.userError "missing entry")
+    let refs := [("label", Val.str "short"),("threshold", Val.num 6),("angle",StableIntrinsic.standardMathPI.property.value.val)]
+    let start := linkState w [] pair.before.ready
+    have _ := saved.checked.before w admitted []
+    have _ := comparison.runs w admitted []
+    for us in [rows.before.units, rows.after.units] do
+      let .fuel := Machine.runUnits 11 us start | throw (IO.userError "object ended early")
+      let .ok () t := Machine.runUnits 12 us start | throw (IO.userError "object failed at twelve")
+      let .fuel := runUnits 3 us start | throw (IO.userError "evaluator ended early")
+      let .ok () u := runUnits 4 us start | throw (IO.userError "evaluator failed at four")
+      for (name,v) in refs do
+        let some cell := env.vars.lookup name | throw (IO.userError name)
+        unless (t.cellAt cell).bind Binding.value == some v && (u.cellAt cell).bind Binding.value == some v do
+          throw (IO.userError name)
+  let redirected := (1, Stmt.decl .const "label" (.get (.var "options") (.str "other")))
+  refused original (entry [common,angle,spacing,threshold,redirected]) "accepted redirected field"
+  let getter := (0, Stmt.decl .const "options" (.obj [.getter (.str "label")
+    (.mk (.fixed "") .normal false [] [.ret (.str "short")] none)]))
+  refused (entry [getter,label,angle,spacing,threshold]) (entry [getter,angle,spacing,threshold,label])
+    "accepted getter in place of own data"
+  let write := (5, Stmt.expr (.assign (.member (.var "options") (.str "label")) (.str "changed")))
+  refused (entry [common,label,write,angle,spacing,threshold]) (entry [common,write,angle,spacing,threshold,label])
+    "crossed a conflicting field write"
+  refused original (entry [common,angle,threshold,spacing,label]) "moved arithmetic ahead of its supplier"

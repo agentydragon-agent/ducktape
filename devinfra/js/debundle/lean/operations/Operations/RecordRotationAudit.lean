@@ -11,6 +11,9 @@ namespace EsmSplit.Approaches.Operations
 
 open CoreJS CoreJS.LinkedBehavior
 
+private theorem returned {w : World} {α} (x : α) (s : State w) :
+    (pure x : M w α) s = .ok x s := rfl
+
 theorem ReachedRecord.Built.eval {s u next a} (built : ReachedRecord.Built s u next a) (w : World)
     (d : Display) (fuel : Nat) : unitStep fuel u (linkState w d s) =
       if fuel < 4 then .fuel else .ok .normal (linkState w d next) := by
@@ -31,7 +34,8 @@ theorem ReachedRecord.Built.eval {s u next a} (built : ReachedRecord.Built s u n
       simp only [unitStep, runUnit, LinkedUnit.id, LinkedUnit.env, LinkedUnit.stmt, CoreJS.inRegion,
         modifyState, M.bind_apply, execStmt, evalExpr, allocW, evalProps, expr, pure_bind,
         initVar, linked, show ¬k+4 < 4 by omega, ↓reduceIte]
-      simp only [stringKey (text := .text key) rfl, pure_bind, M.bind_apply, wrote] <;> rfl
+      have keyRun := congrFun (stringKey (w := w) (a := .text key) (key := key) rfl) (linkState w d allocated)
+      simp only [returned, keyRun, wrote, M.bind_apply] <;> rfl
 
 namespace RecordRotation
 
@@ -50,12 +54,12 @@ private theorem Value.eval {ps s a env e v m depth} (f : Value ps s a env e v m 
       have l : t.cellAt f.cell = _ := live
       simp only [readVar, f.linked, M.bind_apply, getState, l]; rfl
     have get := getProp_ownData (s := t) (callFn (k+2)) found plain prop
-    simp only [evalExpr, readProperty, M.bind_apply, read, get]; rfl
+    simp only [evalExpr, readProperty, M.bind_apply, returned, read, get]
   | @scale x cell c n writable bound live =>
     have read : readVar env x t = .ok (.num n) t := by
       have l : t.cellAt cell = _ := live
       simp only [readVar, bound, M.bind_apply, getState, l]; rfl
-    simp only [evalExpr, pure_bind, M.bind_apply, read]; rfl
+    simp only [evalExpr, pure_bind, M.bind_apply, returned, read]; rfl
 
 private theorem Rows.eval {ps a s us next ticks levels} (r : Rows ps a s us next ticks levels)
     (w : World) (hw : HostPromise.Worlds ps w) (d : Display) (k : Nat) :

@@ -3747,6 +3747,7 @@ assert_no_deps(
         "//devinfra/js/debundle/lean/operations:operations_machine_regexp",
         "//devinfra/js/debundle/lean/operations:operations_machine_regexp_direct",
         "//devinfra/js/debundle/lean/operations:operations_machine_schedule",
+        "//devinfra/js/debundle/lean/operations:operations_record_rotation",
         "//devinfra/js/debundle/lean/operations:operations_suspended_prefix",
     ],
 )
@@ -4071,6 +4072,17 @@ lean_library(
         ":operations_machine_class_members",
         ":operations_machine_class_static",
         ":operations_machine_declaration",
+    ],
+)
+
+executable_test(
+    name = "record_rotation_test",
+    src = "Operations/RecordRotationTest.lean",
+    module_system = True,
+    deps = [
+        ":operations_record_rotation_audit",
+        ":operations_schedule",
+        ":operations_startup_transfer",
     ],
 )
 
