@@ -4750,14 +4750,27 @@ lean_library(
         ":corejs_link_world",
         ":corejs_linked_pivot_check",
         ":corejs_linked_pivot_init",
-        ":corejs_ordered_run",
         ":corejs_ordinary_enum_move",
         ":corejs_prefix_projection",
+        ":corejs_schedule_laws",
         ":corejs_state_match",
         ":corejs_step_window",
         ":corejs_structural_refusal",
         ":corejs_throw_pivot",
     ],
+)
+
+executable_test(
+    name = "inert_pivot_window_test",
+    src = "InertPivotWindowTest.lean",
+    module_system = True,
+    deps = [":corejs_linked_pivot_certificate"],
+)
+
+assert_no_deps(
+    name = "linked_pivot_no_ordered_run_test",
+    forbidden = ["//devinfra/js/debundle/lean:corejs_ordered_run$"],
+    targets = ["//devinfra/js/debundle/lean:corejs_linked_pivot_certificate"],
 )
 
 lean_proof_test(
