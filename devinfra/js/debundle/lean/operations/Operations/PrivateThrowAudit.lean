@@ -45,7 +45,7 @@ theorem Rows.machine (h : Rows s us vs) (w : World) (d : Display) (k : Nat) :
     let start := linkState w d s
     have write := SharedPrefix.literalWrite (s := start) (id := j) (kind := .const) (e := .bool v)
       (by decide) bound rfl (k+2)
-    rw [if_neg (by omega)] at write
+    rw [ite_eq_right (by omega)] at write
     have stop (t : State w) : inRegion i (Machine.execStmt (k+4) reader (.throw (.str msg))) t =
         .throw (.str msg) {t with region := i+1} := by rfl
     simp only [Machine.runUnits, M.bind_apply, stop, write, start]

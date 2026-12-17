@@ -4543,6 +4543,7 @@ executable_test(
     src = "Operations/PrivateThrowPivotTest.lean",
     module_system = True,
     deps = [
+        ":operations_private_throw_audit",
         ":operations_schedule",
         "//devinfra/js/debundle/lean:corejs_suspending_equivalence",
         "//devinfra/js/debundle/lean:corejs_visible_frame_check",
