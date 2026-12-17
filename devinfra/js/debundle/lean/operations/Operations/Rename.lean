@@ -252,7 +252,7 @@ theorem scan_module_use (self : Option ClassSelf.Binding) (unit : Nat) (exported
   simp [scanNode, resolved, use, show (Resolution.module == Resolution.module) = true from rfl]
   split
   · cases h : facts.occurrences.getD id.name [] <;> simp_all
-  · simp [Std.HashMap.getD_insert]
+  · simp
 
 partial def scan (self : Option ClassSelf.Binding) (outer : Option String) (unit : Nat) (exported inBody : Bool)
     (facts : RenameFacts) (node : Node) : RenameFacts :=
@@ -576,11 +576,7 @@ def restoreItem (restore : String → String) (worker : String → Bool) (import
   | .exportNamed e@{ declaration := none, source := none, .. } =>
     .exportNamed { e with specifiers := e.specifiers.map (restoreExportSpecifier restore ownExports) }
   | _ =>
-    let classSelf := ClassSelf.ofItem item
-    Id.run <| ESTree.Map.moduleItem {
-      function := fun f => pure { f with opaqueCaptures := f.opaqueCaptures.map (·.map restore) }
-      taggedQuasi := pure
-      identifier := restoreIdentifier restore classSelf } item
+    ESTreeEmit.mapBindings restore (restoreIdentifier restore (ClassSelf.ofItem item)) item
 
 def restoreProgram (restore : String → String) (worker : String → Bool) (name : String) (p : Program) : Program :=
   { p with body := p.body.map fun node =>
