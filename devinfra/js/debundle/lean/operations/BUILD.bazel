@@ -3788,6 +3788,20 @@ executable_test(
     ],
 )
 
+executable_test(
+    name = "regexp_reader_test",
+    src = "Operations/RegExpReaderTest.lean",
+    module_system = True,
+    deps = [
+        ":operations_graph",
+        ":operations_machine_exchange",
+        ":operations_machine_regexp",
+        ":operations_startup_transfer",
+        "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_startup",
+        "//devinfra/js/debundle/lean/native_js:input",
+    ],
+)
+
 lean_library(
     name = "operations_machine_declaration",
     testonly = False,
