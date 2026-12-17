@@ -9,11 +9,13 @@ private def program (rows : List (Nat × Stmt)) : Program :=
   ⟨"main", [⟨"main", [], rows, []⟩]⟩
 
 private def check (src dst : List (Nat × Stmt)) (expected : Bool)
-    (projection : Option Bool := none) : IO Unit := do
+    (projection : Option Bool := none) (positions : Option (List Nat) := none) : IO Unit := do
   let pair ← IO.ofExcept (checkProbePair (program src) (program dst))
   let rows := OrderedMachine.scheduleRows pair
   let work := MachineFamily.prepare pair rows
   let script := ExchangeScript.scriptFor rows.before.units rows.after.units
+  if let some proposed := positions then
+    unless script == some proposed do throw (IO.userError "unexpected rotation script")
   let ps := [HostPromise.nativeArrayIteration]
   -- Supply only the export and emptiness boundary. A changed tail must
   -- reach the joint suffix check rather than failing in test setup.
@@ -34,6 +36,9 @@ private def check (src dst : List (Nat × Stmt)) (expected : Bool)
   if let some (machine, ⟨checked⟩) := result then
     have _checkpoint := machine.before
     have _all := checked.holds
+    if let some proposed := positions then
+      if (DenseDecision.joint? ps work (some proposed.reverse) boundary).isSome then
+        throw (IO.userError "accepted the opposite rotation script")
     if (DenseDecision.joint? [] work script boundary).isSome ||
         (DenseDecision.joint? ps work (some [0]) boundary).isSome then
       throw (IO.userError "accepted without native iteration or at the wrong position")
@@ -91,3 +96,9 @@ public def main : IO Unit := do
   check [table, copy, reuse, marker] [table, copy, marker, reuse] true
   let wrong := (4, Stmt.decl .const "reuse" (.arr [.spreadArg (.var "table")]))
   check [table, copy, marker, reuse] [table, copy, wrong, marker] false
+  let peer := (3, Stmt.decl .const "peer" (.str "second"))
+  for first in [marker, discarded] do
+    let late := [table, first, peer, copy]
+    let early := [table, copy, first, peer]
+    check late early false (some true) (some [2, 1])
+    check early late false (some true) (some [1, 2])
