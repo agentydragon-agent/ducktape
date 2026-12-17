@@ -3306,10 +3306,12 @@ lean_library(
     srcs = ["Operations/MachineDenseSpread.lean"],
     module_system = True,
     deps = [
+        ":operations_machine_declaration",
         ":operations_machine_projection",
         ":operations_machine_reduction",
         ":operations_shared_prefix",
         "//devinfra/js/debundle/lean:corejs_dense_array_spread",
+        "//devinfra/js/debundle/lean:corejs_suspending_fuel",
     ],
 )
 
@@ -3317,7 +3319,10 @@ executable_test(
     name = "operations_machine_dense_spread_test",
     src = "Operations/MachineDenseSpreadTest.lean",
     module_system = True,
-    deps = [":operations_machine_exchange"],
+    deps = [
+        ":operations_machine_dense_spread",
+        ":operations_machine_exchange",
+    ],
 )
 
 lean_library(
@@ -3364,6 +3369,7 @@ lean_proof_test(
         "Operations.MachineExchange",
     ],
     required_theorems = [
+        "EsmSplit.Approaches.Operations.MachineDenseSpread.arrayBudget?",
         "EsmSplit.Approaches.Operations.MachineDenseSpread.reduce?",
         "EsmSplit.Approaches.Operations.MachineReduction.commute",
         "EsmSplit.Approaches.Operations.MachineExchange.Scalar.finish",
