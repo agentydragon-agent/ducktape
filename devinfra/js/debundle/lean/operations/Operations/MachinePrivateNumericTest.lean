@@ -1,9 +1,8 @@
 module
 
-import EsmSplit.CoreJS.PrivateChain
 import Operations.MachinePrivateNumeric
 
-open CoreJS CoreJS.LinkedBehavior CoreJS.HoistedFunctionLink EsmSplit.Approaches.Operations
+open CoreJS CoreJS.LinkedBehavior EsmSplit.Approaches.Operations
 open MachinePrivate
 
 private def exampleProgram (first : Stmt) (arg : Expr) (last : Name) : Program :=
@@ -37,11 +36,14 @@ private def paired (second : Float) : IO Unit := do
   unless (MachinePrivate.compare a b hidden (.bool true)).isOk == (second == 1) do
     throw (IO.userError "incorrect numeric replay decision at 21 ticks")
   if second == 1 then
-    let some e := PrivatePrefix.check layouts.before layouts.after .numeric
-      | throw (IO.userError "rejected equal numeric operands")
-    unless e.cell == hidden && (PrivateChain.check e layouts World.probe []).isSome do
-      throw (IO.userError "rejected private chain at the reached binding")
-    -- The literal leaves seven ticks for id; the sum leaves only three.
+    let shortLeft ← IO.ofExcept (request layouts.before 15 1)
+    let shortRight ← IO.ofExcept (request layouts.after 15 1)
+    unless shortLeft.call.spare == 7 && shortRight.call.spare == 3 &&
+        l.call.spare == 11 && r.call.spare == 7 do
+      throw (IO.userError "unexpected dispatch budgets at 17 or 21 ticks")
+    unless shortLeft.state.cellAt hidden == some ⟨some (.bool false), false⟩ &&
+        shortRight.state.cellAt hidden == some ⟨some (.bool true), false⟩ do
+      throw (IO.userError "wrong private bindings at dispatch")
     let .throw (.num 2) t := Machine.runProgram World.probe [] 17 p
       | throw (IO.userError "literal did not reach the throwing suffix at 17 ticks")
     unless t.cellAt a.result == some ⟨some (.num 2), false⟩ &&
