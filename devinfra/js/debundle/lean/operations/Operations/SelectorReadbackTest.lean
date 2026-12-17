@@ -33,7 +33,7 @@ private def resolve (source : String) (modules : Array SelectorCandidates.Module
   let (placement, hits) ← (SelectorOutput.resolveChunkWithDiagnostics
     { chunk := "main", program, modules, mode, sourceSha256 := some digest
       importOrder := modules.map (·.path) ++ mode.catchall.toArray }).mapError (·.reason)
-  return (input, ⟨"main", entry, placement⟩, hits)
+  return (input, { chunk := "main", file := entry, placement }, hits)
 
 private def unclaimedWitness : IO Unit := do
   let modules := #[member "left" "a" "first"]

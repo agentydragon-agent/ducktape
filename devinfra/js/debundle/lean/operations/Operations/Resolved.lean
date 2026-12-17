@@ -105,6 +105,8 @@ structure ChunkPlacement where
   chunk : String
   file : String
   placement : Placement
+  /-- The logical residual owner whose source intervals may move separately. -/
+  intervalCatchall : Option String := none
 
 structure ChunkModule where
   chunk : String
