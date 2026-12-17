@@ -826,7 +826,6 @@ private def testDirectCallContinuation : IO Unit := do
   let changed := split (.bool false)
   let pair ← IO.ofExcept (checkProbePair before kept)
   let checked ← IO.ofExcept (checkLinkedMove [] pair)
-  have _openCalls := checked.orderedLinks.directCalls
   if scope : MachineOuter.compatible (OrderedMachine.active pair.before)
       (OrderedMachine.active pair.after) = true then
     if start : OrderedMachine.sameStart (unitsOf pair.before.linked) (unitsOf pair.after.linked) = true then
