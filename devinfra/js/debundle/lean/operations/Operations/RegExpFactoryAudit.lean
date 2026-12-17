@@ -73,7 +73,6 @@ theorem FactorySwap.runs {us vs : List LinkedUnit} (swap : FactorySwap ps s us v
   rw [ite_eq_right short, ite_eq_right short]
   change runUnits n [b] (linkState w d l) = _
   rw [runUnits_cons_apply, left, ite_eq_right low]
-  rfl
 
 end EsmSplit.Approaches.Operations.MachineRegExp
 
