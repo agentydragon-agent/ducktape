@@ -30,6 +30,7 @@ private theorem different {p q : Program} {i j : Nat} {s t : State World.probe} 
 /-- A common primitive throw exposes the same snapshot across both
 executions. Making the changed binding a public root breaks the frame. -/
 private def primitive : IO Unit := do
+  letI : DecidableEq World.probe.σ := inferInstanceAs (DecidableEq Unit)
   let p := program false (.str "interrupted")
   let q := program true (.str "interrupted")
   let pair ← IO.ofExcept (checkProbePair p q)
