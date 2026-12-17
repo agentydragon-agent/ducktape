@@ -38,7 +38,7 @@ only restores the region; a successful pivot preserves the foreign cell. -/
 theorem Rows.runs (h : Rows s us vs) (w : World) (d : Display) (n : Nat) :
     runUnits n us (linkState w d s) = runUnits n vs (linkState w d s) := by
   cases h with
-  | @swap seed peer id writer reader env x y name v c b data vs write read cell owned frame budget target =>
+  | @swap seed peer id writer reader env x y name v c b kind e vs write read cell owned frame budget operand target =>
     rw [← runUnits_same n target.same]
     match n with
     | 0 | 1 => rfl
@@ -48,7 +48,7 @@ theorem Rows.runs (h : Rows s us vs) (w : World) (d : Display) (n : Nat) :
         change (s.assign c (.num v)).cellAt c = _
         rw [State.cellAt_assign_self, cell]
         rfl
-      let pivot : LinkedUnit := (id, .decl .const name (.regexp data), env)
+      let pivot : LinkedUnit := (id, .decl kind name e, env)
       have away : c.region ≠ id+1 := by
         have isolated := frame.scope (peer, .expr (.var y), reader) (by simp)
         apply (isolated.2 (.cell c) ?_).1

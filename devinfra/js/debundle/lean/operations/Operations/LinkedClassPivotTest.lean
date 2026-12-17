@@ -19,7 +19,7 @@ public def main : IO Unit := do
   let .exchanged _ result (some firstFailure) plan ← IO.ofExcept (checkLinkedMove [] pair true)
     | throw (IO.userError "expected an actual class exchange")
   let .script work steps := plan | throw (IO.userError "class already has a family")
-  let .ordinary _ := result | throw (IO.userError "expected the original class fallback")
+  let .seed _ := result | throw (IO.userError "class fell back to the legacy checker")
   let .ok prior := checkLinkedSchedules [] pair.before pair.after {}
     | throw (IO.userError "class pivot was not an accepted linked schedule")
   let .error exact := StableRead.check [] pair.before.ready work.rows.before.units work.rows.after.units steps
@@ -29,6 +29,13 @@ public def main : IO Unit := do
   let early := (1,Stmt.expr (.var "Box"))
   let changed ← IO.ofExcept (checkProbePair (program [seed,early,cls]) (program [seed,cls,early]))
   if (checkLinkedMove [] changed true).isOk then throw (IO.userError "accepted a read of the uninitialized class")
+  -- An otherwise valid class with an extra static field is outside this saved family.
+  let longer := (2,Stmt.decl .let_ "Box" (.cls name false ctor
+    [.field true (.str "tag") (.num 1), .field true (.str "extra") (.num 2)]))
+  let outside ← IO.ofExcept (checkProbePair (program [seed,read,longer]) (program [seed,longer,read]))
+  let w := MachineFamily.prepare outside (OrderedMachine.scheduleRows outside)
+  if (SeedReadPivot.check? w steps (Thunk.mk fun _ => IncomingRegions.prepare? outside.before.ready)).isSome then
+    throw (IO.userError "accepted a class outside the singleton-field family")
   for route in [none, some (.script work (some [0]))] do
     if (MachineRoute.before? [] pair.before pair.after 0 route).isSome then
       throw (IO.userError "accepted a missing or stale class script")

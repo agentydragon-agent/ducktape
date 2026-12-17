@@ -4222,6 +4222,7 @@ lean_library(
     srcs = ["Operations/SeedReadPivot.lean"],
     module_system = True,
     deps = [
+        ":operations_linked_pivot_placement",
         ":operations_linked_pivot_read",
         ":operations_machine_schedule",
         "//devinfra/js/debundle/lean:corejs_cell_assignment",
