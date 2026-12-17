@@ -79,12 +79,12 @@ theorem constantBudget {s : State w} {a src : Addr} {o : Obj} {env : Env} {f : N
       · rw [ite_eq_left low] at called
         simp only [map_eq_pure_bind, guarded, attempt, M.bind_apply, called,
           ite_eq_left (show k+3+3 < 13 by omega)]
-        rfl
       · rw [ite_eq_right low] at called
         simp only [M.bind_apply, value_ok called, ite_eq_right (show ¬k+3+3 < 13 by omega)]
         have done := congrFun (finish (w := w) env .const x (.num value) (k-3)) s
         rw [show k-3+3 = k by omega] at done
-        simpa only [M.bind_apply] using done
+        simpa only [stack, show (DeclKind.const == DeclKind.var) = false by decide,
+          Bool.false_eq_true, ↓reduceIte, M.bind_apply] using done
 
 theorem constantInitializer {s : State w} {a src : Addr} {o : Obj} {env : Env} {f : Name}
     {name : DisplayName} {site : Option (Nat × Nat)} {self mutable : Bool} {value : Float} {closed : Env}
