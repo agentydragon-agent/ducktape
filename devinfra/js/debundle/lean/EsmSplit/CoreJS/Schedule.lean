@@ -27,6 +27,16 @@ theorem runUnits_append (fuel : Nat) (pre suffix : List LinkedUnit) :
     obtain ⟨id, stmt, env⟩ := unit
     simp only [List.cons_append, runUnits, ih, bind_assoc]
 
+/-- At each fuel the unit either exhausts in every reachable state, or
+completes after every eligible prefix. -/
+def UniformUnit (start : (w : World) → Display → State w) (u : LinkedUnit)
+    (eligible : List LinkedUnit → Prop := fun _ => True) : Prop :=
+  ∀ w n,
+    (∀ display pre (s : State w), runUnits n pre (start w display) = .ok () s →
+      unitStep n u s = .fuel) ∨
+    (∀ display pre (s : State w), runUnits n pre (start w display) = .ok () s →
+      eligible pre → ∃ f t, unitStep n u s = .ok f t)
+
 /-- A successful schedule preserves any state invariant preserved by each of
 its units. -/
 theorem runUnits_preserve {P : State W → Prop} (n : Nat) (units : List LinkedUnit)

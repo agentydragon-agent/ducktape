@@ -3931,6 +3931,7 @@ lean_library(
     srcs = ["Operations/MachineStringAppendPlacement.lean"],
     module_system = True,
     deps = [
+        ":operations_append_exchange_machine",
         ":operations_machine_prefix",
         ":operations_machine_region",
         ":operations_machine_segments",
@@ -3939,14 +3940,55 @@ lean_library(
 )
 
 lean_library(
+    name = "operations_append_exchange_machine",
+    testonly = False,
+    srcs = ["Operations/AppendExchangeMachine.lean"],
+    module_system = True,
+    deps = [
+        ":operations_machine_advance",
+        ":operations_machine_prefix",
+        ":operations_machine_segments",
+        "//devinfra/js/debundle/lean:corejs_append_exchange",
+        "//devinfra/js/debundle/lean:corejs_exchange_script",
+    ],
+)
+
+assert_no_deps(
+    name = "append_exchange_no_replay_test",
+    forbidden = [
+        "//devinfra/js/debundle/lean:corejs_exact_projected_swap$",
+        "//devinfra/js/debundle/lean:corejs_append_exchange_replay$",
+    ],
+    targets = ["//devinfra/js/debundle/lean/operations:operations_append_exchange_machine"],
+)
+
+lean_proof_test(
+    name = "operations_append_exchange_machine_axioms_test",
+    modules = ["Operations.AppendExchangeMachine"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.AppendExchangeMachine.Placement.runs",
+        "EsmSplit.Approaches.Operations.AppendExchangeMachine.checkAt?",
+        "EsmSplit.Approaches.Operations.AppendExchangeMachine.place?",
+    ],
+    deps = [":operations_append_exchange_machine"],
+)
+
+lean_library(
     name = "operations_string_append_audit",
     testonly = False,
     srcs = ["Operations/StringAppendAudit.lean"],
     module_system = True,
     deps = [
-        ":operations_lexical_exchange",
+        ":operations_lexical_write_audit",
         ":operations_machine_string_append_placement",
+        "//devinfra/js/debundle/lean:corejs_reached_string_eval",
     ],
+)
+
+assert_no_deps(
+    name = "string_append_audit_no_legacy_swap_test",
+    forbidden = ["//devinfra/js/debundle/lean:corejs_append_exchange_replay$"],
+    targets = ["//devinfra/js/debundle/lean/operations:operations_string_append_audit"],
 )
 
 lean_proof_test(
@@ -3963,6 +4005,17 @@ lean_proof_test(
     deps = [
         ":operations_machine_string_append_placement",
         ":operations_string_append_audit",
+    ],
+)
+
+executable_test(
+    name = "operations_string_append_fallback_test",
+    src = "Operations/StringAppendFallbackTest.lean",
+    module_system = True,
+    deps = [
+        ":operations_append_exchange_machine",
+        ":operations_machine_string_append_placement",
+        "//devinfra/js/debundle/lean:corejs_exact_projected_swap",
     ],
 )
 
@@ -9383,12 +9436,25 @@ js_test(
 )
 
 lean_library(
+    name = "operations_lexical_write_audit",
+    testonly = False,
+    srcs = ["Operations/LexicalWriteAudit.lean"],
+    module_system = True,
+    deps = [
+        ":operations_shared_prefix",
+        "//devinfra/js/debundle/lean:corejs_eval_literal_value",
+        "//devinfra/js/debundle/lean:corejs_schedule",
+    ],
+)
+
+lean_library(
     name = "operations_lexical_exchange",
     testonly = False,
     srcs = ["Operations/LexicalExchange.lean"],
     module_system = True,
     deps = [
         ":operations_effect_bridge",
+        ":operations_lexical_write_audit",
         ":operations_machine_prefix",
         ":operations_shared_prefix",
         "//devinfra/js/debundle/lean:corejs_binding_update",
