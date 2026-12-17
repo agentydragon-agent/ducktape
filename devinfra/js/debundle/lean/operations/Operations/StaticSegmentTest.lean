@@ -19,7 +19,7 @@ public def main : IO Unit := do
     let .ok () final := Machine.runUnits 20 rows ready | throw (IO.userError "machine stopped")
     let .ok (.num 1) _ := readVar a.env "a" final | throw (IO.userError "missing a")
     let .ok (.num 3) _ := readVar c.env "c" final | throw (IO.userError "missing c")
-  if (SuspendExchange.budgetPrefix ready 0 source moved (some [])).isOk then
+  if (SuspendExchange.budgetPrefix ready 0 source moved (.supplied (some []))).isOk then
     throw (IO.userError "accepted the wrong supplied script")
   let some dest := a.env.vars.lookup "a" | throw (IO.userError "missing cell")
   let alias : LinkedUnit := (b.id, b.stmt, {b.env with vars := ("b", dest) :: b.env.vars})
