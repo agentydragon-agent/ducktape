@@ -24,7 +24,9 @@ theorem weakenFrame {P Q : α → Prop} {m : M W α}
 
 @[simp] theorem savedRoots_cons {f : Frame} {fs : List Frame} :
     SavedRoots A (f :: fs) ↔ (∀ n ∈ CoreJS.Frame.nodes f, A n) ∧ SavedRoots A fs := by
-  simp [SavedRoots, List.forall_mem_append]
+  simp only [SavedRoots, List.flatMap_cons, List.mem_append]
+  exact ⟨fun h => ⟨fun n hn => h n (.inl hn), fun n hn => h n (.inr hn)⟩,
+    fun ⟨head, tail⟩ n hn => hn.elim (head n) (tail n)⟩
 
 theorem pureNext_frame {control : Control} {stack : List Frame}
     (safe : ControlSafe A control) (roots : SavedRoots A stack) :
