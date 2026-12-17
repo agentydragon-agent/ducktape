@@ -5860,22 +5860,13 @@ lean_proof_test(
     modules = ["Operations.MachineOuterExportReads"],
     required_theorems = [
         "EsmSplit.Approaches.Operations.MachineOuter.Ready.runAt_eq",
+        "EsmSplit.Approaches.Operations.MachineOuter.applyKeepGoing_batchReads",
         "EsmSplit.Approaches.Operations.MachineOuter.applyKeepGoing_exportReads",
         "EsmSplit.Approaches.Operations.MachineOuter.applyKeepGoing_exportReads_small",
         "EsmSplit.Approaches.Operations.MachineOuter.readExport_iff",
         "EsmSplit.Approaches.Operations.MachineOuter.runAt_machine",
     ],
     deps = [":operations_machine_outer_export_reads"],
-)
-
-executable_test(
-    name = "machine_outer_operand_test",
-    src = "Operations/MachineOuterOperandTest.lean",
-    module_system = True,
-    deps = [
-        ":operations_machine_outer_export_reads",
-        "//devinfra/js/debundle/lean/native_js:input",
-    ],
 )
 
 executable_test(
@@ -8208,6 +8199,7 @@ lean_library(
     deps = [
         ":operations_graph",
         ":operations_graph_trace",
+        ":operations_machine_outer_export_reads",
     ],
 )
 

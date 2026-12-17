@@ -2,6 +2,7 @@ module
 
 public import Operations.Graph
 public import Operations.GraphTrace
+public import Operations.MachineOuterExportReads
 
 @[expose] public section
 
@@ -50,7 +51,7 @@ abbrev BatchReadbackTransferWithContract (state next : GraphState) (existing : L
     ((checked.layout.proof matches .ordered _) = true →
       OrderedLinks state.installed checked.layout.installed) ∧
     DecodedOrderedTransfer (source := state.installed) next actual contract ∧
-    readContract
+    MachineOuter.BatchReads state next ∧ readContract
 
 /-- The ordered batch/readback facts are independent of the law used to
 preserve caller-selected observations. A consumer supplies that contract. -/
@@ -75,7 +76,8 @@ theorem GraphState.applyKeepGoing_batchReadback_transfer_withContract
   have links := GraphState.applyKeepGoing_orderedLinks run ordered
   have baseline := GraphState.applyKeepGoing_baseline run
   refine ⟨prior, checked, prefixRun, accepted, suffix, level, installed, orderedBatch,
-    readback.orderedTransfer (contract := contract) baseline links (certify links), readContractProof⟩
+    readback.orderedTransfer (contract := contract) baseline links (certify links),
+    MachineOuter.applyKeepGoing_batchReads initialized run ordered readback, readContractProof⟩
 
 end EsmSplit.Approaches.Operations
 
