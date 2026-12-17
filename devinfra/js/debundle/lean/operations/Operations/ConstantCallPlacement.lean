@@ -87,7 +87,7 @@ private def saved? (s : State World.probe) : (us : List LinkedUnit) →
       have ran := LexicalExchange.postWrite (id := id) r (by decide : DeclKind.const ≠ .var) value w d n
       rw [← next] at ran
       rw [runUnits_cons_apply n _ [a,b], runUnits_cons_apply n _ [b,a], ran]
-      split <;> first | rfl | exact swapped.eval w d n
+      by_cases low : n < 2 <;> simp only [low, ↓reduceIte] <;> first | rfl | exact swapped.eval w d n
     , by
       intro w d n
       have ran := budget.run (n+2) w trivial d
@@ -97,7 +97,8 @@ private def saved? (s : State World.probe) : (us : List LinkedUnit) →
         Machine.runUnits (n+2) [b,a]) (linkState w d s))
       simp only [M.bind_apply, LinkedUnit.id, LinkedUnit.env, LinkedUnit.stmt] at ran ⊢
       rw [ran]
-      split <;> first | rfl | exact swapped.machine w d n⟩⟩⟩
+      by_cases low : n+2 < budget.threshold <;> simp only [low, ↓reduceIte] <;>
+        first | rfl | exact swapped.machine w d n⟩⟩⟩
   | _ => none
 
 private def exchanged? (s : State World.probe) (us vs : List LinkedUnit) : Option (PLift (Runs s us vs)) := do
