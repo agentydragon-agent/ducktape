@@ -102,7 +102,9 @@ theorem Halt.covered_iff {p d c phase} (link : CheckedLink p World.probe []) (ps
     let run := ReferenceRun.of link ps base d
     run.coverage ids = .covered ↔ ids ≠ [] ∧ (ids.mapM run.positions.get?).isSome ∧ phase = .drain := by
   dsimp only
-  rw [ReferenceRun.covered_iff, h.schedule_iff]
+  have known := ReferenceRun.covered_iff link ps base d ids
+  dsimp only at known
+  rw [known, h.schedule_iff]
 
 inductive Reached (p : Program) (w : World) (d : Display) where
   | normal (final : State w) (ran : Machine.runProgram w d referenceFuel p = .ok () final)
