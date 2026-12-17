@@ -20,15 +20,6 @@ private theorem bindingStep {step : Option (Val × IteratorCursor)} (ok : Iterat
   · simp [SafeVal, Val.nodes]
   · exact ⟨ok.1, fun _ eq => Option.some.inj eq ▸ ok.2⟩
 
-private theorem cursorNodes {cursor : Option IteratorCursor}
-    (ok : ∀ it, cursor = some it → it.Safe A) :
-    ∀ n ∈ cursor.toList.flatMap IteratorCursor.nodes, A n := by
-  cases cursor with
-  | none => simp
-  | some it =>
-    have safe := ok it rfl
-    cases it <;> simpa [IteratorCursor.nodes, IteratorCursor.Safe, SafeVal] using safe
-
 local macro "entryDone" : tactic => `(tactic| (
   apply pureNext_frame
   all_goals simp [ControlSafe, ResultSafe, CoreJS.Frame.nodes, FlowSafe,
@@ -133,9 +124,9 @@ theorem enter_frame (k : Nat) (prev : MachineFramed W G r R A k)
       apply optional.bind
       intro result ok
       obtain ⟨hv, hn⟩ := bindingStep ok
-      cases p <;> entryDone
-      · simpa using hn
-      · simpa using cursorNodes hn
+      cases p with
+      | none => exact pureNext_frame ⟨he, hn⟩ savedRoots_nil
+      | some => machine_next_safe
   case bindRest env kind cursor rest =>
     obtain ⟨he, hc⟩ := safe
     cases rest with
@@ -164,8 +155,7 @@ theorem enter_frame (k : Nat) (prev : MachineFramed W G r R A k)
     rintro (_ | ⟨v, next⟩) ok
     · entryDone
     obtain ⟨hv, hn⟩ := ok
-    entryDone
-    simpa using cursorNodes (A := A) (cursor := some next) (by simpa)
+    machine_next_safe
   case forOfTurn =>
     obtain ⟨he, hv⟩ := safe
     simp only [enter]
