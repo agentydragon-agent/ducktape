@@ -6,11 +6,14 @@ source_matches:
       var $input = Symbol("ZodInput");
     bindings: [$input]
   - match: |
-      var $ZodRegistry = EXPR;
+      var $ZodRegistry = class { ANYTHING };
     bindings: [$ZodRegistry]
   - match: |
       function registry() { return new $ZodRegistry(); }
     bindings: [registry]
   - match: |
-      var globalRegistry = EXPR;
+      globalThis.__zod_globalRegistry ??= EXPR;
+    claim_statement: true
+  - match: |
+      var globalRegistry = globalThis.__zod_globalRegistry;
     bindings: [globalRegistry]
