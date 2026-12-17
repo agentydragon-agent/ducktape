@@ -12,7 +12,7 @@ open CoreJS CoreJS.LinkedBehavior CoreJS.InteractivePath CoreJS.InteractivePath.
 
 /-- A production reply uses the dispatch from the reached configuration,
 including its residual fuel. Reported primitive replies have no host effects. -/
-private def supply (dispatch : M w Val) : Reply → M w Val
+def supply (dispatch : M w Val) : Reply → M w Val
   | .production => dispatch
   | .returned v => pure v.val
   | .raised v => throwVal v.val
