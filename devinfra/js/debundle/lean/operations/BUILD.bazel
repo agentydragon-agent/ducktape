@@ -3955,6 +3955,16 @@ executable_test(
 )
 
 executable_test(
+    name = "linked_padded_pivot_test",
+    src = "Operations/LinkedPaddedPivotTest.lean",
+    module_system = True,
+    deps = [
+        ":operations_exchange_transfer",
+        ":operations_schedule",
+    ],
+)
+
+executable_test(
     name = "linked_pivot_placement_test",
     src = "Operations/LinkedPivotPlacementTest.lean",
     module_system = True,
