@@ -83,8 +83,11 @@ public def main : IO Unit := do
   -- A copied table may supply another spread only where the original
   -- depth checker can retain its dense shape for the following rows.
   let reuse := (4, Stmt.decl .const "reuse" (.arr [.spreadArg (.var "copy")]))
-  check [table, copy, marker, reuse] [table, copy, reuse, marker] false (some true)
+  check [table, copy, marker, reuse] [table, copy, reuse, marker] true
   check [empty, copy, marker, reuse] [empty, copy, reuse, marker] false (some false)
   let three := (0, Stmt.decl .const "table" (.arr (List.replicate 3 (.str "t"))))
-  check [table, twin, combined, marker, reuse] [table, twin, combined, reuse, marker] false (some true)
+  check [table, twin, combined, marker, reuse] [table, twin, combined, reuse, marker] true
   check [three, twin, combined, marker, reuse] [three, twin, combined, reuse, marker] false (some false)
+  check [table, copy, reuse, marker] [table, copy, marker, reuse] true
+  let wrong := (4, Stmt.decl .const "reuse" (.arr [.spreadArg (.var "table")]))
+  check [table, copy, marker, reuse] [table, copy, wrong, marker] false
