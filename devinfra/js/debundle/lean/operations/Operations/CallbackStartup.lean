@@ -242,13 +242,7 @@ theorem _root_.EsmSplit.Approaches.Operations.DisplayMove.Delivery.atCall {input
     have fresh : (r.atHost w d h.registered).world.handed = #[] := c.fresh
     simp [toW, t, fresh, Registration.entered]
     rfl
-  have pre := prefixRun c.startup w d (n + 36)
-  unfold through at pre
-  simp only [beforeJobs, M.bind_apply, link_from_probe c.link w d]
-  rw [← List.take_append_drop k (unitsOf c.link.linked), r.suffix, MachineExchange.append]
-  simp only [M.bind_apply]
-  erw [pre]
-  rw [Machine.runUnits]
+  rw [show startupFuel n = n + 36 + 5 by rfl, r.atRegistration w d (n+36), Machine.runUnits]
   have call := dispatchStmt (h.lookupHost d) read route hand n
   simp only [CoreJS.inRegion, M.bind_apply, modifyState]
   erw [call]

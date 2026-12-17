@@ -33,6 +33,18 @@ open RetainedCallback (withHostState)
 
 variable {c : Checked state valueName callback (.tdz late) (some k) param} {r : Registration c}
 
+/-- The checked prefix reaches the registration with its actual ready state.
+Leave the host call and every row after it in the machine schedule: they
+can still throw, suspend or exhaust this budget. -/
+theorem Registration.atRegistration (r : Registration c) (w : World) (d : Display) (n : Nat) :
+    beforeJobs w d (n+5) state.installed =
+      Machine.runUnits (n+5) ((r.id, .expr (.call (.prim (.globalRef r.host) []) [.var r.arg]), r.env) :: r.rest)
+        (linkState w d c.ready) := by
+  have prefix := initializeCells_machine c.startup w d n
+  unfold through at prefix
+  simp only [beforeJobs, M.bind_apply, link_from_probe c.link w d]
+  rw [← List.take_append_drop k (unitsOf c.link.linked), r.suffix, MachineExchange.append, M.bind_apply, prefix]
+
 /-- After the registration returns, the next declaration copies
 the live export into the lexical cell captured by the registered writer.
 Both checks use linked addresses, allowing import aliases. -/

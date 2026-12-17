@@ -2569,6 +2569,7 @@ lean_proof_test(
     ],
     required_theorems = [
         "EsmSplit.Approaches.Operations.DisplayMove.Checked.fromLog",
+        "EsmSplit.Approaches.Operations.DisplayMove.Checked.initializedMachine",
         "EsmSplit.Approaches.Operations.DisplayMove.Checked.observe",
         "EsmSplit.Approaches.Operations.DisplayMove.Checked.observeAt",
         "EsmSplit.Approaches.Operations.DisplayMove.Checked.publishedNames",
@@ -2590,6 +2591,7 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.DisplayMove.Delivery.lookupHost",
         "EsmSplit.Approaches.Operations.DisplayMove.Delivery.twoTurns",
         "EsmSplit.Approaches.Operations.DisplayMove.Registration.argument",
+        "EsmSplit.Approaches.Operations.DisplayMove.Registration.atRegistration",
         "EsmSplit.Approaches.Operations.DisplayMove.Registration.fromLog",
         "EsmSplit.Approaches.Operations.DisplayMove.Registration.linked",
         "EsmSplit.Approaches.Operations.DisplayMove.Registration.start",
