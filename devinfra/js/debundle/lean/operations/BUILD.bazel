@@ -8832,6 +8832,7 @@ lean_library(
     testonly = True,
     srcs = ["Operations/MachineOuterRequests.lean"],
     module_system = True,
+    visibility = ["//devinfra/js/debundle/lean:__pkg__"],
     deps = [":operations_machine_outer_ordered"],
 )
 

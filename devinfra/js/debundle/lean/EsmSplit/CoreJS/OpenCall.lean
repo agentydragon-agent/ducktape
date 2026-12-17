@@ -337,6 +337,15 @@ inductive SuccessfulReplyPrefix (p : Program) (display : Display)
       SuccessfulReplyPrefix p display dispatch n (u :: rest) s finalUnits finalState
         (⟨u, rest, s, site, cursor, checked⟩ :: checkpoints)
 
+/-- A completed prefix cannot silently cross a direct initializer, even
+when the handler returns normally and preserves every observable effect. -/
+theorem SuccessfulReplyPrefix.requiresCheckpoint {next : State w}
+    (checked : directInitializer? s u = some site) :
+    ¬ SuccessfulReplyPrefix source display dispatch n (u :: rest) s [] next [] := by
+  intro trace
+  cases trace with
+  | runUnit _ ordinary => rw [checked] at ordinary; contradiction
+
 /-- Ordered links preserve the response contract at every request in an
 arbitrary finite successful prefix. The prefix may interleave ordinary
 evaluator units; each later checkpoint therefore uses the state left by all

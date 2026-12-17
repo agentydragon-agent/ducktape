@@ -5222,8 +5222,8 @@ executable_test(
     src = "OpenCallTest.lean",
     module_system = True,
     deps = [
-        ":corejs_open_call",
-        "//devinfra/js/debundle/lean/operations:operations_machine_outer",
+        ":corejs_terminal_call",
+        "//devinfra/js/debundle/lean/operations:operations_machine_outer_requests",
     ],
 )
 
@@ -5240,6 +5240,7 @@ lean_proof_test(
         "CoreJS.HoistedFunctionLink.OrderedLinks.terminalReplies",
         "CoreJS.HoistedFunctionLink.Reaches.run",
         "CoreJS.HoistedFunctionLink.Reaches.runProgram",
+        "CoreJS.HoistedFunctionLink.SuccessfulReplyPrefix.requiresCheckpoint",
         "CoreJS.HoistedFunctionLink.suspend_invoke",
         "CoreJS.HoistedFunctionLink.terminalCall_reaches",
     ],
@@ -5283,8 +5284,22 @@ executable_test(
     src = "PrivatePrefixTest.lean",
     module_system = True,
     deps = [
-        ":corejs_machine",
-        ":corejs_private_prefix",
+        ":corejs_state_match",
+        "//devinfra/js/debundle/lean/operations:operations_machine_outer_requests",
+    ],
+)
+
+assert_no_deps(
+    name = "corejs_call_prefix_no_scheduler_test",
+    forbidden = [
+        "//devinfra/js/debundle/lean:corejs_direct_call_schedule$",
+        "//devinfra/js/debundle/lean:corejs_eval$",
+        "//devinfra/js/debundle/lean:corejs_open_call$",
+        "//devinfra/js/debundle/lean:corejs_private_prefix$",
+    ],
+    targets = [
+        "//devinfra/js/debundle/lean:corejs_open_call_test_runner",
+        "//devinfra/js/debundle/lean:corejs_private_prefix_test_runner",
     ],
 )
 
