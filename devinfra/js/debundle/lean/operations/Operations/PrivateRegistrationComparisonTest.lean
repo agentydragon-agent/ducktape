@@ -2,7 +2,7 @@ module
 
 import Operations.PrivateRegistrationFixture
 import Operations.MachineDirectCall
-import Operations.MachinePrivate
+import Operations.MachinePrivateObservation
 import Operations.InteractiveCall
 import EsmSplit.CoreJS.CallIsolation
 import EsmSplit.CoreJS.OpenCall
@@ -93,7 +93,16 @@ private def checkMachinePair {p q : Program} {a b : MachineSites.Cut World.probe
       else throw (IO.userError "unexpected jobs after registration")
     | .throw _ _ => pure ⟨by rw [ran]; trivial⟩
     | _ => throw (IO.userError "registration suffix stopped")
-  have _program := pair.program left right (.bool true) equal valid.down empty.down
+  let kept : PLift (a.production.StateOutcome fun t => t.cellAt hidden = a.atCall.cellAt hidden) ←
+    match ran : a.production with
+    | .ok _ t => do
+      if unchanged : t.cellAt hidden = a.atCall.cellAt hidden then pure ⟨by rw [ran]; exact unchanged⟩
+      else throw (IO.userError "callback changed the private cell")
+    | .throw _ t => do
+      if unchanged : t.cellAt hidden = a.atCall.cellAt hidden then pure ⟨by rw [ran]; exact unchanged⟩
+      else throw (IO.userError "callback changed the private cell before throwing")
+    | _ => throw (IO.userError "callback did not answer")
+  have _program := pair.observe left right (.bool true) equal valid.down empty.down kept.down
   pure ()
 
 private def testPrivateCall (expose abrupt : Bool) (suffix : String) : IO Unit := do

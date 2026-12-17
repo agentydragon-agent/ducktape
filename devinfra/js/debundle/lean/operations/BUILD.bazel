@@ -8493,6 +8493,29 @@ lean_proof_test(
     deps = [":operations_machine_private"],
 )
 
+lean_library(
+    name = "operations_machine_private_observation",
+    testonly = True,
+    srcs = ["Operations/MachinePrivateObservation.lean"],
+    module_system = True,
+    deps = [
+        ":operations_machine_private",
+        "//devinfra/js/debundle/lean:corejs_region_frame",
+    ],
+)
+
+lean_proof_test(
+    name = "machine_private_observation_axioms_test",
+    modules = ["Operations.MachinePrivateObservation"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.MachinePrivate.Matched.observe",
+        "EsmSplit.Approaches.Operations.MachinePrivate.Matched.preserves",
+        "EsmSplit.Approaches.Operations.MachinePrivate.Suffix.preserves",
+        "EsmSplit.Approaches.Operations.MachinePrivate.publicCells",
+    ],
+    deps = [":operations_machine_private_observation"],
+)
+
 executable_test(
     name = "private_registration_comparison_test",
     src = "Operations/PrivateRegistrationComparisonTest.lean",
@@ -8500,7 +8523,7 @@ executable_test(
     deps = [
         ":operations_interactive_call",
         ":operations_machine_direct_call",
-        ":operations_machine_private",
+        ":operations_machine_private_observation",
         ":operations_private_registration_fixture",
         "//devinfra/js/debundle/lean:corejs_call_isolation",
         "//devinfra/js/debundle/lean:corejs_open_call",

@@ -1,0 +1,79 @@
+module
+
+public import Operations.MachinePrivate
+public import EsmSplit.CoreJS.RegionFrame
+
+@[expose] public section
+
+namespace EsmSplit.Approaches.Operations.MachinePrivate
+
+open CoreJS CoreJS.LinkedBehavior CoreJS.Machine MachineSites
+
+variable {w : World} {n : Nat} {hidden result : Addr} {a b : Cut w n .lexical}
+
+/-- Every public cell has the same complete binding. This also preserves
+uninitialized cells, mutability, and every alias for the same address. -/
+theorem publicCells {α : Type} (source : Res w α) (hidden : Addr) (flag : Val) :
+    source.StateOutcome fun s => ∀ cell, cell ≠ hidden →
+      (s.assign hidden flag).cellAt cell = s.cellAt cell := by
+  cases source <;> first | trivial | exact fun cell h => State.cellAt_assign_other _ _ _ cell h
+
+theorem Suffix.preserves {units : List LinkedUnit} {action : Action}
+    (tail : Suffix hidden result units action) (s : State w) (v : Val) :
+    (action.finish v s).StateOutcome fun t => t.cellAt hidden = s.cellAt hidden := by
+  cases tail with
+  | copy _ _ apart => exact State.cellAt_assign_other _ _ _ _ apart.symm
+  | _ => rfl
+
+theorem Matched.preserves (matched : Matched hidden a b) {reply : Res w Val}
+    (valid : ReturnsTo a.result reply)
+    (kept : reply.StateOutcome fun s => s.cellAt hidden = a.atCall.cellAt hidden) :
+    (a.resume reply).StateOutcome fun t => t.cellAt hidden = a.atCall.cellAt hidden := by
+  cases reply with
+  | ok v s =>
+    obtain ⟨action, tail, _⟩ := matched.rest
+    obtain ⟨cell, bound⟩ := Option.isSome_iff_exists.mp (show (s.cellAt a.result).isSome = true from valid)
+    have source : (a.after v s).cellAt a.result = some ⟨some v, cell.mutable⟩ := by
+      change (s.assign a.result v).cellAt a.result = _
+      rw [State.cellAt_assign_self, bound]
+      rfl
+    have frame : (a.after v s).cellAt hidden = a.atCall.cellAt hidden :=
+      (State.cellAt_assign_other s a.result v hidden matched.apart.symm).trans kept
+    rw [Cut.resume, tail.run rfl source, ← frame]
+    exact tail.preserves _ _
+  | _ => exact kept
+
+private theorem checkpoint_preserves {P : State w → Prop} {r : Res w Unit}
+    (empty : NoJobs r) (h : r.StateOutcome P) (n : Nat) :
+    (checkpoint (n+1) r).StateOutcome P := by
+  cases r with
+  | ok v t =>
+    have jobs : t.jobs.toList = [] := empty
+    change (Machine.drainJobs (n+1) (n+1) t).StateOutcome P
+    simp only [Machine.drainJobs, M.bind_apply, stepJob, jobs, finishCheckpoint]
+    split <;> exact h
+  | _ => exact h
+
+variable {p q : Program} {d : Display}
+
+/-- One source ending determines all the public bindings at once.
+Preserving the hidden binding on the source additionally needs the
+corresponding property of the reply itself. -/
+theorem Matched.observe (matched : Matched hidden a b)
+    (left : Reached p d a) (right : Reached q d b) (flag : Val)
+    (equal : b.production = replay hidden flag a.production)
+    (valid : ReturnsTo a.result a.production)
+    (empty : NoJobs (a.resume a.production))
+    (kept : a.production.StateOutcome fun s => s.cellAt hidden = a.atCall.cellAt hidden) :
+    let source := Machine.runProgram w d (n+15) p
+    Machine.runProgram w d (n+15) q = replay hidden flag source ∧
+    source.StateOutcome (fun s => s.cellAt hidden = a.atCall.cellAt hidden) ∧
+    source.StateOutcome (fun s => ∀ cell, cell ≠ hidden →
+      (s.assign hidden flag).cellAt cell = s.cellAt cell) := by
+  refine ⟨matched.program left right flag equal valid empty, ?_, publicCells _ _ _⟩
+  rw [left.program]
+  exact checkpoint_preserves empty (matched.preserves valid kept) (n+14)
+
+end EsmSplit.Approaches.Operations.MachinePrivate
+
+end
