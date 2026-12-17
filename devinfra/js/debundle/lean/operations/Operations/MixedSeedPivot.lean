@@ -40,10 +40,11 @@ private def insert? (s : State World.probe) (incoming : Thunk (Option (IncomingR
     let ⟨reads⟩ ← LinkedPivotPlacement.readers? c rs
     if away : c.region ≠ id+1 then
       if owned : localPivotOk p then
-        let ⟨frame⟩ ← (checkPivot s incoming [.ofUnit a] (rs.map PreparedUnit.ofUnit) p).toOption
+        let ⟨frame⟩ ← (checkPivot s incoming [.ofUnit a] (PreparedUnit.ofUnits rs) p).toOption
         let budget ← MachineDeclaration.literalObject? (reached s c v) p
         let ⟨target⟩ ← (MachineExchange.checkOrdered (a :: p :: rs) vs).toOption
-        return ⟨.swap write cell reads away owned (by simpa [rs, List.map_map, PreparedUnit.ofUnit] using frame) budget target⟩
+        rw [PreparedUnit.ofUnits_units] at frame
+        return ⟨.swap write cell reads away owned frame budget target⟩
       else none
     else none
 

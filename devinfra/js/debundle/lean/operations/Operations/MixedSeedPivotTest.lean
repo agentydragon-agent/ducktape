@@ -41,7 +41,7 @@ public def main : IO Unit := do
   let before (route : Option (MachineRoute p q)) := MachineRoute.before? [] pair.before pair.after 0 route
   unless (before (some (.script work steps))).isSome && (before none).isNone &&
       (before (some (.script work (some [3,2])))).isNone &&
-      (saved none index).isNone && (saved (some [1]) index).isNone do
+      (saved none index).isNone && (saved (some [1]) index).isNone && (saved (some [2,1]) index).isNone do
     throw (IO.userError "accepted a stale or absent script")
   for program in [p,q] do
     let .fuel := Machine.runProgram World.probe [] 6 program | throw (IO.userError "padded read finished early")
