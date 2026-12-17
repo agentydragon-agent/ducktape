@@ -61,14 +61,14 @@ theorem stop_frame (away : Away r R A) (errors : NativeErrorsFramed W G r R cell
       · rename_i value rest _
         cases pause
         have hv : SafeVal A value := safe.1 value List.mem_cons_self
-        have roots : SavedRoots A rest := fun node hn => safe.2 node (List.mem_append_right _ hn)
-        exact reachFrame_pure r R cells A (Ret.paused value rest) ⟨hv, roots⟩
+        have roots : SavedRoots A stack := fun node hn => safe.2 node (List.mem_append_right _ hn)
+        exact reachFrame_pure r R cells A (P := ResultSafe A) (Ret.paused value stack) ⟨hv, roots⟩
       · rename_i env target x rest _
         cases pause
         simp only [map_eq_pure_bind]
         apply (reachFrame_readVar away errors env x safe.1).bind
         intro v hv
-        exact reachFrame_pure r R cells A (Ret.paused v (savedTarget env target rest))
+        exact reachFrame_pure r R cells A (P := ResultSafe A) (Ret.paused v (savedTarget env target rest))
           ⟨hv, savedTarget_roots env safe.1 target rest safe.2⟩
       · contradiction
     · contradiction
