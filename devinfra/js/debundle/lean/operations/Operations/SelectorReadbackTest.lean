@@ -1,5 +1,6 @@
 module
 
+import Operations.NamedSlices
 import Operations.StartupTransfer
 import Operations.GraphTrace
 import Operations.Reference
@@ -34,6 +35,29 @@ private def resolve (source : String) (modules : Array SelectorCandidates.Module
     { chunk := "main", program, modules, mode, sourceSha256 := some digest
       importOrder := modules.map (·.path) ++ mode.catchall.toArray }).mapError (·.reason)
   return (input, { chunk := "main", file := entry, placement }, hits)
+
+private def helperSlicePlan : IO Unit := do
+  let src := "function helper(x){return x+1} export const mid=40; export function read(){return helper(mid)}"
+  let parsed ← IO.ofExcept (NativeJs.resolveSource src)
+  let input ← IO.ofExcept (({} : GraphInput).push (← IO.ofExcept (GraphModule.fromAST entry parsed.program)))
+  let main := member "quantile" "read" "quantile"
+  let other := member "other" "mid" "mid"
+  let propose := fun (mods : Array SelectorCandidates.ModuleSpec) =>
+    NamedSlices.propose input entry {
+      chunk := "main", modules := mods, program := parsed.program
+      sourceSha256 := some (Hash.Sha256.Hex.encode (Hash.Sha256.Fast.sha256 src.toUTF8)),
+      importOrder := mods.map (·.path) } "quantile"
+  let capture := { main with spec := { main.spec with privateHelpers := true } }
+  let actual ← IO.ofExcept (propose #[capture, other])
+  let route := fun (target : String) (ids : List Nat) =>
+    ({ chunk := "main", source := entry, logicalOwner := "quantile", target, units := ids } : NamedSlices.Slice)
+  unless actual == [route "main/quantile-part-0.mjs" [0], route "main/quantile.mjs" [2]] do
+    throw (IO.userError s!"incorrect helper slices: {repr actual}")
+  -- The same private declaration becomes protected when explicitly pinned.
+  let helper := member "quantile" "helper" "helper"
+  let explicit := { capture with spec := { capture.spec with members := capture.spec.members ++ helper.spec.members } }
+  let .error why := propose #[explicit, other] | throw (IO.userError "split an authored private pin")
+  unless why.contains "one canonical run" do throw (IO.userError why)
 
 private def unclaimedWitness : IO Unit := do
   let modules := #[member "left" "a" "first"]
@@ -284,6 +308,7 @@ private def nested : IO Unit := do
 end EsmSplit.Approaches.Operations
 
 public def main : IO Unit := do
+  EsmSplit.Approaches.Operations.helperSlicePlan
   EsmSplit.Approaches.Operations.unclaimedWitness
   EsmSplit.Approaches.Operations.structuralWitness
   EsmSplit.Approaches.Operations.anonymousWitness
