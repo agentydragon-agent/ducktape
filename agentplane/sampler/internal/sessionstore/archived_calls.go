@@ -105,8 +105,8 @@ func checkArchivedCalls(ctx context.Context, tx *sql.Tx, conversationID string, 
 		return err
 	}
 	for _, call := range calls {
-		if _, ok := stored[call.CallID]; ok {
-			return &protocol.UnknownEffectError{Reason: "duplicate tool call " + call.CallID}
+		if archived, ok := stored[call.CallID]; ok {
+			return &protocol.UnknownEffectError{Reason: fmt.Sprintf("duplicate tool call from archived transcript record %d", archived.SourceRecord)}
 		}
 	}
 	return nil
