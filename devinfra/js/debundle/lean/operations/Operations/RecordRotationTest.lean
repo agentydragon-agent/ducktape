@@ -29,7 +29,32 @@ private def refused (p q : Program) (why : String) : IO Unit := do
   if (RecordRotation.compare? [.ecmascript] pair.before.ready work.left work.right).isSome then
     throw (IO.userError why)
 
+/-- An equal-valued record at a different address is still a different receiver. -/
+private def reachedReceiver : IO Unit := do
+  let property := Expr.obj [.init (.str "label") (.str "short")]
+  let getter := Func.mk (.fixed "") .normal false [] [.ret (.str "short")] none
+  let p := Program.single [
+    .decl .const "options" property, .decl .const "copy" property,
+    .decl .const "access" (.obj [.getter (.str "label") getter])]
+  let linked ← IO.ofExcept (checkLink p)
+  let [options,copy,access] := unitsOf linked.linked | throw (IO.userError "missing receiver rows")
+  let some ⟨mid,addr,_⟩ := ReachedRecord.build? linked.ready options | throw (IO.userError "missing record")
+  let some ⟨afterCopy,other,_⟩ := ReachedRecord.build? mid copy | throw (IO.userError "missing second record")
+  let own := ReachedRecord.field? afterCopy
+  let some original := own addr options.env "options" "label" | throw (IO.userError "missing original field")
+  let some duplicate := own other copy.env "copy" "label" | throw (IO.userError "missing copied field")
+  unless original.value == duplicate.value && addr != other do throw (IO.userError "bad redirection control")
+  let redirected := afterCopy.assign original.cell (.obj other)
+  if (ReachedRecord.field? redirected addr options.env "options" "label").isSome then
+    throw (IO.userError "field proof followed a different receiver")
+  let .ok () endState := Machine.runUnits 64 [access] afterCopy | throw (IO.userError "getter allocation failed")
+  let some cell := access.env.vars.lookup "access" | throw (IO.userError "missing accessor binding")
+  let some ⟨some (.obj owner),_⟩ := endState.cellAt cell | throw (IO.userError "missing accessor")
+  if (ReachedRecord.field? endState owner access.env "access" "label").isSome then
+    throw (IO.userError "own accessor passed the descriptor check")
+
 public def main : IO Unit := do
+  reachedReceiver
   let w := HostPremises.ecmascript.specialize World.probe
   have admitted : HostPromise.Worlds [.ecmascript] w := by
     intro p hp
