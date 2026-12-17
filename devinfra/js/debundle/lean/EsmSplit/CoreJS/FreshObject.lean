@@ -114,8 +114,11 @@ theorem initial (l : CheckedLink p w d) (heap : l.ready.heap[0]? = some builtins
   refine ⟨root, WritableGlobal.read "Object" env record rfl rfl,
     getProp_ownData _ root rfl (w := true) (e := false) (c := true) rfl, ?_⟩
   intro a t allocated
-  exact sameConstructor (literalRead env allocated (inherited allocated root rfl rfl fn))
-    (WritableGlobal.read "Object" env ((alloc_ok allocated).2.objs _ _ record) rfl rfl)
+  have left := literalRead env allocated (inherited (value := .obj ctor) allocated root rfl rfl fn)
+  have right := WritableGlobal.read (value := .obj ctor) "Object" env
+    ((alloc_ok allocated).2.objs _ _ record) rfl rfl
+  have compared := sameConstructor left right
+  exact compared
 
 /-- The global store can follow an effectful RHS. A fresh lookup sees the
 replacement, but a new literal still compares equal to the saved intrinsic
@@ -146,8 +149,10 @@ theorem afterReplacement {s mid : State w} {record root fn : Obj} {old v : Val} 
   have rootAt := (keep objectProto (by decide)).trans proto
   have fnAt := (keep functionProto (by decide)).trans slot
   have held : t.cellAt cell = mid.cellAt cell := by simp only [State.cellAt, cells]
-  exact sameConstructor (literalRead env allocated (inherited allocated rootAt plain link fnAt))
-    (WritableGlobal.savedValue binding ((alloc_ok allocated).2.cells _ _ (held.trans captured)))
+  have left := literalRead env allocated (inherited allocated rootAt plain link fnAt)
+  have right := WritableGlobal.savedValue binding ((alloc_ok allocated).2.cells _ _ (held.trans captured))
+  have compared := sameConstructor left right
+  exact compared
 
 end CoreJS.FreshObject
 
