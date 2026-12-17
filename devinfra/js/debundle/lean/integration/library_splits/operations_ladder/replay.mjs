@@ -49,9 +49,9 @@ export async function replay(output, name, source, expectedHash, observe, spec) 
     assert.equal(move.level, "all-outcomes");
     assert.equal(move.coverage, "covered");
   }
-  assert.ok(verdict.modules.length > 1, "expected a split");
   console.log(name, verdict.modules.length, "modules");
   const graph = await entryGraph(path.join(out, "entry.mjs"));
+  assert.ok(graph.modules.size > 1, "entry did not load a split");
   assert.deepEqual(observe(graph.api), original);
   return { verdict, out, graph };
 }
