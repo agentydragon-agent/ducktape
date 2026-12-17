@@ -138,6 +138,21 @@ private def omissions : IO Unit := do
   if (SelectorResolution.certify input modules partialChunk emptyReceipt).isOk then
     throw (IO.userError "lost structural owner and its resolver evidence")
 
+/-- A valid graph which puts both residual rows in one file cannot satisfy
+the interval request, even though every logical owner was published. -/
+private def missingInterval : IO Unit := do
+  let modules := #[member "body" "b" "b"]
+  let (input, logical, receipt) ← IO.ofExcept (resolve
+    "export const a = 7; export const b = 7; export const c = 7;" modules (.catchallIntervals "rest"))
+  let chunk := { logical with intervalCatchall := some "rest" }
+  let checked ← IO.ofExcept (SelectorResolution.certify input modules chunk receipt)
+  let initial ← IO.ofExcept (GraphState.init [] entry input)
+  let steps ← IO.ofExcept (Resolved.steps input [logical] [] [])
+  let (unsplit, _) ← IO.ofExcept ((execute initial [] false steps).mapError (·.reason))
+  let .error why := SelectorCoverage.check [checked] [] unsplit.moves unsplit (SelectorCoverage.noneRefused unsplit)
+    | throw (IO.userError "one catchall file covered two separate intervals")
+  unless why == "required selector owner not attempted" do throw (IO.userError why)
+
 private def controls : IO Unit := do
   let (input, chunk, _) ← IO.ofExcept (resolve "const a = 7; const b = 7; export const result = a + b;"
     #[member "left" "a" "a", member "right" "b" "b"])
@@ -274,5 +289,6 @@ public def main : IO Unit := do
   EsmSplit.Approaches.Operations.anonymousWitness
   EsmSplit.Approaches.Operations.omissions
   EsmSplit.Approaches.Operations.controls
+  EsmSplit.Approaches.Operations.missingInterval
   EsmSplit.Approaches.Operations.renamedOwners
   EsmSplit.Approaches.Operations.nested
