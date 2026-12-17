@@ -78,11 +78,12 @@ private def saved? (s : State World.probe) : (us : List LinkedUnit) →
     return ⟨[b,a], ← pair? s a b⟩
   | [(id, .decl .const x (.var f), env), a, b] => do
     let r ← SharedPrefix.resolve? env x (.var f)
-    let ⟨budget, _, ⟨v, value, next⟩⟩ ← MachineDeclaration.lexicalBudget? s id (kind := .const) (by decide) r
+    let ⟨budget, written⟩ ← MachineDeclaration.lexicalBudget? s id (kind := .const) (by decide) r
     let ⟨swapped⟩ ← pair? budget.next a b
     let row : LinkedUnit := (id, .decl .const x (.var f), env)
     return ⟨[row,b,a], ⟨⟨by
       intro w d n
+      obtain ⟨v, value, next⟩ := written.2
       have ran := LexicalExchange.postWrite (id := id) r (by decide : DeclKind.const ≠ .var) value w d n
       rw [← next] at ran
       rw [runUnits_cons_apply n _ [a,b], runUnits_cons_apply n _ [b,a], ran]
