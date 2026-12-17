@@ -175,7 +175,7 @@ theorem erase_saved_stop (flag : Bool) :
   have hiddenRow := view_put (v := .undef) (r := 1) access (by simp [SafeVal, Val.nodes])
     (fun _ no => no.elim) #[] #[]
   have gone : (s.put 1 #[] #[]).cellAt live = none := rfl
-  refine ⟨(other_exits flag).1, .inl ⟨_, _, by rw [run]; rfl, rfl, rfl,
+  refine ⟨(other_exits flag).1, .inl ⟨_, s.put 1 #[] #[], by rw [run]; rfl, rfl, rfl,
     hiddenRow.trans (hidden flag .undef rfl)⟩, (saved_read flag).1, ?_⟩
   have erased : retainedView (s.put 1 #[] #[]) (.cell live) = none := by
     unfold retainedView
@@ -208,13 +208,7 @@ theorem reorder {W : World} (s : State W) (a b : Job) (different : a ≠ b) (v :
   refine ⟨rfl, ?_, rfl, ?_, ?_⟩
   · simp only [M.bind_apply, enqueueJob, Array.push_eq_append, Array.append_assoc]
     rfl
-  · funext node
-    have iff : Retained { s with jobs := s.jobs ++ #[a, b] } node ↔
-        Retained { s with jobs := s.jobs ++ #[b, a] } node := ⟨swap a b, swap b a⟩
-    unfold retainedView
-    by_cases visible : Retained { s with jobs := s.jobs ++ #[a, b] } node
-    · rw [ite_eq_left visible, ite_eq_left (iff.mp visible)]; rfl
-    · rw [ite_eq_right visible, ite_eq_right (mt iff.mpr visible)]
+  · exact retainedView_congr (fun _ => ⟨swap a b, swap b a⟩) (fun _ _ => rfl)
   · intro eq
     have fifo : s.jobs ++ #[a, b] = s.jobs ++ #[b, a] := congrArg Snapshot.jobs eq
     have first := congrArg (fun jobs => jobs[s.jobs.size]?) fifo
