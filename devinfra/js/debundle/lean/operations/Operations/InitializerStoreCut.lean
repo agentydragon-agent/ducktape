@@ -28,7 +28,7 @@ theorem Comparison.thrown {q} (c : Comparison q) {v t} (stopped : c.wrapped = .t
   have safe := c.safe
   rw [stopped] at safe
   refine ⟨c.projects.trans (congrArg (fun r : Res World.probe Val => r.put q #[] #[]) stopped), ?_⟩
-  have held := view_put safe.2 safe.1 (fun _ h => h) (#[] : Array Obj) (#[] : Array Binding)
+  have held := view_put safe.2 safe.1 (fun _ h => h) (#[] : Array Obj) (#[] : Array CoreJS.Binding)
   simp only [snapshot, held, retainedView_eraseRow roots safe.2.closed (fun _ h => h)]
   rfl
 
