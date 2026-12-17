@@ -444,6 +444,24 @@ private def orderedGraphTest : IO Unit := do
     if (checkMoveSchedule [] graph.installed wrong true).isOk then
       throw (IO.userError "accepted a different callback capture")
 
+private def throwingOrderedGraphTest : IO Unit := do
+  let graph ← parseGraph
+    "function invoke(fn) { return fn(); } function callback() { throw 9; } export const result = invoke(callback);"
+  let op := Operation.move ⟨graph.entry, "worker.mjs", [0, 1], .exact []⟩
+  let moved ← IO.ofExcept ((graph.apply op []).mapError (·.reason))
+  let output := moved.layout.installed
+  let pair ← IO.ofExcept (checkProbePair graph.installed output)
+  let ⟨site, left, right⟩ ← IO.ofExcept (MachineDirectCall.shared pair World.probe [] 85 0)
+  have _same := MachineCheckpoint.transfer (left.before.trans right.before.symm)
+  unless site.rest.isEmpty do throw (IO.userError "expected a terminal callback")
+  let .throw (.num 9) _ := site.production | throw (IO.userError "the callback did not throw nine")
+  let .throw (.num 9) final := site.resume site.production
+    | throw (IO.userError "the machine continuation lost the callback throw")
+  for program in [graph.installed, output] do
+    let some [("result", cell)] := exports World.probe program | throw (IO.userError "missing result export")
+    unless cell == site.result && final.cellAt cell == some ⟨none, false⟩ do
+      throw (IO.userError "the throwing callback initialized the result cell")
+
 /-- The second argument is unavailable at link time. Use the first reply
 to reach the call on the source, then transfer it through the checked move. -/
 private def reachedCallTest : IO Unit := do
@@ -692,6 +710,7 @@ public def main : IO Unit := do
   EsmSplit.Approaches.Operations.hostApplyTest
   EsmSplit.Approaches.Operations.installedMoveTest
   EsmSplit.Approaches.Operations.orderedGraphTest
+  EsmSplit.Approaches.Operations.throwingOrderedGraphTest
   EsmSplit.Approaches.Operations.reachedCallTest
   EsmSplit.Approaches.Operations.terminalExportTest
   EsmSplit.Approaches.Operations.graphReadbackTest
