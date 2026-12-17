@@ -1,6 +1,6 @@
 module
 
-public import Operations.MachineCallee
+public import Operations.MachineProjection
 public import Operations.MachineReduction
 public import Operations.SharedPrefix
 public import EsmSplit.CoreJS.FreshCell
@@ -26,7 +26,7 @@ theorem callee (read : w.StableRead (.binding binding) (.identity identity))
     (Machine.run (n+5) (.expr env (.new (.prim (.globalRef binding) []) es), k) : M w Ret) =
       Machine.run n (.args env es, .newArgs (.host identity) :: k) := by
   funext s
-  exact ((Reads.stableBinding (s := s) (env := env) read plain).beforeArguments es k n).2
+  exact (Evaluates.beforeArguments (Reads.stableBinding (s := s) (env := env) read plain) es k n).2
 
 /-- [ArgumentListEvaluation](https://tc39.es/ecma262/#sec-argument-lists-runtime-semantics-argumentlistevaluation)
 at the reached state. The argument proof supplies the values and remaining
@@ -150,7 +150,7 @@ theorem callDecl {s : State w} {a : Addr} {o : Obj} {label : DisplayName}
   change (Machine.run (n+26) (.expr env (.call (.var f) [.str text]), k) >>= Ret.flow?) s = _
   have start : Machine.run (n+26) (.expr env (.call (.var f) [.str text]), k) s =
       Machine.run (n+23) (.args env [.str text], .callArgs (.obj a) .undef :: k) s :=
-    ((Reads.named live).beforeArguments [.str text] k (n+23)).1
+    (Evaluates.beforeArguments (Reads.named live) [.str text] k (n+23)).1
   rw [M.bind_apply, start, ← M.bind_apply]
   change ((Next.over k <$> guarded (do give (.val (← Machine.call (n+17) (.obj a) .undef [.str text])))) >>=
     Machine.run (n+17) >>= Ret.flow?) s = _
