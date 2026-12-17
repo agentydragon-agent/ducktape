@@ -1,5 +1,4 @@
 import assert from "node:assert/strict";
-import path from "node:path";
 import { test } from "node:test";
 import { runSpec } from "./cli_fixture.mjs";
 
@@ -8,9 +7,9 @@ for (const [renames, name] of [
   ["on", "first"],
 ]) {
   test(`quoted aliases preserve both catchall functions with renames ${renames}`, async () => {
-    const { entry, out } = runSpec("bindings_catchall", { flags: [`--renames=${renames}`] });
-    const rest = await import(path.join(out, "main/rest.mjs"));
-    const api = await import(path.join(out, "entry.mjs"));
+    const { entry, importOutput } = runSpec("bindings_catchall", { flags: [`--renames=${renames}`] });
+    const rest = await importOutput("main/rest.mjs");
+    const api = await importOutput();
     assert.deepEqual(Object.keys(api), Object.keys(await import(entry)));
     assert.equal(api.a, rest[name]);
     assert.equal(api.a, api.foo);
@@ -28,17 +27,17 @@ for (const [renames, name] of [
 }
 
 test("two providers can use the same display name without capturing an import or a parameter", async () => {
-  const { entry, out } = runSpec("bindings_imports", {
+  const { entry, importOutput } = runSpec("bindings_imports", {
     chunks: ["provider=provider.mjs", "other=other.mjs"],
     flags: ["--renames=on"],
   });
-  const provider = await import(path.join(out, "provider.mjs"));
-  const consumer = await import(path.join(out, "main/consumer.mjs"));
-  const api = await import(path.join(out, "entry.mjs"));
+  const provider = await importOutput("provider.mjs");
+  const consumer = await importOutput("main/consumer.mjs");
+  const api = await importOutput();
   assert.deepEqual(Object.keys(provider), ["h", "readable"]);
   assert.equal(api.x, provider.h);
-  assert.equal(api.x, (await import(path.join(out, "provider/functions.mjs"))).readable);
-  assert.equal(api.y, (await import(path.join(out, "other/functions.mjs"))).readable);
+  assert.equal(api.x, (await importOutput("provider/functions.mjs")).readable);
+  assert.equal(api.y, (await importOutput("other/functions.mjs")).readable);
   assert.equal(api.other, provider.readable);
   assert.equal(consumer.payload, api.readable);
   assert.equal(consumer.call, api.call);
@@ -62,10 +61,10 @@ test("a relay must forward the original public binding after a provider rename",
 });
 
 test("two declarators in one statement can have different owners", async () => {
-  const { out } = runSpec("bindings_owners");
-  assert.deepEqual({ ...(await import(path.join(out, "main/left.mjs"))) }, { x: 10 });
-  assert.deepEqual({ ...(await import(path.join(out, "main/right.mjs"))) }, { y: 20 });
-  assert.deepEqual({ ...(await import(path.join(out, "entry.mjs"))) }, { x: 10, y: 20 });
+  const { importOutput } = runSpec("bindings_owners");
+  assert.deepEqual({ ...(await importOutput("main/left.mjs")) }, { x: 10 });
+  assert.deepEqual({ ...(await importOutput("main/right.mjs")) }, { y: 20 });
+  assert.deepEqual({ ...(await importOutput()) }, { x: 10, y: 20 });
 });
 
 test("match individual declarators inside a packed export", () => {
@@ -77,8 +76,8 @@ test("match individual declarators inside a packed export", () => {
 
 for (const entry of ["pattern.mjs", "block.mjs"]) {
   test(`two owners cannot divide one source unit in ${entry}`, async () => {
-    const { out } = runSpec("bindings_owners", { entry, config: "one.yaml" });
-    assert.deepEqual({ ...(await import(path.join(out, "main/left.mjs"))) }, { x: 10, y: 20 });
+    const { importOutput } = runSpec("bindings_owners", { entry, config: "one.yaml" });
+    assert.deepEqual({ ...(await importOutput("main/left.mjs")) }, { x: 10, y: 20 });
     const result = runSpec("bindings_owners", { entry, expected: 1 });
     assert.deepEqual({ ...(await import(result.entry)) }, { x: 10, y: 20 });
     assert.match(result.verdict.reason, /source-unit ordinal .* has claims from left and right/);
@@ -86,10 +85,10 @@ for (const entry of ["pattern.mjs", "block.mjs"]) {
 }
 
 test("guards settle through both a cross-module reference and a later alias in the same owner", async () => {
-  const { out } = runSpec("bindings_guards", { flags: ["--renames=on"] });
-  const values = await import(path.join(out, "main/values.mjs"));
-  const aliases = await import(path.join(out, "main/aliases.mjs"));
-  const api = await import(path.join(out, "entry.mjs"));
+  const { importOutput } = runSpec("bindings_guards", { flags: ["--renames=on"] });
+  const values = await importOutput("main/values.mjs");
+  const aliases = await importOutput("main/aliases.mjs");
+  const api = await importOutput();
   assert.equal(aliases.firstAlias, values.first);
   assert.equal(aliases.secondAlias, values.second);
   assert.equal(api.d, values.first);
@@ -112,10 +111,10 @@ for (const [reason, options] of [
 }
 
 test("two owners import the same private helper while their local bindings stay separate", async () => {
-  const { entry, out } = runSpec("bindings_locals");
-  const api = await import(path.join(out, "entry.mjs"));
-  assert.deepEqual({ ...(await import(path.join(out, "main/inner.mjs"))) }, { inner: api.inner });
-  assert.deepEqual({ ...(await import(path.join(out, "main/outer.mjs"))) }, { outer: api.outer });
+  const { entry, importOutput } = runSpec("bindings_locals");
+  const api = await importOutput();
+  assert.deepEqual({ ...(await importOutput("main/inner.mjs")) }, { inner: api.inner });
+  assert.deepEqual({ ...(await importOutput("main/outer.mjs")) }, { outer: api.outer });
   for (const mod of [await import(entry), api]) {
     assert.deepEqual(Object.keys(mod), ["inner", "outer", "set", "shadow", "t"]);
     assert.deepEqual([mod.t, mod.shadow()], ["outer", "inner"]);
@@ -135,7 +134,7 @@ test("two module functions with the same name fail before ownership selection", 
 });
 
 test("the calls select different helpers even though both arrows have the same body shape", async () => {
-  const { out, verdict } = runSpec("bindings_helpers", { flags: ["--renames=on"] });
+  const { importOutput, verdict } = runSpec("bindings_helpers", { flags: ["--renames=on"] });
   assert.deepEqual(Object.fromEntries(verdict.renames.map(({ binding, owner }) => [binding, owner])), {
     a: "beta",
     b: "beta",
@@ -144,17 +143,17 @@ test("the calls select different helpers even though both arrows have the same b
     d: "alpha",
     g: "alpha",
   });
-  const api = await import(path.join(out, "entry.mjs"));
-  assert.equal(api.g, (await import(path.join(out, "main/alpha.mjs"))).alphaDecorator);
-  assert.equal(api.f, (await import(path.join(out, "main/beta.mjs"))).betaDecorator);
+  const api = await importOutput();
+  assert.equal(api.g, (await importOutput("main/alpha.mjs")).alphaDecorator);
+  assert.equal(api.f, (await importOutput("main/beta.mjs")).betaDecorator);
   assert.deepEqual([api.first, api.second], ["bA?", "aB!"]);
 });
 
 for (const config of ["config.yaml", "together.yaml"]) {
   test(`a var hoisted from try shadows the global for both readers in ${config}`, async () => {
-    const { entry, out } = runSpec("bindings_hoist", { config });
-    const api = await import(path.join(out, "entry.mjs"));
-    const readers = await import(path.join(out, "main/readers.mjs"));
+    const { entry, importOutput } = runSpec("bindings_hoist", { config });
+    const api = await importOutput();
+    const readers = await importOutput("main/readers.mjs");
     assert.equal(readers.lazy, api.lazy);
     for (const mod of [await import(entry), api]) {
       assert.equal(mod.eager, "primary-read");
@@ -176,8 +175,8 @@ test("leaving the private Math binding behind denies the readers their provider"
 });
 
 test("repeated var declarations in separate statements keep the last write to each cell", async () => {
-  const { out } = runSpec("bindings_hoist", { entry: "repeated.mjs", config: "together.yaml" });
-  const api = await import(path.join(out, "repeated.mjs"));
+  const { importOutput } = runSpec("bindings_hoist", { entry: "repeated.mjs", config: "together.yaml" });
+  const api = await importOutput();
   assert.deepEqual([api.eager, api.lazy()], ["second", "second"]);
 });
 
@@ -187,8 +186,8 @@ for (const [entry, marker] of [
 ]) {
   test(`extract the prefix of ${entry} without moving an effect ahead of the default export`, async () => {
     const split = runSpec("bindings_default", { entry, exclude: ["main::end"] });
-    const api = await import(path.join(split.out, entry));
-    assert.equal(api.order, (await import(path.join(split.out, "main/start.mjs"))).order);
+    const api = await split.importOutput();
+    assert.equal(api.order, (await split.importOutput("main/start.mjs")).order);
     for (const mod of [await import(split.entry), api]) {
       assert.deepEqual(mod.order, ["S", marker, "Z"]);
       assert.equal(mod.after, 3);

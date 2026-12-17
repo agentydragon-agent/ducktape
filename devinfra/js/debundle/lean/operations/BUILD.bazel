@@ -1804,40 +1804,22 @@ filegroup(
     srcs = glob(["fixtures/cli/**/*.mjs"]),
 )
 
-js_test(
-    name = "corpus_realizability_test",
-    data = _CLI_FIXTURE_DATA + glob(["fixtures/cli/realizability_*/**"]),
-    entry_point = "corpus_realizability_test.mjs",
-    env = _PARSE_ENV,
-)
-
-js_test(
-    name = "corpus_admission_test",
-    data = _CLI_FIXTURE_DATA + glob(["fixtures/cli/admission_*/**"]),
-    entry_point = "corpus_admission_test.mjs",
-    env = _PARSE_ENV,
-)
-
-js_test(
-    name = "corpus_initialization_test",
-    data = _CLI_FIXTURE_DATA + glob(["fixtures/cli/initialization_*/**"]),
-    entry_point = "corpus_initialization_test.mjs",
-    env = _PARSE_ENV,
-)
-
-js_test(
-    name = "corpus_bindings_test",
-    data = _CLI_FIXTURE_DATA + glob(["fixtures/cli/bindings_*/**"]),
-    entry_point = "corpus_bindings_test.mjs",
-    env = _PARSE_ENV,
-)
-
-js_test(
-    name = "corpus_syntax_test",
-    data = _CLI_FIXTURE_DATA + glob(["fixtures/cli/syntax_*/**"]),
-    entry_point = "corpus_syntax_test.mjs",
-    env = _PARSE_ENV,
-)
+[
+    js_test(
+        name = "corpus_" + group + "_test",
+        data = _CLI_FIXTURE_DATA + glob(["fixtures/cli/" + group + "_*/**"]),
+        entry_point = "corpus_" + group + "_test.mjs",
+        env = _PARSE_ENV,
+    )
+    for group in [
+        "admission",
+        "bindings",
+        "initialization",
+        "loaders",
+        "realizability",
+        "syntax",
+    ]
+]
 
 js_test(
     name = "selector_gate_test",
@@ -1898,16 +1880,8 @@ eslint_test(
 )
 
 exports_files(
-    ["fixtures/cli/memoized_sequence_tail.mjs"],
+    ["fixtures/cli/loaders_memo/entry.mjs"],
     visibility = ["//devinfra/js/debundle/lean/model:__pkg__"],
-)
-
-exports_files(
-    [
-        "fixtures/cli/return_object_provider_import/main.mjs",
-        "fixtures/cli/return_object_provider_import/provider_module.mjs",
-    ],
-    visibility = ["//devinfra/js/debundle/lean/cases:__pkg__"],
 )
 
 filegroup(

@@ -15,8 +15,8 @@ test("a pinned loader can request its own entry after extraction without changin
 });
 
 test("indirect eval and Function in a deferred reader do not run at startup", async () => {
-  const { entry, out } = runSpec("admission_context", { entry: "indirect.mjs" });
-  const ns = await import(pathToFileURL(path.join(out, path.basename(entry))));
+  const { importOutput } = runSpec("admission_context", { entry: "indirect.mjs" });
+  const ns = await importOutput();
   assert.equal(ns.value, "ok");
   assert.equal(ns.reader(), 4);
 });

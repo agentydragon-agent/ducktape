@@ -1,21 +1,6 @@
 load("@aspect_rules_js//js:defs.bzl", "js_test")
 
 js_test(
-    name = "provider_runtime_test",
-    size = "medium",
-    data = [
-        "//devinfra/js/debundle/lean/operations:fixtures/cli/return_object_provider_import/main.mjs",
-        "//devinfra/js/debundle/lean/operations:fixtures/cli/return_object_provider_import/provider_module.mjs",
-    ],
-    entry_point = "provider_runtime_test.mjs",
-    env = {"PROVIDER_ENTRY": "$(rootpath //devinfra/js/debundle/lean/operations:fixtures/cli/return_object_provider_import/main.mjs)"},
-    no_copy_to_bin = [
-        "//devinfra/js/debundle/lean/operations:fixtures/cli/return_object_provider_import/main.mjs",
-        "//devinfra/js/debundle/lean/operations:fixtures/cli/return_object_provider_import/provider_module.mjs",
-    ],
-)
-
-js_test(
     name = "placement_routing_test",
     data = ["//devinfra/js/debundle/resolver:debundle_resolve_placement"],
     entry_point = "placement_routing_test.mjs",

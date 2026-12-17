@@ -1,13 +1,12 @@
 import assert from "node:assert/strict";
-import path from "node:path";
 import { test } from "node:test";
 
 import { runSpec } from "./cli_fixture.mjs";
 
 test("sibling arrows can reuse a local spelling after an expression hole", async () => {
-  const { out, verdict } = runSpec("syntax_functions");
+  const { importOutput, verdict } = runSpec("syntax_functions");
   assert.deepEqual(verdict.moves[0].units, [0, 1, 2, 3, 4, 5]);
-  const api = await import(path.join(out, "entry.mjs"));
+  const api = await importOutput();
   assert.deepEqual(api.format([{ label: " left " }, { label: " " }, { label: "right" }]), ["LEFT", "RIGHT"]);
   assert.deepEqual(
     api.collect((...xs) => xs, 5),
@@ -21,7 +20,7 @@ test("sibling arrows can reuse a local spelling after an expression hole", async
 
 for (const renames of ["on", "off"]) {
   test(`grouped matches select only the requested split declarators (renames ${renames})`, async () => {
-    const { out, verdict } = runSpec("syntax_packed", { flags: [`--renames=${renames}`] });
+    const { importOutput, verdict } = runSpec("syntax_packed", { flags: [`--renames=${renames}`] });
     const [move] = verdict.moves;
     assert.deepEqual(move.units, [1, 2, 4, 7]);
     assert.deepEqual(move.members, {
@@ -30,7 +29,7 @@ for (const renames of ["on", "off"]) {
       4: { pair: "combine" },
       7: { size: "last" },
     });
-    const api = await import(path.join(out, "entry.mjs"));
+    const api = await importOutput();
     assert.equal(api.pair.name, renames === "on" ? "combine" : "pair");
     assert.equal(api.pair(), "Token-left-42:Token-right-53");
     assert.deepEqual([api.start, api.end, api.unused, api.code, api.size], [1, 9, 8, "stable", 10]);
@@ -38,9 +37,9 @@ for (const renames of ["on", "off"]) {
 }
 
 test("member gaps preserve later parameter references and an arrow's object body", async () => {
-  const { out, verdict } = runSpec("syntax_members");
+  const { importOutput, verdict } = runSpec("syntax_members");
   assert.deepEqual(verdict.moves[0].units, [0, 1]);
-  const { Counter, widget } = await import(path.join(out, "entry.mjs"));
+  const { Counter, widget } = await importOutput();
   const counter = new Counter();
   counter.setup();
   counter.open();
@@ -53,7 +52,7 @@ test("member gaps preserve later parameter references and an arrow's object body
 });
 
 test("a commented export range claims both regex anchors but skips the intervening declaration", async () => {
-  const { out, verdict } = runSpec("syntax_ranges");
+  const { importOutput, verdict } = runSpec("syntax_ranges");
   assert.deepEqual(
     verdict.moves.map(({ owner, units }) => [owner, units]),
     [
@@ -61,15 +60,15 @@ test("a commented export range claims both regex anchors but skips the interveni
       ["styles", [3, 4]],
     ]
   );
-  const { middle, styles } = await import(path.join(out, "entry.mjs"));
+  const { middle, styles } = await importOutput();
   assert.equal(middle(), "untouched");
   assert.deepEqual(styles, { first: "Style-top-A4", second: "Style-end-Z6" });
 });
 
 test("statement, switch and sequence runs preserve literal anchors and evaluation order", async () => {
-  const { out, verdict } = runSpec("syntax_statements");
+  const { importOutput, verdict } = runSpec("syntax_statements");
   assert.deepEqual(verdict.moves[0].units, [0, 1, 2, 4, 5]);
-  const { route, pipeline, other, decorate, visit } = await import(path.join(out, "entry.mjs"));
+  const { route, pipeline, other, decorate, visit } = await importOutput();
   assert.deepEqual(["alpha", "go", "unknown"].map(route), [1, 42, 0]);
   const log = [];
   const record = (value) => log.push(value);

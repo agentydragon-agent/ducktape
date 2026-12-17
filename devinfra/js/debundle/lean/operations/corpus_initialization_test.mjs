@@ -1,15 +1,13 @@
 import assert from "node:assert/strict";
-import path from "node:path";
 import { test } from "node:test";
-import { pathToFileURL } from "node:url";
 
 import { runSpec } from "./cli_fixture.mjs";
 
 for (const config of ["config.yaml", "local.yaml"]) {
   test("nested reader tracks the setter's live cell: " + config, async () => {
-    const { out } = runSpec("initialization_closure", { config });
-    const api = await import(pathToFileURL(path.join(out, "entry.mjs")));
-    const cell = await import(pathToFileURL(path.join(out, "main/cell.mjs")));
+    const { importOutput } = runSpec("initialization_closure", { config });
+    const api = await importOutput();
+    const cell = await importOutput("main/cell.mjs");
     assert.equal(api.handle(), "initial");
     api.setState("updated");
     assert.equal(api.handle(), "updated");
@@ -17,7 +15,7 @@ for (const config of ["config.yaml", "local.yaml"]) {
     assert.equal(api.state, "updated");
     assert.equal("install" in cell, false);
     if (config === "config.yaml") {
-      const listener = await import(pathToFileURL(path.join(out, "main/listener.mjs")));
+      const listener = await importOutput("main/listener.mjs");
       assert.deepEqual(Object.keys(listener), ["install"]);
     } else {
       assert.equal(cell.handle, api.handle);
@@ -27,8 +25,8 @@ for (const config of ["config.yaml", "local.yaml"]) {
 
 test("the nested writer must stay with the cell it rebinds", async () => {
   const entry = "write.mjs";
-  const { out } = runSpec("initialization_closure", { entry, config: "local.yaml" });
-  const api = await import(pathToFileURL(path.join(out, entry)));
+  const { importOutput } = runSpec("initialization_closure", { entry, config: "local.yaml" });
+  const api = await importOutput();
   assert.equal(api.state, "initial");
   api.handle();
   assert.equal(api.state, "updated");
@@ -38,8 +36,8 @@ test("the nested writer must stay with the cell it rebinds", async () => {
 });
 
 test("extracting the logger without Backend would run new Backend() in its TDZ", async () => {
-  const { out } = runSpec("initialization_logger");
-  const api = await import(pathToFileURL(path.join(out, "entry.mjs")));
+  const { importOutput } = runSpec("initialization_logger");
+  const api = await importOutput();
   assert.ok(api.currentLogger instanceof api.Backend);
   assert.equal(api.currentLogger.tag, "B");
 
@@ -50,8 +48,8 @@ test("extracting the logger without Backend would run new Backend() in its TDZ",
 const freeze = ["--host-promise", "native-object-freeze"];
 
 test("freezing a record stores its callback without reading later", async () => {
-  const { out } = runSpec("initialization_early", { ecmascript: true, flags: freeze });
-  const { early } = await import(pathToFileURL(path.join(out, "entry.mjs")));
+  const { importOutput } = runSpec("initialization_early", { ecmascript: true, flags: freeze });
+  const { early } = await importOutput();
   assert.ok(Object.isFrozen(early));
   assert.equal(early.name, "first");
   assert.equal(early.callback(), "later");
@@ -73,8 +71,8 @@ for (const [entry, flags, value] of [
   ["array.mjs", [], 0],
 ]) {
   test("lifting later changes an eager read in " + entry, async () => {
-    const { out } = runSpec("initialization_early", { ecmascript: true, entry, flags });
-    const { early, later } = await import(pathToFileURL(path.join(out, entry)));
+    const { importOutput } = runSpec("initialization_early", { ecmascript: true, entry, flags });
+    const { early, later } = await importOutput();
     if (entry === "argument.mjs") {
       assert.ok(Object.isFrozen(early));
       assert.deepEqual(early, { value });
@@ -111,8 +109,8 @@ test("freezing a Proxy needs the ownKeys effect before later initializes", () =>
 });
 
 test("Set construction from array spread retains insertion order and deduplicates across the spread boundary", async () => {
-  const { out } = runSpec("initialization_sets", { ecmascript: true });
-  const { trace, seed, sibling, copied } = await import(pathToFileURL(path.join(out, "entry.mjs")));
+  const { importOutput } = runSpec("initialization_sets", { ecmascript: true });
+  const { trace, seed, sibling, copied } = await importOutput();
   assert.deepEqual(trace, ["before", "after"]);
   assert.deepEqual(seed, ["a", "a", "b"]);
   assert.deepEqual([...sibling], ["x"]);
@@ -136,8 +134,8 @@ test("a replaced adder cannot be skipped by the native Set constructor", () => {
 });
 
 test("a repeated var replaces data with an accessor only after the first read", async () => {
-  const { out } = runSpec("initialization_accessor", { ecmascript: true });
-  const { before, after, calls } = await import(pathToFileURL(path.join(out, "entry.mjs")));
+  const { importOutput } = runSpec("initialization_accessor", { ecmascript: true });
+  const { before, after, calls } = await importOutput();
   assert.deepEqual([before, after, calls], ["before", "after", 1]);
 
   const { verdict } = runSpec("initialization_accessor", { ecmascript: true, config: "lift.yaml", expected: 1 });
@@ -145,8 +143,8 @@ test("a repeated var replaces data with an accessor only after the first read", 
 });
 
 test("both factories escape the same computed-key record and arrays", async () => {
-  const { out } = runSpec("initialization_records");
-  const { first, second, makeSecond } = await import(pathToFileURL(path.join(out, "entry.mjs")));
+  const { importOutput } = runSpec("initialization_records");
+  const { first, second, makeSecond } = await importOutput();
   assert.deepEqual(first, { first: [11], last: [29] });
   assert.equal(first, second);
   assert.equal(first, makeSecond());

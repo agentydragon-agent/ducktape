@@ -1,5 +1,6 @@
 import { copyFileSync, existsSync, mkdtempSync } from "node:fs";
 import path from "node:path";
+import { pathToFileURL } from "node:url";
 import { parseModule } from "../native_js/parse_module.mjs";
 import { certifyStartup, strictRefusal } from "./check_move.mjs";
 
@@ -48,6 +49,7 @@ export function runSpec(
     entry: source,
     out,
     verdict,
+    importOutput: (relative = entry) => import(pathToFileURL(path.join(out, relative)).href),
     ast: (relative) => parseModule(path.join(out, relative)),
   };
 }

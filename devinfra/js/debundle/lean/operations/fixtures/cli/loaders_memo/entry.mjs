@@ -29,5 +29,11 @@ function otherLabel(cache, label) {
     memo
   );
 }
-loadLabel(slots, "first")("a").then((value) => console.log(value));
+export let result;
+loadLabel(
+  slots,
+  "first"
+)("a").then((value) => {
+  result = value;
+});
 export { loadLabel };
