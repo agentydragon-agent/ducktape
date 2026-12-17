@@ -68,11 +68,52 @@ theorem project_runs {ps : List HostPromise} {w : World} (hw : HostPromise.World
     (n : Nat) (us : List LinkedUnit) : (runUnits n us : M w Unit) = runUnits n (projected ps us) :=
   rowsRun (projectedRows ps us) hw n
 
+/-- At the evaluator's own bound a pure initializer either exhausts or
+returns its checked value without inspecting or changing the store. -/
+private abbrev BoundedRead (w : World) (e : Expr) (v : Val) :=
+  ∀ n env, (evalExpr (W := w) n env e = outOfFuel ∨ evalExpr (W := w) n env e = pure v)
+
+private theorem boundedLiteral (w : World) (hit : e.literalValue? = some v) : BoundedRead w e v := by
+  intro n env
+  cases n with
+  | zero => exact Or.inl rfl
+  | succ n => exact Or.inr (evalExpr_literalValue hit n env)
+
+private theorem boundedBinary (left : BoundedRead w a x) (right : BoundedRead w b y)
+    (operation : ∀ call : Call w, applyBinary call op x y = pure v) :
+    BoundedRead w (.binary op a b) v := by
+  intro n env
+  cases n with
+  | zero => exact Or.inl rfl
+  | succ n =>
+    rw [evalExpr]
+    rcases left n env with short | done
+    · rw [short]; exact Or.inl rfl
+    · rw [done, pure_bind]
+      rcases right n env with short | done
+      · rw [short]; exact Or.inl rfl
+      · rw [done, pure_bind]; exact Or.inr (operation _)
+
+private theorem boundedConditional (test : BoundedRead w c x)
+    (truth : toBoolean x w.hostObject = .ok chosen)
+    (arm : BoundedRead w (if chosen then yes else no) v) :
+    BoundedRead w (.cond c yes no) v := by
+  intro n env
+  cases n with
+  | zero => exact Or.inl rfl
+  | succ n =>
+    rw [evalExpr]
+    rcases test n env with short | done
+    · rw [short]; exact Or.inl rfl
+    · rw [done, pure_bind, truth]
+      cases chosen <;> exact arm n env
+
 /-- Audit the original initializer at the evaluator's own fuel. The marker
 succeeds from two ticks on, even when the initializer still exhausts fuel. -/
-private theorem captureSwap {w : World} {entry : StableIntrinsic} {s : State w}
+private theorem captureSwap {w : World} {s : State w}
     {x y : Name} {env scope : Env} {dest marker : Addr} {kind : DeclKind}
-    (promised : entry.Satisfied w) {e : Expr} (shape : entry.ValueShape e)
+    {e : Expr} (read : ∀ fuel (env : Env), (evalExpr fuel env e : M w Val) = outOfFuel ∨
+      ∃ v, evalExpr (W := w) fuel env e = pure v)
     (bound : env.vars.lookup x = some dest) (access : MachineIntrinsicBudget.Access s dest kind)
     (target : scope.vars.lookup y = some marker) (apart : dest ≠ marker)
     {rhs : Expr} {value : Val} (literalValue : rhs.literalValue? = some value) (i j fuel : Nat) :
@@ -88,7 +129,7 @@ private theorem captureSwap {w : World} {entry : StableIntrinsic} {s : State w}
   match fuel with
   | 0 | 1 => cases kind <;> rfl
   | n+2 =>
-    rcases shape.evaluate.1 w promised (n+1) env with short | ⟨v, ok⟩
+    rcases read (n+1) env with short | ⟨v, ok⟩
     · rw [runUnits_cons_apply _ literal, mark]
       cases kind <;> simp only [runUnits_cons_apply, capture, unitStep, LinkedUnit.id,
         LinkedUnit.env, runUnit, CoreJS.inRegion, execStmt, short] <;> rfl
@@ -128,7 +169,7 @@ theorem firstRuns {ps : List HostPromise} {ready : State World.probe} {a b : Lin
       cases capture.access with
       | var live => exact .var live
       | lexical lex present => exact .lexical lex present
-    exact captureSwap (HostPromise.intrinsics_worlds hw entry mem) shape capture.bound
+    exact captureSwap (shape.evaluate.1 w (HostPromise.intrinsics_worlds hw entry mem)) capture.bound
       access marker apart literal _ _ n
 
 private theorem Step.runs {ps ready us vs} (step : Step ps ready us vs) :
