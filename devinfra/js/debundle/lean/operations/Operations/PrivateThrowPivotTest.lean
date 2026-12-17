@@ -36,8 +36,13 @@ private def primitive : IO Unit := do
   let q := program true (.str "interrupted")
   let pair ← IO.ofExcept (checkProbePair p q)
   let checked ← IO.ofExcept (checkLinkedMove [] pair true)
-  if checked.proof matches .behavioral _ _ (.machine _) then
-    throw (IO.userError "published an exact machine placement across a private throw")
+  let .exchanged _ result (some refusal) (.script _ steps) := checked |
+    throw (IO.userError "expected the private throw's bounded script and first failure")
+  unless result.strength == .upToStop && steps == some [0] do
+    throw (IO.userError "changed primitive-throw publication")
+  let some inventory := refusal.get.exchangeInventory.get | throw (IO.userError "lost exchange diagnostics")
+  unless inventory.checked == 1 && inventory.refusals == #[(0,1)] do
+    throw (IO.userError "changed refused exchange identities")
   let [(_, env)] := pair.before.linked | throw (IO.userError "missing private scope")
   let some c := env.vars.lookup "hidden" | throw (IO.userError "missing private cell")
   let allowed : HeapNode → Bool := fun
