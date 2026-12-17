@@ -8985,7 +8985,10 @@ lean_library(
     testonly = True,
     srcs = ["Operations/MachineOuterRows.lean"],
     module_system = True,
-    deps = [":operations_machine_outer_ordered"],
+    deps = [
+        ":operations_machine_outer_ordered",
+        ":operations_machine_scope_check",
+    ],
 )
 
 lean_proof_test(

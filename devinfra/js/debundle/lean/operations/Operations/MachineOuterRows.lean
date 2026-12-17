@@ -1,6 +1,7 @@
 module
 
 public import Operations.MachineOuterOrdered
+public import Operations.MachineScopeCheck
 
 @[expose] public section
 
@@ -42,20 +43,6 @@ open CoreJS.Machine
 private def evalOpen (n : Nat) (c : Config) : M w Flow :=
   fun s => (seek n c s).run dispatch
 
-private theorem lookup {e e' : Env} {x : Name} (same : e.vars.lookup x = e'.vars.lookup x)
-    (k l : List Frame) (n : Nat)
-    (value : ∀ v, evalOpen dispatch n (.ret (.val v), k) = evalOpen dispatch n (.ret (.val v), l))
-    (raised : ∀ v, evalOpen dispatch n (.raise v, k) = evalOpen dispatch n (.raise v, l)) :
-    evalOpen dispatch (n+1) (.expr e (.var x), k) =
-      evalOpen dispatch (n+1) (.expr e' (.var x), l) := by
-  funext s
-  simp only [evalOpen, seek, Config.stop?, Config.finished?, Config.pause?, boundary, Machine.step, Machine.enter,
-    readVar_agree same, map_eq_pure_bind, guarded, attempt, M.bind_apply]
-  cases readVar (W := w) e' x s with
-  | ok v t => exact congrFun (value v) t
-  | throw v t => exact congrFun (raised v) t
-  | _ => rfl
-
 private theorem invoke {a b : Use} (ret : OrderedGlobalRead.Returns w [a.frame] [b.frame])
     (callee : Val) (args : List Val) (n : Nat) :
     evalOpen dispatch n (.ret (.vals args), [.callArgs callee .undef, a.frame]) =
@@ -69,28 +56,47 @@ private theorem invoke {a b : Use} (ret : OrderedGlobalRead.Returns w [a.frame] 
     match args with
     | [] | [_] | _ :: _ :: _ => cases a <;> cases b <;> exact done
 
-private theorem arguments {e e' : Env} {args : List Expr} {a b : Use}
-    (ret : OrderedGlobalRead.Returns w [a.frame] [b.frame])
-    (inputs : args = [] ∨ ∃ x, args = [.var x] ∧ e.vars.lookup x = e'.vars.lookup x)
-    (callee : Val) (n : Nat) :
-    evalOpen dispatch n (.args e args, [.callArgs callee .undef, a.frame]) =
-      evalOpen dispatch n (.args e' args, [.callArgs callee .undef, b.frame]) := by
-  rcases inputs with rfl | ⟨x, rfl, same⟩
-  · cases n with
+private theorem args_probe (vs : List Val) (s : State w) (n count : Nat) :
+    Machine.run (W := w) n (.ret (.vals vs), List.replicate count (.argTail [])) s =
+      if count < n then .ok (.vals vs) s else .fuel := by
+  induction count generalizing n with
+  | zero => cases n <;> rfl
+  | succ count ih =>
+    rw [List.replicate_succ]
+    cases n with
     | zero => rfl
-    | succ n => exact invoke dispatch ret callee [] n
-  · match n with
-    | 0 | 1 => rfl
-    | n+2 =>
-      apply lookup dispatch same [.argHead e false [], .callArgs callee .undef, a.frame]
-        [.argHead e' false [], .callArgs callee .undef, b.frame] n
-      · intro v
-        match n with
-        | 0 | 1 | 2 => rfl
-        | n+3 => exact invoke dispatch ret callee [v] n
-      · intro v
-        cases a <;> cases b <;> match n with
-          | 0 | 1 | 2 | _+3 => rfl
+    | succ n =>
+      simp only [Nat.succ_lt_succ_iff]
+      match vs with
+      | [] | [_] | _ :: _ :: _ => exact ih n
+
+private theorem args_budget {m n : Nat} {vs ws : List Val} {s t : State w}
+    (same : ∀ k, Machine.run (W := w) (m+1) (.ret (.vals vs), k) s =
+      Machine.run (W := w) (n+1) (.ret (.vals ws), k) t) :
+    m = n ∧ vs = ws ∧ s = t := by
+  have result : Res.ok (.vals vs : Ret) s = .ok (.vals ws) t := same []
+  cases result
+  rcases Nat.lt_trichotomy m n with h | h | h
+  · have bad := same (List.replicate (m+1) (.argTail []))
+    simp [args_probe, Nat.succ_lt_succ_iff, h] at bad
+  · exact ⟨h, rfl, rfl⟩
+  · have bad := same (List.replicate (n+1) (.argTail []))
+    simp [args_probe, Nat.succ_lt_succ_iff, h] at bad
+
+private theorem no_boundary {c : Config} (hc : c.finished? = (none : Option (M w Ret)))
+    (first last : Frame) : boundary (c.under [first, last]) = none := by
+  cases h : boundary (c.under [first, last]) with
+  | none => rfl
+  | some hit =>
+    obtain ⟨site, eq⟩ := hit
+    have len := congrArg (fun d : Config => d.2.length) eq
+    simp [Config.under, CallSite.config] at len
+    have ctrl := congrArg Prod.fst eq
+    obtain ⟨ctrl', stack⟩ := c
+    change stack = [] at len
+    change ctrl' = .ret (.vals site.args) at ctrl
+    subst stack ctrl'
+    contradiction
 
 -- Observe the fuel left by the callee without invoking any code. The
 -- first frame discards its value and each break scope costs one tick.
@@ -120,28 +126,22 @@ private theorem callee_budget {m n : Nat} {x y : Val} {s t : State w}
   · have bad := probe n
     simp [normal_probe, h] at bad
 
--- With two frames already below the operand, a nested call cannot
--- match the outer boundary until the operand has returned.
-private theorem no_boundary {c : Config} (hc : c.finished? = (none : Option (M w Ret)))
-    (first last : Frame) : boundary (c.under [first, last]) = none := by
-  cases h : boundary (c.under [first, last]) with
-  | none => rfl
-  | some hit =>
-    obtain ⟨site, eq⟩ := hit
-    have len := congrArg (fun d : Config => d.2.length) eq
-    simp [Config.under, CallSite.config] at len
-    have ctrl := congrArg Prod.fst eq
-    obtain ⟨ctrl', stack⟩ := c
-    change stack = [] at len
-    change ctrl' = .ret (.vals site.args) at ctrl
-    subst stack ctrl'
-    contradiction
+-- Each operand returns to one of two frames. Only the argument frame
+-- may intercept a call; nested calls run with the ordinary hooks.
+private inductive Operand : {α : Type} → (α → Ret) → Frame → Prop where
+  | callee (e : Env) (args : List Expr) : Operand Ret.val (.callCallee e args)
+  | args (v : Val) : Operand Ret.vals (.callArgs v .undef)
 
-private theorem callee_cut_aux (e : Env) (args : List Expr) (a : Use)
+variable {α : Type} {pack : α → Ret} {first last : Frame}
+
+-- Stop at the first return to the operand frame. On success every
+-- alternative stack witnesses the very same state and remaining fuel.
+private theorem cut (kind : Operand pack first) (a : Use)
     (c : Config) (n : Nat) (s : State w) :
-    (∃ x m t, seek n (c.under [.callCallee e args, a.frame]) s = seek (m+1) (.ret (.val x), [.callCallee e args, a.frame]) t ∧
-      ∀ i, Machine.run n (c.under i) s = Machine.run (m+1) (.ret (.val x), i) t) ∨
-    (∃ r, seek n (c.under [.callCallee e args, a.frame]) s = .over r ∧ ∀ x t, Machine.run n c s ≠ .ok (.val x) t) := by
+    (∃ x m t, seek n (c.under [first, a.frame]) s = seek (m+1) (.ret (pack x), [first, a.frame]) t ∧
+      ∀ i, Machine.run n (c.under i) s = Machine.run (m+1) (.ret (pack x), i) t) ∨
+    (∃ r, seek n (c.under [first, a.frame]) s = .over r ∧
+      ∀ x t, Machine.run n c s ≠ .ok (pack x) t) := by
   induction n generalizing c s with
   | zero => exact .inr ⟨_, rfl, fun _ _ h => by cases h⟩
   | succ n ih =>
@@ -149,14 +149,20 @@ private theorem callee_cut_aux (e : Env) (args : List Expr) (a : Use)
     | some r =>
       rcases Config.finished_cases hc with ⟨v, rfl⟩ | ⟨r, rfl⟩
       · right
-        cases a <;> match n with
+        cases kind <;> cases a <;> match n with
           | 0 | 1 | _+2 => exact ⟨_, rfl, fun _ _ h => by cases h⟩
-      · cases r with
-        | val v => exact .inl ⟨v, n, s, rfl, fun _ => rfl⟩
-        | vals vs =>
-          match vs with
-          | [] | [_] | _ :: _ :: _ => exact .inr ⟨_, rfl, fun _ _ h => by cases h⟩
-        | _ => exact .inr ⟨_, rfl, fun _ _ h => by cases h⟩
+      · cases kind with
+        | callee =>
+          cases r with
+          | val v => exact .inl ⟨v, n, s, rfl, fun _ => rfl⟩
+          | vals vs =>
+            match vs with
+            | [] | [_] | _ :: _ :: _ => exact .inr ⟨_, rfl, fun _ _ h => by cases h⟩
+          | _ => exact .inr ⟨_, rfl, fun _ _ h => by cases h⟩
+        | args =>
+          cases r with
+          | vals vs => exact .inl ⟨vs, n, s, rfl, fun _ => rfl⟩
+          | _ => exact .inr ⟨_, rfl, fun _ _ h => by cases h⟩
     | none =>
       cases hp : c.pause? (W := w) with
       | some p =>
@@ -178,7 +184,7 @@ private theorem callee_cut_aux (e : Env) (args : List Expr) (a : Use)
           change (step (hooks w n) (c.under i) >>= Machine.run n) s = _
           rw [step_under _ _ _ hc, map_eq_pure_bind, bind_assoc]
           simp only [pure_bind]
-        have away : boundary (c.under [.callCallee e args, a.frame]) = none := by
+        have away : boundary (c.under [first, a.frame]) = none := by
           exact no_boundary hc _ _
         rw [seek]
         simp only [Config.stop?, Config.finished?_under hc, MachineScope.pause_under hc, hp,
@@ -206,32 +212,42 @@ private theorem callee_cut_aux (e : Env) (args : List Expr) (a : Use)
           intro bad
           cases bad
 
-private theorem callee {e e' : Env} {args : List Expr} {a b : Use} {f : Expr}
-    (fn : MachineScope.SameExpr w e e' f)
-    (ordinary : ∀ n, (Machine.run n (.expr e f, [.callCallee e args, a.frame]) : M w Ret) =
-      Machine.run n (.expr e' f, [.callCallee e' args, b.frame]))
-    (next : ∀ v m, evalOpen dispatch m (.args e args, [.callArgs v .undef, a.frame]) =
-      evalOpen dispatch m (.args e' args, [.callArgs v .undef, b.frame])) (n : Nat) :
-    evalOpen dispatch n (.expr e f, [.callCallee e args, a.frame]) =
-      evalOpen dispatch n (.expr e' f, [.callCallee e' args, b.frame]) := by
+private theorem Operand.result (kind : Operand pack first)
+    {m n : Nat} {x y : α} {s t : State w}
+    (same : ∀ k, Machine.run (m+1) (.ret (pack x), k) s =
+      Machine.run (n+1) (.ret (pack y), k) t) : m = n ∧ x = y ∧ s = t := by
+  cases kind with
+  | args => exact args_budget same
+  | callee =>
+    have vals : Res.ok (.val x : Ret) s = .ok (.val y) t := same []
+    cases vals
+    exact ⟨callee_budget same, rfl, rfl⟩
+
+-- Identical probe stacks determine the inputs to the continuation.
+-- If neither run reaches it, ordinary machine equality already suffices.
+private theorem operand {a b : Use} {c d : Control} (n : Nat)
+    (left : Operand pack first) (right : Operand pack last)
+    (same : ∀ i, (Machine.run n (c, i) : M w Ret) = Machine.run n (d, i))
+    (ordinary : (Machine.run n (c, [first, a.frame]) : M w Ret) =
+      Machine.run n (d, [last, b.frame]))
+    (next : ∀ x m, evalOpen dispatch (m+1) (.ret (pack x), [first, a.frame]) =
+      evalOpen dispatch (m+1) (.ret (pack x), [last, b.frame])) :
+    evalOpen dispatch n (c, [first, a.frame]) = evalOpen dispatch n (d, [last, b.frame]) := by
   funext s
-  have same (i : List Frame) := congrFun (fn (k := i) (l := i) ⟨fun _ _ => rfl, fun _ _ => rfl⟩ n) s
   unfold evalOpen
-  have cut (env : Env) (u : Use) := callee_cut_aux env args u (.expr env f, []) n s
-  simp only [Config.under, List.nil_append] at cut
-  rcases cut e a with ⟨x, m, t, hit, run⟩ | ⟨r, done, miss⟩
-  · rcases cut e' b with ⟨y, p, u, hit', run'⟩ | ⟨r, done, miss⟩
-    · have agree i := (run i).symm.trans ((same i).trans (run' i))
-      have budget := callee_budget agree
-      have vals : Res.ok (.val x : Ret) t = .ok (.val y) u := agree []
-      cases vals
-      subst p
+  have l := cut left a (c, []) n s
+  have r := cut right b (d, []) n s
+  simp only [Config.under, List.nil_append] at l r
+  rcases l with ⟨x, m, t, hit, run⟩ | ⟨_, done, miss⟩
+  · rcases r with ⟨y, p, u, hit', run'⟩ | ⟨_, _, miss⟩
+    · have agree i := (run i).symm.trans ((congrFun (same i) s).trans (run' i))
+      obtain ⟨rfl, rfl, rfl⟩ := left.result agree
       rw [hit, hit']
       exact congrFun (next x m) t
-    · exact False.elim (miss x t ((same []).symm.trans (run [])))
-  · rcases cut e' b with ⟨y, p, u, hit', run'⟩ | ⟨r', done', _⟩
-    · exact False.elim (miss y u ((same []).trans (run' [])))
-    · have stock := seek_machine n (.expr e f, [.callCallee e args, a.frame]) s
+    · exact False.elim (miss x t ((congrFun (same []) s).symm.trans (run [])))
+  · rcases r with ⟨y, p, u, _, run'⟩ | ⟨_, done', _⟩
+    · exact False.elim (miss y u ((congrFun (same []) s).trans (run' [])))
+    · have stock := seek_machine n (c, [first, a.frame]) s
       rw [ordinary, ← seek_machine, done, done'] at stock
       rw [done, done']
       exact stock
@@ -239,19 +255,25 @@ private theorem callee {e e' : Env} {args : List Expr} {a b : Use} {f : Expr}
 private theorem checkedCallee {e e' : Env} {f : Expr} {args : List Expr} {a b : Use}
     (ret : OrderedGlobalRead.Returns w [a.frame] [b.frame])
     (fn : MachineScope.SameExpr w e e' f)
-    (inputs : args = [] ∨ ∃ x, args = [.var x] ∧ e.vars.lookup x = e'.vars.lookup x)
-    (n : Nat) :
+    (argv : MachineScope.SameArgs w e e' args) (n : Nat) :
     evalOpen dispatch n (.expr e f, [.callCallee e args, a.frame]) =
       evalOpen dispatch n (.expr e' f, [.callCallee e' args, b.frame]) := by
-  refine callee dispatch fn ?_ (arguments dispatch ret inputs) n
-  have argv : MachineScope.SameArgs w e e' args := by
-    rcases inputs with rfl | ⟨x, rfl, same⟩
-    · exact MachineScope.SameArgs.nil
-    · refine MachineScope.SameArgs.cons (a := .var x) ?_ MachineScope.SameArgs.nil
-      intro k l cont m
-      exact OrderedGlobalRead.Immediate.eval (.named same) cont m
-  intro m
-  exact MachineScope.SameExpr.call fn argv ret (m+1)
+  refine operand dispatch (a := a) (b := b) n (.callee e args) (.callee e' args)
+    (fun i => fn ⟨fun _ _ => rfl, fun _ _ => rfl⟩ n) (MachineScope.SameExpr.call fn argv ret (n+1)) ?_
+  intro v m
+  exact operand dispatch (a := a) (b := b) (c := .args e args) (d := .args e' args) m (.args v) (.args v)
+    (fun i => argv ⟨fun _ _ => rfl, fun _ _ => rfl⟩ m)
+    (argv (MachineScope.ReturnsArgs.call ret v .undef) m)
+    (fun vs p => invoke dispatch ret v vs (p+1))
+
+private theorem simpleArgs {e e' : Env} {args : List Expr}
+    (inputs : args = [] ∨ ∃ x, args = [.var x] ∧ e.vars.lookup x = e'.vars.lookup x) :
+    MachineScope.SameArgs w e e' args := by
+  rcases inputs with rfl | ⟨x, rfl, same⟩
+  · exact MachineScope.SameArgs.nil
+  · refine MachineScope.SameArgs.cons (a := .var x) ?_ MachineScope.SameArgs.nil
+    intro k l cont m
+    exact OrderedGlobalRead.Immediate.eval (.named same) cont m
 
 theorem declaration {e e' : Env} {f x : Name} {args : List Expr}
     (dest : e.vars.lookup x = e'.vars.lookup x)
@@ -262,7 +284,7 @@ theorem declaration {e e' : Env} {f x : Name} {args : List Expr}
       exec dispatch (n+2) e' (.decl .const x (.call (.var f) args)) := by
   exact checkedCallee dispatch (a := .bindResult e x) (b := .bindResult e' x)
     ⟨OrderedGlobalRead.finish dest .const, fun m _ => by cases m <;> rfl⟩
-    (fun {_ _} cont m => OrderedGlobalRead.Immediate.eval (.named callee) cont m) inputs n
+    (fun {_ _} cont m => OrderedGlobalRead.Immediate.eval (.named callee) cont m) (simpleArgs inputs) n
 
 theorem expression {e e' : Env} {f : Name} {args : List Expr}
     (callee : e.vars.lookup f = e'.vars.lookup f)
@@ -272,7 +294,7 @@ theorem expression {e e' : Env} {f : Name} {args : List Expr}
       exec dispatch (n+2) e' (.expr (.call (.var f) args)) :=
   checkedCallee dispatch (a := .discard) (b := .discard)
     ⟨fun _ _ => rfl, fun _ _ => rfl⟩
-    (fun {_ _} cont m => OrderedGlobalRead.Immediate.eval (.named callee) cont m) inputs n
+    (fun {_ _} cont m => OrderedGlobalRead.Immediate.eval (.named callee) cont m) (simpleArgs inputs) n
 
 
 /-- Identical scopes need no restriction. When the scope changes,
@@ -280,7 +302,7 @@ ordinary statements use the machine check; open calls need a proof
 that also tracks the budget at which the handler is invoked. -/
 def supported : Stmt → Bool
   | .decl .const _ (.call f args) | .expr (.call f args) =>
-    (MachineScope.check f).isSome && OrderedCall.simple args
+    (MachineScope.check f).isSome && (MachineScope.Args.check args).isSome
   | stmt => OrderedMachine.supported stmt
 
 def compatible : List LinkedUnit → List LinkedUnit → Bool
@@ -295,18 +317,20 @@ private theorem statement {e e' : Env} {stmt : Stmt}
   unfold supported at ok
   split at ok
   · rename_i x f args
-    obtain ⟨ok, inputs⟩ := Bool.and_eq_true_iff.mp ok
+    obtain ⟨ok, operandsOk⟩ := Bool.and_eq_true_iff.mp ok
     obtain ⟨⟨scope⟩, _⟩ := Option.isSome_iff_exists.mp ok
+    obtain ⟨⟨operands⟩, _⟩ := Option.isSome_iff_exists.mp operandsOk
     exact checkedCallee dispatch (a := .bindResult e x) (b := .bindResult e' x)
       ⟨OrderedGlobalRead.finish (agree.vars _ (by simp [Stmt.free])) .const, fun m _ => by cases m <;> rfl⟩
       (scope (agree.mono fun y hy => by simp [Stmt.free, Expr.free, hy]))
-      (OrderedCall.inputs inputs fun y hy => agree.vars y (by simp [Stmt.free, Expr.free, hy])) n
+      (operands.eval (agree.mono fun y hy => by simp [Stmt.free, Expr.free, hy])) n
   · rename_i f args
-    obtain ⟨ok, inputs⟩ := Bool.and_eq_true_iff.mp ok
+    obtain ⟨ok, operandsOk⟩ := Bool.and_eq_true_iff.mp ok
     obtain ⟨⟨scope⟩, _⟩ := Option.isSome_iff_exists.mp ok
+    obtain ⟨⟨operands⟩, _⟩ := Option.isSome_iff_exists.mp operandsOk
     exact checkedCallee dispatch (a := .discard) (b := .discard) ⟨fun _ _ => rfl, fun _ _ => rfl⟩
       (scope (agree.mono fun y hy => by simp [Stmt.free, Expr.free, hy]))
-      (OrderedCall.inputs inputs fun y hy => agree.vars y (by simp [Stmt.free, Expr.free, hy])) n
+      (operands.eval (agree.mono fun y hy => by simp [Stmt.free, Expr.free, hy])) n
   · rename_i noDecl noExpr
     have ordinary (env : Env) : exec dispatch (n+2) env stmt = Machine.execStmt (n+2) env stmt := by
       funext s
