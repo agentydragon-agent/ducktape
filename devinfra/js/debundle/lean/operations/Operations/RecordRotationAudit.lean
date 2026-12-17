@@ -100,7 +100,8 @@ theorem Comparison.runs {ps s us vs} (c : Comparison ps s us vs) :
     by_cases low : n < ReachedRecord.width (id,stmt,env) + 3
     · simp only [low, ↓reduceIte]
     · obtain ⟨k,rfl⟩ : ∃ k, n = k+4 := ⟨n-4, by omega⟩
-      simp only [low, ↓reduceIte, source.eval w hw d k, target.eval w hw d k]
+      simp only [low, ↓reduceIte]
+      exact (source.eval w hw d k).trans (target.eval w hw d k).symm
 
 end RecordRotation
 end EsmSplit.Approaches.Operations
