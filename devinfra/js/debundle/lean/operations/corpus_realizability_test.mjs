@@ -188,3 +188,20 @@ test("pruning a named import from the entry retains its module's load order", as
   const { first, second } = await importOutput();
   assert.deepEqual([first, second], ["source:first", "source:first:second"]);
 });
+
+test("a private Boolean can guard a deferred throw across a split", async () => {
+  const { importOutput, verdict } = runSpec("realizability_private_throw");
+  assert.deepEqual(verdict.modules.toSorted(), ["entry.mjs", "main/state.mjs"]);
+  const api = await importOutput();
+  assert.deepEqual(Object.keys(api), ["read"]);
+  assert.throws(api.read, (value) => value === "interrupted");
+});
+
+test("a literal throw before the private initializer refuses strict publication", async () => {
+  const { entry, out, verdict } = runSpec("realizability_private_throw", { entry: "startup.mjs", expected: 1 });
+  await assert.rejects(import(entry), (value) => value === "interrupted");
+  assert.equal(verdict.reference.end, "threw");
+  assert.equal(verdict.reference.position, 0);
+  assert.equal(verdict.reason, "reference startup threw at schedule position 0");
+  assert.equal(existsSync(out), false);
+});
