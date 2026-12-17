@@ -9878,10 +9878,11 @@ lean_library(
     module_system = True,
     deps = [
         ":operations_machine_private",
+        "//devinfra/js/debundle/lean:corejs_checkpoint_roots",
         "//devinfra/js/debundle/lean:corejs_key_lookup",
         "//devinfra/js/debundle/lean:corejs_private_root",
         "//devinfra/js/debundle/lean:corejs_region_frame",
-        "//devinfra/js/debundle/lean:corejs_visible_frame",
+        "//devinfra/js/debundle/lean:corejs_request_frame",
     ],
 )
 
@@ -9891,8 +9892,11 @@ lean_proof_test(
     required_theorems = [
         "EsmSplit.Approaches.Operations.MachinePrivate.Matched.observe",
         "EsmSplit.Approaches.Operations.MachinePrivate.Matched.observeFramed",
+        "EsmSplit.Approaches.Operations.MachinePrivate.Matched.observeFromReply",
         "EsmSplit.Approaches.Operations.MachinePrivate.Matched.observeWithJobs",
         "EsmSplit.Approaches.Operations.MachinePrivate.Matched.preserves",
+        "EsmSplit.Approaches.Operations.MachinePrivate.Matched.returned",
+        "EsmSplit.Approaches.Operations.MachinePrivate.Matched.suffixFrame",
         "EsmSplit.Approaches.Operations.MachinePrivate.Suffix.preserves",
         "EsmSplit.Approaches.Operations.MachinePrivate.exported",
         "EsmSplit.Approaches.Operations.MachinePrivate.publicCells",
