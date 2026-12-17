@@ -87,7 +87,10 @@ theorem runPair {a b : LinkedUnit} {r m u : State w} {fuel first second : Nat}
       if fuel < max first second then .fuel else .ok () u := by
   apply runWithHead left
   rw [runUnits_cons_apply, right]
-  split <;> rfl
+  by_cases low : fuel < second
+  · rw [ite_eq_left low, ite_eq_left low]
+  · rw [ite_eq_right low, ite_eq_right low]
+    rfl
 
 /-- One constructor and one literal require four ticks in either order. -/
 theorem Writes.run {us : List LinkedUnit} (steps : Writes ps s us t)
