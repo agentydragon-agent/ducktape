@@ -83,3 +83,30 @@ public def main : IO Unit := do
   let ready := hoistedPair.before.ready
   let locked := {ready with cells := ready.cells.modify varAddr.region (·.modify varAddr.index fun b => {b with mutable := false})}
   if accepts locked then throw (IO.userError "accepted an immutable var initializer")
+  -- The retained statement allocates a real opaque function that
+  -- captures helper, but does not invoke its body during initialization.
+  let stash : Nat × Stmt := (capture.1, .opaque 17 [("read", .const)] [] ["helper"]
+    (.closures [("read", 0, false)]))
+  let op ← IO.ofExcept (checkProbePair (graph [stash, seed, append, helper, twin])
+    (split [stash, helper] [seed, append, twin]))
+  let ow := MachineFamily.prepare op (OrderedMachine.scheduleRows op)
+  let perm := Thunk.mk fun _ => ExchangeScript.scriptFor ow.rows.before.units ow.rows.after.units
+  let some ⟨proof⟩ := MachineStringAppendPlacement.check? op.before.ready ow.left ow.right perm
+    | throw (IO.userError "refused a common retained closure prefix")
+  for units in [ow.left, ow.right] do
+    for n in [:9] do
+      have _ := proof.machine World.probe [] n
+      have _ := proof.runs World.probe [] n
+      match Machine.runUnits n units op.before.ready with
+      | .fuel => unless n < 8 do throw (IO.userError "retained prefix missed machine threshold")
+      | .ok () _ => unless n ≥ 8 do throw (IO.userError "retained prefix finished early")
+      | _ => throw (IO.userError "unexpected retained-prefix machine exit")
+  let [opaqueRow, stringRow, appendRow, pivot] := ow.left | throw (IO.userError "missing retained row")
+  let some foreign := stringRow.env.vars.lookup "trace" | throw (IO.userError "missing foreign binding")
+  let redirected : LinkedUnit := (opaqueRow.id, opaqueRow.stmt,
+    {opaqueRow.env with vars := ("read", foreign) :: opaqueRow.env.vars})
+  let invalid := fun (head : LinkedUnit) => (MachineStringAppendPlacement.check? op.before.ready
+    [head, stringRow, appendRow, pivot] [head, pivot, stringRow, appendRow] perm).isSome
+  if invalid redirected then throw (IO.userError "retained prefix wrote outside its own region")
+  if invalid (opaqueRow.id, .opaque 17 [("read", .const)] [] ["helper"] .world, opaqueRow.env) then
+    throw (IO.userError "treated a world callback as retained closure creation")
