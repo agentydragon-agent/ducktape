@@ -298,6 +298,35 @@ public def main (args : List String) : IO Unit := do
       throw (IO.userError "universal machine check accepted a conditional alias read")
     if (SuspendExchange.checkPrefix probe.ready 248 us vs).isOk then
       throw (IO.userError "static prefix unexpectedly accepted the alias exchange")
+    let sourceFull := unitsOf left.linked
+    let targetFull := unitsOf right.linked
+    let common := MachineExchange.commonPrefixLength sourceFull targetFull
+    unless common > 0 do throw (IO.userError "missing the linked async-call prefix")
+    let .fuel := Machine.runUnits 8 sourceFull left.ready
+      | throw (IO.userError "low-fuel source completed the async-call prefix")
+    let .fuel := Machine.runUnits 8 targetFull right.ready
+      | throw (IO.userError "low-fuel target completed the async-call prefix")
+    let some _ := MachineExchange.checkAfterCommonPrefix? sourceFull targetFull 0 left.ready
+      | throw (IO.userError "equal low-fuel prefix outcomes did not transfer")
+    let .ok () reached := Machine.runUnits 256 (sourceFull.take common) left.ready
+      | throw (IO.userError "shared linked prefix did not complete")
+    let cells ← IO.ofExcept (EntryExports.resolve entry.name left.linked)
+    let some result := cells.lookup "result" | throw (IO.userError "missing async result")
+    let .ok (.obj promise) _ := readCell result reached
+      | throw (IO.userError "shared prefix did not save the async promise")
+    unless SuspendExchange.waiting reached result promise false do
+      throw (IO.userError "shared prefix lost its pending activation")
+    let some call := sourceFull.find? (fun unit =>
+      unit.stmt matches .decl .const "result" (.call (.var "start") []))
+      | throw (IO.userError "missing async result initializer")
+    let (callId, callStmt, callEnv) := call
+    let some _ := callEnv.vars.lookup "start" | throw (IO.userError "missing async callee")
+    let some decoy := callEnv.vars.lookup "seed" | throw (IO.userError "missing callee control")
+    let changedCall : LinkedUnit := (callId, callStmt,
+      {callEnv with vars := ("start", decoy) :: callEnv.vars.filter (·.1 != "start")})
+    let wrongPrefix := sourceFull.map fun unit => if unit.id == callId then changedCall else unit
+    if (MachineExchange.checkAfterCommonPrefix? wrongPrefix targetFull 248 left.ready).isSome then
+      throw (IO.userError "accepted a changed linked callee at the split")
     let some _ := MachineExchange.checkSchedule? us vs 248 left.ready
       | throw (IO.userError "reached-state alias proof was unavailable")
     let some _ := MachineExchange.checkSchedule? vs us 248 left.ready

@@ -32,25 +32,20 @@ def MachineFamily.orderedFor? (ps : List HostPromise) (pair : CheckedProbePair p
       (ev.schedule pair 0 (.inr start)).before w d (Nat.zero_le fuel)⟩
   else none
 
-/-- A reached-state script can mix literal, alias and constant-call exchanges.
-Check the links in the probe world, then establish each conditional pair at
-the end of its current prefix in the selected world and display. -/
+/-- Use an exactly shared full linked prefix when available, then check the
+remaining exchanges at their reached states in the selected world. -/
 def reachedFrom (pair : CheckedProbePair p q) (rows : ScheduleRows pair)
     (readySame : pair.before.ready = pair.after.ready)
     (l : CheckedLink p w d) (r : CheckedLink q w d)
-    (n : Nat) (plan : Option (List Nat)) (contract : MachineProjection.Contract w) :
+    (n : Nat) (contract : MachineProjection.Contract w) :
     Option (PLift (Machine.runUnits (n+8) (unitsOf l.linked) l.ready =
       Machine.runUnits (n+8) (unitsOf r.linked) r.ready)) := do
-  let .isTrue root := (inferInstance : Decidable (pair.before.ready.region = 0)) | none
   let initial := linkState w d pair.before.ready
-  let ⟨runs⟩ ← MachineExchange.checkSchedule? rows.before.units rows.after.units n initial plan contract
-  have rootBefore : initial.region = 0 := root
+  let some ⟨runs⟩ ← MachineExchange.checkAfterCommonPrefix?
+      rows.before.full rows.after.full n initial contract | none
   return ⟨by
     rw [unique l (pair.before.forWorld w d), unique r (pair.after.forWorld w d)]
     simp only [CheckedLink.forWorld, ← readySame]
-    rw [filter_inert (n+6) (unitsOf pair.before.linked) initial rootBefore,
-      filter_inert (n+6) (unitsOf pair.after.linked) initial rootBefore]
-    rw [← rows.before.active_eq, ← rows.after.active_eq] at runs
     exact runs⟩
 
 /-- Only the machine evidence from a checked layout is needed before the
@@ -107,7 +102,7 @@ def MachineRoute.before? (ps : List HostPromise) (l : CheckedLink p w d)
         return ⟨by
           rw [← rows.before.active_eq, ← rows.after.active_eq] at prefixRuns
           exact checked.before prefixRuns w d⟩
-    let ⟨same⟩ ← reachedFrom pair rows ready l r n plan contract
+    let ⟨same⟩ ← reachedFrom pair rows ready l r n contract
     return ⟨by simp only [beforeJobs, M.bind_apply, l.equation, r.equation, same]⟩
 
 def transferSchedule (ps : List HostPromise) (l : CheckedLink p w d)

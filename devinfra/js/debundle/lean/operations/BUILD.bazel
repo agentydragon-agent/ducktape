@@ -3651,6 +3651,7 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.MachineExchange.checkOrdered",
         "EsmSplit.Approaches.Operations.MachineExchange.Ordered.runs",
         "EsmSplit.Approaches.Operations.MachineExchange.checkSchedule?",
+        "EsmSplit.Approaches.Operations.MachineExchange.checkAfterCommonPrefix?",
         "EsmSplit.Approaches.Operations.MachineExchange.checkStatic?",
     ],
     deps = [
