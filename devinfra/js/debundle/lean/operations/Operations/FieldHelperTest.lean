@@ -2,7 +2,7 @@ module
 
 import EsmSplit.CoreJS.Machine
 import Operations.Discover
-import Operations.MachineReadArgument
+import Operations.MachineFieldArgument
 import EsmSplit.CoreJS.ClassAliasWindow
 import EsmSplit.CoreJS.ReadArgumentFrame
 import EsmSplit.CoreJS.UndefinedCall
@@ -83,7 +83,13 @@ private def checkField (program : Program) (mode : String) : IO Unit := do
   | some site =>
     unless expected do throw (IO.userError "accepted a write to the outer binding")
     have _cross := MachineReadArgument.alias_commute (s := reached) (j := field.id) kind a site
-    pure ()
+    match shape : tail with
+    | [.str key, .new (.host "%WeakMap%") []] =>
+      subst tail
+      have _frame := MachineReadArgument.field_frame (key := key) site
+      have _swap calls n := _cross n (MachineReadArgument.field_rest (key := key) site calls (n+1))
+      pure ()
+    | _ => throw (IO.userError "expected a string key and empty WeakMap construction")
   | none =>
     if expected then throw (IO.userError "rejected a safe field alias")
 
