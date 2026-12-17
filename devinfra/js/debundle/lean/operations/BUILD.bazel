@@ -4150,6 +4150,37 @@ lean_library(
     ],
 )
 
+lean_library(
+    name = "operations_mixed_seed_pivot_audit",
+    srcs = ["Operations/MixedSeedPivotAudit.lean"],
+    module_system = True,
+    deps = [
+        ":operations_mixed_seed_pivot",
+        ":operations_seed_read_pivot_audit",
+    ],
+)
+
+executable_test(
+    name = "mixed_seed_pivot_test",
+    src = "Operations/MixedSeedPivotTest.lean",
+    module_system = True,
+    deps = [
+        ":operations_exchange_transfer",
+        ":operations_mixed_seed_pivot_audit",
+        ":operations_schedule",
+    ],
+)
+
+lean_proof_test(
+    name = "mixed_seed_pivot_audit_axioms_test",
+    modules = ["Operations.MixedSeedPivotAudit"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.MixedSeedPivot.Rows.above",
+        "EsmSplit.Approaches.Operations.MixedSeedPivot.Checked.holds",
+    ],
+    deps = [":operations_mixed_seed_pivot_audit"],
+)
+
 lean_proof_test(
     name = "mixed_seed_pivot_axioms_test",
     modules = ["Operations.MixedSeedPivot"],

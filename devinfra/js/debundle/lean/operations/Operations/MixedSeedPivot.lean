@@ -7,7 +7,8 @@ public section
 
 namespace EsmSplit.Approaches.Operations.MixedSeedPivot
 
-open CoreJS CoreJS.LinkedBehavior SeedReadPivot (reached)
+open CoreJS CoreJS.LinkedBehavior
+open SeedReadPivot (reached)
 
 /-- Retain the resolution of every read, the hoisted isolation window, and the
 budget of the RegExp declaration at the state reached by the numeric write. -/
@@ -66,6 +67,7 @@ theorem Rows.machine (h : Rows s us vs) : MachineFamily.PrefixRuns (fun _ => Tru
     intro w _ d n
     apply Eq.trans _ (congrFun (target.runs w n) _)
     let mid := linkState w d (reached s c v)
+    conv_rhs => rw [← List.append_nil (first :: rest)]
     apply MachineMixedReads.crossLocal (n+2) [(seed,.decl .const x (.num v),writer)] []
       (reads first List.mem_cons_self) (fun u hu => reads u (List.mem_cons_of_mem _ hu)) (reached := mid)
     · intro t ran
