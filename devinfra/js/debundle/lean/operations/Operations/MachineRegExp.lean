@@ -4,6 +4,7 @@ public import Operations.MachineConstruction
 public import Operations.MachineIntrinsicBudget
 public import Operations.MachinePrefix
 public import Operations.MachineRegExpDirect
+public import Operations.MachineRegExpReader
 public import Operations.MachineSegments
 
 public section
@@ -44,7 +45,8 @@ matching function declaration alone cannot justify invoking it. -/
 private def factory? (ps : List HostPromise) (s : State World.probe) (id : Nat)
     (env : Env) (x f : Name) (text : JSString) (data : RegExpData)
     (valid : regexpConstructorData [.str text] = .ok data)
-    (native : ∀ w, HostPromise.Worlds ps w → Native w) (pivotRegion : Option Nat) :
+    (native : ∀ w, HostPromise.Worlds ps w → Native w)
+    (ready : State World.probe) (readerRegion pivotRegion : Option Nat) :
     Option (Factory ps s
       (id, .decl .var x (.call (.var f) [.str text]), env)) := do
   let some dest := (env.vars.lookup x).attach | none
@@ -53,8 +55,9 @@ private def factory? (ps : List HostPromise) (s : State World.probe) (id : Nat)
   | some ⟨some (.obj a), mutable⟩ =>
     -- The old exchange rule requires the destination to be writable
     -- before the parameter cell is allocated. A later live cell could be that parameter.
+    guard (readerRegion.all fun r => src.val.region != r && a.region != r)
     guard (pivotRegion.all fun r => src.val.region != r && a.region != r &&
-      (s.cellAt dest.val).any fun binding => binding.value.isSome && binding.mutable)
+      (ready.cellAt dest.val).any fun binding => binding.value.isSome && binding.mutable)
     let some obj := (s.objAt a).attach | none
     match plain : obj.val.proxy, code : obj.val.code with
     | none, some (.closure (.mk label .normal self [p] [.ret
@@ -114,19 +117,29 @@ private def factory? (ps : List HostPromise) (s : State World.probe) (id : Nat)
     | _, _ => none
   | _ => none
 
-/-- Require a read guaranteed by the effective promises for the global
-constructor. A literal never looks up the global binding. -/
-private def resolved? (ps : List HostPromise) (s : State World.probe) (pivotRegion : Option Nat) :
-    (u : LinkedUnit) → Option (Factory ps s u)
+/-- A reader preceding the call and a literal moving ahead of it must
+both preserve the callee cell and object. Check the destination at entry,
+then resolve the live closure and parameter allocation at the reached state. -/
+def resolveFactory? (ps : List HostPromise) (ready : State World.probe)
+    (readerRegion pivotRegion : Option Nat)
+    (s : State World.probe) : (u : LinkedUnit) →
+    Option {b : MachineDeclaration.BudgetFor (HostPromise.Worlds ps) s u // FactoryWrite ps s u b.next}
   | (id, .decl .var x (.call (.var f) [.str text]), env) => do
     match h : regexpConstructorData [.str text] with
     | .error _ => none
     | .ok data => ps.attach.findSome? fun
       | ⟨.observations _ obs, mem⟩ => do
         let ⟨read⟩ ← HostPromise.readEvidence obs (.binding "RegExp") (.identity IntrinsicName.regExp)
-        factory? ps s id env x f text data h (fun w hw => read w (hw _ mem)) pivotRegion
+        factory? ps s id env x f text data h (fun w hw => read w (hw _ mem)) ready readerRegion pivotRegion
       | _ => none
   | _ => none
+
+abbrev FactoryReader (ps : List HostPromise) := ReaderSwap ps (FactoryWrite ps)
+
+def factoryReader? (ps : List HostPromise) (s : State World.probe)
+    (us vs : List LinkedUnit) (plan : Thunk (Option (List Nat))) :
+    Option (PLift (FactoryReader ps s us vs)) :=
+  readerSwap? ps (FactoryWrite ps) (resolveFactory? ps s) s us vs plan
 
 private def row? (ps : List HostPromise) (s : State World.probe) :
     (u : LinkedUnit) → Option (MachineDeclaration.BudgetFor (HostPromise.Worlds ps) s u)
@@ -136,7 +149,7 @@ private def row? (ps : List HostPromise) (s : State World.probe) :
       match fuel with
       | 0 | 1 | _+2 => rfl⟩
   | (id, .decl .var x (.call (.var f) [.str text]), env) =>
-    (resolved? ps s none (id, .decl .var x (.call (.var f) [.str text]), env)).map fun row => row.val
+    (resolveFactory? ps s none none s (id, .decl .var x (.call (.var f) [.str text]), env)).map fun row => row.val
   | u => (direct? ps s u).map fun row => row.budget
 
 /-- As in RegExpFactory.check?, the call precedes the local pivot.
@@ -151,14 +164,14 @@ def factorySwap? (ps : List HostPromise) (s : State World.probe) :
     (us vs : List LinkedUnit) → Thunk (Option (List Nat)) → Option (PLift (FactorySwap ps s us vs))
   | [a,b], [c,d], plan => do
     guard (a.id != b.id && owned s a && owned s b)
-    let ⟨call, first⟩ ← resolved? ps s (some (b.id+1)) a
+    let ⟨call, first⟩ ← resolveFactory? ps s none (some (b.id+1)) s a
     let lit ← direct? ps call.next b
     let .isTrue literal := (inferInstance : Decidable (lit.native = false)) | none
     guard (plan.get == some [0])
     let .ok _ := MachineExchange.checkOrdered [b,a] [c,d] | none
     let moved ← direct? ps s c
     let .isTrue literal' := (inferInstance : Decidable (moved.native = false)) | none
-    let ⟨last, finalCall⟩ ← resolved? ps moved.budget.next none d
+    let ⟨last, finalCall⟩ ← resolveFactory? ps s none none moved.budget.next d
     let left := MachineCapture.pair call lit.budget
     let right := MachineCapture.pair moved.budget last
     let .isTrue cost := (inferInstance : Decidable (left.threshold = right.threshold)) | none

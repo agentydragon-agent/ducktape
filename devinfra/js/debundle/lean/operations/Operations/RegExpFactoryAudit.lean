@@ -2,6 +2,7 @@ module
 
 public import Operations.MachineRegExp
 public import Operations.RegExpAudit
+public import Operations.RegExpReaderAudit
 
 public section
 
@@ -73,6 +74,10 @@ theorem FactorySwap.runs {us vs : List LinkedUnit} (swap : FactorySwap ps s us v
   rw [ite_eq_right short, ite_eq_right short]
   change runUnits n [b] (linkState w d l) = _
   rw [runUnits_cons_apply, left, ite_eq_right low]
+
+theorem ReaderSwap.factoryRuns {us vs : List LinkedUnit} (swap : FactoryReader ps s us vs) :
+    ExactProjectedSwap.RunsFor (HostPromise.Worlds ps) s us vs :=
+  swap.runs 8 (fun step _ hw d n => step.run hw d n)
 
 end EsmSplit.Approaches.Operations.MachineRegExp
 

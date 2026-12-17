@@ -2165,6 +2165,7 @@ lean_library(
     deps = [
         ":operations_machine_regexp",
         ":operations_regexp_audit",
+        ":operations_regexp_reader_audit",
     ],
 )
 
@@ -2178,6 +2179,8 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.MachineRegExp.factorySwap?",
         "EsmSplit.Approaches.Operations.MachineRegExp.FactoryWrite.run",
         "EsmSplit.Approaches.Operations.MachineRegExp.FactorySwap.runs",
+        "EsmSplit.Approaches.Operations.MachineRegExp.factoryReader?",
+        "EsmSplit.Approaches.Operations.MachineRegExp.ReaderSwap.factoryRuns",
     ],
     deps = [":operations_regexp_factory_audit"],
 )
@@ -2202,6 +2205,7 @@ lean_library(
         ":operations_machine_intrinsic_budget",
         ":operations_machine_prefix",
         ":operations_machine_regexp_direct",
+        ":operations_machine_regexp_reader",
         ":operations_machine_segments",
     ],
 )
@@ -3783,6 +3787,7 @@ executable_test(
         ":operations_machine_exchange",
         ":operations_machine_regexp",
         ":operations_reader_audit",
+        ":operations_regexp_factory_audit",
         ":operations_startup_transfer",
         "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_startup",
         "//devinfra/js/debundle/lean/native_js:input",

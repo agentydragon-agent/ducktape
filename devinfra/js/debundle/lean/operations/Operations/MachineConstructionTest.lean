@@ -2,6 +2,7 @@ module
 
 import Operations.Graph
 import Operations.ReaderAudit
+import Operations.RegExpFactoryAudit
 import Operations.StartupTransfer
 import Operations.MachineRegExp
 import Operations.MachineExchange
@@ -89,6 +90,23 @@ private def checkPlacement (source : String) (index : Nat) (cost : Option Nat)
     let some ⟨budget, savedReader⟩ := MachineObject.reader? original.link.ready box
       | throw (IO.userError "missing reader evidence")
     let ready := linkState world [] original.link.ready
+    let .decl _ _ (.call (.var f) _) := call.stmt | throw (IO.userError "missing callee")
+    let .ok fn _ := readVar call.env f original.link.ready | throw (IO.userError "unbound callee")
+    -- Even a cell containing the right closure is outside the original
+    -- factory rule when it lives in the reader's region.
+    let .ok decoy withCell := newCell ⟨some fn, true⟩ {original.link.ready with region := box.id+1}
+      | throw (IO.userError "missing reader region")
+    let initial := {withCell with region := 0}
+    let aliasCall : LinkedUnit := (call.id, call.stmt,
+      {call.env with vars := (f, decoy) :: call.env.vars.filter (·.1 != f)})
+    let some ⟨readerBudget, _⟩ := MachineObject.reader? initial box
+      | throw (IO.userError "lost reader with extra cell")
+    let resolve := MachineRegExp.resolveFactory? moved.promises initial
+    unless (resolve none (some (lit.id+1)) readerBudget.next aliasCall).isSome do
+      throw (IO.userError "expected a live factory at the reached state")
+    if (resolve (some (box.id+1)) (some (lit.id+1)) readerBudget.next aliasCall).isSome ||
+        (RegExpFactory.check? moved.promises initial [box] aliasCall lit).isSome then
+      throw (IO.userError "accepted a callee cell in the reader region")
     for n in [:13] do
       have _audit := savedReader.run world [] n
       have _machine := budget.run n world trivial []
@@ -106,6 +124,21 @@ private def checkPlacement (source : String) (index : Nat) (cost : Option Nat)
     unless script == some [1,0] do throw (IO.userError s!"unexpected reader script: {repr script}")
     unless (StableRead.check moved.promises original.link.ready us vs script).isOk do
       throw (IO.userError "reader move does not pass the original projection")
+    let plan := Thunk.mk fun _ => script
+    let check := MachineRegExp.factoryReader? moved.promises original.link.ready work.left work.right
+    let some ⟨swap⟩ := check plan | throw (IO.userError "missing reader factory exchange")
+    if (check (Thunk.mk fun _ => some [0,1])).isSome then
+      throw (IO.userError "accepted a reversed exchange script")
+    if (MachineRegExp.factoryReader? moved.promises initial [box,aliasCall,lit] [lit,box,aliasCall] plan).isSome then
+      throw (IO.userError "accepted a cross-region callee")
+    for n in [:28] do
+      have _machine := swap.machine world admitted [] n
+      have _audit := swap.factoryRuns world admitted [] n
+      for rows in [work.left,work.right] do
+        match runUnits n rows ready with
+        | .fuel => unless n < 8 do throw (IO.userError "factory evaluator exhausted at 8")
+        | .ok () _ => unless n ≥ 8 do throw (IO.userError "factory evaluator finished early")
+        | _ => throw (IO.userError "unexpected factory evaluator result")
   let compare := fun ps => MachineRegExp.compare? ps original.link.ready work.left work.right
   unless (compare moved.promises).isSome do
     throw (IO.userError "lost the RegExp budget on the actual move")
