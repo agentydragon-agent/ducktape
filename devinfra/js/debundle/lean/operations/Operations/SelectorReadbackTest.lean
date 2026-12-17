@@ -148,7 +148,7 @@ private def missingInterval : IO Unit := do
   let checked ← IO.ofExcept (SelectorResolution.certify input modules chunk receipt)
   let initial ← IO.ofExcept (GraphState.init [] entry input)
   let steps ← IO.ofExcept (Resolved.steps input [logical] [] [])
-  let (unsplit, _) ← IO.ofExcept ((execute initial [] false steps).mapError (·.reason))
+  let .ok (unsplit, _) := execute initial [] false steps | throw (IO.userError "unsplit control failed")
   let .error why := SelectorCoverage.check [checked] [] unsplit.moves unsplit (SelectorCoverage.noneRefused unsplit)
     | throw (IO.userError "one catchall file covered two separate intervals")
   unless why == "required selector owner not attempted" do throw (IO.userError why)
