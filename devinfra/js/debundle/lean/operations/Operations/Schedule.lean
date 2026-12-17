@@ -1,5 +1,6 @@
 module
 
+public import Operations.ConstantCallPlacement
 public import Operations.MachineSchedule
 public import Operations.OrderedPlacement
 public import Operations.ScheduleEvidence
@@ -94,11 +95,9 @@ theorem Checked.orderedLinks (checked : Checked ps a b false) : HoistedFunctionL
 checked emptiness; a linked pivot still needs that check at zero ticks.
 Neither a missing boundary nor a failed machine proof invalidates the
 evaluator guarantee: keep the prepared script for bounded transfer. -/
-private def exchangePlan (ps : List HostPromise) {p q : Program} (pair : CheckedProbePair p q)
-    (rows : OrderedMachine.ScheduleRows pair) (initial : Option (PLift (pair.before.ready = pair.after.ready)))
+private def planFor (ps : List HostPromise) (work : MachineFamily.Prepared p q)
     (script : Thunk (Option (List Nat)))
-    (saved : Option (PLift (MachineFamily.Boundary pair))) : ExchangePlan p q := Id.run do
-  let work := MachineFamily.prepare pair rows initial
+    (saved : Option (PLift (MachineFamily.Boundary work.pair))) : ExchangePlan p q := Id.run do
   if let some boundary := saved then
     if let .ok checked := MachineFamily.checkPair work ps (some boundary) then
       return .machine checked
@@ -119,8 +118,18 @@ private def checkExactMove (promises : List HostPromise) {source candidate : Pro
   let first := rows.before.units
   let second := rows.after.units
   if swap : allowInitializerSwap = true ∧ !(first.isEqv second fun u v => u.id == v.id) then
-    let ⟨runs⟩ ← StableRead.check promises pair.before.ready first second plan.get
-    let ⟨fullEmpty, root, exported⟩ ← checkLinkBoundary pair rows
+    let boundary := Thunk.mk fun _ => checkLinkBoundary pair rows
+    let work := MachineFamily.prepare pair rows initial
+    let joint := ConstantCallPlacement.check? work (Thunk.mk fun _ => do
+      let ⟨empty, _, exported⟩ ← boundary.get.toOption
+      return ⟨exported, empty⟩)
+    let (saved, ⟨runs⟩) ← (show Except ExactProjectedSwap.ExchangeRefusal
+        (Option (MachineFamily.Checked source candidate) × PLift
+          (ExactProjectedSwap.RunsFor (HostPromise.Worlds promises) pair.before.ready first second)) from do
+      if let some (machine, ⟨same⟩) := joint then
+        return (some machine, ⟨fun w _ => same w⟩)
+      return (none, ← StableRead.check promises pair.before.ready first second plan.get))
+    let ⟨fullEmpty, root, exported⟩ ← boundary.get
     return .exchanged swap.1 ⟨.allOutcomes, exported, by
       intro w hw display fuel
       simpa only [runProgram, DirectCallSchedule.run_callFn] using
@@ -129,8 +138,9 @@ private def checkExactMove (promises : List HostPromise) {source candidate : Pro
           have ran := runs w hw display (n + 1)
           unfold first second at ran
           rw [← rows.before.active_eq, ← rows.after.active_eq] at ran
-          exact ran)⟩ none (exchangePlan promises pair rows initial plan
-          (some ⟨exported, fullEmpty⟩))
+          exact ran)⟩ none (match saved with
+          | some machine => .machine machine
+          | none => planFor promises work plan (some ⟨exported, fullEmpty⟩))
   else
     return .ordered (← checkOrderedPlacement pair rows ready (!allowInitializerSwap))
 
@@ -288,7 +298,7 @@ private def checkUnder (promises : List HostPromise) {source candidate : Program
         let .isTrue empty := (inferInstance : Decidable (before.isEmpty = after.isEmpty)) | none
         return ⟨exports, by rwa [rows.before.all_eq, rows.after.all_eq]⟩
       return .exchanged allowed ⟨strength, exports, holds⟩ allOutcomesFailure
-        (exchangePlan promises pair rows initial.get plan boundary)
+        (planFor promises (MachineFamily.prepare pair rows initial.get) plan boundary)
     | .error pivot => throw (located refusal.units s!"{exact}; {pivot.reason}" pivot.reason exact
         (StructuralRefusal.reasonCode pivot) (StructuralRefusal.regionWitness? pivot)
         (StructuralRefusal.linkedScheduleDifference? pivot))
