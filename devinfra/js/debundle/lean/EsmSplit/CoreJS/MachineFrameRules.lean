@@ -33,6 +33,18 @@ theorem pureNext_frame {control : Control} {stack : List Frame}
     ReachFrame G r R cells A (ConfigSafe A) (pure (control, stack) : M W Next) :=
   reachFrame_pure r R cells A _ ⟨safe, roots⟩
 
+/-- A guard keeps the pushed frames on success and only the original tail on a throw. -/
+theorem guardedOverCases_frame {P Q : Next → Prop} {m : M W Next} (tail : List Frame)
+    (operation : ReachFrame G r R cells A P m)
+    (normal : ∀ next, P next → Q (Next.over tail next)) (raised : ∀ v, SafeVal A v → Q (.raise v, tail)) :
+    ReachFrame G r R cells A Q (Next.over tail <$> guarded m) := by
+  simp only [map_eq_pure_bind, guarded, bind_assoc]
+  apply operation.request
+  intro result ok
+  cases result with
+  | ok c => simpa only [pure_bind] using reachFrame_pure r R cells A _ (normal c ok)
+  | error v => simpa only [pure_bind] using reachFrame_pure r R cells A _ (raised v ok)
+
 /-- Each typed result projection either returns its reachable payload or stops at mismatch. -/
 theorem ResultSafe.val_frame {out : Ret} (safe : ResultSafe A out) :
     ReachFrame G r R cells A (SafeVal A) (out.val? : M W Val) := by

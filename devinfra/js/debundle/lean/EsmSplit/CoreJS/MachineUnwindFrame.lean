@@ -48,18 +48,8 @@ private theorem stepClose_frame (h : Hooks W) (v : Val) (f : Frame) (stack : Lis
     (roots : SavedRoots A stack)
     (close : ReachFrame G r R cells A (fun _ => False) (unwind h v f)) :
     ReachFrame G r R cells A (UnwindSafe A stack) (step h (.raise v, f :: stack)) := by
-  have guardedClose : ReachFrame G r R cells A
-      (fun c => ∃ w, SafeVal A w ∧ c = (.raise w, [])) (guarded (unwind h v f)) := by
-    unfold guarded
-    apply close.request
-    intro result ok
-    cases result with
-    | ok _ => contradiction
-    | error w => exact reachFrame_pure r R cells A _ ⟨w, ok, rfl⟩
-  simp only [step, map_eq_pure_bind]
-  apply guardedClose.bind
-  rintro _ ⟨w, ok, rfl⟩
-  exact reachFrame_pure r R cells A _ ⟨roots, .inl ⟨w, ok, rfl⟩⟩
+  exact guardedOverCases_frame stack close (fun _ impossible => impossible.elim)
+    (fun w ok => ⟨roots, .inl ⟨w, ok, rfl⟩⟩)
 
 theorem stepRaise_frame (away : Away r R A) (h : Hooks W)
     (calls : CallFramed G r R cells A h.call) (intrinsic : ∀ i, A (.obj ⟨0, i⟩))
@@ -113,22 +103,12 @@ throw the guard supplies an empty prefix and raises over the old tail. -/
 theorem guardedOver_frame (stack : List Frame) (tail : SavedRoots A stack)
     {m : M W Next} (operation : ReachFrame G r R cells A (ConfigSafe A) m) :
     ReachFrame G r R cells A (ConfigSafe A) (Next.over stack <$> guarded m) := by
-  have safe : ReachFrame G r R cells A (ConfigSafe A) (guarded m) := by
-    unfold guarded
-    apply operation.request
-    intro result ok
-    cases result with
-    | ok c => exact reachFrame_pure r R cells A c ok
-    | error v =>
-      exact pureNext_frame ok savedRoots_nil
-  simp only [map_eq_pure_bind]
-  apply safe.bind
-  intro next hn
-  apply reachFrame_pure r R cells A
-  refine ⟨hn.1, ?_⟩
-  intro node member
-  simp only [Next.over, List.flatMap_append, List.mem_append] at member
-  exact member.elim (hn.2 node) (tail node)
+  apply guardedOverCases_frame stack operation
+  · intro next hn
+    refine ⟨hn.1, fun node member => ?_⟩
+    simp only [Next.over, List.flatMap_append, List.mem_append] at member
+    exact member.elim (hn.2 node) (tail node)
+  · exact fun _ hv => ⟨hv, tail⟩
 
 /-- Only the entry operation and ordinary resume operation are left.
 The step wrapper preserves the tail and handles every raised control. -/
