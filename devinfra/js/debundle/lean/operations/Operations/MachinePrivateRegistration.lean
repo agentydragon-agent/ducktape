@@ -26,33 +26,30 @@ def checkRegistration {p q : Program} {a b : MachineSites.Cut World.probe 85 .le
     if checked.isOk then throw (IO.userError "machine accepted a private suffix read")
     return
   let ⟨pair⟩ ← IO.ofExcept checked
-  let ⟨equal⟩ ← IO.ofExcept (InteractiveCall.checkReply b.production
-    (replay hidden (.bool true) a.production))
-  let valid : PLift (ReturnsTo a.result a.production) ← match ran : a.production with
+  let reply := a.production
+  let ⟨equal⟩ ← IO.ofExcept (InteractiveCall.checkReply b.production (replay hidden (.bool true) reply))
+  let evidence : PLift (ReturnsTo a.result reply ∧
+      reply.StateOutcome fun t => t.cellAt hidden = a.atCall.cellAt hidden) ← match ran : reply with
     | .ok (.num 7) t => do
       if abrupt then throw (IO.userError "callback throw became a return")
-      if bound : (t.cellAt a.result).isSome then pure ⟨by rw [ran]; exact bound⟩
+      if bound : (t.cellAt a.result).isSome then
+        if unchanged : t.cellAt hidden = a.atCall.cellAt hidden then
+          pure ⟨by rw [ran]; exact ⟨bound, unchanged⟩⟩
+        else throw (IO.userError "callback changed the private cell")
       else throw (IO.userError "return lost the result cell")
-    | .throw (.num 7) _ => do
+    | .throw (.num 7) t => do
       unless abrupt do throw (IO.userError "unexpected registration throw")
-      pure ⟨by rw [ran]; trivial⟩
+      if unchanged : t.cellAt hidden = a.atCall.cellAt hidden then
+        pure ⟨by rw [ran]; exact ⟨True.intro, unchanged⟩⟩
+      else throw (IO.userError "callback changed the private cell before throwing")
     | _ => throw (IO.userError "missing registration answer")
-  let empty : PLift (NoJobs (a.resume a.production)) ← match ran : a.resume a.production with
+  let empty : PLift (NoJobs (a.resume reply)) ← match ran : a.resume reply with
     | .ok () t => do
       if clean : t.jobs.toList = [] then pure ⟨by rw [ran]; exact clean⟩
       else throw (IO.userError "unexpected jobs after registration")
     | .throw _ _ => pure ⟨by rw [ran]; trivial⟩
     | _ => throw (IO.userError "registration suffix stopped")
-  let kept : PLift (a.production.StateOutcome fun t => t.cellAt hidden = a.atCall.cellAt hidden) ←
-    match ran : a.production with
-    | .ok _ t => do
-      if unchanged : t.cellAt hidden = a.atCall.cellAt hidden then pure ⟨by rw [ran]; exact unchanged⟩
-      else throw (IO.userError "callback changed the private cell")
-    | .throw _ t => do
-      if unchanged : t.cellAt hidden = a.atCall.cellAt hidden then pure ⟨by rw [ran]; exact unchanged⟩
-      else throw (IO.userError "callback changed the private cell before throwing")
-    | _ => throw (IO.userError "callback did not answer")
-  have _program := pair.observe left right (.bool true) equal valid.down empty.down kept.down
+  have _program := pair.observe left right (.bool true) equal evidence.down.1 empty.down evidence.down.2
   if unique : (roots.bindings.map Prod.fst).Nodup then
     have _names := exported roots unique (.bool true) (Machine.runProgram World.probe [] 100 p)
     pure ()
