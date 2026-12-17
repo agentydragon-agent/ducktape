@@ -3851,6 +3851,8 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.MachineReadSequence.single",
         "EsmSplit.Approaches.Operations.MachineReadSequence.cross",
         "EsmSplit.Approaches.Operations.MachineReadSequence.crossLocal",
+        "EsmSplit.Approaches.Operations.MachineReadSequence.numberPad",
+        "EsmSplit.Approaches.Operations.MachineReadSequence.paddedDiscard",
     ],
     deps = [":operations_machine_read_sequence"],
 )
