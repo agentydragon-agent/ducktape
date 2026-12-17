@@ -20,6 +20,36 @@ theorem descriptorField_safe {A : HeapNode → Prop} {v : Val} (safe : SafeVal A
 theorem descriptorNone_safe {A : HeapNode → Prop} :
     ∀ a, a ∈ (none : Option Val) → SafeVal A a := fun _ h => by cases h
 
+/-- The computed key changes the display name, not the lexical self scope of the closure. -/
+theorem reachFrame_makeClassMethod {r R cells A}
+    (make : ∀ env, Env.Safe A env → ∀ f name, ReachFrame G r R cells A (SafeVal A) (makeFunc env f name : M W Val))
+    (env : Env) (safe : Env.Safe A env) (home : Addr) (hh : A (.obj home)) (key : PropertyKey)
+    (affix : String) (f : Func) :
+    ReachFrame G r R cells A (SafeVal A) (makeClassMethod env home key affix f : M W Val) := by
+  have available := safe.setHome (some home) (by simpa using hh)
+  cases key with
+  | str _ => exact make _ available f _
+  | symbol id =>
+    cases id with
+    | wellKnown _ => exact make _ available f _
+    | registered | fresh => exact reachFrame_unknown r R cells A _ _
+
+/-- Frame the property actually installed by a method definition. A getter or setter supplies
+only its own descriptor slot. The target and the closure's home may differ. -/
+theorem defineMethod_frame {r R cells A} (away : Away r R A) (env : Env)
+    (target home : Addr) (ht : A (.obj target)) (key : PropertyKey) (enumerable : Bool)
+    (kind : Machine.MethodKind) (f : Func)
+    (make : ∀ affix, ReachFrame G r R cells A (SafeVal A) (makeClassMethod env home key affix f : M W Val)) :
+    ReachFrame G r R cells A (fun _ => True) (Machine.defineMethod env target home key enumerable kind f : M W Unit) := by
+  unfold Machine.defineMethod
+  apply (make _).bind
+  intro value hv
+  cases kind <;> apply reachFrame_defineOwn away ht <;>
+    first
+    | exact ⟨descriptorField_safe hv, descriptorNone_safe, descriptorNone_safe⟩
+    | exact ⟨descriptorNone_safe, descriptorField_safe hv, descriptorNone_safe⟩
+    | exact ⟨descriptorNone_safe, descriptorNone_safe, descriptorField_safe hv⟩
+
 theorem reachFrame_createData {r R cells A} (away : Away r R A) {a : Addr} (ha : A (.obj a))
     (k : PropertyKey) (v : Val) (safe : SafeVal A v) :
     ReachFrame G r R cells A (fun _ => True) (createData a k v : M W Unit) :=

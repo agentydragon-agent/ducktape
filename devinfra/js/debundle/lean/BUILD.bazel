@@ -3369,6 +3369,8 @@ lean_proof_test(
         "CoreJS.classAfterScope_frame",
         "CoreJS.derivedClassFinish_frame",
         "CoreJS.derivedClassStart_frame",
+        "CoreJS.defineMethod_frame",
+        "CoreJS.reachFrame_makeClassMethod",
         "CoreJS.reachFrame_finishDerived",
         "CoreJS.reachFrame_copySpread",
     ],
