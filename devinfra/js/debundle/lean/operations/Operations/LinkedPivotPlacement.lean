@@ -80,15 +80,17 @@ def compare? (ready : State World.probe) (us vs : List LinkedUnit) (script : Opt
   let ⟨before, lastRead, pivot, tail, cut⟩ ← ExchangeScript.position? us i
   let pre := before.take start
   let crossed := before.drop start ++ [lastRead]
-  let head :: rs := split : crossed | none
-  let ⟨swap⟩ ← step? ready pre head rs pivot tail
-  let ⟨ordered⟩ ← (MachineExchange.checkOrdered (pre ++ pivot :: ((head :: rs) ++ tail)) vs).toOption
-  have source : us = pre ++ (head :: rs) ++ pivot :: tail := by
-    rw [← split, cut]
-    simp only [pre, crossed, ← List.append_assoc, List.take_append_drop, List.append_cons, List.nil_append]
-  return ⟨fun w hw d n => by
-    rw [source]
-    exact (swap w hw d n).trans (congrFun (ordered.runs w n) _)⟩
+  match found : crossed with
+  | [] => none
+  | head :: rs => do
+    let ⟨swap⟩ ← step? ready pre head rs pivot tail
+    let ⟨ordered⟩ ← (MachineExchange.checkOrdered (pre ++ pivot :: ((head :: rs) ++ tail)) vs).toOption
+    have source : us = pre ++ (head :: rs) ++ pivot :: tail := by
+      rw [← found, cut]
+      simp only [pre, crossed, ← List.append_assoc, List.take_append_drop, List.append_cons, List.nil_append]
+    return ⟨fun w hw d n => by
+      rw [source]
+      exact (swap w hw d n).trans (congrFun (ordered.runs w n) _)⟩
 
 end EsmSplit.Approaches.Operations.LinkedPivotPlacement
 

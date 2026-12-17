@@ -23,11 +23,24 @@ private def sequence : IO Unit := do
   unless verdict.strength == .upToStop && steps == some [2,1] do
     throw (IO.userError "unexpected two-read script")
   for n in [0,4] do
-    unless (MachineRoute.before? [] pair.before pair.after n (some (.script work steps))).isSome then
+    unless (MachineRoute.before? [] pair.before pair.after n (some (.script work steps))).isSome do
       throw (IO.userError "missing the bounded two-read object transfer")
   let compare := LinkedPivotPlacement.compare? pair.before.ready work.left work.right
   if (compare (some [2])).isSome || (compare (some [1,2])).isSome || (compare (some [2,2])).isSome then
     throw (IO.userError "accepted a stale or malformed two-read insertion")
+  let [seed, r1, (id, .expr (.var x), reader), pivot] := work.left
+    | throw (IO.userError "missing interior read fixture")
+  let some box := reader.vars.lookup "box" | throw (IO.userError "missing object cell")
+  let interior : LinkedUnit := (id, .expr (.var x), {reader with vars := (x, box) :: reader.vars})
+  let r3 : LinkedUnit := (4, r1.stmt, r1.env)
+  let left := [seed, r1, interior, r3, pivot]
+  let right := [seed, pivot, r1, interior, r3]
+  if (LinkedPivotPlacement.compare? pair.before.ready left right (some [3,2,1])).isSome then
+    throw (IO.userError "accepted an interior read captured by the moved declaration")
+  let .throw (.error .reference _) _ := Machine.runUnits 12 left pair.before.ready
+    | throw (IO.userError "expected the interior read to throw in the source")
+  let .ok () _ := Machine.runUnits 12 right pair.before.ready
+    | throw (IO.userError "expected the advanced object to initialize that cell")
 
 public def main : IO Unit := do
   sequence
