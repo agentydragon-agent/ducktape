@@ -23,7 +23,11 @@ test("member templates distinguish superclass keys and resolve a read or call to
 });
 
 test("one initializer match claims its declared value and the callee it actually uses", async () => {
-  const { entry, importOutput } = runSpec("member_use_site", { flags: ["--renames=on"] });
+  const { entry, importOutput, verdict } = runSpec("member_use_site", { flags: ["--renames=on"] });
+  const move = verdict.moves.find(({ owner }) => owner === "counter");
+  assert.ok(move, "expected a move into counter");
+  assert.deepEqual(move.units, [1, 2]);
+  assert.deepEqual(move.members, { 1: { second: "increment" }, 2: { initial: "start" } });
   const api = await importOutput();
   const counter = await importOutput("main/counter.mjs");
   assert.equal(counter.increment, api.second);
