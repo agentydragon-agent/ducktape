@@ -15,9 +15,9 @@ private def checkCase (name : String) (ready : State World.probe) (us vs : List 
   let selected := MachineStringAppendPlacement.check? ready us vs plan <|>
     MachineStringAppendPlacement.checkRetained? ready us vs plan
   let direct := selected.isSome
-  let cutRoute := match selected with
-    | some comparison => comparison.proof matches .cut ..
-    | none => false
+  let cutRoute := selected.any fun c => match c.proof with
+    | .cut .. => true
+    | .rows .. => false
   -- The certificate concerns the append cut. The second exchange in the
   -- insertion script crosses the seed; the existing placement checks that.
   let certified := (do
