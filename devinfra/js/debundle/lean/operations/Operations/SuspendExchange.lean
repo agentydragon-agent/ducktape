@@ -35,7 +35,7 @@ theorem completes (l : CheckedLink p w d) {fuel : Nat} {paused final : State w}
     (done : Machine.drainJobs fuel fuel paused = .ok () final) :
     Machine.runProgram w d fuel p = .ok () final := by
   apply MachineCheckpoint.of_drain (error := none) _ done
-  simpa only [beforeJobs, M.bind_apply, l.equation, MachineCheckpoint.ending] using hit
+  simpa only [startup, beforeJobs, M.bind_apply, l.equation, MachineCheckpoint.ending] using hit
 
 /-- Only the source runs. The accepted graph log supplies installation
 and the export permutation. The checked exchange transports the full
