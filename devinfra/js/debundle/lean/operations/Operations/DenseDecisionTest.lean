@@ -104,3 +104,15 @@ public def main : IO Unit := do
     check early late true none (some [1, 2])
   check [table, twin, marker, peer, copy] [table, twin, changed, marker, peer] false
   check [table, marker, peer, copy] [copy, table, marker, peer] false
+  -- Closed version of the combined, prefixed and empty copies from
+  -- MachineDenseSpreadTest. The script refers to the updated positions.
+  let five := (0, Stmt.decl .const "table" (.arr (List.replicate 5 (.str "s"))))
+  let blank := (4, Stmt.decl .const "empty" (.arr []))
+  let label := (5, Stmt.decl .const "label" (.arr [.str "date:", .spreadArg (.var "table")]))
+  let small := (6, Stmt.decl .const "small" (.arr [.spreadArg (.var "empty")]))
+  let keep := (7, Stmt.expr (.arr [.str "retained"]))
+  let fixed := [five, ten, blank]
+  let late := fixed ++ [marker, keep, combined, label, small]
+  let early := fixed ++ [combined, label, small, marker, keep]
+  check late early false (some true) (some [4,3,5,4,6,5])
+  check early late false (some true) (some [5,4,3,6,5,4])
