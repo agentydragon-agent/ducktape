@@ -80,46 +80,22 @@ private theorem Rows.runs (h : Rows s us vs) (w : World) (d : Display) (k : Nat)
     simp only [runUnits, M.bind_apply, write, stop, start]
     exact (frameAtEntry frame w d).paired
 
-private theorem Paired.throws (h : Paired a b) (v out world view) :
-    a.ThrowsWith v out world view ↔ b.ThrowsWith v out world view := by
-  obtain ⟨u,s,t,rfl,rfl,same⟩ := h
-  by_cases eq : v = u
-  · subst v
-    simpa [Res.ThrowsWith, ← snapshot_empty] using
-      (show (snapshot s u = ⟨out,world,view,#[],fun _ => none⟩) ↔
-        (snapshot t u = ⟨out,world,view,#[],fun _ => none⟩) by rw [same])
-  · simp [Res.ThrowsWith, Ne.symm eq]
-
 theorem Checked.holds {pair : CheckedProbePair p q} (h : Checked pair) (ps : List HostPromise) :
     Strength.upToStop.Holds (HostPromise.Worlds ps) p q := by
-  have bridge (w : World) (d : Display) (Q : Res w Unit → Prop) (noFuel : ¬ Q .fuel)
-      (congr : ∀ {a b}, Paired a b → (Q a ↔ Q b)) :
-      (∃ n, Q (runProgram w d n p)) ↔ ∃ n, Q (runProgram w d n q) := by
-    apply observations_iff_of_agree_above 2 Q noFuel
-    intro n enough
-    obtain ⟨k,rfl⟩ : ∃ k, n = k+2 := ⟨n-2, by omega⟩
-    rw [run_after_link _ (pair.before.forWorld w d), run_after_link _ (pair.after.forWorld w d)]
-    change Q (runUnits _ _ (linkState w d pair.before.ready)) ↔ Q (runUnits _ _ (linkState w d pair.after.ready))
-    rw [← h.initial]
-    exact congr (h.rows.runs w d k)
-  refine ⟨⟨?_,?_⟩,?_⟩
-  · intro w _ d final
-    apply bridge w d (fun r => r = .ok () final ∧ Res.ok () final ≠ .fuel) (by simp)
-    rintro _ _ ⟨msg,s,t,rfl,rfl,_⟩
-    simp
-  · intro w _ d v out world view
-    apply and_congr_right
-    intro _
-    apply bridge w d (fun r => r.ThrowsWith v out world view) (by simp [Res.ThrowsWith])
-    exact fun h => h.throws v out world view
-  · intro w _ d out world view
-    apply bridge w d (fun r => r.StopsWith out world view) (by simp [Res.StopsWith])
-    intro a b h
-    simp only [Res.stopsWith_iff]
-    apply or_congr
-    · obtain ⟨u,s,t,rfl,rfl,_⟩ := h
-      simp [Res.UnknownWith]
-    · exact exists_congr fun kind => exists_congr fun msg => h.throws (.error kind msg) out world view
+  apply pair.upToStop_of_above h.initial 2
+  intro w _ d k
+  obtain ⟨v, s, t, left, right, same⟩ := h.rows.runs w d k
+  dsimp only
+  rw [left, right]
+  have raw (u out host view) : (Res.throw v s : Res w Unit).ThrowsWith u out host view ↔
+      (Res.throw v t : Res w Unit).ThrowsWith u out host view := by
+    by_cases eq : u = v
+    · subst u
+      simp [Res.ThrowsWith, ← snapshot_empty, same]
+    · simp [Res.ThrowsWith, Ne.symm eq]
+  refine ⟨by simp, raw, fun out host view => ?_⟩
+  simp only [Res.stopsWith_iff, Res.UnknownWith, reduceCtorEq, false_and, exists_false, false_or]
+  exact exists_congr fun kind => exists_congr fun msg => raw (.error kind msg) out host view
 
 end EsmSplit.Approaches.Operations.PrivateThrow
 end
