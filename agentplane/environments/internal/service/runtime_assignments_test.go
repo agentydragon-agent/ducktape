@@ -76,10 +76,7 @@ func TestWatchRuntimeAssignmentsSendsInitialAndChangedSnapshots(t *testing.T) {
 	if len(initial) != 1 || initial[0].GetGeneration() != 1 || initial[0].GetIncarnationUid() != "pod-1" {
 		t.Fatalf("initial snapshot = %v", initial)
 	}
-	changed, err := objects.sandbox(t, sandboxName)
-	if err != nil {
-		t.Fatal(err)
-	}
+	changed := objects.sandbox(t, sandboxName)
 	changed.Status.RuntimeAssignment = &sandboxapi.RuntimeAssignment{Generation: 2, Admission: "DRAINING"}
 	objects.record(t, changed)
 	updated := receiveRuntimeAssignmentSnapshot(t, stream)
