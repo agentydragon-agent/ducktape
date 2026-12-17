@@ -38,7 +38,8 @@ theorem inOrder_sound {xs : List α} {bounds : Std.HashMap κ Nat}
       · simpa [eq, beq_false_of_ne eq] using atTail b hb
     · intro b hb eq
       have h := atTail b hb
-      simpa [eq] using h
+      simp [eq] at h
+      omega
 
 variable {β : Type} (run : List α → β)
 variable (consEq : ∀ x {a b}, run a = run b → run (x :: a) = run (x :: b))
@@ -69,7 +70,7 @@ theorem reorder (src dst : List α) (perm : src.Perm dst)
     have crossed := (List.pairwise_append.mp order).2.2
     have sub : (pre ++ tail).Sublist (pre ++ x :: tail) :=
       (List.Sublist.refl pre).append ((List.Sublist.refl tail).cons x)
-    refine (pull run consEq blocked swap x tail pre ?_).trans (consEq x (ih more (order.sublist sub) target'.2))
+    refine (pull run consEq blocked swap x tail pre ?_).trans (consEq x (ih _ more (order.sublist sub) target'.2))
     intro y hy conflict
     exact Nat.lt_asymm (crossed y hy x (List.mem_cons_self ..) conflict)
       (target'.1 y (more.subset (List.mem_append_left _ hy)))
