@@ -1,14 +1,15 @@
 module
 
 public import Operations.LinkedPivotPlacement
-public import Operations.SeedReadPivot
+public import EsmSplit.CoreJS.CellAssignment
 
 public section
 
 namespace EsmSplit.Approaches.Operations.MixedSeedPivot
 
 open CoreJS CoreJS.LinkedBehavior
-open SeedReadPivot (reached)
+abbrev reached (s : State World.probe) (c : Addr) (v : Float) : State World.probe :=
+  {s.assign c (.num v) with region := 0}
 
 /-- Retain the resolution of every read, the hoisted isolation window, and the
 budget of the RegExp declaration at the state reached by the numeric write. -/
@@ -26,12 +27,7 @@ inductive Rows (s : State World.probe) : List LinkedUnit → List LinkedUnit →
         ((seed,.decl .const x (.num v),writer) :: (id,.decl .const name (.regexp data),env) :: first :: rest) vs) :
       Rows s ((seed,.decl .const x (.num v),writer) :: (first :: rest) ++ [(id,.decl .const name (.regexp data),env)]) vs
 
-structure Checked (pair : CheckedProbePair p q) : Prop where
-  initial : pair.before.ready = pair.after.ready
-  exports : SameExports p q
-  rows : Rows pair.before.ready (unitsOf pair.before.linked) (unitsOf pair.after.linked)
-
-private def rows? (s : State World.probe) (incoming : Thunk (Option (IncomingRegions s))) :
+def rows? (s : State World.probe) (incoming : Thunk (Option (IncomingRegions s))) :
     (us vs : List LinkedUnit) → Option (PLift (Rows s us vs))
   | [(seed,.decl .const x (.num v),writer),first,middle,last,(id,.decl .const name (.regexp data),env)], vs => do
     let a : LinkedUnit := (seed,.decl .const x (.num v),writer)
@@ -50,24 +46,13 @@ private def rows? (s : State World.probe) (incoming : Thunk (Option (IncomingReg
     else none
   | _, _ => none
 
-def check? (work : MachineFamily.Prepared p q) (steps : Option (List Nat))
-    (incoming : Thunk (Option (IncomingRegions work.pair.before.ready))) :
-    Option (PLift (Checked work.pair)) := do
-  guard (steps == some [3,2,1])
-  let ⟨initial⟩ ← work.initial
-  let ⟨rows⟩ ← rows? work.pair.before.ready incoming work.rows.before.full work.rows.after.full
-  if exports : exportsMatchFrom work.pair.before work.pair.after then
-    return ⟨initial, work.pair.sameExports exports,
-      work.rows.before.all_eq.symm ▸ work.rows.after.all_eq.symm ▸ rows⟩
-  else none
-
 theorem Rows.machine (h : Rows s us vs) : MachineFamily.PrefixRuns (fun _ => True) s us vs := by
   cases h with
   | @swap seed id writer env x name v data c b first rest vs write cell reads away owned frame budget target =>
     intro w _ d n
     apply Eq.trans _ (congrFun (target.runs w n) _)
     let mid := linkState w d (reached s c v)
-    conv_rhs => rw [← List.append_nil (first :: rest)]
+    conv => rhs; rw [← List.append_nil (first :: rest)]
     apply MachineMixedReads.crossLocal (n+2) [(seed,.decl .const x (.num v),writer)] []
       (reads first List.mem_cons_self) (fun u hu => reads u (List.mem_cons_of_mem _ hu)) (reached := mid)
     · intro t ran

@@ -2,7 +2,7 @@ module
 
 import Operations.ExchangeTransfer
 import Operations.Schedule
-import Operations.MixedSeedPivotAudit
+import Operations.SeedReadPivotAudit
 
 open CoreJS CoreJS.LinkedBehavior EsmSplit.Approaches.Operations
 
@@ -20,13 +20,14 @@ public def main : IO Unit := do
   let pair ← IO.ofExcept (checkProbePair p q)
   let .exchanged _ verdict (some first) plan ← IO.ofExcept (checkLinkedMove [] pair true)
     | throw (IO.userError "missing first exact refusal")
+  let .seed _ := verdict | throw (IO.userError "mixed crossing still used the legacy decision")
   let .script work steps := plan | throw (IO.userError "expected a saved script")
   let .error raw := StableRead.check [] pair.before.ready work.rows.before.units work.rows.after.units steps
     | throw (IO.userError "fixture no longer needs weak placement")
   unless raw.reason == first.get.reason && steps == some [3,2,1] && verdict.strength == .upToStop &&
       (plan.checkedFor? pair).isNone do throw (IO.userError "changed refusal, strength, or startup route")
   let index := Thunk.mk fun _ => IncomingRegions.prepare? work.pair.before.ready
-  let saved := MixedSeedPivot.check? work
+  let saved := SeedReadPivot.check? work
   let some ⟨hit⟩ := saved steps index | throw (IO.userError "missing mixed seed evidence")
   have _machine := hit.rows.machine World.probe trivial [] 0
   have _audit := hit.holds []
@@ -45,5 +46,5 @@ public def main : IO Unit := do
   for candidate in [prog [a,r,b,bad,d], prog [a,r,b,c,d,(5,.expr (.num 0))]] do
     let changed ← IO.ofExcept (checkProbePair p candidate)
     let w := MachineFamily.prepare changed (OrderedMachine.scheduleRows changed)
-    if (MixedSeedPivot.check? w steps (Thunk.mk fun _ => IncomingRegions.prepare? changed.before.ready)).isSome then
+    if (SeedReadPivot.check? w steps (Thunk.mk fun _ => IncomingRegions.prepare? changed.before.ready)).isSome then
       throw (IO.userError "accepted a changed captured read or target suffix")

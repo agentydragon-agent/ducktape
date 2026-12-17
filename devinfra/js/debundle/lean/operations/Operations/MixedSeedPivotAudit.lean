@@ -1,7 +1,9 @@
 module
 
 public import Operations.MixedSeedPivot
-public import Operations.SeedReadPivotAudit
+public import Operations.SeedReadRun
+public import EsmSplit.CoreJS.LinkedPivotCheck
+public import EsmSplit.CoreJS.ThrowEquivalent
 
 public section
 
@@ -37,7 +39,7 @@ theorem Rows.above (h : Rows s us vs) (w : World) (d : Display) (n : Nat) :
   cases h with
   | @swap seed id writer env x name v data c b first rest vs write cell reads away owned frame budget target =>
     rw [← runUnits_same (n+3) target.same]
-    let mid := linkState w d (SeedReadPivot.reached s c v)
+    let mid := linkState w d (reached s c v)
     have live : mid.cellAt c = some ⟨some (.num v), b.mutable⟩ := by
       change (s.assign c (.num v)).cellAt c = _
       rw [State.cellAt_assign_self, cell]
@@ -61,7 +63,9 @@ theorem Rows.above (h : Rows s us vs) (w : World) (d : Display) (n : Nat) :
     | _ => rfl
 
 /-- Observations of non-fuel outcomes can be raised to the common read depth. -/
-theorem Checked.holds {pair : CheckedProbePair p q} (h : Checked pair) (ps : List HostPromise) :
+theorem Rows.holds {pair : CheckedProbePair p q}
+    (h : Rows pair.before.ready (unitsOf pair.before.linked) (unitsOf pair.after.linked))
+    (initial : pair.before.ready = pair.after.ready) (ps : List HostPromise) :
     Strength.upToStop.Holds (HostPromise.Worlds ps) p q := by
   have bridge (w : World) (d : Display) (Q : Res w Unit → Prop) (noFuel : ¬ Q .fuel) :
       (∃ n, Q (runProgram w d n p)) ↔ ∃ n, Q (runProgram w d n q) := by
@@ -70,7 +74,7 @@ theorem Checked.holds {pair : CheckedProbePair p q} (h : Checked pair) (ps : Lis
     obtain ⟨k, rfl⟩ : ∃ k, n = k+3 := ⟨n-3, by omega⟩
     rw [run_after_link _ (pair.before.forWorld w d), run_after_link _ (pair.after.forWorld w d)]
     change Q (runUnits _ _ (linkState w d pair.before.ready)) ↔ Q (runUnits _ _ (linkState w d pair.after.ready))
-    rw [← h.initial, h.rows.above w d k]
+    rw [← initial, h.above w d k]
   refine ⟨⟨?_,?_⟩,?_⟩
   · intro w _ d final
     exact bridge w d (fun r => r = .ok () final ∧ Res.ok () final ≠ .fuel) (by simp)
