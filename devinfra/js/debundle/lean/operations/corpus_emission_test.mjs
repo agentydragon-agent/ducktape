@@ -78,8 +78,9 @@ test("a use-site match keeps the decorator helper with its selected class layout
 });
 
 test("per_atomic_group remains a strict refusal until its ownership model is supported", async () => {
-  // The legacy corpus accepts this leading-import layout. Keep that success as
-  // a TODO until selector resolution can prove the generated atomic groups.
+  // The legacy corpus accepts this leading-import layout. Once selector
+  // resolution proves generated groups, replace this refusal with an assertion
+  // that the emitted write.mjs exports result === source.result (41).
   const { entry, out, verdict } = runSpec("emission_per_atomic_group", {
     entry: "write.mjs",
     ecmascript: true,
@@ -121,4 +122,32 @@ test("a rename cannot capture a sibling binding", async () => {
   assert.equal(verdict.status, "rejected");
   assert.match(verdict.reason, /sibling_name/);
   assert.equal(existsSync(out), false);
+});
+
+for (const placement of ["chunk", "module"]) {
+  test(`a rename cannot capture a nested parameter in ${placement} placement`, async () => {
+    const { entry, out, verdict } = runSpec(`emission_rename_nested_${placement}`, {
+      flags: ["--renames=on"],
+      expected: 1,
+    });
+    const source = await load(entry);
+
+    assert.equal(source.read("B"), "AB");
+    assert.equal(verdict.status, "rejected");
+    assert.match(verdict.reason, /taken_name/);
+    assert.equal(existsSync(out), false);
+  });
+}
+
+test("a shadowed parameter remains safe when its outer binding is renamed", async () => {
+  const { entry, out } = runSpec("emission_rename_shadowed_parameter", {
+    flags: ["--renames=on"],
+  });
+  const source = await load(entry);
+  const emitted = await load(path.join(out, "entry.mjs"));
+
+  for (const api of [source, emitted]) {
+    assert.equal(api.source_value, "A");
+    assert.equal(api.read("B"), "B");
+  }
 });
