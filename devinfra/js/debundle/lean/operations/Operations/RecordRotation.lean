@@ -58,7 +58,7 @@ theorem Value.machine {ps s a env e v m depth} (f : Value ps s a env e v m depth
     · intro n
       exact getProp_ownData _ found plain prop
   | @scale x cell k n mutable bound live =>
-    apply Reads.binary (Reads.literal (e := .num k) rfl) (Reads.named (v := .num n) ?_)
+    apply Reads.binary (Reads.literal (a := .num k) rfl) (Reads.named (v := .num n) ?_)
     · intro n; rfl
     · have l : ({linkState w d s with region := id+1} : State w).cellAt cell = _ := live
       simp only [readVar, bound, M.bind_apply, getState, l]; rfl
@@ -111,7 +111,8 @@ theorem Rows.machine {ps a s us next ticks levels} (r : Rows ps a s us next tick
     rw [MachinePrefix.runCons _ _ (write bound (value.machine w hw d id) fuel)]
     by_cases short : fuel < m+3
     · simp [short, show fuel < max (m+3) ticks by omega]
-    · simp only [short, ↓reduceIte, ih, show (fuel < max (m+3) ticks) ↔ fuel < ticks by omega]
+    · simp only [short, ↓reduceIte, show (fuel < max (m+3) ticks) ↔ fuel < ticks by omega]
+      exact ih
 
 /-- The moved field row and all crossed scalar declarations start after
 the same allocation. Check the actual candidate environments after rotating. -/
