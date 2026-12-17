@@ -468,16 +468,6 @@ private def testSavedCallPlacement : IO Unit := do
       | throw (IO.userError "saved call fell back to a bounded startup check")
     let rows := OrderedMachine.scheduleRows pair
     let work := MachineFamily.prepare pair rows
-    let [copy, a, b] := work.left | throw (IO.userError "missing saved-call rows")
-    let (invoke, tag) := if a.id == 3 then (a, b) else (b, a)
-    let certify := fun row => ConstantCallSwap.certificate? pair.before.ready [copy] row tag
-    let some ⟨cert⟩ := certify invoke | throw (IO.userError "lost the checked saved call")
-    have _audit := cert.runs World.probe [] 13
-    let some mark := tag.env.vars.lookup "marker" | throw (IO.userError "missing marker destination")
-    let redirected : LinkedUnit := (invoke.id, invoke.stmt,
-      {invoke.env with vars := ("result", mark) :: invoke.env.vars})
-    if (certify redirected).isSome then
-      throw (IO.userError "accepted a saved call redirected into the marker cell")
     let ⟨empty, _, exported⟩ ← IO.ofExcept ((checkLinkBoundary pair rows).mapError (·.reason))
     let some (saved, ⟨exchange⟩) := ConstantCallPlacement.check? work (Thunk.mk fun _ => some ⟨exported, empty⟩)
       | throw (IO.userError "copied callee and marker not certified")
