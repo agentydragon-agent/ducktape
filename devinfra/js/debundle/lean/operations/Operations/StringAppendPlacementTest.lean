@@ -53,8 +53,8 @@ public def main : IO Unit := do
   if (check (Thunk.mk fun _ => some [0])).isSome then throw (IO.userError "accepted stale script")
   let [read, init, write, fn] := work.left | throw (IO.userError "missing displaced rows")
   let some cell := fn.env.vars.lookup "helper" | throw (IO.userError "missing control binding")
-  let relink := fun (vars : List (Name × Addr)) =>
-    (write.id, write.stmt, {write.env with vars}) : LinkedUnit
+  let relink (vars : List (Name × Addr)) : LinkedUnit :=
+    (write.id, write.stmt, {write.env with vars})
   let hit := fun altered => (MachineStringAppendPlacement.check? pair.before.ready
     [read, init, altered, fn] [read, fn, init, altered] plan).isSome
   if hit (relink (("trace", cell) :: write.env.vars)) then throw (IO.userError "accepted redirected append")
