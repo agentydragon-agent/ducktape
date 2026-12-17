@@ -43,7 +43,7 @@ theorem guardedOverCases_frame {P Q : Next → Prop} {m : M W Next} (tail : List
   intro result ok
   cases result with
   | ok c => simpa only [pure_bind] using reachFrame_pure r R cells A _ (normal c ok)
-  | error v => simpa only [pure_bind] using reachFrame_pure r R cells A _ (raised v ok)
+  | error v => simpa only [pure_bind, Next.over, List.nil_append] using reachFrame_pure r R cells A _ (raised v ok)
 
 /-- Each typed result projection either returns its reachable payload or stops at mismatch. -/
 theorem ResultSafe.val_frame {out : Ret} (safe : ResultSafe A out) :
