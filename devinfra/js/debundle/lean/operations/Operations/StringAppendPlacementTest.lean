@@ -85,7 +85,18 @@ public def main : IO Unit := do
   let .exchanged _ _ _ (.script ..) := checked | throw (IO.userError "lost retained-prefix script")
   let layout : CheckedSchedule [] _ _ := ⟨op, checked.proof⟩
   if layout.checkedFor?.isSome then throw (IO.userError "exposed unconditional retained-prefix startup")
-  unless checked.proof.strength == .allOutcomes do throw (IO.userError "weakened opaque placement strength")
+  have admitted : HostPromise.Worlds [] World.probe := by intro promise member; cases member
+  let .isTrue exactLevel := (inferInstance : Decidable (layout.proof.strength = .allOutcomes))
+    | throw (IO.userError "weakened opaque placement strength")
+  let ⟨completed⟩ ← IO.ofExcept (checkLinkedStartup admitted (op.before.forWorld World.probe []))
+  let _ ← IO.ofExcept (checkStartupAt completed layout exactLevel)
+  -- Both full schedules run the same throwing suffix. Equality of those
+  -- exits cannot provide the normal reference run required for publication.
+  let failing : Nat × Stmt := (twin.1, .decl .const "twin" (.var "absent"))
+  let refused ← IO.ofExcept (checkProbePair (graph [stash, seed, append, helper, failing])
+    (split [stash, helper] [seed, append, failing]))
+  if (checkLinkedStartup admitted (refused.before.forWorld World.probe [])).isOk then
+    throw (IO.userError "used schedule equality as proof of normal completion")
   for n in [0, 2, 24] do
     let bounded := scheduleBefore? [] (op.before.forWorld World.probe []) (op.after.forWorld World.probe []) n (some layout)
     unless bounded.isSome do throw (IO.userError s!"opaque script refused at {n+8}")

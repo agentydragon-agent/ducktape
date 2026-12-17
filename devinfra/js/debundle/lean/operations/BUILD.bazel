@@ -3758,7 +3758,7 @@ lean_library(
 assert_no_deps(
     name = "string_append_audit_no_legacy_swap_test",
     forbidden = ["//devinfra/js/debundle/lean:corejs_string_append_swap$"],
-    targets = [":operations_string_append_audit"],
+    targets = ["//devinfra/js/debundle/lean/operations:operations_string_append_audit"],
 )
 
 lean_proof_test(
