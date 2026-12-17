@@ -191,7 +191,7 @@ theorem Comparison.machine {s us vs} (c : Comparison s us vs) (w d n) :
     | k+2 => exact placed k w d
 
 private def compare? (retained : Bool) (s : State World.probe) (us vs : List LinkedUnit) (plan : Thunk (Option (List Nat))) :
-    Option (PLift (Comparison s us vs)) := do
+    Option (Comparison s us vs) := do
   guard ((us.any fun u => u.stmt matches .opaque ..) == retained)
   guard (us.any fun u => u.stmt matches .expr (.assignOp _ .add _))
   let script ← plan.get
@@ -205,10 +205,10 @@ private def compare? (retained : Bool) (s : State World.probe) (us vs : List Lin
   if let [index] := script then
     if let some ⟨placed⟩ := AppendExchangeMachine.checkAt? s us vs index then
       if low : 2 ≤ left.threshold ∧ 2 ≤ right.threshold then
-        return ⟨⟨⟨left.next, rows⟩, cost, .cut (fun n hn w d => by
+        return ⟨⟨left.next, rows⟩, cost, .cut (fun n hn w d => by
           rw [left.run, right.run, ite_eq_left (Nat.lt_of_lt_of_le hn low.1),
-            ite_eq_left (Nat.lt_of_lt_of_le hn low.2)]) (fun n w d => placed w d n)⟩⟩
-  return ⟨⟨⟨left.next, rows⟩, cost, .rows (fun n w d => runs w d n)⟩⟩
+            ite_eq_left (Nat.lt_of_lt_of_le hn low.2)]) (fun n w d => placed w d n)⟩
+  return ⟨⟨left.next, rows⟩, cost, .rows (fun n w d => runs w d n)⟩
 
 /-- Original unconditional startup input. -/
 def check? := compare? false

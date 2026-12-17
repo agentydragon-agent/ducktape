@@ -38,7 +38,7 @@ public def main : IO Unit := do
   -- production decision. Preserve that guarantee when selecting the new producer.
   let .ok (.exchanged _ _ _ (.machine _)) := checkLinkedMove [] pair true
     | throw (IO.userError "the projected capture lost its original machine plan")
-  let some ⟨comparison⟩ := MachineStringAppendPlacement.check? pair.before.ready work.left work.right plan
+  let some comparison := MachineStringAppendPlacement.check? pair.before.ready work.left work.right plan
     | throw (IO.userError "expected the checked append placement")
   let s := linkState World.probe [] pair.before.ready
   for n in [:9] do
@@ -107,7 +107,7 @@ public def main : IO Unit := do
     unless bounded.isSome do throw (IO.userError s!"opaque script refused at {n+8}")
   let ow := MachineFamily.prepare op (OrderedMachine.scheduleRows op)
   let perm := Thunk.mk fun _ => ExchangeScript.scriptFor ow.rows.before.units ow.rows.after.units
-  let some ⟨proof⟩ := MachineStringAppendPlacement.checkRetained? op.before.ready ow.left ow.right perm
+  let some proof := MachineStringAppendPlacement.checkRetained? op.before.ready ow.left ow.right perm
     | throw (IO.userError "refused a common retained closure prefix")
   for units in [ow.left, ow.right] do
     for n in [:9] do
