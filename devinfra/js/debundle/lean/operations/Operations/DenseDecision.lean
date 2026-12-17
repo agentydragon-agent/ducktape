@@ -94,9 +94,9 @@ private theorem Step.machine (row : Step s u t n cost) (w : World) (d : Display)
       match fuel with
       | 0 | 1 => rfl
       | m+2 =>
-        rw [show m+2 < 4 ↔ m < 2 by omega]
+        simp only [show m+2 < 4 ↔ m < 2 by omega, LinkedUnit.id, LinkedUnit.env, LinkedUnit.stmt]
         exact SharedPrefix.literalWrite (by decide) bound rfl m
-    | @array es vs n frames need a t args made =>
+    | @array es vs n frames need a _ args made =>
       apply MachineDenseSpread.budgetOfRun
       intro m w d
       have allocated := wi_alloc (display := d) w (arrayObject vs) {s with region := id+1}
@@ -106,7 +106,7 @@ private theorem Step.machine (row : Step s u t n cost) (w : World) (d : Display)
       simp only [LinkedUnit.id, LinkedUnit.env, LinkedUnit.stmt, CoreJS.inRegion, modifyState, M.bind_apply]
       have exec : Machine.execStmt (m + frames + 5) env (.decl .const x (.arr es))
           {linkState w d s with region := id+1} =
-          if 0 < m ∧ need ≤ m+2 then .ok .normal ((linkState w d t).assign c (.obj a)) else .fuel := by
+          if 0 < m ∧ need ≤ m+2 then .ok .normal ((linkState w d mid).assign c (.obj a)) else .fuel := by
         change (Machine.run (m + frames + 3) (.args env es, [.arrayDone, .declStmt env .const x]) >>=
           Machine.Ret.flow?) {linkState w d s with region := id+1} = _
         rw [show m + frames + 3 = m+2 + frames + 1 by omega, M.bind_apply, ran]
@@ -115,10 +115,10 @@ private theorem Step.machine (row : Step s u t n cost) (w : World) (d : Display)
           cases m <;> simp [h]
         · rw [ite_eq_right h, ite_eq_right (fun p => h p.2)]
       rw [exec]
-      split <;> rfl
+      by_cases enough : 0 < m ∧ need ≤ m+2 <;> simp only [enough, ↓reduceIte] <;> rfl
   | @discard id env es v mid n cost value =>
     cases value with
-    | @array _ vs n frames need a t args made =>
+    | @array _ vs n frames need a _ args made =>
       apply MachineDenseSpread.budgetOfRun
       intro m w d
       have allocated := wi_alloc (display := d) w (arrayObject vs) {s with region := id+1}
@@ -128,7 +128,7 @@ private theorem Step.machine (row : Step s u t n cost) (w : World) (d : Display)
       simp only [LinkedUnit.id, LinkedUnit.env, LinkedUnit.stmt, CoreJS.inRegion, modifyState, M.bind_apply]
       have exec : Machine.execStmt (m + frames + 5) env (.expr (.arr es))
           {linkState w d s with region := id+1} =
-          if 0 < m ∧ need ≤ m+2 then .ok .normal (linkState w d t) else .fuel := by
+          if 0 < m ∧ need ≤ m+2 then .ok .normal (linkState w d mid) else .fuel := by
         change (Machine.run (m + frames + 3) (.args env es, [.arrayDone, .exprStmt]) >>=
           Machine.Ret.flow?) {linkState w d s with region := id+1} = _
         rw [show m + frames + 3 = m+2 + frames + 1 by omega, M.bind_apply, ran]
@@ -137,7 +137,7 @@ private theorem Step.machine (row : Step s u t n cost) (w : World) (d : Display)
           cases m <;> simp [h]
         · rw [ite_eq_right h, ite_eq_right (fun p => h p.2)]
       rw [exec]
-      split <;> rfl
+      by_cases enough : 0 < m ∧ need ≤ m+2 <;> simp only [enough, ↓reduceIte] <;> rfl
 
 theorem Trace.machine (rows : Trace s us t n cost) (w : World) (d : Display) (fuel : Nat) :
     Machine.runUnits fuel us (linkState w d s) =
@@ -169,7 +169,7 @@ private def arguments? (s : State World.probe) (env : Env) (tables : List Addr) 
     let some c := (env.vars.lookup x).attach | none
     guard (tables.contains c.val)
     match live : s.cellAt c.val with
-    | some ⟨some (.obj a), b⟩ =>
+    | some ⟨some (.obj a), _⟩ =>
       let some o := (s.objAt a).attach | none
       let snapshot ← denseStringSnapshot? o.val
       let ⟨native⟩ ← nativeArrayIteration? s
