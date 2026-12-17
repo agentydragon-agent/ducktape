@@ -50,7 +50,7 @@ private def sequence : IO Unit := do
   let pair ← IO.ofExcept (checkProbePair p q)
   let .exchanged _ verdict (some first) (.script work steps) ← IO.ofExcept (checkLinkedMove [] pair true)
     | throw (IO.userError "expected the two-read pivot to retain its script")
-  let .ordinary _ := verdict | throw (IO.userError "expected the original two-read object fallback")
+  let .seed _ := verdict | throw (IO.userError "two-read object fell back to the legacy checker")
   let .ok baseline := checkLinkedSchedules [] pair.before pair.after {}
     | throw (IO.userError "linked checker refused the object sequence")
   let .error raw := StableRead.check [] pair.before.ready work.rows.before.units work.rows.after.units steps

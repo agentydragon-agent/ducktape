@@ -22,7 +22,7 @@ private def check (mixed : Bool) : IO Unit := do
   if mixed then
     let .seed _ := result | throw (IO.userError "two-read window fell back to the legacy checker")
   else
-    let .ordinary _ := result | throw (IO.userError "expected the original padded-only fallback")
+    let .seed _ := result | throw (IO.userError "padded-only read fell back to the legacy checker")
     let redirected := (2,Stmt.expr (.seq (.num 0) (.var "token")))
     let bad ← IO.ofExcept (checkProbePair (program [seed,redirected,pivot]) (program [seed,pivot,redirected]))
     if (checkLinkedMove [] bad true).isOk then throw (IO.userError "accepted a read of the uninitialized token")
