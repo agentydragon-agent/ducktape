@@ -4151,6 +4151,7 @@ lean_proof_test(
     modules = ["Operations.MachineIntrinsicBudget"],
     required_theorems = [
         "EsmSplit.Approaches.Operations.MachineIntrinsicBudget.capture?",
+        "EsmSplit.Approaches.Operations.MachineIntrinsicBudget.capture_after_member_write",
         "EsmSplit.Approaches.Operations.MachineIntrinsicBudget.capture_after_write",
         "EsmSplit.Approaches.Operations.MachineIntrinsicBudget.Capture.after?_eq_capture?",
     ],
