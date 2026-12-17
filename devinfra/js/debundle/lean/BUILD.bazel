@@ -3589,6 +3589,7 @@ lean_proof_test(
     required_theorems = [
         "CoreJS.PrivateRoot.Evidence.coverage",
         "CoreJS.PrivateRoot.Evidence.graph",
+        "CoreJS.PrivateRoot.Evidence.graph_of_access",
     ],
     deps = [":corejs_private_root"],
 )

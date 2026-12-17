@@ -86,13 +86,7 @@ theorem exported {pair : CheckedProbePair p q} (roots : PrivateRoot.Evidence pai
         source.StateOutcome (fun s =>
           (ys.lookup name).bind (s.assign hidden flag).cellAt =
           (roots.bindings.lookup name).bind s.cellAt) := by
-  obtain ⟨xs, ys, left, right, perm, cover⟩ := roots.coverage w
-  have linked : exports w p = some roots.bindings := by
-    unfold exports
-    rw [link_from_probe pair.before]
-    exact roots.resolved
-  have eq := Option.some.inj (left.symm.trans linked)
-  subst xs
+  obtain ⟨ys, linked, right, perm, cover⟩ := roots.coverage w
   refine ⟨ys, linked, right, perm, fun name => ?_⟩
   have same := EntryExports.lookup_eq_of_perm perm unique name
   refine ⟨same, ?_⟩

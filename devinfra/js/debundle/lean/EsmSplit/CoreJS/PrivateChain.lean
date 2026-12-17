@@ -69,8 +69,8 @@ theorem Checked.exports {e : PrivatePrefix.Evidence l r mode} {pair : CheckedPro
       xs.Perm ys ∧ ∀ name b, (name, b) ∈ xs ∨ (name, b) ∈ ys →
         source.StateOutcome (fun t => (t.assign e.cell (.bool true)).cellAt b = t.cellAt b) := by
   obtain ⟨same, _⟩ := runs e move checked.isolated n
-  obtain ⟨xs, ys, left, right, perm, cover⟩ := checked.publicRoots.coverage w
-  refine ⟨same, xs, ys, left, right, perm, fun name b mem => ?_⟩
+  obtain ⟨ys, left, right, perm, cover⟩ := checked.publicRoots.coverage w
+  refine ⟨same, _, ys, left, right, perm, fun name b mem => ?_⟩
   have stable := (cover name b mem).2.2
   cases runProgram w display (mode.fuel n + 4) p <;> first | exact stable _ _ | trivial
 
@@ -84,19 +84,12 @@ theorem Checked.graph {e : PrivatePrefix.Evidence l r mode} {pair : CheckedProbe
     source.StateOutcome (fun t => checked.publicRoots.SameGraph t (.bool true)) := by
   obtain ⟨same, kept⟩ := runs e move checked.isolated n
   refine ⟨same, ?_⟩
-  have closed : ∀ t : State w, Access (some e.cut.site.result :: checked.publicRoots.roots)
-      (PrivateCall.Visible e.cell.region) t → checked.publicRoots.closed t := by
-    intro t access
-    apply accessOk_iff.mpr
-    have eq : (fun node : HeapNode => (node.addr.region != e.cell.region) = true) =
-        PrivateCall.Visible e.cell.region := by
-      funext node
-      cases node <;> simp [HeapNode.addr, PrivateCall.Visible, Unprotected]
-    rw [eq]
-    exact access.withCells fun b mem => access.supplied b (List.mem_cons_of_mem _ mem)
   cases h : runProgram w display (mode.fuel n + 4) p <;>
     simp only [h, Res.StateOutcome] at kept ⊢
-  all_goals first | trivial | exact checked.publicRoots.graph (closed _ kept.1) _
+  all_goals try trivial
+  all_goals
+    exact checked.publicRoots.graph_of_access
+      (kept.1.withCells fun b mem => kept.1.supplied b (List.mem_cons_of_mem _ mem)) (fun h => h.1 rfl) _
 
 end CoreJS.HoistedFunctionLink.PrivateChain
 

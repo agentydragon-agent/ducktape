@@ -23,9 +23,9 @@ def check (pair : CheckedProbePair p q) (a : Addr) : Option (Evidence pair a) :=
   match resolved : (EntryExports.resolve p.entry pair.before.linked).toOption with
   | none => none
   | some bindings =>
-    if same : exportsMatchFrom pair.before pair.after then
+    if same : compareExports (some bindings) (EntryExports.resolve q.entry pair.after.linked).toOption then
       if outside : bindings.all fun b => b.2.region != a.region then
-        some ⟨bindings, resolved, same, outside⟩
+        some ⟨bindings, resolved, by unfold exportsMatchFrom; rw [resolved]; exact same, outside⟩
       else none
     else none
 
@@ -37,8 +37,8 @@ def Evidence.roots (e : Evidence pair a) : List (Option Addr) :=
 /-- Every actual exported name on either side is covered, in every world.
 The one-cell replay preserves its binding including initialization status. -/
 theorem Evidence.coverage (e : Evidence pair a) (w : World) :
-    ∃ xs ys, exports w p = some xs ∧ exports w q = some ys ∧ xs.Perm ys ∧
-      ∀ name b, (name, b) ∈ xs ∨ (name, b) ∈ ys →
+    ∃ ys, exports w p = some e.bindings ∧ exports w q = some ys ∧ e.bindings.Perm ys ∧
+      ∀ name b, (name, b) ∈ e.bindings ∨ (name, b) ∈ ys →
         some b ∈ e.roots ∧ b.region ≠ a.region ∧
         ∀ (s : State w) v, (s.assign a v).cellAt b = s.cellAt b := by
   obtain ⟨xs, ys, left, right, perm⟩ := pair.sameExports e.same w
@@ -48,7 +48,7 @@ theorem Evidence.coverage (e : Evidence pair a) (w : World) :
     exact e.resolved
   have eq := Option.some.inj (left.symm.trans linked)
   subst xs
-  refine ⟨_, _, left, right, perm, ?_⟩
+  refine ⟨_, left, right, perm, ?_⟩
   intro name b either
   have mem := either.elim id perm.mem_iff.mpr
   have diff : b.region ≠ a.region :=
@@ -68,14 +68,18 @@ def Evidence.SameGraph (e : Evidence pair a) {w : World} (s : State w) (v : Val)
     (∀ b, Reachable s e.roots (.cell b) → (s.assign a v).cellAt b = s.cellAt b) ∧
     (∀ b, Reachable s e.roots (.obj b) → (s.assign a v).objAt b = s.objAt b)
 
-theorem Evidence.graph (e : Evidence pair a) {w : World} {s : State w}
-    (ok : e.closed s) (v : Val) : e.SameGraph s v := by
-  have access := accessOk_sound ok
-  have hidden : ¬Reachable s e.roots (.cell a) := by
-    intro reached
-    exact (bne_iff_ne.mp (access.reachable reached)) rfl
-  obtain ⟨paths, stable⟩ := Reachable.assign_unreachable hidden v
+/-- A call frame can supply the closed set directly, even when it also
+covers other roots such as the pending result. -/
+theorem Evidence.graph_of_access (e : Evidence pair a) {w : World} {s : State w}
+    {A : HeapNode → Prop} (access : Access e.roots A s) (hidden : ¬A (.cell a)) (v : Val) :
+    e.SameGraph s v := by
+  have away : ¬Reachable s e.roots (.cell a) := fun reached => hidden (access.reachable reached)
+  obtain ⟨paths, stable⟩ := Reachable.assign_unreachable away v
   exact ⟨paths, stable, fun _ _ => rfl⟩
+
+theorem Evidence.graph (e : Evidence pair a) {w : World} {s : State w}
+    (ok : e.closed s) (v : Val) : e.SameGraph s v :=
+  e.graph_of_access (accessOk_sound ok) (fun h => (bne_iff_ne.mp h) rfl) v
 
 end CoreJS.PrivateRoot
 
