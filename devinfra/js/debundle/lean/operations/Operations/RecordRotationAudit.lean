@@ -44,7 +44,8 @@ theorem ReachedRecord.Built.eval {s u next a} (built : ReachedRecord.Built s u n
       have props := defs.eval own w d env k
       have stored := pub w d
       cases kind <;>
-        simp only [BEq.rfl, reduceCtorEq, ↓reduceIte] at stored <;>
+        (first | change writeVar env name (.obj a) (linkState w d defined) = _ at stored
+               | change initVar env name (.obj a) (linkState w d defined) = _ at stored) <;>
         simp only [unitStep, runUnit, LinkedUnit.id, LinkedUnit.env, CoreJS.inRegion,
           modifyState, M.bind_apply, execStmt, evalExpr, allocW, props, ReachedRecord.width] <;>
         by_cases low : k < (p :: ps).length + 1 <;>

@@ -30,8 +30,12 @@ private def exercise (p : Program) (owner key : String) (v : Val) (count : Nat) 
   let some ⟨mid,addr,⟨built⟩⟩ := ReachedRecord.build? linked.ready record | throw (IO.userError "record refused")
   let some field := ReachedRecord.field? mid addr record.env owner key | throw (IO.userError "field refused")
   unless field.value == v do throw (IO.userError "wrong own value")
-  if (ReachedRecord.field? mid addr record.env owner "toString").isSome then
-    throw (IO.userError "read Object.prototype.toString as own")
+  let .ok () inherited := createData objectProto (.str "prototypeKey") (.num 11) mid
+    | throw (IO.userError "could not install inherited control")
+  let .ok (.num observed) _ := evalExpr 16 record.env (.get (.var owner) (.str "prototypeKey")) inherited
+    | throw (IO.userError "ordinary lookup missed the inherited key")
+  unless observed == 11 && (ReachedRecord.field? inherited addr record.env owner "prototypeKey").isNone do
+    throw (IO.userError "read an inherited value as own")
   let ticks := count*6+6
   let depth := count+3
   let state := linkState World.probe [] linked.ready
