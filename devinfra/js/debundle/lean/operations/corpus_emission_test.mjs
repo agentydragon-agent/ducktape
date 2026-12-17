@@ -45,15 +45,18 @@ test("node:path is outside the relative module graph", async () => {
   assert.match(verdict.reason, /expected a relative module request/);
 });
 
-test("a reserved module export name keeps the same returned object identity", async () => {
-  const { entry, importOutput } = runSpec("emission_reserved_import");
+test("a requested default name is not a legal local binding", async () => {
+  // TODO: keep a legal local with a separate default export alias.
+  const { verdict } = runSpec("emission_reserved_import", { flags: ["--renames=on"], expected: 1 });
+  assert.match(verdict.reason, /`default` is not a valid binding name/);
+  const { entry, importOutput } = runSpec("emission_reserved_import", { flags: ["--renames=off"] });
   const source = await import(entry);
   const emitted = await importOutput();
-  const implementation = await importOutput("main/implementation.mjs");
+  const owner = await importOutput("main/implementation.mjs");
 
   assert.equal(source.getImplementation().value, "impl-value");
-  assert.equal(emitted.getImplementation(), implementation.default);
-  assert.equal(implementation.default.value, "impl-value");
+  assert.equal(emitted.getImplementation(), owner.implementation);
+  assert.equal(owner.implementation.value, "impl-value");
 });
 
 test("a use-site match keeps the decorator helper with its selected class layout", async () => {
@@ -134,4 +137,97 @@ test("a rename cannot capture a sibling binding", async () => {
 
   assert.deepEqual([source.origin_name, source.sibling_name], ["A", "R"]);
   assert.match(verdict.reason, /`sibling_name` already names/);
+});
+
+test("returned object properties preserve provider, residual, and global values", async () => {
+  const { entry, importOutput } = runSpec("emission_extra_return_object", {
+    chunks: ["provider=provider.mjs"],
+  });
+  const source = await import(entry);
+  const emitted = await importOutput();
+  const result = await importOutput("main/result.mjs");
+  const values = await importOutput("provider/values.mjs");
+
+  assert.equal(result.makeRecord, emitted.makeRecord);
+  assert.equal(result.readLabel, emitted.readLabel);
+  assert.equal(values.label, emitted.readLabel());
+  for (const api of [source, emitted]) {
+    const first = api.makeRecord();
+    assert.deepEqual(Object.keys(first), ["label", "suffix", "logger"]);
+    assert.equal(first.label, "from provider");
+    assert.equal(first.suffix, "tail");
+    assert.equal(first.logger, console);
+    assert.equal(first.label, api.readLabel());
+    assert.notEqual(first, api.makeRecord());
+  }
+});
+
+test("module renames leave shadowed bindings and label names in their scopes", async () => {
+  const { entry, importOutput, ast, verdict } = runSpec("emission_extra_rename_scope", {
+    flags: ["--renames=on"],
+  });
+  const source = await import(entry);
+  const emitted = await importOutput();
+  const renamed = await importOutput("main/value.mjs");
+
+  assert.deepEqual(
+    verdict.renames.map(({ binding, to }) => [binding, to]),
+    [["source_value", "taken_name"]]
+  );
+  assert.equal(renamed.taken_name, "outer");
+  assert.equal(renamed.labeledValue, emitted.labeledValue);
+  for (const api of [source, emitted]) {
+    assert.equal(api.source_value, "outer");
+    assert.equal(api.localValue(), "inner");
+    assert.equal(api.labeledValue(), "outer");
+  }
+
+  const body = ast("main/value.mjs").body;
+  const localValue = body.find(
+    (statement) => statement.type === "FunctionDeclaration" && statement.id.name === "localValue"
+  );
+  assert.equal(localValue.body.body[0].declarations[0].id.name, "source_value");
+  assert.equal(localValue.body.body[1].argument.name, "source_value");
+  const labeledValue = body.find(
+    (statement) => statement.type === "FunctionDeclaration" && statement.id.name === "labeledValue"
+  );
+  const label = labeledValue.body.body[0];
+  assert.equal(label.label.name, "source_value");
+  assert.equal(label.body.body.body[0].label.name, "source_value");
+  assert.equal(labeledValue.body.body[1].argument.name, "taken_name");
+});
+
+test("shorthand keys are preserved by a move but block an unsafe rename", async () => {
+  // TODO: expand both shorthands into explicit keys when renaming.
+  const { verdict } = runSpec("emission_extra_rename_shorthand", { flags: ["--renames=on"], expected: 1 });
+  assert.match(verdict.reason, /`source_value` appears in a shorthand property, whose key would change/);
+  const { entry, importOutput } = runSpec("emission_extra_rename_shorthand", { flags: ["--renames=off"] });
+  const source = await import(entry);
+  const emitted = await importOutput();
+  const valueModule = await importOutput("main/value.mjs");
+  assert.equal(valueModule.source_value, "A");
+  assert.equal(valueModule.readRecord, emitted.readRecord);
+  for (const api of [source, emitted]) {
+    assert.equal(api.source_value, "A");
+    const record = api.readRecord({ source_value: "B" });
+    assert.deepEqual(Object.keys(record), ["source_value", "received"]);
+    assert.deepEqual(record, { source_value: "A", received: "B" });
+  }
+});
+
+test("an entry export alias cannot replace the private binding read by a moved function", async () => {
+  // The inline layout would expose the private binding as an extra entry export.
+  const { verdict } = runSpec("emission_return_object", { entry: "alias.mjs", config: "inline.yaml", expected: 1 });
+  assert.match(verdict.reason, /entry exports resolve to different linked cells; extra 1:/);
+  const { entry, importOutput } = runSpec("emission_return_object", { entry: "alias.mjs", config: "residual.yaml" });
+  const emitted = await importOutput();
+  const result = await importOutput("main/result.mjs");
+  assert.equal(result.makeResult, emitted.makeResult);
+  assert.equal(result.readLabel, emitted.readLabel);
+  for (const api of [await import(entry), emitted]) {
+    assert.deepEqual(Object.keys(api), ["label", "makeResult", "readLabel"]);
+    assert.equal(api.label, "public");
+    assert.equal(api.readLabel(), "foo");
+    assert.deepEqual(api.makeResult(), { label: "foo" });
+  }
 });

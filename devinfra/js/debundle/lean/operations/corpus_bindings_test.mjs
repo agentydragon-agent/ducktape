@@ -74,10 +74,13 @@ test("match individual declarators inside a packed export", () => {
   assert.match(verdict.reason, /left.*noMatch/);
 });
 
+test("a single owner may take both bindings in a destructuring declaration", async () => {
+  const { importOutput } = runSpec("bindings_owners", { entry: "pattern.mjs", config: "one.yaml" });
+  assert.deepEqual({ ...(await importOutput("main/left.mjs")) }, { x: 10, y: 20 });
+});
+
 for (const entry of ["pattern.mjs", "block.mjs"]) {
   test(`two owners cannot divide one source unit in ${entry}`, async () => {
-    const { importOutput } = runSpec("bindings_owners", { entry, config: "one.yaml" });
-    assert.deepEqual({ ...(await importOutput("main/left.mjs")) }, { x: 10, y: 20 });
     const result = runSpec("bindings_owners", { entry, expected: 1 });
     assert.deepEqual({ ...(await import(result.entry)) }, { x: 10, y: 20 });
     assert.match(result.verdict.reason, /source-unit ordinal .* has claims from left and right/);
@@ -150,8 +153,8 @@ test("the calls select different helpers even though both arrows have the same b
 });
 
 for (const config of ["config.yaml", "together.yaml"]) {
-  test(`a var hoisted from try shadows the global for both readers in ${config}`, async () => {
-    const { entry, importOutput } = runSpec("bindings_hoist", { config });
+  test(`a module var shadows the global for both readers in ${config}`, async () => {
+    const { entry, importOutput } = runSpec("bindings_hoist", { entry: "direct.mjs", config });
     const api = await importOutput();
     const readers = await importOutput("main/readers.mjs");
     assert.equal(readers.lazy, api.lazy);
@@ -196,5 +199,18 @@ for (const [entry, marker] of [
     }
     const { verdict } = runSpec("bindings_default", { entry, expected: 1 });
     assert.match(verdict.allOutcomesFailure?.reason ?? verdict.reason, /cannot exchange units 1 and 2/);
+  });
+}
+
+// TODO: certify try/catch initialization and check the same positive layouts
+// as for the direct declarations above. Until then no files may be published.
+for (const [fixture, entry, config] of [
+  ["bindings_owners", "block.mjs", "one.yaml"],
+  ["bindings_hoist", "entry.mjs", "config.yaml"],
+  ["bindings_hoist", "entry.mjs", "together.yaml"],
+]) {
+  test(`opaque try initialization stops publication in ${fixture}/${config}`, () => {
+    const { verdict } = runSpec(fixture, { entry, config, expected: 1 });
+    assert.match(verdict.reason, /reference startup stopped at schedule position 0: opaque code/);
   });
 }
