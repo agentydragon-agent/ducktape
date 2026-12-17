@@ -89,8 +89,14 @@ private theorem Definitions.machine {a s ps t} (defs : Definitions a s ps t) (ow
       change ((Machine.Next.over [] <$> Machine.guarded (do
         if kind == .var then writeVar env x (.obj a) else initVar env x (.obj a)
         Machine.give (.flow .normal))) >>= Machine.run k >>= Machine.Ret.flow?) _ = _
-      simp only [map_eq_pure_bind, Machine.guarded, attempt, M.bind_apply, pub w d]
-      cases k <;> rfl
+      have stored := pub w d
+      by_cases isVar : (kind == .var) = true
+      · rw [ite_eq_left isVar] at stored ⊢
+        simp only [map_eq_pure_bind, Machine.guarded, attempt, M.bind_apply, stored]
+        cases k <;> rfl
+      · rw [ite_eq_right isVar] at stored ⊢
+        simp only [map_eq_pure_bind, Machine.guarded, attempt, M.bind_apply, stored]
+        cases k <;> rfl
   | @cons s mid t text key rhs v ps decoded literal wrote rest ih =>
     rw [M.bind_apply, MachineObject.initStep decoded
       (fun k n => MachineProjection.Reads.literal literal k n) (createData_from_probe own wrote w d)]

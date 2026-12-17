@@ -39,14 +39,17 @@ theorem ReachedRecord.Built.eval {s u next a} (built : ReachedRecord.Built s u n
     rw [made, transportResult] at allocW
     change alloc _ ({linkState w d s with region := id+1} : State w) = .ok a (linkState w d allocated) at allocW
     match fuel with
-    | 0 | 1 => rw [ite_eq_left (by omega)] <;> rfl
+    | 0 | 1 => rw [ite_eq_left (by omega)] <;> cases kind <;> rfl
     | k+2 =>
       have props := defs.eval own w d env k
-      simp only [unitStep, runUnit, LinkedUnit.id, LinkedUnit.env, CoreJS.inRegion,
-        modifyState, M.bind_apply, execStmt, evalExpr, allocW, props, ReachedRecord.width]
-      by_cases low : k < (p :: ps).length + 1
-      · simp only [low, show k+2 < (p :: ps).length+3 by omega, ↓reduceIte]; rfl
-      · simp only [low, show ¬ k+2 < (p :: ps).length+3 by omega, ↓reduceIte, pub w d]; rfl
+      have stored := pub w d
+      cases kind <;>
+        simp only [BEq.rfl, reduceCtorEq, ↓reduceIte] at stored <;>
+        simp only [unitStep, runUnit, LinkedUnit.id, LinkedUnit.env, CoreJS.inRegion,
+          modifyState, M.bind_apply, execStmt, evalExpr, allocW, props, ReachedRecord.width] <;>
+        by_cases low : k < (p :: ps).length + 1 <;>
+        simp only [low, show k+2 < (p :: ps).length+3 ↔ k < (p :: ps).length+1 by omega, ↓reduceIte,
+          stored] <;> rfl
 
 namespace RecordRotation
 
