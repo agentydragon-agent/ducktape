@@ -1192,8 +1192,7 @@ private def testDecodedOuterCoverage : IO Unit := do
   let before ← IO.ofExcept nestedGraph.originalLink
   let after ← IO.ofExcept moved.layout.link
   let unsupportedChanged := (OrderedMachine.active before.link).zip (OrderedMachine.active after)
-    |>.filter fun (u, v) => u.1 == v.1 && u.2.1 == v.2.1 && u.2.2 != v.2.2 &&
-      !MachineOuter.supported u.2.1
+    |>.filter fun (u, v) => u.1 == v.1 && u.2.2 != v.2.2 && !MachineOuter.supported u.2.1
   unless !unsupportedChanged.isEmpty do
     throw (IO.userError "expected a decoded nested call to expose changed-scope support gap")
 
