@@ -315,6 +315,7 @@ theorem derivedClassFinish_frame {r R cells A} (away : Away r R A) (env : Env) (
     (staticFramed : ReachFrame G r R cells A (fun _ => True) initStatic) :
     ReachFrame G r R cells A (SafeVal A) (finishDerivedMembers env name self members ctor c ctorEnv keys initStatic) := by
   unfold finishDerivedMembers
+  dsimp only
   have done :=
     (reachFrame_initSelf (W := W) (G := G) away env self name.spelling (.obj c) safe (safeVal_obj.2 hc)).bind
       fun _ _ =>
