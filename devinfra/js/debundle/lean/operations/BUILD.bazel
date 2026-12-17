@@ -4140,6 +4140,27 @@ executable_test(
 )
 
 lean_library(
+    name = "operations_mixed_seed_pivot",
+    testonly = False,
+    srcs = ["Operations/MixedSeedPivot.lean"],
+    module_system = True,
+    deps = [
+        ":operations_linked_pivot_placement",
+        ":operations_seed_read_pivot",
+    ],
+)
+
+lean_proof_test(
+    name = "mixed_seed_pivot_axioms_test",
+    modules = ["Operations.MixedSeedPivot"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.MixedSeedPivot.Rows.machine",
+        "EsmSplit.Approaches.Operations.MixedSeedPivot.check?",
+    ],
+    deps = [":operations_mixed_seed_pivot"],
+)
+
+lean_library(
     name = "operations_seed_read_pivot",
     testonly = False,
     srcs = ["Operations/SeedReadPivot.lean"],

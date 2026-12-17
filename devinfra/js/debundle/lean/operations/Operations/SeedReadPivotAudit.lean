@@ -11,13 +11,13 @@ namespace EsmSplit.Approaches.Operations.SeedReadPivot
 
 open CoreJS CoreJS.LinkedBehavior
 
-private theorem seedRun {s : State w} (bound : env.vars.lookup x = some c) (id n : Nat) (v : Float) :
+theorem seedRun {s : State w} (bound : env.vars.lookup x = some c) (id n : Nat) (v : Float) :
     runUnit (n+2) env id (.decl .const x (.num v)) s =
       .ok .normal {s.assign c (.num v) with region := 0} := by
   simp only [runUnit, inRegion_result, execStmt, evalExpr, pure_bind, initVar, bound]
   rfl
 
-private theorem readRun {s : State w} (bound : env.vars.lookup x = some c)
+theorem readRun {s : State w} (bound : env.vars.lookup x = some c)
     (live : s.cellAt c = some ⟨some v, m⟩) (id n : Nat) :
     runUnit (n+2) env id (.expr (.var x)) s = .ok .normal {s with region := 0} := by
   let start := {s with region := id+1}
