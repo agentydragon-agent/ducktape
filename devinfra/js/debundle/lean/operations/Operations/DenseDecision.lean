@@ -212,8 +212,11 @@ private def step? (s : State World.probe) (tables : List Addr) :
       | _ => tables.filter (· != c.val)
     return ⟨{t.assign c.val v with region := 0}, n+1, cost, next, ⟨.declare c.property value⟩⟩
   | (id, .expr (.arr es), env) => do
-    let ⟨_, t, n, cost, _, ⟨value⟩⟩ ← value? {s with region := id+1} env [] (.arr es)
-    return ⟨{t with region := 0}, n+1, cost, tables, ⟨.discard value⟩⟩
+    let ⟨_, t, n, cost, keep, ⟨value⟩⟩ ← value? {s with region := id+1} env tables (.arr es)
+    -- Discarding the result does not suppress the iterator or preserve
+    -- projection facts when the original array fails the depth check.
+    let next := if keep then tables else []
+    return ⟨{t with region := 0}, n+1, cost, next, ⟨.discard value⟩⟩
   | _ => none
 
 private def trace? (s : State World.probe) (tables : List Addr) :
@@ -284,6 +287,11 @@ def joint? (ps : List HostPromise) (work : MachineFamily.Prepared p q) (plan : O
     work.rows.after.full.all (fun u => !u.stmt.inert))
   let us := work.left
   let vs := work.right
+  -- The projection leaves expression statements as written. Only
+  -- literal discards can cross a declaration in its exchange script.
+  guard ((us.drop (script.foldl min us.length)).all fun u => match u.stmt with
+    | .expr (.arr es) => es.all (· matches .str _)
+    | _ => true)
   let rotated ← rotation? us script
   let _ ← sameUnits? rotated vs
   guard ((work.rows.before.units.drop work.count).all (literalTail work.pair.before.ready))

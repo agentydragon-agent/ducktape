@@ -62,6 +62,14 @@ public def main : IO Unit := do
   check [inert, table, marker, copy] [inert, table, copy, marker] false
   check [table, marker, copy, twin] [table, copy, marker, twin] true
   check [table, copy, marker, twin] [table, marker, copy, twin] true
+  let drain := (4, Stmt.expr (.arr [.spreadArg (.var "table")]))
+  for producer in [table, long] do
+    check [producer, drain, marker, copy] [producer, drain, copy, marker] true
+    check [producer, drain, copy, marker] [producer, drain, marker, copy] true
+  check [drain, table, marker, copy] [drain, table, copy, marker] false
+  check [table, drain, copy] [table, copy, drain] false (some false)
+  let redirectedDrain := (4, Stmt.expr (.arr [.spreadArg (.var "twin")]))
+  check [table, twin, drain, marker, copy] [table, twin, redirectedDrain, copy, marker] false
   let different := (3, Stmt.decl .const "twin" (.arr [.str "different"]))
   check [table, marker, copy, twin] [table, copy, marker, different] false
   let combined := (2, Stmt.decl .const "copy" (.arr [.spreadArg (.var "table"), .spreadArg (.var "twin")]))
