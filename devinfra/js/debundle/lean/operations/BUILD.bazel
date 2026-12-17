@@ -92,9 +92,8 @@ test_runner(
     deps = [
         ":operations_discover",
         ":operations_machine_read_argument",
-        "//devinfra/js/debundle/lean:corejs_class_alias_window",
+        "//devinfra/js/debundle/lean:corejs_link_world",
         "//devinfra/js/debundle/lean:corejs_machine",
-        "//devinfra/js/debundle/lean:corejs_read_argument_frame",
         "//devinfra/js/debundle/lean:corejs_undefined_call",
         "//devinfra/js/debundle/lean:module_files",
     ],
