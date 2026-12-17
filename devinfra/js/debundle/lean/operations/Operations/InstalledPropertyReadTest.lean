@@ -70,7 +70,7 @@ private def check (readFirst numeric lexical : Bool) (read : String) (casesToChe
     if expected then
       match published.proof with
       | .behavioral .allOutcomes _ (.conditional _ _ script) =>
-        unless conditional && script == some [0] do throw (IO.userError "unexpected conditional route")
+        unless conditional && script.materialize == some [0] do throw (IO.userError "unexpected conditional route")
       | .behavioral .allOutcomes _ (.script ..) =>
         if conditional then throw (IO.userError "numeric capture fell back to script")
       | _ => throw (IO.userError "lost exact capture route")
