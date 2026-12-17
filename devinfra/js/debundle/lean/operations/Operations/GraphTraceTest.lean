@@ -467,12 +467,13 @@ private def terminalExportTest : IO Unit := do
       | throw (IO.userError "call had a trailing executable row")
     let .isTrue exported := (inferInstance : Decidable (("result", site.result) ∈ cells))
       | throw (IO.userError "the entry did not export the terminal call")
-    obtain ⟨_, _beforeJobs, rest, _, replies⟩ :=
-      GraphState.applyAll_machineTerminalExport accepted ordered resolved exported left right last
     -- The handler may already have written to the state when it throws.
     let written := { site.atCall with out := site.atCall.out.push "handler write" }
-    have _throw : ({site with rest} : MachineSites.Cut World.probe 85 .lexical).resume (.throw .null written) =
-        .throw .null written := replies (.throw .null written)
+    have _throw : ∃ rest, let target : MachineSites.Cut World.probe 85 .lexical := {site with rest}
+        MachineSites.Reached output [] target ∧ target.resume (.throw .null written) = .throw .null written := by
+      obtain ⟨_, _, rest, reached, replies⟩ :=
+        GraphState.applyAll_machineTerminalExport accepted ordered resolved exported left right last
+      exact ⟨rest, reached, replies (.throw .null written)⟩
     let .ok () paused := beforeJobs World.probe [] 100 output
       | throw (IO.userError "terminal call did not return before the drain")
     let .ok returned _ := readCell site.result paused | throw (IO.userError "terminal result was uninitialized")
