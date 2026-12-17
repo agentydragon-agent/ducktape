@@ -42,7 +42,7 @@ private def direct? (ready : State World.probe) : (a b : LinkedUnit) → Option 
               have run := SharedPrefix.constantBudget (s := {t with region := i+1})
                 source (live.trans cell) heap plain code x (n+2)
               simp only [call, inRegion, modifyState, M.bind_apply, run, initVar, target]
-              split <;> rfl
+              by_cases low : n+2 < 13 <;> simp only [low, ↓reduceIte] <;> rfl
             have right (t : State w) :
                 label t = if n < 2 then .fuel else .ok .normal {t.assign mark (.str marker) with region := 0} :=
               SharedPrefix.literalWrite (s := t) (by decide) peer (by rfl) n
@@ -50,16 +50,16 @@ private def direct? (ready : State World.probe) : (a b : LinkedUnit) → Option 
               (label >>= fun _ => call >>= fun _ => pure ()) s
             have keep : ({s.assign mark (.str marker) with region := 0} : State w).cellAt src = ready.cellAt src :=
               s.cellAt_assign_other mark _ src sep.2.1
-            simp only [M.bind_apply, left s rfl found, right,
-              left _ keep (show ({s.assign mark (.str marker) with region := 0} : State w).objAt fn = some o from found)]
-            by_cases short : n < 2
-            · simp only [ite_eq_left short, ite_eq_left (show n+2 < 13 by omega)]
-            · simp only [ite_eq_right short]
-              split
-              · rfl
-              · have eq := congrArg (fun t : State w => Res.ok () {t with region := 0})
-                  (s.assign_comm dst mark (.num value) (.str marker) sep.2.2)
-                exact eq⟩⟩
+            have first := left s rfl found
+            have after := left _ keep
+              (show ({s.assign mark (.str marker) with region := 0} : State w).objAt fn = some o from found)
+            by_cases low : n+2 < 13
+            · by_cases short : n < 2 <;>
+                simp only [M.bind_apply, first, right, after, low, short, ↓reduceIte]
+            · have enough : ¬n < 2 := by omega
+              simp only [M.bind_apply, first, right, after, low, enough, ↓reduceIte]
+              exact congrArg (fun t : State w => Res.ok () {t with region := 0})
+                (s.assign_comm dst mark (.num value) (.str marker) sep.2.2)⟩⟩
         | _, _ => none
       | none => none
     | _ => none
@@ -99,7 +99,7 @@ private def row? (s : State World.probe) : (u : LinkedUnit) → Option (Row s u)
         have machine := SharedPrefix.assignBudget (s := t) bound live lit fuel
         simp only [LinkedUnit.id, LinkedUnit.env, LinkedUnit.stmt, CoreJS.inRegion, modifyState,
           M.bind_apply, machine]
-        split <;> rfl⟩, 3, by
+        by_cases low : fuel < 8 <;> simp only [low, ↓reduceIte] <;> rfl⟩, 3, by
         intro w d n
         match n with
         | 0 | 1 | 2 => rfl
@@ -117,13 +117,14 @@ private theorem Row.prepend {s : State World.probe} {u : LinkedUnit} {us vs : Li
   refine ⟨?_, ?_⟩
   · intro w d n
     rw [runUnits_cons_apply n u us, runUnits_cons_apply n u vs, r.eval]
-    split <;> first | rfl | exact rest.eval w d n
+    by_cases low : n < r.cost <;> simp only [low, ↓reduceIte] <;> first | rfl | exact rest.eval w d n
   · intro w d n
     obtain ⟨id, stmt, env⟩ := u
     have ran := r.budget.run (n+2) w trivial d
     simp only [LinkedUnit.id, LinkedUnit.env, LinkedUnit.stmt] at ran
     simp only [Machine.runUnits, M.bind_apply, ran]
-    split <;> first | rfl | exact rest.machine w d n
+    by_cases low : n+2 < r.budget.threshold <;> simp only [low, ↓reduceIte] <;>
+      first | rfl | exact rest.machine w d n
 
 /-- Only the last two rows of the displaced prefix may exchange. Pass the
 store actually established by each preceding row to the callee check. -/

@@ -140,9 +140,11 @@ private theorem reached {s last : State World.probe} {known out : List Addr}
   | nil => cases run; rfl
   | @cons s known id kind x e env us next out v r lex _ _ value _ ih =>
     rw [runUnits_cons_apply, postWrite r lex value] at run
-    split at run
-    · contradiction
-    · exact ih run
+    by_cases short : n < 2
+    · rw [ite_eq_left short] at run
+      contradiction
+    · rw [ite_eq_right short] at run
+      exact ih run
 
 /-- Validate both footprints and discharge the TDZ obligations from the
 current schedule. The equal result includes the prefix's abrupt states. -/
