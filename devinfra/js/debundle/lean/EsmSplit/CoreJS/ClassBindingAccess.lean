@@ -59,6 +59,7 @@ private theorem methodsFrame {r source} (nz : r ≠ 0) (env : Env) (safe : Env.S
         intro v _
         apply (reachFrame_toKey r (· = source) [] (ArgumentEnvelope r source) v).bind
         intro k _
+        rw [← bind_assoc (makeClassMethod env home k "" f)]
         apply (classMethod_frame (W := W) nz env safe home hh k f hm.1).bind
         intro _ _
         exact (ih ms hm.2).bind fun keys _ => reachFrame_pure _ _ _ _ keys trivial

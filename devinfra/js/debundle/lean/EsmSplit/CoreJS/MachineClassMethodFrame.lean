@@ -28,16 +28,8 @@ theorem resumeMethodKey_frame {r source} (nz : r ≠ 0) (h : Hooks W)
   apply (reachFrame_toKey r (· = source) [] (ArgumentEnvelope r source) v).bind
   intro k _
   have install := classMethod_frame (W := W) nz env safe home hh k f anon
-  have field : ReachFrame (fun _ => True) r (· = source) [] (ArgumentEnvelope r source)
-      (fun field => field = (none : Option (Bool × PropertyKey)))
-      (do
-        defineMethod env home home k false .method f
-        pure none : M W _) := by
-    apply install.bind
-    intro _ _
-    exact reachFrame_pure _ _ _ _ _ rfl
-  apply field.bind
-  rintro _ rfl
+  apply install.bind
+  intro _ _
   exact reachFrame_pure _ _ _ _ _ ⟨safe, hp, hc, rfl⟩
 
 end CoreJS.Machine
