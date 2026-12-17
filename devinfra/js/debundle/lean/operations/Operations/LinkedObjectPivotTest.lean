@@ -9,7 +9,25 @@ open CoreJS CoreJS.LinkedBehavior EsmSplit.Approaches.Operations
 private def program (body : List (Nat × Stmt)) :=
   Program.mk "entry" [⟨"entry", [], body, [("box", "box")]⟩]
 
+/-- Two reads have distinct unit identities but resolve to one protected
+cell. Record the actual saved script before extending the single-swap rule. -/
+private def sequence : IO Unit := do
+  let init := (0, Stmt.decl .const "seed" (.num 7))
+  let r := Stmt.expr (.var "seed")
+  let obj := (3, Stmt.decl .const "box" (.obj [.init (.str "tag") (.num 1)]))
+  let p := program [init, (1,r), (2,r), obj]
+  let q := program [init, obj, (1,r), (2,r)]
+  let pair ← IO.ofExcept (checkProbePair p q)
+  let .exchanged _ verdict _ (.script work steps) ← IO.ofExcept (checkLinkedMove [] pair true)
+    | throw (IO.userError "expected the two-read pivot to retain its script")
+  unless verdict.strength == .upToStop && steps == some [2,1] do
+    throw (IO.userError "unexpected two-read script")
+  for n in [0,4] do
+    if (MachineRoute.before? [] pair.before pair.after n (some (.script work steps))).isSome then
+      throw (IO.userError "existing startup route already covers the two-read object")
+
 public def main : IO Unit := do
+  sequence
   let init := (0, Stmt.decl .const "seed" (.num 7))
   let read := (1, Stmt.expr (.var "seed"))
   let obj := (2, Stmt.decl .const "box" (.obj [.init (.str "tag") (.num 1)]))
