@@ -682,13 +682,14 @@ def commonPrefixLength : List LinkedUnit → List LinkedUnit → Nat
 
 /-- A literal pair at the first difference commutes in every state. The
 remaining linked rows must still match, including their captures. -/
-private def literalHeadSwap? (left right : List LinkedUnit) : Option (PLift (EqualRuns left right)) := do
-  let a :: b :: tail := left | none
-  let b' :: a' :: _ := right | none
-  guard (b.id == b'.id && a.id == a'.id)
-  let ⟨swap⟩ ← literalStep? [] a b tail
-  let ⟨same⟩ ← (checkOrdered (b :: a :: tail) right).toOption
-  return ⟨fun w n => (swap w n).trans (same.runs w n)⟩
+private def literalHeadSwap? : (left right : List LinkedUnit) → Option (PLift (EqualRuns left right))
+  | a :: b :: tail, right => do
+    let b' :: a' :: _ := right | none
+    guard (b.id == b'.id && a.id == a'.id)
+    let ⟨swap⟩ ← literalStep? [] a b tail
+    let ⟨same⟩ ← (checkOrdered (b :: a :: tail) right).toOption
+    return ⟨fun w n => (swap w n).trans (same.runs w n)⟩
+  | _, _ => none
 
 /-- Compare the shared linked prefix, then check the remaining exchange.
 Only a state-dependent crossing needs to execute the prefix. Full scope agreement is
