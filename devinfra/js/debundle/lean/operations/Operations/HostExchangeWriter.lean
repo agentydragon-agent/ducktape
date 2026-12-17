@@ -58,14 +58,15 @@ def checkWriter (p q : Program) (w : World) [DecidableEq w.σ] (d : Display) (n 
     | throw "already initialized"
   let written := b.atCall.assign swap.cell (.bool swap.flag)
   let some ⟨same⟩ := StateMatch.state a.atCall written | throw "wrong state at dispatch"
-  if route : ExternalCall.eligible written op .undef [b.argument] ∧
-      ExternalCall.eligible b.atCall op .undef [b.argument] then
+  if route : ExternalCall.eligible b.atCall op .undef [b.argument] then
     let ⟨safe⟩ ← checkIsolation b.atCall swap.cell swap.entries (.host op) b.argument
     let ⟨terminal⟩ ← MachineExchange.checkOrdered a.rest []
     let ⟨remaining⟩ ← MachineExchange.checkOrdered b.rest
       [(swap.id, .decl .const swap.x (.bool swap.flag), swap.env)]
+    have earlyRoute : ExternalCall.eligible written op .undef [b.argument] := by
+      rwa [ExternalCall.eligible_assign_undef]
     return ⟨swap, op, b.argument, b.result, distinct, b.atCall, pending,
-      ⟨a, left, early, dest, same, route.1⟩, ⟨b, right, late, rfl, rfl, route.2⟩, safe, terminal, remaining⟩
+      ⟨a, left, early, dest, same, earlyRoute⟩, ⟨b, right, late, rfl, rfl, route⟩, safe, terminal, remaining⟩
   throw "not a host conversation"
 
 /-- Two public spellings resolve to the writer's one captured cell. -/

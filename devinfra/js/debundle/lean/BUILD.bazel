@@ -5612,6 +5612,7 @@ lean_proof_test(
     required_theorems = [
         "CoreJS.ExternalCall.dispatch",
         "CoreJS.ExternalCall.machine",
+        "CoreJS.ExternalCall.eligible_assign_undef",
         "CoreJS.ExternalCall.machine_one",
         "CoreJS.ExternalCall.machine_num",
         "ExternalCallTest.decide_call",

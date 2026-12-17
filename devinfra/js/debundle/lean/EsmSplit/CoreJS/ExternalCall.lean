@@ -27,6 +27,14 @@ def eligible (s : State w) (name : String) (this : Val) (args : List Val) : Bool
   !(s.programGenerator this && IntrinsicName.resumesGenerator name) &&
   !hostAnswers s name this args
 
+/-- A lexical write preserves the routing decision for a direct host call:
+even the object identity check reads the heap, not the binding store. -/
+theorem eligible_assign_undef (s : State w) (cell : Addr) (v : Val) (name : String) (args : List Val) :
+    eligible (s.assign cell v) name .undef args = eligible s name .undef args := by
+  have identity (arg : Val) : objectIdentityEligible (s.assign cell v) arg = objectIdentityEligible s arg := by
+    cases arg <;> rfl
+  simp only [eligible, hostAnswers, identity] <;> rfl
+
 theorem ordinary_of_eligible (route : eligible s name this args) :
     name ≠ IntrinsicName.reflectSet ∧ name ≠ IntrinsicName.reflectGet ∧
     name ≠ IntrinsicName.reflectDefineProperty ∧
