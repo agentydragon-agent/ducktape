@@ -40,14 +40,11 @@ private def exercise (p : Program) (owner key : String) (v : Val) (count : Nat) 
   let ticks := count*6+6
   let state := linkState World.probe [] linked.ready
   have _ := built.machine World.probe [] ticks
-  if width : ReachedRecord.width record = count then
-    have _boundary (fuel : Nat) : runUnits fuel [record] state =
-        (if fuel < count + 3 then .fuel else .ok () (linkState World.probe [] mid)) := by
-      change (runUnit fuel record.env record.id record.stmt >>= fun _ => pure ()) state = _
-      rw [M.bind_apply, built.eval World.probe [] fuel, width]
-      split <;> rfl
-    pure ()
-  else throw (IO.userError "unexpected number of record properties")
+  let .isTrue width := (inferInstance : Decidable (ReachedRecord.width record = count))
+    | throw (IO.userError "unexpected number of record properties")
+  have _boundary (fuel : Nat) : runUnit fuel record.env record.id record.stmt state =
+      (if fuel < count + 3 then .fuel else .ok .normal (linkState World.probe [] mid)) := by
+    simpa only [width] using built.eval World.probe [] fuel
   let .fuel := Machine.runUnits (ticks-1) [record] state | throw (IO.userError "machine finished early")
   let .ok () mach := Machine.runUnits ticks [record] state | throw (IO.userError "machine failed at boundary")
   let some actual := ReachedRecord.field? mach addr record.env owner key | throw (IO.userError "lost own field")

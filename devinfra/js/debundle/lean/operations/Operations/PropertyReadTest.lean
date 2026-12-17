@@ -86,9 +86,8 @@ public def main : IO Unit := do
     let some (_, env) := pair.before.linked.head? | throw (IO.userError "missing entry")
     let some addr := env.vars.lookup "saved" | throw (IO.userError "missing export")
     let start := linkState w [] ready
-    if !flip then
-      let some ⟨some (.host Object.definePropertyHandle), true⟩ ← auditCell a start addr
-        | throw (IO.userError "wrong evaluator property identity or destination")
+    let some ⟨some (.host Object.definePropertyHandle), true⟩ ← auditCell a start addr
+      | throw (IO.userError "wrong evaluator property identity or destination")
     for units in [a,b] do
       let .fuel := Machine.runUnits 9 units start | throw (IO.userError "machine finished at nine")
       let .ok () done := Machine.runUnits 10 units start | throw (IO.userError "machine exhausted at ten")
@@ -125,10 +124,9 @@ public def main : IO Unit := do
     have _ := saved.extendRuns facts.runs w admitted []
     let some (_, env) := pair.before.linked.head? | throw (IO.userError "missing entry")
     let some addr := env.vars.lookup "saved" | throw (IO.userError "missing angle")
-    if !flip then
-      let cell ← auditCell work.left start addr
-      unless (cell.bind Binding.value) == some StableIntrinsic.standardMathPI.property.value.val do
-        throw (IO.userError "wrong evaluator value for Math.PI")
+    let cell ← auditCell work.left start addr
+    unless (cell.bind Binding.value) == some StableIntrinsic.standardMathPI.property.value.val do
+      throw (IO.userError "wrong evaluator value for Math.PI")
     for units in [work.left,work.right] do
       let .fuel := Machine.runUnits 9 units start | throw (IO.userError "early lexical machine write")
       let .ok () t := Machine.runUnits 10 units start | throw (IO.userError "missing lexical machine write")
