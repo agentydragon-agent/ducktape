@@ -1,5 +1,6 @@
 module
 
+import Operations.MachineInitializer
 public import Operations.MachineScopeCheck
 public import Operations.MachineSites
 public import EsmSplit.CoreJS.MachineArgumentRead
@@ -109,6 +110,34 @@ theorem Checked.captured_frame (k : List Frame) (fuel : Nat)
     FramesAt r (· = source)
       (Machine.run fuel (.expr env (.call (.var fn) (.var x :: tail)), k)) s :=
   hit.frameFuel (Agree.capture env _) k fuel rest
+
+/-- A plain alias reads the protected source but writes only its own row.
+An abrupt lookup or binding operation cannot witness local success. -/
+theorem alias_local {name y : Name} {kind : DeclKind} (a : ArgumentAlias r env name y) (n : Nat) :
+    Local r (· = a.source) (Machine.execStmt (n+8) env (.decl kind name (.var y)) : M w Flow) := by
+  let store := fun v => if kind == .var then writeVar (W := w) env name v else initVar env name v
+  have step : (Machine.execStmt (n+8) env (.decl kind name (.var y)) : M w Flow) =
+      (readVar env y >>= fun v => store v >>= fun _ => pure .normal) := by
+    funext t
+    change ((Next.over [.declStmt env kind name] <$> guarded (do give (.val (← readVar env y)))) >>=
+      Machine.run (n+6) >>= Ret.flow?) t = _
+    simp only [map_eq_pure_bind, guarded, attempt, M.bind_apply]
+    cases readVar env y t with
+    | ok v u =>
+      have finish := congrFun (SharedPrefix.finish (w := w) env kind name v (n+3)) u
+      simp only [M.bind_apply] at finish
+      exact finish
+    | _ => rfl
+  rw [step]
+  have own : ∀ c, env.vars.lookup name = some c → c.region = r := fun c hc =>
+    (congrArg Addr.region (Option.some.inj (hc.symm.trans a.write))).trans a.own
+  apply Local.bind' (local_readVar (fun _ h => Or.inl (Option.some.inj (h.symm.trans a.read))))
+  intro v
+  apply Local.seq _ (local_pure _)
+  unfold store
+  split
+  · exact local_writeVar own v
+  · exact local_initVar own v
 
 end EsmSplit.Approaches.Operations.MachineReadArgument
 
