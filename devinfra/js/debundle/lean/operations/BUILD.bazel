@@ -3799,6 +3799,16 @@ executable_test(
 )
 
 executable_test(
+    name = "private_throw_pivot_test",
+    src = "Operations/PrivateThrowPivotTest.lean",
+    module_system = True,
+    deps = [
+        ":operations_schedule",
+        "//devinfra/js/debundle/lean:corejs_suspending_equivalence",
+    ],
+)
+
+executable_test(
     name = "linked_object_pivot_test",
     src = "Operations/LinkedObjectPivotTest.lean",
     module_system = True,
