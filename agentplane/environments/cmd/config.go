@@ -10,6 +10,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/environments/environmentsconfig"
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/sandboxclaims"
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/serving"
+	"github.com/agentydragon/ducktape/agentplane/environments/workloadtype"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"github.com/agentydragon/ducktape/agentplane/policy/identitycache"
 	"github.com/agentydragon/ducktape/agentplane/policy/identityclaims"
@@ -63,6 +64,9 @@ func validateConfig(c config) error {
 			return fmt.Errorf("environment_service: %w", err)
 		}
 	}
+	if _, err := workloadPolicyFromSettings(s.GetKubernetesWorkloads()); err != nil {
+		return fmt.Errorf("kubernetes_workloads: %w", err)
+	}
 	if err := identitycache.PeerFromConfig(s.GetPolicyService()).Validate(peertls.SandboxControllerURI); err != nil {
 		return err
 	}
@@ -74,6 +78,43 @@ func validateConfig(c config) error {
 		return fmt.Errorf("runner_gateway caller authentication: %w", err)
 	}
 	return nil
+}
+
+func workloadPolicyFromSettings(settings *environmentsconfig.KubernetesWorkloads) (workloadtype.Policy, error) {
+	if settings == nil {
+		return workloadtype.PodOnly(), nil
+	}
+	decode := func(values []environmentsconfig.SandboxWorkloadType) ([]workloadtype.Type, error) {
+		workloads := make([]workloadtype.Type, 0, len(values))
+		for _, value := range values {
+			var workload workloadtype.Type
+			switch value {
+			case environmentsconfig.SandboxWorkloadType_SANDBOX_WORKLOAD_TYPE_POD:
+				workload = workloadtype.Pod
+			case environmentsconfig.SandboxWorkloadType_SANDBOX_WORKLOAD_TYPE_KUBEVIRT_VM:
+				workload = workloadtype.KubeVirtVM
+			case environmentsconfig.SandboxWorkloadType_SANDBOX_WORKLOAD_TYPE_FIRECRACKER:
+				workload = workloadtype.Firecracker
+			default:
+				return nil, fmt.Errorf("unknown Sandbox workload enum value %d", value)
+			}
+			workloads = append(workloads, workload)
+		}
+		return workloads, nil
+	}
+	managed, err := decode(settings.GetManagedWorkloadTypes())
+	if err != nil {
+		return workloadtype.Policy{}, err
+	}
+	enabled, err := decode(settings.GetEnabledWorkloadTypes())
+	if err != nil {
+		return workloadtype.Policy{}, err
+	}
+	policy := workloadtype.Policy{Managed: managed, Enabled: enabled}
+	if err := policy.Validate(); err != nil {
+		return workloadtype.Policy{}, err
+	}
+	return policy, nil
 }
 
 // identityClaimsOwner is the Sandbox Controller's claim owner: disabled without ever calling dial, otherwise over the

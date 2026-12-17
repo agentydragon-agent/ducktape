@@ -50,7 +50,7 @@ from cluster.cdk8s.agentplane import (
     runner_gateway,
     workload_tls,
 )
-from cluster.cdk8s.agentplane.environment import Environment
+from cluster.cdk8s.agentplane.environment import Environment, SandboxWorkloadType
 from cluster.cdk8s.agentplane.service_workload import ServiceWorkload, add_service_workload
 from cluster.cdk8s.api_resource import custom_resource
 from cluster.cdk8s.config_format import yaml_config
@@ -200,6 +200,24 @@ def _add_controller_workload(
     return workload
 
 
+def kubernetes_workload_settings(env: Environment) -> config_pb2.KubernetesWorkloads:
+    managed = [SandboxWorkloadType.POD]
+    if env.vm_sandboxes:
+        managed.append(SandboxWorkloadType.KUBEVIRT_VM)
+    if env.firecracker_sandboxes:
+        managed.append(SandboxWorkloadType.FIRECRACKER)
+    enabled = env.enabled_workload_types if env.enabled_workload_types is not None else frozenset(managed)
+    wire_values = {
+        SandboxWorkloadType.POD: config_pb2.SANDBOX_WORKLOAD_TYPE_POD,
+        SandboxWorkloadType.KUBEVIRT_VM: config_pb2.SANDBOX_WORKLOAD_TYPE_KUBEVIRT_VM,
+        SandboxWorkloadType.FIRECRACKER: config_pb2.SANDBOX_WORKLOAD_TYPE_FIRECRACKER,
+    }
+    return config_pb2.KubernetesWorkloads(
+        managed_workload_types=[wire_values[value] for value in managed],
+        enabled_workload_types=[wire_values[value] for value in managed if value in enabled],
+    )
+
+
 class SandboxController(Construct):
     """The controller's Deployment and RBAC; fleet network policy and metrics are added separately."""
 
@@ -236,7 +254,7 @@ class SandboxController(Construct):
             metadata=ApiObjectMetadata(name=environments.name, namespace=namespace),
             automount_token=True,
         )
-        add_rbac(prerequisites, account, namespace, role_name=environments.name)
+        add_rbac(prerequisites, account, namespace, role_name=environments.name, kubevirt=env.vm_sandboxes)
         workload_tls.certificate(
             prerequisites,
             "serving",
@@ -319,6 +337,7 @@ class SandboxController(Construct):
             health_probe_bind_address=f":{_HEALTH_PORT}",
             runner_gateway_target=environments.authority,
             record_store=config_pb2.RecordStore(database_max_connections=_DATABASE_CONNECTIONS),
+            kubernetes_workloads=kubernetes_workload_settings(env),
         )
         SettingsFile(
             environments_scope,
@@ -395,48 +414,47 @@ class SandboxController(Construct):
         )
 
 
-def add_rbac(scope: Construct, service_account: ServiceAccount, namespace: str, *, role_name: str) -> None:
-    role = Role(
-        scope,
-        "role",
-        metadata=ApiObjectMetadata(name=role_name, namespace=namespace),
-        rules=[
-            RolePolicyRule(
-                resources=[custom_resource("", "pods")], verbs=["get", "list", "watch", "create", "update", "delete"]
-            ),
-            RolePolicyRule(resources=[custom_resource("", "pods/proxy")], verbs=["get"]),
-            # Update adds and removes the Sandbox owner reference; patch backfills the durable
-            # state-volume layout record on an older controller-owned claim; delete tears a
-            # deleted Sandbox's claims down.
-            RolePolicyRule(
-                resources=[custom_resource("", "persistentvolumeclaims")],
-                verbs=["get", "list", "watch", "create", "update", "patch", "delete"],
-            ),
-            # A VM Sandbox's VM, kept halted while it is stopped, and the VMI it reads status from.
-            RolePolicyRule(
-                resources=[custom_resource("kubevirt.io", "virtualmachines")],
-                verbs=["get", "list", "watch", "create", "update", "delete"],
-            ),
-            RolePolicyRule(
-                resources=[custom_resource("kubevirt.io", "virtualmachineinstances")], verbs=["get", "list", "watch"]
-            ),
-            # Each Sandbox's launch ConfigMap (its identity and bootstrap), kept current while it lives.
-            RolePolicyRule(
-                resources=[custom_resource("", "configmaps")],
-                verbs=["get", "list", "watch", "create", "patch", "delete"],
-            ),
-            # Resolve the caller's ServiceAccount for SVID revocation.
-            RolePolicyRule(resources=[custom_resource("", "serviceaccounts")], verbs=["get", "list", "watch"]),
-            # Controller-runtime leader election reads, creates, and updates its coordination Lease.
-            RolePolicyRule(
-                resources=[custom_resource("coordination.k8s.io", "leases")], verbs=["get", "create", "update"]
-            ),
-            # Records its own Events, and watches those about Sandbox Pods for what a starting one waits on.
-            RolePolicyRule(
-                resources=[custom_resource("", "events")], verbs=["get", "list", "watch", "create", "patch"]
-            ),
-        ],
-    )
+def add_rbac(
+    scope: Construct, service_account: ServiceAccount, namespace: str, *, role_name: str, kubevirt: bool
+) -> None:
+    rules = [
+        RolePolicyRule(
+            resources=[custom_resource("", "pods")], verbs=["get", "list", "watch", "create", "update", "delete"]
+        ),
+        RolePolicyRule(resources=[custom_resource("", "pods/proxy")], verbs=["get"]),
+        # Update adds and removes the Sandbox owner reference; patch backfills the durable
+        # state-volume layout record on an older controller-owned claim; delete tears a
+        # deleted Sandbox's claims down.
+        RolePolicyRule(
+            resources=[custom_resource("", "persistentvolumeclaims")],
+            verbs=["get", "list", "watch", "create", "update", "patch", "delete"],
+        ),
+        # Each Sandbox's launch ConfigMap (its identity and bootstrap), kept current while it lives.
+        RolePolicyRule(
+            resources=[custom_resource("", "configmaps")], verbs=["get", "list", "watch", "create", "patch", "delete"]
+        ),
+        # Resolve the caller's ServiceAccount for SVID revocation.
+        RolePolicyRule(resources=[custom_resource("", "serviceaccounts")], verbs=["get", "list", "watch"]),
+        # Controller-runtime leader election reads, creates, and updates its coordination Lease.
+        RolePolicyRule(resources=[custom_resource("coordination.k8s.io", "leases")], verbs=["get", "create", "update"]),
+        # Records its own Events, and watches those about Sandbox Pods for what a starting one waits on.
+        RolePolicyRule(resources=[custom_resource("", "events")], verbs=["get", "list", "watch", "create", "patch"]),
+    ]
+    if kubevirt:
+        # Keep these grants while KubeVirt assignments need recovery or drain, even when placement is disabled.
+        rules.extend(
+            [
+                RolePolicyRule(
+                    resources=[custom_resource("kubevirt.io", "virtualmachines")],
+                    verbs=["get", "list", "watch", "create", "update", "delete"],
+                ),
+                RolePolicyRule(
+                    resources=[custom_resource("kubevirt.io", "virtualmachineinstances")],
+                    verbs=["get", "list", "watch"],
+                ),
+            ]
+        )
+    role = Role(scope, "role", metadata=ApiObjectMetadata(name=role_name, namespace=namespace), rules=rules)
     RoleBinding(
         scope, "role-binding", metadata=ApiObjectMetadata(name=role_name, namespace=namespace), role=role
     ).add_subjects(service_account)

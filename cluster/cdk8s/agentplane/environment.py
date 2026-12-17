@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
+from enum import Enum
 from typing import Literal
 from urllib.parse import urlsplit
 
@@ -259,6 +260,12 @@ class FirecrackerImageSizes:
     workspace_mib: int
 
 
+class SandboxWorkloadType(Enum):
+    POD = "POD"
+    KUBEVIRT_VM = "KUBEVIRT_VM"
+    FIRECRACKER = "FIRECRACKER"
+
+
 @dataclass(frozen=True)
 class Environment:
     namespace: str
@@ -276,11 +283,10 @@ class Environment:
     app: AppProps | None
     actions: ActionsProps
     mcp_edge: McpEdgeProps
-    # Whether this environment has VM Sandboxes: the runner VM template (environment_vm.py) and the egress
-    # relay for their KubeVirt launchers (launcher_relay.py).
-    vm_sandboxes: bool
     # Every runner template's workspace claim request, e.g. "50Gi".
     workspace_claim_size: str
+    # Whether this environment retains KubeVirt templates, relay resources and controller access. Defaults off.
+    vm_sandboxes: bool = False
     # Deploy compatible readers before enabling providers, then switch clients.
     subscription_rollout: Literal["legacy", "providers", "dispatcher"] = "legacy"
     history_event_block_writes: bool = False
@@ -305,6 +311,9 @@ class Environment:
     vm_executor: env_config.Executor | None = None
     # Opt-in: trusted KVM launcher with same-Pod RAM checkpoints.
     firecracker_sandboxes: bool = False
+    # Optional first-stage retirement override. Omitted enables all types whose templates are rendered; retained
+    # managed types remain available to recover existing assignments while excluded from new placements.
+    enabled_workload_types: frozenset[SandboxWorkloadType] | None = None
     # Required with firecracker_sandboxes. A retained checkpoint resumes only under an equal launcher
     # config, so changing these stops existing Firecracker Sandboxes from resuming.
     firecracker_image_sizes: FirecrackerImageSizes | None = None
@@ -326,6 +335,20 @@ class Environment:
     harness_inherited_env: Sequence[str] = ("TZDIR",)
 
     def __post_init__(self) -> None:
+        managed_types = {SandboxWorkloadType.POD}
+        if self.vm_sandboxes:
+            managed_types.add(SandboxWorkloadType.KUBEVIRT_VM)
+        if self.firecracker_sandboxes:
+            managed_types.add(SandboxWorkloadType.FIRECRACKER)
+        if self.enabled_workload_types is not None:
+            if not isinstance(self.enabled_workload_types, frozenset) or not all(
+                isinstance(workload, SandboxWorkloadType) for workload in self.enabled_workload_types
+            ):
+                raise ValueError("enabled_workload_types must contain SandboxWorkloadType values")
+            if SandboxWorkloadType.POD not in self.enabled_workload_types:
+                raise ValueError("POD must remain enabled")
+            if not self.enabled_workload_types <= managed_types:
+                raise ValueError("enabled_workload_types must be a subset of rendered managed workload types")
         if self.firecracker_sandboxes and self.vm_resources is None:
             raise ValueError("firecracker_sandboxes requires vm_resources")
         if self.firecracker_sandboxes != (self.firecracker_image_sizes is not None):
