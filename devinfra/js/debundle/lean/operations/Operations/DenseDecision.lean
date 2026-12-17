@@ -267,25 +267,26 @@ private def rotation? (us tail : List LinkedUnit) (script : List Nat) : Option (
   let start := script.foldl min first
   let width := first+1 - start
   let (pre, group) := us.splitAt start
-  -- Scalar declarations beside a common spread may be permuted rather
-  -- than rotated. Apply the proposed swaps to the original captures.
-  if group.all (fun u => u.stmt matches .decl .const _ (.str _) | .decl .const _ (.num _)) then
+  -- The projection leaves expression statements as written. Only
+  -- literal discards can cross a declaration in its exchange script.
+  guard (group.all fun u => match u.stmt with
+    | .expr (.arr es) => es.all (· matches .str _)
+    | _ => true)
+  -- Scalar declarations can cross each other or a discarded literal
+  -- array. Two discards have no declaration to justify their exchange.
+  if group.all (fun u => u.stmt matches .decl .const _ (.str _) | .decl .const _ (.num _) |
+      .expr (.arr _)) then
     guard (pre.any copy || tail.any copy)
     let mut order := group.toArray
     for pos in script do
       let i := pos - start
       let some l := order[i]? | none
       let some r := order[i+1]? | none
-      guard (l.id != r.id)
+      guard (l.id != r.id && ((l.stmt matches .decl ..) || (r.stmt matches .decl ..)))
       order := (order.setIfInBounds i r).setIfInBounds (i+1) l
     let target := order.toList
     guard (ExchangeScript.scriptFor group target == some (script.map (· - start)))
     return pre ++ target
-  -- The projection leaves expression statements as written. Only
-  -- literal discards can cross a declaration in its exchange script.
-  guard (group.all fun u => match u.stmt with
-    | .expr (.arr es) => es.all (· matches .str _)
-    | _ => true)
   let (left, right) := group.splitAt width
   guard (script.length == width * right.length)
   let some head := left.head? | none

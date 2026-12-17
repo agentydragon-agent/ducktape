@@ -7,8 +7,7 @@ open CoreJS CoreJS.LinkedBehavior EsmSplit.Approaches.Operations
 private def program (rows : List (Nat × Stmt)) : Program :=
   ⟨"main", [⟨"main", [], rows, []⟩]⟩
 
-private def compare (a b : Program) (expected : Bool) (positions : List Nat := [1])
-    (shared : Bool := true) : IO Unit := do
+private def compare (a b : Program) (expected : Bool) (positions : List Nat := [1]) : IO Unit := do
   let ps := [HostPromise.nativeArrayIteration]
   let pair ← IO.ofExcept (checkProbePair a b)
   let rows := OrderedMachine.scheduleRows pair
@@ -24,7 +23,7 @@ private def compare (a b : Program) (expected : Bool) (positions : List Nat := [
   -- Machine equality also holds for discarded scalars. It cannot
   -- stand in for the original exchange or the production caller.
   unless (MachineFamily.checkPair work ps).isOk do throw (IO.userError "lost machine comparison")
-  unless legacy.isSome == expected && joint.isSome == (shared && expected) && (dense ps).isSome == expected do
+  unless legacy.isSome == expected && joint.isSome == expected && (dense ps).isSome == expected do
     throw (IO.userError "changed scalar admission")
   unless published.isOk == expected &&
       (published.toOption.any fun c => c.proof.strength == .allOutcomes) == expected do
@@ -64,5 +63,15 @@ public def main : IO Unit := do
   -- A discarded literal array still allocates and must be checked.
   let late := program [table, x, discarded, copy]
   let early := program [table, discarded, x, copy]
-  compare late early true [1] false
-  compare early late true [1] false
+  compare late early true
+  compare early late true
+
+  let other := (2, Stmt.expr (.arr [.str "other"]))
+  let one := program [table, discarded, other, copy]
+  let two := program [table, other, discarded, copy]
+  let pair ← IO.ofExcept (checkProbePair one two)
+  let rows := OrderedMachine.scheduleRows pair
+  let work := MachineFamily.prepare pair rows
+  let ⟨empty, _, exported⟩ ← IO.ofExcept ((checkLinkBoundary pair rows).mapError (·.reason))
+  if (DenseDecision.joint? [.nativeArrayIteration] work (some [1]) ⟨exported, empty⟩).isSome then
+    throw (IO.userError "accepted two discarded arrays without a declaration")
