@@ -43,7 +43,7 @@ theorem ReachedRecord.Built.eval {s u next a} (built : ReachedRecord.Built s u n
 
 namespace RecordRotation
 
-private theorem Value.eval {ps s a env e v m depth} (f : Value ps s a env e v m depth)
+private theorem Value.eval {ps s a env e v m} (f : Value ps s a env e v m)
     (w : World) (hw : HostPromise.Worlds ps w) (d : Display) (id k : Nat) :
     let t : State w := {linkState w d s with region := id+1}
     evalExpr (k+3) env e t = .ok v t := by
@@ -51,10 +51,10 @@ private theorem Value.eval {ps s a env e v m depth} (f : Value ps s a env e v m 
   cases f with
   | literal hit => exact congrFun (evalExpr_literalValue hit (k+2) env) t
   | host member direct => exact congrFun (StableIntrinsic.evalRead_ok (HostPromise.intrinsics_worlds hw _ member) direct env k) t
-  | @field root key f =>
+  | @field root key addr _ f =>
     obtain ⟨mutability, live⟩ := f.binding
     obtain ⟨o,wr,en,cfg,found,plain,prop⟩ := f.descriptor
-    have read : readVar env root t = .ok (.obj a) t := by
+    have read : readVar env root t = .ok (.obj addr) t := by
       have l : t.cellAt f.cell = _ := live
       simp only [readVar, f.linked, M.bind_apply, getState, l]; rfl
     have get := getProp_ownData (s := t) (callFn (k+2)) found plain prop
@@ -65,12 +65,12 @@ private theorem Value.eval {ps s a env e v m depth} (f : Value ps s a env e v m 
       simp only [readVar, bound, M.bind_apply, getState, l]; rfl
     simp only [evalExpr, pure_bind, M.bind_apply, returned, read]; rfl
 
-private theorem Rows.eval {ps a s us next ticks levels} (r : Rows ps a s us next ticks levels)
+private theorem Rows.eval {ps a s us next} (r : Rows ps a s us next)
     (w : World) (hw : HostPromise.Worlds ps w) (d : Display) (k : Nat) :
     runUnits (k+4) us (linkState w d s) = .ok () (linkState w d next) := by
   induction r with
   | nil => rfl
-  | @cons s id env x e dest v m depth us next ticks levels bound value tail ih =>
+  | @cons s id env x e dest v m us next bound value tail ih =>
     have step := value.eval w hw d id k
     rw [runUnits_cons_apply]
     simp only [unitStep, runUnit, LinkedUnit.id, LinkedUnit.env, LinkedUnit.stmt, CoreJS.inRegion,
@@ -81,7 +81,7 @@ theorem Comparison.runs {ps s us vs} (c : Comparison ps s us vs) :
     ∀ w, HostPromise.Worlds ps w → ∀ d n, runUnits n us (linkState w d s) = runUnits n vs (linkState w d s) := by
   induction c with
   | backwards _ ih => exact fun w hw d n => (ih w hw d n).symm
-  | rotate built source target _ _ ordered =>
+  | rotate built source target ordered =>
     intro w hw d n
     rw [← runUnits_same n ordered.same, runUnits_cons_apply, runUnits_cons_apply, built.eval]
     match n with

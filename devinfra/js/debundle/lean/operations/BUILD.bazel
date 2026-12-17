@@ -4114,7 +4114,6 @@ lean_library(
     deps = [
         ":operations_joint_placement_machine",
         ":operations_reached_record",
-        "//devinfra/js/debundle/lean:corejs_suspending_fuel",
     ],
 )
 

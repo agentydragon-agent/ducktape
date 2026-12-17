@@ -15,6 +15,13 @@ private def threshold : Nat × Stmt := (4, .decl .const "threshold" (.binary .mu
 private def entry (xs : List (Nat × Stmt)) : Program :=
   ⟨"entry", [⟨"entry", [], xs, [("label","label"),("angle","angle"),("threshold","threshold")]⟩]⟩
 
+private def split (receiver : Name) : Program :=
+  let outputs := [("label","label"),("angle","angle"),("threshold","threshold")]
+  let imports := [(receiver,"options"),("angle","angle"),("threshold","threshold")]
+  ⟨"entry", [⟨"constants", [], [common,angle,spacing,threshold],
+    [("options","options"),("angle","angle"),("spacing","spacing"),("threshold","threshold")]⟩,
+    ⟨"entry", [⟨"constants",imports⟩], [label], outputs⟩]⟩
+
 private def refused (p q : Program) (why : String) : IO Unit := do
   let pair ← IO.ofExcept (checkProbePair p q)
   let rows := OrderedMachine.scheduleRows pair
@@ -30,7 +37,7 @@ public def main : IO Unit := do
     exact HostPremises.ecmascript.satisfied_specialize World.probe
   let original := entry [common,label,angle,spacing,threshold]
   let rotated := entry [common,angle,spacing,threshold,label]
-  for (p,q) in [(original,rotated),(rotated,original)] do
+  for (p,q) in [(original,rotated),(rotated,original),(original,split "options"),(split "options",original)] do
     let pair ← IO.ofExcept (checkProbePair p q)
     let rows := OrderedMachine.scheduleRows pair
     let work := MachineFamily.prepare pair rows
@@ -41,7 +48,7 @@ public def main : IO Unit := do
     if (RecordRotation.check? [] work boundary).isSome then throw (IO.userError "accepted without Math binding")
     let published ← IO.ofExcept (checkLinkedMove [.ecmascript] pair true)
     unless published.proof.strength == .allOutcomes do throw (IO.userError "lost original exact placement")
-    let some (_,env) := pair.before.linked.head? | throw (IO.userError "missing entry")
+    let some (_,env) := pair.before.linked.find? (·.1.name == "entry") | throw (IO.userError "missing entry")
     let refs := [("label", Val.str "short"),("threshold", Val.num 6),("angle",StableIntrinsic.standardMathPI.property.value.val)]
     let start := linkState w [] pair.before.ready
     have _ := saved.checked.before w admitted []
@@ -55,6 +62,7 @@ public def main : IO Unit := do
         let some cell := env.vars.lookup name | throw (IO.userError name)
         unless (t.cellAt cell).bind Binding.value == some v && (u.cellAt cell).bind Binding.value == some v do
           throw (IO.userError name)
+  refused original (split "spacing") "accepted a redirected import with the same read syntax"
   let redirected := (1, Stmt.decl .const "label" (.get (.var "options") (.str "other")))
   refused original (entry [common,angle,spacing,threshold,redirected]) "accepted redirected field"
   let getter := (0, Stmt.decl .const "options" (.obj [.getter (.str "label")
@@ -65,3 +73,20 @@ public def main : IO Unit := do
   refused (entry [common,label,write,angle,spacing,threshold]) (entry [common,write,angle,spacing,threshold,label])
     "crossed a conflicting field write"
   refused original (entry [common,angle,threshold,spacing,label]) "moved arithmetic ahead of its supplier"
+
+  -- stable_member_read_test extract [1,2]: the same multiplication is a
+  -- number in one order and hits the lexical temporal dead zone in the other.
+  let numbers (xs : List (Nat × Stmt)) : Program :=
+    ⟨"entry", [⟨"entry", [], xs, [("angle","angle"),("threshold","threshold")]⟩]⟩
+  let pair ← IO.ofExcept (checkProbePair (numbers [spacing,angle,threshold]) (numbers [angle,threshold,spacing]))
+  let rows := OrderedMachine.scheduleRows pair
+  let some ⟨_, ⟨source⟩⟩ := RecordRotation.rows? [.ecmascript] none pair.before.ready rows.before.units
+    | throw (IO.userError "initialized spacing did not supply a number")
+  if (RecordRotation.rows? [.ecmascript] none pair.before.ready rows.after.units).isSome then
+    throw (IO.userError "read spacing in the temporal dead zone")
+  have _ := source.machine w admitted [] 12 (by decide)
+  let start := linkState w [] pair.before.ready
+  let .throw (.error .reference _) _ := Machine.runUnits 12 rows.after.units start
+    | throw (IO.userError "candidate did not stop on its uninitialized supplier")
+  let .throw (.error .reference _) _ := runUnits 4 rows.after.units start
+    | throw (IO.userError "recursive evaluator missed the supplier error")
