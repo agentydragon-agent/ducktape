@@ -3661,6 +3661,16 @@ lean_proof_test(
 )
 
 executable_test(
+    name = "operations_string_append_placement_test",
+    src = "Operations/StringAppendPlacementTest.lean",
+    module_system = True,
+    deps = [
+        ":operations_schedule",
+        ":operations_string_append_audit",
+    ],
+)
+
+executable_test(
     name = "operations_machine_string_append_test",
     src = "Operations/MachineStringAppendTest.lean",
     module_system = True,

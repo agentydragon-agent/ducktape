@@ -39,7 +39,7 @@ structure LexicalBudget (s : State World.probe) (us : List LinkedUnit) (initial 
   known : List Addr
   lexical : Lexical s initial us next known
 
-def PrefixBudget.empty (s : State World.probe) : PrefixBudget s [] :=
+@[expose] def PrefixBudget.empty (s : State World.probe) : PrefixBudget s [] :=
   ⟨0, s, by intro fuel w d; rw [ite_eq_right (Nat.not_lt_zero fuel)]; rfl⟩
 
 /-- Each row starts with the same fuel. A short head stops the whole
@@ -52,7 +52,7 @@ theorem runCons {w : World} {s mid : State w} {fuel : Nat} (u : LinkedUnit)
   rw [Machine.runUnits, M.bind_apply, first]
   by_cases h : short <;> simp only [h, ↓reduceIte] <;> rfl
 
-def PrefixBudget.prepend {s : State World.probe} {u : LinkedUnit} {us : List LinkedUnit}
+@[expose] def PrefixBudget.prepend {s : State World.probe} {u : LinkedUnit} {us : List LinkedUnit}
     (first : MachineDeclaration.Budget s u) (rest : PrefixBudget first.next us) :
     PrefixBudget s (u :: us) :=
   ⟨max first.threshold rest.threshold, rest.next, by
