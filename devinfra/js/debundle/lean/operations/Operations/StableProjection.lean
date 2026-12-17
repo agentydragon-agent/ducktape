@@ -3,6 +3,7 @@ module
 public import EsmSplit.CoreJS.HostPromise
 public import EsmSplit.CoreJS.ProgramLink
 public import EsmSplit.CoreJS.Runtime.ECMAScript.RegExp.Operations
+import EsmSplit.CoreJS.HostAdmission
 
 public section
 
@@ -65,6 +66,24 @@ private def project (ps : List HostPromise) (u : LinkedUnit) :
 
 def projected (ps : List HostPromise) (us : List LinkedUnit) :=
   us.map fun u => (project ps u).1
+
+/-- A filtered constructor cannot be recovered by the projected retry.
+Other rows may still project on either side of this declaration. -/
+theorem projected_after_write (ps : List HostPromise) {written : List HostRef}
+    (hit : HostRef.binding "RegExp" ∈ written) (pre post : List LinkedUnit)
+    (id : Nat) (kind : DeclKind) (x : Name) (text : JSString) (env : Env) :
+    let filtered := (HostPromise.withoutReads written ps).1
+    let ctor : LinkedUnit := (id, .decl kind x (.new (.prim (.globalRef "RegExp") []) [.str text]), env)
+    projected filtered (pre ++ ctor :: post) =
+      projected filtered pre ++ ctor :: projected filtered post := by
+  have miss : initializer? (HostPromise.withoutReads written ps).1
+      (.new (.prim (.globalRef "RegExp") []) [.str text]) = none := by
+    rw [initializer?]
+    split
+    · rfl
+    · rw [HostPromise.observedBinding_after_write ps _ IntrinsicName.regExp hit]
+      rfl
+  simp only [projected, List.map_append, List.map_cons, project, miss]
 
 /-- The row witnesses come from the same map that supplies the replay
 input. The audit receives them without matching descriptors again. -/

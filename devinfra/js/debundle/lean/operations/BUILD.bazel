@@ -2108,6 +2108,7 @@ lean_library(
     srcs = ["Operations/StableProjection.lean"],
     module_system = True,
     deps = [
+        "//devinfra/js/debundle/lean:corejs_host_admission",
         "//devinfra/js/debundle/lean:corejs_host_promise",
         "//devinfra/js/debundle/lean:corejs_program_link",
         "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_reg_exp_operations",
@@ -2156,6 +2157,7 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.StableRead.capture?",
         "EsmSplit.Approaches.Operations.StableRead.check",
         "EsmSplit.Approaches.Operations.StableRead.projectedRows",
+        "EsmSplit.Approaches.Operations.StableRead.projected_after_write",
         "EsmSplit.Approaches.Operations.StableRead.project_runs",
         "EsmSplit.Approaches.Operations.StableRead.read_eq",
         "EsmSplit.Approaches.Operations.StableRead.regexp_eq",
