@@ -40,7 +40,7 @@ private def exercise (writer : Bool) : IO Unit := do
     let .ok () before := Machine.runUnits 100 [alias] start | throw (IO.userError "alias stopped")
     let redirected := {call.env with vars := ("saved", slot) :: call.env.vars}
     if (machineStep? rows 85 before (call.id, call.stmt, redirected)).isSome ||
-        (machineStep? (call.id + 1 :: rows) 85 before call).isSome then
+        (machineStep? ((call.id + 1) :: rows) 85 before call).isSome then
       throw (IO.userError "accepted a protected destination or activation")
 
 public def main : IO Unit := do
