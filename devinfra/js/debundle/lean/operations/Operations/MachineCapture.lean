@@ -108,9 +108,7 @@ theorem Comparison.capture {ps : List HostPromise} {s : State World.probe}
   dsimp only at order
   rw [rows] at order
   rcases order with h | h <;> cases h <;> rcases first with f | f <;> cases f
-  all_goals
-    rename_i capture literal marker apart
-    first | exact ⟨capture⟩ | simp [notLiteral] at literal
+  all_goals first | exact ⟨by assumption⟩ | simp_all
 
 /-- The startup comparison maps the saved result, so it cannot recover
 an observed member removed by a write to this receiver. -/
