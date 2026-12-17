@@ -479,6 +479,7 @@ private def checkUnder (promises : List HostPromise) {source candidate : Program
     match checkLinkedSchedules promises pair.before pair.after {} (incoming := incoming)
         (initial := initial) (rows := fullSchedules rows) with
     | .ok ⟨strength, exports, holds⟩ =>
+      throw (located refusal.units "general fallback selected" "general fallback selected" exact)
       let allOutcomesFailure := if strength == .allOutcomes then none else some firstFailure
       let boundary : Option (PLift (MachineFamily.Boundary pair)) := do
         let .isTrue empty := (inferInstance : Decidable (before.isEmpty = after.isEmpty)) | none
