@@ -76,11 +76,11 @@ private def checkRegistrationTrace : IO Unit := do
   let [(_, env)] := linked.linked | throw (IO.userError "expected one module")
   let .fuel := runProgram World.probe [] 4 p | throw (IO.userError "expected exhausted callback fuel")
   let units := unitsOf linked.linked
-  let .fuel := MachineOuter.run Machine.call 4 units linked.ready
+  let .fuel := EsmSplit.Approaches.Operations.MachineOuter.run Machine.call 4 units linked.ready
     | throw (IO.userError "machine did not exhaust callback fuel")
   let .ok () full := runProgram World.probe [] 102 p | throw (IO.userError "registration failed")
   let some (.bool true) := linkedValue full env "live" | throw (IO.userError "callback did not write")
-  let .ok () machine := MachineOuter.run Machine.call 102 units linked.ready
+  let .ok () machine := EsmSplit.Approaches.Operations.MachineOuter.run Machine.call 102 units linked.ready
     | throw (IO.userError "machine registration failed")
   let some (.bool true) := linkedValue machine env "live"
     | throw (IO.userError "machine callback did not write")
