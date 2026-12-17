@@ -179,14 +179,11 @@ theorem firstRuns {ps : List HostPromise} {ready : State World.probe} {a b : Lin
     (first : MachineCapture.First ps ready a b) :
     ExactProjectedSwap.RunsFor (HostPromise.Worlds ps) ready [a,b] [b,a] := by
   cases first with
-  | @read i j env scope x y kind e rhs value dest capture literal marker apart =>
+  | read capture peer apart =>
     intro w hw d n
-    apply captureSwap (derivationRead capture.source.derivation (HostPromise.intrinsics_worlds hw))
-      (boundedLiteral w literal) capture.bound marker _ (by intro h; contradiction) apart
-    intro h
-    cases capture.access with
-    | var active => exact ⟨_, active⟩
-    | lexical lex _ => exact (lex h).elim
+    exact captureSwap (derivationRead capture.source.derivation (HostPromise.intrinsics_worlds hw))
+      (derivationRead peer.source.derivation (HostPromise.intrinsics_worlds hw))
+      capture.bound peer.bound capture.access.live peer.access.live apart _ _ n
 
 private theorem Step.runs {ps ready us vs} (step : Step ps ready us vs) :
     ExactProjectedSwap.RunsFor (HostPromise.Worlds ps) ready us vs := by
@@ -196,7 +193,6 @@ private theorem Step.runs {ps ready us vs} (step : Step ps ready us vs) :
   | aliases pre cert => exact fun w _ => cert.runs pre w
   | append cert => exact fun w _ => ExactProjectedSwap.certReplay cert w
   | capture first => exact firstRuns first
-  | reverseCapture first => exact fun w hw d n => (firstRuns first w hw d n).symm
 
 theorem Replay.runs {ps ready a b} (checked : Replay ps ready a b) :
     ExactProjectedSwap.RunsFor (HostPromise.Worlds ps) ready a b := by
