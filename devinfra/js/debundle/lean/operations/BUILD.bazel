@@ -2158,6 +2158,41 @@ executable_test(
 )
 
 lean_library(
+    name = "operations_regexp_factory_audit",
+    testonly = False,
+    srcs = ["Operations/RegExpFactoryAudit.lean"],
+    module_system = True,
+    deps = [
+        ":operations_machine_regexp",
+        ":operations_regexp_audit",
+    ],
+)
+
+lean_proof_test(
+    name = "operations_regexp_factory_audit_axioms_test",
+    modules = [
+        "Operations.MachineRegExp",
+        "Operations.RegExpFactoryAudit",
+    ],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.MachineRegExp.factorySwap?",
+        "EsmSplit.Approaches.Operations.MachineRegExp.FactoryWrite.run",
+        "EsmSplit.Approaches.Operations.MachineRegExp.FactorySwap.runs",
+    ],
+    deps = [":operations_regexp_factory_audit"],
+)
+
+executable_test(
+    name = "regexp_factory_audit_test",
+    src = "Operations/RegExpFactoryAuditTest.lean",
+    module_system = True,
+    deps = [
+        ":operations_regexp_factory_audit",
+        "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_startup",
+    ],
+)
+
+lean_library(
     name = "operations_machine_regexp",
     testonly = False,
     srcs = ["Operations/MachineRegExp.lean"],
