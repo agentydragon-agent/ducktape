@@ -3709,6 +3709,28 @@ lean_proof_test(
 )
 
 lean_library(
+    name = "operations_machine_class_world",
+    testonly = False,
+    srcs = ["Operations/MachineClassWorld.lean"],
+    module_system = True,
+    deps = [
+        "//devinfra/js/debundle/lean:corejs_link_world",
+        "//devinfra/js/debundle/lean:corejs_machine",
+    ],
+)
+
+lean_proof_test(
+    name = "operations_machine_class_world_axioms_test",
+    modules = ["Operations.MachineClassWorld"],
+    required_theorems = [
+        "CoreJS.LinkedBehavior.createData_from_probe",
+        "CoreJS.LinkedBehavior.defineMethod_from_probe",
+        "CoreJS.LinkedBehavior.defineOwn_from_probe",
+    ],
+    deps = [":operations_machine_class_world"],
+)
+
+lean_library(
     name = "operations_machine_empty_class",
     testonly = False,
     srcs = ["Operations/MachineEmptyClass.lean"],
