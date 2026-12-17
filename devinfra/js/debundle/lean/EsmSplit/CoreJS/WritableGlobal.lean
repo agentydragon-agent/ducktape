@@ -109,6 +109,11 @@ theorem initial (W : World) (env : Env) (regions : Nat) (display : Display) (kin
   · cases kind <;> rfl
   · cases kind <;> rfl
 
+private theorem compareConstructors (left right : IntegerViewKind) (call : Call W) (s : State W) :
+    applyBinary call .strictEq (.obj (integerViewConstructor left)) (.obj (integerViewConstructor right)) s =
+      .ok (.bool (left == right)) s := by
+  cases left <;> cases right <;> rfl
+
 /-- For every pair of modeled constructors, strict equality of the initial
 global reads and equality of the native dispatch handles both coincide with
 kind equality. In particular, sharing an element width cannot merge them. -/
@@ -122,8 +127,9 @@ theorem initialIdentity (W : World) (env : Env) (regions : Nat) (display : Displ
   obtain ⟨readLeft, _, _, handleLeft, _⟩ := initial W env regions display left
   obtain ⟨readRight, _, _, handleRight, _⟩ := initial W env regions display right
   constructor
-  · refine readLeft.binary readRight fun n => ?_
-    cases left <;> cases right <;> rfl
+  · have compared := Evaluates.binary readLeft readRight
+      (fun n => compareConstructors left right (Machine.call n) (initialState W regions display))
+    exact compared
   · refine ⟨fun eq => ?_, congrArg (fun k : IntegerViewKind => k.identity.handle)⟩
     rw [eq, handleRight] at handleLeft
     exact Option.some.inj handleLeft.symm
