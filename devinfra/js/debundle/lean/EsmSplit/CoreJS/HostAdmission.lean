@@ -147,12 +147,13 @@ private theorem filtered_reads {written : List HostRef} {r : HostRef} (hit : r �
         split at h
         · rename_i untouched
           cases h
-          have any : p.reads.any (fun (ref, _) => written.contains ref) = true :=
-            List.any_eq_true.mpr ⟨(r,v), found, List.contains_iff_mem.mpr hit⟩
-          simp [any] at untouched
+          simp at untouched
+          exact untouched r v found hit
         · cases p <;> try contradiction
+          dsimp only at h
           split at h
           · cases h
+            simp only [reads] at found
             have absent := (List.mem_filter.mp found).2
             simp [hit] at absent
           · contradiction
