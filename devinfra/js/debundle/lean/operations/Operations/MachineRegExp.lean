@@ -195,6 +195,24 @@ def factorySwap? (ps : List HostPromise) (s : State World.probe) :
       rw [left.run _ w hw display, right.run _ w hw display, cost, same]⟩⟩
   | _, _, _ => none
 
+/-- No pivot, reached reader, candidate schedule or script can turn a
+filtered constructor observation into a factory exchange certificate. -/
+theorem factorySwap_after_write (ps : List HostPromise) {written : List HostRef}
+    (hit : HostRef.binding "RegExp" ∈ written) (s : State World.probe)
+    (id : Nat) (x f : Name) (text : JSString) (env : Env)
+    (pivot a b : LinkedUnit) (plan : Thunk (Option (List Nat))) :
+    factorySwap? (HostPromise.withoutReads written ps).1 s
+      [(id, .decl .var x (.call (.var f) [.str text]), env), pivot] [a,b] plan = none := by
+  simp [factorySwap?, resolveFactory_after_write ps hit]
+
+theorem factoryReader_after_write (ps : List HostPromise) {written : List HostRef}
+    (hit : HostRef.binding "RegExp" ∈ written) (s : State World.probe)
+    (id : Nat) (x f : Name) (text : JSString) (env : Env)
+    (reader pivot a b c : LinkedUnit) (plan : Thunk (Option (List Nat))) :
+    factoryReader? (HostPromise.withoutReads written ps).1 s
+      [reader, (id, .decl .var x (.call (.var f) [.str text]), env), pivot] [a,b,c] plan = none := by
+  simp [factoryReader?, readerSwap?, resolveFactory_after_write ps hit]
+
 private structure Budget (ps : List HostPromise) (s : State World.probe) (us : List LinkedUnit) where
   threshold : Nat
   next : State World.probe
