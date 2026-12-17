@@ -166,14 +166,14 @@ private def displaced? (units : List LinkedUnit) (crossed : Bool) : List Nat →
   | [] => 0
   | u :: us => max (rowDepth u) (depth us)
 
-private abbrev At (s : State World.probe) (us vs : List LinkedUnit) (n : Nat) :=
+abbrev MachineAt (s : State World.probe) (us vs : List LinkedUnit) (n : Nat) :=
   ∀ w d, Machine.runUnits n us (linkState w d s) = Machine.runUnits n vs (linkState w d s)
 
 /-- The choice made by the production checker carries the machine proof it
 actually uses. A single cut only needs the two short bounds from the rows. -/
 inductive MachineProof (s : State World.probe) (us vs : List LinkedUnit) : Type where
-  | cut (short : ∀ n, n < 2 → At s us vs n) (placed : ∀ n, At s us vs (n+2))
-  | rows (runs : ∀ n, At s us vs n)
+  | cut (short : ∀ n, n < 2 → MachineAt s us vs n) (placed : ∀ n, MachineAt s us vs (n+2))
+  | rows (runs : ∀ n, MachineAt s us vs n)
 
 structure Comparison (s : State World.probe) (us vs : List LinkedUnit) where
   rows : ∃ next, Trace s us next ∧ Trace s vs next
