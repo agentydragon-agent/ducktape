@@ -120,7 +120,7 @@ test("a reference to the outer binding would be captured by the parameter", asyn
     expected: 1,
   });
   assert.equal((await import(entry)).read("B"), "AB");
-  assert.match(verdict.reason, /taken_name/);
+  assert.match(verdict.reason, /`taken_name` already names/);
 });
 
 test("a rename cannot capture a sibling binding", async () => {
@@ -133,5 +133,5 @@ test("a rename cannot capture a sibling binding", async () => {
   const source = await import(entry);
 
   assert.deepEqual([source.origin_name, source.sibling_name], ["A", "R"]);
-  assert.match(verdict.reason, /sibling_name/);
+  assert.match(verdict.reason, /`sibling_name` already names/);
 });

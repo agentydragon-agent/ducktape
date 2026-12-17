@@ -1,2 +1,2 @@
-const { origin_name, sibling_name } = { origin_name: "A", sibling_name: "R" };
+const { left: origin_name, right: sibling_name } = { left: "A", right: "R" };
 export { origin_name, sibling_name };
