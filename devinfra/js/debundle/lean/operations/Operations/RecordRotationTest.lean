@@ -109,7 +109,12 @@ public def main : IO Unit := do
     for us in [rows.before.units, rows.after.units] do
       let .fuel := Machine.runUnits 11 us start | throw (IO.userError "object ended early")
       let .ok () t := Machine.runUnits 12 us start | throw (IO.userError "object failed at twelve")
-      let .fuel := runUnits 3 us start | throw (IO.userError "evaluator ended early")
+      let head :: tail := us | throw (IO.userError "missing initial record")
+      let some ⟨_, _, ⟨built⟩⟩ := ReachedRecord.build? pair.before.ready head
+        | throw (IO.userError "missing reached record certificate")
+      -- A nonempty record costs at least four, independently of the suffix.
+      have _short : runUnits 3 (head :: tail) start = .fuel := by
+        rw [runUnits_cons_apply, unitStep, built.eval w [] 3, ite_eq_left (by have := built.nonempty; omega)]
       let .ok () u := runUnits 4 us start | throw (IO.userError "evaluator failed at four")
       for (name,v) in refs do
         let some cell := env.vars.lookup name | throw (IO.userError name)

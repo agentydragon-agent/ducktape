@@ -35,7 +35,8 @@ public def main : IO Unit := do
     let work := MachineFamily.prepare pair rows
     let steps := ExactProjectedSwap.scriptFor rows.before.units rows.after.units
     let ready := pair.before.ready
-    unless steps == some [0] && (ExactProjectedSwap.checkSchedule ready work.left work.right steps).isOk do
+    unless steps == some [0] do throw (IO.userError "wrong raw record script")
+    let .ok ⟨agree⟩ := ExactProjectedSwap.checkSchedule ready work.left work.right steps |
       throw (IO.userError "not an original raw record exchange")
     let published ← IO.ofExcept (checkLinkedMove [] pair true)
     let .exchanged _ (.recordScalar _) _ _ := published | throw (IO.userError "record witness bypassed")
@@ -49,11 +50,15 @@ public def main : IO Unit := do
     if (RecordScalar.check? work (some []) boundary).isSome ||
         (RecordScalar.check? work steps (Thunk.mk fun _ => none)).isSome then
       throw (IO.userError "lost script or boundary check")
+    have probe := (Res.ok.inj ((link_from_probe pair.before World.probe []).symm.trans pair.before.equation)).2
+    -- The raw exchange proves that both schedules return this result at each fuel.
+    let shared (n : Nat) : {r : Res World.probe Unit // runUnits n work.right ready = r} :=
+      ⟨runUnits n work.left ready, by simpa only [ready, probe] using (agree World.probe [] n).symm⟩
+    let ⟨.fuel, _⟩ := shared 4 | throw (IO.userError "recursive record finished early")
+    let ⟨.ok () evaluated, _⟩ := shared 5 | throw (IO.userError "recursive record failed at 5")
     for us in [work.left,work.right] do
       let .fuel := Machine.runUnits 17 us ready | throw (IO.userError "record finished early")
       let .ok () machine := Machine.runUnits 18 us ready | throw (IO.userError "record failed at 18")
-      let .fuel := runUnits 4 us ready | throw (IO.userError "recursive record finished early")
-      let .ok () evaluated := runUnits 5 us ready | throw (IO.userError "recursive record failed at 5")
       let some u := us.find? (·.id == 0) | throw (IO.userError "missing record row")
       let some dest := u.env.vars.lookup "record" | throw (IO.userError "missing record dest")
       for t in [machine,evaluated] do
