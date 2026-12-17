@@ -166,10 +166,29 @@ private def displaced? (units : List LinkedUnit) (crossed : Bool) : List Nat →
   | [] => 0
   | u :: us => max (rowDepth u) (depth us)
 
-structure Comparison (s : State World.probe) (us vs : List LinkedUnit) : Prop where
+private abbrev At (s : State World.probe) (us vs : List LinkedUnit) (n : Nat) :=
+  ∀ w d, Machine.runUnits n us (linkState w d s) = Machine.runUnits n vs (linkState w d s)
+
+/-- The choice made by the production checker carries the machine proof it
+actually uses. A single cut only needs the two short bounds from the rows. -/
+inductive MachineProof (s : State World.probe) (us vs : List LinkedUnit) : Type where
+  | cut (short : ∀ n, n < 2 → At s us vs n) (placed : ∀ n, At s us vs (n+2))
+  | rows (runs : ∀ n, At s us vs n)
+
+structure Comparison (s : State World.probe) (us vs : List LinkedUnit) where
   rows : ∃ next, Trace s us next ∧ Trace s vs next
   sameDepth : depth us = depth vs
-  machine : ∀ w d n, Machine.runUnits n us (linkState w d s) = Machine.runUnits n vs (linkState w d s)
+  proof : MachineProof s us vs
+
+theorem Comparison.machine {s us vs} (c : Comparison s us vs) (w d n) :
+    Machine.runUnits n us (linkState w d s) = Machine.runUnits n vs (linkState w d s) := by
+  cases c.proof with
+  | rows runs => exact runs n w d
+  | cut short placed =>
+    match n with
+    | 0 => exact short 0 (by decide) w d
+    | 1 => exact short 1 (by decide) w d
+    | k+2 => exact placed k w d
 
 private def compare? (retained : Bool) (s : State World.probe) (us vs : List LinkedUnit) (plan : Thunk (Option (List Nat))) :
     Option (PLift (Comparison s us vs)) := do
@@ -185,11 +204,11 @@ private def compare? (retained : Bool) (s : State World.probe) (us vs : List Lin
   let rows := And.intro before (same.symm ▸ after)
   if let [index] := script then
     if let some ⟨placed⟩ := AppendExchangeMachine.checkAt? s us vs index then
-      return ⟨⟨⟨left.next, rows⟩, cost, fun w d n => by
-        match n with
-        | 0 | 1 => exact runs w d _
-        | k+2 => exact placed w d k⟩⟩
-  return ⟨⟨⟨left.next, rows⟩, cost, runs⟩⟩
+      if low : 2 ≤ left.threshold ∧ 2 ≤ right.threshold then
+        return ⟨⟨⟨left.next, rows⟩, cost, .cut (fun n hn w d => by
+          rw [left.run, right.run, ite_eq_left (Nat.lt_of_lt_of_le hn low.1),
+            ite_eq_left (Nat.lt_of_lt_of_le hn low.2)]) (fun n w d => placed w d n)⟩⟩
+  return ⟨⟨⟨left.next, rows⟩, cost, .rows (fun n w d => runs w d n)⟩⟩
 
 /-- Original unconditional startup input. -/
 def check? := compare? false

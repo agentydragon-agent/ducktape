@@ -12,8 +12,12 @@ private def checkCase (name : String) (ready : State World.probe) (us vs : List 
     (script : List Nat) (exact placed : Bool) : IO Bool := do
   let got := (ExactProjectedSwap.checkScheduleSteps ready us vs (some script)).isOk
   let plan := Thunk.mk fun _ => some script
-  let direct := (MachineStringAppendPlacement.check? ready us vs plan).isSome ||
-    (MachineStringAppendPlacement.checkRetained? ready us vs plan).isSome
+  let selected := MachineStringAppendPlacement.check? ready us vs plan <|>
+    MachineStringAppendPlacement.checkRetained? ready us vs plan
+  let direct := selected.isSome
+  let cutRoute := match selected with
+    | some ⟨comparison⟩ => comparison.proof matches .cut ..
+    | none => false
   -- The certificate concerns the append cut. The second exchange in the
   -- insertion script crosses the seed; the existing placement checks that.
   let certified := (do
@@ -24,8 +28,8 @@ private def checkCase (name : String) (ready : State World.probe) (us vs : List 
     let ⟨_⟩ ← AppendExchangeMachine.checkAt? ready us target pos
     guard (script.length == 1 || direct)
     pure () : Option Unit).isSome
-  IO.println s!"{name}: core={got} placed={direct} certified={certified}"
-  return got == exact && direct == placed && certified == exact
+  IO.println s!"{name}: core={got} placed={direct} certified={certified} cutRoute={cutRoute}"
+  return got == exact && direct == placed && certified == exact && cutRoute == (placed && script.length == 1)
 
 public def main : IO Unit := do
   let fn := Expr.func (.mk (.fixed "") .arrow false [] [.ret (.var "trace")])
