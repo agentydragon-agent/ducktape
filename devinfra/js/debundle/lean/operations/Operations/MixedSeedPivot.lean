@@ -62,12 +62,12 @@ def rows? (s : State World.probe) (incoming : Thunk (Option (IncomingRegions s))
   | [2,1], [(seed,.decl .const x (.num v),writer),first,last,
       (id,.decl .const name (.regexp data),env)], vs =>
     insert? s incoming seed x v writer first [last] id name (.regexp data) env vs
-  | [1], [(seed,.decl .const x (.num v),writer),first@(_, .expr (.seq (.num _) (.var _)), _),
+  | [1], [(seed,.decl .const x (.num v),writer),(peer,.expr (.seq (.num k) (.var y)),reader),
       (id,.decl .const name (.regexp data),env)], vs =>
-    insert? s incoming seed x v writer first [] id name (.regexp data) env vs
-  | [2,1], [(seed,.decl .const x (.num v),writer),first@(_, .expr (.var _), _),last@(_, .expr (.var _), _),
+    insert? s incoming seed x v writer (peer,.expr (.seq (.num k) (.var y)),reader) [] id name (.regexp data) env vs
+  | [2,1], [(seed,.decl .const x (.num v),writer),(i,.expr (.var y),r),(j,.expr (.var z),t),
       (id,.decl .const name (.obj [.init (.str key) (.num k)]),env)], vs =>
-    insert? s incoming seed x v writer first [last] id name (.obj [.init (.str key) (.num k)]) env vs
+    insert? s incoming seed x v writer (i,.expr (.var y),r) [(j,.expr (.var z),t)] id name (.obj [.init (.str key) (.num k)]) env vs
   | _, _, _ => none
 
 theorem Rows.machine (h : Rows s us vs) : MachineFamily.PrefixRuns (fun _ => True) s us vs := by
