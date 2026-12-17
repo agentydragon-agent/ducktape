@@ -3499,6 +3499,29 @@ lean_proof_test(
 )
 
 lean_library(
+    name = "corejs_machine_loop_frame",
+    srcs = ["EsmSplit/CoreJS/MachineLoopFrame.lean"],
+    module_system = True,
+    deps = [":corejs_machine_unwind_frame"],
+)
+
+assert_no_deps(
+    name = "corejs_machine_loop_frame_no_eval_test",
+    forbidden = [
+        "//devinfra/js/debundle/lean:corejs_eval$",
+        "//devinfra/js/debundle/lean:corejs_schedule$",
+    ],
+    targets = ["//devinfra/js/debundle/lean:corejs_machine_loop_frame"],
+)
+
+lean_proof_test(
+    name = "corejs_machine_loop_frame_axioms_test",
+    modules = ["EsmSplit.CoreJS.MachineLoopFrame"],
+    required_theorems = ["CoreJS.Machine.resumeLoop_frame"],
+    deps = [":corejs_machine_loop_frame"],
+)
+
+lean_library(
     name = "corejs_machine_for_of_frame",
     srcs = ["EsmSplit/CoreJS/MachineForOfFrame.lean"],
     module_system = True,
