@@ -50,7 +50,7 @@ public def main : IO Unit := do
         (RecordScalar.check? work steps (Thunk.mk fun _ => none)).isSome then
       throw (IO.userError "lost script or boundary check")
     let ⟨evaluated, _⟩ ← RecordTest.evalCut ready work.left work.right 4 (by
-      simpa only [RecordTest.probeReady work.pair.before, OrderedMachine.unique work.pair.before pair.before]
+      simpa only [RecordTest.probeReady pair.before, OrderedMachine.unique work.pair.before pair.before]
         using witness.runs World.probe [])
     for us in [work.left,work.right] do
       let .fuel := Machine.runUnits 17 us ready | throw (IO.userError "record finished early")
