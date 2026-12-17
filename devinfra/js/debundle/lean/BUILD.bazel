@@ -649,6 +649,7 @@ lean_proof_test(
     name = "corejs_machine_job_frame_axioms_test",
     modules = ["EsmSplit.CoreJS.MachineJobFrame"],
     required_theorems = [
+        "CoreJS.Access.withCheckpoint",
         "CoreJS.Machine.runJob_frame",
         "CoreJS.Machine.runJob_microtask",
         "CoreJS.Machine.runJob_thenable",
@@ -3791,6 +3792,8 @@ lean_proof_test(
         "CoreJS.Machine.isolatedCallFrame",
         "CoreJS.Machine.isolatedCall",
         "CoreJS.Machine.machineFrames",
+        "CoreJS.Machine.outside_iff",
+        "CoreJS.Machine.outsideRowFrames",
     ],
     deps = [":corejs_machine_call_isolation"],
 )

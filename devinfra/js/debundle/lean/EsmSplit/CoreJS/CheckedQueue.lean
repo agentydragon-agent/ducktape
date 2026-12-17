@@ -48,12 +48,7 @@ pending work, or a job that does not return, refuses the certificate. -/
 def check (fuel r : Nat) (budget : Nat) (s : State W) :
     Except String (PLift (CheckedQueue fuel r s)) := do
   let ⟨pending⟩ ← CheckpointRoots.check (CallIsolation.outside r) s
-  have safe : CheckpointRoots (OutsideRow r) s := by
-    have outside : (fun n => CallIsolation.outside r n = true) = OutsideRow r := by
-      funext n
-      cases n <;> simp [CallIsolation.outside, HeapNode.addr, OutsideRow, Unprotected]
-    rw [← outside]
-    exact pending
+  have safe : CheckpointRoots (OutsideRow r) s := by simpa only [outside_iff] using pending
   match fifo : s.jobs.toList with
   | [] => return ⟨.empty safe fifo⟩
   | job :: later =>
@@ -78,17 +73,10 @@ theorem step (nonzero : hidden.region ≠ 0) (flag : Val) :
   apply PrivateFrame.DrainStep.of_frames
   rintro s ⟨⟨region, checked⟩, visible⟩ job later fifo
   have safe := visible.queued job (Array.mem_toList_iff.mp (by rw [fifo]; exact List.mem_cons_self))
-  have framed : MachineFramed W (fun _ => True) hidden.region (fun _ => False)
-      (OutsideRow hidden.region) fuel :=
-    machineFrames fuel (unprotected_away hidden.region _) (fun _ h => h.1)
-      (fun _ h => ⟨h.1, id⟩) (fun _ => Ne.symm nonzero)
+  have framed := outsideRowFrames W nonzero fuel
   have jobFrame := runJob_frame (framed.calls [] (by simp)) job safe
   let before := { s with jobs := later.toArray }
-  have access : Access [] (OutsideRow hidden.region) before := by
-    refine ⟨visible.handed, by simp, fun a b ha edge => visible.closed a b ha ?_⟩
-    cases edge with
-    | obj found mem => exact .obj found mem
-    | cell found mem => exact .cell found mem
+  have access := visible.access.withCheckpoint later.toArray s.microtaskErrors
   have frame := jobFrame.framesAt before access ⟨region, trivial⟩
   refine ⟨frame, ?_⟩
   have graph := jobFrame.accessible before access ⟨region, trivial⟩
