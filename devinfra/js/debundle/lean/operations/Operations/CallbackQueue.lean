@@ -77,6 +77,7 @@ theorem machine (p : Program) (d : Display) :
   MachineCheckpoint.finish w d fuel p
 
 structure Expect where
+  allow : HeapNode → Bool
   later : String
   written : Val
   writes : List Val
@@ -130,17 +131,18 @@ def required (e : Expect) (ev : Event) : Bool :=
 interaction. In particular, check the queue *before* the host can recover
 from a reentrant throw. -/
 inductive Safe (k : BindingSpec) (e : Expect) (o : Obj) (n : Nat) (choices : Choices) :
-    Turn w n → Prop where
-  | normal {a s t} (hit : step k o n a = .finish (.ok () s))
-      (queued : PendingWork k e s) (finished : Drained (n + 15) k e.writes s t) :
-      Safe k e o n choices a
-  | raised {a v s} (hit : step k o n a = .finish (.throw v s))
-      (queued : PendingWork k e s) : Safe k e o n choices a
-  | ask {a ev roots s f} (hit : step k o n a = .ask ev roots s f)
+    CheckpointRoots.Prior e.allow w → Turn w n → Prop where
+  | normal {prior a s t} (hit : step k o n a = .finish (.ok () s))
+      (payloads : CheckpointRoots.Since prior s) (queued : PendingWork k e s) (finished : Drained (n + 15) k e.writes s t) :
+      Safe k e o n choices prior a
+  | raised {prior a v s} (hit : step k o n a = .finish (.throw v s))
+      (payloads : CheckpointRoots.Since prior s) (queued : PendingWork k e s) : Safe k e o n choices prior a
+  | ask {prior a ev roots s f} (hit : step k o n a = .ask ev roots s f)
+      (payloads : CheckpointRoots.Since prior s)
       (answer : ∃ r ∈ choices ev, talk ev.message s = .ok (r.request k) s)
       (reported : required e ev → PendingWork k e s)
-      (all : ∀ r ∈ choices ev, ∀ b, f r = some b → Safe k e o n choices b) :
-      Safe k e o n choices a
+      (all : ∀ r ∈ choices ev, ∀ b, f r = some b → Safe k e o n choices (some ⟨s, payloads.roots⟩) b) :
+      Safe k e o n choices prior a
 
 variable {p q : Program} {d : Display}
 
@@ -185,19 +187,19 @@ theorem resume_actual {n : Nat} {o : Obj} {x y : Turn w n} {ev roots f r}
 
 /-- Follow the host's admitted reply through the checked branches. Equivalence
 supplies the successor at each request and excludes engine errors at a throw. -/
-theorem Safe.ending {n : Nat} {o : Obj} {choices : Choices} {e : Expect} {x : Turn w n}
-    (safe : Safe k e o n choices x)
+theorem Safe.ending {n : Nat} {o : Obj} {choices : Choices} {e : Expect} {prior : CheckpointRoots.Prior e.allow w} {x : Turn w n}
+    (safe : Safe k e o n choices prior x)
     (valid : Interaction.Equivalent (contract k choices) (step k o n) (step k o n) x x) :
     ∃ final, Ending (n + 15) k e (close n x) final := by
   induction safe with
-  | normal hit queued finished =>
+  | normal hit _ queued finished =>
     rw [finish_close hit valid]
     exact ⟨_, .returned queued finished⟩
-  | raised hit queued =>
+  | raised hit _ queued =>
     rw [finish_close hit valid]
     cases valid.finish hit hit with
     | raised user _ => exact ⟨_, .raised user queued⟩
-  | ask hit answer _ _ ih =>
+  | ask hit _ answer _ _ ih =>
     obtain ⟨r, mem, actual⟩ := answer
     obtain ⟨_, _, y, z, same, _, left, right, rest⟩ := valid.resume (r := r) hit mem
     rw [hit] at same
@@ -207,10 +209,10 @@ theorem Safe.ending {n : Nat} {o : Obj} {choices : Choices} {e : Expect} {x : Tu
     exact ih r mem y left rest
 
 /-- Concrete results from the selected production branch, alongside safety for every reply. -/
-structure Report (k : BindingSpec) (e : Expect) (o : Obj) (n : Nat) (choices : Choices) (x : Turn w n) where
+structure Report (k : BindingSpec) (e : Expect) (o : Obj) (n : Nat) (choices : Choices) (prior : CheckpointRoots.Prior e.allow w) (x : Turn w n) where
   exit : Res w Unit
   final : Res w Unit
-  safe : Safe k e o n choices x
+  safe : Safe k e o n choices prior x
   closed : close n x = exit
   ending : Ending (n + 15) k e exit final
 
@@ -218,14 +220,17 @@ structure Report (k : BindingSpec) (e : Expect) (o : Obj) (n : Nat) (choices : C
 interaction. Only a normal return runs the FIFO. -/
 def branches [DecidableEq w.σ] (k : BindingSpec) (e : Expect) (o : Obj) (n : Nat) (choices : Choices) :
     Checks k choices o n (Report (w := w) k e o n choices) where
-  normal := fun {_ s} hit valid => do
+  normal := fun prior {_ s} hit valid => do
+    let ⟨payloads⟩ ← CheckpointRoots.checkSince e.allow prior s
     let ⟨queued⟩ ← pending k e s
     let ⟨t, done⟩ ← drain (n + 15) k e.writes s
-    return ⟨.ok () s, .ok () t, .normal hit queued done, finish_close hit valid, .returned queued done⟩
-  raised := fun {_ v s} hit user valid => do
+    return ⟨.ok () s, .ok () t, .normal hit payloads queued done, finish_close hit valid, .returned queued done⟩
+  raised := fun prior {_ v s} hit user valid => do
+    let ⟨payloads⟩ ← CheckpointRoots.checkSince e.allow prior s
     let ⟨queued⟩ ← pending k e s
-    return ⟨.throw v s, .throw v s, .raised hit queued, finish_close hit valid, .raised user queued⟩
-  ask := fun {_ ev _ s _} hit => do
+    return ⟨.throw v s, .throw v s, .raised hit payloads queued, finish_close hit valid, .raised user queued⟩
+  ask := fun prior {_ ev _ s _} hit => do
+    let ⟨payloads⟩ ← CheckpointRoots.checkSince e.allow prior s
     let decision := w.talk ev.message s.world.state
     let ⟨r, mem, eq⟩ ← select k decision.1 (choices ev)
     let .isTrue fixed := (inferInstance : Decidable (decision.2 = s.world.state)) | throw "host state changed"
@@ -235,13 +240,13 @@ def branches [DecidableEq w.σ] (k : BindingSpec) (e : Expect) (o : Obj) (n : Na
         let ⟨ok⟩ ← pending k e s
         return ⟨fun _ => ok⟩
       else return ⟨fun h => False.elim (yes h)⟩)
-    return fun all =>
+    return ⟨some ⟨s, payloads.roots⟩, fun all =>
       let ⟨_, child, edge⟩ := all r mem
-      ⟨child.exit, child.final, .ask hit ⟨r, mem, answer⟩ reported (by
+      ⟨child.exit, child.final, .ask hit payloads ⟨r, mem, answer⟩ reported (by
         intro reply member y h
         obtain ⟨z, other, found⟩ := all reply member
         exact Option.some.inj (found.symm.trans h) ▸ other.safe),
-       (resume_actual hit answer edge).trans child.closed, child.ending⟩
+       (resume_actual hit answer edge).trans child.closed, child.ending⟩⟩
 
 structure Execution (w : World) (p q : Program) (d : Display) (fuel : Nat) (k : BindingSpec)
     (e : Expect) (r final : Res w Unit) : Prop where
@@ -255,16 +260,16 @@ def Checked (p q : Program) (w : World) (d : Display) (n : Nat) (op : String)
     (k : BindingSpec) (e : Expect) (choices : Choices) (plan : Plan) : Prop :=
   ∃ o, ∃ x : Turn w n, Reached p d n op k plan o x ∧ Reached q d n op k plan o x ∧
     Interaction.Equivalent (contract k choices) (step k o n) (step k o n) x x ∧
-    Safe k e o n choices x ∧
+    Safe k e o n choices none x ∧
     ∃ final, Execution w p q d (n + 15) k e (close n x) final
 
 def check (pair : CheckedProbePair p q) (w : World) [DecidableEq w.σ] (d : Display)
     (n count depth : Nat) (op : String) (k : BindingSpec) (e : Expect) (choices : Choices)
-    (plan : Plan) (visit : CallVisit w n k := fun _ _ _ _ _ => pure ()) :
+    (plan : Plan) :
     Except String {ends : Res w Unit × Res w Unit // Checked p q w d n op k e choices plan ∧
       Execution w p q d (n + 15) k e ends.1 ends.2} := do
   let ⟨o, x, source, target⟩ ← CallbackSimulation.root pair w d n count op k plan
-  let ⟨out, proof⟩ ← certifyWith { branches k e o n choices with visit } depth x
+  let ⟨out, proof⟩ ← certifyWith (branches k e o n choices) depth none x
   have ls := source.before.trans out.closed
   have rs := target.before.trans out.closed
   have actual := (show Execution w p q d (n+15) k e out.exit out.final from
