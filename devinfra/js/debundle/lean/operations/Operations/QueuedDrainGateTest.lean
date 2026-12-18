@@ -19,7 +19,9 @@ private def suite (root : System.FilePath) : IO Unit := do
   match initialized : GraphState.init [.ecmascript] entry input with
   | .error e => throw (IO.userError e)
   | .ok graph =>
-    let part : OutputPart := { programs := .ofList [(entry, ast.program)], source, sourceNodes := file.nodes }
+    let programs ← IO.ofExcept (ESTreeEmit.corePrograms ⟨entry, graph.checked.program.modules⟩
+      graph.nodes source (some entry) id)
+    let part : OutputPart := { programs, source, sourceNodes := file.nodes }
     let d := graph.startupDisplay
     let w := ScalarStartup.world
     let stage (label : String) (k : Nat) := certifyOutput [part] (root / label) (root / (label ++ "-work"))
