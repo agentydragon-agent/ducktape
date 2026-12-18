@@ -11143,6 +11143,7 @@ lean_proof_test(
     required_theorems = [
         "EsmSplit.Approaches.Operations.SemanticCut.evaluator",
         "EsmSplit.Approaches.Operations.SemanticCut.exchange",
+        "EsmSplit.Approaches.Operations.SemanticCut.indexed",
         "EsmSplit.Approaches.Operations.SemanticCut.machine",
     ],
     deps = [":operations_semantic_cut"],
