@@ -27,9 +27,8 @@ private def changedOccurrence (anchored : Bool) : IO Unit := do
     let .ok () _ := Machine.runProgram World.probe [] 128 side
       | throw (IO.userError "unchanged expressions failed")
   let .error why := ScalarSchedule.check pair | throw (IO.userError "accepted the changed occurrence")
-  if !anchored && why == "different initialized links" then return
-  unless why.contains "occurrence" || why.contains "coverage" do
-    throw (IO.userError s!"expected an occurrence coverage refusal, got: {why}")
+  let expected := if anchored then "different occurrence sets" else "different initialized links"
+  unless why == expected do throw (IO.userError s!"expected {expected}, got: {why}")
 
 public def main : IO Unit := do
   changedOccurrence false
