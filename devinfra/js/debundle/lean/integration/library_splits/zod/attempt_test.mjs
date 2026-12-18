@@ -8,7 +8,11 @@ import { zodHost } from "./host.mjs";
 const entry = path.resolve(process.argv[2]);
 assert.equal(path.basename(entry), readFileSync(path.join(import.meta.dirname, "js-files.txt"), "utf8").trim());
 const bytes = readFileSync(entry);
-console.log({ bytes: bytes.length, sha256: createHash("sha256").update(bytes).digest("hex"), flags: zodHost });
+assert.equal(bytes.length, 462048);
+assert.equal(
+  createHash("sha256").update(bytes).digest("hex"),
+  "f0fb4c3ef54c834dae1caf457473e8c4fbd3626f6ebec5b93f6fe4d6f44ad165"
+);
 // Only --host-promise values enter GraphState.init. Reference-world flags
 // select the later startup evaluator in the full split test.
 const promises = zodHost.flatMap((flag, i) => (flag === "--host-promise" ? [zodHost[i + 1]] : []));
@@ -17,4 +21,20 @@ const row = JSON.parse(
 );
 console.log(JSON.stringify(row));
 assert.equal(row.retain, false);
-assert.ok(row.moves > 0);
+assert.equal(row.moves, 97);
+assert.equal(row.sameOrder, false);
+assert.deepEqual([row.sourceRows, row.targetRows], [1070, 1070]);
+assert.match(
+  row.legacy,
+  /cannot exchange units 7 and 8; unit 9 may throw ahead of units it follows in the source, including unit 3/
+);
+assert.equal(row.scalar, "conflicting schedule");
+for (const { occurrence } of Object.values(row.firstConflict)) {
+  console.log(
+    occurrence.id,
+    bytes
+      .toString("utf8")
+      .slice(...occurrence.span)
+      .slice(0, 100)
+  );
+}
