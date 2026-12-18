@@ -10,20 +10,6 @@ private def stateName := "main/state.mjs"
 private def writer := "main/writer.mjs"
 private def reader := "main/reader.mjs"
 
--- The starting six rows include both hoisted declarations. Retain their actual
--- statements, original IDs and the names of the bindings crossing each boundary.
-private def candidate (g : GraphState) (requests : List String) : Except String Program := do
-  let [m] := g.before.modules | throw "expected one source module"
-  let [seed,alias,write,read,writing,result] := m.body | throw "expected six source rows"
-  let borrow := fun path name => CoreJS.Import.mk path [(name,name)]
-  let mods : List CoreJS.Module := [
-    ⟨m.name, requests.map fun path => if path == reader then borrow reader "result" else ⟨path, []⟩,
-      [], m.exports⟩,
-    ⟨stateName, [], [seed,alias,write,read], [("write","write"),("read","read")]⟩,
-    ⟨writer, [borrow stateName "write"], [writing], []⟩,
-    ⟨reader, [borrow stateName "read"], [result], [("result","result")]⟩]
-  LinkedInput.installTemplates ⟨m.name, mods⟩ g.templates
-
 private def settledResult (p : Program) : IO Val := do
   let src ← IO.ofExcept (ScalarStartup.source p [] 256)
   unless src.evaluated.jobs.size == 2 && src.final.jobs.isEmpty do
@@ -41,7 +27,7 @@ private def checkPair {p q} (pair : CheckedProbePair p q) (early : Bool) : IO Un
   let ⟨_⟩ ← IO.ofExcept (AlignedScalarRows.check pair)
   if early then
     let effect := fun i => ScalarSchedule.effect (AlignedScalarRows.row pair i)
-    let rank := ScalarSchedule.rank pair
+    let rank := fun i => (AlignedScalarRows.target pair).idxOf i + 1
     unless (effect 4).isNone && (effect 5).isNone && rank 4 == 6 && rank 5 == 5 &&
         ScheduleFrontier.scan effect rank {} (ids.take 5) do throw (IO.userError "wrong first barrier")
     let .error "conflicting schedule" := ScalarSchedule.check pair
@@ -54,6 +40,22 @@ private def checkPair {p q} (pair : CheckedProbePair p q) (early : Bool) : IO Un
     have _ := ScalarStartup.transfer full src (hit.checkpoint ScalarStartup.world [] 256)
   unless (← settledResult q) == .num (if early then 34 else 7) do
     throw (IO.userError "wrong fulfilled result after FIFO drain")
+
+-- Inspect live exports and the new validator before resuming the legacy check.
+private def checkAttempt {g : GraphState} (attempt : BatchAttempt g) (early : Bool) : IO Unit := do
+  let pair := attempt.pair
+  let original ← IO.ofExcept (EntryExports.resolve g.entry pair.before.linked)
+  let candidate ← IO.ofExcept (EntryExports.resolve g.entry pair.after.linked)
+  unless original.map Prod.fst == ["result"] && original == candidate do
+    throw (IO.userError "result does not refer to the same public cell")
+  have _ := attempt.entryExports
+  have _ := attempt.publicExports
+  checkPair pair early
+  match attempt.resume.get with
+  | .ok level =>
+    unless !early && level == .allOutcomes do throw (IO.userError "unexpected legacy acceptance")
+  | .error why =>
+    unless early && why.scheduleFailure.isSome do throw (IO.userError why.reason)
 
 public def main (args : List String) : IO Unit := do
   let [path] := args | throw (IO.userError "expected source file")
@@ -70,12 +72,13 @@ public def main (args : List String) : IO Unit := do
     unless entry == "entry.mjs" && owners == [(entry,stateName,[0,1,2,3],[]),
         (entry,writer,[4],[stateName]), (entry,reader,[5],[stateName])] do throw (IO.userError "changed authored owners")
     let g ← IO.ofExcept (GraphState.init [.ecmascript] entry input)
-    let q ← IO.ofExcept (candidate g imports)
-    checkPair (← IO.ofExcept (checkProbePair g.installed q)) early
-    -- Cross-check with the production batch only after the independent verdict.
-    match g.apply op [] with
-    | .ok final =>
-      unless !early && (SyntaxMatch.programEq final.layout.installed q).isSome &&
-          final.layout.strength == .allOutcomes do throw (IO.userError "legacy accepted a different candidate")
-    | .error why =>
-      unless early && why.scheduleFailure.isSome do throw (IO.userError why.reason)
+    let inspect := fun retain => (g.inspectBatch [] moves [(entry, imports)] .checked retain).mapError (·.reason)
+    let plain ← IO.ofExcept (inspect false)
+    checkAttempt plain early
+    -- All requests are declared. Inspecting the retained attempt should therefore
+    -- produce the same program whether or not production would try it.
+    let retained ← IO.ofExcept (inspect true)
+    unless (SyntaxMatch.programEq plain.program retained.program).isSome &&
+        (SyntaxMatch.programEq plain.candidate retained.candidate).isSome do
+      throw (IO.userError "retaining requests changed a fully declared candidate")
+    checkAttempt retained early
