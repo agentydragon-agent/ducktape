@@ -2,7 +2,7 @@ module
 
 public import Operations.GuardedSeed
 
-@[expose] public section
+public section
 
 namespace EsmSplit.Approaches.Operations.PreparedSeed
 
