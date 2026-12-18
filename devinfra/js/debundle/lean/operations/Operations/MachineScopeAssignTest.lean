@@ -78,6 +78,8 @@ private def names : IO Unit := do
   let later := Stmt.decl .let_ "x" (.num 1)
   let .throw (.num _) _ := run [.expr (set fail), later]
     | throw (IO.userError "simple assignment read the target before the RHS")
+  let .throw (.error .reference _) _ := run [.expr (set (.num 3)), later]
+    | throw (IO.userError "simple assignment to an uninitialized binding did not preserve the TDZ ReferenceError")
   let .throw (.error .reference _) _ := run [.expr (add fail), later]
     | throw (IO.userError "compound assignment evaluated the RHS before the TDZ read")
   let .throw (.error .reference _) _ := run [.expr (logical .or fail), later]

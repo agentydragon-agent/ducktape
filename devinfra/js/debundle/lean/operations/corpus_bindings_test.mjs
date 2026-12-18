@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
+import { existsSync } from "node:fs";
 import { test } from "node:test";
+import { pathToFileURL } from "node:url";
 import { runSpec } from "./cli_fixture.mjs";
 
 test("a nested call must keep its original function after renaming the outer declaration", async () => {
@@ -179,6 +181,37 @@ test("two owners import the same private helper while their local bindings stay 
   assert.equal(api.t, "!");
   assert.equal(api.shadow(), "inner");
   assert.equal(api.outer({ readable: "b" }), "b!!");
+});
+
+test("Node controls compare writes to an initialized const locally and through an import", async () => {
+  const fixture = new URL("./fixtures/cli/bindings_constwrite/", import.meta.url);
+  const source = await import(new URL("entry.mjs", fixture));
+  const split = await import(new URL("initialized_output/entry.mjs", fixture));
+  for (const api of [source, split]) {
+    assert.equal(api.initial, 1);
+    assert.throws(() => api.write(), TypeError);
+    assert.equal(api.initial, 1);
+    assert.equal(api.write.calls, 1);
+  }
+});
+
+test("Node TDZ controls retain RHS effects without treating error class as an oracle", async () => {
+  const fixture = new URL("./fixtures/cli/bindings_constwrite/", import.meta.url);
+  const localTdz = await import(new URL("tdz.mjs", fixture));
+  const splitTdz = await import(new URL("tdz_output/entry.mjs", fixture));
+  // Node's observed error class for a local TDZ write is not the model oracle:
+  // SetMutableBinding checks initialization before const immutability.
+  for (const api of [localTdz, splitTdz]) {
+    assert.ok(api.caught instanceof Error);
+    assert.equal(api.initial, 1);
+    assert.equal(api.write.calls, 1);
+  }
+});
+
+test("a mutable writer request remains refused", () => {
+  const { out, verdict } = runSpec("bindings_constwrite", { entry: "mutable.mjs", expected: 1 });
+  assert.match(verdict.reason, /assignment to imported binding initial/);
+  assert.equal(existsSync(out), false);
 });
 
 test("two module functions with the same name fail before ownership selection", async () => {
