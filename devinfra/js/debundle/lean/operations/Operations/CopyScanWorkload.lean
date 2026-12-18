@@ -2,7 +2,7 @@ module
 
 public import Operations.ScalarSchedule
 
-@[expose] public section
+public section
 
 namespace EsmSplit.Approaches.Operations.CopyScanWorkload
 
@@ -44,7 +44,8 @@ def prepare (pq : Program × Program) : Except String Workload := do
   let ⟨_⟩ ← checkWith pair (C := True) fun _ => do
     let ⟨ok⟩ ← whole.checkKeys
     let cov := ScheduleIndex.coverage ok
-    return ⟨⟨trivial, cov.distinct, cov.keyPerm⟩⟩
+    return ⟨⟨trivial, by simpa [whole, ScalarSchedule.slots, ScheduleIndex.ofKeys] using cov.distinct,
+      by simpa [whole, ScalarSchedule.slots, ScheduleIndex.ofKeys] using cov.keyPerm⟩⟩
   let 0 :: xs := source pair | throw "source must start with seed"
   let 0 :: ys := target pair | throw "target must start with seed"
   return ⟨ScheduleIndex.ofKeys xs ys, sourceRows pair⟩
