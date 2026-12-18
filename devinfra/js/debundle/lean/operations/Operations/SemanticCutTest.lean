@@ -1,11 +1,18 @@
 module
 
+import Operations.SemanticCut
 import EsmSplit.CoreJS.Eval
 import EsmSplit.CoreJS.Machine
 import EsmSplit.CoreJS.LinkWorld
 import EsmSplit.CoreJS.StateMatch
 
 open CoreJS CoreJS.LinkedBehavior
+
+open EsmSplit.Approaches.Operations.SemanticCut
+
+-- A consumer must be able to discharge source legality for concrete IDs.
+example : Legal (fun i j : Nat => i = 0 ∧ j = 1) (fun _ => False) [0,1] := by
+  simp [Legal, Enabled, add]
 
 private abbrev Runner := Nat → List LinkedUnit → M World.probe Unit
 

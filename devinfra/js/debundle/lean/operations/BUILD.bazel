@@ -11154,6 +11154,7 @@ executable_test(
     src = "Operations/SemanticCutTest.lean",
     module_system = True,
     deps = [
+        ":operations_semantic_cut",
         "//devinfra/js/debundle/lean:corejs_eval",
         "//devinfra/js/debundle/lean:corejs_link_world",
         "//devinfra/js/debundle/lean:corejs_machine",

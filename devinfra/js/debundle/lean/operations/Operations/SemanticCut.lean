@@ -4,7 +4,7 @@ public import Operations.MachineExchange
 public import EsmSplit.CoreJS.IndepSwap
 public import EsmSplit.CoreJS.OrderedRows
 
-public section
+@[expose] public section
 
 namespace EsmSplit.Approaches.Operations.SemanticCut
 
