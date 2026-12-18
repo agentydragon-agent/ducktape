@@ -8356,10 +8356,13 @@ lean_proof_test(
     name = "corejs_const_writer_entry_axioms_test",
     modules = ["EsmSplit.CoreJS.ConstWriterEntryAudit"],
     required_theorems = [
+        "CoreJS.ConstWriterEntry.Source.entry",
         "CoreJS.ConstWriterEntry.Source.evaluator",
         "CoreJS.ConstWriterEntry.Source.initialized",
         "CoreJS.ConstWriterEntry.Source.machine",
         "CoreJS.ConstWriterEntry.Source.write",
+        "CoreJS.ConstWriterEntry.machineAssignment",
+        "CoreJS.ConstWriterEntry.put",
     ],
     deps = [":corejs_const_writer_entry_audit"],
 )

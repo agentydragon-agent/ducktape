@@ -101,6 +101,42 @@ theorem Source.initialized (h : Source p) (w : World) (d : Display) :
   rw [State.cellAt_assign_self, show (linkState w d h.link.ready).cellAt h.target = _ from h.fresh]
   rfl
 
+/-- The assignment target is resolved after entry. Import writes and
+initialized immutable local writes fail at the same PutValue step. -/
+theorem put {w : World} {s : State w} {inner : Env} {x : Name} {a : Addr} {v : Val}
+    (bound : inner.vars.lookup x = some a) (live : s.cellAt a = some ⟨some v, false⟩)
+    (call : Call w) (value : Val) :
+    putRef call inner (.name x) value s = putRef call inner (.frozen x) value s := by
+  simp only [putRef, writeVar, bound, M.bind_apply, getState, live]
+
+theorem Source.entry (h : Source p) (w : World) (args : List Val) :
+    (enterFunction (.mk h.label .normal h.self [] [.expr (.assign (.var h.x) (.num h.m))] h.site)
+      h.closed .undef args : M w Env) = pure {h.closed with this := .undef} := by
+  have noArgs : (freeStmts [.expr (.assign (.var h.x) (.num h.m))]).contains "arguments" = false := by
+    change [h.x].contains "arguments" = false
+    simp [List.contains_eq_mem, Ne.symm h.notArguments]
+  have noTarget : (freeStmts [.expr (.assign (.var h.x) (.num h.m))]).contains newTargetName = false := by
+    change [h.x].contains newTargetName = false
+    simp [List.contains_eq_mem, Ne.symm h.notTarget]
+  simp only [enterFunction, strictArgumentsBindings, newTargetBindings, Func.kind, Func.body,
+    noArgs, noTarget, Bool.and_false, Bool.false_eq_true, ↓reduceIte]
+  rfl
+
+open Machine in
+theorem machineAssignment {w : World} {s : State w} {inner : Env} {x : Name} {a : Addr} {v : Val}
+    (bound : inner.vars.lookup x = some a) (live : s.cellAt a = some ⟨some v, false⟩)
+    (m : Float) (stack : List Frame) (fuel : Nat) :
+    Machine.run fuel (.expr inner (.assign (.var x) (.num m)), stack) s =
+      Machine.run fuel (.expr inner (.assign (.frozen x) (.num m)), stack) s := by
+  match fuel with
+  | 0 | 1 | 2 | 3 | 4 => rfl
+  | k+5 =>
+    let finish (ref : Ref) : M w Ret := (Next.over stack <$> guarded (do
+      putRef (Machine.call k) inner ref (.num m)
+      give (.val (.num m)))) >>= Machine.run k
+    change finish (.name x) s = finish (.frozen x) s
+    simp only [finish, map_eq_pure_bind, guarded, attempt, M.bind_apply, put bound live]
+
 end CoreJS.ConstWriterEntry
 
 end
