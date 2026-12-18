@@ -121,12 +121,12 @@ private def rejectActivation : IO Unit := do
   let reaction : PromiseReaction := ⟨none, none, some callback⟩
   let .isTrue admitted := (inferInstance : Decidable (reaction.nodes.all allow = true))
     | throw (IO.userError "hidden handler")
-  have kept := AsyncPrefix.performPromiseThen_roots (reaction := reaction) initial (accessOk_sound acc) hp
+  have ⟨graph, kept⟩ := AsyncPrefix.performPromiseThen_roots (reaction := reaction) (accessOk_sound acc) hp
     (List.all_eq_true.mp admitted)
   match registered : performPromiseThen promise reaction before with
   | .ok () s =>
     have ⟨roots, access⟩ : CheckpointRoots (fun n => allow n) s ∧ Access [] (fun n => allow n) s := by
-      simpa only [registered, Res.StateOutcome] using kept
+      simpa only [registered, Res.StateOutcome, Res.Accessible, true_and] using And.intro (kept initial) graph
     let .isTrue active := (inferInstance : Decidable (s.region ≠ 999)) | throw (IO.userError "hidden region")
     let c : Config := (.raise (.str "body"), [])
     have safe : ConfigSafe (OutsideRow 999) c := by simp [c, ConfigSafe, ControlSafe, SavedRoots, SafeVal, Val.nodes]

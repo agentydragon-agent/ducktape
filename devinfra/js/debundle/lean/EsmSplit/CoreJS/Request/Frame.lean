@@ -353,29 +353,32 @@ theorem reachFrame_proxyOf {r R cells A} (away : Away r R A) (v : Val) (safe : S
       | some o => exact ProxySlots.safe hs ha found (by simpa [found] using hp)
   all_goals exact reachFrame_pure r R cells A none (by simp)
 
-theorem reachFrame_getNonProxyObj {r R cells A} (away : Away r R A) {a : Addr} (ha : A (.obj a)) :
-    ReachFrame G r R cells A (fun o => ∀ n ∈ o.nodes, A n) (getNonProxyObj a : M W Obj) := by
+theorem frames_getNonProxyObj {r R} {a : Addr} (har : a.region ≠ r) :
+    Frames r R (getNonProxyObj a : M W Obj) := by
   constructor
-  · intro s H C _ _
-    have har : a.region ≠ r := away.region _ ha
+  · intro s H C _
     have same : (s.put r H C).objAt a = s.objAt a := by rw [State.objAt_put, ite_eq_right har]
     simp only [getNonProxyObj, same]
     cases s.objAt a with
     | none => rfl
     | some o => cases h : o.proxy <;> simp [h, unknown, Res.put]
-  · intro s _ _
+  · intro s _
     simp only [getNonProxyObj]
     cases s.objAt a with
     | none => exact Preserves.refl r R s
     | some o => cases h : o.proxy <;> simpa [h, unknown, Res.Preserves] using Preserves.refl r R s
-  · intro s hs _
-    simp only [getNonProxyObj]
-    cases ho : s.objAt a with
-    | none => exact hs
-    | some o =>
-      cases h : o.proxy
-      · simpa [h, Res.Accessible] using And.intro (fun n hn => hs.closed _ _ ha (.obj ho hn)) hs
-      · simpa [h, unknown, Res.Accessible] using hs
+
+theorem reachFrame_getNonProxyObj {r R cells A} (away : Away r R A) {a : Addr} (ha : A (.obj a)) :
+    ReachFrame G r R cells A (fun o => ∀ n ∈ o.nodes, A n) (getNonProxyObj a : M W Obj) := by
+  apply ReachFrame.of_frames (frames_getNonProxyObj (away.region _ ha))
+  intro s hs _
+  simp only [getNonProxyObj]
+  cases ho : s.objAt a with
+  | none => exact hs
+  | some o =>
+    cases h : o.proxy
+    · simpa [h, Res.Accessible] using And.intro (fun n hn => hs.closed _ _ ha (.obj ho hn)) hs
+    · simpa [h, unknown, Res.Accessible] using hs
 
 private theorem modifyObj_replace {r} (a : Addr) (ha : a.region ≠ r) (f : Obj → Obj)
     (s : State W) (H : Array Obj) (C : Array Binding) :
@@ -477,12 +480,14 @@ theorem reachFrame_modifyObj {r R cells A} (away : Away r R A) (a : Addr) (ha : 
     modifyObj_accessible hs a f edges
 
 /-- The pending FIFO precedes the entire batch, including duplicate jobs. -/
-theorem reachFrame_enqueueJobs {r R cells A} (jobs : List Job) :
-    ReachFrame G r R cells A (fun _ => True) (enqueueJobs jobs : M W Unit) := by
-  refine ⟨fun _ _ _ _ _ => rfl, fun s _ _ => ?_, fun s hs _ => ⟨trivial, ?_⟩⟩
-  · exact ⟨rfl, rfl, fun _ _ => rfl, rfl, fun _ h => h, fun _ _ _ => rfl, fun _ _ _ _ h => h, fun _ h => h,
+theorem frames_enqueueJobs {r R} (jobs : List Job) : Frames r R (enqueueJobs jobs : M W Unit) := by
+  refine ⟨fun _ _ _ _ => rfl, fun s _ => ?_⟩
+  exact ⟨rfl, rfl, fun _ _ => rfl, rfl, fun _ h => h, fun _ _ _ => rfl, fun _ _ _ _ h => h, fun _ h => h,
       ⟨rfl, rfl⟩, ⟨jobs, by simp⟩, List.prefix_refl _⟩
-  · exact hs.withCheckpoint _ _
+
+theorem reachFrame_enqueueJobs {r R cells A} (jobs : List Job) :
+    ReachFrame G r R cells A (fun _ => True) (enqueueJobs jobs : M W Unit) :=
+  .of_frames (frames_enqueueJobs jobs) fun _ hs _ => ⟨trivial, hs.withCheckpoint _ _⟩
 
 theorem reachFrame_initializeObj {r R cells A} (away : Away r R A) (a : Addr) (ha : A (.obj a))
     (f : Obj → Obj) (edges : ∀ o n, n ∈ (f o).nodes → n ∈ o.nodes ∨ A n) :

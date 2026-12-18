@@ -499,16 +499,17 @@ private theorem reachFrame_valueIteratorNext {r R cells A} (away : Away r R A)
 theorem reachFrame_performPromiseThen {r R cells A} (away : Away r R A) {promise : Addr}
     (hp : A (.obj promise)) (reaction : PromiseReaction) (safe : ∀ n ∈ reaction.nodes, A n) :
     ReachFrame G r R cells A (fun _ => True) (performPromiseThen promise reaction : M W Unit) := by
+  refine ReachFrame.of_frames ?_ fun _ access _ =>
+    (AsyncPrefix.performPromiseThen_roots (reaction := reaction) access hp safe).1
   unfold performPromiseThen
-  apply (reachFrame_getNonProxyObj away hp).bind
-  intro obj _
+  apply (frames_getNonProxyObj (away.region _ hp)).bind'
+  intro obj
   split
-  · exact reachFrame_modifyObj away promise hp _
-      (fun o n h => (AsyncPrefix.react_nodes reaction o n h).imp id (safe n))
-        (fun _ o => by simp [Obj.propertySnapshot]) (fun _ o => by simp)
-  · exact reachFrame_enqueueJobs _
-  · exact reachFrame_enqueueJobs _
-  · exact reachFrame_unknown r R cells A _ _
+  · exact frames_modifyObj promise (away.region _ hp) _
+      (fun _ o => by simp [Obj.propertySnapshot]) (fun _ o => by simp)
+  · exact frames_enqueueJobs _
+  · exact frames_enqueueJobs _
+  · exact frames_unknown r R _
 
 theorem reachFrame_awaitedPromise {r R cells A} (away : Away r R A)
     (outside : ∀ a : Addr, Runs G r a.region → A (.obj a)) (promiseRoot : A (.obj promiseProto))
