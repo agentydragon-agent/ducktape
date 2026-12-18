@@ -193,7 +193,13 @@ and earlier writes on abrupt exit. A different
 
 **Existing test-only alignment.** [AlignedScalarRows](Operations/AlignedScalarRows.lean)
 checks both full schedules against source rows in their respective
-orders. [The scalar fixture](Operations/AlignedScalarRowsTest.lean)
+orders. After checking occurrence coverage, it prepares one lazy statement-support
+result per source ID. Each side checks `SameUnits` before using that result.
+Identical environment objects pass immediately; otherwise a supported or inert
+statement passes, and all remaining rows require structurally equal environments.
+`PreparedScope.all_eq` proves this gives the original verdict on each side.
+
+[The scalar fixture](Operations/AlignedScalarRowsTest.lean)
 changes the order from `0 1 2 3` to `0 2 1 3` and returns 14 on both
 sides. Redirecting a read from `a` to `c` keeps the target IDs but gives
 21 and fails alignment. Both `exactLayout` and `checkpoint` still require
