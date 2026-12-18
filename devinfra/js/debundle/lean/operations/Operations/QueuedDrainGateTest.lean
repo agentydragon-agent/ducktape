@@ -25,7 +25,7 @@ private def suite (root : System.FilePath) : IO Unit := do
     let stage (label : String) (k : Nat) := certifyOutput [part] (root / label) (root / (label ++ "-work"))
       fun tree => pure do
         let ⟨physical⟩ ← GraphRealization.check input graph graph tree
-        have applied : applyAll (·.apply · []) graph [] = .ok graph := rfl
+        have applied : applyAll (·.apply · []) graph [] = .ok graph := applyAll_nil _ _
         let ⟨q, _, same⟩ ← (physical.strict initialized applied).output
         let pair ← checkProbePair graph.installed q
         let ⟨h⟩ ← ScalarSchedule.check pair
