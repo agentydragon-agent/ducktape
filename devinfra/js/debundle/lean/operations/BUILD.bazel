@@ -1965,6 +1965,7 @@ filegroup(
     for group in [
         "admission",
         "bindings",
+        "captures",
         "clients",
         "emission",
         "initialization",
