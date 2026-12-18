@@ -415,7 +415,19 @@ and validates the literal writes. Every other row is a barrier. Since
 independent literal writes commute in every state, the cut invariant is
 `True`. The witness supplies evaluator equality through `exactLayout` and
 machine equality before jobs through `checkpoint`. Startup still needs a
-normal source run. This caller uses list lookups and the reference validator.
+normal source run. The caller builds both slot arrays from the actual
+occurrence IDs, then reuses the checked key permutation for alignment.
+`Witness.project` proves that mapping slots back through their source
+keys recovers both linked row lists used by alignment. Treating slots
+as IDs fails on the [sparse case](Operations/ScalarScheduleTest.lean)
+with source IDs `91,7,43` and target IDs `7,91,43`.
+
+Both validators provide [ProjectedSchedule.Plan](Operations/ProjectedSchedule.lean)
+with the same permutation, rank order and scan evidence. With checked
+keys, `ScheduleIndex.agrees` proves their verdicts coincide for the same
+footprints and ranks. The indexed path does not run the reference list
+decisions. Row lookup still searches a list, so this does not establish
+a linear bound for the caller.
 
 Using the cell index alone falsely rejected the interleaved split:
 `b` and `c` both occupy slot 0, in regions 2 and 3 respectively. Use the

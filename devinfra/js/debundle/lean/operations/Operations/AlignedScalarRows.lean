@@ -64,16 +64,19 @@ structure Alignment (pair : CheckedProbePair p q) : Prop where
   left : Side (sourceRows pair) (row pair)
   right : Side (targetRows pair) (row pair)
 
-def check (pair : CheckedProbePair p q) : Except String (PLift (Alignment pair)) := do
+def checkCovered (pair : CheckedProbePair p q) (left : (source pair).Nodup)
+    (perm : (source pair).Perm (target pair)) : Except String (PLift (Alignment pair)) := do
   let some ⟨ready⟩ := StateMatch.probe pair.before.ready pair.after.ready | throw "different initialized links"
   if exports : exportsMatchFrom pair.before pair.after then
-    let .isTrue left := (inferInstance : Decidable (source pair).Nodup) | throw "duplicate source occurrence"
-    let .isTrue right := (inferInstance : Decidable (target pair).Nodup) | throw "duplicate target occurrence"
-    let .isTrue perm := (inferInstance : Decidable ((source pair).Perm (target pair))) | throw "different occurrence sets"
     let some ⟨a⟩ := side? (sourceRows pair) (row pair) | throw "source row mismatch"
     let some ⟨b⟩ := side? (targetRows pair) (row pair) | throw "candidate row mismatch"
-    return ⟨⟨ready, pair.sameExports exports, left, right, perm, a, b⟩⟩
+    return ⟨⟨ready, pair.sameExports exports, left, perm.nodup_iff.mp left, perm, a, b⟩⟩
   else throw "changed entry exports"
+
+def check (pair : CheckedProbePair p q) : Except String (PLift (Alignment pair)) := do
+  let .isTrue left := (inferInstance : Decidable (source pair).Nodup) | throw "duplicate source occurrence"
+  let .isTrue perm := (inferInstance : Decidable ((source pair).Perm (target pair))) | throw "different occurrence sets"
+  checkCovered pair left perm
 
 private theorem linked {p w d} (probe : CheckedLink p World.probe []) (actual : CheckedLink p w d) :
     actual.linked = probe.linked ∧ actual.ready = linkState w d probe.ready :=

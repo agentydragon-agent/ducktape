@@ -18,12 +18,24 @@ public def main : IO Unit := do
   let some c := ScalarFrames.Write.check? (row pair 2) | throw (IO.userError "missing c write")
   unless b.cell.index == c.cell.index && b.cell.region != c.cell.region do
     throw (IO.userError "expected a shared index in different regions")
-  if ScheduleFrontier.validate (fun i => indexOnly (row pair i)) (ScalarSchedule.rank pair)
-      (source pair) (target pair) then
+  let x := ScalarSchedule.slots pair
+  if x.validate (indexOnly ∘ ScalarSchedule.unitAt pair) then
     throw (IO.userError "index-only footprints missed the false conflict")
   let ⟨h⟩ ← IO.ofExcept (ScalarSchedule.check pair)
   let _ := (h.exactLayout []).allOutcomes
   let _ := h.checkpoint World.probe [] 128
+
+  -- The occurrence IDs must not be mistaken for the positions of the rows.
+  let left ← IO.ofExcept (decode [("main.mjs", [91,7,43], "const a=2; const b=3; export const result=a+b;")])
+  let right ← IO.ofExcept (decode [("main.mjs", [7,91,43], "const b=3; const a=2; export const result=a+b;")])
+  let sparse ← IO.ofExcept (checkProbePair left right)
+  let sx := ScalarSchedule.slots sparse
+  unless sx.forward == #[1,0,2] && sx.inverse == #[1,0,2] &&
+      (ScalarSchedule.unitAt sparse 0).id == 91 && sx.rank 0 == 2 do
+    throw (IO.userError "sparse occurrence mapped to the wrong position")
+  let ⟨sh⟩ ← IO.ofExcept (ScalarSchedule.check sparse)
+  let _ := (sh.exactLayout []).allOutcomes
+  let _ := sh.checkpoint World.probe [] 128
 
   let bad ← IO.ofExcept (targetProgram true)
   let other ← IO.ofExcept (checkProbePair p bad)
