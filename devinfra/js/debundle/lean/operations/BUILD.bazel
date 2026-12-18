@@ -1770,6 +1770,7 @@ lean_library(
     module_system = True,
     deps = [
         ":operations_checkpoint_selection",
+        ":operations_machine_scope_check",
         ":operations_public_identity",
         "//devinfra/js/debundle/lean:corejs_await_reaction",
     ],
@@ -1782,6 +1783,7 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.AwaitDelivery.saved",
         "EsmSplit.Approaches.Operations.AwaitDelivery.linkedIds",
         "EsmSplit.Approaches.Operations.AwaitDelivery.invoke",
+        "EsmSplit.Approaches.Operations.AwaitDelivery.resume_saved",
         "EsmSplit.Approaches.Operations.AwaitDelivery.checkAt",
         "EsmSplit.Approaches.Operations.AwaitDelivery.Delivered.held",
         "EsmSplit.Approaches.Operations.AwaitDelivery.Delivered.machine",
@@ -3391,6 +3393,7 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.MachineScope.ScopedStmt.tryCatch",
         "EsmSplit.Approaches.Operations.MachineScope.ScopedStmt.tryFinally",
         "EsmSplit.Approaches.Operations.MachineScope.ScopedStmts.cons",
+        "EsmSplit.Approaches.Operations.MachineScope.ReturnsFlow.rest",
         "EsmSplit.Approaches.Operations.MachineScope.jump",
     ],
     deps = [":operations_machine_scope_statements"],
@@ -3697,6 +3700,7 @@ lean_proof_test(
     ],
     required_theorems = [
         "EsmSplit.Approaches.Operations.MachineScope.ResultKind.bounded",
+        "EsmSplit.Approaches.Operations.MachineScope.ReturnsFlow.exprStmt",
         "EsmSplit.Approaches.Operations.MachineScope.Scoped.bounded",
         "EsmSplit.Approaches.Operations.MachineScope.Scoped.regexp",
         "EsmSplit.Approaches.Operations.MachineScope.Scoped.get",

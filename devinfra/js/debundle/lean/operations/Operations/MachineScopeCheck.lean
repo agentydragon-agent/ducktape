@@ -20,7 +20,7 @@ public import EsmSplit.CoreJS.PrimitiveLiteral
 namespace EsmSplit.Approaches.Operations.MachineScope
 
 open CoreJS CoreJS.Machine
-open OrderedGlobalRead (Immediate)
+open OrderedGlobalRead (Immediate Returns)
 
 variable {w : World} {e e' : Env}
 
@@ -267,6 +267,18 @@ theorem enterExpr (a : Expr) (h : enters a = true) (env : Env) (k : List Frame) 
   cases a <;> try rfl
   case prim p es => cases p <;> first | rfl | contradiction
 
+theorem ReturnsFlow.exprStmt {k l : List Frame} (ret : ReturnsFlow w k l) :
+    Returns w (.exprStmt :: k) (.exprStmt :: l) := by
+  constructor
+  · intro m _
+    cases m with
+    | zero => rfl
+    | succ m => exact ret.flow m .normal
+  · intro m err
+    cases m with
+    | zero => rfl
+    | succ m => exact ret.raised m err
+
 theorem ScopedStmt.expr {a : Expr} (start : enters a = true) (operand : Scoped a) :
     ScopedStmt (.expr a) := by
   intro w e e' agree k l ret n
@@ -274,16 +286,7 @@ theorem ScopedStmt.expr {a : Expr} (start : enters a = true) (operand : Scoped a
   | zero => rfl
   | succ n =>
     rw [enterExpr a start, enterExpr a start]
-    apply operand agree _ n
-    constructor
-    · intro m _
-      cases m with
-      | zero => rfl
-      | succ m => exact ret.flow m .normal
-    · intro m err
-      cases m with
-      | zero => rfl
-      | succ m => exact ret.raised m err
+    exact operand agree ret.exprStmt n
 
 mutual
 def checkBinding : (p : BindingPattern) → Option (PLift (ScopedBinding p))

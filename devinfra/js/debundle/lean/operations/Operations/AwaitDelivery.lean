@@ -1,6 +1,7 @@
 module
 
 public import Operations.CheckpointSelection
+public import Operations.MachineScopeCheck
 public import Operations.PublicIdentity
 public import EsmSplit.CoreJS.AwaitReaction
 
@@ -74,14 +75,43 @@ def linkedIds (p : Program) (view : Projection w) (s : State w) :
     let [.reaction .fulfill none (some (.obj handler)) _] := s.jobs.toList | throw "expected one observer"
     return ⟨⟨pair, c, slot, callback, promise, handler⟩, cells, linked, pairLinked, watch⟩
 
+/-- Read the actual paused activation. Both the fulfillment value and the
+rejection enter equivalent stacks, including the state and frames of any
+later pause. No equality of the caller environments is needed. -/
+theorem resume_saved {handler promise : Addr} {kind : ReactionType} {k l : List Machine.Frame}
+    (saved : (s.objAt handler).bind Obj.code = some (.awaitContinuation k promise (kind == .reject)))
+    (same : OrderedGlobalRead.Returns w k l) (n : Nat) (arg : Val) :
+    Machine.call (n + 1) (.obj handler) .undef [arg] s =
+      Machine.asyncActivation (Machine.call n) (Machine.run n) promise (AwaitReaction.config kind arg l) s := by
+  rw [AwaitReaction.call_saved (kind := kind) saved]
+  have body : (Machine.run n (AwaitReaction.config kind arg k) : M w Machine.Ret) =
+      Machine.run n (AwaitReaction.config kind arg l) := by
+    unfold AwaitReaction.config
+    split
+    · exact same.raised n arg
+    · exact same.value n arg
+  unfold Machine.asyncActivation
+  rw [body]
+
+private theorem reporter {env other : Env} {name : Name} (agree : Agree [name] env other) :
+    OrderedGlobalRead.Returns w (reportFrames env name) (reportFrames other name) := by
+  let ss := [Stmt.expr (.call (.prim (.globalRef "report") []) [.var name])]
+  have supported : (MachineScope.checkStmts ss).isSome = true := by rfl
+  obtain ⟨⟨body⟩, _⟩ := Option.isSome_iff_exists.mp supported
+  have done : MachineScope.ReturnsFlow w [] [] := ⟨fun _ _ => rfl, fun _ _ => rfl⟩
+  exact (done.rest body agree).exprStmt
+
 /-- The saved reporter runs on the tail left by dispatch. Both the
 handler call and the resumed activation return the same answer in the
-observed final state. -/
+observed final state, even if the saved reporter keeps only its free cells. -/
 def Resumed (fuel : Nat) (i : Ids) (s t : State w) : Prop :=
   ∃ n env name answer, fuel = n + 1 ∧ SavedAt i s env name ∧
     Machine.call (n + 1) (.obj i.handler) .undef [.num 0] { s with jobs := #[] } = .ok answer t ∧
     Machine.asyncActivation (Machine.call n) (Machine.run n) i.promise
-      (.ret (.val (.num 0)), reportFrames env name) { s with jobs := #[] } = .ok answer t
+      (.ret (.val (.num 0)), reportFrames env name) { s with jobs := #[] } = .ok answer t ∧
+    ∀ other, Agree [name] env other →
+      Machine.asyncActivation (Machine.call n) (Machine.run n) i.promise
+        (.ret (.val (.num 0)), reportFrames other name) { s with jobs := #[] } = .ok answer t
 
 structure Delivered (fuel : Nat) (view : Projection w) (value : Val) (i : Ids)
     (s t : State w) : Prop where
@@ -110,10 +140,11 @@ theorem invoke {n : Nat} {actual : Job} {r : Machine.ReactionResult w}
   obtain ⟨env, name, saved⟩ := paused
   unfold job at queue
   obtain ⟨_, answer, resumed, _⟩ := (AwaitReaction.stepJob_iff queue saved.1).mp ran
-  refine ⟨n, env, name, answer, rfl, saved, ?_, resumed⟩
-  rw [AwaitReaction.call_saved (s := { s with jobs := #[] }) (kind := .fulfill)
-    (handler := i.handler) (frames := reportFrames env name) (promise := i.promise) saved.1]
-  exact resumed
+  have called := (AwaitReaction.call_saved (s := { s with jobs := #[] }) (kind := .fulfill)
+    (handler := i.handler) (frames := reportFrames env name) (promise := i.promise) saved.1 n (.num 0)).trans resumed
+  refine ⟨n, env, name, answer, rfl, saved, called, resumed, fun other agree => ?_⟩
+  exact (resume_saved (s := { s with jobs := #[] }) (kind := .fulfill)
+    (handler := i.handler) (promise := i.promise) saved.1 (reporter agree) n (.num 0)).symm.trans called
 
 def checkPublic (i : Ids) (value : Val) (s : State w) : Except String (PLift (Public i value s)) := do
   let failure := "different public binding or handle"

@@ -46,6 +46,23 @@ theorem ScopedStmts.nil : ScopedStmts [] := by
   | zero => rfl
   | succ n => exact ret.flow n .normal
 
+/-- The remaining statements need only their free cells. Unwinding skips them. -/
+theorem ReturnsFlow.rest (ret : ReturnsFlow w k l) (tail : ScopedStmts ss)
+    (agree : Agree (freeStmts ss) e e') :
+    ReturnsFlow w (.stmtsRest e ss :: k) (.stmtsRest e' ss :: l) := by
+  constructor
+  · intro m f
+    cases m with
+    | zero => rfl
+    | succ m =>
+      cases f with
+      | normal => exact tail agree ret m
+      | _ => exact ret.flow m _
+  · intro m err
+    cases m with
+    | zero => rfl
+    | succ m => exact ret.raised m err
+
 theorem ScopedStmts.cons (head : ScopedStmt s) (tail : ScopedStmts ss) : ScopedStmts (s :: ss) := by
   intro w e e' agree k l ret n
   cases n with
@@ -54,18 +71,7 @@ theorem ScopedStmts.cons (head : ScopedStmt s) (tail : ScopedStmts ss) : ScopedS
     simp only [freeStmts] at agree
     apply head (agree.mono fun x hx => List.mem_append_left _ hx)
       (k := .stmtsRest e ss :: k) (l := .stmtsRest e' ss :: l) _ n
-    constructor
-    · intro m f
-      cases m with
-      | zero => rfl
-      | succ m =>
-        cases f with
-        | normal => exact tail (agree.mono fun x hx => List.mem_append_right _ hx) ret m
-        | _ => exact ret.flow m _
-    · intro m err
-      cases m with
-      | zero => rfl
-      | succ m => exact ret.raised m err
+    exact ret.rest tail (agree.mono fun x hx => List.mem_append_right _ hx)
 
 /-- A scope operation produces the same next computation on success,
 or the same abrupt completion before the new scope is entered. -/
