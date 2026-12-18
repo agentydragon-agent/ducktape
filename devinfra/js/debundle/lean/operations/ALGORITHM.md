@@ -281,6 +281,13 @@ invariance by induction on enabled steps, using conflict order on each
 resource to recover its latest producer. This is a theorem about summaries;
 the validator need not enumerate cuts.
 
+For copies of one immutable seed, [PendingCopies.Facts](Operations/PendingCopies.lean)
+tracks the seed before and after its producer and the writable destination of
+each unfinished copy. Once a copy runs, its own destination may have changed.
+Its assignment must spare the seed and the other pending destinations. A
+caller can use [SemanticCut.reached](Operations/SemanticCut.lean) with these
+step laws, actual row semantics and a normally executed legal prefix.
+
 ## Validation
 
 Use distinct IDs and one-based ranks. Keep the ID attaining each maximum

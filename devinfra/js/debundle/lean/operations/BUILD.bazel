@@ -11411,6 +11411,7 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.SemanticCut.exchange",
         "EsmSplit.Approaches.Operations.SemanticCut.indexed",
         "EsmSplit.Approaches.Operations.SemanticCut.machine",
+        "EsmSplit.Approaches.Operations.SemanticCut.reached",
     ],
     deps = [":operations_semantic_cut"],
 )
@@ -11482,4 +11483,26 @@ executable_test(
         ":operations_aligned_scalar_fixture",
         ":operations_scalar_schedule",
     ],
+)
+
+lean_library(
+    name = "operations_pending_copies",
+    testonly = True,
+    srcs = ["Operations/PendingCopies.lean"],
+    module_system = True,
+    deps = [
+        ":operations_semantic_cut",
+        "//devinfra/js/debundle/lean:corejs_binding_update",
+    ],
+)
+
+lean_proof_test(
+    name = "pending_copies_axioms_test",
+    modules = ["Operations.PendingCopies"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.PendingCopies.Facts.copy",
+        "EsmSplit.Approaches.Operations.PendingCopies.Facts.keep",
+        "EsmSplit.Approaches.Operations.PendingCopies.Facts.produce",
+    ],
+    deps = [":operations_pending_copies"],
 )

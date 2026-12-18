@@ -102,7 +102,7 @@ include append
 
 /-- Only the executed prefix needs preservation. Barriers in it must
 establish the next cut invariant whenever they return normally. -/
-private theorem reached (empty : run [] = pure ()) (pre tail : List ι)
+theorem reached (empty : run [] = pure ()) (pre tail : List ι)
     (legal : Legal edge D (pre ++ tail)) (initial : I D s)
     (step : ∀ x ∈ pre, ∀ E t u, Enabled edge E x → I E t →
       run [row x] t = .ok () u → I (add E x) u)
