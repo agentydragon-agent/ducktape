@@ -11734,6 +11734,18 @@ lean_proof_test(
     deps = [":operations_scalar_schedule"],
 )
 
+lean_library(
+    name = "operations_arithmetic_order_cases",
+    testonly = True,
+    srcs = ["Operations/ArithmeticOrderCases.lean"],
+    module_system = True,
+    deps = [
+        ":operations_arithmetic_audit",
+        ":operations_graph",
+        ":operations_scalar_schedule",
+    ],
+)
+
 executable_test(
     name = "scalar_schedule_test",
     src = "Operations/ScalarScheduleTest.lean",
