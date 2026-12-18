@@ -52,7 +52,7 @@ private def suite (source root : System.FilePath) : IO Unit := do
   for (name, control, expected) in [
       ("accepted", Control.good, none),
       ("omitted", .missingReport, some "written imports do not match the writer site"),
-      ("duplicate", .extraSite, some "emitted body length differs from the placement")] do
+      ("duplicate", .extraSite, some "statement 3: emitted body length differs from the placement")] do
     let out := root / name
     let verdict ← certifyOutput parts out (root / "work") (examine control input initial final)
     match expected, verdict with
