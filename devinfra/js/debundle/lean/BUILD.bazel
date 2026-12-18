@@ -8211,6 +8211,7 @@ lean_library(
     module_system = True,
     deps = [
         ":corejs_async_prefix",
+        ":corejs_checkpoint_roots",
         ":corejs_frame",
         ":corejs_request_allocation",
     ],
@@ -8229,7 +8230,9 @@ lean_proof_test(
         "CoreJS.AsyncPrefix.invoke_after_allocate",
         "CoreJS.AsyncPrefix.invokeBody_reachFrame",
         "CoreJS.AsyncPrefix.invoke_zero",
+        "CoreJS.AsyncPrefix.settlePending_roots",
         "CoreJS.AsyncPrefix.settle_frame",
+        "CoreJS.AsyncPrefix.settle_roots",
         "CoreJS.AsyncPrefix.settlement_edges",
     ],
     deps = [
