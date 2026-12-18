@@ -67,14 +67,15 @@ public theorem batchRequests (steps : List Step) :
   · simp only [stepFold, List.lookup_nil, Option.or_none]
     rfl
   · intro k
-    have pairs (p : String → Bool) (rs : Rows) :
-        (rs.filter (fun (m, _) => p m)).lookup k = if p k then rs.lookup k else none := by
-      have e : (fun (r : String × List String) => match r with | (m, _) => p m) = (fun r => p r.1) := by
-        funext r; cases r; rfl
-      rw [e, lookupFilter]
-    rw [pairs]
+    have filtered (ms : List String) (rs : Rows) :
+        (rs.filter (fun (m, _) => !ms.contains m)).lookup k =
+          if ms.contains k then none else rs.lookup k := by
+      have e : (fun (r : String × List String) => match r with | (m, _) => !ms.contains m) =
+          (fun r => !ms.contains r.1) := by funext r; cases r; rfl
+      rw [e, lookupFilter (fun m => !ms.contains m)]
+      cases ms.contains k <;> rfl
+    rw [filtered]
     simp only [stepFold, List.lookup_nil, Option.or_none, lastRow]
-    split <;> simp_all
 
 /-- State the same facts on the operation list used by selector realization.
 An empty selection emits no operation; the theorem requires a nonempty batch. -/
