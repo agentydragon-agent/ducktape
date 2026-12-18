@@ -29,6 +29,25 @@ theorem LinkedPath.runs (a : LinkedPath p w d fuel) (h : Runs a.tree r) :
   simp only [beforeJobs, M.bind_apply, a.link.equation]
   exact planTree_runs h
 
+private def productionEnd {w : World} : Nat → (tree : Tree w) → Except String {r // Runs tree r}
+  | _, .finish (.ok () s) => return ⟨_, .ok (s := s)⟩
+  | _, .finish (.throw v s) => do
+    let .isTrue user := (inferInstance : Decidable (v.engineError = false)) | throw "opaque error"
+    return ⟨_, .raised (s := s) user⟩
+  | n+1, .ask _ _ k => do
+    match h : k .production with
+    | some next =>
+      let ⟨r, ran⟩ ← productionEnd n next
+      return ⟨r, .ask h ran⟩
+    | none => throw "missing production reply"
+  | _, _ => throw "incomplete production path"
+
+/-- Return the concrete state for queue checks, retaining effects on a user throw. -/
+def LinkedPath.ending (a : LinkedPath p w d fuel) :
+    Except String {r // beforeJobs w d fuel p = r} := do
+  let ⟨r, ran⟩ ← productionEnd a.plan.length a.tree
+  return ⟨r, a.runs ran⟩
+
 structure CheckedPaths (p q : Program) (w : World) (d : Display) (fuel : Nat)
     (answers : Event → List Reply) (globals : List Val) where
   source : LinkedPath p w d fuel

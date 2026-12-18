@@ -8701,6 +8701,7 @@ executable_test(
     deps = [
         ":operations_callback_queue",
         ":operations_graph_realization",
+        ":operations_interactive_path",
         ":operations_startup_transfer",
         "//devinfra/js/debundle/lean/native_js:input",
     ],
@@ -8863,6 +8864,7 @@ lean_proof_test(
     required_theorems = [
         "EsmSplit.Approaches.Operations.InteractivePath.planTree_runs",
         "EsmSplit.Approaches.Operations.InteractivePath.LinkedPath.runs",
+        "EsmSplit.Approaches.Operations.InteractivePath.LinkedPath.ending",
         "EsmSplit.Approaches.Operations.InteractivePath.CheckedPaths.production",
         "EsmSplit.Approaches.Operations.InteractivePath.installed",
     ],

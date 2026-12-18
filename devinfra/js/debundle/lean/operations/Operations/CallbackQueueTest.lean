@@ -1,6 +1,7 @@
 module
 
 import Operations.CallbackQueue
+import Operations.InteractivePath
 import Operations.GraphRealization
 import Operations.StartupTransfer
 import NativeJs.Input
@@ -120,21 +121,22 @@ public def main : IO Unit := do
               "register" binding e protocol [(0, "decide")]
           let ⟨all⟩ ← IO.ofExcept (inspect k expected replies)
           have _installed := all.installed files.certified pair (List.mem_of_find?_eq_some found) resolved alias
-          match decision, Machine.runProgram w d 100 state.layout.installed with
-          | .accept, .ok () s =>
-            let ⟨_⟩ ← IO.ofExcept (CallbackQueue.read cell (.num 123) s)
-            unless s.jobs.isEmpty do throw (IO.userError "did not drain")
-          | .deny, .throw (.str "denied") s | .propagate, .throw (.str "delivery") s =>
-            let ⟨_⟩ ← IO.ofExcept (pending k expected s)
-          | _, _ => throw (IO.userError "wrong machine result")
+          let link := pair.after.forWorld w d
+          let cut := (unitsOf link.linked).findIdx fun u => u.stmt matches .decl .const "result" _
+          let path : EsmSplit.Approaches.Operations.InteractivePath.LinkedPath state.layout.installed w d 100 := ⟨link, [cut]⟩
+          let ⟨exit, reached⟩ ← IO.ofExcept path.ending
           if decision == .deny then
             let acceptOnly : Choices := fun e =>
               if e.operation == "decide" then [.done .null] else replies e
             unless inspect k expected acceptOnly matches .error "host response not admitted" do
               throw (IO.userError "omitted a reachable denial")
-          if decision == .accept then
-            let .ok () paused := beforeJobs w d 100 state.layout.installed
-              | throw (IO.userError "missing machine checkpoint")
+          match decision, outcome : exit with
+          | .accept, .ok () paused =>
+            let ⟨work⟩ ← IO.ofExcept (pending k expected paused)
+            let ⟨s, done⟩ ← IO.ofExcept (CallbackQueue.drain 100 k expected.writes paused)
+            have _completed := (Ending.returned work done).run (reached.trans outcome)
+            let ⟨_⟩ ← IO.ofExcept (CallbackQueue.read cell (.num 123) s)
+            unless s.jobs.isEmpty do throw (IO.userError "did not drain")
             let some originalCallback := site.atCall.objAt address
               | throw (IO.userError "missing registration closure")
             let ⟨value, _⟩ ← IO.ofExcept (k.retainedValue originalCallback paused)
@@ -158,6 +160,11 @@ public def main : IO Unit := do
             let missing : Choices := fun e => if e.operation == "decide" then [] else replies e
             unless inspect k expected missing matches .error "missing response" do
               throw (IO.userError "accepted a missing decision")
+          | .deny, .throw (.str "denied") s | .propagate, .throw (.str "delivery") s =>
+            let ⟨work⟩ ← IO.ofExcept (pending k expected s)
+            have _undrained := (Ending.raised (by decide) work).run (reached.trans outcome)
+            pure ()
+          | _, _ => throw (IO.userError "wrong machine result")
           -- Even when this host throws, the admitted recovery must drain in FIFO order.
           unless inspect k { expected with writes := [.num 13, .num 132] } replies matches .error "different live write" do
             throw (IO.userError "accepted reversed writes")
