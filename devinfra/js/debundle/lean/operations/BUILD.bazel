@@ -11729,3 +11729,25 @@ executable_test(
         ":operations_scalar_schedule",
     ],
 )
+
+lean_library(
+    name = "operations_prepared_seed",
+    testonly = True,
+    srcs = ["Operations/PreparedSeed.lean"],
+    module_system = True,
+    deps = [":operations_guarded_seed"],
+)
+
+lean_proof_test(
+    name = "prepared_seed_axioms_test",
+    modules = ["Operations.PreparedSeed"],
+    required_theorems = ["EsmSplit.Approaches.Operations.PreparedSeed.resolve_eq"],
+    deps = [":operations_prepared_seed"],
+)
+
+executable_test(
+    name = "prepared_seed_test",
+    src = "Operations/PreparedSeedTest.lean",
+    module_system = True,
+    deps = [":operations_prepared_seed"],
+)
