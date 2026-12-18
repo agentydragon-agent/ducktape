@@ -33,7 +33,8 @@ private def examine (control : Control) (input : GraphInput) (initial final : Gr
     let parsed ← loadModule path
     let some writes := parsed.writtenImports | throw (IO.userError "missing parser report")
     unless writes == ["initial"] do throw (IO.userError "extra site changed the reported names")
-    return check { tree with files := tree.files.insert writer parsed.program,
+    return check { tree with
+      files := tree.files.insert writer parsed.program
       writtenImports := tree.writtenImports.insert writer writes }
 
 private def suite (source root : System.FilePath) : IO Unit := do
