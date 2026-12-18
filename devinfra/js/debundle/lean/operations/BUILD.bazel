@@ -10040,6 +10040,7 @@ executable_test(
         ":operations_joint_placement",
         ":operations_machine_direct_call",
         ":operations_machine_export_read",
+        ":operations_machine_outer_publication",
         ":operations_machine_outer_rows",
         ":operations_machine_private_numeric",
         ":operations_machine_private_observation",

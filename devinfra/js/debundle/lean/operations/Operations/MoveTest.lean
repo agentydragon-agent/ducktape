@@ -8,6 +8,7 @@ import Operations.MachineExportRead
 import Operations.MachinePrivateNumeric
 import Operations.MachinePrivateObservation
 import Operations.MachineDirectCall
+import Operations.MachineOuterPublication
 import Operations.MachineOuterRows
 import Operations.HostBranch
 import Operations.Graph
@@ -1029,7 +1030,7 @@ private def testScopedMultiArgumentCall : IO Unit := do
       | throw (IO.userError "missing the source pair call")
     let some afterCall := (OrderedMachine.active pair.after).find? isPairCall
       | throw (IO.userError "missing the moved pair call")
-    if sameScope : beforeCall.env = afterCall.env then
+    if _sameScope : beforeCall.env = afterCall.env then
       throw (IO.userError "the moved call did not exercise a changed lexical scope")
     let .decl .const _ (.call (.var _) args) := afterCall.stmt
       | throw (IO.userError "the moved call changed shape")
