@@ -46,10 +46,10 @@ private theorem valueAt {s : State World.probe} {env e v cells cost}
         | zero => rfl
         | succ n =>
           dsimp only
-          simp only [evalExpr, M.bind_apply, ihLeft ha n, ihRight hb n, Nat.succ_lt_succ_iff]
+          simp only [evalExpr, M.bind_apply, ihLeft ha n, Nat.succ_lt_succ_iff]
           by_cases short : n < da
           · rw [ite_eq_left short, ite_eq_left (by omega)]
-          rw [ite_eq_right short]
+          simp only [ite_eq_right short, ihRight hb n]
           by_cases low : n < db
           · rw [ite_eq_left low, ite_eq_left (by omega)]
           rw [ite_eq_right low, ite_eq_right (by omega), ok w (by simp [StableIntrinsic.Worlds])]
@@ -70,7 +70,8 @@ private theorem Init.eval {s env e v t cost depth} (h : Init s env e v t cost de
     | n+2 =>
       have read := valueAt src shape w d r (n+1)
       change evalExpr (n+1) env rhs a = _ at read
-      simp only [evalExpr, evalTarget, pure_bind, putRef, M.bind_apply, read]
+      change ((evalExpr (n+1) env rhs >>= fun v => writeVar env x v >>= fun _ => pure v) a) = _
+      rw [M.bind_apply, read]
       by_cases low : n+1 < depth
       · rw [ite_eq_left low, ite_eq_left (by omega)]
       · rw [ite_eq_right low, ite_eq_right (by omega)]
