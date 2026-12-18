@@ -24,7 +24,8 @@ theorem Checked.eval (c : Checked s f) (w : World) (d : Display) (fuel : Nat) :
   cases fuel with
   | zero => rfl
   | succ n =>
-    rw [c.receiver, callFn_local (show t.objAt c.fn = _ from c.found) c.plain c.code rfl rfl]
+    conv_lhs => arg 2; rw [c.receiver]
+    rw [callFn_local (show t.objAt c.fn = _ from c.found) c.plain c.code rfl rfl]
     change (enterFunction _ c.closed .undef [] >>= fun inner =>
       execStmts n inner (body c.x c.delta c.result) >>= Flow.functionResult) t = _
     rw [c.entry w, pure_bind]
