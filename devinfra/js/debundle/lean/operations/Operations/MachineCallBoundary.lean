@@ -96,20 +96,41 @@ def boundary : (n : Nat) → (c : Config) → (s : State w) →
     some ⟨⟨env, x, callee, args, t, n⟩, .here⟩
   | _, _, _ => none
 
-def locateWith {α : Type} {ticks : α → Nat} {target : α → Config} {finish : α → State w}
-    (recognize : ∀ n c s, Option {a : α // StepsTo (ticks a) (target a) (finish a) n c s}) : (n : Nat) → (c : Config) → (s : State w) →
-    Except String {a : α // StepsTo (ticks a) (target a) (finish a) n c s}
-  | 0, _, _ => throw "initializer exhausted fuel"
-  | n + 1, c, t => do
-    if let some hit := recognize (n + 1) c t then return hit
+/-- A failed operand may throw or stop before reaching the requested frame.
+Keep the result of the steps already taken. -/
+inductive Search (P : Type) (fuel : Nat) (c : Config) (s : State w) where
+  | found (value : P)
+  | ended (reason : String) (result : Res w Ret) (ran : Machine.run fuel c s = result)
+
+def searchWith {α : Type} {ticks : α → Nat} {target : α → Config} {finish : α → State w}
+    (recognize : ∀ n c s, Option {a : α // StepsTo (ticks a) (target a) (finish a) n c s})
+    (short : Nat → Config → Bool) : (n : Nat) → (c : Config) → (s : State w) →
+    Except String (Search {a : α // StepsTo (ticks a) (target a) (finish a) n c s} n c s)
+  | 0, _, _ => .ok (.ended "initializer exhausted fuel" .fuel rfl)
+  | n+1, c, s => do
+    if let some a := recognize (n+1) c s then return .found a
+    if short (n+1) c then throw "insufficient fuel at request"
     match running : c.stop? (W := w) with
-    | some _ => throw "initializer stopped before dispatch"
+    | some stop => return .ended "initializer stopped before dispatch" (stop s) (by rw [Machine.run, running])
     | none =>
-      match moved : step (Machine.hooks w n) c t with
-      | .ok c' u =>
-        let ⟨found, later⟩ ← locateWith recognize n c' u
-        return ⟨found, .next running moved later⟩
-      | _ => throw "initializer step failed"
+      have next : Machine.run (n+1) c s = (step (Machine.hooks w n) c s).bindM (Machine.run n) := by
+        rw [Machine.run, running]; exact M.bind_result _ _ _
+      match moved : step (Machine.hooks w n) c s with
+      | .ok c' t =>
+        match ← searchWith recognize short n c' t with
+        | .found ⟨a, later⟩ => return .found ⟨a, .next running moved later⟩
+        | .ended why result ran => return .ended why result (by simpa only [moved, Res.bindM, ran] using next)
+      | .throw v t => return .ended "initializer step failed" (.throw v t) (by rw [next, moved]; rfl)
+      | .unknown why t => return .ended "initializer step failed" (.unknown why t) (by rw [next, moved]; rfl)
+      | .fuel => return .ended "initializer step failed" .fuel (by rw [next, moved]; rfl)
+      | .violated p => return .ended "initializer step failed" (.violated p) (by rw [next, moved]; rfl)
+
+def locateWith {α : Type} {ticks : α → Nat} {target : α → Config} {finish : α → State w}
+    (recognize : ∀ n c s, Option {a : α // StepsTo (ticks a) (target a) (finish a) n c s})
+    (n : Nat) (c : Config) (s : State w) : Except String {a : α // StepsTo (ticks a) (target a) (finish a) n c s} := do
+  match ← searchWith recognize (fun _ _ => false) n c s with
+  | .found a => return a
+  | .ended why _ _ => throw why
 
 def locate (n : Nat) (c : Config) (s : State w) : Except String {a : Request w // Reached a n c s} :=
   locateWith boundary n c s

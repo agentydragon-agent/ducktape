@@ -9141,6 +9141,34 @@ lean_library(
     deps = [":operations_machine_sites"],
 )
 
+lean_library(
+    name = "operations_request_segment",
+    testonly = True,
+    srcs = ["Operations/RequestSegment.lean"],
+    module_system = True,
+    deps = [
+        ":operations_machine_call_boundary",
+        "//devinfra/js/debundle/lean:corejs_interactive_path",
+    ],
+)
+
+executable_test(
+    name = "request_segment_test",
+    src = "Operations/RequestSegmentTest.lean",
+    module_system = True,
+    deps = [":operations_request_segment"],
+)
+
+lean_proof_test(
+    name = "request_segment_axioms_test",
+    modules = ["Operations.RequestSegment"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.RequestSegment.inspect",
+        "EsmSplit.Approaches.Operations.RequestSegment.Target.initializer",
+    ],
+    deps = [":operations_request_segment"],
+)
+
 lean_proof_test(
     name = "machine_call_boundary_axioms_test",
     modules = ["Operations.MachineCallBoundary"],
