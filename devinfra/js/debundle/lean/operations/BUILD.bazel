@@ -9072,6 +9072,17 @@ lean_library(
     deps = [":operations_machine_outer_operands"],
 )
 
+executable_test(
+    name = "machine_outer_decoded_body_test",
+    src = "Operations/MachineOuterDecodedBodyTest.lean",
+    module_system = True,
+    deps = [
+        ":operations_graph",
+        ":operations_machine_outer_rows",
+        "//devinfra/js/debundle/lean/native_js:input",
+    ],
+)
+
 lean_proof_test(
     name = "machine_outer_rows_axioms_test",
     modules = ["Operations.MachineOuterRows"],
