@@ -6813,6 +6813,7 @@ assert_no_deps(
     name = "operations_main_no_recursive_schedules_test",
     forbidden = [
         "//devinfra/js/debundle/lean:corejs_append_exchange_replay$",
+        "//devinfra/js/debundle/lean:corejs_captured_run$",
         "//devinfra/js/debundle/lean:corejs_direct_call_schedule$",
         "//devinfra/js/debundle/lean:corejs_schedule$",
     ],
