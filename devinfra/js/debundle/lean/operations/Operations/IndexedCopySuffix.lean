@@ -99,7 +99,8 @@ private theorem project {i : ScheduleIndex} {k : Nat → LinkedUnit} {f : List L
     (eq : f (i.source.map (rowAt i k)) = f (i.target.map (rowAt i k))) :
     f (i.sourceKeys.toList.map k) = f (i.targetKeys.toList.map k) := by
   have cover := (ScheduleIndex.checked ok).1
-  simpa only [rowAt, ← List.map_map, cover.left, cover.right] using eq
+  rw [← cover.left, ← cover.right, List.map_map, List.map_map]
+  exact eq
 
 variable {w : World} {s : State w}
 
