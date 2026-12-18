@@ -53,6 +53,15 @@ public def main : IO Unit := do
   let canonical := owner (.frozen "initial")
   expect ⟨"owner", [raw]⟩ ⟨"owner", [canonical]⟩ "local writer"
   expect ⟨"entry", [relay [], raw]⟩ ⟨"entry", [relay [], canonical]⟩ "co-moved writer"
+  -- Same executed statements and heap, but the entry now exposes the
+  -- initialized value under the public name of the writer.
+  let some localPair := check? ⟨"entry", [relay [], raw]⟩
+    | throw (IO.userError "missing co-move link")
+  let wrong := {relay [] with exports := [("v", "a"), ("f", "a")]}
+  if (bridge? localPair.source ⟨"entry", [wrong, canonical]⟩).isSome then
+    throw (IO.userError "accepted a relay redirecting the writer export")
+  if (bridge? localPair.source ⟨"entry", [relay [], raw]⟩).isSome then
+    throw (IO.userError "accepted the unchanged local code as frozen")
   let imported : CoreJS.Module :=
     ⟨"writer", [⟨"owner", [("initial", "initial")]⟩], [(7, writer (.frozen "initial"))], [("write", "write")]⟩
   let provider : CoreJS.Module := ⟨"owner", [], [(2, .decl .const "initial" (.num 1))], [("initial", "initial")]⟩
