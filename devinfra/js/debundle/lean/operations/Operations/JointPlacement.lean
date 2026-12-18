@@ -2,13 +2,33 @@ module
 
 public import Operations.JointPlacementMachine
 public import EsmSplit.CoreJS.CapturedRun
+import EsmSplit.CoreJS.LinkedRun
 import EsmSplit.CoreJS.OrderedRows
+import EsmSplit.CoreJS.OrderedRun
 
 public section
 
 namespace EsmSplit.Approaches.Operations.JointPlacement
 
 open CoreJS CoreJS.LinkedBehavior
+
+/-- Lift agreement on the checked active rows to the actual programs.
+Only positive budgets may ignore inert rows. At zero the full schedules
+must agree on emptiness, even if both active lists are empty. -/
+theorem runsOfActive {p q : Program} {pair : CheckedProbePair p q} (rows : OrderedMachine.ScheduleRows pair)
+    (ready : pair.before.ready = pair.after.ready)
+    (empty : (unitsOf pair.before.linked).isEmpty = (unitsOf pair.after.linked).isEmpty)
+    (w : World) (d : Display) (fuel : Nat)
+    (runs : ∀ n, runUnits (n+1) rows.before.units (linkState w d pair.before.ready) =
+      runUnits (n+1) rows.after.units (linkState w d pair.before.ready)) :
+    runProgram w d fuel p = runProgram w d fuel q := by
+  rw [← rows.before.active_eq, ← rows.after.active_eq] at runs
+  refine pair.run_of_active ready pair.before.ready_root empty w d runUnits ?_
+    HoistedFunctionLink.runUnits_filter_inert fuel runs
+  intro units s
+  cases units with
+  | nil => rfl
+  | cons u us => obtain ⟨id, stmt, env⟩ := u; rfl
 
 /-- Recover evaluator agreement on the full rows from the same checked tail. -/
 theorem Saved.extendRuns {worlds : World → Prop} {work : MachineFamily.Prepared p q}

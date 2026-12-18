@@ -12,7 +12,6 @@ public import Operations.RegExpFactoryAudit
 public import Operations.RegExpAudit
 public import Operations.StableProjectionAudit
 public import Operations.Graph
-public import EsmSplit.CoreJS.OrderedRunComparison
 
 public section
 
@@ -66,16 +65,8 @@ zero-fuel distinction between an empty schedule and inert declarations. -/
 theorem ExactRows.holds {worlds : World → Prop} {work : MachineFamily.Prepared a b}
     (saved : ExactRows worlds work) : Strength.allOutcomes.Holds worlds a b := by
   intro w hw display fuel
-  refine work.pair.run_of_active saved.ready work.pair.before.ready_root saved.boundary.empty w display
-    runUnits ?_ HoistedFunctionLink.runUnits_filter_inert fuel ?_
-  · intro units s
-    cases units with
-    | nil => rfl
-    | cons u us => obtain ⟨id, stmt, env⟩ := u; rfl
-  · intro n
-    have ran := saved.runs w hw display (n+1)
-    rw [← work.rows.before.active_eq, ← work.rows.after.active_eq] at ran
-    exact ran
+  exact JointPlacement.runsOfActive work.rows saved.ready saved.boundary.empty w display fuel
+    (fun n => saved.runs w hw display (n+1))
 
 theorem BehaviorEvidence.holds {level : Strength} (evidence : BehaviorEvidence ps a b level) :
     level.Holds (HostPromise.Worlds ps) a b := by
@@ -94,7 +85,11 @@ theorem BehaviorEvidence.holds {level : Strength} (evidence : BehaviorEvidence p
 theorem MoveProof.holds (proof : MoveProof ps a b) :
     proof.strength.Holds (HostPromise.Worlds ps) a b := by
   cases proof with
-  | ordered saved => exact fun w _ => saved.links.equalRuns w
+  | ordered saved =>
+    obtain ⟨pair, ready, _, empty, same, _⟩ := saved.links
+    intro w _ d fuel
+    exact JointPlacement.runsOfActive (OrderedMachine.scheduleRows pair) ready empty w d fuel
+      (fun n => congrFun (runUnits_same (n+1) same) _)
   | behavioral _ evidence _ => exact evidence.holds
 
 theorem CheckedLayout.holds {ps baseline originals} (layout : CheckedLayout ps baseline originals) :
