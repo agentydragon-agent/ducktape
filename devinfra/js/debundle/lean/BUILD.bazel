@@ -4017,16 +4017,10 @@ executable_test(
 
 lean_library(
     name = "corejs_read_argument_frame",
+    testonly = True,
     srcs = ["EsmSplit/CoreJS/ReadArgumentFrame.lean"],
     module_system = True,
-    deps = [
-        ":corejs_argument_read",
-        ":corejs_evaluator_frame",
-        ":corejs_linked_step",
-        ":corejs_opaque_frame",
-        ":corejs_scope",
-        ":corejs_state_image",
-    ],
+    deps = [":corejs_class_alias_window"],
 )
 
 assert_no_deps(
@@ -4248,8 +4242,11 @@ lean_proof_test(
         "EsmSplit.CoreJS.ClassBindingAccess",
     ],
     required_theorems = [
+        "CoreJS.LinkedBehavior.CheckedReads.prefix",
+        "CoreJS.LinkedBehavior.classAliasWindow?",
         "CoreJS.classBinding_access",
         "CoreJS.classBinding_request_access",
+        "CoreJS.runUnits_preserve",
     ],
     deps = [
         ":corejs_class_alias_window",
@@ -5241,7 +5238,6 @@ lean_library(
         ":corejs_class_binding_access",
         ":corejs_class_method_frame",
         ":corejs_linked_pivot_init",
-        ":corejs_read_argument_frame",
         ":corejs_throw_pivot",
     ],
 )
