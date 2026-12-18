@@ -37,7 +37,8 @@ theorem CheckpointRoots.enqueueMicrotask {cells call construct code callback rep
     CheckpointRoots A t ∧ Access cells A t := by
   simp only [perform] at ran
   obtain ⟨v, u, decoded, queued⟩ := bind_ok ran
-  obtain ⟨safe, rfl⟩ := callback_safe access decoded
+  obtain ⟨safe, same⟩ := callback_safe access decoded
+  subst u
   cases queued
   refine ⟨⟨?_, roots.errors⟩, access.withCheckpoint _ _⟩
   intro job mem
