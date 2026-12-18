@@ -11738,3 +11738,21 @@ executable_test(
         ":operations_scalar_schedule",
     ],
 )
+
+lean_library(
+    name = "operations_seeded_copy_workload",
+    testonly = True,
+    srcs = ["Operations/SeededCopyWorkload.lean"],
+    module_system = True,
+    deps = ["//devinfra/js/debundle/lean:corejs_program_link"],
+)
+
+executable_test(
+    name = "seeded_copy_workload_test",
+    src = "Operations/SeededCopyWorkloadTest.lean",
+    module_system = True,
+    deps = [
+        ":operations_aligned_scalar_rows",
+        ":operations_seeded_copy_workload",
+    ],
+)
