@@ -13,7 +13,7 @@ public def main : IO Unit := do
   unless compatibleByShape rows ((ids rows).map (row pair)) do
     throw (IO.userError "aligned scalar rows refused")
   let env : Env := ⟨[], .undef, none⟩
-  let u : LinkedUnit := (42, .expr .undef, env)
+  let u : LinkedUnit := (42, .ret .undef, env)
   if supported u.stmt then throw (IO.userError "fixture requires an unsupported statement")
   unless compatibleByShape [u] [u] do throw (IO.userError "equal scope refused")
   if compatibleByShape [u] [(42, u.stmt, {env with this := .null})] then
