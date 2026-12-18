@@ -4437,6 +4437,7 @@ lean_library(
     deps = [
         ":corejs_append_exchange",
         ":corejs_binding_update",
+        ":corejs_exact_projected_swap",
         ":corejs_link_world",
         ":corejs_linked_image",
         ":corejs_linked_pivot_check",
@@ -4616,7 +4617,7 @@ lean_library(
     deps = [
         ":corejs_alias_local",
         ":corejs_alias_pair",
-        ":corejs_append_exchange_replay",
+        ":corejs_append_exchange",
         ":corejs_caught_allocation",
         ":corejs_cell_footprint",
         ":corejs_constant_call_swap",
@@ -4653,7 +4654,10 @@ lean_proof_test(
 lean_proof_test(
     name = "corejs_exact_projected_swap_axioms_test",
     allow_empty = True,
-    modules = ["EsmSplit.CoreJS.ExactProjectedSwap"],
+    modules = [
+        "EsmSplit.CoreJS.AppendExchangeReplay",
+        "EsmSplit.CoreJS.ExactProjectedSwap",
+    ],
     required_theorems = [
         "CoreJS.ExactProjectedSwap.check",
         "CoreJS.ExactProjectedSwap.AliasLocal.runs",
@@ -4663,6 +4667,7 @@ lean_proof_test(
         "CoreJS.ExactProjectedSwap.checkAliasPair",
         "CoreJS.ExactProjectedSwap.checkSchedule",
         "CoreJS.ExactProjectedSwap.checkTraceFor",
+        "CoreJS.ExactProjectedSwap.checkTraceUsing",
         "CoreJS.ExactProjectedSwap.TraceFor.runs",
         "CoreJS.ExactProjectedSwap.VarCallBatch.runs",
         "CoreJS.ExactProjectedSwap.VarCallPair.runs",
@@ -4671,7 +4676,10 @@ lean_proof_test(
         "CoreJS.ExactProjectedSwap.swapVarUndefinedAcrossCall",
         "CoreJS.ExactProjectedSwap.swapVarUndefinedAcrossCalls",
     ],
-    deps = [":corejs_exact_projected_swap"],
+    deps = [
+        ":corejs_append_exchange_replay",
+        ":corejs_exact_projected_swap",
+    ],
 )
 
 lean_library(
