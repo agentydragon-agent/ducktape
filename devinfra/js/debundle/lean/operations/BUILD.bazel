@@ -11729,3 +11729,28 @@ executable_test(
         ":operations_scalar_schedule",
     ],
 )
+
+lean_library(
+    name = "operations_source_scope_walk",
+    testonly = True,
+    srcs = ["Operations/SourceScopeWalk.lean"],
+    module_system = True,
+    deps = [":operations_shared_prefix"],
+)
+
+lean_proof_test(
+    name = "source_scope_walk_axioms_test",
+    modules = ["Operations.SourceScopeWalk"],
+    required_theorems = ["EsmSplit.Approaches.Operations.SourceScopeWalk.collect_eq"],
+    deps = [":operations_source_scope_walk"],
+)
+
+executable_test(
+    name = "source_scope_walk_test",
+    src = "Operations/SourceScopeWalkTest.lean",
+    module_system = True,
+    deps = [
+        ":operations_linked_seed_copies",
+        ":operations_source_scope_walk",
+    ],
+)

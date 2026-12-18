@@ -291,6 +291,15 @@ both orders exhaust fuel there. Otherwise its literal write gives the
 exact state in which the checker requires an immutable `true` seed and two
 distinct, initialized, writable destinations. The pair proof then applies.
 
+For a longer linked suffix, [SourceScopeWalk.collect](Operations/SourceScopeWalk.lean)
+can resolve footprints in source order with the previous row's binding index.
+An equal binding list reuses the map; a changed list rebuilds it with the
+first binding of each name. `collect_eq` transports an exact row resolver
+to the whole walk, including failed lookups. This caches addresses only:
+the caller still needs the producer post-state and the guards at each cut.
+The [linked regression](Operations/SourceScopeWalkTest.lean) checks two
+distinct destinations and a shared seed across a change of module scope.
+
 The certificate equates each runner's full program results at every fuel
 bound in `World.probe` with an empty display. It gives no invariant for
 arbitrary cuts or other worlds. In the [linked fixture](Operations/LinkedSeedCopiesTest.lean),
