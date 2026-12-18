@@ -36,7 +36,7 @@ def load (root : System.FilePath) (modules := "modules") : IO Frozen := do
   unless read.exitCode == 0 do throw (IO.userError read.stderr)
   return ⟨read.stdout, tree⟩
 
-def inputs (f : Frozen) : Except String (GraphInput × SelectorCandidates.ChunkProgram) := do
+def inputs (f : Frozen) (entry := ScalarTree.entry) : Except String (GraphInput × SelectorCandidates.ChunkProgram) := do
   let t := f.tree
   unless t.config.mainChunkId == "main" && t.modules.all (·.chunk == "main") do throw "expected one main chunk"
   let src ← NativeJs.resolveSource f.text
