@@ -10094,7 +10094,8 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.MachinePrivate.Request.exhausted",
         "EsmSplit.Approaches.Operations.MachinePrivate.Request.program",
         "EsmSplit.Approaches.Operations.MachinePrivate.Request.raiseResult",
-        "EsmSplit.Approaches.Operations.MachinePrivate.Request.returned",
+        "EsmSplit.Approaches.Operations.MachinePrivate.Request.resume",
+        "EsmSplit.Approaches.Operations.MachinePrivate.Suffix.publish_replay",
     ],
     deps = [":operations_machine_private_numeric"],
 )

@@ -5,6 +5,8 @@ import Operations.MachinePrivateNumeric
 open CoreJS CoreJS.LinkedBehavior EsmSplit.Approaches.Operations
 open MachinePrivate
 
+private instance : DecidableEq World.probe.σ := inferInstanceAs (DecidableEq Unit)
+
 private def exampleProgram (first : Stmt) (arg : Expr) (last : Name) : Program :=
   Program.single [
     .funDecl (.mk (.fixed "id") .normal false ["x"] [.ret (.var "x")]),
@@ -32,7 +34,6 @@ private def paired (second : Float) : IO Unit := do
   let some hidden := env.vars.lookup "hidden" | throw (IO.userError "missing private binding")
   let a ← IO.ofExcept (ending (n := 6) l hidden)
   let b ← IO.ofExcept (ending (n := 6) r hidden)
-  letI : DecidableEq World.probe.σ := inferInstanceAs (DecidableEq Unit)
   unless (MachinePrivate.compare a b hidden (.bool true)).isOk == (second == 1) do
     throw (IO.userError "incorrect numeric replay decision at 21 ticks")
   if second == 1 then
