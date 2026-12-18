@@ -5748,6 +5748,7 @@ lean_library(
         ":operations_machine_checkpoint",
         ":operations_machine_projection",
         ":operations_public_identity",
+        "//devinfra/js/debundle/lean:corejs_interaction",
         "//devinfra/js/debundle/lean:corejs_machine_call",
         "//devinfra/js/debundle/lean:corejs_machine_job",
     ],
@@ -5758,6 +5759,7 @@ lean_proof_test(
     modules = ["Operations.InstalledReader"],
     required_theorems = [
         "EsmSplit.Approaches.Operations.InstalledReader.Reader.call",
+        "EsmSplit.Approaches.Operations.InstalledReader.Reader.callHanded",
         "EsmSplit.Approaches.Operations.InstalledReader.Delivery.reads",
         "EsmSplit.Approaches.Operations.InstalledReader.deliver",
         "EsmSplit.Approaches.Operations.InstalledReader.check",
@@ -8874,7 +8876,9 @@ executable_test(
     src = "Operations/InteractivePathTest.lean",
     module_system = True,
     deps = [
+        ":operations_installed_reader",
         ":operations_interactive_path",
+        "//devinfra/js/debundle/lean:corejs_visible_frame_check",
         "//devinfra/js/debundle/lean/native_js:input",
     ],
 )

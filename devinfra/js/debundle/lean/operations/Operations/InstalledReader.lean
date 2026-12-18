@@ -4,6 +4,7 @@ public import Operations.GraphTrace
 public import Operations.MachineCheckpoint
 public import Operations.MachineProjection
 public import Operations.PublicIdentity
+public import EsmSplit.CoreJS.Interaction
 public import EsmSplit.CoreJS.MachineJob
 import EsmSplit.CoreJS.MachineCall
 
@@ -39,6 +40,28 @@ theorem Reader.call (reader : Reader s fn cell)
     Flow.functionResult) s = _
   rw [M.bind_apply, M.bind_apply, MachineProjection.Reads.named read rest (n + 3)]
   rfl
+
+/-- Resolve the saved host handle in the other state and call the reader.
+Its captured cell is reached from the handed closure, not its old export. -/
+theorem Reader.callHanded {t : State w} {slot : Nat} {roots : List Val}
+    (reader : Reader s fn cell) (held : s.world.handed[slot]? = some fn)
+    (seen : CoreJS.Interaction.Visible roots s t) (live : s.cellAt cell = some ⟨some v, true⟩) (n : Nat) :
+    ((fromW (.handle slot) : M w Val) >>= fun f => Machine.call (n + 7) f .undef []) t = .ok v t := by
+  obtain ⟨o, name, x, site, closed, hit, plain, code, bound⟩ := reader
+  have root : Exposed s .undef (.obj fn) := .handed (Array.mem_of_getElem? held)
+  have reach : Exposed s .undef (.cell cell) := by
+    apply root.edge (.obj hit ?_)
+    have mem : HeapNode.cell cell ∈ closed.vars.map (fun p => HeapNode.cell p.2) :=
+      List.mem_map.mpr ⟨(x, cell), lookup_mem bound, rfl⟩
+    simp [Obj.nodes, code, Code.nodes, Env.nodes, mem]
+  have obj := seen.exposedContent (data := .inl o) root (by simp [content, hit])
+  have binding := seen.exposedContent (data := .inr ⟨some v, true⟩) reach (by simp [content, live])
+  have obj' : t.objAt fn = some o := by simpa [content] using obj
+  have live' : t.cellAt cell = some ⟨some v, true⟩ := by simpa [content] using binding
+  have saved : t.world.handed[slot]? = some fn := seen.world ▸ held
+  have other : Reader t fn cell := ⟨o, name, x, site, closed, obj', plain, code, bound⟩
+  change (fromW (.handle slot) t).bindM (fun f => Machine.call (n + 7) f .undef []) = _
+  simpa only [fromW, saved, Res.bindM] using other.call live' n
 
 def readerCell (s : State w) (fn : Addr) : Except String { a // Reader s fn a } := do
   let ⟨o, ⟨hit⟩⟩ ← need (s.objAt fn) "missing reader"
