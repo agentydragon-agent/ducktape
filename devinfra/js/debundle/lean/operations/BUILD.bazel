@@ -11483,3 +11483,15 @@ executable_test(
         ":operations_scalar_schedule",
     ],
 )
+
+executable_test(
+    name = "suspended_alias_differential_test",
+    src = "Operations/SuspendedAliasDifferentialTest.lean",
+    module_system = True,
+    deps = [
+        ":operations_graph",
+        ":operations_scalar_schedule",
+        ":operations_scalar_startup",
+        "//devinfra/js/debundle/lean/native_js:input",
+    ],
+)
