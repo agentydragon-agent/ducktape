@@ -3,7 +3,7 @@ module
 public import Operations.GuardedSeedPair
 public import Operations.ScalarSchedule
 
-@[expose] public section
+public section
 
 namespace EsmSplit.Approaches.Operations.GuardedCuts
 
@@ -18,17 +18,17 @@ inductive Action (src : Addr) : LinkedUnit → Type where
 
 variable {src : Addr}
 
-def Action.effect : Action src u → Effect
+@[expose] def Action.effect : Action src u → Effect
   | .literal x => some ⟨[], [ScalarSchedule.key x.cell]⟩
   | .copy _ r _ => some ⟨[ScalarSchedule.key r.src, ScalarSchedule.key r.dest], [ScalarSchedule.key r.dest]⟩
   | .barrier => none
 
-def Action.ready (s : State w) (v : Val) : Action src u → Prop
+@[expose] def Action.ready (s : State w) (v : Val) : Action src u → Prop
   | .copy _ r _ => Guard r s v
   | _ => True
 
 /-- The mixed exchange lemma is supplied once per runner and budget. -/
-def Mixed (run : List LinkedUnit → M w Unit) : Prop :=
+@[expose] def Mixed (run : List LinkedUnit → M w Unit) : Prop :=
   ∀ {u env x seed} (lit : Write u) (id : Nat) (r : Row env x seed) {s v}, Guard r s v →
     lit.cell ≠ r.src → lit.cell ≠ r.dest →
     run [u, unit id env x seed] s = run [unit id env x seed, u] s
