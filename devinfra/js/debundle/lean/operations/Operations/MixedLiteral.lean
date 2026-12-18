@@ -89,8 +89,8 @@ def inputs (a : Addr) : Prop := a = c.src ∨ a = c.dst
 
 private theorem read (agree : CellsAgree c.inputs t s) (id : Nat) :
     readVar env seed {t with region := id+1} = .ok c.value {t with region := id+1} := by
-  obtain ⟨mut, h⟩ := c.live
-  have stored : ({t with region := id+1} : State _).cellAt c.src = some ⟨some c.value, mut⟩ :=
+  obtain ⟨flag, h⟩ := c.live
+  have stored : ({t with region := id+1} : State _).cellAt c.src = some ⟨some c.value, flag⟩ :=
     (agree c.src (.inl rfl)).trans h
   simp only [readVar, c.source, M.bind_apply, getState, stored]
   rfl
@@ -122,7 +122,7 @@ def evalStep (id n : Nat) : Step (runUnits n) s (row id env name seed) n where
         simp only [execStmt, M.bind_apply, readOK, writeOK]
         rfl
       dsimp only [start] at step
-      simp only [row, runUnits, runUnit, M.bind_apply, inRegion_result, step]
+      simp only [runUnits, runUnit, M.bind_apply, inRegion_result, step]
       rfl
 
 def machineStep (id n : Nat) : Step (Machine.runUnits n) s (row id env name seed) n where
@@ -134,8 +134,8 @@ def machineStep (id n : Nat) : Step (Machine.runUnits n) s (row id env name seed
     intro t agree
     have step := (MachineProjection.Reads.named (c.read agree id)).declarationBudget
       (kind := .var) c.target (fun _ => c.targetLive agree) n
-    simp only [row, Machine.runUnits, M.bind_apply, step]
-    split <;> rfl
+    by_cases short : n < 4 <;>
+      simp only [Machine.runUnits, M.bind_apply, step, show (1 : Nat) + 3 = 4 by rfl, short, ↓reduceIte]
 
 end Copy
 
