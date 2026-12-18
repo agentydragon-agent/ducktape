@@ -75,11 +75,11 @@ private def names : IO Unit := do
     | throw (IO.userError "missing compound result")
   unless n == 14 do throw (IO.userError "lost the saved value or the write")
   let fail := Expr.call (.func (.mk (.fixed "") .normal false [] [.throw (.num 17)])) []
-  let later := Stmt.decl .let_ "x" (.num 1)
+  let later := Stmt.decl .const "x" (.num 1)
   let .throw (.num _) _ := run [.expr (set fail), later]
     | throw (IO.userError "simple assignment read the target before the RHS")
   let .throw (.error .reference _) _ := run [.expr (set (.num 3)), later]
-    | throw (IO.userError "simple assignment to an uninitialized binding did not preserve the TDZ ReferenceError")
+    | throw (IO.userError "simple assignment to an uninitialized const did not preserve the TDZ ReferenceError")
   let .throw (.error .reference _) _ := run [.expr (add fail), later]
     | throw (IO.userError "compound assignment evaluated the RHS before the TDZ read")
   let .throw (.error .reference _) _ := run [.expr (logical .or fail), later]
