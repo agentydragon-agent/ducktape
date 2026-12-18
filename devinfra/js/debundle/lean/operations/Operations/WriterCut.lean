@@ -12,7 +12,7 @@ variable {ι κ : Type} {edge : ι → ι → Prop} {D : ι → Prop}
 
 /-- Every completed occurrence's predecessors have completed. -/
 def ClosedUnder (edge : ι → ι → Prop) (D : ι → Prop) : Prop :=
-  ∀ {x y}, edge x y → D y → D x
+  ∀ ⦃x y⦄, edge x y → D y → D x
 
 theorem closedAfter {pre : List ι} (closed : ClosedUnder edge D)
     (legal : Legal edge D pre) : ClosedUnder edge (pre.foldl add D) := by
@@ -20,7 +20,8 @@ theorem closedAfter {pre : List ι} (closed : ClosedUnder edge D)
   | nil => exact closed
   | cons i pre ih =>
     obtain ⟨enabled, rest⟩ := legal
-    apply ih _ rest
+    intro x y xy done
+    refine ih (D := add D i) ?_ rest xy done
     intro x y xy done
     rcases done with old | rfl
     · exact Or.inl (closed xy old)
