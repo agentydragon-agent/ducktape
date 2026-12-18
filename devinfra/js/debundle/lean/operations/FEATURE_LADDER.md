@@ -70,18 +70,19 @@ Run each group with `bbr test //devinfra/js/debundle/lean/operations:corpus_<gro
     reading `y` before initialization. With a [guarded initializer](fixtures/cli/bindings_hoist/guard.mjs),
     the eager reader keeps its snapshot and the lazy reader sees later writes.
 
+A whole top-level `try` can move with the module vars it initializes.
+The [block owner](fixtures/cli/bindings_owners/block.mjs) exports both
+`x = 10` and `y = 20`. In the [reader layouts](fixtures/cli/bindings_hoist/entry.mjs),
+`replace("changed")` updates `lazy()` while `eager` keeps `"primary-read"`.
+Moving the same block ahead of an earlier read is refused: that snapshot
+would change from `undefined` to `10`.
+
 ## Safe layouts still to certify
 
 - In [bindings_owners](fixtures/cli/bindings_owners/), `structural.yaml`
   should match each declarator of `export const x = 10, y = 20;` in
   `entry.mjs`, just as it does for separate declarations in `unpacked.mjs`.
   Expect `left.x === 10`, `right.y === 20` and both exports on the entry.
-- Moving a whole top-level `try` must preserve the bindings it initializes.
-  With `bindings_owners/block.mjs` and `one.yaml`, both `x = 10` and
-  `y = 20` belong to `left`. In [bindings_hoist](fixtures/cli/bindings_hoist/),
-  use `entry.mjs` with `config.yaml` and `together.yaml`. As in `guard.mjs`,
-  `replace("changed")` should change `lazy()` from `"primary"` to `"changed"`
-  while `eager` stays `"primary-read"`.
 - Given `const initial = 1; function write() { initial = 3; } export { initial, write };`,
   move only `write`. After startup the assignment already throws `TypeError`
   and leaves `initial` at 1. Preserve both observations. With a mutable
