@@ -68,6 +68,7 @@ test("the order of suspended launches determines which alias value the reader re
   const fixture = "alias_local/suspended";
   const options = { ecmascript: true, flags: ["--renames=off"] };
   const { entry, importOutput, out } = runSpec(fixture, { ...options, config: "safe.yaml" });
+  execFileSync(process.env.SUSPENDED_ALIAS, [entry], { stdio: "inherit" });
   assert.equal(await (await import(entry)).result, 7);
   assert.equal(await (await importOutput()).result, 7);
 

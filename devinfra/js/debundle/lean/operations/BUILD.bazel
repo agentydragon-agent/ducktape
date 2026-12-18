@@ -2030,11 +2030,25 @@ js_test(
     env = _PARSE_ENV,
 )
 
+test_runner(
+    name = "suspended_alias_runner",
+    src = "Operations/SuspendedAliasTest.lean",
+    module_system = True,
+    deps = [
+        ":operations_scalar_authored",
+        ":operations_scalar_schedule",
+        ":operations_scalar_startup",
+    ],
+)
+
 js_test(
     name = "alias_local_test",
-    data = _CLI_FIXTURE_DATA + glob(["fixtures/cli/alias_local/**"]),
+    data = _CLI_FIXTURE_DATA + [":suspended_alias_runner"] + glob(["fixtures/cli/alias_local/**"]),
     entry_point = "alias_local_test.mjs",
-    env = _PARSE_ENV,
+    env = dict(
+        _PARSE_ENV,
+        SUSPENDED_ALIAS = "$(rootpath :suspended_alias_runner)",
+    ),
 )
 
 filegroup(

@@ -26,7 +26,7 @@ structure Frozen where
 def load (root : System.FilePath) (modules := "modules") : IO Frozen := do
   return ⟨← IO.FS.readFile (root / entry), ← AuthoredSpec.loadTree (root / "config.yaml") (root / modules)⟩
 
-def inputs (f : Frozen) : Except String (GraphInput × SelectorCandidates.ChunkProgram) := do
+def inputs (f : Frozen) (entry := ScalarTree.entry) : Except String (GraphInput × SelectorCandidates.ChunkProgram) := do
   let t := f.tree
   unless t.config.mainChunkId == "main" && t.modules.all (·.chunk == "main") do throw "expected one main chunk"
   let src ← NativeJs.resolveSource f.text
