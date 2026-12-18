@@ -54,7 +54,7 @@ private theorem equalRuns {us vs : List LinkedUnit}
 
 variable {pair : CheckedProbePair p q}
 
-private theorem Witness.runs (h : Witness pair) (w : World) (d : Display) (n : Nat) :
+theorem Witness.runs (h : Witness pair) (w : World) (d : Display) (n : Nat) :
     let a := (source pair).map (row pair)
     let b := (target pair).map (row pair)
     let s := linkState w d pair.before.ready
