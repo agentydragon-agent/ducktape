@@ -27,6 +27,7 @@ theorem incrementEval {s : State w} {env : Env} {x : Name} {cell : Addr} {old : 
     rw [M.bind_apply, read]
     change (writeVar env x (.num (old+delta)) >>= fun _ => pure (.num (old+delta) : Val)) s = _
     rw [M.bind_apply, SharedPrefix.writeLive bound live]
+    rfl
 
 theorem Checked.eval (c : Checked s f) (w : World) (d : Display) (fuel : Nat) :
     callFn fuel f .undef [] (linkState w d s) =
@@ -50,7 +51,7 @@ theorem Checked.eval (c : Checked s f) (w : World) (d : Display) (fuel : Nat) :
           .ok .normal (t.assign c.cell newVal) := by
         have step := incrementEval (s := t) (env := env) c.bound c.live c.delta (k+2)
         rw [ite_eq_right (by omega)] at step
-        change ((evalExpr (k+2) env _ >>= fun _ => pure .normal) t) = _
+        change ((evalExpr (k+2) env (.assignOp (.var c.x) .add (.num c.delta)) >>= fun _ => pure Flow.normal) t) = _
         rw [M.bind_apply, step]; rfl
       change (continueBody (execStmt (k+3) env _) (execStmts (k+3) env [.ret (.num c.result)])
         >>= Flow.functionResult) t = _
