@@ -43,14 +43,14 @@ theorem evaluator {cells : Addr → Prop} {P : State w → Prop} (depends : Depe
     (start : P s) (hit : runUnits n us s = .ok () t) : P t :=
   preserve depends (runUnits n) rfl
     (OrderedRows.append _ (execStmt n) (fun _ _ => rfl) rfl)
-    (fun x h => x.evaluatorFrame h) safe start hit
+    (fun {_} x {_ _} h => x.evaluatorFrame h) safe start hit
 
 theorem machine {cells : Addr → Prop} {P : State w → Prop} (depends : DependsOn cells P)
     {us : List LinkedUnit} (safe : DisjointWrites cells us) {n : Nat} {s t : State w}
     (start : P s) (hit : Machine.runUnits n us s = .ok () t) : P t :=
   preserve depends (Machine.runUnits n) rfl
     (OrderedRows.append _ (Machine.execStmt n) (fun _ _ => rfl) rfl)
-    (fun x h => x.machineFrame h) safe start hit
+    (fun {_} x {_ _} h => x.machineFrame h) safe start hit
 
 /-- For a copy from an immutable seed, both the value read and the permission
 to write its destination must survive. This law instantiates either runner above. -/
