@@ -1,9 +1,8 @@
 source_matches:
   - match: |
       var blockNormal = {
-        ANYTHING, blockquote: blockquote, code: blockCode, def: def, fences: fences,
-        heading: heading, hr: hr, html: html, lheading: lheading, list: list,
-        newline: newline, paragraph: paragraph, table: noopTest, text: blockText, ANYTHING
+        ANYTHING, blockquote, code: blockCode, def, fences, heading, hr, html,
+        lheading, list, newline, paragraph, table: noopTest, text: blockText, ANYTHING
       };
     bindings:
       [
@@ -56,12 +55,9 @@ source_matches:
     bindings: [blockquoteLine, quoteParagraph]
   - match: |
       var inlineNormal = {
-        ANYTHING, anyPunctuation: anyPunctuation, anyPunctuationOutsideCode: anyPunctuationOutsideCode,
-        autolink: autolink, blockSkip: blockSkip, br: br, code: inlineCode, ANYTHING,
-        emStrongLDelim: emStrongLDelim, emStrongRDelimAst: emStrongRDelimAst,
-        emStrongRDelimUnd: emStrongRDelimUnd, escape: escapeRule, link: link, nolink: nolink,
-        punctuation: punctuation, reflink: reflink, reflinkSearch: reflinkSearch,
-        tag: tag, text: inlineText, ANYTHING
+        ANYTHING, anyPunctuation, anyPunctuationOutsideCode, autolink, blockSkip, br, code: inlineCode,
+        ANYTHING, emStrongLDelim, emStrongRDelimAst, emStrongRDelimUnd, escape: escapeRule, link, nolink,
+        punctuation, reflink, reflinkSearch, tag, text: inlineText, ANYTHING
       };
     bindings:
       [
