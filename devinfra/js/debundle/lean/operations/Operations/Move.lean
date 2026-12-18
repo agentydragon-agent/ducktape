@@ -175,11 +175,12 @@ def MoveOperation.checkSelection (operation : MoveOperation) (program : Program)
       | some owner => throw s!"source unit {unit} belongs to `{owner.name}`, not `{source.name}`"
       | none => throw s!"unknown source unit {unit}"
     let row := prepared.bind fun rows => rows.atUnit unit
-    if (match row with
+    let defaultExpr : Bool := match row with
       | some r => r.defaultExpr
-      | none => sourceNodes.any fun nodes => nodes[unit]?.any (Lower.isDefaultExpression ·.item)) then
+      | none => sourceNodes.any fun nodes => nodes[unit]?.any (Lower.isDefaultExpression ·.item)
+    if defaultExpr then
       throw s!"default export expression at unit {unit} must stay in its original module"
-    let pinned := match row with
+    let pinned : Bool := match row with
       | some r => r.locationDependent && !(r.relocatable && !stmt matches .opaque ..)
       | none => sourceNodes.any fun nodes => nodes[unit]?.any fun top =>
           let n := ESTree.Node.ofModuleItem top.item
@@ -187,7 +188,7 @@ def MoveOperation.checkSelection (operation : MoveOperation) (program : Program)
             !(ModuleLocation.relocatable absent origin n && !stmt matches .opaque ..)
     if pinned then
       throw s!"unit {unit} uses import() or import.meta and must stay in {source.name}"
-    let movable := match sourceNodes with
+    let movable : Bool := match sourceNodes with
       | some nodes => movableDeclaration stmt || (match row with
           | some r => r.expression
           | none => nodes[unit]?.any (·.item matches .statement (.expression ..)))
