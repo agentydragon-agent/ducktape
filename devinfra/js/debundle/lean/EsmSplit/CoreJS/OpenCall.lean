@@ -95,10 +95,8 @@ def suspend (dispatch : Nat → Call w) (n : Nat) (pre : List LinkedUnit) (id : 
 
 theorem run_append (dispatch : Nat → Call w) (fuel : Nat) (pre rest : List LinkedUnit) :
     run dispatch fuel (pre ++ rest) =
-      (run dispatch fuel pre >>= fun _ => run dispatch fuel rest) := by
-  induction pre with
-  | nil => rfl
-  | cons u us ih => simp only [List.cons_append, run_cons, ih, bind_assoc]
+      (run dispatch fuel pre >>= fun _ => run dispatch fuel rest) :=
+  ScheduleLaws.append (run dispatch fuel) _ (run_cons dispatch fuel) rfl pre rest
 
 theorem suspend_invoke (dispatch : Nat → Call w) (n : Nat) (pre : List LinkedUnit) (id : Nat)
     (env : Env) (x : Name) (f : Expr) (args : List Expr) (rest : List LinkedUnit) :

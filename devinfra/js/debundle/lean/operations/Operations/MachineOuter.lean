@@ -144,12 +144,8 @@ theorem run_machine (fuel : Nat) (units : List LinkedUnit) :
     rfl
 
 theorem append (dispatch : Nat → Call w) (fuel : Nat) (pre tail : List LinkedUnit) :
-    run dispatch fuel (pre ++ tail) = (run dispatch fuel pre >>= fun _ => run dispatch fuel tail) := by
-  induction pre with
-  | nil => rfl
-  | cons u us ih =>
-    obtain ⟨id, stmt, env⟩ := u
-    simp only [List.cons_append, run, ih, bind_assoc]
+    run dispatch fuel (pre ++ tail) = (run dispatch fuel pre >>= fun _ => run dispatch fuel tail) :=
+  OrderedRows.append (run dispatch fuel) (exec dispatch fuel) (fun _ _ => rfl) rfl pre tail
 
 end EsmSplit.Approaches.Operations.MachineOuter
 

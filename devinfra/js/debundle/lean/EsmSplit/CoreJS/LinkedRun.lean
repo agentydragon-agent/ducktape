@@ -2,6 +2,7 @@ module
 
 public import EsmSplit.CoreJS.Fragment
 public import EsmSplit.CoreJS.LinkWorld
+import EsmSplit.CoreJS.ScheduleLaws
 
 public section
 
@@ -15,13 +16,9 @@ theorem CheckedLink.run_after_prefix {p : Program} {w : World} {d : Display} (ch
     {pre rest : List LinkedUnit} {s : State w} (units : unitsOf checked.linked = pre ++ rest)
     (ran : run pre checked.ready = .ok () s) :
     (link p >>= fun ms => run (unitsOf ms)) (initialState w p.regions d) = run rest s := by
-  have append (xs : List LinkedUnit) : run (xs ++ rest) = (run xs >>= fun _ => run rest) := by
-    induction xs with
-    | nil => rw [List.nil_append, nil, pure_bind]
-    | cons u xs ih => rw [List.cons_append, cons, ih, cons, bind_assoc]
   rw [M.bind_apply, checked.equation]
   change run (unitsOf checked.linked) checked.ready = _
-  rw [units, append, M.bind_apply, ran]
+  rw [units, ScheduleLaws.append run step cons nil, M.bind_apply, ran]
 
 /-- Lift equality on the active units through the actual links. At zero
 fuel the original full schedules govern exhaustion. At positive fuel the

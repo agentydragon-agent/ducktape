@@ -2188,6 +2188,7 @@ lean_library(
     deps = [
         ":corejs_fragment",
         ":corejs_link_world",
+        ":corejs_schedule_laws",
     ],
 )
 
@@ -5551,6 +5552,7 @@ lean_proof_test(
     required_theorems = [
         "CoreJS.HoistedFunctionLink.runUnits_filter_inert",
         "CoreJS.HoistedFunctionLink.runUnits_same_active",
+        "CoreJS.ScheduleLaws.append",
         "CoreJS.ScheduleLaws.filterIdle",
         "CoreJS.ScheduleLaws.sameRows",
     ],

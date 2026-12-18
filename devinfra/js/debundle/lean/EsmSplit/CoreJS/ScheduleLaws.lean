@@ -11,6 +11,14 @@ variable {w : World} (run : List LinkedUnit → M w Unit) (step : LinkedUnit →
 
 include cons
 
+/-- Split at any prefix, including a prefix that stops or throws.
+Only a normal result supplies a state to the suffix. -/
+theorem append (nil : run [] = pure ()) (pre tail : List LinkedUnit) :
+    run (pre ++ tail) = (run pre >>= fun _ => run tail) := by
+  induction pre with
+  | nil => rw [List.nil_append, nil, pure_bind]
+  | cons u us ih => rw [List.cons_append, cons, cons u us, ih, bind_assoc]
+
 /-- A successful step returns to the root. At that root an idle step leaves
 the state alone, so filtering idle rows keeps every ending and stop. -/
 theorem filterIdle (idle : LinkedUnit → Bool)
