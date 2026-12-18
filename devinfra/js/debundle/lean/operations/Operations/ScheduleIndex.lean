@@ -77,6 +77,16 @@ def check (x : ScheduleIndex) : Bool :=
 def validate (x : ScheduleIndex) (effect : Nat → Effect) :=
   x.check && scan effect x.rank {} x.source
 
+/-- Distinguish key errors on the failure path, in source-first order. -/
+def checkKeys (x : ScheduleIndex) : Except String (PLift (x.check = true)) := do
+  if ok : x.check then return ⟨ok⟩
+  unless fresh {} x.sourceKeys.toList do throw "duplicate source occurrence"
+  unless fresh {} x.targetKeys.toList do throw "duplicate target occurrence"
+  throw "different occurrence sets"
+
+theorem validated {x : ScheduleIndex} {effect : Nat → Effect}
+    (keys : x.check = true) (ok : scan effect x.rank {} x.source = true) :
+    x.validate effect = true := Bool.and_eq_true_iff.mpr ⟨keys, ok⟩
 
 /-- A finite list with no duplicates cannot be a proper subset of
 another list of the same length. This proof is erased. -/

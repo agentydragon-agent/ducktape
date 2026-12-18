@@ -107,11 +107,13 @@ theorem Witness.checkpoint (h : Witness pair) (w : World) (d : Display) (n : Nat
 
 def check (pair : CheckedProbePair p q) : Except String (PLift (Witness pair)) := do
   let x := slots pair
-  if ok : x.validate (effects pair) then
-    have cov := (ScheduleIndex.checked ok).1
-    let ⟨a⟩ ← checkCovered pair (by simpa [x, slots, ScheduleIndex.ofKeys] using cov.distinct)
-      (by simpa [x, slots, ScheduleIndex.ofKeys] using cov.keyPerm)
-    return ⟨⟨a,ok⟩⟩
+  let ⟨⟨a, keys⟩⟩ ← checkWith pair (C := x.check = true) fun _ => do
+    let ⟨ok⟩ ← x.checkKeys
+    have cov := ScheduleIndex.coverage ok
+    return ⟨⟨ok, by simpa [x, slots, ScheduleIndex.ofKeys] using cov.distinct,
+      by simpa [x, slots, ScheduleIndex.ofKeys] using cov.keyPerm⟩⟩
+  if ok : ScheduleFrontier.scan (effects pair) x.rank {} x.source then
+    return ⟨⟨a, ScheduleIndex.validated keys ok⟩⟩
   else throw "conflicting schedule"
 
 end EsmSplit.Approaches.Operations.ScalarSchedule

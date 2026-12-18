@@ -419,8 +419,15 @@ normal source run. The caller builds both slot arrays from the actual
 occurrence IDs, then reuses the checked key permutation for alignment.
 `Witness.project` proves that mapping slots back through their source
 keys recovers both linked row lists used by alignment. Treating slots
-as IDs fails on the [sparse case](Operations/ScalarScheduleTest.lean)
-with source IDs `91,7,43` and target IDs `7,91,43`.
+as IDs fails on the [sparse case](Operations/ScalarScheduleTest.lean):
+moving occurrence 41 before 1 in `1,41,0` swaps slots 0 and 1. The
+wrong lookup sees two literal writes (IDs 0 and 1) and misses the read
+of `a` in occurrence 41. The machine throws a reference error.
+
+Preserve the caller's first failure: compare initial links and exports,
+check source then target uniqueness and key coverage, compare source
+and target rows, then scan conflicts. If another statement also changed
+in the early-read case, the row mismatch must surface first.
 
 Both validators provide [ProjectedSchedule.Plan](Operations/ProjectedSchedule.lean)
 with the same permutation, rank order and scan evidence. With checked
