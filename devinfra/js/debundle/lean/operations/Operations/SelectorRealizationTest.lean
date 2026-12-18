@@ -1,6 +1,7 @@
 module
 
 import Operations.SelectorRealization
+import Operations.SelectorSpec
 import Operations.SlicePlacement
 import Hash.Sha256.Fast
 import Hash.Sha256.Hex
@@ -41,6 +42,62 @@ private def gate {ps input initial existing mode}
     have _installed := delivered.staged.installed
     return ()
   throw "wrong selector"
+
+/-- The entry has no selected units. Its YAML declaration still orders requests
+in the same batch that splits two functions from a different source chunk. -/
+private def importOnlyBatch (root : System.FilePath) : IO Unit := do
+  let library := "lib.mjs"
+  let side := "side.mjs"
+  let sources := [(entry, "import {a, b} from './lib.mjs'; import './side.mjs'; export function read(){return a()+b();}"),
+    (library, "export function a(){return 1;} export function b(){return 2;}"),
+    (side, "export function unused(){}")]
+  let input ← IO.ofExcept <| sources.foldlM (init := ({} : GraphInput)) fun graph (file, source) => do
+    let parsed ← NativeJs.resolveSource source
+    graph.push (← GraphModule.fromAST file parsed.program)
+  let initial ← IO.ofExcept (GraphState.init [] entry input)
+  let files : List ChunkModule := [⟨"main", entry⟩, ⟨"provider", library⟩, ⟨"other", side⟩]
+  let a := "provider/a.mjs"
+  let b := "provider/b.mjs"
+  let moves : List MoveOperation := [⟨library, a, [0], .declared []⟩, ⟨library, b, [1], .declared []⟩]
+  for (label, yaml, wanted) in [
+      ("ordered", "chunk_imports: {main: [{chunk: other}, {chunk: provider}]}", some [side, library]),
+      ("missing", "", none), ("empty", "chunk_imports: {main: []}", some [])] do
+    let config ← IO.ofExcept <| AuthoredSpec.parseAuthoringConfig <| String.intercalate "\n" [
+      "main_chunk_id: main", "inputs: {root: ., js_list_path: js-files.txt}",
+      "unassigned_mode: {main: {kind: inline_in_entry}, provider: {kind: inline_in_entry}}",
+      "import_order: {provider: [a, b]}", yaml]
+    let select := fun (chunk file : String) (modules : Array SelectorCandidates.ModuleSpec) => do
+      let some (src, _, _) := input.files.find? (·.1.name == file) | throw (IO.userError file)
+      let origin ← IO.ofExcept <| SelectorResolution.certifyWithOrigins input file {
+        chunk, program := src.ast, modules
+        sourceSha256 := some (Hash.Sha256.Hex.encode (Hash.Sha256.Fast.sha256 src.source.toUTF8))
+        importOrder := (config.importOrder.find? (·.1 == chunk)).map Prod.snd |>.getD #[]
+        chunkImports := (config.chunkImports.find? (·.1 == chunk)).map Prod.snd }
+      return origin.checked.chunk
+    let provider ← select "provider" library #[pin "a" "a" "a", pin "b" "b" "b"]
+    let mut chunks := [provider]
+    for (chunk, _) in config.chunkImports do
+      chunks := chunks ++ [← select chunk entry #[]]
+    let steps ← IO.ofExcept (Resolved.steps input chunks files [])
+    let rows := [(library, [a, b])] ++ wanted.toList.map (entry, ·)
+    -- Both provider declarations occur in the converted steps. Only the last
+    -- survives batching; the non-target entry row must survive alongside it.
+    unless steps.flatMap (·.imports) == [(library, [a])] ++ rows do
+      throw (IO.userError s!"{label}: wrong converted declarations: {steps.flatMap (·.imports)}")
+    let op := Step.batch steps
+    let .batch actual imports .checked := op | throw (IO.userError "expected checked batch")
+    unless actual == moves && imports == rows do
+      throw (IO.userError s!"{label}: unexpected batch: {repr actual}, {imports}")
+    match initial.apply op [] with
+    | .error why =>
+      unless wanted == some [] && why.kind == .importList do throw (IO.userError why.reason)
+    | .ok final =>
+      if wanted == some [] then throw (IO.userError "empty declaration dropped a required provider")
+      IO.ofExcept (← stage root label final fun tree => pure <| do
+        let decoded ← GraphRealization.decode input final tree
+        let requests := fun file => (decoded.modules.find? (·.name == file)).map fun m => m.imports.map (·.source)
+        unless requests entry == some (wanted.getD [library, side]) && requests library == some [a, b] do
+          throw s!"{label}: wrong printed requests: {requests entry}, {requests library}")
 
 private def sharedDeclaration (root : System.FilePath) : IO Unit := do
   let source := "const {x:a, y:b} = {x:1, y:2}; export const result = a + b;"
@@ -119,6 +176,7 @@ private def splitGate (root : System.FilePath) : IO Unit := do
       return .ok ())
 
 private def suite (root : System.FilePath) : IO Unit := do
+  importOnlyBatch root
   splitGate root
   sharedDeclaration root
   let source := "const a = 7; const b = 7; function tag(strings) { return 1; } export const result = a + b + tag`x`;"

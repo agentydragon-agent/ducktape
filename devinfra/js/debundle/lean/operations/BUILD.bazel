@@ -6920,6 +6920,7 @@ executable_test(
     module_system = True,
     deps = [
         ":operations_selector_realization",
+        ":operations_selector_spec",
         ":operations_slice_placement",
         "//devinfra/js/debundle/lean/native_js:input",
         "@lean4_hash//:fast",
