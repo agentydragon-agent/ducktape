@@ -3,13 +3,13 @@ module
 public import Operations.ConstantCallPlacement
 public import Operations.LexicalExchange
 public import Operations.StableProjectionAudit
-public import EsmSplit.CoreJS.ConstantCallSwap
 
 public section
 
 namespace EsmSplit.Approaches.Operations.ConstantCallPlacement
 
 open CoreJS CoreJS.LinkedBehavior
+open SharedPrefix (Callee)
 
 /-- Once the evaluator has reached the literal RHS, PutValue writes the
 same live cell as the machine assignment. -/
@@ -38,7 +38,7 @@ private theorem Write.step {s u next} (write : Write s u next) :
 
 /-- The evaluator spends three levels entering the closure and its return
 statement. Its expression depth is independent of the machine transition count. -/
-private theorem Callee.evalCall {ready env f} (c : Callee ready env f) {s : State w}
+private theorem evalCall {ready : State World.probe} {env f} (c : Callee ready env f) {s : State w}
     (obj : s.objAt c.fn = some c.obj) (n : Nat) :
     callFn (n+1) (.obj c.fn) .undef [] s =
       match n with
@@ -54,20 +54,20 @@ private theorem Callee.evalCall {ready env f} (c : Callee ready env f) {s : Stat
     simp only [execStmts, continueBody, CoreJS.execStmt, map_eq_pure_bind, M.bind_apply]
     cases evalExpr k {c.closed with this := .undef} c.body s <;> rfl
 
-private def Callee.Held {ready env f} (c : Callee ready env f) (t : State w) : Prop :=
+private def Held {ready : State World.probe} {env f} (c : Callee ready env f) (t : State w) : Prop :=
   MachineProjection.Preserves ready (c.src :: c.summary.cells) t ∧ t.objAt c.fn = some c.obj
 
-private theorem Callee.row {ready env f dst x} (c : Callee ready env f) (target : env.vars.lookup x = some dst)
+private theorem callRow {ready : State World.probe} {env f dst x} (c : Callee ready env f) (target : env.vars.lookup x = some dst)
     (i fuel : Nat) :
     let u : LinkedUnit := (i, .decl .const x (.call (.var f) []), env)
-    (∀ t : State w, c.Held t → unitStep fuel u t = .fuel) ∨
-    (∀ t : State w, c.Held t → unitStep fuel u t = .ok .normal {t.assign dst c.summary.value with region := 0}) := by
+    (∀ t : State w, Held c t → unitStep fuel u t = .fuel) ∨
+    (∀ t : State w, Held c t → unitStep fuel u t = .ok .normal {t.assign dst c.summary.value with region := 0}) := by
   intro u
   match fuel with
   | 0 | 1 | 2 => exact .inl fun _ _ => rfl
   | n+3 =>
-    have run (t : State w) (held : c.Held t) := c.evalCall (s := {t with region := i+1}) held.2 n
-    have read (t : State w) (held : c.Held t) :
+    have run (t : State w) (held : Held c t) := evalCall c (s := {t with region := i+1}) held.2 n
+    have read (t : State w) (held : Held c t) :
         readVar env f {t with region := i+1} = .ok (.obj c.fn) {t with region := i+1} := by
       simp only [readVar, c.linked, M.bind_apply, getState,
         show ({t with region := i+1}).cellAt c.src = _ from (held.1 _ List.mem_cons_self).trans c.cell]
@@ -95,7 +95,7 @@ theorem Exchange.runs {s us vs} (exchange : Exchange s us vs) : ∀ w d n,
   | @call s i j env other f x y rhs kind dst c target peer sep =>
     intro w d n
     refine StableRead.swapWith peer (w := w) (by simp [HostPromise.Worlds]) j d n
-      sep.2.2.1 sep.2.2.2 (c.row target i n) ⟨fun _ _ => rfl, c.found⟩ ?_
+      sep.2.2.1 sep.2.2.2 (callRow c target i n) ⟨fun _ _ => rfl, c.found⟩ ?_
     exact ⟨fun a mem => (linkState w d s).cellAt_assign_other _ _ a fun h => sep.2.1 (h ▸ mem), c.found⟩
   | reverse step ih => exact fun w d n => (ih w d n).symm
   | @prepend s u next us vs write rest ih =>

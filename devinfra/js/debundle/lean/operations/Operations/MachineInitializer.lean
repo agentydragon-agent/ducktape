@@ -91,25 +91,6 @@ theorem returnCall {s : State w} {a : Addr} {o : Obj} {body : Expr} {name : Disp
   · rw [ite_eq_right low, show fuel = (fuel-(cost+6)+3)+cost+3 by omega, step]
     rfl
 
-/-- Bounded prefix runners still require a numeric result at the fixed cost. -/
-structure ConstantCallee (s : State w) (env : Env) (f : Name) extends ReturnCallee s env f where
-  value : Float
-  literal : body = .num value
-
-def constantCallee? (s : State w) (env : Env) (f : Name) : Option (ConstantCallee s env f) := do
-  let c ← returnCallee? s env f
-  match h : c.body with
-  | .num v => return ⟨c, v, h⟩
-  | _ => none
-
-theorem ConstantCallee.dispatch {ready : State w₀} {env f} (c : ConstantCallee ready env f)
-    {s : State w} (found : s.objAt c.fn = some c.obj) (fuel : Nat) :
-    Machine.call fuel (.obj c.fn) .undef [] s = if fuel < 7 then .fuel else .ok (.num c.value) s := by
-  apply returnCall (cost := 1) found c.plain c.code c.argsFree c.targetFree _ fuel
-  rw [c.literal]
-  intro k n
-  rfl
-
 /-- Once the initializer returns, the declaration frame performs the binding
 operation and propagates its outcome, including a failed assignment. -/
 theorem finish (env : Env) (kind : DeclKind) (x : Name) (v : Val) (n : Nat) :
