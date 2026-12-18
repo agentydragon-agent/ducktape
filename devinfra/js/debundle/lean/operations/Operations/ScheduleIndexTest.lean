@@ -69,10 +69,9 @@ private def differential : IO Unit := do
   unless total == 15806 do throw (IO.userError s!"unexpected count: {total}")
   IO.println s!"differential: {total} schedules, {passed} accepted"
 
-
 /-- Group alternating owners. Each row reads a common seed and writes a
-distinct key. Report one observation per size, without a timing threshold. -/
-private def sample (n : Nat) : IO Unit := do
+distinct key. A read of row 2's key by row 1 must block their reversal. -/
+private def grouped (n : Nat) : IO Unit := do
   let src := List.range n
   let half := n / 2
   let inverse := src.map fun j => if j < half then 2*j else 2*(j-half)+1
@@ -80,19 +79,13 @@ private def sample (n : Nat) : IO Unit := do
   let x : ScheduleIndex := ⟨(src.map sparse).toArray, (inverse.map sparse).toArray,
     forward.toArray, inverse.toArray⟩
   let effect := fun i => some (Access.mk [0] [i+1])
-  let t₀ ← IO.monoNanosNow
   unless x.validate effect do throw (IO.userError "independent rows")
-  let t₁ ← IO.monoNanosNow
-  unless validate effect x.rank src inverse do throw (IO.userError "reference")
-  let t₂ ← IO.monoNanosNow
   let hazard := fun i => if i == 1 then some (Access.mk [3] []) else effect i
   if x.validate hazard then throw (IO.userError "crossed read of row 2's write")
-  IO.println s!"n={n} indexed={t₁-t₀}ns reference={t₂-t₁}ns"
 
 def main : IO Unit := do
   controls
   differential
-  for _ in [:7] do
-    for n in [256, 512, 1024] do sample n
+  for n in [256, 512, 1024] do grouped n
 
 end
