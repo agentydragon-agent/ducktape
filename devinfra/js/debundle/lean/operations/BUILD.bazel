@@ -5918,6 +5918,7 @@ executable_test(
     module_system = True,
     deps = [
         ":operations_machine_outer_export_reads",
+        ":operations_startup_transfer",
         "//devinfra/js/debundle/lean/native_js:input",
     ],
 )

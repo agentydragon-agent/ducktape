@@ -1,6 +1,7 @@
 module
 
 import Operations.MachineOuterExportReads
+import Operations.StartupTransfer
 import NativeJs.Input
 
 open CoreJS CoreJS.LinkedBehavior CoreJS.LinkedBehavior.JobObservation
@@ -63,7 +64,53 @@ private def computedCall : IO Unit := do
     observe pair.before
     observe pair.after
 
+/-- GraphState.init accepts prepared CoreJS rows. Its type does not require that
+GraphInput.push produced them. Moving an inert row can therefore hide a
+first-tick throw even though the accepted layout preserves the public cell. -/
+private def lowBound (raw : Bool) : IO Unit := do
+  let src ← IO.ofExcept (NativeJs.resolveSource "0; export var live; var padding;")
+  let file ← IO.ofExcept (GraphModule.fromAST "entry.mjs" src.program)
+  let decoded ← IO.ofExcept (({} : GraphInput).push file)
+  let some (_, original, sites) := decoded.files[0]? | throw (IO.userError "missing module")
+  let first : Stmt := .expr (.prim (.await .discard) [.var "missing"])
+  let input := if !raw then decoded else {decoded with files := #[(file, {original with body := (0,first) :: original.body.drop 1}, sites)]}
+  match hi : GraphState.init [] file.name input with
+  | .error why => throw (IO.userError why)
+  | .ok graph =>
+    let move : MoveOperation := ⟨graph.entry, "pad.mjs", [2], .exact []⟩
+    let ops := [Operation.batch [move] [(graph.entry, [move.target])]]
+    let step := leveled (fun s : GraphState => s.layout.strength) (·.apply · [])
+    match log : applyKeepGoing step (graph, #[]) ops with
+    | ((next, _), refused) =>
+      unless refused.isEmpty do throw (IO.userError s!"move refused: {refused}")
+      let .isTrue ordered := (inferInstance : Decidable ((next.layout.proof matches .ordered _) = true))
+        | throw (IO.userError "missing ordered evidence")
+      have _layout := GraphState.applyKeepGoing_checkedLayout hi log ordered World.probe []
+      let .isTrue strength := (inferInstance : Decidable (next.layout.strength = .allOutcomes)) |
+        throw (IO.userError "lost ordered strength")
+      have allowed : HostPromise.Worlds next.promises World.probe := by
+        rw [(GraphState.applyKeepGoing_context log).2, GraphState.init_promises hi]
+        simp [HostPromise.Worlds]
+      unless (next.checkSavedStartup allowed strength).isOk == !raw do
+        throw (IO.userError "unexpected strict startup verdict")
+      let pair ← IO.ofExcept (checkProbePair graph.installed next.layout.installed)
+      let get {p : Program} (l : CheckedLink p World.probe []) := do
+        let cells ← IO.ofExcept (EntryExports.resolve file.name l.linked)
+        let some a := cells.lookup "live" | throw (IO.userError "missing live")
+        return (a, readExport l .beforeDrain Machine.call 1 file.name "live" a)
+      let (a, left) ← get pair.before
+      let (b, right) ← get pair.after
+      unless a == b && right.isNone do throw (IO.userError "candidate address or reading changed")
+      let .fuel := runAt pair.after .beforeDrain Machine.call 1 | throw (IO.userError "candidate did not exhaust")
+      if raw then
+        let some (.error (.error .reference _), .ok .undef _) := left |
+          throw (IO.userError "expected unbound-name throw and initialized var")
+      else
+        unless left.isNone do throw (IO.userError "decoded source produced an early read")
+
 public def main : IO Unit := do
+  lowBound false
+  lowBound true
   computedCall
   let source := "function invoke(work) { return work(); } " ++
     "let live = 0; export { live as now }; export const twin = 4; " ++
