@@ -2251,6 +2251,18 @@ assert_no_deps(
 )
 
 lean_library(
+    name = "operations_arithmetic_placement",
+    testonly = False,
+    srcs = ["Operations/ArithmeticPlacement.lean"],
+    module_system = True,
+    deps = [
+        ":operations_machine_prefix",
+        ":operations_machine_projection",
+        "//devinfra/js/debundle/lean:corejs_suspending_fuel",
+    ],
+)
+
+lean_library(
     name = "operations_joint_decision",
     testonly = False,
     srcs = ["Operations/JointDecision.lean"],
