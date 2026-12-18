@@ -14,7 +14,7 @@ variable {ι : Type} {row : ι → LinkedUnit} {ids : List ι} {producer : ι}
 The caller can derive this from single-row frames; no assumption about other schedules. -/
 def Framed (row : ι → LinkedUnit) (ids : List ι) (producer : ι) (cell : Addr)
     (run : List LinkedUnit → M w Unit) : Prop :=
-  ∀ xs, (∀ i ∈ xs, i ∈ ids ∧ i ≠ producer) → ∀ s t,
+  ∀ (xs : List ι), (∀ i ∈ xs, i ∈ ids ∧ i ≠ producer) → ∀ s t,
     run (xs.map row) s = .ok () t → t.cellAt cell = s.cellAt cell
 
 /-- Split the actual normally completed prefix at its unique producer. Assignment
