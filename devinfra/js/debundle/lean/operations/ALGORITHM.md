@@ -538,6 +538,19 @@ Looking up all distinct rows takes quadratic time before the scan.
 A production alignment index should check uniqueness and coverage once
 and reuse its ID-to-row mapping.
 
+For each full aligned side, the machine compatibility check can also compare
+a whole environment at every row. On 128 grouped literal initializers the
+[two compatibility passes](https://app.buildbuddy.io/invocation/062d5319-fbc5-401f-a179-12b4edab7cd3)
+used 9.17 million Callgrind instructions. The
+[test-only alternative](Operations/CompatibleScope.lean) accepts shared
+environment objects immediately. For distinct objects it tries the supported
+statement grammar before comparing environments. An unsupported statement
+still needs exact environment equality. `compatibleByShape_eq` proves the
+same Boolean for arbitrary lists; the caller still owes statement and
+free-cell agreement. The [profile with this change](https://app.buildbuddy.io/invocation/25d09f33-1355-4a1f-b667-f12f94254255)
+used 82,886 instructions in those two passes. This counts just compatibility;
+it excludes linking, the rest of row alignment and startup.
+
 These bounds exclude selector matching, linking and proof discovery.
 With indexed adjacency, one traversal costs linear time and space in
 modules plus requests. Repeated resolution through long re-export chains
