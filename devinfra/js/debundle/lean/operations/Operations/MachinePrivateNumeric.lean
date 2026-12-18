@@ -71,7 +71,7 @@ theorem Suffix.publish_replay {hidden result : Addr} {units : List LinkedUnit} {
   | ok v s =>
     change action.finish v { (s.assign hidden flag).assign result v with region := 0 } = _
     rw [State.assign_comm _ _ _ _ _ apart]
-    exact tail.commutes _ _ _
+    exact tail.commutes { s.assign result v with region := 0 } v flag
   | _ => rfl
 
 /-- Factor the actual reached program through its own dispatch and suffix
