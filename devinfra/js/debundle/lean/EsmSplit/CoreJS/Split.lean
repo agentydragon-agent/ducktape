@@ -1,6 +1,5 @@
 module
 
-public import EsmSplit.CoreJS.CapturedRun
 public import EsmSplit.CoreJS.EvalFuel
 public import EsmSplit.CoreJS.KeyLookup
 public import EsmSplit.CoreJS.LinkAllocation

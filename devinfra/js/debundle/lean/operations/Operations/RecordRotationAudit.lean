@@ -1,7 +1,7 @@
 module
 
 public import Operations.RecordRotation
-public import EsmSplit.CoreJS.CapturedRun
+public import EsmSplit.CoreJS.Scope
 public import EsmSplit.CoreJS.RecordInitializer
 public import EsmSplit.CoreJS.StableIntrinsic
 public import EsmSplit.CoreJS.EvalLiteralValue

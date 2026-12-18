@@ -1,7 +1,7 @@
 module
 
 public import Operations.JointPlacementMachine
-public import EsmSplit.CoreJS.CapturedRun
+public import EsmSplit.CoreJS.Scope
 import EsmSplit.CoreJS.OrderedRows
 
 public section

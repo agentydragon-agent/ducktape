@@ -5,6 +5,7 @@ public import EsmSplit.CoreJS.KeptPivot
 public import EsmSplit.CoreJS.LinkWorld
 public import EsmSplit.CoreJS.StateMatch
 public import EsmSplit.CoreJS.Split
+import EsmSplit.CoreJS.LinkedBehavior
 
 public section
 
