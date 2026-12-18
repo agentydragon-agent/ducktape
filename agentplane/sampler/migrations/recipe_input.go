@@ -26,57 +26,72 @@ func retireRecipeInputs(ctx context.Context, db *sql.DB) error {
 }
 
 func initRecipeInputRetirement(ctx context.Context, tx *sql.Tx) (bool, error) {
-	// Only pre-0060 intents can contain full recipe-backed input. Capture a finite scan
-	// even if a serving writer continually inserts higher intent IDs.
+	// The 0060 sequence starts at or beyond the largest supplied legacy position.
+	// Bound the scan while new conversations and requests continue to arrive.
 	_, err := tx.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS sampler_recipe_input_retirement AS
-		SELECT NULL::uuid AS after_intent,
-			(SELECT intent_id FROM sampler_provider_attempt ORDER BY intent_id DESC LIMIT 1) AS through_intent`)
+		SELECT (SELECT conversation_id FROM sampler_provider_attempt WHERE request_position IS NOT NULL
+				ORDER BY conversation_id LIMIT 1) AS conversation_id,
+			(SELECT conversation_id FROM sampler_provider_attempt WHERE request_position IS NOT NULL
+				ORDER BY conversation_id DESC LIMIT 1) AS through_conversation,
+			(SELECT last_value FROM sampler_provider_request_position_seq) AS through_position,
+			NULL::bigint AS before_position, NULL::uuid AS before_intent`)
 	return false, err
 }
 
 func retireRecipeInputBatch(ctx context.Context, tx *sql.Tx) (bool, error) {
 	_, err := tx.ExecContext(ctx, `
 	CREATE TEMP TABLE sampler_recipe_input_batch ON COMMIT DROP AS
-	SELECT a.intent_id, a.conversation_id,
-		(i.request_json::text=r.request_json::text
-		  AND i.request_json::text<>json_build_object('kind',i.effect_kind)::text) AS retire
+	SELECT a.intent_id, a.request_position, (i.request_json::text=r.request_json::text) AS retire
 	FROM (
-		SELECT intent_id, conversation_id, step_id, recipe_id
-		FROM sampler_provider_attempt
-		WHERE intent_id >= COALESCE((SELECT after_intent FROM sampler_recipe_input_retirement), '00000000-0000-0000-0000-000000000000')
-			AND intent_id IS DISTINCT FROM (SELECT after_intent FROM sampler_recipe_input_retirement)
-			AND intent_id <= (SELECT through_intent FROM sampler_recipe_input_retirement)
-		ORDER BY intent_id LIMIT 128
+		SELECT a.intent_id, a.request_position, a.step_id, a.recipe_id
+		FROM sampler_recipe_input_retirement p
+		JOIN sampler_provider_attempt a ON a.conversation_id=p.conversation_id
+		WHERE a.request_position IS NOT NULL
+			AND a.request_position<=COALESCE(p.before_position,p.through_position)
+			AND (a.request_position IS DISTINCT FROM p.before_position OR a.intent_id<p.before_intent)
+		ORDER BY a.request_position DESC,a.intent_id DESC LIMIT 128
 	) a
 	JOIN sampler_intent i ON i.id=a.intent_id
-	LEFT JOIN sampler_request_recipe r USING (step_id,recipe_id);
+	JOIN sampler_request_recipe r USING (step_id,recipe_id);
 
-	-- Use the writer's conversation-then-intent lock order, and lock only conversations
-	-- whose retained bytes can be removed in this batch.
+	-- Keep the writer's conversation-then-intent lock order. The existing
+	-- (conversation_id, request_position DESC) index enumerates a single conversation.
 	SELECT c.id FROM sampler_conversation c
-	WHERE c.id = ANY(ARRAY(SELECT b.conversation_id FROM sampler_recipe_input_batch b WHERE b.retire))
-	ORDER BY c.id FOR NO KEY UPDATE OF c;
+	WHERE c.id=(SELECT conversation_id FROM sampler_recipe_input_retirement)
+		AND EXISTS (SELECT 1 FROM sampler_recipe_input_batch b WHERE b.retire)
+	FOR NO KEY UPDATE OF c;
 
-	UPDATE sampler_intent i SET request_json=json_build_object('kind',i.effect_kind)
+	UPDATE sampler_intent i SET request_json=NULL
 	FROM sampler_recipe_input_batch b
 	JOIN sampler_provider_attempt a ON a.intent_id=b.intent_id
 	JOIN sampler_request_recipe r USING (step_id,recipe_id)
 	WHERE b.retire AND i.id=b.intent_id AND i.request_json::text=r.request_json::text;
 
 	UPDATE sampler_recipe_input_retirement
-	SET after_intent=(SELECT intent_id FROM sampler_recipe_input_batch ORDER BY intent_id DESC LIMIT 1)
+	SET (before_position,before_intent)=(
+		SELECT request_position,intent_id FROM sampler_recipe_input_batch ORDER BY request_position,intent_id LIMIT 1
+	)
 	WHERE EXISTS (SELECT 1 FROM sampler_recipe_input_batch);`)
 	if err != nil {
 		return false, err
 	}
-	var done bool
-	if err := tx.QueryRowContext(ctx, `SELECT NOT EXISTS (SELECT 1 FROM sampler_recipe_input_batch)`).Scan(&done); err != nil {
+	var havePage bool
+	if err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM sampler_recipe_input_batch)`).Scan(&havePage); err != nil || havePage {
 		return false, err
 	}
-	if done {
-		// If Goose has yet to record completion after this commit, a repeated scan
-		// sees the kind markers and does not rewrite any intent again.
-		_, err = tx.ExecContext(ctx, `DROP TABLE sampler_recipe_input_retirement`)
+
+	var haveConversation bool
+	err = tx.QueryRowContext(ctx, `UPDATE sampler_recipe_input_retirement p SET conversation_id=(
+		SELECT a.conversation_id FROM sampler_provider_attempt a
+		WHERE a.conversation_id>p.conversation_id AND a.conversation_id<=p.through_conversation
+			AND a.request_position IS NOT NULL AND a.request_position<=p.through_position
+		ORDER BY a.conversation_id LIMIT 1
+	), before_position=NULL, before_intent=NULL RETURNING conversation_id IS NOT NULL`).Scan(&haveConversation)
+	if err != nil || haveConversation {
+		return false, err
 	}
-	return done, err
+	// If Goose has yet to record completion after this commit, a repeated scan
+	// sees the null inputs and does not rewrite any intent again.
+	_, err = tx.ExecContext(ctx, `DROP TABLE sampler_recipe_input_retirement`)
+	return true, err
 }

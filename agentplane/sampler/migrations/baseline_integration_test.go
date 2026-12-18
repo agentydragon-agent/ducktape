@@ -314,12 +314,17 @@ func TestRetireRecipeInputsResumesAndPreservesDifferentEvidence(t *testing.T) {
 	postgres.Exec(t, db, `SELECT sampler_begin_provider_attempt(
 		id,$1,1,'sampling',$2,id,1::smallint,1::smallint,60,NULL,'command',NULL,profile,NULL,'projection-v1','{}','{}')
 		FROM (
-			SELECT lpad(to_hex(n),32,'0')::uuid AS id, CASE WHEN n>1 THEN 'profile' END AS profile
+			SELECT lpad(to_hex(n),32,'0')::uuid AS id, CASE WHEN n<130 THEN 'profile' END AS profile
 			FROM generate_series(1,130) n
-		) fixtures`, conversation, request)
+		) fixtures ORDER BY id`, conversation, request)
 	postgres.Exec(t, db, `UPDATE sampler_intent SET request_json=$1::json
-		WHERE id='00000000-0000-0000-0000-000000000002'`, distinctRequest)
+		WHERE id='00000000-0000-0000-0000-000000000081'`, distinctRequest)
 	migratetest.UpTo(t, db, schema, 60)
+	// The position and ID form the cursor. Split two attempts at the same
+	// position across the batch boundary.
+	postgres.Exec(t, db, `UPDATE sampler_provider_attempt SET request_position=(
+		SELECT request_position FROM sampler_provider_attempt WHERE intent_id='00000000-0000-0000-0000-000000000001'
+	) WHERE intent_id='00000000-0000-0000-0000-000000000002'`)
 
 	if _, err := recipeTransaction(ctx, db, initRecipeInputRetirement); err != nil {
 		t.Fatal(err)
@@ -329,10 +334,10 @@ func TestRetireRecipeInputsResumesAndPreservesDifferentEvidence(t *testing.T) {
 	}
 	cleared := func() int {
 		return postgres.Count(t, db, `SELECT count(*) FROM sampler_intent
-			WHERE request_json::text=json_build_object('kind','sampling')::text`)
+			WHERE request_json IS NULL`)
 	}
-	if got := cleared(); got != 126 {
-		t.Fatalf("first batch retired %d inputs, want 126", got)
+	if got := cleared(); got != 127 {
+		t.Fatalf("first batch retired %d inputs, want 127", got)
 	}
 	owner, err := db.BeginTx(ctx, nil)
 	if err != nil {
@@ -364,12 +369,12 @@ func TestRetireRecipeInputsResumesAndPreservesDifferentEvidence(t *testing.T) {
 		t.Fatal(err)
 	}
 	if got := cleared(); got != 128 {
-		t.Fatalf("resumed retirement left %d kind markers, want 128", got)
+		t.Fatalf("resumed retirement cleared %d inputs, want 128", got)
 	}
 	if postgres.Count(t, db, `SELECT count(*) FROM sampler_request_recipe WHERE request_json::text=$1`, request) != 129 ||
 		postgres.Count(t, db, `SELECT count(*) FROM sampler_intent WHERE
-			(id='00000000-0000-0000-0000-000000000001' AND request_json::text=$1)
-			OR (id='00000000-0000-0000-0000-000000000002' AND request_json::text=$2)`, request, distinctRequest) != 2 {
+			(id='00000000-0000-0000-0000-000000000082' AND request_json::text=$1)
+			OR (id='00000000-0000-0000-0000-000000000081' AND request_json::text=$2)`, request, distinctRequest) != 2 {
 		t.Fatal("retirement changed the frozen recipes, unfrozen input, or distinct legacy input")
 	}
 }
