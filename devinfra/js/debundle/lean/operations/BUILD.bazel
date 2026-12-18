@@ -8782,14 +8782,26 @@ lean_library(
     module_system = True,
     deps = [
         ":operations_graph_trace",
-        "//devinfra/js/debundle/lean:corejs_interactive_schedule",
+        ":operations_machine_call_boundary",
+        "//devinfra/js/debundle/lean:corejs_interactive_path",
     ],
+)
+
+assert_no_deps(
+    name = "interactive_path_no_recursive_schedule_test",
+    forbidden = ["//devinfra/js/debundle/lean:corejs_interactive_schedule$"],
+    targets = ["//devinfra/js/debundle/lean/operations:operations_interactive_path"],
 )
 
 lean_proof_test(
     name = "interactive_path_axioms_test",
     modules = ["Operations.InteractivePath"],
-    required_theorems = ["EsmSplit.Approaches.Operations.InteractivePath.installed"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.InteractivePath.readCallPath_runs",
+        "EsmSplit.Approaches.Operations.InteractivePath.LinkedPath.fromRead",
+        "EsmSplit.Approaches.Operations.InteractivePath.CheckedPaths.production",
+        "EsmSplit.Approaches.Operations.InteractivePath.installed",
+    ],
     deps = [":operations_interactive_path"],
 )
 
@@ -8799,6 +8811,7 @@ executable_test(
     module_system = True,
     deps = [
         ":operations_interactive_path",
+        "//devinfra/js/debundle/lean:corejs_interactive_schedule",
         "//devinfra/js/debundle/lean/native_js:input",
     ],
 )

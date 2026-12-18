@@ -148,4 +148,54 @@ def check [DecidableEq α] (compare : Compare W) (p : Protocol Reply α) :
 
 end CoreJS.InteractivePath
 
+namespace CoreJS.InteractivePath.Schedule
+
+variable {W : World}
+
+inductive Reply where
+  | production
+  | returned (v : Primitive)
+  | raised (v : Primitive)
+
+abbrev Tree (W : World) := Path W Reply Unit
+
+def follow {α : Type} (m : M W α) (k : α → State W → Tree W) (s : State W) : Tree W :=
+  match m s with
+  | .ok a t => k a t
+  | .throw v t => .finish (.throw v t)
+  | .unknown why t => .finish (.unknown why t)
+  | .fuel => .finish .fuel
+  | .violated promise => .finish (.violated promise)
+
+/-- Only paths ending normally or in a modeled user throw can witness
+the ordinary execution. Invalid plans and unresolved branches have no rule. -/
+inductive Runs : Tree W → Res W Unit → Prop where
+  | ok {s} : Runs (.finish (.ok () s)) (.ok () s)
+  | raised {v : Val} {s} (user : v.engineError = false) : Runs (.finish (.throw v s)) (.throw v s)
+  | ask {e s k next result} (hit : k Reply.production = some next) (tail : Runs next result) :
+      Runs (.ask e s k) result
+
+/-- Production is mandatory even if a protocol lists only counterfactual
+replies. A gap on the actual handler path cannot be hidden by the list. -/
+def protocol (answers : Event → List Reply) (globals : List Val) (cells : List Addr) :
+    Protocol Reply Unit where
+  answers := fun e => .production :: answers e
+  resultRoots := fun _ => []
+  publicRoots := globals
+  publicCells := cells
+
+theorem productionBranch {answers globals cells} {a b : Tree W}
+    (h : Related (protocol answers globals cells) a b) :
+    ∃ x y, Runs a x ∧ Runs b y ∧
+      Related (protocol answers globals cells) (.finish x) (.finish y) := by
+  induction h with
+  | ok seen => exact ⟨_, _, .ok, .ok, .ok seen⟩
+  | raised user seen => exact ⟨_, _, .raised user, .raised user, .raised user seen⟩
+  | ask seen live present next ih =>
+    obtain ⟨a, b, ha, hb⟩ := present .production (by simp [protocol])
+    obtain ⟨x, y, hx, hy, ends⟩ := ih .production (by simp [protocol]) a b ha hb
+    exact ⟨x, y, .ask ha hx, .ask hb hy, ends⟩
+
+end CoreJS.InteractivePath.Schedule
+
 end

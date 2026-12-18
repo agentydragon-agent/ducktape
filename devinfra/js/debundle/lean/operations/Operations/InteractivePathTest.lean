@@ -1,6 +1,7 @@
 module
 
 import Operations.InteractivePath
+import EsmSplit.CoreJS.InteractiveSchedule
 import NativeJs.Input
 
 open CoreJS CoreJS.InteractivePath CoreJS.InteractivePath.Schedule

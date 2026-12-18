@@ -27,17 +27,17 @@ def Request.dispatch (a : Request w) : M w Val :=
   Machine.call (a.spare + 3) a.callee .undef a.args
 
 /-- Each step uses the remaining bound, including nested calls. -/
-inductive Reached (a : Request w) : Nat → Config → State w → Prop where
-  | here : Reached a (a.spare + 4) a.config a.state
+inductive StepsTo (remaining : Nat) (target : Config) (endState : State w) : Nat → Config → State w → Prop where
+  | here : StepsTo remaining target endState remaining target endState
   | next {n : Nat} {c c' : Config} {s t : State w}
       (running : c.stop? = (none : Option (M w Ret)))
       (moved : step (Machine.hooks w n) c s = .ok c' t)
-      (later : Reached a n c' t) : Reached a (n + 1) c s
+      (later : StepsTo remaining target endState n c' t) : StepsTo remaining target endState (n + 1) c s
 
 variable {a : Request w} {fuel : Nat} {cfg : Config} {s : State w}
 
-theorem Reached.run (h : Reached a fuel cfg s) :
-    Machine.run fuel cfg s = Machine.run (a.spare + 4) a.config a.state := by
+theorem StepsTo.run (h : StepsTo remaining target endState fuel cfg s) :
+    Machine.run fuel cfg s = Machine.run remaining target endState := by
   induction h with
   | here => rfl
   | @next n c _ start _ running moved _ ih =>
@@ -46,23 +46,37 @@ theorem Reached.run (h : Reached a fuel cfg s) :
     simp only [M.bind_apply, moved]
     exact ih
 
+abbrev Reached (a : Request w) := StepsTo (a.spare + 4) a.config a.state
+
+theorem Reached.run (h : Reached a fuel cfg s) :
+    Machine.run fuel cfg s = Machine.run (a.spare + 4) a.config a.state := StepsTo.run h
+
+theorem StepsTo.finishDecl {k : Nat} {atSite : Config} {here : State w}
+    {outer destEnv : Env} {x dest : Name} {rhs : Expr} {dispatch : M w Val}
+    (hit : StepsTo (k + 4) atSite here fuel (.stmt outer (.decl .const x rhs), []) s)
+    (running : atSite.stop? = (none : Option (M w Ret)))
+    (takeStep : step (Machine.hooks w (k + 3)) atSite =
+      (Next.over [.declStmt destEnv .const dest] <$> guarded (do give (.val (← dispatch))))) :
+    Machine.execStmt fuel outer (.decl .const x rhs) s =
+      (dispatch >>= fun v => initVar destEnv dest v >>= fun _ => pure .normal) here := by
+  have cut : Machine.execStmt fuel outer (.decl .const x rhs) s =
+      (Machine.run (k + 4) atSite >>= Ret.flow?) here := by
+    simp only [Machine.execStmt, M.bind_apply, hit.run]
+  refine cut.trans ?_
+  rw [Machine.run, running]
+  change ((step (Machine.hooks w (k+3)) atSite >>= Machine.run (k+3)) >>= Ret.flow?) here = _
+  rw [takeStep]
+  exact congrFun (MachineSites.applyCall destEnv dest dispatch k) here
+
 theorem Reached.initializer {env : Env} {x : Name} {f : Expr} {args : List Expr}
     (h : Reached a fuel (.stmt env (.decl .const x (.call f args)), []) s) :
     Machine.execStmt fuel env (.decl .const x (.call f args)) s =
       (a.dispatch >>= fun v => initVar a.env a.dest v >>= fun _ => pure .normal) a.state := by
-  have cut : Machine.execStmt fuel env (.decl .const x (.call f args)) s =
-      (Machine.run (a.spare + 4) a.config >>= Ret.flow?) a.state := by
-    simp only [Machine.execStmt, M.bind_apply, h.run]
-  -- A singleton argument list can also precede an await. Here the next
-  -- frame is callArgs, so the machine always takes the dispatch step.
-  have running : a.config.stop? = (none : Option (M w Ret)) := by
-    unfold Request.config
-    cases a.args with
-    | nil => rfl
-    | cons _ rest => cases rest <;> rfl
-  refine cut.trans ?_
-  rw [Machine.run, running]
-  exact congrFun (MachineSites.applyCall a.env a.dest a.dispatch a.spare) a.state
+  apply StepsTo.finishDecl h _ rfl
+  unfold Request.config
+  cases a.args with
+  | nil => rfl
+  | cons _ rest => cases rest <;> rfl
 
 /-- A lexical callee and a numeric literal reach dispatch in nine steps.
 Neither operand changes the state or invokes a nested handler. -/
@@ -82,19 +96,53 @@ def boundary : (n : Nat) → (c : Config) → (s : State w) →
     some ⟨⟨env, x, callee, args, t, n⟩, .here⟩
   | _, _, _ => none
 
-def locate : (n : Nat) → (c : Config) → (s : State w) →
-    Except String { a : Request w // Reached a n c s }
+def locateWith {α : Type} {ticks : α → Nat} {target : α → Config} {finish : α → State w}
+    (recognize : ∀ n c s, Option {a : α // StepsTo (ticks a) (target a) (finish a) n c s}) : (n : Nat) → (c : Config) → (s : State w) →
+    Except String {a : α // StepsTo (ticks a) (target a) (finish a) n c s}
   | 0, _, _ => throw "initializer exhausted fuel"
   | n + 1, c, t => do
-    if let some hit := boundary (n + 1) c t then return hit
+    if let some hit := recognize (n + 1) c t then return hit
     match running : c.stop? (W := w) with
     | some _ => throw "initializer stopped before dispatch"
     | none =>
       match moved : step (Machine.hooks w n) c t with
       | .ok c' u =>
-        let ⟨found, later⟩ ← locate n c' u
+        let ⟨found, later⟩ ← locateWith recognize n c' u
         return ⟨found, .next running moved later⟩
       | _ => throw "initializer step failed"
+
+def locate (n : Nat) (c : Config) (s : State w) : Except String {a : Request w // Reached a n c s} :=
+  locateWith boundary n c s
+
+/-- A literal-key read stopped after evaluating its receiver and key. -/
+structure ReadRequest (w : World) where
+  env : Env
+  dest : Name
+  receiver : Val
+  key : String
+  state : State w
+  spare : Nat
+
+def ReadRequest.config (a : ReadRequest w) : Config :=
+  (.ret (.val (.str (.text a.key))), [.getKey a.receiver, .declStmt a.env .const a.dest])
+
+def ReadRequest.dispatch (a : ReadRequest w) : M w Val :=
+  getProp (Machine.call (a.spare + 3)) a.receiver (.str (.text a.key))
+
+def readBoundary : (n : Nat) → (c : Config) → (s : State w) →
+    Option {a : ReadRequest w // StepsTo (a.spare + 4) a.config a.state n c s}
+  | n + 4, (.ret (.val (.str (.text key))), [.getKey base, .declStmt env .const x]), t =>
+    some ⟨⟨env, x, base, key, t, n⟩, .here⟩
+  | _, _, _ => none
+
+def findRead (fuel : Nat) (env : Env) (dest : Name) (base : Expr) (key : String) (s : State w) :=
+  locateWith readBoundary fuel (.stmt env (.decl .const dest (.get base (.str (.text key)))), []) s
+
+theorem ReadRequest.initializer {a : ReadRequest w} {env : Env} {dest : Name} {rhs : Expr}
+    (h : StepsTo (a.spare + 4) a.config a.state fuel (.stmt env (.decl .const dest rhs), []) s) :
+    Machine.execStmt fuel env (.decl .const dest rhs) s =
+      (a.dispatch >>= fun v => initVar a.env a.dest v >>= fun _ => pure .normal) a.state := by
+  exact StepsTo.finishDecl h rfl rfl
 
 open CoreJS.LinkedBehavior
 
@@ -132,52 +180,93 @@ def findSegment (n count : Nat) (units : List LinkedUnit) (start : State w) :
 
 variable {units : List LinkedUnit} {start : State w}
 
-/-- A successful reply binds the value, resets the region, and continues
-at the original statement budget. Throws keep the state at the call. -/
-def Segment.resume (c : Segment n units start) (reply : M w Val) : Res w Unit :=
+/-- A const destination and the exact state reached before dispatch. -/
+structure ReplySite (w : World) where
+  env : Env
+  dest : Name
+  state : State w
+
+abbrev Request.site (a : Request w) : ReplySite w := ⟨a.env, a.dest, a.state⟩
+abbrev ReadRequest.site (a : ReadRequest w) : ReplySite w := ⟨a.env, a.dest, a.state⟩
+
+-- Keep the existing unfolding equation for Segment.resume: clients rewrite
+-- the destination and suffix below the bind with `simp only [Segment.resume, …]`.
+set_option quotPrecheck false in
+local notation "resumeDecl " env:arg dest:arg s:arg fuel:arg rest:arg reply:arg =>
   (do
     let v ← reply
-    initVar c.request.env c.request.dest v
+    initVar env dest v
     modifyState fun t => {t with region := 0}
-    Machine.runUnits (n+2) c.rest) c.request.state
+    Machine.runUnits fuel rest) s
 
-theorem Segment.run (c : Segment n units start) :
-    Machine.runUnits (n+2) units start = c.resume c.request.dispatch := by
-  conv => lhs; rw [c.split, MachineExchange.append, M.bind_apply, c.ran]
+/-- Only a normal reply binds the destination and resumes the linked suffix. -/
+def ReplySite.resume (a : ReplySite w) (n : Nat) (rest : List LinkedUnit) (reply : M w Val) : Res w Unit :=
+  resumeDecl a.env a.dest a.state (n+2) rest reply
+
+def Segment.resume (c : Segment n units start) (reply : M w Val) : Res w Unit :=
+  resumeDecl c.request.env c.request.dest c.request.state (n+2) c.rest reply
+
+theorem ReplySite.run (a : ReplySite w) {pre rest : List LinkedUnit} {id : Nat}
+    {env : Env} {dest : Name} {rhs : Expr} {prior : State w} {dispatch : M w Val}
+    (split : units = pre ++ (id, .decl .const dest rhs, env) :: rest)
+    (ran : Machine.runUnits (n+2) pre start = .ok () prior)
+    (hit : Machine.execStmt (n+2) env (.decl .const dest rhs) {prior with region := id+1} =
+      (dispatch >>= fun v => initVar a.env a.dest v >>= fun _ => pure .normal) a.state) :
+    Machine.runUnits (n+2) units start = a.resume n rest dispatch := by
+  conv => lhs; rw [split, MachineExchange.append, M.bind_apply, ran]
   simp only [Machine.runUnits, CoreJS.inRegion, M.bind_apply, modifyState]
-  rw [c.hit.initializer]
-  simp only [Segment.resume, M.bind_apply, modifyState]
-  cases c.request.dispatch c.request.state with
+  rw [hit]
+  simp only [ReplySite.resume, M.bind_apply, modifyState]
+  cases dispatch a.state with
   | ok v t =>
     simp only
-    cases initVar c.request.env c.request.dest v t <;> rfl
+    cases initVar a.env a.dest v t <;> rfl
   | _ => rfl
 
-/-- Only a returned reply followed by a successful binding can reach a
-later call. Keep the reply explicit: it may be an open protocol answer. -/
-structure Next (c : Segment n units start) (reply : M w Val) where
+theorem Segment.run (c : Segment n units start) :
+    Machine.runUnits (n+2) units start = c.resume c.request.dispatch :=
+  c.request.site.run c.split c.ran c.hit.initializer
+
+theorem ReadRequest.run (a : ReadRequest w) {pre rest : List LinkedUnit} {id : Nat}
+    {env : Env} {dest : Name} {rhs : Expr} {prior : State w}
+    (split : units = pre ++ (id, .decl .const dest rhs, env) :: rest)
+    (ran : Machine.runUnits (n+2) pre start = .ok () prior)
+    (hit : StepsTo (a.spare+4) a.config a.state (n+2)
+      (.stmt env (.decl .const dest rhs), []) {prior with region := id+1}) :
+    Machine.runUnits (n+2) units start = a.site.resume n rest a.dispatch :=
+  a.site.run split ran (a.initializer hit)
+
+/-- Evidence for continuing after the returned reply and successful binding. -/
+structure ReplyNext (a : ReplySite w) (n : Nat) (rest : List LinkedUnit) (reply : M w Val) where
   value : Val
   returned : State w
   bound : State w
-  ok : reply c.request.state = .ok value returned
-  assigned : initVar c.request.env c.request.dest value returned = .ok () bound
-  later : Segment n c.rest {bound with region := 0}
+  ok : reply a.state = .ok value returned
+  assigned : initVar a.env a.dest value returned = .ok () bound
+  later : Segment n rest {bound with region := 0}
 
-def Segment.next (c : Segment n units start) (reply : M w Val) (count : Nat) :
-    Except String (Next c reply) :=
-  match ok : reply c.request.state with
+def ReplySite.next (a : ReplySite w) (n : Nat) (rest : List LinkedUnit) (reply : M w Val) (count : Nat) :
+    Except String (ReplyNext a n rest reply) :=
+  match ok : reply a.state with
   | .ok v t =>
-    match assigned : initVar c.request.env c.request.dest v t with
+    match assigned : initVar a.env a.dest v t with
     | .ok () u => do
-      let later ← findSegment n count c.rest {u with region := 0}
+      let later ← findSegment n count rest {u with region := 0}
       return ⟨v, t, u, ok, assigned, later⟩
     | _ => .error "reply binding failed"
-  | _ => .error "prior call did not return"
+  | _ => .error "prior request did not return"
+
+theorem ReplyNext.run {a : ReplySite w} {rest : List LinkedUnit} {reply : M w Val} (step : ReplyNext a n rest reply) :
+    a.resume n rest reply = step.later.resume step.later.request.dispatch := by
+  rw [← step.later.run]
+  simp only [ReplySite.resume, M.bind_apply, step.ok, step.assigned, modifyState]
+
+abbrev Next (c : Segment n units start) := ReplyNext c.request.site n c.rest
+
+def Segment.next (c : Segment n units start) := c.request.site.next n c.rest
 
 theorem Next.run {c : Segment n units start} {reply : M w Val} (step : Next c reply) :
-    c.resume reply = step.later.resume step.later.request.dispatch := by
-  rw [← step.later.run]
-  simp only [Segment.resume, M.bind_apply, step.ok, step.assigned, modifyState]
+    c.resume reply = step.later.resume step.later.request.dispatch := ReplyNext.run step
 
 structure Cut (p : Program) (w : World) (d : Display) (n : Nat) where
   link : CheckedLink p w d

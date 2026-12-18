@@ -16,13 +16,6 @@ open LinkedBehavior
 
 variable {W : World}
 
-inductive Reply where
-  | production
-  | returned (v : Primitive)
-  | raised (v : Primitive)
-
-abbrev Tree (W : World) := Path W Reply Unit
-
 def dispatch (n : Nat) : Event → M W Val
   | .call f receiver args => callFn (n + 1) f receiver args
   | .get receiver (.str key) => getProp (callFn (n + 1)) receiver (.str (.text key))
@@ -80,14 +73,6 @@ def site (W : World) (n : Nat) : (u : LinkedUnit) → Option (Site W n u)
         op.run, enter, leaveSite, bind_assoc, pure_bind]⟩
   | _ => none
 
-def follow {α : Type} (m : M W α) (k : α → State W → Tree W) (s : State W) : Tree W :=
-  match m s with
-  | .ok a t => k a t
-  | .throw v t => .finish (.throw v t)
-  | .unknown why t => .finish (.unknown why t)
-  | .fuel => .finish .fuel
-  | .violated promise => .finish (.violated promise)
-
 /-- A bad plan refuses. A real throw from the prefix finishes that branch,
 without fabricating any still-unreached requests. -/
 def build (n : Nat) : List Nat → List LinkedUnit → State W → Tree W
@@ -102,14 +87,6 @@ def build (n : Nat) : List Nat → List LinkedUnit → State W → Tree W
         follow (runUnits (n + 3) (us.take skip) >>= fun _ => cut.get) (fun e t =>
           .ask e t fun r => some (follow (answer n e r >>= cut.resume)
             (fun _ => build n plan tail) t)) s
-
-/-- Only paths ending normally or in a modeled user throw can witness
-the ordinary execution. Invalid plans and unresolved branches have no rule. -/
-inductive Runs : Tree W → Res W Unit → Prop where
-  | ok {s} : Runs (.finish (.ok () s)) (.ok () s)
-  | raised {v : Val} {s} (user : v.engineError = false) : Runs (.finish (.throw v s)) (.throw v s)
-  | ask {e s k next result} (hit : k Reply.production = some next) (tail : Runs next result) :
-      Runs (.ask e s k) result
 
 private theorem follow_runs {α : Type} {s : State W} {m : M W α} {k : α → State W → Tree W}
     {result : Res W Unit} (h : Runs (follow m k s) result)
@@ -160,27 +137,6 @@ theorem build_runs {n plan us} {s : State W} {result}
           have after := follow_runs rest (fun _ => runUnits (n + 3) tail) (fun _ _ next => ih next)
           simpa only [answer, bind_assoc] using after
 
-
-/-- Production is mandatory even if a protocol lists only counterfactual
-replies. A gap on the actual handler path cannot be hidden by the list. -/
-def protocol (answers : Event → List Reply) (globals : List Val) (cells : List Addr) :
-    Protocol Reply Unit where
-  answers := fun e => .production :: answers e
-  resultRoots := fun _ => []
-  publicRoots := globals
-  publicCells := cells
-
-theorem productionBranch {answers globals cells} {a b : Tree W}
-    (h : Related (protocol answers globals cells) a b) :
-    ∃ x y, Runs a x ∧ Runs b y ∧
-      Related (protocol answers globals cells) (.finish x) (.finish y) := by
-  induction h with
-  | ok seen => exact ⟨_, _, .ok, .ok, .ok seen⟩
-  | raised user seen => exact ⟨_, _, .raised user, .raised user, .raised user seen⟩
-  | ask seen live present next ih =>
-    obtain ⟨a, b, ha, hb⟩ := present .production (by simp [protocol])
-    obtain ⟨x, y, hx, hy, ends⟩ := ih .production (by simp [protocol]) a b ha hb
-    exact ⟨x, y, .ask ha hx, .ask hb hy, ends⟩
 
 variable {p q : Program} {d : Display}
 
