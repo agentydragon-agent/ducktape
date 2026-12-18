@@ -11743,3 +11743,18 @@ executable_test(
         ":operations_scalar_schedule",
     ],
 )
+
+lean_library(
+    name = "operations_corpus_batch_fixture",
+    testonly = True,
+    srcs = ["Operations/CorpusBatchFixture.lean"],
+    module_system = True,
+    deps = [
+        ":operations_resolved",
+        ":operations_selector_resolution",
+        ":operations_selector_spec_tree",
+        "//devinfra/js/debundle/lean:module_files",
+        "@lean4_hash//:fast",
+        "@lean4_hash//:hex",
+    ],
+)
