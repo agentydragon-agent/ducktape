@@ -33,7 +33,7 @@ private theorem report_frame (e : Val) :
       (modifyState (W := W) fun s => { s with microtaskErrors := s.microtaskErrors.push e }) := by
   refine ⟨fun _ _ _ _ _ => rfl, fun _ _ _ => ?_, fun _ hs _ => ⟨trivial, ?_⟩⟩
   · exact ⟨rfl, rfl, fun _ _ => rfl, rfl, fun _ h => h, fun _ _ _ => rfl,
-      fun _ _ _ _ h => h, fun _ h => h, ⟨rfl, rfl⟩, List.prefix_refl _, ⟨[e], by simp⟩⟩
+      fun _ _ _ _ h => h, fun _ h => h, ⟨rfl, rfl⟩, List.prefix_refl _, ⟨[e], by simp⟩, fun h => h⟩
   · exact hs.withCheckpoint _ _
 
 /-- Dispatch one job whose stored operands are safe. A handler may return

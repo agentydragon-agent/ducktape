@@ -8878,6 +8878,7 @@ executable_test(
     deps = [
         ":operations_installed_reader",
         ":operations_interactive_path",
+        "//devinfra/js/debundle/lean:corejs_checked_queue",
         "//devinfra/js/debundle/lean:corejs_visible_frame_check",
         "//devinfra/js/debundle/lean/native_js:input",
     ],

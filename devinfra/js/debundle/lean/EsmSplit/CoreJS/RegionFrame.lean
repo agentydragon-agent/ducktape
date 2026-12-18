@@ -54,6 +54,7 @@ structure Preserves (r : Nat) (R : Addr → Prop) (s t : State W) : Prop where
   regions : t.heap.size = s.heap.size ∧ t.cells.size = s.cells.size
   jobs : s.jobs.toList <+: t.jobs.toList
   errors : s.microtaskErrors.toList <+: t.microtaskErrors.toList
+  handed : ∀ {k : Nat} {a : Addr}, s.world.handed[k]? = some a → t.world.handed[k]? = some a
 
 /-- Preservation includes exceptions: a conversation can catch them and continue. -/
 def Res.Preserves (result : Res W α) (r : Nat) (R : Addr → Prop) (s : State W) : Prop :=
@@ -93,13 +94,14 @@ structure Frames (r : Nat) (R : Addr → Prop) (m : M W α) : Prop where
   preserves : ∀ s, s.region ≠ r → (m s).Preserves r R s
 
 /-- Publishing output or changing the host leaves both stores and the checkpoint intact. -/
-theorem Preserves.effects (r R) (s : State W) (out : Array String) (world : Host W) :
+theorem Preserves.effects (r R) (s : State W) (out : Array String) (world : Host W)
+    (kept : ∀ {k : Nat} {a : Addr}, s.world.handed[k]? = some a → world.handed[k]? = some a) :
     Preserves r R s { s with out, world } :=
   ⟨rfl, rfl, fun _ _ => rfl, rfl, fun _ h => h, fun _ _ _ => rfl, fun _ _ _ _ h => h,
-    fun _ h => h, ⟨rfl, rfl⟩, List.prefix_refl _, List.prefix_refl _⟩
+    fun _ h => h, ⟨rfl, rfl⟩, List.prefix_refl _, List.prefix_refl _, kept⟩
 
 theorem Preserves.refl (r : Nat) (R : Addr → Prop) (s : State W) : Preserves r R s s :=
-  Preserves.effects _ _ _ _ _
+  Preserves.effects _ _ _ _ _ (fun h => h)
 
 theorem Preserves.trans {r : Nat} {R : Addr → Prop} {s t u : State W} (h : Preserves r R s t)
     (h' : Preserves r R t u) : Preserves r R s u :=
@@ -110,7 +112,7 @@ theorem Preserves.trans {r : Nat} {R : Addr → Prop} {s t u : State W} (h : Pre
       (h.rootOwnAbsent active key promise offered absent)),
     (fun a ha => h'.writable a (h.writable a ha)),
     ⟨h'.regions.1.trans h.regions.1, h'.regions.2.trans h.regions.2⟩,
-    h.jobs.trans h'.jobs, h.errors.trans h'.errors⟩
+    h.jobs.trans h'.jobs, h.errors.trans h'.errors, fun old => h'.handed (h.handed old)⟩
 
 theorem Res.Preserves.trans {r : Nat} {R : Addr → Prop} {s t : State W} {result : Res W α}
     (h : CoreJS.Preserves r R s t) (h' : result.Preserves r R t) : result.Preserves r R s := by
@@ -233,7 +235,7 @@ theorem Frames.request {r : Nat} {R : Addr → Prop} {α β : Type} {m : M W α}
 
 theorem frames_talk (r : Nat) (R : Addr → Prop) (told : Told) :
     Frames r R (talk told : M W Request) :=
-  ⟨fun _ _ _ _ => rfl, fun _ _ => Preserves.effects _ _ _ _ _⟩
+  ⟨fun _ _ _ _ => rfl, fun _ _ => Preserves.effects _ _ _ _ _ (fun h => h)⟩
 
 theorem frames_toW (r : Nat) (R : Addr → Prop) (v : Val) : Frames r R (toW v : M W WVal) := by
   cases v <;>
@@ -249,7 +251,12 @@ theorem frames_toW (r : Nat) (R : Addr → Prop) (v : Val) : Frames r R (toW v :
       split <;> rfl
     · intro s hr
       simp only [toW]
-      split <;> exact Preserves.effects _ _ _ _ _
+      split
+      · exact Preserves.refl _ _ _
+      · apply Preserves.effects
+        intro k b old
+        have lt := (Array.getElem?_eq_some_iff.mp old).1
+        simpa [Array.getElem?_push, lt, Nat.ne_of_lt lt] using old
 
 theorem frames_fromW (r : Nat) (R : Addr → Prop) (v : WVal) : Frames r R (fromW v : M W Val) := by
   cases v with

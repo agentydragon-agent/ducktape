@@ -57,7 +57,7 @@ private theorem reachFrame_worldAnswer (r R cells A) {γ : Type}
     split
     · rename_i value state _
       let t := { s with world := { s.world with state } }
-      have hupdate : Preserves r R s t := Preserves.effects _ _ _ _ _
+      have hupdate : Preserves r R s t := Preserves.effects _ _ _ _ _ (fun h => h)
       exact Res.Preserves.trans hupdate ((hdecode value).preserves t (hs.world _ hs.handed) hr)
     · exact Preserves.refl r R s
   · intro s hs hr

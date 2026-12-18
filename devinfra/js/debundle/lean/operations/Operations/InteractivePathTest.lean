@@ -2,6 +2,7 @@ module
 
 import Operations.InteractivePath
 import Operations.InstalledReader
+import EsmSplit.CoreJS.CheckedQueue
 import EsmSplit.CoreJS.VisibleFrameCheck
 import NativeJs.Input
 
@@ -76,7 +77,7 @@ private def planControls : IO Unit := do
 is in the queue; the old reader remains reachable through the host. -/
 private def savedReader (binding : String) (twin := "1") : IO Program := do
   let text := "let live = 1; let twin = " ++ twin ++ "; export let read = () => " ++ binding ++
-    "; save(read); read = 0; enqueue(() => { live = 2; });"
+    "; save(read); read = 0; enqueue(() => { try { throw 2; } catch (e) { live = e; } });"
   let parsed ← IO.ofExcept (NativeJs.resolveSource text)
   let file ← IO.ofExcept (GraphModule.fromAST "entry.mjs" parsed.program)
   let input ← IO.ofExcept (({} : GraphInput).push file)
@@ -87,8 +88,13 @@ private def handedControl : IO Unit := do
   let q ← savedReader "twin"
   let l ← IO.ofExcept (linkedPath p [] 100 [])
   let r ← IO.ofExcept (linkedPath q [] 100 [])
-  let .ok () s := beforeJobs host [] 100 p | throw (IO.userError "reader handoff stopped")
-  let some fn := s.world.handed[0]? | throw (IO.userError "reader not handed")
+  let rows := unitsOf l.link.linked
+  let inspect {α : Type} (x : α) : {y // x = y} := ⟨x, rfl⟩
+  let .ok () saved := Machine.runUnits 100 (rows.take 4) l.link.ready | throw (IO.userError "handoff stopped")
+  unless saved.world.state == ["held"] && saved.jobs.isEmpty do throw (IO.userError "missed handoff")
+  let ⟨some fn, held⟩ := inspect saved.world.handed[0]? | throw (IO.userError "reader not handed")
+  let ⟨.ok () s, continued⟩ := inspect (Machine.runUnits 100 (rows.drop 4) saved)
+    | throw (IO.userError "continuation stopped")
   unless s.world.state == ["queued"] && s.jobs.size == 1 do throw (IO.userError "missing saved reader or writer")
   let some table := exports host p | throw (IO.userError "missing exports")
   let some slot := table.lookup "read" | throw (IO.userError "missing export")
@@ -104,15 +110,14 @@ private def handedControl : IO Unit := do
   have _before := pair.production
   if (CheckedPaths.check l l (fun _ => []) [] hide).isOk then throw (IO.userError "hid a handed reader")
   if (CheckedPaths.check l r (fun _ => []) [] all).isOk then throw (IO.userError "missed changed reader capture")
-  let .ok () t := Machine.drainJobs 100 1 s | throw (IO.userError "writer did not finish")
-  let .isTrue held := (inferInstance : Decidable (t.world.handed[0]? = some fn))
-    | throw (IO.userError "writer changed the reader slot")
+  let ⟨.ok () t, drained⟩ := inspect (Machine.drainJobs 100 1 s) | throw (IO.userError "writer did not finish")
+  have retained := Machine.drainJobs_handed drained (Machine.runUnits_handed continued held)
   let ⟨cell, reader⟩ ← IO.ofExcept (InstalledReader.readerCell t fn)
   let .isTrue live := (inferInstance : Decidable (t.cellAt cell = some ⟨some (.num 2), true⟩))
     | throw (IO.userError "writer missed the saved reader")
   let .ok () final := Machine.runProgram host [] 100 same | throw (IO.userError "second writer stopped")
   let ⟨seen⟩ ← IO.ofExcept (compare [] t final)
-  have _later := reader.callHanded held seen live 0
+  have _later := reader.callHanded retained seen live 0
 
 public def main : IO Unit := do
   handedControl
