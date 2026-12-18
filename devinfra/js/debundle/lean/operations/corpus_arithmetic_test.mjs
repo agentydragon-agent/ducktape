@@ -8,6 +8,7 @@ const flags = ["--renames=off"];
 for (const [config, feature] of [
   ["config.yaml", "a fee and its base"],
   ["cross.yaml", "independent multiplication ahead of the fee calculation"],
+  ["independent.yaml", "the calculation, balance, snapshot and posted assignment ahead of area"],
   ["together.yaml", "the balance, snapshot and assignment together"],
 ]) {
   test(`extract ${feature}`, async () => {

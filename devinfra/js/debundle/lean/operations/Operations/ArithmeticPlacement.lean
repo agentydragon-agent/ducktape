@@ -28,10 +28,9 @@ inductive Init (s : State World.probe) (env : Env) : Expr → Val → State Worl
       (shape : depth? rhs = some depth) :
       Init s env (.assign (.var x) rhs) v (s.assign c v) (cost+4) (max 1 depth+1)
 
-private def init? (s : State World.probe) (env : Env) (e : Expr) :
-    Option ((v : Val) ×' (t : State World.probe) ×' (cost : Nat) ×' (depth : Nat) ×' Init s env e v t cost depth) := do
-  match e with
-  | .assign (.var x) rhs =>
+private def init? (s : State World.probe) (env : Env) : (e : Expr) →
+    Option ((v : Val) ×' (t : State World.probe) ×' (cost : Nat) ×' (depth : Nat) ×' Init s env e v t cost depth)
+  | .assign (.var x) rhs => do
     let ⟨c, bound⟩ ← (env.vars.lookup x).attach
     match live : s.cellAt c with
     | some ⟨some _, true⟩ =>
@@ -39,7 +38,7 @@ private def init? (s : State World.probe) (env : Env) (e : Expr) :
       let a ← MachineProjection.intrinsic? [] s env rhs
       return ⟨_, _, _, _, .write bound live a.derivation shape⟩
     | _ => none
-  | e =>
+  | e => do
     let ⟨depth, shape⟩ ← (depth? e).attach
     let a ← MachineProjection.intrinsic? [] s env e
     return ⟨_, _, _, _, .read a.derivation shape⟩
@@ -54,7 +53,7 @@ private theorem Init.machine {s env e v t cost depth} (h : Init s env e v t cost
     rw [show n+(cost+4) = n+1+cost+3 by omega]
     let a := {linkState w d s with region := r}
     change Machine.run (n+1+cost) (.expr env rhs, .assignPut env (.name x) :: k) a = _
-    rw [source.read (by simp [StableIntrinsic.Worlds]) (fun _ _ => rfl)]
+    rw [source.read (s := a) (by simp [StableIntrinsic.Worlds]) (fun _ _ => rfl)]
     change ((Machine.Next.over k <$> Machine.guarded (do writeVar env x v; Machine.give (.val v))) >>=
       Machine.run n) a = _
     simp only [map_eq_pure_bind, Machine.guarded, attempt, M.bind_apply,
@@ -95,7 +94,7 @@ inductive Rows : State World.probe → List LinkedUnit → State World.probe →
   | nil : Rows s [] s 0
   | cons : Row s u t depth → Rows t us last rest → Rows s (u::us) last (max depth rest)
 
-structure Budget (s : State World.probe) (us : List LinkedUnit) extends MachinePrefix.PrefixBudget s us where
+structure Budget (s : State World.probe) (us : List LinkedUnit) extends toPrefixBudget : MachinePrefix.PrefixBudget s us where
   depth : Nat
   rows : Rows s us next depth
 

@@ -6,6 +6,7 @@ public import Operations.MachineStringAppendPlacement
 public import Operations.RecordScalar
 public import Operations.RecordRotation
 public import Operations.MachineCapture
+public import Operations.ArithmeticPlacement
 public import Operations.PropertyRead
 
 public section
@@ -22,6 +23,8 @@ inductive Prefix (work : MachineFamily.Prepared p q) : (World → Prop) → Prop
   | factory {ps : List HostPromise}
       (rows : MachineRegExp.FactorySwap ps work.pair.before.ready work.left work.right) :
       Prefix work (HostPromise.Worlds ps)
+  | arithmetic (rows : ArithmeticPlacement.Comparison work.pair.before.ready work.left work.right) :
+      Prefix work (fun _ => True)
   | recordScalar (rows : RecordScalar.Witness work.pair.before.ready work.left work.right) :
       Prefix work (fun _ => True)
   | record {ps : List HostPromise}
