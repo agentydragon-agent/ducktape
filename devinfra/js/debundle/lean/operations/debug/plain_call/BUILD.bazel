@@ -1,0 +1,8 @@
+load("//devinfra/js/debundle/lean:executable_test.bzl", "executable_test")
+
+executable_test(
+    name = "read_then_call_test",
+    src = "ReadThenCall.lean",
+    module_system = True,
+    deps = ["//devinfra/js/debundle/lean/operations:operations_callable_receiver"],
+)
