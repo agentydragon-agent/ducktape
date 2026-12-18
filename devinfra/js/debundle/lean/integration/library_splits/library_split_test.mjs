@@ -109,6 +109,28 @@ function validateTimes(api) {
   };
 }
 
+// Run the public locale factories against the same two validation errors.
+function localizedIssues({ z }) {
+  const email = z.email();
+  const short = z.string().min(22);
+  const previous = z.config().localeError;
+  try {
+    return Object.fromEntries(
+      Object.entries(z.locales).map(([tag, locale]) => {
+        z.config(locale());
+        const invalid = [email, short].map((schema) => {
+          const result = schema.safeParse("x");
+          assert.equal(result.success, false);
+          return result.error.issues[0].message;
+        });
+        return [tag, invalid];
+      })
+    );
+  } finally {
+    z.config({ localeError: previous });
+  }
+}
+
 function validateObjectUnknownKeys(api) {
   const schema = api.z.object({ name: api.z.string() });
   const input = { name: "Ada", extra: true };
@@ -208,6 +230,13 @@ if (library === "zod") {
   assert.deepEqual(expected, [{ name: "sample" }, false, { name: ["invalid_type"] }, { name: ["taken"] }]);
   assert.deepEqual(structuredClone(zodSmoke(graph.api)), expected);
   assert.deepEqual(baseline.value, expected);
+
+  const locales = localizedIssues(original.api);
+  assert.equal(locales.fr[0], "adresse e-mail invalide");
+  assert.equal(locales.frCA[0], "adresse courriel invalide");
+  assert.deepEqual(locales.kh, locales.km);
+  assert.deepEqual(locales.ua, locales.uk);
+  assert.deepEqual(localizedIssues(graph.api), locales);
 
   const validation = structuredClone(validateTimes(original.api));
   assert.deepEqual(
