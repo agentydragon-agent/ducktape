@@ -101,7 +101,7 @@ END $$;
 -- +goose StatementEnd
 
 CREATE CONSTRAINT TRIGGER sampler_intent_input_needs_recipe
-    AFTER INSERT OR UPDATE OF request_json ON sampler_intent DEFERRABLE INITIALLY DEFERRED
+    AFTER INSERT OR UPDATE OF request_json, id ON sampler_intent DEFERRABLE INITIALLY DEFERRED
     FOR EACH ROW WHEN (NEW.request_json IS NULL)
     EXECUTE FUNCTION sampler_require_provider_input();
 
