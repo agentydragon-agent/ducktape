@@ -108,6 +108,14 @@ theorem ScopedStmt.varDecl (x : Name) : ScopedStmt (.varDecl x) := by
   | zero => rfl
   | succ n => exact ret.flow n .normal
 
+/-- A function declaration is installed when its containing scope is
+entered. Its statement slot then completes normally without another write. -/
+theorem ScopedStmt.funDecl (f : Func) : ScopedStmt (.funDecl f) := by
+  intro w e e' _ k l ret n
+  cases n with
+  | zero => rfl
+  | succ n => exact ret.flow n .normal
+
 /-- Opaque code is a host boundary in CoreJS. Its view of the
 [Environment Record](https://tc39.es/ecma262/#sec-environment-records)
 is the ordered list of declared, hoisted and free cells and the receiver.

@@ -3384,6 +3384,7 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.MachineScope.ScopedStmt.bounded",
         "EsmSplit.Approaches.Operations.MachineScope.ScopedStmt.opaqueStmt",
         "EsmSplit.Approaches.Operations.MachineScope.ScopedStmt.varDecl",
+        "EsmSplit.Approaches.Operations.MachineScope.ScopedStmt.funDecl",
         "EsmSplit.Approaches.Operations.MachineScope.ScopedStmt.block",
         "EsmSplit.Approaches.Operations.MachineScope.ScopedStmt.breakScope",
         "EsmSplit.Approaches.Operations.MachineScope.ScopedStmt.ite",
@@ -3485,6 +3486,18 @@ executable_test(
     deps = [
         ":operations_machine_scope_check",
         "//devinfra/js/debundle/lean:corejs_unit_match",
+    ],
+)
+
+executable_test(
+    name = "machine_scope_fun_decl_test",
+    src = "Operations/MachineScopeFunDeclTest.lean",
+    module_system = True,
+    deps = [
+        ":operations_graph",
+        ":operations_machine_scope_check",
+        ":operations_ordered_machine",
+        "//devinfra/js/debundle/lean/native_js:input",
     ],
 )
 
