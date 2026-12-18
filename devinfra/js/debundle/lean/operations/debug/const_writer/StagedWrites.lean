@@ -26,7 +26,7 @@ private def examine (control : Control) (input : GraphInput) (initial final : Gr
   match selected : literalSplit? final.parts with
   | none => throw (IO.userError "missing writer route")
   | some _ =>
-    have _slot := checkedWriterSlot checked selected
+    let ⟨_slot⟩ ← IO.ofExcept (checkWriterSlot checked selected)
     pure ()
   match control with
   | .good => return .ok ()

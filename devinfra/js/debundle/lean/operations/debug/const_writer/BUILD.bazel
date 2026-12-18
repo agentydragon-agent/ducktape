@@ -44,7 +44,10 @@ lean_library(
 lean_proof_test(
     name = "writer_slot_axioms_test",
     modules = ["WriterSlot"],
-    required_theorems = ["EsmSplit.Approaches.Operations.ConstWriter.checkedWriterSlot"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.ConstWriter.checkWriterSlot",
+        "EsmSplit.Approaches.Operations.ConstWriter.checkedWriterScan",
+    ],
     deps = [":writer_slot"],
 )
 
