@@ -2,6 +2,7 @@ module
 
 public import Operations.GuardedSeedPair
 public import Operations.ScalarFrames
+public import Operations.MachineStartupEvidence
 public import Operations.AlignedScalarRows
 
 public section
@@ -68,13 +69,23 @@ private def checkCut (s : State World.probe) (init : LinkedUnit) : (a b : Linked
 /-- Complete results for this probe world, empty display, and each fuel bound. -/
 structure Certificate (p q : Program) : Prop where
   evaluator : ∀ n, runProgram World.probe [] n p = runProgram World.probe [] n q
-  machine : ∀ n, Machine.runProgram World.probe [] n p = Machine.runProgram World.probe [] n q
+  checkpoint : ∀ n, beforeJobs World.probe [] n p = beforeJobs World.probe [] n q
 
-/-- Resolve both programs independently, check their common initial store, and
-derive the guards from the literal producer’s post-state. IDs 0, 1 and 2
-select this three-row example; the binding addresses come from the linker. -/
-def certify (p q : Program) : Except String (PLift (Certificate p q)) := do
-  let pair ← checkProbePair p q
+theorem Certificate.machine (c : Certificate p q) (n : Nat) :
+    Machine.runProgram World.probe [] n p = Machine.runProgram World.probe [] n q :=
+  MachineCheckpoint.transfer (c.checkpoint n)
+
+/-- A normal source run supplies the admission, checkpoint and FIFO drain.
+Use the checked candidate link at exactly the same world, display and bound. -/
+def Certificate.startup (c : Certificate p q) (target : CheckedLink q World.probe [])
+    (src : MachineStartup.Evidence ps p World.probe [] n) :
+    { dst : MachineStartup.Evidence ps q World.probe [] n //
+      dst.evaluated = src.evaluated ∧ dst.final = src.final } :=
+  ⟨MachineStartup.carry src target (c.checkpoint n), rfl, rfl⟩
+
+/-- Check the common initial store and derive both guards after the literal
+producer. IDs select this example; the binding addresses come from the linker. -/
+def certifyPair (pair : CheckedProbePair p q) : Except String (PLift (Certificate p q)) := do
   let ⟨align⟩ ← AlignedScalarRows.check pair
   let row := AlignedScalarRows.row pair
   let .isTrue l := decEq (AlignedScalarRows.source pair) [0, 1, 2] | throw "producer not first in source"
@@ -89,13 +100,15 @@ def certify (p q : Program) : Except String (PLift (Certificate p q)) := do
     rw [l, r]
     exact ex.eval n, by
     intro n
-    apply MachineCheckpoint.transfer
     simp only [beforeJobs, M.bind_apply, pair.before.equation, pair.after.equation, ← align.ready]
     apply (align.left.machine n _).trans
     refine Eq.trans ?_ (align.right.machine n _).symm
     change Machine.runUnits n ((AlignedScalarRows.source pair).map row) _ = Machine.runUnits n ((AlignedScalarRows.target pair).map row) _
     rw [l, r]
     exact ex.mach n⟩⟩
+
+def certify (p q : Program) : Except String (PLift (Certificate p q)) := do
+  certifyPair (← checkProbePair p q)
 
 end EsmSplit.Approaches.Operations.LinkedSeedCopies
 

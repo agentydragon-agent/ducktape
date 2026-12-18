@@ -1,8 +1,9 @@
 module
 
 import Operations.LinkedSeedCopies
+import EsmSplit.CoreJS.LinkedInput
 
-open CoreJS EsmSplit.Approaches.Operations.LinkedSeedCopies
+open CoreJS EsmSplit.Approaches.Operations LinkedSeedCopies
 
 -- Keep both import orders and all IDs. Only the right reader changes, to var y = y.
 private def differentSource (rev : Bool) : Program :=
@@ -36,7 +37,30 @@ private def check (run : Nat → Program → Res World.probe Unit) (cost : Nat) 
   unless t.cellAt ⟨1, 0⟩ == some ⟨none, false⟩ && t.cellAt ⟨2, 0⟩ == some ⟨some .undef, true⟩ &&
       t.cellAt ⟨3, 0⟩ == some ⟨some .undef, true⟩ do throw (IO.userError "TDZ wrote a destination")
 
+private def startup : IO Unit := do
+  let p ← IO.ofExcept (LinkedInput.installTemplates (program false false) [])
+  let q ← IO.ofExcept (LinkedInput.installTemplates (program true false) [])
+  let links ← IO.ofExcept (LinkedBehavior.checkProbePair p q)
+  let ⟨c⟩ ← IO.ofExcept (certifyPair links)
+  have observed : ({} : HostPremises).Satisfied World.probe := by simp [HostPremises.Satisfied]
+  let src ← IO.ofExcept (MachineStartup.produce [] p [] 4 observed)
+  let ⟨dst, _⟩ := c.startup links.after src
+  let exports ← IO.ofExcept (EntryExports.resolve q.entry dst.linked.linked)
+  for name in ["x", "y"] do
+    let some addr := exports.lookup name | throw (IO.userError s!"missing export {name}")
+    unless dst.evaluated.cellAt addr == some ⟨some (.bool true), true⟩ &&
+        dst.final.cellAt addr == some ⟨some (.bool true), true⟩ do
+      throw (IO.userError s!"wrong transferred export {name}")
+  -- Both evaluators are normal; both machines agree on exhaustion. Neither
+  -- observation can replace an actual normal source witness at that bound.
+  for prog in [p,q] do
+    let .ok () _ := runProgram World.probe [] 3 prog | throw (IO.userError "expected evaluator success")
+    let .fuel := beforeJobs World.probe [] 3 prog | throw (IO.userError "expected pre-drain exhaustion")
+    let .error "machine evaluation exhausted" := MachineStartup.produce [] prog [] 3 observed |
+      throw (IO.userError "exhaustion counted as normal startup")
+
 public def main : IO Unit := do
+  startup
   let .error "different source cells" := certify (differentSource false) (differentSource true) |
     throw (IO.userError "expected source address mismatch after alignment")
   let .error "producer not first in source" := certify (program false true) (program true false) |
