@@ -140,16 +140,31 @@ lexicals, heap identities and regions in the actual linked start states.
 Keep [bare requests](retained_entry_test.mjs) in their required slots
 when the last user moves. Reachability alone loses their order.
 
-**Align.** Require evidence that both starts give the same semantic state
-under the checked identities, for every admitted world and display. Map
-each full row to a distinct occurrence ID (unit, phase, substep). Check
-that the two lists `A,B` are permutations of the same IDs and each ID
-denotes the same action, including region, environment, code and module
-context. Prove setup and glue transport at the required bounds; reject
-unmatched work. Preserve full schedule emptiness and entry overhead.
-Prove that each installed execution agrees with its aligned list at
-the claimed bounds. Dropping an apparently inert row requires an exact
-law. Keep a destructuring initializer atomic unless a decomposition
+**Align.** Map each full row to a distinct occurrence ID (unit, phase,
+substep). Check that `A,B` permute the same IDs. Choose one common row
+per ID. Compare each actual list to those rows **in its own order**
+using [SameUnits](../EsmSplit/CoreJS/UnitAgreement.lean): preserve the
+ID and statement, receiver, home object and every lookup on `stmt.free`.
+Also check region and module context. Preserve the linked start state
+under the checked identities for every admitted world and display.
+
+For example, extract `const x = 1` from `const x = 1; const y = 2`.
+The new scope can omit `y`, so whole environments differ. The initializer
+still targets the same `x` cell. In `const y = 2; const x = y`, losing
+or redirecting the lookup of `y` fails alignment even if values match.
+
+Prove each actual execution agrees with its common rows separately for
+the evaluator and the machine. Agreement on used names alone cannot
+transport an arbitrary machine stack. For example, [OrderedMachine](Operations/OrderedExecution.lean)
+requires `SameUnits` and `compatible` (equal environments or supported
+syntax) for `runTwo` at `n + 2` ticks. For claims at zero or one tick
+compare full schedule emptiness and at one also establish `sameStart`
+or prove the first transition directly. Refuse a missing bridge.
+
+Preserve full schedule emptiness and entry overhead. Prove setup and
+glue transport at the required bounds; reject unmatched work. Dropping
+an apparently inert row requires an exact law. Keep a destructuring
+initializer atomic unless a decomposition
 preserves single evaluation and earlier writes on abrupt exit. A different
 `import.meta.url` cannot be justified by equal syntax.
 
