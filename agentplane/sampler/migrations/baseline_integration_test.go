@@ -138,6 +138,9 @@ func TestProviderRecipeBackfillAndLegacyWrites(t *testing.T) {
 		fifth    = "00000000-0000-4000-8000-000000000014"
 		sixth    = "00000000-0000-4000-8000-000000000015"
 		raw      = "00000000-0000-4000-8000-000000000016"
+		seventh  = "00000000-0000-4000-8000-000000000017"
+		eighth   = "00000000-0000-4000-8000-000000000018"
+		ninth    = "00000000-0000-4000-8000-000000000019"
 		original = `{"kind":"sampling","api":"responses","connection":"retired","provider_model":"original","url":"https://old.example/v1/responses","profile_id":"profile","source_control":{"opaque":"\u0000\ud800"}}`
 		changed  = `{"kind":"sampling","api":"responses","connection":"current","provider_model":"replacement","url":"https://new.example/v1/responses","profile_id":"profile","source_control":{"opaque":"\u0000\ud800"}}`
 	)
@@ -206,12 +209,30 @@ func TestProviderRecipeBackfillAndLegacyWrites(t *testing.T) {
 		t.Fatal("lost the raw provider recovery intent")
 	}
 
+	writeBridgeAttempt := func(id, step string, number, generation int, predecessor *string, wire string, profile any) {
+		t.Helper()
+		tx, err := db.BeginTx(t.Context(), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer tx.Rollback()
+		if _, err := tx.ExecContext(t.Context(), `SELECT pg_advisory_xact_lock_shared(7241822)`); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := tx.ExecContext(t.Context(), `SELECT sampler_begin_provider_attempt(
+			$1,'00000000-0000-4000-8000-000000000001',$2,'sampling',$3,$4,$5,$5,
+			60,$6,'command',NULL,$7,NULL,'projection-v1','{}','{}')`,
+			id, generation, wire, step, number, predecessor, profile); err != nil {
+			t.Fatal(err)
+		}
+		if err := tx.Commit(); err != nil {
+			t.Fatal(err)
+		}
+	}
 	migratetest.UpTo(t, db, schema, 59)
 	// A bridge replica retries a migrated frontier, then an old replica prepares a fresh
 	// host-loss request. Its recipe is distinct even if the wire happens to match.
-	postgres.Exec(t, db, `SELECT sampler_begin_provider_attempt(
-		$1,'00000000-0000-4000-8000-000000000001',1,'sampling',$2,$3,4::smallint,4::smallint,
-		60,$4,'command',NULL,'profile',NULL,'projection-v1','{}','{}')`, fourth, changed, first, thirdID)
+	writeBridgeAttempt(fourth, first, 4, 1, &thirdID, changed, "profile")
 	check(fourth, third, changed)
 	finish(fourth, "host_loss", 5)
 	if postgres.Count(t, db, `SELECT count(*) FROM sampler_model_step WHERE step_id=$1 AND budget=5`, first) != 1 {
@@ -230,6 +251,49 @@ func TestProviderRecipeBackfillAndLegacyWrites(t *testing.T) {
 	}
 	if _, err := db.ExecContext(t.Context(), `UPDATE sampler_provider_attempt SET predecessor_id=$1 WHERE intent_id=$2`, third, sixth); err == nil {
 		t.Fatal("accepted a second successor")
+	}
+
+	// Refuse to discard old metadata if the matching recipe lost any of it.
+	postgres.Exec(t, db, `UPDATE sampler_model_request SET projection_key='mismatched' WHERE id=$1`, fifth)
+	if err := Up(t.Context(), db); err == nil {
+		t.Fatal("recipe cutover accepted mismatched metadata")
+	}
+	postgres.Exec(t, db, `UPDATE sampler_model_request SET projection_key='projection-v1' WHERE id=$1`, fifth)
+	var lastPosition int64
+	if err := db.QueryRowContext(t.Context(), `SELECT position FROM sampler_model_request WHERE id=$1`, sixth).Scan(&lastPosition); err != nil {
+		t.Fatal(err)
+	}
+	if err := Up(t.Context(), db); err != nil {
+		t.Fatal(err)
+	}
+	bridge := schema
+	bridge.ExcludeNames = append(append([]string(nil), schema.ExcludeNames...), "0060_provider_request_recipes.sql")
+	if err := bridge.Up(t.Context(), db); err != nil {
+		t.Fatalf("bridge binary could not start after the cutover: %v", err)
+	}
+
+	finish(sixth, "", 7)
+	sixthID, seventhID := sixth, seventh
+	writeBridgeAttempt(seventh, first, 7, 1, &sixthID, changed, "profile")
+	finish(seventh, "host_loss", 8)
+	writeBridgeAttempt(eighth, first, 8, 2, &seventhID, changed, "profile")
+	writeBridgeAttempt(ninth, ninth, 1, 2, nil, original, nil)
+	for _, want := range []struct {
+		attempt, recipe string
+		position        int64
+	}{{seventh, fifth, lastPosition + 1}, {eighth, eighth, lastPosition + 2}} {
+		if postgres.Count(t, db, `SELECT count(*) FROM sampler_provider_attempt a
+			JOIN sampler_request_recipe r USING (step_id,recipe_id)
+			JOIN sampler_intent i ON i.id=a.intent_id
+			WHERE a.intent_id=$1 AND a.recipe_id=$2 AND a.request_position=$3 AND r.request_json::text=$4
+				AND i.request_json::text=json_build_object('kind','sampling')::text`,
+			want.attempt, want.recipe, want.position, changed) != 1 {
+			t.Fatalf("attempt %s did not retain its canonical recipe and order", want.attempt)
+		}
+	}
+	if postgres.Count(t, db, `SELECT count(*) FROM sampler_intent i JOIN sampler_provider_attempt a ON a.intent_id=i.id
+		WHERE i.id=$1 AND a.recipe_id IS NULL AND a.request_position IS NULL AND i.request_json::text=$2`, ninth, original) != 1 {
+		t.Fatal("attempt without a recipe lost its input")
 	}
 }
 
