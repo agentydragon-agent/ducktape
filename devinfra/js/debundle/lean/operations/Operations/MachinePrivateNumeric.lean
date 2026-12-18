@@ -201,7 +201,7 @@ theorem Publication.matched {hidden : Addr} {flag : Val} {roots : List (Option A
     rwa [State.cellAt_assign_other _ _ _ _ apart.symm]
   rw [y.before other, x.before live, dest, action, eq, x.tail.publish_replay apart]
 
-private def fuel? (r : Res w α) : Decidable (r = .fuel) := by
+def fuel? (r : Res w α) : Decidable (r = .fuel) := by
   cases r <;> first | exact isTrue rfl | exact isFalse (by intro h; cases h)
 
 /-- Check at entry to dispatch. The larger reply need only be inspected if

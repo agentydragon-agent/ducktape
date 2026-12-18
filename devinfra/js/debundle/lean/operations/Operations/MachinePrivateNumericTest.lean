@@ -60,6 +60,10 @@ private def paired (second : Float) : IO Unit := do
     unless shortLeft.state.cellAt hidden == some ⟨some (.bool false), false⟩ &&
         shortRight.state.cellAt hidden == some ⟨some (.bool true), false⟩ do
       throw (IO.userError "wrong private bindings at dispatch")
+    let peer ← IO.ofExcept (checkLink (exampleProgram (.decl .const "hidden" (.bool false))
+      (.binary .add (.num 1) (.num 1)) "result"))
+    let bothShort ← IO.ofExcept (request peer 15 1)
+    let _bothFuel ← IO.ofExcept (matchReached (n := 2) (m := 2) shortRight bothShort hidden (.bool false))
     let earlier ← IO.ofExcept (ending (n := 2) shortLeft hidden)
     let _crossBudget ← IO.ofExcept (MachinePrivate.compare earlier b hidden (.bool true))
     let .throw (.num 2) t := Machine.runProgram World.probe [] 17 p
