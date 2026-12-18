@@ -2222,7 +2222,9 @@ lean_library(
     module_system = True,
     deps = [
         ":operations_joint_placement_machine",
+        "//devinfra/js/debundle/lean:corejs_linked_run",
         "//devinfra/js/debundle/lean:corejs_ordered_rows",
+        "//devinfra/js/debundle/lean:corejs_ordered_run",
         "//devinfra/js/debundle/lean:corejs_scope",
     ],
 )
@@ -2806,8 +2808,13 @@ lean_library(
         ":operations_seed_read_pivot_audit",
         ":operations_stable_projection_audit",
         ":operations_string_append_audit",
-        "//devinfra/js/debundle/lean:corejs_ordered_run_comparison",
     ],
+)
+
+assert_no_deps(
+    name = "legacy_holds_no_ordered_run_comparison_test",
+    forbidden = ["//devinfra/js/debundle/lean:corejs_ordered_run_comparison$"],
+    targets = ["//devinfra/js/debundle/lean/operations:operations_legacy_holds"],
 )
 
 lean_proof_test(
@@ -2817,6 +2824,7 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.BehaviorEvidence.holds",
         "EsmSplit.Approaches.Operations.ExactRows.holds",
         "EsmSplit.Approaches.Operations.JointDecision.Placement.runs",
+        "EsmSplit.Approaches.Operations.JointPlacement.runsOfActive",
         "EsmSplit.Approaches.Operations.MoveProof.holds",
     ],
     deps = [":operations_legacy_holds"],
@@ -5333,8 +5341,6 @@ lean_library(
     deps = [
         ":operations_dense_decision",
         ":operations_joint_placement",
-        "//devinfra/js/debundle/lean:corejs_linked_run",
-        "//devinfra/js/debundle/lean:corejs_ordered_run",
         "//devinfra/js/debundle/lean:corejs_throw_equivalent",
     ],
 )

@@ -2,8 +2,6 @@ module
 
 public import Operations.DenseDecision
 public import Operations.JointPlacement
-public import EsmSplit.CoreJS.LinkedRun
-public import EsmSplit.CoreJS.OrderedRun
 public import EsmSplit.CoreJS.ThrowEquivalent
 
 public section
@@ -112,16 +110,8 @@ theorem Checked.holds {ps p q} (checked : Checked ps p q) :
       intro w _ d fuel
       rw [left.run, right.run])
     intro w _ d fuel
-    refine work.pair.run_of_active saved.prefixLift.schedule.ready saved.prefixLift.schedule.root
-      saved.boundary.empty w d runUnits ?_ HoistedFunctionLink.runUnits_filter_inert fuel ?_
-    · intro units s
-      cases units with
-      | nil => rfl
-      | cons u us => obtain ⟨id, stmt, env⟩ := u; rfl
-    · intro n
-      have ran := runs w trivial d (n+1)
-      rw [← work.rows.before.active_eq, ← work.rows.after.active_eq] at ran
-      exact ran
+    exact JointPlacement.runsOfActive work.rows saved.prefixLift.schedule.ready saved.boundary.empty
+      w d fuel (fun n => runs w trivial d (n+1))
 
 end EsmSplit.Approaches.Operations.DenseDecision
 
