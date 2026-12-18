@@ -352,7 +352,8 @@ class Store:
             rows = (
                 await connection.execute(
                     text(
-                        "SELECT i.id::text, COALESCE(r.request_json,i.request_json)::text AS request, "
+                        "SELECT i.id::text, CASE WHEN i.request_json::text=json_build_object('kind',i.effect_kind)::text "
+                        "THEN COALESCE(r.request_json,i.request_json) ELSE i.request_json END::text AS request, "
                         "i.result_json::text AS result FROM sampler_intent i "
                         "LEFT JOIN sampler_provider_attempt a ON a.intent_id=i.id "
                         "LEFT JOIN sampler_request_recipe r USING (step_id,recipe_id) ORDER BY i.id"

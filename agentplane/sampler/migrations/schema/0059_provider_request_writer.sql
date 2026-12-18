@@ -23,3 +23,49 @@ BEGIN
     END IF;
 END $$;
 -- +goose StatementEnd
+
+-- An older writer may reserialize a predecessor's input. Share the recipe only when
+-- the actual opaque bytes and typed references agree.
+-- +goose StatementBegin
+CREATE FUNCTION sampler_matching_provider_recipe(
+    predecessor uuid, input json, context text, profile text, source_context text,
+    projection text, prefix text[], suffix text[]
+) RETURNS uuid LANGUAGE sql STABLE AS $$
+    SELECT r.recipe_id
+    FROM sampler_provider_attempt a JOIN sampler_request_recipe r USING (step_id, recipe_id)
+    WHERE a.intent_id = predecessor AND a.retry_suppression IS DISTINCT FROM 'host_loss'
+      AND ROW(r.request_json::text, r.context_id, r.profile_id, r.source_context_id, r.projection_key,
+          r.prefix_ids, r.suffix_ids) IS NOT DISTINCT FROM
+          ROW(input::text, context, profile, source_context, projection, prefix, suffix)
+$$;
+-- +goose StatementEnd
+
+-- +goose StatementBegin
+CREATE OR REPLACE FUNCTION sampler_attach_provider_recipe() RETURNS trigger LANGUAGE plpgsql AS $$
+DECLARE
+    step uuid;
+    predecessor uuid;
+    recipe uuid;
+    input json;
+BEGIN
+    SELECT a.step_id, a.predecessor_id, i.request_json INTO STRICT step, predecessor, input
+    FROM sampler_provider_attempt a JOIN sampler_intent i ON i.id = a.intent_id
+    WHERE a.intent_id = NEW.id;
+
+    recipe := sampler_matching_provider_recipe(
+        predecessor, input, NEW.context_id, NEW.profile_id, NEW.source_context_id,
+        NEW.projection_key, NEW.prefix_ids, NEW.suffix_ids
+    );
+    IF recipe IS NULL THEN
+        recipe := NEW.id;
+        INSERT INTO sampler_request_recipe (
+            step_id, recipe_id, request_json, context_id, profile_id, source_context_id, projection_key, prefix_ids, suffix_ids
+        ) VALUES (
+            step, recipe, input, NEW.context_id, NEW.profile_id, NEW.source_context_id,
+            NEW.projection_key, NEW.prefix_ids, NEW.suffix_ids
+        );
+    END IF;
+    UPDATE sampler_provider_attempt SET recipe_id = recipe, request_position = NEW.position WHERE intent_id = NEW.id;
+    RETURN NEW;
+END $$;
+-- +goose StatementEnd

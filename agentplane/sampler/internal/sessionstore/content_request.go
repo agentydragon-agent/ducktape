@@ -117,7 +117,8 @@ func (s *Store) LoadProviderRequest(ctx context.Context, sessionID, ownerKey, re
 	var result *StoredProviderRequest
 	err := s.transaction(ctx, "sampler.load_provider_request", func(ctx context.Context, tx *sql.Tx) error {
 		var raw []byte
-		if err := tx.QueryRowContext(ctx, `SELECT r.request_json FROM sampler_provider_attempt a
+		if err := tx.QueryRowContext(ctx, `SELECT `+intentInput+` FROM sampler_provider_attempt a
+			JOIN sampler_intent i ON i.id=a.intent_id
 			JOIN sampler_request_recipe r ON (r.step_id,r.recipe_id)=(a.step_id,a.recipe_id)
 			JOIN sampler_model_step step ON step.step_id=a.step_id
 			JOIN sampler_session s ON s.conversation_id=step.conversation_id
