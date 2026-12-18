@@ -1,10 +1,29 @@
 module
 
 import Operations.ConstantCallPlacement
+import EsmSplit.CoreJS.Eval
 
 open CoreJS CoreJS.LinkedBehavior EsmSplit.Approaches.Operations
 
+-- The projection visits only the true branch. Ordinary function entry scans both
+-- branches for implicit arguments before the return expression can execute.
+private def checkCallEntry : IO Unit := do
+  for implicitArgs in [false, true] do
+    let unused : Expr := if implicitArgs then .var "arguments" else .undef
+    let body := Expr.cond (.bool true) (.num 1) unused
+    let p := Program.single [.funDecl (.mk (.fixed "f") .normal false [] [.ret body] none)]
+    let .ok linked ready := link p (initialState World.probe p.regions []) | throw (IO.userError "link")
+    let [u] := unitsOf linked | throw (IO.userError "missing declaration")
+    let some summary := MachineProjection.intrinsic? [] ready u.env body | throw (IO.userError "missing body summary")
+    unless summary.value == .num 1 && summary.cells.isEmpty do throw (IO.userError "unexpected return summary")
+    let .ok callee _ := readVar u.env "f" ready | throw (IO.userError "missing callee")
+    for invoke in [Machine.call 32, callFn 32] do
+      let .ok value done := invoke callee .undef [] ready | throw (IO.userError "call failed")
+      unless value == summary.value && done.objectCount == ready.objectCount + (if implicitArgs then 1 else 0) do
+        throw (IO.userError "wrong call result or arguments allocation")
+
 public def main : IO Unit := do
+  checkCallEntry
   let p := Program.single [
     .funDecl (.mk (.fixed "make") .normal false [] [.ret (.num 1)] none),
     .decl .const "alias" (.var "make"),
