@@ -75,7 +75,8 @@ private theorem Init.eval {s env e v t cost depth} (h : Init s env e v t cost de
       by_cases low : n+1 < depth
       · rw [ite_eq_left low, ite_eq_left (by omega)]
       · rw [ite_eq_right low, ite_eq_right (by omega)]
-        simp only [M.bind_apply, SharedPrefix.writeLive bound (show a.cellAt c = _ from live) v]
+        change (writeVar env x v >>= fun _ => pure v) a = _
+        rw [M.bind_apply, SharedPrefix.writeLive (s := a) bound live v]
         rfl
 
 private theorem Row.eval {s u t depth} (h : Row s u t depth) (w : World) (d : Display) (n : Nat) :
