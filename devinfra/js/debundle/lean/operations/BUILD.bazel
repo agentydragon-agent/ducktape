@@ -11483,3 +11483,35 @@ executable_test(
         ":operations_scalar_schedule",
     ],
 )
+
+lean_library(
+    name = "operations_literal_guard_frame",
+    testonly = True,
+    srcs = ["Operations/LiteralGuardFrame.lean"],
+    module_system = True,
+    deps = [
+        ":operations_scalar_frames",
+        "//devinfra/js/debundle/lean:corejs_cells_agree",
+    ],
+)
+
+lean_proof_test(
+    name = "literal_guard_frame_axioms_test",
+    modules = ["Operations.LiteralGuardFrame"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.LiteralGuardFrame.copyGuard",
+        "EsmSplit.Approaches.Operations.LiteralGuardFrame.evaluator",
+        "EsmSplit.Approaches.Operations.LiteralGuardFrame.machine",
+    ],
+    deps = [":operations_literal_guard_frame"],
+)
+
+executable_test(
+    name = "literal_guard_frame_test",
+    src = "Operations/LiteralGuardFrameTest.lean",
+    module_system = True,
+    deps = [
+        ":operations_literal_guard_frame",
+        "//devinfra/js/debundle/lean:corejs_link_world",
+    ],
+)
