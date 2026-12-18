@@ -13,7 +13,8 @@ namespace EsmSplit.Approaches.Operations.CorpusBatchFixture
 
 /-- Load one of the alternate entry files named by a single-chunk CLI fixture's manifest.
 Use the CLI's native module loader, selector resolver and batch conversion. -/
-def load (root : System.FilePath) (entry config : String) (ps : List CoreJS.HostPromise) :
+def load (root : System.FilePath) (entry config : String) (ps : List CoreJS.HostPromise)
+    (profile : CoreJS.HostProfile := .openWorldReferences) :
     IO (GraphState × Operation) := do
   let tree ← AuthoredSpec.loadTree (root / config) (root / "modules")
   let dir ← IO.ofExcept (AuthoredSpec.Yaml.getString tree.config.inputs "root")
@@ -26,11 +27,11 @@ def load (root : System.FilePath) (entry config : String) (ps : List CoreJS.Host
   let parsed ← EsmSplit.ModuleFiles.loadModule path
   let file ← IO.ofExcept (GraphModule.fromAST entry parsed.program parsed.writtenImports parsed.constructorOffsets)
   unless (← IO.ofExcept file.dependencies).isEmpty do throw (IO.userError "expected standalone entry")
-  let files ← IO.ofExcept (({ absentKeys := CoreJS.HostPromise.importMetaAbsentKeys ps } : GraphInput).push file)
+  let files ← IO.ofExcept (({ absentKeys := CoreJS.HostPromise.importMetaAbsentKeys ps, profile } : GraphInput).push file)
   let files := { files.finishLowering entry with repeatSelections := true }
   let modules := tree.modules.map fun m =>
     ({ path := m.path, canonicalPath := some m.canonicalPath, spec := m.contents } : SelectorCandidates.ModuleSpec)
-  let digest := Hash.Sha256.Hex.encode (Hash.Sha256.Fast.sha256 (← IO.FS.readBinFile path))
+  let digest := Hash.Sha256.Hex.encode (Hash.Sha256.Fast.sha256 file.source.toUTF8)
   let spec : SelectorCandidates.ChunkProgram := {
     chunk := "main", program := parsed.program, modules, sourceSha256 := some digest
     mode := (tree.config.unassignedMode.toList.lookup "main").getD .inlineInEntry
