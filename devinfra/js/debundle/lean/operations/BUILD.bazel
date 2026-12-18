@@ -4199,7 +4199,9 @@ lean_library(
         "//devinfra/js/debundle/lean:corejs_cell_assignment",
         "//devinfra/js/debundle/lean:corejs_machine",
         "//devinfra/js/debundle/lean:corejs_machine_call",
+        "//devinfra/js/debundle/lean:corejs_machine_expression",
         "//devinfra/js/debundle/lean:corejs_primitive_literal",
+        "//devinfra/js/debundle/lean:corejs_suspending_fuel",
     ],
 )
 

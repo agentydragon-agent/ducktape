@@ -19,13 +19,45 @@ inductive Write (s : State World.probe) : LinkedUnit → State World.probe → P
       (live : s.cellAt dest = some ⟨some old, true⟩) (lit : rhs.literalValue? = some v) :
       Write s (id, .expr (.assign (.var x) rhs), env) {s.assign dest v with region := 0}
 
+/-- Resolve the return expression in the scope actually entered by the closure. -/
+structure Callee (s : State World.probe) (env : Env) (f : Name) extends SharedPrefix.ReturnCallee s env f where
+  summary : MachineProjection.Intrinsic [] s {closed with this := .undef} body
+  primitive : ∀ a, summary.value ≠ .obj a
+
+private def callee? (s : State World.probe) (env : Env) (f : Name) : Option (Callee s env f) := do
+  let c ← SharedPrefix.returnCallee? s env f
+  let summary ← MachineProjection.intrinsic? [] s {c.closed with this := .undef} c.body
+  if h : (summary.value matches .obj _) = false then
+    return ⟨c, summary, fun a eq => by rw [eq] at h; contradiction⟩
+  else none
+
+private def Callee.frame {ready env f} (c : Callee ready env f) {dst x} (target : env.vars.lookup x = some dst)
+    (id : Nat) (w : World) (d : Display) :
+    MachineExchange.Framed (id, .decl .const x (.call (.var f) []), env) (linkState w d ready) :=
+  ⟨c.src :: c.summary.cells, dst, c.summary.value, c.summary.cost+6+6, fun a h => (c.primitive a h).elim, by
+    intro fuel t agree heap
+    let active := {t with region := id+1}
+    have obj : active.objAt c.fn = some c.obj := by
+      change (t.heap[c.fn.region]?).bind (·[c.fn.index]?) = _
+      rw [heap]
+      exact c.found
+    have read := c.summary.derivation.read (s := active) (by simp [StableIntrinsic.Worlds])
+      (fun a mem => agree a (List.mem_cons_of_mem _ mem))
+    have run := SharedPrefix.callBudget (s := active) (cost := c.summary.cost+6) (by omega)
+      c.linked ((agree _ List.mem_cons_self).trans c.cell)
+      (SharedPrefix.returnCall obj c.plain c.code c.argsFree c.targetFree read) x fuel
+    dsimp only [active] at run
+    simp only [LinkedUnit.id, LinkedUnit.env, LinkedUnit.stmt, CoreJS.inRegion, modifyState, M.bind_apply,
+      run, initVar, target]
+    by_cases low : fuel < c.summary.cost+6+6 <;> simp only [low, ↓reduceIte] <;> rfl⟩
+
 /-- The callee and marker are kept with the actual copied prefix and row order.
 These facts describe the exchange without choosing an interpreter's fuel bound. -/
 inductive Exchange : State World.probe → List LinkedUnit → List LinkedUnit → Prop where
   | call {s : State World.probe} {i j : Nat} {env other : Env} {f x y : Name} {rhs : Expr} {kind : DeclKind} {dst : Addr}
-      (callee : SharedPrefix.ConstantCallee s env f) (target : env.vars.lookup x = some dst)
+      (callee : Callee s env f) (target : env.vars.lookup x = some dst)
       (peer : MachineIntrinsicBudget.Capture [] s other y rhs kind)
-      (sep : callee.src ≠ dst ∧ callee.src ≠ peer.dest ∧ dst ≠ peer.dest ∧ dst ∉ peer.source.cells) :
+      (sep : callee.src ≠ dst ∧ peer.dest ∉ callee.src :: callee.summary.cells ∧ dst ≠ peer.dest ∧ dst ∉ peer.source.cells) :
       Exchange s [(i, .decl .const x (.call (.var f) []), env), (j, .decl kind y rhs, other)]
         [(j, .decl kind y rhs, other), (i, .decl .const x (.call (.var f) []), env)]
   | reverse {s us vs} (step : Exchange s us vs) : Exchange s vs us
@@ -40,18 +72,17 @@ structure Runs (ready : State World.probe) (us vs : List LinkedUnit) : Prop wher
 
 private def direct? (ready : State World.probe) : (a b : LinkedUnit) → Option (PLift (Runs ready [a,b] [b,a]))
   | (i, .decl .const x (.call (.var f) []), env), (j, .decl kind y rhs, other) => do
-    let c ← SharedPrefix.constantCallee? ready env f
+    let c ← callee? ready env f
     let ⟨dst, target⟩ ← (env.vars.lookup x).attach
     let peer ← MachineIntrinsicBudget.capture? [] ready other y rhs kind
-    let .isTrue sep := (inferInstance : Decidable (c.src ≠ dst ∧ c.src ≠ peer.dest ∧
+    let .isTrue sep := (inferInstance : Decidable (c.src ≠ dst ∧ peer.dest ∉ c.src :: c.summary.cells ∧
       dst ≠ peer.dest ∧ dst ∉ peer.source.cells)) | none
     return ⟨⟨.call c target peer sep, by
       intro w d n
-      apply MachineExchange.Framed.commute (MachineExchange.Framed.constantCall c target i (linkState w d ready) rfl c.found)
+      apply MachineExchange.Framed.commute (c.frame target i w d)
         (MachineCapture.frame j peer (w := w) (by simp [HostPromise.Worlds]) d)
       refine ⟨sep.2.2.1, ?_, ?_⟩
-      · change peer.dest ∉ [c.src]
-        simpa using sep.2.1.symm
+      · exact sep.2.1
       · change dst ∉ (if kind == .var then peer.dest :: peer.source.cells else peer.source.cells)
         split <;> simp [sep.2.2.1, sep.2.2.2]⟩⟩
   | _, _ => none
