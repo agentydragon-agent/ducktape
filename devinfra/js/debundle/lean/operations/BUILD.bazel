@@ -2932,6 +2932,7 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.GraphState.applyKeepGoing_accepted",
         "EsmSplit.Approaches.Operations.GraphRealization.check",
         "EsmSplit.Approaches.Operations.GraphRealization.locate",
+        "EsmSplit.Approaches.Operations.GraphRealization.Checked.literalWriterSite",
         "EsmSplit.Approaches.Operations.GraphRealization.Checked.rawDecoded",
         "EsmSplit.Approaches.Operations.GraphRealization.Checked.strict",
         "EsmSplit.Approaches.Operations.GraphRealization.Checked.keepGoing",
