@@ -92,15 +92,6 @@ func (s *Store) renderStartedProviderRequest(ctx context.Context, owner Owner, i
 	return id, body, nil
 }
 
-func saveProviderRequest(ctx context.Context, tx *sql.Tx, id, conversationID string, request *ProviderRequest) error {
-	if request == nil {
-		return nil
-	}
-	_, err := tx.ExecContext(ctx, `INSERT INTO sampler_model_request(id,conversation_id,context_id,profile_id,source_context_id,projection_key,prefix_ids,suffix_ids) VALUES($1,$2,$3,$4,$5,$6,$7,$8)`, id, conversationID, nullableContextID(request.ContextID), request.ProfileID,
-		nullableContextID(request.SourceContextID), request.ProjectionKey, contentIDArray(request.PrefixIDs), contentIDArray(request.SuffixIDs))
-	return err
-}
-
 func nullableContextID(id string) any {
 	if id == "" {
 		return nil
