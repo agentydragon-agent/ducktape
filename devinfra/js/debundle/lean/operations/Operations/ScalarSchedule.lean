@@ -89,6 +89,18 @@ theorem Witness.checkpoint (h : Witness pair) (w : World) (d : Display) (n : Nat
     (ProjectedSchedule.machine n (h.cuts (linkState w d pair.before.ready) (Machine.runUnits n)
       (fun x y ne => x.machine y ne n)))
 
+/-- One accepted schedule supplies both semantic premises. The caller supplies
+a normal source execution at the selected display and budget, including its drain. -/
+theorem Witness.startup {ps w d k} (h : Witness pair)
+    (src : MachineStartup.Evidence ps p w d k) :
+    Strength.Holds .allOutcomes (HostPromise.Worlds ps) p q ∧
+    beforeJobs w d k q = .ok () src.evaluated ∧
+    Machine.runProgram w d k q = .ok () src.final := by
+  let c := h.exactLayout ps
+  have same := h.checkpoint w d k
+  obtain ⟨_, _, _, normal⟩ := c.startup src same
+  exact ⟨c.allOutcomes, same.symm.trans src.beforeJobs_eq, normal⟩
+
 def check (pair : CheckedProbePair p q) : Except String (PLift (Witness pair)) := do
   let ⟨a⟩ ← AlignedScalarRows.check pair
   if h : valid pair then return ⟨⟨a,h⟩⟩

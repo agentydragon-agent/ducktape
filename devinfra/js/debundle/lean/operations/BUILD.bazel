@@ -11470,6 +11470,7 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.ScalarSchedule.Witness.cuts",
         "EsmSplit.Approaches.Operations.ScalarSchedule.Witness.exactLayout",
         "EsmSplit.Approaches.Operations.ScalarSchedule.Witness.checkpoint",
+        "EsmSplit.Approaches.Operations.ScalarSchedule.Witness.startup",
     ],
     deps = [":operations_scalar_schedule"],
 )
@@ -11481,5 +11482,6 @@ executable_test(
     deps = [
         ":operations_aligned_scalar_fixture",
         ":operations_scalar_schedule",
+        ":operations_scalar_startup",
     ],
 )

@@ -2,13 +2,44 @@ module
 
 import Operations.AlignedScalarFixture
 import Operations.ScalarSchedule
+import Operations.ScalarStartup
 
 open CoreJS CoreJS.LinkedBehavior EsmSplit.Approaches.Operations AlignedScalarRows AlignedScalarFixture
 
 private def indexOnly (u : LinkedUnit) : ScheduleFrontier.Effect :=
   (ScalarFrames.Write.check? u).map fun x => ⟨[], [x.cell.index]⟩
 
+/-- Extract a and c ahead of b. The unchanged entry imports b and enqueues
+two resumptions. Neither call may be crossed by the literal-write exchanges. -/
+private def fifoAfterSplit : IO Unit := do
+  let entry := ("main.mjs", [3,4,5,6], "import { b } from './prefix.mjs'; export let digits = 0; " ++
+    "async function append(x) { const v = await Promise.resolve(x); digits = digits * 10 + v; } " ++
+    "append(1); append(b);")
+  let p ← IO.ofExcept (decode [entry, ("prefix.mjs", [0,1,2], "const a = 1; export const b = 2; const c = 3;")])
+  let q ← IO.ofExcept (decode [entry, ("prefix.mjs", [1], "import './pair.mjs'; export const b = 2;"),
+    ("pair.mjs", [0,2], "const a = 1; const c = 3;")])
+  let pair ← IO.ofExcept (checkProbePair p q)
+  unless source pair == [0,1,2,3,4,5,6] && target pair == [0,2,1,3,4,5,6] do
+    throw (IO.userError "expected the split to move c before b")
+  unless (ScalarSchedule.effect (row pair 5)).isNone && (ScalarSchedule.effect (row pair 6)).isNone do
+    throw (IO.userError "expected enqueue calls to be barriers")
+  let ⟨h⟩ ← IO.ofExcept (ScalarSchedule.check pair)
+  let src ← IO.ofExcept (ScalarStartup.source p [])
+  have _transferred := h.startup src
+  -- Observe the actual candidate checkpoint and drain through its live entry binding.
+  let l := pair.after.forWorld ScalarStartup.world []
+  let cells ← IO.ofExcept (EntryExports.resolve q.entry l.linked)
+  let some cell := cells.lookup "digits" | throw (IO.userError "missing public digits")
+  let .ok () checkpoint := beforeJobs ScalarStartup.world [] 128 q | throw (IO.userError "no checkpoint")
+  unless checkpoint.jobs.size == 2 do throw (IO.userError "expected two pending jobs")
+  let .ok (.num 0) _ := readCell cell checkpoint | throw (IO.userError "digits changed before drain")
+  let .fuel := Machine.drainJobs 128 1 checkpoint | throw (IO.userError "one job budget completed both jobs")
+  let .ok () final := Machine.runProgram ScalarStartup.world [] 128 q | throw (IO.userError "startup stopped")
+  unless final.jobs.isEmpty do throw (IO.userError "incomplete drain")
+  let .ok (.num 12) _ := readCell cell final | throw (IO.userError "wrong FIFO result")
+
 public def main : IO Unit := do
+  fifoAfterSplit
   let p ← IO.ofExcept sourceProgram
   let q ← IO.ofExcept (targetProgram false)
   let pair ← IO.ofExcept (checkProbePair p q)
