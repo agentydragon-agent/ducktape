@@ -49,7 +49,7 @@ private def checkAttempt {g : GraphState} (attempt : BatchAttempt g) (early : Bo
   unless original.map Prod.fst == ["result"] && original == candidate do
     throw (IO.userError "result does not refer to the same public cell")
   have _ := attempt.entryExports
-  have _ := attempt.publicExports
+  have _ : PreservesPublicExports g.before.modules g.installed attempt.candidate := @attempt.publicExports
   checkPair pair early
   match attempt.resume.get with
   | .ok level =>
