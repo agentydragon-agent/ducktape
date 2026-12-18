@@ -19,8 +19,8 @@ private theorem lookupFilter (p : String → Bool) (rows : Rows) (k : String) :
     rcases row with ⟨m, v⟩
     by_cases h : m = k
     · subst m
-      cases hp : p k <;> simp [hp, List.filter_cons, List.lookup_cons, ih]
-    · cases hp : p m <;> simp [hp, List.filter_cons, List.lookup_cons, beq_eq_false_iff_ne.mpr (Ne.symm h), ih]
+      cases hp : p k <;> simp [hp, ih]
+    · cases hp : p m <;> simp [hp, List.lookup_cons, beq_eq_false_iff_ne.mpr (Ne.symm h), ih]
 
 private theorem rowFold (rows acc : Rows) (k : String) :
     (rows.foldl (fun a r => a.filter (·.1 != r.1) ++ [r]) acc).lookup k =
@@ -34,7 +34,7 @@ private theorem rowFold (rows acc : Rows) (k : String) :
     rw [lookupFilter (fun x => x != m) acc k]
     by_cases h : m = k
     · subst m; simp
-    · simp [beq_eq_false_iff_ne.mpr (Ne.symm h)]
+    · simp [beq_eq_false_iff_ne.mpr (Ne.symm h), Ne.symm h]
 
 private theorem stepFold (steps : List Step) (acc : Rows) (k : String) :
     (steps.foldl (fun a s => s.imports.foldl (fun a r => a.filter (·.1 != r.1) ++ [r]) a) acc).lookup k =
@@ -53,8 +53,8 @@ public abbrev lastRow (steps : List Step) (k : String) :=
 order, whereas an explicit empty list replaces it with a declared order. -/
 public abbrev requested (steps : List Step) (m : Move) : MoveOperation :=
   match lastRow steps m.operation.target with
-  | none => m.operation
   | some v => { m.operation with importOrder := .declared v }
+  | none => m.operation
 
 /-- One ordered move per original move, and exactly the last declaration for
 each non-target module. No uniqueness assumption on input keys is needed. -/
@@ -64,9 +64,15 @@ public theorem batchRequests (steps : List Step) :
       ∀ k, imports.lookup k = if (moves.map (·.target)).contains k then none else lastRow steps k := by
   unfold Step.batch
   refine ⟨_, _, rfl, ?_, ?_⟩
-  · simp only [stepFold, List.lookup_nil, Option.or_none, requested, lastRow]
+  · simp only [stepFold, List.lookup_nil, Option.or_none]
+    rfl
   · intro k
-    rw [lookupFilter]
+    have pairs (p : String → Bool) (rs : Rows) :
+        (rs.filter (fun (m, _) => p m)).lookup k = if p k then rs.lookup k else none := by
+      have e : (fun (r : String × List String) => match r with | (m, _) => p m) = (fun r => p r.1) := by
+        funext r; cases r; rfl
+      rw [e, lookupFilter]
+    rw [pairs]
     simp only [stepFold, List.lookup_nil, Option.or_none, lastRow]
     split <;> simp_all
 
