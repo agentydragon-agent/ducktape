@@ -6,14 +6,6 @@ import NativeJs.Input
 
 open CoreJS CoreJS.LinkedBehavior EsmSplit.Approaches.Operations AlignedScalarRows
 
-/-- A hoisted declaration still occupies its row, but executing that row does not
-consult its surrounding scope. Linking its function and captures is a separate check. -/
-public theorem inertScope {w : World} {stmt : Stmt} (idle : stmt.inert = true)
-    (n : Nat) (a b : Env) :
-    (Machine.execStmt n a stmt : M w Flow) = Machine.execStmt n b stmt := by
-  apply Stmt.inertCases (P := fun s => (Machine.execStmt n a s : M w Flow) = Machine.execStmt n b s) idle <;>
-    intros <;> cases n <;> rfl
-
 private def scopeCell (linked : List (Module × Env)) (owner name : String) : Except String Addr := do
   let some (_, env) := linked.find? (fun p => p.1.name == owner) | throw s!"missing {owner}"
   let some addr := env.vars.lookup name | throw s!"missing {name} in {owner}"
@@ -32,10 +24,12 @@ private def checkPair (pair : CheckedProbePair p q) (expected : List Nat) : Exce
   let actual := targetRows pair
   let common := (target pair).map (row pair)
   unless (sameUnits? actual common).isSome do throw "row identity, syntax or free cells changed"
+  let ⟨alignment⟩ ← AlignedScalarRows.check pair
+  have _allBounds := alignment.right.machine (w := World.probe)
   match ScalarSchedule.check pair with
-  | .error "candidate row mismatch" => pure ()
+  | .error "conflicting schedule" => pure ()
   | .error why => throw s!"unexpected first obligation: {why}"
-  | .ok _ => throw "expected an unproved candidate row"
+  | .ok _ => throw "expected the scalar scan to refuse the crossing"
   let unsupported := (actual.zip common).filter fun (a,b) =>
     !(a.env == b.env || OrderedMachine.supported a.stmt)
   unless unsupported.map (·.1.id) == [2,3] do throw s!"unexpected unsupported rows {unsupported.map (·.1.id)}"

@@ -11485,9 +11485,9 @@ js_test(
 
 lean_proof_test(
     name = "cyclic_scalar_axioms_test",
-    modules = ["Operations.CyclicScalarTest"],
-    required_theorems = ["inertScope"],
-    deps = [":cyclic_scalar_runner_modules"],
+    modules = ["Operations.AlignedScalarRows"],
+    required_theorems = ["EsmSplit.Approaches.Operations.AlignedScalarRows.inertScope"],
+    deps = [":operations_aligned_scalar_rows"],
 )
 
 lean_proof_test(
