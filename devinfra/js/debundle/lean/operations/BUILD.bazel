@@ -11483,3 +11483,21 @@ executable_test(
         ":operations_scalar_schedule",
     ],
 )
+
+lean_library(
+    name = "operations_literal_producer",
+    testonly = True,
+    srcs = ["Operations/LiteralProducer.lean"],
+    module_system = True,
+    deps = [":operations_scalar_frames"],
+)
+
+lean_proof_test(
+    name = "literal_producer_axioms_test",
+    modules = ["Operations.LiteralProducer"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.LiteralProducer.evaluator",
+        "EsmSplit.Approaches.Operations.LiteralProducer.machine",
+    ],
+    deps = [":operations_literal_producer"],
+)

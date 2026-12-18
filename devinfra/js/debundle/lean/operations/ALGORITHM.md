@@ -281,6 +281,14 @@ invariance by induction on enabled steps, using conflict order on each
 resource to recover its latest producer. This is a theorem about summaries;
 the validator need not enumerate cuts.
 
+[LiteralProducer](Operations/LiteralProducer.lean) turns membership of a
+literal initializer in a distinct, normally executed prefix into a binding
+equation. Split that prefix at the producer. Frame the resolved cell on
+both sides; the initializer writes its certified value and preserves the
+original mutability bit. At an absent address the binding remains absent.
+Both runners have this law at their own bound. A read guard also needs
+the original binding's allocation and permissions.
+
 ## Validation
 
 Use distinct IDs and one-based ranks. Keep the ID attaining each maximum
