@@ -287,9 +287,11 @@ other callers of each law.
       The held-out peer restriction is now F6.
 - [ ] **F4** [ConstantCallPlacement](Operations/ConstantCallPlacement.lean)
       now frames a capture peer. Replace the constant callee restriction
-      with a checked call summary. Replace [PrivateThrow](Operations/PrivateThrow.lean)'s
-      string/boolean pair with an abrupt-exit rule preserving all visible
-      state, including queued roots. Test escape, mutation and reentry.
+      with a checked call summary. [PrivateThrow](Operations/PrivateThrow.lean)
+      frames a primitive literal throw and a fresh private literal initializer
+      ahead of arbitrary unreachable rows, preserving entry exports and queued
+      roots. Extend the reached prefix beyond literal throws and writes;
+      test escape, mutation and reentry.
 - [x] **F5** Derive [all-outcomes evaluation](Operations/StableProjectionAudit.lean)
       from F2's successful derivation. The evaluator has its own fuel
       measure; prove exhaustion or the same value at every bound. Retire

@@ -10,10 +10,11 @@ open CoreJS.Machine.Suspending EsmSplit.Approaches.Operations
 
 private instance : DecidableEq World.probe.σ := inferInstanceAs (DecidableEq Unit)
 
-private def program (advanced : Bool) (v : Expr) : Program :=
+private def program (advanced : Bool) (v : Expr) (tail : List (Nat × Stmt) := [])
+    (exports : List (Name × Name) := []) : Program :=
   let stop := (0, Stmt.throw v)
   let init := (1, Stmt.decl .const "hidden" (.bool true))
-  ⟨"entry", [⟨"entry", [], if advanced then [init, stop] else [stop, init], []⟩]⟩
+  ⟨"entry", [⟨"entry", [], (if advanced then [init, stop] else [stop, init]) ++ tail, exports⟩]⟩
 
 /-- Even the weakest machine comparison preserves a user throw. Changing
 fuel cannot turn a completed reference error into the Boolean throw. -/
@@ -33,8 +34,10 @@ private theorem different {p q : Program} {i j : Nat} {s t : State World.probe} 
 /-- A common primitive throw exposes the same snapshot across both
 executions. Making the changed binding a public root breaks the frame. -/
 private def primitive (arg : Expr) (expected : Val) : IO Unit := do
-  let p := program false arg
-  let q := program true arg
+  let tail : List (Nat × Stmt) :=
+    [(2, .decl .const "visible" (.var "hidden")), (3, .throw (.str "unreachable"))]
+  let p := program false arg tail [("live","visible")]
+  let q := program true arg tail [("live","visible")]
   let pair ← IO.ofExcept (checkProbePair p q)
   let checked ← IO.ofExcept (checkLinkedMove [] pair true)
   let .exchanged _ result (some refusal) (.script work steps) := checked |
@@ -53,15 +56,25 @@ private def primitive (arg : Expr) (expected : Val) : IO Unit := do
     throw (IO.userError "changed refused exchange identities")
   let [(_, env)] := pair.before.linked | throw (IO.userError "missing private scope")
   let some c := env.vars.lookup "hidden" | throw (IO.userError "missing private cell")
+  let some live := env.vars.lookup "visible" | throw (IO.userError "missing exported cell")
+  for n in [:4] do
+    for prog in [p, q] do
+      let .fuel := Machine.runProgram World.probe [] n prog | throw (IO.userError "early completion")
+  let escaped ← IO.ofExcept (checkProbePair (program false arg tail [("alias","hidden")])
+    (program true arg tail [("alias","hidden")]))
+  let escapedWork := MachineFamily.prepare escaped (OrderedMachine.scheduleRows escaped)
+  if (PrivateThrow.check? escapedWork (some [0])).isSome then
+    throw (IO.userError "accepted an export alias of the changed cell")
   let allowed : HeapNode → Bool := fun
     | .obj a => a.region == globalObject.region
-    | .cell _ => false
+    | .cell a => a == live
   match leftEq : Machine.runProgram World.probe [] 4 p, rightEq : Machine.runProgram World.probe [] 4 q with
   | .throw v s, .throw u t =>
     unless v == expected && s.cellAt c == some ⟨none, false⟩ &&
-        t.cellAt c == some ⟨some (.bool true), false⟩ do
+        t.cellAt c == some ⟨some (.bool true), false⟩ &&
+        s.cellAt live == some ⟨none, false⟩ && t.cellAt live == s.cellAt live do
       throw (IO.userError "expected equal throw values and distinct private bindings")
-    let ⟨frame⟩ ← IO.ofExcept (VisibleFrame.check allowed [] [v] s t)
+    let ⟨frame⟩ ← IO.ofExcept (VisibleFrame.check allowed [live] [v] s t)
     have same : snapshot s v = snapshot t v := frame.toVisibleFrame.snapshot_eq (frame.values v (by simp))
     have source : Machine.Suspending.Ends World.probe [] p (.throw v s) := ⟨4, leftEq, by simp⟩
     have target : Machine.Suspending.Ends World.probe [] q (.throw u t) := ⟨4, rightEq, by simp⟩
