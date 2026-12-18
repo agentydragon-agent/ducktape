@@ -3844,7 +3844,9 @@ lean_proof_test(
         "CoreJS.Machine.CheckedQueue.mono",
         "CoreJS.Machine.CheckedQueue.roots",
         "CoreJS.Machine.CheckedQueue.step",
+        "CoreJS.Machine.drainJobs_handed",
         "CoreJS.Machine.runJob_prefixes",
+        "CoreJS.Machine.runUnits_handed",
     ],
     deps = [":corejs_checked_queue"],
 )

@@ -1,6 +1,9 @@
 module
 
 import Operations.InteractivePath
+import Operations.InstalledReader
+import EsmSplit.CoreJS.CheckedQueue
+import EsmSplit.CoreJS.VisibleFrameCheck
 import NativeJs.Input
 
 open CoreJS CoreJS.LinkedBehavior CoreJS.InteractivePath CoreJS.InteractivePath.Schedule
@@ -11,11 +14,16 @@ private abbrev host : World where
   init := []
   step := fun _ _ _ s => (.unknown "unexpected primitive", s)
   hostRef := fun
+    | .binding "save", s => some (.identity "save", s)
+    | .binding "enqueue", s => some (.identity "enqueue", s)
     | .binding "options", s => some (.identity "options", s ++ ["options"])
     | .binding "decide", s => some (.identity "decide", s ++ ["decide"])
     | .property "options" "seed", s => some (.number (Float.toBits 1), s ++ ["seed"])
     | _, _ => none
   talk := fun
+    | .host "save" (.prim .undef) [.handle 0] false, [] => (.done (.prim .undef), ["held"])
+    | .host "enqueue" (.prim .undef) [.handle 1] false, ["held"] => (.enqueueMicrotask (.handle 1), ["queued"])
+    | .value (.prim .undef), ["queued"] => (.done (.prim .undef), ["queued"])
     | .host "decide" (.prim .undef) [.prim (.num _)] false, s =>
       (.done (.prim (.bool true)), s ++ ["answer"])
     | _, s => (.unknown "unexpected interaction", s)
@@ -65,7 +73,54 @@ private def planControls : IO Unit := do
     | throw (IO.userError "lost user throw between sites")
   unless stopped.world.state == ["options", "seed"] do throw (IO.userError "ran beyond the throw")
 
+/-- The host takes its handle before the binding is replaced. Only the writer
+is in the queue; the old reader remains reachable through the host. -/
+private def savedReader (binding : String) (twin := "1") : IO Program := do
+  let text := "let live = 1; let twin = " ++ twin ++ "; export let read = () => " ++ binding ++
+    "; save(read); read = 0; enqueue(() => { try { throw 2; } catch (e) { live = e; } });"
+  let parsed ← IO.ofExcept (NativeJs.resolveSource text)
+  let file ← IO.ofExcept (GraphModule.fromAST "entry.mjs" parsed.program)
+  let input ← IO.ofExcept (({} : GraphInput).push file)
+  return (← IO.ofExcept (GraphState.init [] "entry.mjs" input)).installed
+
+private def handedControl : IO Unit := do
+  let p ← savedReader "live"
+  let q ← savedReader "twin"
+  let l ← IO.ofExcept (linkedPath p [] 100 [])
+  let r ← IO.ofExcept (linkedPath q [] 100 [])
+  let rows := unitsOf l.link.linked
+  let inspect {α : Type} (x : α) : {y // x = y} := ⟨x, rfl⟩
+  let .ok () saved := Machine.runUnits 100 (rows.take 4) l.link.ready | throw (IO.userError "handoff stopped")
+  unless saved.world.state == ["held"] && saved.jobs.isEmpty do throw (IO.userError "missed handoff")
+  let ⟨some fn, held⟩ := inspect saved.world.handed[0]? | throw (IO.userError "reader not handed")
+  let ⟨.ok () s, continued⟩ := inspect (Machine.runUnits 100 (rows.drop 4) saved)
+    | throw (IO.userError "continuation stopped")
+  unless s.world.state == ["queued"] && s.jobs.size == 1 do throw (IO.userError "missing saved reader or writer")
+  let some table := exports host p | throw (IO.userError "missing exports")
+  let some slot := table.lookup "read" | throw (IO.userError "missing export")
+  unless readCell slot s matches .ok (.num 0) _ do throw (IO.userError "reader not rebound")
+  let all := VisibleFrame.checkVisible (W := host) (fun _ => true) []
+  let hide := VisibleFrame.checkVisible (W := host) (fun node => node != .obj fn) []
+  let same ← savedReader "live" "7"
+  let alt ← IO.ofExcept (linkedPath same [] 100 [])
+  let some u := (unitsOf l.link.linked).head? | throw (IO.userError "missing rows")
+  let some twin := u.env.vars.lookup "twin" | throw (IO.userError "missing private twin")
+  let compare := VisibleFrame.checkVisible (W := host) (fun node => node != .cell twin) []
+  let pair ← IO.ofExcept (CheckedPaths.check l alt (fun _ => []) [] compare)
+  have _before := pair.production
+  if (CheckedPaths.check l l (fun _ => []) [] hide).isOk then throw (IO.userError "hid a handed reader")
+  if (CheckedPaths.check l r (fun _ => []) [] all).isOk then throw (IO.userError "missed changed reader capture")
+  let ⟨.ok () t, drained⟩ := inspect (Machine.drainJobs 100 1 s) | throw (IO.userError "writer did not finish")
+  have retained := Machine.drainJobs_handed drained (Machine.runUnits_handed continued held)
+  let ⟨cell, reader⟩ ← IO.ofExcept (InstalledReader.readerCell t fn)
+  let .isTrue live := (inferInstance : Decidable (t.cellAt cell = some ⟨some (.num 2), true⟩))
+    | throw (IO.userError "writer missed the saved reader")
+  let .ok () final := Machine.runProgram host [] 100 same | throw (IO.userError "second writer stopped")
+  let ⟨seen⟩ ← IO.ofExcept (compare [] t final)
+  have _later := reader.callHanded retained seen live 0
+
 public def main : IO Unit := do
+  handedControl
   planControls
   let a ← graph "live + 2" "live = 7;"
   let b ← graph "live + (1 + 1)" "live = 7;"

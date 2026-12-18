@@ -12,20 +12,61 @@ namespace CoreJS.Machine
 
 variable {W : World} {fuel r : Nat} {s : State W} {hidden : Addr}
 
-/-- Running a job can enqueue work and report exceptions, but it cannot
-consume earlier entries. Pick a fresh region just for the frame proof,
-so this holds even before the checker has established heap closure. -/
-theorem runJob_prefixes {t : State W} {job : Job} (ran : runJob fuel job s = .ok () t) :
-    s.jobs.toList <+: t.jobs.toList ∧ s.microtaskErrors.toList <+: t.microtaskErrors.toList := by
-  obtain ⟨spare, nz, outside, safe, access⟩ := existsUnusedRegion s job.nodes
-  have away : Away spare (fun _ => False) (fun n => n.addr.region ≠ spare) :=
+/-- A frame may use a fresh, unreachable region to obtain its ordinary
+state guarantees even when the caller supplies no heap-closure evidence. -/
+private theorem preservesOutside {α : Type} (roots : List HeapNode) (m : M W α)
+    (frame : ∀ r, let A := fun n : HeapNode => n.addr.region ≠ r
+      MachineFramed W (fun _ => True) r (fun _ => False) A fuel →
+      (∀ n ∈ roots, A n) → ReachFrame (fun _ => True) r (fun _ => False) [] A (fun _ => True) m) :
+    ∃ r, (m s).Preserves r (fun _ => False) s := by
+  obtain ⟨r, nz, outside, safe, access⟩ := existsUnusedRegion s roots
+  have away : Away r (fun _ => False) (fun n => n.addr.region ≠ r) :=
     ⟨fun _ h => h, fun _ _ h => h⟩
   have frames := machineFrames (W := W) (G := fun _ => True) fuel away
     (fun _ h => h.1) (fun _ h => h.1) (fun _ => Ne.symm nz)
-  have framed := runJob_frame (frames.calls [] (by simp)) job safe
-  have kept := framed.preserves s access ⟨outside, trivial⟩
+  exact ⟨r, (frame r frames safe).preserves s access ⟨outside, trivial⟩⟩
+
+theorem runJob_prefixes {t : State W} {job : Job} (ran : runJob fuel job s = .ok () t) :
+    s.jobs.toList <+: t.jobs.toList ∧ s.microtaskErrors.toList <+: t.microtaskErrors.toList ∧
+    ∀ {k : Nat} {a}, s.world.handed[k]? = some a → t.world.handed[k]? = some a := by
+  obtain ⟨_, kept⟩ := preservesOutside (s := s) (fuel := fuel) job.nodes (runJob fuel job)
+    fun _ frames safe => runJob_frame (frames.calls [] (by simp)) job safe
   simp only [ran, Res.Preserves] at kept
-  exact ⟨kept.jobs, kept.errors⟩
+  exact ⟨kept.jobs, kept.errors, kept.handed⟩
+
+/-- A slot captured at an intermediate handoff still resolves after the
+remaining linked statements, including handlers that catch a throw. -/
+theorem runUnits_handed {rows : List LinkedUnit} {t : State W} {k : Nat} {a}
+    (ran : runUnits fuel rows s = .ok () t) (held : s.world.handed[k]? = some a) :
+    t.world.handed[k]? = some a := by
+  induction rows generalizing s with
+  | nil => cases ran; exact held
+  | cons row rows ih =>
+    obtain ⟨flow, mid, first, rest⟩ := bind_ok (m := inRegion row.id (execStmt fuel row.env row.stmt)) ran
+    obtain ⟨u, exec, rfl⟩ := inRegion_ok_state first
+    obtain ⟨_, kept⟩ := preservesOutside (s := {s with region := row.id+1}) (fuel := fuel)
+      row.env.nodes (execStmt fuel row.env row.stmt) fun _ frames safe =>
+        weakenFrame ((frames.execute [] (by simp) (.stmt row.env row.stmt, [])
+          ⟨safe, savedRoots_nil⟩).bind fun _ ok => ok.flow_frame) fun _ _ => trivial
+    simp only [exec, Res.Preserves] at kept
+    exact ih rest (kept.handed held)
+
+/-- Every popped job starts with the current handle table. A successful
+drain carries its old slots through jobs appended during dispatch as well. -/
+theorem drainJobs_handed {budget : Nat} {t : State W} {k : Nat} {a}
+    (done : drainJobs fuel budget s = .ok () t) (held : s.world.handed[k]? = some a) :
+    t.world.handed[k]? = some a := by
+  induction budget generalizing s <;> cases fifo : s.jobs.toList
+  case zero.nil | succ.nil =>
+    rw [drainJobs_of_empty (Array.toList_inj.mp fifo)] at done
+    exact (finishCheckpoint_ok_iff.mp done).2 ▸ held
+  case zero.cons =>
+    have pending : s.jobs ≠ #[] := by intro eq; simp [eq] at fifo
+    simp [drainJobs, Array.isEmpty_iff, pending] at done
+  case succ.cons budget ih job later =>
+    rw [drainJobs_cons fifo] at done
+    obtain ⟨_, mid, head, rest⟩ := bind_ok done
+    exact ih rest ((runJob_prefixes head).2.2 held)
 
 /-- Evidence about one source queue and its actual successors. Each step
 runs on the popped FIFO, including any work left by an earlier callback.
@@ -70,7 +111,7 @@ def checkFrom (fuel r : Nat) (budget : Nat) (s : State W)
       let before := { s with jobs := later.toArray }
       match ran : runJob fuel job before with
       | .ok () t =>
-        have ⟨jobs, errors⟩ := runJob_prefixes ran
+        have ⟨jobs, errors, _⟩ := runJob_prefixes ran
         have pending : CheckpointRoots (fun n => CallIsolation.outside r n) before := by
           simpa only [outside_iff] using safe.pop fifo
         let ⟨extended⟩ ← pending.checkExtension _ jobs errors

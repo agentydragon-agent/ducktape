@@ -52,6 +52,19 @@ theorem Visible.retained (h : Visible roots s t) : retainedView s = retainedView
 theorem Visible.world (h : Visible roots s t) : s.world = t.world :=
   congrArg Snapshot.world h.snapshot
 
+/-- Handed objects and everything reachable from them are observable even
+without an explicit public root. Compare the contents at this boundary. -/
+theorem Visible.exposedContent (h : Visible roots s t) {node data}
+    (reach : Exposed s .undef node) (found : content s node = some data) :
+    content t node = some data := by
+  have eq := congrFun (congrArg Snapshot.visible h.snapshot) node
+  change View s .undef node = View t .undef node at eq
+  rw [View, if_pos reach, found] at eq
+  unfold View at eq
+  split at eq
+  · exact eq.symm
+  · contradiction
+
 /-- No rule admits an empty protocol at a request, an absent reply, a
 model stop, an opaque engine diagnostic, a violation or exhausted fuel. -/
 inductive Layer (c : Contract Event Reply α) (next : X → Y → Prop) :
