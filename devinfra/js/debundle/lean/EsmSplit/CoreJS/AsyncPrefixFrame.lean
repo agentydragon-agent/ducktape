@@ -53,6 +53,66 @@ theorem settle_frame {s t : State W} {promise : Addr} {reject : Bool} {value v :
         rcases done with ⟨rfl, rfl⟩
         exact ⟨rfl, fun a ha => objAt_modify s promise _ a ha, rfl, rfl, rfl, rfl⟩
 
+private theorem react_nodes (reaction : PromiseReaction) (o : Obj) (n : HeapNode)
+    (h : n ∈ (o.mapPromise (PromiseSlot.react reaction)).nodes) :
+    n ∈ o.nodes ∨ n ∈ reaction.nodes := by
+  rcases Obj.mapPromise_nodes h with old | ⟨slot, found, mem⟩
+  · exact Or.inl old
+  · by_cases added : n ∈ reaction.nodes
+    · exact Or.inr added
+    · refine Or.inl (Obj.promise_nodes found ?_)
+      cases slot <;> simpa [PromiseSlot.react, PromiseSlot.nodes, added] using mem
+
+/-- A reaction job keeps its capability, the selected handler and its argument. -/
+private theorem reaction_job_safe {A : HeapNode → Prop} {reaction : PromiseReaction} {value}
+    (safe : ∀ n ∈ reaction.nodes, A n) (argument : SafeVal A value) (kind : ReactionType) :
+    ∀ n ∈ (reaction.job kind value).nodes, A n := by
+  intro n edge
+  simp only [PromiseReaction.job, Job.nodes, List.mem_append] at edge
+  rcases edge with retained | arg
+  · apply safe n
+    simp only [PromiseReaction.nodes, List.mem_append]
+    cases kind
+    · exact Or.inl retained
+    · exact Or.imp Or.inl id retained
+  · exact argument n arg
+
+/-- A pending promise retains the entire reaction. For a settled promise,
+the argument of the immediate job comes from the observed slot. Heap
+access does not depend on admission of the incoming queue. -/
+theorem performPromiseThen_roots {s : State W} {cells A promise} {reaction : PromiseReaction}
+    (access : Access cells A s) (hp : A (.obj promise))
+    (safe : ∀ n ∈ reaction.nodes, A n) :
+    (performPromiseThen promise reaction s).Accessible cells A (fun _ => True) ∧
+      (CheckpointRoots A s → (performPromiseThen promise reaction s).StateOutcome (CheckpointRoots A)) := by
+  cases found : s.objAt promise with
+  | none =>
+    simp [performPromiseThen, getNonProxyObj, found, M.bind_apply, Res.StateOutcome, Res.Accessible, access]
+  | some obj =>
+    cases ordinary : obj.proxy with
+    | some _ =>
+      simp [performPromiseThen, getNonProxyObj, found, ordinary, M.bind_apply, unknown, Res.StateOutcome,
+        Res.Accessible, access]
+    | none =>
+      simp only [performPromiseThen, getNonProxyObj, found, ordinary, M.bind_apply, Option.isSome_none,
+        Bool.false_eq_true, ↓reduceIte]
+      cases slot : obj.promise with
+      | none => exact ⟨access, id⟩
+      | some current =>
+        have payload : ∀ n ∈ current.nodes, A n := fun n edge =>
+          access.closed _ _ hp (.obj found (Obj.promise_nodes slot edge))
+        cases current with
+        | pending =>
+          have kept := modifyObj_accessible access promise (Obj.mapPromise (PromiseSlot.react reaction))
+            (fun o n h => (react_nodes reaction o n h).imp id (safe n))
+          exact ⟨kept, fun roots => ⟨roots.queued, roots.errors⟩⟩
+        | fulfilled value =>
+          exact ⟨⟨trivial, access.withCheckpoint _ _⟩, fun roots =>
+            (roots.enqueue access _ (reaction_job_safe safe (value := value) payload .fulfill)).1⟩
+        | rejected reason =>
+          exact ⟨⟨trivial, access.withCheckpoint _ _⟩, fun roots =>
+            (roots.enqueue access _ (reaction_job_safe safe (value := reason) payload .reject)).1⟩
+
 /-- The jobs inherit their capabilities and selected handlers from the
 pending slot we actually read. Only the argument comes from the caller. -/
 theorem settlePending_roots {s : State W} {cells A promise obj reactions value}
@@ -69,16 +129,8 @@ theorem settlePending_roots {s : State W} {cells A promise obj reactions value}
   rcases member with old | added
   · exact roots.queued job old
   obtain ⟨reaction, saved, rfl⟩ := List.mem_map.mp added
-  intro node edge
-  simp only [PromiseReaction.job, Job.nodes, List.mem_append] at edge
-  rcases edge with retained | argument
-  · refine access.closed _ _ hp (.obj found (Obj.promise_nodes slot ?_))
-    refine List.mem_flatMap.mpr ⟨reaction, saved, ?_⟩
-    simp only [PromiseReaction.nodes, List.mem_append]
-    cases reject
-    · exact Or.inl retained
-    · exact Or.imp Or.inl id retained
-  · exact safe node argument
+  exact reaction_job_safe (reaction := reaction) (fun node edge => access.closed _ _ hp (.obj found
+    (Obj.promise_nodes slot (List.mem_flatMap.mpr ⟨reaction, saved, edge⟩)))) safe kind
 
 /-- Failed reads and nonpending slots leave the checkpoint alone. -/
 theorem settle_roots {s : State W} {cells A promise value}
