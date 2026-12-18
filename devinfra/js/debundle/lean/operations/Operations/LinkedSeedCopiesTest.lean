@@ -1,8 +1,9 @@
 module
 
 import Operations.LinkedSeedCopies
+import EsmSplit.CoreJS.ReadOnceWorld
 
-open CoreJS EsmSplit.Approaches.Operations.LinkedSeedCopies
+open CoreJS EsmSplit.Approaches.Operations LinkedSeedCopies
 
 -- Keep both import orders and all IDs. Only the right reader changes, to var y = y.
 private def differentSource (rev : Bool) : Program :=
@@ -10,10 +11,10 @@ private def differentSource (rev : Bool) : Program :=
   { p with modules := p.modules.map fun m =>
       if m.name == "right" then { m with body := [(2, .decl .var "y" (.var "y"))] } else m }
 
-private def check (run : Nat → Program → Res World.probe Unit) (cost : Nat) : IO Unit := do
+private def check (w : World) (d : Display) (run : Nat → Program → Res w Unit) (cost : Nat) : IO Unit := do
   for rev in [false, true] do
     let prog := program rev false
-    let .ok mods ready := link prog (initialState World.probe prog.regions []) | throw (IO.userError "link")
+    let .ok mods ready := link prog (initialState w prog.regions d) | throw (IO.userError "link")
     -- In this fixture each declaration gets index 0 in its own region (ID + 1).
     -- These fixed addresses are observations, never inputs to the certificate.
     let publicCells ← IO.ofExcept (EntryExports.resolve prog.entry mods)
@@ -24,17 +25,25 @@ private def check (run : Nat → Program → Res World.probe Unit) (cost : Nat) 
     for fuel in [:cost] do
       let .fuel := run fuel prog | throw (IO.userError "early normal")
     let .ok () t := run cost prog | throw (IO.userError "no normal")
+    unless t.display == d do throw (IO.userError "lost common display")
     for (c, m) in [(1, false), (2, true), (3, true)] do
       unless t.cellAt ⟨c, 0⟩ == some ⟨some (.bool true), m⟩ do throw (IO.userError "wrong final value")
     unless ready.cellAt ⟨1, 0⟩ == some ⟨none, false⟩ do throw (IO.userError "not TDZ before initializer")
   let late := program false true
-  let .ok mods ready := link late (initialState World.probe late.regions [])
+  let .ok mods ready := link late (initialState w late.regions d)
     | throw (IO.userError "cycle failed to link")
   unless (unitsOf mods).map (·.id) == [1, 0, 2] && ready.cellAt ⟨1, 0⟩ == some ⟨none, false⟩ do
     throw (IO.userError "cycle must put the left reader before the uninitialized seed's producer")
   let .throw (.error .reference _) t := run 24 late | throw (IO.userError "cycle failed to throw")
   unless t.cellAt ⟨1, 0⟩ == some ⟨none, false⟩ && t.cellAt ⟨2, 0⟩ == some ⟨some .undef, true⟩ &&
       t.cellAt ⟨3, 0⟩ == some ⟨some .undef, true⟩ do throw (IO.userError "TDZ wrote a destination")
+
+-- A normal source checkpoint supplies the candidate state before jobs are drained.
+private def targetCut (c : Certificate p q) (w : World) (d : Display) (n : Nat) :
+    Option {t : State w // beforeJobs w d n q = .ok () t} :=
+  match h : beforeJobs w d n p with
+  | .ok () t => some ⟨t, (c.checkpoint w d n).symm.trans h⟩
+  | _ => none
 
 public def main : IO Unit := do
   let .error "different source cells" := certify (differentSource false) (differentSource true) |
@@ -43,6 +52,12 @@ public def main : IO Unit := do
     throw (IO.userError "accepted late producer in source")
   let .error "candidate is not the swap" := certify (program false false) (program false true) |
     throw (IO.userError "accepted late producer in candidate")
-  let ⟨_cert⟩ ← IO.ofExcept (certify (program false false) (program true false))
-  check (runProgram World.probe []) 2
-  check (Machine.runProgram World.probe []) 4
+  let ⟨cert⟩ ← IO.ofExcept (certify (program false false) (program true false))
+  let w := readOnceWorld
+  let d : Display := [(⟨0, "s"⟩, "sharedSeed")]
+  let some ⟨cut, _⟩ := targetCut cert w d 4 | throw (IO.userError "normal source checkpoint missing")
+  unless cut.display == d && cut.cellAt ⟨3, 0⟩ == some ⟨some (.bool true), true⟩ do
+    throw (IO.userError "checkpoint lost the display or the second copy")
+  unless (targetCut cert w d 3).isNone do throw (IO.userError "exhaustion gave a normal checkpoint")
+  check w d (runProgram w d) 2
+  check w d (Machine.runProgram w d) 4

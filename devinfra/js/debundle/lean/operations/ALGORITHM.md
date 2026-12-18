@@ -292,8 +292,9 @@ exact state in which the checker requires an immutable `true` seed and two
 distinct, initialized, writable destinations. The pair proof then applies.
 
 The certificate equates each runner's full program results at every fuel
-bound in `World.probe` with an empty display. It gives no invariant for
-arbitrary cuts or other worlds. In the [linked fixture](Operations/LinkedSeedCopiesTest.lean),
+bound for any common world and display. The probe link supplies the addresses;
+the transported link preserves both full bindings at the producer’s post-state.
+This gives no invariant for arbitrary cuts. In the [linked fixture](Operations/LinkedSeedCopiesTest.lean),
 the seed starts uninitialized and the readers import it under different names.
 An import cycle gives order `1 0 2`. The checker rejects that order on
 either side before checking the guards. Running the cycle separately shows
