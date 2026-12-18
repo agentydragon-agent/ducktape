@@ -19,6 +19,14 @@ for (const [config, feature] of [
   });
 }
 
+test("move a mutable binding and its snapshot across independent multiplication", async () => {
+  const { entry, importOutput } = runSpec(fixture, { entry: "snapshot.mjs", config: "snapshot.yaml", flags });
+  const original = { ...(await import(entry)) };
+  assert.deepEqual(original, { area: 42, balance: 10, before: 10 });
+  assert.deepEqual({ ...(await importOutput()) }, original);
+  await importOutput("main/values.mjs");
+});
+
 for (const [config, effect] of [
   ["early.yaml", "the fee would read base before initialization"],
   ["advance.yaml", "the snapshot would see 15 instead of 10"],
