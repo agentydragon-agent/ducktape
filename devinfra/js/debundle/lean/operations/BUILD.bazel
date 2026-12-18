@@ -11642,3 +11642,16 @@ executable_test(
         ":operations_scalar_schedule",
     ],
 )
+
+executable_test(
+    name = "operations_preferred_attempt_test",
+    src = "Operations/PreferredAttemptTest.lean",
+    module_system = True,
+    deps = [
+        ":operations_selector_resolution",
+        "//devinfra/js/debundle/lean:corejs_syntax_match",
+        "//devinfra/js/debundle/lean/native_js:input",
+        "@lean4_hash//:fast",
+        "@lean4_hash//:hex",
+    ],
+)
