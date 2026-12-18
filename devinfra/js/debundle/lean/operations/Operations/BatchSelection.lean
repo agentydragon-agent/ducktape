@@ -42,6 +42,25 @@ theorem refused_iff {why} :
     | error e => simpa [h, Except.map] using eq
     | ok => simp [h, Except.map] at eq
 
+/-- Ordinary acceptance has a tagged witness for that same state. Erasure
+alone need not identify its flag when inspecting individual attempts. -/
+theorem accepted_iff {next} : s.apply (.batch moves rows order) existing = .ok next ↔
+    ∃ flag, Picked s existing moves rows order (.ok (flag, next)) := by
+  constructor
+  · intro accepted
+    obtain ⟨first, retry, combine, offers⟩ := s.batchOffers existing moves rows order
+    have picked : Picked s existing moves rows order (tagged first retry combine) :=
+      ⟨_, _, _, offers, rfl⟩
+    have eq := (erase picked).trans accepted
+    cases h : tagged first retry combine with
+    | error => simp [h, Except.map] at eq
+    | ok pair =>
+      obtain ⟨flag, out⟩ := pair
+      have same : out = next := by simpa [h, Except.map] using eq
+      exact ⟨flag, same ▸ (h ▸ picked)⟩
+  · rintro ⟨flag, picked⟩
+    exact (erase picked).symm
+
 /-- An inspected plain all-outcomes success identifies the winner, even
 if a hypothetical retained candidate would have been indistinguishable. -/
 theorem plain_full {attempt}

@@ -3061,6 +3061,7 @@ lean_proof_test(
     name = "batch_selection_axioms_test",
     modules = ["Operations.BatchSelection"],
     required_theorems = [
+        "EsmSplit.Approaches.Operations.BatchSelection.accepted_iff",
         "EsmSplit.Approaches.Operations.BatchSelection.erase",
         "EsmSplit.Approaches.Operations.BatchSelection.refused_iff",
         "EsmSplit.Approaches.Operations.BatchSelection.plain_full",
