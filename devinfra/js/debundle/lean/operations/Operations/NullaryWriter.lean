@@ -67,6 +67,23 @@ theorem Checked.entry (c : Checked s f) (w : World) :
     c.argsFree, c.targetFree, Bool.and_false, Bool.false_eq_true, ↓reduceIte]
   rfl
 
+/-- Evaluate a numeric compound assignment above arbitrary saved frames in
+the actual body store, including any parameter cells allocated at entry. -/
+theorem incrementMachine {s : State w} {env : Env} {x : Name} {cell : Addr} {old : Float}
+    (bound : env.vars.lookup x = some cell) (live : s.cellAt cell = some ⟨some (.num old), true⟩)
+    (delta : Float) :
+    Evaluates s env (.assignOp (.var x) .add (.num delta)) 5 (.num (old+delta)) (s.assign cell (.num (old+delta))) := by
+  intro stack n
+  have read : readVar env x s = .ok (.num old) s := by
+    simp only [readVar, bound, M.bind_apply, getState, live]; rfl
+  let rhs (v : Val) : Next := (.expr env (.num delta), [.assignOpRhs env (.name x) .add v])
+  change ((Next.over stack <$> guarded (readVar env x >>= fun v => pure (rhs v))) >>= Machine.run (n+2)) s = _
+  simp only [map_eq_pure_bind, guarded, attempt, M.bind_apply, read]
+  change ((Next.over stack <$> guarded (do writeVar env x (.num (old+delta)); give (.val (.num (old+delta))))) >>=
+    Machine.run n) s = _
+  simp only [map_eq_pure_bind, guarded, attempt, M.bind_apply, SharedPrefix.writeLive bound live]
+  rfl
+
 theorem Checked.machine (c : Checked s f) (w : World) (d : Display) (fuel : Nat) :
     Machine.call fuel f .undef [] (linkState w d s) =
       if fuel < c.machineCost then .fuel else .ok c.value (linkState w d c.post) := by
@@ -74,13 +91,8 @@ theorem Checked.machine (c : Checked s f) (w : World) (d : Display) (fuel : Nat)
   let env := {c.closed with this := Val.undef}
   let rest := [Stmt.ret (.num c.result)]
   let stack : List Frame := [.exprStmt, .stmtsRest env rest]
-  let old := Val.num c.old
   let newVal := Val.num (c.old+c.delta)
-  have read : readVar env c.x t = .ok old t := by
-    simp only [readVar, show env.vars.lookup c.x = _ from c.bound, M.bind_apply, getState,
-      show t.cellAt c.cell = _ from c.live]
-    rfl
-  have write := SharedPrefix.writeLive (s := t) (env := env) c.bound c.live newVal
+  have inc := incrementMachine (s := t) (env := env) c.bound c.live c.delta
   have step (n : Nat) : Machine.call (n+8) f .undef [] t =
       (Machine.run n (.ret (.val newVal), stack) >>= Ret.flow? >>= Flow.functionResult) (t.assign c.cell newVal) := by
     trans Machine.call (n+8) (.obj c.fn) .undef [] t
@@ -89,14 +101,9 @@ theorem Checked.machine (c : Checked s f) (w : World) (d : Display) (fuel : Nat)
     change (enterFunction _ c.closed .undef [] >>= fun inner =>
       Machine.run (n+7) (.stmts inner (body c.x c.delta c.result), []) >>= Ret.flow? >>= Flow.functionResult) t = _
     rw [c.entry w, pure_bind]
-    let rhs (v : Val) : Next := (.expr env (.num c.delta), [.assignOpRhs env (.name c.x) .add v])
-    change ((Next.over stack <$> guarded (readVar env c.x >>= fun v => pure (rhs v))) >>=
-      Machine.run (n+2) >>= Ret.flow? >>= Flow.functionResult) t = _
-    simp only [map_eq_pure_bind, guarded, attempt, M.bind_apply, read]
-    change (((Next.over stack <$> guarded (do writeVar env c.x newVal; give (.val newVal))) >>=
-      Machine.run n) >>= Ret.flow? >>= Flow.functionResult) t = _
-    simp only [map_eq_pure_bind, guarded, attempt, M.bind_apply, write]
-    rfl
+    change (Machine.run (n+5) (.expr env (.assignOp (.var c.x) .add (.num c.delta)), stack) >>=
+      Ret.flow? >>= Flow.functionResult) t = _
+    simp only [M.bind_apply, inc stack n]
   change Machine.call fuel f .undef [] t = if fuel < 16 then .fuel else _
   by_cases low : fuel < 16
   · rw [ite_eq_left low]
