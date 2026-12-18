@@ -6,6 +6,7 @@ load("//devinfra/js/debundle/lean:executable_test.bzl", "executable_test", "test
 load("//devinfra/lint:linters.bzl", "eslint_test")
 load("//devinfra/python:defs.bzl", "py_binary", "py_library", "py_test")
 load(":materialize.bzl", "lean_debundle")
+load(":proof_with_private_imports.bzl", "proof_module_test_lib")
 
 package(
     default_testonly = True,
@@ -11742,4 +11743,27 @@ executable_test(
         ":operations_aligned_scalar_fixture",
         ":operations_scalar_schedule",
     ],
+)
+
+proof_module_test_lib(
+    name = "operations_batch_selection_test_lib",
+    src = "Operations/BatchSelectionTest.lean",
+    module = "Operations.BatchSelectionTest",
+    deps = [
+        ":operations_graph",
+        ":operations_move",
+    ],
+)
+
+lean_proof_test(
+    name = "batch_selection_axioms_test",
+    modules = ["Operations.BatchSelectionTest"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.BatchSelectionTest.erase",
+        "EsmSplit.Approaches.Operations.BatchSelectionTest.origin",
+        "EsmSplit.Approaches.Operations.BatchSelectionTest.allOutcomes_first",
+        "EsmSplit.Approaches.Operations.BatchSelectionTest.batch_erase",
+        "EsmSplit.Approaches.Operations.BatchSelectionTest.batch_verdict",
+    ],
+    deps = [":operations_batch_selection_test_lib"],
 )
