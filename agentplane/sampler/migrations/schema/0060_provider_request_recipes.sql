@@ -1,27 +1,28 @@
 -- +goose Up
 -- Rollout gate: plans/sql_schema.md#retire-compatibility-storage. The 0059 writer and reader
 -- grant must be live before deploying this migration. The 0059 binary is the rollback floor.
+SET LOCAL lock_timeout = '250ms';
+
 -- Compare a committed snapshot before briefly fencing the 0059 writer.
+CREATE TEMP TABLE sampler_request_cutover_position ON COMMIT DROP AS
+SELECT max(m.position) AS position, bool_or(
+    ROW(m.conversation_id, m.position, m.context_id, m.profile_id, m.source_context_id,
+        m.projection_key, m.prefix_ids, m.suffix_ids) IS DISTINCT FROM
+    ROW(a.conversation_id, a.request_position, r.context_id, r.profile_id, r.source_context_id,
+        r.projection_key, r.prefix_ids, r.suffix_ids)
+) AS metadata_differs
+FROM sampler_model_request m
+LEFT JOIN sampler_provider_attempt a ON a.intent_id = m.id
+LEFT JOIN sampler_request_recipe r ON (r.step_id, r.recipe_id) = (a.step_id, a.recipe_id);
+
 -- +goose StatementBegin
 DO $$
 BEGIN
-    IF EXISTS (
-        SELECT 1
-        FROM sampler_model_request m
-        LEFT JOIN sampler_provider_attempt a ON a.intent_id = m.id
-        LEFT JOIN sampler_request_recipe r ON (r.step_id, r.recipe_id) = (a.step_id, a.recipe_id)
-        WHERE ROW(m.conversation_id, m.position, m.context_id, m.profile_id, m.source_context_id,
-            m.projection_key, m.prefix_ids, m.suffix_ids) IS DISTINCT FROM
-            ROW(a.conversation_id, a.request_position, r.context_id, r.profile_id, r.source_context_id,
-            r.projection_key, r.prefix_ids, r.suffix_ids)
-    ) THEN
+    IF (SELECT metadata_differs FROM sampler_request_cutover_position) THEN
         RAISE EXCEPTION 'sampler request metadata differs from its frozen recipe; repair before retiring sampler_model_request';
     END IF;
 END $$;
 -- +goose StatementEnd
-
-CREATE TEMP TABLE sampler_request_cutover_position ON COMMIT DROP AS
-SELECT max(position) AS position FROM sampler_model_request;
 
 -- 0059 writers hold the shared lock in the intent transaction. Take it before changing the
 -- writer entry point so no transaction can still use the old function body after the drop.
@@ -58,8 +59,7 @@ BEGIN
         RETURN;
     END IF;
 
-    SELECT a.recipe_id INTO recipe FROM sampler_provider_attempt a
-    WHERE a.intent_id = predecessor AND a.retry_suppression IS DISTINCT FROM 'host_loss';
+    recipe := sampler_matching_provider_recipe(predecessor, input, context, profile, source_context, projection, prefix, suffix);
     IF recipe IS NULL THEN
         recipe := intent;
         INSERT INTO sampler_request_recipe (
