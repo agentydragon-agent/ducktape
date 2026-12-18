@@ -8,26 +8,32 @@ open CoreJS CoreJS.LinkedBehavior EsmSplit.Approaches.Operations AlignedScalarRo
 private def indexOnly (u : LinkedUnit) : ScheduleFrontier.Effect :=
   (ScalarFrames.Write.check? u).map fun x => ⟨[], [x.cell.index]⟩
 
-/-- A one-row execution cannot contain an inversion. Changing only its occurrence ID
-must report a coverage failure, even though both files link and execute normally. -/
-private def changedOccurrence : IO Unit := do
-  let program := fun id => decode [("main.mjs", [id], "0;")]
+/-- A lone changed ID also changes the maximum allocated region. Keeping one later
+ID fixed isolates the coverage refusal: both executions start from the same state. -/
+private def changedOccurrence (anchored : Bool) : IO Unit := do
+  let ids := fun id => if anchored then [id, 42] else [id]
+  let text := if anchored then "0; 1;" else "0;"
+  let program := fun id => decode [("main.mjs", ids id, text)]
   let p ← IO.ofExcept (program 1)
   let q ← IO.ofExcept (program 41)
   let self ← IO.ofExcept (checkProbePair p p)
   let _ ← IO.ofExcept (ScalarSchedule.check self)
   let pair ← IO.ofExcept (checkProbePair p q)
-  unless source pair == [1] && target pair == [41] do
-    throw (IO.userError "expected one distinct occurrence on each side")
+  unless source pair == ids 1 && target pair == ids 41 do
+    throw (IO.userError "expected only the first occurrence ID to change")
+  unless (StateMatch.probe pair.before.ready pair.after.ready).isSome == anchored do
+    throw (IO.userError "unexpected ready state after changing one occurrence ID")
   for side in [p, q] do
     let .ok () _ := Machine.runProgram World.probe [] 128 side
-      | throw (IO.userError "unchanged expression failed")
+      | throw (IO.userError "unchanged expressions failed")
   let .error why := ScalarSchedule.check pair | throw (IO.userError "accepted the changed occurrence")
+  if !anchored && why == "different initialized links" then return
   unless why.contains "occurrence" || why.contains "coverage" do
     throw (IO.userError s!"expected an occurrence coverage refusal, got: {why}")
 
 public def main : IO Unit := do
-  changedOccurrence
+  changedOccurrence false
+  changedOccurrence true
   let p ← IO.ofExcept sourceProgram
   let q ← IO.ofExcept (targetProgram false)
   let pair ← IO.ofExcept (checkProbePair p q)
