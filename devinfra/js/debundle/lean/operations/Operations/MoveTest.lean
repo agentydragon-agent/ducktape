@@ -1012,6 +1012,39 @@ private def testMovedOpenCall : IO Unit := do
           stopped.cellAt cell == some ⟨none, false⟩ do
         throw (IO.userError "only a returned reply should initialize the exported result")
 
+private def testScopedMultiArgumentCall : IO Unit := do
+  let text := "function pair(a, b) { return a + b; } const left = 6; const right = 1; " ++
+    "export const result = pair(left + 1, right * 2); throw result;"
+  let state ← graphSource text
+  match accepted : state.apply (.move (extract "worker.mjs" [0])) [] with
+  | .error why => throw (IO.userError why.reason)
+  | .ok moved =>
+    let .isTrue ordered := (inferInstance : Decidable ((moved.layout.proof matches .ordered _) = true))
+      | throw (IO.userError "the multi-argument move lost its ordered links")
+    let links := GraphState.apply_orderedLinks accepted ordered
+    let pair ← IO.ofExcept (checkProbePair state.installed moved.layout.installed)
+    let isPairCall : LinkedUnit → Bool := fun row =>
+      row.stmt matches .decl .const "result" (.call (.var "pair") _)
+    let some beforeCall := (OrderedMachine.active pair.before).find? isPairCall
+      | throw (IO.userError "missing the source pair call")
+    let some afterCall := (OrderedMachine.active pair.after).find? isPairCall
+      | throw (IO.userError "missing the moved pair call")
+    if sameScope : beforeCall.env = afterCall.env then
+      throw (IO.userError "the moved call did not exercise a changed lexical scope")
+    let .decl .const _ (.call (.var _) args) := afterCall.stmt
+      | throw (IO.userError "the moved call changed shape")
+    unless args.length == 2 do throw (IO.userError "expected two call arguments")
+    let ⟨ready⟩ ← IO.ofExcept (MachineOuter.check links pair)
+    have _checked (dispatch : Nat → Call World.probe) (fuel : Nat) :=
+      ready.runs (pair.before.forWorld World.probe []) (pair.after.forWorld World.probe []) dispatch fuel
+    for program in [state.installed, moved.layout.installed] do
+      let .throw (.num 9) final := Machine.runProgram World.probe [] 128 program
+        | throw (IO.userError "the moved multi-argument call changed its outcome")
+      let some [(_, cell)] := exports World.probe program
+        | throw (IO.userError "the moved multi-argument call changed its export")
+      unless final.cellAt cell == some ⟨some (.num 9), false⟩ do
+        throw (IO.userError "the computed call arguments produced the wrong result")
+
 /-- Move the functions, then the first of two identical calls. A handler
 that observes the first result cell distinguishes the opposite order. -/
 private def testMovedPrefix : IO Unit := do
@@ -1198,6 +1231,7 @@ def test : IO Unit := do
   testPrivatePivot
   testAllocationPivot
   testDirectCallContinuation
+  testScopedMultiArgumentCall
   testNumericChain
   testPrivateAlias
   testCollectionSites
