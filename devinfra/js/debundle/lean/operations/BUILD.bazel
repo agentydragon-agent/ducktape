@@ -11727,3 +11727,35 @@ executable_test(
         ":operations_scalar_schedule",
     ],
 )
+
+lean_library(
+    name = "operations_mixed_crossing",
+    testonly = True,
+    srcs = ["Operations/MixedCrossing.lean"],
+    module_system = True,
+    deps = [
+        ":operations_scalar_schedule",
+        "//devinfra/js/debundle/lean:corejs_ordered_run",
+    ],
+)
+
+executable_test(
+    name = "mixed_crossing_test",
+    src = "Operations/MixedCrossingTest.lean",
+    module_system = True,
+    deps = [
+        ":operations_aligned_scalar_fixture",
+        ":operations_mixed_crossing",
+        ":operations_scalar_startup",
+    ],
+)
+
+lean_proof_test(
+    name = "mixed_crossing_axioms_test",
+    modules = ["Operations.MixedCrossing"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.MixedCrossing.Witness.exactLayout",
+        "EsmSplit.Approaches.Operations.MixedCrossing.Witness.checkpoint",
+    ],
+    deps = [":operations_mixed_crossing"],
+)
