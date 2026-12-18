@@ -1,6 +1,7 @@
 module
 
 public import Operations.MachineCallBoundary
+public import EsmSplit.CoreJS.MachineCallIsolation
 public import EsmSplit.CoreJS.SuspendingFuel
 
 @[expose] public section
@@ -67,6 +68,47 @@ theorem production_le (callee : a.request.callee = b.request.callee)
   rw [← callee, ← args, ← state]
   exact Or.resolve_left ((Machine.Suspending.mono _ _ (Nat.add_le_add_right le 3)).call
     a.request.callee .undef a.request.args a.request.state) finished
+
+section
+variable {m : Nat} (larger : Segment m vs t) {cell : Addr} {value : Val}
+
+/-- The only dispatch mismatch is exhaustion on the short side alone.
+The private assignment is made on the long side, including after a throw. -/
+theorem private_dispatch_iff {roots : List (Option Addr)}
+    (isolated : CallIsolation.isolated a.request.state cell roots a.request.callee a.request.args)
+    (callee : a.request.callee = larger.request.callee)
+    (args : a.request.args = larger.request.args)
+    (state : a.request.state.assign cell value = larger.request.state)
+    (le : a.request.spare ≤ larger.request.spare) :
+    larger.request.dispatch larger.request.state =
+      PrivateFrame.replay cell value (a.request.dispatch a.request.state) ↔
+      (a.request.dispatch a.request.state = .fuel → larger.request.dispatch larger.request.state = .fuel) := by
+  constructor
+  · intro same short
+    rw [same, short]; rfl
+  intro both
+  by_cases short : a.request.dispatch a.request.state = .fuel
+  · rw [both short, short]; rfl
+  have same := Or.resolve_left ((Machine.Suspending.mono _ _ (Nat.add_le_add_right le 3)).call
+    a.request.callee .undef a.request.args a.request.state) short
+  unfold Request.dispatch
+  rw [← callee, ← args, ← state, (Machine.isolatedCall isolated (larger.request.spare + 3) value).1, same]
+
+/-- Only an actual return needs a continuation proof. Each segment resumes
+at its own statement budget; all abrupt outcomes bypass both suffixes. -/
+theorem private_resume
+    (reply : larger.request.dispatch larger.request.state =
+      PrivateFrame.replay cell value (a.request.dispatch a.request.state))
+    (returns : ∀ v u, a.request.dispatch a.request.state = .ok v u →
+      larger.resume (fun _ => .ok v (u.assign cell value)) =
+        PrivateFrame.replay cell value (a.resume (fun _ => .ok v u))) :
+    larger.resume larger.request.dispatch = PrivateFrame.replay cell value (a.resume a.request.dispatch) := by
+  simp only [resume, M.bind_apply, reply]
+  cases ran : a.request.dispatch a.request.state with
+  | ok v u => exact returns v u ran
+  | _ => rfl
+
+end
 
 end EsmSplit.Approaches.Operations.MachineCallBoundary.Segment
 

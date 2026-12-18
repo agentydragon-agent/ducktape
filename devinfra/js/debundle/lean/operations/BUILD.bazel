@@ -9278,6 +9278,7 @@ lean_library(
     module_system = True,
     deps = [
         ":operations_machine_call_boundary",
+        "//devinfra/js/debundle/lean:corejs_machine_call_isolation",
         "//devinfra/js/debundle/lean:corejs_suspending_fuel",
     ],
 )
@@ -9287,6 +9288,8 @@ lean_proof_test(
     modules = ["Operations.DispatchBudget"],
     required_theorems = [
         "EsmSplit.Approaches.Operations.MachineCallBoundary.Segment.invoke_iff",
+        "EsmSplit.Approaches.Operations.MachineCallBoundary.Segment.private_dispatch_iff",
+        "EsmSplit.Approaches.Operations.MachineCallBoundary.Segment.private_resume",
         "EsmSplit.Approaches.Operations.MachineCallBoundary.Segment.production_le",
         "EsmSplit.Approaches.Operations.MachineCallBoundary.Segment.sameReturns_of_suffix",
     ],
