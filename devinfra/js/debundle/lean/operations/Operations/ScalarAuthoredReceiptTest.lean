@@ -1,6 +1,7 @@
 module
 
 import Operations.ScalarAuthoredReceipt
+import Operations.BatchWinnerTestSupport
 
 open CoreJS EsmSplit EsmSplit.Approaches.Operations ModuleFiles ScalarAuthored
 
@@ -18,6 +19,17 @@ public def main (args : List String) : IO Unit := do
   unless h.spec.sourceSha256 == some digest do throw (IO.userError "selector digest differs from the selected source")
   let selected ← IO.FS.readBinFile reference
   let p ← IO.ofExcept h.prepare
+  let .batch moves rows mode := Resolved.Step.batch h.steps | throw (IO.userError "expected one batch")
+  let plain ← BatchWinnerTestSupport.inspect p.initial moves rows mode false
+  let kept ← BatchWinnerTestSupport.inspect p.initial moves rows mode true
+  -- Both flags match the emitted installation. Only the chooser tells us
+  -- which won: the first all-outcomes result short-circuits even an offered tie.
+  let .ok (false, .allOutcomes) := BatchWinnerTestSupport.winner plain.val.resume.get (some kept.val.resume.get)
+    | throw (IO.userError "expected the plain authored attempt")
+  for candidate in [plain.val, kept.val] do
+    unless (candidate.resume.get matches .ok .allOutcomes) &&
+        (SyntaxMatch.programEq candidate.candidate p.final.layout.installed).isSome do
+      throw (IO.userError "expected indistinguishable authored installations")
   -- Changing only the batch order policy leaves the selected moves and
   -- request list untouched. The preserve planner rejects the declared lists.
   let .error order := p.initial.apply (.batch ScalarTree.moves ScalarTree.requests .preserve) [] |

@@ -3049,11 +3049,22 @@ lean_library(
     ],
 )
 
+lean_library(
+    name = "operations_batch_winner_test_support",
+    srcs = ["Operations/BatchWinnerTestSupport.lean"],
+    module_system = True,
+    deps = [
+        ":operations_graph",
+        "//devinfra/js/debundle/lean:corejs_syntax_match",
+    ],
+)
+
 executable_test(
     name = "batch_attempt_test",
     src = "Operations/BatchAttemptTest.lean",
     module_system = True,
     deps = [
+        ":operations_batch_winner_test_support",
         ":operations_graph",
         "//devinfra/js/debundle/lean:corejs_syntax_match",
         "//devinfra/js/debundle/lean/native_js:input",
@@ -7127,7 +7138,10 @@ test_runner(
     name = "scalar_authored_receipt_runner",
     src = "Operations/ScalarAuthoredReceiptTest.lean",
     module_system = True,
-    deps = [":operations_scalar_authored_receipt"],
+    deps = [
+        ":operations_batch_winner_test_support",
+        ":operations_scalar_authored_receipt",
+    ],
 )
 
 js_test(
