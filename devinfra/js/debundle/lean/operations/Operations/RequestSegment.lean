@@ -10,8 +10,8 @@ namespace EsmSplit.Approaches.Operations.RequestSegment
 open CoreJS CoreJS.LinkedBehavior CoreJS.Machine
 open EsmSplit.Approaches.Operations.MachineCallBoundary
 
-abbrev Cut (fuel : Nat) := CoreJS.InteractivePath.Schedule.PlanCut (Machine.runUnits (W := w) fuel)
-abbrev View (fuel : Nat) := CoreJS.InteractivePath.Schedule.SegmentExit (Machine.runUnits (W := w) fuel)
+abbrev Cut {w : World} (fuel : Nat) := CoreJS.InteractivePath.Schedule.PlanCut (Machine.runUnits (W := w) fuel)
+abbrev View {w : World} (fuel : Nat) := CoreJS.InteractivePath.Schedule.SegmentExit (Machine.runUnits (W := w) fuel)
 
 inductive Target (w : World) where
   | call (a : Request w)

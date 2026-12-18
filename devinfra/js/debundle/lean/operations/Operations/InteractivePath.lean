@@ -12,7 +12,7 @@ open CoreJS CoreJS.LinkedBehavior CoreJS.InteractivePath CoreJS.InteractivePath.
 
 export CoreJS.InteractivePath.Schedule (supply)
 
-abbrev planTree (fuel : Nat) := traverse (Machine.runUnits (W := w) fuel) (RequestSegment.inspect fuel)
+abbrev planTree {w : World} (fuel : Nat) := traverse (Machine.runUnits (W := w) fuel) (RequestSegment.inspect fuel)
 
 theorem planTree_runs {s : State w} (h : Runs (planTree fuel plan rows s) result) :
     Machine.runUnits fuel rows s = result := traverse_runs h
