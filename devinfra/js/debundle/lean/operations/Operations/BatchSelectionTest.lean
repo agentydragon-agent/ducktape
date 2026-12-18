@@ -26,20 +26,20 @@ public theorem erase {ε α} (rank : α → Strength) (combine : ε → ε → �
     | some r => cases r <;> simp [tagged, preferRequests, h, Except.map]
   | ok a =>
     by_cases full : rank a = .allOutcomes
-    · simp [tagged, preferRequests, Function.comp_def, full, Except.map]
+    · simp [tagged, preferRequests, full, Except.map]
     · cases h : retry () with
-      | none => simp [tagged, preferRequests, Function.comp_def, full, h, Except.map]
+      | none => simp [tagged, preferRequests, full, h, Except.map]
       | some r =>
         cases r with
-        | error e => simp [tagged, preferRequests, Function.comp_def, full, h, Except.map]
+        | error e => simp [tagged, preferRequests, full, h, Except.map]
         | ok b =>
           by_cases tie : (rank a).meet (rank b) = rank b <;>
-            simp [tagged, preferRequests, Function.comp_def, full, h, tie, Except.map]
+            simp [tagged, preferRequests, full, h, tie, Except.map]
 
 public theorem allOutcomes_first {ε α} {rank : α → Strength} {combine : ε → ε → ε}
     {x : α} {retry} (full : rank x = .allOutcomes) :
     tagged rank combine (.ok x) retry = .ok (false, x) := by
-  simp [tagged, preferRequests, Except.map, Function.comp_def, full]
+  simp [tagged, preferRequests, Except.map, full]
 
 public theorem origin {ε α} {rank : α → Strength} {combine : ε → ε → ε}
     {first retry flag x} (chosen : tagged rank combine first retry = .ok (flag, x)) :
@@ -79,6 +79,43 @@ public theorem batch_erase (s : GraphState) (existing moves rows order) :
     cases hf : plan false <;>
       simp only [batch, GraphState.apply, GraphState.batch, hp, hf, bind, Except.bind, Except.map]
     exact erase _ _ _ _
+
+/-- Refusal erasure works in both directions on the entire diagnostic record. -/
+public theorem refused_iff {s : GraphState} {existing moves rows order why} :
+    batch s existing moves rows order = .error why ↔
+      s.apply (.batch moves rows order) existing = .error why := by
+  rw [← batch_erase]
+  cases batch s existing moves rows order <;> simp [Except.map]
+
+/-- On a closed gate even the tag is determined. For the equal-order gate both
+plans must exist: a failure while planning the retry is itself an offer. -/
+public theorem suppressed {s : GraphState} {existing moves rows order}
+    (gate : order = .preserve ∨ ∃ p q,
+      s.FromBatchPlan existing moves rows order false p ∧
+      s.FromBatchPlan existing moves rows order true q ∧
+      (CoreJS.Program.mk s.entry (p.toList.flatMap (·.modules))).evalOrder =
+        (CoreJS.Program.mk s.entry (q.toList.flatMap (·.modules))).evalOrder) :
+    batch s existing moves rows order = (s.apply (.batch moves rows order) existing).map (false, ·) := by
+  rw [← batch_erase]
+  cases hp : s.prepareBatch s.parts existing moves rows order with
+  | error e => simp [batch, hp, bind, Except.bind, Except.map]
+  | ok plan =>
+    cases hf : plan false with
+    | error e => simp [batch, hp, hf, bind, Except.bind, Except.map]
+    | ok plain =>
+      have shut : offer s moves order plan plain () = none := by
+        rcases gate with preserve | ⟨p, q, ⟨ids, left⟩, ⟨jds, right⟩, same⟩
+        · simp [offer, preserve]
+        · simp only [GraphState.planBatch, hp, bind, Except.bind, hf, Except.ok.injEq] at left right
+          subst plain
+          by_cases preserve : order = .preserve
+          · simp [offer, preserve]
+          · simp [offer, preserve, right, GraphState.together, same]
+      cases hc : s.checkBatch moves order plain with
+      | error e => simp [batch, hp, hf, hc, tagged, preferRequests, shut, bind, Except.bind, Except.map]
+      | ok out =>
+        by_cases full : out.layout.strength = .allOutcomes <;>
+          simp [batch, hp, hf, hc, tagged, preferRequests, full, shut, bind, Except.bind, Except.map]
 
 private theorem winningPlan {s : GraphState} {existing moves rows order flag next}
     (won : batch s existing moves rows order = .ok (flag, next)) :

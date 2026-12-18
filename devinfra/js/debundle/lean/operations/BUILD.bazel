@@ -11747,6 +11747,7 @@ executable_test(
 
 proof_module_test_lib(
     name = "operations_batch_selection_test_lib",
+    testonly = True,
     src = "Operations/BatchSelectionTest.lean",
     module = "Operations.BatchSelectionTest",
     deps = [
@@ -11755,15 +11756,29 @@ proof_module_test_lib(
     ],
 )
 
+lean_library(
+    name = "operations_batch_gate_test",
+    testonly = True,
+    srcs = ["Operations/BatchGateTest.lean"],
+    module_system = True,
+    deps = [":operations_batch_selection_test_lib"],
+)
+
 lean_proof_test(
     name = "batch_selection_axioms_test",
-    modules = ["Operations.BatchSelectionTest"],
+    modules = [
+        "Operations.BatchGateTest",
+        "Operations.BatchSelectionTest",
+    ],
     required_theorems = [
+        "EsmSplit.Approaches.Operations.BatchGateTest.inspected_gate",
         "EsmSplit.Approaches.Operations.BatchSelectionTest.erase",
         "EsmSplit.Approaches.Operations.BatchSelectionTest.origin",
         "EsmSplit.Approaches.Operations.BatchSelectionTest.allOutcomes_first",
         "EsmSplit.Approaches.Operations.BatchSelectionTest.batch_erase",
         "EsmSplit.Approaches.Operations.BatchSelectionTest.selected",
+        "EsmSplit.Approaches.Operations.BatchSelectionTest.refused_iff",
+        "EsmSplit.Approaches.Operations.BatchSelectionTest.suppressed",
     ],
-    deps = [":operations_batch_selection_test_lib"],
+    deps = [":operations_batch_gate_test"],
 )
