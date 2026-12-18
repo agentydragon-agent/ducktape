@@ -212,7 +212,7 @@ theorem LateCopy.fromLog {initial : GraphState} {move : MoveOperation} {rename :
   rw [← (GraphState.applyAll_context accepted).1]
   obtain ⟨source, output, _, dest, perm⟩ := c.publishedNames w d
   exact ⟨c.rendered.1, ⟨_, output, source, dest, perm, c.exported, c.callable⟩, copy.resume h [] route n,
-    (CallbackStartup.copyLayoutRun copy (by simp) w d n).symm.trans (copy.resume h d route n),
+    (CallbackStartup.copyLayoutRun copy w d (n + 39) (by simp)).symm.trans (copy.resume h d route n),
     copy.twice h [] rfl n, copy.twice h d c.rendered.2 n⟩
 
 end EsmSplit.Approaches.Operations.DisplayMove

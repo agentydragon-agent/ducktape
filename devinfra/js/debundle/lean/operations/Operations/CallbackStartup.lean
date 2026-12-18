@@ -295,21 +295,18 @@ end
 /-- The checker admits hoisted declarations, Boolean initializers, the
 lexical copy and direct host calls. Transferring these statements requires
 agreement only on their free bindings, not equality of whole scopes. -/
-def Stable (stmt : CoreJS.Stmt) : Prop :=
-  ∀ {a b : Env}, Agree stmt.free a b → ∀ (w : World) (n : Nat),
-    (Machine.execStmt (startupFuel n) a stmt : M w Flow) =
-      Machine.execStmt (startupFuel n) b stmt
+def Stable (stmt : CoreJS.Stmt) (w : World) (fuel : Nat) : Prop :=
+  ∀ {a b : Env}, Agree stmt.free a b →
+    (Machine.execStmt fuel a stmt : M w Flow) =
+      Machine.execStmt fuel b stmt
 
-theorem stableCall (host arg : Name) :
-    Stable (.expr (.call (.prim (.globalRef host) []) [.var arg])) := by
-  intro a b agree w n
-  have eq := agree.vars arg (by simp [Stmt.free, Expr.free, freeExprs])
-  erw [registrationStmt a host arg (n + 26),
-    registrationStmt b host arg (n + 26), readVar_agree eq]
+theorem stableCall (host arg : Name) (w : World) (n : Nat) :
+    Stable (.expr (.call (.prim (.globalRef host) []) [.var arg])) w (n + 2) :=
+  fun agree => MachineScope.statement agree rfl n
 
 open DisplayWriter in
 private theorem stablePrefix {us : List LinkedUnit} {s t : State World.probe}
-    (checked : initializeCells us s = some t) : ∀ u ∈ us, Stable u.stmt := by
+    (checked : initializeCells us s = some t) (w : World) (n : Nat) : ∀ u ∈ us, Stable u.stmt w (n + 2) := by
   induction us generalizing s with
   | nil => simp
   | cons u rest ih =>
@@ -317,43 +314,43 @@ private theorem stablePrefix {us : List LinkedUnit} {s t : State World.probe}
     unfold initializeCells at checked
     split at checked
     · simp only [List.forall_mem_cons]
-      exact ⟨by intro a b agree w n; rfl, ih checked⟩
+      exact ⟨by intro a b agree; rfl, ih checked⟩
     · split at checked
       · simp only [List.forall_mem_cons]
         refine ⟨?_, ih checked⟩
-        intro a b agree w n
-        exact MachineScope.statement agree rfl (n + 39)
+        intro a b agree
+        exact MachineScope.statement agree rfl n
       · contradiction
     · contradiction
 
 theorem copyLayoutRun {tail : List LinkedUnit} {valueName callback late : Name} {k : Nat}
     {param : Option Name} {c : DisplayMove.Checked state valueName callback (.tdz late) (some k) param}
     {r : Registration c} (copy : LateCopy r tail)
-    (suffix : ∀ u ∈ tail, Stable u.stmt) (w : World) (d : Display) (n : Nat) :
-    Machine.runProgram w d (startupFuel n) state.installed =
-      Machine.runProgram w d (startupFuel n) state.layout.installed := by
-  have stable : ∀ u ∈ unitsOf c.link.linked, Stable u.stmt := by
+    (w : World) (d : Display) (n : Nat) (suffix : ∀ u ∈ tail, Stable u.stmt w (n + 2)) :
+    Machine.runProgram w d (n + 2) state.installed =
+      Machine.runProgram w d (n + 2) state.layout.installed := by
+  have stable : ∀ u ∈ unitsOf c.link.linked, Stable u.stmt w (n + 2) := by
     rw [← List.take_append_drop k (unitsOf c.link.linked), r.suffix, copy.rest]
     simp only [List.forall_mem_append, List.forall_mem_cons]
-    refine ⟨stablePrefix c.startup, stableCall _ _, ?_, suffix⟩
-    intro a b agree w n
-    exact MachineScope.statement agree rfl (n + 39)
+    refine ⟨stablePrefix c.startup w n, stableCall _ _ w n, ?_, suffix⟩
+    intro a b agree
+    exact MachineScope.statement agree rfl n
   obtain ⟨pair, ready, root, _, same, _⟩ := state.orderedLinks c.ordered
   rw [OrderedMachine.unique c.link pair.before] at stable
   apply Machine.Suspending.run_eq_of_units (pair.before.forWorld w d) (pair.after.forWorld w d)
-  change Machine.runUnits (n + 41) (unitsOf pair.before.linked) (linkState w d pair.before.ready) =
-    Machine.runUnits (n + 41) (unitsOf pair.after.linked) (linkState w d pair.after.ready)
-  rw [← ready, OrderedMachine.filter_inert (n + 39) (unitsOf pair.before.linked) (linkState w d pair.before.ready) root,
-    OrderedMachine.filter_inert (n + 39) (unitsOf pair.after.linked) (linkState w d pair.before.ready) root]
+  change Machine.runUnits (n + 2) (unitsOf pair.before.linked) (linkState w d pair.before.ready) =
+    Machine.runUnits (n + 2) (unitsOf pair.after.linked) (linkState w d pair.after.ready)
+  rw [← ready, OrderedMachine.filter_inert n (unitsOf pair.before.linked) (linkState w d pair.before.ready) root,
+    OrderedMachine.filter_inert n (unitsOf pair.after.linked) (linkState w d pair.before.ready) root]
   refine congrFun (OrderedMachine.run_congr same _ ?_) _
   intro p hp agree
-  exact stable _ (List.mem_filter.mp (List.of_mem_zip hp).1).1 agree w n
+  exact stable _ (List.mem_filter.mp (List.of_mem_zip hp).1).1 agree
 
 theorem layoutRun {tail : List LinkedUnit} (e : Evidence state tail)
-    (suffix : ∀ u ∈ tail, Stable u.stmt) (w : World) (d : Display) (n : Nat) :
-    Machine.runProgram w d (startupFuel n) state.installed =
-      Machine.runProgram w d (startupFuel n) state.layout.installed :=
-  copyLayoutRun e.snapshot suffix w d n
+    (w : World) (d : Display) (n : Nat) (suffix : ∀ u ∈ tail, Stable u.stmt w (n + 2)) :
+    Machine.runProgram w d (n + 2) state.installed =
+      Machine.runProgram w d (n + 2) state.layout.installed :=
+  copyLayoutRun e.snapshot w d n suffix
 
 private theorem normalRuns {w : World} {first : Bool}
     (e : Evidence state) (h : Delivery e.site w [.prim (.bool first)])
@@ -365,7 +362,7 @@ private theorem normalRuns {w : World} {first : Bool}
   intro d
   have runs (display : Display) : Machine.runProgram w display (startupFuel n) state.installed =
       .ok () (e.derived.done h display) := machineStartup h display route n
-  exact ⟨runs [], (layoutRun e (by simp) w d n).symm.trans (runs d),
+  exact ⟨runs [], (layoutRun e w d (n + 39) (by simp)).symm.trans (runs d),
     e.derived.observe h [] rfl n, e.derived.observe h d e.checked.rendered.2 n⟩
 
 /-- A checked operation log, with both export names and the registration
@@ -437,7 +434,7 @@ theorem Validated.uncaught (v : Validated state spec) (n : Nat) :
     have run := machineStartup v.propagating display route n
     simp only [↓reduceIte, v.expected] at run
     exact run
-  refine ⟨runs [], (layoutRun e (by simp) (world spec true) d n).symm.trans (runs d), ?_⟩
+  refine ⟨runs [], (layoutRun e (world spec true) d (n + 39) (by simp)).symm.trans (runs d), ?_⟩
   intro display
   obtain ⟨live, kept⟩ := survives (s := e.site.entered (world spec true) display Phase.calling)
     e.derived.active e.checked.live spec.first
