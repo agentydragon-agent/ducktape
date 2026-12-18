@@ -1,5 +1,6 @@
 module
 
+import Operations.MachineOuterPublication
 import Operations.OrderedMachine
 import Operations.StartupTransfer
 import EsmSplit.CoreJS.Runtime.ECMAScript.Startup
@@ -207,6 +208,8 @@ public def main (args : List String) : IO Unit := do
   let [call] := (OrderedMachine.active left).filter result | throw (IO.userError "missing source call")
   let [moved] := (OrderedMachine.active right).filter result | throw (IO.userError "missing split call")
   unless call.env != moved.env do throw (IO.userError "the call did not change scope")
+  let ⟨ready⟩ ← IO.ofExcept (MachineOuter.check saved.links pair)
+  have _outer := ready.runs left right
   for fuel in [0, 1, 2, 3, 4, 5, 6, 7, 256] do
     let some ⟨same⟩ := saved.before? pair fuel
       | throw (IO.userError s!"missing split alias checkpoint at {fuel} ticks")

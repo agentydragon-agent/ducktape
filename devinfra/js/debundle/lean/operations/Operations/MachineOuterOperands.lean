@@ -37,15 +37,17 @@ private structure Tail (w : World) (k l : List Frame) : Prop where
 private def Operand (e e' : Env) (arg : Expr) : Prop :=
   ∀ {k l : List Frame}, Tail w k l → At w (.expr e arg, k) (.expr e' arg, l)
 
-private theorem variableOperand {e e' : Env} {x : Name} (h : e.vars.lookup x = e'.vars.lookup x) :
-    Operand (w := w) e e' (.var x) := by
+private theorem immediateOperand {e e' : Env} {a : Expr}
+    (same : OrderedGlobalRead.Immediate e e' a) : Operand (w := w) e e' a := by
   intro k l tail n s
   cases n with
   | zero => exact .over _
   | succ n =>
-    simp only [seek, Config.stop?, Config.finished?, Config.pause?, boundary, step, enter,
-      readVar_agree h, map_eq_pure_bind, guarded, attempt, M.bind_apply]
-    cases readVar (W := w) e' x s with
+    obtain ⟨m, both⟩ := same.enter (w := w)
+    simp only [seek, Config.stop?, Config.finished?, Config.pause?, boundary, step,
+      fun h => (both h).1, fun h => (both h).2,
+      map_eq_pure_bind, guarded, attempt, M.bind_apply]
+    cases m s with
     | ok v t => exact tail.value v n t
     | throw v t => exact tail.raised v n t
     | _ => exact .over _
@@ -96,7 +98,7 @@ private theorem operand {e e' : Env} (arg : Expr) (ok : computed arg = true)
     Operand (w := w) e e' arg := by
   unfold computed at ok
   split at ok
-  next x => exact variableOperand (agree x (by simp [Expr.free]))
+  next x => exact immediateOperand (.named (agree x (by simp [Expr.free])))
   next x =>
     intro k l tail n s
     cases n with
@@ -159,13 +161,13 @@ private theorem argsBoundary {e e' : Env} (args : List Expr) (ok : args.all comp
 
 /-- Compare the boundary itself before choosing an outer handler. Covers
 zero fuel, failed callee/operand reads and exceptions during coercion. -/
-theorem computedBoundary {e e' : Env} {f : Name} {args : List Expr} {a b : Use}
+theorem computedBoundary {e e' : Env} {f : Expr} {args : List Expr} {a b : Use}
     (ret : OrderedGlobalRead.Returns w [a.frame] [b.frame])
-    (callee : e.vars.lookup f = e'.vars.lookup f) (ok : args.all computed)
+    (callee : OrderedGlobalRead.Immediate e e' f) (ok : args.all computed)
     (agree : ∀ x ∈ freeExprs args, e.vars.lookup x = e'.vars.lookup x) (n : Nat) (s : State w) :
-    SameBoundary w (seek n (.expr e (.var f), [.callCallee e args, a.frame]) s)
-      (seek n (.expr e' (.var f), [.callCallee e' args, b.frame]) s) := by
-  apply variableOperand callee _ n s
+    SameBoundary w (seek n (.expr e f, [.callCallee e args, a.frame]) s)
+      (seek n (.expr e' f, [.callCallee e' args, b.frame]) s) := by
+  apply immediateOperand callee _ n s
   constructor
   · intro fn m t
     cases m with

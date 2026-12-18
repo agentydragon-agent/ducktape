@@ -3272,6 +3272,7 @@ test_runner(
     src = "Operations/OrderedAliasTest.lean",
     module_system = True,
     deps = [
+        ":operations_machine_outer_publication",
         ":operations_ordered_machine",
         ":operations_startup_transfer",
         "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_startup",

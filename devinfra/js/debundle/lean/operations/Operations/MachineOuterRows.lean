@@ -39,22 +39,22 @@ theorem filter_inert (n : Nat) (us : List LinkedUnit) (s : State w) (root : s.re
 
 open CoreJS.Machine
 
-theorem declaration {e e' : Env} {f x : Name} {args : List Expr}
+theorem declaration {e e' : Env} {x : Name} {f : Expr} {args : List Expr}
     (dest : e.vars.lookup x = e'.vars.lookup x)
-    (callee : e.vars.lookup f = e'.vars.lookup f)
+    (callee : OrderedGlobalRead.Immediate e e' f)
     (ok : args.all computed) (agree : ∀ y ∈ freeExprs args, e.vars.lookup y = e'.vars.lookup y)
     (n : Nat) :
-    exec dispatch (n+2) e (.decl .const x (.call (.var f) args)) =
-      exec dispatch (n+2) e' (.decl .const x (.call (.var f) args)) := by
+    exec dispatch (n+2) e (.decl .const x (.call f args)) =
+      exec dispatch (n+2) e' (.decl .const x (.call f args)) := by
   exact funext fun s => (computedBoundary (a := .bindResult e x) (b := .bindResult e' x)
     ⟨OrderedGlobalRead.finish dest .const, fun m _ => by cases m <;> rfl⟩ callee ok agree n s).run dispatch
 
-theorem expression {e e' : Env} {f : Name} {args : List Expr}
-    (callee : e.vars.lookup f = e'.vars.lookup f)
+theorem expression {e e' : Env} {f : Expr} {args : List Expr}
+    (callee : OrderedGlobalRead.Immediate e e' f)
     (ok : args.all computed) (agree : ∀ y ∈ freeExprs args, e.vars.lookup y = e'.vars.lookup y)
     (n : Nat) :
-    exec dispatch (n+2) e (.expr (.call (.var f) args)) =
-      exec dispatch (n+2) e' (.expr (.call (.var f) args)) :=
+    exec dispatch (n+2) e (.expr (.call f args)) =
+      exec dispatch (n+2) e' (.expr (.call f args)) :=
   funext fun s => (computedBoundary (a := .discard) (b := .discard)
     ⟨fun _ _ => rfl, fun _ _ => rfl⟩ callee ok agree n s).run dispatch
 
@@ -62,7 +62,8 @@ theorem expression {e e' : Env} {f : Name} {args : List Expr}
 ordinary statements use the machine check; open calls need a proof
 that also tracks the budget at which the handler is invoked. -/
 def supported : Stmt → Bool
-  | .decl .const _ (.call (.var _) args) | .expr (.call (.var _) args) =>
+  | .decl .const _ (.call (.var _) args) | .expr (.call (.var _) args)
+  | .decl .const _ (.call (.func _) args) | .expr (.call (.func _) args) =>
     args.all computed
   | .decl .const _ (.call ..) | .expr (.call ..) => false
   | stmt => OrderedMachine.supported stmt
@@ -79,9 +80,14 @@ private theorem statement {e e' : Env} {stmt : Stmt}
   unfold supported at ok
   split at ok
   · exact declaration dispatch (agree.vars _ (by simp [Stmt.free]))
-      (agree.vars _ (by simp [Stmt.free, Expr.free])) ok
+      (.named (agree.vars _ (by simp [Stmt.free, Expr.free]))) ok
       (fun y hy => agree.vars y (by simp [Stmt.free, Expr.free, hy])) n
-  · exact expression dispatch (agree.vars _ (by simp [Stmt.free, Expr.free])) ok
+  · exact expression dispatch (.named (agree.vars _ (by simp [Stmt.free, Expr.free]))) ok
+      (fun y hy => agree.vars y (by simp [Stmt.free, Expr.free, hy])) n
+  · exact declaration dispatch (agree.vars _ (by simp [Stmt.free]))
+      (.inlineFunc (agree.mono fun x hx => by simp [Stmt.free, Expr.free, hx])) ok
+      (fun y hy => agree.vars y (by simp [Stmt.free, Expr.free, hy])) n
+  · exact expression dispatch (.inlineFunc (agree.mono fun x hx => by simp [Stmt.free, Expr.free, hx])) ok
       (fun y hy => agree.vars y (by simp [Stmt.free, Expr.free, hy])) n
   · contradiction
   · contradiction

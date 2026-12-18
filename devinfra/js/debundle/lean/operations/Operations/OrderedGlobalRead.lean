@@ -91,6 +91,19 @@ inductive Immediate (e e' : Env) : Expr → Prop where
   | named {x} : e.vars.lookup x = e'.vars.lookup x → Immediate e e' (.var x)
   | inlineFunc {f : Func} : Agree f.free e e' → Immediate e e' (.func f)
 
+/-- Before evaluating arguments both machines perform the same action,
+including any self binding and the allocation of the closed function. -/
+theorem Immediate.enter {e e' : Env} {a : Expr} (same : Immediate e e' a) :
+    ∃ m : M w Val, ∀ h : Hooks w, Machine.enter h (.expr e a) = (do give (.val (← m))) ∧
+      Machine.enter h (.expr e' a) = (do give (.val (← m))) := by
+  cases same with
+  | @named x eq =>
+    refine ⟨readVar e' x, fun _ => ⟨?_, rfl⟩⟩
+    simp only [Machine.enter, readVar_agree eq]
+  | @inlineFunc f eq =>
+    refine ⟨makeFunc e' f, fun _ => ⟨?_, rfl⟩⟩
+    simp only [Machine.enter, makeFunc_agree eq]
+
 theorem Immediate.eval {e e' : Env} {a : Expr} {k l : List Frame}
     (same : Immediate e e' a) (ret : Returns w k l) (n : Nat) :
     (Machine.run n (.expr e a, k) : M w Ret) =
@@ -98,17 +111,9 @@ theorem Immediate.eval {e e' : Env} {a : Expr} {k l : List Frame}
   cases n with
   | zero => rfl
   | succ n =>
-    let run (m : M w Val) (stack : List Frame) : M w Ret :=
-      Next.over stack <$> guarded (do give (.val (← m))) >>= Machine.run n
-    have resume (m : M w Val) : run m k = run m l :=
-      resumeRead m k l n (ret.value n) (ret.raised n)
-    cases same with
-    | @named x h =>
-      change run (readVar e x) k = run (readVar e' x) l
-      rw [readVar_agree h, resume]
-    | @inlineFunc f h =>
-      change run (makeFunc e f) k = run (makeFunc e' f) l
-      rw [makeFunc_agree h, resume]
+    obtain ⟨m, both⟩ := same.enter (w := w)
+    simp only [Machine.run, Config.stop?, Config.finished?, Config.pause?, step, fun h => (both h).1, fun h => (both h).2]
+    exact resumeRead m k l n (ret.value n) (ret.raised n)
 
 /-- Initializers share the same destination frame, including unwinding
 on abrupt completion. The value can come from a read, closure or call. -/
