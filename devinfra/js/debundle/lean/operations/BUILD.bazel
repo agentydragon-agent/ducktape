@@ -6953,11 +6953,29 @@ lean_library(
     ],
 )
 
+lean_library(
+    name = "operations_exact_batch_row",
+    srcs = ["Operations/ExactBatchRow.lean"],
+    module_system = True,
+    deps = [
+        ":operations_graph_realization",
+        ":operations_resolved",
+    ],
+)
+
+lean_proof_test(
+    name = "exact_batch_row_axioms_test",
+    modules = ["Operations.ExactBatchRow"],
+    required_theorems = ["EsmSplit.Approaches.Operations.ExactBatchRow.Placed.readback"],
+    deps = [":operations_exact_batch_row"],
+)
+
 executable_test(
     name = "operations_selector_realization_test",
     src = "Operations/SelectorRealizationTest.lean",
     module_system = True,
     deps = [
+        ":operations_exact_batch_row",
         ":operations_selector_realization",
         ":operations_slice_placement",
         "//devinfra/js/debundle/lean/native_js:input",

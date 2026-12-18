@@ -1,5 +1,6 @@
 module
 
+import Operations.ExactBatchRow
 import Operations.SelectorRealization
 import Operations.SlicePlacement
 import Hash.Sha256.Fast
@@ -41,6 +42,65 @@ private def gate {ps input initial existing mode}
     have _installed := delivered.staged.installed
     return ()
   throw "wrong selector"
+
+/-- The source-order retry may change a *derived* entry list. It must still
+pass the import-only module's explicit row on the selected physical layout. -/
+private def preferredOrder (root : System.FilePath) : IO Unit := do
+  let side := "side.mjs"
+  let dep := "dep.mjs"
+  let a := "main/a.mjs"
+  let b := "main/b.mjs"
+  let sources := [(entry, "import './side.mjs'; const a=1; const b=2; export {a,b};"),
+    (side, "import './dep.mjs';"), (dep, "export const tag=0;")]
+  let input ← IO.ofExcept <| sources.foldlM (init := ({} : GraphInput)) fun graph (file, source) => do
+    let parsed ← NativeJs.resolveSource source
+    graph.push (← GraphModule.fromAST file parsed.program)
+  let current ← IO.ofExcept (GraphState.init [.ecmascript] entry input)
+  let select := fun (file chunk : String) (owners : Array SelectorCandidates.ModuleSpec) chunkImports => do
+    let some (src, _, _) := input.files.find? (·.1.name == file) | throw (IO.userError file)
+    let origin ← IO.ofExcept (SelectorResolution.certifyWithOrigins input file {
+      chunk, program := src.ast, modules := owners, importOrder := owners.map (·.path), chunkImports
+      sourceSha256 := some (Hash.Sha256.Hex.encode (Hash.Sha256.Fast.sha256 src.source.toUTF8)) })
+    return origin.checked.chunk
+  let main ← select entry "main" #[pin "b" "b" "b", pin "a" "a" "a"] none
+  let importer ← select side "side" #[] (some #[.chunk "dep"])
+  let chunks := [main, importer]
+  let steps ← IO.ofExcept (Resolved.steps input chunks [⟨"dep", dep⟩] [])
+  let read := ExactBatchRow.requests
+  match applied : current.apply (Step.batch steps) [] with
+  | .error why => throw (IO.userError why.reason)
+  | .ok direct =>
+    let ⟨order, row⟩ ← IO.ofExcept (ExactBatchRow.check applied entry)
+    let ⟨providers, only⟩ ← IO.ofExcept (ExactBatchRow.check applied side)
+    unless order == [side,b,a] && providers == [dep] && direct.startupUnits != current.startupUnits do
+      throw (IO.userError s!"unexpected direct order: {order}, {providers}")
+    IO.ofExcept (← stage root "direct" direct fun tree => pure <| do
+      let ⟨physical⟩ ← GraphRealization.check input current direct tree
+      have _entry := row.down.readback physical
+      have _side := only.down.readback physical
+      return ())
+    let (preferred, _) ← IO.ofExcept ((executePreferred current [] false chunks steps).mapError (·.refusal.reason))
+    unless preferred.state.startupUnits == current.startupUnits &&
+        read preferred.state.checked.program entry == some [side,a,b] &&
+        read preferred.state.checked.program side == some [dep] do
+      throw (IO.userError "preferred plan did not restore current startup order or changed explicit imports")
+    -- On the *next* operation the current graph already has the opposite
+    -- entry order. A selector proposal computed for the baseline is stale.
+    let bad : List Step := [⟨[], [(side,[dep])]⟩, ⟨[], [(side,[])]⟩]
+    let .error why := direct.apply (Step.batch bad) [] | throw (IO.userError "ignored final empty row")
+    unless why.kind == .importList && why.reason.contains "missing dep.mjs" do throw (IO.userError why.reason)
+    let fixed := bad.reverse
+    match corrected : direct.apply (Step.batch fixed) [] with
+    | .error why => throw (IO.userError why.reason)
+    | .ok next =>
+      let ⟨kept, _⟩ ← IO.ofExcept (ExactBatchRow.check corrected side)
+      unless kept == [dep] && next.startupUnits == direct.startupUnits &&
+          next.startupUnits != current.startupUnits do throw (IO.userError "used baseline order on correction")
+    -- The production preserve-order path infers its own rows. An explicit
+    -- row and a move cannot bypass this precondition to reach motion checking.
+    let .error refused := direct.apply (.batch [⟨dep,"tag.mjs",[0],.exact []⟩] [(side,[dep])] .preserve) [] |
+      throw (IO.userError "preserve mode accepted an explicit row")
+    unless refused.reason.contains "no declared import lists" do throw (IO.userError refused.reason)
 
 private def sharedDeclaration (root : System.FilePath) : IO Unit := do
   let source := "const {x:a, y:b} = {x:1, y:2}; export const result = a + b;"
@@ -119,6 +179,7 @@ private def splitGate (root : System.FilePath) : IO Unit := do
       return .ok ())
 
 private def suite (root : System.FilePath) : IO Unit := do
+  preferredOrder root
   splitGate root
   sharedDeclaration root
   let source := "const a = 7; const b = 7; function tag(strings) { return 1; } export const result = a + b + tag`x`;"
