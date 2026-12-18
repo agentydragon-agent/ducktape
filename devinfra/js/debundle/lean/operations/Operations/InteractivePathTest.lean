@@ -1,11 +1,10 @@
 module
 
-import Operations.InteractivePath
-import EsmSplit.CoreJS.InteractiveSchedule
+import Operations.CheckInteractivePath
 import NativeJs.Input
 
-open CoreJS CoreJS.InteractivePath CoreJS.InteractivePath.Schedule
-open EsmSplit.Approaches.Operations
+open CoreJS CoreJS.LinkedBehavior CoreJS.InteractivePath CoreJS.InteractivePath.Schedule
+open EsmSplit.Approaches.Operations EsmSplit.Approaches.Operations.InteractivePath
 
 private abbrev host : World where
   σ := List String
@@ -35,27 +34,53 @@ private def graph (arg denied : String) : IO GraphState := do
   let input ← IO.ofExcept (({} : GraphInput).push file)
   IO.ofExcept (GraphState.init [] "entry.mjs" input)
 
-private def plan := [3, 1]
+private def linkedPath (p : Program) (d : Display) (n : Nat) (gap := 1) :
+    Except String (LinkedPath p host d (n+2)) := do
+  LinkedPath.readCall ((← checkLink p).forWorld host d) n 3 gap
+
+private def comparePrograms (p q : Program) (d : Display) (n : Nat) (reports : Event → List Reply) :
+    Except String (CheckedPaths p q host d (n+2) reports []) := do
+  CheckedPaths.check (← linkedPath p d n) (← linkedPath q d n) 2 reports [] exactState
 
 public def main : IO Unit := do
   let a ← graph "live + 2" "live = 7;"
   let b ← graph "live + (1 + 1)" "live = 7;"
-  let cert ← IO.ofExcept (certify a.installed b.installed host [] 97 plan plan answers [] exactState)
+  let cert ← IO.ofExcept (comparePrograms a.installed b.installed [] 98 answers)
   let move := Operation.move ⟨"entry.mjs", "config.mjs", [0], .exact []⟩
   let moved ← IO.ofExcept ((applyAll (·.apply · []) b [move]).mapError toString)
-  let _ ← IO.ofExcept (certify a.installed moved.layout.installed host moved.startupDisplay
-    97 plan plan answers [] exactState)
+  let _ ← IO.ofExcept (comparePrograms a.installed moved.layout.installed moved.startupDisplay 98 answers)
+  let target := b.installed
+  let redirected := {target with modules := target.modules.map fun m =>
+    if m.name == target.entry then {m with exports := [("live", "initial")]} else m}
+  unless comparePrograms a.installed redirected [] 98 answers matches .error "changed entry bindings" do
+    throw (IO.userError "accepted a different live export cell")
   let _paired := cert.equivalent
   let _production := cert.production
   let some cell := cert.names.lookup "live" | throw (IO.userError "missing live export")
-  let .ask (.get (.host "options") (.str "seed")) before read := path cert.source 97 plan
+  let tree := cert.source.tree
+  let .ask (.get (.host "options") (.str "seed")) before read := tree
     | throw (IO.userError "did not reach property")
   let partialPath : Tree host := .ask (.get (.host "options") (.str "seed")) before fun
     | .production => read .production
     | _ => none
-  unless check (exactState (W := host)) (protocol answers [] [cell]) 2 (path cert.source 97 plan) partialPath matches
+  unless check (exactState (W := host)) (protocol answers [] [cell]) 2 tree partialPath matches
       .error "missing reply" do throw (IO.userError "accepted missing reply")
   unless before.world.state == ["options", "decide"] do throw (IO.userError "prefix effects lost")
+  let some (.ask (.call (.host "decide") .undef [.num actual]) dispatched finish) := read .production
+    | throw (IO.userError "production read did not reach the call")
+  unless actual == 3 && dispatched.world.state == ["options", "decide", "seed"] do
+    throw (IO.userError "lost production read value or effects")
+  let some (.finish (.ok () machine)) := finish .production | throw (IO.userError "production path stopped")
+  let .ok () direct := Machine.runUnits 100 (unitsOf cert.source.link.linked) cert.source.link.ready
+    | throw (IO.userError "machine stopped")
+  unless (StateMatch.state machine direct).isSome do throw (IO.userError "production path changed the final state")
+  let some (.finish (.throw (.str "read failed") stopped)) := read (.raised (.str "read failed"))
+    | throw (IO.userError "read exception did not stop the path")
+  unless (StateMatch.state stopped before).isSome do throw (IO.userError "raised read ran its continuation")
+  let misplaced ← IO.ofExcept (linkedPath a.installed [] 98 2)
+  let .ask _ _ wrong := misplaced.tree | throw (IO.userError "lost read before wrong call position")
+  unless wrong (.returned (.num 5)) matches some (.finish (.unknown (.model _) _)) do
+    throw (IO.userError "accepted a call position in the suffix")
   let some (.ask (.call (.host "decide") .undef [.num n]) mid decide) := read (.returned (.num 5))
     | throw (IO.userError "did not resume to second site")
   unless n == 7 && mid.cellAt cell == some ⟨some (.num 5), true⟩ do
@@ -67,11 +92,11 @@ public def main : IO Unit := do
     | throw (IO.userError "lost denial")
   unless last.cellAt cell == some ⟨some (.num 7), true⟩ do throw (IO.userError "lost suffix write")
   let mutated ← graph "live + 2" "if (live === 5) throw 'denial'; live = 7;"
-  let _ ← IO.ofExcept (certify a.installed mutated.installed host [] 97 plan plan (fun _ => []) [] exactState)
-  unless certify a.installed mutated.installed host [] 97 plan plan answers [] exactState matches
+  let _ ← IO.ofExcept (comparePrograms a.installed mutated.installed [] 98 (fun _ => []))
+  unless comparePrograms a.installed mutated.installed [] 98 answers matches
       .error "incomplete or different paths" do throw (IO.userError "accepted missed denial")
   let gap ← graph "live + 2" "missing();"
-  if (certify gap.installed gap.installed host [] 97 plan plan answers [] exactState).isOk then
+  if (comparePrograms gap.installed gap.installed [] 98 answers).isOk then
     throw (IO.userError "accepted matching stops")
-  if (certify a.installed a.installed host [] 0 plan plan answers [] exactState).isOk then
+  if (comparePrograms a.installed a.installed [] 0 answers).isOk then
     throw (IO.userError "accepted exhaustion")
