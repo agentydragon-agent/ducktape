@@ -128,35 +128,6 @@ private theorem no_boundary {c : Config} (hc : c.finished? = (none : Option (M w
     subst stack ctrl'
     contradiction
 
-private theorem args_pause_under {c : Config} (hc : c.finished? = (none : Option (M w Ret)))
-    (i : List Frame) :
-    (c.under i).pause? (W := w) = (c.pause? (W := w)).map fun (read, fs) => (read, fs ++ i) := by
-  obtain ⟨ctrl, p⟩ := c
-  cases ctrl <;> try rfl
-  case ret r =>
-    cases p with
-    | nil => contradiction
-    | cons f tail =>
-      cases r <;> try rfl
-      case vals vs =>
-        match vs with
-        | [] | _ :: _ :: _ => rfl
-        | [_] =>
-          cases f <;> try rfl
-          case primArgs op => cases op <;> rfl
-  case stmt env st =>
-    cases st <;> try rfl
-    case expr a =>
-      cases a <;> try rfl
-      case prim op args =>
-        cases op <;> try rfl
-        case await target =>
-          match args with
-          | [] => rfl
-          | x :: xs =>
-            cases x <;> try rfl
-            case var => cases xs <;> cases target <;> rfl
-
 private theorem args_cut_aux (callee : Val) (a : Use)
     (c : Config) (n : Nat) (s : State w) :
     (∃ vs m t,
@@ -186,7 +157,7 @@ private theorem args_cut_aux (callee : Val) (a : Use)
         obtain ⟨read, fs⟩ := p
         right
         rw [seek]
-        simp only [Config.stop?, Config.finished?_under hc, args_pause_under hc, hp, Option.map]
+        simp only [Config.stop?, Config.finished?_under hc, MachineScope.pause_under hc, hp, Option.map]
         refine ⟨_, rfl, ?_⟩
         intro vs t
         rw [Machine.run]
@@ -197,14 +168,14 @@ private theorem args_cut_aux (callee : Val) (a : Use)
             (step (hooks w n) c >>= fun d => Machine.run n (d.under i)) s := by
           rw [Machine.run]
           unfold Config.stop?
-          rw [Config.finished?_under hc, args_pause_under hc, hp]
+          rw [Config.finished?_under hc, MachineScope.pause_under hc, hp]
           change (step (hooks w n) (c.under i) >>= Machine.run n) s = _
           rw [step_under _ _ _ hc, map_eq_pure_bind, bind_assoc]
           simp only [pure_bind]
         have away : boundary (c.under [.callArgs callee .undef, a.frame]) = none :=
           no_boundary hc _ _
         rw [seek]
-        simp only [Config.stop?, Config.finished?_under hc, args_pause_under hc, hp,
+        simp only [Config.stop?, Config.finished?_under hc, MachineScope.pause_under hc, hp,
           Option.map, away, step_under _ _ _ hc, map_eq_pure_bind, M.bind_apply]
         have bare := advance []
         simp only [Config.under, List.append_nil] at bare
