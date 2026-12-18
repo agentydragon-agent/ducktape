@@ -1,0 +1,79 @@
+module
+
+public import Operations.SelectorReadback
+
+namespace EsmSplit.Approaches.Operations.BatchRequestsTest
+
+open Resolved
+
+private abbrev Rows := List (String × List String)
+
+-- Filtering on keys preserves exactly the lookup of keys that survive.
+private theorem lookupFilter (p : String → Bool) (rows : Rows) (k : String) :
+    (rows.filter (fun row => p row.1)).lookup k = if p k then rows.lookup k else none := by
+  induction rows with
+  | nil => simp
+  | cons row rest ih =>
+    rcases row with ⟨m, v⟩
+    by_cases h : m = k
+    · subst m
+      cases hp : p k <;> simp [hp, List.filter_cons, List.lookup_cons, ih]
+    · cases hp : p m <;> simp [hp, List.filter_cons, List.lookup_cons, h, Ne.symm h, ih]
+
+private theorem rowFold (rows acc : Rows) (k : String) :
+    (rows.foldl (fun a r => a.filter (·.1 != r.1) ++ [r]) acc).lookup k =
+      (rows.reverse.lookup k).or (acc.lookup k) := by
+  induction rows generalizing acc with
+  | nil => rfl
+  | cons r rest ih =>
+    rcases r with ⟨m, v⟩
+    rw [List.foldl_cons, ih, List.reverse_cons]
+    simp only [List.lookup_append, lookupFilter, List.lookup_cons, List.lookup_nil]
+    by_cases h : m = k
+    · subst m; simp
+    · simp [h, Ne.symm h, Option.or_assoc]
+
+private theorem stepFold (steps : List Step) (acc : Rows) (k : String) :
+    (steps.foldl (fun a s => s.imports.foldl (fun a r => a.filter (·.1 != r.1) ++ [r]) a) acc).lookup k =
+      ((steps.flatMap (·.imports)).reverse.lookup k).or (acc.lookup k) := by
+  induction steps generalizing acc with
+  | nil => rfl
+  | cons s ss ih =>
+    simp only [List.foldl_cons, ih, rowFold, List.flatMap_cons, List.reverse_append,
+      List.lookup_append, Option.or_assoc]
+
+/-- The last row in step order, including the last of multiple rows in one step. -/
+public abbrev lastRow (steps : List Step) (k : String) :=
+  (steps.flatMap (·.imports)).reverse.lookup k
+
+/-- Per-move fallback matters: a missing declaration preserves even an exact
+order, whereas an explicit empty list replaces it with a declared order. -/
+public abbrev requested (steps : List Step) (m : Move) : MoveOperation :=
+  match lastRow steps m.operation.target with
+  | none => m.operation
+  | some v => { m.operation with importOrder := .declared v }
+
+/-- One ordered move per original move, and exactly the last declaration for
+each non-target module. No uniqueness assumption on input keys is needed. -/
+public theorem batchRequests (steps : List Step) :
+    ∃ moves imports, Step.batch steps = .batch moves imports .checked ∧
+      moves = steps.flatMap (fun s => s.moves.map (requested steps)) ∧
+      ∀ k, imports.lookup k = if (moves.map (·.target)).contains k then none else lastRow steps k := by
+  unfold Step.batch
+  refine ⟨_, _, rfl, ?_, ?_⟩
+  · simp only [stepFold, List.lookup_nil, Option.or_none, requested, lastRow]
+  · intro k
+    rw [lookupFilter]
+    simp only [stepFold, List.lookup_nil, Option.or_none, lastRow]
+    split <;> simp_all
+
+/-- State the same facts on the operation list used by selector realization.
+An empty selection emits no operation; the theorem requires a nonempty batch. -/
+public theorem selectedRequests (steps : List Step) (ne : steps ≠ []) :
+    ∃ moves imports, SelectorReadback.operations false steps = [.batch moves imports .checked] ∧
+      moves = steps.flatMap (fun s => s.moves.map (requested steps)) ∧
+      ∀ k, imports.lookup k = if (moves.map (·.target)).contains k then none else lastRow steps k := by
+  obtain ⟨ms, rs, eq, hm, hr⟩ := batchRequests steps
+  exact ⟨ms, rs, by cases steps <;> simp_all [SelectorReadback.operations], hm, hr⟩
+
+end EsmSplit.Approaches.Operations.BatchRequestsTest

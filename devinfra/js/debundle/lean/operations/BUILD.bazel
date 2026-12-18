@@ -11483,3 +11483,20 @@ executable_test(
         ":operations_scalar_schedule",
     ],
 )
+
+lean_library(
+    name = "operations_batch_requests_test_lib",
+    srcs = ["Operations/BatchRequestsTest.lean"],
+    module_system = True,
+    deps = [":operations_selector_readback"],
+)
+
+lean_proof_test(
+    name = "batch_requests_axioms_test",
+    modules = ["Operations.BatchRequestsTest"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.BatchRequestsTest.batchRequests",
+        "EsmSplit.Approaches.Operations.BatchRequestsTest.selectedRequests",
+    ],
+    deps = [":operations_batch_requests_test_lib"],
+)
