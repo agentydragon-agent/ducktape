@@ -1,5 +1,6 @@
 module
 
+public import EsmSplit.CoreJS.Runtime.HostInteraction
 public import EsmSplit.CoreJS.VisibleFrame
 
 @[expose] public section
@@ -13,6 +14,39 @@ structure CheckpointRoots {W : World} (A : HeapNode → Prop) (s : State W) : Pr
   errors : ∀ v ∈ s.microtaskErrors, SafeVal A v
 
 variable {W : World} {A : HeapNode → Prop} {s : State W} {hidden : Addr}
+
+/- A successful decode cannot invent an object reference. -/
+private theorem callback_safe {cells v callback t} (access : Access cells A s)
+    (decoded : fromW callback s = .ok v t) : SafeVal A v ∧ t = s := by
+  cases callback with
+  | handle k =>
+    simp only [fromW] at decoded
+    split at decoded
+    · rename_i a found
+      cases decoded
+      exact ⟨safeVal_obj.2 (access.handed a (Array.mem_of_getElem? found)), rfl⟩
+    · contradiction
+  | prim p => cases decoded; cases p <;> simp [SafeVal, Primitive.val, Val.nodes]
+  | error | host | wellKnownSymbol => cases decoded; simp [SafeVal, Val.nodes]
+
+/-- A host enqueue retains only the decoded callback. Recover its roots
+from the incoming handle table, before dispatching any pending work. -/
+theorem CheckpointRoots.enqueueMicrotask {cells call construct code callback reply t}
+    (roots : CheckpointRoots A s) (access : Access cells A s)
+    (ran : perform call construct code cells (.enqueueMicrotask callback) s = .ok reply t) :
+    CheckpointRoots A t ∧ Access cells A t := by
+  simp only [perform] at ran
+  obtain ⟨v, u, decoded, queued⟩ := bind_ok ran
+  obtain ⟨safe, rfl⟩ := callback_safe access decoded
+  cases queued
+  refine ⟨⟨?_, roots.errors⟩, access.withCheckpoint _ _⟩
+  intro job mem
+  change job ∈ s.jobs ++ [Job.microtask v].toArray at mem
+  have member := Array.mem_toList_iff.mpr mem
+  simp only [Array.toList_append, Array.toList_toArray, List.mem_append, List.mem_singleton] at member
+  rcases member with old | rfl
+  · exact roots.queued job (Array.mem_toList_iff.mp old)
+  · exact safe
 
 /-- Dispatch removes the head before the handler starts. All other
 roots, including earlier reports, are still admitted. -/
