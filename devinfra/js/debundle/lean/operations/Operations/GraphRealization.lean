@@ -42,7 +42,8 @@ def pinned (input : GraphInput) : List String := input.files.toList.map fun (fil
 
 @[expose]
 def decode (input : GraphInput) (final : GraphState) (tree : Readback) : Except String Program :=
-  ConstructedOutput.decodeConstructedOutput (restoredFiles final tree) final.checked.program
+  WriterSite.reconcile (isolatedWriter? final.parts) <|
+    ConstructedOutput.decodeConstructedOutput (restoredFiles final tree) final.checked.program
     input.profile (some (originals input)) (pinned input) []
     input.absentKeys input.emptyMap
 
@@ -142,10 +143,8 @@ structure Checked (input : GraphInput) (initial final : GraphState) (tree : Read
 def check (input : GraphInput) (initial final : GraphState) (tree : Readback) :
     Except String (PLift (Checked input initial final tree)) := do
   unless input.standIns.isEmpty do throw "physical placement requires fully decoded modules"
-  ConstructedOutput.checkNoWrittenImports tree.writtenImports (isolatedWriter? final.parts)
-  let ⟨decoded⟩ ← ConstructedOutput.checkConstructedOutput (restoredFiles final tree) final.checked.program
-    input.profile (some (originals input)) (pinned input) []
-    input.absentKeys input.emptyMap
+  ConstructedOutput.checkNoWrittenImports (← WriterSite.remaining (isolatedWriter? final.parts) tree.writtenImports)
+  let ⟨decoded⟩ ← ConstructedOutput.checkDecodedOutput (decode input final tree) final.checked.program
   let ⟨sites⟩ ← checkEach (p := Scanned initial final tree) (scan initial final tree) final.checked.program.modules
   return ⟨⟨decoded, sites⟩⟩
 

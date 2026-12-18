@@ -2,13 +2,20 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { runSpec } from "./cli_fixture.mjs";
 
-for (const entry of ["literal.mjs", "effect.mjs"]) {
-  test(`a separated writer still fails after evaluating its RHS in ${entry}`, async () => {
-    const split = runSpec("bindings_initialized", { entry, flags: ["--renames=off"] });
+for (const [entry, config] of [
+  ["literal.mjs", "config.yaml"],
+  ["effect.mjs", "config.yaml"],
+  ["literal.mjs", "together.yaml"],
+  ["effect.mjs", "together.yaml"],
+  ["larger.mjs", "together.yaml"],
+]) {
+  test(`a const write evaluates its RHS before throwing in ${entry} with ${config}`, async () => {
+    const split = runSpec("bindings_initialized", { entry, config, flags: ["--renames=off"] });
     for (const api of [await import(split.entry), await split.importOutput()]) {
       let calls = 0;
       assert.throws(() => api.write(() => ++calls), TypeError);
-      assert.equal(calls, entry === "literal.mjs" ? 0 : 1);
+      assert.equal(calls, entry === "effect.mjs" ? 1 : 0);
+      if (entry === "larger.mjs") assert.equal(api.tail, 5);
       if (entry === "effect.mjs") {
         const sentinel = {};
         assert.throws(
@@ -23,6 +30,19 @@ for (const entry of ["literal.mjs", "effect.mjs"]) {
     }
   });
 }
+
+test("moving a dependency's const and writer together keeps the entry's public bindings", async () => {
+  const split = runSpec("bindings_initialized", {
+    entry: "relay.mjs",
+    config: "relay.yaml",
+    chunks: ["leaf=literal.mjs"],
+    flags: ["--renames=off"],
+  });
+  for (const api of [await import(split.entry), await split.importOutput()]) {
+    assert.throws(() => api.write(), TypeError);
+    assert.equal(api.initial, 1);
+  }
+});
 
 test("a separated writer cannot preserve a successful assignment to a mutable cell", async () => {
   const { entry, verdict } = runSpec("bindings_initialized", { entry: "mutable.mjs", expected: 1 });

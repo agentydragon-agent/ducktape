@@ -439,13 +439,17 @@ structure GraphPart where
 private def GraphPart.location (part : GraphPart) : ModuleInput.Location :=
   ⟨part.file.name, part.emptyMap⟩
 
-/-- Only the literal-first direct writer classified by the source decoder
-can cross an import. Its only dependency must provide that same binding. -/
+/-- Identify the only write site in the original resolved module. The
+writer's only parameter, if present, supplies its RHS and cannot hide x. -/
 private def GraphPart.constTarget? (part : GraphPart) : Option Name := do
   guard part.original.imports.isEmpty
   let [(_, .decl .const x (.num _)), (_, .funDecl f)] := part.original.body | none
-  let [.expr (.assign (.frozen target) _)] := f.body | none
-  guard (target == x)
+  let .mk _ .normal false params [.expr (.assign (.var target) rhs)] _ := f | none
+  guard (target == x && f.name != x && !params.contains x)
+  match params, rhs with
+  | [], .num _ => pure ()
+  | [param], .call (.var callee) [] => guard (callee == param)
+  | _, _ => none
   return x
 
 private def GraphPart.writer? (part : GraphPart) (m : CoreJS.Module) : Option Name := do
@@ -737,10 +741,47 @@ private def GraphState.together (state : GraphState) (parts : Array GraphPart) :
 def GraphState.checked (state : GraphState) : CheckedGraph :=
   { program := state.together state.parts, parts := state.parts.toList, nodes := state.nodes }
 
+structure WriterSite where
+  path : String
+  target : Name
+  ordinal : Nat
+
+/-- The independent parser must report exactly the checked assignment
+in this module. Retain all other reports for the ordinary rejection gate. -/
+def WriterSite.remaining (site : Option WriterSite) (written : Std.TreeMap String (List String)) :
+    Except String (Std.TreeMap String (List String)) := do
+  let some w := site | return written
+  unless written[w.path]? == some [w.target] do
+    throw s!"{w.path}: missing or unexpected imported write"
+  return written.erase w.path
+
+/-- Reconcile just the checked import target with the source cell. Require
+the actual frozen reference, and preserve the parsed RHS, function and
+all module metadata for the subsequent exact program comparison.
+
+The only initializer in either graph is a numeric literal. The hoisted
+writer cannot be called until initialization has completed. Reentry from
+the RHS cannot change this immutable cell; an abrupt RHS never reaches
+PutValue. For a normal RHS the local equality is putInitializedConst. -/
+def WriterSite.reconcile (site : Option WriterSite) (raw : Except String Program) :
+    Except String Program := do
+  let some w := site | raw
+  let program ← raw
+  let modules ← program.modules.mapM fun m => do
+    if m.name != w.path then return m
+    let [(id, .funDecl (.mk label .normal false params
+        [.expr (.assign (.frozen x) rhs)] source))] := m.body |
+      throw s!"{w.path}: missing direct import assignment"
+    unless id == w.ordinal && x == w.target do
+      throw s!"{w.path}: wrong import assignment site"
+    let writer := Func.mk label .normal false params [.expr (.assign (.var x) rhs)] source
+    return { m with body := [(id, .funDecl writer)] }
+  return { program with modules }
+
 /-- Recheck the final requests. The only possible DFS before the literal
 visits a hoisted declaration with no execution. No third party can call
 the writer before initialization, even through an import cycle. -/
-def isolatedWriter? (parts : Array GraphPart) : Option (String × Name) := do
+def isolatedWriter? (parts : Array GraphPart) : Option WriterSite := do
   let [part] := parts.toList | none
   let [a, b] := part.modules | none
   let (provider, writer) := if a.name == part.original.name then (a, b) else (b, a)
@@ -750,15 +791,17 @@ def isolatedWriter? (parts : Array GraphPart) : Option (String × Name) := do
   guard (part.original.body.head?.map Prod.fst == some id)
   let [request] := provider.imports | none
   guard (request.source == writer.name)
-  return (writer.name, x)
+  let [(ordinal, _)] := writer.body | none
+  guard ((part.original.body[1]?).map Prod.fst == some ordinal)
+  return ⟨writer.name, x, ordinal⟩
 
 private def checkWriterLayout (parts : Array GraphPart) : Except String Unit := do
   for part in parts do
     if let some x := part.constTarget? then
-      if let [m] := part.modules then
-        if m.imports.isEmpty then continue
-      unless (isolatedWriter? parts).isSome do
-        throw s!"cannot establish initialization before assignment to imported binding {x}"
+      if part.modules.any fun m => m.body.any (fun row => row.2 matches .funDecl _) &&
+          m.imports.any (fun req => req.names.any (·.2 == x)) then
+        unless (isolatedWriter? parts).isSome do
+          throw s!"cannot establish initialization before assignment to imported binding {x}"
 
 theorem GraphState.checked_parts (state : GraphState) : state.checked.parts = state.parts.toList := by
   simp [GraphState.checked]
