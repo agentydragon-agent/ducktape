@@ -370,7 +370,7 @@ theorem frames_getNonProxyObj {r R} {a : Addr} (har : a.region ≠ r) :
 
 theorem reachFrame_getNonProxyObj {r R cells A} (away : Away r R A) {a : Addr} (ha : A (.obj a)) :
     ReachFrame G r R cells A (fun o => ∀ n ∈ o.nodes, A n) (getNonProxyObj a : M W Obj) := by
-  apply ReachFrame.of_frames (frames_getNonProxyObj (away.region _ ha))
+  apply ReachFrame.of_frames (frames_getNonProxyObj (a := a) (away.region _ ha))
   intro s hs _
   simp only [getNonProxyObj]
   cases ho : s.objAt a with

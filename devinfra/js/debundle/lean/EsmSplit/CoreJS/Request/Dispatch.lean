@@ -502,7 +502,7 @@ theorem reachFrame_performPromiseThen {r R cells A} (away : Away r R A) {promise
   refine ReachFrame.of_frames ?_ fun _ access _ =>
     (AsyncPrefix.performPromiseThen_roots (reaction := reaction) access hp safe).1
   unfold performPromiseThen
-  apply (frames_getNonProxyObj (away.region _ hp)).bind'
+  apply (frames_getNonProxyObj (a := promise) (away.region _ hp)).bind'
   intro obj
   split
   · exact frames_modifyObj promise (away.region _ hp) _
