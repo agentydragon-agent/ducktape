@@ -11727,3 +11727,13 @@ executable_test(
         ":operations_scalar_schedule",
     ],
 )
+
+executable_test(
+    name = "mixed_batch_refusal_test",
+    src = "Operations/MixedBatchRefusalTest.lean",
+    module_system = True,
+    deps = [
+        ":operations_graph",
+        "//devinfra/js/debundle/lean/native_js:input",
+    ],
+)
