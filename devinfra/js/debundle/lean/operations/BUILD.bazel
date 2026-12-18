@@ -3814,6 +3814,17 @@ lean_proof_test(
 )
 
 executable_test(
+    name = "writer_order_test",
+    src = "Operations/WriterOrderTest.lean",
+    module_system = True,
+    deps = [
+        "//devinfra/js/debundle/lean:corejs_eval",
+        "//devinfra/js/debundle/lean:corejs_machine",
+        "//devinfra/js/debundle/lean:corejs_state_match",
+    ],
+)
+
+executable_test(
     name = "machine_read_argument_test",
     src = "Operations/MachineReadArgumentTest.lean",
     module_system = True,
