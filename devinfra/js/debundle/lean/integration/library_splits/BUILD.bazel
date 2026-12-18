@@ -246,6 +246,26 @@ js_test(
 )
 
 js_test(
+    name = "operations_d3_polygon_test",
+    size = "small",
+    args = ["$(rootpath @d3_polygon_bundle//:dist/d3-polygon.min.mjs)"],
+    data = [
+        "d3_polygon/config.yaml",
+        "d3_polygon/js-files.txt",
+        "entry_graph.mjs",
+        "operations_ladder/replay.mjs",
+        "//devinfra/js/debundle/lean:operations",
+        "@d3_polygon_bundle//:dist/d3-polygon.min.mjs",
+    ] + glob(["d3_polygon/modules/**/*.yaml"]),
+    entry_point = "d3_polygon/polygon_test.mjs",
+    env = {
+        "NODE_OPTIONS": "--experimental-vm-modules",
+        "OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)",
+    },
+    no_copy_to_bin = ["@d3_polygon_bundle//:dist/d3-polygon.min.mjs"],
+)
+
+js_test(
     name = "operations_marked_test",
     size = "small",
     data = [
