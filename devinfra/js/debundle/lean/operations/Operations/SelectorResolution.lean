@@ -400,15 +400,20 @@ structure WithOrigins (files : GraphInput) (file : String) (spec : SelectorCandi
   finished : ∃ stage : Stage, resolveStages files file spec = .ok (stage, ⟨taken, original⟩) ∧
     certify files stage.1 ⟨spec.chunk, file, stage.2.1, stage.2.2.mode.intervalCatchall⟩ stage.2.2 = .ok checked
 
-def certifyWithOrigins (files : GraphInput) (file : String) (spec : SelectorCandidates.ChunkProgram) :
-    Except String (WithOrigins files file spec) := do
+/-- Preserve resolver diagnostics for the CLI; certification itself has only a reason. -/
+def certifyWithOriginsDetailed (files : GraphInput) (file : String) (spec : SelectorCandidates.ChunkProgram) :
+    Except SelectorRefusal (WithOrigins files file spec) := do
   match h : resolveStages files file spec with
-  | .error why => throw why.reason
+  | .error why => throw why
   | .ok (stage, taken) =>
     match c : certify files stage.1 ⟨spec.chunk, file, stage.2.1, stage.2.2.mode.intervalCatchall⟩ stage.2.2 with
-    | .error why => throw why
+    | .error reason => throw { reason }
     | .ok checked =>
       return ⟨checked, taken.val, taken.property, ⟨stage, h, c⟩⟩
+
+def certifyWithOrigins (files : GraphInput) (file : String) (spec : SelectorCandidates.ChunkProgram) :
+    Except String (WithOrigins files file spec) :=
+  (certifyWithOriginsDetailed files file spec).mapError (·.reason)
 
 variable {input : GraphInput}
 
