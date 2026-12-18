@@ -22,15 +22,19 @@ theorem Kept.trans (first : Kept rows s t) {u : State W} (rest : Kept rows t u) 
   ⟨fun a h => (rest.cell a h).trans (first.cell a h),
    fun a h => (rest.obj a h).trans (first.obj a h), rest.display.trans first.display⟩
 
+theorem Kept.ofPut {r : Nat} {H C} (away : r ∉ rows) (same : t = s.put r H C) : Kept rows s t := by
+  rw [same]
+  have outside (a : Addr) (mem : a.region ∈ rows) : a.region ≠ r := fun eq => away (eq ▸ mem)
+  exact ⟨fun a ha => (State.cellAt_put s r H C a).trans (ite_eq_right (outside a ha)),
+    fun a ha => (State.objAt_put s r H C a).trans (ite_eq_right (outside a ha)), rfl⟩
+
 /-- Only the write region matters. Running against the same state satisfies
 the read agreement for every predicate, including reads of the protected rows. -/
 theorem Kept.ofLocal {r : Nat} {R : Addr → Prop} {m : M W α} {v : α}
     (away : r ∉ rows) (here : s.region = r) (frame : Local r R m)
     (ran : m s = .ok v t) : Kept rows s t := by
-  obtain ⟨H, C, rfl, _⟩ := frame _ _ _ _ (Sees.refl here) ran
-  have outside (a : Addr) (mem : a.region ∈ rows) : a.region ≠ r := fun eq => away (eq ▸ mem)
-  exact ⟨fun a ha => (State.cellAt_put s r H C a).trans (ite_eq_right (outside a ha)),
-    fun a ha => (State.objAt_put s r H C a).trans (ite_eq_right (outside a ha)), rfl⟩
+  obtain ⟨_, _, same, _⟩ := frame _ _ _ _ (Sees.refl here) ran
+  exact Kept.ofPut away same
 
 theorem Kept.inRegion {id : Nat} {R : Addr → Prop} {m : M W α} {v : α}
     (away : id + 1 ∉ rows) (frame : Local (id + 1) R m)
