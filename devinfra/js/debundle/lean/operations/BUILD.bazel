@@ -1978,6 +1978,7 @@ filegroup(
         "literals",
         "declarations",
         "captures",
+        "aggregates",
         "abrupt",
     ]
 ]
