@@ -15,6 +15,19 @@ structure CheckpointRoots {W : World} (A : HeapNode → Prop) (s : State W) : Pr
 
 variable {W : World} {A : HeapNode → Prop} {s : State W} {hidden : Addr}
 
+/-- A single enqueue retains all earlier jobs and error reports. -/
+theorem CheckpointRoots.enqueue {cells} (roots : CheckpointRoots A s) (access : Access cells A s)
+    (added : Job) (safe : ∀ n ∈ added.nodes, A n) :
+    let t := { s with jobs := s.jobs ++ [added].toArray }
+    CheckpointRoots A t ∧ Access cells A t := by
+  refine ⟨⟨?_, roots.errors⟩, access.withCheckpoint _ _⟩
+  intro job mem
+  change job ∈ s.jobs ++ [added].toArray at mem
+  have member : job ∈ s.jobs ∨ job = added := by simpa using mem
+  rcases member with old | rfl
+  · exact roots.queued job old
+  · exact safe
+
 /-- A host enqueue retains only the decoded callback. Recover its roots
 from the incoming handle table, before dispatching any pending work. -/
 theorem CheckpointRoots.enqueueMicrotask {cells call construct code callback reply t}
@@ -25,13 +38,7 @@ theorem CheckpointRoots.enqueueMicrotask {cells call construct code callback rep
   case inr => simp [perform, M.bind_apply, stopped] at ran
   simp only [perform, M.bind_apply, decoded] at ran
   cases ran
-  refine ⟨⟨?_, roots.errors⟩, access.withCheckpoint _ _⟩
-  intro job mem
-  change job ∈ s.jobs ++ [Job.microtask v].toArray at mem
-  have member : job ∈ s.jobs ∨ job = Job.microtask v := by simpa using mem
-  rcases member with old | rfl
-  · exact roots.queued job old
-  · exact safe
+  exact roots.enqueue access (.microtask v) safe
 
 /-- Dispatch removes the head before the handler starts. All other
 roots, including earlier reports, are still admitted. -/

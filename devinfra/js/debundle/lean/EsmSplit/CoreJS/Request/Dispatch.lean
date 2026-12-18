@@ -496,16 +496,6 @@ private theorem reachFrame_valueIteratorNext {r R cells A} (away : Away r R A)
       · exact finished
     · exact errors .type _
 
-private theorem react_nodes (reaction : PromiseReaction) (o : Obj) (n : HeapNode)
-    (h : n ∈ (o.mapPromise (PromiseSlot.react reaction)).nodes) :
-    n ∈ o.nodes ∨ n ∈ reaction.nodes := by
-  rcases Obj.mapPromise_nodes h with old | ⟨slot, found, mem⟩
-  · exact Or.inl old
-  · by_cases added : n ∈ reaction.nodes
-    · exact Or.inr added
-    · refine Or.inl (Obj.promise_nodes found ?_)
-      cases slot <;> simpa [PromiseSlot.react, PromiseSlot.nodes, added] using mem
-
 theorem reachFrame_performPromiseThen {r R cells A} (away : Away r R A) {promise : Addr}
     (hp : A (.obj promise)) (reaction : PromiseReaction) (safe : ∀ n ∈ reaction.nodes, A n) :
     ReachFrame G r R cells A (fun _ => True) (performPromiseThen promise reaction : M W Unit) := by
@@ -514,7 +504,7 @@ theorem reachFrame_performPromiseThen {r R cells A} (away : Away r R A) {promise
   intro obj _
   split
   · exact reachFrame_modifyObj away promise hp _
-      (fun o n h => (react_nodes reaction o n h).imp id (safe n))
+      (fun o n h => (AsyncPrefix.react_nodes reaction o n h).imp id (safe n))
         (fun _ o => by simp [Obj.propertySnapshot]) (fun _ o => by simp)
   · exact reachFrame_enqueueJobs _
   · exact reachFrame_enqueueJobs _

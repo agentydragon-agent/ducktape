@@ -441,7 +441,7 @@ private theorem frames_initializeObj {r R} (a : Addr) (ha : a.region ≠ r) (f :
           (fun eq active => (active (same.symm.trans (congrArg Addr.region eq))).elim))
     · simpa only [initializeObj, same, ↓reduceIte, Res.Preserves] using Preserves.refl r R s
 
-private theorem modifyObj_accessible {cells A} {s : State W} (hs : Access cells A s)
+theorem modifyObj_accessible {cells A} {s : State W} (hs : Access cells A s)
     (a : Addr) (f : Obj → Obj)
     (edges : ∀ o n, n ∈ (f o).nodes → n ∈ o.nodes ∨ A n) :
     (modifyObj a f s).Accessible cells A (fun _ => True) := by

@@ -114,24 +114,33 @@ keeps the callback for rejection; settlement must append that exact payload. -/
 private def rejectActivation : IO Unit := do
   let .ok promise before := prepare true false false (initialState window 1 []) | throw (IO.userError "setup")
   let some (.microtask callback) := before.jobs.back? | throw (IO.userError "missing callback")
-  let .ok () s := performPromiseThen promise ⟨none, none, some callback⟩ before | throw (IO.userError "reaction")
   let allow := CallIsolation.outside 999
-  let .isTrue acc := (inferInstance : Decidable (accessOk s [] allow = true)) | throw (IO.userError "unsafe heap")
+  let .isTrue acc := (inferInstance : Decidable (accessOk before [] allow = true)) | throw (IO.userError "unsafe heap")
   let .isTrue hp := (inferInstance : Decidable (allow (.obj promise) = true)) | throw (IO.userError "hidden promise")
-  let .isTrue active := (inferInstance : Decidable (s.region ≠ 999)) | throw (IO.userError "hidden region")
-  let ⟨roots⟩ ← IO.ofExcept (CheckpointRoots.check allow s)
-  let c : Config := (.raise (.str "body"), [])
-  have safe : ConfigSafe (OutsideRow 999) c := by simp [c, ConfigSafe, ControlSafe, SavedRoots, SafeVal, Val.nodes]
-  have frame := (outsideRowFrames window (r := 999) (by decide) 32).execute [] (by simp) c safe
-  match ran : Machine.run 32 c s with
-  | .throw e t =>
-    let ⟨_⟩ ← IO.ofExcept (checkRejectedActivation allow (Machine.call 32) (Machine.run 32) c
-      (by simpa only [allow, outside_iff] using frame) (accessOk_sound acc) ⟨active, trivial⟩ roots hp ran)
-    let .ok (.obj settled) last := asyncActivation (Machine.call 32) (Machine.run 32) promise c s
-      | throw (IO.userError "activation did not reject its promise")
-    unless settled == promise && last.jobs == s.jobs.push (.reaction .reject none (some callback) e) do
-      throw (IO.userError "wrong reaction or FIFO order")
-  | _ => throw (IO.userError "expected throwing body")
+  let ⟨initial⟩ ← IO.ofExcept (CheckpointRoots.check allow before)
+  let reaction : PromiseReaction := ⟨none, none, some callback⟩
+  let .isTrue admitted := (inferInstance : Decidable (reaction.nodes.all allow = true))
+    | throw (IO.userError "hidden handler")
+  have kept := AsyncPrefix.performPromiseThen_roots (reaction := reaction) initial (accessOk_sound acc) hp
+    (List.all_eq_true.mp admitted)
+  match registered : performPromiseThen promise reaction before with
+  | .ok () s =>
+    have ⟨roots, access⟩ : CheckpointRoots (fun n => allow n) s ∧ Access [] (fun n => allow n) s := by
+      simpa only [registered, Res.StateOutcome] using kept
+    let .isTrue active := (inferInstance : Decidable (s.region ≠ 999)) | throw (IO.userError "hidden region")
+    let c : Config := (.raise (.str "body"), [])
+    have safe : ConfigSafe (OutsideRow 999) c := by simp [c, ConfigSafe, ControlSafe, SavedRoots, SafeVal, Val.nodes]
+    have frame := (outsideRowFrames window (r := 999) (by decide) 32).execute [] (by simp) c safe
+    match ran : Machine.run 32 c s with
+    | .throw e t =>
+      let ⟨_⟩ ← IO.ofExcept (checkRejectedActivation allow (Machine.call 32) (Machine.run 32) c
+        (by simpa only [allow, outside_iff] using frame) access ⟨active, trivial⟩ roots hp ran)
+      let .ok (.obj settled) last := asyncActivation (Machine.call 32) (Machine.run 32) promise c s
+        | throw (IO.userError "activation did not reject its promise")
+      unless settled == promise && last.jobs == s.jobs.push (.reaction .reject none (some callback) e) do
+        throw (IO.userError "wrong reaction or FIFO order")
+    | _ => throw (IO.userError "expected throwing body")
+  | _ => throw (IO.userError "reaction")
 
 def main : IO Unit := do
   rejectActivation
