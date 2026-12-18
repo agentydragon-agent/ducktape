@@ -6501,12 +6501,24 @@ lean_proof_test(
     deps = [":operations_selector_realization"],
 )
 
+lean_library(
+    name = "operations_slice_placement",
+    testonly = False,
+    srcs = ["Operations/SlicePlacement.lean"],
+    module_system = True,
+    deps = [
+        ":operations_named_slices",
+        ":operations_selector_realization",
+    ],
+)
+
 executable_test(
     name = "operations_selector_realization_test",
     src = "Operations/SelectorRealizationTest.lean",
     module_system = True,
     deps = [
         ":operations_selector_realization",
+        ":operations_slice_placement",
         "//devinfra/js/debundle/lean/native_js:input",
         "@lean4_hash//:fast",
         "@lean4_hash//:hex",
