@@ -1,7 +1,7 @@
 module
 
 import Operations.GraphRealization
-import Operations.ScalarSchedule
+public import Operations.ScalarSchedule
 import NativeJs.Input
 
 open CoreJS CoreJS.LinkedBehavior EsmSplit.Approaches.Operations AlignedScalarRows
