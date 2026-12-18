@@ -263,10 +263,9 @@ func TestProviderRecipeBackfillAndLegacyWrites(t *testing.T) {
 	if err := db.QueryRowContext(t.Context(), `SELECT position FROM sampler_model_request WHERE id=$1`, sixth).Scan(&lastPosition); err != nil {
 		t.Fatal(err)
 	}
-	if err := Up(t.Context(), db); err != nil {
-		t.Fatal(err)
-	}
+	migratetest.UpTo(t, db, schema, 60)
 	bridge := schema
+	bridge.GoMigrations = bridge.GoMigrations[:1] // 0059 embeds only the 0057 Go migration.
 	bridge.ExcludeNames = append(append([]string(nil), schema.ExcludeNames...), "0060_provider_request_recipes.sql")
 	if err := bridge.Up(t.Context(), db); err != nil {
 		t.Fatalf("bridge binary could not start after the cutover: %v", err)
