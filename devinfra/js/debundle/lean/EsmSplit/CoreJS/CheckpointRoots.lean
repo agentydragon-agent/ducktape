@@ -43,10 +43,9 @@ theorem CheckpointRoots.enqueueMicrotask {cells call construct code callback rep
   refine ⟨⟨?_, roots.errors⟩, access.withCheckpoint _ _⟩
   intro job mem
   change job ∈ s.jobs ++ [Job.microtask v].toArray at mem
-  have member := Array.mem_toList_iff.mpr mem
-  simp only [Array.toList_append, Array.toList_toArray, List.mem_append, List.mem_singleton] at member
+  have member : job ∈ s.jobs ∨ job = Job.microtask v := by simpa using mem
   rcases member with old | rfl
-  · exact roots.queued job (Array.mem_toList_iff.mp old)
+  · exact roots.queued job old
   · exact safe
 
 /-- Dispatch removes the head before the handler starts. All other
