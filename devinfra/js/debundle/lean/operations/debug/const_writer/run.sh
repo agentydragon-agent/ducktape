@@ -1,3 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
-exec "$(rlocation "$1")" "$(rlocation "$2")" "$(rlocation "$3")"
+runner=$(rlocation "$1")
+shift
+inputs=()
+for input in "$@"; do
+  inputs+=("$(rlocation "$input")")
+done
+exec "$runner" "${inputs[@]}"

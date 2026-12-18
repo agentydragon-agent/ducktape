@@ -32,16 +32,19 @@ private def first : Operation := .move ⟨library, pair, [0, 2], .exact []⟩
 private def renameScalar : Operation := .rename ⟨pair, "c", "forwarded"⟩
 private def forward (ordinal : Nat) : Operation := .move ⟨pair, last, [ordinal], .exact []⟩
 
+private def outputParts (author : GraphState) : IO (List OutputPart) := do
+  author.checked.parts.mapM fun part => do
+    let programs ← IO.ofExcept (ESTreeEmit.corePrograms ⟨part.file.name, part.modules⟩
+      author.nodes part.file.source (some part.file.name) part.renames.display)
+    pure ({ programs, source := part.file.source, sourceNodes := part.file.nodes,
+            renames := part.renames } : OutputPart)
+
 /-- Print modules and run the checker inside the staging callback, before
 promotion. A mismatched tree is itself checked against its own author first. -/
 private def stage (root : System.FilePath) (name : String) (input : GraphInput)
     (initial author expected : GraphState) :
     IO (Except String (Σ tree : Readback, PLift (Checked input initial expected tree))) := do
-  let parts ← author.checked.parts.mapM fun part => do
-    let programs ← IO.ofExcept (ESTreeEmit.corePrograms ⟨part.file.name, part.modules⟩
-      author.nodes part.file.source (some part.file.name) part.renames.display)
-    pure ({ programs, source := part.file.source, sourceNodes := part.file.nodes,
-            renames := part.renames } : OutputPart)
+  let parts ← outputParts author
   certifyOutput parts (root / name) (root / "work") fun tree => do
     let _ ← IO.ofExcept (check input initial author tree)
     pure <| do
@@ -283,8 +286,51 @@ private def retainedReader (root : System.FilePath) : IO Unit := do
   let .error "reread output differs from the constructed CoreJS program" := check input initial final wrong |
     throw (IO.userError "expected an identity mismatch for the redirected reader")
 
+/-- Both files export a binding named live. Redirect only the reader's import
+between them; the ID, spelling, physical slot and closure code still agree.
+Full readback must distinguish the two edges before the directory is promoted. -/
+private def redirectProvider (root : System.FilePath) : IO Unit := do
+  let input ← IO.ofExcept (add {} entry
+    "import { live } from './north.mjs'; import './south.mjs'; export function read() { return live; }")
+  let input ← IO.ofExcept (add input "north.mjs" "import './entry.mjs'; export const live = 1;")
+  let input ← IO.ofExcept (add input "south.mjs" "import './north.mjs'; export const live = 2;")
+  let initial ← IO.ofExcept (GraphState.init [.ecmascript] entry input)
+  let final ← IO.ofExcept ((initial.apply (.move ⟨"north.mjs", pair, [1], .exact []⟩) []).mapError (·.reason))
+  let some m := final.checked.program.find entry | throw (IO.userError "missing reader module")
+  let [(id, _)] := m.body | throw (IO.userError "expected only the reader declaration")
+  let out := root / "redirected-provider"
+  let denied ← certifyOutput (α := Unit) (← outputParts final) out (root / "work") fun tree => do
+    let _ ← IO.ofExcept (check input initial final tree)
+    let path := tree.directory / entry
+    let text ← IO.FS.readFile path
+    let edit := text.replace "./north.mjs" "./south.mjs"
+    if text == edit then throw (IO.userError s!"missing provider in {text}")
+    IO.FS.writeFile path edit
+    let parsed ← loadModule path
+    let some writes := parsed.writtenImports | throw (IO.userError "missing write report")
+    let changed := { tree with
+      files := tree.files.insert entry parsed.program
+      writtenImports := tree.writtenImports.insert entry writes }
+    let shown ← IO.ofExcept (ESTreeUnits.nodes parsed.program)
+    let logical ← IO.ofExcept (ESTreeUnits.nodes (restore final entry parsed.program))
+    let _ ← IO.ofExcept (locate initial final entry shown logical (LinkedInput.executableSlots shown) id 0)
+    -- Check both *actual* linked captures. The redirected reader still links.
+    for (t, expected) in [(tree, 1), (changed, 2)] do
+      let program ← IO.ofExcept (decode input final t)
+      let some cells := LinkedBehavior.exports World.probe program | throw (IO.userError "missing exports")
+      let some addr := cells.lookup "read" | throw (IO.userError "missing reader")
+      let .ok () state := Machine.runProgram World.probe [] 100 program | throw (IO.userError "startup failed")
+      let .ok f _ := readCell addr state | throw (IO.userError "uninitialized reader")
+      let .ok (.num n) _ := Machine.call 50 f .undef [] state | throw (IO.userError "reader failed")
+      unless n == expected do throw (IO.userError s!"unexpected captured value {n}")
+    pure ((check input initial final changed).map fun _ => ())
+  let .error "reread output differs from the constructed CoreJS program" := denied |
+    throw (IO.userError s!"expected decoded program identity refusal: {repr denied}")
+  if ← out.pathExists then throw (IO.userError "promoted redirected import")
+
 private def suite (root : System.FilePath) : IO Unit := do
   test root
+  redirectProvider root
   retainedReader root
   nested root "nested" ""
   -- Same spelling, but the nested function now captures a parameter.

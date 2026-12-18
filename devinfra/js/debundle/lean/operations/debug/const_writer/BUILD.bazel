@@ -1,3 +1,4 @@
+load("@rules_lean//lean:defs.bzl", "lean_library", "lean_proof_test")
 load("@rules_shell//shell:sh_test.bzl", "sh_test")
 load("//devinfra/js/debundle/lean:executable_test.bzl", "test_runner")
 
@@ -30,5 +31,44 @@ sh_test(
     args = ["$(rlocationpath %s)" % target for target in [":raw_closure_runner"] + _INPUTS],
     data = [":raw_closure_runner"] + _INPUTS,
     tags = ["manual"],
+    use_bash_launcher = True,
+)
+
+lean_library(
+    name = "writer_slot",
+    srcs = ["WriterSlot.lean"],
+    module_system = True,
+    deps = ["//devinfra/js/debundle/lean/operations:operations_graph_realization"],
+)
+
+lean_proof_test(
+    name = "writer_slot_axioms_test",
+    modules = ["WriterSlot"],
+    required_theorems = ["EsmSplit.Approaches.Operations.ConstWriter.checkedWriterScan"],
+    deps = [":writer_slot"],
+)
+
+test_runner(
+    name = "staged_writes_runner",
+    src = "StagedWrites.lean",
+    module_system = True,
+    deps = [
+        ":writer_slot",
+        "//devinfra/js/debundle/lean:estree_emit",
+        "//devinfra/js/debundle/lean:module_files",
+    ],
+)
+
+sh_test(
+    name = "staged_writes_test",
+    srcs = ["run.sh"],
+    args = [
+        "$(rlocationpath :staged_writes_runner)",
+        "$(rlocationpath //devinfra/js/debundle/lean/operations:fixtures/cli/bindings_initialized/literal.mjs)",
+    ],
+    data = [
+        ":staged_writes_runner",
+        "//devinfra/js/debundle/lean/operations:fixtures/cli/bindings_initialized/literal.mjs",
+    ],
     use_bash_launcher = True,
 )
