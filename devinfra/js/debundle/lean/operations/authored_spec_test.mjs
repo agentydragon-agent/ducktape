@@ -1189,3 +1189,54 @@ import_order: {main: [rest, named], ${provider}: [copy]}
   assert.match(fixed.verdict.reason, /imports: missing/);
   assert.equal(existsSync(fixed.out), false);
 });
+
+test("a public factory selects its own argument, never an exported helper", async () => {
+  const root = path.join(tmp, "factory");
+  const entry = path.join(root, "main.js");
+  const spec = path.join(root, "config.yaml");
+  const owners = path.join(root, "modules");
+  mkdirSync(path.join(owners, "main"), { recursive: true });
+  writeFileSync(
+    spec,
+    `main_chunk_id: main
+module_roots: {main: main}
+inputs: {root: ., js_list_path: js-files.txt}
+unassigned_mode: {main: {kind: catchall_file, target: rest}}
+import_order: {main: [rest, picked]}
+`
+  );
+  writeFileSync(
+    path.join(owners, "main/picked.yaml"),
+    `members: [{selector: {export: second}}]
+source_matches:
+  - match: "function second() { return apply(arg); }"
+    bindings: [arg]
+`
+  );
+  const code = `function q(x){return x()}
+function a(){return 1}
+function f(){return q(a)}
+function b(){return 2}
+function g(){return q(b)}
+export {f as first, g as second};`;
+  writeFileSync(entry, code);
+  const split = (name) => run(name, { entry, owners, spec, flags: ["--renames=on"] });
+  const good = split("factory-good");
+  certified(good);
+  const picked = good.verdict.moves.find((m) => m.owner === "picked");
+  assert.deepEqual(picked.members, { 3: { b: "arg" }, 4: { g: "second" } });
+  const api = await load(good.out, "main.js");
+  assert.deepEqual([api.first(), api.second()], [1, 2]);
+
+  writeFileSync(entry, code.replace("return q(b)", "return 2"));
+  const changed = split("factory-changed");
+  assert.equal(changed.status, 1);
+  assert.match(changed.verdict.reason, /noMatch/);
+  assert.equal(existsSync(changed.out), false);
+
+  writeFileSync(entry, code + "export {b as publicHelper};");
+  const bad = split("factory-public");
+  assert.equal(bad.status, 1);
+  assert.match(bad.verdict.reason, /projected binding b is public/);
+  assert.equal(existsSync(bad.out), false);
+});

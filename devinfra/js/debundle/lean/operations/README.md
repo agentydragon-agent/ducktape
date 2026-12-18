@@ -1487,6 +1487,13 @@ even if a private binding has that name. To change the readable name, set
 `name` beside `selector`. Select only one alias per local binding. The same
 declaration, ownership and coverage checks apply as for `selector.binding`.
 
+When a single function declaration in `source_matches` has the readable
+name of an export pin in the same owner, the match must use that declaration.
+For example, with `selector: { export: second }`, the pattern
+`function second() { return apply(arg); }` with `bindings: [arg]` selects
+the argument used by `second`, even if another factory has the same shape.
+If the argument is public, select it by its own export instead.
+
 Use lowercase owner paths for portability. The YAML reader lowercases ASCII
 letters in owner paths, including `import_order` and `imports`. For example,
 `Core/Base.yaml` under a module root for chunk `main` defines `core/base`.

@@ -191,7 +191,11 @@ private def exportPins (files : GraphInput) (file : String) (input : SelectorCan
       let some binding := bindings[pub]? |
         throw { reason := s!"{input.chunk}::{m.path}: missing public export {repr pub}" }
       return { name := some (member.name.getD pub), binding := { name := binding } }
-    return { m with spec := { m.spec with members } }
+    let exportAnchors := (m.spec.members.zip members).toList.filterMap fun (original, resolved) =>
+      if original.binding.byExport then
+        some (original.name.getD original.binding.name, resolved.binding.name)
+      else none
+    return { m with spec := { m.spec with members }, exportAnchors }
 
 abbrev Stage := Array SelectorCandidates.ModuleSpec × Placement × Receipt
 
