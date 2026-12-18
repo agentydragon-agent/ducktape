@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { observeModule } from "../TestSupport/observe_module.mjs";
 
-import { certify, refuseFirstOperation, strictRefusal } from "./check_move.mjs";
+import { certify, refuseFirstOperation, stageConsumer, stageMove, strictRefusal } from "./check_move.mjs";
 
 // Move `const moved = "marker"` ahead of one retained unit that completes
 // normally. `CoreJS.IndepSwap.Indep.swap` proves all-outcomes for such an
@@ -12,12 +12,7 @@ import { certify, refuseFirstOperation, strictRefusal } from "./check_move.mjs";
 // what the other writes.
 
 function split(source, units) {
-  const tmp = mkdtempSync(path.join(process.env.TEST_TMPDIR, "crossing-"));
-  const entry = path.join(tmp, "entry.mjs");
-  const ops = path.join(tmp, "operations.json");
-  const out = path.join(tmp, "split");
-  writeFileSync(entry, source);
-  writeFileSync(ops, JSON.stringify([{ source: "entry.mjs", target: "moved.mjs", units }]));
+  const { entry, operation: ops, out } = stageMove(source, units);
   return { entry, ops, out };
 }
 
@@ -83,6 +78,31 @@ for (const [first, second, units] of [
     assert.deepEqual(observeModule(path.join(out, "entry.mjs")), original);
   });
 }
+
+test("advance a var write only when the call reads a different binding", () => {
+  const write = "var moved = 9;";
+  const program = (read, first, second) =>
+    [`function make() { return ${read}; }`, "const base = 5;", first, second, "export { base, retained, moved };"].join(
+      "\n"
+    );
+  const consumer =
+    "const value = api.retained; export const seen = [api.base, value === undefined ? 'early' : value, api.moved];";
+  const observe = (file) => observeModule(stageConsumer(file, consumer));
+  const { entry, ops, out } = split(program("base", call, write), [1, 3]);
+  certify(entry, ops, out);
+  const original = observe(entry);
+  assert.deepEqual(original, { exports: { seen: [5, 5, 9] }, output: "" });
+  assert.deepEqual(observe(path.join(out, "entry.mjs")), original);
+  assert.deepEqual(observeModule(path.join(out, "moved.mjs")), { exports: { base: 5, moved: 9 }, output: "" });
+
+  // Both orders finish normally: var starts as undefined, so only the consumer reveals the change.
+  const overlap = split(program("moved", call, write), [1, 3]);
+  const reordered = split(program("moved", write, call), [1, 2]);
+  assert.deepEqual(observe(overlap.entry), { exports: { seen: [5, "early", 9] }, output: "" });
+  assert.deepEqual(observe(reordered.entry), { exports: { seen: [5, 9, 9] }, output: "" });
+  const refusal = refuseFirstOperation([overlap.entry, overlap.ops, overlap.out]);
+  assert.match(refusal.reason, /cannot exchange units 2 and 3\b/);
+});
 
 function observeAlias(entry, ...preloads) {
   const consumer = path.join(path.dirname(entry), "consumer.mjs");
