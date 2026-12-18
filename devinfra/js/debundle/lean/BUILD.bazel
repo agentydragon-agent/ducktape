@@ -8300,9 +8300,11 @@ lean_library(
     srcs = ["EsmSplit/CoreJS/ConstWriterEntry.lean"],
     module_system = True,
     deps = [
+        ":corejs_binding_update",
         ":corejs_cell_assignment",
         ":corejs_link_world",
         ":corejs_machine",
+        ":corejs_machine_call",
         ":corejs_syntax_match",
     ],
 )
@@ -8321,11 +8323,13 @@ lean_proof_test(
     name = "corejs_const_writer_entry_axioms_test",
     modules = ["EsmSplit.CoreJS.ConstWriterEntryAudit"],
     required_theorems = [
+        "CoreJS.ConstWriterEntry.Source.dispatch",
         "CoreJS.ConstWriterEntry.Source.entry",
         "CoreJS.ConstWriterEntry.Source.evaluator",
         "CoreJS.ConstWriterEntry.Source.initialized",
         "CoreJS.ConstWriterEntry.Source.machine",
         "CoreJS.ConstWriterEntry.Source.write",
+        "CoreJS.ConstWriterEntry.callWriter",
         "CoreJS.ConstWriterEntry.machineAssignment",
         "CoreJS.ConstWriterEntry.put",
     ],
