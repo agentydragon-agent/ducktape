@@ -136,6 +136,7 @@ def machineStep (id n : Nat) : Step (Machine.runUnits n) s (row id env name seed
       (kind := .var) c.target (fun _ => c.targetLive agree) n
     by_cases short : n < 4 <;>
       simp only [Machine.runUnits, M.bind_apply, step, show (1 : Nat) + 3 = 4 by rfl, short, ↓reduceIte]
+    rfl
 
 end Copy
 
