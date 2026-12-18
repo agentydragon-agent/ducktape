@@ -42,7 +42,11 @@ private theorem equalRuns {us vs : List LinkedUnit}
     runUnits n us s = runUnits n vs s ∧ Machine.runUnits n us s = Machine.runUnits n vs s := by
   have len := perm.length_eq
   constructor
-  · cases us <;> cases vs <;> first | rfl | simp_all | exact HoistedFunctionLink.runUnits_same_active n s (by simp) (by simp) same
+  · cases us <;> cases vs
+    · rfl
+    · simp at len
+    · simp at len
+    · exact HoistedFunctionLink.runUnits_same_active n s (by simp) (by simp) same
   · apply OrderedMachine.runUnits_from_two _ _ n (fun _ => start)
     · cases us <;> cases vs <;> simp_all
     · intro k
@@ -50,7 +54,11 @@ private theorem equalRuns {us vs : List LinkedUnit}
 
 variable {pair : CheckedProbePair p q}
 
-private theorem Witness.runs (h : Witness pair) (w : World) (d : Display) (n : Nat) :=
+private theorem Witness.runs (h : Witness pair) (w : World) (d : Display) (n : Nat) :
+    let a := (source pair).map (row pair)
+    let b := (target pair).map (row pair)
+    let s := linkState w d pair.before.ready
+    runUnits n a s = runUnits n b s ∧ Machine.runUnits n a s = Machine.runUnits n b s :=
   equalRuns (h.aligned.order.map (row pair))
     ((activeRows _ _).trans ((congrArg (List.map (row pair)) h.same).trans (activeRows _ _).symm))
     h.start n (linkState w d pair.before.ready) pair.before.ready_root

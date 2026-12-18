@@ -11473,6 +11473,17 @@ lean_library(
     ],
 )
 
+executable_test(
+    name = "inert_crossing_test",
+    src = "Operations/InertCrossingTest.lean",
+    module_system = True,
+    deps = [
+        ":operations_inert_crossing",
+        ":operations_scalar_startup",
+        "//devinfra/js/debundle/lean/native_js:input",
+    ],
+)
+
 lean_proof_test(
     name = "inert_crossing_axioms_test",
     modules = ["Operations.InertCrossing"],
