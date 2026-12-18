@@ -10091,8 +10091,10 @@ lean_proof_test(
     required_theorems = [
         "EsmSplit.Approaches.Operations.MachinePrivate.Ending.compare",
         "EsmSplit.Approaches.Operations.MachinePrivate.Request.before",
+        "EsmSplit.Approaches.Operations.MachinePrivate.Request.exhausted",
         "EsmSplit.Approaches.Operations.MachinePrivate.Request.program",
         "EsmSplit.Approaches.Operations.MachinePrivate.Request.raiseResult",
+        "EsmSplit.Approaches.Operations.MachinePrivate.Request.returned",
     ],
     deps = [":operations_machine_private_numeric"],
 )
