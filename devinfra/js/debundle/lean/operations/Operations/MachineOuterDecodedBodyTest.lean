@@ -19,7 +19,7 @@ private def decodedIndirectCallBoundary : IO Unit := do
     | throw (IO.userError "decoded graph lost its source module")
   let some (_, .funDecl function) := decoded.body.find? fun (_, stmt) =>
       match stmt with
-      | .funDecl function => function.name == .fixed "id"
+      | .funDecl function => function.name == "id"
       | _ => false
     | throw (IO.userError "decoder lost the parsed function declaration")
   unless function.body matches [.ret (.var _)] do
@@ -37,12 +37,14 @@ accepting suspension inside a function, where the machine models it. -/
 private def decodedAwaitBoundary : IO Unit := do
   let topLevel ← IO.ofExcept (NativeJs.resolveSource "await 0;")
   let topLevelFile ← IO.ofExcept (GraphModule.fromAST "entry.mjs" topLevel.program)
-  unless (({} : GraphInput).push topLevelFile).isError do
-    throw (IO.userError "decoder admitted top-level await into a graph")
+  match ({} : GraphInput).push topLevelFile with
+  | .error _ => pure ()
+  | .ok _ => throw (IO.userError "decoder admitted top-level await into a graph")
   let nested ← IO.ofExcept (NativeJs.resolveSource "async function wait() { await 0; }")
   let nestedFile ← IO.ofExcept (GraphModule.fromAST "entry.mjs" nested.program)
-  if (({} : GraphInput).push nestedFile).isError then
-    throw (IO.userError "decoder refused await inside an async function")
+  match ({} : GraphInput).push nestedFile with
+  | .error _ => throw (IO.userError "decoder refused await inside an async function")
+  | .ok _ => pure ()
 
 public def main : IO Unit := do
   decodedIndirectCallBoundary
