@@ -439,6 +439,23 @@ structure GraphPart where
 private def GraphPart.location (part : GraphPart) : ModuleInput.Location :=
   ⟨part.file.name, part.emptyMap⟩
 
+/-- Only the literal-first direct writer classified by the source decoder
+can cross an import. Its only dependency must provide that same binding. -/
+private def GraphPart.constTarget? (part : GraphPart) : Option Name := do
+  guard part.original.imports.isEmpty
+  let [(_, .decl .const x (.num _)), (_, .funDecl f)] := part.original.body | none
+  let [.expr (.assign (.frozen target) _)] := f.body | none
+  guard (target == x)
+  return x
+
+private def GraphPart.writer? (part : GraphPart) (m : CoreJS.Module) : Option Name := do
+  guard (part.renames.isEmpty && m.name != part.original.name)
+  let x ← part.constTarget?
+  let [(_, .funDecl _)] := m.body | none
+  let [source] := m.imports | none
+  guard (source.source == part.original.name && source.names == [(x, x)])
+  return x
+
 /-- Plan `spec` inside the original lexical scope of `part` and build its
 modules. `priority` orders a module's imports unless the caller defers ordering
 to `GraphState.settle`. `retain` keeps earlier requests the module no longer uses.
@@ -480,7 +497,8 @@ private def GraphPart.build (part : GraphPart) (spec : EsmSplit.ModuleAssignment
     let imported := imports.flatMap fun req => req.names.map Prod.snd
     for (id, _) in m.body do
       if let some name := (rowsOf.getD id default).assigns.find? imported.contains then
-        throw s!"unit {id} would introduce an assignment to imported binding {name}"
+        unless part.writer? { m with imports } == some name do
+          throw s!"unit {id} would introduce an assignment to imported binding {name}"
     return { m with imports, body := m.body.map fun (i, stmt) =>
       ((GraphUnitId.forOrdinal part.base (FileUnitOrdinal.ofNat i)).toNat, stmt) }
   -- Keep every other unit that uses `import()` or `import.meta` at its original module path.
@@ -718,6 +736,29 @@ private def GraphState.together (state : GraphState) (parts : Array GraphPart) :
 
 def GraphState.checked (state : GraphState) : CheckedGraph :=
   { program := state.together state.parts, parts := state.parts.toList, nodes := state.nodes }
+
+/-- Recheck the final requests. The only possible DFS before the literal
+visits a hoisted declaration with no execution. No third party can call
+the writer before initialization, even through an import cycle. -/
+def isolatedWriter? (parts : Array GraphPart) : Option (String × Name) := do
+  let [part] := parts.toList | none
+  let [a, b] := part.modules | none
+  let (provider, writer) := if a.name == part.original.name then (a, b) else (b, a)
+  let x ← part.writer? writer
+  let [(id, .decl .const name (.num _))] := provider.body | none
+  guard (provider.name == part.original.name && name == x && provider.exports.contains (x, x))
+  guard (part.original.body.head?.map Prod.fst == some id)
+  let [request] := provider.imports | none
+  guard (request.source == writer.name)
+  return (writer.name, x)
+
+private def checkWriterLayout (parts : Array GraphPart) : Except String Unit := do
+  for part in parts do
+    if let some x := part.constTarget? then
+      if let [m] := part.modules then
+        if m.imports.isEmpty then continue
+      unless (isolatedWriter? parts).isSome do
+        throw s!"cannot establish initialization before assignment to imported binding {x}"
 
 theorem GraphState.checked_parts (state : GraphState) : state.checked.parts = state.parts.toList := by
   simp [GraphState.checked]
@@ -1034,6 +1075,7 @@ private def GraphState.check (state : GraphState) (parts : Array GraphPart) (mov
     Except Refused (CheckedLayout state.promises state.installed state.before.modules) := do
   let after := state.together parts
   named (checkGraph after)
+  named (checkWriterLayout parts)
   let requested := state.layout.moves ++ moves
   let ⟨_⟩ ← named (PlacementIntent.check state.before state.widths requested after)
   let candidate ← named (LinkedInput.installTemplates after state.templates)

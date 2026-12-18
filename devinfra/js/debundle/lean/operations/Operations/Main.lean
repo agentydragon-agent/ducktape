@@ -349,6 +349,7 @@ private structure OutputLayout where
   /-- Original paths, where location-dependent units can stay. -/
   pinned : List String
   standIns : List CoreJS.Module := []
+  isolated : Option (String × CoreJS.Name) := none
 
 private def OutputLayout.decode (layout : OutputLayout) (absentKeys : List String) (emptyMap : Bool)
     (files : ESTree.Files) : Except String CoreJS.Program :=
@@ -373,7 +374,7 @@ private def publish (layout : OutputLayout) (out work : System.FilePath)
       let files := readback.files.foldl (init := {}) fun (files : ESTree.Files) name p =>
         files.insert name (restore name p)
       let verified : Except String (PLift (∃ tree files, post tree (layout.decode absentKeys emptyMap files))) := do
-        CoreJS.ConstructedOutput.checkNoWrittenImports readback.writtenImports
+        CoreJS.ConstructedOutput.checkNoWrittenImports readback.writtenImports layout.isolated
         let actual := layout.decode absentKeys emptyMap files
         let ⟨same⟩ ← CoreJS.ConstructedOutput.checkDecodedOutput actual program
         let ⟨evidence⟩ ← checkReadback readback actual same
@@ -437,6 +438,7 @@ private def graphOutput (state : GraphState) (profile : CoreJS.HostProfile)
     nodes := { nodes := graph.nodes, paths }
     restore
     pinned := graph.parts.map (·.file.name)
+    isolated := isolatedWriter? state.parts
     standIns := graph.parts.filterMap fun part => if part.standIn then some part.original else none }, rfl⟩
 
 /-- The AST route has no files to reread. A physical result must retain

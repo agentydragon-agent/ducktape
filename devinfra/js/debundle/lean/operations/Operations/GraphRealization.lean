@@ -142,7 +142,7 @@ structure Checked (input : GraphInput) (initial final : GraphState) (tree : Read
 def check (input : GraphInput) (initial final : GraphState) (tree : Readback) :
     Except String (PLift (Checked input initial final tree)) := do
   unless input.standIns.isEmpty do throw "physical placement requires fully decoded modules"
-  ConstructedOutput.checkNoWrittenImports tree.writtenImports
+  ConstructedOutput.checkNoWrittenImports tree.writtenImports (isolatedWriter? final.parts)
   let ⟨decoded⟩ ← ConstructedOutput.checkConstructedOutput (restoredFiles final tree) final.checked.program
     input.profile (some (originals input)) (pinned input) []
     input.absentKeys input.emptyMap

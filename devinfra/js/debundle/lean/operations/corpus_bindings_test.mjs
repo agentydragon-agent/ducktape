@@ -2,6 +2,36 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { runSpec } from "./cli_fixture.mjs";
 
+for (const entry of ["literal.mjs", "effect.mjs"]) {
+  test(`a separated writer still fails after evaluating its RHS in ${entry}`, async () => {
+    const split = runSpec("bindings_initialized", { entry, flags: ["--renames=off"] });
+    for (const api of [await import(split.entry), await split.importOutput()]) {
+      let calls = 0;
+      assert.throws(() => api.write(() => ++calls), TypeError);
+      assert.equal(calls, entry === "literal.mjs" ? 0 : 1);
+      if (entry === "effect.mjs") {
+        const sentinel = {};
+        assert.throws(
+          () =>
+            api.write(() => {
+              throw sentinel;
+            }),
+          (error) => error === sentinel
+        );
+      }
+      assert.equal(api.initial, 1);
+    }
+  });
+}
+
+test("a separated writer cannot preserve a successful assignment to a mutable cell", async () => {
+  const { entry, verdict } = runSpec("bindings_initialized", { entry: "mutable.mjs", expected: 1 });
+  assert.match(verdict.reason, /assignment to imported binding/);
+  const api = await import(entry);
+  api.write();
+  assert.equal(api.initial, 3);
+});
+
 test("a nested call must keep its original function after renaming the outer declaration", async () => {
   const flags = ["--renames=on"];
   const good = runSpec("bindings_recursive", { flags });

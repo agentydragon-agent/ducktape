@@ -13,10 +13,12 @@ namespace CoreJS.ConstructedOutput
 
 /-- The independent parser also records writes inside retained JavaScript that
 can be opaque to the CoreJS decoder: the imported bindings each module assigns. -/
-def checkNoWrittenImports (written : Std.TreeMap String (List String)) : Except String Unit := do
+def checkNoWrittenImports (written : Std.TreeMap String (List String))
+    (isolated : Option (String × Name) := none) : Except String Unit := do
   for (path, names) in written do
-    if let name :: _ := names then
-      throw s!"{path}: assignment to imported binding {name}"
+    for name in names do
+      unless isolated == some (path, name) && names == [name] do
+        throw s!"{path}: assignment to imported binding {name}"
 
 /-- Lower the independently parsed files using the constructor's file names
 and source ordinals. Bodies, binding names, imports and exports come from the

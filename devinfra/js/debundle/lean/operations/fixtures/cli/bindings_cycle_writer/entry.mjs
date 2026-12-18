@@ -5,6 +5,7 @@ function rhs() {
   return target;
 }
 function write() {
+  // eslint-disable-next-line no-const-assign -- the thrown error is observable
   target = rhs();
 }
 function capture() {

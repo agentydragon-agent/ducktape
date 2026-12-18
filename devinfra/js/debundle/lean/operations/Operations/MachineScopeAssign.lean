@@ -11,6 +11,15 @@ open OrderedGlobalRead (Returns)
 
 variable {w : World} {e e' : Env} {k l : List Frame} {rhs : Expr}
 
+/-- After evaluating the RHS, the frozen target used by the isolated
+writer has the same PutValue as the initialized immutable cell. The
+initialized premise matters: a local TDZ write throws ReferenceError. -/
+theorem putInitializedConst (call : Call w) (env : Env) (s : State w) (x : Name)
+    (a : Addr) (initial value : Val) (resolved : env.vars.lookup x = some a)
+    (live : s.cellAt a = some ⟨some initial, false⟩) :
+    putRef call env (.name x) value s = putRef call env (.frozen x) value s := by
+  simp only [putRef, writeVar, resolved, M.bind_apply, getState, live]
+
 /-- [PutValue](https://tc39.es/ecma262/#sec-putvalue) uses the saved
 Reference Record. Return the assigned value even if a setter returns
 another value. A throw unwinds with the post-write state. -/

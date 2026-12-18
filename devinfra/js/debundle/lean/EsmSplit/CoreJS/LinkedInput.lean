@@ -697,6 +697,28 @@ def sameSiteSyntax (source emitted : ESTree.ModuleItem) (sourcePath emittedPath 
   unitSyntax (unwrapExportedDeclaration source) true (importer := sourcePath) ==
     unitSyntax (unwrapExportedDeclaration emitted) true (importer := emittedPath)
 
+/-- A closed, dependency-free pair. There is no caller during evaluation:
+the function declaration is hoisted, and the only initializer is a literal.
+Even a stop before initialization has made no call and exposed no value.
+Use the always-throwing write target for this one site. In particular, do
+not change writeVar: an uninitialized local still throws ReferenceError. -/
+def initializedWriter? (m : Module) : Option (Name × Module) := do
+  guard m.imports.isEmpty
+  let [row, (id, .funDecl (.mk label .normal false params
+      [.expr (.assign (.var target) rhs)] site))] := m.body | none
+  let .decl .const name (.num _) := row.2 | none
+  guard (target == name && !params.contains name)
+  match params, rhs with
+  | [], .num _ => pure ()
+  | [param], .call (.var callee) [] => guard (callee == param)
+  | _, _ => none
+  let writer := Func.mk label .normal false params [.expr (.assign (.frozen name) rhs)] site
+  guard (writer.name != name)
+  return (name, { m with body := [row, (id, .funDecl writer)] })
+
+private def lowerInitializedWriter (m : Module) : Module :=
+  ((initializedWriter? m).map Prod.snd).getD m
+
 /-- Lower linked output syntax using its original executable ordinals. Imports
 and exports come from the syntax, and the body must account for every ordinal.
 When the operation checker supplies its original nodes, independently check the
@@ -734,11 +756,12 @@ def parseLinkedModuleWithOrdinals (name : String) (nodes : Array ESTree.TopLevel
               (importer := origin) do
           throw s!"{name}: emitted syntax differs from original {kind} {id}"
     return (id, stmt)
-  return {
+  let m : Module := {
       name
       imports := parsed.imports
       body
       exports := parsed.exports }
+  return if sourceNodes.isSome then lowerInitializedWriter m else m
 
 private def Parsed.numbered {nodeCount : Nat} (p : Parsed nodeCount) (name : String) (base : Nat) :
     Module
@@ -1078,7 +1101,7 @@ def decodeOperationsModule (name : String) (nodes : Array ESTree.TopLevel) (base
     (emptyMap := false) (profile : HostProfile := .openWorldReferences) : Except String (Module × List TemplateSite) := do
   let parsed ← (parse (.operations ⟨name, emptyMap⟩ true (ModuleLocation.absentImportMetaKeys absentKeys nodes)) profile
     name nodes base).mapError StructuralRefusal.reason
-  return (parsed.numbered name base, parsed.templates)
+  return (lowerInitializedWriter (parsed.numbered name base), parsed.templates)
 
 /-- Select the captured member, the conditional writer calling it, and an exported
 sequence-bodied wrapper calling the writer. Selection controls *which* source rows

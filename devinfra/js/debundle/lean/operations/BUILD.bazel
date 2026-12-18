@@ -3867,6 +3867,7 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.MachineScope.Scoped.assign",
         "EsmSplit.Approaches.Operations.MachineScope.Scoped.assignLogical",
         "EsmSplit.Approaches.Operations.MachineScope.Scoped.assignOp",
+        "EsmSplit.Approaches.Operations.MachineScope.putInitializedConst",
     ],
     deps = [":operations_machine_scope_assign"],
 )
