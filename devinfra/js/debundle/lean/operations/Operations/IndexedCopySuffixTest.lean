@@ -8,8 +8,7 @@ open CoreJS ScheduleFrontier EsmSplit.Approaches.Operations IndexedCopySuffix
 -- reaches the opaque fallback. The target cells have equal indices.
 private def rows (alias : Bool) : Nat → LinkedUnit
   | 71 => GuardedSeed.unit 71 {vars := [("x", ⟨2,0⟩), ("s", ⟨1,0⟩)], this := .undef} "x" "s"
-  | 3 => GuardedSeed.unit 3 {vars := [("y", ⟨if alias then 2 else 3,0⟩), ("a", ⟨1,0⟩)],
-      this := .undef} "y" "a"
+  | 3 => GuardedSeed.unit 3 {vars := [("y", ⟨if alias then 2 else 3,0⟩), ("a", ⟨1,0⟩)], this := .undef} "y" "a"
   | n => (n, .expr .undef, {vars := [], this := .undef})
 
 public def main : IO Unit := do
