@@ -11483,3 +11483,32 @@ executable_test(
         ":operations_scalar_schedule",
     ],
 )
+
+lean_library(
+    name = "operations_scalar_row_index",
+    testonly = True,
+    srcs = ["Operations/ScalarRowIndex.lean"],
+    module_system = True,
+    deps = [":operations_aligned_scalar_rows"],
+)
+
+lean_proof_test(
+    name = "scalar_row_index_axioms_test",
+    modules = ["Operations.ScalarRowIndex"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.AlignedScalarRows.rowIndex_find",
+        "EsmSplit.Approaches.Operations.AlignedScalarRows.indexedRow_eq",
+    ],
+    deps = [":operations_scalar_row_index"],
+)
+
+executable_test(
+    name = "scalar_row_index_test",
+    src = "Operations/ScalarRowIndexTest.lean",
+    module_system = True,
+    deps = [
+        ":operations_aligned_scalar_fixture",
+        ":operations_scalar_row_index",
+        ":operations_scalar_schedule",
+    ],
+)
