@@ -31,13 +31,13 @@ private def batch (early : Bool) : Operation :=
 private def target (g : GraphState) (early : Bool) : Except String Program := do
   let [m] := g.before.modules | throw "expected one source module"
   let [a,b,c,d,e,f] := m.body | throw "expected six source rows"
-  let from := fun path name => CoreJS.Import.mk path [(name,name)]
+  let namedImport := fun path name => CoreJS.Import.mk path [(name,name)]
   let mods : List CoreJS.Module := [
-    ⟨entry, (requests early).map fun path => if path == reader then from reader "result" else ⟨path, []⟩,
+    ⟨entry, (requests early).map fun path => if path == reader then namedImport reader "result" else ⟨path, []⟩,
       [], m.exports⟩,
     ⟨statePath, [], [a,b,c,d], [("write","write"),("read","read")]⟩,
-    ⟨writer, [from statePath "write"], [e], []⟩,
-    ⟨reader, [from statePath "read"], [f], [("result","result")]⟩]
+    ⟨writer, [namedImport statePath "write"], [e], []⟩,
+    ⟨reader, [namedImport statePath "read"], [f], [("result","result")]⟩]
   LinkedInput.installTemplates ⟨entry, mods⟩ g.templates
 
 private def observation (p : Program) : IO Val := do
