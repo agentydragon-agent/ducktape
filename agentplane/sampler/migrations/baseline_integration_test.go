@@ -285,7 +285,7 @@ func TestProviderRecipeBackfillAndLegacyWrites(t *testing.T) {
 			JOIN sampler_request_recipe r USING (step_id,recipe_id)
 			JOIN sampler_intent i ON i.id=a.intent_id
 			WHERE a.intent_id=$1 AND a.recipe_id=$2 AND a.request_position=$3 AND r.request_json::text=$4
-				AND i.request_json::text=json_build_object('kind','sampling')::text`,
+				AND i.request_json IS NULL`,
 			want.attempt, want.recipe, want.position, changed) != 1 {
 			t.Fatalf("attempt %s did not retain its canonical recipe and order", want.attempt)
 		}
@@ -293,6 +293,12 @@ func TestProviderRecipeBackfillAndLegacyWrites(t *testing.T) {
 	if postgres.Count(t, db, `SELECT count(*) FROM sampler_intent i JOIN sampler_provider_attempt a ON a.intent_id=i.id
 		WHERE i.id=$1 AND a.recipe_id IS NULL AND a.request_position IS NULL AND i.request_json::text=$2`, ninth, original) != 1 {
 		t.Fatal("attempt without a recipe lost its input")
+	}
+	if _, err := db.ExecContext(t.Context(), `UPDATE sampler_intent SET request_json=NULL WHERE id=$1`, ninth); err == nil {
+		t.Fatal("unfrozen attempt accepted a null input")
+	}
+	if _, err := db.ExecContext(t.Context(), `UPDATE sampler_provider_attempt SET recipe_id=NULL,request_position=NULL WHERE intent_id=$1`, eighth); err == nil {
+		t.Fatal("attempt with a null input lost its recipe")
 	}
 }
 

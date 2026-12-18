@@ -1101,7 +1101,7 @@ point for opening a provider attempt. During the roll it writes to the same tabl
 binary. Database triggers maintain recipes in that same transaction. The Store and SQL inspection
 use the attempt and recipe relations. After the [retirement gate](plans/sql_schema.md#retire-compatibility-storage),
 [0060](migrations/schema/0060_provider_request_recipes.sql) replaces the writer entry point and removes
-`sampler_model_request`. A new recipe-backed intent keeps only its kind in the input column.
+`sampler_model_request`. A new recipe-backed intent resolves its input from the linked recipe.
 Attempts without recipes retain their original input. [0061](migrations/recipe_input.go) replaces
 pre-0060 inputs with kind markers in bounded transactions only when their bytes match the recipe.
 Reads preserve a distinct historical attempt's input through the generic intent.

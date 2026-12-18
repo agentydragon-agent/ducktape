@@ -2,6 +2,8 @@
 -- Rollout gate: plans/sql_schema.md#retire-compatibility-storage. The 0059 writer and reader
 -- grant must be live before deploying this migration. The 0059 binary is the rollback floor.
 SET LOCAL lock_timeout = '250ms';
+-- Validate with a lock compatible with application writes before fencing the writer.
+ALTER TABLE sampler_intent VALIDATE CONSTRAINT sampler_intent_effect_input_check;
 
 -- Compare a committed snapshot before briefly fencing the 0059 writer.
 CREATE TEMP TABLE sampler_request_cutover_position ON COMMIT DROP AS
@@ -52,7 +54,7 @@ BEGIN
         provider_attempt_budget, provider_attempt_lease_until, previous_provider_intent_id, provider_command_id
     ) VALUES (
         intent, conversation, generation, kind,
-        CASE WHEN profile IS NULL THEN input ELSE json_build_object('kind', kind) END,
+        CASE WHEN profile IS NULL THEN input END,
         step, attempt, budget, clock_timestamp()+make_interval(secs=>lease_seconds), predecessor, command
     );
     IF profile IS NULL THEN
