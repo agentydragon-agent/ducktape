@@ -434,6 +434,7 @@ structure GraphPart where
   /-- The `import.meta` keys a host promise makes absent in this module (`ModuleLocation.absentImportMetaKeys`). -/
   absent : List String := []
   emptyMap : Bool := false
+  selectionRows : Option (SelectionRows (some file.nodes) ⟨file.name, emptyMap⟩ absent) := none
 
 private def GraphPart.location (part : GraphPart) : ModuleInput.Location :=
   ⟨part.file.name, part.emptyMap⟩
@@ -558,6 +559,8 @@ structure GraphInput where
   decodes with those its own code cannot add (`ModuleLocation.absentImportMetaKeys`). -/
   absentKeys : List String := []
   emptyMap : Bool := false
+  /-- Authored atomic placement may check the same source again with new import lists. -/
+  repeatSelections : Bool := false
   /-- Shared by every concrete module and the staged output decoder. -/
   profile : HostProfile := .openWorldReferences
 
@@ -754,11 +757,13 @@ def GraphState.init (promises : List HostPromise) (entry : String) (input : Grap
       targets := scanned.targets ++ input.standInUses.targets }
   for (file, original, sites) in input.files do
     templates := templates ++ sites.toArray
+    let absent := ModuleLocation.absentImportMetaKeys input.absentKeys file.nodes
     let part : GraphPart :=
       { file, base := GraphUnitId.ofNat nodes.size, original, modules := [original]
         standIn := input.standIns.contains file.name
-        absent := ModuleLocation.absentImportMetaKeys input.absentKeys file.nodes
-        emptyMap := input.emptyMap }
+        absent, emptyMap := input.emptyMap
+        selectionRows := if input.repeatSelections then
+          some (SelectionRows.prepare file.nodes ⟨file.name, input.emptyMap⟩ absent) else none }
     parts := parts.push part
     nodes := nodes ++ file.nodes
   let before : Program := ⟨entry, parts.toList.flatMap (·.modules)⟩
@@ -1232,7 +1237,7 @@ private def inFile (part : GraphPart) (request : MoveOperation) (why : String) :
 /-- Validate a move against a layout before constructing it. The batch planner
 also supplies the targets taken by preceding moves it has not built yet. -/
 private def GraphState.validateMove (state : GraphState) (parts : Array GraphPart)
-    (existing : List String) (taken : String → Bool) (request : MoveOperation) :
+    (existing : List String) (taken : String → Bool) (request : MoveOperation) (reuseSyntax := false) :
     Except String ValidatedMove := do
   validateModulePaths [request.target]
   unless request.target.endsWith ".mjs" do throw "expected an .mjs graph output module"
@@ -1245,7 +1250,8 @@ private def GraphState.validateMove (state : GraphState) (parts : Array GraphPar
   if part.standIn then
     throw s!"the operation source `{request.source}` was read as an opaque stand-in"
   let current ← part.current.mapError fun why => s!"{part.file.name}: {why}"
-  (request.checkSelection current part.location (some part.file.nodes) part.absent).mapError
+  (request.checkSelection current part.location (some part.file.nodes) part.absent
+    (if reuseSyntax then part.selectionRows else none)).mapError
     (inFile part request)
   return { part, index, current, units := request.units.map fun unit =>
     GraphUnitId.forOrdinal part.base (FileUnitOrdinal.ofNat unit) }
@@ -1327,7 +1333,7 @@ private def GraphState.planDeclared? (state : GraphState) (parts : Array GraphPa
   let mut selected := #[]
   for request in moves do
     guard (request.importOrder matches .declared _)
-    let ⟨part, index, _, units⟩ ← (state.validateMove parts existing taken.contains request).toOption
+    let ⟨part, index, _, units⟩ ← (state.validateMove parts existing taken.contains request (order == .checked)).toOption
     guard (request.source == part.file.name)
     guard (part.modules.all fun m => part.declared.contains m.name)
     -- The original layout shows every unit-local condition; a unit an earlier
