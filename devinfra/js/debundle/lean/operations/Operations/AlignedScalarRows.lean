@@ -35,10 +35,10 @@ private theorem scopeStep {a b : LinkedUnit} (ok : supportedScope a b = true)
     (agree : Agree a.stmt.free a.env b.env) (n : Nat) :
     (Machine.execStmt (n+2) a.env a.stmt : M w Flow) = Machine.execStmt (n+2) b.env a.stmt := by
   simp only [supportedScope, Bool.or_eq_true, decide_eq_true_eq, OrderedMachine.supported] at ok
-  rcases ok with ((same | (call | scoped)) | idle)
+  rcases ok with ((same | (call | scopeOK)) | idle)
   · rw [same]
   · exact OrderedCall.same agree call n
-  · exact MachineScope.statement agree scoped n
+  · exact MachineScope.statement agree scopeOK n
   · exact inertScope idle _ _ _
 
 /-- SameUnits checks ID, complete statement, receiver, home and every free

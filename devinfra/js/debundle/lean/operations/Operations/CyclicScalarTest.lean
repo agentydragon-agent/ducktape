@@ -30,6 +30,11 @@ private def checkPair (pair : CheckedProbePair p q) (expected : List Nat) : Exce
   | .error "conflicting schedule" => pure ()
   | .error why => throw s!"unexpected first obligation: {why}"
   | .ok _ => throw "expected the scalar scan to refuse the crossing"
+  let blocked := if expected.head? == some 0 then 2 else 1
+  let effect := fun i => ScalarSchedule.effect (row pair i)
+  let prefixOK := fun n => ScheduleFrontier.scan effect (ScalarSchedule.rank pair) {} ((source pair).take n)
+  unless prefixOK blocked && !prefixOK (blocked+1) && (effect blocked).isNone do
+    throw s!"expected the first barrier refusal at original row {blocked}"
   let unsupported := (actual.zip common).filter fun (a,b) =>
     !(a.env == b.env || OrderedMachine.supported a.stmt)
   unless unsupported.map (·.1.id) == [2,3] do throw s!"unexpected unsupported rows {unsupported.map (·.1.id)}"
