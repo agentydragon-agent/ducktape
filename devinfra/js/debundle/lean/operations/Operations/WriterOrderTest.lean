@@ -27,12 +27,12 @@ private def check (run : Runner) (fail : Bool) : IO Unit := do
     for initialized in [false, true] do
       let setup := [entered, fn] ++ (if initialized then [calls] else [])
       let .ok () start := run 96 setup ready | throw (IO.userError "writer setup")
-      let some marker := tag.env.vars.lookup "marker" | throw (IO.userError "marker cell")
       let .throw (.error .reference _) bare := run 96 [invoke] start | throw (IO.userError "writer TDZ")
+      let .ok () marked := initVar tag.env "marker" (.num 1) bare | throw (IO.userError "marker cell")
       for first in [false, true] do
         let order := if first then [tag, invoke] else [invoke, tag]
         let .throw (.error .reference _) t := run 96 order start | throw (IO.userError "expected TDZ")
-        let expected := if first then bare.assign marker (.num 1) else bare
+        let expected := if first then marked else bare
         unless (StateMatch.probe t expected).isSome do throw (IO.userError "different throw store")
         unless cell t "entered" == some (.num (if initialized then 1 else 0)) &&
             cell t "calls" == (if initialized then some (.num 0) else none) &&
