@@ -11727,3 +11727,10 @@ executable_test(
         ":operations_scalar_schedule",
     ],
 )
+
+test_runner(
+    name = "scalar_receipt_profile_runner",
+    src = "Operations/ScalarReceiptProfile.lean",
+    module_system = True,
+    deps = [":operations_scalar_authored_receipt"],
+)
