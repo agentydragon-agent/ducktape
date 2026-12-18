@@ -11624,3 +11624,34 @@ executable_test(
         ":operations_scalar_schedule",
     ],
 )
+
+lean_library(
+    name = "operations_hoist_scope",
+    testonly = True,
+    srcs = ["Operations/HoistScope.lean"],
+    module_system = True,
+    deps = ["//devinfra/js/debundle/lean:corejs_program_link"],
+)
+
+lean_proof_test(
+    name = "hoist_scope_axioms_test",
+    modules = ["Operations.HoistScope"],
+    required_theorems = [
+        "CoreJS.HoistScope.lookup",
+        "CoreJS.HoistScope.skip",
+        "CoreJS.HoistScope.run_eq",
+        "CoreJS.HoistScope.link_eq",
+    ],
+    deps = [":operations_hoist_scope"],
+)
+
+executable_test(
+    name = "hoist_scope_test",
+    src = "Operations/HoistScopeTest.lean",
+    module_system = True,
+    deps = [
+        ":operations_aligned_scalar_fixture",
+        ":operations_hoist_scope",
+        ":operations_scalar_startup",
+    ],
+)

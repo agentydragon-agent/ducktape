@@ -605,7 +605,20 @@ With indexed adjacency, one traversal costs linear time and space in
 modules plus requests. Repeated resolution through long re-export chains
 can be quadratic. Today's list-based traversal alone can be quadratic
 on a chain. Build scope indices in each side's own module order before
-matching. Charge syntax comparisons, free-use extraction and resolution
+matching. Hoisted functions also require the scope of their own module,
+even when two owners bind the same names. The [test-only initializer](Operations/HoistScope.lean)
+retains the last index it used and requests one only for function declarations
+and opaque rows with hoists. Equal ordered bindings justify reuse; otherwise
+rebuild using first-match lookup, including shadowed names. The linker
+equality proof covers both paths.
+
+The [startup control](Operations/HoistScopeTest.lean) alternates declarations
+from two modules in original ID order. On its largest 261-row layout, three
+functions required two builds; the previous traversal built 261 indexes.
+The [matched profile](https://app.buildbuddy.io/invocation/f978a127-a326-4c0b-baf6-b71125f4d132)
+counted 26.63 million startup instructions with the existing linker and
+5.24 million with demand-driven preparation. This includes linked
+evaluation and job drain for these inputs. Charge syntax comparisons, free-use extraction and resolution
 per layout attempt. Naive path splitting can grow exponentially; join
 conservatively. Charge both frontend passes, staging bytes and bounded
 execution separately. JavaScript startup has no general completion bound.
