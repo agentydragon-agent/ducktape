@@ -7154,6 +7154,41 @@ lean_proof_test(
     deps = [":operations_scalar_authored_receipt"],
 )
 
+lean_library(
+    name = "operations_attempt_comparison",
+    testonly = True,
+    srcs = ["Operations/AttemptComparison.lean"],
+    module_system = True,
+    deps = [
+        ":operations_graph",
+        ":operations_scalar_schedule",
+    ],
+)
+
+test_runner(
+    name = "authored_comparison_runner",
+    src = "Operations/AuthoredComparisonTest.lean",
+    module_system = True,
+    deps = [
+        ":operations_attempt_comparison",
+        ":operations_scalar_authored_receipt",
+        "//devinfra/js/debundle/lean:corejs_syntax_match",
+    ],
+)
+
+js_test(
+    name = "authored_comparison_test",
+    data = [
+        ":authored_comparison_runner",
+        ":scalar_authored_capture",
+    ] + glob(["fixtures/cli/scalar_authored/**"]),
+    entry_point = "authored_comparison_test.mjs",
+    env = {
+        "AUTHORED_COMPARISON": "$(rootpath :authored_comparison_runner)",
+        "SCALAR_CAPTURE": "$(rootpath :scalar_authored_capture)",
+    },
+)
+
 test_runner(
     name = "selector_bindings_runner",
     src = "Operations/SelectorBindingsTest.lean",

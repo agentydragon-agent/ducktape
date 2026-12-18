@@ -756,6 +756,22 @@ retry selection. Starting from an accepted log would hide refusals.
 Record earlier preparation failures too. A matching verdict on one
 attempt says nothing about which retry wins.
 
+The offline [authored comparison](Operations/AuthoredComparisonTest.lean)
+forces both retention flags on the same resolved scalar batch. It compares
+the installed programs, displays and sorted (path, rendered text) pairs to
+the result of the ordinary batch. The flags give identical programs here;
+this comparison does not identify the selector's winner. The plain receipt
+stages once per input/reference/fuel case. The retained attempt has a
+motion verdict and a machine observation, not a second publication.
+
+| Input or control                                         | Legacy and scalar fixed motion             | Plain receipt          |
+| -------------------------------------------------------- | ------------------------------------------ | ---------------------- |
+| Baseline, 128 ticks                                      | Both accept; live result 14 after draining | Publishes 14           |
+| Baseline, 1 tick                                         | Both accept motion; machine exhausts       | Refuses startup        |
+| Stale reference, including at 1 tick                     | Motion unchanged                           | Refuses bytes first    |
+| Selected source changes `a` to 5                         | Both accept; live result 17                | Refuses live result    |
+| Preserve with declared lists, or missing declared import | Same planning refusal for each flag        | No pair or staged tree |
+
 The authored receipt still takes placement, installation and export
 evidence from the accepted log. To check a candidate independently,
 use that attempt's parts to check the emitted owners and executable
