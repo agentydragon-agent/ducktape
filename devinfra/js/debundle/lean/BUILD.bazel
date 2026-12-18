@@ -5656,7 +5656,7 @@ executable_test(
     module_system = True,
     deps = [
         ":corejs_machine",
-        ":corejs_private_prefix",
+        ":corejs_private_chain",
     ],
 )
 

@@ -1,7 +1,7 @@
 module
 
 import EsmSplit.CoreJS.Machine
-import EsmSplit.CoreJS.PrivatePrefix
+import EsmSplit.CoreJS.PrivateChain
 
 public section
 
@@ -29,11 +29,21 @@ private def testNumbers : IO Unit := do
   let r ← IO.ofExcept (checkLink q)
   let some e := check l r .numeric | throw (IO.userError "missed equivalent numeric arguments")
   have _pair := e.pair World.probe [] 95
-  for (program, flag) in [(p, false), (q, true)] do
-    let .throw (.num 2) t := Machine.runProgram World.probe [] 100 program
-      | throw (IO.userError "lost numeric result")
-    unless (t.cellAt e.cell).bind Binding.value == some (.bool flag) do
+  let some _ := HoistedFunctionLink.PrivateChain.check e ⟨l, r⟩ World.probe []
+    | throw (IO.userError "numeric pair failed private chain eligibility")
+  -- Isolation accepts the pair, but computing the sum costs four more ticks.
+  for fuel in [17, 18, 19, 20, 21, 100] do
+    let .throw (.num 2) t := Machine.runProgram World.probe [] fuel p
+      | throw (IO.userError "literal lost the suffix throw")
+    unless (t.cellAt e.cell).bind Binding.value == some (.bool false) do
       throw (IO.userError "wrong private initializer")
+    match Machine.runProgram World.probe [] fuel q with
+    | .fuel => unless fuel < 21 do throw (IO.userError "sum exhausted after its cutoff")
+    | .throw (.num 2) u =>
+      unless fuel ≥ 21 && (u.cellAt e.cell).bind Binding.value == some (.bool true) &&
+          (StateMatch.probe (t.assign e.cell (.bool true)) u).isSome do
+        throw (IO.userError "unexpected private replay or budget")
+    | _ => throw (IO.userError "unexpected sum outcome")
   for arg in [Expr.binary .add (.num 1) (.num 2), .call (.var "id") [.num 2]] do
     let other ← IO.ofExcept (checkLink (numeric true arg))
     if (check l other .numeric).isSome then throw (IO.userError "accepted unequal or nested call argument")
