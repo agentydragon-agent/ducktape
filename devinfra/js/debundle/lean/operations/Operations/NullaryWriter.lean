@@ -102,7 +102,7 @@ theorem Checked.machine (c : Checked s f) (w : World) (d : Display) (fuel : Nat)
     rw [c.entry w, pure_bind]
     change (Machine.run (n+5) (.expr env (.assignOp (.var c.x) .add (.num c.delta)), stack) >>=
       Ret.flow? >>= Flow.functionResult) t = _
-    simp only [M.bind_apply, inc stack n]
+    simp only [M.bind_apply, inc stack n, newVal]
   change Machine.call fuel f .undef [] t = if fuel < 16 then .fuel else _
   by_cases low : fuel < 16
   · rw [ite_eq_left low]
