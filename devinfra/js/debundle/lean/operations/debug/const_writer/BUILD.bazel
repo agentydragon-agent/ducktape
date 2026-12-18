@@ -32,3 +32,28 @@ sh_test(
     tags = ["manual"],
     use_bash_launcher = True,
 )
+
+test_runner(
+    name = "staged_writes_runner",
+    src = "StagedWrites.lean",
+    module_system = True,
+    deps = [
+        "//devinfra/js/debundle/lean:estree_emit",
+        "//devinfra/js/debundle/lean:module_files",
+        "//devinfra/js/debundle/lean/operations:operations_graph_realization",
+    ],
+)
+
+sh_test(
+    name = "staged_writes_test",
+    srcs = ["run.sh"],
+    args = [
+        "$(rlocationpath :staged_writes_runner)",
+        "$(rlocationpath //devinfra/js/debundle/lean/operations:fixtures/cli/bindings_initialized/literal.mjs)",
+    ],
+    data = [
+        ":staged_writes_runner",
+        "//devinfra/js/debundle/lean/operations:fixtures/cli/bindings_initialized/literal.mjs",
+    ],
+    use_bash_launcher = True,
+)
