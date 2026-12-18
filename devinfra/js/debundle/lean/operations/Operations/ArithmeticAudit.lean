@@ -52,7 +52,7 @@ private theorem valueAt {s : State World.probe} {env e v cells cost}
           simp only [ite_eq_right short, ihRight hb n]
           by_cases low : n < db
           · rw [ite_eq_left low, ite_eq_left (by omega)]
-          rw [ite_eq_right low, ite_eq_right (by omega), ok w (by simp [StableIntrinsic.Worlds])]
+          simp only [ite_eq_right low, ite_eq_right (show ¬ n < max da db by omega), ok w (by simp [StableIntrinsic.Worlds])]
           rfl
   | conditional => simp [depth?] at shape
 
@@ -75,7 +75,7 @@ private theorem Init.eval {s env e v t cost depth} (h : Init s env e v t cost de
       by_cases low : n+1 < depth
       · rw [ite_eq_left low, ite_eq_left (by omega)]
       · rw [ite_eq_right low, ite_eq_right (by omega)]
-        simp only [SharedPrefix.writeLive bound (show a.cellAt c = _ from live) v]
+        simp only [M.bind_apply, SharedPrefix.writeLive bound (show a.cellAt c = _ from live) v]
         rfl
 
 private theorem Row.eval {s u t depth} (h : Row s u t depth) (w : World) (d : Display) (n : Nat) :

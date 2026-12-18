@@ -36,12 +36,12 @@ private def init? (s : State World.probe) (env : Env) : (e : Expr) →
     | some ⟨some _, true⟩ =>
       let ⟨depth, shape⟩ ← (depth? rhs).attach
       let a ← MachineProjection.intrinsic? [] s env rhs
-      return ⟨_, _, _, _, .write bound live a.derivation shape⟩
+      return ⟨_, _, _, max 1 depth+1, .write bound live a.derivation shape⟩
     | _ => none
   | e => do
     let ⟨depth, shape⟩ ← (depth? e).attach
     let a ← MachineProjection.intrinsic? [] s env e
-    return ⟨_, _, _, _, .read a.derivation shape⟩
+    return ⟨_, _, _, depth, .read a.derivation shape⟩
 
 private theorem Init.machine {s env e v t cost depth} (h : Init s env e v t cost depth)
     (w : World) (d : Display) (r : Nat) :
@@ -108,7 +108,7 @@ private def budget? (s : State World.probe) : (us : List LinkedUnit) → Option 
     let rest ← budget? next us
     let row : MachineDeclaration.Budget s (id, .decl kind x e, env) :=
       ⟨cost+3, next, fun fuel w _ d => declBudget h bound lex w d fuel⟩
-    return ⟨.prepend row rest.toPrefixBudget, _, .cons (.decl h bound lex) rest.rows⟩
+    return ⟨.prepend row rest.toPrefixBudget, max (depth+1) rest.depth, .cons (.decl h bound lex) rest.rows⟩
   | _ => none
 
 structure Comparison (s : State World.probe) (us vs : List LinkedUnit) : Prop where
