@@ -49,14 +49,14 @@ private theorem diamond (laws : Laws run) (x : Action src a) (y : Action src b)
     simp only [Action.effect, reduceCtorEq, Option.some.injEq] at hx hy <;>
     try contradiction
   all_goals cases hx; cases hy
-  case literal.literal =>
-    exact laws.literals _ _ t (fun h => (wr _ List.mem_cons_self).2 (by simp [h]))
+  case literal.literal l r =>
+    exact laws.literals l r t (fun h => (wr _ List.mem_cons_self).2 (by simp [h]))
   case literal.copy =>
-    exact laws.mixed _ _ _ gy
+    exact laws.mixed (by assumption) _ _ gy
       (fun h => rd _ List.mem_cons_self (by simp [h]))
       (fun h => (wr _ List.mem_cons_self).2 (by simp [h]))
   case copy.literal =>
-    exact (laws.mixed _ _ _ gx
+    exact (laws.mixed (by assumption) _ _ gx
       (fun h => (wr _ List.mem_cons_self).1 (by simp [h]))
       (fun h => (wr _ List.mem_cons_self).2 (by simp [h]))).symm
   case copy.copy =>
@@ -84,6 +84,8 @@ private def makeCuts (p : Plan) (row : Nat → LinkedUnit) (act : ∀ i, Action 
     intro i hi j hj _ separate E t ei ej inv
     rw [foot i, foot j] at separate
     exact diamond laws _ _ separate (facts.ready i hi E t ei inv) (facts.ready j hj E t ej inv)
+
+variable {w : World} {s : State w}
 
 def evaluator (p : Plan) (row : Nat → LinkedUnit) (act : ∀ i, Action src (row i))
     (foot : ∀ i, p.effect i = (act i).effect) (facts : Prefix p row act (runUnits n) s)
