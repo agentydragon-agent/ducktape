@@ -89,13 +89,12 @@ def inspectSite (n : Nat) (us : List LinkedUnit) (s : State W) (skip : Nat) :
           (runUnit (n+3) u.env u.id u.stmt >>= fun _ => runUnits (n+3) tail) := by
         obtain ⟨_, _, _⟩ := u; rfl
       simp only [one, cut.run, get, resume, bind_assoc, pure_bind]
-    rw [M.bind_apply] at ran
     match got : get s with
-    | .ok e t => return .ask ⟨e, t, dispatch n e, tail, resume, by simpa only [got] using ran⟩
-    | .throw e t => return .ended (.throw e t) (by simpa only [got] using ran)
-    | .fuel => return .ended .fuel (by simpa only [got] using ran)
-    | .unknown why t => return .ended (.unknown why t) (by simpa only [got] using ran)
-    | .violated p => return .ended (.violated p) (by simpa only [got] using ran)
+    | .ok e t => return .ask ⟨e, t, dispatch n e, tail, resume, by simpa only [M.bind_apply, got] using ran⟩
+    | .throw e t => return .ended (.throw e t) (by simpa only [M.bind_apply, got] using ran)
+    | .fuel => return .ended .fuel (by simpa only [M.bind_apply, got] using ran)
+    | .unknown why t => return .ended (.unknown why t) (by simpa only [M.bind_apply, got] using ran)
+    | .violated p => return .ended (.violated p) (by simpa only [M.bind_apply, got] using ran)
 
 def build (n : Nat) := traverse (runUnits (W := W) (n+3)) (inspectSite n)
 
