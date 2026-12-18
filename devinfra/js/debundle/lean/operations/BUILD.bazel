@@ -11743,3 +11743,14 @@ executable_test(
         ":operations_scalar_schedule",
     ],
 )
+
+test_runner(
+    name = "zod_attempt_runner",
+    src = "Operations/ZodAttemptTest.lean",
+    module_system = True,
+    visibility = ["//devinfra/js/debundle/lean/integration/library_splits:__pkg__"],
+    deps = [
+        ":operations_attempt_comparison",
+        ":operations_library_batch",
+    ],
+)

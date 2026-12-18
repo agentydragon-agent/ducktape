@@ -4,22 +4,7 @@ import vm from "node:vm";
 import { entryGraph, isolatedHost } from "./entry_graph.mjs";
 import { runSplit } from "./operations_ladder/replay.mjs";
 import { smoke, zodSmoke } from "./smoke.mjs";
-
-const freshGlobals = ["__zod_globalConfig", "__zod_globalRegistry"];
-const zodHost = [
-  "--host-promise",
-  "ecmascript",
-  "--host-promise",
-  "ecmascript-global",
-  "--host-promise",
-  "native-object-freeze",
-  "--reference-error-realm",
-  "node",
-  "--reference-string-compilation",
-  "--reference-absent-global",
-  "navigator",
-  ...freshGlobals.flatMap((key) => ["--reference-fresh-global", key]),
-];
+import { freshGlobals, zodHost } from "./zod/host.mjs";
 
 // These observations bracket entry evaluation in each fresh VM. They sample
 // the host promises at those points; they cannot rule out temporary changes.
