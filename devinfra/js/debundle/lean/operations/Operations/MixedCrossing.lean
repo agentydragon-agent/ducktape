@@ -90,7 +90,7 @@ theorem Witness.runs (h : Witness pair) (w : World) (d : Display) (n : Nat) :
     let b := (target pair).map (row pair)
     let s := linkState w d pair.before.ready
     runUnits n a s = runUnits n b s ∧ Machine.runUnits n a s = Machine.runUnits n b s := by
-  apply liftRuns (h.aligned.order.map (row pair)) h.start _ pair.before.ready_root _ _ n
+  apply liftRuns (h.aligned.order.map (row pair)) h.start (linkState w d pair.before.ready) pair.before.ready_root _ _ n
   · intro k
     rw [← (project h).1, ← (project h).2]
     exact ProjectedSchedule.eval k (cuts h (runUnits k) _ (fun x y ne => x.evaluator y ne k))
