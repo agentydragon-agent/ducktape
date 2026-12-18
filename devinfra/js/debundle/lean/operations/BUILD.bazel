@@ -1977,8 +1977,12 @@ filegroup(
         # Ordinary module splits in FEATURE_LADDER.md order.
         "literals",
         "declarations",
+        "arithmetic",
+        "functions",
         "captures",
+        "aggregates",
         "abrupt",
+        "combinations",
     ]
 ]
 
