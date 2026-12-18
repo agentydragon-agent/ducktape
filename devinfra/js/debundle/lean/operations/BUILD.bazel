@@ -11462,13 +11462,36 @@ lean_library(
     ],
 )
 
+lean_library(
+    name = "operations_inert_crossing",
+    testonly = True,
+    srcs = ["Operations/InertCrossing.lean"],
+    module_system = True,
+    deps = [
+        ":operations_aligned_scalar_rows",
+        "//devinfra/js/debundle/lean:corejs_ordered_run",
+    ],
+)
+
+lean_proof_test(
+    name = "inert_crossing_axioms_test",
+    modules = ["Operations.InertCrossing"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.InertCrossing.Witness.exactLayout",
+        "EsmSplit.Approaches.Operations.InertCrossing.Witness.checkpoint",
+    ],
+    deps = [":operations_inert_crossing"],
+)
+
 test_runner(
     name = "cyclic_scalar_runner",
     src = "Operations/CyclicScalarTest.lean",
     module_system = True,
     deps = [
         ":operations_graph_realization",
+        ":operations_inert_crossing",
         ":operations_scalar_schedule",
+        ":operations_scalar_startup",
         "//devinfra/js/debundle/lean/native_js:input",
     ],
 )

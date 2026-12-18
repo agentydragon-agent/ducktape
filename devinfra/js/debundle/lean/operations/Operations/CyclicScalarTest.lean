@@ -1,6 +1,8 @@
 module
 
 import Operations.GraphRealization
+import Operations.InertCrossing
+import Operations.ScalarStartup
 public import Operations.ScalarSchedule
 import NativeJs.Input
 
@@ -35,6 +37,14 @@ private def checkPair (pair : CheckedProbePair p q) (expected : List Nat) : Exce
   let prefixOK := fun n => ScheduleFrontier.scan effect (ScalarSchedule.rank pair) {} ((source pair).take n)
   unless prefixOK blocked && !prefixOK (blocked+1) && (effect blocked).isNone do
     throw s!"expected the first barrier refusal at original row {blocked}"
+  if blocked == 2 then
+    let ⟨witness⟩ ← InertCrossing.check pair
+    let exact := witness.exactLayout [.ecmascript]
+    have _all := exact.allOutcomes
+    let normal ← ScalarStartup.source p []
+    have _normal := ScalarStartup.transfer exact normal (witness.checkpoint _ _ _)
+  else
+    let .error "changed non-inert order" := InertCrossing.check pair | throw "accepted the early seed read"
   let unsupported := (actual.zip common).filter fun (a,b) =>
     !(a.env == b.env || OrderedMachine.supported a.stmt)
   unless unsupported.map (·.1.id) == [2,3] do throw s!"unexpected unsupported rows {unsupported.map (·.1.id)}"
