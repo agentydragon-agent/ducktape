@@ -36,13 +36,18 @@ private def mixed : IO Unit := do
 
 private def firstTick : IO Unit := do
   let pause : Nat × Stmt := (0, .expr (.prim (.await .discard) [.var "x"]))
-  let idle : Nat × Stmt := (1, .varDecl "x")
+  let idle : Nat × Stmt := (1, .varDecl "idle")
   let a : Nat × Stmt := (2, .decl .const "a" (.num 2))
   let b : Nat × Stmt := (3, .decl .const "b" (.num 3))
-  let prog (body : List (Nat × Stmt)) : Program := ⟨"entry", [⟨"entry", [], body, []⟩]⟩
-  let p := prog [pause,a,idle,b]
-  let q := prog [idle,pause,b,a]
+  -- Keep the scope of the pause fixed while both active and inert rows move.
+  let prog (order : List String) : Program :=
+    ⟨"entry", [⟨"entry", order.map (fun m => ⟨m, []⟩), [], []⟩,
+      ⟨"pause", [], [pause, (4, .varDecl "x")], []⟩, ⟨"idle", [], [idle], []⟩,
+      ⟨"a", [], [a], []⟩, ⟨"b", [], [b], []⟩]⟩
+  let p := prog ["pause","a","idle","b"]
+  let q := prog ["idle","pause","b","a"]
   let pair ← IO.ofExcept (checkProbePair p q)
+  discard <| IO.ofExcept (AlignedScalarRows.check pair)
   unless (MixedCrossing.slots pair).validate (ScalarSchedule.effect ∘ MixedCrossing.unitAt pair) do
     throw (IO.userError "expected the active scan to pass")
   let .error "different first machine transition" := MixedCrossing.check pair | throw (IO.userError "missed the pause")
@@ -51,7 +56,7 @@ private def firstTick : IO Unit := do
   for r in [p,q] do
     let .fuel := beforeJobs World.probe [] 0 r | throw (IO.userError "nonempty schedule completed at zero")
 
-  let tailPair ← IO.ofExcept (checkProbePair p (prog [pause,b,a,idle]))
+  let tailPair ← IO.ofExcept (checkProbePair p (prog ["pause","b","a","idle"]))
   let ⟨h⟩ ← IO.ofExcept (MixedCrossing.check tailPair)
   have _sameStop := h.checkpoint World.probe [] 1
 
