@@ -159,7 +159,7 @@ theorem Ending.run {r final : Res w Unit} {e : Expect} (endStep : Ending fuel k 
   | returned _ done => exact done.drain
   | raised => rfl
 
-private theorem finish_close {n : Nat} {o : Obj} {choices : Choices} {x : Turn w n} {r : Res w Unit}
+theorem finish_close {n : Nat} {o : Obj} {choices : Choices} {x : Turn w n} {r : Res w Unit}
     (hit : step k o n x = .finish r)
     (valid : Interaction.Equivalent (contract k choices) (step k o n) (step k o n) x x) :
     close n x = r := by
@@ -172,7 +172,7 @@ private theorem finish_close {n : Nat} {o : Obj} {choices : Choices} {x : Turn w
     split at hit <;> cases hit
     cases ended
 
-private theorem resume_actual {n : Nat} {o : Obj} {x y : Turn w n} {ev roots f r}
+theorem resume_actual {n : Nat} {o : Obj} {x y : Turn w n} {ev roots f r}
     (hit : step k o n x = .ask ev roots s f)
     (actual : talk ev.message s = .ok (r.request k) s) (next : f r = some y) :
     close n x = close n y := by
