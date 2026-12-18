@@ -1,5 +1,6 @@
 module
 
+public import Operations.DispatchBudget
 public import Operations.MachineOuterOrdered
 public import Operations.MachineSites
 public import Operations.MachinePrivate
@@ -129,6 +130,27 @@ def request (l : CheckedLink p w d) (n count : Nat) : Except String (Request l n
       | _ => throw "missing outer call"
     | _ => throw "incomplete prefix"
 
+abbrev Request.reply (a : Request l n) :=
+  Machine.call a.call.spare a.call.site.callee .undef a.call.site.args a.state
+
+/-- The checked continuation is independent of the actual reply. -/
+structure Publication (a : Request l (n+13)) (hidden : Addr) where
+  result : Addr
+  action : Action
+  tail : Suffix hidden result a.call.rest action
+  before : ReturnsTo result a.reply → beforeJobs w d (n+15) p = action.publish result a.reply
+
+def publication (a : Request l (n+13)) (hidden : Addr) : Except String (Publication a hidden) := do
+  let .isTrue enough := (inferInstance : Decidable (3 ≤ a.call.spare)) | throw "short resumption"
+  match bind : a.call.site.use with
+  | .discard => throw "missing destination"
+  | .bindResult env x =>
+    match dest : env.vars.lookup x with
+    | none => throw "unresolved result"
+    | some addr =>
+      let some ⟨action, tail⟩ := describe hidden addr a.call.rest | throw "unrecognized suffix"
+      return ⟨addr, action, tail, a.resume enough bind dest tail⟩
+
 /-- A checked result binding and the exact singleton suffix. Retain the
 actual budget and reply of this side; neither is inferred from its peer. -/
 structure Ending (a : Request l (n+13)) where
@@ -140,23 +162,70 @@ structure Ending (a : Request l (n+13)) where
     .throw value { returned.assign result value with region := id+1 }
 
 def ending (a : Request l (n+13)) (hidden : Addr) : Except String (Ending a) := do
-  let .isTrue enough := (inferInstance : Decidable (3 ≤ a.call.spare)) | throw "short resumption"
-  match bind : a.call.site.use with
-  | .discard => throw "missing destination"
-  | .bindResult env x =>
-    match dest : env.vars.lookup x with
-    | none => throw "unresolved result"
-    | some result =>
-      let some ⟨.raiseResult id, tail⟩ := describe hidden result a.call.rest
-        | throw "expected exactly throw result"
-      match reply : Machine.call a.call.spare a.call.site.callee .undef a.call.site.args a.state with
-      | .ok value t =>
-        match bound : t.cellAt result with
-        | some _ => return ⟨result, id, value, t, a.raiseResult enough bind dest tail reply bound⟩
-        | none => throw "missing result cell"
-      | _ => throw "call did not return"
+  let pub ← publication a hidden
+  match act : pub.action with
+  | .raiseResult id =>
+    match reply : a.reply with
+    | .ok value t =>
+      match bound : t.cellAt pub.result with
+      | some _ =>
+        have live : ReturnsTo pub.result a.reply := by simp [reply, ReturnsTo, bound]
+        return ⟨pub.result, id, value, t, by
+          rw [MachineCheckpoint.finish, pub.before live, act, reply]; rfl⟩
+      | none => throw "missing result cell"
+    | _ => throw "call did not return"
+  | _ => throw "expected exactly throw result"
 
 variable {q : Program} {r : CheckedLink q w d} {m : Nat} {a : Request l (n+13)} {b : Request r (m+13)}
+
+/-- A reached, matched publication lifts the dispatch law to the pre-drain programs.
+Only short-side exhaustion needs a fact about the larger reply. -/
+theorem Publication.matched {hidden : Addr} {flag : Val} {roots : List (Option Addr)}
+    (x : Publication a hidden) (y : Publication b hidden)
+    (apart : hidden ≠ x.result) (dest : y.result = x.result) (action : y.action = x.action)
+    (callee : a.call.site.callee = b.call.site.callee) (args : a.call.site.args = b.call.site.args)
+    (state : a.state.assign hidden flag = b.state) (le : a.call.spare ≤ b.call.spare)
+    (isolated : CallIsolation.isolated a.state hidden roots a.call.site.callee a.call.site.args)
+    (allocated : (a.state.cellAt x.result).isSome) (both : a.reply = .fuel → b.reply = .fuel) :
+    beforeJobs w d (m+15) q = replay hidden flag (beforeJobs w d (n+15) p) := by
+  have law : b.reply = replay hidden flag a.reply ↔ (a.reply = .fuel → b.reply = .fuel) := by
+    unfold Request.reply
+    rw [← callee, ← args, ← state]
+    exact Machine.private_call_iff isolated le
+  have eq := law.mpr both
+  have live := ReturnsTo.of_preserves (Machine.isolatedCallFrame isolated a.call.spare).1.preserves allocated
+  have other : ReturnsTo y.result b.reply := by
+    rw [dest, eq]
+    change ReturnsTo x.result a.reply at live
+    cases h : a.reply <;> simp only [h, ReturnsTo, replay] at live ⊢ <;> try trivial
+    rwa [State.cellAt_assign_other _ _ _ _ apart.symm]
+  rw [y.before other, x.before live, dest, action, eq, x.tail.publish_replay apart]
+
+private def fuel? (r : Res w α) : Decidable (r = .fuel) := by
+  cases r <;> first | exact isTrue rfl | exact isFalse (by intro h; cases h)
+
+/-- Check at entry to dispatch. The larger reply need only be inspected if
+the smaller call exhausts; no comparison of returned heaps is needed. -/
+def matchReached [DecidableEq w.σ] (a : Request l (n+13)) (b : Request r (m+13))
+    (hidden : Addr) (flag : Val) : Except String (PLift
+      (beforeJobs w d (m+15) q = replay hidden flag (beforeJobs w d (n+15) p))) := do
+  let x ← publication a hidden
+  let y ← publication b hidden
+  let .isTrue shape := (inferInstance : Decidable (hidden ≠ x.result ∧ y.result = x.result ∧
+    y.action = x.action ∧ a.call.spare ≤ b.call.spare)) | throw "different continuation or reversed budgets"
+  let some ⟨callee⟩ := SyntaxMatch.scalarEq a.call.site.callee b.call.site.callee | throw "different callee"
+  let some ⟨args⟩ := SyntaxMatch.scalarEq a.call.site.args b.call.site.args | throw "different operands"
+  let some ⟨state⟩ := StateMatch.state (a.state.assign hidden flag) b.state | throw "different entry effects"
+  let .isTrue iso := (inferInstance : Decidable (CallIsolation.isolated a.state hidden []
+    a.call.site.callee a.call.site.args = true)) | throw "unisolated call"
+  let .isTrue live := (inferInstance : Decidable ((a.state.cellAt x.result).isSome = true))
+    | throw "unallocated result"
+  let finish := x.matched y shape.1 shape.2.1 shape.2.2.1 callee args state shape.2.2.2 iso live
+  match fuel? a.reply with
+  | .isFalse done => return ⟨finish (fun h => (done h).elim)⟩
+  | .isTrue _ =>
+    let .isTrue stopped := fuel? b.reply | throw "one-sided dispatch exhaustion"
+    return ⟨finish (fun _ => stopped)⟩
 
 theorem Ending.compare (left : Ending a) (right : Ending b) (hidden : Addr) (flag : Val)
     (apart : hidden ≠ left.result) (dest : right.result = left.result)

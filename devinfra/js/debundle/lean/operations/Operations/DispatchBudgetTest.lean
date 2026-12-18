@@ -71,43 +71,6 @@ private def exercise (n : Nat) (tight : Bool) : IO Unit := do
     pure ()
   | _ => throw (IO.userError "unexpected second reply")
 
-private def privateCalls (n : Nat) : IO Unit := do
-  let program (flag : Bool) (arg : Expr) := Program.single [
-    .funDecl (.mk (.fixed "id") .normal false ["x"] [.ret (.var "x")]),
-    .decl .const "hidden" (.bool flag),
-    .decl .const "result" (.call (.var "id") [arg]),
-    .throw (.var "result")]
-  let short ← IO.ofExcept (checkLink (program true (.binary .add (.num 1) (.num 1))))
-  let long ← IO.ofExcept (checkLink (program false (.num 2)))
-  let a ← IO.ofExcept (findCall short (n+15) 1)
-  let b ← IO.ofExcept (findCall long (n+15) 1)
-  let x := a.request
-  let y := b.request
-  let some cell := x.env.vars.lookup "hidden" | throw (IO.userError "missing private binding")
-  let some ⟨callee⟩ := SyntaxMatch.scalarEq x.callee y.callee | throw (IO.userError "different functions")
-  let some ⟨args⟩ := SyntaxMatch.scalarEq x.args y.args | throw (IO.userError "different operands")
-  let some ⟨state⟩ := StateMatch.probe (x.state.assign cell (.bool false)) y.state
-    | throw (IO.userError "unexpected private prefix difference")
-  let .isTrue isolated := (inferInstance : Decidable (CallIsolation.isolated x.state cell [] x.callee x.args = true))
-    | throw (IO.userError "private row escaped")
-  let .isTrue le := (inferInstance : Decidable (x.spare ≤ y.spare)) | throw (IO.userError "reversed budgets")
-  have replay := a.segment.private_dispatch_iff b.segment isolated callee args state le
-  unless x.spare == n && y.spare == n + 4 && x.args == [.num 2] do throw (IO.userError "wrong call boundary")
-  let .throw (.num 2) t := b.resume y.dispatch | throw (IO.userError "literal lost the suffix throw")
-  match ran : x.dispatch x.state with
-  | .fuel =>
-    unless n < 4 && (a.resume x.dispatch matches .fuel) && (y.dispatch y.state matches .ok (.num 2) _) do
-      throw (IO.userError "expected one-sided dispatch exhaustion")
-  | .ok (.num 2) _ =>
-    have _resume := a.segment.private_resume b.segment (replay.mpr (by
-      change x.dispatch x.state = .fuel → _
-      rw [ran]; simp))
-    let .throw (.num 2) u := a.resume x.dispatch | throw (IO.userError "sum lost the suffix throw")
-    unless n ≥ 4 && (StateMatch.probe (u.assign cell (.bool false)) t).isSome do
-      throw (IO.userError "wrong private suffix state")
-  | _ => throw (IO.userError "unexpected private reply")
-
 public def main : IO Unit := do
-  for n in [:6] do privateCalls n
   exercise 14 true  -- 17 statement steps leave 7 vs 3 for dispatch.
   exercise 61 false

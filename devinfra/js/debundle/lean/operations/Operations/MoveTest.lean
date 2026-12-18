@@ -926,8 +926,7 @@ private def testNumericChain : IO Unit := do
       throw (IO.userError "identity did not return its numeric argument at the reached budget")
     let paired := MachinePrivate.compare before after hidden (.bool true)
     if expected == .num 2 then
-      let some ⟨_⟩ := StateMatch.probe r.state (l.state.assign hidden (.bool true))
-        | throw (IO.userError "numeric dispatch changed more than the private cell")
+      let _predrain ← IO.ofExcept (MachinePrivate.matchReached (n := 85) (m := 85) r l hidden (.bool false))
       let _paired ← IO.ofExcept paired
       let some roots := PrivateRoot.check actual hidden | throw (IO.userError "private numeric export")
       if unique : (roots.bindings.map Prod.fst).Nodup then

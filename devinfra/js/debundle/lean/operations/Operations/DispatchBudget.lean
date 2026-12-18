@@ -6,6 +6,26 @@ public import EsmSplit.CoreJS.SuspendingFuel
 
 @[expose] public section
 
+namespace CoreJS.Machine
+
+/-- Compare the budgets actually passed to the production dispatch. -/
+theorem private_call_iff {w : World} {s : State w} {cell : Addr} {value callee : Val}
+    {roots : List (Option Addr)} {args : List Val} {short long : Nat}
+    (isolated : CallIsolation.isolated s cell roots callee args) (le : short ≤ long) :
+    call long callee .undef args (s.assign cell value) =
+      PrivateFrame.replay cell value (call short callee .undef args s) ↔
+    (call short callee .undef args s = .fuel → call long callee .undef args (s.assign cell value) = .fuel) := by
+  constructor
+  · intro eq stopped
+    rw [eq, stopped]; rfl
+  intro both
+  by_cases stopped : call short callee .undef args s = .fuel
+  · rw [both stopped, stopped]; rfl
+  rw [(isolatedCall isolated long value).1,
+    Or.resolve_left ((Suspending.mono _ _ le).call callee .undef args s) stopped]
+
+end CoreJS.Machine
+
 namespace EsmSplit.Approaches.Operations.MachineCallBoundary.Segment
 
 open CoreJS
@@ -83,16 +103,9 @@ theorem private_dispatch_iff {roots : List (Option Addr)}
     larger.request.dispatch larger.request.state =
       PrivateFrame.replay cell value (a.request.dispatch a.request.state) ↔
       (a.request.dispatch a.request.state = .fuel → larger.request.dispatch larger.request.state = .fuel) := by
-  constructor
-  · intro same short
-    rw [same, short]; rfl
-  intro both
-  by_cases short : a.request.dispatch a.request.state = .fuel
-  · rw [both short, short]; rfl
-  have same := Or.resolve_left ((Machine.Suspending.mono _ _ (Nat.add_le_add_right le 3)).call
-    a.request.callee .undef a.request.args a.request.state) short
   unfold Request.dispatch
-  rw [← callee, ← args, ← state, (Machine.isolatedCall isolated (larger.request.spare + 3) value).1, same]
+  rw [← callee, ← args, ← state]
+  exact Machine.private_call_iff isolated (Nat.add_le_add_right le 3)
 
 /-- Only an actual return needs a continuation proof. Each segment resumes
 at its own statement budget; all abrupt outcomes bypass both suffixes. -/

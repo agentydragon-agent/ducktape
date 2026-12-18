@@ -37,6 +37,21 @@ private def paired (second : Float) : IO Unit := do
   unless (MachinePrivate.compare a b hidden (.bool true)).isOk == (second == 1) do
     throw (IO.userError "incorrect numeric replay decision at 21 ticks")
   if second == 1 then
+    for k in [:6] do
+      let small ← IO.ofExcept (request layouts.after (k+15) 1)
+      let large ← IO.ofExcept (request layouts.before (k+15) 1)
+      unless small.call.spare == k+3 && large.call.spare == k+7 && small.call.site.args == [.num 2] do
+        throw (IO.userError "wrong reached budgets or numeric argument")
+      let matched := matchReached (n := k+2) (m := k+2) small large hidden (.bool false)
+      let .throw (.num 2) _ := beforeJobs World.probe [] (k+17) p | throw (IO.userError "literal lost suffix")
+      match matched with
+      | .ok _ =>
+        unless k ≥ 4 && (beforeJobs World.probe [] (k+17) q matches .throw (.num 2) _) do
+          throw (IO.userError "unexpected match at suffix")
+      | .error why =>
+        unless why == "one-sided dispatch exhaustion" && k < 4 && (large.reply matches .ok (.num 2) _) do
+          throw (IO.userError why)
+        let .fuel := beforeJobs World.probe [] (k+17) q | throw (IO.userError "sum did not exhaust")
     let shortLeft ← IO.ofExcept (request layouts.before 15 1)
     let shortRight ← IO.ofExcept (request layouts.after 15 1)
     unless shortLeft.call.spare == 7 && shortRight.call.spare == 3 &&

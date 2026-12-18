@@ -9287,6 +9287,7 @@ lean_proof_test(
     name = "dispatch_budget_axioms_test",
     modules = ["Operations.DispatchBudget"],
     required_theorems = [
+        "CoreJS.Machine.private_call_iff",
         "EsmSplit.Approaches.Operations.MachineCallBoundary.Segment.invoke_iff",
         "EsmSplit.Approaches.Operations.MachineCallBoundary.Segment.private_dispatch_iff",
         "EsmSplit.Approaches.Operations.MachineCallBoundary.Segment.private_resume",
@@ -10078,6 +10079,7 @@ lean_library(
     srcs = ["Operations/MachinePrivateNumeric.lean"],
     module_system = True,
     deps = [
+        ":operations_dispatch_budget",
         ":operations_machine_outer_ordered",
         ":operations_machine_private",
         ":operations_machine_sites",
@@ -10090,6 +10092,7 @@ lean_proof_test(
     modules = ["Operations.MachinePrivateNumeric"],
     required_theorems = [
         "EsmSplit.Approaches.Operations.MachinePrivate.Ending.compare",
+        "EsmSplit.Approaches.Operations.MachinePrivate.Publication.matched",
         "EsmSplit.Approaches.Operations.MachinePrivate.Request.before",
         "EsmSplit.Approaches.Operations.MachinePrivate.Request.exhausted",
         "EsmSplit.Approaches.Operations.MachinePrivate.Request.program",
