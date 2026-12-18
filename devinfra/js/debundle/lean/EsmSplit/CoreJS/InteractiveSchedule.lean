@@ -88,17 +88,6 @@ def build (n : Nat) : List Nat → List LinkedUnit → State W → Tree W
           .ask e t fun r => some (follow (answer n e r >>= cut.resume)
             (fun _ => build n plan tail) t)) s
 
-private theorem follow_runs {α : Type} {s : State W} {m : M W α} {k : α → State W → Tree W}
-    {result : Res W Unit} (h : Runs (follow m k s) result)
-    (suffix : α → M W Unit)
-    (resumeProof : ∀ a t, Runs (k a t) result → suffix a t = result) :
-    (m >>= suffix) s = result := by
-  rw [M.bind_apply]
-  unfold follow at h
-  cases hm : m s <;> rw [hm] at h
-  · exact resumeProof _ _ h
-  all_goals cases h <;> rfl
-
 theorem build_runs {n plan us} {s : State W} {result}
     (h : Runs (build n plan us s) result) : runUnits (n + 3) us s = result := by
   induction plan generalizing us s with

@@ -34,25 +34,49 @@ private def graph (arg denied : String) : IO GraphState := do
   let input ← IO.ofExcept (({} : GraphInput).push file)
   IO.ofExcept (GraphState.init [] "entry.mjs" input)
 
-private def linkedPath (p : Program) (d : Display) (n : Nat) (gap := 1) :
-    Except String (LinkedPath p host d (n+2)) := do
-  LinkedPath.readCall ((← checkLink p).forWorld host d) n 3 gap
+private def linkedPath (p : Program) (d : Display) (fuel : Nat) (plan : List Nat) :
+    Except String (LinkedPath p host d fuel) := do
+  return ⟨(← checkLink p).forWorld host d, plan⟩
 
-private def comparePrograms (p q : Program) (d : Display) (n : Nat) (reports : Event → List Reply) :
-    Except String (CheckedPaths p q host d (n+2) reports []) := do
-  CheckedPaths.check (← linkedPath p d n) (← linkedPath q d n) 2 reports [] exactState
+private def comparePrograms (p q : Program) (d : Display) (fuel : Nat) (reports : Event → List Reply)
+    (left right : List Nat := [3, 1]) : Except String (CheckedPaths p q host d fuel reports []) := do
+  CheckedPaths.check (← linkedPath p d fuel left) (← linkedPath q d fuel right) reports [] exactState
+
+/-- The plans count rows independently; they must meet at the same request
+with the same live state. A user throw is a real ending even if a call remains. -/
+private def planControls : IO Unit := do
+  let empty := Program.single []
+  let _ ← IO.ofExcept (comparePrograms empty empty [] 0 answers [] [])
+  let row (id : Nat) (dest : Name) : Nat × Stmt :=
+    (id, .decl .const dest (.get (.prim (.globalRef "options") []) (.str "seed")))
+  let pad : Nat × Stmt := (3, .expr .null)
+  let get := row 0 "a"
+  let rest := [row 1 "b", row 2 "c"]
+  let program (body : List (Nat × Stmt)) : Program := ⟨"main", [⟨"main", [], body, [("c","c")]⟩]⟩
+  let left := program (get :: pad :: rest)
+  let right := program (pad :: get :: rest)
+  let _ ← IO.ofExcept (comparePrograms left right [] 100 answers [0,1,0] [1,0,0])
+  if (comparePrograms left right [] 100 answers [0,1,0] [0,1,0]).isOk then
+    throw (IO.userError "ignored the candidate's offsets")
+  let failed := program [get, (3, .throw (.str "gap")), row 2 "c"]
+  let hit ← IO.ofExcept (comparePrograms failed failed [] 100 answers [0,1] [0,1])
+  let .ask _ _ resume := hit.source.tree | throw (IO.userError "lost first read")
+  let some (.finish (.throw (.str "gap") stopped)) := resume .production
+    | throw (IO.userError "lost user throw between sites")
+  unless stopped.world.state == ["options", "seed"] do throw (IO.userError "ran beyond the throw")
 
 public def main : IO Unit := do
+  planControls
   let a ← graph "live + 2" "live = 7;"
   let b ← graph "live + (1 + 1)" "live = 7;"
-  let cert ← IO.ofExcept (comparePrograms a.installed b.installed [] 98 answers)
+  let cert ← IO.ofExcept (comparePrograms a.installed b.installed [] 100 answers)
   let move := Operation.move ⟨"entry.mjs", "config.mjs", [0], .exact []⟩
   let moved ← IO.ofExcept ((applyAll (·.apply · []) b [move]).mapError toString)
-  let _ ← IO.ofExcept (comparePrograms a.installed moved.layout.installed moved.startupDisplay 98 answers)
+  let _ ← IO.ofExcept (comparePrograms a.installed moved.layout.installed moved.startupDisplay 100 answers)
   let target := b.installed
   let redirected := {target with modules := target.modules.map fun m =>
     if m.name == target.entry then {m with exports := [("live", "initial")]} else m}
-  unless comparePrograms a.installed redirected [] 98 answers matches .error "changed entry bindings" do
+  unless comparePrograms a.installed redirected [] 100 answers matches .error "changed entry bindings" do
     throw (IO.userError "accepted a different live export cell")
   let _paired := cert.equivalent
   let _production := cert.production
@@ -77,7 +101,7 @@ public def main : IO Unit := do
   let some (.finish (.throw (.str "read failed") stopped)) := read (.raised (.str "read failed"))
     | throw (IO.userError "read exception did not stop the path")
   unless (StateMatch.state stopped before).isSome do throw (IO.userError "raised read ran its continuation")
-  let misplaced ← IO.ofExcept (linkedPath a.installed [] 98 2)
+  let misplaced ← IO.ofExcept (linkedPath a.installed [] 100 [3, 2])
   let .ask _ _ wrong := misplaced.tree | throw (IO.userError "lost read before wrong call position")
   unless wrong (.returned (.num 5)) matches some (.finish (.unknown (.model _) _)) do
     throw (IO.userError "accepted a call position in the suffix")
@@ -92,11 +116,11 @@ public def main : IO Unit := do
     | throw (IO.userError "lost denial")
   unless last.cellAt cell == some ⟨some (.num 7), true⟩ do throw (IO.userError "lost suffix write")
   let mutated ← graph "live + 2" "if (live === 5) throw 'denial'; live = 7;"
-  let _ ← IO.ofExcept (comparePrograms a.installed mutated.installed [] 98 (fun _ => []))
-  unless comparePrograms a.installed mutated.installed [] 98 answers matches
+  let _ ← IO.ofExcept (comparePrograms a.installed mutated.installed [] 100 (fun _ => []))
+  unless comparePrograms a.installed mutated.installed [] 100 answers matches
       .error "incomplete or different paths" do throw (IO.userError "accepted missed denial")
   let gap ← graph "live + 2" "missing();"
-  if (comparePrograms gap.installed gap.installed [] 98 answers).isOk then
+  if (comparePrograms gap.installed gap.installed [] 100 answers).isOk then
     throw (IO.userError "accepted matching stops")
   if (comparePrograms a.installed a.installed [] 0 answers).isOk then
     throw (IO.userError "accepted exhaustion")

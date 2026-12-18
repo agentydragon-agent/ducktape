@@ -175,6 +175,17 @@ inductive Runs : Tree W → Res W Unit → Prop where
   | ask {e s k next result} (hit : k Reply.production = some next) (tail : Runs next result) :
       Runs (.ask e s k) result
 
+theorem follow_runs {α : Type} {s : State W} {m : M W α} {k : α → State W → Tree W}
+    {result : Res W Unit} (h : Runs (follow m k s) result)
+    (suffix : α → M W Unit)
+    (resumeProof : ∀ a t, Runs (k a t) result → suffix a t = result) :
+    (m >>= suffix) s = result := by
+  rw [M.bind_apply]
+  unfold follow at h
+  cases hm : m s <;> rw [hm] at h
+  · exact resumeProof _ _ h
+  all_goals cases h <;> rfl
+
 /-- Production is mandatory even if a protocol lists only counterfactual
 replies. A gap on the actual handler path cannot be hidden by the list. -/
 def protocol (answers : Event → List Reply) (globals : List Val) (cells : List Addr) :

@@ -8782,7 +8782,7 @@ lean_library(
     module_system = True,
     deps = [
         ":operations_graph_trace",
-        ":operations_machine_call_boundary",
+        ":operations_request_segment",
         "//devinfra/js/debundle/lean:corejs_interactive_path",
     ],
 )
@@ -8800,8 +8800,8 @@ lean_proof_test(
     name = "interactive_path_axioms_test",
     modules = ["Operations.InteractivePath"],
     required_theorems = [
-        "EsmSplit.Approaches.Operations.InteractivePath.readCallPath_runs",
-        "EsmSplit.Approaches.Operations.InteractivePath.LinkedPath.fromRead",
+        "EsmSplit.Approaches.Operations.InteractivePath.planTree_runs",
+        "EsmSplit.Approaches.Operations.InteractivePath.LinkedPath.runs",
         "EsmSplit.Approaches.Operations.InteractivePath.CheckedPaths.production",
         "EsmSplit.Approaches.Operations.InteractivePath.installed",
     ],
