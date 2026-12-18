@@ -534,9 +534,23 @@ in-place updates. Hash maps give expected bounds; collisions or copying
 a whole table per step can make a linear-size scan quadratic.
 
 The test-only `rowAt` searches the source list once per occurrence.
-Looking up all distinct rows takes quadratic time before the scan.
-A production alignment index should check uniqueness and coverage once
-and reuse its ID-to-row mapping.
+Each full alignment side projects every original ID through that lookup.
+On a permutation of `n` distinct rows the two projections together visit
+`n(n+1)` list entries. [An indexed prototype](Operations/ScalarRowIndex.lean)
+builds a first-match map once for both sides. Its lookup theorem agrees
+with `rowAt` even for duplicates and missing keys. The caller still checks
+uniqueness, coverage and every row's agreement with the installed link.
+
+A [Callgrind run](https://app.buildbuddy.io/invocation/af9be087-f911-48fa-aff3-b21196979831)
+grouped alternating literal initializers by owner. With 16, 32 and 64 real
+linked rows, the two alignment passes made 32, 64 and 128 lookups on each
+route; the indexed route made 16, 32 and 64 insertions. The separate
+reference schedule scan and wrapper together called the rank function 256,
+1,024 and 4,096 times and the footprint function 16, 32 and 64 times.
+Each rank call rebuilt the target order before the list search. These are
+call counts, not elapsed times. They do not bound linking, scope agreement
+or publication. The [fixture](Operations/ScalarRowIndexTest.lean) also
+checks a refusal when grouping advances a lexical initializer across its read.
 
 These bounds exclude selector matching, linking and proof discovery.
 With indexed adjacency, one traversal costs linear time and space in
