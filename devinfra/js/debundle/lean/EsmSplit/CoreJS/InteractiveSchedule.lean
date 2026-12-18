@@ -178,14 +178,9 @@ def certify (p q : Program) (W : World) (d : Display) (n : Nat)
     Except String (Certificate p q W d n left right answers globals) := do
   let source := (← checkLink p).forWorld W d
   let target := (← checkLink q).forWorld W d
-  match hs : exports W p, ht : exports W q with
-  | some names, some ns =>
-    let .isTrue same := (inferInstance : Decidable (names.Perm ns))
-      | throw "changed entry bindings"
-    let ⟨pair⟩ ← check compare (protocol answers globals (names.map Prod.snd))
-      (max left.length right.length) (path source n left) (path target n right)
-    return ⟨source, target, names, hs, ⟨ns, ht, same⟩, pair⟩
-  | _, _ => throw "entry did not link"
+  checkExported (exports W p) (exports W q) (max left.length right.length) compare answers globals
+    (fun _ => path source n left) (fun _ => path target n right) (fun names hs ht pair =>
+      ⟨source, target, names, hs, ht, pair⟩)
 
 end CoreJS.InteractivePath.Schedule
 

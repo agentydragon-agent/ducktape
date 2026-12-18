@@ -1,6 +1,6 @@
 module
 
-import Operations.CheckInteractivePath
+import Operations.InteractivePath
 import NativeJs.Input
 
 open CoreJS CoreJS.LinkedBehavior CoreJS.InteractivePath CoreJS.InteractivePath.Schedule

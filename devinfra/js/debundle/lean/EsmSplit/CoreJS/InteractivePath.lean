@@ -184,6 +184,19 @@ def protocol (answers : Event → List Reply) (globals : List Val) (cells : List
   publicRoots := globals
   publicCells := cells
 
+/-- Verify exports before forcing either path. Both producers use the same
+public cells and must account for every reply admitted by the protocol. -/
+def checkExported (left right : Option (List (Name × Addr))) (depth : Nat) (compare : Compare W)
+    (answers : Event → List Reply) (globals : List Val) (x y : Unit → Tree W)
+    (pack : ∀ names, left = some names → (∃ ns, right = some ns ∧ names.Perm ns) →
+      Related (protocol answers globals (names.map Prod.snd)) (x ()) (y ()) → α) : Except String α := do
+  match hl : left, hr : right with
+  | some names, some ns =>
+    let .isTrue same := (inferInstance : Decidable (names.Perm ns)) | throw "changed entry bindings"
+    let ⟨pair⟩ ← check compare (protocol answers globals (names.map Prod.snd)) depth (x ()) (y ())
+    return pack names hl ⟨ns, hr, same⟩ pair
+  | _, _ => throw "entry did not link"
+
 theorem productionBranch {answers globals cells} {a b : Tree W}
     (h : Related (protocol answers globals cells) a b) :
     ∃ x y, Runs a x ∧ Runs b y ∧

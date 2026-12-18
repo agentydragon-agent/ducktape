@@ -97,6 +97,21 @@ def LinkedPath.fromRead (link : CheckedLink p w d) (a : MachineCallBoundary.Read
     LinkedPath p w d (n+2) :=
   ⟨link, a, n, rfl, rest, gap, pre, id, dest, rhs, env, prior, split, ran, hit⟩
 
+/-- Locate the read in the linked schedule, keeping the actual prefix, scope and
+remaining rows as witnesses for the production path. -/
+def LinkedPath.readCall (link : CheckedLink p w d) (n skip gap : Nat) :
+    Except String (LinkedPath p w d (n+2)) := do
+  let rows := unitsOf link.linked
+  match shape : rows.drop skip with
+  | (id, .decl .const dest (.get base (.str (.text key))), env) :: _ =>
+    match ran : Machine.runUnits (n+2) (rows.take skip) link.ready with
+    | .ok () prior =>
+      let ⟨a, hit⟩ ← MachineCallBoundary.findRead (n+2) env dest base key {prior with region := id+1}
+      return LinkedPath.fromRead link a ((List.take_append_drop skip rows).symm.trans
+        (congrArg (rows.take skip ++ ·) shape)) ran hit gap
+    | _ => throw "read prefix did not complete"
+  | _ => throw "expected a literal-key const read"
+
 structure CheckedPaths (p q : Program) (w : World) (d : Display) (fuel : Nat)
     (answers : Event → List Reply) (globals : List Val) where
   source : LinkedPath p w d fuel
@@ -105,6 +120,15 @@ structure CheckedPaths (p q : Program) (w : World) (d : Display) (fuel : Nat)
   sourceExports : exports w p = some names
   targetExports : ∃ ns, exports w q = some ns ∧ names.Perm ns
   related : Related (protocol answers globals (names.map Prod.snd)) source.tree target.tree
+
+/-- Check the admissible replies on independently reached paths and observe the
+live entry exports. Equal names at different cells do not suffice. -/
+def CheckedPaths.check (left : LinkedPath p w d fuel) (right : LinkedPath q w d fuel)
+    (depth : Nat) (answers : Event → List Reply) (globals : List Val) (compare : Compare w) :
+    Except String (CheckedPaths p q w d fuel answers globals) := do
+  checkExported (exports w p) (exports w q) depth compare answers globals
+    (fun _ => left.tree) (fun _ => right.tree) (fun names hs ht pair =>
+      ⟨left, right, names, hs, ht, pair⟩)
 
 variable {w : World} {p q : Program} {d : Display} {fuel : Nat} {answers : Event → List Reply} {globals : List Val}
 
