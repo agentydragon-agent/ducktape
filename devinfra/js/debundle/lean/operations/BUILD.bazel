@@ -10035,6 +10035,8 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.MachinePrivate.Matched.resume",
         "EsmSplit.Approaches.Operations.MachinePrivate.ReturnsTo.of_preserves",
         "EsmSplit.Approaches.Operations.MachinePrivate.Suffix.commutes",
+        "EsmSplit.Approaches.Operations.MachinePrivate.Suffix.lift",
+        "EsmSplit.Approaches.Operations.MachinePrivate.Suffix.publish_replay",
         "EsmSplit.Approaches.Operations.MachinePrivate.Suffix.run",
         "EsmSplit.Approaches.Operations.MachinePrivate.checkpoint_of_steps",
         "EsmSplit.Approaches.Operations.MachinePrivate.checkpoint_replay",
@@ -10098,7 +10100,6 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.MachinePrivate.Request.program",
         "EsmSplit.Approaches.Operations.MachinePrivate.Request.raiseResult",
         "EsmSplit.Approaches.Operations.MachinePrivate.Request.resume",
-        "EsmSplit.Approaches.Operations.MachinePrivate.Suffix.publish_replay",
     ],
     deps = [":operations_machine_private_numeric"],
 )
@@ -10107,7 +10108,10 @@ executable_test(
     name = "machine_private_numeric_test",
     src = "Operations/MachinePrivateNumericTest.lean",
     module_system = True,
-    deps = [":operations_machine_private_numeric"],
+    deps = [
+        ":operations_machine_private_numeric",
+        "//devinfra/js/debundle/lean:corejs_private_chain",
+    ],
 )
 
 lean_library(

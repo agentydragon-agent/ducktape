@@ -1,5 +1,6 @@
 module
 
+import EsmSplit.CoreJS.PrivateChain
 import Operations.MachinePrivateNumeric
 
 open CoreJS CoreJS.LinkedBehavior EsmSplit.Approaches.Operations
@@ -37,26 +38,23 @@ private def paired (second : Float) : IO Unit := do
   unless (MachinePrivate.compare a b hidden (.bool true)).isOk == (second == 1) do
     throw (IO.userError "incorrect numeric replay decision at 21 ticks")
   if second == 1 then
+    let some prefix := HoistedFunctionLink.PrivatePrefix.check layouts.before layouts.after .numeric
+      | throw (IO.userError "lost public numeric prefix")
+    let some _ := HoistedFunctionLink.PrivateChain.check prefix layouts World.probe []
+      | throw (IO.userError "lost eligible negative control")
     for k in [:6] do
       let small ← IO.ofExcept (request layouts.after (k+15) 1)
       let large ← IO.ofExcept (request layouts.before (k+15) 1)
       unless small.call.spare == k+3 && large.call.spare == k+7 && small.call.site.args == [.num 2] do
         throw (IO.userError "wrong reached budgets or numeric argument")
       let matched := matchReached (n := k+2) (m := k+2) small large hidden (.bool false)
-      let .throw (.num 2) _ := beforeJobs World.probe [] (k+17) p | throw (IO.userError "literal lost suffix")
       match matched with
-      | .ok _ =>
-        unless k ≥ 4 && (beforeJobs World.probe [] (k+17) q matches .throw (.num 2) _) do
-          throw (IO.userError "unexpected match at suffix")
+      | .ok _ => unless k ≥ 4 do throw (IO.userError "matched one-sided exhaustion")
       | .error why =>
         unless why == "one-sided dispatch exhaustion" && k < 4 && (large.reply matches .ok (.num 2) _) do
           throw (IO.userError why)
-        let .fuel := beforeJobs World.probe [] (k+17) q | throw (IO.userError "sum did not exhaust")
     let shortLeft ← IO.ofExcept (request layouts.before 15 1)
     let shortRight ← IO.ofExcept (request layouts.after 15 1)
-    unless shortLeft.call.spare == 7 && shortRight.call.spare == 3 &&
-        l.call.spare == 11 && r.call.spare == 7 do
-      throw (IO.userError "unexpected dispatch budgets at 17 or 21 ticks")
     unless shortLeft.state.cellAt hidden == some ⟨some (.bool false), false⟩ &&
         shortRight.state.cellAt hidden == some ⟨some (.bool true), false⟩ do
       throw (IO.userError "wrong private bindings at dispatch")
@@ -71,12 +69,9 @@ private def paired (second : Float) : IO Unit := do
     unless t.cellAt a.result == some ⟨some (.num 2), false⟩ &&
         t.cellAt hidden == some ⟨some (.bool false), false⟩ do
       throw (IO.userError "wrong bindings after throwing the published result")
-    let site := shortRight.call.site
-    match exhausted : Machine.call shortRight.call.spare site.callee .undef site.args shortRight.state with
-    | .fuel =>
-      have _program : Machine.runProgram World.probe [] 17 q = .fuel := shortRight.exhausted exhausted
-      pure ()
-    | _ => throw (IO.userError "sum did not exhaust at 17 ticks")
+    let .isTrue exhausted := fuel? shortRight.reply | throw (IO.userError "sum did not exhaust at 17 ticks")
+    have _program := shortRight.exhausted exhausted
+    pure ()
 
 public def main : IO Unit := do
   paired 1

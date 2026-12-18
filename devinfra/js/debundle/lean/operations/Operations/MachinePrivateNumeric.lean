@@ -49,31 +49,19 @@ theorem Request.program (a : Request l n) :
   rw [← a.before]
   exact MachineCheckpoint.finish w d (n+2) p
 
+abbrev Request.reply (a : Request l n) :=
+  Machine.call a.call.spare a.call.site.callee .undef a.call.site.args a.state
+
 /-- An exhausted dispatch propagates through the pending use at any residual
 budget. No destination, suffix, or queue condition is needed. -/
 theorem Request.exhausted (a : Request l n)
-    (stopped : Machine.call a.call.spare a.call.site.callee .undef a.call.site.args a.state = .fuel) :
+    (stopped : a.reply = .fuel) :
     Machine.runProgram w d (n+2) p = .fuel := by
+  unfold Request.reply at stopped
   rw [a.program]
   simp only [Pending.invoke, Pending.continueWith, CallSite.resume, Use.resume,
     map_eq_pure_bind, guarded, attempt, M.bind_apply, stopped]
   rfl
-
-/-- Only a normal reply publishes the result, resets the region and enters the suffix. -/
-def Action.publish (action : Action) (result : Addr) (reply : Res w Val) : Res w Unit :=
-  reply.bindM fun v s => action.finish v {s.assign result v with region := 0}
-
-/-- This continuation preserves replay independently of the budgets that produced
-the replies. A suffix throw retains its complete state and pending jobs. -/
-theorem Suffix.publish_replay {hidden result : Addr} {units : List LinkedUnit} {action : Action}
-    (tail : Suffix hidden result units action) (apart : hidden ≠ result) (flag : Val) (reply : Res w Val) :
-    action.publish result (replay hidden flag reply) = replay hidden flag (action.publish result reply) := by
-  cases reply with
-  | ok v s =>
-    change action.finish v { (s.assign hidden flag).assign result v with region := 0 } = _
-    rw [State.assign_comm _ _ _ _ _ apart]
-    exact tail.commutes { s.assign result v with region := 0 } v flag
-  | _ => rfl
 
 /-- Factor the actual reached program through its own dispatch and suffix
 budgets. The dispatch frame need only keep the public destination allocated. -/
@@ -81,23 +69,13 @@ theorem Request.resume (a : Request l (n+13)) {env : Env} {x : Name} {action : A
     {result hidden : Addr} (enough : 3 ≤ a.call.spare)
     (bind : a.call.site.use = .bindResult env x) (dest : env.vars.lookup x = some result)
     (tail : Suffix hidden result a.call.rest action)
-    (valid : ReturnsTo result (Machine.call a.call.spare a.call.site.callee .undef a.call.site.args a.state)) :
-    beforeJobs w d (n+15) p = action.publish result
-      (Machine.call a.call.spare a.call.site.callee .undef a.call.site.args a.state) := by
-  rw [a.before, Pending.invoke, Pending.reply enough, M.bind_apply]
-  cases h : Machine.call a.call.spare a.call.site.callee .undef a.call.site.args a.state <;> try rfl
-  case ok v s =>
-    rw [h] at valid
-    obtain ⟨cell, bound⟩ := Option.isSome_iff_exists.mp (show (s.cellAt result).isSome = true from valid)
-    let after := { s.assign result v with region := 0 }
-    have live : after.cellAt result = some ⟨some v, cell.mutable⟩ := by
-      change (s.assign result v).cellAt result = _
-      rw [State.cellAt_assign_self, bound]
-      rfl
-    simp only [M.bind_apply, bind, Use.accept, initVar, dest, setCell, modifyState]
-    change MachineOuter.run Machine.call (n+15) a.call.rest after = _
-    rw [MachineOuter.run_machine, tail.run rfl live]
-    rfl
+    (valid : ReturnsTo result a.reply) :
+    beforeJobs w d (n+15) p = action.publish result a.reply := by
+  rw [← tail.lift valid n, a.before, Pending.invoke, Pending.reply enough, M.bind_apply]
+  unfold Request.reply
+  cases Machine.call a.call.spare a.call.site.callee .undef a.call.site.args a.state <;> try rfl
+  simp only [M.bind_apply, bind, Use.accept, initVar, dest, setCell, modifyState, MachineOuter.run_machine]
+  rfl
 
 /-- A returned value is initialized and then re-read by the throwing
 suffix. No checkpoint changes the thrown state. -/
@@ -106,12 +84,10 @@ theorem Request.raiseResult (a : Request l (n+13)) {env : Env} {x : Name} {id : 
     (enough : 3 ≤ a.call.spare)
     (bind : a.call.site.use = .bindResult env x) (dest : env.vars.lookup x = some result)
     (tail : Suffix hidden result a.call.rest (.raiseResult id))
-    (reply : Machine.call a.call.spare a.call.site.callee .undef a.call.site.args a.state = .ok v s)
+    (reply : a.reply = .ok v s)
     (bound : s.cellAt result = some cell) :
     Machine.runProgram w d (n+15) p = .throw v { s.assign result v with region := id+1 } := by
-  have live : ReturnsTo result (Machine.call a.call.spare a.call.site.callee .undef a.call.site.args a.state) := by
-    simp [reply, ReturnsTo, bound]
-  rw [MachineCheckpoint.finish, a.resume enough bind dest tail live, reply]
+  rw [MachineCheckpoint.finish, a.resume enough bind dest tail (by simp [reply, ReturnsTo, bound]), reply]
   rfl
 
 def request (l : CheckedLink p w d) (n count : Nat) : Except String (Request l n) := do
@@ -129,9 +105,6 @@ def request (l : CheckedLink p w d) (n count : Nat) : Except String (Request l n
           (List.take_append_drop count rows).symm.trans (congrArg (pre ++ ·) cut), ran, found⟩
       | _ => throw "missing outer call"
     | _ => throw "incomplete prefix"
-
-abbrev Request.reply (a : Request l n) :=
-  Machine.call a.call.spare a.call.site.callee .undef a.call.site.args a.state
 
 /-- The checked continuation is independent of the actual reply. -/
 structure Publication (a : Request l (n+13)) (hidden : Addr) where
@@ -194,11 +167,7 @@ theorem Publication.matched {hidden : Addr} {flag : Val} {roots : List (Option A
     exact Machine.private_call_iff isolated le
   have eq := law.mpr both
   have live := ReturnsTo.of_preserves (Machine.isolatedCallFrame isolated a.call.spare).1.preserves allocated
-  have other : ReturnsTo y.result b.reply := by
-    rw [dest, eq]
-    change ReturnsTo x.result a.reply at live
-    cases h : a.reply <;> simp only [h, ReturnsTo, replay] at live ⊢ <;> try trivial
-    rwa [State.cellAt_assign_other _ _ _ _ apart.symm]
+  have other : ReturnsTo y.result b.reply := dest.symm ▸ eq.symm ▸ live.assigned apart.symm flag
   rw [y.before other, x.before live, dest, action, eq, x.tail.publish_replay apart]
 
 def fuel? (r : Res w α) : Decidable (r = .fuel) := by

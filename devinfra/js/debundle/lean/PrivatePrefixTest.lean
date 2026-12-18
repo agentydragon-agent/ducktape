@@ -32,7 +32,7 @@ private def testNumbers : IO Unit := do
   let some _ := HoistedFunctionLink.PrivateChain.check e ⟨l, r⟩ World.probe []
     | throw (IO.userError "numeric pair failed private chain eligibility")
   -- Isolation accepts the pair, but computing the sum costs four more ticks.
-  for fuel in [17, 18, 19, 20, 21, 100] do
+  for fuel in [17, 18, 19, 20, 21, 22, 100] do
     let .throw (.num 2) t := Machine.runProgram World.probe [] fuel p
       | throw (IO.userError "literal lost the suffix throw")
     unless (t.cellAt e.cell).bind Binding.value == some (.bool false) do

@@ -113,28 +113,48 @@ theorem ReturnsTo.of_preserves {r : Nat} {R : Addr → Prop} {s : State w} {repl
   | ok _ t => exact (show Preserves r R s t from kept).live result allocated
   | _ => trivial
 
+/-- Only a normal reply publishes the result, resets the region and enters the suffix. -/
+def Action.publish (action : Action) (result : Addr) (reply : Res w Val) : Res w Unit :=
+  reply.bindM fun v s => action.finish v {s.assign result v with region := 0}
+
+/-- This continuation preserves replay independently of the budgets that produced
+the replies. A suffix throw retains its complete state and pending jobs. -/
+theorem Suffix.publish_replay {hidden result : Addr} {units : List LinkedUnit} {action : Action}
+    (tail : Suffix hidden result units action) (apart : hidden ≠ result) (flag : Val) (reply : Res w Val) :
+    action.publish result (replay hidden flag reply) = replay hidden flag (action.publish result reply) := by
+  cases reply with
+  | ok v s =>
+    change action.finish v { (s.assign hidden flag).assign result v with region := 0 } = _
+    rw [State.assign_comm _ _ _ _ _ apart]
+    exact tail.commutes { s.assign result v with region := 0 } v flag
+  | _ => rfl
+
+theorem ReturnsTo.assigned {reply : Res w Val} (live : ReturnsTo result reply)
+    (apart : result ≠ hidden) (flag : Val) : ReturnsTo result (replay hidden flag reply) := by
+  cases reply <;> simp only [ReturnsTo, replay, State.cellAt_assign_other _ _ _ _ apart] at live ⊢ <;> exact live
+
+/-- A checked suffix consumes the published value at its own budget. Only a
+normal reply needs a live result cell; every other reply passes through. -/
+theorem Suffix.lift {units : List LinkedUnit} {action : Action} (tail : Suffix hidden result units action)
+    {reply : Res w Val} (live : ReturnsTo result reply) (n : Nat) :
+    (reply.bindM fun v s => Machine.runUnits (n+15) units {s.assign result v with region := 0}) =
+      action.publish result reply := by
+  cases reply with
+  | ok v s =>
+    obtain ⟨cell, bound⟩ := Option.isSome_iff_exists.mp (show (s.cellAt result).isSome = true from live)
+    apply tail.run rfl
+    change (s.assign result v).cellAt result = _
+    rw [State.cellAt_assign_self, bound]
+    rfl
+  | _ => rfl
+
 theorem Matched.resume (ok : Matched hidden a b) (flag : Val)
     {reply : Res w Val} (valid : ReturnsTo a.result reply) :
     b.resume (replay hidden flag reply) = replay hidden flag (a.resume reply) := by
-  cases reply with
-  | ok v s =>
-    obtain ⟨action, left, right⟩ := ok.rest
-    obtain ⟨cell, bound⟩ := Option.isSome_iff_exists.mp (show (s.cellAt a.result).isSome = true from valid)
-    have source : (a.after v s).cellAt a.result = some ⟨some v, cell.mutable⟩ := by
-      change (s.assign a.result v).cellAt a.result = _
-      rw [State.cellAt_assign_self, bound]
-      rfl
-    have eq : b.after v (s.assign hidden flag) = (a.after v s).assign hidden flag := by
-      unfold Cut.after
-      rw [← ok.result, State.assign_comm _ _ _ _ _ ok.apart.symm]
-      rfl
-    have target : (b.after v (s.assign hidden flag)).cellAt b.result = some ⟨some v, cell.mutable⟩ := by
-      rw [eq, ← ok.result, State.cellAt_assign_other _ _ _ _ ok.apart, source]
-    change Machine.runUnits (n+15) b.rest (b.after v (s.assign hidden flag)) =
-      replay hidden flag (Machine.runUnits (n+15) a.rest (a.after v s))
-    rw [left.run rfl source, right.run rfl target, eq]
-    exact left.commutes _ _ _
-  | _ => rfl
+  obtain ⟨action, left, right⟩ := ok.rest
+  unfold Cut.resume Cut.after
+  rw [right.lift (ok.result ▸ valid.assigned ok.apart flag), left.lift valid, ← ok.result,
+    left.publish_replay ok.apart.symm]
 
 
 variable {p q : Program} {d : Display}

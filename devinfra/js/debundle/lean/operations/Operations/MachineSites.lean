@@ -110,12 +110,8 @@ def Cut.production (c : Cut w n k) : Res w Val :=
 def Cut.after (c : Cut w n k) (v : Val) (t : State w) : State w :=
   { t.assign c.result v with region := 0 }
 
-def Cut.resume (c : Cut w n k) : Res w Val → Res w Unit
-  | .ok v t => Machine.runUnits (n+15) c.rest (c.after v t)
-  | .throw v t => .throw v t
-  | .unknown why t => .unknown why t
-  | .fuel => .fuel
-  | .violated promise => .violated promise
+def Cut.resume (c : Cut w n k) (reply : Res w Val) : Res w Unit :=
+  reply.bindM fun v s => Machine.runUnits (n+15) c.rest (c.after v s)
 
 /-- The selected unit, prefix and reached reads are evidence, not
 parameters supplied by a transcript. -/
