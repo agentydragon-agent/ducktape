@@ -132,3 +132,46 @@ The two other contributing inputs are `browser/dist/index.js` (465 bytes of
 re-exports) and `browser/index.js` (10 bytes for the default namespace alias).
 The entry keeps the export list and one executable unit: the alias that
 provides the default export.
+
+## Comparing the two reachable batch attempts
+
+On base `7a0b14859d12152facd611a165092d8fab823232`, the legacy and scalar
+validators agreed on both attempts reached by this workload. The
+[offline comparison](https://app.buildbuddy.io/invocation/ee9bc54e-69d9-4e5e-8d92-aaf678806527)
+used `LibraryBatch.load` from `4971e530` and `AttemptComparison.ofInspection`
+from `c8c6e284`, so each verdict pair used one linked candidate.
+Build `//devinfra/js/debundle/lean/integration/library_splits:yaml_entry` for
+the same digest-checked `real_bundles/yaml/entry.mjs` that the native test reads.
+
+The [native replay](https://app.buildbuddy.io/invocation/1392152c-81b8-4dee-aa26-14901c2c13e1)
+used `--host-promise ecmascript --renames=on --spec-config yaml/config.yaml
+--modules-root yaml/modules --chunk main=entry.mjs` with a fresh entry and
+output directory. Identifier spans are enabled when loading the entry;
+rename edits follow the move batch. The config's single main chunk, 73-owner
+import order, and inline residual entry were unchanged. Native execution
+loaded 74 modules, with normal certified startup over 256 units and an
+all-outcomes guarantee. All 30 export names matched. Both parses returned
+`{"port":80,"features":[true,false]}`, and stringify produced
+`"port: 80\nfeatures:\n  - true\n  - false\n"` including the final newline.
+
+| Reachable attempt            | Layout                                                                             | Legacy                                                                 | Scalar                          |
+| ---------------------------- | ---------------------------------------------------------------------------------- | ---------------------------------------------------------------------- | ------------------------------- |
+| Ordinary, plain              | 72 resolved steps batched into 73 moves and one entry request; 256 rows, reordered | Refused: cannot justify reordering the `Object.defineProperty` capture | Refused: `conflicting schedule` |
+| Source-order proposal, plain | Same 73 moves, one entry request and 256 rows in their original order              | All outcomes                                                           | All outcomes                    |
+
+The first scalar refusal occurs at source unit 4, the
+[`Symbol.for("yaml.alias")` declaration](modules/main/nodes/identity.yaml).
+It would become target position 0, ahead of namespace units 0–3 at positions
+249–252 (positions are zero-based). The initialized links, exports, occurrence
+IDs and row scopes passed alignment. All five rows are barriers in the scalar
+effect check, which admits exchanges only between independent literal writes.
+The ordinary retained-request plan has the same module order, so production
+skips that retry. It then tries the source-order proposal; its first plan
+already earns all outcomes.
+
+A two-row fixed-layout control kept just `var pn = Object.defineProperty;` and
+`var z = Symbol.for("yaml.alias");`, exporting both names. The scalar check
+accepted the original order and refused its reversal. This isolates the first
+crossing without establishing whether those host actions commute. No stronger
+host promise was used; neither the control nor the native observation is a
+proof for other layouts or other consumers.
