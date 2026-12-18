@@ -11743,3 +11743,23 @@ executable_test(
         ":operations_scalar_schedule",
     ],
 )
+
+test_runner(
+    name = "scalar_plain_verdict_runner",
+    src = "Operations/ScalarPlainVerdictTest.lean",
+    module_system = True,
+    deps = [":operations_scalar_authored"],
+)
+
+js_test(
+    name = "scalar_plain_verdict_test",
+    data = [
+        ":scalar_authored_capture",
+        ":scalar_plain_verdict_runner",
+    ] + glob(["fixtures/cli/scalar_authored/**"]),
+    entry_point = "scalar_plain_verdict_test.mjs",
+    env = {
+        "PLAIN_VERDICT": "$(rootpath :scalar_plain_verdict_runner)",
+        "SCALAR_CAPTURE": "$(rootpath :scalar_authored_capture)",
+    },
+)
