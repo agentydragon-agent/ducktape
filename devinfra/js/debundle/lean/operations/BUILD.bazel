@@ -1966,6 +1966,7 @@ filegroup(
         "admission",
         "bindings",
         "clients",
+        "declarations",
         "emission",
         "initialization",
         "loaders",
