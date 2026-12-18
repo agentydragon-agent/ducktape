@@ -58,25 +58,45 @@ theorem Request.exhausted (a : Request l n)
     map_eq_pure_bind, guarded, attempt, M.bind_apply, stopped]
   rfl
 
-/-- Publish a successful reply and run the checked suffix at this program's
-own bound. A normal finish still has its job checkpoint ahead of it. -/
-theorem Request.returned (a : Request l (n+13)) {env : Env} {x : Name} {action : Action}
-    {result hidden : Addr} {v : Val} {s : State w} {cell : Binding}
-    (enough : 3 ≤ a.call.spare)
+/-- Only a normal reply publishes the result, resets the region and enters the suffix. -/
+def Action.publish (action : Action) (result : Addr) (reply : Res w Val) : Res w Unit :=
+  reply.bindM fun v s => action.finish v {s.assign result v with region := 0}
+
+/-- This continuation preserves replay independently of the budgets that produced
+the replies. A suffix throw retains its complete state and pending jobs. -/
+theorem Suffix.publish_replay {hidden result : Addr} {units : List LinkedUnit} {action : Action}
+    (tail : Suffix hidden result units action) (apart : hidden ≠ result) (flag : Val) (reply : Res w Val) :
+    action.publish result (replay hidden flag reply) = replay hidden flag (action.publish result reply) := by
+  cases reply with
+  | ok v s =>
+    change action.finish v { (s.assign hidden flag).assign result v with region := 0 } = _
+    rw [State.assign_comm _ _ _ _ _ apart]
+    exact tail.commutes _ _ _
+  | _ => rfl
+
+/-- Factor the actual reached program through its own dispatch and suffix
+budgets. The dispatch frame need only keep the public destination allocated. -/
+theorem Request.resume (a : Request l (n+13)) {env : Env} {x : Name} {action : Action}
+    {result hidden : Addr} (enough : 3 ≤ a.call.spare)
     (bind : a.call.site.use = .bindResult env x) (dest : env.vars.lookup x = some result)
     (tail : Suffix hidden result a.call.rest action)
-    (reply : Machine.call a.call.spare a.call.site.callee .undef a.call.site.args a.state = .ok v s)
-    (bound : s.cellAt result = some cell) :
-    beforeJobs w d (n+15) p = action.finish v {s.assign result v with region := 0} := by
-  let after := { s.assign result v with region := 0 }
-  have live : after.cellAt result = some ⟨some v, cell.mutable⟩ := by
-    change (s.assign result v).cellAt result = _
-    rw [State.cellAt_assign_self, bound]
+    (valid : ReturnsTo result (Machine.call a.call.spare a.call.site.callee .undef a.call.site.args a.state)) :
+    beforeJobs w d (n+15) p = action.publish result
+      (Machine.call a.call.spare a.call.site.callee .undef a.call.site.args a.state) := by
+  rw [a.before, Pending.invoke, Pending.reply enough, M.bind_apply]
+  cases h : Machine.call a.call.spare a.call.site.callee .undef a.call.site.args a.state <;> try rfl
+  case ok v s =>
+    rw [h] at valid
+    obtain ⟨cell, bound⟩ := Option.isSome_iff_exists.mp (show (s.cellAt result).isSome = true from valid)
+    let after := { s.assign result v with region := 0 }
+    have live : after.cellAt result = some ⟨some v, cell.mutable⟩ := by
+      change (s.assign result v).cellAt result = _
+      rw [State.cellAt_assign_self, bound]
+      rfl
+    simp only [M.bind_apply, bind, Use.accept, initVar, dest, setCell, modifyState]
+    change MachineOuter.run Machine.call (n+15) a.call.rest after = _
+    rw [MachineOuter.run_machine, tail.run rfl live]
     rfl
-  rw [a.before, Pending.invoke, Pending.reply enough, M.bind_apply, reply]
-  simp only [M.bind_apply, bind, Use.accept, initVar, dest, setCell, modifyState]
-  change MachineOuter.run Machine.call (n+15) a.call.rest after = _
-  rw [MachineOuter.run_machine, tail.run rfl live]
 
 /-- A returned value is initialized and then re-read by the throwing
 suffix. No checkpoint changes the thrown state. -/
@@ -88,7 +108,9 @@ theorem Request.raiseResult (a : Request l (n+13)) {env : Env} {x : Name} {id : 
     (reply : Machine.call a.call.spare a.call.site.callee .undef a.call.site.args a.state = .ok v s)
     (bound : s.cellAt result = some cell) :
     Machine.runProgram w d (n+15) p = .throw v { s.assign result v with region := id+1 } := by
-  rw [MachineCheckpoint.finish, a.returned enough bind dest tail reply bound]
+  have live : ReturnsTo result (Machine.call a.call.spare a.call.site.callee .undef a.call.site.args a.state) := by
+    simp [reply, ReturnsTo, bound]
+  rw [MachineCheckpoint.finish, a.resume enough bind dest tail live, reply]
   rfl
 
 def request (l : CheckedLink p w d) (n count : Nat) : Except String (Request l n) := do
