@@ -8,7 +8,32 @@ open CoreJS CoreJS.LinkedBehavior EsmSplit.Approaches.Operations AlignedScalarRo
 private def indexOnly (u : LinkedUnit) : ScheduleFrontier.Effect :=
   (ScalarFrames.Write.check? u).map fun x => ⟨[], [x.cell.index]⟩
 
+/-- The entry never reads the dependency's public alias. The motion proof may therefore
+hold at every bound even though an original module exposes the wrong live cell. -/
+private def dependencyExport : IO Unit := do
+  let dep := "dep.mjs"
+  let program := fun provider => decode [
+    ("main.mjs", [2], "import './dep.mjs'; export const marker = 1;"),
+    (dep, [0,1], "const left=7; const right=9; export {" ++ provider ++ " as value};")]
+  let p ← IO.ofExcept (program "left")
+  let q ← IO.ofExcept (program "right")
+  let pair ← IO.ofExcept (checkProbePair p q)
+  let ⟨h⟩ ← IO.ofExcept (ScalarSchedule.check pair)
+  have _evaluator := (h.exactLayout []).allOutcomes
+  have _machine := h.checkpoint World.probe [] 128
+  let observe {p : Program} (link : CheckedLink p World.probe []) : IO (Addr × Val) := do
+    let api ← IO.ofExcept (EntryExports.resolve dep link.linked)
+    let some cell := api.lookup "value" | throw (IO.userError "dependency lost its export")
+    let .ok () s := Machine.runProgram World.probe [] 128 p | throw (IO.userError "startup failed")
+    let .ok v _ := readCell cell s | throw (IO.userError "uninitialized dependency export")
+    return (cell, v)
+  let (before, v) ← observe pair.before
+  let (after, w) ← observe pair.after
+  unless before != after && v == .num 7 && w == .num 9 do
+    throw (IO.userError "expected the dependency alias to resolve to a different initialized cell")
+
 public def main : IO Unit := do
+  dependencyExport
   let p ← IO.ofExcept sourceProgram
   let q ← IO.ofExcept (targetProgram false)
   let pair ← IO.ofExcept (checkProbePair p q)
