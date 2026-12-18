@@ -1,0 +1,105 @@
+module
+
+public import Operations.MachineInitializer
+public import EsmSplit.CoreJS.LinkWorld
+import EsmSplit.CoreJS.MachineCall
+import EsmSplit.CoreJS.SuspendingFuel
+
+public section
+
+namespace EsmSplit.Approaches.Operations.NullaryWriter
+
+open CoreJS CoreJS.LinkedBehavior CoreJS.Machine
+
+@[expose] def body (x : Name) (delta result : Float) : List Stmt :=
+  [.expr (.assignOp (.var x) .add (.num delta)), .ret (.num result)]
+
+/-- The live closure supplies the captured name's address. The two free-name
+checks rule out an implicit arguments or new.target binding at entry. -/
+structure Checked (s : State World.probe) (callee : Val) where
+  fn : Addr
+  obj : Obj
+  name : DisplayName
+  self : Bool
+  site : Option (Nat × Nat)
+  closed : Env
+  x : Name
+  cell : Addr
+  old : Float
+  delta : Float
+  result : Float
+  receiver : callee = .obj fn
+  found : s.objAt fn = some obj
+  plain : obj.proxy = none
+  code : obj.code = some (.closure (.mk name .normal self [] (body x delta result) site) closed [])
+  argsFree : (freeStmts (body x delta result)).contains "arguments" = false
+  targetFree : (freeStmts (body x delta result)).contains newTargetName = false
+  bound : closed.vars.lookup x = some cell
+  live : s.cellAt cell = some ⟨some (.num old), true⟩
+
+@[expose] def Checked.value (c : Checked s f) : Val := .num c.result
+@[expose] def Checked.post (c : Checked s f) := s.assign c.cell (.num (c.old + c.delta))
+@[expose] def Checked.machineCost (_ : Checked s f) := 16
+@[expose] def Checked.evalCost (_ : Checked s f) := 5
+
+def check? (s : State World.probe) : (f : Val) → Option (Checked s f)
+  | .obj a => do
+    let ⟨o, found⟩ ← (s.objAt a).attach
+    match plain : o.proxy, code : o.code with
+    | none, some (.closure (.mk name .normal self [] [.expr (.assignOp (.var x) .add (.num delta)),
+          .ret (.num result)] site) closed []) =>
+      let ⟨c, bound⟩ ← (closed.vars.lookup x).attach
+      match live : s.cellAt c with
+      | some ⟨some (.num old), true⟩ =>
+        if h : (freeStmts (body x delta result)).contains "arguments" = false ∧
+            (freeStmts (body x delta result)).contains newTargetName = false then
+          return ⟨a, o, name, self, site, closed, x, c, old, delta, result, rfl, found, plain,
+            code, h.1, h.2, bound, live⟩
+        else none
+      | _ => none
+    | _, _ => none
+  | _ => none
+
+theorem Checked.entry (c : Checked s f) (w : World) :
+    (enterFunction (.mk c.name .normal c.self [] (body c.x c.delta c.result) c.site)
+      c.closed .undef [] : M w Env) = pure {c.closed with this := .undef} := by
+  simp only [enterFunction, strictArgumentsBindings, newTargetBindings, Func.kind, Func.body,
+    c.argsFree, c.targetFree, Bool.and_false, Bool.false_eq_true, ↓reduceIte]
+  rfl
+
+theorem Checked.machine (c : Checked s f) (w : World) (d : Display) (fuel : Nat) :
+    Machine.call fuel f .undef [] (linkState w d s) =
+      if fuel < c.machineCost then .fuel else .ok c.value (linkState w d c.post) := by
+  let t := linkState w d s
+  let env := {c.closed with this := Val.undef}
+  let rest := [Stmt.ret (.num c.result)]
+  let stack : List Frame := [.exprStmt, .stmtsRest env rest]
+  let old := Val.num c.old
+  let newVal := Val.num (c.old+c.delta)
+  have read : readVar env c.x t = .ok old t := by
+    simp only [readVar, show env.vars.lookup c.x = _ from c.bound, M.bind_apply, getState,
+      show t.cellAt c.cell = _ from c.live]
+    rfl
+  have write := SharedPrefix.writeLive (s := t) (env := env) c.bound c.live newVal
+  have step (n : Nat) : Machine.call (n+8) f .undef [] t =
+      (Machine.run n (.ret (.val newVal), stack) >>= Ret.flow? >>= Flow.functionResult) (t.assign c.cell newVal) := by
+    rw [c.receiver, Machine.call_local (show t.objAt c.fn = _ from c.found) c.plain c.code rfl rfl (n+7)]
+    change (enterFunction _ c.closed .undef [] >>= fun inner =>
+      Machine.run (n+7) (.stmts inner (body c.x c.delta c.result), []) >>= Ret.flow? >>= Flow.functionResult) t = _
+    rw [c.entry w, pure_bind]
+    let rhs (v : Val) : Next := (.expr env (.num c.delta), [.assignOpRhs env (.name c.x) .add v])
+    change ((Next.over stack <$> guarded (readVar env c.x >>= fun v => pure (rhs v))) >>=
+      Machine.run (n+2) >>= Ret.flow? >>= Flow.functionResult) t = _
+    simp only [map_eq_pure_bind, guarded, attempt, M.bind_apply, read]
+    change (((Next.over stack <$> guarded (do writeVar env c.x newVal; give (.val newVal))) >>=
+      Machine.run n) >>= Ret.flow? >>= Flow.functionResult) t = _
+    simp only [map_eq_pure_bind, guarded, attempt, M.bind_apply, write]
+    rfl
+  by_cases low : fuel < 16
+  · rw [ite_eq_left low]
+    have short : Machine.call 15 f .undef [] t = .fuel := by rw [step 7]; rfl
+    exact ((Machine.Suspending.mono fuel 15 (by omega)).call f .undef [] t).elim id (·.trans short)
+  · rw [ite_eq_right low, show fuel = (fuel-16+8)+8 by omega, step]
+    rfl
+
+end EsmSplit.Approaches.Operations.NullaryWriter

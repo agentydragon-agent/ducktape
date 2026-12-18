@@ -4203,6 +4203,41 @@ lean_library(
 )
 
 lean_library(
+    name = "operations_nullary_writer",
+    testonly = False,
+    srcs = ["Operations/NullaryWriter.lean"],
+    module_system = True,
+    deps = [
+        ":operations_machine_initializer",
+        "//devinfra/js/debundle/lean:corejs_link_world",
+        "//devinfra/js/debundle/lean:corejs_machine_call",
+        "//devinfra/js/debundle/lean:corejs_suspending_fuel",
+    ],
+)
+
+lean_library(
+    name = "operations_nullary_writer_audit",
+    testonly = True,
+    srcs = ["Operations/NullaryWriterAudit.lean"],
+    module_system = True,
+    deps = [
+        ":operations_nullary_writer",
+        "//devinfra/js/debundle/lean:corejs_eval",
+    ],
+)
+
+lean_proof_test(
+    name = "nullary_writer_axioms_test",
+    modules = ["Operations.NullaryWriterAudit"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.NullaryWriter.Checked.eval",
+        "EsmSplit.Approaches.Operations.NullaryWriter.Checked.machine",
+        "EsmSplit.Approaches.Operations.NullaryWriter.check?",
+    ],
+    deps = [":operations_nullary_writer_audit"],
+)
+
+lean_library(
     name = "operations_machine_initializer",
     testonly = False,
     srcs = ["Operations/MachineInitializer.lean"],
