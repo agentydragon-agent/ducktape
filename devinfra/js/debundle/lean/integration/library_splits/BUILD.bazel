@@ -304,16 +304,35 @@ js_test(
     },
 )
 
+js_binary(
+    name = "prepare_yaml",
+    testonly = True,
+    data = [
+        "//:node_modules/esbuild",
+        "//:node_modules/yaml",
+    ],
+    entry_point = "yaml/prepare.mjs",
+)
+
+js_run_binary(
+    name = "yaml_entry",
+    testonly = True,
+    outs = ["real_bundles/yaml/entry.mjs"],
+    args = ["real_bundles/yaml/entry.mjs"],
+    chdir = package_name(),
+    tool = ":prepare_yaml",
+)
+
 js_test(
     name = "operations_yaml_test",
     size = "small",
+    args = ["$(rootpath :real_bundles/yaml/entry.mjs)"],
     data = [
         "entry_graph.mjs",
         "operations_ladder/replay.mjs",
         "yaml/config.yaml",
         "yaml/js-files.txt",
-        "//:node_modules/esbuild",
-        "//:node_modules/yaml",
+        ":real_bundles/yaml/entry.mjs",
         "//devinfra/js/debundle/lean:operations",
     ] + glob(["yaml/modules/**/*.yaml"]),
     entry_point = "yaml/yaml_test.mjs",
