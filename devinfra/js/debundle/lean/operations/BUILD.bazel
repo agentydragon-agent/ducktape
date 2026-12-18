@@ -9148,6 +9148,7 @@ lean_library(
     module_system = True,
     deps = [
         ":operations_machine_call_boundary",
+        ":operations_machine_outer",
         "//devinfra/js/debundle/lean:corejs_interactive_path",
     ],
 )

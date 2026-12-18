@@ -104,12 +104,11 @@ inductive Search (P : Type) (fuel : Nat) (c : Config) (s : State w) where
 
 def searchWith {α : Type} {ticks : α → Nat} {target : α → Config} {finish : α → State w}
     (recognize : ∀ n c s, Option {a : α // StepsTo (ticks a) (target a) (finish a) n c s})
-    (short : Nat → Config → Bool) : (n : Nat) → (c : Config) → (s : State w) →
+    : (n : Nat) → (c : Config) → (s : State w) →
     Except String (Search {a : α // StepsTo (ticks a) (target a) (finish a) n c s} n c s)
   | 0, _, _ => .ok (.ended "initializer exhausted fuel" .fuel rfl)
   | n+1, c, s => do
     if let some a := recognize (n+1) c s then return .found a
-    if short (n+1) c then throw "insufficient fuel at request"
     match running : c.stop? (W := w) with
     | some stop => return .ended "initializer stopped before dispatch" (stop s) (by rw [Machine.run, running])
     | none =>
@@ -117,7 +116,7 @@ def searchWith {α : Type} {ticks : α → Nat} {target : α → Config} {finish
         rw [Machine.run, running]; exact M.bind_result _ _ _
       match moved : step (Machine.hooks w n) c s with
       | .ok c' t =>
-        match ← searchWith recognize short n c' t with
+        match ← searchWith recognize n c' t with
         | .found ⟨a, later⟩ => return .found ⟨a, .next running moved later⟩
         | .ended why result ran => return .ended why result (by simpa only [moved, Res.bindM, ran] using next)
       | .throw v t => return .ended "initializer step failed" (.throw v t) (by rw [next, moved]; rfl)
@@ -128,7 +127,7 @@ def searchWith {α : Type} {ticks : α → Nat} {target : α → Config} {finish
 def locateWith {α : Type} {ticks : α → Nat} {target : α → Config} {finish : α → State w}
     (recognize : ∀ n c s, Option {a : α // StepsTo (ticks a) (target a) (finish a) n c s})
     (n : Nat) (c : Config) (s : State w) : Except String {a : α // StepsTo (ticks a) (target a) (finish a) n c s} := do
-  match ← searchWith recognize (fun _ _ => false) n c s with
+  match ← searchWith recognize n c s with
   | .found a => return a
   | .ended why _ _ => throw why
 
