@@ -11729,3 +11729,11 @@ executable_test(
         ":operations_scalar_schedule",
     ],
 )
+
+lean_library(
+    name = "operations_copy_scan_workload",
+    testonly = True,
+    srcs = ["Operations/CopyScanWorkload.lean"],
+    module_system = True,
+    deps = [":operations_scalar_schedule"],
+)
