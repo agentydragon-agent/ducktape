@@ -98,9 +98,20 @@ private def preferredOrder (root : System.FilePath) : IO Unit := do
           next.startupUnits != current.startupUnits do throw (IO.userError "used baseline order on correction")
     -- The production preserve-order path infers its own rows. An explicit
     -- row and a move cannot bypass this precondition to reach motion checking.
-    let .error refused := direct.apply (.batch [⟨dep,"tag.mjs",[0],.exact []⟩] [(side,[dep])] .preserve) [] |
+    let phase : List MoveOperation := [⟨dep,"tag.mjs",[0],.exact []⟩]
+    let .error refused := direct.apply (.batch phase [(side,[dep])] .preserve) [] |
       throw (IO.userError "preserve mode accepted an explicit row")
     unless refused.reason.contains "no declared import lists" do throw (IO.userError refused.reason)
+    match accepted : direct.apply (.batch phase [] .preserve) [] with
+    | .error why => throw (IO.userError why.reason)
+    | .ok next =>
+      have _same : next.startupUnits = direct.startupUnits :=
+        (GraphState.applyBatch_preservesOrder accepted).1
+      unless next.startupUnits != current.startupUnits &&
+          read next.checked.program side == some [dep] do
+        throw (IO.userError "phase did not keep the current schedule and existing import-only row")
+      pure ()
+
 
 private def sharedDeclaration (root : System.FilePath) : IO Unit := do
   let source := "const {x:a, y:b} = {x:1, y:2}; export const result = a + b;"
