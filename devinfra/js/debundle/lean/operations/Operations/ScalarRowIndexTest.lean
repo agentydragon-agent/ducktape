@@ -7,19 +7,19 @@ import Operations.ScalarSchedule
 open CoreJS CoreJS.LinkedBehavior EsmSplit.Approaches.Operations AlignedScalarRows AlignedScalarFixture
 
 /-- Group the even and odd original occurrences into the two requested owners.
-In the neighbor, row 1 reads row 0. As a nonliteral row it is a barrier and
-may not cross row 2. Both layouts still link to the same source cells. -/
+In the neighbor, row 1 reads row 2. Grouping the even rows moves cell2's lexical
+initialization across that read. The two links still resolve the same cells. -/
 private def programs (n : Nat) (hazard : Bool) : Except String (Program × Program) := do
   let ids := List.range n
   let evens := ids.filter (fun i => i % 2 == 0)
   let odds := ids.filter (fun i => i % 2 == 1)
-  let decl := fun i => s!"const cell{i} = " ++ (if hazard && i == 1 then "cell0" else "1") ++ ";"
-  let text := fun xs => String.join (xs.map decl : List String)
+  let decl := fun i => s!"const cell{i} = " ++ (if hazard && i == 1 then "cell2" else "1") ++ ";"
+  let text := fun (xs : List Nat) => String.join (xs.map decl)
   let p ← decode [("main.mjs", ids, text ids)]
   let q ← decode [
     ("main.mjs", [], "import './even.mjs'; import './odd.mjs';"),
-    ("even.mjs", evens, (if hazard then "export " else "") ++ text evens),
-    ("odd.mjs", odds, (if hazard then "import {cell0} from './even.mjs';" else "") ++ text odds)]
+    ("even.mjs", evens, String.join (evens.map fun i => (if hazard && i == 2 then "export " else "") ++ decl i)),
+    ("odd.mjs", odds, (if hazard then "import {cell2} from './even.mjs';" else "") ++ text odds)]
   return (p, q)
 
 -- Keep these boundaries visible to Callgrind; each invocation delegates to
