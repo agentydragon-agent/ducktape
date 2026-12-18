@@ -48,6 +48,36 @@ theorem Request.program (a : Request l n) :
   rw [← a.before]
   exact MachineCheckpoint.finish w d (n+2) p
 
+/-- An exhausted dispatch propagates through the pending use at any residual
+budget. No destination, suffix, or queue condition is needed. -/
+theorem Request.exhausted (a : Request l n)
+    (stopped : Machine.call a.call.spare a.call.site.callee .undef a.call.site.args a.state = .fuel) :
+    Machine.runProgram w d (n+2) p = .fuel := by
+  rw [a.program]
+  simp only [Pending.invoke, Pending.continueWith, CallSite.resume, Use.resume,
+    map_eq_pure_bind, guarded, attempt, M.bind_apply, stopped]
+  rfl
+
+/-- Publish a successful reply and run the checked suffix at this program's
+own bound. A normal finish still has its job checkpoint ahead of it. -/
+theorem Request.returned (a : Request l (n+13)) {env : Env} {x : Name} {action : Action}
+    {result hidden : Addr} {v : Val} {s : State w} {cell : Binding}
+    (enough : 3 ≤ a.call.spare)
+    (bind : a.call.site.use = .bindResult env x) (dest : env.vars.lookup x = some result)
+    (tail : Suffix hidden result a.call.rest action)
+    (reply : Machine.call a.call.spare a.call.site.callee .undef a.call.site.args a.state = .ok v s)
+    (bound : s.cellAt result = some cell) :
+    beforeJobs w d (n+15) p = action.finish v {s.assign result v with region := 0} := by
+  let after := { s.assign result v with region := 0 }
+  have live : after.cellAt result = some ⟨some v, cell.mutable⟩ := by
+    change (s.assign result v).cellAt result = _
+    rw [State.cellAt_assign_self, bound]
+    rfl
+  rw [a.before, Pending.invoke, Pending.reply enough, M.bind_apply, reply]
+  simp only [M.bind_apply, bind, Use.accept, initVar, dest, setCell, modifyState]
+  change MachineOuter.run Machine.call (n+15) a.call.rest after = _
+  rw [MachineOuter.run_machine, tail.run rfl live]
+
 /-- A returned value is initialized and then re-read by the throwing
 suffix. No checkpoint changes the thrown state. -/
 theorem Request.raiseResult (a : Request l (n+13)) {env : Env} {x : Name} {id : Nat}
@@ -58,15 +88,7 @@ theorem Request.raiseResult (a : Request l (n+13)) {env : Env} {x : Name} {id : 
     (reply : Machine.call a.call.spare a.call.site.callee .undef a.call.site.args a.state = .ok v s)
     (bound : s.cellAt result = some cell) :
     Machine.runProgram w d (n+15) p = .throw v { s.assign result v with region := id+1 } := by
-  let after := { s.assign result v with region := 0 }
-  have live : after.cellAt result = some ⟨some v, cell.mutable⟩ := by
-    change (s.assign result v).cellAt result = _
-    rw [State.cellAt_assign_self, bound]
-    rfl
-  rw [a.program, Pending.invoke, Pending.reply enough, M.bind_apply, reply]
-  simp only [M.bind_apply, bind, Use.accept, initVar, dest, setCell, modifyState]
-  change MachineSites.checkpoint (n+15) (MachineOuter.run Machine.call (n+15) a.call.rest after) = _
-  rw [MachineOuter.run_machine, tail.run rfl live]
+  rw [MachineCheckpoint.finish, a.returned enough bind dest tail reply bound]
   rfl
 
 def request (l : CheckedLink p w d) (n count : Nat) : Except String (Request l n) := do
@@ -112,18 +134,18 @@ def ending (a : Request l (n+13)) (hidden : Addr) : Except String (Ending a) := 
         | none => throw "missing result cell"
       | _ => throw "call did not return"
 
-variable {q : Program} {r : CheckedLink q w d} {a : Request l (n+13)} {b : Request r (n+13)}
+variable {q : Program} {r : CheckedLink q w d} {m : Nat} {a : Request l (n+13)} {b : Request r (m+13)}
 
 theorem Ending.compare (left : Ending a) (right : Ending b) (hidden : Addr) (flag : Val)
     (apart : hidden ≠ left.result) (dest : right.result = left.result)
     (same : right.id = left.id) (equal : right.value = left.value)
     (state : right.returned = left.returned.assign hidden flag) :
-    Machine.runProgram w d (n+15) q = replay hidden flag (Machine.runProgram w d (n+15) p) := by
+    Machine.runProgram w d (m+15) q = replay hidden flag (Machine.runProgram w d (n+15) p) := by
   rw [left.runs, right.runs, dest, same, equal, state, State.assign_comm _ _ _ _ _ apart]
   rfl
 
 def compare [DecidableEq w.σ] (left : Ending a) (right : Ending b) (hidden : Addr) (flag : Val) :
-    Except String (PLift (Machine.runProgram w d (n+15) q =
+    Except String (PLift (Machine.runProgram w d (m+15) q =
       replay hidden flag (Machine.runProgram w d (n+15) p))) := do
   let .isTrue same := (inferInstance : Decidable (hidden ≠ left.result ∧ right.result = left.result ∧
     right.id = left.id ∧ right.value = left.value)) | throw "different public result"

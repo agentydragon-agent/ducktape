@@ -44,13 +44,19 @@ private def paired (second : Float) : IO Unit := do
     unless shortLeft.state.cellAt hidden == some ⟨some (.bool false), false⟩ &&
         shortRight.state.cellAt hidden == some ⟨some (.bool true), false⟩ do
       throw (IO.userError "wrong private bindings at dispatch")
+    let earlier ← IO.ofExcept (ending (n := 2) shortLeft hidden)
+    let _crossBudget ← IO.ofExcept (MachinePrivate.compare earlier b hidden (.bool true))
     let .throw (.num 2) t := Machine.runProgram World.probe [] 17 p
       | throw (IO.userError "literal did not reach the throwing suffix at 17 ticks")
     unless t.cellAt a.result == some ⟨some (.num 2), false⟩ &&
         t.cellAt hidden == some ⟨some (.bool false), false⟩ do
       throw (IO.userError "wrong bindings after throwing the published result")
-    let .fuel := Machine.runProgram World.probe [] 17 q
-      | throw (IO.userError "sum did not exhaust at 17 ticks")
+    let site := shortRight.call.site
+    match exhausted : Machine.call shortRight.call.spare site.callee .undef site.args shortRight.state with
+    | .fuel =>
+      have _program : Machine.runProgram World.probe [] 17 q = .fuel := shortRight.exhausted exhausted
+      pure ()
+    | _ => throw (IO.userError "sum did not exhaust at 17 ticks")
 
 public def main : IO Unit := do
   paired 1
