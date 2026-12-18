@@ -11624,3 +11624,24 @@ executable_test(
         ":operations_scalar_schedule",
     ],
 )
+
+lean_library(
+    name = "operations_guarded_cuts",
+    testonly = True,
+    srcs = ["Operations/GuardedCuts.lean"],
+    module_system = True,
+    deps = [
+        ":operations_guarded_seed_pair",
+        ":operations_scalar_schedule",
+    ],
+)
+
+lean_proof_test(
+    name = "guarded_cuts_axioms_test",
+    modules = ["Operations.GuardedCuts"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.GuardedCuts.evaluator",
+        "EsmSplit.Approaches.Operations.GuardedCuts.machine",
+    ],
+    deps = [":operations_guarded_cuts"],
+)
