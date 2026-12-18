@@ -8294,3 +8294,44 @@ test_runner(
         ":module_files",
     ],
 )
+
+lean_library(
+    name = "corejs_const_writer_entry",
+    srcs = ["EsmSplit/CoreJS/ConstWriterEntry.lean"],
+    module_system = True,
+    deps = [
+        ":corejs_cell_assignment",
+        ":corejs_link_world",
+        ":corejs_machine",
+        ":corejs_syntax_match",
+    ],
+)
+
+lean_library(
+    name = "corejs_const_writer_entry_audit",
+    srcs = ["EsmSplit/CoreJS/ConstWriterEntryAudit.lean"],
+    module_system = True,
+    deps = [
+        ":corejs_const_writer_entry",
+        ":corejs_eval",
+    ],
+)
+
+lean_proof_test(
+    name = "corejs_const_writer_entry_axioms_test",
+    modules = ["EsmSplit.CoreJS.ConstWriterEntryAudit"],
+    required_theorems = [
+        "CoreJS.ConstWriterEntry.Source.evaluator",
+        "CoreJS.ConstWriterEntry.Source.initialized",
+        "CoreJS.ConstWriterEntry.Source.machine",
+        "CoreJS.ConstWriterEntry.Source.write",
+    ],
+    deps = [":corejs_const_writer_entry_audit"],
+)
+
+executable_test(
+    name = "corejs_const_writer_entry_test",
+    src = "EsmSplit/CoreJS/ConstWriterEntryTest.lean",
+    module_system = True,
+    deps = [":corejs_const_writer_entry_audit"],
+)
