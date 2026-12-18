@@ -11481,5 +11481,6 @@ executable_test(
     deps = [
         ":operations_aligned_scalar_fixture",
         ":operations_scalar_schedule",
+        ":operations_schedule_index",
     ],
 )

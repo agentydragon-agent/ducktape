@@ -2,13 +2,42 @@ module
 
 import Operations.AlignedScalarFixture
 import Operations.ScalarSchedule
+import Operations.ScheduleIndex
 
 open CoreJS CoreJS.LinkedBehavior EsmSplit.Approaches.Operations AlignedScalarRows AlignedScalarFixture
 
 private def indexOnly (u : LinkedUnit) : ScheduleFrontier.Effect :=
   (ScalarFrames.Write.check? u).map fun x => ⟨[], [x.cell.index]⟩
 
+/-- The index validates dense source slots, but the linked row table is keyed by occurrence ID.
+Here slot 1 denotes occurrence 41. Looking up IDs 0 and 1 directly would see two literal
+writes and authorize moving a read before initialization. -/
+private def indexedRead : IO Unit := do
+  for (rhs, safe) in [("2", true), ("a", false)] do
+    let init := "const a = 2;"
+    let read := "export const b = " ++ rhs ++ ";"
+    let tail := "const c = 3;"
+    let p ← IO.ofExcept (decode [("main.mjs", [1,41,0], init ++ read ++ tail)])
+    let q ← IO.ofExcept (decode [("main.mjs", [41,1,0], read ++ init ++ tail)])
+    let pair ← IO.ofExcept (checkProbePair p q)
+    let _ ← IO.ofExcept (AlignedScalarRows.check pair)
+    let x : ScheduleFrontier.ScheduleIndex :=
+      ⟨(source pair).toArray, (target pair).toArray, #[1,0,2], #[1,0,2]⟩
+    let byId := fun id => ScalarSchedule.effect (row pair id)
+    unless x.check && x.validate (fun i => byId (ScheduleFrontier.ScheduleIndex.slot x.sourceKeys i)) == safe &&
+        ScalarSchedule.valid pair == safe do
+      throw (IO.userError "indexed or reference validator lost the linked read")
+    unless x.validate byId do
+      throw (IO.userError "the wrong slot-to-ID lookup no longer hides the crossing")
+    let .ok () _ := Machine.runProgram World.probe [] 128 p | throw (IO.userError "source failed")
+    if safe then
+      let .ok () _ := Machine.runProgram World.probe [] 128 q | throw (IO.userError "literal swap failed")
+    else
+      let .throw (.error .reference _) _ := Machine.runProgram World.probe [] 128 q
+        | throw (IO.userError "expected an early lexical read")
+
 public def main : IO Unit := do
+  indexedRead
   let p ← IO.ofExcept sourceProgram
   let q ← IO.ofExcept (targetProgram false)
   let pair ← IO.ofExcept (checkProbePair p q)
