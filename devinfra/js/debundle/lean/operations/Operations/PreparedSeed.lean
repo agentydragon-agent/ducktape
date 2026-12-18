@@ -30,7 +30,8 @@ theorem resolve_eq (env : Env) (index : SharedPrefix.IndexFor env) (x seed : Nam
     have eq : get = fun k => env.vars.lookup k := funext h
     subst get
     rfl
-  apply same
+  unfold resolve
+  exact same _ _
 
 end EsmSplit.Approaches.Operations.PreparedSeed
 
