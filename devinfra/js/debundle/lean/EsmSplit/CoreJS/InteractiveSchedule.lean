@@ -21,10 +21,7 @@ def dispatch (n : Nat) : Event → M W Val
   | .get receiver (.str key) => getProp (callFn (n + 1)) receiver (.str (.text key))
   | .get receiver (.symbol id) => getProp (callFn (n + 1)) receiver (.symbol id)
 
-def answer (n : Nat) (e : Event) : Reply → M W Val
-  | .production => dispatch n e
-  | .returned v => pure v.val
-  | .raised v => throwVal v.val
+def answer (n : Nat) (e : Event) : Reply → M W Val := supply (dispatch n e)
 
 /-- Every selected expression must factor its ordinary evaluation into
 operand evaluation and the production action on exactly those operands. -/
@@ -73,59 +70,37 @@ def site (W : World) (n : Nat) : (u : LinkedUnit) → Option (Site W n u)
         op.run, enter, leaveSite, bind_assoc, pure_bind]⟩
   | _ => none
 
-/-- A bad plan refuses. A real throw from the prefix finishes that branch,
-without fabricating any still-unreached requests. -/
-def build (n : Nat) : List Nat → List LinkedUnit → State W → Tree W
-  | [], us, s => .finish (runUnits (n + 3) us s)
-  | skip :: plan, us, s =>
-    match us.drop skip with
-    | [] => .finish (.unknown (.model "missing interaction site") s)
-    | u :: tail =>
-      match site W n u with
-      | none => .finish (.unknown (.model "unsupported interaction site") s)
-      | some cut =>
-        follow (runUnits (n + 3) (us.take skip) >>= fun _ => cut.get) (fun e t =>
-          .ask e t fun r => some (follow (answer n e r >>= cut.resume)
-            (fun _ => build n plan tail) t)) s
+/-- Factor one recursive-evaluator site, keeping its own operand and
+dispatch fuel. The shared traversal chooses replies and runs the remainder. -/
+def inspectSite (n : Nat) (us : List LinkedUnit) (s : State W) (skip : Nat) :
+    Except String (SegmentExit (runUnits (n+3)) us s) := do
+  match shape : us.drop skip with
+  | [] => throw "missing interaction site"
+  | u :: tail =>
+    let some cut := site W n u | throw "unsupported interaction site"
+    let get := runUnits (n+3) (us.take skip) >>= fun _ => cut.get
+    let resume := fun (reply : M W Val) => reply >>= fun v => cut.resume v >>= fun _ => pure ()
+    have ran : runUnits (n+3) us s =
+        (get >>= fun e => resume (dispatch n e) >>= fun _ => runUnits (n+3) tail) s := by
+      have pieces := (List.take_append_drop skip us).symm.trans (congrArg (us.take skip ++ ·) shape)
+      conv => lhs; rw [pieces]
+      rw [OrderedRows.append (runUnits (W := W) (n+3)) (execStmt (n+3)) (fun _ _ => rfl) rfl]
+      have one : runUnits (W := W) (n+3) (u :: tail) =
+          (runUnit (n+3) u.env u.id u.stmt >>= fun _ => runUnits (n+3) tail) := by
+        obtain ⟨_, _, _⟩ := u; rfl
+      simp only [one, cut.run, get, resume, bind_assoc, pure_bind]
+    rw [M.bind_apply] at ran
+    match got : get s with
+    | .ok e t => return .ask ⟨e, t, dispatch n e, tail, resume, by simpa only [got] using ran⟩
+    | .throw e t => return .ended (.throw e t) (by simpa only [got] using ran)
+    | .fuel => return .ended .fuel (by simpa only [got] using ran)
+    | .unknown why t => return .ended (.unknown why t) (by simpa only [got] using ran)
+    | .violated p => return .ended (.violated p) (by simpa only [got] using ran)
+
+def build (n : Nat) := traverse (runUnits (W := W) (n+3)) (inspectSite n)
 
 theorem build_runs {n plan us} {s : State W} {result}
-    (h : Runs (build n plan us s) result) : runUnits (n + 3) us s = result := by
-  induction plan generalizing us s with
-  | nil =>
-    rw [build] at h
-    generalize runUnits (n + 3) us s = r at h ⊢
-    cases h <;> rfl
-  | cons skip plan ih =>
-    rw [build] at h
-    cases shape : us.drop skip with
-    | nil => rw [shape] at h; cases h
-    | cons u tail =>
-      simp only [shape] at h
-      cases selected : site W n u with
-      | none => simp only [selected] at h; cases h
-      | some cut =>
-        simp only [selected] at h
-        have pieces : us = us.take skip ++ u :: tail := by
-          conv => lhs; rw [← List.take_append_drop skip us, shape]
-        have splitRows := OrderedRows.append (runUnits (W := W) (n + 3)) (execStmt (n + 3))
-          (fun _ _ => rfl) rfl (us.take skip) (u :: tail)
-        conv => lhs; rw [pieces, splitRows]
-        have splitUnit : runUnits (W := W) (n + 3) (u :: tail) =
-            (runUnit (n + 3) u.env u.id u.stmt >>= fun _ => runUnits (n + 3) tail) := by
-          obtain ⟨_, _, _⟩ := u; rfl
-        rw [splitUnit, cut.run]
-        simp only [bind_assoc]
-        have applyStep := follow_runs h
-          (fun e => (dispatch n e >>= cut.resume) >>= fun _ => runUnits (n + 3) tail)
-        simp only [bind_assoc] at applyStep
-        apply applyStep
-        intro e t path
-        cases path with
-        | ask hit rest =>
-          cases hit
-          have after := follow_runs rest (fun _ => runUnits (n + 3) tail) (fun _ _ next => ih next)
-          simpa only [answer, bind_assoc] using after
-
+    (h : Runs (build n plan us s) result) : runUnits (n+3) us s = result := traverse_runs h
 
 variable {p q : Program} {d : Display}
 

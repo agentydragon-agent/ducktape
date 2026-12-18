@@ -10,18 +10,8 @@ namespace EsmSplit.Approaches.Operations.RequestSegment
 open CoreJS CoreJS.LinkedBehavior CoreJS.Machine
 open EsmSplit.Approaches.Operations.MachineCallBoundary
 
-structure Cut (fuel : Nat) (rows : List LinkedUnit) (s : State w) where
-  event : CoreJS.InteractivePath.Event
-  state : State w
-  dispatch : M w Val
-  rest : List LinkedUnit
-  resume : M w Val → M w Unit
-  run : Machine.runUnits fuel rows s =
-    (resume dispatch >>= fun _ => Machine.runUnits fuel rest) state
-
-inductive View (fuel : Nat) (rows : List LinkedUnit) (s : State w) where
-  | ended (result : Res w Unit) (ran : Machine.runUnits fuel rows s = result)
-  | ask (cut : Cut fuel rows s)
+abbrev Cut (fuel : Nat) := CoreJS.InteractivePath.Schedule.PlanCut (Machine.runUnits (W := w) fuel)
+abbrev View (fuel : Nat) := CoreJS.InteractivePath.Schedule.SegmentExit (Machine.runUnits (W := w) fuel)
 
 inductive Target (w : World) where
   | call (a : Request w)

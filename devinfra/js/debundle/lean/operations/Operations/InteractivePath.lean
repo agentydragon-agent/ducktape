@@ -10,46 +10,12 @@ namespace EsmSplit.Approaches.Operations.InteractivePath
 
 open CoreJS CoreJS.LinkedBehavior CoreJS.InteractivePath CoreJS.InteractivePath.Schedule
 
-/-- A production reply uses the dispatch from the reached configuration,
-including its residual fuel. Reported primitive replies have no host effects. -/
-def supply (dispatch : M w Val) : Reply → M w Val
-  | .production => dispatch
-  | .returned v => pure v.val
-  | .raised v => throwVal v.val
+export CoreJS.InteractivePath.Schedule (supply)
 
-/-- Each offset is relative to the rows left after the previous request.
-Each row receives the original fuel, including rows after a reported reply. -/
-def planTree (fuel : Nat) : List Nat → List LinkedUnit → State w → Tree w
-  | [], rows, s => .finish (Machine.runUnits fuel rows s)
-  | skip :: plan, rows, s =>
-    match RequestSegment.inspect fuel rows s skip with
-    | .error why => .finish (.unknown (.model why) s)
-    | .ok (.ended result _) => .finish result
-    | .ok (.ask cut) => .ask cut.event cut.state fun reply =>
-      some (follow (cut.resume (supply cut.dispatch reply)) (fun _ => planTree fuel plan cut.rest) cut.state)
+abbrev planTree (fuel : Nat) := traverse (Machine.runUnits (W := w) fuel) (RequestSegment.inspect fuel)
 
-private theorem finish_eq {x r : Res w Unit} (h : Runs (.finish x) r) : x = r := by
-  cases h <;> rfl
-
-/-- Choosing production at every request recovers the machine execution on
-the whole list, including a user exception before a later planned request. -/
-theorem planTree_runs {plan : List Nat} {rows : List LinkedUnit} {s : State w}
-    (h : Runs (planTree fuel plan rows s) result) : Machine.runUnits fuel rows s = result := by
-  induction plan generalizing rows s with
-  | nil => exact finish_eq h
-  | cons skip plan ih =>
-    cases found : RequestSegment.inspect fuel rows s skip with
-    | error why => simp only [planTree, found] at h; cases h
-    | ok view =>
-      cases view with
-      | ended r ran => exact ran.trans (finish_eq (by simpa only [planTree, found] using h))
-      | ask cut =>
-        simp only [planTree, found] at h
-        cases h with
-        | ask hit remaining =>
-          cases hit
-          rw [cut.run]
-          exact follow_runs remaining (fun _ => Machine.runUnits fuel cut.rest) (fun _ _ tail => ih tail)
+theorem planTree_runs {s : State w} (h : Runs (planTree fuel plan rows s) result) :
+    Machine.runUnits fuel rows s = result := traverse_runs h
 
 structure LinkedPath (p : Program) (w : World) (d : Display) (fuel : Nat) where
   link : CheckedLink p w d

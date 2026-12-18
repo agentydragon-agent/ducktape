@@ -186,6 +186,60 @@ theorem follow_runs {α : Type} {s : State W} {m : M W α} {k : α → State W �
   · exact resumeProof _ _ h
   all_goals cases h <;> rfl
 
+structure PlanCut (rowsRun : List ρ → M w Unit) (rows : List ρ) (s : State w) where
+  event : Event
+  state : State w
+  dispatch : M w Val
+  rest : List ρ
+  resume : M w Val → M w Unit
+  run : rowsRun rows s = (resume dispatch >>= fun _ => rowsRun rest) state
+
+inductive SegmentExit (run : List ρ → M w Unit) (rows : List ρ) (s : State w) where
+  | ended (result : Res w Unit) (ran : run rows s = result)
+  | ask (cut : PlanCut run rows s)
+
+/-- A production reply uses the dispatch from the reached configuration,
+including its residual fuel. Reported primitive replies have no host effects. -/
+def supply (dispatch : M w Val) : Reply → M w Val
+  | .production => dispatch
+  | .returned v => pure v.val
+  | .raised v => throwVal v.val
+
+/-- Each offset is relative to the rows left after the previous request.
+Each row receives the original fuel, including rows after a reported reply. -/
+def traverse {ρ : Type} (run : List ρ → M w Unit)
+    (inspect : ∀ rows s, Nat → Except String (SegmentExit run rows s)) : List Nat → List ρ → State w → Tree w
+  | [], rows, s => .finish (run rows s)
+  | skip :: plan, rows, s =>
+    match inspect rows s skip with
+    | .error why => .finish (.unknown (.model why) s)
+    | .ok (.ended result _) => .finish result
+    | .ok (.ask cut) => .ask cut.event cut.state fun reply =>
+      some (follow (cut.resume (supply cut.dispatch reply)) (fun _ => traverse run inspect plan cut.rest) cut.state)
+
+private theorem finish_eq {x r : Res w Unit} (h : Runs (.finish x) r) : x = r := by
+  cases h <;> rfl
+
+/-- Following production replies recovers the given execution on the whole list. -/
+theorem traverse_runs {run : List ρ → M w Unit}
+    {inspect : ∀ rows s, Nat → Except String (SegmentExit run rows s)} {plan : List Nat} {rows : List ρ} {s : State w}
+    (h : Runs (traverse run inspect plan rows s) result) : run rows s = result := by
+  induction plan generalizing rows s with
+  | nil => exact finish_eq h
+  | cons skip plan ih =>
+    cases found : inspect rows s skip with
+    | error why => simp only [traverse, found] at h; cases h
+    | ok view =>
+      cases view with
+      | ended r ran => exact ran.trans (finish_eq (by simpa only [traverse, found] using h))
+      | ask cut =>
+        simp only [traverse, found] at h
+        cases h with
+        | ask hit remaining =>
+          cases hit
+          rw [cut.run]
+          exact follow_runs remaining (fun _ => run cut.rest) (fun _ _ tail => ih tail)
+
 /-- Production is mandatory even if a protocol lists only counterfactual
 replies. A gap on the actual handler path cannot be hidden by the list. -/
 def protocol (answers : Event → List Reply) (globals : List Val) (cells : List Addr) :
