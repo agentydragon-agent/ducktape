@@ -4226,6 +4226,13 @@ lean_library(
     ],
 )
 
+executable_test(
+    name = "nullary_writer_test",
+    src = "Operations/NullaryWriterTest.lean",
+    module_system = True,
+    deps = [":operations_nullary_writer_audit"],
+)
+
 lean_proof_test(
     name = "nullary_writer_axioms_test",
     modules = ["Operations.NullaryWriterAudit"],

@@ -83,7 +83,8 @@ theorem Checked.machine (c : Checked s f) (w : World) (d : Display) (fuel : Nat)
   have write := SharedPrefix.writeLive (s := t) (env := env) c.bound c.live newVal
   have step (n : Nat) : Machine.call (n+8) f .undef [] t =
       (Machine.run n (.ret (.val newVal), stack) >>= Ret.flow? >>= Flow.functionResult) (t.assign c.cell newVal) := by
-    rw [c.receiver, Machine.call_local (show t.objAt c.fn = _ from c.found) c.plain c.code rfl rfl (n+7)]
+    conv_lhs => arg 2; rw [c.receiver]
+    rw [Machine.call_local (show t.objAt c.fn = _ from c.found) c.plain c.code rfl rfl (n+7)]
     change (enterFunction _ c.closed .undef [] >>= fun inner =>
       Machine.run (n+7) (.stmts inner (body c.x c.delta c.result), []) >>= Ret.flow? >>= Flow.functionResult) t = _
     rw [c.entry w, pure_bind]
@@ -95,6 +96,7 @@ theorem Checked.machine (c : Checked s f) (w : World) (d : Display) (fuel : Nat)
       Machine.run n) >>= Ret.flow? >>= Flow.functionResult) t = _
     simp only [map_eq_pure_bind, guarded, attempt, M.bind_apply, write]
     rfl
+  change Machine.call fuel f .undef [] t = if fuel < 16 then .fuel else _
   by_cases low : fuel < 16
   · rw [ite_eq_left low]
     have short : Machine.call 15 f .undef [] t = .fuel := by rw [step 7]; rfl
