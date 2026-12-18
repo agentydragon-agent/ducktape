@@ -63,7 +63,6 @@ theorem put_initialized {w : World} {s : State w} {env : Env} {x : Name}
     (live : s.cellAt addr = some ⟨some old, false⟩) (call : Call w) (v : Val) :
     putRef call env (.name x) v s = putRef call env (.frozen x) v s := by
   simp only [putRef, writeVar, bound, M.bind_apply, getState, live]
-  rfl
 
 /-- At the writer's captured address after normal startup, either reference
 produces the same strict assignment error, including the resulting state. -/
