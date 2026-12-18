@@ -19,6 +19,7 @@ inductive Response where
   | call (receiver : Primitive) (args : List Primitive)
   | done (value : Primitive)
   | raise (error : Primitive)
+  deriving DecidableEq
 
 structure Event where
   operation : String
@@ -112,52 +113,52 @@ def step (k : BindingSpec) (obj : Obj) (n : Nat) :
       .ask ⟨a.op, a.msg, value⟩ (.undef :: value :: s.world.handed.toList.map Val.obj) s (resume k n a)
     | .error _ => refused
 
-def every {P : Response → Prop} (check : (r : Response) → Except String (PLift (P r))) :
-    (xs : List Response) → Except String (PLift (∀ r ∈ xs, P r))
-  | [] => pure ⟨by simp⟩
+def every {P : Response → Type} (check : (r : Response) → Except String (P r)) :
+    (xs : List Response) → Except String ((r : Response) → r ∈ xs → P r)
+  | [] => pure fun _ h => False.elim (List.not_mem_nil h)
   | r :: rs => do
-    let ⟨head⟩ ← check r
-    let ⟨tail⟩ ← every check rs
-    return ⟨by
-      intro a mem
-      rcases List.mem_cons.mp mem with rfl | rest
-      · exact head
-      · exact tail a rest⟩
+    let head ← check r
+    let tail ← every check rs
+    return fun a mem => if h : a = r then h ▸ head else tail a ((List.mem_cons.mp mem).resolve_left h)
+
+abbrev Valid (k : BindingSpec) (choices : Choices) (o : Obj) (n : Nat) (x : Turn w n) :=
+  Interaction.Equivalent (contract k choices) (step k o n) (step k o n) x x
 
 /-- Additional obligations at a reached cursor. A request may use the
 postcondition of every admitted successor, without resuming it again. -/
 structure Checks (k : BindingSpec) (choices : Choices) (o : Obj) (n : Nat)
-    (P : Turn w n → Prop) where
+    (P : Turn w n → Type) where
   visit : CallVisit w n k := fun _ _ _ _ _ => pure ()
-  normal : ∀ {x s}, step k o n x = .finish (.ok () s) → Except String (PLift (P x))
-  raised : ∀ {x v s}, step k o n x = .finish (.throw v s) → Except String (PLift (P x))
+  normal : ∀ {x s}, step k o n x = .finish (.ok () s) → Valid k choices o n x → Except String (P x)
+  raised : ∀ {x v s}, step k o n x = .finish (.throw v s) → v.engineError = false →
+    Valid k choices o n x → Except String (P x)
   ask : ∀ {x e roots s f}, step k o n x = .ask e roots s f →
-    Except String (PLift ((∀ r ∈ choices e, ∀ y, f r = some y → P y) → P x))
+    Except String (((r : Response) → r ∈ choices e → (y : Turn w n) × {v : P y // f r = some y}) → P x)
 
 /-- Check the interaction and the client's postcondition in the same walk.
 Depth bounds the search. The proof covers every admitted response. -/
-def certifyWith {o : Obj} {P : Turn w n → Prop} (checks : Checks k choices o n P) :
-    Nat → (x : Turn w n) → Except String
-      (PLift (Interaction.Equivalent (contract k choices) (step k o n) (step k o n) x x ∧ P x))
+def certifyWith {o : Obj} {P : Turn w n → Type} (checks : Checks k choices o n P) :
+    Nat → (x : Turn w n) → Except String {v : P x // Valid k choices o n x}
   | 0, _ => .error "uncovered interaction"
   | depth + 1, x => do
     match hit : step k o n x with
     | .finish (.ok () s) =>
-      let ⟨ok⟩ ← checks.normal hit
-      return ⟨(by apply Interaction.Equivalent.of_layer; rw [hit]; exact .ok (.refl _ _)), ok⟩
+      have valid : Valid k choices o n x := by
+        apply Interaction.Equivalent.of_layer; rw [hit]; exact .ok (.refl _ _)
+      return ⟨← checks.normal hit valid, valid⟩
     | .finish (.throw v s) =>
       let .isTrue user := (inferInstance : Decidable (v.engineError = false)) | throw "engine error"
-      let ⟨ok⟩ ← checks.raised hit
-      return ⟨(by apply Interaction.Equivalent.of_layer; rw [hit]; exact .raised user (.refl _ _)), ok⟩
+      have valid : Valid k choices o n x := by
+        apply Interaction.Equivalent.of_layer; rw [hit]; exact .raised user (.refl _ _)
+      return ⟨← checks.raised hit user valid, valid⟩
     | .finish _ => throw "unobserved exit"
     | .ask e roots s f =>
       let ⟨live⟩ ← (show Except String (PLift (∃ a, a ∈ choices e)) from
         match choices e with
         | [] => .error "missing response"
         | a :: _ => .ok ⟨a, by simp⟩)
-      let ⟨here⟩ ← checks.ask hit
-      let ⟨all⟩ ← every (P := fun r => ∃ y, f r = some y ∧
-        Interaction.Equivalent (contract k choices) (step k o n) (step k o n) y y ∧ P y) (fun r => do
+      let here ← checks.ask hit
+      let all ← every (P := fun r => (y : Turn w n) × {v : P y // f r = some y ∧ Valid k choices o n y}) (fun r => do
           match next : f r with
           | none => throw "unavailable response"
           | some y =>
@@ -169,25 +170,22 @@ def certifyWith {o : Obj} {P : Turn w n → Prop} (checks : Checks k choices o n
                 split at hit <;> cases hit
                 exact next)
             | _, _, _ => pure ()
-            let ⟨ok⟩ ← certifyWith checks depth y
-            return ⟨y, next, ok⟩) (choices e)
-      return ⟨by
-        refine ⟨Interaction.Equivalent.ask hit hit (.refl _ _) live ?_, here ?_⟩
-        · intro r mem
-          obtain ⟨y, found, valid, _⟩ := all r mem
-          exact ⟨y, y, found, found, valid⟩
-        · intro r mem y edge
-          obtain ⟨z, found, _, ok⟩ := all r mem
-          exact Option.some.inj (found.symm.trans edge) ▸ ok⟩
+            let ⟨out, ok⟩ ← certifyWith checks depth y
+            return ⟨y, out, next, ok⟩) (choices e)
+      return ⟨here fun r mem => let ⟨y, out, found, _⟩ := all r mem; ⟨y, out, found⟩, by
+        refine Interaction.Equivalent.ask hit hit (.refl _ _) live ?_
+        intro r mem
+        obtain ⟨y, _, found, valid⟩ := all r mem
+        exact ⟨y, y, found, found, valid⟩⟩
 
 def certify (k : BindingSpec) (choices : Choices) (o : Obj) (n depth : Nat) (x : Turn w n) :
     Except String (PLift (Interaction.Equivalent (contract k choices) (step k o n) (step k o n) x x)) := do
-  let checks : Checks k choices o n (fun _ : Turn w n => True) := {
-    normal := fun _ => .ok ⟨trivial⟩
-    raised := fun _ => .ok ⟨trivial⟩
-    ask := fun _ => .ok ⟨fun _ => trivial⟩
+  let checks : Checks k choices o n (fun _ : Turn w n => Unit) := {
+    normal := fun _ _ => pure ()
+    raised := fun _ _ _ => pure ()
+    ask := fun _ => pure fun _ => ()
   }
-  let ⟨valid, _⟩ ← certifyWith checks depth x
+  let ⟨_, valid⟩ ← certifyWith checks depth x
   return ⟨valid⟩
 
 /-- The handoff preserves the canonical slot and the actual captured cell. -/

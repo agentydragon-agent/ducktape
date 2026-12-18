@@ -147,16 +147,16 @@ public def main : IO Unit := do
           let inspect := fun binding e protocol =>
             @CallbackQueue.check _ _ pair w (inferInstanceAs (DecidableEq Unit)) d 85 count 5
               "register" binding e protocol [(0, "decide")] (callbackRoots binding)
-          let ⟨exit, all, _⟩ ← IO.ofExcept (inspect k expected replies)
+          let ⟨(exit, final), all, _⟩ ← IO.ofExcept (inspect k expected replies)
           have _installed := all.installed files.certified pair (List.mem_of_find?_eq_some found) resolved alias
-          match decision, exit with
-          | .accept, .ok () paused =>
-            let .ok () s := Machine.drainJobs 100 100 paused | throw (IO.userError "did not finish drain")
+          match decision, exit, final with
+          | .accept, .ok () _, .ok () s =>
             let ⟨_⟩ ← IO.ofExcept (CallbackQueue.read cell (.num 123) s)
             unless s.jobs.isEmpty do throw (IO.userError "did not drain")
-          | .deny, .throw (.str "denied") s | .propagate, .throw (.str "delivery") s =>
+          | .deny, .throw (.str "denied") _, .throw (.str "denied") s
+          | .propagate, .throw (.str "delivery") _, .throw (.str "delivery") s =>
             let ⟨_⟩ ← IO.ofExcept (pending k expected s)
-          | _, _ => throw (IO.userError "wrong machine result")
+          | _, _, _ => throw (IO.userError "wrong machine result")
           if decision == .deny then
             let acceptOnly : Choices := fun e =>
               if e.operation == "decide" then [.done .null] else replies e
