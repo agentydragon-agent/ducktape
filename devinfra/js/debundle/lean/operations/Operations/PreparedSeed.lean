@@ -31,7 +31,7 @@ theorem resolve_eq (env : Env) (index : SharedPrefix.IndexFor env) (x seed : Nam
     subst get
     rfl
   unfold resolve
-  exact same _ _
+  exact same (fun k => index.val.map[k]?) (fun k => (index.val.exact k).trans (by rw [index.property]))
 
 end EsmSplit.Approaches.Operations.PreparedSeed
 
