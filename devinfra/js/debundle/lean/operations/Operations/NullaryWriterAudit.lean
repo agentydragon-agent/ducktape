@@ -37,8 +37,7 @@ theorem Checked.eval (c : Checked s f) (w : World) (d : Display) (fuel : Nat) :
   cases fuel with
   | zero => rfl
   | succ n =>
-    trans callFn (n+1) (.obj c.fn) .undef [] (linkState w d s)
-    · exact congrArg (fun a => callFn (n+1) a .undef [] (linkState w d s)) c.receiver
+    refine Eq.trans (congrArg (fun a => callFn (n+1) a .undef [] (linkState w d s)) c.receiver) ?_
     rw [callFn_local (show t.objAt c.fn = _ from c.found) c.plain c.code rfl rfl]
     change (enterFunction _ c.closed .undef [] >>= fun inner =>
       execStmts n inner (body c.x c.delta c.result) >>= Flow.functionResult) t = _

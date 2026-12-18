@@ -95,8 +95,7 @@ theorem Checked.machine (c : Checked s f) (w : World) (d : Display) (fuel : Nat)
   have inc := incrementMachine (s := t) (env := env) c.bound c.live c.delta
   have step (n : Nat) : Machine.call (n+8) f .undef [] t =
       (Machine.run n (.ret (.val newVal), stack) >>= Ret.flow? >>= Flow.functionResult) (t.assign c.cell newVal) := by
-    trans Machine.call (n+8) (.obj c.fn) .undef [] t
-    · exact congrArg (fun a => Machine.call (n+8) a .undef [] t) c.receiver
+    refine Eq.trans (congrArg (fun a => Machine.call (n+8) a .undef [] t) c.receiver) ?_
     rw [Machine.call_local (show t.objAt c.fn = _ from c.found) c.plain c.code rfl rfl (n+7)]
     change (enterFunction _ c.closed .undef [] >>= fun inner =>
       Machine.run (n+7) (.stmts inner (body c.x c.delta c.result), []) >>= Ret.flow? >>= Flow.functionResult) t = _
