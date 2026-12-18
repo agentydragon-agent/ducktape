@@ -342,3 +342,17 @@ test("a static relay keeps the class binding live while its first constructor st
   const { verdict } = runSpec("bindings_class_relay", { config: "write.yaml", chunks, expected: 1 });
   assert.match(verdict.reason, /assignment to imported binding/);
 });
+
+test("moving the startup caller would expose an uninitialized import to the writer's RHS", async () => {
+  // In the source, rhs() returns 1 and the assignment throws TypeError. In
+  // the proposed module, capture() runs while the entry is waiting for its
+  // dependency: rhs() increments calls and then throws ReferenceError reading
+  // target. The exported caught error distinguishes those two executions.
+  const { entry } = runSpec("bindings_cycle_writer", { expected: 1 });
+  const api = await import(entry);
+  assert.ok(api.caught instanceof TypeError);
+  assert.equal(api.calls, 1);
+  assert.throws(() => api.write(), TypeError);
+  assert.equal(api.calls, 2);
+  assert.equal(api.target, 1);
+});
