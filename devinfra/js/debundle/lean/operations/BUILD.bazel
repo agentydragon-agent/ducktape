@@ -8151,6 +8151,7 @@ executable_test(
         ":operations_selector_output",
         ":operations_selector_readback",
         ":operations_selector_resolution",
+        ":operations_selector_routes",
         ":operations_startup_transfer",
         "//devinfra/js/debundle/lean:corejs_constructed_output",
         "//devinfra/js/debundle/lean:estree_emit",
