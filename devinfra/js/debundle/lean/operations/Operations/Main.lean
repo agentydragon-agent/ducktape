@@ -361,7 +361,9 @@ private def publish (layout : OutputLayout) (out work : System.FilePath)
     (post : Readback → Except String CoreJS.Program → Prop)
     (checkReadback : (tree : Readback) → (actual : Except String CoreJS.Program) → actual = .ok layout.program →
       Except String (PLift (post tree actual))) :
-    IO (PLift (∃ tree files, post tree (layout.decode absentKeys emptyMap files))) := do
+    IO (PLift (∃ tree files, post tree
+      (CoreJS.ConstructedOutput.decodeConstructedOutput files layout.program layout.profile
+        (some layout.nodes) layout.pinned layout.standIns absentKeys emptyMap))) := do
   let program := layout.program
   let parts := layout.parts
   let nodes := layout.nodes

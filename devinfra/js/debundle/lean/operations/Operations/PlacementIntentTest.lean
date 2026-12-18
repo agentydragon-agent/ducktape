@@ -100,6 +100,16 @@ private def literalImportReport : IO Unit := do
       (check reports raw owner 1 "other").isOk || (check (reports.insert entry ["extra"]) raw owner 1 "initial").isOk ||
       (check (reports.erase owner) raw owner 1 "initial").isOk then
     throw (IO.userError "wrong or unaccounted import write")
+  if (check (reports.insert owner ["other"]) raw owner 1 "other").isOk then
+    throw (IO.userError "a matching report hid a different parsed target")
+  for fn in ["write() { initial = 3; initial = 4; }", "write(rhs) { initial = rhs(); }"] do
+    let parsed ← IO.ofExcept (NativeJs.resolveSource
+      ("import { initial } from './entry.mjs'; export function " ++ fn))
+    unless parsed.writtenImports.toList == ["initial"] do
+      throw (IO.userError "expected the same parser report for the changed body")
+    let changed ← IO.ofExcept (ConstructedOutput.decodeConstructedOutput (files.insert owner parsed.program) shape)
+    if (check reports changed owner 1 "initial").isOk then
+      throw (IO.userError "a name report hid an unsupported function body")
   if (ConstructedOutput.checkNoWrittenImports reports).isOk then
     throw (IO.userError "site identification unexpectedly authorized publishing")
 
