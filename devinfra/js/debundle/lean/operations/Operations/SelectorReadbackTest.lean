@@ -4,6 +4,7 @@ import Operations.StartupTransfer
 import Operations.GraphTrace
 import Operations.Reference
 public import Operations.SelectorCoverage
+import Operations.SelectorRoutes
 import Operations.SelectorReadback
 import Operations.SelectorResolution
 import Operations.SelectorOutput
@@ -317,6 +318,15 @@ private def explicitOrInferred : IO Unit := do
       chunk := "main", program := parsed.program, modules := #[choice, decoy], mode := .inlineInEntry
       sourceSha256 := some digest, importOrder := #["owner", "other"] }
     let result ← IO.ofExcept (SelectorResolution.certifyWithOrigins files entry spec)
+    let h : NamedSlices.Slice := ⟨"owner", "owner-part-0", [0]⟩
+    let d : NamedSlices.Slice := ⟨"other", "other", [1]⟩
+    let f : NamedSlices.Slice := ⟨"owner", "owner", [2]⟩
+    let check := NamedSlices.check result ["owner"]
+    unless (check [h,d,f]).isOk == (choice.spec.members.size == 1) do
+      throw (IO.userError "helper split disagrees with the original explicit pin")
+    for bad in [[d,f], [h,d,{f with units := [0,2]}], [h,{d with units := [2]},{f with units := [1]}],
+        [{h with physicalOwner := d.physicalOwner},d,f], [{h with physicalOwner := "owner-part-2"},d,f]] do
+      if (check bad).isOk then throw (IO.userError "accepted a missing, duplicate, or redirected helper")
     let chunks := [result.checked.chunk]
     let moves := (← IO.ofExcept (Resolved.steps files chunks [] [])).flatMap (·.moves)
     let eligible := testHelper result "owner" "h" 0
