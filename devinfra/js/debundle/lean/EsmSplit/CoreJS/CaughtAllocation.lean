@@ -1,10 +1,10 @@
 module
 
-public import EsmSplit.CoreJS.CapturedRun
 public import EsmSplit.CoreJS.EvalFuel
 public import EsmSplit.CoreJS.KeptPivot
 public import EsmSplit.CoreJS.LinkedCells
 public import EsmSplit.CoreJS.PrefixProjection
+public import EsmSplit.CoreJS.Scope
 public import EsmSplit.CoreJS.ThrowPivot
 
 public section

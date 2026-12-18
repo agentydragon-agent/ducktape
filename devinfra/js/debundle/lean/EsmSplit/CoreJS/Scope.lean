@@ -1,6 +1,7 @@
 module
 
 public import EsmSplit.CoreJS.Eval
+public import EsmSplit.CoreJS.OrderedRows
 public import EsmSplit.CoreJS.ScopeKernel
 
 @[expose] public section
@@ -646,6 +647,13 @@ theorem runUnit_agree {env env' : Env} {s : Stmt} (h : Agree s.free env env') (f
     (runUnit fuel env id s : M W Flow) = runUnit fuel env' id s := by
   unfold runUnit
   rw [(same fuel).stmt env env' s h]
+
+/-- Matching rows give the same complete result at this fuel. Each statement
+needs agreement only on its own free names, even if a later row never runs. -/
+theorem runUnits_same (n : Nat) {us us' : List LinkedUnit} (h : SameUnits us us') :
+    (runUnits n us : M W Unit) = runUnits n us' :=
+  OrderedRows.same (runUnits n) (execStmt n) (fun _ _ => rfl) h
+    (fun _ _ agree => (same n).stmt _ _ _ agree)
 
 /-- What a closure keeps is enough: code runs in the bindings a closure kept of a scope as it runs in the scope,
 when the kept names include its free names. -/

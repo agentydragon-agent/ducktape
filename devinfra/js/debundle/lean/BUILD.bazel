@@ -989,6 +989,7 @@ lean_library(
     module_system = True,
     deps = [
         ":corejs_eval",
+        ":corejs_ordered_rows",
         ":corejs_scope_kernel",
     ],
 )
@@ -1336,6 +1337,7 @@ lean_library(
     module_system = True,
     deps = [
         ":corejs_linked_behavior",
+        ":corejs_ordered_links",
         ":corejs_scope",
     ],
 )
@@ -4312,11 +4314,11 @@ lean_library(
     srcs = ["EsmSplit/CoreJS/CaughtAllocation.lean"],
     module_system = True,
     deps = [
-        ":corejs_captured_run",
         ":corejs_eval_fuel",
         ":corejs_kept_pivot",
         ":corejs_linked_cells",
         ":corejs_prefix_projection",
+        ":corejs_scope",
         ":corejs_throw_pivot",
     ],
 )
@@ -4325,6 +4327,8 @@ lean_proof_test(
     name = "corejs_caught_allocation_axioms_test",
     modules = ["EsmSplit.CoreJS.CaughtAllocation"],
     required_theorems = [
+        "CoreJS.OrderedRows.same",
+        "CoreJS.runUnits_same",
         "CoreJS.CaughtAllocation.completes",
         "CoreJS.CaughtAllocation.exactOfNormal",
         "CoreJS.CaughtAllocation.check?",
@@ -5413,6 +5417,7 @@ lean_proof_test(
         "EsmSplit.CoreJS.SingleModule",
     ],
     required_theorems = [
+        "CoreJS.HoistedFunctionLink.captured",
         "CoreJS.LinkedBehavior.runUnits_capture",
         "CoreJS.LinkedBehavior.run_eq_of_ordered_links",
         "CoreJS.runUnits_same",
