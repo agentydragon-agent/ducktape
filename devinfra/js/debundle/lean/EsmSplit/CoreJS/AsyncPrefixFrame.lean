@@ -93,10 +93,12 @@ theorem settle_roots {s : State W} {cells A promise value}
     | none =>
       simp only [settle, getNonProxyObj, found, ordinary, M.bind_apply, Option.isSome_none, Bool.false_eq_true,
         ↓reduceIte]
-      split
-      · rename_i reactions slot
-        exact settlePending_roots roots access hp found slot safe reject
-      · exact roots
+      cases slot : obj.promise with
+      | none => exact roots
+      | some current =>
+        cases current with
+        | pending reactions => exact settlePending_roots roots access hp found slot safe reject
+        | fulfilled | rejected => exact roots
 
 /-- A rejection reason can itself be an object; the promise's internal edge
 keeps that object in the same reachability envelope as the caller. -/
