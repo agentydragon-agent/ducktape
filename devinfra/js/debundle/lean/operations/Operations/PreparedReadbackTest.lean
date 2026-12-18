@@ -32,10 +32,14 @@ private def suite (root : System.FilePath) : IO Unit := do
       let verdict ← certifyOutput (α := Unit) outputs out (root / "work") fun tree => do
         let ⟨physical⟩ ← IO.ofExcept (PreparedReadback.check input source parts program tree)
         have _installed := physical.installed install
-        if !redirect then return .error "inspection complete; no publication"
+        if !redirect then
+          let .error "prepared parts differ from the inspected program" :=
+              PreparedReadback.check input source parts source.checked.program tree |
+            throw (IO.userError "misidentified the inspected program")
+          return .error "inspection complete; no publication"
         let path := tree.directory / entry
         let text ← IO.FS.readFile path
-        let edit := text.replace "import { a, b }" "import { b as a, b }"
+        let edit := text.replace "a, b" "b as a, b"
         if edit == text then throw (IO.userError s!"missing generated import: {text}")
         IO.FS.writeFile path edit
         let parsed ← loadModule path
