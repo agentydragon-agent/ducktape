@@ -38,16 +38,16 @@ private def paired (second : Float) : IO Unit := do
   unless (MachinePrivate.compare a b hidden (.bool true)).isOk == (second == 1) do
     throw (IO.userError "incorrect numeric replay decision at 21 ticks")
   if second == 1 then
-    let some prefix := HoistedFunctionLink.PrivatePrefix.check layouts.before layouts.after .numeric
+    let some evidence := HoistedFunctionLink.PrivatePrefix.check layouts.before layouts.after .numeric
       | throw (IO.userError "lost public numeric prefix")
-    let some _ := HoistedFunctionLink.PrivateChain.check prefix layouts World.probe []
+    let some _ := HoistedFunctionLink.PrivateChain.check evidence layouts World.probe []
       | throw (IO.userError "lost eligible negative control")
     for k in [:6] do
       let small ← IO.ofExcept (request layouts.after (k+15) 1)
       let large ← IO.ofExcept (request layouts.before (k+15) 1)
       unless small.call.spare == k+3 && large.call.spare == k+7 && small.call.site.args == [.num 2] do
         throw (IO.userError "wrong reached budgets or numeric argument")
-      let matched := matchReached (n := k+2) (m := k+2) small large hidden (.bool false)
+      let matched := matchReached (n := k+2) (m := k+2) small large evidence.cell (.bool false)
       match matched with
       | .ok _ => unless k ≥ 4 do throw (IO.userError "matched one-sided exhaustion")
       | .error why =>
