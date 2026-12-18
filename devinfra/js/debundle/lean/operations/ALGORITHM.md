@@ -260,8 +260,14 @@ source nor the peer's destination. The writes commute, so each runner gives
 the same result in both orders at every fuel bound. The bound applies per
 row: below the runner's threshold the first row exhausts fuel in either order.
 
-This test-only exchange does not establish the guards at other cuts. A
-schedule proof must establish them wherever it enables the pair. In the
+After the producer, start the copy suffix at a cut where every copy's
+guard holds. Each normal singleton step in either runner preserves every
+such guard (`GuardedSeedPair.preserveNormal`), so induction covers any
+number of completed copies. If a previous copy writes a pending destination,
+its old value may change, but the binding stays initialized and writable.
+The shared immutable source survives each write. Source readiness is
+needed to execute a copy; destination readiness alone does not establish
+the seed's value. Ordering conflicting writes remains a separate check. In the
 [pair fixture](Operations/GuardedSeedPairTest.lean), moving a copy before
 seed initialization throws `ReferenceError` without writing either destination.
 Making `y` read-only after initialization also breaks the premise: both orders
