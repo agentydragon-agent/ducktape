@@ -8,7 +8,26 @@ open CoreJS CoreJS.LinkedBehavior EsmSplit.Approaches.Operations AlignedScalarRo
 private def indexOnly (u : LinkedUnit) : ScheduleFrontier.Effect :=
   (ScalarFrames.Write.check? u).map fun x => ⟨[], [x.cell.index]⟩
 
+/-- A one-row execution cannot contain an inversion. Changing only its occurrence ID
+must report a coverage failure, even though both files link and execute normally. -/
+private def changedOccurrence : IO Unit := do
+  let program := fun id => decode [("main.mjs", [id], "0;")]
+  let p ← IO.ofExcept (program 1)
+  let q ← IO.ofExcept (program 41)
+  let self ← IO.ofExcept (checkProbePair p p)
+  let _ ← IO.ofExcept (ScalarSchedule.check self)
+  let pair ← IO.ofExcept (checkProbePair p q)
+  unless source pair == [1] && target pair == [41] do
+    throw (IO.userError "expected one distinct occurrence on each side")
+  for side in [p, q] do
+    let .ok () _ := Machine.runProgram World.probe [] 128 side
+      | throw (IO.userError "unchanged expression failed")
+  let .error why := ScalarSchedule.check pair | throw (IO.userError "accepted the changed occurrence")
+  unless why.contains "occurrence" || why.contains "coverage" do
+    throw (IO.userError s!"expected an occurrence coverage refusal, got: {why}")
+
 public def main : IO Unit := do
+  changedOccurrence
   let p ← IO.ofExcept sourceProgram
   let q ← IO.ofExcept (targetProgram false)
   let pair ← IO.ofExcept (checkProbePair p q)
