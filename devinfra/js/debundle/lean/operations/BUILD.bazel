@@ -8790,7 +8790,10 @@ lean_library(
 assert_no_deps(
     name = "interactive_path_no_recursive_schedule_test",
     forbidden = ["//devinfra/js/debundle/lean:corejs_interactive_schedule$"],
-    targets = ["//devinfra/js/debundle/lean/operations:operations_interactive_path"],
+    targets = [
+        "//devinfra/js/debundle/lean/operations:interactive_path_test_runner",
+        "//devinfra/js/debundle/lean/operations:operations_interactive_path",
+    ],
 )
 
 lean_proof_test(
@@ -8820,12 +8823,6 @@ executable_test(
         ":operations_check_interactive_path",
         "//devinfra/js/debundle/lean/native_js:input",
     ],
-)
-
-assert_no_deps(
-    name = "interactive_path_no_recursive_schedule_test",
-    forbidden = ["//devinfra/js/debundle/lean:corejs_interactive_schedule$"],
-    targets = ["//devinfra/js/debundle/lean/operations:interactive_path_test_runner"],
 )
 
 lean_library(
