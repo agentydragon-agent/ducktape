@@ -29,7 +29,7 @@ theorem LinkedPath.runs (a : LinkedPath p w d fuel) (h : Runs a.tree r) :
   simp only [beforeJobs, M.bind_apply, a.link.equation]
   exact planTree_runs h
 
-private def productionEnd {w : World} : Nat → (tree : Tree w) → Except String {r // Runs tree r}
+def productionEnd {w : World} : Nat → (tree : Tree w) → Except String {r // Runs tree r}
   | _, .finish (.ok () s) => return ⟨_, .ok (s := s)⟩
   | _, .finish (.throw v s) => do
     let .isTrue user := (inferInstance : Decidable (v.engineError = false)) | throw "opaque error"
