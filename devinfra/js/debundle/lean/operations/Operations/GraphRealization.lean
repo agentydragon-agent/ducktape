@@ -139,6 +139,13 @@ structure Checked (input : GraphInput) (initial final : GraphState) (tree : Read
   decoded : decode input final tree = .ok final.checked.program
   sites : ∀ m ∈ final.checked.program.modules, Scanned initial final tree m
 
+/-- Keep the artifact equality stated in terms of the independent decoder.
+Changing a wrapper before comparison must not silently change this theorem. -/
+theorem Checked.rawDecoded {input initial final tree} (h : Checked input initial final tree) :
+    ConstructedOutput.decodeConstructedOutput (restoredFiles final tree) final.checked.program
+      input.profile (some (originals input)) (pinned input) [] input.absentKeys input.emptyMap =
+      .ok final.checked.program := h.decoded
+
 def check (input : GraphInput) (initial final : GraphState) (tree : Readback) :
     Except String (PLift (Checked input initial final tree)) := do
   unless input.standIns.isEmpty do throw "physical placement requires fully decoded modules"

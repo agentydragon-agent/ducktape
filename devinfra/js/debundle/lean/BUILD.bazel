@@ -2169,6 +2169,7 @@ lean_proof_test(
     required_theorems = [
         "CoreJS.ConstructedOutput.checkConstructedOutput_sound",
         "CoreJS.ConstructedOutput.checkDecodedOutput",
+        "CoreJS.ConstructedOutput.checkLiteralImportWrite",
         "CoreJS.ConstructedOutput.checkRealizedOutput_sound",
     ],
     deps = [":corejs_constructed_output"],
