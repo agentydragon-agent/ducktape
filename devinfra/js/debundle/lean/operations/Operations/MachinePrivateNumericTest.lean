@@ -1,6 +1,7 @@
 module
 
 import Operations.MachinePrivateNumeric
+import EsmSplit.CoreJS.PrivateChain
 
 open CoreJS CoreJS.LinkedBehavior EsmSplit.Approaches.Operations
 open MachinePrivate
@@ -37,16 +38,29 @@ private def paired (second : Float) : IO Unit := do
   unless (MachinePrivate.compare a b hidden (.bool true)).isOk == (second == 1) do
     throw (IO.userError "incorrect numeric replay decision at 21 ticks")
   if second == 1 then
-    for k in [:6] do
+    let some e := HoistedFunctionLink.PrivatePrefix.check layouts.before layouts.after .numeric
+      | throw (IO.userError "numeric prefix rejected")
+    unless e.cell == hidden && (HoistedFunctionLink.PrivateChain.check e layouts World.probe []).isSome do
+      throw (IO.userError "numeric pair failed private chain eligibility")
+    -- Eligibility is independent of the four ticks spent computing the sum.
+    for k in [0, 1, 2, 3, 4, 5, 83] do
       let small ← IO.ofExcept (request layouts.after (k+15) 1)
       let large ← IO.ofExcept (request layouts.before (k+15) 1)
       unless small.call.spare == k+3 && large.call.spare == k+7 && small.call.site.args == [.num 2] do
         throw (IO.userError "wrong reached budgets or numeric argument")
       let matched := matchReached (n := k+2) (m := k+2) small large hidden (.bool false)
       let .throw (.num 2) _ := beforeJobs World.probe [] (k+17) p | throw (IO.userError "literal lost suffix")
+      let .throw (.num 2) t := Machine.runProgram World.probe [] (k+17) p
+        | throw (IO.userError "literal lost suffix")
+      unless t.cellAt a.result == some ⟨some (.num 2), false⟩ &&
+          t.cellAt hidden == some ⟨some (.bool false), false⟩ do
+        throw (IO.userError "wrong bindings after throwing the published result")
       match matched with
       | .ok _ =>
-        unless k ≥ 4 && (beforeJobs World.probe [] (k+17) q matches .throw (.num 2) _) do
+        let .throw (.num 2) _ := beforeJobs World.probe [] (k+17) q | throw (IO.userError "sum lost suffix")
+        let .throw (.num 2) u := Machine.runProgram World.probe [] (k+17) q
+          | throw (IO.userError "sum lost suffix")
+        unless k ≥ 4 && (StateMatch.probe (t.assign hidden (.bool true)) u).isSome do
           throw (IO.userError "unexpected match at suffix")
       | .error why =>
         unless why == "one-sided dispatch exhaustion" && k < 4 && (large.reply matches .ok (.num 2) _) do
@@ -66,11 +80,6 @@ private def paired (second : Float) : IO Unit := do
     let _bothFuel ← IO.ofExcept (matchReached (n := 2) (m := 2) shortRight bothShort hidden (.bool false))
     let earlier ← IO.ofExcept (ending (n := 2) shortLeft hidden)
     let _crossBudget ← IO.ofExcept (MachinePrivate.compare earlier b hidden (.bool true))
-    let .throw (.num 2) t := Machine.runProgram World.probe [] 17 p
-      | throw (IO.userError "literal did not reach the throwing suffix at 17 ticks")
-    unless t.cellAt a.result == some ⟨some (.num 2), false⟩ &&
-        t.cellAt hidden == some ⟨some (.bool false), false⟩ do
-      throw (IO.userError "wrong bindings after throwing the published result")
     let site := shortRight.call.site
     match exhausted : Machine.call shortRight.call.spare site.callee .undef site.args shortRight.state with
     | .fuel =>
