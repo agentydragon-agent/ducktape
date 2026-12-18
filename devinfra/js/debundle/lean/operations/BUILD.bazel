@@ -11758,3 +11758,21 @@ lean_library(
         "@lean4_hash//:hex",
     ],
 )
+
+test_runner(
+    name = "capture_differential_runner",
+    src = "Operations/CaptureDifferentialTest.lean",
+    module_system = True,
+    deps = [
+        ":operations_corpus_batch_fixture",
+        ":operations_scalar_schedule",
+        ":operations_scalar_startup",
+    ],
+)
+
+js_test(
+    name = "capture_differential_test",
+    data = [":capture_differential_runner"] + glob(["fixtures/cli/captures_startup/**"]),
+    entry_point = "capture_differential_test.mjs",
+    env = {"CAPTURE_DIFFERENTIAL": "$(rootpath :capture_differential_runner)"},
+)
