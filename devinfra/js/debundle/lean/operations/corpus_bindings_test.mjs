@@ -152,6 +152,14 @@ test("a single owner may take both bindings in a destructuring declaration", asy
   assert.deepEqual({ ...(await importOutput("main/left.mjs")) }, { x: 10, y: 20 });
 });
 
+test("the owner of a top-level try receives both of its var bindings", async () => {
+  const { entry, importOutput } = runSpec("bindings_owners", { entry: "block.mjs", config: "one.yaml" });
+  const source = { ...(await import(entry)) };
+  assert.deepEqual(source, { x: 10, y: 20 });
+  assert.deepEqual({ ...(await importOutput()) }, source);
+  assert.deepEqual({ ...(await importOutput("main/left.mjs")) }, source);
+});
+
 for (const entry of ["pattern.mjs", "block.mjs"]) {
   test(`two owners cannot divide one source unit in ${entry}`, async () => {
     const result = runSpec("bindings_owners", { entry, expected: 1 });
@@ -262,7 +270,7 @@ test("the calls select different helpers even though both arrows have the same b
   assert.deepEqual([api.first, api.second], ["bA?", "aB!"]);
 });
 
-for (const file of ["direct.mjs", "guard.mjs"]) {
+for (const file of ["direct.mjs", "guard.mjs", "entry.mjs"]) {
   for (const config of ["config.yaml", "together.yaml"]) {
     test(`read the initialized local Math in ${file} with ${config}`, async () => {
       const { entry, importOutput } = runSpec("bindings_hoist", { entry: file, config });
