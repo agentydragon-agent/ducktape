@@ -1,6 +1,8 @@
 module
 
 public import Operations.SelectorReadback
+import all Operations.Resolved
+import all Operations.SelectorReadback
 
 namespace EsmSplit.Approaches.Operations.BatchRequestsTest
 
@@ -18,7 +20,7 @@ private theorem lookupFilter (p : String → Bool) (rows : Rows) (k : String) :
     by_cases h : m = k
     · subst m
       cases hp : p k <;> simp [hp, List.filter_cons, List.lookup_cons, ih]
-    · cases hp : p m <;> simp [hp, List.filter_cons, List.lookup_cons, h, Ne.symm h, ih]
+    · cases hp : p m <;> simp [hp, List.filter_cons, List.lookup_cons, beq_eq_false_iff_ne.mpr (Ne.symm h), ih]
 
 private theorem rowFold (rows acc : Rows) (k : String) :
     (rows.foldl (fun a r => a.filter (·.1 != r.1) ++ [r]) acc).lookup k =
@@ -28,10 +30,11 @@ private theorem rowFold (rows acc : Rows) (k : String) :
   | cons r rest ih =>
     rcases r with ⟨m, v⟩
     rw [List.foldl_cons, ih, List.reverse_cons]
-    simp only [List.lookup_append, lookupFilter, List.lookup_cons, List.lookup_nil]
+    simp only [List.lookup_append, List.lookup_cons, List.lookup_nil]
+    rw [lookupFilter (fun x => x != m) acc k]
     by_cases h : m = k
     · subst m; simp
-    · simp [h, Ne.symm h, Option.or_assoc]
+    · simp [beq_eq_false_iff_ne.mpr (Ne.symm h)]
 
 private theorem stepFold (steps : List Step) (acc : Rows) (k : String) :
     (steps.foldl (fun a s => s.imports.foldl (fun a r => a.filter (·.1 != r.1) ++ [r]) a) acc).lookup k =

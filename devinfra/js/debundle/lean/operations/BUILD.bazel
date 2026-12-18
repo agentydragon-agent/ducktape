@@ -5,6 +5,7 @@ load("//devinfra/js/debundle/lean:executable_test.bzl", "executable_test", "test
 load("//devinfra/lint:linters.bzl", "eslint_test")
 load("//devinfra/python:defs.bzl", "py_binary", "py_library", "py_test")
 load(":materialize.bzl", "lean_debundle")
+load(":proof_with_private_imports.bzl", "proof_module_test_lib")
 
 package(
     default_testonly = True,
@@ -11484,11 +11485,14 @@ executable_test(
     ],
 )
 
-lean_library(
+proof_module_test_lib(
     name = "operations_batch_requests_test_lib",
-    srcs = ["Operations/BatchRequestsTest.lean"],
-    module_system = True,
-    deps = [":operations_selector_readback"],
+    src = "Operations/BatchRequestsTest.lean",
+    module = "Operations.BatchRequestsTest",
+    deps = [
+        ":operations_resolved",
+        ":operations_selector_readback",
+    ],
 )
 
 lean_proof_test(

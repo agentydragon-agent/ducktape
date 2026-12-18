@@ -21,6 +21,25 @@ open Resolved SelectorReadback
 
 private def entry := "entry.mjs"
 
+/-- Last declaration wins within and across steps, separately for targets and
+for an import-only module. Omission must preserve the original order mode. -/
+private def rewrittenRequests : IO Unit := do
+  let move := fun (owner : String) (i : Nat) => ({
+    owner, chunk := "main", operation := ⟨entry, owner, [i], .exact ["old"]⟩,
+    members := [], derived := [], authored := false } : Move)
+  let a := move "a" 0
+  let b := move "b" 1
+  let c := move "c" 2
+  let steps : List Step := [
+    ⟨[a, b, c], [("a", ["x"]), ("b", ["y"]), (entry, ["z"])]⟩,
+    ⟨[], [("a", ["wrong"]), (entry, []), ("b", []), ("a", ["y", "x"])]⟩]
+  let [.batch moves imports .checked] := operations false steps |
+    throw (IO.userError "expected one checked batch")
+  unless moves == [{ a.operation with importOrder := .declared ["y", "x"] },
+      { b.operation with importOrder := .declared [] }, c.operation] &&
+      imports == [(entry, [])] && (imports.lookup "missing").isNone do
+    throw (IO.userError s!"incorrect final requests: {repr moves}, {imports}")
+
 private def member (path binding readable : String) : SelectorCandidates.ModuleSpec :=
   { path, spec := { members := #[{ name := some readable, binding := { name := binding } }] } }
 
@@ -360,6 +379,7 @@ private def explicitOrInferred : IO Unit := do
 end EsmSplit.Approaches.Operations
 
 public def main : IO Unit := do
+  EsmSplit.Approaches.Operations.rewrittenRequests
   EsmSplit.Approaches.Operations.checkOriginDiagnostics
   EsmSplit.Approaches.Operations.explicitOrInferred
   EsmSplit.Approaches.Operations.unclaimedWitness
