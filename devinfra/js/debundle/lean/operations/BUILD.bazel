@@ -6073,6 +6073,17 @@ lean_proof_test(
 )
 
 executable_test(
+    name = "queued_drain_gate_test",
+    src = "Operations/QueuedDrainGateTest.lean",
+    module_system = True,
+    deps = [
+        ":operations_scalar_schedule",
+        ":operations_scalar_startup",
+        "//devinfra/js/debundle/lean/native_js:input",
+    ],
+)
+
+executable_test(
     name = "scalar_startup_test",
     src = "Operations/ScalarStartupTest.lean",
     module_system = True,
