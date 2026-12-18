@@ -679,10 +679,8 @@ const intentInputRows = `sampler_intent i
 	LEFT JOIN sampler_provider_attempt a ON a.intent_id=i.id
 	LEFT JOIN sampler_request_recipe r ON (r.step_id,r.recipe_id)=(a.step_id,a.recipe_id)`
 
-// Older retries could keep a different input from the shared recipe. Use the
-// retained input unless the writer or retirement migration replaced it with a kind marker.
-const intentInput = `CASE WHEN i.request_json::text=json_build_object('kind',i.effect_kind)::text
-	THEN COALESCE(r.request_json,i.request_json) ELSE i.request_json END`
+// Keep any retained input from an older attempt that differs from its recipe.
+const intentInput = `COALESCE(i.request_json,r.request_json)`
 
 func intentFor(ctx context.Context, tx *sql.Tx, id string) (*Intent, error) {
 	var intent Intent
