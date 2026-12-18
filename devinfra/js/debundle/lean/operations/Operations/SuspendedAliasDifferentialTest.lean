@@ -1,7 +1,7 @@
 module
 
 import NativeJs.Input
-import Operations.Graph
+import Operations.LegacyHolds
 import Operations.ScalarSchedule
 import Operations.ScalarStartup
 
@@ -52,7 +52,7 @@ private def observation (p : Program) : IO Val := do
 
 -- A before-motion consumer needs just the installed pair; no checked layout or successful
 -- graph.apply is an input. The raw rank check is diagnostic until alignment also succeeds.
-private def comparePair {p q} (pair : CheckedProbePair p q) (early : Bool) : IO Unit := do
+private def comparePair {p q} (pair : CheckedProbePair p q) (early sameLayout : Bool) : IO Unit := do
   let ids := AlignedScalarRows.source pair
   unless ids == [0,1,2,3,4,5] && AlignedScalarRows.target pair ==
       (if early then [0,1,2,3,5,4] else ids) do throw (IO.userError "wrong actual linked orders")
@@ -62,14 +62,29 @@ private def comparePair {p q} (pair : CheckedProbePair p q) (early : Bool) : IO 
       ScalarSchedule.valid pair == !early do throw (IO.userError "wrong first frontier conflict")
   let legacy := checkMoveNaming [.ecmascript] pair true
   let scalar := ScalarSchedule.check pair
+  let actual := AlignedScalarRows.targetRows pair
+  let common := (AlignedScalarRows.target pair).map (AlignedScalarRows.row pair)
   match scalar with
   | .ok ⟨hit⟩ =>
+    if early then throw (IO.userError "scalar V admitted the reversed launch")
     let _ := (hit.exactLayout [.ecmascript]).allOutcomes
     let _ := hit.checkpoint ScalarStartup.world [] 256
-    IO.println "scalar accepted"
-  | .error why => IO.println s!"scalar: {why}"
+  | .error why =>
+    if sameLayout then
+      unless early && why == "conflicting schedule" do throw (IO.userError why)
+    else
+      unless why == "candidate row mismatch" do throw (IO.userError why)
+      match compareUnits actual common with
+      | .error diff => IO.println diff.get.reason
+      | .ok _ =>
+        let blocked := (actual.zip common).filterMap fun (a,b) =>
+          if OrderedMachine.compatible [a] [b] then none else some a.id
+        unless !blocked.isEmpty || !OrderedMachine.sameStart actual common do
+          throw (IO.userError "unexplained candidate row mismatch")
+        IO.println s!"candidate alignment: unsupported scope changes {blocked}; same first tick {OrderedMachine.sameStart actual common}"
   match legacy with
   | .ok hit =>
+    have _legacyExact := hit.proof.holds
     unless !early && hit.proof.strength == .allOutcomes do throw (IO.userError "unexpected motion acceptance")
   | .error why =>
     unless early do throw (IO.userError why.reason)
@@ -80,9 +95,13 @@ private def comparePair {p q} (pair : CheckedProbePair p q) (early : Bool) : IO 
 public def main : IO Unit := do
   let g ← IO.ofExcept init
   unless (← observation g.installed) == .num 7 do throw (IO.userError "wrong source result")
+  let safe ← IO.ofExcept (target g false)
   for early in [false,true] do
     let q ← IO.ofExcept (target g early)
-    comparePair (← IO.ofExcept (checkProbePair g.installed q)) early
+    comparePair (← IO.ofExcept (checkProbePair g.installed q)) early false
+    -- The split modules have identical scopes in both orders. This second, distinct
+    -- baseline isolates the frontier from any failure to align a split with its source.
+    comparePair (← IO.ofExcept (checkProbePair safe q)) early true
     match g.apply (batch early) [] with
     | .ok placed =>
       unless !early && (SyntaxMatch.programEq placed.layout.installed q).isSome do

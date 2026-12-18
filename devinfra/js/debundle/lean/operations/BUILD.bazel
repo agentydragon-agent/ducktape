@@ -11489,7 +11489,7 @@ executable_test(
     src = "Operations/SuspendedAliasDifferentialTest.lean",
     module_system = True,
     deps = [
-        ":operations_graph",
+        ":operations_legacy_holds",
         ":operations_scalar_schedule",
         ":operations_scalar_startup",
         "//devinfra/js/debundle/lean/native_js:input",
