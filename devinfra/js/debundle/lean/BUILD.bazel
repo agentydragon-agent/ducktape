@@ -1363,7 +1363,6 @@ lean_library(
     srcs = ["EsmSplit/CoreJS/Split.lean"],
     module_system = True,
     deps = [
-        ":corejs_captured_run",
         ":corejs_eval_fuel",
         ":corejs_key_lookup",
         ":corejs_link_allocation",
@@ -4104,6 +4103,7 @@ lean_library(
         ":corejs_initializer_call_body",
         ":corejs_kept_pivot",
         ":corejs_link_world",
+        ":corejs_linked_behavior",
         ":corejs_split",
         ":corejs_state_match",
     ],
