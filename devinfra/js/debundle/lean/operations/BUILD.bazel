@@ -11483,3 +11483,37 @@ executable_test(
         ":operations_scalar_schedule",
     ],
 )
+
+lean_library(
+    name = "operations_mixed_literal",
+    testonly = True,
+    srcs = ["Operations/MixedLiteral.lean"],
+    module_system = True,
+    deps = [
+        ":operations_scalar_frames",
+        ":operations_semantic_cut",
+    ],
+)
+
+lean_proof_test(
+    name = "mixed_literal_axioms_test",
+    modules = ["Operations.MixedLiteral"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.MixedLiteral.Copy.evalStep",
+        "EsmSplit.Approaches.Operations.MixedLiteral.Copy.machineStep",
+        "EsmSplit.Approaches.Operations.MixedLiteral.evaluatorAt",
+        "EsmSplit.Approaches.Operations.MixedLiteral.machineAt",
+    ],
+    deps = [":operations_mixed_literal"],
+)
+
+executable_test(
+    name = "mixed_literal_test",
+    src = "Operations/MixedLiteralTest.lean",
+    module_system = True,
+    deps = [
+        ":operations_mixed_literal",
+        "//devinfra/js/debundle/lean:corejs_link_world",
+        "//devinfra/js/debundle/lean:corejs_state_match",
+    ],
+)
