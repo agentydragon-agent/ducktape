@@ -28,7 +28,6 @@ private def testNumbers : IO Unit := do
   let l ← IO.ofExcept (checkLink p)
   let r ← IO.ofExcept (checkLink q)
   let some e := check l r .numeric | throw (IO.userError "missed equivalent numeric arguments")
-  have _pair := e.pair World.probe [] 95
   for (program, flag) in [(p, false), (q, true)] do
     let .throw (.num 2) t := Machine.runProgram World.probe [] 100 program
       | throw (IO.userError "lost numeric result")
@@ -43,7 +42,6 @@ def main : IO Unit := do
   let l ← IO.ofExcept (checkLink (program (.bool false)))
   let r ← IO.ofExcept (checkLink (program (.bool true)))
   let some e := check l r | throw (IO.userError "did not match distinct literal prefixes")
-  have _pair := e.pair World.probe [] 96
   for flag in [false, true] do
     let .throw (.num 7) final := Machine.runProgram World.probe [] 100 (program (.bool flag))
       | throw (IO.userError "lost callback or suffix")
