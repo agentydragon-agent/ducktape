@@ -281,6 +281,16 @@ invariance by induction on enabled steps, using conflict order on each
 resource to recover its latest producer. This is a theorem about summaries;
 the validator need not enumerate cuts.
 
+[WriterCut.writerAtCut](Operations/WriterCut.lean) proves the occurrence
+claim: at an enabled reader in a predecessor-closed cut, a writer to the
+resource has completed exactly when its source position precedes the reader.
+A legal prefix preserves closure. The caller supplies read/write edge
+coverage, distinct occurrence positions and the actual read (including a
+guard read). [The two-reader control](Operations/WriterCutTest.lean) admits
+either reader first. Omitting the guard read lets an overwrite run before
+that guard, changing its value from true to false. Recovering a runtime
+cell value still requires sound effects and frames.
+
 ## Validation
 
 Use distinct IDs and one-based ranks. Keep the ID attaining each maximum

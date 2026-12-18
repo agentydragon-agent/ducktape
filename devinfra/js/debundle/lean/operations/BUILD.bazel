@@ -11483,3 +11483,37 @@ executable_test(
         ":operations_scalar_schedule",
     ],
 )
+
+lean_library(
+    name = "operations_writer_cut",
+    testonly = True,
+    srcs = ["Operations/WriterCut.lean"],
+    module_system = True,
+    deps = [":operations_semantic_cut"],
+)
+
+lean_library(
+    name = "operations_writer_cut_test",
+    testonly = True,
+    srcs = ["Operations/WriterCutTest.lean"],
+    module_system = True,
+    deps = [":operations_writer_cut"],
+)
+
+lean_proof_test(
+    name = "writer_cut_axioms_test",
+    modules = [
+        "Operations.WriterCut",
+        "Operations.WriterCutTest",
+    ],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.WriterCut.closedAfter",
+        "EsmSplit.Approaches.Operations.WriterCut.writerAtCut",
+        "EsmSplit.Approaches.Operations.WriterCutTest.twoReaders",
+        "EsmSplit.Approaches.Operations.WriterCutTest.guardControl",
+    ],
+    deps = [
+        ":operations_writer_cut",
+        ":operations_writer_cut_test",
+    ],
+)
