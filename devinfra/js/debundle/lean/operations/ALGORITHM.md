@@ -585,17 +585,18 @@ result at 14. The old reference fails; a fresh reference succeeds and
 Node reads the new values from the emitted helpers.
 
 `h.parsed` ties the graph input and selectors to that same capture.
-`h.prepare` runs the single resolved log `[Resolved.Step.batch h.steps]`.
-The legacy graph checks must still succeed: `p.initialized` witnesses
-initialization and `p.applied` witnesses strict `applyAll` for that log.
-The [staging callback](Operations/ScalarAuthoredReceiptTest.lean) uses
-both witnesses and the same checked tree for placement, reinstallation
-and startup. It retains the log in `physical`, checks that unit 3 stays
-inline, locates unit 2 at executable rank 1 in the pair's actual slots
-and preserves the resolved exports of every original module in the
-reinstalled program.
+The receipt inspects the moves, request lists and order from
+`Resolved.Step.batch h.steps` with no existing paths and `retainRequests = false`.
+`Inspection.partsOrigin` connects the entire settled parts array to that call;
+this does not say which attempt a retry would select. The emitter uses the
+parts' source nodes and display names. Before rename, `PreparedReadback.check`
+checks the files, statement slots and import writes against the inspected
+program. Its installation proof identifies the reread candidate with the
+target of the checked schedule. The returned receipt keeps that identity,
+all original modules' public exports, unit 3's inline routing and unit 2's
+physical slot at executable rank 1 in the pair. No ordinary motion verdict
+is needed for this fixed attempt.
 
-`ScalarJoined.verify` checks the installed pair as described below.
 `Receipt.normalResult` resolves the reinstalled entry's live `result`
 binding and reads 14 from its cell in the same normal state after draining
 jobs. The test uses `ScalarStartup.world`, the empty final display and

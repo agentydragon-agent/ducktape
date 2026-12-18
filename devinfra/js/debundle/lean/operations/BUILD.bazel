@@ -7120,6 +7120,7 @@ lean_library(
     srcs = ["Operations/ScalarAuthoredReceipt.lean"],
     module_system = True,
     deps = [
+        ":operations_prepared_readback",
         ":operations_scalar_authored",
         ":operations_scalar_joined",
     ],
@@ -7150,7 +7151,10 @@ js_test(
 lean_proof_test(
     name = "scalar_authored_receipt_axioms_test",
     modules = ["Operations.ScalarAuthoredReceipt"],
-    required_theorems = ["EsmSplit.Approaches.Operations.ScalarAuthored.Receipt.normalResult"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.ScalarAuthored.Inspection.partsOrigin",
+        "EsmSplit.Approaches.Operations.ScalarAuthored.Receipt.normalResult",
+    ],
     deps = [":operations_scalar_authored_receipt"],
 )
 

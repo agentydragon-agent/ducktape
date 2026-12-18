@@ -17,15 +17,15 @@ public def main (args : List String) : IO Unit := do
   let h ← IO.ofExcept (ScalarAuthored.resolve f)
   unless h.spec.sourceSha256 == some digest do throw (IO.userError "selector digest differs from the selected source")
   let selected ← IO.FS.readBinFile reference
-  let p ← IO.ofExcept h.prepare
+  let p ← IO.ofExcept (inspect h)
   -- Changing only the batch order policy leaves the selected moves and
   -- request list untouched. The preserve planner rejects the declared lists.
-  let .error order := p.initial.apply (.batch ScalarTree.moves ScalarTree.requests .preserve) [] |
+  let .error order := p.initial.inspectBatch [] p.moves p.imports .preserve false |
     throw (IO.userError "preserve admitted the checked-order interleaving")
   unless order.reason == "inference needs one source and no declared import lists" do throw (IO.userError order.reason)
   let out := System.FilePath.mk out
-  let stage (dest work : String) (fuel : Nat) := ScalarTree.stage p (out / dest) (out / work) fun tree physical => do
-    return (⟨tree, ← receipt h p selected fuel tree physical⟩ : (t : Readback) × Receipt h p selected fuel t)
+  let stage (dest work : String) (fuel : Nat) :=
+    stageReceipt h p selected fuel (out / dest) (out / work)
   let ⟨_, accepted⟩ ← IO.ofExcept (← stage "emitted" "work" 128)
   unless accepted.bindings.lookup "result" == some accepted.cell do throw (IO.userError "missing live export")
   let .error "machine evaluation exhausted" ← stage "short" "short-work" 1 |

@@ -103,15 +103,16 @@ stages the resolved batch and checks reinstallation against the accepted
 layout. The [authored receipt](Operations/ScalarAuthoredReceipt.lean)
 joins V, S and A for one test fixture. It binds the supplied reference
 bytes, resolved log and staged readback to a bounded normal run with
-live `result` equal to 14. It still requires strict legacy graph acceptance.
+live `result` equal to 14 for the inspected plain attempt. It does not
+run the ordinary motion check or establish which retry would win.
 Run `scalar_authored_receipt_test` and `scalar_authored_receipt_axioms_test`
 for the [contract and limits](ALGORITHM.md#publication). A stays open for
 general authored layouts. This test neither authenticates the input's
 history nor changes the [CLI publication gates](#publication-gates).
 
-Next, bind the candidate and parts prepared before motion checking to
-the actual emitted slots. Prove that reinstalling the checked readback
-yields that candidate without assuming legacy `applyAll` succeeded.
+The fixed fixture now binds its inspected parts and candidate to the emitted
+slots. Extending that result to a selector with retries still requires
+evidence of which attempt was chosen.
 Reject [stale sites](Operations/GraphRealizationTest.lean). A proof about
 a [rewritten closure](debug/const_writer/README.md) misses the code on disk.
 
