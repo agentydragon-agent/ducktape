@@ -19,11 +19,22 @@ error on either side is the *same error value*, not just the same message. -/
 public theorem erase {ε α} (rank : α → Strength) (combine : ε → ε → ε)
     (first : Except ε α) (retry : Unit → Option (Except ε α)) :
     (tagged rank combine first retry).map Prod.snd = preferRequests rank combine first retry := by
-  cases first <;> cases h : retry () with
-  | none => simp [tagged, preferRequests, h, Except.map, Function.comp_def]
-  | some r =>
-    cases r <;> simp [tagged, preferRequests, h, Except.map, Function.comp_def] <;>
-      repeat' first | split | rfl | contradiction
+  cases first with
+  | error err =>
+    cases h : retry () with
+    | none => simp [tagged, preferRequests, h, Except.map]
+    | some r => cases r <;> simp [tagged, preferRequests, h, Except.map]
+  | ok a =>
+    by_cases full : rank a = .allOutcomes
+    · simp [tagged, preferRequests, Function.comp_def, full, Except.map]
+    · cases h : retry () with
+      | none => simp [tagged, preferRequests, Function.comp_def, full, h, Except.map]
+      | some r =>
+        cases r with
+        | error e => simp [tagged, preferRequests, Function.comp_def, full, h, Except.map]
+        | ok b =>
+          by_cases tie : (rank a).meet (rank b) = rank b <;>
+            simp [tagged, preferRequests, Function.comp_def, full, h, tie, Except.map]
 
 public theorem allOutcomes_first {ε α} {rank : α → Strength} {combine : ε → ε → ε}
     {x : α} {retry} (full : rank x = .allOutcomes) :
@@ -43,7 +54,7 @@ private abbrev Plan := Array GraphPart × List (List GraphUnitId)
 
 /-- Exactly the alternative supplied to preferRequests by GraphState.batch.
 The projection proof below typechecks this gate against that definition. -/
-private def offer (s : GraphState) (moves : List MoveOperation) (order : BatchOrder)
+private noncomputable def offer (s : GraphState) (moves : List MoveOperation) (order : BatchOrder)
     (plan : Bool → Except Refusal Plan) (plain : Plan) (_ : Unit) : Option (Except Refusal GraphState) :=
   if order = .preserve then none else
   match plan true with
@@ -52,7 +63,7 @@ private def offer (s : GraphState) (moves : List MoveOperation) (order : BatchOr
     if (s.together kept.1).evalOrder == (s.together plain.1).evalOrder then none
     else some (s.checkBatch moves order kept)
 
-public def batch (s : GraphState) (existing : List String) (moves : List MoveOperation)
+public noncomputable def batch (s : GraphState) (existing : List String) (moves : List MoveOperation)
     (rows : List (String × List String)) (order : BatchOrder) : Except Refusal (Bool × GraphState) := do
   let plan ← s.prepareBatch s.parts existing moves rows order
   let plain ← plan false
@@ -69,11 +80,10 @@ public theorem batch_erase (s : GraphState) (existing moves rows order) :
       simp only [batch, GraphState.apply, GraphState.batch, hp, hf, bind, Except.bind, Except.map]
     exact erase _ _ _ _
 
-/-- The flag names the fixed batchVerdict that checked this very next state.
-This implication does not need candidate inequality or flag uniqueness. -/
-public theorem batch_verdict {s : GraphState} {existing moves rows order flag next}
+private theorem winningPlan {s : GraphState} {existing moves rows order flag next}
     (won : batch s existing moves rows order = .ok (flag, next)) :
-    s.batchVerdict existing moves rows order flag = .ok next.layout.strength := by
+    ∃ p, s.planBatch s.parts existing moves rows order flag = .ok p ∧
+      s.checkBatch moves order p = .ok next := by
   cases hp : s.prepareBatch s.parts existing moves rows order with
   | error why => simp [batch, hp, bind, Except.bind] at won
   | ok plan =>
@@ -81,18 +91,38 @@ public theorem batch_verdict {s : GraphState} {existing moves rows order flag ne
     | error why => simp [batch, hp, hf, bind, Except.bind] at won
     | ok plain =>
       simp only [batch, hp, hf, bind, Except.bind] at won
-      have fromFlag := origin won
+      have src := origin won
       cases flag with
-      | false =>
-        simp at fromFlag
-        simp [GraphState.batchVerdict, GraphState.planBatch, hp, hf, fromFlag, bind, Except.bind, Except.map]
+      | false => exact ⟨plain, by simp [GraphState.planBatch, hp, hf, bind, Except.bind], src⟩
       | true =>
-        simp only [ite_true] at fromFlag
-        unfold offer at fromFlag
-        split at fromFlag <;> try contradiction
-        split at fromFlag <;> try contradiction
-        split at fromFlag <;> try contradiction
-        have check := Option.some.inj fromFlag
-        simp [GraphState.batchVerdict, GraphState.planBatch, hp, bind, Except.bind, *, Except.map]
+        change offer s moves order plan plain () = some (.ok next) at src
+        cases hr : plan true with
+        | error why => by_cases h : order = .preserve <;> simp [offer, h, hr] at src
+        | ok kept =>
+          refine ⟨kept, by simp [GraphState.planBatch, hp, hr, bind, Except.bind], ?_⟩
+          by_cases h : order = .preserve
+          · simp [offer, h] at src
+          · by_cases same : (s.together kept.1).evalOrder == (s.together plain.1).evalOrder <;>
+              simp_all [offer]
+
+/-- From an ordinary acceptance, obtain the winning flag and the fixed
+verdict *and settled parts* for that flag, even if both candidates were equal. -/
+public theorem selected {s : GraphState} {existing moves rows order next}
+    (ok : s.apply (.batch moves rows order) existing = .ok next) :
+    ∃ flag, batch s existing moves rows order = .ok (flag, next) ∧
+      s.batchVerdict existing moves rows order flag = .ok next.layout.strength ∧
+      s.FromBatchPlan existing moves rows order flag next.parts := by
+  have proj := (batch_erase s existing moves rows order).trans ok
+  cases won : batch s existing moves rows order with
+  | error e => simp [won, Except.map] at proj
+  | ok result =>
+    obtain ⟨flag, out⟩ := result
+    have eq : out = next := by simpa [won, Except.map] using proj
+    subst out
+    obtain ⟨⟨parts, ids⟩, planned, checked⟩ := winningPlan won
+    refine ⟨flag, rfl, ?_, ?_⟩
+    · simp [GraphState.batchVerdict, planned, checked, bind, Except.bind, Except.map]
+    · obtain ⟨layout, _, same, _⟩ := GraphState.checkBatch_checked checked
+      exact ⟨ids, by simpa [same] using planned⟩
 
 end EsmSplit.Approaches.Operations.BatchSelectionTest

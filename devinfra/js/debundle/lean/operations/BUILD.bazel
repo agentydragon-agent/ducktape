@@ -11763,7 +11763,7 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.BatchSelectionTest.origin",
         "EsmSplit.Approaches.Operations.BatchSelectionTest.allOutcomes_first",
         "EsmSplit.Approaches.Operations.BatchSelectionTest.batch_erase",
-        "EsmSplit.Approaches.Operations.BatchSelectionTest.batch_verdict",
+        "EsmSplit.Approaches.Operations.BatchSelectionTest.selected",
     ],
     deps = [":operations_batch_selection_test_lib"],
 )
