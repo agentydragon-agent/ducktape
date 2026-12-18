@@ -301,7 +301,12 @@ private def checkOriginDiagnostics : IO Unit := do
        modules := #[{m with spec := {m.spec with privateHelpers := true}}], importOrder := #["owner"]
        sourceSha256 := some (Hash.Sha256.Hex.encode (Hash.Sha256.Fast.sha256 js.toUTF8)) } :
        SelectorCandidates.ChunkProgram)
-  let spec := specFor "missing"
+  let missing : SelectorCandidates.ModuleSpec := {
+    path := "owner"
+    spec := { privateHelpers := true, sourceMatches := #[{
+      matchSource := "function run(value) { return { result: EXPR }; }"
+      kind := .bindings ⟨.local "run", #[]⟩ }] } }
+  let spec := { specFor "run" with modules := #[missing] }
   let .error fromResolver := SelectorResolution.resolveWithHelpers files entry spec |
     throw (IO.userError "missing selector resolved")
   let .error fromOrigins := SelectorResolution.certifyWithOriginsDetailed files entry spec |
