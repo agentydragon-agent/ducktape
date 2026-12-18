@@ -2156,7 +2156,6 @@ lean_library(
     module_system = True,
     deps = [
         ":corejs_const_writer_entry",
-        ":corejs_runtime_eval_ops",
         ":corejs_syntax_match",
     ],
 )
@@ -2165,10 +2164,9 @@ lean_proof_test(
     name = "corejs_const_writer_lowering_axioms_test",
     modules = ["EsmSplit.CoreJS.ConstWriterLowering"],
     required_theorems = [
-        "CoreJS.ConstWriterLowering.Local.put",
+        "CoreJS.ConstWriterLowering.Local.assignment",
         "CoreJS.ConstWriterLowering.check?",
         "CoreJS.ConstWriterLowering.lower_changed",
-        "CoreJS.ConstWriterLowering.put_initialized",
     ],
     deps = [":corejs_const_writer_lowering"],
 )

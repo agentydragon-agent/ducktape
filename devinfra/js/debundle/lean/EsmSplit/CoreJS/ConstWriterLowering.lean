@@ -2,7 +2,6 @@ module
 
 public import EsmSplit.CoreJS.ConstWriterEntry
 public import EsmSplit.CoreJS.SyntaxMatch
-public import EsmSplit.CoreJS.Runtime.EvalOps
 
 @[expose] public section
 
@@ -56,22 +55,24 @@ theorem lower_changed {p : Program} (changed : lower p ≠ p) :
   | none => exact False.elim (changed (by simp [lower, eq]))
   | some h => exact ⟨h, rfl, by simp [lower, eq]⟩
 
-/-- Strict PutValue, including error creation in the caller's realm.
-The live value matters: a fresh immutable cell would throw ReferenceError. -/
-theorem put_initialized {w : World} {s : State w} {env : Env} {x : Name}
-    {addr : Addr} {old : Val} (bound : env.vars.lookup x = some addr)
-    (live : s.cellAt addr = some ⟨some old, false⟩) (call : Call w) (v : Val) :
-    putRef call env (.name x) v s = putRef call env (.frozen x) v s := by
-  simp only [putRef, writeVar, bound, M.bind_apply, getState, live]
-
-/-- At the writer's captured address after normal startup, either reference
-produces the same strict assignment error, including the resulting state. -/
-theorem Local.put {p : Program} (h : Local p) (w : World) (d : Display)
-    (call : Call w) :
+/-- Enter either body in the checked closure's captured scope. Immediately
+after normal startup both targets fail at the same strict PutValue, even
+under a continuation. This does not identify the two raw closure objects. -/
+theorem Local.assignment {p : Program} (h : Local p) (w : World) (d : Display)
+    (args : List Val) (stack : List Machine.Frame) (fuel : Nat) :
     let src := h.source
-    putRef call src.closed (.name src.x) (.num src.m) (src.after w d) =
-      putRef call src.closed (.frozen src.x) (.num src.m) (src.after w d) :=
-  put_initialized h.source.captures (h.source.initialized w d) call _
+    let run := fun target =>
+      (enterFunction (.mk src.label .normal src.self [] [.expr (.assign target (.num src.m))] src.site)
+          src.closed .undef args >>= fun inner =>
+        Machine.run fuel (.expr inner (.assign target (.num src.m)), stack)) (src.after w d)
+    run (.var src.x) = run (.frozen src.x) := by
+  intro src run
+  have frozen : (enterFunction (.mk src.label .normal src.self []
+      [.expr (.assign (.frozen src.x) (.num src.m))] src.site) src.closed .undef args : M w Env) =
+      pure {src.closed with this := .undef} := src.entry w args
+  simp only [run, frozen, src.entry w args, pure_bind]
+  exact machineAssignment (inner := {src.closed with this := .undef})
+    src.captures (src.initialized w d) src.m stack fuel
 
 end CoreJS.ConstWriterLowering
 
