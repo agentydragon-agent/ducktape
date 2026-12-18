@@ -6780,6 +6780,7 @@ lean_library(
         ":operations_selector_realization",
         ":operations_selector_resolution",
         ":operations_selector_spec_tree",
+        ":operations_slice_placement",
         ":operations_spec_comments",
         ":operations_startup_transfer",
         ":operations_unit_trace",
