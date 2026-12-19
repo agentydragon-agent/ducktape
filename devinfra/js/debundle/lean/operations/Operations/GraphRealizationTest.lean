@@ -284,11 +284,49 @@ private def retainedReader (root : System.FilePath) : IO Unit := do
   let .error "reread output differs from the constructed CoreJS program" := check input initial final wrong |
     throw (IO.userError "expected an identity mismatch for the redirected reader")
 
+open LinkedBehavior in
+private theorem blockEntry_from_probe (w : World) (d : Display) (env : Env) (ss : List Stmt) :
+    WorldIndependent w d (enterBlock env ss) (enterBlock env ss) := by
+  have cells (bs : List (Name × Binding)) : WorldIndependent w d (newCells bs) (newCells bs) := by
+    induction bs with
+    | nil => exact wi_pure _ _
+    | cons b _ ih =>
+      exact (wi_newCell w b.2).bind fun a => ih.bind fun frame => wi_pure _ ((b.1, a) :: frame)
+  unfold enterBlock declare
+  apply ((cells _).bind fun frame => wi_pure w { env with vars := frame ++ env.vars }).bind
+  intro inner
+  apply WorldIndependent.bind _ (fun _ => wi_pure w inner)
+  induction funDecls ss with
+  | nil => exact wi_pure _ _
+  | cons f fs ih =>
+    exact ((wi_makeFunc w inner f).bind fun v => wi_initSelf w inner true f.name v).bind fun _ => ih
+
+/-- Reuse one successful probe entry in the statement region. The body is
+arbitrary: the first step enters its scope but does not run its statements. -/
+open LinkedBehavior in
+private theorem blockOne_from_probe (ready : State World.probe) (id : Nat) (ss : List Stmt) (env : Env)
+    {inner next} (entered : enterBlock env ss { ready with region := id + 1 } = .ok inner next)
+    (rest : List LinkedUnit) (w : World) (d : Display) :
+    Machine.runUnits 1 ((id, .block ss, env) :: rest) (linkState w d ready) = .fuel := by
+  let start := { linkState w d ready with region := id + 1 }
+  have enter : enterBlock env ss start = .ok inner (linkState w d next) := by
+    change enterBlock env ss (linkState w d { ready with region := id + 1 }) = _
+    rw [blockEntry_from_probe w d env ss _, entered]
+    rfl
+  rw [Machine.runUnits, M.bind_apply, inRegion_result]
+  have stopped : Machine.execStmt 1 env (.block ss) start = .fuel := by
+    simp only [Machine.execStmt, Machine.run, Machine.Config.stop?, Machine.Config.finished?,
+      Machine.Config.pause?, Machine.step, Machine.guarded, attempt, Machine.enter,
+      Functor.map, bind, pure, enter]
+    rfl
+  rw [stopped]
+
+#print axioms blockOne_from_probe
+
 /-- Moving the whole lexical block before an inert declaration preserves normal
 startup. Entering that block allocates a local, so the full-head purity check
 alone cannot certify one tick. The linked region check supplies that bound. -/
-private def orderedFirstTick (root : System.FilePath) (two := false) : IO Unit := do
-  let block := if two then "{ let a = 1; let b = 2; }" else "{ let local = 1; }"
+private def orderedFirstTick (root : System.FilePath) (name block : String) (expectFamily := true) : IO Unit := do
   let input ← IO.ofExcept (add {} entry ("export var idle; " ++ block))
   let target := "block.mjs"
   let ops := [Operation.batch [⟨entry, target, [1], .declared []⟩] [(entry, [target])] .checked]
@@ -311,19 +349,30 @@ private def orderedFirstTick (root : System.FilePath) (two := false) : IO Unit :
       if OrderedMachine.sameStart (unitsOf links.before.linked) (unitsOf links.after.linked) then
         throw (IO.userError "expected different first actions")
       unless saved.machine.isSome do throw (IO.userError "missing saved ordered machine evidence")
-      let name := if two then "two-let" else "first-tick"
       let ⟨tree, checked⟩ ← IO.ofExcept (← stage root name input initial final final)
       let output ← IO.ofExcept ((checked.down.strict start accepted).output)
       let ⟨startup⟩ ← IO.ofExcept (checkStartupAt normal layout exactLevel)
-      let some ⟨_one⟩ := saved.before? links 1 | throw (IO.userError "missing one tick")
-      let some ⟨family⟩ := layout.checkedFor? | throw (IO.userError "missing all-bound evidence")
       have _normalOnDisk : StartupAt final.promises final.installed output.val display _ referenceFuel := by
         rw [output.property.2]
         exact startup
-      have _allOnDisk (w : World) (hw : HostPromise.Worlds final.promises w) (d : Display) (n : Nat) :
-          Machine.runProgram w d n final.installed = Machine.runProgram w d n output.val := by
-        rw [output.property.2]
-        exact MachineCheckpoint.transfer (family.before w hw d n)
+      if expectFamily then
+        let some ⟨_one⟩ := saved.before? links 1 | throw (IO.userError "missing one tick")
+        let some ⟨family⟩ := layout.checkedFor? | throw (IO.userError "missing all-bound evidence")
+        have _allOnDisk (w : World) (hw : HostPromise.Worlds final.promises w) (d : Display) (n : Nat) :
+            Machine.runProgram w d n final.installed = Machine.runProgram w d n output.val := by
+          rw [output.property.2]
+          exact MachineCheckpoint.transfer (family.before w hw d n)
+        pure ()
+      else
+        if OrderedMachine.linkedStart links || layout.checkedFor?.isSome then
+          throw (IO.userError "expected the mixed block to lack a first-tick certificate")
+        let (id, .block ss, env) :: rest := unitsOf links.after.linked |
+          throw (IO.userError "expected the moved block at the full schedule head")
+        match entered : enterBlock env ss { links.after.ready with region := id + 1 } with
+        | .ok _ _ =>
+          have _everyWorld := blockOne_from_probe links.after.ready id ss env entered rest
+          pure ()
+        | _ => throw (IO.userError "mixed block failed to enter in the probe")
       let world := (ReferenceRun.select links.before final.promises base).1
       for p in [final.installed, output.val] do
         let .fuel := Machine.runProgram world display 1 p |
@@ -333,8 +382,9 @@ private def orderedFirstTick (root : System.FilePath) (two := false) : IO Unit :
         unless state.jobs.isEmpty do throw (IO.userError "reference startup left pending jobs")
 
 private def suite (root : System.FilePath) : IO Unit := do
-  orderedFirstTick root
-  orderedFirstTick root true
+  orderedFirstTick root "first-tick" "{ let local = 1; }"
+  orderedFirstTick root "two-let" "{ let a = 1; let b = 2; }"
+  orderedFirstTick root "mixed" "{ let a = 1; 0; }" false
   test root
   retainedReader root
   nested root "nested" ""
