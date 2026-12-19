@@ -1,6 +1,6 @@
 module
 
-import Operations.BatchSelection
+import Operations.Graph
 import Operations.PairedComparison
 import Operations.StartupTransfer
 import Operations.MachineCheckpoint
@@ -13,8 +13,8 @@ private abbrev admitted := HostPremises.ecmascript.specialize World.probe
 
 private instance : DecidableEq admitted.σ := inferInstanceAs (DecidableEq Unit)
 
-/-- The plain offer runs the key initializer before the unanswered WeakMap
-lookup. Only the retained offer preserves the source checkpoint here. -/
+/-- The explicit key-first order runs the key initializer before the unanswered WeakMap
+lookup. The table-first order preserves the source checkpoint here. -/
 private def probe (source plain retained : Program) : IO Unit := do
   let linked ← IO.ofExcept (checkLink source)
   let some row := (unitsOf linked.linked).find? (·.id == 1) | throw (IO.userError "missing key row")
@@ -40,13 +40,9 @@ private def probe (source plain retained : Program) : IO Unit := do
       let .ok () b := run 128 program | throw (IO.userError "promised candidate startup failed")
       unless (StateMatch.state a b).isSome do throw (IO.userError "different promised final states")
 
-/-- Pin the entry requests to the plain order. Retaining requests now offers
-no different evaluation order, so the weak result reaches the batch caller. -/
+/-- A key-first row proves enough for preview but not for strict output. -/
 private def weakWinner (s : GraphState) (moves : List MoveOperation) : IO Unit := do
   let rows := [("entry.mjs", ["key.mjs", "alias.mjs"])]
-  let plain ← IO.ofExcept ((s.inspectBatch [] moves rows .checked false).mapError (·.reason))
-  let kept ← IO.ofExcept ((s.inspectBatch [] moves rows .checked true).mapError (·.reason))
-  unless !BatchSelection.retryGate .checked plain kept do throw (IO.userError "expected equal order")
   let motion ← IO.ofExcept ((s.observeBeforeMotion [] moves rows .checked false).mapError (·.reason))
   unless s.promises == [.ecmascript] do throw (IO.userError "unexpected WeakMap premises")
   unless (unitsOf motion.pair.before.linked).map (·.id) == [0,1,2,3] &&
@@ -86,24 +82,18 @@ private def check (blocked : Bool) : IO Unit := do
   let table ← IO.ofExcept ((start.apply (.move ⟨entry, "table.mjs", [0], .exact []⟩) []).mapError (·.reason))
   let s ← IO.ofExcept ((table.apply (.move ⟨entry, "key.mjs", [1], .exact []⟩) []).mapError (·.reason))
   let moves : List MoveOperation := [⟨entry, "alias.mjs", [if blocked then 3 else 2], .exact ["table.mjs"]⟩]
-  let p ← IO.ofExcept ((s.inspectBatch [] moves [] .checked false).mapError (·.reason))
-  let k ← IO.ofExcept ((s.inspectBatch [] moves [] .checked true).mapError (·.reason))
-  unless BatchSelection.retryGate .checked p k do throw (IO.userError "expected a changed evaluation order")
-  -- No call to apply for the batch: inspected_decision identifies its actual result.
-  match blocked, p.resume.get, k.resume.get, BatchSelection.decision .checked p k with
-  | false, .ok .upToStop, .ok .allOutcomes, .ok (true, .allOutcomes) =>
-    let requests := fun (a : BatchAttempt s) => (a.program.find entry).map fun m => (m.imports.map (·.source)).eraseDups
-    unless requests p == some ["key.mjs", "alias.mjs"] &&
-        requests k == some ["table.mjs", "key.mjs", "alias.mjs"] do
-      throw (IO.userError "selected the wrong entry requests")
-    probe s.installed p.candidate k.candidate
+  let weak := [(entry, ["key.mjs", "alias.mjs"])]
+  let exactRows := [(entry, ["table.mjs", "key.mjs", "alias.mjs"])]
+  if blocked then
+    let .error why := s.apply (.batch moves weak) [] | throw (IO.userError "accepted a blocked exchange")
+    unless (why.scheduleFailure.map fun f => f.namedUnits.map (·.id)) == some [0, 1] &&
+        why.retainedFailure.isNone do throw (IO.userError why.reason)
+  else
     weakWinner s moves
-  | true, .error plain, .error kept, .error both =>
-    let ids := fun (r : Refusal) => r.scheduleFailure.map fun failure => failure.namedUnits.map (·.id)
-    unless ids plain == some [0, 1] && ids kept == some [2, 3] &&
-        both.reason == plain.reason && (both.retainedFailure.map (·.reason)) == some kept.reason do
-      throw (IO.userError "lost a motion refusal")
-  | _, _, _, _ => throw (IO.userError s!"unexpected selection (blocked={blocked})")
+    let weakState ← IO.ofExcept ((s.apply (.batch moves weak) []).mapError (·.reason))
+    let strong ← IO.ofExcept ((s.apply (.batch moves exactRows) []).mapError (·.reason))
+    unless strong.layout.strength == .allOutcomes do throw (IO.userError "expected full explicit table-first order")
+    probe s.installed weakState.installed strong.installed
 
 public def main : IO Unit := do
   check false

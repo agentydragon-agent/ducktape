@@ -1811,38 +1811,20 @@ theorem GraphState.inspectBatch_parts {state : GraphState} {existing moves impor
     state.FromBatchPlan existing moves imports order retain attempt.parts :=
   (inspectBatch_spec ok).2
 
-/-- A plain layout is tried first. For ordinary batches, retry with earlier
-requests retained only when that changes module order. Inferred lists already
-specify every predecessor and cannot be repaired by a retry. -/
+/-- Plan the batch once, then check that layout. -/
 private def GraphState.batch (state : GraphState) (existing : List String) (moves : List MoveOperation)
     (imports : List (String × List String)) (order : BatchOrder) : Except Refusal GraphState := do
-  let plan ← state.prepareBatch state.parts existing moves imports order
-  let plain ← plan false
-  preferRequests (·.layout.strength) Refusal.bothFailed (state.checkBatch moves order plain) fun _ =>
-    if order = .preserve then none else
-    match plan true with
-    | .error refusal => some (.error refusal)
-    | .ok kept =>
-      if (state.together kept.1).evalOrder == (state.together plain.1).evalOrder then none
-      else some (state.checkBatch moves order kept)
+  let plan ← state.planBatch state.parts existing moves imports order false
+  state.checkBatch moves order plan
 
-/-- Identify the selected plan, including a retry that retained requests. -/
 private theorem GraphState.batch_attempt {state next : GraphState} {existing moves imports order}
     (accepted : state.batch existing moves imports order = .ok next) :
-    ∃ retain plan, state.planBatch state.parts existing moves imports order retain = .ok plan ∧
+    ∃ plan, state.planBatch state.parts existing moves imports order false = .ok plan ∧
       state.checkBatch moves order plan = .ok next := by
-  cases h : state.prepareBatch state.parts existing moves imports order with
-  | error => simp [GraphState.batch, h, bind, Except.bind] at accepted
+  cases planned : state.planBatch state.parts existing moves imports order false with
+  | error => simp [GraphState.batch, planned, bind, Except.bind] at accepted
   | ok plan =>
-    simp only [GraphState.batch, GraphState.planBatch, h, bind, Except.bind] at accepted ⊢
-    split at accepted <;> try contradiction
-    rcases preferRequests_checked accepted with plain | retry
-    · exact ⟨false, _, by assumption, plain⟩
-    · split at retry <;> try contradiction
-      split at retry
-      · cases retry
-      · split at retry <;> try contradiction
-        exact ⟨true, _, by assumption, Option.some.inj retry⟩
+    exact ⟨plan, rfl, by simpa only [GraphState.batch, planned, bind, Except.bind] using accepted⟩
 
 private theorem GraphState.checkBatch_checked {state next : GraphState} {moves order parts selected}
     (ok : state.checkBatch moves order (parts, selected) = .ok next) :
@@ -1865,7 +1847,7 @@ private theorem GraphState.batch_checked {state next : GraphState} {existing mov
     (accepted : state.batch existing moves imports order = .ok next) :
     ∃ parts layout, state.check parts moves = .ok layout ∧ next = { state with parts, layout } ∧
       (order = .preserve → next.startupUnits = state.startupUnits) := by
-  obtain ⟨_, ⟨parts, selected⟩, _, ok⟩ := batch_attempt accepted
+  obtain ⟨⟨parts, selected⟩, _, ok⟩ := batch_attempt accepted
   exact ⟨parts, checkBatch_checked ok⟩
 
 /-- An exact import order holds for the target the move created. -/
@@ -1910,59 +1892,21 @@ def GraphState.apply (state : GraphState) (operation : Operation) (existing : Li
     (checkExactOrder request (state.together next.parts)).mapError Refusal.ofReason
     return next
 
-/-- Arguments to the ordinary selector after the plain plan settles. No
-attempt is offered on a planning failure before that point. -/
-def GraphState.BatchOffers (s : GraphState) (existing : List String) (moves : List MoveOperation)
-    (rows : List (String × List String)) (order : BatchOrder) (first : Except Refusal GraphState)
-    (retry : Unit → Option (Except Refusal GraphState)) (combine : Refusal → Refusal → Refusal) : Prop :=
-  combine = Refusal.bothFailed ∧
-  match s.planBatch s.parts existing moves rows order false with
-  | .error why => first = .error why ∧ retry = fun _ => none
-  | .ok plain =>
-    first = s.checkBatch moves order plain ∧ retry = fun _ =>
-      if order = .preserve then none else
-      match s.planBatch s.parts existing moves rows order true with
-      | .error why => some (.error why)
-      | .ok kept =>
-        if (s.together kept.1).evalOrder == (s.together plain.1).evalOrder then none
-        else some (s.checkBatch moves order kept)
-
-theorem GraphState.batchOffers (s : GraphState) (existing moves rows order) :
-    ∃ first retry combine, s.BatchOffers existing moves rows order first retry combine := by
-  unfold BatchOffers
-  cases s.planBatch s.parts existing moves rows order false <;> exact ⟨_, _, _, rfl, rfl, rfl⟩
-
-theorem GraphState.BatchOffers.apply_eq {s : GraphState} {existing moves rows order first retry combine}
-    (h : s.BatchOffers existing moves rows order first retry combine) :
-    s.apply (.batch moves rows order) existing = preferRequests (·.layout.strength) combine first retry := by
-  obtain ⟨rfl, offers⟩ := h
-  cases hp : s.prepareBatch s.parts existing moves rows order with
-  | error =>
-    simp only [GraphState.apply, GraphState.batch, GraphState.planBatch, hp, bind, Except.bind] at offers ⊢
-    obtain ⟨rfl, rfl⟩ := offers
-    exact (preferRequests_error_none _ _ _).symm
-  | ok plan =>
-    cases hf : plan false <;>
-      simp only [GraphState.apply, GraphState.batch, GraphState.planBatch, hp, hf, bind, Except.bind] at offers ⊢
-    all_goals obtain ⟨rfl, rfl⟩ := offers
-    · exact (preferRequests_error_none _ _ _).symm
-    · rfl
-
-theorem GraphState.BatchOffers.plain {s : GraphState} {existing moves rows order first retry combine}
-    (h : s.BatchOffers existing moves rows order first retry combine)
-    {attempt} (seen : s.inspectBatch existing moves rows order false = .ok attempt)
+/-- Applying an inspected batch installs precisely its checked parts and verdict. -/
+theorem GraphState.applyBatch_inspected {s : GraphState} {existing moves rows order attempt}
+    (seen : s.inspectBatch existing moves rows order false = .ok attempt)
     {rank} (resumed : attempt.resume.get = .ok rank) :
-    ∃ next, first = .ok next ∧ next.parts = attempt.parts ∧ next.layout.strength = rank := by
+    ∃ next, s.apply (.batch moves rows order) existing = .ok next ∧
+      next.parts = attempt.parts ∧ next.layout.strength = rank := by
   obtain ⟨_, ids, plan⟩ := inspectBatch_parts seen
   have verdict := (inspectBatch_checked seen).2.2.symm.trans resumed
-  have offers := h.2
-  rw [plan] at offers
   simp only [GraphState.batchVerdict, plan, bind, Except.bind] at verdict
   cases checked : s.checkBatch moves order (attempt.parts, ids) with
   | error => simp [checked, Except.map] at verdict
   | ok next =>
     obtain ⟨_, _, same, _⟩ := checkBatch_checked checked
-    exact ⟨next, offers.1.trans checked, by rw [same], by simpa [checked, Except.map] using verdict⟩
+    exact ⟨next, by simp only [GraphState.apply, GraphState.batch, plan, bind, Except.bind, checked],
+      by rw [same], by simpa [checked, Except.map] using verdict⟩
 
 /-- The output realizes the requested ownership and keeps the preceding
 layout's unit order, even after an earlier operation exchanged initializers.
@@ -2172,7 +2116,7 @@ private theorem GraphState.planAll_sources {state : GraphState} {parts existing 
 private theorem GraphState.batch_sources {state next : GraphState} {existing moves imports order}
     (done : state.batch existing moves imports order = .ok next) :
     sourceRows next.parts = sourceRows state.parts := by
-  obtain ⟨_, ⟨parts, selected⟩, plan, ok⟩ := batch_attempt done
+  obtain ⟨⟨parts, selected⟩, plan, ok⟩ := batch_attempt done
   have same : sourceRows parts = sourceRows state.parts := by
     simp only [GraphState.planBatch, GraphState.prepareBatch, bind, Except.bind, pure, Except.pure] at plan
     split at plan <;> try contradiction
