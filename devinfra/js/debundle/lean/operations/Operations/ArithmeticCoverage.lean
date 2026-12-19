@@ -1,6 +1,7 @@
 module
 
 public import Operations.SourceAdvance
+import all Operations.SourceAdvance
 public import Operations.ArithmeticExchange
 
 public section
@@ -12,16 +13,16 @@ open CoreJS CoreJS.LinkedBehavior ScheduleFrontier ArithmeticPlacement
 private theorem readExact (env : Env) (e : Expr) : ∀ ks, ArithmeticScan.reads env e = some ks →
     ks = (ArithmeticFrame.operands env e).map ScalarSchedule.key ∧ ArithmeticFrame.inner env e = [] := by
   fun_induction ArithmeticScan.reads env e
-  case case1 => simp [ArithmeticScan.reads, ArithmeticFrame.operands, ArithmeticFrame.inner]
+  case case1 => simp [ArithmeticFrame.operands, ArithmeticFrame.inner]
   case case2 x =>
-    cases h : env.vars.lookup x <;> simp [ArithmeticScan.reads, ArithmeticFrame.operands, ArithmeticFrame.inner, h]
+    cases h : env.vars.lookup x <;> simp [ArithmeticFrame.operands, ArithmeticFrame.inner, h]
   case case3 l r ihl ihr =>
     cases hl : ArithmeticScan.reads env l <;> cases hr : ArithmeticScan.reads env r <;>
-      simp_all [ArithmeticScan.reads, ArithmeticFrame.operands, ArithmeticFrame.inner]
+      simp_all [ArithmeticFrame.operands, ArithmeticFrame.inner]
   case case4 l r ihl ihr =>
     cases hl : ArithmeticScan.reads env l <;> cases hr : ArithmeticScan.reads env r <;>
-      simp_all [ArithmeticScan.reads, ArithmeticFrame.operands, ArithmeticFrame.inner]
-  case case5 => simp_all [ArithmeticScan.reads]
+      simp_all [ArithmeticFrame.operands, ArithmeticFrame.inner]
+  case case5 => simp_all
 
 /-- The scan and the replay derivation use the same ordered key lists,
 including repetitions when names resolve to the same cell. -/
@@ -32,7 +33,7 @@ theorem exactKeys {u : LinkedUnit} {acc} (hit : ArithmeticScan.footprint u = som
   cases stmt <;> try contradiction
   case decl kind name rhs =>
     cases dest : env.vars.lookup name <;> cases kind <;>
-      simp [ArithmeticScan.footprint, dest] at hit
+      simp [ArithmeticScan.footprint, guard, dest] at hit
     all_goals
       split at hit
       · rename_i x e
@@ -65,7 +66,7 @@ theorem hitRow {row n i acc} (hit : effects row n i = some acc) :
     ArithmeticScan.footprint (row i) = some acc := by
   by_cases h : i < n
   · simpa [effects, Array.getElem?_eq_getElem, h] using hit
-  · simp [effects, Array.getElem?_eq_none, h] at hit
+  · simp [effects, h] at hit
 
 theorem cover (row : Nat → LinkedUnit) (n : Nat) (before : Nat → State World.probe) :
     ArithmeticAdvance.Covers (ArithmeticAdvance.traceOf before row) (effects row n) := by
