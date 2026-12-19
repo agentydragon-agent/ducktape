@@ -808,6 +808,14 @@ that moves a write across a read and check the conflict. Record hits
 and fallbacks, wall time and peak memory on fixed YAML and Zod consumers.
 Zero hits test parity only. These are proposed checks, not measurements.
 
+The test-only guarded suffix adapter takes a complete row alignment. After
+projection it peels equal occurrence keys from the end, checks the arithmetic
+plan once on the remaining prefixes, and applies `OrderedRows.append` to each
+runner at the original fuel and linked start. For example, independent
+initializers may exchange before an unchanged promise reaction and throw. A
+reaction before the last mismatch still needs a source guard. Equal syntax
+at different occurrences does not make a shared suffix.
+
 ## Design updates
 
 Change this document when a rule, invariant, proof boundary or cost

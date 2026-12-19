@@ -44,12 +44,13 @@ private theorem appendRun {w : World} (run : List LinkedUnit → M w Unit)
 
 theorem Split.extend {src dst row start} (cut : Split src dst)
     (pre : Runs row start cut.left cut.right) : Runs row start src dst := by
+  obtain ⟨left,right,tail,rfl,rfl⟩ := cut
   constructor
   · intro w d n
-    rw [cut.source, cut.target, List.map_append, List.map_append]
+    simp only [List.map_append]
     exact appendRun _ (OrderedRows.append _ (execStmt n) (fun _ _ => rfl) rfl) _ (pre.eval w d n) _
   · intro w d n
-    rw [cut.source, cut.target, List.map_append, List.map_append]
+    simp only [List.map_append]
     exact appendRun _ (OrderedRows.append _ (Machine.execStmt n) (fun _ _ => rfl) rfl) _ (pre.machine w d n) _
 
 end EsmSplit.Approaches.Operations.ProjectedSuffix

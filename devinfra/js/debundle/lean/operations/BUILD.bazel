@@ -11744,3 +11744,31 @@ lean_proof_test(
     required_theorems = ["EsmSplit.Approaches.Operations.ProjectedSuffix.Split.extend"],
     deps = [":operations_projected_suffix"],
 )
+
+lean_library(
+    name = "operations_guarded_suffix",
+    testonly = True,
+    srcs = ["Operations/GuardedSuffix.lean"],
+    module_system = True,
+    deps = [
+        ":operations_guarded_arithmetic",
+        ":operations_projected_suffix",
+    ],
+)
+
+executable_test(
+    name = "guarded_suffix_test",
+    src = "Operations/GuardedSuffixTest.lean",
+    module_system = True,
+    deps = [
+        ":operations_aligned_scalar_fixture",
+        ":operations_guarded_suffix",
+    ],
+)
+
+lean_proof_test(
+    name = "guarded_suffix_axioms_test",
+    modules = ["Operations.GuardedSuffix"],
+    required_theorems = ["EsmSplit.Approaches.Operations.GuardedSuffix.checkAligned"],
+    deps = [":operations_guarded_suffix"],
+)
