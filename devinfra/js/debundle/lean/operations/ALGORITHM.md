@@ -1467,6 +1467,15 @@ emitted calls after proof erasure. Removing the recursive interpretation
 of ordered links still requires the [synchronous bridge](PLAN.md#stage-o)
 or an approved contract revision. Audit proof and build dependencies separately.
 
+Dense copy exchanges carry the all-budget machine checkpoint from
+[the joint decision](Operations/DenseDecision.lean) through the common
+suffix and FIFO drain. The [placement fixture](Operations/DensePlacementTest.lean)
+uses this receipt on a graph move. In the [two-table fixture](Operations/DenseDecisionTest.lean),
+the reached exchange exhausts at 18 machine ticks and completes at 19.
+Recursive expression depth measures a different computation. Only the test-only
+[legacy interpretation](Operations/LegacyHolds.lean) still lifts dense recursive
+row equality to programs, through the same row lift as other placements.
+
 ## Design updates
 
 Change this document when a rule, invariant, proof boundary or cost
