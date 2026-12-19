@@ -241,7 +241,7 @@ test("heritage invokes its callback eagerly while a back reference stays lazy", 
 });
 
 test("pruning a named import from the entry retains its module's load order", async () => {
-  const { importOutput } = runSpec("realizability_load");
+  const { importOutput } = runSpec("realizability_load", { chunks: ["source=source.mjs", "events=events.mjs"] });
   const { first, second } = await importOutput();
   assert.deepEqual([first, second], ["source:first", "source:first:second"]);
 });
