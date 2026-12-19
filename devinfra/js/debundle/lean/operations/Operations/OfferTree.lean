@@ -109,22 +109,25 @@ private theorem cell_eq (s : GraphState) (moves order) (p : BatchPlan) (validate
 
 private theorem gate_eq (s : GraphState) (moves order plan p) (validate : Validate s) :
     originalGate (gate s moves order plan p validate) = Reached.retry s moves order plan p (fun _ _ _ => ()) := by
-  unfold gate Reached.retry
-  split <;> try rfl
-  cases plan true <;> try rfl
-  split <;> try rfl
-  simp [originalGate, cell_eq s moves order _ validate true]
+  by_cases ho : order = .preserve
+  · simp [gate, Reached.retry, ho, originalGate]
+  · cases hk : plan true with
+    | error => simp [gate, Reached.retry, ho, hk, originalGate]
+    | ok k =>
+      by_cases he : (s.together k.1).evalOrder = (s.together p.1).evalOrder <;>
+        simp [gate, Reached.retry, ho, hk, he, originalGate, cell_eq s moves order k validate true]
 
 /-- Equal even before discarding the tagged winner and the reach trace. -/
 public theorem original_eq (s : GraphState) (existing moves rows order) (validate : Validate s) :
     original (build s existing moves rows order validate) = Reached.observe s existing moves rows order (fun _ _ _ => ()) := by
-  unfold build Reached.observe
-  cases s.prepareBatch s.parts existing moves rows order with
-  | error => rfl
+  cases hp : s.prepareBatch s.parts existing moves rows order with
+  | error => simp [build, Reached.observe, hp, original]
   | ok plan =>
-    cases plan false with
-    | error => rfl
-    | ok p => simp only [original, cell_eq s moves order p validate false, Thunk.get, gate_eq]
+    cases hf : plan false with
+    | error => simp [build, Reached.observe, hp, hf, original]
+    | ok p =>
+      simp only [build, Reached.observe, hp, hf, original, cell_eq s moves order p validate false]
+      simp only [Thunk.get, gate_eq]
 
 public theorem erase_result (s : GraphState) (existing moves rows order) (validate : Validate s) :
     (original (build s existing moves rows order validate)).result.map Prod.snd =
