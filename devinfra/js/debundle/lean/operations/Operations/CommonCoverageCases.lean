@@ -41,6 +41,9 @@ private def Input.nativeRows (c : Input) : Option (List (Nat × String) × List 
 private def link (rows : List (Nat × String)) : Except String Program :=
   AlignedScalarFixture.decode [("main.mjs", rows.map Prod.fst, String.join (rows.map Prod.snd))]
 
+private def exhausted (p : Program) (n : Nat) : IO Unit := do
+  let .fuel := beforeJobs World.probe [] n p | throw (IO.userError s!"expected exhaustion at fuel {n}")
+
 /-- The positive cases deliberately include abruptly completing programs. No normal-startup
 premise is manufactured. The early reader is a real change of the thrown value at high fuel. -/
 private def exercise (c : Input) (visit : ∀ {p q}, CheckedProbePair p q → IO Unit) : IO Unit := do
@@ -54,6 +57,8 @@ private def exercise (c : Input) (visit : ∀ {p q}, CheckedProbePair p q → IO
     let pair ← IO.ofExcept (checkProbePair p q)
     unless AlignedScalarRows.source pair == [9,2] && AlignedScalarRows.target pair == [2,9] do
       throw (IO.userError "unexpected pause order")
+    exhausted p 0
+    exhausted q 0
     let .unknown .. := beforeJobs World.probe [] 1 p | throw (IO.userError "expected stopped await")
     let .fuel := beforeJobs World.probe [] 1 q | throw (IO.userError "expected inert head to exhaust")
     visit pair
@@ -62,10 +67,9 @@ private def exercise (c : Input) (visit : ∀ {p q}, CheckedProbePair p q → IO
   let pair ← IO.ofExcept (checkProbePair p q)
   unless AlignedScalarRows.source pair == left.map Prod.fst &&
       AlignedScalarRows.target pair == right.map Prod.fst do throw (IO.userError "unexpected linked order")
+  for prog in [p,q] do
+    for n in [0,1] do exhausted prog n
   if c == .booleans || c == .inert || c == .earlyRead then
-    for prog in [p,q] do
-      for n in [0,1] do
-        let .fuel := beforeJobs World.probe [] n prog | throw (IO.userError "unexpected first tick")
     let .throw (.str _) _ := beforeJobs World.probe [] 128 p | throw (IO.userError "source missed explicit throw")
     if c == .earlyRead then
       let .throw (.error .reference _) _ := beforeJobs World.probe [] 128 q | throw (IO.userError "read did not hit TDZ")
@@ -92,6 +96,12 @@ def common2898 : Expect
   | .changed => some "candidate row mismatch"
   | .identity => none
 
+def common077f : Expect
+  | .hostPrefix | .booleans | .inert | .identity => none
+  | .earlyRead => some "conflicting schedule"
+  | .firstTick => some "different first machine transition"
+  | .changed => some "candidate row mismatch"
+
 /-- Supply the actual validators and a versioned verdict oracle. Each case is linked only
 once; all columns consume that very pair. A replacement common validator can use a new
 oracle without changing any input or weakening the two scalar columns. -/
@@ -102,6 +112,7 @@ def run (columns : List (String × Validator × Expect)) : IO Unit := do
         match validate pair, expect c with
         | .ok accepted, none =>
           have _all := accepted.exactLayout.allOutcomes
+          have _zero := accepted.checkpoint World.probe [] 0
           have _low := accepted.checkpoint World.probe [] 1
           IO.println s!"{repr c} {name}: exact"
         | .error got, some want =>
@@ -109,6 +120,11 @@ def run (columns : List (String × Validator × Expect)) : IO Unit := do
           IO.println s!"{repr c} {name}: {got}"
         | .ok _, some want => throw (IO.userError s!"{repr c} {name}: accepted; expected {want}")
         | .error got, none => throw (IO.userError s!"{repr c} {name}: {got}; expected an exact certificate")
+
+/-- Pin all four expectations while sharing the linked pairs across validator versions. -/
+def compareReleases (scalarFull scalarMixed baseline successor : Validator) : IO Unit :=
+  run [("b517 full", @scalarFull, full), ("b517 mixed", @scalarMixed, mixed),
+    ("2898 common", @baseline, common2898), ("077f common", @successor, common077f)]
 
 end EsmSplit.Approaches.Operations.CommonCoverageCases
 
