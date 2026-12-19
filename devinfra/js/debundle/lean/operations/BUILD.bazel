@@ -13426,6 +13426,7 @@ executable_test(
         ":operations_common_entry",
         ":operations_common_next",
         ":operations_mixed_batch_fixture",
+        ":operations_scalar_tree",
         ":operations_startup_transfer",
     ],
 )
