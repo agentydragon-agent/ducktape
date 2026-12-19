@@ -48,6 +48,17 @@
     "sha256": "c63ef1b6ffb75c99c50206a440339617d53ead07f3d59e1f3bacdce30c5de392"
   },
   "zod": {
+    "referenceFlags": [
+      "--reference-error-realm",
+      "node",
+      "--reference-string-compilation",
+      "--reference-absent-global",
+      "navigator",
+      "--reference-fresh-global",
+      "__zod_globalConfig",
+      "--reference-fresh-global",
+      "__zod_globalRegistry"
+    ],
     "identifierSpans": false,
     "promises": ["ecmascript", "ecmascript-global", "native-object-freeze"],
     "rows": 1070,

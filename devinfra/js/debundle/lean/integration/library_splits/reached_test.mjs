@@ -48,5 +48,9 @@ if (name === "raw") {
   assert.equal(createHash("sha256").update(source).digest("hex"), sha256);
   const entry = path.join(root, ["acorn", "semver", "zod"].includes(name) ? name + ".min.mjs" : "entry.mjs");
   writeFileSync(entry, source);
-  run([name, entry, spec, String(identifierSpans), String(rows), ...promises]);
+  const flags =
+    process.env.LIBRARY_MODE === "winner_startup_"
+      ? [...promises.flatMap((id) => ["--host-promise", id]), ...(fixtures[name].referenceFlags ?? [])]
+      : promises;
+  run([name, entry, spec, String(identifierSpans), String(rows), ...flags]);
 }
