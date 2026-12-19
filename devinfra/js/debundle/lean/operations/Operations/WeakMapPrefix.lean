@@ -39,7 +39,7 @@ private theorem afterTwo {w : World} {n : Nat} {us : List LinkedUnit} {s mid : S
     Machine.runUnits n us s = Machine.runUnits n (us.drop 2) mid := by
   calc
     _ = Machine.runUnits n (us.take 2 ++ us.drop 2) s := by rw [List.take_append_drop]
-    _ = _ := by rw [MachineExchange.append, M.bind_apply, hit]; rfl
+    _ = _ := by rw [MachineExchange.append, M.bind_apply, hit]
 
 /-- At this world and display, any completed result (including a throw in
 the drain) can be transported to the other order. No small-fuel equality. -/
