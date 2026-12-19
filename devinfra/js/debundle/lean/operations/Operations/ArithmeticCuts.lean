@@ -28,7 +28,7 @@ private theorem snoc {e : Nat → Nat → Prop} {xs : List Nat} {x : Nat}
         · exact .inl (.inr eq)
         · exact .inr rest
 
-private theorem legal (r f) (n : Nat) : Legal (edge r f) (fun _ => False) (List.range n) := by
+theorem legal (r f) (n : Nat) : Legal (edge r f) (fun _ => False) (List.range n) := by
   induction n with
   | zero => trivial
   | succ n ih =>
@@ -48,7 +48,7 @@ def plan {x : ScheduleIndex} {f : Nat → Effect} (ok : x.validate f = true) : P
 def ClosedSet (e : Nat → Nat → Prop) (E : Nat → Prop) : Prop :=
   ∀ i, E i → ∀ j, e j i → E j
 
-private theorem closedStep (closed : ClosedSet e E) (en : Enabled e E x) :
+theorem closedStep (closed : ClosedSet e E) (en : Enabled e E x) :
     ClosedSet e (add E x) := by
   intro i hi j hj
   rcases hi with old | rfl
@@ -82,10 +82,11 @@ def cuts {x : ScheduleIndex} {f : Nat → Effect} (ok : x.validate f = true)
     intro i hi j hj inv ind E t ei ej h
     have ranked : x.rank j < x.rank i := inv
     have lt : i < j := by
-      by_contra bad
-      have ne : j ≠ i := fun eq => (Nat.lt_irrefl _) (eq ▸ ranked)
-      have ji : j < i := by omega
-      exact ej.1 (ei.2 j ⟨ji, .inl (Nat.le_of_lt ranked)⟩)
+      by_cases ordered : i < j
+      · exact ordered
+      · have different : j ≠ i := by rintro rfl; exact (Nat.lt_irrefl _) ranked
+        have ji : j < i := by omega
+        exact False.elim (ej.1 (ei.2 j ⟨ji, .inl (Nat.le_of_lt ranked)⟩))
     exact swap i hi j hj lt ranked ind E t h.1 ei ej h.2
 
 end EsmSplit.Approaches.Operations.ArithmeticCuts

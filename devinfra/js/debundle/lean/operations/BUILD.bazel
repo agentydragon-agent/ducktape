@@ -11777,3 +11777,27 @@ lean_proof_test(
     ],
     deps = [":operations_arithmetic_cuts"],
 )
+
+test_runner(
+    name = "arithmetic_cuts_runner",
+    src = "Operations/ArithmeticCutsTest.lean",
+    module_system = True,
+    deps = [
+        ":operations_aligned_scalar_fixture",
+        ":operations_arithmetic_audit",
+        ":operations_arithmetic_cuts",
+    ],
+)
+
+js_test(
+    name = "arithmetic_cuts_test",
+    data = [
+        "fixtures/cli/arithmetic_order/entry.mjs",
+        ":arithmetic_cuts_runner",
+    ],
+    entry_point = "arithmetic_cuts_test.mjs",
+    env = {
+        "CUT_RUNNER": "$(rootpath :arithmetic_cuts_runner)",
+        "SOURCE": "$(rootpath fixtures/cli/arithmetic_order/entry.mjs)",
+    },
+)
