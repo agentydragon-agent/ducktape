@@ -12414,3 +12414,24 @@ executable_test(
     module_system = True,
     deps = [":operations_seeded_schedule"],
 )
+
+lean_library(
+    name = "operations_inspected_intent",
+    testonly = True,
+    srcs = ["Operations/InspectedIntent.lean"],
+    module_system = True,
+    deps = [
+        ":operations_scalar_authored",
+        ":operations_selector_coverage",
+    ],
+)
+
+lean_proof_test(
+    name = "inspected_intent_axioms_test",
+    modules = ["Operations.InspectedIntent"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.InspectedIntent.check",
+        "EsmSplit.Approaches.Operations.InspectedIntent.Agrees.parts",
+    ],
+    deps = [":operations_inspected_intent"],
+)
