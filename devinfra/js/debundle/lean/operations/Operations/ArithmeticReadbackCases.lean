@@ -1,8 +1,8 @@
 module
 
-import Operations.InstalledStartup
+public import Operations.InstalledStartup
 import Operations.AlignedScalarRows
-import Operations.SelectorReadback
+public import Operations.SelectorReadback
 import EsmSplit.CoreJS.SyntaxMatch
 import EsmSplit.ESTreeEmit
 
