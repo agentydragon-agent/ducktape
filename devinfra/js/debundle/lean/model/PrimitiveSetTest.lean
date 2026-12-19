@@ -1,5 +1,6 @@
 module
 
+import EsmSplit.CoreJS.Eval
 import EsmSplit.CoreJS.SetConstructorFrame
 import ModelMachineExpr
 import EsmSplit.CoreJS.Runtime.ECMAScript.Collections.SetForEach
@@ -7,6 +8,28 @@ import EsmSplit.CoreJS.Runtime.ECMAScript.Collections.SetForEach
 public section
 
 open CoreJS
+
+-- Recursive depth cannot be substituted for machine transitions in a
+-- PrefixProjection certificate, even for a single constant argument.
+example (env : Env) (s : State w) :
+    evalArgs 2 env [.str "x"] s = .ok [.str "x"] s ∧
+    Machine.run 2 (.args env [.str "x"], []) s = .fuel ∧
+    Machine.run 5 (.args env [.str "x"], []) s = .fuel ∧
+    Machine.run 6 (.args env [.str "x"], []) s = .ok (.vals [.str "x"]) s :=
+  ⟨rfl, rfl, rfl, rfl⟩
+
+-- Await suspends before either the later argument or the constructor runs.
+-- Both frames are needed to resume this exact expression.
+example (env : Env) (s : State w) (later : Expr) :
+    Machine.run 20 (.args env [.prim .awaitValue [.str "x"], later], [.newArgs (.host "%Set%")]) s =
+      .ok (.paused (.str "x") [.argHead env false [later], .newArgs (.host "%Set%")]) s := by rfl
+
+example (base : State w) (env : Env) (k : List Machine.Frame)
+    (values : ∀ v, Machine.KeepsConfig base (.ret (.val v), k))
+    (raised : ∀ err, Machine.KeepsConfig base (.raise err, k)) :
+    Machine.KeepsConfig base (.args env [.str "x"], .newArgs (.host "%Set%") :: k) :=
+  Machine.setArgs_keeps (Machine.KeepsArgs.cons rfl (Machine.KeepsOperand.string _) Machine.KeepsArgs.nil)
+    k values raised
 
 private def newSet (args : List Val) : M World.probe Val :=
   Machine.construct 30 (.host "%Set%") (.host "%Set%") args

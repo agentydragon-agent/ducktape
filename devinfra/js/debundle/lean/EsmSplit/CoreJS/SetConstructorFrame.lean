@@ -1,6 +1,6 @@
 module
 
-public import EsmSplit.CoreJS.Machine
+public import EsmSplit.CoreJS.MachineArgumentFrame
 public import EsmSplit.CoreJS.Frame
 
 @[expose] public section
@@ -76,6 +76,29 @@ theorem Machine.constructSet_keeps (fuel : Nat) (args : List Val) {base s : Stat
       change (constructPrimitiveSet input s).Keeps base
       exact keeps_bind ((inert_setEntries input).keeps hb) (fun entries _ _ ext =>
         allocated { collectionObject .set with kind := .set (entries.map SetKey.prim) } ext)
+
+/-- Run the argument expressions under the real intrinsic constructor frame.
+The constructor starts in the state left by the operands. An operand raise
+unwinds the frame without constructing; suspension retains the frame. -/
+theorem Machine.setArgs_keeps {base : State w} (args : Machine.KeepsArgs base env es)
+    (k : List Machine.Frame) (values : ∀ v, Machine.KeepsConfig base (.ret (.val v), k))
+    (raised : ∀ err, Machine.KeepsConfig base (.raise err, k)) :
+    Machine.KeepsConfig base (.args env es, .newArgs (.host "%Set%") :: k) := by
+  apply args
+  · intro vs n t ht
+    cases n with
+    | zero => trivial
+    | succ n =>
+      rw [Machine.run_newArgs]
+      have kept := Machine.constructSet_keeps n vs ht
+      cases h : Machine.construct n (.host "%Set%") (.host "%Set%") vs t <;>
+        rw [h] at kept <;>
+        simp only [map_eq_pure_bind, Machine.guarded, attempt, M.bind_apply, h] <;>
+        first | exact values _ n _ kept | exact raised _ n _ kept | exact kept
+  · intro err n t ht
+    cases n with
+    | zero => trivial
+    | succ n => exact raised err n t ht
 
 end CoreJS
 

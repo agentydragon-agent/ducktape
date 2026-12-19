@@ -2949,7 +2949,10 @@ lean_library(
     name = "corejs_machine_argument_frame",
     srcs = ["EsmSplit/CoreJS/MachineArgumentFrame.lean"],
     module_system = True,
-    deps = [":corejs_machine"],
+    deps = [
+        ":corejs_frame",
+        ":corejs_machine",
+    ],
 )
 
 lean_library(
@@ -2959,6 +2962,7 @@ lean_library(
     deps = [
         ":corejs_frame",
         ":corejs_machine",
+        ":corejs_machine_argument_frame",
     ],
 )
 
