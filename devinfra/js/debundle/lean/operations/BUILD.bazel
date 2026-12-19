@@ -1745,10 +1745,14 @@ js_test(
         "fixtures/retained_requests/entry.mjs",
         "fixtures/retained_requests/operations.json",
         "fixtures/retained_requests/shared.mjs",
+        ":library_comparison_runner",
         "//devinfra/js/debundle/lean:operations",
     ],
     entry_point = "retained_requests_test.mjs",
-    env = {"OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)"},
+    env = {
+        "LIBRARY_COMPARISON": "$(rootpath :library_comparison_runner)",
+        "OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)",
+    },
 )
 
 js_test(
@@ -11754,6 +11758,7 @@ test_runner(
         ":operations_fresh_global",
         ":operations_graph_trace",
         ":operations_library_batch",
+        ":operations_operation_log",
         ":operations_receipt",
         ":operations_selector_readback",
         "//devinfra/js/debundle/lean:corejs_syntax_match",

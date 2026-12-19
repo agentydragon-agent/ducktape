@@ -61,7 +61,7 @@ function splitLastUse({ batch = false, graph = false, imports, blockers = false 
     encoding: "utf8",
   });
   assert.ifError(result.error);
-  return { entry, out, status: result.status, verdict: JSON.parse(result.stdout) };
+  return { entry, operations, out, status: result.status, verdict: JSON.parse(result.stdout) };
 }
 
 for (const [name, options] of [
@@ -70,7 +70,7 @@ for (const [name, options] of [
   ["batch", { batch: true }],
 ]) {
   test(name + " reports a different blocker after retention", () => {
-    const { out, status, verdict } = splitLastUse({ ...options, blockers: true });
+    const { entry: source, operations, out, status, verdict } = splitLastUse({ ...options, blockers: true });
     assert.equal(status, 1, JSON.stringify(verdict));
     assert.equal(existsSync(out), false);
     assert.equal(verdict.refusal.operation, 3, JSON.stringify(verdict));
@@ -95,7 +95,35 @@ for (const [name, options] of [
       { index: 1, module: "alias.mjs" },
     ]);
     assert.deepEqual(entry(retry.scheduleFailure).requests, [{ index: 2, module: "alias.mjs" }]);
-    if (options.batch) assert.deepEqual(retry.implicated, [1]);
+    if (options.batch) {
+      assert.deepEqual(retry.implicated, [1]);
+      const audit = spawnSync(
+        process.env.LIBRARY_COMPARISON,
+        ["--refused-log", source, operations, "--host-promise", "ecmascript"],
+        { encoding: "utf8" }
+      );
+      assert.ifError(audit.error);
+      assert.equal(audit.status, 0, audit.stderr);
+      const trace = JSON.parse(audit.stdout);
+      console.log("refused comparison", JSON.stringify(trace));
+      assert.equal(trace.winner, null);
+      assert.equal(trace.retain, null);
+      assert.deepEqual(trace.checks, []);
+      assert.equal(trace.candidate, undefined);
+      assert.equal(trace.phases.length, 1);
+      const [phase] = trace.phases;
+      assert.equal(phase.proposal, "ordinary");
+      assert.equal(phase.retention, "reached");
+      assert.deepEqual(
+        phase.attempts.map((a) => a.retain),
+        [false, true]
+      );
+      assert.deepEqual(
+        phase.attempts.map((a) => a.legacyCause.units),
+        [scheduleFailure, retry.scheduleFailure].map((f) => f.namedUnits.map((u) => u.id))
+      );
+      assert.ok(phase.attempts.every((a) => a.scalar === "conflicting schedule" && a.scalarCrossing));
+    }
   });
 }
 

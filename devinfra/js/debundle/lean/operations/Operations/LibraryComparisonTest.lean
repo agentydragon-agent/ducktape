@@ -4,6 +4,7 @@ import EsmSplit.CoreJS.SyntaxMatch
 import Operations.AttemptComparison
 import Operations.FreshGlobal
 import Operations.GraphTrace
+import Operations.OperationLog
 import Operations.LibraryBatch
 import Operations.Receipt
 import Operations.SelectorReadback
@@ -57,6 +58,25 @@ private def ReferenceOptions.world (o : ReferenceOptions) : World :=
   let base := referenceWorld o.host.given o.realm o.compile
   if o.fresh.isEmpty && o.absent.isEmpty then base else FreshGlobal.without (FreshGlobal.world base o.fresh) o.absent
 
+/-- First rejected prefix of the actual scalar scan; then identify a prior
+slot that would suffice on its own to reject the same row. -/
+private def crossing (x : ScheduleFrontier.ScheduleIndex) (rows : List LinkedUnit)
+    (location : Nat → Json) : Option Json := Id.run do
+  let effect := fun i => ScalarSchedule.effect (rowAt rows (ScheduleFrontier.ScheduleIndex.slot x.sourceKeys i))
+  let mut f : ScheduleFrontier.Frontier := {}
+  for i in x.source do
+    let r := x.rank i
+    let e := effect i
+    unless ScheduleFrontier.allowed f r e do
+      let prior := (List.range i).find? fun j =>
+        !ScheduleFrontier.allowed (ScheduleFrontier.advance {} (x.rank j) (effect j)) r e
+      let describe := fun j => Json.mkObj [
+        ("occurrence", location (ScheduleFrontier.ScheduleIndex.slot x.sourceKeys j)),
+        ("barrier", toJson (effect j).isNone)]
+      return some (Json.mkObj [("earlier", toJson (prior.map describe)), ("current", describe i)])
+    f := ScheduleFrontier.advance f r e
+  return none
+
 private def rowJson {s : GraphState} (a : BatchAttempt s) (v : AttemptComparison.Row) : Json :=
   let src := sourceRows a.pair
   let dst := targetRows a.pair
@@ -64,7 +84,19 @@ private def rowJson {s : GraphState} (a : BatchAttempt s) (v : AttemptComparison
     | .ok x, .ok y => x == y
     | .error _, .error _ => true
     | _, _ => false
+  let location (id : Nat) := Json.mkObj [
+    ("id", toJson id), ("source", toJson (src.findIdx? (·.id == id))), ("target", toJson (dst.findIdx? (·.id == id)))]
+  let evidence : Option Json := match v.legacy with
+    | .ok _ => none
+    | .error e => e.scheduleFailure.map fun f => Json.mkObj [
+        ("units", toJson (f.namedUnits.map fun u => u.id)),
+        ("code", toJson (f.obligationCode.map (·.label))),
+        ("exact", toJson f.exactExchange), ("obligation", toJson f.obligation)]
   Json.mkObj [
+    ("legacyCause", toJson evidence),
+    ("scalarCrossing", toJson (match v.scalar with
+      | .error "conflicting schedule" => crossing (ScalarSchedule.slots a.pair) src location
+      | _ => none)),
     ("retain", toJson v.retain), ("agree", toJson agree),
     ("legacy", toJson (match v.legacy with | .ok x => x.label | .error e => e.reason)),
     ("scalar", toJson (match v.scalar with | .ok x => x.label | .error e => e)),
@@ -78,18 +110,16 @@ private structure Phase where
 
 /-- Retention is a planning flag. Compare its motion verdict only if the
 ordinary selector actually gets past both the strength and module-order guards. -/
-private def phase (input : LibraryBatch.Input) (steps : List Resolved.Step) : IO Phase := do
-  let s := input.initial
-  let request := Resolved.Step.batch steps
+private def phase (s : GraphState) (existing : List String) (request : Operation) : IO Phase := do
   let .batch moves imports order := request | throw (IO.userError "expected an atomic batch")
-  match seen : s.inspectBatch input.existing moves imports order false with
+  match seen : s.inspectBatch existing moves imports order false with
   | .error why => throw (IO.userError s!"plain preparation: {why.reason}")
   | .ok a =>
     let v := AttemptComparison.ofInspection seen
     let plain : Phase := ⟨[rowJson a v], "plain all-outcomes", [(false, a.candidate)], request⟩
     if v.legacy.toOption == some .allOutcomes then return plain
     if order == .preserve then return {plain with retry := "preserve order"}
-    match kept : s.inspectBatch input.existing moves imports order true with
+    match kept : s.inspectBatch existing moves imports order true with
     | .error why => throw (IO.userError s!"retained preparation: {why.reason}")
     | .ok b =>
       if a.program.evalOrder == b.program.evalOrder then return {plain with retry := "same module order"}
@@ -99,9 +129,13 @@ private def phase (input : LibraryBatch.Input) (steps : List Resolved.Step) : IO
 private def Phase.json (p : Phase) (name : String) :=
   Json.mkObj [("proposal", toJson name), ("retention", toJson p.retry), ("attempts", toJson p.attempts)]
 
+private def refused (phases : List Json) (r : Refusal) :=
+  Json.mkObj [("phases", toJson phases), ("winner", Json.null), ("retain", Json.null),
+    ("checks", Json.arr #[]), ("refusal", toJson r.reason)]
+
 private def trace (input : LibraryBatch.Input) (entry spec : System.FilePath) (o : ReferenceOptions) : IO Json := do
   let s := input.initial
-  let p ← phase input input.steps
+  let p ← phase s input.existing (Resolved.Step.batch input.steps)
   let ordinary := SelectorReadback.execute s input.existing false input.steps
   let exact := ordinary.toOption.any fun r => r.1.state.startupUnits == s.startupUnits
   let mut phases := [p.json "ordinary"]
@@ -109,11 +143,13 @@ private def trace (input : LibraryBatch.Input) (entry spec : System.FilePath) (o
   let result ← if exact then pure ordinary else do
     let chunk ← chunkFor input entry spec
     if let some (proposal, _) := Resolved.sourceOrder? s input.existing [chunk] input.steps then
-      let q ← phase input [proposal]
+      let q ← phase s input.existing (Resolved.Step.batch [proposal])
       phases := phases ++ [q.json "source-order"]
       candidates := candidates ++ [("source-order", q)]
     pure (SelectorReadback.executePreferred s input.existing false [chunk] input.steps)
-  let (run, _) ← IO.ofExcept (result.mapError (·.refusal.reason))
+  let (run, _) ← match result with
+    | .ok selected => pure selected
+    | .error e => return refused phases e.refusal
   let checks := Receipt.checks (Receipt.index input.steps) false run.steps.toList
   let [check] := checks | throw (IO.userError "expected one selected motion check")
   let winners := candidates.flatMap fun (name, ph) =>
@@ -136,7 +172,30 @@ private def trace (input : LibraryBatch.Input) (entry spec : System.FilePath) (o
     ("checks", toJson (checks.map Receipt.Check.toJson)), ("source", src.toJson (fun _ => none)),
     ("candidate", dst.toJson (fun _ => none))]
 
+/-- Replay the successful prefix of a real operation log. Its final batch
+uses the same attempt inspection and no-winner trace as authored proposals. -/
+private def logRefusal (entry log : System.FilePath) (o : ReferenceOptions) : IO Json := do
+  let ps := o.host.given
+  let some name := entry.fileName | throw (IO.userError "expected filename")
+  let parsed ← EsmSplit.ModuleFiles.loadModule entry
+  let file ← IO.ofExcept (GraphModule.fromAST name parsed.program parsed.writtenImports parsed.constructorOffsets)
+  let deps ← IO.ofExcept file.dependencies
+  let root := entry.parent.getD "."
+  let ops ← IO.ofExcept (Operation.parseLog (← IO.ofExcept (Json.parse (← IO.FS.readFile log))))
+  let files ← discover file deps root false [name] (HostPromise.importMetaAbsentKeys ps)
+  let mut state ← IO.ofExcept (GraphState.init ps name files)
+  let existing ← ((ops.flatMap (·.moveOps)).map (·.target)).filterM fun target => (root / target).pathExists
+  for op in ops.dropLast do state ← IO.ofExcept ((state.apply op existing).mapError (·.reason))
+  let some op := ops.getLast? | throw (IO.userError "empty log")
+  let p ← phase state existing op
+  match state.apply op existing with
+  | .error e => return refused [p.json "ordinary"] e
+  | .ok _ => throw (IO.userError "expected a refused final batch")
+
 public def main (args : List String) : IO Unit := do
+  if let "--refused-log" :: entry :: log :: flags := args then
+    IO.println (← logRefusal entry log (← IO.ofExcept (options {} flags))).compress
+    return
   let entry :: spec :: mode :: flags := args | throw (IO.userError "expected entry, spec, rename flag, host flags")
   unless ["--renames=off", "--renames=on"].contains mode do throw (IO.userError "unknown rename mode")
   let o ← IO.ofExcept (options {} flags)

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import path from "node:path";
 import { entryGraph } from "../entry_graph.mjs";
 
@@ -49,6 +50,15 @@ export function runSplit(options, spec, entry, out, { renames = true } = {}) {
       trace.phases.every((p) => p.attempts.every((a) => a.agree)),
       "different motion verdicts"
     );
+    if (trace.winner === null) {
+      assert.equal(verdict.status, "rejected");
+      assert.deepEqual(checks, []);
+      assert.equal(verdict.certificateStartup, undefined);
+      assert.fail("full library unexpectedly refused: " + trace.refusal);
+    }
+    const { checkTrace, checkMutations } = createRequire(import.meta.url)("../comparison_expectations.cjs");
+    checkTrace(path.basename(spec), trace);
+    checkMutations(path.basename(spec), trace);
     assert.equal(verdict.status, "accepted", verdict.reason);
     assert.deepEqual(checks, verdict.checks.slice(0, 1));
     assert.ok(verdict.checks.slice(1).every((c) => c.request.op === "rename"));
