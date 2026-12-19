@@ -29,12 +29,25 @@ assert.match(
   /cannot exchange units 7 and 8; unit 9 may throw ahead of units it follows in the source, including unit 3/
 );
 assert.equal(row.scalar, "conflicting schedule");
-for (const { occurrence } of Object.values(row.firstConflict)) {
-  console.log(
-    occurrence.id,
-    bytes
-      .toString("utf8")
-      .slice(...occurrence.span)
-      .slice(0, 100)
-  );
+assert.deepEqual(row.retry, { sameEvalOrder: true });
+assert.deepEqual(
+  row.legacyNamed.map((u) => u.id),
+  [7, 8, 9, 3]
+);
+const source = bytes.toString("utf8");
+function checkBarrier(which, id, span, owner, position, statement) {
+  const { barrier, occurrence } = row.firstConflict[which];
+  assert.equal(barrier, true);
+  assert.deepEqual(occurrence, {
+    from: path.basename(entry),
+    id,
+    ordinal: id,
+    sourcePosition: id,
+    span,
+    targetPosition: position,
+    to: owner,
+  });
+  assert.equal(source.slice(...span), statement);
 }
+checkBarrier("earlier", 2, [93, 103], "main/index.mjs", 1068, "var Sp={};");
+checkBarrier("current", 4, [4329, 4339], "main/v4/classic/external.mjs", 1066, "var Md={};");

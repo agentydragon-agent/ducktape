@@ -148,3 +148,43 @@ The consumer also compares messages from every locale factory. It registers
 a title on a string field, converts its enclosing object to JSON Schema,
 and checks that the restored validator accepts a valid name and rejects
 short and missing names.
+
+## First resolved motion attempt
+
+The `zod_attempt_test` target compares the two motion checks on the same plain
+(`retain=false`) batch that ordinary atomic execution tries first. Its only JS
+input is the complete `zod.min.mjs` from `js-files.txt` (462,048 bytes,
+SHA-256 `f0fb4c3ef54c834dae1caf457473e8c4fbd3626f6ebec5b93f6fe4d6f44ad165`).
+It resolves `--spec-config zod/config.yaml --modules-root zod/modules
+--chunk main=zod.min.mjs`, with `--renames=off`. The shared host flags are in
+[host.mjs](host.mjs): the motion input takes exactly the three given promises
+(`ecmascript`, `ecmascript-global`, `native-object-freeze`). The Node error
+realm, string compilation, absent `navigator`, and fresh `__zod_globalConfig`
+and `__zod_globalRegistry` configure the full split's later reference startup.
+
+All 97 moves resolved. The plain plan linked and preserved exports; both
+schedules contained the same 1,070 executable occurrences. Their order
+differed. Legacy refused to exchange units 7 and 8 and reported that unit 9
+could throw ahead of unit 3. Scalar passed ready-state, export, occurrence
+and row alignment checks, then refused at the frontier (`conflicting schedule`).
+Neither verdict ran startup or authorized output.
+
+The first scalar refusal is at source position 4. Positions and IDs below
+are zero-based; spans index the original bundle in UTF-16 code units.
+
+| ID  | Source span  | Source text  | Candidate owner                | Candidate position |
+| --- | ------------ | ------------ | ------------------------------ | -----------------: |
+| 2   | [93, 103)    | `var Sp={};` | `main/index.mjs`               |               1068 |
+| 4   | [4329, 4339) | `var Md={};` | `main/v4/classic/external.mjs` |               1066 |
+
+Each is a barrier in the scalar checker. The earlier occurrence 2 alone
+suffices to reject occurrence 4; this does not imply it is the only such
+earlier occurrence. Before extending the checker, isolate these two
+fresh-object `var` initializers and test the exchange obligation at finite
+fuel, including allocation identity, region, and binding-cell writes.
+This one exchange would not discharge the later namespace registration calls.
+
+The retained plan has the same module evaluation order, so the selector skips
+retained motion. The [focused pilot](https://app.buildbuddy.io/invocation/2740d6f6-450f-4c15-a12c-cceecc3e4f4a)
+stops there. The full test's historical acceptance above includes subsequent
+source-order selection and startup; it is not an acceptance of the plain batch.
