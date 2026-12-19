@@ -19,7 +19,7 @@ private def full (t : Trace Alternative) (s : GraphState) : IO Unit := do
   let some (.ok (false, .allOutcomes)) := commonDecision t | throw (IO.userError "wrong or unobserved common winner")
   unless next.layout.strength == .allOutcomes && next.startupUnits == s.startupUnits do
     throw (IO.userError "wrong original strength or startup order")
-  IO.println "ordinary motion=all-outcomes common=all-outcomes entry/all-module exports=passed retry=full winner=plain"
+  IO.println "selected motion=all-outcomes common=all-outcomes entry/all-module exports=passed retry=full winner=plain"
 
 private def refusal (a : Check Alternative) (ids : List Nat) : IO Refusal := do
   let .linked _ (.error common) (.error legacy) _ := a | throw (IO.userError "expected a reached refusal")
@@ -51,7 +51,7 @@ private def raw (entry log : System.FilePath) : IO Unit := do
 public def main (args : List String) : IO Unit := do
   if let ["raw",entry,log] := args then return ← raw entry log
   let name :: entry :: spec :: rename :: n :: promises := args | throw (IO.userError "expected library fixture")
-  let count ← IO.ofExcept (n.toNat?.toExcept "expected row count")
+  let some count := n.toNat? | throw (IO.userError "expected row count")
   let ps ← IO.ofExcept (promises.mapM HostPromise.ofId)
   let input ← LibraryBatch.load entry spec (rename == "true") ps
   let s := input.initial
