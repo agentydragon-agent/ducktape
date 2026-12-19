@@ -8468,10 +8468,20 @@ lean_library(
     srcs = ["Operations/LiveThrowFixture.lean"],
     module_system = True,
     deps = [
-        ":operations_graph_trace",
         ":operations_scalar_tree",
+        ":operations_startup_transfer",
         "//devinfra/js/debundle/lean:corejs_machine",
     ],
+)
+
+lean_proof_test(
+    name = "live_throw_fixture_axioms_test",
+    modules = ["Operations.LiveThrowFixture"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.LiveThrowFixture.stage",
+        "EsmSplit.Approaches.Operations.LiveThrowFixture.observe",
+    ],
+    deps = [":operations_live_throw_fixture"],
 )
 
 executable_test(
