@@ -12878,6 +12878,29 @@ lean_proof_test(
     deps = [":operations_batch_inspected_proof"],
 )
 
+lean_library(
+    name = "operations_weak_map_prefix",
+    testonly = True,
+    srcs = ["Operations/WeakMapPrefix.lean"],
+    module_system = True,
+    deps = [
+        ":operations_machine_segments",
+        "//devinfra/js/debundle/lean:corejs_host_promise",
+        "//devinfra/js/debundle/lean:corejs_suspending_equivalence",
+    ],
+)
+
+lean_proof_test(
+    name = "weak_map_prefix_axioms_test",
+    modules = ["Operations.WeakMapPrefix"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.WeakMapPrefix.binding",
+        "EsmSplit.Approaches.Operations.WeakMapPrefix.endingsAt",
+        "EsmSplit.Approaches.Operations.WeakMapPrefix.upToStop",
+    ],
+    deps = [":operations_weak_map_prefix"],
+)
+
 executable_test(
     name = "retained_selection_test",
     src = "Operations/RetainedSelectionTest.lean",
@@ -12887,6 +12910,7 @@ executable_test(
         ":operations_machine_checkpoint",
         ":operations_paired_comparison",
         ":operations_startup_transfer",
+        ":operations_weak_map_prefix",
         "//devinfra/js/debundle/lean/native_js:input",
     ],
 )

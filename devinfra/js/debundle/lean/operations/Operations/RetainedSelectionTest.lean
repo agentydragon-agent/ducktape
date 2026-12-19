@@ -1,5 +1,6 @@
 module
 
+import Operations.WeakMapPrefix
 import Operations.BatchSelection
 import Operations.PairedComparison
 import Operations.StartupTransfer
@@ -47,6 +48,29 @@ private def weakWinner (s : GraphState) (moves : List MoveOperation) : IO Unit :
   let kept ← IO.ofExcept ((s.inspectBatch [] moves rows .checked true).mapError (·.reason))
   unless !BatchSelection.retryGate .checked plain kept do throw (IO.userError "expected equal order")
   let a ← IO.ofExcept ((s.observeBeforeMotion [] moves rows .checked false).mapError (·.reason))
+  -- Exercise the proof on the installed, explicitly pinned offer.
+  unless s.promises == [.ecmascript] do throw (IO.userError "unexpected promise list")
+  let pair := a.pair
+  let us := WeakMapPrefix.rows pair.before
+  let vs := WeakMapPrefix.rows pair.after
+  unless us.map (·.id) == [0,1,2,3] && vs.map (·.id) == [1,0,2,3] do
+    throw (IO.userError "wrong installed WeakMap pair")
+  let ⟨tail⟩ ← IO.ofExcept (MachineExchange.checkOrdered (us.drop 2) (vs.drop 2))
+  have _conditional := WeakMapPrefix.upToStop pair tail
+  let hw : HostPromise.Worlds [.ecmascript] admitted := by
+    intro p hp
+    simp only [List.mem_singleton] at hp
+    subst p
+    exact HostPremises.ecmascript.satisfied_specialize World.probe
+  have _stable := WeakMapPrefix.binding hw
+  match hl : Machine.runUnits 128 (us.take 2) (pair.before.forWorld admitted []).ready,
+        hr : Machine.runUnits 129 (vs.take 2) (pair.after.forWorld admitted []).ready with
+  | .ok () l, .ok () r =>
+    let some ⟨eq⟩ := StateMatch.state l r | throw (IO.userError "prefix states differ")
+    have join : WeakMapPrefix.Joins pair admitted [] := ⟨128,129,l,hl,by simpa only [eq] using hr⟩
+    have _ends := WeakMapPrefix.endingsAt pair join tail
+    IO.println "WeakMap: joined before alias/pair; ordered suffix and FIFO transfer"
+  | _, _ => throw (IO.userError "missing normal prefix")
   let .ok .upToStop := a.resume.get | throw (IO.userError "expected weak plain offer")
   let .error why := PairedComparison.certify s a.pair a.checkExports |
     throw (IO.userError "accepted unequal checkpoints")
