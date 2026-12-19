@@ -11743,3 +11743,18 @@ executable_test(
         ":operations_scalar_schedule",
     ],
 )
+
+test_runner(
+    name = "library_proposal_runner",
+    src = "Operations/LibraryProposalTest.lean",
+    module_system = True,
+    visibility = ["//devinfra/js/debundle/lean/integration/library_splits:__pkg__"],
+    deps = [
+        ":operations_attempt_comparison",
+        ":operations_library_batch",
+        ":operations_receipt",
+        ":operations_selector_readback",
+        "@lean4_hash//:fast",
+        "@lean4_hash//:hex",
+    ],
+)
