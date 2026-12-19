@@ -561,7 +561,8 @@ private def GraphPart.finishDeclared (part : GraphPart) (draft : DeclaredPart) (
     Except String GraphPart := do
   let keep (owner : String) (id : Nat) := (draft.rows[id]?.map Prod.fst) == some owner
   let requests := draft.requests.toList.map Prod.snd
-  let spec : EsmSplit.ModuleAssignment := { entry := draft.current.entry,
+  let spec : EsmSplit.ModuleAssignment := {
+    entry := draft.current.entry
     modules := (draft.current.modules.map fun m =>
       (m.name, m.body.filterMap fun (id, _) => if keep m.name id then some id else none)) ++
       requests.map fun r => (r.target, r.units.filter (keep r.target)) }
@@ -1453,6 +1454,13 @@ private def GraphState.planSerial (state : GraphState) (parts : Array GraphPart)
     selected := selected.push units
   return (parts, selected.toList)
 
+private def GraphState.constructBatch (state : GraphState) (parts : Array GraphPart) (existing : List String)
+    (moves : List MoveOperation) (order : BatchOrder) : Bool → Except Refusal BatchPlan :=
+  if fullyDeclared parts moves then
+      let result := state.planDeclared parts existing moves order
+      fun _ => result
+  else fun retainRequests => state.planSerial parts existing moves retainRequests order
+
 /-- Evaluation visits providers first; the globally unique IDs distinguish units
 from different source modules even when their local ordinals coincide. -/
 private def evaluationUnits (p : Program) : List Nat :=
@@ -1542,10 +1550,7 @@ private def GraphState.prepareBatch (state : GraphState) (parts : Array GraphPar
   let fromModule ← state.inferenceSource parts moves imports order
   let declared ← (declare parts imports).mapError Refusal.ofReason
   let requests := if fromModule.isSome then moves.map fun m => { m with importOrder := .declared [] } else moves
-  let plan := if fullyDeclared declared requests then
-      let result := state.planDeclared declared existing requests order
-      fun _ => result
-    else fun retainRequests => state.planSerial declared existing requests retainRequests order
+  let plan := state.constructBatch declared existing requests order
   return fun retainRequests => do
     let (planned, selected) ← plan retainRequests
     let orders ← match fromModule with
@@ -2161,11 +2166,20 @@ private theorem GraphState.planSerial_sources {state : GraphState} {parts existi
   simp only [GraphState.planSerial, bind, Except.bind, pure, Except.pure] at done
   split at done <;> try contradiction
   cases done
-  apply plannedLoop_sources (by assumption)
+  rename_i loop
+  refine plannedLoop_sources loop ?_
   rintro ⟨request, k⟩ s r h
   split at h <;> try contradiction
   cases h
   exact ⟨_, rfl, plan_sources (of_mapError_ok (by assumption))⟩
+
+private theorem GraphState.constructBatch_sources {state : GraphState} {parts existing moves retain order planned}
+    (done : state.constructBatch parts existing moves order retain = .ok planned) :
+    sourceRows planned.1 = sourceRows parts := by
+  unfold GraphState.constructBatch at done
+  split at done
+  · exact planDeclared_sources done
+  · exact planSerial_sources done
 
 private theorem GraphState.batch_sources {state next : GraphState} {existing moves imports order}
     (done : state.batch existing moves imports order = .ok next) :
@@ -2181,16 +2195,17 @@ private theorem GraphState.batch_sources {state next : GraphState} {existing mov
     have start := declare_sources (of_mapError_ok declared)
     cases prepared
     dsimp only at plan
-    split at plan
-    all_goals
+    generalize hit : state.constructBatch _ _ _ _ _ = attempt at plan
+    cases attempt with
+    | error => contradiction
+    | ok result =>
       dsimp only at plan
-      split at plan <;> try contradiction
-      first | have moved := (planDeclared_sources (by assumption)).trans start
-            | have moved := (planSerial_sources (by assumption)).trans start
+      have moved := (constructBatch_sources hit).trans start
       repeat' first | contradiction | split at plan
       all_goals cases plan
-      all_goals exact (settle_sources (of_mapError_ok (by assumption))).trans
-        ((declare_sources (of_mapError_ok (by assumption))).trans moved)
+      all_goals
+        exact (settle_sources (of_mapError_ok (by assumption))).trans
+          ((declare_sources (of_mapError_ok (by assumption))).trans moved)
   obtain ⟨_, _, rfl, _⟩ := checkBatch_checked ok
   exact same
 
