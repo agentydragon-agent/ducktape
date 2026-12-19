@@ -68,6 +68,13 @@ def scan (effect : Nat → Effect) (rank : Nat → Nat) (f : Frontier) : List Na
   | i :: ids =>
     allowed f (rank i) (effect i) && scan effect rank (advance f (rank i) (effect i)) ids
 
+theorem scan_nil (effect : Nat → Effect) (rank : Nat → Nat) (f : Frontier) :
+    scan effect rank f [] = true := by rw [scan]
+
+theorem scan_cons (effect : Nat → Effect) (rank : Nat → Nat) (f : Frontier) (i : Nat) (ids : List Nat) :
+    scan effect rank f (i :: ids) =
+      (allowed f (rank i) (effect i) && scan effect rank (advance f (rank i) (effect i)) ids) := by rw [scan]
+
 /-- Every earlier action keeps a bound, even after intervening actions. -/
 def Covered (f : Frontier) (r : Nat) (e : Effect) : Prop :=
   r ≤ f.allRanks ∧ match e with

@@ -1,6 +1,7 @@
 module
 
 import Operations.SeededSchedule
+import Operations.SeededCopyWorkload
 import EsmSplit.CoreJS.LinkedInput
 import EsmSplit.CoreJS.ReadOnceWorld
 
@@ -50,8 +51,43 @@ private def startup : IO Unit := do
   let .error "machine evaluation exhausted" := MachineStartup.produce [] p d 3 observed
     | throw (IO.userError "transferred exhaustion")
 
+-- Slots 0 and 1 write one cell in reverse order. Slot 2 can add a later guard failure.
+private def priority : IO Unit := do
+  let src : Addr := ⟨1, 0⟩
+  let a : Addr := ⟨2, 0⟩
+  let b : Addr := ⟨3, 0⟩
+  let other : Addr := ⟨4, 0⟩
+  let mut failures : Array String := #[]
+  for wrong in [false, true] do
+    for locked in [false, true] do
+      let s : State World.probe := { initialState World.probe 4 [] with cells :=
+        #[#[], #[⟨some (.bool true), false⟩], #[⟨some .undef, true⟩],
+          #[⟨some .undef, !locked⟩], #[⟨some (.bool true), false⟩]] }
+      let rows := fun i =>
+        let dest := if i == 9 then b else a
+        let read := if i == 9 && wrong then other else src
+        let env : Env := {vars := [("s", read), ("d", dest)], this := .undef}
+        GuardedSeed.unit i env "d" "s"
+      for flipped in [false, true] do
+        let xs := [71, 3, 9]
+        let ys := if flipped then [3, 71, 9] else xs
+        let expected := if wrong || locked then "expected copies of the producer"
+          else if flipped then "conflicting copy schedule" else "ok"
+        let got := match SeededSchedule.checkSuffix xs ys rows s src with
+          | .ok _ => "ok"
+          | .error reason => reason
+        unless got == expected do
+          failures := failures.push s!"wrong={wrong}, locked={locked}, reversed={flipped}: {got} instead of {expected}"
+  unless failures.isEmpty do throw (IO.userError (String.intercalate "\n" failures.toList))
+
 public def main : IO Unit := do
+  priority
   startup
+  let (p, q) := SeededCopyWorkload.programs 256 false
+  let ⟨_⟩ ← IO.ofExcept (SeededSchedule.check p q [7] 4)
+  let (bad, badTarget) := SeededCopyWorkload.programs 256 true
+  let .error "expected copies of the producer" := SeededSchedule.check bad badTarget [7] 4
+    | throw (IO.userError "missed wrong last import after scope reuse")
   let ⟨_⟩ ← IO.ofExcept (SeededSchedule.check (exampleProgram false false) (exampleProgram true false) [7] 4)
   let .error "expected copies of the producer" :=
       SeededSchedule.check (exampleProgram false true) (exampleProgram true true) [7] 4

@@ -1,5 +1,6 @@
 module
 
+public import Operations.PreparedSeed
 public import Operations.IndexedCopySuffix
 public import Operations.LiteralChain
 public import Operations.LinkedSeedCopies
@@ -20,36 +21,63 @@ private def seedValue? (s : State World.probe) (a : Addr) :
   | some ⟨some v, false⟩ => some ⟨v, rfl⟩
   | _ => none
 
-private def guarded (u : LinkedUnit) (s : State World.probe) (src : Addr) : Bool :=
-  match resolve u with
-  | none => false
-  | some c => decide (c.binding.src = src) && match s.cellAt c.binding.dest with
-    | some ⟨some _, true⟩ => true
-    | _ => false
+private def prepare (u : LinkedUnit) (prev : Option ScopeIndex) :
+    Option (ScopeIndex × {c : Copy u // resolve u = some c}) :=
+  match u with
+  | (id, .decl .var x (.var name), env) => do
+    let index := ScopeIndex.of env.vars prev
+    match h : PreparedSeed.resolve env index x name with
+    | none => none
+    | some r =>
+      have eq := (PreparedSeed.resolve_eq env index x name).symm.trans h
+      return (index.val, ⟨⟨id, env, x, name, r, rfl⟩, by simp [resolve, eq]⟩)
+  | _ => none
 
-private theorem sound {u : LinkedUnit} {s : State World.probe} {src v}
-    (seed : s.cellAt src = some ⟨some v, false⟩) (ok : guarded u s src = true) :
-    ∃ c : Copy u, resolve u = some c ∧ c.binding.src = src ∧ GuardedSeed.Guard c.binding s v := by
-  unfold guarded at ok
-  cases h : resolve u with
-  | none => simp [h] at ok
-  | some c =>
-    simp only [h, Bool.and_eq_true, decide_eq_true_eq] at ok
-    obtain ⟨same, dest⟩ := ok
-    refine ⟨c, rfl, same, by rw [same]; exact seed, ?_⟩
-    split at dest
-    · exact ⟨_, by assumption⟩
-    · contradiction
+private def live? (s : State World.probe) (a : Addr) :
+    Option {z : Val // s.cellAt a = some ⟨some z, true⟩} :=
+  match s.cellAt a with
+  | some ⟨some z, true⟩ => some ⟨z, rfl⟩
+  | _ => none
+
+private def walk (idx : ScheduleIndex) (row : Nat → LinkedUnit)
+    (s : State World.probe) (src : Addr) {v}
+    (seed : s.cellAt src = some ⟨some v, false⟩)
+    (prev : Option ScopeIndex) (f : Frontier) (ids : List Nat) :
+    Except String (PLift ((∀ i ∈ ids, ∃ c : Copy (rowAt idx row i),
+      resolve (rowAt idx row i) = some c ∧ c.binding.src = src ∧ GuardedSeed.Guard c.binding s v) ∧
+      ScheduleFrontier.scan (effects idx row) idx.rank f ids = true)) :=
+  match ids with
+  | [] => .ok ⟨⟨by simp, scan_nil _ _ _⟩⟩
+  | i :: rest => do
+    let some (next, ⟨c, found⟩) := prepare (rowAt idx row i) prev
+      | throw "expected copies of the producer"
+    let .isTrue same := decEq c.binding.src src | throw "expected copies of the producer"
+    let some ⟨z, live⟩ := live? s c.binding.dest | throw "expected copies of the producer"
+    let e := some c.access
+    -- Preserve the reference checker's guard-first diagnostics: advance the
+    -- frontier once, but let a bad guard anywhere in the tail win.
+    let permitted := allowed f (idx.rank i) e
+    let ⟨⟨guards, scanned⟩⟩ ← walk idx row s src seed (some next) (advance f (idx.rank i) e) rest
+    if ok : permitted then
+      return ⟨⟨by
+        intro j hj
+        rcases List.mem_cons.mp hj with eq | mem
+        · subst j
+          exact ⟨c, found, same, by rw [same]; exact seed, z, live⟩
+        · exact guards j mem, by
+        have h : effects idx row i = e := by simp [effects, found, e]
+        rw [scan_cons, h]
+        exact Bool.and_eq_true_iff.mpr ⟨ok, scanned⟩⟩⟩
+    else throw "conflicting copy schedule"
 
 private def suffix (xs ys : List Nat) (row : Nat → LinkedUnit)
     (s : State World.probe) (src : Addr) :
     Except String (PLift (Both (xs.map row) (ys.map row) s)) := do
   let some ⟨v, seed⟩ := seedValue? s src | throw "seed not live"
   let idx := ScheduleIndex.ofKeys xs ys
-  let .isTrue all := (inferInstance : Decidable
-    (∀ i ∈ idx.source, guarded (rowAt idx row i) s src = true))
-    | throw "expected copies of the producer"
-  have ready : Ready idx row src v s := fun i hi => sound seed (all i hi)
+  let ⟨⟨ready, scanned⟩⟩ ← walk idx row s src seed none {} idx.source
+  let .ok ⟨keys⟩ := idx.checkKeys | throw "conflicting copy schedule"
+  have ok := ScheduleIndex.validated keys scanned
   have actual (w : World) (d : Display) : Ready idx row src v (linkState w d s) := by
     intro i hi
     obtain ⟨c, found, shared, g⟩ := ready i hi
@@ -57,12 +85,15 @@ private def suffix (xs ys : List Nat) (row : Nat → LinkedUnit)
   have keep (w : World) : Keep w := by
     intro e f x y p q a b t value ga gb share
     exact GuardedSeedPair.preserve ga gb share
-  if ok : idx.validate (effects idx row) then
-    return ⟨⟨fun w d n => by
+  return ⟨⟨fun w d n => by
       simpa [idx, ScheduleIndex.ofKeys] using IndexedCopySuffix.evaluator ok (actual w d) (keep w) n,
       fun w d n => by
       simpa [idx, ScheduleIndex.ofKeys] using IndexedCopySuffix.machine ok (actual w d) (keep w) n⟩⟩
-  else throw "conflicting copy schedule"
+
+def checkSuffix (xs ys : List Nat) (row : Nat → LinkedUnit)
+    (s : State World.probe) (src : Addr) : Except String Unit := do
+  let _ ← suffix xs ys row s src
+  return ()
 
 theorem post_linkState {us} (chain : LiteralChain.Writes us) (s : State World.probe)
     (w : World) (d : Display) :
@@ -98,27 +129,33 @@ open AlignedScalarRows
 /-- Supply the common prefix before the producer. All remaining units must copy its cell. -/
 def certifyPair (pair : CheckedProbePair p q) (prior : List Nat) (producer : Nat) :
     Except String (PLift (LinkedSeedCopies.Certificate p q)) := do
-  let ⟨align⟩ ← AlignedScalarRows.check pair
+  let full := ScheduleIndex.ofKeys (source pair) (target pair)
+  let prepared ← checkWith pair (C := True) fun _ => do
+    let ⟨keys⟩ ← full.checkKeys
+    have c := ScheduleIndex.coverage keys
+    return ⟨⟨trivial, by simpa [full, ScheduleIndex.ofKeys] using c.distinct,
+      by simpa [full, ScheduleIndex.ofKeys] using c.keyPerm⟩⟩
+  let align := prepared.aligned
   let pre := prior ++ [producer]
   let xs := (source pair).drop pre.length
   let ys := (target pair).drop pre.length
   let .isTrue l := decEq (source pair) (pre ++ xs) | throw "source prefix"
   let .isTrue r := decEq (target pair) (pre ++ ys) | throw "candidate prefix"
-  let ⟨ex⟩ ← rows pair.before.ready (row pair) pre producer xs ys
+  let ⟨ex⟩ ← rows pair.before.ready prepared.lookup pre producer xs ys
   return ⟨⟨by
     intro w d n
     simp only [runProgram, M.bind_apply, link_from_probe pair.before w d, link_from_probe pair.after w d, ← align.ready]
     apply (congrFun (align.left.eval n) _).trans
     refine Eq.trans ?_ (congrFun (align.right.eval n) _).symm
     change runUnits n ((AlignedScalarRows.source pair).map (row pair)) _ = runUnits n ((AlignedScalarRows.target pair).map (row pair)) _
-    rw [l, r]
+    rw [l, r, ← prepared.agrees]
     exact ex.eval w d n, by
     intro w d n
     simp only [beforeJobs, M.bind_apply, link_from_probe pair.before w d, link_from_probe pair.after w d, ← align.ready]
     apply (align.left.machine n _).trans
     refine Eq.trans ?_ (align.right.machine n _).symm
     change Machine.runUnits n ((AlignedScalarRows.source pair).map (row pair)) _ = Machine.runUnits n ((AlignedScalarRows.target pair).map (row pair)) _
-    rw [l, r]
+    rw [l, r, ← prepared.agrees]
     exact ex.mach w d n⟩⟩
 
 def check (p q : Program) (prior : List Nat) (producer : Nat) :
