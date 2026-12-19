@@ -11822,3 +11822,18 @@ lean_proof_test(
     ],
     deps = [":operations_reached_call_guard"],
 )
+
+lean_library(
+    name = "operations_two_call_cuts",
+    testonly = True,
+    srcs = ["Operations/TwoCallCuts.lean"],
+    module_system = True,
+    deps = [":operations_reached_call_guard"],
+)
+
+lean_proof_test(
+    name = "two_call_cuts_axioms_test",
+    modules = ["Operations.TwoCallCuts"],
+    required_theorems = ["EsmSplit.Approaches.Operations.TwoCallCuts.both"],
+    deps = [":operations_two_call_cuts"],
+)
