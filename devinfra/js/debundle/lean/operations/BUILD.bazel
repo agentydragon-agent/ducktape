@@ -12545,6 +12545,8 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.CommonValidator.check",
         "EsmSplit.Approaches.Operations.CommonValidator.checkDetailed_erase",
         "ScheduleFrontier.ScheduleIndex.scanChecked_erase",
+        "ScheduleFrontier.ScheduleIndex.scanChecked_sound",
+        "ScheduleFrontier.scanHit_origin",
         "ScheduleFrontier.scanHit_erase",
     ],
     deps = [":operations_common_entry"],

@@ -50,6 +50,50 @@ private def blockers : IO Unit := do
     | 1, .currentOpaque | 2, .priorOpaque => pure ()
     | _, _ => throw (IO.userError s!"wrong frontier hazard {repr w}")
 
+/-- In a forced mixed view, the first inert row is absent from both index
+tables. The payload still names the original sparse occurrences. -/
+private def projected : IO Unit := do
+  let idle := (101, "var idle;")
+  let host := (72, "queueMicrotask(() => 0);")
+  let lit := (9, "const a = 2;")
+  let p ← IO.ofExcept (link [idle,host,lit])
+  let q ← IO.ofExcept (link [idle,lit,host])
+  let pair ← IO.ofExcept (checkProbePair p q)
+  let .error (.conflict "active order conflict" b) :=
+      CommonValidator.checkViewDetailed pair (fun _ => .ok (.literal .mixed)) |
+    throw (IO.userError "expected an active-order conflict")
+  unless (b.priorSlot,b.priorKey,b.hit.priorRank) == (0,72,2) &&
+      (b.hit.slot,b.currentKey,b.hit.rank) == (1,9,1) && b.hit.hazard == .priorOpaque do
+    throw (IO.userError s!"wrong mixed-view coordinates {repr b}")
+
+/-- A writer in one module and a renamed import in another resolve to the
+same cell. Use their actual linked summaries in a proposed inversion; a
+reader of the distinct import is the adjacent safe control. -/
+private def aliasBounds : IO Unit := do
+  let p ← IO.ofExcept (AlignedScalarFixture.decode [
+    ("main.mjs", [90,6], "import {source as alias, twin} from './dep.mjs'; const r = alias; const t = twin;"),
+    ("dep.mjs", [43,29,71], "export let source = 0; export let twin = 0; const changed = (source = 3);")])
+  let pair ← IO.ofExcept (checkProbePair p p)
+  let row := AlignedScalarRows.row pair
+  let some cell := (row 71).env.vars.lookup "source" | throw (IO.userError "missing source binding")
+  unless (row 90).env.vars.lookup "alias" == some cell && (row 6).env.vars.lookup "twin" != some cell do
+    throw (IO.userError "unexpected alias bindings")
+  for (left,right,hazard) in [
+      (90,71,some (.readWrite (ScalarSchedule.key cell))),
+      (71,90,some (.writeRead (ScalarSchedule.key cell))),
+      (43,71,some (.writeWrite (ScalarSchedule.key cell))),
+      (6,71,none)] do
+    let idx := ScheduleFrontier.ScheduleIndex.ofKeys [left,right] [right,left]
+    let ⟨keys⟩ ← IO.ofExcept idx.checkKeys
+    let fx := ArithmeticScan.footprint ∘ row ∘ ScheduleFrontier.ScheduleIndex.slot idx.sourceKeys
+    match res : idx.scanChecked keys fx "conflict", hazard with
+    | .error (.conflict _ b), some want =>
+      have _ := ScheduleFrontier.ScheduleIndex.scanChecked_sound res
+      unless b.priorKey == left && b.currentKey == right && b.hit.hazard == want do
+        throw (IO.userError s!"wrong aliased key {repr b}")
+    | .ok _, none => pure ()
+    | _, _ => throw (IO.userError "wrong alias verdict")
+
 private def schedules : IO Unit := do
   let a := (41, "const a = 2;")
   let b := (7, "const b = 3;")
@@ -102,6 +146,8 @@ private def prog (xs : List (Nat × Stmt)) : Program := ⟨"entry", [⟨"entry",
 
 public def main : IO Unit := do
   blockers
+  projected
+  aliasBounds
   schedules
   aliases
   let idle : Nat × Stmt := (13, .varDecl "x")

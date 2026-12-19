@@ -265,8 +265,6 @@ theorem scanChecked_sound {x : ScheduleIndex} {keys : x.check = true} {fx msg wh
     · rwa [decoded]
     · exact ran.symm
     · omega
-    · rfl
-    · rfl
     · rw [decoded, lookup hj, lookup hi]; exact diff
     · rwa [decoded]
 
