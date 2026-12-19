@@ -307,8 +307,6 @@ private def orderedFirstTick (root : System.FilePath) : IO Unit := do
       let run := ReferenceRun.of links.before final.promises base display
       let ⟨normal, exactLevel⟩ ← IO.ofExcept (run.strictSource layout.proof.strength)
       let ⟨startup⟩ ← IO.ofExcept (checkStartupAt normal layout exactLevel)
-      let .isTrue ordered := decEq (layout.proof matches .ordered _) true |
-        throw (IO.userError "expected an ordered placement")
       if OrderedMachine.sameStart (unitsOf links.before.linked) (unitsOf links.after.linked) then
         throw (IO.userError "expected different first actions")
       let ⟨tree, checked⟩ ← IO.ofExcept (← stage root "first-tick" input initial final final)
@@ -318,10 +316,14 @@ private def orderedFirstTick (root : System.FilePath) : IO Unit := do
         (fun _ => ⟨_, _, startup.toStartupAt⟩)
       let published := files.publishStartup startup.family
       have _normalOnDisk := published.startup rfl output.val output.property.1
-      have family := published.family output.val output.property.1 ordered
-      have _allOnDisk (w : World) (hw : HostPromise.Worlds final.promises w) (d : Display) (n : Nat) :
-          Machine.runProgram w d n final.installed = Machine.runProgram w d n output.val :=
-        MachineCheckpoint.transfer (family.before w hw d n)
+      match tag : final.layout.proof with
+      | .ordered _ =>
+        have family := published.family output.val output.property.1 (by simp [tag])
+        have _allOnDisk (w : World) (hw : HostPromise.Worlds final.promises w) (d : Display) (n : Nat) :
+            Machine.runProgram w d n final.installed = Machine.runProgram w d n output.val :=
+          MachineCheckpoint.transfer (family.before w hw d n)
+        pure ()
+      | .behavioral .. => throw (IO.userError "expected an ordered placement")
       let world := (ReferenceRun.select links.before final.promises base).1
       for p in [final.installed, output.val] do
         let .fuel := Machine.runProgram world display 1 p |
