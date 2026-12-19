@@ -1,5 +1,6 @@
 module
 
+import Operations.MachinePrivateReset
 import Operations.StartupTransfer
 import Operations.SuspendExchange
 import EsmSplit.CoreJS.Runtime.ECMAScript.Startup
@@ -155,11 +156,37 @@ public def main (args : List String) : IO Unit := do
     for (before, after) in [(us, swapped), (swapped, us)] do
       unless (MachineExchange.checkSchedule? before after 248 left.ready).isSome == (mode == "noop") do
         throw (IO.userError "wrong var/call exchange verdict")
-    if mode == "overwrite" then return
+    for (a, b) in [(call, pivot), (pivot, call)] do
+      unless (MachinePrivateReset.pair? probe.ready [] a b).isSome == (mode == "noop") do
+        throw (IO.userError "wrong private reset family for the linked call")
+    if mode == "overwrite" then
+      let some moved := (← IO.ofExcept (EntryExports.resolve graph.installed.entry left.linked)).lookup "moved"
+        | throw (IO.userError "missing public reset cell")
+      for (order, value) in [(us, Val.undef), (swapped, Val.num 9)] do
+        let .ok () paused := Machine.runUnits 256 order left.ready | throw (IO.userError "incomplete call/reset")
+        unless paused.cellAt moved == some ⟨some value, true⟩ do
+          throw (IO.userError "did not observe the write before the await")
+      return
+    let .decl .const _ (.call (.var f) []) := call.stmt | throw (IO.userError "lost nullary lexical call")
+    let some addr := call.env.vars.lookup f | throw (IO.userError "missing callee")
+    let cells := probe.ready.cells.modify addr.region fun row => row.modify addr.index fun b => {b with value := none}
+    let pending := {probe.ready with cells}
+    if (MachinePrivateReset.pair? pending [] call pivot).isSome then
+      throw (IO.userError "used a short-budget proof for an uninitialized callee")
+    if (MachinePrivateReset.check? probe.ready us swapped []).isSome then
+      throw (IO.userError "omitted the required exchange")
+    for ticks in [2, 3] do
+      let .fuel := Machine.runUnits ticks [call] left.ready | throw (IO.userError "called start below dispatch")
     if (MachineExchange.checkFootprintSchedule? [] us swapped 248 left.ready).isSome then
       throw (IO.userError "var/call exchange bypassed supplied rows")
-    let op := Operation.move ⟨entry.name, "values.mjs", [2], .exact []⟩
+    let op := Operation.batch [⟨entry.name, "values.mjs", [2], .declared []⟩] [(entry.name, ["values.mjs"])]
     let next ← IO.ofExcept ((graph.apply op []).mapError (·.reason))
+    let pair : CheckedProbePair next.installed next.layout.installed :=
+      ⟨(← IO.ofExcept next.originalLink).link, ← IO.ofExcept next.layout.link⟩
+    let schedule : CheckedSchedule _ _ _ := ⟨pair, next.layout.proof⟩
+    let some ⟨family⟩ := schedule.checkedFor? | throw (IO.userError "stage did not retain every machine budget")
+    unless OrderedMachine.linkedStart pair do throw (IO.userError "missing first tick on the unfiltered schedules")
+    have _all := family.before
     let right ← IO.ofExcept (checked next.layout.installed)
     let vs := OrderedMachine.active right
     unless vs.map (·.id) == swapped.map (·.id) do

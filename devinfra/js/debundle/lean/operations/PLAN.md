@@ -150,7 +150,9 @@ the former single-budget gap for the emitted registration split. When the
 prefix and call preserve the flag's live `undefined` binding, the fixed
 exchange preserves the machine checkpoint at every budget. If the callback
 writes the flag, delaying the reset erases that write and the checker
-refuses the exchange. Normal source startup, FIFO drain and installation
+refuses the exchange. The [async call fixture](machine_exchange_test.mjs)
+also moves an initial reset earlier, using the initialized callee read to
+justify short runs when there is no common prefix. Normal source startup, FIFO drain and installation
 of the reread files remain separate checks.
 
 1. [`legacy_holds_axioms_test`](BUILD.bazel) requires `MoveProof.holds`.

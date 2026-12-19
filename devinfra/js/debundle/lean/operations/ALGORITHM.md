@@ -929,10 +929,14 @@ flag already holds `undefined` and the common prefix and call cannot
 reach its storage. [The machine rule](Operations/MachinePrivateReset.lean)
 checks closure of the initial heap and the free bindings and allocation
 region of each relevant unit. Every normal return preserves that binding.
-A short machine run can stop before the reset would finish: the rule
-requires a common literal declaration whose completion already took four
-ticks. The [selector](Operations/Schedule.lean) applies these facts at
-the supplied exchange position and retains the whole checkpoint family.
+The reset needs four ticks. A common initial literal that has already
+completed supplies this lower bound. With no active prefix, the peer can
+instead be a declaration calling a linked, initialized lexical callee
+with no arguments. At two ticks the run exhausts before the callee read;
+at three it reads the binding and exhausts before dispatch. The
+[selector](Operations/Schedule.lean) uses the same private-row equality
+in either direction and checks the full schedules at zero and one tick
+before publishing the family.
 
 If the callback assigns `flag = next`, delaying the reset changes a
 normal result state from `true` to `undefined`. The
@@ -941,6 +945,10 @@ those outcomes and checks the safe layout on emitted and reinstalled files.
 The [two-tick control](Operations/RegistrationControls.lean) illustrates
 a different failure: moving an opaque host statement ahead of a literal
 can change exhaustion into an unknown result before any callback runs.
+The [async split](machine_exchange_test.mjs) moves a redundant reset
+before `const result = start()`. If `start` writes `moved = 9` before
+its first await, the public cell holds `9` in the proposed order and
+`undefined` in the original when the job queue takes over.
 
 **One earlier move (test only).** [EarlierMove](Operations/EarlierMove.lean)
 finds the first displaced slot in the accepted index. Its inverse gives the

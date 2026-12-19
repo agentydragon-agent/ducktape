@@ -501,6 +501,7 @@ lean_proof_test(
     name = "machine_private_reset_axioms_test",
     modules = ["Operations.MachinePrivateReset"],
     required_theorems = [
+        "EsmSplit.Approaches.Operations.MachinePrivateReset.nullaryShort",
         "EsmSplit.Approaches.Operations.MachinePrivateReset.reached",
         "EsmSplit.Approaches.Operations.MachinePrivateReset.pair?",
     ],
@@ -3908,6 +3909,7 @@ test_runner(
     src = "Operations/MachineExchangeTest.lean",
     module_system = True,
     deps = [
+        ":operations_machine_private_reset",
         ":operations_startup_transfer",
         ":operations_suspend_exchange",
         "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_startup",

@@ -7,13 +7,16 @@ import { pathToFileURL } from "node:url";
 import { certify, strictRefusal } from "./check_move.mjs";
 
 // Even [] declares the target's imports for later moves. The generic stageMove omits this field.
-function stageExchange(text, { units, importOrder, flags = ["--host-promise", "ecmascript"] }) {
+function stageExchange(text, { units, importOrder, entryOrder, flags = ["--host-promise", "ecmascript"] }) {
   const root = mkdtempSync(path.join(process.env.TEST_TMPDIR, "machine-exchange-"));
   const entry = path.join(root, "entry.mjs");
   const operations = path.join(root, "operations.json");
   const out = path.join(root, "out");
   writeFileSync(entry, text);
-  writeFileSync(operations, JSON.stringify([{ source: "entry.mjs", target: "values.mjs", units, importOrder }]));
+  const move = { source: "entry.mjs", target: "values.mjs", units, importOrder };
+  const request =
+    entryOrder === undefined ? move : { op: "batch", moves: [move], imports: { "entry.mjs": entryOrder } };
+  writeFileSync(operations, JSON.stringify([request]));
   return {
     root,
     entry,
@@ -234,7 +237,7 @@ for (const writes of [false, true]) {
       }
       export const result = start();
       export var moved = undefined;`;
-    const run = stageExchange(source, { units: writes ? [0, 2] : [2], importOrder: [] });
+    const run = stageExchange(source, { units: writes ? [0, 2] : [2], importOrder: [], entryOrder: ["values.mjs"] });
     const api = await import(pathToFileURL(run.entry));
     assert.equal(await api.result, 42);
     assert.equal(api.moved, undefined);

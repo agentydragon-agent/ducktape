@@ -76,30 +76,85 @@ def enough? (pre : List LinkedUnit) : Option (PLift (∀ (w : World) n (s t : St
       simp only [Machine.runUnits, M.bind_apply, eq] at hit
       cases hit⟩
 
-/-- A per-crossing producer for a fixed script. It does not run the
-prefix in a sample host, execute the call, or select a different order. -/
-def pair? (ready : State World.probe) (pre : List LinkedUnit) (a b : LinkedUnit) :
-    Option (PLift (∀ w d n mid,
-      Machine.runUnits (n+2) pre (linkState w d ready) = .ok () mid →
-      Machine.runUnits (n+2) [a,b] mid = Machine.runUnits (n+2) [b,a] mid)) := do
-  match shape : a with
-  | (id, .decl .var x .undef, env) =>
-    let ⟨cell, bound⟩ ← (env.vars.lookup x).attach
+/-- At two ticks the declaration has not read the callee. At three it
+reads the live binding, but has no tick left to dispatch or enter a job. -/
+theorem nullaryShort {w : World} {env : Env} {f : Name} {src : Addr} {v : Val} {mutable : Bool}
+    (id : Nat) (x : Name) (s : State w) (linked : env.vars.lookup f = some src)
+    (live : s.cellAt src = some ⟨some v, mutable⟩) (n : Nat) (low : n+2 < 4) :
+    Machine.runUnits (n+2) [(id, .decl .const x (.call (.var f) []), env)] s = .fuel := by
+  have read : readVar env f {s with region := id+1} = .ok v {s with region := id+1} := by
+    change s.cellAt src = _ at live
+    have stored : ({s with region := id+1} : State w).cellAt src = _ := live
+    simp only [readVar, linked, M.bind_apply, getState, stored]
+    rfl
+  have step : Machine.execStmt (n+2) env (.decl .const x (.call (.var f) []))
+      {s with region := id+1} = .fuel := by
+    match n with
+    | 0 => rfl
+    | 1 =>
+      change ((Next.over [.callCallee env [], .declStmt env .const x] <$>
+        guarded (do give (.val (← readVar env f)))) >>= Machine.run 0 >>= Ret.flow?) _ = _
+      rw [M.bind_apply, M.bind_apply, SharedPrefix.value_ok read]
+      rfl
+    | k+2 => omega
+  simp only [Machine.runUnits, M.bind_apply, inRegion_result, step]
+
+abbrev Short (ready : State World.probe) (pre : List LinkedUnit) (peer : LinkedUnit) :=
+  ∀ w d n mid, Machine.runUnits (n+2) pre (linkState w d ready) = .ok () mid →
+    n+2 < 4 → Machine.runUnits (n+2) [peer] mid = .fuel
+
+def short? (ready : State World.probe) (pre : List LinkedUnit) (peer : LinkedUnit) :
+    Option (PLift (Short ready pre peer)) := do
+  match hp : pre with
+  | [] =>
+    match form : peer with
+    | (id, .decl .const x (.call (.var f) []), env) =>
+      let ⟨src, bound⟩ ← (env.vars.lookup f).attach
+      match stored : ready.cellAt src with
+      | some ⟨some v, writable⟩ => return ⟨by
+          intro w d n mid hit low
+          rw [hp] at hit
+          cases hit
+          rw [form]
+          exact nullaryShort id x _ bound (show (linkState w d ready).cellAt src = _ from stored) n low⟩
+      | _ => none
+    | _ => none
+  | _ :: _ =>
     let ⟨enough⟩ ← enough? pre
-    if h : cell.region ≠ 0 ∧ MachineExchange.ResetAt cell ready ∧
-        accessOk ready [] (outsideRegion cell.region) ∧ pre.all (safe cell.region) ∧ safe cell.region b then
-      return ⟨by
-        intro w d n mid hit
-        obtain ⟨atReset, closed⟩ := reached pre h.1 (s := linkState w d ready) ⟨h.2.1.1, h.2.1.2⟩
-          (accessOk_outsideRegion (s := linkState w d ready) h.2.2.1) h.2.2.2.1 n hit
-        rw [shape]
-        apply MachineExchange.commuteReset id (n+2) [b] bound atReset
-        · intro low
-          exact (Nat.not_lt.mpr (enough w n _ _ hit) low).elim
-        · intro t normal
-          exact (reached [b] h.1 atReset closed (by simpa using h.2.2.2.2) n normal).1⟩
-    else none
-  | _ => none
+    return ⟨fun w d n mid hit low => (Nat.not_lt.mpr (enough w n _ mid hit) low).elim⟩
+
+abbrev PairRuns (ready : State World.probe) (pre : List LinkedUnit) (a b : LinkedUnit) :=
+  ∀ w d n mid, Machine.runUnits (n+2) pre (linkState w d ready) = .ok () mid →
+    Machine.runUnits (n+2) [a,b] mid = Machine.runUnits (n+2) [b,a] mid
+
+/-- Prove one orientation once. Neither the low-budget check nor the frame
+executes the callback to infer its behavior. -/
+def resetFirst? (ready : State World.probe) (pre : List LinkedUnit) (id : Nat) (x : Name)
+    (env : Env) (peer : LinkedUnit) :
+    Option (PLift (PairRuns ready pre (id, .decl .var x .undef, env) peer)) := do
+  let ⟨cell, bound⟩ ← (env.vars.lookup x).attach
+  let ⟨short⟩ ← short? ready pre peer
+  if h : cell.region ≠ 0 ∧ MachineExchange.ResetAt cell ready ∧
+      accessOk ready [] (outsideRegion cell.region) ∧ pre.all (safe cell.region) ∧ safe cell.region peer then
+    return ⟨by
+      intro w d n mid hit
+      obtain ⟨atReset, closed⟩ := reached pre h.1 (s := linkState w d ready) ⟨h.2.1.1, h.2.1.2⟩
+        (accessOk_outsideRegion (s := linkState w d ready) h.2.2.1) h.2.2.2.1 n hit
+      apply MachineExchange.commuteReset id (n+2) [peer] bound atReset (short w d n mid hit)
+      intro t normal
+      exact (reached [peer] h.1 atReset closed (by simpa using h.2.2.2.2) n normal).1⟩
+  else none
+
+/-- Use the position in the authored schedule. Moving the reset earlier
+needs the symmetric equality at the same prefix, world and budget. -/
+def pair? (ready : State World.probe) (pre : List LinkedUnit) (a b : LinkedUnit) :
+    Option (PLift (PairRuns ready pre a b)) :=
+  match a, b with
+  | (id, .decl .var x .undef, env), peer => resetFirst? ready pre id x env peer
+  | peer, (id, .decl .var x .undef, env) =>
+    (resetFirst? ready pre id x env peer).map fun ⟨eq⟩ =>
+      ⟨fun w d n mid hit => (eq w d n mid hit).symm⟩
+  | _, _ => none
 
 /-- Replay the supplied script on the linked initial state. The existing
 replayer checks the prefix positions and the scopes of the final schedule. -/
