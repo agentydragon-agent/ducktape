@@ -95,6 +95,25 @@ for (const [name, options] of [
   });
 }
 
+test("requesting table first exposes the later barrier before alias", () => {
+  const { out, status, verdict } = splitLastUse({
+    blockers: true,
+    imports: { "entry.mjs": ["table.mjs", "key.mjs", "alias.mjs"] },
+  });
+  assert.equal(status, 1, JSON.stringify(verdict));
+  assert.equal(verdict.refusal.operation, 3);
+  assert.equal(existsSync(out), false);
+  const { scheduleFailure } = verdict.refusal;
+  assert.deepEqual(
+    scheduleFailure.namedUnits.map(({ id }) => id),
+    [2, 3]
+  );
+  const alias = scheduleFailure.candidateOrder.find(({ module }) => module === "alias.mjs");
+  assert.equal(alias.firstImporter, "entry.mjs");
+  const entry = scheduleFailure.candidateOrder.find(({ module }) => module === "entry.mjs");
+  assert.deepEqual(entry.requests, [{ index: 2, module: "alias.mjs" }]);
+});
+
 test("declared imports can require a weaker order", () => {
   const { out, status, verdict } = splitLastUse({ imports: { "entry.mjs": ["key.mjs", "alias.mjs"] } });
   assert.equal(status, 1, JSON.stringify(verdict));
