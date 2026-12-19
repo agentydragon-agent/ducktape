@@ -4,6 +4,7 @@ import EsmSplit.CoreJS.SyntaxMatch
 import Operations.AttemptComparison
 import Operations.LibraryBatch
 import Operations.Receipt
+import Operations.SelectorReadback
 
 open EsmSplit.Approaches.Operations CoreJS CoreJS.LinkedBehavior AlignedScalarRows Lean
 
@@ -27,15 +28,16 @@ private def ordinary (input : LibraryBatch.Input) : IO Json := do
       ("target", toJson ((a.candidate.modules.find? (·.body.any (·.1 == id))).map (·.name))),
       ("before", toJson (src.findIdx? (·.id == id))), ("after", toJson (dst.findIdx? (·.id == id)))]
     let scope := dst.find? fun u => !supportedScope u (rowAt src u.id)
-    let actual := s.apply op input.existing
-    let selectedPlain := actual.toOption.any fun next =>
-      (SyntaxMatch.programEq next.layout.installed a.candidate).isSome
-    let exact := actual.toOption.any fun next => s.startupUnits == next.startupUnits
-    let checks := Receipt.checks (Receipt.index input.steps) false input.steps
+    -- The exact, accepted ordinary run is the early return of executePreferred.
+    -- Its source-order proposal does not inspect a chunk on this path.
+    let (run, _) ← IO.ofExcept ((SelectorReadback.execute s input.existing false input.steps).mapError (·.refusal.reason))
+    let selectedPlain := (SyntaxMatch.programEq run.state.layout.installed a.candidate).isSome
+    let exact := s.startupUnits == run.state.startupUnits
+    let checks := Receipt.checks (Receipt.index input.steps) false run.steps.toList
     return Json.mkObj [
       ("checks", toJson (checks.map Receipt.Check.toJson)), ("moves", toJson moves.length),
       ("rows", toJson [src.length, dst.length]), ("sameOrder", toJson (ids src == ids dst)),
-      ("sameIds", toJson ((ids src).mergeSort == (ids dst).mergeSort)),
+      ("retain", toJson v.retain),
       ("legacy", toJson (match v.legacy with | .ok k => k.label | .error e => e.reason)),
       ("scalar", toJson (match v.scalar with | .ok k => k.label | .error e => e)),
       ("firstScope", toJson (scope.map (location ·.id))), ("first", toJson (src.head?.map (location ·.id))),

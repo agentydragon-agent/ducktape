@@ -279,22 +279,40 @@ if (library === "zod") {
 // Also exercise ordinary Node ESM, separately from the isolated host promises.
 assert.deepEqual(await smoke(library, entry), baseline);
 
-if (process.env.LIBRARY_ORDINARY) {
+// Differential on the exact request used above, before the separate rename checks.
+if (library === "acorn" || library === "semver") {
   const promises = flags.flatMap((f, i) => (f === "--host-promise" ? [flags[i + 1]] : []));
   const { checks, ...row } = JSON.parse(
     execFileSync(process.env.LIBRARY_ORDINARY, [input, spec, "--renames=on", ...promises], { encoding: "utf8" })
   );
-  const source = readFileSync(input);
-  console.log(
-    JSON.stringify({
-      library,
-      flags,
-      digest: createHash("sha256").update(source).digest("hex"),
-      bytes: source.length,
-      reference: verdict.reference.end,
-      renames: verdict.renames?.length ?? 0,
-      sameRequest: JSON.stringify(verdict.checks[0]) === JSON.stringify(checks[0]),
-      ...row,
-    })
-  );
+  const [digest, moves, rows, renames, target, stop] =
+    library === "acorn"
+      ? [
+          "254ed31d156a41e8a47bf6e7bb77d3437905261cdb49d0bfa8013f7ec7ab325a",
+          25,
+          446,
+          145,
+          "main/acorn/src/generated/astralidentifiercodes.mjs",
+          10236,
+        ]
+      : ["b5768a31853e8206b6c4750aa998c1818c3b5b79dc6774e7af0ac6be59e707b2", 48, 58, 56, "main/commonjs.mjs", 21];
+  assert.equal(createHash("sha256").update(readFileSync(input)).digest("hex"), digest);
+  assert.deepEqual(checks, verdict.checks.slice(0, 1));
+  assert.equal(verdict.renames.length, renames);
+  assert.equal(verdict.checks.length, 1 + renames);
+  assert.ok(verdict.checks.slice(1).every((c) => c.request.op === "rename"));
+  assert.equal(verdict.reference.end, "normal");
+  console.log(JSON.stringify({ library, row, renames, reference: verdict.reference.end }));
+  assert.deepEqual(row, {
+    retain: false,
+    moves,
+    rows: [rows, rows],
+    sameOrder: true,
+    exactStartup: true,
+    selectedPlain: true,
+    legacy: "all-outcomes",
+    scalar: "all-outcomes",
+    firstScope: null,
+    first: { id: 0, source: path.basename(input), ordinal: 0, span: [0, stop], target, before: 0, after: 0 },
+  });
 }

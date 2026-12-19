@@ -11753,6 +11753,7 @@ test_runner(
         ":operations_attempt_comparison",
         ":operations_library_batch",
         ":operations_receipt",
+        ":operations_selector_readback",
         "//devinfra/js/debundle/lean:corejs_syntax_match",
     ],
 )
