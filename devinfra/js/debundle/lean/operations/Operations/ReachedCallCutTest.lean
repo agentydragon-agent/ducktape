@@ -1,12 +1,12 @@
 module
 
 import Operations.Graph
-import Operations.ReachedCallEffects
+import Operations.ReachedCallGuard
 import NativeJs.Input
 
 open CoreJS CoreJS.LinkedBehavior EsmSplit.Approaches.Operations
 
-open ScheduleFrontier ReachedCallEffects
+open ScheduleFrontier ReachedCallEffects ReachedCallGuard
 
 private def slots (snap mark call : Effect) : Nat → Effect
   | 2 => snap
@@ -23,7 +23,7 @@ private def witness {table : Nat → Effect} {idx : ScheduleIndex} (ok : idx.val
 /-- Supply actual addresses to the existing index. The common seed and hoist
 remain barriers. A successful inversion returns the guard used by the proof. -/
 private def indexedCut (s : State World.probe) (seed hoist snap mark call : LinkedUnit)
-    (beforeSnapshot writes : Bool) : Except String Unit := do
+    (writes : Bool) : Except String Unit := do
   let (ci,.decl .const x (.call (.var f) []), env) := call | throw "unexpected call"
   let (mi,.decl .const y rhs, mEnv) := mark | throw "unexpected marker"
   let (si,.decl .const z expr, sEnv) := snap | throw "unexpected snapshot"
@@ -32,41 +32,60 @@ private def indexedCut (s : State World.probe) (seed hoist snap mark call : Link
   let some ⟨v, lit⟩ := rhs.literalValue?.attach | throw "nonliteral marker"
   let .isTrue empty := decEq marker.source.cells [] | throw "literal read a cell"
   let src := [seed.id, hoist.id, si, mi, ci]
-  let dst := if beforeSnapshot then [seed.id, hoist.id, ci, si, mi] else [seed.id, hoist.id, si, ci, mi]
-  let idx := ScheduleIndex.ofKeys src dst
+  let safe := ScheduleIndex.ofKeys src [seed.id, hoist.id, si, ci, mi]
+  let early := ScheduleIndex.ofKeys src [seed.id, hoist.id, ci, si, mi]
+  let some r := SharedPrefix.resolve? sEnv z expr | throw "unexpected lexical snapshot"
+  let some ⟨b, done⟩ := MachineDeclaration.lexicalBudget? s si (kind := .const) (by decide) r |
+    throw "no reached snapshot budget"
+  have _steps := peerRuns (kind := .const) (by decide) done
+  let .isTrue keepMark := (inferInstance : Decidable (r.dest ∉ marker.dest :: marker.source.cells)) |
+    throw "snapshot overwrites marker inputs"
+  let p := carryPeer marker (afterPeer done keepMark marker.dest).bindings
+
   if let some h := Writer.check? s ci env f x then
     unless writes do throw "classified reader as writer"
     let table := slots (peerEffects snapshot) (peerEffects marker) h.effects
-    if beforeSnapshot then
-      let .isTrue read := (inferInstance : Decidable (h.call.cell ∈ snapshot.source.cells)) |
-        throw "snapshot did not read the captured counter"
-      have conflict := writerSnapshot (ws := [snapshot.dest]) h read
-      if ok : idx.validate table = true then
-        let ⟨ind⟩ ← witness ok 2
-        return (conflict ind).elim
-    else
-      let .isTrue ok := decEq (idx.validate table) true | throw "index blocked independent writer"
-      let ⟨ind⟩ ← witness ok 3
-      have guard : Independent (effect [] [marker.dest]) h.effects := by
-        change Independent (peerEffects marker) h.effects at ind
-        simpa [peerEffects, empty] using ind
-      have cert := writer (j := mi) h marker.bound lit guard
-      have _both := fun fuel => ReachedCallCut.pair cert rfl rfl (w := World.probe) (d := []) rfl fuel
+    let .isTrue read := (inferInstance : Decidable (h.call.cell ∈ snapshot.source.cells)) |
+      throw "snapshot did not read the captured counter"
+    if ok : early.validate table = true then
+      let ⟨ind⟩ ← witness ok 2
+      return (writerSnapshot h read ind).elim
+    let .isTrue ok := decEq (safe.validate table) true | throw "index blocked independent writer"
+    let ⟨ind⟩ ← witness ok 3
+    have guard : Independent (effect [] [marker.dest]) h.effects := by
+      change Independent (peerEffects marker) h.effects at ind
+      simpa [peerEffects, empty] using ind
+    let .isTrue keep := (inferInstance : Decidable (r.dest ∉ [h.src,h.call.cell])) |
+      throw "snapshot overwrites writer inputs"
+    let held := afterPeer done keep h.call.fn
+    let later := carryWriter h held
+    have cert := writer (j := mi) later p.bound lit guard
+    have _both := fun fuel => ReachedCallCut.pair cert rfl rfl (w := World.probe) (d := []) rfl fuel
   else
     if writes then throw "lost reached writer"
     let some c := SharedPrefix.callee? s env f | throw "unrecognized reader"
     let some ⟨dest, bound⟩ := (env.vars.lookup x).attach | throw "missing result"
     let .isTrue different := (inferInstance : Decidable (c.src ≠ dest)) | throw "dispatch aliases result"
     let table := slots (peerEffects snapshot) (peerEffects marker) (readerEffects c dest)
-    let .isTrue ok := decEq (idx.validate table) true | throw "index blocked independent reader"
+    let .isTrue ok := decEq (early.validate table) true | throw "index blocked independent reader"
+    let ⟨isnap⟩ ← witness ok 2
     let ⟨im⟩ ← witness ok 3
-    have m := reader (i := ci) (j := mi) c bound different marker im
+    have a := reader (i := ci) (j := si) c bound different snapshot isnap
+    have _s := fun fuel => ReachedCallCut.pair a rfl rfl (w := World.probe) (d := []) rfl fuel
+    let .isTrue keep := (inferInstance : Decidable (r.dest ∉ c.src :: c.summary.cells)) |
+      throw "snapshot overwrites reader inputs"
+    let later := carryReader c (afterPeer done keep c.fn)
+    have m := reader (i := ci) (j := mi) later bound different p im
     have _m := fun fuel => ReachedCallCut.pair m rfl rfl (w := World.probe) (d := []) rfl fuel
-    if beforeSnapshot then
-      let ⟨isnap⟩ ← witness ok 2
-      have a := reader (i := ci) (j := si) c bound different snapshot isnap
-      have _s := fun fuel => ReachedCallCut.pair a rfl rfl (w := World.probe) (d := []) rfl fuel
-      pure ()
+
+    -- Change just the linked marker destination. The original closure object
+    -- still exists, but the actual dispatch cell now contains a number.
+    let redirect : LinkedUnit := (mi, .decl .const y rhs, {mEnv with vars := (y,c.src) :: mEnv.vars})
+    have _invalid := dispatchChanged (heapFn := c.fn) (rest := c.summary.cells) 1 c.cell
+    for run in [runUnits 128, Machine.runUnits 128] do
+      let .ok () changed := run [redirect] s | throw "redirected declaration failed"
+      unless (changed.cellAt c.src).bind Binding.value == some (.num 1) do throw "dispatch unchanged"
+      let .throw _ _ := run [callRow ci env f x] changed | throw "call retained the stale dispatch"
 
 private def check (path : String) (writes : Bool) : IO Unit := do
   let src ← IO.ofExcept (NativeJs.resolveSource (← IO.FS.readFile path))
@@ -90,9 +109,8 @@ private def check (path : String) (writes : Bool) : IO Unit := do
   let .ok () cut := Machine.runUnits 128 pre l.ready | throw (IO.userError "unreached call")
   let .ok () ecut := runUnits 128 pre l.ready | throw (IO.userError "unreached evaluator cut")
   let some ⟨_⟩ := StateMatch.probe ecut cut | throw (IO.userError "different reached stores")
-  IO.ofExcept (indexedCut cut seed hoist snapshot marker answer false writes)
   let .ok () earlier := Machine.runUnits 128 [seed,hoist] l.ready | throw (IO.userError "unreached snapshot")
-  IO.ofExcept (indexedCut earlier seed hoist snapshot marker answer true writes)
+  IO.ofExcept (indexedCut earlier seed hoist snapshot marker answer writes)
   if !writes then return
 
   -- Keep the closure, body and result fixed. Redirect only the marker's

@@ -45,6 +45,17 @@ def carryWriter (h : Writer s i env f x) (g : Guard s t [h.src,h.call.cell] h.ca
       found := g.object.trans h.call.found
       live := (g.bindings h.call.cell (by simp)).trans h.call.live }⟩
 
+/-- Carry a checked lexical peer as well as the call. For this sufficient
+frame the destination's binding and all source reads are preserved. -/
+def carryPeer {scope y rhs} (p : MachineIntrinsicBudget.Capture [] s scope y rhs .const)
+    (same : Preserves s (p.dest :: p.source.cells) t) : MachineIntrinsicBudget.Capture [] t scope y rhs .const where
+  dest := p.dest
+  source := { p.source with
+    derivation := keepRead p.source.derivation (fun a h => same a (List.mem_cons_of_mem _ h)) }
+  bound := p.bound
+  access := (same _ List.mem_cons_self).symm ▸ p.access
+  primitive := p.primitive
+
 theorem readerEffect (c : SharedPrefix.Callee s env f) (g : Guard s t (c.src :: c.summary.cells) c.fn) (dst : Addr) :
     readerEffects (carryReader c g) dst = readerEffects c dst := rfl
 
@@ -81,7 +92,7 @@ theorem peerRuns {r : SharedPrefix.ResolvedWrite scope y rhs}
   obtain ⟨_, v, value, post⟩ := done
   constructor
   · rw [runUnits_cons_apply, LexicalExchange.postWrite r lex value, post]
-    split <;> rfl
+    by_cases low : n < 2 <;> simp only [low, ↓reduceIte] <;> rfl
   · exact MachinePrefix.runCons _ [] (b.run n w trivial d)
 
 theorem dispatchChanged {src fn heapFn : Addr} {writable : Bool} {rest : List Addr} (n : Float)
