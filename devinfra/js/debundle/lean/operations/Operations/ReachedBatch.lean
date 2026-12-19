@@ -9,9 +9,15 @@ namespace EsmSplit.Approaches.Operations.BatchSelection.Reached
 
 open CoreJS CoreJS.LinkedBehavior
 
+/-- Force only after alternative motion succeeds. Its source is the original
+baseline and its quantified public modules are the original graph's modules. -/
+public abbrev ExportGate (s : GraphState) (candidate : Program) :=
+  Thunk (Except Refusal (PLift (SameExports s.installed candidate ∧
+    PreservesPublicExports s.before.modules s.installed candidate)))
+
 /-- A client may inspect the very pair passed to the motion continuation. -/
 public abbrev Visit (s : GraphState) (α : Type) :=
-  Bool → (candidate : Program) → CheckedProbePair s.installed candidate → α
+  Bool → (candidate : Program) → CheckedProbePair s.installed candidate → ExportGate s candidate → α
 
 public inductive Check (α : Type) where
   | beforeLink (why : Refusal)
@@ -59,7 +65,14 @@ private def check (s : GraphState) (moves : List MoveOperation) (order : BatchOr
     match s.beforeMotion plan.1 moves with
     | .error why => .beforeLink (batchRefusal order plan.2 .other why)
     | .ok prep =>
-      .linked prep.parts (visit flag prep.candidate prep.pair) (prep.resume order plan.2)
+      -- Same deferred original entry/all-module gates as observeBeforeMotion.
+      let exports : ExportGate s prep.candidate := Thunk.mk fun _ => do
+        if matched : exportsMatchFrom prep.pair.before prep.pair.after then
+          let entry := prep.pair.sameExports matched
+          let ⟨rest⟩ ← (prep.checkExports entry).mapError (batchRefusal order plan.2 .other)
+          return ⟨And.intro entry rest⟩
+        else throw (Refusal.ofReason "entry exports differ")
+      .linked prep.parts (visit flag prep.candidate prep.pair exports) (prep.resume order plan.2)
         (fun _ => resume_parts prep)
 
 private theorem check_eq (s : GraphState) (moves order flag) (plan : BatchPlan) (visit : Visit s α) :
