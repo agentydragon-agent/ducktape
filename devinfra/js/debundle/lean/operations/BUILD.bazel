@@ -11746,6 +11746,7 @@ lean_proof_test(
     name = "arithmetic_frame_axioms_test",
     modules = ["Operations.ArithmeticFrame"],
     required_theorems = [
+        "EsmSplit.Approaches.Operations.ArithmeticFrame.recipe",
         "EsmSplit.Approaches.Operations.ArithmeticFrame.replay",
         "EsmSplit.Approaches.Operations.ArithmeticFrame.Replay.written",
         "EsmSplit.Approaches.Operations.ArithmeticFrame.Replay.unchanged",
