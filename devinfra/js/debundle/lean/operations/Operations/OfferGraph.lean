@@ -1,0 +1,41 @@
+module
+
+public import Operations.OfferTree
+public import Operations.CommonNext
+public import Operations.PairedComparison
+
+public section
+
+namespace EsmSplit.Approaches.Operations.BatchSelection.OfferGraph
+
+open CoreJS CoreJS.LinkedBehavior OfferTree
+
+/-- The chosen plan and the graph installed for that very plan. -/
+structure Installed (s : GraphState) (b : Batch) where
+  winner : Accepted s b
+  step : CommonNext.Step s b.moves winner.a.parts winner.a.candidate
+
+def install {s b} (w : Accepted s b) : Installed s b :=
+  let raw := (s.observeBeforeMotion_parts w.seen).1
+  let place := s.observeBeforeMotion_placement w.seen
+  ⟨w, CommonNext.construct s b.moves w.a.parts w.a.pair w.cert.motion
+    (CommonValidator.readyOfCheck (PairedComparison.certify_motion w.certified)) w.cert.publicExports
+    (by rw [← raw]; exact place.1) (by rw [← raw]; exact place.2)⟩
+
+/-- Construct a graph only after alternative selection succeeds. -/
+def run (s : GraphState) (b : Batch) : Except Refusal (Installed s b) :=
+  ((alternative (build s b)).result).map install
+
+/-- Erasing graph construction returns the exact alternative winner or refusal. -/
+theorem run_winner (s : GraphState) (b : Batch) :
+    (run s b).map (·.winner) = (alternative (build s b)).result := by
+  unfold run
+  cases (alternative (build s b)).result <;> rfl
+
+theorem Installed.fromPlan {s b} (i : Installed s b) :
+    s.FromBatchPlan b.existing b.moves b.rows b.order i.winner.flag i.step.next.parts := by
+  rw [i.step.settled]
+  exact (s.observeBeforeMotion_parts i.winner.seen).2
+
+end EsmSplit.Approaches.Operations.BatchSelection.OfferGraph
+end
