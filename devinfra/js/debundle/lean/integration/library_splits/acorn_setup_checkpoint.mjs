@@ -23,4 +23,4 @@ assert.equal(verdict.status, "accepted");
 assert.equal(verdict.mode, "certified-startup");
 assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
 assert.deepEqual(readdirSync(out).sort(), ["entry.mjs", "location.mjs", "setup.mjs", "whitespace.mjs"]);
-execFileSync(process.env.RUNNER, [entry, out], { stdio: "inherit" });
+execFileSync(process.env.RUNNER, [entry, out, recipe], { stdio: "inherit" });

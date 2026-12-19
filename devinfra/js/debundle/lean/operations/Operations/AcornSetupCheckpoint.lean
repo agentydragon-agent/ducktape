@@ -1,5 +1,6 @@
 module
 
+import Operations.OperationLog
 import Operations.PreparedReadback
 import Operations.MachineBeforeJobs
 import Operations.ScalarStartup
@@ -54,7 +55,7 @@ private def exercise (pair : CheckedProbePair p q) : IO Unit := do
   IO.println "Machine checkpoint and complete result certified at every original bound."
 
 public def main (args : List String) : IO Unit := do
-  let [source,out] := args | throw (IO.userError "expected source, certified tree")
+  let [source,out,recipe] := args | throw (IO.userError "expected source, certified tree")
   let parsed ← loadModule source
   let entry := "entry.mjs"
   let file ← IO.ofExcept (GraphModule.fromAST entry parsed.program parsed.writtenImports parsed.constructorOffsets)
@@ -62,11 +63,9 @@ public def main (args : List String) : IO Unit := do
   let input ← IO.ofExcept (({absentKeys := HostPromise.importMetaAbsentKeys ps} : GraphInput).push file)
   let input := input.finishLowering entry
   let s ← IO.ofExcept (GraphState.init ps entry input)
-  let setup := "setup.mjs"
-  let ws := "whitespace.mjs"
-  let loc := "location.mjs"
-  let moves := [⟨entry,setup,setupIds,.exact []⟩,⟨entry,ws,[22,23],.exact []⟩,⟨entry,loc,[35,36,37,38],.exact [setup,ws]⟩]
-  match seen : s.inspectBatch [] moves [(entry,[setup,ws,loc])] .checked false with
+  let log ← IO.ofExcept (Lean.Json.parse (← IO.FS.readFile recipe) >>= Operation.parseLog)
+  let [.batch moves imports order] := log | throw (IO.userError "expected the single setup batch")
+  match seen : s.inspectBatch [] moves imports order false with
   | .error why => throw (IO.userError why.reason)
   | .ok a =>
     let v := PreparedReadback.view s a.parts
