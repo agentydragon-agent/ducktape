@@ -33,8 +33,8 @@ theorem exactKeys {u : LinkedUnit} {acc} (hit : ArithmeticScan.footprint u = som
   case decl kind name rhs =>
     by_cases hoisted : kind = .var
     · subst kind; cases hit
-    cases dest : env.vars.lookup name <;> cases kind <;>
-      simp_all [ArithmeticScan.footprint, guard, dest]
+    cases dest : env.vars.lookup name <;> cases kind <;> try contradiction <;>
+      simp [ArithmeticScan.footprint, guard, dest] at hit
     all_goals
       split at hit
       · rename_i x e
