@@ -5229,7 +5229,6 @@ executable_test(
     deps = [
         ":operations_exchange_transfer",
         ":operations_schedule",
-        ":operations_seed_read_pivot_audit",
     ],
 )
 
@@ -5266,6 +5265,16 @@ lean_library(
     ],
 )
 
+assert_no_deps(
+    name = "seed_read_pivot_no_eval_test",
+    forbidden = [
+        "//devinfra/js/debundle/lean:corejs_eval$",
+        "//devinfra/js/debundle/lean:corejs_inert_step$",
+        "//devinfra/js/debundle/lean:corejs_linked_step$",
+    ],
+    targets = ["//devinfra/js/debundle/lean/operations:operations_seed_read_pivot"],
+)
+
 lean_library(
     name = "operations_seed_read_pivot_audit",
     srcs = ["Operations/SeedReadPivotAudit.lean"],
@@ -5285,7 +5294,6 @@ executable_test(
     module_system = True,
     deps = [
         ":operations_schedule",
-        ":operations_seed_read_pivot_audit",
     ],
 )
 
@@ -5303,6 +5311,7 @@ lean_proof_test(
     name = "seed_read_pivot_axioms_test",
     modules = ["Operations.SeedReadPivot"],
     required_theorems = [
+        "EsmSplit.Approaches.Operations.SeedReadPivot.Checked.machine",
         "EsmSplit.Approaches.Operations.SeedReadPivot.Rows.machine",
         "EsmSplit.Approaches.Operations.SeedReadPivot.check?",
     ],
