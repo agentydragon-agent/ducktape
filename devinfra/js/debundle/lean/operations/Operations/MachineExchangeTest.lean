@@ -1,6 +1,6 @@
 module
 
-import Operations.IsolatedInitializer
+import Operations.KeptCrossing
 import Operations.StartupTransfer
 import Operations.SuspendExchange
 import EsmSplit.CoreJS.Runtime.ECMAScript.Startup
@@ -243,6 +243,11 @@ public def main (args : List String) : IO Unit := do
         | throw (IO.userError "missing all-budget crossing from the linked start")
       if (MachineExchange.framedPrefix? .empty pre a b 0 left.ready).isSome then
         throw (IO.userError "exhausted shared prefix supplied a frame")
+    for (pre, peer) in [([start, seed, alias, spare], marker), ([start, seed, alias], spare)] do
+      let some _ := KeptCrossing.step? probe.ready pre peer call
+        | throw (IO.userError "missing linked-world call crossing")
+      let some _ := KeptCrossing.step? probe.ready pre call peer
+        | throw (IO.userError "missing reverse linked-world call crossing")
     let some source := call.env.vars.lookup "make" | throw (IO.userError "missing callee")
     -- Same linked units, but a different initial store: make is no longer
     -- callable. The literal is visible in the thrown state in just one order.
@@ -271,6 +276,8 @@ public def main (args : List String) : IO Unit := do
       show LinkedUnit from (u.id, u.stmt, { u.env with vars := (name, cell) :: u.env.vars.filter (·.1 != name) })
     for cell in [source, dest] do
       let conflict := rebind marker "marker" cell
+      if (KeptCrossing.step? probe.ready [start, seed, alias] call conflict).isSome then
+        throw (IO.userError "linked-world proof accepted a conflicting peer")
       if (MachineExchange.checkSchedule? [call, conflict] [conflict, call] 248 left.ready).isSome then
         throw (IO.userError "accepted a literal overwriting the callee or result")
     let changed := rebind call "make" other
@@ -284,6 +291,9 @@ public def main (args : List String) : IO Unit := do
     -- A callee that was a suitable function at link time need not still
     -- be one at the exchange site.
     let overwrite := rebind spare "spare" source
+    if (KeptCrossing.step? probe.ready [start, seed, overwrite] call marker).isSome ||
+        (KeptCrossing.step? (probe.ready.assign source (.num 0)) [start, seed] call marker).isSome then
+      throw (IO.userError "linked-world proof reused an overwritten callee")
     if (MachineExchange.checkSchedule? [overwrite, call, marker] [overwrite, marker, call] 248 left.ready).isSome then
       throw (IO.userError "used the link-time closure after a prefix write")
     if (MachineExchange.checkSchedule? [call, marker] [marker, call] 7 left.ready).isSome then

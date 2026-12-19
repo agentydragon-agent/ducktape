@@ -1495,5 +1495,12 @@ the callee cannot reach a protected region and the result binding lies
 outside it. Every successful budget then preserves that region's binding
 and object lookups in every linked world and display. On the constant-call
 fixture this protects `make` through `start()`, including a suspension,
-but cannot protect `result`. The remaining checker obligation is to
-carry those facts through subsequent disjoint writes to each script cut.
+but cannot protect `result`. At each call crossing,
+`KeptCrossing.step?` carries those facts through successful declarations
+whose linked allocation regions are disjoint. The existing machine
+locality proof supplies the region each declaration replaces. The call
+then reads the saved binding, object and return-expression cells in the
+actual prefix state. If the peer writes a read cell, the destinations
+coincide, or an intervening declaration overwrites the protected region,
+the crossing supplies no proof. The script checker is responsible for
+the other crossings and final target scopes.

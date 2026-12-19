@@ -95,7 +95,8 @@ def machineCall? (rows : List Nat) (s : State W) (callee : Addr) (args : List Va
           match entered : enterFunction (.mk name .normal false params [.ret e] site)
               closed .undef args .undef s with
           | .ok inner u =>
-            let ⟨operand⟩ ← MachineRegion.check W s.region u.cells.size inner e
+            let ⟨allWorlds⟩ ← MachineRegion.check s.region u.cells.size inner e
+            let operand := allWorlds W
             return ⟨by
               intro fuel result t ran
               cases fuel with
