@@ -13125,3 +13125,15 @@ lean_proof_test(
     required_theorems = ["EsmSplit.Approaches.Operations.OfferReadback.ofChecked"],
     deps = [":operations_offer_readback"],
 )
+
+executable_test(
+    name = "offer_readback_test",
+    src = "Operations/OfferReadbackTest.lean",
+    module_system = True,
+    deps = [
+        ":operations_offer_readback",
+        "//devinfra/js/debundle/lean:estree_emit",
+        "//devinfra/js/debundle/lean:module_files",
+        "//devinfra/js/debundle/lean/native_js:input",
+    ],
+)

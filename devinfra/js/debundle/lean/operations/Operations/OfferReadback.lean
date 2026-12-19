@@ -45,7 +45,7 @@ public theorem ofChecked {s b input initial tree w fuel} (i : OfferGraph.Install
     exactProof.publicExports, exactProof.evaluator w source.1 _ _, startup⟩
   apply i.step.next.readback physical.decoded (installed.trans (congrArg Except.ok i.step.target.symm))
   intro _
-  rw [i.step.baseline, i.step.target]
+  rw [i.step.target, i.step.baseline]
   exact ⟨w, fuel, startup⟩
 
 end EsmSplit.Approaches.Operations.OfferReadback
