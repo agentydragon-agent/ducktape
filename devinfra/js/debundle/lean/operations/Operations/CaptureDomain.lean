@@ -14,7 +14,7 @@ An all-outcomes evaluator label alone cannot supply the machine claim. -/
 def admitted {p q : Program} (pair : CheckedProbePair p q) (ps : List HostPromise) :
     Except String (PLift (Strength.Holds .allOutcomes (HostPromise.Worlds ps) p q ∧
       ∀ w, HostPromise.Worlds ps w → ∀ d n, beforeJobs w d n p = beforeJobs w d n q)) := do
-  let checked ← (checkLinkedMove ps pair true).mapError (·.reason)
+  let checked ← checkLinkedMove ps pair true
   let layout : CheckedSchedule ps p q := ⟨pair, checked.proof⟩
   let .isTrue full := decEq layout.proof.strength .allOutcomes | throw "recursive schedule not exact"
   let some ⟨machine⟩ := layout.checkedFor? | throw "no admitted all-fuel checkpoint"
