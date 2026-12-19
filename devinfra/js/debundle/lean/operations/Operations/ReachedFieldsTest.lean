@@ -28,6 +28,14 @@ private def exercise (p : Program) (owner key : String) (v : Val) (count : Nat) 
   let some record := (unitsOf linked.linked).find? (fun u => u.stmt matches .decl _ _ (.obj _))
     | throw (IO.userError "missing record")
   let some ⟨mid,addr,⟨built⟩⟩ := ReachedRecord.build? linked.ready record | throw (IO.userError "record refused")
+  if record.stmt matches .decl .var .. then
+    let some dest := record.env.vars.lookup owner | throw (IO.userError "missing var destination")
+    let cells := linked.ready.cells.modify dest.region (·.modify dest.index fun b => {b with mutable := false})
+    let frozen := {linked.ready with cells}
+    if (ReachedRecord.build? frozen record).isSome then
+      throw (IO.userError "property definitions authorized a frozen var write")
+    let .throw _ _ := Machine.runUnits (count*6+6) [record] frozen
+      | throw (IO.userError "frozen destination did not throw at publication")
   let some field := ReachedRecord.field? mid addr record.env owner key | throw (IO.userError "field refused")
   unless field.value == v do throw (IO.userError "wrong own value")
   let .ok () inherited := createData objectProto (.str "prototypeKey") (.num 11) mid

@@ -1534,6 +1534,17 @@ property read, depth three suffices there, while three machine ticks
 do not reach the property. Retire that caller's contract before removing
 its evaluator dependency; the two bounds cannot be substituted.
 
+A [reached record](Operations/ReachedRecord.lean) allocates a fresh receiver.
+Each successful data-property definition preserves objects and bindings that
+existed before allocation. Publication uses this fact to retain the original
+binding, including its mutability. Replacing an earlier key on the fresh
+receiver is allowed; redirecting a read to a different, equal-valued receiver
+is not. Check the property on the receiver reached in each linked schedule.
+For these single-transition field values the completed declaration costs six
+ticks per property plus six for setup and publication. The
+[boundary test](Operations/ReachedFieldsTest.lean) also checks the last short
+budget and a frozen destination.
+
 ## Design updates
 
 Change this document when a rule, invariant, proof boundary or cost
