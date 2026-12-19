@@ -3,7 +3,7 @@ module
 import Operations.AdmittedCaptureCut
 import Operations.AlignedScalarFixture
 import Operations.CommonEntry
-import Operations.InstalledExact
+import Operations.InstalledReadback
 import Operations.StartupTransfer
 import Operations.ScalarStartup
 import NativeJs.Input
@@ -65,7 +65,7 @@ public def main : IO Unit := do
   discard <| IO.ofExcept (CommonValidator.checkFor unrelated plain.pair)
   let r ← IO.ofExcept (CommonValidator.checkFor s.promises plain.pair)
   have receipt : InstalledExact s.promises s.before.modules s.installed plain.candidate :=
-    ⟨⟨r.exactLayout.exports, r.checkpoint⟩, plain.publicExports⟩
+    plain.installedExact r.checkpoint
   let ⟨hw⟩ ← IO.ofExcept (HostPromise.admitObservations
     (HostPremises.satisfied_specialize HostPremises.ecmascript ECMAScriptStartup.world) s.promises)
   let ⟨source⟩ ← IO.ofExcept (checkLinkedStartup hw (plain.pair.before.forWorld ScalarStartup.world []))
@@ -76,7 +76,7 @@ public def main : IO Unit := do
   -- The explicit table-first schedule needs no host-specific law.
   let keptResult ← IO.ofExcept (CommonValidator.checkFor s.promises kept.pair)
   have _kept : InstalledExact s.promises s.before.modules s.installed kept.candidate :=
-    ⟨⟨keptResult.exactLayout.exports, keptResult.checkpoint⟩, kept.publicExports⟩
+    kept.installedExact keptResult.checkpoint
   let bindingsOnly := ({refs := [(.binding "Object",.identity IntrinsicName.object)]} : HostPremises).specialize World.probe
   let before := unitsOf plain.pair.before.linked
   let some key := (before.find? (·.id == 1)).bind (·.env.vars.lookup "key") | throw (IO.userError "missing key")

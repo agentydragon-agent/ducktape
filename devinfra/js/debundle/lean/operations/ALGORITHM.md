@@ -1426,8 +1426,10 @@ With these facts, transfer a completed source startup or an original
 module's live-cell observation. [Strict readback](Operations/InstalledReadback.lean)
 also requires an independent decode and reinstallation of that exact target.
 
-Replace the [recursive schedule lift](Operations/InstalledExactLegacy.lean)
-with the machine proof for the actual pair. The [fuel regression](Operations/MachineFuelBoundary.lean)
+The [inspected receipt](Operations/InstalledReadback.lean) uses the actual
+installed pair and its export gates. [CommonNext](Operations/CommonNext.lean)
+stores its machine checkpoint directly. The graph still requires recursive row
+equality in `MoveProof.behavioral`; retire that obligation at the graph boundary. The [fuel regression](Operations/MachineFuelBoundary.lean)
 moves a write across a branch. The arms cost equal ticks but differ in
 depth. Delete the depth comparison rather than imposing it on the machine.
 
@@ -1453,7 +1455,8 @@ The selected view scans their footprints once, with every later row a
 barrier. While both declarations are enabled, no row has run. Their pair
 law therefore applies at the original start. Failure ends this check.
 
-Use `InstalledExact.ofResultFor` with the inspected public exports. The
+Pass the admitted machine checkpoint to `BatchAttempt.installedExact`; the
+inspected attempt already identifies the entry and original public exports. The
 deployment must still admit the promises and complete source startup at
 the requested display and bound. This proof supplies neither an
 unconditional saved machine route nor a decision to retain requests.

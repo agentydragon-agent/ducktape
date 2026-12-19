@@ -1,6 +1,6 @@
 module
 
-import Operations.InstalledExact
+import Operations.InstalledReadback
 import Operations.LiteralView
 import Operations.StartupTransfer
 import NativeJs.Input
@@ -49,7 +49,7 @@ private def exercise (hidden : Bool) : IO Unit := do
       throw (IO.userError "expected a real change to the active order")
     have _ := notOrdered a.pair ne
     have receipt : InstalledExact [] s.before.modules s.installed a.candidate :=
-      ⟨⟨(r.exactLayout []).exports, fun w _ => r.checkpoint w⟩, a.publicExports⟩
+      a.installedExact (fun w _ => r.checkpoint w)
     let src := a.pair.before.forWorld World.probe []
     let dst := a.pair.after.forWorld World.probe []
     have hw : HostPromise.Worlds [] World.probe := by simp [HostPromise.Worlds]

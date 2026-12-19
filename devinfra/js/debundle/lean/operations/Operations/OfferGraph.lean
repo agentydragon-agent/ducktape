@@ -18,8 +18,9 @@ structure Installed (s : GraphState) (b : Batch) where
 def install {s b} (w : Accepted s b) : Installed s b :=
   let raw := (s.observeBeforeMotion_parts w.seen).1
   let place := s.observeBeforeMotion_placement w.seen
-  ⟨w, CommonNext.construct s b.moves w.a.parts w.a.pair w.cert.motion
-    (CommonValidator.readyOfCheck (PairedComparison.certify_motion w.certified)) w.cert.publicExports
+  ⟨w, CommonNext.construct s b.moves w.a.parts w.a.pair (w.cert.motion.exactLayout s.promises)
+    (CommonValidator.readyOfCheck (PairedComparison.certify_motion w.certified))
+    ⟨⟨w.cert.entry, fun wld _ => w.cert.motion.checkpoint wld⟩, w.cert.publicExports⟩
     (by rw [← raw]; exact place.1) (by rw [← raw]; exact place.2)⟩
 
 /-- Construct a graph only after alternative selection succeeds. -/
