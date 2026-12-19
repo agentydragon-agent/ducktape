@@ -47,3 +47,20 @@ public def main : IO Unit := do
   let some snap := (row 3).env.vars.lookup "observed" | throw (IO.userError "missing observed cell")
   unless (late.cellAt snap).bind (·.value) == some (.num 9) &&
       (early.cellAt snap).bind (·.value) == some (.num 10) do throw (IO.userError "missing changed observation")
+
+  -- The consumer uses a different name for the writer's live export.
+  let imported ← IO.ofExcept (AlignedScalarFixture.decode [
+    ("main.mjs",[7],"import {balance as view} from './values.mjs'; export const snapshot=view;"),
+    ("values.mjs",[31,19],"export let balance=10; export const posted=(balance=15);")])
+  let linked ← IO.ofExcept (checkProbePair imported imported)
+  let slot := ScalarSchedule.unitAt linked
+  let aliasFx := ArithmeticCoverage.effects slot 3
+  let some writer := aliasFx 1 | throw (IO.userError "missing writer")
+  let some reader := aliasFx 2 | throw (IO.userError "missing alias")
+  let some inner := (slot 1).env.vars.lookup "balance" | throw (IO.userError "missing balance")
+  let some view := (slot 2).env.vars.lookup "view" | throw (IO.userError "missing imported alias")
+  let some outer := (slot 1).env.vars.lookup "posted" | throw (IO.userError "missing capture")
+  unless view == inner && inner.index == outer.index && inner.region != outer.region &&
+      ScalarSchedule.key inner != ScalarSchedule.key outer && reader.reads == [ScalarSchedule.key view] &&
+      writer.writes == [ScalarSchedule.key inner, ScalarSchedule.key outer] do
+    throw (IO.userError "lost imported alias or region")

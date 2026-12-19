@@ -1,7 +1,6 @@
 module
 
 public import Operations.SourceAdvance
-import all Operations.SourceAdvance
 public import Operations.ArithmeticExchange
 
 public section
