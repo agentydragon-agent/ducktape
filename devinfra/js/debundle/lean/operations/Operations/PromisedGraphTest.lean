@@ -44,29 +44,41 @@ private def exercise (root : System.FilePath) (modified : Bool) : IO Unit := do
   let d := next.startupDisplay
   let reference := ReferenceRun.of original next.promises (display := d)
   let w := (ReferenceRun.select original next.promises (referenceWorld next.promises)).1
-  let ⟨source⟩ ← IO.ofExcept reference.certificate
-  let _ ← IO.ofExcept (next.checkSavedStartup source.1 step.exactLevel)
+  let ⟨admitted⟩ ← IO.ofExcept (ReferenceRun.select original next.promises (referenceWorld next.promises)).2
   let out := root / "out"
   let verdict ← certifyOutput (α := Unit) outputs out (root / "work") fun tree => do
     let ⟨physical⟩ ← IO.ofExcept (GraphRealization.check input initial next tree)
-    have staged := PromisedGraph.staged winner physical source
+    have ⟨installed, _placement⟩ := StepReadback.filesOfChecked step winner.seen physical
     let actual := GraphRealization.decode input next tree
     match h : reinstall actual next.templates with
     | .error why => throw (IO.userError why)
     | .ok q =>
-      have same : q = winner.a.candidate := Except.ok.inj (h.symm.trans staged.files.installed)
-      have _published : PreservesPublicExports s.before.modules s.installed q := same.symm ▸ staged.publicExports
+      have same : q = winner.a.candidate := Except.ok.inj (h.symm.trans installed)
+      have _published : PreservesPublicExports s.before.modules s.installed q := same.symm ▸ (PromisedGraph.exactFor winner).publicExports
       let link := winner.a.pair.after
       let exports ← IO.ofExcept (EntryExports.resolve entry link.linked)
       let some addr := exports.lookup "pair" | throw (IO.userError "missing original export")
-      for runner in [runProgram w d, Machine.runProgram w d] do
-        let .ok () st := runner referenceFuel q | throw (IO.userError "staged program did not finish")
-        let some (.obj id) := (st.cellAt addr).bind Binding.value | throw (IO.userError "missing public array")
-        let some arr := st.objAt id | throw (IO.userError "missing array object")
-        let expected := Val.host Object.definePropertyHandle
-        unless arr.props.lookup (.str "0") == some (.data (.bool true) true true true) &&
-            arr.props.lookup (.str "1") == some (.data expected true true true) do
-          throw (IO.userError "wrong exported pair")
+      if modified then
+        let .error why := reference.certificate | throw (IO.userError "normal source despite host write")
+        unless why.contains "schedule position 4" && why.contains "a property of host value %Object% is written" do
+          throw (IO.userError why)
+        let .error "machine startup did not complete normally" := next.checkSavedStartup admitted step.exactLevel |
+          throw (IO.userError "saved startup did not preserve the non-normal outcome")
+        for runner in [runProgram w d, Machine.runProgram w d] do
+          for program in [s.installed, q] do
+            let .unknown _ _ := runner referenceFuel program | throw (IO.userError "lost host-write stop")
+      else
+        let ⟨source⟩ ← IO.ofExcept reference.certificate
+        have _strict := PromisedGraph.staged winner physical source
+        let _ ← IO.ofExcept (next.checkSavedStartup source.1 step.exactLevel)
+        for runner in [runProgram w d, Machine.runProgram w d] do
+          let .ok () st := runner referenceFuel q | throw (IO.userError "staged program did not finish")
+          let some (.obj id) := (st.cellAt addr).bind Binding.value | throw (IO.userError "missing public array")
+          let some arr := st.objAt id | throw (IO.userError "missing array object")
+          let expected := Val.host Object.definePropertyHandle
+          unless arr.props.lookup (.str "0") == some (.data (.bool true) true true true) &&
+              arr.props.lookup (.str "1") == some (.data expected true true true) do
+            throw (IO.userError "wrong exported pair")
       let path := tree.directory / "key.mjs"
       let text ← IO.FS.readFile path
       let edited := text.replace "true" "false"
