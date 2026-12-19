@@ -11748,3 +11748,10 @@ lean_proof_test(
     required_theorems = ["EsmSplit.Approaches.Operations.ReachedSuffix.Step.prepend"],
     deps = [":operations_reached_suffix"],
 )
+
+executable_test(
+    name = "reached_suffix_test",
+    src = "Operations/ReachedSuffixTest.lean",
+    module_system = True,
+    deps = [":operations_reached_suffix"],
+)
