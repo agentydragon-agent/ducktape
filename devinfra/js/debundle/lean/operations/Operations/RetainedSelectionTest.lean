@@ -1,9 +1,30 @@
 module
 
 import Operations.BatchSelection
+import Operations.ScalarStartup
 import NativeJs.Input
 
 open CoreJS CoreJS.LinkedBehavior EsmSplit.Approaches.Operations
+
+private def observations (w : World) (p : Program) : IO Unit := do
+  let linked ← IO.ofExcept (checkLink p)
+  let rows := unitsOf linked.linked
+  let some key := rows.find? (·.id == 1) | throw (IO.userError "missing key row")
+  let some cell := key.env.vars.lookup "key" | throw (IO.userError "missing key cell")
+  let renderState := fun (s : State w) => s!"region={s.region}, key={repr ((s.cellAt cell).bind Binding.value)}, heap={s.heap.map Array.size}, out={s.out}, jobs={s.jobs.size}, handed={s.world.handed.size}"
+  for (engine, run) in [("eval", runProgram w []), ("machine", Machine.runProgram w [])] do
+    let render := fun (r : Res w Unit) => match r with
+      | .fuel => "fuel"
+      | .ok _ s => "ok " ++ renderState s
+      | .unknown why s => s!"unknown {why} " ++ renderState s
+      | .throw v s => s!"throw {repr v} " ++ renderState s
+      | .violated why => s!"violated {why}"
+    let mut prev := ""
+    for n in [0,1,2,3,4,5,6,7,8,9,10,11,12,16,128] do
+      let value := render (run n p)
+      if value != prev then
+        IO.println s!"{engine} {n} {rows.map (·.id)} {value}"
+        prev := value
 
 private def check (blocked : Bool) : IO Unit := do
   let entry := "entry.mjs"
@@ -23,6 +44,9 @@ private def check (blocked : Bool) : IO Unit := do
   -- No call to apply for the batch: inspected_decision identifies its actual result.
   match blocked, p.resume.get, k.resume.get, BatchSelection.decision .checked p k with
   | false, .ok .upToStop, .ok .allOutcomes, .ok (true, .allOutcomes) =>
+    for q in [s.installed, p.candidate, k.candidate] do
+      observations (HostPremises.ecmascript.specialize World.probe) q
+      observations ScalarStartup.world q
     let requests := fun (a : BatchAttempt s) => (a.program.find entry).map fun m => (m.imports.map (·.source)).eraseDups
     unless requests p == some ["key.mjs", "alias.mjs"] &&
         requests k == some ["table.mjs", "key.mjs", "alias.mjs"] do
