@@ -26,7 +26,7 @@ public def main : IO Unit := do
   let ready := pair.before.ready
   let us := unitsOf pair.before.linked
   let vs := unitsOf pair.after.linked
-  let some ⟨comparison⟩ := MachineLiteralScript.prepared? work plan | throw (IO.userError "missing prepared proof")
+  let some ⟨_comparison⟩ := MachineLiteralScript.prepared? work plan | throw (IO.userError "missing prepared proof")
   for wrong in [none, some [], some [2], some [1, 2], some [2, 0]] do
     if (MachineLiteralScript.prepared? work (Thunk.mk fun _ => wrong)).isSome then
       throw (IO.userError "accepted a missing or stale script")
@@ -35,8 +35,8 @@ public def main : IO Unit := do
   unless k.materialize == plan.get do throw (IO.userError "wrong saved script")
   if (MachineRoute.before? [] pair.before pair.after 0 (some (.script w k))).isSome then
     throw (IO.userError "existing route already proves the eight-tick checkpoint")
-  let ⟨lift⟩ ← IO.ofExcept (MachineFamily.checkedLift work none)
-  have _full := lift.lift (fun _ => True) comparison
+  let some ⟨family⟩ := route.checkedFor? pair | throw (IO.userError "saved literal script lost its family")
+  have _full (w d n) := MachineCheckpoint.transfer (family.before w (by simp [HostPromise.Worlds]) d n)
   let changedQ := program [scope, decl, plain, comma, (4, .decl .const "out" (.num 8))]
   let changedPair ← IO.ofExcept (checkProbePair p changedQ)
   let changedWork := MachineFamily.prepare changedPair (OrderedMachine.scheduleRows changedPair)
@@ -76,6 +76,8 @@ public def main : IO Unit := do
   let unsafeWork := MachineFamily.prepare unsafePair (OrderedMachine.scheduleRows unsafePair)
   let unsafePlan := Thunk.mk fun _ => ExchangeScript.scriptFor unsafeWork.rows.before.units unsafeWork.rows.after.units
   unless unsafePlan.get == script do throw (IO.userError "expected the same TDZ script")
+  let unsafeRoute : ExchangePlan [] _ _ := .script unsafeWork (.generated unsafePlan)
+  if (unsafeRoute.checkedFor? unsafePair).isSome then throw (IO.userError "published a single-bound TDZ result")
   if (MachineLiteralScript.prepared? unsafeWork unsafePlan).isSome then
     throw (IO.userError "prepared comparison hid the six-tick TDZ discrepancy")
   if (checkLinkedMove [] unsafePair true).isOk then

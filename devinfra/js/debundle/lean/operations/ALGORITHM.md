@@ -91,17 +91,20 @@ in each admitted world at every common display and bound. [MachineStartup.carry]
 then transfers the normal source checkpoint and its FIFO drain at the
 chosen bound.
 
-**Strict ordered files.** [Startup transfer](Operations/StartupTransfer.lean)
+**Strict machine evidence for files.** [Startup transfer](Operations/StartupTransfer.lean)
 uses the saved machine witness at the reference bound. Only
 [`publishGraph`](Operations/Main.lean) forces the additional `linkedStart`
 check on that pair of probe links, before staging. A missing first-tick
 proof refuses publication even if both programs would finish normally
 at the reference bound. Failure to prove agreement need not mean the
-first ticks differ. AST-only checks, placement previews and behavioral
-layouts have no new requirement.
+first ticks differ. AST-only checks and placement previews do not require this file receipt.
+Behavioral files must carry the saved machine family or justify their actual script
+at every fuel. A script that only compares two runs at the reference bound
+cannot certify files. Some async fixtures still need a proof about the state
+reached after the common prefix across all admitted worlds and budgets.
 
 For ordinary and deployment output, [`PublishedStartup`](Operations/GraphTrace.lean)
-retains strict readback and, when the final proof is ordered, entry
+retains strict readback, entry
 export agreement and equality before jobs on the reinstalled program
 for every admitted world, common display and fuel. Normal completion
 still needs the witnessed source run and drain at the chosen parameters.

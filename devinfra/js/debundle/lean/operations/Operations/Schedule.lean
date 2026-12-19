@@ -246,22 +246,21 @@ private def checkExactExchange (promises : List HostPromise) {source candidate :
     let checked := placed.saved.checked.unconditional
     return .exchanged swap (.ordinary ⟨.allOutcomes, checked.sameExports, .placed placed (fun _ _ => trivial)⟩) none
       (.machine checked)
-  -- These rotations previously needed the projected script; a zero-fuel
-  -- machine checkpoint must not become available just because a read was certified.
+  -- Keep the all-fuel machine comparison established at this same boundary.
   if let some (saved, ⟨comparison⟩) := RecordRotation.check? promises work savedBoundary then
     let shape := compact.get.map (·.take 4)
     if shape == some [1,2,3] || shape == some [3,2,1] then
       return .exchanged swap (.record (.found saved comparison (fun _ hw => hw))) none
-        (.script work (.generated plan))
+        (.conditional saved.checked work (.generated plan))
   if let some rows := MachineStringAppendPlacement.checkRetained? pair.before.ready work.left work.right plan then
     if let some saved := JointPlacement.finishMachineFor (fun _ => True) work savedBoundary
         (fun w _ d n => rows.machine w d (n+2)) then
-      return .exchanged swap (.retained (.found saved rows)) none (.script work (.generated plan))
+      return .exchanged swap (.retained (.found saved rows)) none (.machine saved.checked.unconditional)
   let singleton := compact.get.bind fun steps =>
     if steps.length == 1 then some (steps.take 1) else none
   if let some (saved, ⟨rows⟩) := RecordScalar.check? work singleton savedBoundary then
     return .exchanged swap (.recordScalar ⟨work, saved, rows⟩) none
-      (planFor promises work plan (some ⟨saved.boundary⟩))
+      (.machine saved.checked.unconditional)
   if let some placed := JointDecision.aggregates? work compact savedBoundary then
     let checked := placed.saved.checked.unconditional
     return .exchanged swap (.ordinary ⟨.allOutcomes, checked.sameExports, .placed placed (fun _ _ => trivial)⟩) none

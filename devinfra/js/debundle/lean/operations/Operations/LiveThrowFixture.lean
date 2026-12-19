@@ -66,7 +66,7 @@ public def stage (source out work : System.FilePath) (client : Disk → Except S
             let files := final.readback (placementOnly := false) physical.decoded
               (installed.trans (congrArg Except.ok target)) (fun _ => ⟨_, _, startup⟩)
             have published := files.publishStartup family
-            have checked := published.family q installed (by rw [tag])
+            have checked := published.family q installed
             have normal := sourceRun.transfer (checked.before World.probe hw d referenceFuel)
             client ⟨input, final, tree, q, ⟨published.toReadback, installed⟩, normal,
               pair.before.forWorld World.probe d, target.symm ▸ pair.after.forWorld World.probe d⟩

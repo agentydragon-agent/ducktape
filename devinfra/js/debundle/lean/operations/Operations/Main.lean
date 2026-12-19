@@ -177,9 +177,9 @@ private def ReportSink.normalStartup (sink : ReportSink) : Json :=
 /-- AST-only clients need just the reference result. Retain the original
 probe links for the one remaining check at physical publication. -/
 private structure StartupReport (sink : ReportSink) {ps before after}
-    (proof : MoveProof ps before after) (claim : Prop) where
+    (_proof : MoveProof ps before after) (claim : Prop) where
   matched : sink.placementOnly = false → claim
-  forFiles : Thunk (Except String (PLift (sink.placementOnly = false → proof.OrderedFamily after)))
+  forFiles : Thunk (Except String (PLift (sink.placementOnly = false → MachineFamily.CheckedFor (CoreJS.HostPromise.Worlds ps) before after)))
 
 private def ReportSink.checkRun {ps before after w} (sink : ReportSink) (display : CoreJS.Display)
     (proof : MoveProof ps before after)

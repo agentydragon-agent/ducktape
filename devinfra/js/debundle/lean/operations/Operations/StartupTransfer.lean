@@ -101,13 +101,13 @@ theorem checkStartupAt_ordered_iff (completed : StartupCompletes ps p d w refere
   cases h : saved.machine <;> simp [checkStartupAt, StartupCompletes.orderedAtReference, h,
     Except.isOk, Except.toBool, pure, Except.pure, throw]
 
-/-- The shared startup check already established the saved machine witness.
-Only physical publication needs the remaining one-tick comparison. -/
+/-- Physical files require agreement at every machine budget. The accepted startup
+provides the ordered witness, but never promotes a single behavioral checkpoint. -/
 def CheckedSchedule.publicationFamily (layout : CheckedSchedule ps p q)
     {completed : StartupCompletes ps p d w referenceFuel}
     {level : layout.proof.strength = .allOutcomes}
     (accepted : (checkStartupAt completed layout level).isOk = true) :
-    Except String (PLift (layout.proof.OrderedFamily q)) := do
+    Except String (PLift (MachineFamily.CheckedFor (HostPromise.Worlds ps) p q)) := do
   match tag : layout.proof with
   | .ordered saved =>
     have present : saved.machine.isSome = true := by
@@ -118,10 +118,13 @@ def CheckedSchedule.publicationFamily (layout : CheckedSchedule ps p q)
         subst proof
         exact accepted
     if start : linkedStart layout.pair = true then
-      return ⟨fun _ => ⟨saved.links.sameExports, fun world _ display fuel =>
-        (saved.machine.get present).down.beforeLinked layout.pair fuel (fun _ => start) world display⟩⟩
+      return ⟨saved.links.sameExports, fun world _ display fuel =>
+        (saved.machine.get present).down.beforeLinked layout.pair fuel (fun _ => start) world display⟩
     throw "cannot publish ordered layout: first machine tick not certified"
-  | .behavioral .. => return ⟨by simp [MoveProof.OrderedFamily, tag]⟩
+  | .behavioral _ _ plan =>
+    let some family := plan.checkedFor? layout.pair
+      | throw "cannot publish behavioral layout: machine agreement not certified at every fuel"
+    return family
 
 /-- The additional ordered obligation is exactly the first tick. It can
 fail even though the reference run and its transfer both succeeded. -/

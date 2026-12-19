@@ -6246,6 +6246,7 @@ lean_library(
     deps = [
         ":operations_machine_before_jobs",
         ":operations_machine_exchange_plan",
+        ":operations_machine_literal_script",
     ],
 )
 
