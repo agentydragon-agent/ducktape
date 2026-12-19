@@ -8,7 +8,7 @@ namespace ScheduleFrontier.Diagnostic
 
 /-- The source slot and frontier before the first failed comparison. Check
 occurrence coverage separately. -/
-private def locate (effect : Nat → Effect) (rank : Nat → Nat) (f : Frontier) :
+def locate (effect : Nat → Effect) (rank : Nat → Nat) (f : Frontier) :
     List Nat → Option (Nat × Frontier)
   | [] => none
   | i :: rest => if allowed f (rank i) (effect i) then
