@@ -307,20 +307,21 @@ private def orderedFirstTick (root : System.FilePath) : IO Unit := do
       let run := ReferenceRun.of links.before final.promises base display
       let ⟨normal, exactLevel⟩ ← IO.ofExcept (run.strictSource layout.proof.strength)
       let ⟨startup⟩ ← IO.ofExcept (checkStartupAt normal layout exactLevel)
-      let .ordered saved := layout.proof | throw (IO.userError "expected an ordered placement")
+      let .isTrue ordered := decEq (layout.proof matches .ordered _) true |
+        throw (IO.userError "expected an ordered placement")
       if OrderedMachine.sameStart (unitsOf links.before.linked) (unitsOf links.after.linked) then
         throw (IO.userError "expected different first actions")
-      let some ⟨_one⟩ := saved.before? links 1 | throw (IO.userError "missing one tick")
-      let some ⟨family⟩ := layout.checkedFor? | throw (IO.userError "missing all-bound evidence")
       let ⟨tree, checked⟩ ← IO.ofExcept (← stage root "first-tick" input initial final final)
-      let output ← IO.ofExcept ((checked.down.strict start accepted).output)
-      have _normalOnDisk : StartupAt final.promises final.installed output.val display _ referenceFuel := by
-        rw [output.property.2]
-        exact startup
+      let realized := checked.down.strict start accepted
+      let output ← IO.ofExcept realized.output
+      let files := final.readback (placementOnly := false) checked.down.decoded realized.installed
+        (fun _ => ⟨_, _, startup.toStartupAt⟩)
+      let published := files.publishStartup startup.family
+      have _normalOnDisk := published.startup rfl output.val output.property.1
+      have family := published.family output.val output.property.1 ordered
       have _allOnDisk (w : World) (hw : HostPromise.Worlds final.promises w) (d : Display) (n : Nat) :
-          Machine.runProgram w d n final.installed = Machine.runProgram w d n output.val := by
-        rw [output.property.2]
-        exact MachineCheckpoint.transfer (family.before w hw d n)
+          Machine.runProgram w d n final.installed = Machine.runProgram w d n output.val :=
+        MachineCheckpoint.transfer (family.before w hw d n)
       let world := (ReferenceRun.select links.before final.promises base).1
       for p in [final.installed, output.val] do
         let .fuel := Machine.runProgram world display 1 p |

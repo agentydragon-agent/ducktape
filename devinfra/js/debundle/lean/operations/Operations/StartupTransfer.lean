@@ -76,25 +76,32 @@ theorem ReferenceRun.strictSource_iff (run : ReferenceRun ps p d w referenceFuel
     (run.strictSource strength).isOk ↔ run.certificate.isOk ∧ strength = .allOutcomes := by
   cases cert : run.certificate <;> cases strength <;> simp [strictSource, cert, Except.isOk, Except.toBool, bind, Except.bind, pure, Except.pure, throw, MonadExceptOf.throw]
 
+/-- Retain the actual reference completion alongside any ordered family
+returned by the strict gate. Both fields are erased. -/
+structure CheckedStartupAt {ps p q} (proof : MoveProof ps p q) (d : Display) (w : World) (fuel : Nat) : Prop
+    extends StartupAt ps p q d w fuel where
+  family : proof.OrderedFamily q
+
 /-- Keep the reference world's identity while transferring the checked
 schedule. The CLI packages this witness existentially for readback. -/
 def checkStartupAt
     (completed : StartupCompletes ps p d w referenceFuel)
     (layout : CheckedSchedule ps p q)
     (_exactLevel : layout.proof.strength = .allOutcomes) :
-    Except String (PLift (StartupAt ps p q d w referenceFuel)) := do
-  match layout.proof with
+    Except String (PLift (CheckedStartupAt layout.proof d w referenceFuel)) := do
+  match tag : layout.proof with
   | .ordered saved =>
     let some ⟨checked⟩ := MachineFamily.orderedFor? ps layout.pair saved |
       throw "cannot transfer startup: unsupported machine schedule"
-    return ⟨completed.transfer (checked.before w completed.1 d referenceFuel)⟩
+    return ⟨⟨completed.transfer (checked.before w completed.1 d referenceFuel), fun _ => checked⟩⟩
   | .behavioral _ _ plan =>
+    have family : layout.proof.OrderedFamily q := by simp [MoveProof.OrderedFamily, tag]
     if let some ⟨checked⟩ := plan.checkedFor? layout.pair then
-      return ⟨completed.transfer (checked.before w completed.1 d referenceFuel)⟩
+      return ⟨⟨completed.transfer (checked.before w completed.1 d referenceFuel), family⟩⟩
     let l := layout.pair.before.forWorld w d
     let r := layout.pair.after.forWorld w d
     let ⟨same⟩ ← checkMachineTransfer completed.1 l r (referenceFuel - 8) (some layout)
-    return ⟨completed.transfer same⟩
+    return ⟨⟨completed.transfer same, family⟩⟩
 
 /-- With a completed source, an ordered placement must supply both machine
 evidence and a first-tick comparison at its linked states. -/

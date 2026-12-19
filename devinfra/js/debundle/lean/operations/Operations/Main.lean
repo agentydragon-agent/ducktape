@@ -182,7 +182,7 @@ private def ReportSink.checkRun {ps before after w} (sink : ReportSink) (display
     (locate : Nat → Option ReferenceLocation) (ids : MoveOperation → List Nat) (levels : List (Nat × Level))
     (allOutcomesFailure : Option (Thunk AllOutcomesFailure) := none)
     (registration : Option { host : RegistrationConfig.Host before // sink.callback = some host.config } := none) :
-    IO (PLift (sink.placementOnly = false → StartupAt ps before after display w referenceFuel)) := do
+    IO (PLift (sink.placementOnly = false → CheckedStartupAt proof display w referenceFuel)) := do
   let strength := proof.strength
   if sink.callback.isSome && registration.isNone then
     throw (IO.userError "callback registration requires a checked graph")
@@ -209,14 +209,14 @@ private def ReportSink.check {ps before after} (sink : ReportSink) (display : Co
     (locate : Nat → Option ReferenceLocation) (ids : MoveOperation → List Nat) (levels : List (Nat × Level))
     (allOutcomesFailure : Option (Thunk AllOutcomesFailure) := none)
     (registration : Option { host : RegistrationConfig.Host before // sink.callback = some host.config } := none) :
-    IO (PLift (sink.placementOnly = false → MatchedStartup ps before after display)) := do
+    IO (PLift (sink.placementOnly = false → MatchedStartup ps before after display ∧ proof.OrderedFamily after)) := do
   let original ← IO.ofExcept link
   let base := match registration with
     | some ⟨host, _⟩ => host.runtime
     | none => sink.deployment.world ps
   let run ← ReferenceRun.bounded original sink.budgetMs ps base display
   let ⟨checked⟩ ← sink.checkRun display proof original run candidate locate ids levels allOutcomesFailure registration
-  return ⟨fun strict => ⟨_, _, checked strict⟩⟩
+  return ⟨fun strict => ⟨⟨_, _, (checked strict).toStartupAt⟩, (checked strict).family⟩⟩
 
 /-- Run and retain the ordinary deployment source result in one pass. A
 callback registration uses its own runtime world and cannot supply this value. -/
@@ -226,17 +226,18 @@ private def ReportSink.checkForDeployment {ps before after} (sink : ReportSink) 
     (candidate : Except String (CoreJS.LinkedBehavior.CheckedLink after CoreJS.World.probe []))
     (locate : Nat → Option ReferenceLocation) (ids : MoveOperation → List Nat) (levels : List (Nat × Level))
     (allOutcomesFailure : Option (Thunk AllOutcomesFailure) := none) :
-    IO (PLift (sink.placementOnly = false → MatchedStartup ps before after display) ×
+    IO (PLift (sink.placementOnly = false → MatchedStartup ps before after display ∧ proof.OrderedFamily after) ×
       Option (DeploymentSource ps before after display
         ((CoreJS.HostPromise.premisesFor ps).startupWorld (sink.deployment.world ps)))) := do
   let original ← IO.ofExcept link
   let retained ← ReferenceRun.boundedWithExecution original sink.budgetMs ps (sink.deployment.world ps) display
   let ⟨checked⟩ ← sink.checkRun display proof original retained.run candidate locate ids levels allOutcomesFailure
-  return (⟨fun strict => ⟨_, _, checked strict⟩⟩, retained.deploymentSource? sink.placementOnly checked)
+  return (⟨fun strict => ⟨⟨_, _, (checked strict).toStartupAt⟩, (checked strict).family⟩⟩, retained.deploymentSource? sink.placementOnly (fun strict => (checked strict).toStartupAt))
 
 /-- Keep registration tied to the state passed to the selector and output checks. -/
 private structure GraphReport (sink : ReportSink) (state : GraphState) : Prop where
   matched : sink.placementOnly = false → MatchedStartup state.promises state.installed state.layout.installed state.startupDisplay
+  family : sink.placementOnly = false → state.layout.proof.OrderedFamily state.layout.installed
   registered : ∀ config, sink.callback = some config →
     ∃ v : RegistrationConfig.Checked state config, sink.authored = true → v.Shared
 
@@ -257,11 +258,11 @@ private def GraphState.report (state : GraphState) (sink : ReportSink) (levels :
     match sink.deployment.startup? with
     | none =>
       let matched ← check none
-      return (⟨matched.down, by simp [h]⟩, none)
+      return (⟨fun strict => (matched.down strict).1, fun strict => (matched.down strict).2, by simp [h]⟩, none)
     | some _ =>
       let result ← sink.checkForDeployment state.startupDisplay state.layout.proof
         (state.originalLink.map (·.link)) state.layout.link state.locate state.unitIds levels state.layout.allOutcomesFailure
-      return (⟨result.1.down, by simp [h]⟩, result.2)
+      return (⟨fun strict => (result.1.down strict).1, fun strict => (result.1.down strict).2, by simp [h]⟩, result.2)
   | some config =>
     let v ← IO.ofExcept (RegistrationConfig.validate state config)
     let ⟨shared⟩ ← show IO (PLift (sink.authored = true → v.Shared)) from do
@@ -271,7 +272,7 @@ private def GraphState.report (state : GraphState) (sink : ReportSink) (levels :
       else return ⟨fun h => False.elim (authored h)⟩
     let ⟨host, same⟩ := v.host
     let ⟨matched⟩ ← check (some ⟨host, by rw [same, h]⟩)
-    return (⟨matched, by
+    return (⟨fun strict => (matched strict).1, fun strict => (matched strict).2, by
       intro other same
       cases Option.some.inj (same.symm.trans h)
       exact ⟨v, shared⟩⟩, none)
@@ -460,14 +461,14 @@ private inductive StartupEntry (sink : ReportSink) : Bool → CoreJS.Program →
       StartupEntry sink false graph.val.checked.program sink.normalStartup
   | staged (graph : ReportedGraph sink) (selected : sink.deployment.startup? = none)
       (output : OutputLayout.For graph.val) (keys : List String) (emptyMap : Bool)
-      (read : ∃ files, graph.val.Readback false (output.val.decode keys emptyMap files)) :
+      (read : ∃ files, graph.val.PublishedStartup (output.val.decode keys emptyMap files)) :
       StartupEntry sink true output.val.program sink.normalStartup
   | replay (graph : ReportedGraph sink) {d : WindowDeployment} (selected : sink.deployment.startup? = some d)
       (startup : DeploymentStartup graph.val.promises d graph.val.installed graph.val.checked.program
         graph.val.templates graph.val.startupDisplay)
       (output : OutputLayout.For graph.val) (keys : List String) (emptyMap : Bool)
       (both : ∃ files, let actual := output.val.decode keys emptyMap files
-        graph.val.Readback false actual ∧ startup.Verified actual) :
+        graph.val.PublishedStartup actual ∧ startup.Verified actual) :
       StartupEntry sink true output.val.program (startup.report (output.val.decode keys emptyMap) (by
         obtain ⟨files, _, verified⟩ := both
         exact ⟨files, verified⟩))
@@ -524,7 +525,8 @@ private def publishGraph (sink : ReportSink) (checked : ReportedGraph sink)
         obtain ⟨files, _, verified⟩ := published
         exact ⟨files, verified⟩),
         .replay checked selectedDeployment startup output absentKeys emptyMap (by
-          simpa only [strict] using published)⟩⟩
+          obtain ⟨files, read, verified⟩ := published
+          exact ⟨files, (strict ▸ read).publishStartup (report.family strict), verified⟩)⟩⟩
   | none =>
     let post := fun actual => sink.placementOnly = false → ∀ config, sink.callback = some config →
       config.propagate = false → ∃ v : RegistrationConfig.Checked state config, v.Output actual ∧ delivery v actual
@@ -535,7 +537,7 @@ private def publishGraph (sink : ReportSink) (checked : ReportedGraph sink)
     return ⟨layout.program, fun strict =>
       ⟨sink.normalStartup, .staged checked selectedDeployment output absentKeys emptyMap (by
         obtain ⟨files, read, _⟩ := published
-        exact ⟨files, strict ▸ read⟩)⟩⟩
+        exact ⟨files, (strict ▸ read).publishStartup (report.family strict)⟩)⟩⟩
 
 /-- `record` receives the refused operations once all are checked, before
 anything is published. Without `keepGoing`, `refusal` receives the refusal. -/

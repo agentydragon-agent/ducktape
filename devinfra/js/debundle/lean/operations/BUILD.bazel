@@ -6971,6 +6971,7 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.ReferenceRunResult.deploymentSource?",
         "EsmSplit.Approaches.Operations.GraphState.CertifiedOutput.observe",
         "EsmSplit.Approaches.Operations.GraphState.CertifiedOutput.startup",
+        "EsmSplit.Approaches.Operations.GraphState.Readback.publishStartup",
         "EsmSplit.Approaches.Operations.GraphState.checkReadback",
         "EsmSplit.Approaches.Operations.GraphState.readback",
     ],
