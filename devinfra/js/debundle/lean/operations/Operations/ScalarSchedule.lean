@@ -240,7 +240,7 @@ theorem checkPreparedDetailed_sound {pre : PreparedSlots pair} {mode msg b}
     rw [prepared.agrees] at eq valid
     rw [eq] at valid
     exact valid
-  · contradiction
+  · cases falseHit
 
 def checkPrepared (pre : PreparedSlots pair) (mode : Mode) : Except String (PLift (Witness pair mode)) :=
   (checkPreparedDetailed pre mode).mapError ScheduleIndex.Failure.erase

@@ -29,7 +29,7 @@ theorem scanDetailed_sound {prepared : PreparedSlots pair} {msg b}
   rcases ScheduleIndex.Failure.atBind h with err | ⟨_, _, falseHit⟩
   · rw [← prepared.exactIndex]
     exact ScheduleIndex.scanChecked_sound err
-  · contradiction
+  · cases falseHit
 
 def scan (prepared : PreparedSlots pair) (f : Nat → Effect) : Except String (PLift (Witness pair f)) :=
   (scanDetailed prepared f).mapError ScheduleIndex.Failure.erase

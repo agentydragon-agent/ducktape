@@ -274,7 +274,7 @@ theorem Failure.afterOther {a : Except String α} {k : α → Except Failure β}
     (h : (a.mapError Failure.other >>= k) = .error (.conflict msg b)) :
     ∃ v, a = .ok v ∧ k v = .error (.conflict msg b) := by
   cases a with
-  | error e => contradiction
+  | error e => change Except.error (.other e) = Except.error (.conflict msg b) at h; cases h
   | ok v => exact ⟨v,rfl,h⟩
 
 theorem Failure.atBind {a : Except Failure α} {k : α → Except Failure β}

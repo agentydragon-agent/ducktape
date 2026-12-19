@@ -66,12 +66,12 @@ theorem checkViewDetailed_sound {choose msg b}
   | literal mode =>
     rcases ScheduleIndex.Failure.atBind h with err | ⟨_,_,falseHit⟩
     · exact ScalarSchedule.checkPreparedDetailed_sound err
-    · contradiction
+    · cases falseHit
   | guarded s =>
     rcases ScheduleIndex.Failure.atBind h with err | ⟨⟨w⟩,_,rest⟩
     · exact GuardedPlan.scanDetailed_sound err
     · obtain ⟨_,_,falseHit⟩ := ScheduleIndex.Failure.afterOther rest
-      contradiction
+      cases falseHit
 
 def checkView (pair : CheckedProbePair p q)
     (choose : PreparedSlots pair → Except String (View pair)) : Except String (Result p q) :=
