@@ -29,7 +29,7 @@ private def indexedCut (s : State World.probe) (seed hoist snap mark call : Link
   let (si,.decl .const z expr, sEnv) := snap | throw "unexpected snapshot"
   let some marker := MachineIntrinsicBudget.capture? [] s mEnv y rhs .const | throw "unreached marker"
   let some snapshot := MachineIntrinsicBudget.capture? [] s sEnv z expr .const | throw "unreached snapshot"
-  let ⟨v, lit⟩ ← rhs.literalValue?.attach.toExcept "nonliteral marker"
+  let some ⟨v, lit⟩ := rhs.literalValue?.attach | throw "nonliteral marker"
   let .isTrue empty := decEq marker.source.cells [] | throw "literal read a cell"
   let src := [seed.id, hoist.id, si, mi, ci]
   let dst := if beforeSnapshot then [seed.id, hoist.id, ci, si, mi] else [seed.id, hoist.id, si, ci, mi]
@@ -55,7 +55,7 @@ private def indexedCut (s : State World.probe) (seed hoist snap mark call : Link
   else
     if writes then throw "lost reached writer"
     let some c := SharedPrefix.callee? s env f | throw "unrecognized reader"
-    let ⟨dest, bound⟩ ← (env.vars.lookup x).attach.toExcept "missing result"
+    let some ⟨dest, bound⟩ := (env.vars.lookup x).attach | throw "missing result"
     let .isTrue different := (inferInstance : Decidable (c.src ≠ dest)) | throw "dispatch aliases result"
     let table := slots (peerEffects snapshot) (peerEffects marker) (readerEffects c dest)
     let .isTrue ok := decEq (idx.validate table) true | throw "index blocked independent reader"
