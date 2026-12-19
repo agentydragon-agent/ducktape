@@ -11777,3 +11777,26 @@ js_test(
         "CAPTURED_WRITER": "$(rootpath fixtures/cli/captures_startup/write.mjs)",
     },
 )
+
+lean_library(
+    name = "operations_reached_call_effects",
+    testonly = True,
+    srcs = ["Operations/ReachedCallEffects.lean"],
+    module_system = True,
+    deps = [
+        ":operations_reached_call_cut",
+        ":operations_scalar_schedule",
+    ],
+)
+
+lean_proof_test(
+    name = "reached_call_effects_axioms_test",
+    modules = ["Operations.ReachedCallEffects"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.ReachedCallEffects.indexed",
+        "EsmSplit.Approaches.Operations.ReachedCallEffects.reader",
+        "EsmSplit.Approaches.Operations.ReachedCallEffects.writer",
+        "EsmSplit.Approaches.Operations.ReachedCallEffects.writerSnapshot",
+    ],
+    deps = [":operations_reached_call_effects"],
+)
