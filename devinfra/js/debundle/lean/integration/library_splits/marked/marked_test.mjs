@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { mkdtempSync, readFileSync } from "node:fs";
 import path from "node:path";
-import { replay } from "../operations_ladder/replay.mjs";
+import { checkLoadedOwners, replay } from "../operations_ladder/replay.mjs";
 
 function consume(api) {
   return {
@@ -12,7 +12,7 @@ function consume(api) {
 }
 
 const output = mkdtempSync(path.join(process.env.TEST_TMPDIR, "marked-"));
-const { verdict } = await replay(
+const { verdict, graph } = await replay(
   output,
   "marked",
   readFileSync(new URL(import.meta.resolve("marked")), "utf8"),
@@ -21,3 +21,4 @@ const { verdict } = await replay(
   import.meta.dirname
 );
 assert.equal(verdict.status, "accepted", verdict.reason);
+checkLoadedOwners(verdict, graph, 10);

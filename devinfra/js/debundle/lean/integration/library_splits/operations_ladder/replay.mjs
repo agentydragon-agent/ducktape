@@ -51,3 +51,16 @@ export async function replay(output, name, source, expectedHash, observe, spec, 
   assert.deepEqual(observe(graph.api), original);
   return { verdict, out, graph };
 }
+
+// A complete single-entry split should load every module claimed by the batch,
+// even when the consumer never calls any of that module's exports.
+export function checkLoadedOwners(verdict, graph, owners) {
+  const [batch, ...edits] = verdict.checks;
+  assert.equal(batch.request.op, "batch");
+  assert.equal(batch.request.moves.length, owners);
+  assert.ok(edits.length > 0 && edits.every(({ request }) => request.op === "rename"));
+  const targets = batch.request.moves.map(({ target }) => target);
+  const expected = ["entry.mjs", ...targets].sort();
+  assert.deepEqual([...graph.modules.keys()].sort(), expected);
+  assert.deepEqual([...verdict.modules].sort(), expected);
+}
