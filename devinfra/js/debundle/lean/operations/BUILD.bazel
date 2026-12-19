@@ -11729,3 +11729,25 @@ executable_test(
         ":operations_scalar_schedule",
     ],
 )
+
+lean_library(
+    name = "operations_arithmetic_advance",
+    testonly = True,
+    srcs = ["Operations/ArithmeticAdvance.lean"],
+    module_system = True,
+    deps = [
+        ":operations_arithmetic_cuts",
+        ":operations_arithmetic_prefix",
+    ],
+)
+
+lean_proof_test(
+    name = "arithmetic_advance_axioms_test",
+    modules = ["Operations.ArithmeticAdvance"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.ArithmeticAdvance.advance",
+        "EsmSplit.Approaches.Operations.ArithmeticAdvance.source",
+        "EsmSplit.Approaches.Operations.ArithmeticAdvance.writerWindow",
+    ],
+    deps = [":operations_arithmetic_advance"],
+)
