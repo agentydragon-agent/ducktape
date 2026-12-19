@@ -3,3 +3,4 @@ main_chunk_id: main
 unassigned_mode: { main: { kind: catchall_file, target: readers } }
 import_order: { main: [readers] }
 chunk_imports: { main: [{ module: readers }] }
+module_roots: { together: main }
