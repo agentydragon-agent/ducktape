@@ -17,6 +17,7 @@ structure Input where
   existing : List String
   steps : List Resolved.Step
   chunk : Resolved.ChunkPlacement
+  files : GraphInput
 
 def load (entry spec : System.FilePath) (identifierSpans : Bool) (promises : List CoreJS.HostPromise) :
     IO Input := do
@@ -51,7 +52,7 @@ def load (entry spec : System.FilePath) (identifierSpans : Bool) (promises : Lis
   let steps ← IO.ofExcept (Resolved.steps files [checked.chunk] [⟨chunk, name⟩] [])
   if steps.isEmpty then throw (IO.userError "no resolved batch")
   let existing ← ((steps.flatMap (·.moves)).map (·.operation.target)).filterM fun (target : String) => (root / target).pathExists
-  return ⟨← IO.ofExcept (GraphState.init promises name files), existing, steps, checked.chunk⟩
+  return ⟨← IO.ofExcept (GraphState.init promises name files), existing, steps, checked.chunk, files⟩
 
 end EsmSplit.Approaches.Operations.LibraryBatch
 end

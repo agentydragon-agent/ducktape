@@ -13132,3 +13132,16 @@ test_runner(
         ":operations_operation_log",
     ],
 )
+
+test_runner(
+    name = "library_winner_startup_runner",
+    src = "Operations/LibraryWinnerStartupTest.lean",
+    module_system = True,
+    visibility = ["//devinfra/js/debundle/lean/integration/library_splits:__pkg__"],
+    deps = [
+        ":operations_library_batch",
+        ":operations_offer_readback",
+        "//devinfra/js/debundle/lean:estree_emit",
+        "//devinfra/js/debundle/lean:module_files",
+    ],
+)

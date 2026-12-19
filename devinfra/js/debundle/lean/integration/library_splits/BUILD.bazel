@@ -432,3 +432,32 @@ _REACHED_SOURCES = {
     )
     for name, src in _REACHED_SOURCES.items()
 ]
+
+_WINNER_STARTUP = "//devinfra/js/debundle/lean/operations:library_winner_startup_runner"
+
+[
+    js_test(
+        name = "winner_startup_" + name + "_test",
+        size = "medium",
+        args = [
+            name,
+            "$(rootpath " + src + ")",
+        ],
+        data = [
+            "reached_inputs.json",
+            src,
+            _WINNER_STARTUP,
+        ] + glob([
+            name + "/config.yaml",
+            name + "/modules/**/*.yaml",
+        ]),
+        entry_point = "reached_test.mjs",
+        env = {"REACHED": "$(rootpath " + _WINNER_STARTUP + ")"},
+        no_copy_to_bin = [src] if src.startswith("@") else [],
+    )
+    for name, src in _REACHED_SOURCES.items()
+    if name in [
+        "d3_polygon",
+        "yaml",
+    ]
+]
