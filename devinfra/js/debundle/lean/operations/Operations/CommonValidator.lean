@@ -34,19 +34,23 @@ inductive View (pair : CheckedProbePair p q) where
   | literal (mode : Mode)
   | guarded (summary : Summary pair)
 
-def checkView (pair : CheckedProbePair p q)
-    (choose : PreparedSlots pair → Except String (View pair)) : Except String (Result p q) := do
-  let prepared ← ScalarSchedule.prepare pair
-  match ← choose prepared with
+def checkViewDetailed (pair : CheckedProbePair p q)
+    (choose : PreparedSlots pair → Except String (View pair)) : Except ScheduleIndex.Failure (Result p q) := do
+  let prepared ← (ScalarSchedule.prepare pair).mapError .other
+  match ← (choose prepared).mapError .other with
   | .literal mode =>
-    let ⟨h⟩ ← ScalarSchedule.checkPrepared prepared mode
+    let ⟨h⟩ ← ScalarSchedule.checkPreparedDetailed prepared mode
     return ⟨h.exactLayout, h.checkpoint⟩
   | .guarded s =>
-    let ⟨h⟩ ← GuardedPlan.scan prepared s.effect
-    let ⟨cuts⟩ ← s.finish h
+    let ⟨h⟩ ← GuardedPlan.scanDetailed prepared s.effect
+    let ⟨cuts⟩ ← (s.finish h).mapError .other
     return ⟨fun ps => h.exactLayout ps (fun w _ d n => cuts.eval w d n), fun w d n => by
       obtain ⟨c⟩ := cuts.machine w d n
       exact h.checkpoint w d n c⟩
+
+def checkView (pair : CheckedProbePair p q)
+    (choose : PreparedSlots pair → Except String (View pair)) : Except String (Result p q) :=
+  (checkViewDetailed pair choose).mapError ScheduleIndex.Failure.erase
 
 end EsmSplit.Approaches.Operations.CommonValidator
 

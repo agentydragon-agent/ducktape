@@ -13,8 +13,8 @@ open CoreJS CoreJS.LinkedBehavior
 
 /-- Pick the source summary from the actual linked syntax after alignment.
 Both producers must finish the same checked plan; neither may retry a refusal. -/
-def check (pair : CheckedProbePair p q) : Except String (Result p q) :=
-  checkView pair fun prep => LiteralView.choose prep fun _ => do
+def checkDetailed (pair : CheckedProbePair p q) : Except ScheduleFrontier.ScheduleIndex.Failure (Result p q) :=
+  checkViewDetailed pair fun prep => LiteralView.choose prep fun _ => do
     let cut := ProjectedSuffix.split prep.index.sourceKeys.toList prep.index.targetKeys.toList
     let n := cut.left.length
     let row := slotRow prep
@@ -23,6 +23,12 @@ def check (pair : CheckedProbePair p q) : Except String (Result p q) :=
       if let .decl .const _ (.call (.var _) []) := (row i).stmt then
         return ReachedCallInterval.prepareAt prep i
     return arithmeticPrefix prep n
+
+def check (pair : CheckedProbePair p q) : Except String (Result p q) :=
+  (checkDetailed pair).mapError ScheduleFrontier.ScheduleIndex.Failure.erase
+
+theorem checkDetailed_erase (pair : CheckedProbePair p q) :
+    (checkDetailed pair).mapError ScheduleFrontier.ScheduleIndex.Failure.erase = check pair := rfl
 
 end EsmSplit.Approaches.Operations.CommonValidator
 

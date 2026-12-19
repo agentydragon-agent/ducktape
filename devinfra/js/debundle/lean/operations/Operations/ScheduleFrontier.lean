@@ -68,6 +68,80 @@ def scan (effect : Nat → Effect) (rank : Nat → Nat) (f : Frontier) : List Na
   | i :: ids =>
     allowed f (rank i) (effect i) && scan effect rank (advance f (rank i) (effect i)) ids
 
+/-- The resource test that first refused the current source row. -/
+inductive Hazard where
+  | currentOpaque | priorOpaque
+  | writeRead (key : Nat)
+  | readWrite (key : Nat)
+  | writeWrite (key : Nat)
+  deriving Repr, BEq
+
+structure Hit where
+  slot : Nat
+  rank : Nat
+  priorRank : Nat
+  hazard : Hazard
+  deriving Repr, BEq
+
+private def firstBound (t : Table) (r : Nat) (cs : List Nat) : Option (Nat × Nat) :=
+  match cs with
+  | [] => none
+  | c :: rest => let b := bound t c; if b < r then firstBound t r rest else some (c,b)
+
+private theorem firstBound_none (t : Table) (r : Nat) (cs : List Nat) :
+    (firstBound t r cs).isNone = below t r cs := by
+  induction cs with
+  | nil => rfl
+  | cons c cs ih =>
+    by_cases ok : bound t c < r <;> simp [firstBound, below, ok, ih, below] at *
+
+private def firstHit (f : Frontier) (i r : Nat) : Effect → Option Hit
+  | none => if f.allRanks < r then none else some ⟨i,r,f.allRanks,.currentOpaque⟩
+  | some a =>
+    if f.barriers < r then
+      match firstBound f.writers r a.reads with
+      | some (key,prev) => some ⟨i,r,prev,.writeRead key⟩
+      | none =>
+        match firstBound f.touches r a.writes with
+        | some (key,prev) => some ⟨i,r,prev,
+            if bound f.writers key = prev then .writeWrite key else .readWrite key⟩
+        | none => none
+    else some ⟨i,r,f.barriers,.priorOpaque⟩
+
+private theorem firstHit_none (f : Frontier) (i r : Nat) (e : Effect) :
+    (firstHit f i r e).isNone = allowed f r e := by
+  cases e with
+  | none => by_cases h : f.allRanks < r <;> simp [firstHit, allowed, h]
+  | some a =>
+    rw [allowed, ← firstBound_none, ← firstBound_none]
+    by_cases h : f.barriers < r <;> simp only [firstHit, h, ↓reduceIte, decide_true, decide_false,
+      Bool.true_and, Bool.false_and]
+    · cases firstBound f.writers r a.reads with
+      | some v => cases v; rfl
+      | none => cases firstBound f.touches r a.writes with
+                | some v => cases v; rfl
+                | none => rfl
+    · rfl
+
+/-- Keep the failing maximum from the actual scan. Successful rows use the
+same frontier update; no list of prior rows is retained or searched. -/
+def scanHit (effect : Nat → Effect) (rank : Nat → Nat) (f : Frontier) : List Nat → Option Hit
+  | [] => none
+  | i :: ids =>
+    let e := effect i
+    let r := rank i
+    match firstHit f i r e with
+    | some hit => some hit
+    | none => scanHit effect rank (advance f r e) ids
+
+theorem scanHit_erase (effect : Nat → Effect) (rank : Nat → Nat) (f : Frontier) (ids : List Nat) :
+    (scanHit effect rank f ids).isNone = scan effect rank f ids := by
+  induction ids generalizing f with
+  | nil => rfl
+  | cons i rest ih =>
+    rw [scan, ← firstHit_none f i]
+    cases h : firstHit f i (rank i) (effect i) <;> simp [scanHit, h, ih]
+
 /-- Every earlier action keeps a bound, even after intervening actions. -/
 def Covered (f : Frontier) (r : Nat) (e : Effect) : Prop :=
   r ≤ f.allRanks ∧ match e with

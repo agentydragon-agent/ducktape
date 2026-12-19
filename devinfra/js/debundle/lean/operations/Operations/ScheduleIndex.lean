@@ -185,6 +185,31 @@ theorem agrees {x : ScheduleIndex} (ok : x.check = true) (effect : Nat → Effec
   rw [validate_iff]
   exact ⟨accepted, fun h => Bool.and_eq_true_iff.mpr ⟨ok, h.scanned⟩⟩
 
+/-- Ranks are one-based positions in the checked target. The inverse table
+identifies the unique source slot supplying a nonzero frontier maximum. -/
+structure Blocker where
+  priorSlot : Nat
+  priorKey : Nat
+  currentKey : Nat
+  hit : Hit
+  deriving Repr, BEq
+
+inductive Failure where
+  | other (message : String)
+  | conflict (message : String) (blocker : Blocker)
+  deriving Repr, BEq
+
+def Failure.erase : Failure → String
+  | .other msg | .conflict msg _ => msg
+
+def scanChecked (x : ScheduleIndex) (_ : x.check = true) (fx : Nat → Effect) (msg : String) :
+    Except Failure (PLift (scan fx x.rank {} x.source = true)) :=
+  match h : scanHit fx x.rank {} x.source with
+  | none => .ok ⟨(scanHit_erase ..).symm.trans (by rw [h]; rfl)⟩
+  | some hit =>
+    let prior := slot x.inverse (hit.priorRank - 1)
+    .error (.conflict msg ⟨prior, slot x.sourceKeys prior, slot x.sourceKeys hit.slot, hit⟩)
+
 end ScheduleIndex
 end ScheduleFrontier
 

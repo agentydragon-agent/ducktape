@@ -16,14 +16,15 @@ structure Witness (pair : CheckedProbePair p q) (f : Nat → Effect) : Prop wher
   ok : (slots pair).validate f = true
 
 /-- Let the caller build summaries on the aligned rows before the one scan. -/
-def scan (prepared : PreparedSlots pair) (f : Nat → Effect) :
-    Except String (PLift (Witness pair f)) := do
-  let x := prepared.index
-  if ok : ScheduleFrontier.scan f x.rank {} x.source then
-    return ⟨⟨prepared.rows.aligned, by
-      rw [← prepared.exactIndex]
-      exact ScheduleIndex.validated prepared.rows.coverage ok⟩⟩
-  else throw "conflicting schedule"
+def scanDetailed (prepared : PreparedSlots pair) (f : Nat → Effect) :
+    Except ScheduleIndex.Failure (PLift (Witness pair f)) := do
+  let ⟨ok⟩ ← prepared.index.scanChecked prepared.rows.coverage f "conflicting schedule"
+  return ⟨⟨prepared.rows.aligned, by
+    rw [← prepared.exactIndex]
+    exact ScheduleIndex.validated prepared.rows.coverage ok⟩⟩
+
+def scan (prepared : PreparedSlots pair) (f : Nat → Effect) : Except String (PLift (Witness pair f)) :=
+  (scanDetailed prepared f).mapError ScheduleIndex.Failure.erase
 
 def check (pair : CheckedProbePair p q) (f : Nat → Effect) : Except String (PLift (Witness pair f)) := do
   scan (← ScalarSchedule.prepare pair) f
