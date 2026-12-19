@@ -13015,3 +13015,36 @@ executable_test(
         "//devinfra/js/debundle/lean/native_js:input",
     ],
 )
+
+lean_library(
+    name = "operations_capture_domain",
+    testonly = True,
+    srcs = ["Operations/CaptureDomain.lean"],
+    module_system = True,
+    deps = [
+        ":operations_common_entry",
+        ":operations_legacy_holds",
+        ":operations_startup_transfer",
+    ],
+)
+
+lean_proof_test(
+    name = "capture_domain_axioms_test",
+    modules = ["Operations.CaptureDomain"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.CaptureDomain.admitted",
+        "EsmSplit.Approaches.Operations.CaptureDomain.refutes",
+    ],
+    deps = [":operations_capture_domain"],
+)
+
+executable_test(
+    name = "capture_domain_test",
+    src = "Operations/CaptureDomainTest.lean",
+    module_system = True,
+    deps = [
+        ":operations_capture_domain",
+        ":operations_scalar_startup",
+        "//devinfra/js/debundle/lean/native_js:input",
+    ],
+)
