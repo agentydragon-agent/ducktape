@@ -11,7 +11,7 @@ open CoreJS CoreJS.LinkedBehavior ScheduleFrontier
 /-- Candidate footprint only. A linked address does not prove a normal,
 numeric read at a reached cut. Calls, other operators and missing bindings
 are barriers, including when the other row has no reads. -/
-private def reads (env : Env) : Expr → Option (List Nat)
+def reads (env : Env) : Expr → Option (List Nat)
   | .num _ => some []
   | .var n => return [ScalarSchedule.key (← env.vars.lookup n)]
   | .binary .add l r | .binary .mul l r => return (← reads env l) ++ (← reads env r)
