@@ -13208,3 +13208,28 @@ executable_test(
         ":operations_startup_transfer",
     ],
 )
+
+lean_library(
+    name = "operations_leading_alloc_rows",
+    testonly = True,
+    srcs = ["Operations/LeadingAllocRows.lean"],
+    module_system = True,
+    deps = ["//devinfra/js/debundle/lean:corejs_prepared_unit"],
+)
+
+lean_proof_test(
+    name = "leading_alloc_rows_axioms_test",
+    modules = ["Operations.LeadingAllocRows"],
+    required_theorems = ["EsmSplit.Approaches.Operations.LeadingAllocRows.check?"],
+    deps = [":operations_leading_alloc_rows"],
+)
+
+executable_test(
+    name = "leading_alloc_rows_test",
+    src = "Operations/LeadingAllocRowsTest.lean",
+    module_system = True,
+    deps = [
+        ":operations_aligned_scalar_fixture",
+        ":operations_leading_alloc_rows",
+    ],
+)
