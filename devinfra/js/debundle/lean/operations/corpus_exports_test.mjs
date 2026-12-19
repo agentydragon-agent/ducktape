@@ -42,11 +42,14 @@ test("an exported writer's mutation survives its throw in the fixed split", asyn
 
   async function observe(file) {
     const api = await import(pathToFileURL(file).href);
-    const state = () => [api.read(), api.count, api.alias, api.snapshot];
+    const { read, write, writeThenThrow } = api;
+    const state = () => [read(), api.count, api.alias, api.snapshot];
     const trace = [state()];
+    assert.equal(write(2), 2);
+    trace.push(state());
     for (const value of [5, 9]) {
       assert.throws(
-        () => api.writeThenThrow(value),
+        () => writeThenThrow(value),
         (error) => error === 7
       );
       trace.push(state());
@@ -57,6 +60,7 @@ test("an exported writer's mutation survives its throw in the fixed split", asyn
   const original = await observe(source);
   assert.deepEqual(original, [
     [0, 0, 0, 0],
+    [2, 2, 2, 0],
     [5, 5, 5, 0],
     [9, 9, 9, 0],
   ]);
