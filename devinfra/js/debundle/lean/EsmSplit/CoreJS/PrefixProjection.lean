@@ -936,9 +936,16 @@ private def infer? (p : Facts) (env : Env) (e : Expr) : Option (ExprStep p env e
           rw [cooked.same (m+2) s hs] at evaluated
           have before := (allocOnly_keeps (m+2)).2.1 env cooked.elems s s cooked.allocs (Extends.refl s)
           rw [evaluated] at before
-          have kept := Machine.constructSet_keeps (m+2) vs before
-          cases vs <;> change Machine.construct (m+2) (.host "%Set%") (.host "%Set%") _ mid = _ at made <;>
+          have kept := Machine.constructSet_keeps (m+2) vs (base := s) (s := mid) before
+          cases vs with
+          | nil =>
+            change (Val.obj <$> alloc (collectionObject .set) : M w Val) mid = .ok v t at made
+            change ((Val.obj <$> alloc (collectionObject .set) : M w Val) mid).Keeps s at kept
             rwa [made] at kept
+          | cons input rest =>
+            change constructPrimitiveSet input mid = .ok v t at made
+            change (constructPrimitiveSet input mid).Keeps s at kept
+            rwa [made] at kept⟩
     else none
   | .arr es =>
     if p.nativeIteration then
