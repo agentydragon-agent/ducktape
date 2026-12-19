@@ -68,7 +68,7 @@ private def weakWinner (s : GraphState) (moves : List MoveOperation) : IO Unit :
     throw (IO.userError "strict output accepted weak proof")
   unless msg == "startup requires all-outcomes equivalence; the final layout proves up-to-stop" do
     throw (IO.userError msg)
-  IO.println s!"equal order: ordinary={next.layout.strength.label}; paired={why.reason}; strict={msg}"
+  IO.println s!"key-first order: ordinary={next.layout.strength.label}; paired={why.reason}; strict={msg}"
 
 private def check (blocked : Bool) : IO Unit := do
   let entry := "entry.mjs"
@@ -92,7 +92,7 @@ private def check (blocked : Bool) : IO Unit := do
     let weakState ← IO.ofExcept ((s.apply (.batch moves weak) []).mapError (·.reason))
     let strong ← IO.ofExcept ((s.apply (.batch moves exactRows) []).mapError (·.reason))
     unless strong.layout.strength == .allOutcomes do throw (IO.userError "expected full explicit table-first order")
-    probe s.installed weakState.installed strong.installed
+    probe s.installed weakState.layout.installed strong.layout.installed
 
 public def main : IO Unit := do
   check false
