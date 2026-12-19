@@ -11729,3 +11729,38 @@ executable_test(
         ":operations_scalar_schedule",
     ],
 )
+
+lean_library(
+    name = "operations_arithmetic_prefix",
+    testonly = True,
+    srcs = ["Operations/ArithmeticPrefix.lean"],
+    module_system = True,
+    deps = [
+        ":operations_arithmetic_audit",
+        ":operations_projected_schedule",
+        "//devinfra/js/debundle/lean:corejs_suspending_fuel",
+    ],
+)
+
+lean_proof_test(
+    name = "arithmetic_prefix_axioms_test",
+    modules = ["Operations.ArithmeticPrefix"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.ArithmeticPrefix.budget?",
+        "EsmSplit.Approaches.Operations.ArithmeticPrefix.evalStep",
+        "EsmSplit.Approaches.Operations.ArithmeticPrefix.machineStep",
+        "EsmSplit.Approaches.Operations.ArithmeticPrefix.Guards.evalCuts",
+        "EsmSplit.Approaches.Operations.ArithmeticPrefix.Guards.machineCuts",
+    ],
+    deps = [":operations_arithmetic_prefix"],
+)
+
+executable_test(
+    name = "arithmetic_prefix_test",
+    src = "Operations/ArithmeticPrefixTest.lean",
+    module_system = True,
+    deps = [
+        ":operations_aligned_scalar_fixture",
+        ":operations_arithmetic_prefix",
+    ],
+)
