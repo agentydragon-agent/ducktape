@@ -13056,3 +13056,29 @@ executable_test(
         "//devinfra/js/debundle/lean/native_js:input",
     ],
 )
+
+proof_module_test_lib(
+    name = "operations_offer_tree",
+    testonly = True,
+    src = "Operations/OfferTree.lean",
+    module = "Operations.OfferTree",
+    native = True,
+    deps = [
+        ":operations_batch_selection",
+        ":operations_graph",
+        ":operations_move",
+        ":operations_paired_comparison",
+        ":operations_reached_batch",
+    ],
+)
+
+lean_proof_test(
+    name = "offer_tree_axioms_test",
+    modules = ["Operations.OfferTree"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.BatchSelection.OfferTree.original_eq",
+        "EsmSplit.Approaches.Operations.BatchSelection.OfferTree.erase_result",
+        "EsmSplit.Approaches.Operations.BatchSelection.OfferTree.offered_iff",
+    ],
+    deps = [":operations_offer_tree"],
+)
