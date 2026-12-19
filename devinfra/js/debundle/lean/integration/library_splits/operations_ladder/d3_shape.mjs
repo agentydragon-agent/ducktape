@@ -19,7 +19,7 @@ function stageSources(root, name, sources) {
   });
 }
 
-async function buildD3Shape(output) {
+export async function buildD3Shape(output) {
   assert.equal(version, "0.28.2");
   const root = path.join(output, "d3-sources");
   const inputs = [
