@@ -25,13 +25,7 @@ function check(label, text, { binding = "flag", flags = [], reason } = {}) {
   writeFileSync(
     log,
     JSON.stringify([
-      {
-        source: "entry.mjs",
-        target: "cells.mjs",
-        units: [0, 1, 2, 3, 4, 5],
-        importOrder: [],
-        imports: { "entry.mjs": ["cells.mjs"] },
-      },
+      { source: "entry.mjs", target: "cells.mjs", units: [0, 1, 2, 3, 4, 5] },
       { op: "rename", module: "cells.mjs", binding, to: "changed" },
     ])
   );

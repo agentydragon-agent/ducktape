@@ -16,8 +16,8 @@ function accept(source, units, expected, flags = []) {
   }
 }
 
-function refuse(source, units, reason) {
-  assert.match(refuseMove(source, units).reason, reason);
+function refuse(source, units, reason, importOrder = []) {
+  assert.match(refuseMove(source, units, [], importOrder).reason, reason);
 }
 
 // Keep the reader in the entry in both layouts. The let writer must follow
@@ -135,7 +135,7 @@ test("refuse an effect moved ahead of a retained declaration's effect", () => {
     export const last = mark.last;
     export { b, c };
   `;
-  const { entry, operation, out } = stageMove(source, [2]);
+  const { entry, operation, out } = stageMove(source, [2], "moved.mjs", ["entry.mjs"]);
   assert.match(strictRefusal([entry, operation, out]).reason, /cannot exchange units/);
   assert.deepEqual(observeModule(entry), { output: "", exports: { b: [null], c: 2, last: 2 } });
 });
@@ -144,7 +144,8 @@ test("refuse a reader of one destructured name moved away from its declaration",
   refuse(
     "const { x, y } = { x: 1, y: 2 }; const a = [y]; export { a, x };",
     [1],
-    /import cycle between moved\.mjs and entry\.mjs/
+    /entry exports resolve to different linked cells; extra 1: "y"/,
+    ["entry.mjs"]
   );
 });
 

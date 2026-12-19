@@ -41,7 +41,13 @@ function split(allow, denial = 'throw "denied";') {
       return value;
     }`
   );
-  const move = { source: "entry.mjs", target: "callback.mjs", units: [2, 3] };
+  const move = {
+    source: "entry.mjs",
+    target: "callback.mjs",
+    units: [2, 3],
+    importOrder: [],
+    imports: { "entry.mjs": ["host.mjs", "callback.mjs"] },
+  };
   const rename = { op: "rename", module: "callback.mjs", binding: "receive", to: "deliver" };
   const root = temp();
   const log = path.join(root, "ops.json");
@@ -142,7 +148,13 @@ test("one choice, three outcomes: first throw, guard write, or retained registra
   const root = temp();
   const log = path.join(root, "ops.json");
   const out = path.join(root, "out");
-  const move = { source: "entry.mjs", target: "callback.mjs", units: [2, 3] };
+  const move = {
+    source: "entry.mjs",
+    target: "callback.mjs",
+    units: [2, 3],
+    importOrder: [],
+    imports: { "entry.mjs": ["host.mjs", "callback.mjs"] },
+  };
   const rename = { op: "rename", module: "callback.mjs", binding: "receive", to: "deliver" };
   writeFileSync(log, JSON.stringify([move, rename]));
   const run = spawnSync(process.env.OPERATIONS, ["--lower-all", entry, log, out], { encoding: "utf8" });
@@ -204,7 +216,13 @@ function splitConfirmation(entry, units = [2, 3], importOrder = []) {
   const root = temp();
   const log = path.join(root, "ops.json");
   const out = path.join(root, "out");
-  const move = { source: "entry.mjs", target: "callback.mjs", units, importOrder };
+  const move = {
+    source: "entry.mjs",
+    target: "callback.mjs",
+    units,
+    importOrder,
+    imports: { "entry.mjs": ["host.mjs", "callback.mjs"] },
+  };
   const rename = { op: "rename", module: "callback.mjs", binding: "receive", to: "deliver" };
   writeFileSync(log, JSON.stringify([move, rename]));
   const run = spawnSync(process.env.OPERATIONS, ["--lower-all", entry, log, out], { encoding: "utf8" });

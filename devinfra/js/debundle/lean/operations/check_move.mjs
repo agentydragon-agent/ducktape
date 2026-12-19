@@ -3,13 +3,16 @@ import { spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
-export function stageMove(source, units, target = "moved.mjs") {
+export function stageMove(source, units, target = "moved.mjs", importOrder = []) {
   const tmp = mkdtempSync(path.join(process.env.TEST_TMPDIR, "move-"));
   const entry = path.join(tmp, "entry.mjs");
   const operation = path.join(tmp, "move.json");
   const out = path.join(tmp, "out");
   writeFileSync(entry, source);
-  writeFileSync(operation, JSON.stringify([{ source: "entry.mjs", target, units }]));
+  writeFileSync(
+    operation,
+    JSON.stringify([{ source: "entry.mjs", target, units, importOrder, imports: { "entry.mjs": [target] } }])
+  );
   return { entry, operation, out };
 }
 
@@ -66,8 +69,8 @@ export function strictRefusal(args) {
   return verdict;
 }
 
-export function refuseMove(source, units, flags = []) {
-  const { entry, operation, out } = stageMove(source, units);
+export function refuseMove(source, units, flags = [], importOrder = []) {
+  const { entry, operation, out } = stageMove(source, units, "moved.mjs", importOrder);
   return refuseFirstOperation([...flags, entry, operation, out]);
 }
 
@@ -90,8 +93,8 @@ export function refuseStagedSchedule(args, obligation) {
   return verdict;
 }
 
-export function refuseAdvance(source, units) {
-  const { entry, operation, out } = stageMove(source, units);
+export function refuseAdvance(source, units, importOrder = []) {
+  const { entry, operation, out } = stageMove(source, units, "moved.mjs", importOrder);
   const verdict = refuseStagedSchedule([entry, operation, out]);
   assertRefusedAdvance(verdict, units.at(-1));
   return entry;

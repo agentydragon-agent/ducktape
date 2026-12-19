@@ -145,7 +145,12 @@ test("a declared list that omits a dependency is refused, never extended", () =>
 test("one move at a time, the first owner of the cycle needs a back edge into the entry", () => {
   const [{ moves }] = twoModule(["b.mjs", "a.mjs"]);
   // Operation 1 peels the leaf `log.mjs`; operation 2 is the first cycle owner.
-  refused("two_module", "two-module-sequential", moves, /^operation 2: a\.mjs: imports: missing entry\.mjs/);
+  const sequential = [
+    { ...moves[0], imports: { "entry.mjs": ["log.mjs"] } },
+    { ...moves[1], imports: { "entry.mjs": ["log.mjs", "a.mjs"] } },
+    { ...moves[2], imports: { "entry.mjs": ["log.mjs", "b.mjs", "a.mjs"] } },
+  ];
+  refused("two_module", "two-module-sequential", sequential, /^operation 2: a\.mjs: imports: missing entry\.mjs/);
 });
 
 // Each owner reads the other while it initializes, so either order reads a binding in its TDZ.

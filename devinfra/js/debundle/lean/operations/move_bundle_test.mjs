@@ -114,7 +114,7 @@ test("refuse a stale second move before publishing any modules", () => {
   assert.equal(rejected.status, 1, rejected.stderr);
   const refusal = JSON.parse(rejected.stdout);
   assert.equal(refusal.status, "rejected");
-  assert.match(refusal.reason, /operation 2: source unit 0 belongs to `a.mjs`/);
+  assert.match(refusal.reason, /operation 2: move 1: source unit 0 belongs to `a.mjs`/);
   assert.equal(existsSync(rejectedOut), false);
 });
 

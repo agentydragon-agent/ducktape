@@ -89,7 +89,7 @@ test("move declarations ahead of the prologue that only unreachable hoisted func
   assert.deepEqual(observeModule(path.join(out, "consumer.mjs")), observersOriginal);
 });
 
-function rejectMove(input, units, reason, extraFiles = {}, importOrder) {
+function rejectMove(input, units, reason, extraFiles = {}, importOrder = [], requests = ["worker.mjs"]) {
   const root = mkdtempSync(path.join(process.env.TEST_TMPDIR, "effect-refusal-"));
   const source = path.join(root, "entry.mjs");
   const log = path.join(root, "operations.json");
@@ -98,7 +98,9 @@ function rejectMove(input, units, reason, extraFiles = {}, importOrder) {
   for (const [file, contents] of Object.entries(extraFiles)) writeFileSync(path.join(root, file), contents);
   writeFileSync(
     log,
-    JSON.stringify([{ source: "entry.mjs", target: "worker.mjs", units, ...(importOrder ? { importOrder } : {}) }])
+    JSON.stringify([
+      { source: "entry.mjs", target: "worker.mjs", units, importOrder, imports: { "entry.mjs": requests } },
+    ])
   );
   const verdict = move(source, log, out, 1);
   assert.match(verdict.reason, reason);
@@ -133,7 +135,9 @@ test("refuse an initializer whose crossed unit writes the binding it reads", () 
   const verdict = rejectMove(
     "var shared = 1; shared = 2; const index = { shared: shared }; export { index, shared };",
     [2],
-    /crossed unit 0 may write the binding of unit 0 that unit 2 reads/
+    /crossed unit 0 may write the binding of unit 0 that unit 2 reads/,
+    {},
+    ["entry.mjs"]
   );
   const { cause } = verdict.refusal.scheduleFailure.regionWitness;
   assert.deepEqual(cause, {
@@ -149,7 +153,9 @@ test("refuse an initializer that reads a binding in its TDZ", () => {
   rejectMove(
     '!(function () { globalThis.seen = "prologue"; })(); const table = [1]; const index = { table: table }; export { index, table };',
     [2],
-    /unit 2 may read a binding before its initialization \(TDZ\)/
+    /unit 2 may read a binding before its initialization \(TDZ\)/,
+    {},
+    ["entry.mjs"]
   );
 });
 
@@ -195,7 +201,9 @@ test("refuse to initialize a binding whose hoisted observers a crossed unit hand
     'import "./empty.mjs"; globalThis.hook = peek; const table = [1, 2]; function peek() { return table.length + echo(); } function echo() { return peek.length; } export { table };',
     [2],
     /the linked state already exposes the region of unit 2: the moved window reaches/,
-    { "empty.mjs": "" }
+    { "empty.mjs": "" },
+    [],
+    ["empty.mjs", "worker.mjs"]
   );
   const { cause } = verdict.refusal.scheduleFailure.regionWitness;
   assert.equal(cause.kind, "linked-state");
@@ -223,9 +231,14 @@ test("refuse to initialize a binding whose hoisted observers a crossed unit hand
 test("report the direct schedule obligation and the units it would move across", () => {
   const code =
     'import "./empty.mjs"; function peek() { return table; } console.log(peek()); const table = 2; export { table };';
-  const verdict = rejectMove(code, [3], /the linked state already exposes the region of unit 3/, { "empty.mjs": "" }, [
-    "entry.mjs",
-  ]);
+  const verdict = rejectMove(
+    code,
+    [3],
+    /the linked state already exposes the region of unit 3/,
+    { "empty.mjs": "" },
+    ["entry.mjs"],
+    ["empty.mjs", "worker.mjs"]
+  );
   assert.equal(verdict.refusal.primaryCause, "direct");
   const { obligation, namedUnits, movedUnits, crossedUnits, regionWitness } = verdict.refusal.scheduleFailure;
   assert.match(obligation, /the linked state already exposes the region of unit 3/);
@@ -323,7 +336,18 @@ test("move a table across the inert steps of hoists that capture it transitively
   const log = path.join(root, "operations.json");
   const out = path.join(root, "out");
   writeFileSync(source, hoistedReaders('console.log("begin");'));
-  writeFileSync(log, JSON.stringify([{ source: "entry.mjs", target: "table.mjs", units: [0, 2, 3, 4] }]));
+  writeFileSync(
+    log,
+    JSON.stringify([
+      {
+        source: "entry.mjs",
+        target: "table.mjs",
+        units: [0, 2, 3, 4],
+        importOrder: [],
+        imports: { "entry.mjs": ["table.mjs"] },
+      },
+    ])
+  );
   const verdict = move(source, log, out, 0);
   assert.equal(verdict.guarantee, "up-to-stop");
   const observed = observeModule(source);

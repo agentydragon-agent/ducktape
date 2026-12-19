@@ -40,7 +40,7 @@ test("retained factories use the moved constructors and their installed prototyp
 });
 
 test("the prototype write cannot move before the constructor initializer", async () => {
-  const { entry, operation, out } = stageMove(source, [1]);
+  const { entry, operation, out } = stageMove(source, [1], "moved.mjs", ["entry.mjs"]);
   const verdict = refuseFirstOperation([entry, operation, out]);
   assert.match(verdict.reason, /cannot exchange units 0 and 1/);
 

@@ -14,7 +14,15 @@ async function split(source, units, expected) {
   writeFileSync(deployment, JSON.stringify({ version: 1, profile: "standalone-ecmascript" }));
   writeFileSync(
     moves,
-    JSON.stringify([{ source: "entry.mjs", target: "copies.mjs", units, importOrder: expected ? [] : ["entry.mjs"] }])
+    JSON.stringify([
+      {
+        source: "entry.mjs",
+        target: "copies.mjs",
+        units,
+        importOrder: expected ? [] : ["entry.mjs"],
+        imports: { "entry.mjs": ["copies.mjs"] },
+      },
+    ])
   );
   const run = spawnSync(process.env.OPERATIONS, ["--deployment", deployment, entry, moves, out], { encoding: "utf8" });
   assert.ifError(run.error);

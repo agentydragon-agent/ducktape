@@ -177,7 +177,18 @@ test("advance a var initializer past a deferred reader and its immediate alias",
   const operations = path.join(root, "operation.json");
   const out = path.join(root, "out");
   writeFileSync(source, crossedAliasProgram('console.log("between");'));
-  writeFileSync(operations, JSON.stringify([{ source: "entry.mjs", target: "helper.mjs", units: [4] }]));
+  writeFileSync(
+    operations,
+    JSON.stringify([
+      {
+        source: "entry.mjs",
+        target: "helper.mjs",
+        units: [4],
+        importOrder: [],
+        imports: { "entry.mjs": ["helper.mjs"] },
+      },
+    ])
+  );
 
   previewAfterRefusal([source, operations, out], { stop: "console", level: "up-to-stop" });
   const original = observeModule(source);
@@ -214,8 +225,8 @@ test("retain a function with a deferred body and link its moved capture", () => 
   assert.deepEqual(observeModule(emittedConsumer), original);
 });
 
-function rejectMove(input, units, reason) {
-  const { entry, operation, out } = stageMove(input, units);
+function rejectMove(input, units, reason, importOrder = []) {
+  const { entry, operation, out } = stageMove(input, units, "moved.mjs", importOrder);
   assert.match(strictRefusal([entry, operation, out]).reason, reason);
 }
 
@@ -231,7 +242,7 @@ test("refuse to move a function away from a retained constant it reads", () => {
     "const scale = 3; function total(x) { return x * scale; } export { total };",
     "const scale = 3; const total = (x) => x * scale; export { total };",
   ]) {
-    rejectMove(input, [1], /import cycle between moved\.mjs and entry\.mjs/);
+    rejectMove(input, [1], /entry exports do not resolve to the same live cells/, ["entry.mjs"]);
   }
 });
 
@@ -276,7 +287,18 @@ test("move a function with a deferred body together with the binding it writes",
   const root = path.join(import.meta.dirname, "fixtures", "retained_function");
   const out = path.join(mkdtempSync(path.join(process.env.TEST_TMPDIR, "deferred-function-")), "out");
   const operations = path.join(path.dirname(out), "operations.json");
-  writeFileSync(operations, JSON.stringify([{ source: "entry.mjs", target: "moved.mjs", units: [0, 1, 2] }]));
+  writeFileSync(
+    operations,
+    JSON.stringify([
+      {
+        source: "entry.mjs",
+        target: "moved.mjs",
+        units: [0, 1, 2],
+        importOrder: [],
+        imports: { "entry.mjs": ["moved.mjs"] },
+      },
+    ])
+  );
   certify(path.join(root, "entry.mjs"), operations, out);
   assert.deepEqual(namedImports(path.join(out, "entry.mjs")), [["./moved.mjs", ["collect", "count"]]]);
   copyFileSync(path.join(root, "consumer.mjs"), path.join(out, "consumer.mjs"));

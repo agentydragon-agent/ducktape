@@ -46,7 +46,7 @@ for (const [name, declaration, observed, value, binding] of [
 
 test("moving a subclass ahead of the earlier base would read its TDZ", () => {
   const source = "class Base {} class Derived extends Base {} export { Derived };";
-  refuseAdvance(source, [1]);
+  refuseAdvance(source, [1], ["entry.mjs"]);
 });
 
 test("exchange an independent literal with an enum IIFE whose first write calls a setter", () => {
@@ -90,7 +90,7 @@ for (const [name, initializer, field] of [
 
 test("an enum cannot cross a local declaration that its initializer reads", () => {
   const source = 'const first = "a"; const second = "b"; var Kind = (e => (e.member = second, e))(Kind || {});';
-  refuseAdvance(source, [2]);
+  refuseAdvance(source, [2], ["entry.mjs"]);
 });
 
 test("advance a string assignment on a fresh null-prototype receiver across a log", () => {

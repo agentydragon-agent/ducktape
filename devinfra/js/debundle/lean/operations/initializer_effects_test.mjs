@@ -208,7 +208,18 @@ test("public-field installation must precede an observable record initializer", 
 
   const dir = path.dirname(entry);
   const early = path.join(dir, "early.json");
-  writeFileSync(early, JSON.stringify([{ source: "entry.mjs", target: "fields.mjs", units: [0, 1, 2, 4] }]));
+  writeFileSync(
+    early,
+    JSON.stringify([
+      {
+        source: "entry.mjs",
+        target: "fields.mjs",
+        units: [0, 1, 2, 4],
+        importOrder: [],
+        imports: { "entry.mjs": ["fields.mjs"] },
+      },
+    ])
+  );
   refuseStagedSchedule([...fresh, entry, early, path.join(dir, "early")]);
 
   await t.test("the original and certified split install a live callback in a fresh realm", () => {
@@ -664,7 +675,18 @@ test("an inert function declaration preserves facts for a later own member read"
       "export { formats, identity };",
     ].join("\n")
   );
-  writeFileSync(operations, JSON.stringify([{ source: "entry.mjs", target: "formats.mjs", units: [0, 3] }]));
+  writeFileSync(
+    operations,
+    JSON.stringify([
+      {
+        source: "entry.mjs",
+        target: "formats.mjs",
+        units: [0, 3],
+        importOrder: [],
+        imports: { "entry.mjs": ["formats.mjs"] },
+      },
+    ])
+  );
   certifyMove(entry, operations, out);
   assert.deepEqual(observeModule(path.join(out, "entry.mjs")), observeModule(entry));
 });
@@ -736,8 +758,14 @@ test("dense spread: refute crossing the hook and certify an ordered producer and
   writeFileSync(
     recipe,
     JSON.stringify([
-      { source, target: "terms.mjs", units: [0, 1, 2, 3] },
-      { source, target: "prefixes.mjs", units: [4], importOrder: ["terms.mjs"] },
+      { source, target: "terms.mjs", units: [0, 1, 2, 3], importOrder: [], imports: { [source]: ["terms.mjs"] } },
+      {
+        source,
+        target: "prefixes.mjs",
+        units: [4],
+        importOrder: ["terms.mjs"],
+        imports: { [source]: ["terms.mjs", "prefixes.mjs"] },
+      },
     ])
   );
   certify(local, recipe, ordered);
@@ -750,7 +778,18 @@ test("advance an empty spread above the depth needed to allocate the copy", () =
   const operations = path.join(dir, "moves.json");
   const out = path.join(dir, "out");
   writeFileSync(entry, 'const empty = []; ["retained"]; const copy = [...empty]; export { copy };');
-  writeFileSync(operations, JSON.stringify([{ source: "entry.mjs", target: "early.mjs", units: [0, 2] }]));
+  writeFileSync(
+    operations,
+    JSON.stringify([
+      {
+        source: "entry.mjs",
+        target: "early.mjs",
+        units: [0, 2],
+        importOrder: [],
+        imports: { "entry.mjs": ["early.mjs"] },
+      },
+    ])
+  );
   refuseStagedSchedule([entry, operations, out]);
   certify(entry, operations, out, nativeIteration);
   const expected = { output: "", exports: { copy: [] } };
@@ -769,7 +808,18 @@ test("advance two native spreads that finish before their flattened literal", ()
   const spread = "const combined = [...first, ...second];";
   const visible = "export { combined };";
   writeFileSync(entry, [...declarations, '["retained"];', spread, visible].join("\n"));
-  writeFileSync(operations, JSON.stringify([{ source: "entry.mjs", target: "combined.mjs", units: [0, 1, 3] }]));
+  writeFileSync(
+    operations,
+    JSON.stringify([
+      {
+        source: "entry.mjs",
+        target: "combined.mjs",
+        units: [0, 1, 3],
+        importOrder: [],
+        imports: { "entry.mjs": ["combined.mjs"] },
+      },
+    ])
+  );
   certify(entry, operations, out, nativeIteration);
   const expected = { output: "", exports: { combined: [...first, ...second] } };
   assert.deepEqual(observeModule(entry), expected);

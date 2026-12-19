@@ -130,7 +130,7 @@ test("refuse to move a reader before a lexical switch writes its input", () => {
     const snapshot = [value];
     export { snapshot };
   `;
-  const entry = refuseAdvance(source, [2]);
+  const entry = refuseAdvance(source, [2], ["entry.mjs"]);
   assert.deepEqual(observeModule(entry), { output: "", exports: { snapshot: [1] } });
 });
 
@@ -170,7 +170,7 @@ for (const [name, source] of [
     'function mark(x) { mark.last = x; return x; } switch (1) { case 1: mark("switch"); } const c = mark(2); export { c, mark };',
   ],
 ]) {
-  test("refuse " + name, () => refuseAdvance(source, [2]));
+  test("refuse " + name, () => refuseAdvance(source, [2], ["entry.mjs"]));
 }
 
 // Direct eval reads cells that static lowering cannot see, so moving `a`
@@ -199,7 +199,18 @@ test("refuse a graph module with a direct `eval` in a retained declaration", () 
   const out = path.join(tmp, "split");
   writeFileSync(entry, 'import { result } from "./provider.js"; export { result };');
   writeFileSync(path.join(tmp, "provider.js"), 'const peer = 7; const b = [eval("peer")]; export const result = b[0];');
-  writeFileSync(ops, JSON.stringify([{ source: "provider.js", target: "seed.mjs", units: [0] }]));
+  writeFileSync(
+    ops,
+    JSON.stringify([
+      {
+        source: "provider.js",
+        target: "seed.mjs",
+        units: [0],
+        importOrder: [],
+        imports: { "provider.js": ["seed.mjs"], "entry.js": ["provider.js"] },
+      },
+    ])
+  );
   const verdict = strictRefusal([entry, ops, out]);
   assert.match(verdict.reason, /provider\.js: [^\n]*direct `eval`/);
 });

@@ -65,7 +65,7 @@ test("refuse a computed key that reads a binding before its initialization", () 
   // The worker runs first and reads `key` before the entry declares it.
   const source =
     '!(function () { globalThis.seen = "prologue"; })(); const key = "k"; const table = { [key]: 1 }; export { table, key };';
-  const verdict = refuseMove(source, [2]);
+  const verdict = refuseMove(source, [2], [], ["entry.mjs"]);
   assert.match(verdict.reason, /unit 2 may read a binding before its initialization \(TDZ\)/);
 });
 

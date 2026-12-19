@@ -180,7 +180,23 @@ for (const [file, exportName] of [
     const source = path.join(expressions, file);
     const host = path.join(expressions, "host.mjs");
     const out = path.join(mkdtempSync(path.join(process.env.TEST_TMPDIR, "expressions-")), "out");
-    split(source, path.join(expressions, "operations.json"), out, 0, ["--placement-only"]);
+    let request = path.join(expressions, "operations.json");
+    if (file === "consumer.mjs") {
+      request = path.join(path.dirname(out), "consumer-operations.json");
+      writeFileSync(
+        request,
+        JSON.stringify([
+          {
+            source: "entry.mjs",
+            target: "effects.mjs",
+            units: [0, 1, 2, 3],
+            importOrder: [],
+            imports: { "entry.mjs": ["effects.mjs"], "consumer.mjs": ["entry.mjs"] },
+          },
+        ])
+      );
+    }
+    split(source, request, out, 0, ["--placement-only"]);
     const effects = parseModule(path.join(out, "effects.mjs"))
       .body.filter((node) => node.type === "ExpressionStatement")
       .map((node) => node.expression);

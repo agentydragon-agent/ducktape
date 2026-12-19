@@ -62,7 +62,7 @@ test("refuse a nested getter that would write setup before initialization", () =
   const source = `const setup = [1];
     const catalog = { theme: { get button() { setup[0] = 9; return { size: 8 }; } } };
     const values = [catalog.theme.button.size]; export { setup, values };`;
-  const { entry, operation, out } = stageMove(source, [1, 2]);
+  const { entry, operation, out } = stageMove(source, [1, 2], "moved.mjs", ["entry.mjs"]);
   assert.deepEqual(observeModule(entry), { output: "", exports: { setup: [9], values: [8] } });
   refuseStagedSchedule([entry, operation, out]);
 });

@@ -26,7 +26,7 @@ for (const [first, second] of [
 
 test("advancing an array that reads the scalar would hit its temporal dead zone", () => {
   const dependent = "const values = [scale, 4];";
-  const { entry, operation, out } = stageMove([scalar, dependent, result].join("\n"), [1]);
+  const { entry, operation, out } = stageMove([scalar, dependent, result].join("\n"), [1], "moved.mjs", ["entry.mjs"]);
   assert.deepEqual(observeModule(entry), { exports: { total: 9 }, output: "" });
   const verdict = strictRefusal([entry, operation, out]);
   assert.notEqual(verdict.guarantee, "all-outcomes");
@@ -45,7 +45,7 @@ test("a certified scalar swap cannot carry a dependent array past its supplier",
   assert.deepEqual(observeModule(path.join(first.out, "entry.mjs")), { exports: { total: 29 }, output: "" });
 
   // Moving offset and values together also requires values to cross scale.
-  const { entry, operation, out } = stageMove(source, [1, 2]);
+  const { entry, operation, out } = stageMove(source, [1, 2], "moved.mjs", ["entry.mjs"]);
   const verdict = strictRefusal([entry, operation, out]);
   assert.ok(verdict.refusal?.scheduleFailure, verdict.reason);
   writeFileSync(entry, [offset, dependent, scalar, sum].join("\n"));
@@ -73,7 +73,9 @@ for (const [elements, total] of [
 ]) {
   test(`refuse to advance [${elements}] past its input and an independent scalar`, () => {
     const dependent = `const values = [${elements}];`;
-    const { entry, operation, out } = stageMove([scalar, offset, dependent, sum].join("\n"), [2]);
+    const { entry, operation, out } = stageMove([scalar, offset, dependent, sum].join("\n"), [2], "moved.mjs", [
+      "entry.mjs",
+    ]);
     assert.deepEqual(observeModule(entry), { exports: { total }, output: "" });
     const verdict = strictRefusal([entry, operation, out]);
     assert.ok(verdict.refusal?.scheduleFailure, verdict.reason);
@@ -93,7 +95,23 @@ for (const [entry, trace, modules] of [
   test(`move right across two initializers using ${entry} as the input`, () => {
     const input = path.join(fixture, entry);
     const out = path.join(process.env.TEST_TMPDIR, entry);
-    const verdict = certify(input, path.join(fixture, "operations.json"), out);
+    let recipe = path.join(fixture, "operations.json");
+    if (entry === "values.mjs") {
+      recipe = path.join(process.env.TEST_TMPDIR, "values-only.json");
+      writeFileSync(
+        recipe,
+        JSON.stringify([
+          {
+            source: "values.mjs",
+            target: "right.mjs",
+            units: [3],
+            importOrder: [],
+            imports: { "values.mjs": ["trace.mjs", "right.mjs"] },
+          },
+        ])
+      );
+    }
+    const verdict = certify(input, recipe, out);
     assert.deepEqual(verdict.modules.toSorted(), modules);
     const original = observeModule(input);
     assert.deepEqual(original, { exports: { total: 59, trace }, output: "" });
@@ -109,7 +127,15 @@ test("refuse to move right ahead of the initializer it reads", () => {
   const recipe = path.join(dir, "operations.json");
   writeFileSync(
     recipe,
-    JSON.stringify([{ source: "values.mjs", target: "right.mjs", units: [3], importOrder: ["values.mjs"] }])
+    JSON.stringify([
+      {
+        source: "values.mjs",
+        target: "right.mjs",
+        units: [3],
+        importOrder: ["values.mjs"],
+        imports: { "values.mjs": ["trace.mjs", "right.mjs"], "consumer.mjs": ["startup.mjs", "values.mjs"] },
+      },
+    ])
   );
   const values = path.join(dir, "values.mjs");
   const entry = path.join(dir, "consumer.mjs");
@@ -151,7 +177,15 @@ test("exchange an array reading an imported numeric alias across an independent 
   writeFileSync(path.join(path.dirname(entry), "provider.mjs"), "export const factor = 3;");
   writeFileSync(
     operation,
-    JSON.stringify([{ source: "entry.mjs", target: "moved.mjs", units: [2], importOrder: ["provider.mjs"] }])
+    JSON.stringify([
+      {
+        source: "entry.mjs",
+        target: "moved.mjs",
+        units: [2],
+        importOrder: ["provider.mjs"],
+        imports: { "entry.mjs": ["provider.mjs", "moved.mjs"] },
+      },
+    ])
   );
   const original = observeModule(entry);
   assert.deepEqual(original, { exports: { total: 29 }, output: "" });
