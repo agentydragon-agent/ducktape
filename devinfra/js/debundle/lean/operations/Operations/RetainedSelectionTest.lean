@@ -6,25 +6,58 @@ import NativeJs.Input
 
 open CoreJS CoreJS.LinkedBehavior EsmSplit.Approaches.Operations
 
-private def observations (w : World) (p : Program) : IO Unit := do
-  let linked ← IO.ofExcept (checkLink p)
-  let rows := unitsOf linked.linked
-  let some key := rows.find? (·.id == 1) | throw (IO.userError "missing key row")
-  let some cell := key.env.vars.lookup "key" | throw (IO.userError "missing key cell")
-  let renderState := fun (s : State w) => s!"region={s.region}, key={repr (((s.cellAt cell).bind Binding.value).bind fun v => match v with | .obj a => some a | _ => none)}, heap={s.heap.map Array.size}, out={s.out}, jobs={s.jobs.size}, handed={s.world.handed.size}"
-  for (engine, run) in [("eval", runProgram w []), ("machine", Machine.runProgram w [])] do
-    let render := fun (r : Res w Unit) => match r with
-      | .fuel => "fuel"
-      | .ok _ s => "ok " ++ renderState s
-      | .unknown why s => s!"unknown {why} " ++ renderState s
-      | .throw _ s => "throw " ++ renderState s
-      | .violated why => s!"violated {why}"
-    let mut prev := ""
-    for n in [0,1,2,3,4,5,6,7,8,9,10,11,12,16,128] do
-      let value := render (run n p)
-      if value != prev then
-        IO.println s!"{engine} {n} {rows.map (·.id)} {value}"
-        prev := value
+private abbrev admitted := HostPremises.ecmascript.specialize World.probe
+
+private instance : DecidableEq admitted.σ := inferInstanceAs (DecidableEq Unit)
+
+/-- Compare the installed inputs themselves. Both interpreters receive the same
+per-unit budget in every ordering. The host with no WeakMap answer is a control
+for the common validator's unconditional checkpoint, not an ECMAScript world. -/
+private def executions (original source plain kept : Program) : IO Unit := do
+  let links ← [original,source,plain,kept].mapM (fun p => IO.ofExcept (checkLink p))
+  let rows := links.map fun l => unitsOf l.linked
+  unless rows.map (·.map (·.id)) == [[0,1,2,3],[0,1,2,3],[1,0,2,3],[0,1,2,3]] do
+    throw (IO.userError "wrong occurrence orders")
+  let keyCells := rows.map fun us => (us.find? (·.id == 1)).bind (·.env.vars.lookup "key")
+  let some key := keyCells.head?.join | throw (IO.userError "missing source key cell")
+  unless keyCells.all (· == some key) do throw (IO.userError "redirected key cell")
+  let pubs ← links.mapM fun l => IO.ofExcept (EntryExports.resolve "entry.mjs" l.linked)
+  let some pair := pubs.head?.bind (·.lookup "pair") | throw (IO.userError "missing original export")
+  unless pubs.all (fun pub => pub.lookup "pair" == some pair) do throw (IO.userError "redirected pair")
+  for (p,moved) in [(original,false),(source,false),(plain,true),(kept,false)] do
+    -- At the first recursive stop and at generous fuel the state in region 1
+    -- differs only in private work already performed by the key row.
+    for (run,n) in [(runProgram World.probe [],4),(runProgram World.probe [],128),
+        (Machine.runProgram World.probe [],128)] do
+      let .unknown (.unansweredHostRef (.binding "WeakMap")) t := run n p |
+        throw (IO.userError "expected WeakMap lookup to stop")
+      let expected : Option Val := if moved then some (.obj ⟨2,0⟩) else none
+      unless t.region == 1 && t.cellAt key == some ⟨expected,false⟩ &&
+          t.cellAt pair == some ⟨none,false⟩ && t.out.isEmpty && t.jobs.isEmpty && t.world.handed.isEmpty do
+        throw (IO.userError "wrong stopped cells or host-visible effects")
+    -- The machine can reach the host read before the key literal can finish.
+    match moved, beforeJobs World.probe [] 5 p with
+    | true, .fuel | false, .unknown (.unansweredHostRef (.binding "WeakMap")) _ => pure ()
+    | _, _ => throw (IO.userError "wrong five-tick checkpoint")
+    for run in [runProgram admitted [],Machine.runProgram admitted []] do
+      let .ok () expected := run 128 original | throw (IO.userError "source did not finish")
+      for n in (List.range 21 ++ [128]) do
+        match run n original, run n p with
+        | .fuel, .fuel => pure ()
+        | .ok () a, .ok () b =>
+          unless (StateMatch.state a b).isSome && (StateMatch.state b expected).isSome do
+            throw (IO.userError s!"different admitted final state at {n}")
+        | _, _ => throw (IO.userError s!"different admitted outcomes at {n}")
+    -- Exercise the modeled ECMAScript startup host too. Follow the original
+    -- export into the array; it must contain the key object and the table.
+    for run in [runProgram ScalarStartup.world [],Machine.runProgram ScalarStartup.world []] do
+      let .ok () t := run 128 p | throw (IO.userError "ECMAScript startup failed")
+      let some (.obj addr) := (t.cellAt pair).bind Binding.value | throw (IO.userError "missing pair")
+      let some obj := t.objAt addr | throw (IO.userError "missing pair array")
+      unless (t.cellAt key).bind Binding.value == some (.obj ⟨2,0⟩) &&
+          obj.props.lookup (.str "0") == some (.data (.obj ⟨2,0⟩) true true true) &&
+          obj.props.lookup (.str "1") == some (.data (.obj ⟨1,1⟩) true true true) do
+        throw (IO.userError "wrong original pair payload")
 
 private def check (blocked : Bool) : IO Unit := do
   let entry := "entry.mjs"
@@ -44,10 +77,7 @@ private def check (blocked : Bool) : IO Unit := do
   -- No call to apply for the batch: inspected_decision identifies its actual result.
   match blocked, p.resume.get, k.resume.get, BatchSelection.decision .checked p k with
   | false, .ok .upToStop, .ok .allOutcomes, .ok (true, .allOutcomes) =>
-    for q in [s.installed, p.candidate, k.candidate] do
-      observations (HostPremises.ecmascript.specialize World.probe) q
-      observations ScalarStartup.world q
-      observations World.probe q
+    executions start.installed s.installed p.candidate k.candidate
     let requests := fun (a : BatchAttempt s) => (a.program.find entry).map fun m => (m.imports.map (·.source)).eraseDups
     unless requests p == some ["key.mjs", "alias.mjs"] &&
         requests k == some ["table.mjs", "key.mjs", "alias.mjs"] do
