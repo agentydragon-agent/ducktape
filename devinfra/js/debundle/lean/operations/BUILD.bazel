@@ -6330,11 +6330,20 @@ executable_test(
 )
 
 lean_library(
+    name = "operations_candidate_agreement",
+    testonly = True,
+    srcs = ["Operations/CandidateAgreement.lean"],
+    module_system = True,
+    deps = ["//devinfra/js/debundle/lean:corejs_unit_match"],
+)
+
+lean_library(
     name = "operations_aligned_scalar_rows",
     testonly = True,
     srcs = ["Operations/AlignedScalarRows.lean"],
     module_system = True,
     deps = [
+        ":operations_candidate_agreement",
         ":operations_fixed_layout_contract",
         ":operations_ordered_execution",
         "//devinfra/js/debundle/lean:corejs_captured_run",
@@ -6346,6 +6355,7 @@ lean_proof_test(
     name = "aligned_scalar_rows_axioms_test",
     modules = ["Operations.AlignedScalarRows"],
     required_theorems = [
+        "EsmSplit.Approaches.Operations.CandidateAgreement.units?",
         "EsmSplit.Approaches.Operations.AlignedScalarRows.rowIndex_find",
         "EsmSplit.Approaches.Operations.AlignedScalarRows.indexedRow_eq",
         "EsmSplit.Approaches.Operations.AlignedScalarRows.shapeIndex_find",

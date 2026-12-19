@@ -28,7 +28,28 @@ private def checkPreparedScope (xs : List (Name × Addr)) : IO Unit := do
   if p.test first (7, first.stmt, envWith []) then
     throw (IO.userError "unsupported row accepted unequal environments")
 
+/-- A nested call reads an absent name and a shadowed name. Changes to an
+unused outer binding are harmless; introducing the absent binding is not.
+A block's lexical declaration shadows the surrounding module binding. -/
+private def checkCandidate : IO Unit := do
+  let hit : Addr := ⟨1, 7⟩
+  let other : Addr := ⟨2, 7⟩
+  let scopes := fun xs => envWith (("x", hit) :: xs)
+  let call := Stmt.expr (.call (.var "x") [.var "missing", .get (.var "x") (.str "k")])
+  let block := Stmt.block [.decl .const "local" (.num 2), .expr (.var "local")]
+  let row := fun (s : Stmt) (e : Env) => ((41, s, e) : LinkedUnit)
+  let test := fun (s : Stmt) (l r : Env) (want : Bool) => do
+    let us := [row s l]
+    let vs := [row s r]
+    unless (CandidateAgreement.units? none none us vs).isSome == want &&
+        (sameUnits? us vs).isSome == want do throw (IO.userError "candidate binding disagreement")
+  test call (scopes [("x", other)]) (scopes []) true
+  test call (scopes []) (scopes [("missing", other)]) false
+  test block (envWith [("local", hit)]) (envWith [("local", other)]) true
+  test call {scopes [] with this := .null} {scopes [] with this := .null} false
+
 public def main : IO Unit := do
+  checkCandidate
   checkPreparedScope [("unused", ⟨0, 2⟩), ("alsoUnused", ⟨0, 3⟩)]
   let p ← IO.ofExcept sourceProgram
   let q ← IO.ofExcept (targetProgram false)

@@ -1,6 +1,7 @@
 module
 
 public import Std.Data.HashMap.Lemmas
+public import Operations.CandidateAgreement
 public import Operations.FixedLayoutContract
 public import Operations.OrderedExecution
 public import EsmSplit.CoreJS.CapturedRun
@@ -128,7 +129,7 @@ structure Side (actual : List LinkedUnit) (row : Nat → LinkedUnit) : Prop wher
 def sideWithScope? (actual : List LinkedUnit) (row : Nat → LinkedUnit)
     (p : PreparedScope row) : Option (PLift (Side actual row)) := do
   let common := (ids actual).map row
-  let ⟨units⟩ ← sameUnits? actual common
+  let ⟨units⟩ ← CandidateAgreement.units? none none actual common
   if supported : (actual.zip common).all (fun (a,b) => p.test a b) then
     if start : OrderedMachine.sameStart actual common then
       return ⟨⟨units, (p.all_eq actual units).symm.trans supported, start⟩⟩
