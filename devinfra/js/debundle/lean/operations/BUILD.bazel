@@ -11743,3 +11743,32 @@ executable_test(
         ":operations_scalar_schedule",
     ],
 )
+
+lean_library(
+    name = "operations_installed_startup",
+    testonly = True,
+    srcs = ["Operations/InstalledStartup.lean"],
+    module_system = True,
+    deps = [":operations_fixed_layout_contract"],
+)
+
+lean_proof_test(
+    name = "installed_startup_axioms_test",
+    modules = ["Operations.InstalledStartup"],
+    required_theorems = ["EsmSplit.Approaches.Operations.InstalledStartup.check"],
+    deps = [":operations_installed_startup"],
+)
+
+lean_library(
+    name = "operations_arithmetic_readback_cases",
+    testonly = True,
+    srcs = ["Operations/ArithmeticReadbackCases.lean"],
+    module_system = True,
+    deps = [
+        ":operations_aligned_scalar_rows",
+        ":operations_installed_startup",
+        ":operations_selector_readback",
+        "//devinfra/js/debundle/lean:corejs_syntax_match",
+        "//devinfra/js/debundle/lean:estree_emit",
+    ],
+)

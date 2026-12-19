@@ -762,6 +762,24 @@ use that attempt's parts to check the emitted owners and executable
 slots. Prove that decoding and reinstalling those files yields the
 candidate from `beforeMotion`, without assuming `applyAll` succeeded.
 
+For the [arithmetic readback cases](Operations/ArithmeticReadbackCases.lean),
+the selector first picks the batch. The callback checks its parts against
+the staged tree and the inspection's installation equality. Then
+[InstalledStartup.check](Operations/InstalledStartup.lean) reinstalls from
+that same tree and checks the source and reinstalled links. The guarded
+arithmetic witness supplies evaluator equality and the machine checkpoint;
+a normal source run supplies the drain and final state at the same display
+and fuel. No legacy motion theorem enters this transfer. The test still
+uses legacy selection to identify which layout to stage.
+
+In the [before-rename run](https://app.buildbuddy.io/invocation/6015194c-6487-4bef-b1c5-d57ff6ce3471),
+snapshot, cross and independent each exported `before = 10` after 128
+probe-world ticks with no host promises. Redirecting the independent
+provider's `before` export to `balance` kept every unit placement but
+yielded 15. Physical comparison refused it and no destination appeared.
+One tick on the unchanged tree also left no destination. The queues in
+these three fixtures are empty; the run does not exercise queued work.
+
 ### Inspecting a fixed batch
 
 To compare a schedule check with a refusal, call `GraphState.inspectBatch`
