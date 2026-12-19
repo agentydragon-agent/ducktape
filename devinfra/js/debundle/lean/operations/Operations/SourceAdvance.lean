@@ -9,7 +9,7 @@ namespace EsmSplit.Approaches.Operations.ArithmeticAdvance
 
 open CoreJS CoreJS.LinkedBehavior ArithmeticPlacement ScheduleFrontier SemanticCut ArithmeticCuts
 
-def traceOf (before : Nat → Probe) (row : Nat → LinkedUnit) : Trace :=
+@[expose] def traceOf (before : Nat → Probe) (row : Nat → LinkedUnit) : Trace :=
   ⟨before, ArithmeticFrame.reads ∘ row, ArithmeticFrame.writes ∘ row⟩
 
 /-- Scan keys and semantic addresses originate in the same source summary.

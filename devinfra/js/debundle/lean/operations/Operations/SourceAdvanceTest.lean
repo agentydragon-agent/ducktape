@@ -5,6 +5,11 @@ import Operations.AlignedScalarFixture
 
 open CoreJS CoreJS.LinkedBehavior EsmSplit.Approaches.Operations
 
+-- A normally imported coverage proof can use the frame addresses directly.
+example (before : Nat → ArithmeticAdvance.Probe) (row : Nat → LinkedUnit) (i : Nat) :
+    (ArithmeticAdvance.traceOf before row).reads i = ArithmeticFrame.reads (row i) ∧
+    (ArithmeticAdvance.traceOf before row).writes i = ArithmeticFrame.writes (row i) := ⟨rfl, rfl⟩
+
 private def agreeOn (s t : State World.probe) (cs : List Addr) :=
   cs.all fun c => decide (s.cellAt c = t.cellAt c)
 
