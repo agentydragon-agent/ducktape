@@ -26,7 +26,7 @@ private def orders (s : GraphState) : Visit s Observation := fun flag q pair exp
 
 private def boundaries : IO Unit := do
   let early ← IO.ofExcept MixedBatchFixture.earlyState
-  let order := observe early [] MixedBatchFixture.earlyMoves [] .preserve (orders early)
+  let order := observe early [] MixedBatchFixture.earlyMoves [("counter-entry.mjs", ["producer.mjs"])] .preserve (orders early)
   let .checked (.beforeLink why) .preserve := order | throw (IO.userError "order refusal reached a pair")
   unless why.reason.contains "phases change startup order at position 0" do throw (IO.userError why.reason)
   let s ← IO.ofExcept (MixedBatchFixture.fixture false)

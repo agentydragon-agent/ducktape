@@ -23,9 +23,18 @@ private def earlyRefusals : IO Unit := do
       let rows := if declared then [("counter-entry.mjs", ["producer.mjs"])] else []
       let .error why := s.observeBeforeMotion [] earlyMoves rows .preserve retain
         | throw (IO.userError "early refusal exposed a pair")
-      let expected := if declared then "inference needs one source and no declared import lists"
-        else "phases change startup order at position 0: expected counter-entry.mjs unit 0, found counter-entry.mjs unit 1"
+      let expected := if declared then
+          "phases change startup order at position 0: expected counter-entry.mjs unit 0, found counter-entry.mjs unit 1"
+        else "counter-entry.mjs: missing declared imports"
       unless why.reason == expected && why.scheduleFailure.isNone do throw (IO.userError why.reason)
+
+  -- The target reads seed from the original module. An explicit empty list
+  -- must fail before the order check, identifying the uncovered source.
+  let noSeed := earlyMoves.map fun m => { m with importOrder := .declared [] }
+  let .error missing := s.apply (.batch noSeed [("counter-entry.mjs", ["producer.mjs"])] .preserve) [] |
+    throw (IO.userError "an empty target row supplied a missing provider")
+  unless missing.reason.contains "producer.mjs: imports: missing counter-entry.mjs" do
+    throw (IO.userError missing.reason)
 
 public def main : IO Unit := do
   earlyRefusals

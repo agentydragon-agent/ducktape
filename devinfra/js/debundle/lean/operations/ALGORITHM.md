@@ -1481,6 +1481,13 @@ fixture paths](PLAN.md#stage-a) use the same checked artifact.
 
 ## Design updates
 
+A batch that must preserve startup order checks its declared module requests
+before comparing startup units. An explicit empty target row is valid only
+when the target needs no provider. For example, moving a declaration that
+reads `seed` from the original entry with `imports: []` fails at the missing
+entry import. Listing the entry allows the checker to report the first
+changed startup unit. See [the two refusals](Operations/MotionBoundaryTest.lean).
+
 Change this document when a rule, invariant, proof boundary or cost
 assumption changes. Give the smallest distinguishing example, the old
 premise, its replacement and the evidence needed at the production
