@@ -11,6 +11,6 @@
     "target": "calc.mjs",
     "units": [1],
     "importOrder": ["base.mjs"],
-    "imports": { "entry.mjs": ["base.mjs", "calc.mjs"] }
+    "imports": { "entry.mjs": ["calc.mjs"] }
   }
 ]

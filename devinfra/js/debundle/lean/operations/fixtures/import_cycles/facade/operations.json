@@ -8,7 +8,7 @@
   },
   {
     "op": "batch",
-    "imports": { "main.mjs": ["log.mjs", "describe.mjs"], "entry.mjs": ["log.mjs", "main.mjs"] },
+    "imports": { "main.mjs": ["log.mjs", "describe.mjs"], "entry.mjs": ["log.mjs", "main.mjs", "describe.mjs"] },
     "moves": [{ "source": "main.mjs", "target": "describe.mjs", "units": [1], "importOrder": ["main.mjs"] }]
   }
 ]

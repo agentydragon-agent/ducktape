@@ -1,9 +1,1 @@
-[
-  {
-    "source": "entry.mjs",
-    "target": "tag.mjs",
-    "units": [0],
-    "importOrder": [],
-    "imports": { "entry.mjs": ["tag.mjs"] }
-  }
-]
+[{ "source": "entry.mjs", "target": "tag.mjs", "units": [0] }]

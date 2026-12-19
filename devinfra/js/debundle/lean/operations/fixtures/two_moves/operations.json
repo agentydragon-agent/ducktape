@@ -1,10 +1,4 @@
 [
-  { "source": "entry.mjs", "target": "a.mjs", "units": [0], "importOrder": [], "imports": { "entry.mjs": ["a.mjs"] } },
-  {
-    "source": "entry.mjs",
-    "target": "b.mjs",
-    "units": [1],
-    "importOrder": ["a.mjs"],
-    "imports": { "entry.mjs": ["b.mjs"] }
-  }
+  { "source": "entry.mjs", "target": "a.mjs", "units": [0], "importOrder": [] },
+  { "source": "entry.mjs", "target": "b.mjs", "units": [1], "importOrder": ["a.mjs"] }
 ]

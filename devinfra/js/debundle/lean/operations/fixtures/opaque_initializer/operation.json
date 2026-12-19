@@ -11,6 +11,6 @@
     "target": "token.mjs",
     "units": [1, 2],
     "importOrder": ["seed.mjs"],
-    "imports": { "entry.mjs": ["seed.mjs", "token.mjs"] }
+    "imports": { "entry.mjs": ["token.mjs"] }
   }
 ]

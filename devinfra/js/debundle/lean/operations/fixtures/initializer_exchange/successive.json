@@ -11,6 +11,6 @@
     "target": "early.mjs",
     "units": [0, 3, 4],
     "importOrder": [],
-    "imports": { "group.mjs": ["early.mjs"], "entry.mjs": ["group.mjs"] }
+    "imports": { "group.mjs": ["early.mjs"], "entry.mjs": ["group.mjs", "early.mjs"] }
   }
 ]
