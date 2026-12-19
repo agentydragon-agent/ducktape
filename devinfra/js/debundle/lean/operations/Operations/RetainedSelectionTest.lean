@@ -14,14 +14,14 @@ private instance : DecidableEq admitted.σ := inferInstanceAs (DecidableEq Unit)
 per-unit budget in every ordering. The host with no WeakMap answer is a control
 for the common validator's unconditional checkpoint, not an ECMAScript world. -/
 private def executions (original source plain kept : Program) : IO Unit := do
-  let links ← [original,source,plain,kept].mapM (fun p => IO.ofExcept (checkLink p))
-  let rows := links.map fun l => unitsOf l.linked
+  let links ← [original,source,plain,kept].mapM (fun p => IO.ofExcept ((checkLink p).map (·.linked)))
+  let rows := links.map unitsOf
   unless rows.map (·.map (·.id)) == [[0,1,2,3],[0,1,2,3],[1,0,2,3],[0,1,2,3]] do
     throw (IO.userError "wrong occurrence orders")
   let keyCells := rows.map fun us => (us.find? (·.id == 1)).bind (·.env.vars.lookup "key")
   let some key := keyCells.head?.join | throw (IO.userError "missing source key cell")
   unless keyCells.all (· == some key) do throw (IO.userError "redirected key cell")
-  let pubs ← links.mapM fun l => IO.ofExcept (EntryExports.resolve "entry.mjs" l.linked)
+  let pubs ← links.mapM fun l => IO.ofExcept (EntryExports.resolve "entry.mjs" l)
   let some pair := pubs.head?.bind (·.lookup "pair") | throw (IO.userError "missing original export")
   unless pubs.all (fun pub => pub.lookup "pair" == some pair) do throw (IO.userError "redirected pair")
   for (p,moved) in [(original,false),(source,false),(plain,true),(kept,false)] do
@@ -77,6 +77,12 @@ private def check (blocked : Bool) : IO Unit := do
   -- No call to apply for the batch: inspected_decision identifies its actual result.
   match blocked, p.resume.get, k.resume.get, BatchSelection.decision .checked p k with
   | false, .ok .upToStop, .ok .allOutcomes, .ok (true, .allOutcomes) =>
+    let requestRow := fun (program : Program) (name : String) =>
+      (program.find name).map fun m => m.imports.map (·.source)
+    unless requestRow s.installed entry == some ["table.mjs","key.mjs"] &&
+        [p,k].all (fun a => requestRow a.program "alias.mjs" == some ["table.mjs"] &&
+          requestRow a.program "table.mjs" == some [] && requestRow a.program "key.mjs" == some []) do
+      throw (IO.userError "wrong source or generated requests")
     executions start.installed s.installed p.candidate k.candidate
     let requests := fun (a : BatchAttempt s) => (a.program.find entry).map fun m => (m.imports.map (·.source)).eraseDups
     unless requests p == some ["key.mjs", "alias.mjs"] &&
