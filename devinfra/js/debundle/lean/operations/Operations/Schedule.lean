@@ -266,6 +266,12 @@ private def checkExactExchange (promises : List HostPromise) {source candidate :
     let checked := placed.saved.checked.unconditional
     return .exchanged swap (.ordinary ⟨.allOutcomes, checked.sameExports, .placed placed (fun _ _ => trivial)⟩) none
       (.machine checked)
+  if let some ⟨order⟩ := MachineExchange.segment? work.left work.right then
+    if let some saved := JointPlacement.finishMachineFor (fun _ => True) work savedBoundary
+        (fun w _ d n => congrFun (order.machine w n) (linkState w d pair.before.ready)) then
+      let checked := saved.checked.unconditional
+      return .exchanged swap (.ordinary ⟨.allOutcomes, checked.sameExports,
+        .placed ⟨saved, .segment order⟩ (fun _ _ => trivial)⟩) none (.machine checked)
   let replay ← StableRead.checkPlan promises pair.before.ready first second compact.get
   let ⟨empty, _, exported⟩ ← boundary.get
   let linked : MachineFamily.Boundary pair := ⟨exported, empty⟩

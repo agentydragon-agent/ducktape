@@ -5,6 +5,7 @@ public import Operations.DenseDecision
 public import Operations.ForwardedClosure
 public import Operations.MachineRegExpDispatch
 public import Operations.MachineStringAppendPlacement
+public import Operations.StaticSegment
 public import Operations.RecordScalar
 public import Operations.RecordRotation
 public import Operations.MachineCapture
@@ -20,6 +21,7 @@ open CoreJS CoreJS.LinkedBehavior
 /-- What the checker learned about the original prefixes. Keep the world
 condition on the capture whose descriptor was resolved in that world. -/
 inductive Prefix (work : MachineFamily.Prepared p q) : (World → Prop) → Prop where
+  | segment (order : MachineExchange.Segment work.left work.right) : Prefix work (fun _ => True)
   | constant (rows : ConstantCallPlacement.Exchange work.pair.before.ready work.left work.right) :
       Prefix work (fun _ => True)
   | factory {ps : List HostPromise}
