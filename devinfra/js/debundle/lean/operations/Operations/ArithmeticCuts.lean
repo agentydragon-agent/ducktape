@@ -75,11 +75,13 @@ theorem readWindow (closed : ClosedSet (edge r f) E) (en : Enabled (edge r f) E 
   · intro lt
     apply earlier j lt
     rw [reader, writer]
+    simp only [Independent, Option.some.injEq]
     rintro ⟨_, _, rfl, rfl, safe, _⟩
     exact safe k readsKey writesKey
   · intro lt
     apply later j lt
     rw [reader, writer]
+    simp only [Independent, Option.some.injEq]
     rintro ⟨_, _, rfl, rfl, _, safe⟩
     exact (safe k writesKey).1 readsKey
 
