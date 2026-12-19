@@ -33,6 +33,19 @@ theorem startup (c : InstalledExact ps originals p q) {w d n} (source : StartupC
     StartupAt ps p q d w n :=
   source.transfer (c.machine.before w source.1 d n)
 
+/-- Transfer an actual original module's live-cell observation before draining
+jobs. Namespace uniqueness makes lookup invariant under export permutation. -/
+theorem observe (c : InstalledExact ps originals p q) {w d n}
+    (hw : HostPromise.Worlds ps w) (before : CheckedLink p w d) (after : CheckedLink q w d)
+    {owner : CoreJS.Module} (member : owner ∈ originals) {paused client}
+    (source : CheckpointObservation before owner.name n paused client) :
+    CheckpointObservation after owner.name n paused client := by
+  obtain ⟨hit, rows, resolved, unique, seen⟩ := source
+  obtain ⟨published, found, perm⟩ := c.publicExports before after owner member rows resolved
+  refine ⟨(c.machine.before w hw d n).symm.trans hit, published, found,
+    (perm.map Prod.fst).nodup_iff.mp unique, ?_⟩
+  rwa [← funext (EntryExports.lookup_eq_of_perm perm unique)]
+
 /-- Readback consumes an independently established graph and decode. Neither
 the prior graph nor a prepared batch can stand in for the resulting layout. -/
 theorem readback {s : GraphState} {actual : Except String Program}
