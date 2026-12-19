@@ -11729,3 +11729,49 @@ executable_test(
         ":operations_scalar_schedule",
     ],
 )
+
+lean_library(
+    name = "operations_reached_call_cut",
+    testonly = True,
+    srcs = ["Operations/ReachedCallCut.lean"],
+    module_system = True,
+    deps = [
+        ":operations_constant_call_audit",
+        ":operations_ordered_execution",
+        "//devinfra/js/debundle/lean:corejs_ordered_run",
+    ],
+)
+
+lean_proof_test(
+    name = "reached_call_cut_axioms_test",
+    modules = ["Operations.ReachedCallCut"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.ReachedCallCut.pair",
+        "EsmSplit.Approaches.Operations.ReachedCallCut.full",
+    ],
+    deps = [":operations_reached_call_cut"],
+)
+
+test_runner(
+    name = "reached_call_cut_runner",
+    src = "Operations/ReachedCallCutTest.lean",
+    module_system = True,
+    deps = [
+        ":operations_graph",
+        ":operations_reached_call_cut",
+        "//devinfra/js/debundle/lean/native_js:input",
+    ],
+)
+
+js_test(
+    name = "reached_call_cut_test",
+    data = [
+        "fixtures/cli/captures_startup/write.mjs",
+        ":reached_call_cut_runner",
+    ],
+    entry_point = "reached_call_cut_test.mjs",
+    env = {
+        "CALL_CUT": "$(rootpath :reached_call_cut_runner)",
+        "CAPTURED_WRITER": "$(rootpath fixtures/cli/captures_startup/write.mjs)",
+    },
+)
