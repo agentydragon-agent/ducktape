@@ -37,6 +37,13 @@ theorem run_winner (s : GraphState) (b : Batch) :
 theorem run_path (s : GraphState) (b : Batch) :
     (run s b).path = (alternative (build s b)).path := rfl
 
+/-- A graph reached by the retained offer follows an actual plain refusal
+on this same tree. Neither the original projection nor its continuation enters the proof. -/
+theorem plainRefusedOfOffered {s b p k} (ready : build s b = .ready p k)
+    (offered : (run s b).path = .offered) : ∃ why, p.alternative.get = .error why := by
+  rw [run_path, ready] at offered
+  exact ((offered_iff p k).mp offered).1
+
 theorem Installed.fromPlan {s b} (i : Installed s b) :
     s.FromBatchPlan b.existing b.moves b.rows b.order i.winner.flag i.step.next.parts := by
   rw [i.step.settled]

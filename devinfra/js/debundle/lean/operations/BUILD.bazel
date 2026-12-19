@@ -13082,11 +13082,19 @@ executable_test(
 
 lean_proof_test(
     name = "offer_graph_axioms_test",
-    modules = ["Operations.OfferGraph"],
+    modules = [
+        "Operations.CommonNextFacts",
+        "Operations.OfferGraph",
+    ],
     required_theorems = [
+        "EsmSplit.Approaches.Operations.CommonNext.Step.checked",
         "EsmSplit.Approaches.Operations.BatchSelection.OfferGraph.install",
+        "EsmSplit.Approaches.Operations.BatchSelection.OfferGraph.plainRefusedOfOffered",
         "EsmSplit.Approaches.Operations.BatchSelection.OfferGraph.run_winner",
         "EsmSplit.Approaches.Operations.BatchSelection.OfferGraph.Installed.fromPlan",
     ],
-    deps = [":operations_offer_graph"],
+    deps = [
+        ":operations_common_next_facts",
+        ":operations_offer_graph",
+    ],
 )
