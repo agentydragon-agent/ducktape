@@ -1,6 +1,6 @@
 module
 
-public import Operations.MachineCallBoundary
+public import Operations.MachineSites
 public import EsmSplit.CoreJS.MachineCallIsolation
 public import EsmSplit.CoreJS.LinkWorld
 import EsmSplit.CoreJS.SuspendingFuel
@@ -9,15 +9,19 @@ public section
 
 namespace EsmSplit.Approaches.Operations.IsolatedInitializer
 
-open CoreJS CoreJS.LinkedBehavior CoreJS.Machine MachineCallBoundary
+open CoreJS CoreJS.LinkedBehavior CoreJS.Machine
 
-private theorem emptyArgs {s : State w} {env : Env} {f : Name} {callee : Val}
+private theorem initializer {s : State w} {env : Env} {f : Name} {callee : Val}
     (read : readVar env f s = .ok callee s) (x : Name) (n : Nat) :
-    Reached ⟨env, x, callee, [], s, n⟩ (n+9)
-      (.stmt env (.decl .const x (.call (.var f) [])), []) s := by
-  refine .next rfl rfl (.next rfl rfl ?_)
-  refine .next rfl (MachineSites.read_ok read [.callCallee env [], .declStmt env .const x]) ?_
-  exact .next rfl rfl (.next rfl rfl .here)
+    Machine.execStmt (n+9) env (.decl .const x (.call (.var f) [])) s =
+      (Machine.call (n+3) callee .undef [] >>= fun val => initVar env x val >>= fun _ => pure .normal) s := by
+  let stack := [Frame.declStmt env .const x]
+  change ((Next.over (.callCallee env [] :: stack) <$> guarded (do give (.val (← readVar env f)))) >>=
+    Machine.run (n+6) >>= Ret.flow?) s = _
+  simp only [M.bind_apply, MachineSites.read_ok read]
+  change ((Next.over stack <$> guarded (do give (.val (← Machine.call (n+3) callee .undef [])))) >>=
+    Machine.run (n+3) >>= Ret.flow?) s = _
+  exact congrFun (MachineSites.applyCall env x _ n) s
 
 /-- What survives a shared initializer is a region's cells *and* objects.
 Other regions, the host, and the job queue may change. -/
@@ -38,11 +42,11 @@ theorem kept {s t : State w} {id : Nat} {env : Env} {f x : Name} {v : Val} {dst 
   rw [show Machine.runUnits fuel [u] s = _ from done] at more
   have high := (more.resolve_left (by simp)).symm
   let active : State w := {s with region := id+1}
-  have enter := (emptyArgs read x fuel).initializer
+  have enter := initializer read x fuel
   change Machine.execStmt (fuel+9) env (.decl .const x (.call (.var f) [])) active =
     (Machine.call (fuel+3) v .undef [] >>= fun val => initVar env x val >>= fun _ => pure .normal) active at enter
   change Machine.runUnits (fuel+9) [(id,.decl .const x (.call (.var f) []),env)] s = _ at high
-  simp only [Machine.runUnits, inRegion, modifyState, M.bind_apply] at high
+  simp only [Machine.runUnits, CoreJS.inRegion, modifyState, M.bind_apply] at high
   rw [show {s with region := id+1} = active from rfl, enter, M.bind_apply] at high
   have frame := (Machine.isolatedCallFrame isolated (fuel+3)).1.preserves
   cases h : Machine.call (fuel+3) v .undef [] active with
@@ -51,7 +55,9 @@ theorem kept {s t : State w} {id : Nat} {env : Env} {f x : Name} {v : Val} {dst 
     change (Machine.call (fuel+3) v .undef [] active).Preserves _ _ _ at frame
     rw [h] at frame
     change Preserves hidden.region _ active out at frame
-    have eq : {out.assign dst val with region := 0} = t := (Res.ok.inj high).2
+    have eq : {out.assign dst val with region := 0} = t := by
+      simp only [initVar, bound, M.bind_apply, setCell] at high
+      exact (Res.ok.inj high).2
     rw [← eq]
     constructor
     · intro a region
@@ -72,7 +78,7 @@ def check? (snapshot : State World.probe) (hidden : Addr) : (u : LinkedUnit) →
     let ⟨src, linked⟩ ← (env.vars.lookup f).attach
     let ⟨dst, bound⟩ ← (env.vars.lookup x).attach
     match live : snapshot.cellAt src with
-    | some ⟨some val, mut⟩ =>
+    | some ⟨some val, mutable⟩ =>
       if safe : dst.region ≠ hidden.region ∧
           CallIsolation.isolated {snapshot with region := id+1} hidden [some dst] val [] then
         return ⟨fun w d _ _ done => by
@@ -80,7 +86,7 @@ def check? (snapshot : State World.probe) (hidden : Addr) : (u : LinkedUnit) →
           have read : readVar env f {beginState with region := id+1} =
               .ok val {beginState with region := id+1} := by
             have cell : ({beginState with region := id+1} : State w).cellAt src =
-                some ⟨some val, mut⟩ := live
+                some ⟨some val, mutable⟩ := live
             simp only [readVar, linked, M.bind_apply, getState, cell]; rfl
           have preserved := kept (s := beginState) read bound safe.1 safe.2 done
           exact ⟨preserved.cells, preserved.objects⟩⟩

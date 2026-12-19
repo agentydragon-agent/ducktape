@@ -1488,3 +1488,12 @@ In the constant-call case of `machine_exchange_test`, rebinding `make` to a
 number leaves `marker` initialized in only one of the two thrown states.
 Publication therefore needs the crossing for every admitted linked start;
 one successful run of the standard realm does not supply that premise.
+
+For a linked initializer such as `const result = start()`,
+`IsolatedInitializer.check?` uses the machine's call isolation law when
+the callee cannot reach a protected region and the result binding lies
+outside it. Every successful budget then preserves that region's binding
+and object lookups in every linked world and display. On the constant-call
+fixture this protects `make` through `start()`, including a suspension,
+but cannot protect `result`. The remaining checker obligation is to
+carry those facts through subsequent disjoint writes to each script cut.

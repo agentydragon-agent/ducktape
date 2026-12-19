@@ -3909,7 +3909,7 @@ lean_library(
     srcs = ["Operations/IsolatedInitializer.lean"],
     module_system = True,
     deps = [
-        ":operations_machine_call_boundary",
+        ":operations_machine_sites",
         "//devinfra/js/debundle/lean:corejs_link_world",
         "//devinfra/js/debundle/lean:corejs_machine_call_isolation",
         "//devinfra/js/debundle/lean:corejs_suspending_fuel",
