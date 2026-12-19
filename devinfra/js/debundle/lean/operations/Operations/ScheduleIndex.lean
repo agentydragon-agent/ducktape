@@ -268,6 +268,22 @@ theorem scanChecked_sound {x : ScheduleIndex} {keys : x.check = true} {fx msg wh
     · rw [decoded, lookup hj, lookup hi]; exact diff
     · rwa [decoded]
 
+/-- A string-valued preparation or continuation can only report `.other`.
+This inversion lemma follows an existing execution; it adds no checks. -/
+theorem Failure.afterOther {a : Except String α} {k : α → Except Failure β}
+    (h : (a.mapError Failure.other >>= k) = .error (.conflict msg b)) :
+    ∃ v, a = .ok v ∧ k v = .error (.conflict msg b) := by
+  cases a with
+  | error e => contradiction
+  | ok v => exact ⟨v,rfl,h⟩
+
+theorem Failure.atBind {a : Except Failure α} {k : α → Except Failure β}
+    (h : (a >>= k) = .error (.conflict msg b)) :
+    a = .error (.conflict msg b) ∨ ∃ v, a = .ok v ∧ k v = .error (.conflict msg b) := by
+  cases a with
+  | error e => cases h; exact .inl rfl
+  | ok v => exact .inr ⟨v,rfl,h⟩
+
 end ScheduleIndex
 end ScheduleFrontier
 

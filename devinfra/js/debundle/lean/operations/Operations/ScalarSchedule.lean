@@ -228,6 +228,20 @@ def checkPreparedDetailed (pre : PreparedSlots pair) (mode : Mode) :
     rw [eq] at checked ok
     exact ⟨prepared.aligned, start, ScheduleIndex.validated checked ok⟩⟩
 
+theorem checkPreparedDetailed_sound {pre : PreparedSlots pair} {mode msg b}
+    (h : checkPreparedDetailed pre mode = .error (.conflict msg b)) :
+    b.Valid (slots pair mode) (effect ∘ mode.unitAt pair) := by
+  obtain ⟨full, exactIndex, prepared⟩ := pre
+  unfold checkPreparedDetailed at h
+  obtain ⟨⟨start⟩, _, h⟩ := ScheduleIndex.Failure.afterOther h
+  obtain ⟨⟨x, eq, checked⟩, _, h⟩ := ScheduleIndex.Failure.afterOther h
+  rcases ScheduleIndex.Failure.atBind h with err | ⟨_, _, falseHit⟩
+  · have valid := ScheduleIndex.scanChecked_sound err
+    rw [prepared.agrees] at eq valid
+    rw [eq] at valid
+    exact valid
+  · contradiction
+
 def checkPrepared (pre : PreparedSlots pair) (mode : Mode) : Except String (PLift (Witness pair mode)) :=
   (checkPreparedDetailed pre mode).mapError ScheduleIndex.Failure.erase
 

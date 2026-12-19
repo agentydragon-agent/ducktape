@@ -48,6 +48,31 @@ def checkViewDetailed (pair : CheckedProbePair p q)
       obtain ⟨c⟩ := cuts.machine w d n
       exact h.checkpoint w d n c⟩
 
+/-- The soundness statement uses the effect table actually selected for this
+pair, with the projected slot index only in a mixed literal view. -/
+def View.Valid (v : View pair) (b : ScheduleIndex.Blocker) : Prop :=
+  match v with
+  | .literal mode => b.Valid (slots pair mode) (effect ∘ mode.unitAt pair)
+  | .guarded summary => b.Valid (slots pair) summary.effect
+
+theorem checkViewDetailed_sound {choose msg b}
+    (h : checkViewDetailed pair choose = .error (.conflict msg b)) :
+    ∃ prep v, ScalarSchedule.prepare pair = .ok prep ∧ choose prep = .ok v ∧ v.Valid b := by
+  unfold checkViewDetailed at h
+  obtain ⟨prep, hp, h⟩ := ScheduleIndex.Failure.afterOther h
+  obtain ⟨v, hv, h⟩ := ScheduleIndex.Failure.afterOther h
+  refine ⟨prep,v,hp,hv,?_⟩
+  cases v with
+  | literal mode =>
+    rcases ScheduleIndex.Failure.atBind h with err | ⟨_,_,falseHit⟩
+    · exact ScalarSchedule.checkPreparedDetailed_sound err
+    · contradiction
+  | guarded s =>
+    rcases ScheduleIndex.Failure.atBind h with err | ⟨⟨w⟩,_,rest⟩
+    · exact GuardedPlan.scanDetailed_sound err
+    · obtain ⟨_,_,falseHit⟩ := ScheduleIndex.Failure.afterOther rest
+      contradiction
+
 def checkView (pair : CheckedProbePair p q)
     (choose : PreparedSlots pair → Except String (View pair)) : Except String (Result p q) :=
   (checkViewDetailed pair choose).mapError ScheduleIndex.Failure.erase

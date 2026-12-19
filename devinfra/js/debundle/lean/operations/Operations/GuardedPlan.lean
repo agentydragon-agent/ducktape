@@ -23,6 +23,14 @@ def scanDetailed (prepared : PreparedSlots pair) (f : Nat → Effect) :
     rw [← prepared.exactIndex]
     exact ScheduleIndex.validated prepared.rows.coverage ok⟩⟩
 
+theorem scanDetailed_sound {prepared : PreparedSlots pair} {msg b}
+    (h : scanDetailed prepared f = .error (.conflict msg b)) : b.Valid (slots pair) f := by
+  unfold scanDetailed at h
+  rcases ScheduleIndex.Failure.atBind h with err | ⟨_, _, falseHit⟩
+  · rw [← prepared.exactIndex]
+    exact ScheduleIndex.scanChecked_sound err
+  · contradiction
+
 def scan (prepared : PreparedSlots pair) (f : Nat → Effect) : Except String (PLift (Witness pair f)) :=
   (scanDetailed prepared f).mapError ScheduleIndex.Failure.erase
 

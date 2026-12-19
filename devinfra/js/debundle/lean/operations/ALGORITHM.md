@@ -1241,6 +1241,12 @@ explains a rejected crossing, not the first inversion in an enumeration or
 the named units of the original motion refusal. Erasure returns the old
 conflict message and the same success evidence.
 
+For a reported blocker, the soundness proof traces the nonzero frontier
+maximum to a row already processed. It proves strict target-rank inversion,
+distinct original keys and the claimed access to the same resource (or an
+opaque summary) in the selected full or mixed view. The proof uses no extra
+runtime scan. Opacity still describes a conservative scheduling refusal.
+
 ## Design updates
 
 Change this document when a rule, invariant, proof boundary or cost
