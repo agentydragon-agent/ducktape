@@ -1478,3 +1478,13 @@ law belongs in the [engineering log](ENGINEERING_LOG.md), not another
 validator branch. Track implementation work in PLAN. Promote a proposal
 to existing only with the theorem, caller and positive and negative
 checks. Change SPEC explicitly before changing the advertised contract.
+
+After a shared call suspends, a closure checked at link time may have been
+rebound. For a fixed starting state and world, two successful runs of the
+same prefix at different budgets reach the same state, including pending
+jobs. `MachineExchange.framedPrefix?` checks both frames there; their fuel
+cutoffs and disjoint reads and writes justify the crossing at every budget.
+In the constant-call case of `machine_exchange_test`, rebinding `make` to a
+number leaves `marker` initialized in only one of the two thrown states.
+Publication therefore needs the crossing for every admitted linked start;
+one successful run of the standard realm does not supply that premise.

@@ -87,6 +87,18 @@ theorem runUnits_le (le : n ≤ m) (units : List LinkedUnit) :
     obtain ⟨id, stmt, env⟩ := unit
     exact M.le_bind (unitStep_le le id env stmt) fun _ => ih
 
+/-- Successful runs of the same prefix from the same state reach the same
+full state, even if they were observed at different per-row budgets. -/
+theorem runUnits_ok_unique {pre : List LinkedUnit} {s t u : State W}
+    (left : runUnits n pre s = .ok () t) (right : runUnits m pre s = .ok () u) : t = u := by
+  rcases Nat.le_total n m with le | le
+  · have h := runUnits_le le pre s
+    rw [left, right] at h
+    exact (Res.ok.inj (h.resolve_left (by simp))).2
+  · have h := runUnits_le le pre s
+    rw [right, left] at h
+    exact (Res.ok.inj (h.resolve_left (by simp))).2.symm
+
 theorem executeJob_le (le : n ≤ m) (job : Job) :
     (executeJob n job : M W (ReactionResult W)) ⊑ executeJob m job := by
   have sim := mono (W := W) n m le

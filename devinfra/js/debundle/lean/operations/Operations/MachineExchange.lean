@@ -1,5 +1,6 @@
 module
 
+public import EsmSplit.CoreJS.SuspendingFuel
 public import Operations.EffectBridge
 public import Operations.MachineConstruction
 public import Operations.MachineDenseSpread
@@ -441,18 +442,48 @@ def framed? (contract : MachineProjection.Contract w) (s : State w) :
     else none
   | _ => none
 
-/-- The fixed-fuel path keeps its established admission bound. The shared frame
-supplies the actual machine step once the budget clears its threshold. -/
-private def constantEffect? (n : Nat) (s : State w) : (u : LinkedUnit) → Option (LocalEffect u n s)
+/-- Check the closure in the store where the crossing happens, including
+its captured scope. Preserve the fuel cutoff for both orders. -/
+def callFrame? (s : State w) : (u : LinkedUnit) → Option (Framed u s)
   | (id, .decl .const x (.call (.var f) []), env) => do
     let c ← SharedPrefix.callee? s env f
-    let ⟨dest, target⟩ ← (env.vars.lookup x).attach
-    guard (dest != c.src)
-    guard (8 ≤ n)
-    if enough : c.summary.cost+12 ≤ n+8 then
-      return (Framed.constantCall c target id s (fun _ _ => rfl) c.found).effect enough
+    let ⟨dst, target⟩ ← (env.vars.lookup x).attach
+    guard (dst != c.src)
+    return Framed.constantCall c target id s (fun _ _ => rfl) c.found
+  | _ => none
+
+/-- A successful sample supplies the prefix state, never the exchange.
+The two frames at that state must independently justify every budget. -/
+theorem Framed.afterSuccess {pre : List LinkedUnit} {initial reached : State w}
+    (sample : Machine.runUnits bound pre initial = .ok () reached)
+    (x : Framed a reached) (y : Framed b reached) (safe : x.Independent y)
+    (fuel : Nat) (mid : State w) (ran : Machine.runUnits fuel pre initial = .ok () mid) :
+    Machine.runUnits fuel [a,b] mid = Machine.runUnits fuel [b,a] mid := by
+  cases Machine.Suspending.runUnits_ok_unique sample ran
+  exact x.commute y safe fuel
+
+/-- Discharge a single crossing for one initial state and world. An
+unsuccessful sample supplies no frames and therefore no certificate. -/
+def framedPrefix? (contract : MachineProjection.Contract w) (pre : List LinkedUnit)
+    (a b : LinkedUnit) (sample : Nat) (initial : State w) :
+    Option (PLift (∀ fuel mid, Machine.runUnits fuel pre initial = .ok () mid →
+      Machine.runUnits fuel [a,b] mid = Machine.runUnits fuel [b,a] mid)) := do
+  match h : Machine.runUnits sample pre initial with
+  | .ok () reached => do
+    let frame := fun u => callFrame? reached u <|> framed? contract reached u
+    let x ← frame a
+    let y ← frame b
+    if safe : x.cell ≠ y.cell ∧ y.cell ∉ x.reads ∧ x.cell ∉ y.reads then
+      return ⟨Framed.afterSuccess h x y safe⟩
     else none
   | _ => none
+
+/-- The fixed-fuel path keeps its established admission bound. -/
+private def constantEffect? (n : Nat) (s : State w) (u : LinkedUnit) : Option (LocalEffect u n s) := do
+  guard (8 ≤ n)
+  let row ← callFrame? s u
+  if enough : row.threshold ≤ n+8 then return row.effect enough
+  else none
 
 theorem commuteReached {n : Nat} (x : Framed a s) (y : Write b)
     (enough : x.threshold ≤ n+8) (apart : x.cell ≠ y.cell) (kept : y.cell ∉ x.reads) :

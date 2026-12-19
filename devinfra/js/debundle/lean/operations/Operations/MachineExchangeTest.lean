@@ -234,7 +234,29 @@ public def main (args : List String) : IO Unit := do
     deliveryAlias left us 42
     deliveryAlias right vs 42
 
+    -- The actual split has three adjacent crossings. Each certificate
+    -- includes budgets too short for the async prefix or either crossed row.
+    for (pre, a, b) in [([start, seed], spare, alias),
+        ([start, seed, alias, spare], marker, call), ([start, seed, alias], spare, call)] do
+      let some _ := MachineExchange.framedPrefix? .empty pre a b 256 left.ready
+        | throw (IO.userError "missing all-budget crossing from the linked start")
+      if (MachineExchange.framedPrefix? .empty pre a b 0 left.ready).isSome then
+        throw (IO.userError "exhausted shared prefix supplied a frame")
     let some source := call.env.vars.lookup "make" | throw (IO.userError "missing callee")
+    -- Same linked units, but a different initial store: make is no longer
+    -- callable. The literal is visible in the thrown state in just one order.
+    let damaged := left.ready.assign source (.num 0)
+    let some tag := marker.env.vars.lookup "marker" | throw (IO.userError "missing marker")
+    let pre := [start, seed, alias, spare]
+    let .throw _ after := Machine.runUnits 256 (pre ++ [marker, call]) damaged
+      | throw (IO.userError "expected marker before failed call")
+    let .throw _ before := Machine.runUnits 256 (pre ++ [call, marker]) damaged
+      | throw (IO.userError "expected failed call before marker")
+    unless (before.cellAt tag).bind Binding.value == none &&
+        (after.cellAt tag).bind Binding.value == some (.str "ready") do
+      throw (IO.userError "rebound callee did not distinguish the two thrown states")
+    if (MachineExchange.framedPrefix? .empty pre marker call 256 damaged).isSome then
+      throw (IO.userError "accepted all-budget exchange at a rebound callee")
     let some dest := call.env.vars.lookup "answer" | throw (IO.userError "missing result")
     let some other := call.env.vars.lookup "seed" | throw (IO.userError "missing decoy")
     let rebind := fun (u : LinkedUnit) (name : Name) (cell : Addr) =>
