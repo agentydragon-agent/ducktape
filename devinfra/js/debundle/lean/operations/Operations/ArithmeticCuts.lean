@@ -63,6 +63,26 @@ theorem guardWindow (closed : ClosedSet (edge r f) E) (en : Enabled (edge r f) E
   ⟨fun j lt conflict => en.2 j ⟨lt, .inr conflict⟩,
    fun j lt conflict done => en.1 (closed j done i ⟨lt, .inr conflict⟩)⟩
 
+/-- Specialize the cut window to a linked cell key. Earlier writers to
+that key have run and later writers have not. Thus a numeric or writable
+fact still needs a semantic producer/frame, but never a second rank scan. -/
+theorem readWindow (closed : ClosedSet (edge r f) E) (en : Enabled (edge r f) E i)
+    (reader : f i = some a) (readsKey : k ∈ a.reads)
+    (writer : f j = some b) (writesKey : k ∈ b.writes) :
+    (j < i → E j) ∧ (i < j → ¬E j) := by
+  obtain ⟨earlier, later⟩ := guardWindow closed en
+  constructor
+  · intro lt
+    apply earlier j lt
+    rw [reader, writer]
+    rintro ⟨_, _, rfl, rfl, safe, _⟩
+    exact safe k readsKey writesKey
+  · intro lt
+    apply later j lt
+    rw [reader, writer]
+    rintro ⟨_, _, rfl, rfl, _, safe⟩
+    exact (safe k writesKey).1 readsKey
+
 /-- The caller only owes a diamond for a real inversion (i before j in
 the source). The other orientation is impossible at a jointly enabled cut. -/
 def cuts {x : ScheduleIndex} {f : Nat → Effect} (ok : x.validate f = true)

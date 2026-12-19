@@ -11774,6 +11774,7 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.ArithmeticCuts.cuts",
         "EsmSplit.Approaches.Operations.ArithmeticCuts.guardWindow",
         "EsmSplit.Approaches.Operations.ArithmeticCuts.plan",
+        "EsmSplit.Approaches.Operations.ArithmeticCuts.readWindow",
     ],
     deps = [":operations_arithmetic_cuts"],
 )
