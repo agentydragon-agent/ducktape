@@ -127,8 +127,22 @@ public def main (args : List String) : IO Unit := do
     let swapped := [start, seed, array, peer]
     let accepts := fun before after => (MachineExchange.checkSchedule? before after 248 left.ready).isSome
     if mode == "array-dependency" then
-      if accepts us swapped then throw (IO.userError "array crossed its element initializer")
+      if accepts us swapped || (MachineRegionExchange.row? peer.id array).isSome then
+        throw (IO.userError "array crossed its element initializer")
       return
+    let some ⟨none, ⟨a⟩⟩ := MachineRegionExchange.row? array.id peer | throw (IO.userError "missing peer")
+    let some ⟨some cell, ⟨b⟩⟩ := MachineRegionExchange.row? peer.id array | throw (IO.userError "missing source")
+    let some write := MachineExchange.write? seed | throw (IO.userError "missing seed write")
+    if guardOk : peer.id ≠ array.id ∧ write.cell = cell ∧ (probe.ready.cellAt write.cell).isSome ∧
+        peer.id+1 < probe.ready.heap.size ∧ array.id+1 < probe.ready.heap.size then
+      have _all (w : World) (d : Display) (n : Nat) :
+          Machine.runUnits n [start,seed,peer,array] (linkState w d probe.ready) =
+          Machine.runUnits n [start,seed,array,peer] (linkState w d probe.ready) :=
+        MachineExchange.afterPrefix n _ [start,seed] _ _ fun mid ran =>
+          MachineRegionExchange.afterSeed (pre := [start]) (a w) (b w) guardOk.1 write guardOk.2.1
+            guardOk.2.2.1 guardOk.2.2.2.1 guardOk.2.2.2.2 ran
+      pure ()
+    else throw (IO.userError "bad seed cell or allocation region")
     unless accepts us swapped && accepts swapped us do
       throw (IO.userError "missing lexical array exchange")
     if accepts [start, peer, array, seed] [start, array, peer, seed] then

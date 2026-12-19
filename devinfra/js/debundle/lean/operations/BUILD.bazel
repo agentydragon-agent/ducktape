@@ -13566,6 +13566,7 @@ lean_proof_test(
 
 lean_library(
     name = "operations_machine_region_exchange",
+    testonly = False,
     srcs = ["Operations/MachineRegionExchange.lean"],
     module_system = True,
     deps = [
@@ -13582,6 +13583,7 @@ lean_proof_test(
     modules = ["Operations.MachineRegionExchange"],
     required_theorems = [
         "EsmSplit.Approaches.Operations.MachineRegionExchange.afterPrefix",
+        "EsmSplit.Approaches.Operations.MachineRegionExchange.afterSeed",
         "EsmSplit.Approaches.Operations.MachineRegionExchange.commute",
         "EsmSplit.Approaches.Operations.MachineRegionExchange.literalArray",
     ],

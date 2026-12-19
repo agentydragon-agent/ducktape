@@ -1474,7 +1474,12 @@ array moves in [the machine fixture](Operations/MachineExchangeTest.lean), each
 row either exhausts fuel or succeeds locally. Successful independent rows
 commute in both orders, including their saved jobs. Omitting a heap row is
 observable: an allocation in the other region can precede the model stop.
-A singleton array that reads its peer is not a closed literal array.
+For `const b = [seed]`, the successful prefix must end with a literal write
+to the resolved `seed` cell. The link establishes that the slot exists; a
+successful earlier call preserves its existence, and the write initializes
+it. A peer outside the source cell's region preserves that value. Thus the
+same exchange proof covers a primitive or an array crossing `[seed]`, while
+it rejects moving `[a]` ahead of the declaration that initializes `a`.
 
 ## Design updates
 
