@@ -11769,3 +11769,26 @@ lean_proof_test(
     required_theorems = ["EsmSplit.Approaches.Operations.ArithmeticAdvance.sourceAdvance"],
     deps = [":operations_source_advance"],
 )
+
+test_runner(
+    name = "source_advance_runner",
+    src = "Operations/SourceAdvanceTest.lean",
+    module_system = True,
+    deps = [
+        ":operations_aligned_scalar_fixture",
+        ":operations_source_advance",
+    ],
+)
+
+js_test(
+    name = "source_advance_test",
+    data = [
+        "fixtures/cli/arithmetic_order/entry.mjs",
+        ":source_advance_runner",
+    ],
+    entry_point = "source_advance_test.mjs",
+    env = {
+        "RUNNER": "$(rootpath :source_advance_runner)",
+        "SOURCE": "$(rootpath fixtures/cli/arithmetic_order/entry.mjs)",
+    },
+)
