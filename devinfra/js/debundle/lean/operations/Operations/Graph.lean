@@ -1497,6 +1497,7 @@ is a refusal of this batch. -/
 private def GraphState.planBatch (state : GraphState) (parts : Array GraphPart) (existing : List String)
     (moves : List MoveOperation) (imports : List (String × List String)) (order : BatchOrder) :
     Except Refusal BatchPlan := do
+  if order = .preserve && moves.isEmpty then throw (Refusal.ofReason "expected at least one startup phase")
   let mut seen : Std.HashSet String := {}
   for (name, _) in imports do
     if seen.contains name then throw (Refusal.ofReason s!"{name}: duplicate imports row")
@@ -1746,7 +1747,7 @@ private theorem GraphState.inspectBatch_spec {state : GraphState} {existing move
         · simpa only [partEq] using plan
 
 /-- The observed candidate installs the requested placement. Resuming gives the
-ordinary check's strength or exact refusal, even on a plan that would lose a retry. -/
+ordinary check's strength or exact refusal for the same request rows. -/
 theorem GraphState.inspectBatch_checked {state : GraphState} {existing moves imports order attempt}
     (ok : state.inspectBatch existing moves imports order = .ok attempt) :
     LinkedInput.installTemplates attempt.program state.templates = .ok attempt.candidate ∧
@@ -2481,7 +2482,7 @@ theorem GraphState.applyAll_installation {ps entry input} {state next : GraphSta
   ((applyAll_installed accepted).2.2.1 (init_installed initialized).1).1
 
 /-- Strict execution enforces the complete replay on the final graph.
-Each successful batch contributes its requests once, even on retry. -/
+Each successful batch contributes its requests once. -/
 theorem GraphState.applyAll_placement {ps entry input} {state next : GraphState}
     {ops : List Operation} {existing : List String}
     (initialized : GraphState.init ps entry input = .ok state)

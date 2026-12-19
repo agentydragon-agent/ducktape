@@ -38,6 +38,8 @@ private def forward : IO Unit := do
   let make : MoveOperation := ⟨entry, pair, [0,2], .declared []⟩
   let take : MoveOperation := ⟨pair, last, [2], .declared []⟩
   let rows := [(entry, [last, pair])]
+  let .error empty := s.apply (.batch [] [(entry, [])] .preserve) [] | throw (IO.userError "accepted an empty phase batch")
+  unless empty.reason == "expected at least one startup phase" do throw (IO.userError empty.reason)
   let next ← IO.ofExcept ((s.apply (.batch [make, take] rows) []).mapError (·.reason))
   let final := next.checked.program
   unless (final.find entry).map (fun m => (m.imports.map (·.source)).eraseDups) == some [last, pair] &&

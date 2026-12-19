@@ -82,9 +82,9 @@ private def check (blocked : Bool) : IO Unit := do
   let file ← IO.ofExcept (GraphModule.fromAST entry parsed.program (some parsed.writtenImports.toList))
   let input ← IO.ofExcept (({} : GraphInput).push file)
   let start ← IO.ofExcept (GraphState.init [.ecmascript] entry input)
-  let table ← IO.ofExcept ((start.apply (.move ⟨entry, "table.mjs", [0], .exact []⟩) []).mapError (·.reason))
-  let s ← IO.ofExcept ((table.apply (.move ⟨entry, "key.mjs", [1], .exact []⟩) []).mapError (·.reason))
-  let moves : List MoveOperation := [⟨entry, "alias.mjs", [if blocked then 3 else 2], .exact ["table.mjs"]⟩]
+  let table ← IO.ofExcept ((start.apply (.batch [⟨entry, "table.mjs", [0], .declared []⟩] [(entry, ["table.mjs"])]) []).mapError (·.reason))
+  let s ← IO.ofExcept ((table.apply (.batch [⟨entry, "key.mjs", [1], .declared []⟩] [(entry, ["table.mjs", "key.mjs"])]) []).mapError (·.reason))
+  let moves : List MoveOperation := [⟨entry, "alias.mjs", [if blocked then 3 else 2], .declared ["table.mjs"]⟩]
   let weak := [(entry, ["key.mjs", "alias.mjs"])]
   let exactRows := [(entry, ["table.mjs", "key.mjs", "alias.mjs"])]
   if blocked then
