@@ -28,11 +28,11 @@ private def blockers : IO Unit := do
   let a := (41, "const a = 2;")
   let b := (99, "const b = 3;")
   let read := (7, "const c = a;")
-  let opaque := (104, "queueMicrotask(() => 2);")
+  let hostRow := (104, "queueMicrotask(() => 2);")
   for (src,dst,prior,later,kind) in [
       ([a,b,read],[read,a,b],41,7,0),
-      ([a,opaque,b],[b,opaque,a],41,104,1),
-      ([opaque,a,b],[a,opaque,b],104,41,2)] do
+      ([a,hostRow,b],[b,hostRow,a],41,104,1),
+      ([hostRow,a,b],[a,hostRow,b],104,41,2)] do
     let p ← IO.ofExcept (link src)
     let q ← IO.ofExcept (link dst)
     let pair ← IO.ofExcept (checkProbePair p q)
