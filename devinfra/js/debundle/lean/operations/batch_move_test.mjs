@@ -197,6 +197,24 @@ test("one declared batch forwards an original ordinal through a newly created ow
   assert.match(missing.verdict.refusal.reason, /forward\.mjs: imports: missing last\.mjs \(read by units \[3\]\)/);
 });
 
+test("a malformed selection is diagnosed before constructing the final declared layout", () => {
+  const source = "selection.mjs";
+  const input = path.join(tmp, source);
+  writeFileSync(input, "let n = 0; function write() { n = 1; } export { n, write };");
+  const cell = { source, target: "cell.mjs", units: [0], importOrder: [] };
+  // Moving just the cell leaves an invalid imported assignment in the source.
+  // That transient layout is not the input to the next selection.
+  const invalid = { source, target: "writer.mjs", units: [0], importOrder: [] };
+  const { status, verdict } = split(
+    "selection-priority",
+    [{ op: "batch", moves: [cell, invalid], imports: { [source]: ["cell.mjs", "writer.mjs"] } }],
+    input
+  );
+  assert.equal(status, 1, JSON.stringify(verdict));
+  assert.deepEqual(verdict.refusal.implicated, [2]);
+  assert.match(verdict.refusal.reason, /move 2: source unit 0 belongs to `cell\.mjs`/);
+});
+
 test("only the successful occurrence of a repeated batch has a level in the final log", () => {
   const seed = { op: "batch", moves: [moves[0]] };
   const dependent = { op: "batch", moves: [moves[1]] };

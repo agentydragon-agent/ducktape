@@ -16,14 +16,6 @@ separate evidence of normal startup and of the files actually installed.
 This is a design for [PLAN](PLAN.md), not a new guarantee. [SPEC](../SPEC.md)
 governs acceptance; [migration](#migration) identifies existing checks.
 
-A fully declared batch used to discard a construction failure and replay its
-moves serially. This could diagnose a temporary layout even though the authored
-imports describe the final one. The graph planner now validates selections in
-creation order against the current owner of each original file ordinal. It builds
-each touched file once, then checks the declared providers on that graph.
-[The batch regression](batch_move_test.mjs) forwards a unit through a new owner
-and checks the stale owner, duplicate target and omitted provider refusals.
-
 ## Contract
 
 Start with one captured static entry, its complete reachable JavaScript,
@@ -1289,6 +1281,14 @@ despite matching final strengths. Keep this comparison offline. It
 covers the inner decision only.
 
 ### Inspecting a fixed batch
+
+A fully declared batch used to discard a construction failure and replay its
+moves serially. This could diagnose a temporary layout even though the authored
+imports describe the final one. The graph planner now validates selections in
+creation order against the current owner of each original file ordinal. It builds
+each touched file once, then checks the declared providers on that graph.
+[The batch regression](batch_move_test.mjs) forwards a unit through a new owner
+and checks the stale owner, duplicate target and omitted provider refusals.
 
 For a paired comparison, call [`GraphState.observeBeforeMotion`](Operations/Graph.lean)
 once with the current graph, existing paths, moves, import declarations,
