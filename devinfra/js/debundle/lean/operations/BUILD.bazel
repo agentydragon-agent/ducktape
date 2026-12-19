@@ -11695,6 +11695,27 @@ lean_proof_test(
 )
 
 lean_library(
+    name = "operations_common_coverage_cases",
+    testonly = True,
+    srcs = ["Operations/CommonCoverageCases.lean"],
+    module_system = True,
+    deps = [
+        ":operations_aligned_scalar_fixture",
+        ":operations_fixed_layout_contract",
+    ],
+)
+
+executable_test(
+    name = "common_coverage_cases_test",
+    src = "Operations/CommonCoverageCasesTest.lean",
+    module_system = True,
+    deps = [
+        ":operations_common_coverage_cases",
+        ":operations_scalar_schedule",
+    ],
+)
+
+lean_library(
     name = "operations_scalar_schedule",
     testonly = True,
     srcs = ["Operations/ScalarSchedule.lean"],
