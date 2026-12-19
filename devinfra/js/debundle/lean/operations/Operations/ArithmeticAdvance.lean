@@ -21,7 +21,7 @@ structure Trace where
 abbrev Trace.touch (a : Trace) (i : Nat) := a.reads i ++ a.writes i
 
 /-- The evidence is erased. No per-cut reconstruction of the store is run. -/
-def Record (a : Trace) (E : Nat → Prop) (c : Addr) (v : Option Binding) : Prop :=
+def Record (a : Trace) (E : Nat → Prop) (c : Addr) (v : Option CoreJS.Binding) : Prop :=
   ((∀ i, E i → c ∉ a.writes i) ∧ v = (a.before 0).cellAt c) ∨
   ∃ i, E i ∧ c ∈ a.writes i ∧ (∀ j, E j → c ∈ a.writes j → j ≤ i) ∧
     v = (a.before (i+1)).cellAt c
@@ -42,7 +42,7 @@ theorem agree (atCut : Record a E c v) (atSource : Record a D c u)
 theorem seed (a : Trace) : Store a (fun _ => False) (a.before 0) :=
   fun _ => .inl ⟨fun _ h => h.elim, rfl⟩
 
-theorem update (old : Store a E s)
+theorem update {t : Probe} (old : Store a E s)
     (latest : ∀ c ∈ a.writes x, ∀ j, E j → c ∈ a.writes j → j ≤ x)
     (written : ∀ c ∈ a.writes x, t.cellAt c = (a.before (x+1)).cellAt c)
     (frame : ∀ c, c ∉ a.writes x → t.cellAt c = s.cellAt c) : Store a (add E x) t := by
