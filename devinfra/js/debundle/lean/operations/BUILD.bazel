@@ -11766,12 +11766,14 @@ test_runner(
 js_test(
     name = "reached_call_cut_test",
     data = [
+        "fixtures/cli/captures_startup/capture.mjs",
         "fixtures/cli/captures_startup/write.mjs",
         ":reached_call_cut_runner",
     ],
     entry_point = "reached_call_cut_test.mjs",
     env = {
         "CALL_CUT": "$(rootpath :reached_call_cut_runner)",
+        "CAPTURED_READER": "$(rootpath fixtures/cli/captures_startup/capture.mjs)",
         "CAPTURED_WRITER": "$(rootpath fixtures/cli/captures_startup/write.mjs)",
     },
 )

@@ -6,8 +6,7 @@ import NativeJs.Input
 
 open CoreJS CoreJS.LinkedBehavior EsmSplit.Approaches.Operations
 
-public def main (args : List String) : IO Unit := do
-  let [path] := args | throw (IO.userError "expected the captured writer fixture")
+private def check (path : String) (writes : Bool) : IO Unit := do
   let src ← IO.ofExcept (NativeJs.resolveSource (← IO.FS.readFile path))
   let entry ← IO.ofExcept (GraphModule.fromAST "entry.mjs" src.program)
   let input ← IO.ofExcept (({} : GraphInput).push entry)
@@ -23,7 +22,8 @@ public def main (args : List String) : IO Unit := do
       (OrderedMachine.activeRows right) | throw (IO.userError "lost the full prefix exchange")
   let .isTrue root := decEq l.ready.region 0 | throw (IO.userError "expected linked root")
   let .isTrue start := decEq (OrderedMachine.sameStart left right) true | throw (IO.userError "different start")
-  have _schedule := ReachedCallCut.full root whole start
+  have _schedule := ReachedCallCut.full (a := seed) (us := [hoist,snapshot,marker,answer])
+    (b := seed) (vs := [hoist,snapshot,answer,marker]) root whole start
   let pre := [seed, hoist, snapshot]
   let .ok () cut := Machine.runUnits 128 pre l.ready | throw (IO.userError "unreached call")
   let .ok () ecut := runUnits 128 pre l.ready | throw (IO.userError "unreached evaluator cut")
@@ -33,6 +33,19 @@ public def main (args : List String) : IO Unit := do
   let .isTrue ab := decEq (OrderedMachine.pureStart [marker,answer]) true | throw (IO.userError "marker start")
   let .isTrue ba := decEq (OrderedMachine.pureStart [answer,marker]) true | throw (IO.userError "call start")
   have _both := fun fuel => ReachedCallCut.pair cert ab ba (w := World.probe) (d := []) rfl fuel
+
+  -- These two callees share the same free name. Reading its value in the
+  -- snapshot commutes with the reached reader, but not with the writer.
+  let .ok () earlier := Machine.runUnits 128 [seed,hoist] l.ready | throw (IO.userError "unreached snapshot")
+  let across := ConstantCallPlacement.exchanged? earlier [snapshot,answer] [answer,snapshot]
+  if writes then
+    if across.isSome then throw (IO.userError "crossed a snapshot of the captured write")
+  else
+    let some ⟨reader⟩ := across | throw (IO.userError "blocked two readers of the live capture")
+    let .isTrue sa := decEq (OrderedMachine.pureStart [snapshot,answer]) true | throw (IO.userError "snapshot start")
+    let .isTrue as_ := decEq (OrderedMachine.pureStart [answer,snapshot]) true | throw (IO.userError "reader start")
+    have _readers := fun fuel => ReachedCallCut.pair reader sa as_ (w := World.probe) (d := []) rfl fuel
+    return
 
   -- Keep the closure, body and result fixed. Redirect only the marker's
   -- destination into the live captured counter. Both executions complete.
@@ -48,3 +61,9 @@ public def main (args : List String) : IO Unit := do
     unless (first.cellAt cell).bind Binding.value == some (.num 2) &&
         (last.cellAt cell).bind Binding.value == some (.num 1) do
       throw (IO.userError "expected the two different captured counter values")
+
+
+public def main (args : List String) : IO Unit := do
+  let [reader, writer] := args | throw (IO.userError "expected captured reader and writer fixtures")
+  check reader false
+  check writer true

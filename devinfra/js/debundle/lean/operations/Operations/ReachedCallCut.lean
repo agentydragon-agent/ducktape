@@ -21,7 +21,7 @@ theorem pair {s : State World.probe} {a b : LinkedUnit}
     Machine.runUnits fuel [a,b] t = Machine.runUnits fuel [b,a] t := by
   subst t
   refine ⟨cert.exchange.runs w d fuel, ?_⟩
-  exact OrderedMachine.runUnits_from_two rfl (cert.machine w d) fuel
+  exact OrderedMachine.runUnits_from_two (us := [a,b]) (vs := [b,a]) rfl (cert.machine w d) fuel
     (fun _ => by simp [OrderedMachine.sameStart, ab, ba])
 
 /-- Restore the common hoist to the full source and target before comparing
@@ -43,7 +43,7 @@ theorem full {s : State World.probe} (root : s.region = 0)
       rw [HoistedFunctionLink.runUnits_filter_inert n (a :: us) _ atRoot,
         HoistedFunctionLink.runUnits_filter_inert n (b :: vs) _ atRoot]
       exact cert.exchange.runs w d (n+1)
-  · apply OrderedMachine.runUnits_from_two rfl _ fuel (fun _ => start)
+  · apply OrderedMachine.runUnits_from_two (us := a :: us) (vs := b :: vs) rfl _ fuel (fun _ => start)
     intro n
     rw [OrderedMachine.filter_inert n (a :: us) _ atRoot, OrderedMachine.filter_inert n (b :: vs) _ atRoot]
     exact cert.machine w d n
