@@ -287,7 +287,7 @@ private def retainedReader (root : System.FilePath) : IO Unit := do
 open LinkedBehavior in
 private theorem blockEntry_from_probe (w : World) (d : Display) (env : Env) (ss : List Stmt) :
     WorldIndependent w d (enterBlock env ss) (enterBlock env ss) := by
-  have cells (bs : List (Name × Binding)) : WorldIndependent w d (newCells bs) (newCells bs) := by
+  have cells (bs : List (CoreJS.Name × CoreJS.Binding)) : WorldIndependent w d (newCells bs) (newCells bs) := by
     induction bs with
     | nil => exact wi_pure _ _
     | cons b _ ih =>
@@ -301,9 +301,9 @@ private theorem blockEntry_from_probe (w : World) (d : Display) (env : Env) (ss 
   | cons f fs ih =>
     exact ((wi_makeFunc w inner f).bind fun v => wi_initSelf w inner true f.name v).bind fun _ => ih
 
+open LinkedBehavior in
 /-- Reuse one successful probe entry in the statement region. The body is
 arbitrary: the first step enters its scope but does not run its statements. -/
-open LinkedBehavior in
 private theorem blockOne_from_probe (ready : State World.probe) (id : Nat) (ss : List Stmt) (env : Env)
     {inner next} (entered : enterBlock env ss { ready with region := id + 1 } = .ok inner next)
     (rest : List LinkedUnit) (w : World) (d : Display) :
