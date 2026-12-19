@@ -1,10 +1,72 @@
 module
 
 import Operations.Graph
-import Operations.ReachedCallCut
+import Operations.ReachedCallEffects
 import NativeJs.Input
 
 open CoreJS CoreJS.LinkedBehavior EsmSplit.Approaches.Operations
+
+open ScheduleFrontier ReachedCallEffects
+
+private def slots (snap mark call : Effect) : Nat → Effect
+  | 2 => snap
+  | 3 => mark
+  | 4 => call
+  | _ => none
+
+private def witness {table : Nat → Effect} {idx : ScheduleIndex} (ok : idx.validate table = true)
+    (i : Nat) : Except String (PLift (Independent (table i) (table 4))) := do
+  let .isTrue order := (inferInstance : Decidable ([i,4].Sublist idx.source)) | throw "wrong source slots"
+  let .isTrue inv := (inferInstance : Decidable (idx.rank 4 < idx.rank i)) | throw "not a target inversion"
+  return ⟨crossing ok order inv⟩
+
+/-- Supply actual addresses to the existing index. The common seed and hoist
+remain barriers. A successful inversion returns the guard used by the proof. -/
+private def indexedCut (s : State World.probe) (seed hoist snap mark call : LinkedUnit)
+    (beforeSnapshot writes : Bool) : Except String Unit := do
+  let (ci,.decl .const x (.call (.var f) []), env) := call | throw "unexpected call"
+  let (mi,.decl .const y rhs, mEnv) := mark | throw "unexpected marker"
+  let (si,.decl .const z expr, sEnv) := snap | throw "unexpected snapshot"
+  let some marker := MachineIntrinsicBudget.capture? [] s mEnv y rhs .const | throw "unreached marker"
+  let some snapshot := MachineIntrinsicBudget.capture? [] s sEnv z expr .const | throw "unreached snapshot"
+  let ⟨v, lit⟩ ← rhs.literalValue?.attach.toExcept "nonliteral marker"
+  let .isTrue empty := decEq marker.source.cells [] | throw "literal read a cell"
+  let src := [seed.id, hoist.id, si, mi, ci]
+  let dst := if beforeSnapshot then [seed.id, hoist.id, ci, si, mi] else [seed.id, hoist.id, si, ci, mi]
+  let idx := ScheduleIndex.ofKeys src dst
+  if let some h := Writer.check? s ci env f x then
+    unless writes do throw "classified reader as writer"
+    let table := slots (peerEffects snapshot) (peerEffects marker) h.effects
+    if beforeSnapshot then
+      let .isTrue read := (inferInstance : Decidable (h.call.cell ∈ snapshot.source.cells)) |
+        throw "snapshot did not read the captured counter"
+      have conflict := writerSnapshot (ws := [snapshot.dest]) h read
+      if ok : idx.validate table = true then
+        let ⟨ind⟩ ← witness ok 2
+        return (conflict ind).elim
+    else
+      let .isTrue ok := decEq (idx.validate table) true | throw "index blocked independent writer"
+      let ⟨ind⟩ ← witness ok 3
+      have guard : Independent (effect [] [marker.dest]) h.effects := by
+        change Independent (peerEffects marker) h.effects at ind
+        simpa [peerEffects, empty] using ind
+      have cert := writer (j := mi) h marker.bound lit guard
+      have _both := fun fuel => ReachedCallCut.pair cert rfl rfl (w := World.probe) (d := []) rfl fuel
+  else
+    if writes then throw "lost reached writer"
+    let some c := SharedPrefix.callee? s env f | throw "unrecognized reader"
+    let ⟨dest, bound⟩ ← (env.vars.lookup x).attach.toExcept "missing result"
+    let .isTrue different := (inferInstance : Decidable (c.src ≠ dest)) | throw "dispatch aliases result"
+    let table := slots (peerEffects snapshot) (peerEffects marker) (readerEffects c dest)
+    let .isTrue ok := decEq (idx.validate table) true | throw "index blocked independent reader"
+    let ⟨im⟩ ← witness ok 3
+    have m := reader (i := ci) (j := mi) c bound different marker im
+    have _m := fun fuel => ReachedCallCut.pair m rfl rfl (w := World.probe) (d := []) rfl fuel
+    if beforeSnapshot then
+      let ⟨isnap⟩ ← witness ok 2
+      have a := reader (i := ci) (j := si) c bound different snapshot isnap
+      have _s := fun fuel => ReachedCallCut.pair a rfl rfl (w := World.probe) (d := []) rfl fuel
+      pure ()
 
 private def check (path : String) (writes : Bool) : IO Unit := do
   let src ← IO.ofExcept (NativeJs.resolveSource (← IO.FS.readFile path))
@@ -28,24 +90,10 @@ private def check (path : String) (writes : Bool) : IO Unit := do
   let .ok () cut := Machine.runUnits 128 pre l.ready | throw (IO.userError "unreached call")
   let .ok () ecut := runUnits 128 pre l.ready | throw (IO.userError "unreached evaluator cut")
   let some ⟨_⟩ := StateMatch.probe ecut cut | throw (IO.userError "different reached stores")
-  let some ⟨cert⟩ := ConstantCallPlacement.exchanged? cut [marker,answer] [answer,marker]
-    | throw (IO.userError "lost the call across its independent marker")
-  let .isTrue ab := decEq (OrderedMachine.pureStart [marker,answer]) true | throw (IO.userError "marker start")
-  let .isTrue ba := decEq (OrderedMachine.pureStart [answer,marker]) true | throw (IO.userError "call start")
-  have _both := fun fuel => ReachedCallCut.pair cert ab ba (w := World.probe) (d := []) rfl fuel
-
-  -- These two callees share the same free name. Reading its value in the
-  -- snapshot commutes with the reached reader, but not with the writer.
+  IO.ofExcept (indexedCut cut seed hoist snapshot marker answer false writes)
   let .ok () earlier := Machine.runUnits 128 [seed,hoist] l.ready | throw (IO.userError "unreached snapshot")
-  let across := ConstantCallPlacement.exchanged? earlier [snapshot,answer] [answer,snapshot]
-  if writes then
-    if across.isSome then throw (IO.userError "crossed a snapshot of the captured write")
-  else
-    let some ⟨reader⟩ := across | throw (IO.userError "blocked two readers of the live capture")
-    let .isTrue sa := decEq (OrderedMachine.pureStart [snapshot,answer]) true | throw (IO.userError "snapshot start")
-    let .isTrue as_ := decEq (OrderedMachine.pureStart [answer,snapshot]) true | throw (IO.userError "reader start")
-    have _readers := fun fuel => ReachedCallCut.pair reader sa as_ (w := World.probe) (d := []) rfl fuel
-    return
+  IO.ofExcept (indexedCut earlier seed hoist snapshot marker answer true writes)
+  if !writes then return
 
   -- Keep the closure, body and result fixed. Redirect only the marker's
   -- destination into the live captured counter. Both executions complete.

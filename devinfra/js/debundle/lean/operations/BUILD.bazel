@@ -11758,7 +11758,7 @@ test_runner(
     module_system = True,
     deps = [
         ":operations_graph",
-        ":operations_reached_call_cut",
+        ":operations_reached_call_effects",
         "//devinfra/js/debundle/lean/native_js:input",
     ],
 )
