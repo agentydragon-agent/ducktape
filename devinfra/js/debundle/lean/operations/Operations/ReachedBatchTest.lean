@@ -14,7 +14,7 @@ private def initial (source : String) : IO GraphState := do
   IO.ofExcept (GraphState.init [.ecmascript] entry input)
 
 private def orders (s : GraphState) : Visit s (Bool × List Nat × List Nat) :=
-  fun flag _ pair => (flag, pair.before.units.map (·.id), pair.after.units.map (·.id))
+  fun flag _ pair => (flag, (unitsOf pair.before.linked).map (·.id), (unitsOf pair.after.linked).map (·.id))
 
 private def retained (blocked : Bool) : IO Unit := do
   let source := if blocked then

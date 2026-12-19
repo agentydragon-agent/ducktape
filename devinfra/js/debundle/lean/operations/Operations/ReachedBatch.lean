@@ -133,7 +133,7 @@ public theorem picked (s : GraphState) (existing moves rows order) (visit : Visi
       by_cases hf : full (s.checkBatch moves order p) = true
       · simp only [hf, ite_true]
         apply skip_full hf
-      · simp only [hf, ite_false]
+      · simp only [hf]
         congr 1
         funext u
         by_cases ho : order = .preserve
