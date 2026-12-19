@@ -11729,3 +11729,35 @@ executable_test(
         ":operations_scalar_schedule",
     ],
 )
+
+lean_library(
+    name = "operations_arithmetic_segment",
+    testonly = True,
+    srcs = ["Operations/ArithmeticSegment.lean"],
+    module_system = True,
+    deps = [
+        ":operations_aligned_scalar_rows",
+        ":operations_arithmetic_audit",
+    ],
+)
+
+lean_proof_test(
+    name = "arithmetic_segment_axioms_test",
+    modules = ["Operations.ArithmeticSegment"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.ArithmeticSegment.compare?",
+        "EsmSplit.Approaches.Operations.ArithmeticSegment.exactLayout",
+        "EsmSplit.Approaches.Operations.ArithmeticSegment.checkpoint",
+    ],
+    deps = [":operations_arithmetic_segment"],
+)
+
+executable_test(
+    name = "arithmetic_segment_test",
+    src = "Operations/ArithmeticSegmentTest.lean",
+    module_system = True,
+    deps = [
+        ":operations_aligned_scalar_fixture",
+        ":operations_arithmetic_segment",
+    ],
+)
