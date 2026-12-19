@@ -33,14 +33,6 @@ namespace EsmSplit.Approaches.Operations
 open CoreJS
 open CoreJS.LinkedBehavior
 
-/-- The script-only exact fallback has equality on the active rows even
-when it cannot certify the machine at every fuel. Keep the link boundary
-with those rows so the audit can restore the inert declarations. -/
-structure ExactRows (worlds : World → Prop) (work : MachineFamily.Prepared p q) : Prop where
-  ready : work.pair.before.ready = work.pair.after.ready
-  boundary : MachineFamily.Boundary work.pair
-  runs : ExactProjectedSwap.RunsFor worlds work.pair.before.ready work.rows.before.units work.rows.after.units
-
 /-- Evidence for the published level. A checked prefix can be interpreted
 later, in either its original world domain or a narrower deployment. -/
 inductive BehaviorEvidence (ps : List HostPromise) (a b : Program) : Strength → Prop where
