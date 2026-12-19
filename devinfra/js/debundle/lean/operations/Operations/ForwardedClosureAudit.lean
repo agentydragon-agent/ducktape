@@ -58,7 +58,7 @@ private theorem Row.run {s u t} (row : Row s u t) (w : World) (d : Display) (n :
           made, Bool.false_eq_true, ↓reduceIte, List.append_nil, pure_bind, args,
           dispatch c w d, initVar, c.target] <;> rfl
 
-private def pairCost (us : List LinkedUnit) : Nat :=
+def pairCost (us : List LinkedUnit) : Nat :=
   match us.map LinkedUnit.stmt with
   | [a,b] => max (cost a) (cost b)
   | _ => 0

@@ -165,6 +165,15 @@ def Checked.placement (checked : Checked ps a b false) : OrderedPlacement a b :=
 theorem Checked.orderedLinks (checked : Checked ps a b false) : HoistedFunctionLink.OrderedLinks a b :=
   checked.placement.links
 
+/-- Publish the very family checked on this cut. Its export boundary and
+all-budget checkpoint justify the exact level; keep the resolved rows for
+the observation audit without rechecking the schedule. -/
+def Checked.ofMachinePlacement (swap : allow = true) {work : MachineFamily.Prepared a b}
+    (placed : JointDecision.Placement (fun _ => True) work) : Checked ps a b allow :=
+  let family := placed.saved.checked.unconditional
+  .exchanged swap (.ordinary ⟨.allOutcomes, family.sameExports, .placed placed (fun _ _ => trivial)⟩)
+    none (.machine family)
+
 /-- Both placement rules have resolved public cells. Exact exchanges also
 checked emptiness; a linked pivot still needs that check at zero ticks.
 Neither a missing boundary nor a failed machine proof invalidates the
@@ -209,35 +218,25 @@ private def checkExactExchange (promises : List HostPromise) {source candidate :
     let ⟨empty, _, exported⟩ ← boundary.get.toOption
     return ⟨exported, empty⟩
   if let some (saved, ⟨call⟩) := ConstantCallPlacement.check? work savedBoundary then
-    let machine := saved.checked.unconditional
-    return .exchanged swap (.ordinary ⟨.allOutcomes, machine.sameExports, .placed ⟨saved, .constant call⟩ (fun _ _ => trivial)⟩)
-      none (.machine machine)
+    return .ofMachinePlacement swap ⟨saved, .constant call⟩
   if let some placed := JointDecision.capture? promises work savedBoundary then
     let checked := placed.saved.checked
     return .exchanged swap (.ordinary ⟨.allOutcomes, checked.sameExports, .placed placed (fun _ hw => hw)⟩) none
       (.conditional checked work (.generated plan))
   if let some placed := JointDecision.forwarded? work savedBoundary then
-    let checked := placed.saved.checked.unconditional
-    return .exchanged swap (.ordinary ⟨.allOutcomes, checked.sameExports, .placed placed (fun _ _ => trivial)⟩) none
-      (.machine checked)
+    return .ofMachinePlacement swap placed
   if let some placed := JointDecision.lexical? work savedBoundary then
-    let checked := placed.saved.checked.unconditional
-    return .exchanged swap (.ordinary ⟨.allOutcomes, checked.sameExports, .placed placed (fun _ _ => trivial)⟩) none
-      (.machine checked)
+    return .ofMachinePlacement swap placed
   if let some ⟨rows⟩ := ArithmeticPlacement.check? pair.before.ready work.left work.right then
     if let some saved := JointPlacement.finishMachineFor (fun _ => True) work savedBoundary
         (fun w _ d n => rows.machine w d (n+2)) then
-      let machine := saved.checked.unconditional
-      return .exchanged swap (.ordinary ⟨.allOutcomes, machine.sameExports,
-        .placed ⟨saved, .arithmetic rows⟩ (fun _ _ => trivial)⟩) none (.machine machine)
+      return .ofMachinePlacement swap ⟨saved, .arithmetic rows⟩
   if let some placed := JointDecision.regexp? promises work (Thunk.mk fun _ => compact.get.map (·.take 3)) savedBoundary then
     let checked := placed.saved.checked
     return .exchanged swap (.ordinary ⟨.allOutcomes, checked.sameExports, .placed placed (fun _ hw => hw)⟩) none
       (.conditional checked work (.generated plan))
   if let some placed := JointDecision.append? work plan savedBoundary then
-    let checked := placed.saved.checked.unconditional
-    return .exchanged swap (.ordinary ⟨.allOutcomes, checked.sameExports, .placed placed (fun _ _ => trivial)⟩) none
-      (.machine checked)
+    return .ofMachinePlacement swap placed
   -- These rotations previously needed the projected script; a zero-fuel
   -- machine checkpoint must not become available just because a read was certified.
   if let some (saved, ⟨comparison⟩) := RecordRotation.check? promises work savedBoundary then
@@ -255,9 +254,7 @@ private def checkExactExchange (promises : List HostPromise) {source candidate :
     return .exchanged swap (.recordScalar ⟨work, saved, rows⟩) none
       (planFor promises work plan (some ⟨saved.boundary⟩))
   if let some placed := JointDecision.aggregates? work compact savedBoundary then
-    let checked := placed.saved.checked.unconditional
-    return .exchanged swap (.ordinary ⟨.allOutcomes, checked.sameExports, .placed placed (fun _ _ => trivial)⟩) none
-      (.machine checked)
+    return .ofMachinePlacement swap placed
   let replay ← StableRead.checkPlan promises pair.before.ready first second compact.get
   let ⟨empty, _, exported⟩ ← boundary.get
   let linked : MachineFamily.Boundary pair := ⟨exported, empty⟩
