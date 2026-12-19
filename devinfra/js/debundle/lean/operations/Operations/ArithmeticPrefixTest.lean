@@ -23,6 +23,24 @@ private theorem atNext {s row} (b : ArithmeticPlacement.Budget s [row]) {w d n}
   rw [eq (.inr rfl), same (.inr rfl)]
   exact ⟨rfl,rfl⟩
 
+/-- The noninitial inversion preserves the entire result even at a bound
+where execution never reaches the pair. -/
+private theorem afterPrefix {s pre us vs} (b : ArithmeticPlacement.Budget s pre)
+    (c : ArithmeticPlacement.Comparison b.next us vs) (w : World) (d : Display) (n : Nat) :
+    runUnits n (pre ++ us) (linkState w d s) = runUnits n (pre ++ vs) (linkState w d s) ∧
+    Machine.runUnits n (pre ++ us) (linkState w d s) = Machine.runUnits n (pre ++ vs) (linkState w d s) := by
+  constructor
+  · simp only [OrderedRows.append (runUnits n) (execStmt n) (fun _ _ => rfl) rfl,
+      M.bind_apply, b.rows.eval w d n]
+    split
+    · rfl
+    · exact c.runs w d n
+  · simp only [OrderedRows.append (Machine.runUnits n) (Machine.execStmt n) (fun _ _ => rfl) rfl,
+      M.bind_apply, b.toPrefixBudget.run n w trivial d]
+    split
+    · rfl
+    · exact c.machine w d n
+
 public def main : IO Unit := do
   let src := "export let balance=10; export const posted=(balance=balance+5); export const area=6*7; export const after=balance;"
   let p ← IO.ofExcept (AlignedScalarFixture.decode [("main.mjs",[0,1,2,3],src)])
@@ -38,8 +56,7 @@ public def main : IO Unit := do
   let some both := budget? s [init,write] | throw (IO.userError "missing prefix")
   let some _ := StateMatch.probe upd.next both.next | throw (IO.userError "inconsistent prefix")
   let some ⟨c⟩ := compare? both.next left right | throw (IO.userError "missing noninitial inversion")
-  let _ := c.runs
-  let _ := c.machine
+  let _ := afterPrefix both c
   for name in ["balance","posted"] do
     let some cell := write.env.vars.lookup name | throw (IO.userError name)
     let some ⟨some (.num v),_⟩ := both.next.cellAt cell | throw (IO.userError name)

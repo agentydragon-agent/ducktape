@@ -83,7 +83,7 @@ def budget? (s : State World.probe) : (us : List LinkedUnit) → Option (Budget 
 
 /-- Lift a fact indexed by completed occurrences without losing any of the
 runtime state. Each runner establishes this invariant from its own normal result. -/
-def Reached (P : (Nat → Prop) → State World.probe → Prop) (E : Nat → Prop)
+@[expose] def Reached (P : (Nat → Prop) → State World.probe → Prop) (E : Nat → Prop)
     (w : World) (d : Display) (t : State w) := ∃ s, P E s ∧ t = linkState w d s
 
 theorem initial {P s w d} (h : P (fun _ : Nat => False) s) :
@@ -91,7 +91,7 @@ theorem initial {P s w d} (h : P (fun _ : Nat => False) s) :
 
 /-- In a scanner, discharge this obligation only for source slots enabled at
 E. The same probe transition is used at every display, world and fuel. -/
-def Step (P : (Nat → Prop) → State World.probe → Prop) (E : Nat → Prop) (x : Nat) (row : LinkedUnit) :=
+@[expose] def Step (P : (Nat → Prop) → State World.probe → Prop) (E : Nat → Prop) (x : Nat) (row : LinkedUnit) :=
   ∀ s, P E s → ∃ b : Budget s [row], P (add E x) b.next
 
 private theorem liftNormal {P E x w d t u row}
