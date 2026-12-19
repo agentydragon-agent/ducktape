@@ -184,8 +184,9 @@ syntax) for `runTwo` at `n + 2` ticks. For claims at zero or one tick
 compare full schedule emptiness and at one also establish `sameStart`
 or prove the first transition directly. Ordered placements use `linkedStart`:
 after `sameStart`, each nonempty full schedule may independently exhaust its
-first tick. A block containing one `let` allocates its cell without running
-the initializer; check its statement region exists in the linked ready state.
+first tick. A block of simple `let` and `const` declarations allocates its lexical cells
+without running their initializers. Check that its statement region exists in
+the linked ready state; each allocation preserves the number of regions.
 A missing region stops the machine instead of exhausting fuel.
 
 Preserve full schedule emptiness and entry overhead. Prove setup and

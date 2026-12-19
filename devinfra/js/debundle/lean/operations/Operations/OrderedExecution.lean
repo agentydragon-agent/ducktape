@@ -466,24 +466,50 @@ theorem Evidence.before {p q : Program} (ev : Evidence p q) (pair : CheckedProbe
   simpa only [beforeJobs, M.bind_apply, link_from_probe pair.before world display,
     link_from_probe pair.after world display, CheckedLink.forWorld] using same
 
-/-- The first tick of a singleton lexical block allocates its local cell but
-does not evaluate the initializer. Allocation can stop if its region is absent. -/
-theorem runUnits_letBlock_one (w : World) (s : State w) (env : Env) (id : Nat) (x : Name)
-    (rhs : Expr) (rest : List LinkedUnit) (region : id + 1 < s.cells.size) :
-    Machine.runUnits 1 ((id, .block [.decl .let_ x rhs], env) :: rest) s = .fuel := by
+/-- Only declarations with one lexical name; their initializers are not
+evaluated while entering the block. -/
+def plainLexical : Stmt → Bool
+  | .decl .let_ _ _ | .decl .const _ _ => true
+  | _ => false
+
+private theorem noFunctions_of_plainLexicals (body : List Stmt) (plain : body.all plainLexical = true) :
+    funDecls body = [] := by
+  induction body with
+  | nil => rfl
+  | cons st ss ih =>
+    obtain ⟨head, tail⟩ := Bool.and_eq_true_iff.mp plain
+    have rest := ih tail
+    cases st <;> simp_all [plainLexical, funDecls]
+
+private theorem allocateFrame (bs : List (Name × Binding)) (s : State w) (inside : s.region < s.cells.size) :
+    ∃ frame t, newCells bs s = .ok frame t := by
+  induction bs generalizing s with
+  | nil => exact ⟨[], s, rfl⟩
+  | cons pair rest ih =>
+    obtain ⟨x, binding⟩ := pair
+    let cells := s.cells[s.region]'inside
+    let next := { s with cells := s.cells.set! s.region (cells.push binding) }
+    let addr : Addr := ⟨s.region, cells.size⟩
+    have head : newCell binding s = .ok addr next := by
+      simp only [newCell, Array.getElem?_eq_getElem inside]
+      rfl
+    obtain ⟨frame, t, allocated⟩ := ih next (by simpa [next, Array.set!] using inside)
+    refine ⟨(x, addr) :: frame, t, ?_⟩
+    rw [newCells, M.bind_apply, head]
+    change (newCells rest >>= fun frame => pure ((x, addr) :: frame)) next = _
+    rw [M.bind_apply, allocated] <;> rfl
+
+/-- Entering a plain lexical declaration list allocates its frame in the
+statement's region. No initializer or following row runs at this bound. -/
+theorem runUnits_lexicalBlock_one (w : World) (s : State w) (env : Env) (id : Nat)
+    (body : List Stmt) (plain : body.all plainLexical = true)
+    (rest : List LinkedUnit) (region : id + 1 < s.cells.size) :
+    Machine.runUnits 1 ((id, .block body, env) :: rest) s = .fuel := by
   let start := { s with region := id + 1 }
-  let b : Binding := { value := none, mutable := true }
-  let cells := s.cells[id + 1]'region
-  let addr : Addr := ⟨id + 1, cells.size⟩
-  let next := { start with cells := s.cells.set! (id + 1) (cells.push b) }
-  have alloc : newCell b start = .ok addr next := by
-    simp only [newCell, start, Array.getElem?_eq_getElem region]
-    rfl
-  let body := [Stmt.decl .let_ x rhs]
-  have enter : enterBlock env body start = .ok { env with vars := (x, addr) :: env.vars } next := by
-    unfold enterBlock
-    rw [show (lexDecls body).map _ = [(x, b)] by rfl, show funDecls body = [] by rfl]
-    simp only [declare, newCells, M.bind_apply, alloc]
+  obtain ⟨frame, next, allocated⟩ := allocateFrame
+    ((lexDecls body).map fun (x, m) => (x, { value := none, mutable := m })) start region
+  have enter : enterBlock env body start = .ok { env with vars := frame ++ env.vars } next := by
+    simp only [enterBlock, noFunctions_of_plainLexicals body plain, declare, M.bind_apply, allocated]
     rfl
   rw [Machine.runUnits, M.bind_apply, inRegion_result]
   have stopped : Machine.execStmt 1 env (.block body) start = .fuel := by
@@ -503,9 +529,9 @@ def exhaustsOne? (rows : List LinkedUnit) (regions : Nat) :
     if pureHead : pureStart (u :: rest) then
       some ⟨fun _ s _ => runUnits_lowFuel 1 (by decide) (fun _ => pureHead) s⟩
     else match u with
-      | (id, .block [.decl .let_ x rhs], env) =>
-        if valid : id + 1 < regions then
-          some ⟨fun w s size => runUnits_letBlock_one w s env id x rhs rest (by rwa [size])⟩
+      | (id, .block body, env) =>
+        if ok : body.all plainLexical = true ∧ id + 1 < regions then
+          some ⟨fun w s size => runUnits_lexicalBlock_one w s env id body ok.1 rest (by simpa only [size] using ok.2)⟩
         else none
       | _ => none
 

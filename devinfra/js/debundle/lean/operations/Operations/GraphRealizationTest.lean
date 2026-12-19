@@ -287,8 +287,9 @@ private def retainedReader (root : System.FilePath) : IO Unit := do
 /-- Moving the whole lexical block before an inert declaration preserves normal
 startup. Entering that block allocates a local, so the full-head purity check
 alone cannot certify one tick. The linked region check supplies that bound. -/
-private def orderedFirstTick (root : System.FilePath) : IO Unit := do
-  let input ← IO.ofExcept (add {} entry "export var idle; { let local = 1; }")
+private def orderedFirstTick (root : System.FilePath) (two := false) : IO Unit := do
+  let block := if two then "{ let a = 1; let b = 2; }" else "{ let local = 1; }"
+  let input ← IO.ofExcept (add {} entry ("export var idle; " ++ block))
   let target := "block.mjs"
   let ops := [Operation.batch [⟨entry, target, [1], .declared []⟩] [(entry, [target])] .checked]
   match start : GraphState.init [] entry input with
@@ -306,14 +307,16 @@ private def orderedFirstTick (root : System.FilePath) : IO Unit := do
       let base := referenceWorld final.promises
       let run := ReferenceRun.of links.before final.promises base display
       let ⟨normal, exactLevel⟩ ← IO.ofExcept (run.strictSource layout.proof.strength)
-      let ⟨startup⟩ ← IO.ofExcept (checkStartupAt normal layout exactLevel)
       let .ordered saved := layout.proof | throw (IO.userError "expected an ordered placement")
       if OrderedMachine.sameStart (unitsOf links.before.linked) (unitsOf links.after.linked) then
         throw (IO.userError "expected different first actions")
+      unless saved.machine.isSome do throw (IO.userError "missing saved ordered machine evidence")
+      let name := if two then "two-let" else "first-tick"
+      let ⟨tree, checked⟩ ← IO.ofExcept (← stage root name input initial final final)
+      let output ← IO.ofExcept ((checked.down.strict start accepted).output)
+      let ⟨startup⟩ ← IO.ofExcept (checkStartupAt normal layout exactLevel)
       let some ⟨_one⟩ := saved.before? links 1 | throw (IO.userError "missing one tick")
       let some ⟨family⟩ := layout.checkedFor? | throw (IO.userError "missing all-bound evidence")
-      let ⟨tree, checked⟩ ← IO.ofExcept (← stage root "first-tick" input initial final final)
-      let output ← IO.ofExcept ((checked.down.strict start accepted).output)
       have _normalOnDisk : StartupAt final.promises final.installed output.val display _ referenceFuel := by
         rw [output.property.2]
         exact startup
@@ -331,6 +334,7 @@ private def orderedFirstTick (root : System.FilePath) : IO Unit := do
 
 private def suite (root : System.FilePath) : IO Unit := do
   orderedFirstTick root
+  orderedFirstTick root true
   test root
   retainedReader root
   nested root "nested" ""
