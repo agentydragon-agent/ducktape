@@ -13105,3 +13105,31 @@ executable_test(
         ":operations_startup_transfer",
     ],
 )
+
+lean_library(
+    name = "leading_alloc_eval",
+    testonly = True,
+    srcs = ["Operations/LeadingAllocEval.lean"],
+    module_system = True,
+    deps = ["//devinfra/js/debundle/lean:corejs_exact_projected_swap"],
+)
+
+lean_proof_test(
+    name = "leading_alloc_eval_axioms_test",
+    modules = ["Operations.LeadingAllocEval"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.LeadingAllocEval.check?",
+        "EsmSplit.Approaches.Operations.LeadingAllocEval.withTail",
+    ],
+    deps = [":leading_alloc_eval"],
+)
+
+executable_test(
+    name = "leading_alloc_eval_test",
+    src = "Operations/LeadingAllocEvalTest.lean",
+    module_system = True,
+    deps = [
+        ":leading_alloc_eval",
+        ":operations_aligned_scalar_fixture",
+    ],
+)
