@@ -37,14 +37,14 @@ private def chunkFor (input : LibraryBatch.Input) (entry spec : System.FilePath)
     throw (IO.userError "recovered placement changed resolved steps")
   return checked.chunk
 
-private structure Options where
+private structure ReferenceOptions where
   host : HostPromises := {}
   realm : Option ErrorRealmSnapshot := none
   compile : Bool := false
   fresh : List String := []
   absent : List String := []
 
-private def options (o : Options) : List String → Except String Options
+private def options (o : ReferenceOptions) : List String → Except String ReferenceOptions
   | [] => pure o
   | "--host-promise" :: id :: rest => do options {o with host := ← o.host.add (← HostPromise.ofId id)} rest
   | "--reference-error-realm" :: "node" :: rest => options {o with realm := some .node} rest
@@ -53,7 +53,7 @@ private def options (o : Options) : List String → Except String Options
   | "--reference-absent-global" :: key :: rest => options {o with absent := o.absent ++ [key]} rest
   | other => throw s!"unsupported comparison flags: {other}"
 
-private def Options.world (o : Options) : World :=
+private def ReferenceOptions.world (o : ReferenceOptions) : World :=
   let base := referenceWorld o.host.given o.realm o.compile
   if o.fresh.isEmpty && o.absent.isEmpty then base else FreshGlobal.without (FreshGlobal.world base o.fresh) o.absent
 
@@ -94,13 +94,12 @@ private def phase (input : LibraryBatch.Input) (steps : List Resolved.Step) : IO
     | .ok b =>
       if a.program.evalOrder == b.program.evalOrder then return {plain with retry := "same module order"}
       let w := AttemptComparison.ofInspection kept
-      return {plain with attempts := plain.attempts ++ [rowJson b w], retry := "reached",
-        candidates := plain.candidates ++ [(true, b.candidate)]}
+      return ⟨plain.attempts ++ [rowJson b w], "reached", plain.candidates ++ [(true, b.candidate)], request⟩
 
 private def Phase.json (p : Phase) (name : String) :=
   Json.mkObj [("proposal", toJson name), ("retention", toJson p.retry), ("attempts", toJson p.attempts)]
 
-private def trace (input : LibraryBatch.Input) (entry spec : System.FilePath) (o : Options) : IO Json := do
+private def trace (input : LibraryBatch.Input) (entry spec : System.FilePath) (o : ReferenceOptions) : IO Json := do
   let s := input.initial
   let p ← phase input input.steps
   let ordinary := SelectorReadback.execute s input.existing false input.steps
