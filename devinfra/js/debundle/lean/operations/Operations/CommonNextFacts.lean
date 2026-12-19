@@ -18,6 +18,7 @@ public theorem readyOfCheck {pair : CheckedProbePair p q} {r}
   | error why => simp [CommonValidator.check, CommonValidator.checkView, h, bind, Except.bind] at hit
   | ok prepared => exact prepared.rows.aligned.ready
 
-public theorem raw (s : GraphState) : s.checked.program = ⟨s.entry, s.parts.toList.flatMap (·.modules)⟩ := rfl
+public theorem raw (s : GraphState) : s.checked.program = ⟨s.entry, s.parts.toList.flatMap (·.modules)⟩ := by
+  simp only [GraphState.checked, GraphState.together]
 
 end EsmSplit.Approaches.Operations.CommonNext
