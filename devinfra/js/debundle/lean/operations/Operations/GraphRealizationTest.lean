@@ -290,7 +290,7 @@ declines one tick even though neither execution can finish the first unit. -/
 private def orderedFirstTick (root : System.FilePath) : IO Unit := do
   let input ← IO.ofExcept (add {} entry "export var idle; { let local = 1; }")
   let target := "block.mjs"
-  let ops := [Operation.batch [⟨entry, target, [1], .declared []⟩] [(entry, [target])] .preserve]
+  let ops := [Operation.batch [⟨entry, target, [1], .declared []⟩] [(entry, [target])] .checked]
   match start : GraphState.init [] entry input with
   | .error why => throw (IO.userError why)
   | .ok initial =>
