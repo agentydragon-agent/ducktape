@@ -38,7 +38,7 @@ theorem Shape.movedKey {x : ScheduleIndex} {f} (h : Shape x.rank x.sourceKeys.si
     (ok : x.validate f = true) :
     ScheduleIndex.slot x.targetKeys h.lo = ScheduleIndex.slot x.sourceKeys h.moved := by
   have atMove := h.atRank h.moved h.bound
-  simp only [ScheduleIndex.rank, destination, if_pos rfl, Nat.add_right_cancel_iff] at atMove
+  simp [ScheduleIndex.rank, destination] at atMove
   simpa only [atMove] using ((ScheduleIndex.checked ok).1.forward _ h.bound).2.2
 
 /-- Find the first mismatch in the forward table. The inverse table identifies

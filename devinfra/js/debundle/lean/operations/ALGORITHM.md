@@ -808,6 +808,14 @@ that moves a write across a read and check the conflict. Record hits
 and fallbacks, wall time and peak memory on fixed YAML and Zod consumers.
 Zero hits test parity only. These are proposed checks, not measurements.
 
+For one statement moving earlier, a test-only check consumes the accepted
+index. The first displaced target slot and its inverse identify the moved
+source slot. A linear check of the remaining ranks certifies that precisely
+the intervening peers reverse order with that statement. For example, moving
+slot 4 to slot 2 crosses 2 and 3; checking only that slot 4 arrived at 2 would
+miss an unrelated swap later. The witness supplies the rank premise for cuts,
+not the semantic exchange or the linked row checks.
+
 ## Design updates
 
 Change this document when a rule, invariant, proof boundary or cost

@@ -11749,3 +11749,14 @@ lean_proof_test(
     ],
     deps = [":operations_earlier_move"],
 )
+
+executable_test(
+    name = "earlier_move_test",
+    src = "Operations/EarlierMoveTest.lean",
+    module_system = True,
+    deps = [
+        ":operations_aligned_scalar_fixture",
+        ":operations_earlier_move",
+        ":operations_scalar_schedule",
+    ],
+)
