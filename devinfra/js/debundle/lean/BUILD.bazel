@@ -2946,6 +2946,13 @@ lean_library(
 )
 
 lean_library(
+    name = "corejs_machine_argument_frame",
+    srcs = ["EsmSplit/CoreJS/MachineArgumentFrame.lean"],
+    module_system = True,
+    deps = [":corejs_machine"],
+)
+
+lean_library(
     name = "corejs_set_constructor_frame",
     srcs = ["EsmSplit/CoreJS/SetConstructorFrame.lean"],
     module_system = True,
