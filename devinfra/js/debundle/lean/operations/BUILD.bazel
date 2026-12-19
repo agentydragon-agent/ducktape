@@ -12470,3 +12470,13 @@ lean_proof_test(
     ],
     deps = [":operations_reached_batch"],
 )
+
+executable_test(
+    name = "reached_batch_test",
+    src = "Operations/ReachedBatchTest.lean",
+    module_system = True,
+    deps = [
+        ":operations_reached_batch",
+        "//devinfra/js/debundle/lean/native_js:input",
+    ],
+)

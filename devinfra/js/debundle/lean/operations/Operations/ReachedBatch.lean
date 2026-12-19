@@ -39,21 +39,28 @@ public def Trace.result : Trace α → Except Refusal (Bool × GraphState)
   | .prepareFailed e | .plainPlanFailed e => .error e
   | .checked p k => tagged p.result (fun _ => k.offer) combined
 
+private theorem resume_parts {s : GraphState} (prep : PreparedLayout s) {order ids next}
+    (h : prep.resume order ids = .ok next) : next.parts = prep.parts := by
+  unfold PreparedLayout.resume at h
+  cases v : prep.finish.mapError (batchRefusal order ids .other) with
+  | error => simp [v, bind, Except.bind] at h
+  | ok l =>
+    simp only [v, bind, Except.bind, pure, Except.pure, Except.ok.injEq] at h
+    cases h
+    rfl
+
 /-- The post-plan portion of observeBeforeMotion (#18). The callback and
 original continuation share one preparation, including its cached links. -/
 private def check (s : GraphState) (moves : List MoveOperation) (order : BatchOrder)
     (flag : Bool) (plan : BatchPlan) (visit : Visit s α) : Check α :=
-  match ho : s.checkBatchOrder order plan.1 with
+  match s.checkBatchOrder order plan.1 with
   | .error e => .beforeLink e
   | .ok _ =>
-    match hp : s.beforeMotion plan.1 moves with
+    match s.beforeMotion plan.1 moves with
     | .error why => .beforeLink (batchRefusal order plan.2 .other why)
     | .ok prep =>
-      .linked plan.1 (visit flag prep.candidate prep.pair) (prep.resume order plan.2) (by
-        intro next accepted
-        have eq := PreparedLayout.resume_eq (by simpa using ho) hp (selected := plan.2)
-        obtain ⟨_, _, rfl, _⟩ := GraphState.checkBatch_checked (eq.symm.trans accepted)
-        rfl)
+      .linked prep.parts (visit flag prep.candidate prep.pair) (prep.resume order plan.2)
+        (fun _ => resume_parts prep)
 
 private theorem check_eq (s : GraphState) (moves order flag) (plan : BatchPlan) (visit : Visit s α) :
     (check s moves order flag plan visit).result = s.checkBatch moves order plan := by
@@ -72,7 +79,7 @@ private def full : Except Refusal GraphState → Bool
   | .error _ => false
   | .ok a => a.layout.strength == .allOutcomes
 
-private def retry (s : GraphState) (moves order) (plan : Bool → Except Refusal BatchPlan)
+private def retry (s : GraphState) (moves : List MoveOperation) (order : BatchOrder) (plan : Bool → Except Refusal BatchPlan)
     (plain : BatchPlan) (visit : Visit s α) : Retry α :=
   if order = .preserve then .preserve else
   match plan true with
@@ -83,7 +90,8 @@ private def retry (s : GraphState) (moves order) (plan : Bool → Except Refusal
 
 /-- Evaluate prepareBatch once. The retained plan is requested only after
 a sub-full success or a refusal, and its check only after the order gate. -/
-public def observe (s : GraphState) (existing moves rows order) (visit : Visit s α) : Trace α :=
+public def observe (s : GraphState) (existing : List String) (moves : List MoveOperation)
+    (rows : List (String × List String)) (order : BatchOrder) (visit : Visit s α) : Trace α :=
   match s.prepareBatch s.parts existing moves rows order with
   | .error e => .prepareFailed e
   | .ok plan =>
@@ -123,9 +131,9 @@ public theorem picked (s : GraphState) (existing moves rows order) (visit : Visi
       obtain ⟨rfl, rfl⟩ := h
       simp only [observe, prep, pp, Trace.result, check_eq]
       by_cases hf : full (s.checkBatch moves order p) = true
-      · simp only [hf, if_true]
+      · simp only [hf, ite_true]
         apply skip_full hf
-      · simp only [hf, if_false]
+      · simp only [hf, ite_false]
         congr 1
         funext u
         by_cases ho : order = .preserve

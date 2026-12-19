@@ -9,12 +9,15 @@ def _proof_module_impl(ctx):
     private = [name for dep in deps for name in dep.direct_modules]
     imports = {}
     extra = []
-    for name, olean, server, body, _, _ in depset(transitive = [dep.import_parts for dep in deps]).to_list():
+    for name, olean, server, body, ir_sig, ir in depset(transitive = [dep.import_parts for dep in deps]).to_list():
         parts = [olean]
         if name in private:
             parts += [server, body]
             extra += [server, body]
         imports[name] = [[part.path for part in parts]]
+        if ctx.attr.native and name in private:
+            imports[name].append([ir_sig.path, ir.path])
+            extra += [ir_sig, ir]
     name = ctx.attr.module
     setup = ctx.actions.declare_file(ctx.label.name + ".setup.json")
     ctx.actions.write(setup, json.encode({
