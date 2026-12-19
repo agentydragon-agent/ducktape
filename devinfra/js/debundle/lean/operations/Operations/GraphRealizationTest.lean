@@ -292,14 +292,19 @@ private theorem blockEntry_from_probe (w : World) (d : Display) (env : Env) (ss 
     | nil => exact wi_pure _ _
     | cons b _ ih =>
       exact (wi_newCell w b.2).bind fun a => ih.bind fun frame => wi_pure _ ((b.1, a) :: frame)
-  unfold enterBlock declare
-  apply ((cells _).bind fun frame => wi_pure w { env with vars := frame ++ env.vars }).bind
-  intro inner
-  apply WorldIndependent.bind _ (fun _ => wi_pure w inner)
-  induction funDecls ss with
-  | nil => exact wi_pure _ _
-  | cons f fs ih =>
-    exact ((wi_makeFunc w inner f).bind fun v => wi_initSelf w inner true f.name v).bind fun _ => ih
+  have declared (bs : List (CoreJS.Name × CoreJS.Binding)) :
+      WorldIndependent w d (declare env bs) (declare env bs) := by
+    unfold declare
+    exact (cells bs).bind fun frame => wi_pure w { env with vars := frame ++ env.vars }
+  have functions (inner : Env) (fs : List Func) : WorldIndependent w d
+      (fs.forM fun f => do initVar inner f.name (← makeFunc inner f))
+      (fs.forM fun f => do initVar inner f.name (← makeFunc inner f)) := by
+    induction fs with
+    | nil => exact wi_pure _ _
+    | cons f fs ih =>
+      exact ((wi_makeFunc w inner f).bind fun v => wi_initSelf w inner true f.name v).bind fun _ => ih
+  unfold enterBlock
+  exact (declared _).bind fun inner => (functions inner (funDecls ss)).bind fun _ => wi_pure w inner
 
 open LinkedBehavior in
 /-- Reuse one successful probe entry in the statement region. The body is
