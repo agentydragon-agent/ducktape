@@ -13,17 +13,18 @@ open CoreJS CoreJS.LinkedBehavior
 -- Each expression visits four literals and three comma operators. Their
 -- evaluation depths differ: the left spine is one level deeper.
 def two : Expr := .seq .null .null
-def deep : Stmt := .expr (.seq (.seq two .null) .null)
-def shallow : Stmt := .throw (.seq two two)
-def live : Nat × Stmt := (2, .varDecl "live")
+def branch : Stmt := .expr (.cond (.var "live") (.seq (.seq two .null) .null) (.seq two two))
+def write : Stmt := .decl .var "live" (.bool true)
+def lastRow : Nat × Stmt := (2, .expr .null)
+def names : List (Name × Name) := [("live", "live")]
 
 def source : Program :=
-  ⟨"entry.mjs", [⟨"entry.mjs", [], [(0, deep), (1, shallow), live], [("live", "live")]⟩]⟩
+  ⟨"entry.mjs", [⟨"entry.mjs", [], [(0, branch), (1, write), lastRow], names⟩]⟩
 
 -- Move just statement 1 into a module imported before the entry body.
 def moved : Program :=
-  ⟨"entry.mjs", [⟨"entry.mjs", [⟨"throw.mjs", []⟩], [(0, deep), live], [("live", "live")]⟩,
-    ⟨"throw.mjs", [], [(1, shallow)], []⟩]⟩
+  ⟨"entry.mjs", [⟨"entry.mjs", [⟨"write.mjs", names⟩], [(0, branch), lastRow], names⟩,
+    ⟨"write.mjs", [], [(1, write)], names⟩]⟩
 
 theorem sortThree {α : Type} (a b c : α) (swap : Bool) :
     (if swap then [(1, b), (0, a), (2, c)] else [(0, a), (1, b), (2, c)]).mergeSort
@@ -42,55 +43,56 @@ theorem sortThree {α : Type} (a b c : α) (swap : Bool) :
       (fun _ _ => by simp; omega) _).imp fun h => by simpa using h
 
 def ready (w : World) (d : Display) : State w :=
-  { initialState w 3 d with cells := #[#[], #[], #[], #[⟨some .undef, true⟩]] }
+  { initialState w 3 d with cells := #[#[], #[], #[⟨some .undef, true⟩], #[]] }
 
-def entryEnv : Env := ⟨[("live", ⟨3, 0⟩)], .undef, none⟩
+def entryEnv : Env := ⟨[("live", ⟨2, 0⟩)], .undef, none⟩
 
 def left (w : World) (d : Display) : CheckedLink source w d := by
   refine ⟨[(source.modules[0], entryEnv)], ready w d, ?_⟩
-  have tops : source.tops = [(0, deep), (1, shallow), live] :=
-    sortThree deep shallow live.2 false
-  have ids : (checkIdentities [(0, deep), (1, shallow), live] : M w Unit) = pure () := by
-    simp [checkIdentities, live]
+  have tops : source.tops = [(0, branch), (1, write), lastRow] :=
+    sortThree branch write lastRow.2 false
+  have ids : (checkIdentities [(0, branch), (1, write), lastRow] : M w Unit) = pure () := by
+    simp [checkIdentities, lastRow]
   simp only [link, linkUsingScopes, tops, ids, pure_bind, M.bind_apply]
-  change (do initFunctions _; pure _) _ = _
   let linked : List (CoreJS.Module × Env) := [(source.modules[0], entryEnv)]
   have sorted : (unitsOf linked).mergeSort (fun x y => decide (x.id ≤ y.id)) =
-      [(0, deep, entryEnv), (1, shallow, entryEnv), (2, live.2, entryEnv)] :=
-    sortThree (deep, entryEnv) (shallow, entryEnv) (live.2, entryEnv) false
+      [(0, branch, entryEnv), (1, write, entryEnv), (2, lastRow.2, entryEnv)] :=
+    sortThree (branch, entryEnv) (write, entryEnv) (lastRow.2, entryEnv) false
   change (do initFunctions ((unitsOf linked).mergeSort _); pure linked) _ = _
   rw [sorted]
   rfl
 
 def right (w : World) (d : Display) : CheckedLink moved w d := by
-  refine ⟨[(moved.modules[1], ⟨[], .undef, none⟩), (moved.modules[0], entryEnv)], ready w d, ?_⟩
-  have tops : moved.tops = [(0, deep), (1, shallow), live] :=
-    sortThree deep shallow live.2 true
-  have ids : (checkIdentities [(0, deep), (1, shallow), live] : M w Unit) = pure () := by
-    simp [checkIdentities, live]
+  refine ⟨[(moved.modules[1], entryEnv), (moved.modules[0], entryEnv)], ready w d, ?_⟩
+  have tops : moved.tops = [(0, branch), (1, write), lastRow] :=
+    sortThree branch write lastRow.2 true
+  have ids : (checkIdentities [(0, branch), (1, write), lastRow] : M w Unit) = pure () := by
+    simp [checkIdentities, lastRow]
   simp only [link, linkUsingScopes, tops, ids, pure_bind, M.bind_apply]
-  change (do initFunctions _; pure _) _ = _
-  let linked : List (CoreJS.Module × Env) := [(moved.modules[1], ⟨[], .undef, none⟩), (moved.modules[0], entryEnv)]
+  let linked : List (CoreJS.Module × Env) := [(moved.modules[1], entryEnv), (moved.modules[0], entryEnv)]
   have sorted : (unitsOf linked).mergeSort (fun x y => decide (x.id ≤ y.id)) =
-      [(0, deep, entryEnv), (1, shallow, ⟨[], .undef, none⟩), (2, live.2, entryEnv)] :=
-    sortThree (deep, entryEnv) (shallow, ⟨[], .undef, none⟩) (live.2, entryEnv) true
+      [(0, branch, entryEnv), (1, write, entryEnv), (2, lastRow.2, entryEnv)] :=
+    sortThree (branch, entryEnv) (write, entryEnv) (lastRow.2, entryEnv) true
   change (do initFunctions ((unitsOf linked).mergeSort _); pure linked) _ = _
   rw [sorted]
   rfl
 
-/-- Each statement takes thirteen ticks: entry, four literals, three comma
-entries and their resumes, the statement result, and the final stop check. Before the
-throw can finish, either order gives fuel. Afterwards both throw in region 2. -/
-private theorem machineRows (w : World) (s : State w) (env other : Env) (tail : List LinkedUnit) (n : Nat) :
-    Machine.runUnits n ((0, deep, env) :: (1, shallow, env) :: tail) s =
-      Machine.runUnits n ((1, shallow, other) :: (0, deep, env) :: tail) s := by
-  rcases n with _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | n <;> rfl
+def finalState (w : World) (d : Display) : State w :=
+  { ready w d with cells := #[#[], #[], #[⟨some (.bool true), true⟩], #[]] }
 
-private theorem machine (ps : List HostPromise) : MachineFamily.CheckedFor (HostPromise.Worlds ps) source moved := by
-  refine ⟨(CheckedProbePair.mk (left _ _) (right _ _)).sameExports rfl, ?_⟩
-  intro w _ d n
+/-- The machine takes sixteen ticks on either branch: reading the condition,
+four literal visits and three comma operators, including their continuations.
+The write and the common last statement each fit in the same per-unit fuel. -/
+private theorem checkpoints (w : World) (d : Display) (n : Nat) :
+    let result : Res w Unit := if n < 16 then .fuel else .ok () (finalState w d)
+    beforeJobs w d n source = result ∧ beforeJobs w d n moved = result := by
   simp only [beforeJobs, M.bind_apply, (left w d).equation, (right w d).equation]
-  exact machineRows w _ _ _ _ n
+  rcases n with _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | n <;>
+    constructor <;> rfl
+
+private theorem machine (ps : List HostPromise) : MachineFamily.CheckedFor (HostPromise.Worlds ps) source moved :=
+  ⟨(CheckedProbePair.mk (left _ _) (right _ _)).sameExports rfl,
+    fun w _ d n => (checkpoints w d n).1.trans (checkpoints w d n).2.symm⟩
 
 private theorem publicCells : PreservesPublicExports source.modules source moved := by
   intro w d l r owner member cells found
@@ -102,29 +104,36 @@ private theorem publicCells : PreservesPublicExports source.modules source moved
   rw [hr]
   exact found
 
-/-- At recursive fuel four the entry exhausts its depth on the pure statement.
-The moved program reaches the throw of null at the same bound. -/
+/-- At depth five the original takes the balanced branch before writing true;
+the moved write selects the deeper branch and the same depth runs out. -/
 private theorem mismatch {ps : List HostPromise} {w : World} (hw : HostPromise.Worlds ps w) :
     ¬ Strength.Holds .allOutcomes (HostPromise.Worlds ps) source moved := by
   intro same
-  have eq := same w hw [] 4
-  rw [run_after_link 4 (left _ _), run_after_link 4 (right _ _)] at eq
-  change Res.fuel = Res.throw Val.null _ at eq
+  have eq := same w hw [] 5
+  rw [run_after_link 5 (left _ _), run_after_link 5 (right _ _)] at eq
+  change Res.ok () (finalState w []) = .fuel at eq
   cases eq
 
-/-- Even with checked links, equal ready states and the original module's
-public live cell, the machine contract does not entail recursive all-outcomes. -/
-theorem counterexample {ps : List HostPromise} {w : World} (hw : HostPromise.Worlds ps w) :
-    Nonempty (CheckedProbePair source moved) ∧
-    (left World.probe []).ready = (right World.probe []).ready ∧
-    InstalledExact ps source.modules source moved ∧
-    ¬ Strength.Holds .allOutcomes (HostPromise.Worlds ps) source moved :=
-  ⟨⟨⟨left _ _, right _ _⟩⟩, rfl, ⟨machine ps, publicCells⟩, mismatch hw⟩
+private theorem completes {ps : List HostPromise} {w : World} (hw : HostPromise.Worlds ps w) (d : Display) :
+    StartupCompletes ps source d w referenceFuel := by
+  refine ⟨hw, finalState w d, ?_⟩
+  rw [MachineCheckpoint.finish, (checkpoints w d referenceFuel).1]
+  rfl
 
-/-- A producer retaining ordered links already has the recursive proof. The
-example rules out that structural witness as well as the semantic conclusion. -/
+/-- Both machines complete normally at the reference bound in the same state.
+Even this strengthened receipt does not entail recursive all-outcomes. -/
+theorem counterexample {ps : List HostPromise} {w : World} (hw : HostPromise.Worlds ps w) (d : Display) :
+    Nonempty (CheckedProbePair source moved) ∧
+    (left w d).ready = (right w d).ready ∧
+    InstalledExact ps source.modules source moved ∧
+    StartupAt ps source moved d w referenceFuel ∧
+    ¬ Strength.Holds .allOutcomes (HostPromise.Worlds ps) source moved := by
+  let receipt : InstalledExact ps source.modules source moved := ⟨machine ps, publicCells⟩
+  exact ⟨⟨⟨left _ _, right _ _⟩⟩, rfl, receipt, receipt.startup (completes hw d), mismatch hw⟩
+
+/-- The ordered-links producer still establishes the recursive guarantee. -/
 theorem notOrdered : ¬ HoistedFunctionLink.OrderedLinks source moved :=
-  fun links => (counterexample (ps := []) (w := World.probe) (by simp [HostPromise.Worlds])).2.2.2
+  fun links => (counterexample (ps := []) (w := World.probe) (by simp [HostPromise.Worlds]) []).2.2.2.2
     (fun w _ => links.equalRuns w)
 
 end EsmSplit.Approaches.Operations.MachineFuelBoundary
