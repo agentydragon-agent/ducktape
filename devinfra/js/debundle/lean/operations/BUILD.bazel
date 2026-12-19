@@ -11743,3 +11743,25 @@ executable_test(
         ":operations_scalar_schedule",
     ],
 )
+
+lean_library(
+    name = "operations_frontier_diagnostic",
+    testonly = True,
+    srcs = ["Operations/FrontierDiagnostic.lean"],
+    module_system = True,
+    deps = [":operations_schedule_frontier"],
+)
+
+lean_proof_test(
+    name = "frontier_diagnostic_axioms_test",
+    modules = ["Operations.FrontierDiagnostic"],
+    required_theorems = ["ScheduleFrontier.Diagnostic.none_iff"],
+    deps = [":operations_frontier_diagnostic"],
+)
+
+js_test(
+    name = "capture_publication_test",
+    data = _CLI_FIXTURE_DATA + glob(["fixtures/cli/captures_startup/**"]),
+    entry_point = "capture_publication_test.mjs",
+    env = _PARSE_ENV,
+)
