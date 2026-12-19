@@ -1,7 +1,8 @@
 module
 
 public import EsmSplit.CoreJS.MachineArgumentFrame
-public import EsmSplit.CoreJS.Frame
+import EsmSplit.CoreJS.StableIntrinsicDescriptor
+import EsmSplit.CoreJS.MachineExpression
 
 @[expose] public section
 
@@ -90,15 +91,29 @@ theorem Machine.setArgs_keeps {base : State w} (args : Machine.KeepsArgs base en
     | zero => trivial
     | succ n =>
       rw [Machine.run_newArgs]
-      have kept := Machine.constructSet_keeps n vs ht
-      cases h : Machine.construct n (.host "%Set%") (.host "%Set%") vs t <;>
-        rw [h] at kept <;>
-        simp only [map_eq_pure_bind, Machine.guarded, attempt, M.bind_apply, h] <;>
-        first | exact values _ n _ kept | exact raised _ n _ kept | exact kept
+      exact Machine.keeps_resumeValue n k (Machine.constructSet_keeps n vs ht) values raised
   · intro err n t ht
     cases n with
     | zero => trivial
     | succ n => exact raised err n t ht
+
+/-- Consume the real ambient lookup and the newCallee transition before
+entering the argument list. Budgets below this boundary cannot construct. -/
+theorem Machine.globalSet_keeps {base : State w}
+    (stable : w.StableRead (.binding "Set") (.identity "%Set%")) (args : Machine.KeepsArgs base env es) :
+    Machine.KeepsOperand base env (.new (.prim (.globalRef "Set") []) es) := by
+  intro k values raised n s ext
+  match n with
+  | 0 | 1 | 2 | 3 => trivial
+  | m+4 =>
+    have read := Machine.resumeValue (m := readObservedRef (.binding "Set"))
+      (congrFun (stable.readObservedRef_eq_pure (by decide)) s) (.newCallee env es :: k) m
+    change (((Machine.Next.over (.newCallee env es :: k) <$> Machine.guarded
+      (do Machine.give (.val (← readObservedRef (.binding "Set"))))) >>= Machine.run m) s).Keeps base
+    rw [read]
+    cases m with
+    | zero => trivial
+    | succ j => exact Machine.setArgs_keeps args k values raised j s ext
 
 end CoreJS
 

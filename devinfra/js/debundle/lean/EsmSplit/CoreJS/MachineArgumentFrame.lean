@@ -78,4 +78,34 @@ theorem KeepsOperand.string (v : JSString) : KeepsOperand base env (.str v) := b
   | zero => trivial
   | succ n => exact values (.str v) n s ext
 
+/-- A guarded value action passes both its normal and exceptional result
+to the existing stack, with the state in which the action returned. -/
+theorem keeps_resumeValue {base s : State w} {action : M w Val} (n : Nat) (k : List Frame)
+    (kept : (action s).Keeps base) (values : ∀ v, KeepsConfig base (.ret (.val v), k))
+    (raised : ∀ err, KeepsConfig base (.raise err, k)) :
+    (((Next.over k <$> guarded (do give (.val (← action)))) >>= run n) s).Keeps base := by
+  cases h : action s <;> rw [h] at kept <;>
+    simp only [map_eq_pure_bind, guarded, attempt, M.bind_apply, h] <;>
+    first | exact values _ n _ kept | exact raised _ n _ kept | exact kept
+
+theorem KeepsOperand.array (args : KeepsArgs base env es) : KeepsOperand base env (.arr es) := by
+  intro k values raised n s ext
+  cases n with
+  | zero => trivial
+  | succ n =>
+    refine args (.arrayDone :: k) ?_ ?_ n s ext
+    · intro vs m t ht
+      cases m with
+      | zero => trivial
+      | succ m =>
+        have kept := keeps_bind (alloc_keeps (arrayObject vs) ht)
+          (f := fun a => pure (Val.obj a)) (fun _ _ _ h => h)
+        have h := keeps_resumeValue m k kept values raised
+        match vs with
+        | [] | [_] | _ :: _ :: _ => exact h
+    · intro err m t ht
+      cases m with
+      | zero => trivial
+      | succ m => exact raised err m t ht
+
 end CoreJS.Machine
