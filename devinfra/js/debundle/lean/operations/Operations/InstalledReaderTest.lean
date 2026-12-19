@@ -86,13 +86,13 @@ private def stage (root : System.FilePath) (other : Option Readback) : IO Readba
           let ⟨startup⟩ ← IO.ofExcept (checkStartupAt completed
             ⟨⟨originalLink, candidate⟩, next.layout.proof⟩ exactRun)
           have readback := next.readback (placementOnly := false) physical.decoded files.installed
-            (fun _ => ⟨world, referenceFuel, startup⟩)
+            (fun _ => ⟨world, referenceFuel, startup.toStartupAt⟩)
           have certified : next.CertifiedOutput (GraphRealization.decode input next tree) output :=
             ⟨readback, installed⟩
           have _staged := InstalledReader.staged certified
           have actual : StartupAt next.promises next.installed output next.startupDisplay world referenceFuel := by
             rw [isLayout]
-            exact startup
+            exact startup.toStartupAt
           match found : next.before.modules.find? (·.name == entry.name) with
           | none => throw (IO.userError "missing original module")
           | some original =>

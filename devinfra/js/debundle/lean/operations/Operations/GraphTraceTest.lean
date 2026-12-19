@@ -245,7 +245,7 @@ private def checkedDeploymentSource (state : GraphState) (deployment : WindowDep
     | throw (IO.userError "expected an exact layout")
   let ⟨checked⟩ ← IO.ofExcept (checkStartupAt completed
     ⟨⟨original.link, ← IO.ofExcept state.layout.link⟩, state.layout.proof⟩ exactLevel)
-  let some source := retained.deploymentSource? false (fun _ => checked)
+  let some source := retained.deploymentSource? false (fun _ => checked.toStartupAt)
     | throw (IO.userError "lost the completed ordinary run")
   unless source.checkpoint.isSome do throw (IO.userError "lost the checked deployment schedule")
   return source

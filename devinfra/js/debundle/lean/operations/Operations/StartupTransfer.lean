@@ -121,7 +121,7 @@ def checkStartup
     (exactLevel : layout.proof.strength = .allOutcomes) :
     Except String (PLift (MatchedStartup ps p q d)) := do
   let ⟨startup⟩ ← checkStartupAt completed layout exactLevel
-  return ⟨⟨w, referenceFuel, startup⟩⟩
+  return ⟨⟨w, referenceFuel, startup.toStartupAt⟩⟩
 
 /-- Run the source from the checked link. Only a normal return reaches
 the FIFO drain, and the drain itself must also complete normally. -/

@@ -52,7 +52,7 @@ theorem Completed.transfer_refused {p r w d q} (hit : Completed p r w d q)
     (checkStartupAt source layout level).isOk = false := by
   cases checkStartupAt source layout level with
   | error => rfl
-  | ok proof => exact False.elim (hit.noStrictOfCell privateRow live ps proof.down)
+  | ok proof => exact False.elim (hit.noStrictOfCell privateRow live ps proof.down.toStartupAt)
 
 end EsmSplit.Approaches.Operations.InitializerStartup
 
