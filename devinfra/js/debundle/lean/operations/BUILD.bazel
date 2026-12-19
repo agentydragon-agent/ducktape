@@ -11743,3 +11743,16 @@ executable_test(
         ":operations_scalar_schedule",
     ],
 )
+
+test_runner(
+    name = "library_ordinary_runner",
+    src = "Operations/LibraryOrdinaryTest.lean",
+    module_system = True,
+    visibility = ["//devinfra/js/debundle/lean/integration/library_splits:__pkg__"],
+    deps = [
+        ":operations_attempt_comparison",
+        ":operations_library_batch",
+        ":operations_receipt",
+        "//devinfra/js/debundle/lean:corejs_syntax_match",
+    ],
+)

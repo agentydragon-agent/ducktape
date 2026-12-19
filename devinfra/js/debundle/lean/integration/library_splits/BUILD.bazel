@@ -92,12 +92,12 @@ _LIBRARY_SOURCES = [":real_bundles/" + variant + ".mjs" for variant in _LIBRARY_
             "smoke.mjs",
             ":real_bundles/" + library + ".min.mjs",
             "//devinfra/js/debundle/lean:operations",
-        ] + glob([library + "/modules/**/*.yaml"]),
+        ] + glob([library + "/modules/**/*.yaml"]) + (["//devinfra/js/debundle/lean/operations:library_ordinary_runner"] if library in _LIBRARY_CERT_VARIANTS else []),
         entry_point = "library_split_test.mjs",
         env = {
             "NODE_OPTIONS": "--experimental-vm-modules",
             "OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)",
-        },
+        } | ({"LIBRARY_ORDINARY": "$(rootpath //devinfra/js/debundle/lean/operations:library_ordinary_runner)"} if library in _LIBRARY_CERT_VARIANTS else {}),
     )
     for library in _LIBRARY_VARIANTS
 ]

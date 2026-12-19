@@ -1,4 +1,7 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
 import path from "node:path";
 import vm from "node:vm";
 import { entryGraph, isolatedHost } from "./entry_graph.mjs";
@@ -275,3 +278,23 @@ if (library === "zod") {
 }
 // Also exercise ordinary Node ESM, separately from the isolated host promises.
 assert.deepEqual(await smoke(library, entry), baseline);
+
+if (process.env.LIBRARY_ORDINARY) {
+  const promises = flags.flatMap((f, i) => (f === "--host-promise" ? [flags[i + 1]] : []));
+  const { checks, ...row } = JSON.parse(
+    execFileSync(process.env.LIBRARY_ORDINARY, [input, spec, "--renames=on", ...promises], { encoding: "utf8" })
+  );
+  const source = readFileSync(input);
+  console.log(
+    JSON.stringify({
+      library,
+      flags,
+      digest: createHash("sha256").update(source).digest("hex"),
+      bytes: source.length,
+      reference: verdict.reference.end,
+      renames: verdict.renames?.length ?? 0,
+      sameRequest: JSON.stringify(verdict.checks[0]) === JSON.stringify(checks[0]),
+      ...row,
+    })
+  );
+}
