@@ -30,12 +30,11 @@ def run (s : GraphState) (b : Batch) : Decision (Installed s b) :=
 /-- Erasing graph construction returns the exact alternative winner or refusal. -/
 theorem run_winner (s : GraphState) (b : Batch) :
     (run s b).result.map (·.winner) = (alternative (build s b)).result := by
-  unfold run
-  cases (alternative (build s b)).result <;> rfl
+  cases h : (alternative (build s b)).result <;> simp [run, h, Except.map, install]
 
 /-- Keep the selector's reach diagnostic alongside the installed graph. -/
 theorem run_path (s : GraphState) (b : Batch) :
-    (run s b).path = (alternative (build s b)).path := rfl
+    (run s b).path = (alternative (build s b)).path := by simp [run]
 
 /-- A graph reached by the retained offer follows an actual plain refusal
 on this same tree. Neither the original projection nor its continuation enters the proof. -/
