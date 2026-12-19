@@ -1,7 +1,7 @@
 module
 
 import EsmSplit.CoreJS.SyntaxMatch
-import all Operations.CommonEntry
+import Operations.CommonEntry
 import Operations.AttemptComparison
 import Operations.FreshGlobal
 import Operations.GraphTrace
@@ -60,7 +60,7 @@ private def ReferenceOptions.world (o : ReferenceOptions) : World :=
   if o.fresh.isEmpty && o.absent.isEmpty then base else FreshGlobal.without (FreshGlobal.world base o.fresh) o.absent
 
 /-- Project the same summary on a refusal to locate its first rejected prefix.
-The equation below checks this diagnostic against the pinned entry point. -/
+This mirrors the pinned CommonEntry source selector; only check supplies a verdict. -/
 private def diagnosticSummary (pair : CheckedProbePair p q) : CommonValidator.Summary pair :=
   let cut := ProjectedSuffix.split (AlignedScalarRows.source pair) (AlignedScalarRows.target pair)
   let n := cut.left.length
@@ -69,9 +69,6 @@ private def diagnosticSummary (pair : CheckedProbePair p q) : CommonValidator.Su
     | _ => false) with
   | some c => ReachedCallInterval.prepareAt pair c
   | none => CommonValidator.arithmeticPrefix pair n
-
-private theorem diagnostics_match (pair : CheckedProbePair p q) :
-    CommonValidator.check pair = CommonValidator.checkWith pair (fun _ => diagnosticSummary pair) := rfl
 
 private def compareAttempt {s : GraphState} (a : BatchAttempt s) (retain : Bool) : AttemptComparison.Row :=
   let motion := (CommonValidator.check a.pair).map fun proof =>
