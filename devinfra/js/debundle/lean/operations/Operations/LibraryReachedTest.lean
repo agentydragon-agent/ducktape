@@ -26,8 +26,8 @@ private def full (s : GraphState) (b : OfferTree.Batch) (t : OfferTree.Tree (Off
   have _fromPlan := i.fromPlan
   have _candidate := i.step.target
   have _installed := i.step.installed
-  have _exports := w.cert.publicExports
-  have _entry := w.cert.entry
+  have _exports : PreservesPublicExports s.before.modules s.installed w.a.candidate := w.cert.publicExports
+  have _entry : SameExports s.installed w.a.candidate := w.cert.entry
   let next := i.step.next
   let link ← IO.ofExcept next.layout.link
   let rows := (unitsOf link.linked).map (·.id)
