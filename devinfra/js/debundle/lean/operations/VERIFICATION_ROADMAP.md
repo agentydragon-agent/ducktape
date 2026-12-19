@@ -47,7 +47,7 @@ Record every additional realm assumption.
    freshness and routes. [`NamedSlices.deliver`](Operations/SlicePlacement.lean)
    checks any physical slices against accepted moves. `GraphState.Readback`
    transfers startup to the reinstalled program, including template setup.
-   For strict files with an ordered final proof, [`PublishedStartup`](Operations/GraphTrace.lean)
+   For all strict files, [`PublishedStartup`](Operations/GraphTrace.lean)
    also retains entry export agreement and the all-bound machine proof.
    Only then can the staged directory replace the destination.
 

@@ -117,7 +117,7 @@ refutes exact machine equality for this order. The four-file spec puts
   the FIFO drain and its transfer at the reference bound.
 - **A:** [Physical readback](Operations/GraphTrace.lean) checks the
   requests, placement and reinstallation. `PublishedStartup` retains the
-  ordered family on that output. The [test-only receipt](Operations/InstalledReadback.lean)
+  machine family on that output for both ordered and behavioral layouts. The [test-only receipt](Operations/InstalledReadback.lean)
   also requires an independent decode and reinstallation.
 
 **O · Synchronous proof · Open.** The [alias](Operations/OrderedAliasTest.lean)
@@ -240,10 +240,13 @@ bbr test "$p":corpus_{literals,declarations,captures,abrupt,exports}_test \
 [Certified startup](README.md#certified-startup) requires `all-outcomes` and
 a normal [reference run](Operations/Reference.lean) in an admitted world.
 [Startup transfer](Operations/StartupTransfer.lean) carries that execution
-to the linked candidate. For strict files with a final ordered layout,
+to the linked candidate. For strict files,
 [Main](Operations/Main.lean) also requires machine agreement at **every**
-bound. This extra gate does not apply to behavioral layouts, AST-only
-checks or placement previews. [Strict readback](Operations/GraphTrace.lean)
+bound. An exact behavioral layout can use a saved machine proof or a
+script proved on the linked rows at all bounds. Recover the remaining
+async exchanges: the reference run after a common prefix supplies only
+one reached state. AST-only checks and placement previews do not assert
+this file guarantee. [Strict readback](Operations/GraphTrace.lean)
 connects the startup witness to the reinstalled program under the accepted
 display. The parser and model remain part of the [trust boundary](debug/plain_trust/README.md).
 
