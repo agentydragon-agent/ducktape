@@ -257,12 +257,18 @@ theorem scanChecked_sound {x : ScheduleIndex} {keys : x.check = true} {fx msg wh
     have ranks : x.rank j ≠ x.rank hit.slot := by simpa [rank] using ne
     have hj : j < x.sourceKeys.toList.length := by simpa using Nat.lt_trans lt inside
     have hi : hit.slot < x.sourceKeys.toList.length := by simpa using inside
-    have diff := List.pairwise_iff_getElem.mp (coverage keys).distinct hj hi lt
-    refine ⟨?_, inside, ?_, ran.symm, by dsimp; omega, rfl, rfl, ?_, ?_⟩
-    · simpa only [decoded] using lt
-    · simpa only [decoded] using prior
-    · simpa only [decoded, lookup hj, lookup hi] using diff
-    · simpa only [decoded] using cause
+    have diff := List.pairwise_iff_getElem.mp (coverage keys).distinct j hit.slot hj hi lt
+    change Blocker.Valid x fx ⟨slot x.inverse (hit.priorRank - 1), _, _, hit⟩
+    constructor <;> dsimp only
+    · rwa [decoded]
+    · exact inside
+    · rwa [decoded]
+    · exact ran.symm
+    · omega
+    · rfl
+    · rfl
+    · rw [decoded, lookup hj, lookup hi]; exact diff
+    · rwa [decoded]
 
 end ScheduleIndex
 end ScheduleFrontier
