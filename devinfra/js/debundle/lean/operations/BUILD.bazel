@@ -5385,6 +5385,7 @@ executable_test(
     deps = [
         ":operations_exchange_transfer",
         ":operations_machine_literal_script",
+        ":operations_preview_receipt",
         ":operations_schedule",
     ],
 )
@@ -7768,6 +7769,7 @@ build_test(
 
 lean_library(
     name = "operations_preview_receipt",
+    testonly = False,
     srcs = ["Operations/PreviewReceipt.lean"],
     module_system = True,
     deps = [
@@ -7775,6 +7777,16 @@ lean_library(
         ":operations_startup_transfer",
         "//devinfra/js/debundle/lean:corejs_suspending_equivalence",
     ],
+)
+
+lean_proof_test(
+    name = "preview_receipt_axioms_test",
+    modules = ["Operations.PreviewReceipt"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.CheckedSchedule.preview?",
+        "EsmSplit.Approaches.Operations.GraphState.Readback.publishPreview",
+    ],
+    deps = [":operations_preview_receipt"],
 )
 
 lean_library(

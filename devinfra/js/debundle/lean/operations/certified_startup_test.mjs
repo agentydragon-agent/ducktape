@@ -23,6 +23,13 @@ function run(source, { flags = [], units = [0], status, batch = false }) {
 
 const exact = "const x = 42; export { x };";
 
+test("physical preview reports machine coverage without a startup certificate", () => {
+  const preview = run(exact, { flags: ["--placement-only"], status: 0 });
+  assert.equal(preview.previewMachineGuarantee, "all-outcomes");
+  assert.equal(preview.guarantee, preview.previewMachineGuarantee);
+  assert.equal(preview.certificateStartup, undefined);
+});
+
 test("certify normal startup in the reference world", () => {
   const verdict = run(exact, { status: 0 });
   assert.equal(verdict.mode, "certified-startup");
@@ -1269,6 +1276,8 @@ test("a weaker layout refuses even when the source finishes", () => {
   assert.equal(preview.mode, "placement-only");
   assert.equal(preview.certificateStartup, undefined);
   assert.equal(preview.allOutcomesFailure, undefined);
+  assert.equal(preview.guarantee, "up-to-stop");
+  assert.equal(preview.previewMachineGuarantee, undefined);
 });
 
 test("report every refused adjacent exchange after an exact schedule refusal", () => {

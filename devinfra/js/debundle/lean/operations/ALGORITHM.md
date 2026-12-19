@@ -1545,3 +1545,15 @@ law belongs in the [engineering log](ENGINEERING_LOG.md), not another
 validator branch. Track implementation work in PLAN. Promote a proposal
 to existing only with the theorem, caller and positive and negative
 checks. Change SPEC explicitly before changing the advertised contract.
+
+### Machine evidence for physical preview
+
+A checked graph can be published in placement-only mode even when startup does
+not complete. The [preview check](Operations/PreviewReceipt.lean) uses the saved
+schedule and its two links. When a family is available, its pre-drain equality
+implies machine agreement at the reported placement strength in the admitted
+worlds. The [publisher](Operations/Main.lean) retains that result through the
+staged decode and template reinstall. Only then does the verdict include
+`previewMachineGuarantee`. A missing family leaves the field absent and does
+not change the placement guarantee. Projected normal, throw and stop evidence
+is still needed for weak schedules without a family.
