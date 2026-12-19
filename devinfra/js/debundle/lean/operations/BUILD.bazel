@@ -8490,6 +8490,7 @@ executable_test(
     module_system = True,
     deps = [
         ":operations_graph_realization",
+        ":operations_startup_transfer",
         "//devinfra/js/debundle/lean:corejs_append_exchange_replay",
         "//devinfra/js/debundle/lean:corejs_link_world",
         "//devinfra/js/debundle/lean:corejs_machine",
