@@ -1271,7 +1271,7 @@ test("a weaker layout refuses even when the source finishes", () => {
   assert.equal(preview.allOutcomesFailure, undefined);
 });
 
-test("report every refused adjacent exchange after an exact schedule refusal", () => {
+test("report the refused adjacent exchange and the untested suffix", () => {
   const source = `
     const first = new WeakMap([]);
     const second = new WeakMap([]);
@@ -1286,15 +1286,16 @@ test("report every refused adjacent exchange after an exact schedule refusal", (
   assert.equal(verdict.guarantee, "up-to-stop");
   assert.equal(verdict.reference.end, "normal");
   assert.equal(verdict.certificateStartup, undefined);
+  assert.equal(verdict.allOutcomesFailure.reason, control.allOutcomesFailure.reason);
+  assert.match(verdict.allOutcomesFailure.reason, /cannot exchange units 1 and 2/);
+  assert.deepEqual(verdict.allOutcomesFailure.namedUnits, control.allOutcomesFailure.namedUnits);
   const { units, ...inventory } = verdict.allOutcomesFailure.exchangeInventory;
   assert.deepEqual(
     { ...inventory, units: located(source, units) },
     {
-      checked: 2,
-      refusals: [
-        [1, 2],
-        [0, 2],
-      ],
+      checked: 1,
+      refusals: [[1, 2]],
+      untested: [[0, 2]],
       units: [
         {
           id: 1,
