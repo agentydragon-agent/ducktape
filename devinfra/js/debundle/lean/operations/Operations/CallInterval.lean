@@ -12,9 +12,19 @@ open CoreJS SemanticCut ProjectedSchedule ScheduleFrontier
 moves the same call across a peer inside the supplied interval. -/
 structure Shape (p : Plan) (lo call : Nat) : Prop where
   callIn : call ∈ p.source
-  prefix : ∀ k < call, k ∈ p.source
+  earlier : ∀ k < call, k ∈ p.source
   inversion : ∀ i ∈ p.source, ∀ j ∈ p.source, i < j → p.rank j < p.rank i → j = call ∧ lo ≤ i
   ordered : ∀ i ∈ p.source, ∀ j ∈ p.source, i < j → p.rank i ≤ p.rank j → p.edge i j
+
+/-- Adapter for an already checked one-call rank certificate. No rank
+vector, interval search or effect scan is part of this proof. -/
+theorem ofDense {p : Plan} {lo c n : Nat} (src : p.source = List.range n) (bound : c < n)
+    (move : ∀ {i j}, i < j → j < n → p.rank j < p.rank i → j = c ∧ lo ≤ i)
+    (ordered : ∀ i j, i < j → p.rank i ≤ p.rank j → p.edge i j) : Shape p lo c where
+  callIn := by simpa only [src, List.mem_range] using bound
+  earlier := fun k lt => by simpa only [src, List.mem_range] using Nat.lt_trans lt bound
+  inversion := fun _ _ _ hj lt inv => move lt (List.mem_range.mp (src ▸ hj)) inv
+  ordered := fun i _ j _ => ordered i j
 
 private theorem Shape.peers {p lo c} (h : Shape p lo c) {k x}
     (kIn : k ∈ p.source) (xIn : x ∈ p.source) (lt : k < x) (peer : x ≠ c) : p.edge k x := by
@@ -42,19 +52,19 @@ private inductive Live (R : Nat → State w → Prop) (lo c : Nat) (E : Nat → 
   | empty (h : ¬lo < c)
   | called (h : E c)
   | exhausted (h : ∀ i < c, E i)
-  | prefix (k : Nat) (nonempty : lo < c) (next : k < c) (set : E = before k) (reached : R k t)
+  | waiting (k : Nat) (nonempty : lo < c) (next : k < c) (set : E = before k) (reached : R k t)
 
 private theorem nextPeer (h : Shape p lo c) {k x} (next : k < c)
     (xIn : x ∈ p.source) (peer : x ≠ c) (en : Enabled p.edge (before k) x) : x = k := by
   have lower : ¬x < k := en.1
-  have upper : ¬k < x := fun lt => Nat.lt_irrefl k (en.2 k (h.peers (h.prefix k next) xIn lt peer))
+  have upper : ¬k < x := fun lt => Nat.lt_irrefl k (en.2 k (h.peers (h.earlier k next) xIn lt peer))
   omega
 
 def cuts (h : Shape p lo c) (steps : Steps p lo c row run s) : Cuts p row run s where
   I := Live steps.R lo c
   initial := by
     by_cases active : lo < c
-    · exact .prefix 0 active (by omega) (funext fun _ => propext (by simp [before])) (steps.start active)
+    · exact .waiting 0 active (by omega) (funext fun _ => propext (by simp [before])) (steps.start active)
     · exact .empty active
   step := by
     intro x hx E t u en live hit
@@ -62,7 +72,7 @@ def cuts (h : Shape p lo c) (steps : Steps p lo c row run s) : Cuts p row run s 
     | empty no => exact .empty no
     | called done => exact .called (.inl done)
     | exhausted done => exact .exhausted fun i lt => .inl (done i lt)
-    | prefix k active next set reached =>
+    | waiting k active next set reached =>
       subst E
       by_cases call : x = c
       · exact .called (.inr call.symm)
@@ -74,7 +84,7 @@ def cuts (h : Shape p lo c) (steps : Steps p lo c row run s) : Cuts p row run s 
           change (i < k ∨ i = k) ↔ i < k+1
           omega
         by_cases more : k+1 < c
-        · exact .prefix (k+1) active more set (steps.advance k active more en t u reached hit)
+        · exact .waiting (k+1) active more set (steps.advance k active more en t u reached hit)
         · exact .exhausted fun i lt => by rw [set]; change i < k+1; omega
   pair := by
     intro i hi j hj inv ind E t ei ej live
@@ -84,7 +94,7 @@ def cuts (h : Shape p lo c) (steps : Steps p lo c row run s) : Cuts p row run s 
       | empty no => exact False.elim (no (Nat.lt_of_le_of_lt low lt))
       | called done => exact (ej.1 done).elim
       | exhausted done => exact (ei.1 (done _ lt)).elim
-      | prefix k _ next set reached =>
+      | waiting k _ next set reached =>
         subst E
         have eq := nextPeer h next hi (Nat.ne_of_lt lt) ei
         subst i
