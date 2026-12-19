@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { entryGraph } from "../entry_graph.mjs";
 
@@ -25,6 +25,40 @@ export function runSplit(options, spec, entry, out, { renames = true } = {}) {
   const rejected = verdict.status === "rejected";
   assert.equal(run.status, rejected ? 1 : 0, verdict.reason ?? run.stderr);
   if (rejected) assert.equal(existsSync(out), false);
+  if (process.env.LIBRARY_COMPARISON) {
+    const audit = spawnSync(
+      process.env.LIBRARY_COMPARISON,
+      [entry, spec, renames ? "--renames=on" : "--renames=off", ...options],
+      { encoding: "utf8" }
+    );
+    assert.ifError(audit.error);
+    assert.equal(audit.status, 0, audit.stderr);
+    const { checks, ...trace } = JSON.parse(audit.stdout);
+    console.log(
+      "comparison",
+      JSON.stringify({
+        library: path.basename(spec),
+        flags: options,
+        renames,
+        edits: verdict.renames?.length ?? 0,
+        digest: createHash("sha256").update(readFileSync(entry)).digest("hex"),
+        ...trace,
+      })
+    );
+    assert.ok(
+      trace.phases.every((p) => p.attempts.every((a) => a.agree)),
+      "different motion verdicts"
+    );
+    assert.equal(verdict.status, "accepted", verdict.reason);
+    assert.deepEqual(checks, verdict.checks.slice(0, 1));
+    assert.ok(verdict.checks.slice(1).every((c) => c.request.op === "rename"));
+    assert.equal(trace.startupExact, true);
+    assert.deepEqual(trace.source, verdict.reference);
+    assert.deepEqual(trace.candidate, trace.source);
+    assert.equal(trace.candidate.end, verdict.certificateStartup.end);
+    assert.equal(trace.candidate.world, verdict.certificateStartup.world);
+    assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+  }
   return verdict;
 }
 
