@@ -11743,3 +11743,18 @@ executable_test(
         ":operations_scalar_schedule",
     ],
 )
+
+lean_library(
+    name = "operations_marker_call_cuts",
+    testonly = True,
+    srcs = ["Operations/MarkerCallCuts.lean"],
+    module_system = True,
+    deps = [":operations_projected_schedule"],
+)
+
+lean_proof_test(
+    name = "marker_call_cuts_axioms_test",
+    modules = ["Operations.MarkerCallCuts"],
+    required_theorems = ["EsmSplit.Approaches.Operations.MarkerCallCuts.cuts"],
+    deps = [":operations_marker_call_cuts"],
+)
