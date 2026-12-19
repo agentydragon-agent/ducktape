@@ -3908,6 +3908,7 @@ test_runner(
     src = "Operations/MachineExchangeTest.lean",
     module_system = True,
     deps = [
+        ":operations_machine_region_exchange",
         ":operations_startup_transfer",
         ":operations_suspend_exchange",
         "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_startup",
@@ -13561,4 +13562,28 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.MachineFuelBoundary.notOrdered",
     ],
     deps = [":operations_machine_fuel_boundary"],
+)
+
+lean_library(
+    name = "operations_machine_region_exchange",
+    srcs = ["Operations/MachineRegionExchange.lean"],
+    module_system = True,
+    deps = [
+        ":operations_machine_exchange",
+        ":operations_machine_region",
+        ":operations_ordered_execution",
+        "//devinfra/js/debundle/lean:corejs_machine_call_isolation",
+        "//devinfra/js/debundle/lean:corejs_suspending_fuel",
+    ],
+)
+
+lean_proof_test(
+    name = "machine_region_exchange_axioms_test",
+    modules = ["Operations.MachineRegionExchange"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.MachineRegionExchange.afterPrefix",
+        "EsmSplit.Approaches.Operations.MachineRegionExchange.commute",
+        "EsmSplit.Approaches.Operations.MachineRegionExchange.literalArray",
+    ],
+    deps = [":operations_machine_region_exchange"],
 )

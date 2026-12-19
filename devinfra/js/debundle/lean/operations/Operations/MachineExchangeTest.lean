@@ -1,5 +1,6 @@
 module
 
+import Operations.MachineRegionExchange
 import Operations.StartupTransfer
 import Operations.SuspendExchange
 import EsmSplit.CoreJS.Runtime.ECMAScript.Startup
@@ -144,7 +145,26 @@ public def main (args : List String) : IO Unit := do
     let swapped := [start, b, a]
     unless (MachineExchange.checkSchedule? us swapped 248 left.ready).isSome == (mode == "arrays") do
       throw (IO.userError "wrong array exchange verdict")
-    if mode == "array-read" then return
+    if mode == "array-read" then
+      if (MachineRegionExchange.literalRow? a.id b).isSome then
+        throw (IO.userError "treated an eager read of the crossed binding as a closed array")
+      return
+    let some ⟨ra⟩ := MachineRegionExchange.literalRow? b.id a | throw (IO.userError "first array")
+    let some ⟨rb⟩ := MachineRegionExchange.literalRow? a.id b | throw (IO.userError "second array")
+    let .isTrue apart := (inferInstance : Decidable (a.id ≠ b.id)) | throw (IO.userError "same array region")
+    if fits : a.id+1 < probe.ready.heap.size ∧ b.id+1 < probe.ready.heap.size then
+      have _all (w : World) (d : Display) (n : Nat) :
+          Machine.runUnits n [start,a,b] (linkState w d probe.ready) =
+          Machine.runUnits n [start,b,a] (linkState w d probe.ready) :=
+        MachineExchange.afterPrefix n _ [start] _ _ fun mid ran =>
+          MachineRegionExchange.afterPrefix (ra w) (rb w) apart fits.1 fits.2 ran
+      let .ok () mid := Machine.runUnits 256 [start] left.ready | throw (IO.userError "async prefix did not complete")
+      let broken := {mid with heap := mid.heap.extract 0 (max a.id b.id + 1)}
+      let .unknown _ x := Machine.runUnits 256 [a,b] broken | throw (IO.userError "missing region accepted")
+      let .unknown _ y := Machine.runUnits 256 [b,a] broken | throw (IO.userError "missing region accepted")
+      if (x.heap[min a.id b.id + 1]?).map Array.size == (y.heap[min a.id b.id + 1]?).map Array.size then
+        throw (IO.userError "missing region did not distinguish allocation order")
+    else throw (IO.userError "linked input lacks allocation regions")
     if (MachineExchange.checkFootprintSchedule? [] us swapped 248 left.ready).isSome then
       throw (IO.userError "array exchange bypassed supplied rows")
     deliveryAlias left us 42

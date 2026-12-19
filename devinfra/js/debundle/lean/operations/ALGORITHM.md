@@ -1467,6 +1467,15 @@ emitted calls after proof erasure. Removing the recursive interpretation
 of ordered links still requires the [synchronous bridge](PLAN.md#stage-o)
 or an approved contract revision. Audit proof and build dependencies separately.
 
+A successful machine prefix preserves the number of heap regions even if a
+call suspends or reenters. [Region exchange](Operations/MachineRegionExchange.lean)
+uses this fact to carry allocation bounds from the original link. For the
+array moves in [the machine fixture](Operations/MachineExchangeTest.lean), each
+row either exhausts fuel or succeeds locally. Successful independent rows
+commute in both orders, including their saved jobs. Omitting a heap row is
+observable: an allocation in the other region can precede the model stop.
+A singleton array that reads its peer is not a closed literal array.
+
 ## Design updates
 
 Change this document when a rule, invariant, proof boundary or cost
