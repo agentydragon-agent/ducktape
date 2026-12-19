@@ -11746,6 +11746,7 @@ lean_proof_test(
     modules = ["Operations.ArithmeticAdvance"],
     required_theorems = [
         "EsmSplit.Approaches.Operations.ArithmeticAdvance.advance",
+        "EsmSplit.Approaches.Operations.ArithmeticAdvance.initial",
         "EsmSplit.Approaches.Operations.ArithmeticAdvance.source",
         "EsmSplit.Approaches.Operations.ArithmeticAdvance.writerWindow",
     ],

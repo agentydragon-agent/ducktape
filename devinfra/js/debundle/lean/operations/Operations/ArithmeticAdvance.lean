@@ -113,6 +113,9 @@ theorem writerWindow (cov : Covers a f) (closed : ClosedSet (edge r f) E)
 def Invariant (a : Trace) (r f) (E : Nat → Prop) (s : Probe) :=
   ClosedSet (edge r f) E ∧ Store a E s
 
+theorem initial (a : Trace) (r f) : Invariant a r f (fun _ => False) (a.before 0) :=
+  ⟨fun _ h => h.elim, seed a⟩
+
 theorem advance {a : Trace} (cov : Covers a f) (en : Enabled (edge r f) E x)
     (ref : Store a (fun j => j < x) (a.before x))
     (replay : ∀ s : Probe, (∀ c ∈ a.touch x, s.cellAt c = (a.before x).cellAt c) →

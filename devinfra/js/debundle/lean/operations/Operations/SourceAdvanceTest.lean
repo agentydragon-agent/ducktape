@@ -10,6 +10,10 @@ example (before : Nat → ArithmeticAdvance.Probe) (row : Nat → LinkedUnit) (i
     (ArithmeticAdvance.traceOf before row).reads i = ArithmeticFrame.reads (row i) ∧
     (ArithmeticAdvance.traceOf before row).writes i = ArithmeticFrame.writes (row i) := ⟨rfl, rfl⟩
 
+example (before : Nat → ArithmeticAdvance.Probe) (row : Nat → LinkedUnit) (r f) :
+    ArithmeticAdvance.Invariant (ArithmeticAdvance.traceOf before row) r f (fun _ => False) (before 0) :=
+  ArithmeticAdvance.initial _ _ _
+
 private def agreeOn (s t : State World.probe) (cs : List Addr) :=
   cs.all fun c => decide (s.cellAt c = t.cellAt c)
 
