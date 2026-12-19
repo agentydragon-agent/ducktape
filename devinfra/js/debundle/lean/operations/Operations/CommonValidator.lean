@@ -25,8 +25,11 @@ structure Summary (pair : CheckedProbePair p q) where
   finish : (h : GuardedPlan.Witness pair effect) → Except String (PLift (Cuts h))
 
 structure Result (p q : Program) where
-  layout : FixedLayout.Exact [.ecmascript] p q
+  exactLayout : ∀ ps : List HostPromise, FixedLayout.Exact ps p q
   checkpoint : ∀ w d n, beforeJobs w d n p = beforeJobs w d n q
+
+/-- The existing ECMAScript consumer is a specialization of the same certificate. -/
+def Result.layout (r : Result p q) : FixedLayout.Exact [.ecmascript] p q := r.exactLayout [.ecmascript]
 
 /-- Source recognition follows row alignment; semantic evidence is consumed
 only after the one authoritative frontier scan. Neither error path retries. -/
@@ -41,7 +44,7 @@ def checkWith (pair : CheckedProbePair p q) (summarize : Unit → Summary pair) 
   if ok : ScheduleFrontier.scan summary.effect x.rank {} x.source then
     let h : GuardedPlan.Witness pair summary.effect := ⟨aligned, ScheduleIndex.validated keys ok⟩
     let ⟨cuts⟩ ← summary.finish h
-    return ⟨h.exactLayout _ (fun w _ d n => cuts.eval w d n), fun w d n => by
+    return ⟨fun ps => h.exactLayout ps (fun w _ d n => cuts.eval w d n), fun w d n => by
       obtain ⟨c⟩ := cuts.machine w d n
       exact h.checkpoint w d n c⟩
   else throw "conflicting schedule"

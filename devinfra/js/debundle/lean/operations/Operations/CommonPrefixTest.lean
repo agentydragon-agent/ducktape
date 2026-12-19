@@ -14,7 +14,7 @@ private def verdict (src dst : List (Nat × String)) (reason : Option String) : 
   let pair ← IO.ofExcept (checkProbePair p q)
   match CommonValidator.check pair, reason with
   | .ok c, none =>
-    have _full := c.layout.allOutcomes
+    have _full := (c.exactLayout []).allOutcomes
     have _zero := c.checkpoint World.probe [] 0
     have _normalBound := c.checkpoint World.probe [] 128
     pure ()
