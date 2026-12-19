@@ -2,6 +2,7 @@ module
 
 public import Operations.DenseDecision
 public import Operations.RecordRotationAudit
+public import EsmSplit.CoreJS.LinkedStep
 public import EsmSplit.CoreJS.LinkedRun
 
 public section

@@ -5996,6 +5996,7 @@ lean_library(
         ":operations_dense_decision",
         ":operations_record_rotation_audit",
         "//devinfra/js/debundle/lean:corejs_linked_run",
+        "//devinfra/js/debundle/lean:corejs_linked_step",
     ],
 )
 
