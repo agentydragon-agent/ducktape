@@ -23,7 +23,7 @@ abbrev rows (link : CheckedLink p World.probe []) := unitsOf link.linked
 /-- The cut is immediately after table/key and before alias/pair. Budgets on the
 two sides may differ. All state, including FIFO and allocated cells, is retained. -/
 def Joins (w : World) (d : Display) : Prop :=
-  ∃ nl nr (mid : State w),
+  ∃ (nl nr : Nat) (mid : State w),
     Machine.runUnits nl ((rows pair.before).take 2) (pair.before.forWorld w d).ready = .ok () mid ∧
     Machine.runUnits nr ((rows pair.after).take 2) (pair.after.forWorld w d).ready = .ok () mid
 
@@ -33,6 +33,13 @@ private theorem more {w : World} {n m : Nat} {us : List LinkedUnit} {s mid : Sta
   have h := Machine.Suspending.runUnits_le (W := w) le us s
   rw [hit] at h
   exact (h.resolve_left (by simp)).symm
+
+private theorem afterTwo {w : World} {n : Nat} {us : List LinkedUnit} {s mid : State w}
+    (hit : Machine.runUnits n (us.take 2) s = .ok () mid) :
+    Machine.runUnits n us s = Machine.runUnits n (us.drop 2) mid := by
+  calc
+    _ = Machine.runUnits n (us.take 2 ++ us.drop 2) s := by rw [List.take_append_drop]
+    _ = _ := by rw [MachineExchange.append, M.bind_apply, hit]; rfl
 
 /-- At this world and display, any completed result (including a throw in
 the drain) can be transported to the other order. No small-fuel equality. -/
@@ -44,10 +51,7 @@ theorem endingsAt {w : World} {d : Display} (join : Joins pair w d)
       Machine.runProgram w d (k+2) p = Machine.runProgram w d (k+2) q := by
     apply run_eq_of_units (pair.before.forWorld w d) (pair.after.forWorld w d)
     change Machine.runUnits _ (rows pair.before) _ = Machine.runUnits _ (rows pair.after) _
-    conv_lhs => rw [← List.take_append_drop 2 (rows pair.before), MachineExchange.append, M.bind_apply]
-    conv_rhs => rw [← List.take_append_drop 2 (rows pair.after), MachineExchange.append, M.bind_apply]
-    rw [more l hl, more r hr]
-    exact congrFun (tail.runs w k) mid
+    exact (afterTwo (more l hl)).trans ((congrFun (tail.runs w k) mid).trans (afterTwo (more r hr)).symm)
   constructor
   all_goals
     rintro ⟨n, hit, nf⟩
