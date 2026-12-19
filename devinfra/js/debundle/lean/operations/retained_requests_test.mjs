@@ -122,7 +122,18 @@ for (const [name, options] of [
         phase.attempts.map((a) => a.legacyCause.units),
         [scheduleFailure, retry.scheduleFailure].map((f) => f.namedUnits.map((u) => u.id))
       );
-      assert.ok(phase.attempts.every((a) => a.scalar === "conflicting schedule" && a.scalarCrossing));
+      for (const [i, a] of phase.attempts.entries()) {
+        const earlier = 2 * i,
+          current = earlier + 1;
+        assert.equal(a.legacyCause.code, "structural_initializer_may_throw_ahead");
+        assert.ok(a.legacyCause.exact.includes(`cannot exchange units ${earlier} and ${current}`));
+        assert.match(a.legacyCause.obligation, new RegExp(`^unit ${current} may throw .*including unit ${earlier}$`));
+        assert.equal(a.scalar, "conflicting schedule");
+        assert.deepEqual(a.scalarCrossing, {
+          earlier: { barrier: true, occurrence: { id: earlier, source: earlier, target: current } },
+          current: { barrier: true, occurrence: { id: current, source: current, target: earlier } },
+        });
+      }
     }
   });
 }

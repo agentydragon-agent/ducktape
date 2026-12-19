@@ -63,6 +63,9 @@ function checkMutations(library, trace) {
     (t) => t.phases.shift(),
     (t) => t.phases.reverse(),
     (t) => t.phases[0].attempts.pop(),
+    (t) => {
+      t.phases[0].attempts[0].retain = true;
+    },
     (t) => t.phases[0].attempts.push(t.phases[0].attempts[0]),
     (t) => {
       t.phases[0].retention = "reached";
