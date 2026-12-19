@@ -29,6 +29,21 @@ structure Shape (p : Plan) : Prop where
   pairs : ∀ i ∈ p.source, ∀ j ∈ p.source, p.rank j < p.rank i →
     p.edge j i ∨ ((i = 2 ∨ i = 3) ∧ j = 4)
 
+/-- A common plan can supply the ordered edges directly. No new effect
+classifier or motion decision is needed to specialize the cut invariant. -/
+theorem ofRanks (p : Plan) (src : p.source = [0,1,2,3,4])
+    (ranks : [p.rank 0,p.rank 1,p.rank 2,p.rank 3,p.rank 4] = [1,2,4,5,3])
+    (ordered : ∀ i j, i < j → p.rank i ≤ p.rank j → p.edge i j) : Shape p := by
+  simp only [List.cons.injEq, and_true] at ranks
+  obtain ⟨a,b,c,d,e⟩ := ranks
+  refine ⟨src, ordered _ _ (by decide) (by omega), ordered _ _ (by decide) (by omega),
+    ordered _ _ (by decide) (by omega), ordered _ _ (by decide) (by omega), ?_⟩
+  intro i hi j hj inv
+  rw [src] at hi hj
+  simp only [List.mem_cons, List.not_mem_nil, or_false] at hi hj
+  rcases hi with rfl|rfl|rfl|rfl|rfl <;> rcases hj with rfl|rfl|rfl|rfl|rfl <;>
+    first | omega | exact .inl (ordered _ _ (by decide) (by omega)) | simp
+
 variable {w : World} {row : Nat → LinkedUnit} {run : List LinkedUnit → M w Unit}
 variable {s zero one two : State w}
 
@@ -104,6 +119,40 @@ theorem both {p : Plan} (sh : Shape p) (n : Nat)
     runUnits n (p.source.map row) s = runUnits n (p.target.map row) s ∧
     Machine.runUnits n (p.source.map row) s = Machine.runUnits n (p.target.map row) s :=
   ⟨ProjectedSchedule.eval n (cuts sh e), ProjectedSchedule.machine n (cuts sh m)⟩
+
+/-- A singleton equality needs only its successful post-state, independently
+of where the runner cuts off. -/
+theorem reached {v : Res w Unit} {t u : State w} {short : Prop} [Decidable short]
+    (step : v = if short then .fuel else .ok () t) (hit : v = .ok () u) : u = t := by
+  rw [step] at hit
+  split at hit <;> cases hit
+  rfl
+
+/-- Keep the original hoist in the plan. At low fuel it cannot produce a
+successful step; otherwise filtering this single inert row leaves the root. -/
+theorem hoistStep (a : LinkedUnit) (idle : a.stmt.inert = true)
+    (pureStart : OrderedMachine.pureStart [a] = true)
+    {t : State w} (root : t.region = 0) (n : Nat) :
+    (∀ u, runUnits n [a] t = .ok () u → u = t) ∧
+    (∀ u, Machine.runUnits n [a] t = .ok () u → u = t) := by
+  constructor
+  · intro u hit
+    cases n with
+    | zero => contradiction
+    | succ k =>
+      rw [HoistedFunctionLink.runUnits_filter_inert k [a] t root] at hit
+      simp only [List.filter_cons, idle, Bool.not_true, Bool.false_eq_true, ↓reduceIte, List.filter_nil] at hit
+      change Res.ok () t = Res.ok () u at hit
+      exact (Res.ok.inj hit).2.symm
+  · intro u hit
+    by_cases low : n < 2
+    · rw [OrderedMachine.runUnits_lowFuel n low (fun _ => pureStart)] at hit
+      contradiction
+    · obtain ⟨k,rfl⟩ : ∃ k, n = k+2 := ⟨n-2, by omega⟩
+      rw [OrderedMachine.filter_inert k [a] t root] at hit
+      simp only [List.filter_cons, idle, Bool.not_true, Bool.false_eq_true, ↓reduceIte, List.filter_nil] at hit
+      change Res.ok () t = Res.ok () u at hit
+      exact (Res.ok.inj hit).2.symm
 
 end EsmSplit.Approaches.Operations.TwoCallCuts
 

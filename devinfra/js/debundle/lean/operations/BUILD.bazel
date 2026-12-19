@@ -11758,7 +11758,7 @@ test_runner(
     module_system = True,
     deps = [
         ":operations_graph",
-        ":operations_reached_call_guard",
+        ":operations_two_call_cuts",
         "//devinfra/js/debundle/lean/native_js:input",
     ],
 )
@@ -11767,12 +11767,14 @@ js_test(
     name = "reached_call_cut_test",
     data = [
         "fixtures/cli/captures_startup/capture.mjs",
+        "fixtures/cli/captures_startup/constant.mjs",
         "fixtures/cli/captures_startup/write.mjs",
         ":reached_call_cut_runner",
     ],
     entry_point = "reached_call_cut_test.mjs",
     env = {
         "CALL_CUT": "$(rootpath :reached_call_cut_runner)",
+        "CONSTANT_CALL": "$(rootpath fixtures/cli/captures_startup/constant.mjs)",
         "CAPTURED_READER": "$(rootpath fixtures/cli/captures_startup/capture.mjs)",
         "CAPTURED_WRITER": "$(rootpath fixtures/cli/captures_startup/write.mjs)",
     },
