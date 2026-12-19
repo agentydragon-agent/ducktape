@@ -11800,3 +11800,25 @@ lean_proof_test(
     ],
     deps = [":operations_reached_call_effects"],
 )
+
+lean_library(
+    name = "operations_reached_call_guard",
+    testonly = True,
+    srcs = ["Operations/ReachedCallGuard.lean"],
+    module_system = True,
+    deps = [":operations_reached_call_effects"],
+)
+
+lean_proof_test(
+    name = "reached_call_guard_axioms_test",
+    modules = ["Operations.ReachedCallGuard"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.ReachedCallGuard.keepRead",
+        "EsmSplit.Approaches.Operations.ReachedCallGuard.readerEffect",
+        "EsmSplit.Approaches.Operations.ReachedCallGuard.writerEffect",
+        "EsmSplit.Approaches.Operations.ReachedCallGuard.afterPeer",
+        "EsmSplit.Approaches.Operations.ReachedCallGuard.peerRuns",
+        "EsmSplit.Approaches.Operations.ReachedCallGuard.dispatchChanged",
+    ],
+    deps = [":operations_reached_call_guard"],
+)
