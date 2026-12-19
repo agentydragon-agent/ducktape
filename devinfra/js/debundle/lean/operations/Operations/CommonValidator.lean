@@ -38,7 +38,7 @@ def checkWith (pair : CheckedProbePair p q) (summarize : Unit → Summary pair) 
     return ⟨⟨ok, by simpa [x, slots, ScheduleIndex.ofKeys] using cov.distinct,
       by simpa [x, slots, ScheduleIndex.ofKeys] using cov.keyPerm⟩⟩
   let summary := summarize ()
-  if ok : scan summary.effect x.rank {} x.source then
+  if ok : ScheduleFrontier.scan summary.effect x.rank {} x.source then
     let h : GuardedPlan.Witness pair summary.effect := ⟨aligned, ScheduleIndex.validated keys ok⟩
     let ⟨cuts⟩ ← summary.finish h
     return ⟨h.exactLayout _ (fun w _ d n => cuts.eval w d n), fun w d n => by
