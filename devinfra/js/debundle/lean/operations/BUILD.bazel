@@ -11866,3 +11866,13 @@ lean_proof_test(
     ],
     deps = [":operations_literal_view"],
 )
+
+executable_test(
+    name = "common_validation_workload_test",
+    src = "Operations/CommonValidationWorkload.lean",
+    module_system = True,
+    deps = [
+        ":operations_aligned_scalar_fixture",
+        ":operations_common_entry",
+    ],
+)
