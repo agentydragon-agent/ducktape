@@ -12957,3 +12957,15 @@ lean_proof_test(
     ],
     deps = [":operations_common_next"],
 )
+
+executable_test(
+    name = "common_next_test",
+    src = "Operations/CommonNextTest.lean",
+    module_system = True,
+    deps = [
+        ":operations_common_entry",
+        ":operations_common_next",
+        ":operations_mixed_batch_fixture",
+        ":operations_startup_transfer",
+    ],
+)
