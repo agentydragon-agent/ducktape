@@ -89,9 +89,12 @@ then transfers the normal source checkpoint and its FIFO drain at the
 chosen bound.
 
 **Strict ordered files.** [Startup transfer](Operations/StartupTransfer.lean)
-uses the saved machine witness at the reference bound. Only
+uses the saved machine witness at the reference bound. In the CLI,
 [`publishGraph`](Operations/Main.lean) forces the additional `linkedStart`
-check on that pair of probe links, before staging. A missing first-tick
+check on that pair of probe links before staging. Publication and
+`orderedFor?` use [one family constructor](Operations/MachineBeforeJobs.lean).
+Publication takes witness presence from successful startup; it does not
+rebuild the placement or run startup again. A missing first-tick
 proof refuses publication even if both programs would finish normally
 at the reference bound. Failure to prove agreement need not mean the
 first ticks differ. AST-only checks, placement previews and behavioral
@@ -103,6 +106,13 @@ export agreement and equality before jobs on the reinstalled program
 for every admitted world, common display and fuel. Normal completion
 still needs the witnessed source run and drain at the chosen parameters.
 The remaining synchronous layout proof is a deletion target.
+
+The [staged fixture](Operations/OrderedMachineTest.lean) used to cover
+ordered machine runs only from two ticks onward. The separate layout
+audit checked the recursive evaluator. Both now use the ordered machine
+family for startup transfer and [agreement at all budgets on the reinstalled program](Operations/StagedLayout.lean).
+The source run must still complete and drain. A behavioral script checked
+at a single budget supplies only that checkpoint.
 
 The separate [`FixedLayout.published`](Operations/FixedLayoutContract.lean)
 theorem takes a successful operation log and a supplied checked readback.
@@ -1420,7 +1430,6 @@ after the scan cannot recover a plain attempt the scan already refused.
 
 [checkUnder](Operations/Schedule.lean) tries ordered placement
 or exact exchange, with additional dense, seed and linked-row routes.
-[MoveProof.holds](Operations/LegacyHolds.lean) interprets evidence.
 [StartupTransfer](Operations/StartupTransfer.lean) can reuse machine
 evidence or check the transfer separately. [Publication](Operations/Main.lean)
 combines [file checks](../EsmSplit/ModuleFiles.lean),
@@ -1499,8 +1508,8 @@ every machine budget through the common suffix and FIFO drain. The
 [placement fixture](Operations/DensePlacementTest.lean) uses it to transfer
 normal startup at 128 ticks. In the [two-table fixture](Operations/DenseDecisionTest.lean),
 the reached exchange exhausts at 18 ticks and completes at 19.
-The remaining test-only [legacy interpretation](Operations/LegacyHolds.lean)
-uses the common row lift instead of repeating it in `DenseAudit`.
+The [graph readback audit](Operations/GraphTrace.lean) follows the checked
+startup receipt to the program reinstalled from the staged files.
 Ensure the [production and fixture paths](PLAN.md#stage-a) use the same
 checked artifact.
 

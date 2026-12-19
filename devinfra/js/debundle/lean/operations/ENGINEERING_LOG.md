@@ -1157,7 +1157,7 @@ forwards to the arrow, a class call throws and a deferred body refuses.
 
 At `8bae6c4c08`, [exact placement](Operations/JointDecision.lean)
 records the original lexical writes or intrinsic capture, the shared
-suffix and the link boundary. The [audit](Operations/LegacyHolds.lean)
+suffix and the link boundary. The [audit at that commit](https://github.com/agentydragon/ducktape/blob/8bae6c4c08/devinfra/js/debundle/lean/operations/Operations/LegacyHolds.lean)
 derives the evaluator result from that evidence. Keep the two fuel
 checks separate: the [capture test](Operations/MachineProjectionTest.lean)
 needs four ticks in the evaluator and ten in the machine. Equality at
