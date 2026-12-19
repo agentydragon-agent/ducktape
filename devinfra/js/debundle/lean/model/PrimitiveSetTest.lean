@@ -188,17 +188,16 @@ def main : IO Unit := do
   let runFramed (s : State World.probe) (guardFails : Bool) : IO Unit := do
     let proto := collectionProto .set
     let some _ := s.objAt proto | throw (IO.userError "missing Set prototype")
-    have frame := Machine.constructSet_keeps 30 [.str "a"] (Extends.refl s)
-    change (newSet [.str "a"] s).Keeps s at frame
+    have frame : (newSet [.str "a"] s).Keeps s := Machine.constructSet_keeps 30 [.str "a"] (Extends.refl s)
     match ran : newSet [.str "a"] s with
     | .ok (.obj fresh) t =>
-      rw [ran] at frame
-      have _prototype : ∀ o, s.objAt proto = some o → t.objAt proto = some o := frame.objs proto
+      have preserved : Extends s t := by simpa only [ran, Res.Keeps] using frame
+      have _prototype := preserved.objs proto
       if guardFails then throw (IO.userError "accepted replaced adder")
       unless fresh != proto && (t.objAt fresh).isSome do throw (IO.userError "missing allocated Set")
     | .unknown (.model "Set constructor requires the intrinsic Set.prototype.add") t =>
-      rw [ran] at frame
-      have _prototype : ∀ o, s.objAt proto = some o → t.objAt proto = some o := frame.objs proto
+      have preserved : Extends s t := by simpa only [ran, Res.Keeps] using frame
+      have _prototype := preserved.objs proto
       unless guardFails do throw (IO.userError "refused intrinsic adder")
     | _ => throw (IO.userError "unexpected Set completion")
   runFramed state false
