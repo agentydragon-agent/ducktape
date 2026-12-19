@@ -11772,3 +11772,10 @@ executable_test(
         "//devinfra/js/debundle/lean:corejs_read_once_world",
     ],
 )
+
+executable_test(
+    name = "seeded_schedule_diagnostic_test",
+    src = "Operations/SeededScheduleDiagnosticTest.lean",
+    module_system = True,
+    deps = [":operations_seeded_schedule"],
+)
