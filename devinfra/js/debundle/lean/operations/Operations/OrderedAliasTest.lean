@@ -1,8 +1,9 @@
 module
 
-import Operations.FixedLayoutContract
+import Operations.MachineStartupEvidence
 import Operations.OrderedMachine
 import Operations.StartupTransfer
+import EsmSplit.CoreJS.OrderedRunComparison
 import EsmSplit.CoreJS.Runtime.ECMAScript.Startup
 import NativeJs.Input
 
@@ -212,14 +213,13 @@ public def main (args : List String) : IO Unit := do
     ⟨(← IO.ofExcept next.originalLink).link, ← IO.ofExcept next.layout.link⟩
   let left := pair.before.forWorld world next.startupDisplay
   let right := pair.after.forWorld world next.startupDisplay
-  let contract := FixedLayout.ordered (ps := [.ecmascript]) pair saved
+  let some ⟨family⟩ := MachineFamily.orderedFor? [.ecmascript] pair saved
+    | throw (IO.userError "missing all-bounds ordered machine evidence")
   have observed := HostPremises.ecmascript.satisfied_specialize ECMAScriptStartup.world
   let src ← IO.ofExcept (MachineStartup.produce [.ecmascript] next.installed next.startupDisplay 256 observed)
-  let .isTrue checked := decEq (saved.before? pair 256).isSome true
-    | throw (IO.userError "missing ordered startup evidence")
-  have _normal := FixedLayout.orderedStartup pair saved src checked
-  have _transfer := contract.startup src (((saved.before? pair 256).get checked).down world next.startupDisplay)
-  have _all := contract.allOutcomes world src.admitted next.startupDisplay
+  let dst := MachineStartup.carry src right (family.before world src.admitted next.startupDisplay 256)
+  have _normal : Machine.runProgram world next.startupDisplay 256 output = .ok () src.final := dst.normal
+  have _all := saved.links.equalRuns world next.startupDisplay
   if (MachineStartup.produce [.ecmascript] next.installed next.startupDisplay 1 observed).isOk then
     throw (IO.userError "equal low-fuel outcomes counted as normal startup")
   let alias := fun (u : LinkedUnit) => u.stmt matches .decl .const "alias" (.var "seed")
@@ -231,9 +231,7 @@ public def main (args : List String) : IO Unit := do
   let [moved] := (OrderedMachine.active right).filter result | throw (IO.userError "missing split call")
   unless call.env != moved.env do throw (IO.userError "the call did not change scope")
   for fuel in [0, 1, 2, 3, 4, 5, 6, 7, 256] do
-    let some ⟨same⟩ := saved.before? pair fuel
-      | throw (IO.userError s!"missing split alias checkpoint at {fuel} ticks")
-    have _afterDrain := MachineCheckpoint.transfer (same world next.startupDisplay)
+    have _afterDrain := MachineCheckpoint.transfer (family.before world src.admitted next.startupDisplay fuel)
     if fuel < 8 then
       let .fuel := Machine.runProgram world next.startupDisplay fuel output
         | throw (IO.userError "short bound completed the asynchronous split")
