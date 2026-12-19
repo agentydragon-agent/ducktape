@@ -12447,3 +12447,26 @@ executable_test(
         "//devinfra/js/debundle/lean/native_js:input",
     ],
 )
+
+proof_module_test_lib(
+    name = "operations_reached_batch",
+    testonly = True,
+    src = "Operations/ReachedBatch.lean",
+    module = "Operations.ReachedBatch",
+    native = True,
+    deps = [
+        ":operations_batch_selection",
+        ":operations_graph",
+        ":operations_move",
+    ],
+)
+
+lean_proof_test(
+    name = "reached_batch_axioms_test",
+    modules = ["Operations.ReachedBatch"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.BatchSelection.Reached.picked",
+        "EsmSplit.Approaches.Operations.BatchSelection.Reached.erase_result",
+    ],
+    deps = [":operations_reached_batch"],
+)
