@@ -13208,3 +13208,32 @@ executable_test(
         ":operations_startup_transfer",
     ],
 )
+
+lean_library(
+    name = "operations_promised_offer_tree",
+    testonly = True,
+    srcs = ["Operations/PromisedOfferTree.lean"],
+    module_system = True,
+    deps = [
+        ":operations_common_entry",
+        ":operations_offer_tree",
+    ],
+)
+
+lean_proof_test(
+    name = "promised_offer_tree_axioms_test",
+    modules = ["Operations.PromisedOfferTree"],
+    required_theorems = ["EsmSplit.Approaches.Operations.BatchSelection.OfferTree.PromisedWinner.handoff"],
+    deps = [":operations_promised_offer_tree"],
+)
+
+executable_test(
+    name = "promised_offer_tree_test",
+    src = "Operations/PromisedOfferTreeTest.lean",
+    module_system = True,
+    deps = [
+        ":operations_offer_tree_fixture",
+        ":operations_promised_offer_tree",
+        "//devinfra/js/debundle/lean/native_js:input",
+    ],
+)
