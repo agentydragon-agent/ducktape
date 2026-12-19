@@ -148,4 +148,50 @@ public theorem erase_result (s : GraphState) (existing moves rows order) (visit 
     (observe s existing moves rows order visit).result.map Prod.snd = s.apply (.batch moves rows order) existing :=
   erase (picked s existing moves rows order visit)
 
+/-- A receipt belongs only to a callback that ran and whose continuation succeeded. -/
+public def Check.receipt : Check α → Option (Array GraphPart × α × Strength)
+  | .linked parts note (.ok n) _ => some (parts, note, n.layout.strength)
+  | _ => none
+
+public def Trace.receipt : Trace α → Bool → Option (Array GraphPart × α × Strength)
+  | .checked plain _, false => plain.receipt
+  | .checked _ (.checked k), true => k.receipt
+  | _, _ => none
+
+private theorem receipt_ok {a : Check α} {n} (ok : a.result = .ok n) :
+    ∃ note, a.receipt = some (n.parts, note, n.layout.strength) := by
+  cases a with
+  | beforeLink => contradiction
+  | linked parts note out same =>
+    change out = .ok n at ok
+    subst out
+    exact ⟨note, by simp [Check.receipt, same n rfl]⟩
+
+/-- The selected tag identifies a reached callback on the exact winning parts
+and strength, even when the candidate programs do not distinguish attempts. -/
+public theorem winner_receipt {t : Trace α} {tag next} (ok : t.result = .ok (tag, next)) :
+    ∃ note, t.receipt tag = some (next.parts, note, next.layout.strength) := by
+  cases t with
+  | prepareFailed => contradiction
+  | plainPlanFailed => contradiction
+  | checked p k =>
+    change tagged p.result _ combined = .ok (tag, next) at ok
+    rcases preferRequests_checked ok with plain | kept
+    · cases hp : p.result with
+      | error => simp [hp, Except.map] at plain
+      | ok n =>
+        simp only [hp, Except.map, Except.ok.injEq, Prod.mk.injEq] at plain
+        obtain ⟨rfl, rfl⟩ := plain
+        exact receipt_ok hp
+    · cases k with
+      | checked a =>
+        cases hk : a.result with
+        | error => simp [Retry.offer, hk, Except.map] at kept
+        | ok n =>
+          simp only [Retry.offer, hk, Option.map_some, Except.map, Option.some.injEq,
+            Except.ok.injEq, Prod.mk.injEq] at kept
+          obtain ⟨rfl, rfl⟩ := kept
+          exact receipt_ok hk
+      | full | preserve | equalOrder | planFailed => simp [Retry.offer, Except.map] at kept
+
 end EsmSplit.Approaches.Operations.BatchSelection.Reached

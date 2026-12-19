@@ -12467,6 +12467,7 @@ lean_proof_test(
     required_theorems = [
         "EsmSplit.Approaches.Operations.BatchSelection.Reached.picked",
         "EsmSplit.Approaches.Operations.BatchSelection.Reached.erase_result",
+        "EsmSplit.Approaches.Operations.BatchSelection.Reached.winner_receipt",
     ],
     deps = [":operations_reached_batch"],
 )
