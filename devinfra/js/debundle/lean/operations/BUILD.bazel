@@ -13261,3 +13261,36 @@ executable_test(
     module_system = True,
     deps = [":operations_offer_tree_fixture"],
 )
+
+lean_library(
+    name = "operations_machine_fixed_layout",
+    testonly = True,
+    srcs = ["Operations/MachineFixedLayout.lean"],
+    module_system = True,
+    deps = [
+        ":operations_machine_schedule",
+        "//devinfra/js/debundle/lean:corejs_suspending_equivalence",
+    ],
+)
+
+lean_proof_test(
+    name = "machine_fixed_layout_axioms_test",
+    modules = ["Operations.MachineFixedLayout"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.MachineFamily.CheckedFor.allOutcomes",
+        "EsmSplit.Approaches.Operations.MachineFamily.CheckedFor.observations",
+        "EsmSplit.Approaches.Operations.MachineFamily.CheckedFor.normalAt",
+    ],
+    deps = [":operations_machine_fixed_layout"],
+)
+
+executable_test(
+    name = "machine_fixed_layout_test",
+    src = "Operations/MachineFixedLayoutTest.lean",
+    module_system = True,
+    deps = [
+        ":operations_aligned_scalar_fixture",
+        ":operations_common_entry",
+        ":operations_machine_fixed_layout",
+    ],
+)
