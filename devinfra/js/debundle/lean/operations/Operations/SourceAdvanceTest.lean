@@ -16,7 +16,8 @@ public def main (args : List String) : IO Unit := do
   let row := AlignedScalarRows.row pair
   let mut ref := #[pair.before.ready]
   for u in rows do
-    let some b := ArithmeticPrefix.budget? ref.back! [u] | throw (IO.userError "missing source certificate")
+    let some prior := ref.back? | throw (IO.userError "empty reference trace")
+    let some b := ArithmeticPrefix.budget? prior [u] | throw (IO.userError "missing source certificate")
     ref := ref.push b.next
   let a := ArithmeticAdvance.traceOf (fun i => ref[i]?.getD pair.before.ready) row
   let effects := a.effects (fun _ => true)
