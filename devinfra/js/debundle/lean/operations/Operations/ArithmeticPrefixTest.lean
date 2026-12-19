@@ -32,14 +32,14 @@ private theorem afterPrefix {s pre us vs} (b : ArithmeticPlacement.Budget s pre)
   constructor
   · simp only [OrderedRows.append (runUnits n) (execStmt n) (fun _ _ => rfl) rfl,
       M.bind_apply, b.rows.eval w d n]
-    split
-    · rfl
-    · exact c.runs w d n
+    by_cases low : n < b.depth
+    · rw [if_pos low]; rfl
+    · rw [if_neg low]; exact c.runs w d n
   · simp only [OrderedRows.append (Machine.runUnits n) (Machine.execStmt n) (fun _ _ => rfl) rfl,
       M.bind_apply, b.toPrefixBudget.run n w trivial d]
-    split
-    · rfl
-    · exact c.machine w d n
+    by_cases low : n < b.threshold
+    · rw [if_pos low]; rfl
+    · rw [if_neg low]; exact c.machine w d n
 
 public def main : IO Unit := do
   let src := "export let balance=10; export const posted=(balance=balance+5); export const area=6*7; export const after=balance;"
