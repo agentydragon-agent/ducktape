@@ -2,7 +2,7 @@ module
 
 import Operations.ExchangeTransfer
 import Operations.Schedule
-import Operations.SeedReadPivot
+import Operations.SeedReadPivotAudit
 
 open CoreJS CoreJS.LinkedBehavior EsmSplit.Approaches.Operations
 
@@ -37,12 +37,8 @@ public def main : IO Unit := do
     throw (IO.userError "missing store equality admitted the mixed schedule")
   let saved := SeedReadPivot.check? work
   let some ⟨hit⟩ := saved steps index | throw (IO.userError "missing mixed seed evidence")
-  let left := unitsOf work.pair.before.linked
-  let right := unitsOf work.pair.after.linked
-  let .isTrue empty := decEq left.isEmpty right.isEmpty | throw (IO.userError "different empty schedules")
-  let .isTrue start := decEq (OrderedMachine.sameStart left right) true | throw (IO.userError "different first tick")
-  let family := hit.machine empty start
-  have _runs := family.run
+  have _machine := hit.rows.machine World.probe trivial [] 0
+  have _audit := hit.holds []
   let before (route : Option (MachineRoute p q)) := MachineRoute.before? [] pair.before pair.after 0 route
   unless (before (some (.script work steps))).isSome && (before none).isNone &&
       (before (some (.script work (some [3,2])))).isNone &&

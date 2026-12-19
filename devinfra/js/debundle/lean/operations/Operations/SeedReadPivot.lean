@@ -105,17 +105,5 @@ theorem Window.machine (h : Window s us vs) : MachineFamily.PrefixRuns (fun _ =>
   | single hit => exact hit.machine
   | mixed hit => exact hit.machine
 
-/-- The checked pivot covers the full installed rows at budgets two and
-above. Check emptiness and the first tick separately to transfer startup
-at every budget; the published operation strength is a separate decision. -/
-def Checked.machine {pair : CheckedProbePair p q} (h : Checked pair)
-    (empty : (unitsOf pair.before.linked).isEmpty = (unitsOf pair.after.linked).isEmpty)
-    (start : OrderedMachine.sameStart (unitsOf pair.before.linked) (unitsOf pair.after.linked) = true) :
-    MachineFamily.Checked p q := by
-  exact ⟨h.exports, fun w d n => by
-    simp only [beforeJobs, M.bind_apply, link_from_probe pair.before w d,
-      link_from_probe pair.after w d, ← h.initial]
-    exact OrderedMachine.runUnits_from_two empty (h.rows.machine w trivial d) _ (fun _ => start)⟩
-
 end EsmSplit.Approaches.Operations.SeedReadPivot
 end
