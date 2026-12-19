@@ -2770,15 +2770,24 @@ lean_proof_test(
 )
 
 lean_library(
+    name = "operations_ordered_link_check",
+    srcs = ["Operations/OrderedLinkCheck.lean"],
+    module_system = True,
+    deps = [
+        ":operations_ordered_execution",
+        "//devinfra/js/debundle/lean:corejs_linked_schedule_difference",
+        "//devinfra/js/debundle/lean:corejs_unit_match",
+    ],
+)
+
+lean_library(
     name = "operations_ordered_placement",
     testonly = False,
     srcs = ["Operations/OrderedPlacement.lean"],
     module_system = True,
     deps = [
-        ":operations_ordered_execution",
+        ":operations_ordered_link_check",
         "//devinfra/js/debundle/lean:corejs_link_world",
-        "//devinfra/js/debundle/lean:corejs_linked_schedule_difference",
-        "//devinfra/js/debundle/lean:corejs_unit_match",
     ],
 )
 
@@ -13309,5 +13318,38 @@ lean_proof_test(
     deps = [
         ":operations_common_next_facts",
         ":operations_offer_graph",
+    ],
+)
+
+assert_no_deps(
+    name = "ordered_link_check_deps_test",
+    forbidden = [
+        "//devinfra/js/debundle/lean:corejs_eval$",
+        "//devinfra/js/debundle/lean:corejs_ordered_run_comparison$",
+        "//devinfra/js/debundle/lean/operations:operations_legacy_holds$",
+        "//devinfra/js/debundle/lean/operations:operations_ordered_placement$",
+        "//devinfra/js/debundle/lean/operations:operations_schedule$",
+    ],
+    targets = ["//devinfra/js/debundle/lean/operations:operations_ordered_link_check"],
+)
+
+lean_proof_test(
+    name = "ordered_link_check_axioms_test",
+    modules = ["Operations.OrderedLinkCheck"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.OrderedLinkCheck.withMachine",
+        "EsmSplit.Approaches.Operations.OrderedLinkCheck.check",
+        "EsmSplit.Approaches.Operations.OrderedLinkCheck.allBefore?",
+    ],
+    deps = [":operations_ordered_link_check"],
+)
+
+executable_test(
+    name = "ordered_link_check_test",
+    src = "Operations/OrderedLinkCheckTest.lean",
+    module_system = True,
+    deps = [
+        ":operations_ordered_link_check",
+        "//devinfra/js/debundle/lean:corejs_state_match",
     ],
 )

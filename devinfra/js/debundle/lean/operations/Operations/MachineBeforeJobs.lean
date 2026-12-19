@@ -27,11 +27,8 @@ compare the full schedules before dropping any inert declaration. -/
 def MachineFamily.orderedFor? (ps : List HostPromise) (pair : CheckedProbePair p q)
     (saved : OrderedPlacement p q) :
     Option (PLift (MachineFamily.CheckedFor (HostPromise.Worlds ps) p q)) := do
-  let some ⟨ev⟩ := saved.machine | none
-  if start : sameStart (unitsOf pair.before.linked) (unitsOf pair.after.linked) = true then
-    return ⟨saved.links.sameExports, fun w _ d fuel =>
-      (ev.schedule pair 0 (.inr start)).before w d (Nat.zero_le fuel)⟩
-  else none
+  let ⟨cut⟩ ← OrderedLinkCheck.allBefore? pair saved.machine
+  return ⟨saved.links.sameExports, fun w _ d n => cut w d n⟩
 
 /-- The full schedule can already settle the comparison, e.g. when
 the common prefix throws. Only the active-row fallback needs its plan. -/
@@ -110,8 +107,8 @@ def MachineRoute.before? (ps : List HostPromise) (l : CheckedLink p w d)
   let ⟨ready⟩ ← work.initial
   if work.count == 0 then
     -- A bare pair has no saved ordered witness.
-    let placement ← (checkOrderedPlacement pair rows ready false).toOption
-    return ← ordered pair placement
+    let some ⟨ev⟩ ← (OrderedLinkCheck.withMachine pair rows ready false fun _ machine => machine).toOption | none
+    return ⟨ev.before pair (n+8) (by omega) w d⟩
   else
     -- A dense comparison needs no adjacent exchanges. On a bare pair
     -- defer planning until a script rule needs it, and share its result.
