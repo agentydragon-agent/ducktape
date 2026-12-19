@@ -42,7 +42,7 @@ public def main : IO Unit := do
   lastUse "7" "[11]"
   lastUse "7" "{id:11}"
   lastUse "[7]" "11"
-  for (a,b) in [("const a=[7];","const b=[11];"), ("const a=7;","const b=[unknown()];"),
+  for (a,b) in [("const a=[7];","const b=[11];"), ("const a=7;","const b=[new WeakMap([])];"),
       ("const a={other:7};", "const b=11;")] do
     changed (a++b) (b++a) [41,7] [7,41]
   changed "const a=7;const b={id:11};" "const b={other:11};const a=7;" [41,7] [7,41]
