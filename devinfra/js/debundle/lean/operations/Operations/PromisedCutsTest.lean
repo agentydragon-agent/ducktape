@@ -3,7 +3,7 @@ module
 import Operations.AdmittedCaptureCut
 import Operations.AlignedScalarFixture
 import Operations.CommonEntry
-import Operations.InstalledExactLegacy
+import Operations.InstalledExact
 import Operations.StartupTransfer
 import Operations.ScalarStartup
 import NativeJs.Input
@@ -18,12 +18,11 @@ private def original : IO GraphState := do
   IO.ofExcept (GraphState.init [.ecmascript] "entry.mjs" input)
 
 private def stopped (w : World) (ref : HostRef) (prog : Program) (key pub : Addr) (moved : Bool) : IO Unit := do
-  for run in [runProgram w [], Machine.runProgram w []] do
-    let .unknown (.unansweredHostRef hit) s := run 128 prog | throw (IO.userError "expected unanswered read")
-    let expected : Option Val := if moved then some (.bool true) else none
-    unless hit == ref && s.region == 1 && s.cellAt key == some ⟨expected,false⟩ &&
-        s.cellAt pub == some ⟨none,false⟩ && s.out.isEmpty && s.jobs.isEmpty && s.world.handed.isEmpty do
-      throw (IO.userError "wrong stopped state")
+  let .unknown (.unansweredHostRef hit) s := Machine.runProgram w [] 128 prog | throw (IO.userError "expected unanswered read")
+  let expected : Option Val := if moved then some (.bool true) else none
+  unless hit == ref && s.region == 1 && s.cellAt key == some ⟨expected,false⟩ &&
+      s.cellAt pub == some ⟨none,false⟩ && s.out.isEmpty && s.jobs.isEmpty && s.world.handed.isEmpty do
+    throw (IO.userError "wrong stopped state")
 
 private def sparse : IO Unit := do
   let decode (ids : List Nat) (text : String) :=
@@ -48,8 +47,10 @@ public def main : IO Unit := do
   let t ← IO.ofExcept ((start.apply (.move ⟨entry,"table.mjs",[0],.exact []⟩) []).mapError (·.reason))
   let s ← IO.ofExcept ((t.apply (.move ⟨entry,"key.mjs",[1],.exact []⟩) []).mapError (·.reason))
   let moves := [⟨entry,"alias.mjs",[2],.exact ["table.mjs"]⟩]
-  let plain ← IO.ofExcept ((s.inspectBatch [] moves [] .checked false).mapError (·.reason))
-  let kept ← IO.ofExcept ((s.inspectBatch [] moves [] .checked true).mapError (·.reason))
+  let keyFirst := [(entry, ["key.mjs", "alias.mjs"])]
+  let tableFirst := [(entry, ["table.mjs", "key.mjs", "alias.mjs"])]
+  let plain ← IO.ofExcept ((s.inspectBatch [] moves keyFirst .checked false).mapError (·.reason))
+  let kept ← IO.ofExcept ((s.inspectBatch [] moves tableFirst .checked false).mapError (·.reason))
   let .error "conflicting schedule" := CommonValidator.check plain.pair |
     throw (IO.userError "unconditional validation should refuse")
   let .error "unsupported first capture" :=
@@ -63,17 +64,19 @@ public def main : IO Unit := do
   let ⟨unrelated, _⟩ := HostPromise.withoutReads [.binding "Math"] s.promises
   discard <| IO.ofExcept (CommonValidator.checkFor unrelated plain.pair)
   let r ← IO.ofExcept (CommonValidator.checkFor s.promises plain.pair)
-  have receipt := InstalledExact.ofResultFor r plain.publicExports
+  have receipt : InstalledExact s.promises s.before.modules s.installed plain.candidate :=
+    ⟨⟨r.exactLayout.exports, r.checkpoint⟩, plain.publicExports⟩
   let ⟨hw⟩ ← IO.ofExcept (HostPromise.admitObservations
     (HostPremises.satisfied_specialize HostPremises.ecmascript ECMAScriptStartup.world) s.promises)
   let ⟨source⟩ ← IO.ofExcept (checkLinkedStartup hw (plain.pair.before.forWorld ScalarStartup.world []))
   have _normal := receipt.startup source
-  have _eval := r.exactLayout.allOutcomes ScalarStartup.world hw
+  have _runs := receipt.run hw
   have _checkpoint := receipt.machine.before ScalarStartup.world hw
 
-  -- The unchanged retained schedule needs no host-specific law.
+  -- The explicit table-first schedule needs no host-specific law.
   let keptResult ← IO.ofExcept (CommonValidator.checkFor s.promises kept.pair)
-  have _kept := InstalledExact.ofResultFor keptResult kept.publicExports
+  have _kept : InstalledExact s.promises s.before.modules s.installed kept.candidate :=
+    ⟨⟨keptResult.exactLayout.exports, keptResult.checkpoint⟩, kept.publicExports⟩
   let bindingsOnly := ({refs := [(.binding "Object",.identity IntrinsicName.object)]} : HostPremises).specialize World.probe
   let before := unitsOf plain.pair.before.linked
   let some key := (before.find? (·.id == 1)).bind (·.env.vars.lookup "key") | throw (IO.userError "missing key")
@@ -88,13 +91,12 @@ public def main : IO Unit := do
       throw (IO.userError "wrong order or redirected cell")
     stopped World.probe (.binding "Object") prog key pub moved
     stopped bindingsOnly (.property IntrinsicName.object "defineProperty") prog key pub moved
-    for run in [runProgram ScalarStartup.world [], Machine.runProgram ScalarStartup.world []] do
-      let .ok () final := run 128 prog | throw (IO.userError "startup")
-      let some (.obj a) := (final.cellAt pub).bind Binding.value | throw (IO.userError "uninitialized pair")
-      let some arr := final.objAt a | throw (IO.userError "missing pair array")
-      unless arr.props.lookup (.str "0") == some (.data (.bool true) true true true) &&
-          arr.props.lookup (.str "1") == some (.data (.host Object.definePropertyHandle) true true true) do
-        throw (IO.userError "different published pair")
+    let .ok () final := Machine.runProgram ScalarStartup.world [] 128 prog | throw (IO.userError "startup")
+    let some (.obj a) := (final.cellAt pub).bind Binding.value | throw (IO.userError "uninitialized pair")
+    let some arr := final.objAt a | throw (IO.userError "missing pair array")
+    unless arr.props.lookup (.str "0") == some (.data (.bool true) true true true) &&
+        arr.props.lookup (.str "1") == some (.data (.host Object.definePropertyHandle) true true true) do
+      throw (IO.userError "different published pair")
   let initialized := fun (r : Res World.probe Unit) => match r with
     | .unknown _ state => (state.cellAt key).bind Binding.value == some (Val.bool true)
     | _ => false

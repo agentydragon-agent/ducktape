@@ -13266,6 +13266,7 @@ lean_proof_test(
     modules = ["Operations.InstalledExact"],
     required_theorems = [
         "EsmSplit.Approaches.Operations.InstalledExact.observe",
+        "EsmSplit.Approaches.Operations.InstalledExact.run",
         "EsmSplit.Approaches.Operations.InstalledExact.startup",
     ],
     deps = [":operations_installed_exact"],
@@ -13352,7 +13353,7 @@ executable_test(
     src = "Operations/InstalledExactTest.lean",
     module_system = True,
     deps = [
-        ":operations_installed_exact_legacy",
+        ":operations_installed_exact",
         ":operations_literal_view",
         ":operations_startup_transfer",
         "//devinfra/js/debundle/lean/native_js:input",
@@ -13396,7 +13397,7 @@ executable_test(
         ":operations_admitted_capture_cut",
         ":operations_aligned_scalar_fixture",
         ":operations_common_entry",
-        ":operations_installed_exact_legacy",
+        ":operations_installed_exact",
         ":operations_scalar_startup",
         ":operations_startup_transfer",
         "//devinfra/js/debundle/lean/native_js:input",
