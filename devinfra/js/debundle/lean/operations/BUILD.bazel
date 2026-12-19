@@ -11758,3 +11758,44 @@ lean_proof_test(
     required_theorems = ["EsmSplit.Approaches.Operations.MarkerCallCuts.cuts"],
     deps = [":operations_marker_call_cuts"],
 )
+
+lean_library(
+    name = "operations_prepared_capture_plan",
+    testonly = True,
+    srcs = ["Operations/PreparedCapturePlan.lean"],
+    module_system = True,
+    deps = [
+        ":operations_guarded_plan",
+        ":operations_marker_call_cuts",
+        ":operations_two_call_cuts",
+    ],
+)
+
+lean_proof_test(
+    name = "prepared_capture_plan_axioms_test",
+    modules = ["Operations.PreparedCapturePlan"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.PreparedCapturePlan.check",
+        "EsmSplit.Approaches.Operations.PreparedCapturePlan.cutsFor",
+    ],
+    deps = [":operations_prepared_capture_plan"],
+)
+
+test_runner(
+    name = "prepared_capture_plan_runner",
+    src = "Operations/PreparedCapturePlanTest.lean",
+    module_system = True,
+    deps = [
+        ":operations_attempt_comparison",
+        ":operations_corpus_batch_fixture",
+        ":operations_prepared_capture_plan",
+        ":operations_scalar_startup",
+    ],
+)
+
+js_test(
+    name = "prepared_capture_plan_test",
+    data = [":prepared_capture_plan_runner"] + glob(["fixtures/cli/captures_startup/**"]),
+    entry_point = "prepared_capture_plan_test.mjs",
+    env = {"PREPARED_CAPTURE_PLAN": "$(rootpath :prepared_capture_plan_runner)"},
+)

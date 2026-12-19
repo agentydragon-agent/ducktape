@@ -44,13 +44,13 @@ def cuts (p : Plan) (source : p.source = [0,1,2,3,4])
       rcases hx with rfl|rfl|rfl|rfl|rfl
       · exact (en.1 (.inr rfl)).elim
       · rw [hoist _ hit]; exact .hoist
-      all_goals exact (show False by simpa [add] using en.2 _ (by assumption)).elim
+      all_goals have bad := en.2 _ (by assumption); simp only [add] at bad; omega
     | hoist =>
       rcases hx with rfl|rfl|rfl|rfl|rfl
       · exact (en.1 (.inl (.inr rfl))).elim
       · exact (en.1 (.inr rfl)).elim
       · rw [snap _ hit]; exact .snap
-      all_goals exact (show False by simpa [add] using en.2 _ (by assumption)).elim
+      all_goals have bad := en.2 _ (by assumption); simp only [add] at bad; omega
     | snap =>
       rcases hx with rfl|rfl|rfl|rfl|rfl
       · exact (en.1 (.inl (.inl (.inr rfl)))).elim
