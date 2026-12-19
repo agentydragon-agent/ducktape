@@ -23,13 +23,13 @@ theorem selectedReceipt {s : GraphState} {existing moves rows order a}
       s.apply (.batch moves rows order) existing = .ok next ∧
       next.parts = a.parts ∧ next.layout.strength = .allOutcomes ∧
       next.layout.installed = run.program := by
-  obtain ⟨next, applied, parts, strength⟩ := GraphState.applyBatch_inspected seen full
+  obtain ⟨next, picked, applied, parts, strength⟩ := plain_full seen full
   obtain ⟨built, plan⟩ := GraphState.inspectBatch_parts seen
   have installed := (GraphState.inspectBatch_checked seen).1
   have same := Except.ok.inj (run.installed.symm.trans (physical.installed installed))
   have selected := GraphState.apply_batch_installation applied
   rw [parts, ← built] at selected
-  exact ⟨plan, same, next, by simp [Picked, applied, Except.map], applied, parts, strength,
+  exact ⟨plan, same, next, picked, applied, parts, strength,
     (Except.ok.inj (selected.symm.trans installed)).trans same.symm⟩
 
 end EsmSplit.Approaches.Operations.BatchSelection
