@@ -12665,3 +12665,30 @@ js_test(
         "SCALAR_CAPTURE": "$(rootpath :scalar_authored_capture)",
     },
 )
+
+lean_library(
+    name = "operations_library_batch",
+    testonly = True,
+    srcs = ["Operations/LibraryBatch.lean"],
+    module_system = True,
+    deps = [
+        ":operations_discover",
+        ":operations_resolved",
+        ":operations_selector_resolution",
+        ":operations_selector_spec_tree",
+        "@lean4_hash//:fast",
+        "@lean4_hash//:hex",
+    ],
+)
+
+test_runner(
+    name = "library_reached_runner",
+    src = "Operations/LibraryReachedTest.lean",
+    module_system = True,
+    visibility = ["//devinfra/js/debundle/lean/integration/library_splits:__pkg__"],
+    deps = [
+        ":operations_library_batch",
+        ":operations_operation_log",
+        ":operations_reached_common",
+    ],
+)

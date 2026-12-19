@@ -1,0 +1,56 @@
+{
+  "acorn": {
+    "identifierSpans": true,
+    "promises": ["ecmascript"],
+    "rows": 446,
+    "sha256": "254ed31d156a41e8a47bf6e7bb77d3437905261cdb49d0bfa8013f7ec7ab325a"
+  },
+  "colord": {
+    "identifierSpans": false,
+    "promises": ["ecmascript"],
+    "rows": 31,
+    "sha256": "e83f97abe065db9490ba5abfffded254f0cac0b83a3a04f68bc1c0e9997c1168"
+  },
+  "d3_array": {
+    "identifierSpans": true,
+    "promises": ["ecmascript"],
+    "rows": 108,
+    "sha256": "4e24ca07df2a535953796a9b4e4b07c475b64c002048b984d3e933832dd6f5c8"
+  },
+  "d3_polygon": {
+    "identifierSpans": false,
+    "promises": ["ecmascript"],
+    "rows": 8,
+    "sha256": "b133a0011e6bf3b278dbfec206bd3e237399735f228c4b88bb86f5eb2312cf24"
+  },
+  "d3_shape": {
+    "identifierSpans": true,
+    "promises": ["ecmascript"],
+    "rows": 151,
+    "sha256": "973c1fd1f377a635db39df5da0900c4a19c1ba7718a96a61cdee78074fac6702"
+  },
+  "marked": {
+    "identifierSpans": true,
+    "promises": ["ecmascript"],
+    "rows": 151,
+    "sha256": "bf0068ef0cdeb934b4326fb2aa4fa76ef590537d967b24b9a9dd3bac38420371"
+  },
+  "semver": {
+    "identifierSpans": true,
+    "promises": ["ecmascript", "typeof-undefined:process", "native-object-freeze"],
+    "rows": 58,
+    "sha256": "b5768a31853e8206b6c4750aa998c1818c3b5b79dc6774e7af0ac6be59e707b2"
+  },
+  "yaml": {
+    "identifierSpans": true,
+    "promises": ["ecmascript"],
+    "rows": 256,
+    "sha256": "c63ef1b6ffb75c99c50206a440339617d53ead07f3d59e1f3bacdce30c5de392"
+  },
+  "zod": {
+    "identifierSpans": false,
+    "promises": ["ecmascript", "ecmascript-global", "native-object-freeze"],
+    "rows": 1070,
+    "sha256": "f0fb4c3ef54c834dae1caf457473e8c4fbd3626f6ebec5b93f6fe4d6f44ad165"
+  }
+}

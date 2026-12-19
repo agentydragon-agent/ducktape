@@ -369,3 +369,66 @@ filegroup(
     srcs = _LIBRARY_SOURCES,
     visibility = ["//devinfra/js/debundle/lean/native_js:__pkg__"],
 )
+
+js_binary(
+    name = "prepare_yaml",
+    testonly = True,
+    data = [
+        "//:node_modules/esbuild",
+        "//:node_modules/yaml",
+    ],
+    entry_point = "yaml/prepare.mjs",
+)
+
+js_run_binary(
+    name = "yaml_entry",
+    testonly = True,
+    outs = ["real_bundles/yaml/entry.mjs"],
+    args = ["real_bundles/yaml/entry.mjs"],
+    chdir = package_name(),
+    tool = ":prepare_yaml",
+)
+
+_REACHED_RUNNER = "//devinfra/js/debundle/lean/operations:library_reached_runner"
+
+_REACHED_SOURCES = {
+    "acorn": ":real_bundles/acorn.min.mjs",
+    "colord": "@colord_bundle//:index.mjs",
+    "d3_array": "@d3_array_bundle//:dist/d3-array.min.mjs",
+    "d3_polygon": "@d3_polygon_bundle//:dist/d3-polygon.min.mjs",
+    "d3_shape": None,
+    "marked": None,
+    "raw": None,
+    "semver": ":real_bundles/semver.min.mjs",
+    "yaml": ":real_bundles/yaml/entry.mjs",
+    "zod": ":real_bundles/zod.min.mjs",
+}
+
+[
+    js_test(
+        name = "reached_" + name + "_test",
+        size = "medium",
+        args = [name] + (["$(rootpath " + src + ")"] if src else []),
+        data = [
+            "reached_inputs.json",
+            _REACHED_RUNNER,
+        ] + ([src] if src else []) + (glob([
+            name + "/config.yaml",
+            name + "/modules/**/*.yaml",
+        ]) if name != "raw" else []) + (
+            ["//:node_modules/marked"] if name == "marked" else _D3_SHAPE_SOURCES + [
+                "//:node_modules/esbuild",
+                "operations_ladder/d3_shape.mjs",
+                "operations_ladder/replay.mjs",
+                "entry_graph.mjs",
+            ] if name == "d3_shape" else []
+        ),
+        entry_point = "reached_test.mjs",
+        env = {"REACHED": "$(rootpath " + _REACHED_RUNNER + ")"} | ({
+            "D3_PATH_SOURCES": "$(rootpaths @d3_path_source//:sources)",
+            "D3_SHAPE_SOURCES": "$(rootpaths @d3_shape_source//:sources)",
+        } if name == "d3_shape" else {}),
+        no_copy_to_bin = ([src] if src and src.startswith("@") else _D3_SHAPE_SOURCES if name == "d3_shape" else []),
+    )
+    for name, src in _REACHED_SOURCES.items()
+]
