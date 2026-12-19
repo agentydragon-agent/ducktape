@@ -7,7 +7,7 @@ public section
 
 namespace EsmSplit.Approaches.Operations.MachineFamily.CheckedFor
 
-open CoreJS
+open CoreJS CoreJS.LinkedBehavior
 
 variable {worlds : World → Prop} {p q : Program}
 
