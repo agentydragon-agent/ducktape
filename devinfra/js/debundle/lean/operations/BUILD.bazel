@@ -5302,6 +5302,7 @@ executable_test(
     src = "Operations/PrivateThrowPivotTest.lean",
     module_system = True,
     deps = [
+        ":operations_private_throw",
         ":operations_private_throw_audit",
         ":operations_schedule",
         "//devinfra/js/debundle/lean:corejs_suspending_equivalence",
@@ -11917,27 +11918,33 @@ executable_test(
 )
 
 lean_library(
-    name = "operations_private_throw",
-    testonly = True,
-    srcs = ["Operations/PrivateThrow.lean"],
+    name = "operations_projected_throw",
+    testonly = False,
+    srcs = ["Operations/ProjectedThrow.lean"],
     module_system = True,
     deps = [
         ":operations_machine_schedule",
         ":operations_machine_segments",
+        ":operations_shared_prefix",
         "//devinfra/js/debundle/lean:corejs_checkpoint_roots",
+        "//devinfra/js/debundle/lean:corejs_suspending_equivalence",
     ],
 )
 
 lean_library(
-    name = "operations_private_throw_audit",
+    name = "operations_private_throw",
     testonly = True,
+    srcs = ["Operations/PrivateThrow.lean"],
+    module_system = True,
+    deps = [":operations_projected_throw"],
+)
+
+lean_library(
+    name = "operations_private_throw_audit",
+    testonly = False,
     srcs = ["Operations/PrivateThrowAudit.lean"],
     module_system = True,
-    deps = [
-        ":operations_private_throw",
-        ":operations_shared_prefix",
-        "//devinfra/js/debundle/lean:corejs_suspending_equivalence",
-    ],
+    deps = [":operations_projected_throw"],
 )
 
 assert_no_deps(
@@ -11956,6 +11963,8 @@ lean_proof_test(
     modules = ["Operations.PrivateThrowAudit"],
     required_theorems = [
         "EsmSplit.Approaches.Operations.PrivateThrow.Checked.equivalent",
+        "EsmSplit.Approaches.Operations.PrivateThrow.Checked.endingsAt",
+        "EsmSplit.Approaches.Operations.PrivateThrow.Checked.endings",
         "EsmSplit.Approaches.Operations.PrivateThrow.Rows.machine",
         "EsmSplit.Approaches.Operations.PrivateThrow.Rows.machineFrom",
     ],
