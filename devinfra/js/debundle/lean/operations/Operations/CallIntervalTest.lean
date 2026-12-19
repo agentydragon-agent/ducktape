@@ -112,7 +112,7 @@ private theorem geometry {p : Plan} {lo : Nat} (small : lo ≤ 3)
 
 public def main : IO Unit := do
   let prog := Program.single [
-    .decl .let "counter" (.num 0),
+    .decl .let_ "counter" (.num 0),
     .funDecl (.mk (.fixed "inc") .normal false [] (NullaryWriter.body "counter" 1 42) none),
     .decl .const "a" (.num 1), .decl .const "b" (.num 2), .decl .const "d" (.num 3),
     .decl .const "result" (.call (.var "inc") []), .throw (.num 11)]
@@ -132,6 +132,12 @@ public def main : IO Unit := do
   let .isTrue safeA := (inferInstance : Decidable (ma.dest ∉ [h.src,h.call.cell])) | throw (IO.userError "first alias")
   let .isTrue safeB := (inferInstance : Decidable (mb.dest ∉ [h.src,h.call.cell])) | throw (IO.userError "middle alias")
   let .isTrue safeD := (inferInstance : Decidable (md.dest ∉ [h.src,h.call.cell])) | throw (IO.userError "last alias")
+  let snap : LinkedUnit := (b.id, .decl .const "b" (.var "counter"), b.env)
+  let some captured := MachineIntrinsicBudget.capture? [] s b.env "b" (.var "counter") .const |
+    throw (IO.userError "unreached snapshot")
+  let .isTrue reads := (inferInstance : Decidable (h.call.cell ∈ captured.source.cells)) |
+    throw (IO.userError "snapshot missed the actual captured cell")
+  have _conflict := writerSnapshot (ws := [captured.dest]) h reads
   for lo in List.range 4 do
     let idx := ScheduleIndex.ofKeys (List.range 5) (order lo)
     let .isTrue small := (inferInstance : Decidable (lo ≤ 3)) | throw (IO.userError "wrong interval")
@@ -151,5 +157,12 @@ public def main : IO Unit := do
         throw (IO.userError "wrong counter or throw value")
     if lo < 2 then
       -- A snapshot into b's destination would read the writer's counter.
-      let snapshot := table (effect [] [ma.dest]) (effect [h.call.cell] [mb.dest]) (effect [] [md.dest]) h.effects
+      let snapshot := table (effect [] [ma.dest]) (peerEffects captured) (effect [] [md.dest]) h.effects
       if idx.validate snapshot then throw (IO.userError "index ignored crossed snapshot")
+      let changed := fun k => if k = 1 then snap else row k
+      for run in [runUnits 128, Machine.runUnits 128] do
+        let .throw _ original := run (idx.source.map changed) s | throw (IO.userError "source did not throw")
+        let .throw _ moved := run (idx.target.map changed) s | throw (IO.userError "candidate did not throw")
+        unless (original.cellAt captured.dest).bind Binding.value == some (.num 0) &&
+            (moved.cellAt captured.dest).bind Binding.value == some (.num 1) do
+          throw (IO.userError "lost the snapshot counterexample")
