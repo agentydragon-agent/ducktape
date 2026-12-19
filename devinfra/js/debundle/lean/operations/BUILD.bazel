@@ -11754,6 +11754,7 @@ test_runner(
         ":operations_library_batch",
         ":operations_receipt",
         ":operations_selector_readback",
+        "//devinfra/js/debundle/lean:corejs_syntax_match",
         "@lean4_hash//:fast",
         "@lean4_hash//:hex",
     ],

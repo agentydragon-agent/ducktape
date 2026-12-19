@@ -1,5 +1,6 @@
 module
 
+import EsmSplit.CoreJS.SyntaxMatch
 import Operations.AttemptComparison
 import Operations.LibraryBatch
 import Operations.Receipt
@@ -48,18 +49,23 @@ private def trace (input : LibraryBatch.Input) (chunk : Resolved.ChunkPlacement)
     let row := AttemptComparison.ofInspection seen
     let src := sourceRows a.pair
     let dst := targetRows a.pair
-    let unsupported := dst.find? fun u => !supportedScope u (rowAt src u.id)
     let selected ← IO.ofExcept ((SelectorReadback.executePreferred s input.existing false [chunk] input.steps).mapError (·.refusal.reason))
     let checks := Receipt.checks (Receipt.index input.steps) false selected.1.steps.toList
     unless checks.map (Receipt.requestJson ·.request) == [Receipt.requestJson op] do
       throw (IO.userError "preferred selector chose a different request")
+    unless (SyntaxMatch.programEq a.candidate selected.1.state.layout.installed).isSome do
+      throw (IO.userError "preferred selector installed a different program")
+    let ordinary := Resolved.Step.batch input.steps
+    unless Receipt.requestJson ordinary != Receipt.requestJson op &&
+        (ordinary.moveOps.map fun m => (m.source, m.target, m.units)) ==
+          (moves.map fun m => (m.source, m.target, m.units)) do
+      throw (IO.userError "expected different requests for identical unit placements")
     return Json.mkObj [
       ("checks", toJson (checks.map Receipt.Check.toJson)), ("inferred", toJson parts?.isSome),
       ("rows", toJson src.length), ("sameOrder", toJson (ids src == ids dst)),
       ("sameStartupOrder", toJson (s.startupUnits == selected.1.state.startupUnits)),
       ("legacy", toJson (match row.legacy with | .ok x => x.label | .error e => e.reason)),
-      ("scalar", toJson (match row.scalar with | .ok x => x.label | .error e => e)),
-      ("firstUnsupported", toJson (unsupported.map (·.id)))]
+      ("scalar", toJson (match row.scalar with | .ok x => x.label | .error e => e))]
 
 public def main (args : List String) : IO Unit := do
   let entry :: spec :: ids := args | throw (IO.userError "expected bundle, spec directory and host promise IDs")

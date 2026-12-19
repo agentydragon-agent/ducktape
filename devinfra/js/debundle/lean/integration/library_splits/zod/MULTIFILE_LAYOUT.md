@@ -122,6 +122,23 @@ we assigned `ZodRealError` to the later classic schemas module without
 changing the input. Operations rejected the schedule and published neither
 a certificate nor files.
 
+## Which proposal reaches startup?
+
+The [conditional proposal test](proposal_test.mjs) joins the complete CLI
+receipt to the source-order proposal by comparing every checked request and
+its IDs. On this Zod pin the ordinary atomic batch refuses motion; its retained
+plan has the same module evaluation order, so it gets no separate motion check.
+
+Next, `executePreferred` reaches `Resolved.sourceOrder?`. With no explicit
+imports it infers new import lists for the same 97 moves. The resulting
+97-owner candidate executes all 1,070 occurrences in original order. On its
+plain attempt both legacy and scalar report `all-outcomes`. The preferred
+selector installs the inspected program; the full CLI certifies normal
+reference startup with the Zod host settings below. There is no differing
+acceptance verdict on either reached attempt. Scalar is an offline motion
+check here: the startup certificate comes from the ordinary CLI. This trace
+does not establish a selection rule for other bundles.
+
 ## Verification
 
 [Operations accepts this layout](https://app.buildbuddy.io/invocation/371fa7c5-72aa-421e-a39b-f323278524f2)
