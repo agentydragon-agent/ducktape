@@ -33,7 +33,7 @@ def prefix? (row : Nat → LinkedUnit) (call : LinkedUnit) (s : State World.prob
     have prior (i) (lt : i < k) : lookup (p.effects.push f.fx) i = lookup p.effects i := by
       simp [lookup, Array.getElem?_push, p.size, lt, Nat.ne_of_lt lt]
     have last : lookup (p.effects.push f.fx) k = f.fx := by
-      rw [← p.size]; simp [lookup]
+      exact (congrArg (lookup (p.effects.push f.fx)) p.size.symm).trans (by simp [lookup])
     return (by
       refine ⟨st, by simp [st,p.start], p.effects.push f.fx, by simp [p.size], ?_, ?_⟩
       · intro i hi
