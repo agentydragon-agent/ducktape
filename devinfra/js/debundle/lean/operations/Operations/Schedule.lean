@@ -5,6 +5,7 @@ public import Operations.JointDecision
 public import Operations.MachineCapture
 public import Operations.MachineExchange
 public import Operations.MachineExchangePlan
+public import Operations.MachinePrivateReset
 public import Operations.MachineRegExp
 public import Operations.MachineSchedule
 public import Operations.SeedReadPivot
@@ -185,11 +186,10 @@ private def planFor (ps : List HostPromise) (work : MachineFamily.Prepared p q)
       MachineFamily.checkWithFor work (saved := some boundary) fun us vs lift => do
         if let .ok ⟨runs⟩ := MachineFamily.comparePrefix work ps us vs then
           return .machine (lift (fun _ => True) (fun w _ => runs w)).unconditional
-        -- A common prefix can suspend. Independent literal writes commute in
-        -- every state it can leave behind, including one with pending jobs.
-        if let some ⟨runs⟩ := MachineExchange.checkStatic? us vs script.get then
-          return .machine (lift (fun _ => True) (fun w _ d n =>
-            congrFun (runs w n) (linkState w d work.pair.before.ready))).unconditional
+        -- Replay the fixed script once. Literal writes need no reached
+        -- state; a private reset must still be redundant after the prefix.
+        if let some ⟨runs⟩ := script.get.bind (MachinePrivateReset.check? work.pair.before.ready us vs) then
+          return .machine (lift (fun _ => True) (fun w _ => runs w)).unconditional
         let some ⟨runs⟩ := MachineCapture.compare? ps work.pair.before.ready us vs <|>
             (MachineRegExp.compare? ps work.pair.before.ready us vs).map (fun ⟨all⟩ =>
               ⟨fun w hw d n => all w hw d (n+2)⟩)

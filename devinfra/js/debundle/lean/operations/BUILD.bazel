@@ -485,6 +485,29 @@ lean_proof_test(
 )
 
 lean_library(
+    name = "operations_machine_private_reset",
+    testonly = False,
+    srcs = ["Operations/MachinePrivateReset.lean"],
+    module_system = True,
+    deps = [
+        ":operations_machine_exchange",
+        ":operations_machine_scope_check",
+        "//devinfra/js/debundle/lean:corejs_linked_pivot_structure",
+        "//devinfra/js/debundle/lean:corejs_machine_call_isolation",
+    ],
+)
+
+lean_proof_test(
+    name = "machine_private_reset_axioms_test",
+    modules = ["Operations.MachinePrivateReset"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.MachinePrivateReset.reached",
+        "EsmSplit.Approaches.Operations.MachinePrivateReset.pair?",
+    ],
+    deps = [":operations_machine_private_reset"],
+)
+
+lean_library(
     name = "operations_registration_cells",
     testonly = True,
     srcs = ["Operations/RegistrationCells.lean"],
@@ -556,6 +579,7 @@ executable_test(
         ":operations_graph_realization",
         ":operations_graph_trace",
         ":operations_machine_local_throw",
+        ":operations_machine_private_reset",
         ":operations_registration_controls",
         ":operations_registration_fixture",
         ":operations_registration_readback",
@@ -2996,6 +3020,7 @@ lean_library(
         ":operations_machine_capture",
         ":operations_machine_exchange",
         ":operations_machine_exchange_plan",
+        ":operations_machine_private_reset",
         ":operations_machine_regexp",
         ":operations_machine_schedule",
         ":operations_ordered_placement",

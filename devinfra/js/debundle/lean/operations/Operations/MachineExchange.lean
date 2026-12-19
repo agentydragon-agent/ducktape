@@ -635,7 +635,7 @@ theorem commute {a b : LinkedUnit} (x : Write a) (y : Write b) (different : x.ce
 
 /-- A literal exchange needs no execution of the prefix, even when
 the caller only wants equality at a particular state and bound. -/
-private def literalStep? (pre : List LinkedUnit) (a b : LinkedUnit) (tail : List LinkedUnit) :
+def literalStep? (pre : List LinkedUnit) (a b : LinkedUnit) (tail : List LinkedUnit) :
     Option (PLift (EqualRuns (pre ++ a :: b :: tail) (pre ++ b :: a :: tail))) := do
   let x ← write? a
   let y ← write? b
@@ -646,7 +646,7 @@ private def literalStep? (pre : List LinkedUnit) (a b : LinkedUnit) (tail : List
 /-- Replay the same adjacent exchanges whether we observe the whole
 machine function or its result at one state and bound. After the last
 swap, check the actual target's captures and scope compatibility. -/
-private def replay.{u} {α : Type u} (observe : List LinkedUnit → α)
+def replay.{u} {α : Type u} (observe : List LinkedUnit → α)
     (project : ∀ {us vs}, EqualRuns us vs → observe us = observe vs)
     (step : ∀ (pre : List LinkedUnit) (a b : LinkedUnit) (tail : List LinkedUnit),
       Option (PLift (observe (pre ++ a :: b :: tail) = observe (pre ++ b :: a :: tail))))

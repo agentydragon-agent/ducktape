@@ -921,6 +921,25 @@ that preserves the dispatch cell, callee object and captured inputs.
 For example, `snapshot = calls` leaves the writer ready to run, but the
 writer cannot cross it: the snapshot reads the very cell the call writes.
 
+**A private reset across a registration call.** In the fixed split,
+`var flag = undefined` can move past `saved(reader)` when the linked
+flag already holds `undefined` and the common prefix and call cannot
+reach its storage. [The machine rule](Operations/MachinePrivateReset.lean)
+checks closure of the initial heap and the free bindings and allocation
+region of each relevant unit. Every normal return preserves that binding.
+A short machine run can stop before the reset would finish: the rule
+requires a common literal declaration whose completion already took four
+ticks. The [selector](Operations/Schedule.lean) applies these facts at
+the supplied exchange position and retains the whole checkpoint family.
+
+If the callback assigns `flag = next`, delaying the reset changes a
+normal result state from `true` to `undefined`. The
+[registration fixture](Operations/RegistrationFrameTest.lean) distinguishes
+those outcomes and checks the safe layout on emitted and reinstalled files.
+The [two-tick control](Operations/RegistrationControls.lean) illustrates
+a different failure: moving an opaque host statement ahead of a literal
+can change exhaustion into an unknown result before any callback runs.
+
 **One earlier move (test only).** [EarlierMove](Operations/EarlierMove.lean)
 finds the first displaced slot in the accepted index. Its inverse gives the
 source slot that arrived there. Checking the remaining ranks rules out an
