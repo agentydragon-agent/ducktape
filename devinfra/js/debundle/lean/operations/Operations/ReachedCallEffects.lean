@@ -134,7 +134,8 @@ theorem writer (h : Writer s i env f x) {mark v} (bound : scope.vars.lookup y = 
   have a := (MachinePrefix.pair h.rowBudget (markBudget (j := j) bound lit)).run (n+2) w trivial d
   have b := (MachinePrefix.pair (markBudget (j := j) bound lit) other.rowBudget).run (n+2) w trivial d
   change Machine.runUnits _ _ _ = if n+2 < 22 then .fuel else .ok () (linkState w d _) at a b
-  rw [a, b, same]
+  rw [a, b]
+  exact congrArg (fun t : State World.probe => if n+2 < 22 then Res.fuel else Res.ok () (linkState w d t)) same
 
 theorem writerSnapshot (h : Writer s i env f x) {r ws} (read : h.call.cell ∈ r) :
     ¬Independent (effect r ws) h.effects := fun ok => ((apart ok).2 h.call.cell (by simp)).1 read
