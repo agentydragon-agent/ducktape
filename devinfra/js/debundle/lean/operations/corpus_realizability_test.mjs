@@ -216,8 +216,18 @@ test("the checked and emitted entry requests preserve registration order", async
 test("starting the state owner first cannot repair an original TDZ throw", async () => {
   const { entry, verdict } = runSpec("realizability_init", { entry: "early.mjs", ecmascript: true, expected: 1 });
   await assert.rejects(import(entry), ReferenceError);
-  assert.equal(verdict.reference.end, "stopped");
-  assert.match(verdict.reference.reason, /cannot access .*state.* before initialization/);
+  assert.ok(verdict.refusal.scheduleFailure);
+  assert.match(verdict.reason, /cannot exchange units 1 and 2/);
+
+  // Keeping the read before the initializer reaches the source's TDZ at startup.
+  const originalOrder = runSpec("realizability_init", {
+    entry: "early.mjs",
+    config: "source_order.yaml",
+    ecmascript: true,
+    expected: 1,
+  });
+  assert.equal(originalOrder.verdict.reference.end, "stopped");
+  assert.match(originalOrder.verdict.reference.reason, /cannot access .*state.* before initialization/);
 });
 
 test("a hoisted factory can close the import cycle without reading the list early", async () => {
