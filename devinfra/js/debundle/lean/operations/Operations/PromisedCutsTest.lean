@@ -50,8 +50,8 @@ public def main : IO Unit := do
   let moves := [⟨entry,"alias.mjs",[2],.exact ["table.mjs"]⟩]
   let keyFirst := [(entry, ["key.mjs", "alias.mjs"])]
   let tableFirst := [(entry, ["table.mjs", "key.mjs", "alias.mjs"])]
-  let plain ← IO.ofExcept ((s.inspectBatch [] moves keyFirst .checked false).mapError (·.reason))
-  let table ← IO.ofExcept ((s.inspectBatch [] moves tableFirst .checked false).mapError (·.reason))
+  let plain ← IO.ofExcept ((s.inspectBatch [] moves keyFirst .checked).mapError (·.reason))
+  let table ← IO.ofExcept ((s.inspectBatch [] moves tableFirst .checked).mapError (·.reason))
   let .error "conflicting schedule" := CommonValidator.check plain.pair |
     throw (IO.userError "unconditional validation should refuse")
   let .error "unsupported first capture" :=

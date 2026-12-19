@@ -45,7 +45,7 @@ structure Bound {s : GraphState} (chunks : List ChunkPlacement) (steps : List St
   nonempty : steps ≠ []
   operation : Step.batch steps = .batch ms rows order
   ordinary : Nonempty (Gate s chunks steps (.batch ms rows order))
-  seen : s.inspectBatch [] ms rows order false = .ok a
+  seen : s.inspectBatch [] ms rows order = .ok a
   full : a.resume.get = .ok .allOutcomes
   checkpoints : ∀ n, beforeJobs w (PreparedReadback.view s a.parts).startupDisplay n s.installed =
     beforeJobs w (PreparedReadback.view s a.parts).startupDisplay n a.candidate

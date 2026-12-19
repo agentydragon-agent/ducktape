@@ -18,10 +18,10 @@ private def source (hidden stop : Bool) : Except String GraphState := do
 private def active (l : CheckedLink p World.probe []) :=
   ((unitsOf l.linked).filter fun u => !u.stmt.inert).map (·.1)
 
-private def exercise (hidden stop retain : Bool) : IO Unit := do
+private def exercise (hidden stop : Bool) : IO Unit := do
   let s ← IO.ofExcept (source hidden stop)
   let req := [(library, [right, left])]
-  match seen : s.inspectBatch [] moves req .checked retain with
+  match seen : s.inspectBatch [] moves req .checked with
   | .error why =>
     unless hidden && why.reason.contains "hidden" && why.reason.contains "extra 1" do
       throw (IO.userError why.reason)
@@ -55,10 +55,9 @@ private def exercise (hidden stop retain : Bool) : IO Unit := do
         let cells ← IO.ofExcept (EntryExports.resolve library target.linked)
         let some addr := cells.lookup "result" | throw (IO.userError "missing published result")
         unless ((st.cellAt addr).bind (·.value)) == some (.num 5) do throw (IO.userError "wrong result")
-      IO.println s!"retain={retain}, stop={stop}: {src} -> {dst}; {next.layout.moves.length} moves"
+      IO.println s!"stop={stop}: {src} -> {dst}; {next.layout.moves.length} moves"
 
 public def main : IO Unit := do
-  for retain in [false, true] do
-    exercise false false retain
-    exercise true false retain
-    exercise false true retain
+  exercise false false
+  exercise true false
+  exercise false true

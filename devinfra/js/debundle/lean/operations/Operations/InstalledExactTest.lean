@@ -33,12 +33,12 @@ private theorem notOrdered (pair : CheckedProbePair p q) (ne : activeIds pair.be
   rw [(Res.ok.inj left).1, (Res.ok.inj right).1]
   exact sameUnit_ids same
 
-private def exercise (hidden retain : Bool) : IO Unit := do
+private def exercise (hidden : Bool) : IO Unit := do
   let s ← IO.ofExcept (graph hidden)
   let ms : List MoveOperation := [⟨"library.mjs", "left.mjs", [0,3], .declared ["library.mjs"]⟩,
     ⟨"library.mjs", "right.mjs", [1], .declared []⟩]
   let req := [("library.mjs", ["right.mjs","left.mjs"])]
-  match s.inspectBatch [] ms req .checked retain with
+  match s.inspectBatch [] ms req .checked with
   | .error why =>
     unless hidden && why.reason.contains "hidden" do throw (IO.userError why.reason)
   | .ok a =>
@@ -68,6 +68,5 @@ private def exercise (hidden retain : Bool) : IO Unit := do
     IO.println s!"active IDs {activeIds a.pair.before} -> {activeIds a.pair.after}; library.result=5"
 
 public def main : IO Unit := do
-  for retain in [false,true] do
-    exercise false retain
-    exercise true retain
+  exercise false
+  exercise true

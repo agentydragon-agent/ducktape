@@ -31,7 +31,7 @@ public def main (args : List String) : IO Unit := do
   let s ← IO.ofExcept (GraphState.init ps entry input)
   let log ← IO.ofExcept (Lean.Json.parse (← IO.FS.readFile recipe) >>= Operation.parseLog)
   let [.batch moves imports order] := log | throw (IO.userError "expected the single setup batch")
-  match seen : s.inspectBatch [] moves imports order false with
+  match seen : s.inspectBatch [] moves imports order with
   | .error why => throw (IO.userError why.reason)
   | .ok a =>
     let v := PreparedReadback.view s a.parts

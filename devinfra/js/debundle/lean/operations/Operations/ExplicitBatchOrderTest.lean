@@ -46,7 +46,7 @@ private def probe (source keyFirst tableFirst : Program) : IO Unit := do
 /-- A key-first row proves enough for preview but not for strict output. -/
 private def weakWinner (s : GraphState) (moves : List MoveOperation) : IO Unit := do
   let rows := [("entry.mjs", ["key.mjs", "alias.mjs"])]
-  let motion ← IO.ofExcept ((s.observeBeforeMotion [] moves rows .checked false).mapError (·.reason))
+  let motion ← IO.ofExcept ((s.observeBeforeMotion [] moves rows .checked).mapError (·.reason))
   unless s.promises == [.ecmascript] do throw (IO.userError "unexpected WeakMap premises")
   unless (unitsOf motion.pair.before.linked).map (·.id) == [0,1,2,3] &&
       (unitsOf motion.pair.after.linked).map (·.id) == [1,0,2,3] do

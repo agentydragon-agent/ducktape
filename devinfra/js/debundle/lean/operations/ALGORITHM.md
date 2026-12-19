@@ -1518,6 +1518,14 @@ checked artifact.
 
 ## Design updates
 
+A batch validates each move against the current owner of its original source
+ordinal, then builds each affected file once. Every new target must declare
+its requests, including an empty list. Existing modules of an affected file
+must have a supplied or previously declared row. The planner reports the
+move that lacks a row or selects a stale ordinal. A failed check never
+changes the request order. See the [forwarded ordinal and stale second
+move](Operations/MotionBoundaryTest.lean).
+
 Change this document when a rule, invariant, proof boundary or cost
 assumption changes. Give the smallest distinguishing example, the old
 premise, its replacement and the evidence needed at the production

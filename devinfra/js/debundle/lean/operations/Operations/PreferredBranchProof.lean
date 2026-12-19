@@ -43,7 +43,7 @@ selection. The entry follows from placement on both sides. -/
 theorem plain_execution {ps entry input attempt}
     (initial : GraphState.init ps entry input = .ok s)
     (ne : steps ≠ []) (op : Step.batch steps = .batch ms rows order)
-    (seen : s.inspectBatch existing ms rows order false = .ok attempt)
+    (seen : s.inspectBatch existing ms rows order = .ok attempt)
     (full : attempt.resume.get = .ok .allOutcomes) :
     ∃ run : Selection s existing false,
       execute s existing false steps = .ok (run, #[some (.allOutcomes, ms)]) ∧
@@ -129,7 +129,7 @@ theorem preferred_plain {ps entry input effective attempt}
     (initial : GraphState.init ps entry input = .ok s)
     (gate : Offer s existing chunks steps effective)
     (ne : effective ≠ []) (op : Step.batch effective = .batch ms rows order)
-    (seen : s.inspectBatch existing ms rows order false = .ok attempt)
+    (seen : s.inspectBatch existing ms rows order = .ok attempt)
     (full : attempt.resume.get = .ok .allOutcomes)
     (ordered : attempt.program.loaded.flatMap (fun m => m.body.map Prod.fst) = s.startupUnits) :
     ∃ run : Selection s existing false,
