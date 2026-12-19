@@ -18,7 +18,7 @@ private theorem atInversion {row : Nat → LinkedUnit} {x : ScheduleIndex}
     (ej : SemanticCut.Enabled (ArithmeticCuts.plan ok).edge E j) (live : P E s) :
     Comparison s [row i,row j] [row j,row i] :=
   ArithmeticExchange.forPlan (p := ArithmeticCuts.plan ok) ready
-    (fun _ _ _ hit b => ArithmeticCoverage.framed row _ hit b) i hi j hj inv ind E s ei ej live
+    (fun _ _ _ hit {_} b => ArithmeticCoverage.framed row _ hit b) i hi j hj inv ind E s ei ej live
 
 public def main : IO Unit := do
   let src := "export let balance=10; export const fee=4; export const posted=(balance=fee+5); export const observed=balance;"
