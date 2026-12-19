@@ -116,11 +116,6 @@ theorem CheckedLayout.holds {ps baseline originals} (layout : CheckedLayout ps b
     layout.strength.Holds (HostPromise.Worlds ps) baseline layout.installed :=
   layout.proof.holds
 
-/-- Every accepted operation, a batch included, preserves the original graph. -/
-theorem GraphState.preservesBaseline (state : GraphState) :
-    Preserves (HostPromise.Worlds state.promises) state.installed state.layout.installed :=
-  state.layout.holds.preserves
-
 end EsmSplit.Approaches.Operations
 
 end

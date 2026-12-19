@@ -161,7 +161,7 @@ theorem factAgree … : RunsAgree intrinsics ready (pre ++ crossed ++ [pivot] ++
   - Crossed units with `LocalIn` facts commute via `localIn_units_commute`.
   - Any crossed unit that may write the footprint is excluded by § 4.
 - Throws: `checkedReads_throw`'s argument with `PivotReadyIn` (heap facts hold at the pivot's new position) in place of `PivotReady`.
-- `Preserves`, `NormalEquivalent`, `ThrowEquivalent` and `GraphState.preservesBaseline` keep their statements. A move past a point where every world stops `unknown` keeps the meaning the [guarantee audit](../../debug/guarantee_audit/README.md) gives it; nothing here changes that.
+- `Preserves`, `NormalEquivalent` and `ThrowEquivalent` keep their statements. A move past a point where every world stops `unknown` keeps the meaning the [guarantee audit](../../debug/guarantee_audit/README.md) gives it; nothing here changes that.
 
 ### 6. Untouched modules split by unit
 

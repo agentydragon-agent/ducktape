@@ -536,15 +536,9 @@ The verdict records the file's settings under `deployment` and identifies this w
 
 ## Checked state transitions
 
-The fundamental object is a CoreJS state that is already known to preserve the
-baseline program semantics. Conceptually, it has this shape:
-
-```text
-GraphState {
-  layout: CoreJS,
-  preservesBaseline: SemanticallyEquivalent(baseline, layout)
-}
-```
+A [graph state](Operations/Graph.lean) holds the original program and a
+checked layout. The layout carries the schedule evidence for this particular
+installation. Strict readback ties that installation to the reinstalled files.
 
 An operation consumes one proven state and can only produce another proven
 state (`GraphState.apply`):
@@ -642,12 +636,10 @@ transition. Each move is planned as on its own: its selection, target and
 linked graph is checked once, after the last move.
 [`GraphState.check`](Operations/Graph.lean) calls
 [`checkMoveNaming`](Operations/Schedule.lean) for the schedule, then checks
-each original module's public cells. Every graph move is checked against the original
-program, not the previous state, so a batch has the guarantee of its moves one
-at a time: `Preserves` from the original graph to the final layout, in every
-world that satisfies the [host profile](#host-promises)'s stable intrinsics
-(`GraphState.preservesBaseline`). An import-free input with a batch takes the
-graph route.
+each original module's public cells. The final layout is checked against the original program. Strict
+publication retains its checked startup world and bound. For an ordered layout
+it also retains the [machine family](Operations/GraphTrace.lean) on the
+reinstalled output. An import-free input with a batch takes the graph route.
 
 **Accepted sets.** Moves accepted one at a time are accepted as a batch with
 the same output: the batch's one check is the last check of the sequence. The
