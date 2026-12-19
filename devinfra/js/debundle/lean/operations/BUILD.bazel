@@ -12489,7 +12489,9 @@ proof_module_test_lib(
     module = "Operations.OfferTree",
     native = True,
     deps = [
+        ":operations_batch_selection",
         ":operations_graph",
+        ":operations_move",
         ":operations_reached_batch",
     ],
 )
@@ -12503,4 +12505,14 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.BatchSelection.OfferTree.offered_iff",
     ],
     deps = [":operations_offer_tree"],
+)
+
+executable_test(
+    name = "offer_tree_test",
+    src = "Operations/OfferTreeTest.lean",
+    module_system = True,
+    deps = [
+        ":operations_offer_tree",
+        "//devinfra/js/debundle/lean/native_js:input",
+    ],
 )

@@ -2,6 +2,8 @@ module
 
 public import Operations.ReachedBatch
 import all Operations.ReachedBatch
+import all Operations.BatchSelection
+import all Operations.Move
 import all Operations.Graph
 
 namespace EsmSplit.Approaches.Operations.BatchSelection.OfferTree
