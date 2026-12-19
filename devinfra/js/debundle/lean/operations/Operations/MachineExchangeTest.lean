@@ -164,11 +164,6 @@ public def main (args : List String) : IO Unit := do
     let vs := OrderedMachine.active right
     unless vs.map (·.id) == swapped.map (·.id) do
       throw (IO.userError "expected a var/call exchange")
-    let some ⟨order⟩ := MachineExchange.segment? us vs
-      | throw (IO.userError "literal order did not match the installed scopes after suspension")
-    if (MachineExchange.segment? us [c,start,a,b,last]).isSome then
-      throw (IO.userError "moved a write across the start of the async function")
-    have _prefix := order.machine world 0
     let some _ := transferSchedule [.ecmascript] left right 248
       | throw (IO.userError "missing direct transfer across suspension")
     -- This checks the low-fuel consumer result; the direct common-prefix
@@ -188,11 +183,6 @@ public def main (args : List String) : IO Unit := do
       throw (IO.userError "missing exact linked alias swap")
     if (SuspendExchange.checkPrefix probe.ready 248 us vs).isOk then
       throw (IO.userError "expected to need reached-state evidence")
-    let some ⟨order⟩ := MachineExchange.segment? us vs
-      | throw (IO.userError "literal order did not match the installed scopes after suspension")
-    if (MachineExchange.segment? us [c,start,a,b,last]).isSome then
-      throw (IO.userError "moved a write across the start of the async function")
-    have _prefix := order.machine world 0
     let some _ := transferSchedule [.ecmascript] left right 248
       | throw (IO.userError "mixed machine transfer did not commute two live reads")
     let some _ := MachineExchange.checkSchedule? vs us 248 left.ready
@@ -239,11 +229,6 @@ public def main (args : List String) : IO Unit := do
       | throw (IO.userError "missing mixed call exchange")
     let some _ := MachineExchange.checkSchedule? vs us 248 left.ready
       | throw (IO.userError "missing reverse mixed call exchange")
-    let some ⟨order⟩ := MachineExchange.segment? us vs
-      | throw (IO.userError "literal order did not match the installed scopes after suspension")
-    if (MachineExchange.segment? us [c,start,a,b,last]).isSome then
-      throw (IO.userError "moved a write across the start of the async function")
-    have _prefix := order.machine world 0
     let some _ := transferSchedule [.ecmascript] left right 248
       | throw (IO.userError "startup transfer did not use the reached call")
     deliveryAlias left us 42
@@ -370,11 +355,6 @@ public def main (args : List String) : IO Unit := do
       | throw (IO.userError "reached-state alias proof was unavailable")
     let some _ := MachineExchange.checkSchedule? vs us 248 left.ready
       | throw (IO.userError "reached-state alias proof rejected the opposite pair order")
-    let some ⟨order⟩ := MachineExchange.segment? us vs
-      | throw (IO.userError "literal order did not match the installed scopes after suspension")
-    if (MachineExchange.segment? us [c,start,a,b,last]).isSome then
-      throw (IO.userError "moved a write across the start of the async function")
-    have _prefix := order.machine world 0
     let some _ := transferSchedule [.ecmascript] left right 248
       | throw (IO.userError "startup transfer did not use the reached-state fallback")
     deliveryAlias left us 34

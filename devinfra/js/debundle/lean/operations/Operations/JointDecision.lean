@@ -138,13 +138,28 @@ def forwarded? (work : MachineFamily.Prepared p q)
     (fun w _ d n => machine w trivial d (n+2))
   return ⟨saved, .forwarded l.pair (by rw [same, depth]; exact r.pair)⟩
 
+/-- At zero ticks an empty schedule returns immediately; every nonempty one
+exhausts before its first statement. The machine comparison already
+distinguishes these cases. -/
+private theorem sameEmpty {us vs : List LinkedUnit} {s : State w}
+    (same : Machine.runUnits 0 us s = Machine.runUnits 0 vs s) : us.isEmpty = vs.isEmpty := by
+  cases us with
+  | nil =>
+    cases vs with
+    | nil => rfl
+    | cons v vs => obtain ⟨_, _, _⟩ := v; cases (show Res.ok () s = .fuel from same)
+  | cons u us =>
+    cases vs with
+    | nil => obtain ⟨_, _, _⟩ := u; cases (show Res.fuel = .ok () s from same)
+    | cons => rfl
+
 def lexical? (work : MachineFamily.Prepared p q)
     (boundary : Thunk (Option (PLift (MachineFamily.Boundary work.pair)))) :
     Option (Placement (fun _ => True) work) := do
   let left ← MachinePrefix.lexicalBudget? work.pair.before.ready work.left
   let right ← MachinePrefix.lexicalBudget? work.pair.before.ready work.right
   let ⟨same, machine⟩ ← MachinePrefix.compareBudgets? left.toPrefixBudget right.toPrefixBudget
-  let .isTrue empty := (inferInstance : Decidable (work.left.isEmpty = work.right.isEmpty)) | none
+  have empty := sameEmpty (machine World.probe trivial [] 0)
   let saved ← JointPlacement.finishMachineFor (fun _ => True) work boundary
     (fun w _ d n => machine w trivial d (n+2))
   return ⟨saved, .lexical left.lexical (same.symm ▸ right.lexical) empty⟩

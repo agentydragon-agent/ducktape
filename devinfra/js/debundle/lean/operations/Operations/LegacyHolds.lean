@@ -64,7 +64,7 @@ private theorem segmentRuns {us vs} (cert : MachineExchange.Segment us vs) (w : 
     have pair : (runUnits n [a,b] : M w Unit) = runUnits n [b,a] := by
       funext s
       apply LexicalExchange.commute l r (by simp [ld, rd, lr, rr, apart]) n s <;>
-        simp [LexicalExchange.Live, lr, rr]
+        simpa only [lr, rr] using LexicalExchange.live_nil s
     change runUnits n ([a,b] ++ tail) = runUnits n ([b,a] ++ tail)
     rw [runUnits_append, runUnits_append, pair]
   · exact fun h => runUnits_same n h.same
