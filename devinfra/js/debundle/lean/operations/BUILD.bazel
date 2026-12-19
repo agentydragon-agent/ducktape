@@ -11755,7 +11755,7 @@ lean_library(
 lean_proof_test(
     name = "frontier_diagnostic_axioms_test",
     modules = ["Operations.FrontierDiagnostic"],
-    required_theorems = ["ScheduleFrontier.Diagnostic.none_iff"],
+    required_theorems = ["ScheduleFrontier.Diagnostic.refused"],
     deps = [":operations_frontier_diagnostic"],
 )
 
