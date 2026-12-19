@@ -12923,3 +12923,27 @@ lean_proof_test(
     ],
     deps = [":operations_preferred_branch_proof"],
 )
+
+lean_library(
+    name = "operations_common_next",
+    testonly = True,
+    srcs = ["Operations/CommonNext.lean"],
+    module_system = True,
+    deps = [
+        ":operations_common_entry",
+        ":operations_common_validator",
+        ":operations_graph",
+        ":operations_installed_exact",
+    ],
+)
+
+lean_proof_test(
+    name = "common_next_axioms_test",
+    modules = ["Operations.CommonNext"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.CommonNext.construct",
+        "EsmSplit.Approaches.Operations.CommonNext.ofInspection",
+        "EsmSplit.Approaches.Operations.CommonNext.readyOfCheck",
+    ],
+    deps = [":operations_common_next"],
+)
