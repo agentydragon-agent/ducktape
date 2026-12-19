@@ -101,6 +101,7 @@ theorem KeepsOperand.array (args : KeepsArgs base env es) : KeepsOperand base en
         have kept := keeps_bind (alloc_keeps (arrayObject vs) ht)
           (f := fun a => pure (Val.obj a)) (fun _ _ _ h => h)
         have h := keeps_resumeValue m k kept values raised
+        simp only [bind_assoc, pure_bind] at h
         match vs with
         | [] | [_] | _ :: _ :: _ => exact h
     · intro err m t ht

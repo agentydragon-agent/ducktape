@@ -211,9 +211,17 @@ def main : IO Unit := do
   let runFramed (s : State World.probe) (guardFails : Bool) : IO Unit := do
     let proto := collectionProto .set
     let some _ := s.objAt proto | throw (IO.userError "missing Set prototype")
-    have frame : (newSet [.str "a"] s).Keeps s := Machine.constructSet_keeps 30 [.str "a"] (Extends.refl s)
-    match ran : newSet [.str "a"] s with
-    | .ok (.obj fresh) t =>
+    let env : Env := ⟨[], .undef, none⟩
+    let es : List Expr := [.arr [.str "a"]]
+    let config : Machine.Config := (.args env es, [.newArgs (.host "%Set%")])
+    have arg : Machine.KeepsArgs s env es :=
+      Machine.KeepsArgs.cons rfl (Machine.KeepsOperand.array
+        (Machine.KeepsArgs.cons rfl (Machine.KeepsOperand.string _) Machine.KeepsArgs.nil)) Machine.KeepsArgs.nil
+    have frame : (Machine.run 30 config s).Keeps s :=
+      Machine.setArgs_keeps arg [] (fun _ n _ h => by cases n <;> first | trivial | exact h)
+        (fun _ n _ h => by cases n <;> first | trivial | exact h) 30 s (Extends.refl s)
+    match ran : Machine.run 30 config s with
+    | .ok (.val (.obj fresh)) t =>
       have preserved : Extends s t := by simpa only [ran, Res.Keeps] using frame
       have _prototype := preserved.objs proto
       if guardFails then throw (IO.userError "accepted replaced adder")
@@ -221,7 +229,8 @@ def main : IO Unit := do
     | .unknown (.model "Set constructor requires the intrinsic Set.prototype.add") t =>
       have preserved : Extends s t := by simpa only [ran, Res.Keeps] using frame
       have _prototype := preserved.objs proto
-      unless guardFails do throw (IO.userError "refused intrinsic adder")
+      unless guardFails && t.objectCount == s.objectCount + 1 do
+        throw (IO.userError "adder refusal must retain the operand array")
     | _ => throw (IO.userError "unexpected Set completion")
   runFramed state false
   let .ok _ changed := deleteProp (.obj (collectionProto .set)) (.str "add") state |
