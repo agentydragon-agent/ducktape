@@ -13208,3 +13208,14 @@ executable_test(
         ":operations_startup_transfer",
     ],
 )
+
+executable_test(
+    name = "whole_selection_workload_test",
+    src = "Operations/WholeSelectionWorkload.lean",
+    module_system = True,
+    deps = [
+        ":operations_library_batch",
+        ":operations_offer_graph",
+        ":operations_offer_tree_fixture",
+    ],
+)
