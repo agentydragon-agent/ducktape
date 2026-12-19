@@ -3561,6 +3561,7 @@ lean_library(
     srcs = ["Operations/DisplayTransfer.lean"],
     module_system = True,
     deps = [
+        ":operations_callback_request",
         ":operations_display_registration",
         "//devinfra/js/debundle/lean:corejs_ordered_rows",
         "//devinfra/js/debundle/lean:corejs_ordered_run_comparison",
