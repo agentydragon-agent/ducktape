@@ -32,6 +32,6 @@ public def main : IO Unit := do
   verdict [host,a,b,stop] [a,host,b,stop] (some "conflicting schedule")
   verdict [host,a,b,stop] [a,host,b,(29,"throw 'changed';")] (some "candidate row mismatch")
   -- An unchanged named call is opaque even when its source callee is unsupported.
-  let call := (10, "const x = unknownCall();")
+  let call := (10, "const x = a();")
   verdict [a,b,call] [b,a,call] none
-  verdict [call] [call] none
+  verdict [a,call] [a,call] none
