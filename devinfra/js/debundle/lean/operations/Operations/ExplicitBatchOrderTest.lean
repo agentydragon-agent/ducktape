@@ -15,30 +15,33 @@ private instance : DecidableEq admitted.σ := inferInstanceAs (DecidableEq Unit)
 
 /-- The explicit key-first order runs the key initializer before the unanswered WeakMap
 lookup. The table-first order preserves the source checkpoint here. -/
-private def probe (source plain retained : Program) : IO Unit := do
+private def probe (source keyFirst tableFirst : Program) : IO Unit := do
   let linked ← IO.ofExcept (checkLink source)
   let some row := (unitsOf linked.linked).find? (·.id == 1) | throw (IO.userError "missing key row")
   let some key := row.env.vars.lookup "key" | throw (IO.userError "missing key cell")
-  for (program, moved) in [(source,false), (plain,true), (retained,false)] do
+  -- At the first machine tick that reaches WeakMap in the source, the
+  -- key-first program is still evaluating the object initializer.
+  let some tick := (List.range 129).find? (fun n =>
+    Machine.runProgram World.probe [] n source matches .unknown (.unansweredHostRef (.binding "WeakMap")) _) |
+    throw (IO.userError "source never reached the WeakMap lookup")
+  for (program, moved) in [(source,false), (keyFirst,true), (tableFirst,false)] do
     let l ← IO.ofExcept (checkLink program)
     let rows := unitsOf l.linked
     let order := if moved then [1,0,2,3] else [0,1,2,3]
     unless rows.map (·.id) == order && (rows.find? (·.id == 1)).bind (·.env.vars.lookup "key") == some key do
       throw (IO.userError "unexpected evaluation order or key binding")
-    match moved, beforeJobs World.probe [] 5 program with
+    match moved, Machine.runProgram World.probe [] tick program with
     | true, .fuel | false, .unknown (.unansweredHostRef (.binding "WeakMap")) _ => pure ()
-    | _, _ => throw (IO.userError "wrong five-tick checkpoint")
-    for run in [runProgram World.probe [], Machine.runProgram World.probe []] do
-      let .unknown (.unansweredHostRef (.binding "WeakMap")) t := run 128 program |
-        throw (IO.userError "expected an unanswered WeakMap lookup")
-      match moved, t.cellAt key with
-      | true, some ⟨some (.obj _),false⟩ | false, some ⟨none,false⟩ => pure ()
-      | _, _ => throw (IO.userError "wrong key initialization at WeakMap lookup")
-  for run in [runProgram admitted [], Machine.runProgram admitted []] do
-    let .ok () a := run 128 source | throw (IO.userError "promised source startup failed")
-    for program in [plain, retained] do
-      let .ok () b := run 128 program | throw (IO.userError "promised candidate startup failed")
-      unless (StateMatch.state a b).isSome do throw (IO.userError "different promised final states")
+    | _, _ => throw (IO.userError "wrong machine checkpoint at source lookup")
+    let .unknown (.unansweredHostRef (.binding "WeakMap")) t := Machine.runProgram World.probe [] 128 program |
+      throw (IO.userError "expected an unanswered WeakMap lookup")
+    match moved, t.cellAt key with
+    | true, some ⟨some (.obj _),false⟩ | false, some ⟨none,false⟩ => pure ()
+    | _, _ => throw (IO.userError "wrong key initialization at WeakMap lookup")
+  let .ok () a := Machine.runProgram admitted [] 128 source | throw (IO.userError "promised source startup failed")
+  for program in [keyFirst, tableFirst] do
+    let .ok () b := Machine.runProgram admitted [] 128 program | throw (IO.userError "promised candidate startup failed")
+    unless (StateMatch.state a b).isSome do throw (IO.userError "different promised final states")
 
 /-- A key-first row proves enough for preview but not for strict output. -/
 private def weakWinner (s : GraphState) (moves : List MoveOperation) : IO Unit := do
@@ -85,8 +88,9 @@ private def check (blocked : Bool) : IO Unit := do
   let weak := [(entry, ["key.mjs", "alias.mjs"])]
   let exactRows := [(entry, ["table.mjs", "key.mjs", "alias.mjs"])]
   if blocked then
-    let .error why := s.apply (.batch moves weak) [] | throw (IO.userError "accepted a blocked exchange")
-    unless (why.scheduleFailure.map fun f => f.namedUnits.map (·.id)) == some [0, 1] do throw (IO.userError why.reason)
+    for (rows, ids) in [(weak, [0, 1]), (exactRows, [2, 3])] do
+      let .error why := s.apply (.batch moves rows) [] | throw (IO.userError "accepted a blocked exchange")
+      unless (why.scheduleFailure.map fun f => f.namedUnits.map (·.id)) == some ids do throw (IO.userError why.reason)
   else
     weakWinner s moves
     let weakState ← IO.ofExcept ((s.apply (.batch moves weak) []).mapError (·.reason))
