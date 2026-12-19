@@ -1,7 +1,6 @@
 module
 
 public import EsmSplit.CoreJS.ExactProjectedSwap
-import all EsmSplit.CoreJS.ExactProjectedSwap
 
 namespace EsmSplit.Approaches.Operations.LeadingAllocEval
 
@@ -24,7 +23,8 @@ public def check? (ready : State World.probe) (a b : LinkedUnit) :
   let dest ← a.env.vars.lookup x
   let other ← b.env.vars.lookup y
   guard (dest != other && (ready.cellAt dest).isSome && (ready.cellAt other).isSome)
-  ExactProjectedSwap.checkLocalSwap ready [] a b
+  guard (a.id != b.id && localPivotOk a && localPivotOk b)
+  ExactProjectedSwap.checkExchangeWithAppend ready [] a b PLift.up (fun _ => none)
 
 /-- Any unchanged continuation, including a read through a captured cell or a
 new allocation, starts with exactly the same state at the original fuel. -/
