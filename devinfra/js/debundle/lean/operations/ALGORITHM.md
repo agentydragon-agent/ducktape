@@ -1413,6 +1413,14 @@ With these facts, transfer a completed source startup or an original
 module's live-cell observation. [Strict readback](Operations/InstalledReadback.lean)
 also requires an independent decode and reinstallation of that exact target.
 
+For [display transfer](Operations/DisplayTransfer.lean), initialize the source
+under each display at machine fuel `n + 5`. Use the checked family's
+checkpoint at the renamed display to transfer that run. A complete Boolean
+initializer drains an empty queue; a registration cut instead resumes the
+actual linked suffix and need not finish. A [missed reply](Operations/MachineMissedReplyCheck.lean)
+that yields different exported values after the drain at `n + 8` rules out
+the family if the distinguishing world is admitted.
+
 Keep recursive evaluator equality at the [legacy caller](Operations/InstalledExactLegacy.lean).
 An existing `CheckedSchedule` caller uses the two probe links' ready-state
 equality from alignment, exact evaluator rows for `.linked` behavior, and

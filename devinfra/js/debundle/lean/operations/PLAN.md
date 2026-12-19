@@ -147,7 +147,7 @@ and [staged layout](Operations/StagedLayout.lean) audits remain separate.
    and [`GraphState.preservesBaseline`](Operations/LegacyHolds.lean).
    The ordered case uses `OrderedLinks.equalRuns` for the
    [batch guarantee](README.md#batches). [Display transfer](Operations/DisplayTransfer.lean)
-   and [missed replies](Operations/MissedReply.lean) call `equalRuns` independently.
+   and [missed replies](Operations/MachineMissedReplyCheck.lean) now use machine checkpoints.
    Keep the evaluator proofs in `FixedLayout.Exact`, `CommonValidator` cuts
    and [saved schedules](Operations/InstalledExactLegacy.lean). Exact
    machine equality implies machine `endings` and `upToStop`. The

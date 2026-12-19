@@ -30,6 +30,10 @@ Record every additional realm assumption.
    the evaluator results agree in every admitted world, for every common
    display and bound. This includes equal stops. The proof audit interprets
    the evidence without requiring the CLI to rerun the recursive evaluator.
+   The [display fixture](Operations/DisplayMoveTest.lean) consumes a saved
+   ordered machine family for a renamed live export. The [reply fixture](Operations/ReplyBranchTest.lean)
+   distinguishes the stale binding on a truthy reply and checks that a
+   throwing microtask leaves no successful observation.
 4. **Normal startup.** `ReportSink.checkRun` requires
    [`strictSource` and `checkStartupAt`](Operations/StartupTransfer.lean).
    The source must finish normally in an admitted world. The checker
