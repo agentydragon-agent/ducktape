@@ -61,8 +61,10 @@ test those assumptions.
 
 **Check the [contract](PLAN.md#stage-c).** Run `fixed_layout_contract_axioms_test`
 and `ordered_alias_test` in this package. The [ordered test](Operations/OrderedAliasTest.lean)
-instantiates [Exact](Operations/FixedLayoutContract.lean) and checks the
-empty versus inert schedule, one-tick cutoff and redirected entry export.
+uses the [ordered machine certificate](Operations/MachineBeforeJobs.lean) to carry
+a normal source startup. It checks empty versus inert schedules, the one-tick cutoff
+and redirected entry exports. `ordered_alias_no_recursive_comparison_test` guards
+this fixture; `legacy_holds_axioms_test` covers the recursive ordered claim.
 This exercises the proof interface; the CLI still uses the callers above.
 
 **Check the linked graph ([R](PLAN.md#stage-r)) and readback ([A](PLAN.md#stage-a)).** On any mismatch save the source, exact

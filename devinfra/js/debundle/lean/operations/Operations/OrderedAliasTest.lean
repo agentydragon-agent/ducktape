@@ -3,7 +3,6 @@ module
 import Operations.MachineStartupEvidence
 import Operations.OrderedMachine
 import Operations.StartupTransfer
-import EsmSplit.CoreJS.OrderedRunComparison
 import EsmSplit.CoreJS.Runtime.ECMAScript.Startup
 import NativeJs.Input
 
@@ -219,7 +218,6 @@ public def main (args : List String) : IO Unit := do
   let src ← IO.ofExcept (MachineStartup.produce [.ecmascript] next.installed next.startupDisplay 256 observed)
   let dst := MachineStartup.carry src right (family.before world src.admitted next.startupDisplay 256)
   have _normal : Machine.runProgram world next.startupDisplay 256 output = .ok () src.final := dst.normal
-  have _all := saved.links.equalRuns world next.startupDisplay
   if (MachineStartup.produce [.ecmascript] next.installed next.startupDisplay 1 observed).isOk then
     throw (IO.userError "equal low-fuel outcomes counted as normal startup")
   let alias := fun (u : LinkedUnit) => u.stmt matches .decl .const "alias" (.var "seed")

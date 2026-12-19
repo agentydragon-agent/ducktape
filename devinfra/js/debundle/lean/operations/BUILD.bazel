@@ -3853,10 +3853,15 @@ test_runner(
         ":operations_machine_startup_evidence",
         ":operations_ordered_machine",
         ":operations_startup_transfer",
-        "//devinfra/js/debundle/lean:corejs_ordered_run_comparison",
         "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_startup",
         "//devinfra/js/debundle/lean/native_js:input",
     ],
+)
+
+assert_no_deps(
+    name = "ordered_alias_no_recursive_comparison_test",
+    forbidden = ["//devinfra/js/debundle/lean:corejs_ordered_run_comparison$"],
+    targets = ["//devinfra/js/debundle/lean/operations:ordered_alias_runner"],
 )
 
 js_test(
