@@ -12930,8 +12930,7 @@ proof_module_test_lib(
     src = "Operations/CommonNextFacts.lean",
     module = "Operations.CommonNextFacts",
     deps = [
-        ":operations_common_entry",
-        ":operations_common_validator",
+        ":operations_common_next",
         ":operations_graph",
     ],
 )
@@ -12942,20 +12941,23 @@ lean_library(
     srcs = ["Operations/CommonNext.lean"],
     module_system = True,
     deps = [
-        ":operations_common_next_facts",
+        ":operations_common_entry",
         ":operations_installed_exact",
     ],
 )
 
 lean_proof_test(
     name = "common_next_axioms_test",
-    modules = ["Operations.CommonNext"],
+    modules = [
+        "Operations.CommonNext",
+        "Operations.CommonNextFacts",
+    ],
     required_theorems = [
         "EsmSplit.Approaches.Operations.CommonNext.construct",
         "EsmSplit.Approaches.Operations.CommonNext.ofInspection",
-        "EsmSplit.Approaches.Operations.CommonNext.readyOfCheck",
+        "EsmSplit.Approaches.Operations.CommonNext.Step.checked",
     ],
-    deps = [":operations_common_next"],
+    deps = [":operations_common_next_facts"],
 )
 
 executable_test(

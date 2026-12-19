@@ -1,7 +1,7 @@
 module
 
 public import Operations.InstalledExact
-public import Operations.CommonNextFacts
+public import Operations.CommonEntry
 
 public section
 
@@ -19,8 +19,8 @@ structure Step (s : GraphState) (moves : List MoveOperation) (parts : Array Grap
   settled : next.parts = parts
   target : next.layout.installed = q
   requested : next.layout.moves = s.layout.moves ++ moves
-  installed : LinkedInput.installTemplates next.checked.program next.templates = .ok q
-  placed : PlacementIntent.Realizes next.before next.widths next.layout.moves next.checked.program
+  installed : LinkedInput.installTemplates ⟨next.entry, next.parts.toList.flatMap (·.modules)⟩ next.templates = .ok q
+  placed : PlacementIntent.Realizes next.before next.widths next.layout.moves ⟨next.entry, next.parts.toList.flatMap (·.modules)⟩
   exactLevel : next.layout.strength = .allOutcomes
 
 /-- Consume the placement and public gates for the same candidate whose motion
@@ -37,7 +37,7 @@ def construct (s : GraphState) (moves : List MoveOperation) (parts : Array Graph
   let layout : CheckedLayout s.promises s.installed s.before.modules :=
     { installed := q, link := .ok pair.after, proof := saved.proof, publicExports := publicNames,
       moves := s.layout.moves ++ moves }
-  ⟨{ s with parts, layout }, rfl, rfl, rfl, rfl, rfl, by simpa only [raw] using install, by simpa only [raw] using placement,
+  ⟨{ s with parts, layout }, rfl, rfl, rfl, rfl, rfl, install, placement,
     InstalledExact.savedSchedule_strength pair ready r s.promises⟩
 
 /-- Adapter for the existing exports-first fixed-plan inspection. Its public
@@ -46,7 +46,7 @@ def ofInspection {s : GraphState} {existing moves rows order flag} {a : BatchAtt
     (seen : s.inspectBatch existing moves rows order flag = .ok a)
     (r : CommonValidator.Result s.installed a.candidate) (hit : CommonValidator.check a.pair = .ok r) :
     Step s moves a.parts a.candidate :=
-  construct s moves a.parts a.pair r (readyOfCheck hit) a.publicExports
+  construct s moves a.parts a.pair r (CommonValidator.readyOfCheck hit) a.publicExports
     (by rw [← (s.inspectBatch_parts seen).1]; exact (s.inspectBatch_checked seen).1)
     (by rw [← (s.inspectBatch_parts seen).1]; exact (s.inspectBatch_checked seen).2.1)
 
