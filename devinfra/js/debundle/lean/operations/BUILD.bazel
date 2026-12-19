@@ -12414,3 +12414,14 @@ executable_test(
     module_system = True,
     deps = [":operations_seeded_schedule"],
 )
+
+lean_library(
+    name = "operations_common_batch_comparison",
+    testonly = True,
+    srcs = ["Operations/CommonBatchComparison.lean"],
+    module_system = True,
+    deps = [
+        ":operations_common_entry",
+        ":operations_graph",
+    ],
+)

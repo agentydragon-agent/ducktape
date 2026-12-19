@@ -1665,6 +1665,8 @@ structure MotionAttempt (state : GraphState) where
   program : Program
   candidate : Program
   pair : CheckedProbePair state.installed candidate
+  checkExports : Thunk (Except Refusal (PLift (SameExports state.installed candidate ∧
+    PreservesPublicExports state.before.modules state.installed candidate)))
   resume : Thunk (Except Refusal Strength)
 
 /-- Stop immediately after the actual link. The flag specifies one plan, so
@@ -1675,8 +1677,27 @@ def GraphState.observeBeforeMotion (state : GraphState) (existing : List String)
   let (parts, selected) ← state.planBatch state.parts existing moves imports order retain
   state.checkBatchOrder order parts
   let prep ← (state.beforeMotion parts moves).mapError (batchRefusal order selected .other)
-  return ⟨prep.parts, prep.program, prep.candidate, prep.pair,
+  let exports := Thunk.mk fun _ => do
+    if matched : exportsMatchFrom prep.pair.before prep.pair.after then
+      let entry := prep.pair.sameExports matched
+      let ⟨rest⟩ ← (prep.checkExports entry).mapError (batchRefusal order selected .other)
+      return ⟨And.intro entry rest⟩
+    else throw (Refusal.ofReason "entry exports differ")
+  return ⟨prep.parts, prep.program, prep.candidate, prep.pair, exports,
     Thunk.mk fun _ => (prep.resume order selected).map (·.layout.strength)⟩
+
+/-- The proof of schedule equivalence is about this installed candidate, whose
+placement has already been checked for the caller's accumulated requests. -/
+theorem GraphState.observeBeforeMotion_placement {s : GraphState} {existing moves imports order retain a}
+    (ok : s.observeBeforeMotion existing moves imports order retain = .ok a) :
+    LinkedInput.installTemplates a.program s.templates = .ok a.candidate ∧
+    PlacementIntent.Realizes s.before s.widths (s.layout.moves ++ moves) a.program := by
+  unfold GraphState.observeBeforeMotion at ok
+  simp only [bind, Except.bind, Except.mapError, pure, Except.pure] at ok
+  repeat' first | contradiction | split at ok
+  cases ok
+  obtain ⟨installed, placed, requested, _, program⟩ := beforeMotion_checked (by assumption)
+  exact ⟨program.symm ▸ installed, program.symm ▸ (requested ▸ placed)⟩
 
 /-- Discarding the observation preserves the entire verdict, including early
 refusals and the priority of motion over exports in a prepared layout. -/
