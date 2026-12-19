@@ -1427,9 +1427,12 @@ module's live-cell observation. [Strict readback](Operations/InstalledReadback.l
 also requires an independent decode and reinstallation of that exact target.
 
 Replace the [recursive schedule lift](Operations/InstalledExactLegacy.lean)
-with the machine proof for the actual pair. The [fuel regression](Operations/MachineFuelBoundary.lean)
-moves a write across a branch. The arms cost equal ticks but differ in
-depth. Delete the depth comparison rather than imposing it on the machine.
+with the machine proof for the actual pair. The [moved-write control](Operations/MachineFuelBoundary.lean)
+executes the branch before the write in the source and after it in the candidate.
+Both arms cost the same number of machine ticks. Below budget 16 both schedules
+exhaust their fuel; from 16 onward both reach the same state with the exported
+cell `live` set to `true`. Equality before jobs gives equality through FIFO drain
+at each budget. A separate source run proves normal startup at reference fuel.
 
 **Promised worlds (test only).** Reading `Object.defineProperty` before
 `const key = true` can stop on an unanswered host reference. Swapping the
