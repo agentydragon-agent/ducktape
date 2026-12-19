@@ -13126,3 +13126,27 @@ lean_proof_test(
     ],
     deps = [":operations_leading_alloc_cut"],
 )
+
+lean_library(
+    name = "operations_leading_alloc_view",
+    testonly = True,
+    srcs = ["Operations/LeadingAllocView.lean"],
+    module_system = True,
+    deps = [
+        ":leading_alloc_eval",
+        ":leading_alloc_machine",
+        ":operations_leading_alloc_cut",
+    ],
+)
+
+executable_test(
+    name = "leading_alloc_view_test",
+    src = "Operations/LeadingAllocViewTest.lean",
+    module_system = True,
+    deps = [
+        ":operations_aligned_scalar_fixture",
+        ":operations_graph",
+        ":operations_leading_alloc_view",
+        "//devinfra/js/debundle/lean/native_js:input",
+    ],
+)

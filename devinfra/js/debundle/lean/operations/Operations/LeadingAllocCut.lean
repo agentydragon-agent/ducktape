@@ -32,7 +32,7 @@ private def binding? (s : State World.probe) (u : LinkedUnit) : Option (Kind × 
     | _ => none
   return (k,dst)
 
-private def effects (a b : Addr) : Nat → Effect
+def effects (a b : Addr) : Nat → Effect
   | 0 => ReachedCallEffects.effect [a] [a]
   | 1 => ReachedCallEffects.effect [b] [b]
   | _ => none
@@ -41,7 +41,7 @@ variable {p q : Program} {links : CheckedProbePair p q}
 
 /-- At a cut with both leading slots enabled the state is still the linked
 ready state. Any later slot has barrier predecessors, including slot 0. -/
-private theorem atReady {a b : Addr} (h : GuardedPlan.Witness links (effects a b))
+private noncomputable def atReady {a b : Addr} (h : GuardedPlan.Witness links (effects a b))
     (run : List LinkedUnit → M w Unit) (s : State w)
     (swap : run [unitAt links 0, unitAt links 1] s = run [unitAt links 1, unitAt links 0] s) :
     ProjectedSchedule.Cuts h.plan (unitAt links) run s := by
