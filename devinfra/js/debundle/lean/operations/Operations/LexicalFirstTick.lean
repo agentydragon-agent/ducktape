@@ -31,7 +31,7 @@ theorem block_one (w : World) (s : State w) (env : Env) (id : Nat) (x : Name)
   have stopped : Machine.execStmt 1 env (.block body) start = .fuel := by
     simp only [Machine.execStmt, Machine.run, Machine.Config.stop?, Machine.Config.finished?,
       Machine.Config.pause?, Machine.step, Machine.guarded, attempt, Machine.enter,
-      Functor.map, M.bind_apply, enter]
+      Functor.map, bind, pure, enter]
     rfl
   rw [stopped]
 
