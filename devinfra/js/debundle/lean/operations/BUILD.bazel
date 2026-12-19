@@ -11822,3 +11822,21 @@ lean_proof_test(
     ],
     deps = [":operations_reached_call_guard"],
 )
+
+lean_library(
+    name = "operations_call_interval",
+    testonly = True,
+    srcs = ["Operations/CallInterval.lean"],
+    module_system = True,
+    deps = [":operations_projected_schedule"],
+)
+
+lean_proof_test(
+    name = "call_interval_axioms_test",
+    modules = ["Operations.CallInterval"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.CallInterval.cuts",
+        "EsmSplit.Approaches.Operations.CallInterval.both",
+    ],
+    deps = [":operations_call_interval"],
+)
