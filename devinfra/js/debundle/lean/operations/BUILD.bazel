@@ -5229,7 +5229,7 @@ executable_test(
     deps = [
         ":operations_exchange_transfer",
         ":operations_schedule",
-        ":operations_seed_read_pivot_audit",
+        ":operations_seed_read_pivot",
     ],
 )
 
@@ -5285,7 +5285,7 @@ executable_test(
     module_system = True,
     deps = [
         ":operations_schedule",
-        ":operations_seed_read_pivot_audit",
+        ":operations_seed_read_pivot",
     ],
 )
 

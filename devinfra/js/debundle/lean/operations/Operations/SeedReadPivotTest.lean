@@ -1,7 +1,7 @@
 module
 
 import Operations.Schedule
-import Operations.SeedReadPivotAudit
+import Operations.SeedReadPivot
 
 open CoreJS CoreJS.LinkedBehavior EsmSplit.Approaches.Operations
 
@@ -23,8 +23,12 @@ public def main : IO Unit := do
   let check := SeedReadPivot.check? work
   let index := Thunk.mk fun _ => IncomingRegions.prepare? work.pair.before.ready
   let some ⟨cert⟩ := check steps index | throw (IO.userError "missing checked seed/read pivot")
-  have _recursive := cert.holds []
-  have _machine := cert.rows.machine World.probe trivial [] 2
+  let left := unitsOf work.pair.before.linked
+  let right := unitsOf work.pair.after.linked
+  let .isTrue empty := decEq left.isEmpty right.isEmpty | throw (IO.userError "different empty schedules")
+  let .isTrue start := decEq (OrderedMachine.sameStart left right) true | throw (IO.userError "different first tick")
+  let family := cert.machine empty start
+  have _runs := family.run
   if (check none index).isSome || (check (some [0]) index).isSome then
     throw (IO.userError "accepted a stale or missing script")
   for n in [3,4] do
