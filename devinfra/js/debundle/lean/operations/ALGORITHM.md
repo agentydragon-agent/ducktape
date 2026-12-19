@@ -756,6 +756,27 @@ retry selection. Starting from an accepted log would hide refusals.
 Record earlier preparation failures too. A matching verdict on one
 attempt says nothing about which retry wins.
 
+On the complete D3 rungs, the [offline comparison](https://app.buildbuddy.io/invocation/eae4f02f-bb43-40f1-a7ea-f03379cfe729)
+saw only the ordinary plain attempt. Both validators returned all-outcomes,
+so retention was skipped. The selected graph kept the source startup order,
+so no source-order proposal ran. The comparison used the authored batch,
+the sole ECMAScript promise, and the CLI's parser rename setting:
+
+| Bundle     | Selected moves | Linked rows, in source order | Row 0 moved from entry to | CLI renames |
+| ---------- | -------------: | ---------------------------: | ------------------------- | ----------: |
+| d3-array   |             61 |                          108 | `main/ascending.mjs`      |         106 |
+| d3-polygon |              6 |                            8 | `main/area.mjs`           |           0 |
+
+The offline candidate matched the preferred installed program before renames,
+and its selected move IDs and requests matched the motion check in the CLI
+receipt. The published graphs loaded 62 and 7 modules respectively. Their
+[public array](../integration/library_splits/d3_array/array_test.mjs) and
+[polygon](../integration/library_splits/d3_polygon/polygon_test.mjs)
+observations agree with the original entries under both the isolated VM and
+the ordinary Node loader. Neither rung tests a reordered schedule, refusal,
+or retry. Only the existing CLI emitted files; this comparison does not bind
+a second publisher to those bytes or measure checker cost.
+
 The authored receipt still takes placement, installation and export
 evidence from the accepted log. To check a candidate independently,
 use that attempt's parts to check the emitted owners and executable

@@ -26,6 +26,7 @@ const { verdict } = await replay(
   readFileSync(process.argv[2], "utf8"),
   "4e24ca07df2a535953796a9b4e4b07c475b64c002048b984d3e933832dd6f5c8",
   consume,
-  import.meta.dirname
+  import.meta.dirname,
+  { native: true }
 );
 assert.equal(verdict.status, "accepted", verdict.reason);

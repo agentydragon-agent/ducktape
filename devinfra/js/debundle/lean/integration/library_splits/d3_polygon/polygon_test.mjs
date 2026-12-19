@@ -30,7 +30,7 @@ const { verdict } = await replay(
   "b133a0011e6bf3b278dbfec206bd3e237399735f228c4b88bb86f5eb2312cf24",
   consume,
   import.meta.dirname,
-  { renames: false }
+  { renames: false, native: true }
 );
 assert.equal(verdict.status, "accepted", verdict.reason);
 assert.equal(verdict.renames?.length ?? 0, 0);

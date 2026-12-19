@@ -3,6 +3,7 @@ import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { pathToFileURL } from "node:url";
 import { entryGraph } from "../entry_graph.mjs";
 
 export function runSplit(options, spec, entry, out, { renames = true } = {}) {
@@ -49,5 +50,10 @@ export async function replay(output, name, source, expectedHash, observe, spec, 
   const graph = await entryGraph(path.join(out, "entry.mjs"));
   assert.ok(graph.modules.size > 1, "entry did not load a split");
   assert.deepEqual(observe(graph.api), original);
+  if (options?.native) {
+    // Exercise the ordinary Node ESM loader separately from the isolated VM host.
+    const load = (file) => import(pathToFileURL(file).href);
+    assert.deepEqual(observe(await load(path.join(out, "entry.mjs"))), observe(await load(entry)));
+  }
   return { verdict, out, graph };
 }
