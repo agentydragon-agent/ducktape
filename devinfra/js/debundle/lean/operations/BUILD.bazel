@@ -11753,3 +11753,13 @@ lean_proof_test(
     ],
     deps = [":operations_arithmetic_frame"],
 )
+
+executable_test(
+    name = "arithmetic_frame_test",
+    src = "Operations/ArithmeticFrameTest.lean",
+    module_system = True,
+    deps = [
+        ":operations_aligned_scalar_fixture",
+        ":operations_arithmetic_frame",
+    ],
+)

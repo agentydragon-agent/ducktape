@@ -186,10 +186,11 @@ private theorem one {s u last d} (h : Rows s [u] last d) : ∃ k, Row s u last k
 private theorem sameBound {i j : Nat} {s t : State World.probe}
     (eq : ∀ n, (if n < i then Res.fuel else Res.ok () s) = (if n < j then .fuel else .ok () t)) :
     i = j := by
-  rcases lt_trichotomy i j with low | same | low
+  by_cases low : i < j
   · have bad := eq i; simp [low] at bad
-  · exact same
-  · have bad := eq j; simp [low] at bad
+  by_cases high : j < i
+  · have bad := eq j; simp [high] at bad
+  omega
 
 /-- Recover a fixed recipe from any checked singleton, even when the checker
 that supplied it hides its numeric thresholds behind an existential. -/
@@ -198,7 +199,7 @@ theorem recipe {s u} (b : Budget s [u]) :
   obtain ⟨_,h⟩ := one b.rows
   obtain ⟨f⟩ := rowRecipe h
   obtain ⟨base,_,hd,hm⟩ := f.atState s (fun _ _ => rfl)
-  refine ⟨f, hd.symm.trans (sameBound ?_), hm.symm.trans (sameBound ?_)⟩
+  refine ⟨f, hd.symm.trans (sameBound (s := linkState World.probe [] base.next) (t := linkState World.probe [] b.next) ?_), hm.symm.trans (sameBound (s := linkState World.probe [] base.next) (t := linkState World.probe [] b.next) ?_)⟩
   · intro n
     exact (base.rows.eval World.probe [] n).symm.trans (b.rows.eval World.probe [] n)
   · intro n
