@@ -174,6 +174,15 @@ def Checked.ofMachinePlacement (swap : allow = true) {work : MachineFamily.Prepa
   .exchanged swap (.ordinary ⟨.allOutcomes, family.sameExports, .placed placed (fun _ _ => trivial)⟩)
     none (.machine family)
 
+/-- Keep the admitted-world family with its original proof domain when
+the exchange uses a host promise. -/
+def Checked.ofAdmittedPlacement (swap : allow = true) {work : MachineFamily.Prepared a b}
+    (placed : JointDecision.Placement (HostPromise.Worlds ps) work)
+    (steps : SuspendExchange.PrefixPlan) : Checked ps a b allow :=
+  let family := placed.saved.checked
+  .exchanged swap (.ordinary ⟨.allOutcomes, family.sameExports, .placed placed (fun _ hw => hw)⟩)
+    none (.conditional family work steps)
+
 /-- Both placement rules have resolved public cells. Exact exchanges also
 checked emptiness; a linked pivot still needs that check at zero ticks.
 Neither a missing boundary nor a failed machine proof invalidates the
@@ -220,9 +229,7 @@ private def checkExactExchange (promises : List HostPromise) {source candidate :
   if let some (saved, ⟨call⟩) := ConstantCallPlacement.check? work savedBoundary then
     return .ofMachinePlacement swap ⟨saved, .constant call⟩
   if let some placed := JointDecision.capture? promises work savedBoundary then
-    let checked := placed.saved.checked
-    return .exchanged swap (.ordinary ⟨.allOutcomes, checked.sameExports, .placed placed (fun _ hw => hw)⟩) none
-      (.conditional checked work (.generated plan))
+    return .ofAdmittedPlacement swap placed (.generated plan)
   if let some placed := JointDecision.forwarded? work savedBoundary then
     return .ofMachinePlacement swap placed
   if let some placed := JointDecision.lexical? work savedBoundary then
@@ -232,9 +239,7 @@ private def checkExactExchange (promises : List HostPromise) {source candidate :
         (fun w _ d n => rows.machine w d (n+2)) then
       return .ofMachinePlacement swap ⟨saved, .arithmetic rows⟩
   if let some placed := JointDecision.regexp? promises work (Thunk.mk fun _ => compact.get.map (·.take 3)) savedBoundary then
-    let checked := placed.saved.checked
-    return .exchanged swap (.ordinary ⟨.allOutcomes, checked.sameExports, .placed placed (fun _ hw => hw)⟩) none
-      (.conditional checked work (.generated plan))
+    return .ofAdmittedPlacement swap placed (.generated plan)
   if let some placed := JointDecision.append? work plan savedBoundary then
     return .ofMachinePlacement swap placed
   -- These rotations previously needed the projected script; a zero-fuel
