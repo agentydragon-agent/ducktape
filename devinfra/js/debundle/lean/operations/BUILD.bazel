@@ -11840,3 +11840,13 @@ lean_proof_test(
     ],
     deps = [":operations_call_interval"],
 )
+
+executable_test(
+    name = "call_interval_test",
+    src = "Operations/CallIntervalTest.lean",
+    module_system = True,
+    deps = [
+        ":operations_call_interval",
+        ":operations_reached_call_guard",
+    ],
+)
