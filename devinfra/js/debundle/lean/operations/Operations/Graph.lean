@@ -1462,8 +1462,13 @@ private def batchRefusal (order : BatchOrder) (selected : List (List GraphUnitId
 
 /-- A preserve batch names the same rows as an ordinary declared batch;
 its additional obligation is equality of startup units after settlement. -/
-private def requirePhaseRows (parts : Array GraphPart) (moves : List MoveOperation)
+private def requirePhaseRows (order : BatchOrder) (parts : Array GraphPart) (moves : List MoveOperation)
     (imports : List (String × List String)) : Except Refusal Unit := do
+  let mut seen : Std.HashSet String := {}
+  for (name, _) in imports do
+    if seen.contains name then throw (Refusal.ofReason s!"{name}: duplicate imports row")
+    seen := seen.insert name
+  if order = .checked then return ()
   if moves.isEmpty then throw (Refusal.ofReason "expected at least one startup phase")
   for m in moves do
     unless m.importOrder matches .declared _ do
@@ -1476,7 +1481,7 @@ private def requirePhaseRows (parts : Array GraphPart) (moves : List MoveOperati
 private def GraphState.prepareBatch (state : GraphState) (parts : Array GraphPart) (existing : List String)
     (moves : List MoveOperation) (imports : List (String × List String)) (order : BatchOrder) :
     Except Refusal (Bool → Except Refusal BatchPlan) := do
-  if order = .preserve then requirePhaseRows parts moves imports
+  requirePhaseRows order parts moves imports
   let declared ← (declare parts imports).mapError Refusal.ofReason
   let bulk := state.planDeclared? declared existing moves order
   return fun retainRequests => do

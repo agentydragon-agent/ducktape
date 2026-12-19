@@ -86,9 +86,12 @@ public def main : IO Unit := do
   unobserved
   let s ← initial "const a = missingA; const b = missingB; export const sum = a + b;"
   let moves : List MoveOperation := [⟨entry, "a.mjs", [0], .declared []⟩, ⟨entry, "b.mjs", [1], .declared []⟩]
-  let invalid := observe s [] moves [(entry, [])] .preserve (orders s)
+  let invalid := observe s [] moves [] .preserve (orders s)
   let .prepareFailed why := invalid | throw (IO.userError "expected failure before either plan")
-  unless why.reason.contains "inference" do throw (IO.userError why.reason)
+  unless why.reason == "entry.mjs: missing declared imports" do throw (IO.userError why.reason)
+  let empty := observe s [] moves [(entry, [])] .preserve (orders s)
+  let .plainPlanFailed why := empty | throw (IO.userError "expected failure on the explicit empty entry row")
+  unless why.reason.contains "entry.mjs: imports: missing" do throw (IO.userError why.reason)
   let invalidMove := observe s [] [⟨"absent.mjs", "z.mjs", [0], .exact []⟩] [] .checked (orders s)
   let .plainPlanFailed why := invalidMove | throw (IO.userError "expected plain planning failure")
   unless why.planned do throw (IO.userError why.reason)

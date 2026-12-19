@@ -36,8 +36,34 @@ private def earlyRefusals : IO Unit := do
   unless missing.reason.contains "producer.mjs: imports: missing counter-entry.mjs" do
     throw (IO.userError missing.reason)
 
+/-- A later move may take one original ordinal from an earlier target in the
+same batch. The entry chooses the sibling order; neither sibling needs a
+provider. Keep this control when retiring move-by-move planning. -/
+private def forwardedOrdinal : IO Unit := do
+  let entry := "forward.mjs"
+  let first := "pair.mjs"
+  let last := "last.mjs"
+  let input ← IO.ofExcept (add {} entry
+    "export const a = 1; export const b = 2; export const c = 3;")
+  let s ← IO.ofExcept (GraphState.init [] entry input)
+  let make : MoveOperation := ⟨entry, first, [0,2], .declared []⟩
+  let forward : MoveOperation := ⟨first, last, [2], .declared []⟩
+  let listed := [last,first]
+  let rows := [(entry, listed)]
+  let next ← IO.ofExcept ((s.apply (.batch [make, forward] rows) []).mapError (·.reason))
+  let program := next.checked.program
+  unless (program.find entry).map (fun m => (m.imports.map (·.source)).eraseDups) == some listed &&
+      (program.find first).map (fun m => m.body.map Prod.fst) == some [0] &&
+      (program.find last).map (fun m => m.body.map Prod.fst) == some [2] do
+    throw (IO.userError "the batch lost the authored order or forwarded ordinal")
+  let conflicting := [(entry, [first,last]), (entry, listed)]
+  let .error repeated := s.apply (.batch [make, forward] conflicting) [] |
+    throw (IO.userError "a duplicate source row replaced the first order")
+  unless repeated.reason == "forward.mjs: duplicate imports row" do throw (IO.userError repeated.reason)
+
 public def main : IO Unit := do
   earlyRefusals
+  forwardedOrdinal
   for exportHidden in [true, false] do
     let state ← IO.ofExcept (fixture exportHidden)
     for reversed in [false, true] do
