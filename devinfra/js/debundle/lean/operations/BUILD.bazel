@@ -12683,6 +12683,7 @@ lean_proof_test(
     required_theorems = [
         "EsmSplit.Approaches.Operations.InstalledExact.ofResult",
         "EsmSplit.Approaches.Operations.InstalledExact.observe",
+        "EsmSplit.Approaches.Operations.InstalledExact.savedSchedule",
         "EsmSplit.Approaches.Operations.InstalledExact.startup",
         "EsmSplit.Approaches.Operations.InstalledExact.readback",
     ],

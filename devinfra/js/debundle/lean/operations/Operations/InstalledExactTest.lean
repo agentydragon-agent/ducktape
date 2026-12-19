@@ -54,6 +54,12 @@ private def exercise (hidden retain : Bool) : IO Unit := do
     let dst := a.pair.after.forWorld World.probe []
     have hw : HostPromise.Worlds [] World.probe := by simp [HostPromise.Worlds]
     let ⟨source⟩ ← IO.ofExcept (checkLinkedStartup hw src)
+    let some ⟨ready⟩ := StateMatch.probe a.pair.before.ready a.pair.after.ready |
+      throw (IO.userError "ready states differ")
+    let saved := InstalledExact.savedSchedule a.pair ready r []
+    let ⟨oldConsumer⟩ ← IO.ofExcept (checkStartupAt source saved
+      (InstalledExact.savedSchedule_strength a.pair ready r []))
+    have _ := oldConsumer.checkpoint
     have _ : StartupAt [] s.installed a.candidate [] World.probe referenceFuel := receipt.startup source
     let .ok () t := beforeJobs World.probe [] referenceFuel a.candidate | throw (IO.userError "target paused")
     let api ← IO.ofExcept (EntryExports.resolve "library.mjs" dst.linked)
