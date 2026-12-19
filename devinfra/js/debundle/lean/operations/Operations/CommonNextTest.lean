@@ -58,7 +58,7 @@ private def exercise (hidden stop : Bool) : IO Unit := do
         let some addr := cells.lookup "result" | throw (IO.userError "missing published result")
         unless ((st.cellAt addr).bind (·.value)) == some (.num 5) do throw (IO.userError "wrong result")
         let receipt : InstalledExact next.promises next.before.modules next.installed next.layout.installed := by
-          rw [step.original, step.baseline, step.target]
+          rw [step.target, step.baseline, step.original]
           exact a.installedExact (fun w _ => r.checkpoint w)
         let srcLink ← IO.ofExcept (checkLink next.installed)
         let ⟨completed⟩ ← IO.ofExcept (checkLinkedStartup admitted (srcLink.forWorld World.probe d))
