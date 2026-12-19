@@ -60,7 +60,7 @@ theorem readback {s : GraphState} {actual : Except String Program}
 equality from alignment on the observed pair. The evaluator supplies the actual
 linked rows, and the unconditional checkpoint supplies the machine certificate.
 There is no swap script and no claim that active rows stayed in order. -/
-def savedSchedule (pair : CheckedProbePair p q) (ready : pair.before.ready = pair.after.ready)
+@[expose] def savedSchedule (pair : CheckedProbePair p q) (ready : pair.before.ready = pair.after.ready)
     (r : CommonValidator.Result p q) (ps : List HostPromise) : CheckedSchedule ps p q :=
   let exact := r.exactLayout ps
   let rows := LinkedRows.ofLinks pair.before pair.after
