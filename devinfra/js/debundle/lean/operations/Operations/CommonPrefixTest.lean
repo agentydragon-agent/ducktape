@@ -28,7 +28,16 @@ public def main : IO Unit := do
   let stop := (29, "throw 'done';")
   let host := (0, "queueMicrotask(() => 2);")
   verdict [a,b,host,stop] [b,a,host,stop] none
-  verdict [host,a,b,stop] [host,b,a,stop] (some "missing source arithmetic budget")
+  verdict [host,a,b,stop] [host,b,a,stop] none
+  let t := (41, "const a = true;")
+  let f := (7, "const b = false;")
+  let idle := (13, "var idle;")
+  verdict [t,f,stop] [f,t,stop] none
+  verdict [a,idle,b,stop] [b,a,idle,stop] none
+  let read := (7, "const b = a;")
+  verdict [a,idle,read,stop] [read,a,idle,stop] (some "conflicting schedule")
+  -- The host remains at position 1, but both literal rows cross it.
+  verdict [a,host,b,stop] [b,host,a,stop] (some "conflicting schedule")
   verdict [host,a,b,stop] [a,host,b,stop] (some "conflicting schedule")
   verdict [host,a,b,stop] [a,host,b,(29,"throw 'changed';")] (some "candidate row mismatch")
   -- An unchanged named call is opaque even when its source callee is unsupported.

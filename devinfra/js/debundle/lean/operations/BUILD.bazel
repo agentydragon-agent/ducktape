@@ -11793,12 +11793,21 @@ lean_proof_test(
 )
 
 lean_library(
+    name = "operations_literal_view",
+    testonly = True,
+    srcs = ["Operations/LiteralView.lean"],
+    module_system = True,
+    deps = [":operations_common_validator"],
+)
+
+lean_library(
     name = "operations_common_entry",
     testonly = True,
     srcs = ["Operations/CommonEntry.lean"],
     module_system = True,
     deps = [
         ":operations_common_prefix",
+        ":operations_literal_view",
         ":operations_reached_call_interval",
     ],
 )
@@ -11839,4 +11848,21 @@ js_test(
     ]),
     entry_point = "common_layouts_test.mjs",
     env = {"COMMON_LAYOUTS": "$(rootpath :common_layouts_runner)"},
+)
+
+executable_test(
+    name = "literal_start_test",
+    src = "Operations/LiteralStartTest.lean",
+    module_system = True,
+    deps = [":operations_common_entry"],
+)
+
+lean_proof_test(
+    name = "literal_view_axioms_test",
+    modules = ["Operations.LiteralView"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.LiteralView.choose",
+        "EsmSplit.Approaches.Operations.LiteralView.eligible_of_pairwise",
+    ],
+    deps = [":operations_literal_view"],
 )
