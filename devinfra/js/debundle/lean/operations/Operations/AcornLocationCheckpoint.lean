@@ -21,42 +21,64 @@ private def view (cell : Addr) (r : Res w Unit) : String := Id.run do
   | .throw _ s => return state "throw" s
   | .unknown why s => return state ("unknown " ++ why.message) s
 
-/-- Find the first non-fuel bound up to hi. Each row gets the original
-budget; checking more rows is not a license to give them extra fuel. -/
-private def threshold (run : Nat → Res w Unit) (hi : Nat) : Nat := Id.run do
-  let mut lo := 0
-  let mut endAt := hi+1
-  for _ in [:hi+1] do
-    if lo >= endAt then break
-    let n := (lo+endAt)/2
-    if run n matches .fuel then lo := n+1 else endAt := n
-  return lo
+private def installed (cell : Addr) : Res w Unit → Bool
+  | .unknown _ s => (s.cellAt cell).bind Binding.value == some (.obj ⟨36,0⟩)
+  | _ => false
 
-private def exercise (p q : Program) (pair : CheckedProbePair p q) (host : World) : IO Unit := do
+private def offset (s : State w) : Option Addr := do
+  let f ← s.objAt ⟨36,0⟩
+  let .data (.obj proto) .. ← f.props.lookup (.str "prototype") | none
+  let o ← s.objAt proto
+  let .data (.obj method) .. ← o.props.lookup (.str "offset") | none
+  guard ((s.objAt method).bind Obj.code).isSome
+  return method
+
+private def exercise (p q : Program) (pair : CheckedProbePair p q) (host : World) (stops : Bool) : IO Unit := do
   let w := HostPremises.ecmascript.specialize host
-  let ⟨_admitted⟩ ← IO.ofExcept (HostPromise.admitObservations
+  let ⟨admitted⟩ ← IO.ofExcept (HostPromise.admitObservations
     (HostPremises.ecmascript.satisfied_specialize host) [.ecmascript])
   let l := pair.before.forWorld w []
   let r := pair.after.forWorld w []
   let ls := unitsOf l.linked
   let rs := unitsOf r.linked
   let moved := [22,23,35,36,37,38]
-  unless ls.map (·.id) == List.range ls.length &&
+  unless ls.length == 446 && ls.map (·.id) == List.range ls.length &&
       rs.map (·.id) == moved ++ ((List.range ls.length).filter fun i => !moved.contains i) do
     throw (IO.userError s!"unexpected linked orders: {ls.length}, {(rs.take 39).map (·.id)}")
   let some cell := (ls.find? (·.id == 35)).bind (·.env.vars.lookup "Position") |
     throw (IO.userError "no Position cell")
   unless (rs.find? (·.id == 35)).bind (·.env.vars.lookup "Position") == some cell do
     throw (IO.userError "redirected Position")
-  let left := fun n => Machine.runUnits n (ls.take 39) l.ready
-  let right := fun n => Machine.runUnits n (rs.take 39) r.ready
-  let high := 8192
-  let a := threshold left high
-  let b := threshold right high
-  IO.println s!"linked {ls.length} rows; prefix non-fuel bounds {a}/{b}"
-  for n in [min a b, max a b, high] do
-    IO.println s!"{n}: prefix {view cell (left n)} | {view cell (right n)}"
-    IO.println s!"{n}: full {view cell (beforeJobs w [] n p)} | {view cell (beforeJobs w [] n q)}"
+  for (rows,ready,prog,movedFirst) in [(ls,l.ready,p,false),(rs,r.ready,q,true)] do
+    for us in [rows.take 39,rows] do
+      -- Checking fuel 2541 rules out any smaller distinguishing fuel in
+      -- this world: the machine's bound is monotone even on suspensions.
+      match short : Machine.runUnits 2541 us ready with
+      | .fuel =>
+        have _smaller (n : Nat) (le : n ≤ 2541) : Machine.runUnits n us ready = .fuel :=
+          (Machine.Suspending.runUnits_le le us ready).elim id (·.trans short)
+        pure ()
+      | _ => throw (IO.userError "expected exhaustion at 2541")
+      let run := Machine.runUnits 2542 us ready
+      IO.println s!"{us.length} rows at 2542 (moved={movedFirst}): {view cell run}"
+      match stops, run with
+      | true, .unknown why s =>
+        unless why.message == "host value %Object.hasOwn% is inspected" && s.region == 30 &&
+            s.jobs.isEmpty && ((s.cellAt cell).bind Binding.value) ==
+              some (if movedFirst then .obj ⟨36,0⟩ else .undef) &&
+            (offset s).isSome == movedFirst do
+          throw (IO.userError "wrong stopped row, Position or prototype.offset")
+      | false, .ok () s =>
+        unless (s.cellAt cell).bind Binding.value == some (.obj ⟨36,0⟩) && (offset s).isSome do
+          throw (IO.userError "location initialization failed in the reference host")
+      | _, _ => throw (IO.userError "unexpected outcome at 2542")
+    let .fuel := beforeJobs w [] 2541 prog | throw (IO.userError "full checkpoint finished early")
+  if stops then
+    let .isFalse different := decEq (installed cell (beforeJobs w [] 2542 p))
+        (installed cell (beforeJobs w [] 2542 q)) | throw (IO.userError "missing checkpoint counterexample")
+    have _refuted : ¬ (∀ host, HostPromise.Worlds [.ecmascript] host → ∀ d n,
+        beforeJobs host d n p = beforeJobs host d n q) :=
+      fun same => different (congrArg (installed cell) (same w admitted [] 2542))
 
 public def main (args : List String) : IO Unit := do
   let [path] := args | throw (IO.userError "expected Acorn bundle")
@@ -69,6 +91,6 @@ public def main (args : List String) : IO Unit := do
   let ws := "whitespace.mjs"
   let loc := "location.mjs"
   let moved := [⟨entry,ws,[22,23],.exact []⟩, ⟨entry,loc,[35,36,37,38],.exact [ws]⟩]
-  let c ← IO.ofExcept ((state.observeBeforeMotion [] moved [(entry,[ws,loc])] .checked false).mapError (·.reason))
-  exercise state.installed c.candidate c.pair World.probe
-  exercise state.installed c.candidate c.pair ECMAScriptStartup.world
+  let c ← IO.ofExcept ((state.inspectBatch [] moved [(entry,[ws,loc])] .checked false).mapError (·.reason))
+  exercise state.installed c.candidate c.pair World.probe true
+  exercise state.installed c.candidate c.pair ECMAScriptStartup.world false
