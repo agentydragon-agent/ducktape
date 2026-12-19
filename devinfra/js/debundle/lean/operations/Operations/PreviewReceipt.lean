@@ -2,6 +2,7 @@ module
 
 public import Operations.GraphTrace
 public import Operations.StartupTransfer
+public import Operations.WeakMapMachine
 public import EsmSplit.CoreJS.SuspendingEquivalence
 
 @[expose] public section
@@ -16,6 +17,38 @@ theorem MachineFamily.CheckedFor.preview {p q : Program} {worlds : World → Pro
   Machine.Suspending.Equivalent.of_runs level fun w hw d n =>
     MachineCheckpoint.transfer (family.before w hw d n)
 
+/-- Window replay needs the pre-drain equality. A weaker observation can
+justify a file preview but cannot supply that checkpoint. -/
+inductive PreviewProof (worlds : World → Prop) (p q : Program) (level : Strength) where
+  | family (saved : MachineFamily.CheckedFor worlds p q)
+  | observation (same : Machine.Suspending.Equivalent level worlds p q)
+
+def PreviewProof.family? {worlds p q level} : PreviewProof worlds p q level →
+    Option (PLift (MachineFamily.CheckedFor worlds p q))
+  | .family saved => some ⟨saved⟩
+  | .observation _ => none
+
+theorem PreviewProof.agreement {worlds p q level} (proof : PreviewProof worlds p q level) :
+    Machine.Suspending.Equivalent level worlds p q := by
+  cases proof with
+  | family saved => exact saved.preview level
+  | observation same => exact same
+
+/-- The script carries no all-budget evidence. For an up-to-stop preview
+under the ECMAScript promise, check the actual WeakMap and record rows.
+All other plans use the family retained with the layout. -/
+def CheckedSchedule.preview? {ps p q} (layout : CheckedSchedule ps p q) :
+    Option (PreviewProof (HostPromise.Worlds ps) p q layout.proof.strength) := do
+  match found : layout.proof with
+  | .behavioral .upToStop _ (.script ..) =>
+    if host : ps = [.ecmascript] then
+      let ⟨same⟩ ← WeakMapMachine.check layout.pair
+      return .observation (by rw [found, MoveProof.strength, host]; exact same)
+    else none
+  | _ =>
+    let ⟨saved⟩ ← layout.checkedFor?
+    return .family saved
+
 /-- Preview supplies no startup witness. Its proof concerns the program
 reinstalled from the very files whose decode was checked. -/
 structure GraphState.PublishedPreview (state : GraphState) (actual : Except String Program) : Prop
@@ -26,11 +59,11 @@ structure GraphState.PublishedPreview (state : GraphState) (actual : Except Stri
 
 theorem GraphState.Readback.publishPreview {state : GraphState} {actual}
     (files : state.Readback true actual)
-    (family : MachineFamily.CheckedFor (HostPromise.Worlds state.promises)
+    (same : Machine.Suspending.Equivalent state.layout.strength (HostPromise.Worlds state.promises)
       state.installed state.layout.installed) : state.PublishedPreview actual := by
   refine ⟨files, fun output installed => ?_⟩
   rw [← Except.ok.inj (files.installed.symm.trans installed)]
-  exact family.preview state.layout.strength
+  exact same
 
 end EsmSplit.Approaches.Operations
 end

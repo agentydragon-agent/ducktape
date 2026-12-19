@@ -8023,6 +8023,7 @@ lean_library(
     deps = [
         ":operations_graph_trace",
         ":operations_startup_transfer",
+        ":operations_weak_map_machine",
         "//devinfra/js/debundle/lean:corejs_suspending_equivalence",
     ],
 )
@@ -8032,6 +8033,8 @@ lean_proof_test(
     modules = ["Operations.PreviewReceipt"],
     required_theorems = [
         "EsmSplit.Approaches.Operations.MachineFamily.CheckedFor.preview",
+        "EsmSplit.Approaches.Operations.CheckedSchedule.preview?",
+        "EsmSplit.Approaches.Operations.PreviewProof.agreement",
         "EsmSplit.Approaches.Operations.GraphState.Readback.publishPreview",
     ],
     deps = [":operations_preview_receipt"],
@@ -10518,7 +10521,7 @@ assert_no_deps(
 
 lean_library(
     name = "operations_machine_call_boundary",
-    testonly = True,
+    testonly = False,
     srcs = ["Operations/MachineCallBoundary.lean"],
     module_system = True,
     deps = [":operations_machine_sites"],
@@ -13255,7 +13258,7 @@ executable_test(
 
 lean_library(
     name = "operations_weak_map_machine",
-    testonly = True,
+    testonly = False,
     srcs = ["Operations/WeakMapMachine.lean"],
     module_system = True,
     deps = [
