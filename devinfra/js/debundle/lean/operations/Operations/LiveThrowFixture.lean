@@ -78,7 +78,7 @@ public def observe (p : Program) : Except String Unit := do
   let some normal := value initial (← addr "write") | throw "missing normal writer"
   let some writer := value initial (← addr "writeThenThrow") | throw "missing writer"
   let some reader := value initial (← addr "read") | throw "missing reader"
-  let readState := fun (s : State World.probe) n => do
+  let readState (s : State World.probe) (n : Float) : Except String (State World.probe) := do
     let .ok v after := Machine.call 128 reader .undef [] s | throw "reader failed"
     unless v == .num n && value after count == some (.num n) && value after alias == some (.num n) &&
         value after snapshot == some (.num 0) do throw "wrong exported state"
