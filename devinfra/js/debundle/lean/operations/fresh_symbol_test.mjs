@@ -10,12 +10,17 @@ const entry = path.join(fixture, "entry.mjs");
 const original = observeModule(path.join(fixture, "consumer.mjs"));
 const standard = ["--host-promise", "ecmascript"];
 
-function split(flags, units, expectedExit, source) {
+function split(flags, units, expectedExit, source, importOrder = []) {
   const dir = mkdtempSync(path.join(process.env.TEST_TMPDIR, "fresh-symbol-"));
   const input = source === undefined ? entry : path.join(dir, "entry.mjs");
   if (source !== undefined) writeFileSync(input, source);
   const operations = path.join(dir, "operations.json");
-  writeFileSync(operations, JSON.stringify([{ source: "entry.mjs", target: "early.mjs", units }]));
+  writeFileSync(
+    operations,
+    JSON.stringify([
+      { source: "entry.mjs", target: "early.mjs", units, importOrder, imports: { "entry.mjs": ["early.mjs"] } },
+    ])
+  );
   const out = path.join(dir, "out");
   const result = spawnSync(process.env.OPERATIONS, ["--placement-only", ...flags, input, operations, out], {
     encoding: "utf8",
@@ -50,18 +55,20 @@ for (const [name, units] of [
   });
 }
 
-for (const [name, source] of [
+for (const [name, source, importOrder] of [
   [
     "a description converted by user code",
     'const state = {}; state.ready = true; export const key = Symbol({ toString() { return "brand"; } });',
+    [],
   ],
   [
     "a local Symbol function",
     'function Symbol() { throw "local"; } console.log("before"); export const key = Symbol("brand");',
+    ["entry.mjs"],
   ],
 ]) {
   test(`${name} stays under ecmascript`, () => {
-    const { verdict, out } = split(standard, [2], 1, source);
+    const { verdict, out } = split(standard, [2], 1, source, importOrder);
     assert.match(verdict.reason, /unit 2 may throw ahead of units it follows in the source/);
     assert.equal(existsSync(out), false);
   });

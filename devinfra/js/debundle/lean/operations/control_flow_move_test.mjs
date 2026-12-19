@@ -6,13 +6,18 @@ import { test } from "node:test";
 import { observeModule } from "../TestSupport/observe_module.mjs";
 
 // Top-level control flow moves as one unit, in source order with its neighbours.
-function split(source, units, flags = []) {
+function split(source, units, flags = [], importOrder = []) {
   const tmp = mkdtempSync(path.join(process.env.TEST_TMPDIR, "control-flow-"));
   const entry = path.join(tmp, "entry.mjs");
   const ops = path.join(tmp, "operations.json");
   const out = path.join(tmp, "split");
   writeFileSync(entry, source);
-  writeFileSync(ops, JSON.stringify([{ source: "entry.mjs", target: "worker.mjs", units }]));
+  writeFileSync(
+    ops,
+    JSON.stringify([
+      { source: "entry.mjs", target: "worker.mjs", units, importOrder, imports: { "entry.mjs": ["worker.mjs"] } },
+    ])
+  );
   const run = spawnSync(process.env.OPERATIONS, [...flags, entry, ops, out], { encoding: "utf8" });
   assert.ifError(run.error);
   return { entry, out, run };
@@ -84,20 +89,22 @@ test("the entry imports a `var` hoisted out of a moved `if`", () => {
   assert.deepEqual(observeModule(path.join(out, "entry.mjs")).exports, { counter: 6 });
 });
 
-for (const [name, source, units] of [
+for (const [name, source, units, importOrder] of [
   [
     "an effectful `if` moved ahead of an earlier effect",
     'const a = 1; console.log("before"); if (a) { console.log("if"); } console.log("after"); export { a };',
     [2],
+    ["entry.mjs"],
   ],
   [
     "a `switch` moved ahead of an earlier effect",
     'console.log("before"); switch (1) { case 1: console.log("switch"); } export const k = 1;',
     [1],
+    [],
   ],
 ]) {
   test("refuse " + name, () => {
-    const { out, run } = split(source, units);
+    const { out, run } = split(source, units, [], importOrder);
     assert.equal(run.status, 1, run.stdout + run.stderr);
     assert.match(JSON.parse(run.stdout).reason, /cannot exchange units/);
     assert.equal(existsSync(out), false);

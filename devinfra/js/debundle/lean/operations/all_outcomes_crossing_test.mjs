@@ -11,13 +11,18 @@ import { certify, refuseFirstOperation, strictRefusal } from "./check_move.mjs";
 // exchange when both units complete or exhaust their bound and neither reads
 // what the other writes.
 
-function split(source, units) {
+function split(source, units, importOrder = []) {
   const tmp = mkdtempSync(path.join(process.env.TEST_TMPDIR, "crossing-"));
   const entry = path.join(tmp, "entry.mjs");
   const ops = path.join(tmp, "operations.json");
   const out = path.join(tmp, "split");
   writeFileSync(entry, source);
-  writeFileSync(ops, JSON.stringify([{ source: "entry.mjs", target: "moved.mjs", units }]));
+  writeFileSync(
+    ops,
+    JSON.stringify([
+      { source: "entry.mjs", target: "moved.mjs", units, importOrder, imports: { "entry.mjs": ["moved.mjs"] } },
+    ])
+  );
   return { entry, ops, out };
 }
 
@@ -233,7 +238,7 @@ test("one successful import cannot justify a conditional callee replacement", ()
 
 test("a moved initializer cannot cross a write to a binding it reads", () => {
   const source = "let base = 1;\nbase = 2;\nconst moved = base;\nexport { moved };\n";
-  const { entry, ops, out } = split(source, [2]);
+  const { entry, ops, out } = split(source, [2], ["entry.mjs"]);
   const verdict = refuseFirstOperation([entry, ops, out]);
   assert.match(verdict.reason, /cannot exchange units 1 and 2\b/);
 });

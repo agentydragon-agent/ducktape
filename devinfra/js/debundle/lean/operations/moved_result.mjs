@@ -9,7 +9,12 @@ import { pathToFileURL } from "node:url";
 export async function checkMovedResult({
   provider,
   entry,
-  move = { source: "provider.mjs", units: [0] },
+  move = {
+    source: "provider.mjs",
+    units: [0],
+    importOrder: [],
+    imports: { "provider.mjs": ["result.mjs"], "entry.mjs": ["provider.mjs"] },
+  },
   observe,
   failure,
 }) {

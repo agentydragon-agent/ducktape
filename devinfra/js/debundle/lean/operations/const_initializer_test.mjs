@@ -14,7 +14,10 @@ const original = observeModule(path.join(fixture, "consumer.mjs"));
 function move(units, target, expectedExit, input = entry) {
   const dir = mkdtempSync(path.join(process.env.TEST_TMPDIR, "const-initializer-"));
   const operations = path.join(dir, "operations.json");
-  writeFileSync(operations, JSON.stringify([{ source: "entry.mjs", target, units }]));
+  writeFileSync(
+    operations,
+    JSON.stringify([{ source: "entry.mjs", target, units, importOrder: [], imports: { "entry.mjs": [target] } }])
+  );
   const out = path.join(dir, "out");
   const result = spawnSync(process.env.OPERATIONS, ["--placement-only", input, operations, out], { encoding: "utf8" });
   assert.ifError(result.error);

@@ -16,7 +16,12 @@ function run(flags, unit, target, expectedExit, source = entry) {
 function runOperations(flags, unit, target, expectedExit, source) {
   const dir = mkdtempSync(path.join(process.env.TEST_TMPDIR, "math-member-"));
   const operations = path.join(dir, "operations.json");
-  writeFileSync(operations, JSON.stringify([{ source: "entry.mjs", target, units: [unit] }]));
+  writeFileSync(
+    operations,
+    JSON.stringify([
+      { source: "entry.mjs", target, units: [unit], importOrder: [], imports: { "entry.mjs": [target] } },
+    ])
+  );
   const out = path.join(dir, "out");
   const result = spawnSync(process.env.OPERATIONS, [...flags, source, operations, out], {
     encoding: "utf8",

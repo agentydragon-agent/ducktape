@@ -20,7 +20,12 @@ function run(flags, operations, expectedExit, source = entry) {
 
 function operationsFile(unit, target) {
   const file = path.join(mkdtempSync(path.join(process.env.TEST_TMPDIR, "host-profile-ops-")), "operations.json");
-  writeFileSync(file, JSON.stringify([{ source: "entry.mjs", target, units: [unit] }]));
+  writeFileSync(
+    file,
+    JSON.stringify([
+      { source: "entry.mjs", target, units: [unit], importOrder: [], imports: { "entry.mjs": [target] } },
+    ])
+  );
   return file;
 }
 
