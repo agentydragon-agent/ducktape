@@ -1,5 +1,6 @@
 module
 
+import Operations.IsolatedInitializer
 import Operations.StartupTransfer
 import Operations.SuspendExchange
 import EsmSplit.CoreJS.Runtime.ECMAScript.Startup
@@ -257,6 +258,13 @@ public def main (args : List String) : IO Unit := do
       throw (IO.userError "rebound callee did not distinguish the two thrown states")
     if (MachineExchange.framedPrefix? .empty pre marker call 256 damaged).isSome then
       throw (IO.userError "accepted all-budget exchange at a rebound callee")
+    let some c := SharedPrefix.callee? probe.ready call.env "make" | throw (IO.userError "missing linked make")
+    for hidden in [c.src, c.fn] do
+      let some _ := IsolatedInitializer.check? probe.ready hidden start
+        | throw (IO.userError "shared call did not protect the callee in every linked world")
+    let some exposed := start.env.vars.lookup "result" | throw (IO.userError "missing result")
+    if (IsolatedInitializer.check? probe.ready exposed start).isSome then
+      throw (IO.userError "initializer protected its own destination")
     let some dest := call.env.vars.lookup "answer" | throw (IO.userError "missing result")
     let some other := call.env.vars.lookup "seed" | throw (IO.userError "missing decoy")
     let rebind := fun (u : LinkedUnit) (name : Name) (cell : Addr) =>

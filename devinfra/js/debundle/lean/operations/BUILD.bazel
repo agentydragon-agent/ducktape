@@ -3903,11 +3903,35 @@ js_test(
     ),
 )
 
+lean_library(
+    name = "operations_isolated_initializer",
+    testonly = False,
+    srcs = ["Operations/IsolatedInitializer.lean"],
+    module_system = True,
+    deps = [
+        ":operations_machine_call_boundary",
+        "//devinfra/js/debundle/lean:corejs_link_world",
+        "//devinfra/js/debundle/lean:corejs_machine_call_isolation",
+        "//devinfra/js/debundle/lean:corejs_suspending_fuel",
+    ],
+)
+
+lean_proof_test(
+    name = "isolated_initializer_axioms_test",
+    modules = ["Operations.IsolatedInitializer"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.IsolatedInitializer.kept",
+        "EsmSplit.Approaches.Operations.IsolatedInitializer.check?",
+    ],
+    deps = [":operations_isolated_initializer"],
+)
+
 test_runner(
     name = "machine_exchange_runner",
     src = "Operations/MachineExchangeTest.lean",
     module_system = True,
     deps = [
+        ":operations_isolated_initializer",
         ":operations_startup_transfer",
         ":operations_suspend_exchange",
         "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_startup",
