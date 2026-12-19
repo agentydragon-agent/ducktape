@@ -13311,3 +13311,16 @@ lean_proof_test(
         ":operations_offer_graph",
     ],
 )
+
+test_runner(
+    name = "acorn_setup_checkpoint_runner",
+    src = "Operations/AcornSetupCheckpoint.lean",
+    module_system = True,
+    visibility = ["//devinfra/js/debundle/lean/integration/library_splits:__pkg__"],
+    deps = [
+        ":operations_machine_before_jobs",
+        ":operations_prepared_readback",
+        ":operations_scalar_startup",
+        ":operations_scalar_tree",
+    ],
+)
