@@ -31,7 +31,9 @@ public def main : IO Unit := do
     if (MachineLiteralScript.prepared? work (Thunk.mk fun _ => wrong)).isSome then
       throw (IO.userError "accepted a missing or stale script")
   unless verdict.strength == .upToStop do throw (IO.userError "changed the admitted schedule strength")
-  let .script w k := route | throw (IO.userError "expected the existing script route")
+  let .conditional _ w k := route | throw (IO.userError "missing saved literal family")
+  let erased : ExchangePlan [] _ _ := .script w k
+  if (erased.checkedFor? pair).isSome then throw (IO.userError "publication retried a bare script")
   unless k.materialize == plan.get do throw (IO.userError "wrong saved script")
   if (MachineRoute.before? [] pair.before pair.after 0 (some (.script w k))).isSome then
     throw (IO.userError "existing route already proves the eight-tick checkpoint")
@@ -84,8 +86,8 @@ public def main : IO Unit := do
     throw (IO.userError "schedule checker admitted the TDZ declaration")
 
   let reversePair ← IO.ofExcept (checkProbePair q p)
-  let .exchanged _ reverseVerdict _ (.script revWork revSteps) ← IO.ofExcept (checkLinkedMove [] reversePair true)
-    | throw (IO.userError "expected the existing rightward script")
+  let .exchanged _ reverseVerdict _ (.conditional _ revWork revSteps) ← IO.ofExcept (checkLinkedMove [] reversePair true)
+    | throw (IO.userError "missing saved rightward family")
   unless reverseVerdict.strength == .upToStop && revSteps.materialize == some [1, 2] do
     throw (IO.userError "changed the rightward schedule strength or script")
   if (MachineRoute.before? [] reversePair.before reversePair.after 0 (some (.script revWork revSteps))).isSome then

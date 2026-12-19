@@ -205,13 +205,13 @@ private def ReportSink.checkRun {ps before after w} (sink : ReportSink) (display
   let installed ← IO.ofExcept candidate
   let layout : CheckedSchedule ps before after := ⟨⟨original, installed⟩, proof⟩
   let transfer := Task.spawn (prio := .dedicated) fun _ =>
-    match hit : checkStartupAt completed layout exactProof with
+    let decision := layout.prepareStartup completed exactProof
+    match hit : decision.atReference with
     | .error reason => Except.error reason
     | .ok ⟨matched⟩ =>
       Except.ok (show StartupReport sink proof (StartupAt ps before after display w referenceFuel) from
         ⟨fun _ => matched, Thunk.mk fun _ => do
-          let ⟨family⟩ ← layout.publicationFamily (completed := completed) (level := exactProof)
-            (by rw [hit]; rfl)
+          let ⟨family⟩ ← decision.publicationFamily (by rw [hit]; rfl)
           return ⟨fun _ => family⟩⟩)
   let timer ← IO.asTask (prio := .dedicated) (IO.sleep sink.budgetMs)
   IO.ofExcept (← IO.waitAny [transfer,

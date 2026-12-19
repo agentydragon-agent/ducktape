@@ -31,7 +31,7 @@ private def deployment : IO Unit := do
   let graph ← IO.ofExcept (GraphState.init [] entry input)
   let request := Operation.move ⟨entry, "early.mjs", [0,3], .exact []⟩
   let moved ← IO.ofExcept ((graph.apply request []).mapError (·.reason))
-  let .behavioral .upToStop _ (.script _ saved) := moved.layout.proof
+  let .behavioral .upToStop _ (.conditional _ _ saved) := moved.layout.proof
     | throw (IO.userError "expected the two-read deployment script")
   unless saved.materialize == some [2,1] do throw (IO.userError "wrong two-read positions")
   let d : WindowDeployment := { window := {}, startup := {}, checkStartup := true, json := .null }
@@ -49,7 +49,7 @@ private def sequence : IO Unit := do
   let p := program [init, (1,r), (2,r), obj]
   let q := program [init, obj, (1,r), (2,r)]
   let pair ← IO.ofExcept (checkProbePair p q)
-  let .exchanged _ verdict (some first) (.script work steps) ← IO.ofExcept (checkLinkedMove [] pair true)
+  let .exchanged _ verdict (some first) (.conditional _ work steps) ← IO.ofExcept (checkLinkedMove [] pair true)
     | throw (IO.userError "expected the two-read pivot to retain its script")
   let steps := steps.materialize
   let .seed _ := verdict | throw (IO.userError "two-read object fell back to the legacy checker")
@@ -98,9 +98,9 @@ public def main : IO Unit := do
   let pair ← IO.ofExcept (checkProbePair p q)
   let .exchanged _ verdict _ plan ← IO.ofExcept (checkLinkedMove [] pair true)
     | throw (IO.userError "expected an exchange")
-  unless verdict.strength == .upToStop && (plan.checkedFor? pair).isNone do
+  unless verdict.strength == .upToStop && (plan.checkedFor? pair).isSome do
     throw (IO.userError "changed the allocation placement guarantee")
-  let .script work steps := plan | throw (IO.userError "object pivot already has a saved family")
+  let .conditional _ work steps := plan | throw (IO.userError "missing saved object family")
   let steps := steps.materialize
   let atBound (k : Nat) := MachineRoute.before? [] pair.before pair.after k (some (.script work steps))
   unless (atBound 0).isSome && (atBound 4).isSome do

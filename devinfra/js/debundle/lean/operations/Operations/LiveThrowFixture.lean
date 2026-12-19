@@ -58,11 +58,11 @@ public def stage (source out work : System.FilePath) (client : Disk → Except S
         | .behavioral .. => throw "live counter requires an ordered layout"
         | .ordered _ =>
           have level : final.layout.proof.strength = .allOutcomes := by rw [tag]; rfl
-          match hit : checkStartupAt sourceRun layout level with
+          let decision := layout.prepareStartup sourceRun level
+          match hit : decision.atReference with
           | .error why => throw why
           | .ok ⟨startup⟩ =>
-            let ⟨family⟩ ← layout.publicationFamily (completed := sourceRun) (level := level)
-              (by rw [hit]; rfl)
+            let ⟨family⟩ ← decision.publicationFamily (by rw [hit]; rfl)
             let files := final.readback (placementOnly := false) physical.decoded
               (installed.trans (congrArg Except.ok target)) (fun _ => ⟨_, _, startup⟩)
             have published := files.publishStartup family

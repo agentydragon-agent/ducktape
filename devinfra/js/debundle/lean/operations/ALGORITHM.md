@@ -1150,6 +1150,13 @@ the actual staged paths and bytes and justify the host premises for
 the deployment. The [CLI publication gates](PLAN.md#publication-gates)
 remain in force.
 
+For a strict behavioral layout, the schedule producer records any all-fuel
+machine proof with the actual links. For an insertion, the first supplied
+crossing selects the scalar/literal or allocating/read rule and its direction.
+A bare script remains bounded. Startup uses the saved family for the
+reference transfer if present. The file gate consumes that same decision,
+including absence, without retrying the script on the reinstalled output.
+
 On failure leave the destination untouched. Distinguish invalid intent
 or linkage, an unproved order (show both spans, ranks and resource or
 barrier), missing semantic evidence, failed startup and artifact mismatch.

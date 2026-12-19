@@ -309,12 +309,12 @@ private def orderedFirstTick (root : System.FilePath) (name block : String) : IO
       let ⟨normal, exactLevel⟩ ← IO.ofExcept (run.strictSource layout.proof.strength)
       if OrderedMachine.sameStart (unitsOf links.before.linked) (unitsOf links.after.linked) then
         throw (IO.userError "expected different first actions")
-      let ⟨startup, result⟩ ← IO.ofExcept (show Except String { hit // checkStartupAt normal layout exactLevel = .ok hit } from
-        match checkStartupAt normal layout exactLevel with
+      let decision := layout.prepareStartup normal exactLevel
+      let ⟨startup, result⟩ ← IO.ofExcept (show Except String { hit // decision.atReference = .ok hit } from
+        match decision.atReference with
         | .ok hit => .ok ⟨hit, rfl⟩
         | .error why => .error why)
-      let ⟨family⟩ ← IO.ofExcept (layout.publicationFamily (completed := normal) (level := exactLevel)
-        (by rw [result]; rfl))
+      let ⟨family⟩ ← IO.ofExcept (decision.publicationFamily (by rw [result]; rfl))
       let ⟨tree, checked⟩ ← IO.ofExcept (← stage root name input initial final final)
       let realized := checked.down.strict start accepted
       let output ← IO.ofExcept realized.output

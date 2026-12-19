@@ -20,7 +20,7 @@ public def main : IO Unit := do
     | throw (IO.userError "expected an exchange")
   let .seed _ := verdict | throw (IO.userError "linked pivot fell back to legacy comparison")
   unless verdict.strength == .upToStop do throw (IO.userError "unexpected pivot strength")
-  let .script work saved := plan | throw (IO.userError "expected one linked-pivot exchange")
+  let .conditional _ work saved := plan | throw (IO.userError "expected one linked-pivot exchange")
   let some [i] := saved.materialize | throw (IO.userError "expected one exchange position")
   let .error raw := StableRead.check [] pair.before.ready work.rows.before.units work.rows.after.units (some [i])
     | throw (IO.userError "fixture no longer needs the weaker pivot route")
@@ -29,7 +29,7 @@ public def main : IO Unit := do
   let oldPrefix := SuspendExchange.checkPrefix work.pair.before.ready 0 work.left work.right (some [i])
   if oldPrefix.isOk then throw (IO.userError "the existing prefix route already covered the crossing")
   unless i == 1 do throw (IO.userError "wrong script position")
-  if (plan.checkedFor? pair).isSome then throw (IO.userError "published an all-bounds claim")
+  unless (plan.checkedFor? pair).isSome do throw (IO.userError "missing all-bounds claim")
   let atBound (route : Option (MachineRoute p q)) := MachineRoute.before? [] pair.before pair.after 0 route
   unless (atBound (some (.script work (some [i])))).isSome do
     throw (IO.userError "saved placement did not transfer the eight-tick checkpoint")

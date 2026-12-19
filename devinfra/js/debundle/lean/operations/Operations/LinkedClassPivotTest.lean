@@ -18,7 +18,7 @@ public def main : IO Unit := do
   let pair ← IO.ofExcept (checkProbePair (program [seed,read,cls]) (program [seed,cls,read]))
   let .exchanged _ result (some firstFailure) plan ← IO.ofExcept (checkLinkedMove [] pair true)
     | throw (IO.userError "expected an actual class exchange")
-  let .script work steps := plan | throw (IO.userError "class already has a family")
+  let .conditional _ work steps := plan | throw (IO.userError "missing saved class family")
   let steps := steps.materialize
   let .seed _ := result | throw (IO.userError "class fell back to the legacy checker")
   let .ok prior := checkLinkedSchedules [] pair.before pair.after {}
@@ -40,7 +40,7 @@ public def main : IO Unit := do
   for route in [none, some (.script work (some [0]))] do
     if (MachineRoute.before? [] pair.before pair.after 0 route).isSome then
       throw (IO.userError "accepted a missing or stale class script")
-  unless result.strength == .upToStop && steps == some [1] && (plan.checkedFor? pair).isNone do
+  unless result.strength == .upToStop && steps == some [1] && (plan.checkedFor? pair).isSome do
     throw (IO.userError "unexpected class script or guarantee")
   for n in [0,2] do
     unless (MachineRoute.before? [] pair.before pair.after n (some (.script work steps))).isSome do
