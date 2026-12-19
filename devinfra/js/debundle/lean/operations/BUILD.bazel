@@ -13208,3 +13208,25 @@ executable_test(
         ":operations_startup_transfer",
     ],
 )
+
+lean_library(
+    name = "operations_promised_graph",
+    testonly = True,
+    srcs = ["Operations/PromisedGraph.lean"],
+    module_system = True,
+    deps = [
+        ":operations_common_next",
+        ":operations_promised_offer_tree",
+    ],
+)
+
+lean_proof_test(
+    name = "promised_graph_axioms_test",
+    modules = ["Operations.PromisedGraph"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.PromisedGraph.install",
+        "EsmSplit.Approaches.Operations.PromisedGraph.exactFor",
+        "EsmSplit.Approaches.Operations.PromisedGraph.profile",
+    ],
+    deps = [":operations_promised_graph"],
+)

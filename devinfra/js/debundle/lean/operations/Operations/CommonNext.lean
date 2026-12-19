@@ -23,6 +23,21 @@ structure Step (s : GraphState) (moves : List MoveOperation) (parts : Array Grap
   placed : PlacementIntent.Realizes next.before next.widths next.layout.moves ⟨next.entry, next.parts.toList.flatMap (·.modules)⟩
   exactLevel : next.layout.strength = .allOutcomes
 
+/-- Install a checked schedule for the linked candidate. Both promise-indexed
+and unconditional clients use the same graph update. -/
+@[expose] def fromProof (s : GraphState) (moves : List MoveOperation) (parts : Array GraphPart)
+    {q : Program} (pair : CheckedProbePair s.installed q) (proof : MoveProof s.promises s.installed q)
+    (level : proof.strength = .allOutcomes)
+    (publicNames : PreservesPublicExports s.before.modules s.installed q)
+    (install : LinkedInput.installTemplates ⟨s.entry, parts.toList.flatMap (·.modules)⟩ s.templates = .ok q)
+    (placement : PlacementIntent.Realizes s.before s.widths (s.layout.moves ++ moves)
+      ⟨s.entry, parts.toList.flatMap (·.modules)⟩) : Step s moves parts q :=
+  let layout : CheckedLayout s.promises s.installed s.before.modules :=
+    { installed := q, link := .ok pair.after, proof := proof, publicExports := publicNames,
+      moves := s.layout.moves ++ moves }
+  ⟨{ s with parts, layout }, rfl, rfl, rfl, rfl, rfl, install, placement,
+    level⟩
+
 /-- Consume the placement and public gates for the same candidate whose motion
 was checked. Store its already successful link; the old motion continuation
 is not an argument. -/
@@ -34,11 +49,8 @@ def construct (s : GraphState) (moves : List MoveOperation) (parts : Array Graph
     (placement : PlacementIntent.Realizes s.before s.widths (s.layout.moves ++ moves)
       ⟨s.entry, parts.toList.flatMap (·.modules)⟩) : Step s moves parts q :=
   let saved := InstalledExact.savedSchedule pair ready r s.promises
-  let layout : CheckedLayout s.promises s.installed s.before.modules :=
-    { installed := q, link := .ok pair.after, proof := saved.proof, publicExports := publicNames,
-      moves := s.layout.moves ++ moves }
-  ⟨{ s with parts, layout }, rfl, rfl, rfl, rfl, rfl, install, placement,
-    InstalledExact.savedSchedule_strength pair ready r s.promises⟩
+  fromProof s moves parts pair saved.proof (InstalledExact.savedSchedule_strength pair ready r s.promises)
+    publicNames install placement
 
 /-- Adapter for the existing exports-first fixed-plan inspection. Its public
 theorems identify the program, placement and installed candidate. -/
