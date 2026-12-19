@@ -5,6 +5,54 @@ proof, name the production caller and the property the caller consumes.
 For a regression, record the smallest failing case, the control and the
 remaining limitation. Link the library evaluation separately.
 
+## 2026-12-18: six selected layouts pass the common checker after readback
+
+[Three focused tests passed](https://app.buildbuddy.io/invocation/b4dfddcc-a086-428e-b0de-935d56cb3a7b):
+`common_stage_test` and the common-entry and installed-startup axiom audits.
+Reproduce the unmerged run from [driver `afe8a6b6`](https://github.com/agentydragon-agent/ducktape/commit/afe8a6b6e3585d70e9ead05dc8c608a7adb3b622)
+(parent `7a0b1485`) with the [runner's patch and command](https://app.buildbuddy.io/invocation/643bd89e-d621-4452-977c-084643665ef7).
+
+For each promotion, the legacy selector still chose the request. The driver
+required an all-outcomes plain attempt with the same installed program and
+startup display. It emitted the modules to a work directory and checked the
+reread files against the planned layout. `InstalledStartup.check` reinstalled
+the templates on that readback and passed the newly linked source/candidate
+pair to the same [`CommonValidator.check` at `2898f50e`](https://github.com/agentydragon-agent/ducktape/commit/2898f50e9439758b7eaac87ad41a1dc63b2d9f28).
+Its exact-layout and checkpoint proofs transferred the source's normal
+startup through job drain at fuel 128 before promotion.
+
+| Selected layouts (original unit IDs in target order)              | Node observations on the promoted modules                                                                         |
+| ----------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| Arithmetic snapshot `120`, cross `2013456`, independent `0134526` | All exported `area=42, before=10`; snapshot ended at `balance=10`, the others at `balance=15, after=15`.          |
+| Constant, read-only capture and writing call, each `01243`        | Final `(calls, snapshot, answer)` was `(0,0,42)`, `(3,3,3)` and `(1,0,42)` respectively; all exported `marker=1`. |
+
+Arithmetic used the standalone ECMAScript profile with no promises; the
+calls used open-world references with the ECMAScript promise. Redirecting the
+`before` export to `balance` or the `twice` import to `calls` preserved unit
+placements but failed physical readback. Moving the arithmetic snapshot too
+early, advancing its write, or calling the writer before the snapshot failed
+the common check with `conflicting schedule`; the selector named the units
+it could not exchange. None of the five controls left a destination.
+
+For `01423`, the common checker certified the constant and read-only call
+pairs. The legacy selector selected the constant layout; the [strict CLI](https://app.buildbuddy.io/invocation/e82a1819-54c9-4429-ade5-9d78543b6e4a)
+had normal reference startup but refused publication with only an up-to-stop
+guarantee. The [earlier scalar check](https://app.buildbuddy.io/invocation/a0c7761c-44b9-475b-96ff-eb1ef8d64e17)
+reported `conflicting schedule` even for the three safe call orders. For the read-only
+capture the selector itself refused the exchange of units 3 and 4. Both
+common results were inspection only: neither pair was staged or run in Node
+at that order. The six promotions exercise the staging callback, not a
+replacement for legacy selection or strict CLI publication. They do not
+establish that all previously accepted literal or inert layouts still pass.
+
+A [separate comparison](https://github.com/agentydragon-agent/ducktape/commit/0737659441373133eca46f4e82b02414887a755f)
+used the same checker in a different overlay. The [pilot](https://app.buildbuddy.io/invocation/21b49487-e79c-4335-b22d-96afee7636e0)
+and [remaining tests](https://app.buildbuddy.io/invocation/4f501256-2e65-4817-967a-66cb34684bfc)
+matched all 13 direct verdicts and strengths: 11 library attempts and two
+attempts on the final raw operation. The test reconstructs the first crossing
+from a mirror of the effect summary; the direct checker returns the refusal
+reason, not that occurrence detail.
+
 ## 2026-12-18: Nine library splits and two losing proposals
 
 [Nine library tests and one refusal control passed](https://app.buildbuddy.io/invocation/7b095563-b0c2-4520-9c54-00e98740087b)
