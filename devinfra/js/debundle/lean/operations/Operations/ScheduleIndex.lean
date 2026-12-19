@@ -225,6 +225,45 @@ theorem scanChecked_erase (x : ScheduleIndex) (keys : x.check = true) (fx : Nat 
     have bad : scan fx x.rank {} x.source = false := by simpa only [h, Option.isNone_some] using erase.symm
     simp [bad, Except.mapError, Failure.erase]
 
+/-- Coordinates are in this checked view. Keys identify original occurrences
+even when the view was filtered. -/
+structure Blocker.Valid (x : ScheduleIndex) (fx : Nat → Effect) (b : Blocker) : Prop where
+  earlier : b.priorSlot < b.hit.slot
+  inside : b.hit.slot < x.sourceKeys.size
+  priorRank : x.rank b.priorSlot = b.hit.priorRank
+  currentRank : x.rank b.hit.slot = b.hit.rank
+  inverted : b.hit.rank < b.hit.priorRank
+  priorKey : slot x.sourceKeys b.priorSlot = b.priorKey
+  currentKey : slot x.sourceKeys b.hit.slot = b.currentKey
+  distinctKeys : b.priorKey ≠ b.currentKey
+  reason : b.hit.hazard.matches (fx b.priorSlot) (fx b.hit.slot)
+
+theorem scanChecked_sound {x : ScheduleIndex} {keys : x.check = true} {fx msg why b}
+    (failed : scanChecked x keys fx msg = .error (.conflict why b)) : b.Valid x fx := by
+  unfold scanChecked at failed
+  split at failed
+  · contradiction
+  · rename_i hit got
+    cases failed
+    obtain ⟨inside,ran,le,j,lt,prior,cause⟩ :=
+      scanHit_origin fx x.rank x.sourceKeys.size (fun _ => Nat.zero_lt_succ _) got
+    have cj := (coverage keys).forward j (Nat.lt_trans lt inside)
+    have ci := (coverage keys).forward hit.slot inside
+    have decoded : slot x.inverse (hit.priorRank - 1) = j := by
+      rw [← prior]; simpa [rank] using cj.2.1
+    have ne : slot x.forward j ≠ slot x.forward hit.slot := by
+      intro eq
+      exact Nat.ne_of_lt lt (cj.2.1.symm.trans ((congrArg (slot x.inverse) eq).trans ci.2.1))
+    have ranks : x.rank j ≠ x.rank hit.slot := by simpa [rank] using ne
+    have hj : j < x.sourceKeys.toList.length := by simpa using Nat.lt_trans lt inside
+    have hi : hit.slot < x.sourceKeys.toList.length := by simpa using inside
+    have diff := List.pairwise_iff_getElem.mp (coverage keys).distinct hj hi lt
+    refine ⟨?_, inside, ?_, ran.symm, by dsimp; omega, rfl, rfl, ?_, ?_⟩
+    · simpa only [decoded] using lt
+    · simpa only [decoded] using prior
+    · simpa only [decoded, lookup hj, lookup hi] using diff
+    · simpa only [decoded] using cause
+
 end ScheduleIndex
 end ScheduleFrontier
 

@@ -270,7 +270,7 @@ private theorem firstBound_spec {t r cs k b} (hit : firstBound t r cs = some (k,
   induction cs with
   | nil => contradiction
   | cons c cs ih =>
-    unfold firstBound at hit
+    simp only [firstBound] at hit
     split at hit
     · obtain ⟨m,h⟩ := ih hit
       exact ⟨List.mem_cons_of_mem _ m,h⟩
@@ -284,13 +284,13 @@ private theorem History.hit (h : History seen rank fx f) (pos : 0 < rank i)
   cases he : fx i with
   | none =>
     rw [he] at got
-    unfold firstHit at got
+    simp only [firstHit] at got
     split at got <;> cases got
     obtain ⟨j,s,r,_⟩ := h.allR.get (by omega)
     exact ⟨rfl,rfl,by omega,j,s,r,rfl⟩
   | some a =>
     rw [he] at got
-    unfold firstHit at got
+    simp only [firstHit] at got
     split at got
     · cases rd : firstBound f.writers (rank i) a.reads with
       | some v =>
