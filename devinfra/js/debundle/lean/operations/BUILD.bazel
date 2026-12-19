@@ -12349,3 +12349,40 @@ executable_test(
     module_system = True,
     deps = [":operations_seeded_schedule"],
 )
+
+lean_library(
+    name = "operations_common_arithmetic",
+    testonly = True,
+    srcs = ["Operations/CommonArithmetic.lean"],
+    module_system = True,
+    deps = [
+        ":operations_common_validator",
+        ":operations_guarded_arithmetic",
+    ],
+)
+
+lean_library(
+    name = "operations_barrier_tail",
+    testonly = True,
+    srcs = ["Operations/BarrierTail.lean"],
+    module_system = True,
+    deps = [":operations_projected_schedule"],
+)
+
+lean_library(
+    name = "operations_common_prefix",
+    testonly = True,
+    srcs = ["Operations/CommonPrefix.lean"],
+    module_system = True,
+    deps = [
+        ":operations_barrier_tail",
+        ":operations_common_arithmetic",
+    ],
+)
+
+lean_proof_test(
+    name = "common_prefix_axioms_test",
+    modules = ["Operations.CommonPrefix"],
+    required_theorems = ["EsmSplit.Approaches.Operations.CommonValidator.arithmeticPrefix"],
+    deps = [":operations_common_prefix"],
+)
