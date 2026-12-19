@@ -2949,9 +2949,8 @@ lean_library(
     srcs = ["EsmSplit/CoreJS/SetConstructorFrame.lean"],
     module_system = True,
     deps = [
-        ":corejs_eval",
         ":corejs_frame",
-        ":corejs_host_promise",
+        ":corejs_machine",
     ],
 )
 
@@ -7979,7 +7978,7 @@ lean_proof_test(
         "CoreJS.classParents_extends",
         "CoreJS.classParents_replay",
         "CoreJS.plainClassMembers_fieldInits",
-        "CoreJS.intrinsicSet_extends",
+        "CoreJS.Machine.constructSet_keeps",
         "CoreJS.evalMembers_plain_keeps",
         "CoreJS.local_evalMembers_plain",
         "CoreJS.finishDerived_plain_keeps",
