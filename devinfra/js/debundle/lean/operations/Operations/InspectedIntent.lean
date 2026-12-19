@@ -42,7 +42,7 @@ structure Agrees {f} (h : Source f) {s : GraphState} (a : BatchAttempt s)
   initialized : GraphState.init [.ecmascript] ScalarTree.entry h.input = .ok s
   inspected : s.inspectBatch [] ms rs order retain = .ok a
   frozenBatch : Resolved.Step.batch h.steps = .batch ms rs order
-  owners : (SelectorCoverage.requestedOwners [h.origin.checked]).Perm (h.claims.map SelectorCoverage.key)
+  owners : (SelectorCoverage.requestedOwners [h.origin.checked]).eraseDups.Perm (h.claims.map SelectorCoverage.key)
   selections : SelectorReadback.requested [h.origin.checked.chunk] h.claims = .ok (ms.map PlacementIntent.selection)
   members : h.claims.all (SelectorCoverage.membersAgree [h.origin.checked.chunk]) = true
   requests : (observed a.parts).Perm (table (intentions ms rs))
@@ -63,7 +63,7 @@ def check {f} (h : Source f) {s : GraphState} {a : BatchAttempt s} {ms rs order 
     Except String (PLift (Agrees h a ms rs order retain)) := do
   let claims := h.claims
   let .isTrue owners := (inferInstance : Decidable
-    ((SelectorCoverage.requestedOwners [h.origin.checked]).Perm (claims.map SelectorCoverage.key))) |
+    ((SelectorCoverage.requestedOwners [h.origin.checked]).eraseDups.Perm (claims.map SelectorCoverage.key))) |
     throw "selector owner inventory differs"
   match sels : SelectorReadback.requested [h.origin.checked.chunk] claims with
   | .error why => throw why
@@ -78,8 +78,9 @@ def check {f} (h : Source f) {s : GraphState} {a : BatchAttempt s} {ms rs order 
       let .isTrue m := decEq chosen ms | throw "different inspected moves"
       let .isTrue r := decEq req rs | throw "different inspected request declarations"
       let .isTrue o := decEq mode order | throw "different inspected order policy"
-      subst chosen; subst req; subst mode
-      return ⟨⟨init,seen,batch,owners,sels.trans (congrArg Except.ok rows),names,reqs⟩⟩
+      return ⟨by
+        subst chosen; subst req; subst mode
+        exact ⟨init,seen,batch,owners,sels.trans (congrArg Except.ok rows),names,reqs⟩⟩
     | _ => throw "expected a frozen batch"
 
 end EsmSplit.Approaches.Operations.InspectedIntent

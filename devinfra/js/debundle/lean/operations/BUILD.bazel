@@ -12435,3 +12435,26 @@ lean_proof_test(
     ],
     deps = [":operations_inspected_intent"],
 )
+
+test_runner(
+    name = "inspected_intent_runner",
+    src = "Operations/InspectedIntentTest.lean",
+    module_system = True,
+    deps = [
+        ":operations_inspected_intent",
+        ":operations_scalar_startup",
+    ],
+)
+
+js_test(
+    name = "inspected_intent_test",
+    data = [
+        ":inspected_intent_runner",
+        ":scalar_authored_capture",
+    ] + glob(["fixtures/cli/scalar_authored/**"]),
+    entry_point = "inspected_intent_test.mjs",
+    env = {
+        "INSPECT_INTENT": "$(rootpath :inspected_intent_runner)",
+        "SCALAR_CAPTURE": "$(rootpath :scalar_authored_capture)",
+    },
+)
