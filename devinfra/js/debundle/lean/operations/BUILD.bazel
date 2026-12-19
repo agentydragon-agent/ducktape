@@ -13131,5 +13131,6 @@ executable_test(
     deps = [
         ":leading_alloc_eval",
         ":operations_aligned_scalar_fixture",
+        ":operations_graph",
     ],
 )
