@@ -13311,3 +13311,36 @@ lean_proof_test(
         ":operations_offer_graph",
     ],
 )
+
+lean_library(
+    name = "operations_weak_map_join",
+    testonly = True,
+    srcs = ["Operations/WeakMapJoin.lean"],
+    module_system = True,
+    deps = [
+        ":operations_machine_call_boundary",
+        ":operations_reached_record",
+        "//devinfra/js/debundle/lean:corejs_dense_array_spread",
+        "//devinfra/js/debundle/lean:corejs_state_match",
+    ],
+)
+
+lean_proof_test(
+    name = "weak_map_join_axioms_test",
+    modules = ["Operations.WeakMapJoin"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.WeakMapJoin.declaration",
+        "EsmSplit.Approaches.Operations.WeakMapJoin.joins",
+    ],
+    deps = [":operations_weak_map_join"],
+)
+
+executable_test(
+    name = "weak_map_join_test",
+    src = "Operations/WeakMapJoinTest.lean",
+    module_system = True,
+    deps = [
+        ":operations_offer_tree_fixture",
+        ":operations_weak_map_join",
+    ],
+)
