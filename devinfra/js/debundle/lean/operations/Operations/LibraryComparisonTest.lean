@@ -1,6 +1,7 @@
 module
 
 import EsmSplit.CoreJS.SyntaxMatch
+import all Operations.CommonEntry
 import Operations.AttemptComparison
 import Operations.FreshGlobal
 import Operations.GraphTrace
@@ -58,11 +59,31 @@ private def ReferenceOptions.world (o : ReferenceOptions) : World :=
   let base := referenceWorld o.host.given o.realm o.compile
   if o.fresh.isEmpty && o.absent.isEmpty then base else FreshGlobal.without (FreshGlobal.world base o.fresh) o.absent
 
+/-- Project the same summary on a refusal to locate its first rejected prefix.
+The equation below checks this diagnostic against the pinned entry point. -/
+private def diagnosticSummary (pair : CheckedProbePair p q) : CommonValidator.Summary pair :=
+  let cut := ProjectedSuffix.split (AlignedScalarRows.source pair) (AlignedScalarRows.target pair)
+  let n := cut.left.length
+  match (List.range n).find? (fun i => match (ScalarSchedule.unitAt pair i).stmt with
+    | .decl .const _ (.call (.var _) []) => true
+    | _ => false) with
+  | some c => ReachedCallInterval.prepareAt pair c
+  | none => CommonValidator.arithmeticPrefix pair n
+
+private theorem diagnostics_match (pair : CheckedProbePair p q) :
+    CommonValidator.check pair = CommonValidator.checkWith pair (fun _ => diagnosticSummary pair) := rfl
+
+private def compareAttempt {s : GraphState} (a : BatchAttempt s) (retain : Bool) : AttemptComparison.Row :=
+  let motion := (CommonValidator.check a.pair).map fun proof =>
+    have _all := (proof.exactLayout s.promises).allOutcomes
+    have _checkpoint := proof.checkpoint
+    Strength.allOutcomes
+  ⟨retain, a.resume.get, motion⟩
+
 /-- First rejected prefix of the actual scalar scan; then identify a prior
 slot that would suffice on its own to reject the same row. -/
-private def crossing (x : ScheduleFrontier.ScheduleIndex) (rows : List LinkedUnit)
+private def crossing (x : ScheduleFrontier.ScheduleIndex) (effect : Nat → ScheduleFrontier.Effect)
     (location : Nat → Json) : Option Json := Id.run do
-  let effect := fun i => ScalarSchedule.effect (rowAt rows (ScheduleFrontier.ScheduleIndex.slot x.sourceKeys i))
   let mut f : ScheduleFrontier.Frontier := {}
   for i in x.source do
     let r := x.rank i
@@ -95,7 +116,7 @@ private def rowJson {s : GraphState} (a : BatchAttempt s) (v : AttemptComparison
   Json.mkObj [
     ("legacyCause", toJson evidence),
     ("scalarCrossing", toJson (match v.scalar with
-      | .error "conflicting schedule" => crossing (ScalarSchedule.slots a.pair) src location
+      | .error "conflicting schedule" => crossing (ScalarSchedule.slots a.pair) (diagnosticSummary a.pair).effect location
       | _ => none)),
     ("retain", toJson v.retain), ("agree", toJson agree),
     ("legacy", toJson (match v.legacy with | .ok x => x.label | .error e => e.reason)),
@@ -112,18 +133,18 @@ private structure Phase where
 ordinary selector actually gets past both the strength and module-order guards. -/
 private def phase (s : GraphState) (existing : List String) (request : Operation) : IO Phase := do
   let .batch moves imports order := request | throw (IO.userError "expected an atomic batch")
-  match seen : s.inspectBatch existing moves imports order false with
+  match s.inspectBatch existing moves imports order false with
   | .error why => throw (IO.userError s!"plain preparation: {why.reason}")
   | .ok a =>
-    let v := AttemptComparison.ofInspection seen
+    let v := compareAttempt a false
     let plain : Phase := ⟨[rowJson a v], "plain all-outcomes", [(false, a.candidate)], request⟩
     if v.legacy.toOption == some .allOutcomes then return plain
     if order == .preserve then return {plain with retry := "preserve order"}
-    match kept : s.inspectBatch existing moves imports order true with
+    match s.inspectBatch existing moves imports order true with
     | .error why => throw (IO.userError s!"retained preparation: {why.reason}")
     | .ok b =>
       if a.program.evalOrder == b.program.evalOrder then return {plain with retry := "same module order"}
-      let w := AttemptComparison.ofInspection kept
+      let w := compareAttempt b true
       return ⟨plain.attempts ++ [rowJson b w], "reached", plain.candidates ++ [(true, b.candidate)], request⟩
 
 private def Phase.json (p : Phase) (name : String) :=

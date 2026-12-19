@@ -11755,6 +11755,7 @@ test_runner(
     visibility = ["//devinfra/js/debundle/lean/integration/library_splits:__pkg__"],
     deps = [
         ":operations_attempt_comparison",
+        ":operations_common_entry",
         ":operations_fresh_global",
         ":operations_graph_trace",
         ":operations_library_batch",
