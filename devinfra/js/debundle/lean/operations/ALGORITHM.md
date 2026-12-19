@@ -1232,6 +1232,15 @@ that moves a write across a read and check the conflict. Record hits
 and fallbacks, wall time and peak memory on fixed YAML and Zod consumers.
 Zero hits test parity only. These are proposed checks, not measurements.
 
+The test-only common validator retains the first failing frontier bound. Its
+rank is one plus the target position, so the checked inverse table identifies
+the source slot, even in the mixed view. Both occurrence keys come from
+that view's source-key array. A prior writer blocks a read; a prior touch
+blocks a write; a barrier on either side needs no cell key. The witness
+explains a rejected crossing, not the first inversion in an enumeration or
+the named units of the original motion refusal. Erasure returns the old
+conflict message and the same success evidence.
+
 ## Design updates
 
 Change this document when a rule, invariant, proof boundary or cost

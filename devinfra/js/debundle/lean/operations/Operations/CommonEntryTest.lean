@@ -22,6 +22,34 @@ private def verdict (src dst : List (Nat × String)) (reason : Option String) : 
   | .error e, none => throw (IO.userError e)
   | .ok _, some e => throw (IO.userError s!"expected {e}")
 
+/-- Check IDs against the original occurrences, not array positions. An
+intervening independent row can have a higher rank than the actual writer. -/
+private def blockers : IO Unit := do
+  let a := (41, "const a = 2;")
+  let b := (99, "const b = 3;")
+  let read := (7, "const c = a;")
+  let opaque := (104, "queueMicrotask(() => 2);")
+  for (src,dst,prior,later,kind) in [
+      ([a,b,read],[read,a,b],41,7,0),
+      ([a,opaque,b],[b,opaque,a],41,104,1),
+      ([opaque,a,b],[a,opaque,b],104,41,2)] do
+    let p ← IO.ofExcept (link src)
+    let q ← IO.ofExcept (link dst)
+    let pair ← IO.ofExcept (checkProbePair p q)
+    let .error (.conflict "conflicting schedule" w) := CommonValidator.checkDetailed pair |
+      throw (IO.userError "missing frontier conflict")
+    let keys := src.map Prod.fst
+    let target := dst.map Prod.fst
+    unless w.priorKey == prior && w.currentKey == later && w.priorSlot == keys.idxOf prior &&
+        w.hit.slot == keys.idxOf later && w.hit.priorRank == target.idxOf prior + 1 &&
+        w.hit.rank == target.idxOf later + 1 do throw (IO.userError s!"wrong frontier witness {repr w}")
+    match kind, w.hit.hazard with
+    | 0, .writeRead key =>
+      let some cell := (AlignedScalarRows.row pair prior).env.vars.lookup "a" | throw (IO.userError "missing a")
+      unless key == ScalarSchedule.key cell do throw (IO.userError "wrong conflicting cell")
+    | 1, .currentOpaque | 2, .priorOpaque => pure ()
+    | _, _ => throw (IO.userError s!"wrong frontier hazard {repr w}")
+
 private def schedules : IO Unit := do
   let a := (41, "const a = 2;")
   let b := (7, "const b = 3;")
@@ -73,6 +101,7 @@ private def aliases : IO Unit := do
 private def prog (xs : List (Nat × Stmt)) : Program := ⟨"entry", [⟨"entry",[],xs,[]⟩]⟩
 
 public def main : IO Unit := do
+  blockers
   schedules
   aliases
   let idle : Nat × Stmt := (13, .varDecl "x")

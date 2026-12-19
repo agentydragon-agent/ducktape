@@ -210,6 +210,20 @@ def scanChecked (x : ScheduleIndex) (_ : x.check = true) (fx : Nat → Effect) (
     let prior := slot x.inverse (hit.priorRank - 1)
     .error (.conflict msg ⟨prior, slot x.sourceKeys prior, slot x.sourceKeys hit.slot, hit⟩)
 
+/-- Erasing the report is the former Boolean branch, including its original
+success proof. This statement does not execute an extra scan. -/
+theorem scanChecked_erase (x : ScheduleIndex) (keys : x.check = true) (fx : Nat → Effect) (msg : String) :
+    (scanChecked x keys fx msg).mapError Failure.erase =
+      (if ok : scan fx x.rank {} x.source then .ok ⟨ok⟩ else .error msg) := by
+  have erase := scanHit_erase fx x.rank {} x.source
+  cases h : scanHit fx x.rank {} x.source with
+  | none =>
+    have ok : scan fx x.rank {} x.source = true := by simpa [h] using erase.symm
+    simp [scanChecked, h, ok, Except.mapError]
+  | some hit =>
+    have bad : scan fx x.rank {} x.source = false := by simpa [h] using erase.symm
+    simp [scanChecked, h, bad, Except.mapError, Failure.erase]
+
 end ScheduleIndex
 end ScheduleFrontier
 
