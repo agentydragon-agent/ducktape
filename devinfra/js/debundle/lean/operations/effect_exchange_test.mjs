@@ -5,6 +5,8 @@ import path from "node:path";
 import { test } from "node:test";
 import { observeModule } from "../TestSupport/observe_module.mjs";
 
+const workerLeaf = { target: "worker.mjs", importOrder: [], imports: { "entry.mjs": ["worker.mjs"] } };
+
 const fixture = path.join(import.meta.dirname, "fixtures", "effect_exchange");
 
 function move(source, operations, out, expectedExit) {
@@ -89,19 +91,14 @@ test("move declarations ahead of the prologue that only unreachable hoisted func
   assert.deepEqual(observeModule(path.join(out, "consumer.mjs")), observersOriginal);
 });
 
-function rejectMove(input, units, reason, extraFiles = {}, importOrder = [], requests = ["worker.mjs"]) {
+function rejectMove(input, units, reason, layout, extraFiles = {}) {
   const root = mkdtempSync(path.join(process.env.TEST_TMPDIR, "effect-refusal-"));
   const source = path.join(root, "entry.mjs");
   const log = path.join(root, "operations.json");
   const out = path.join(root, "out");
   writeFileSync(source, input);
   for (const [file, contents] of Object.entries(extraFiles)) writeFileSync(path.join(root, file), contents);
-  writeFileSync(
-    log,
-    JSON.stringify([
-      { source: "entry.mjs", target: "worker.mjs", units, importOrder, imports: { "entry.mjs": requests } },
-    ])
-  );
+  writeFileSync(log, JSON.stringify([{ source: "entry.mjs", units, ...layout }]));
   const verdict = move(source, log, out, 1);
   assert.match(verdict.reason, reason);
   assert.equal(existsSync(out), false);
@@ -114,7 +111,8 @@ test("refuse an initializer that reads a cell an earlier effect writes", () => {
   const verdict = rejectMove(
     "let shared = 1; function bump() { shared = 2; } bump(); const table = [shared]; export { table };",
     [0, 1, 3],
-    /cannot exchange units 2 and 3; unit 1 may let crossed code write the binding of unit 0 that unit 3 reads/
+    /cannot exchange units 2 and 3; unit 1 may let crossed code write the binding of unit 0 that unit 3 reads/,
+    workerLeaf
   );
   const { cause, subject, pivotUnit, unit } = verdict.refusal.scheduleFailure.regionWitness;
   assert.equal(pivotUnit, 3);
@@ -136,8 +134,7 @@ test("refuse an initializer whose crossed unit writes the binding it reads", () 
     "var shared = 1; shared = 2; const index = { shared: shared }; export { index, shared };",
     [2],
     /crossed unit 0 may write the binding of unit 0 that unit 2 reads/,
-    {},
-    ["entry.mjs"]
+    { target: "worker.mjs", importOrder: ["entry.mjs"], imports: { "entry.mjs": ["worker.mjs"] } }
   );
   const { cause } = verdict.refusal.scheduleFailure.regionWitness;
   assert.deepEqual(cause, {
@@ -154,8 +151,7 @@ test("refuse an initializer that reads a binding in its TDZ", () => {
     '!(function () { globalThis.seen = "prologue"; })(); const table = [1]; const index = { table: table }; export { index, table };',
     [2],
     /unit 2 may read a binding before its initialization \(TDZ\)/,
-    {},
-    ["entry.mjs"]
+    { target: "worker.mjs", importOrder: ["entry.mjs"], imports: { "entry.mjs": ["worker.mjs"] } }
   );
 });
 
@@ -163,7 +159,8 @@ test("refuse to initialize a binding that an earlier effect reads in its TDZ", (
   const verdict = rejectMove(
     '!(function () { try { console.log(table.length); } catch (error) { console.log("before table"); } })(); const table = [1, 2]; export { table };',
     [1],
-    /unit 0 has access to the moved region of unit 1; unit 1 would move ahead of unit 0/
+    /unit 0 has access to the moved region of unit 1; unit 1 would move ahead of unit 0/,
+    workerLeaf
   );
   const { accessingUnit, cause, subject } = verdict.refusal.scheduleFailure.regionWitness;
   assert.equal(accessingUnit, 0);
@@ -182,7 +179,8 @@ test("refuse to initialize a binding captured by an earlier opaque effect", () =
   rejectMove(
     "register(() => table.length); const table = [1, 2]; export { table };",
     [1],
-    /unit 0 has access to the moved region of unit 1/
+    /unit 0 has access to the moved region of unit 1/,
+    workerLeaf
   );
 });
 
@@ -190,8 +188,8 @@ test("refuse to initialize a binding a hoisted function reads before it runs", (
   rejectMove(
     "function peek() { return table.length; } console.log(peek()); const table = [1, 2]; export { table };",
     [2],
-    // The crossed call reaches `peek`, whose closure holds `table`.
-    /the linked state already exposes the region of unit 2: the moved window reaches /
+    /the linked state already exposes the region of unit 2: the moved window reaches /,
+    workerLeaf
   );
 });
 
@@ -201,9 +199,8 @@ test("refuse to initialize a binding whose hoisted observers a crossed unit hand
     'import "./empty.mjs"; globalThis.hook = peek; const table = [1, 2]; function peek() { return table.length + echo(); } function echo() { return peek.length; } export { table };',
     [2],
     /the linked state already exposes the region of unit 2: the moved window reaches/,
-    { "empty.mjs": "" },
-    [],
-    ["empty.mjs", "worker.mjs"]
+    { target: "worker.mjs", importOrder: [], imports: { "entry.mjs": ["empty.mjs", "worker.mjs"] } },
+    { "empty.mjs": "" }
   );
   const { cause } = verdict.refusal.scheduleFailure.regionWitness;
   assert.equal(cause.kind, "linked-state");
@@ -235,9 +232,8 @@ test("report the direct schedule obligation and the units it would move across",
     code,
     [3],
     /the linked state already exposes the region of unit 3/,
-    { "empty.mjs": "" },
-    ["entry.mjs"],
-    ["empty.mjs", "worker.mjs"]
+    { target: "worker.mjs", importOrder: ["entry.mjs"], imports: { "entry.mjs": ["empty.mjs", "worker.mjs"] } },
+    { "empty.mjs": "" }
   );
   assert.equal(verdict.refusal.primaryCause, "direct");
   const { obligation, namedUnits, movedUnits, crossedUnits, regionWitness } = verdict.refusal.scheduleFailure;
@@ -277,7 +273,8 @@ test("refuse to run ahead a class whose static field reads a binding", () => {
   rejectMove(
     '!(function () { globalThis.seen = "prologue"; })(); class Box { static self = Box; } export { Box };',
     [1],
-    /unit 1 may not complete ahead of crossed units/
+    /unit 1 may not complete ahead of crossed units/,
+    workerLeaf
   );
 });
 
@@ -296,7 +293,7 @@ for (const [label, input, units] of [
   ],
 ]) {
   test(`refuse to run ahead an initializer with ${label}`, () => {
-    rejectMove(input, units, /may not complete ahead of crossed units/);
+    rejectMove(input, units, /may not complete ahead of crossed units/, workerLeaf);
   });
 }
 
@@ -305,7 +302,8 @@ test("refuse an object literal key with an isolated surrogate before the move ch
   rejectMove(
     '!(function () { globalThis.seen = "prologue"; })(); const record = { "\\uD800": 1 }; export { record };',
     [1],
-    /string literal differs from its annotation/
+    /string literal differs from its annotation/,
+    workerLeaf
   );
 });
 
@@ -315,7 +313,8 @@ test("refuse a move that would change which uncaught exception escapes", () => {
   rejectMove(
     "const first = first; const second = second; export const result = second;",
     [1],
-    /may not complete ahead of crossed units/
+    /may not complete ahead of crossed units/,
+    workerLeaf
   );
 });
 
@@ -361,6 +360,6 @@ for (const [label, effect] of [
   ["stored on a host object", "globalThis.exposed = read;"],
 ]) {
   test(`refuse the table move when its transitive reader is ${label}`, () => {
-    rejectMove(hoistedReaders(effect), [0, 2, 3, 4], /region/);
+    rejectMove(hoistedReaders(effect), [0, 2, 3, 4], /region/, workerLeaf);
   });
 }

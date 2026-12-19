@@ -5,22 +5,19 @@ import path from "node:path";
 import { test } from "node:test";
 import { observeModule } from "../TestSupport/observe_module.mjs";
 
+const earlyLeaf = { target: "early.mjs", importOrder: [], imports: { "entry.mjs": ["early.mjs"] } };
+
 const fixture = path.join(import.meta.dirname, "fixtures", "fresh_symbol");
 const entry = path.join(fixture, "entry.mjs");
 const original = observeModule(path.join(fixture, "consumer.mjs"));
 const standard = ["--host-promise", "ecmascript"];
 
-function split(flags, units, expectedExit, source, importOrder = []) {
+function split(flags, units, expectedExit, layout, source) {
   const dir = mkdtempSync(path.join(process.env.TEST_TMPDIR, "fresh-symbol-"));
   const input = source === undefined ? entry : path.join(dir, "entry.mjs");
   if (source !== undefined) writeFileSync(input, source);
   const operations = path.join(dir, "operations.json");
-  writeFileSync(
-    operations,
-    JSON.stringify([
-      { source: "entry.mjs", target: "early.mjs", units, importOrder, imports: { "entry.mjs": ["early.mjs"] } },
-    ])
-  );
+  writeFileSync(operations, JSON.stringify([{ source: "entry.mjs", units, ...layout }]));
   const out = path.join(dir, "out");
   const result = spawnSync(process.env.OPERATIONS, ["--placement-only", ...flags, input, operations, out], {
     encoding: "utf8",
@@ -42,11 +39,11 @@ for (const [name, units] of [
   ["the second declaration alone", [3]],
 ]) {
   test(`${name} move ahead only when the global Symbol binding is promised`, () => {
-    const refused = split([], units, 1);
+    const refused = split([], units, 1, earlyLeaf);
     assert.match(refused.verdict.reason, /may throw ahead of units it follows in the source/);
     assert.equal(existsSync(refused.out), false);
 
-    const { verdict, out } = split(standard, units, 0);
+    const { verdict, out } = split(standard, units, 0, earlyLeaf);
     assert.deepEqual(verdict.modules.toSorted(), ["early.mjs", "entry.mjs"]);
     assert.equal(verdict.reference.end, "normal");
     assert.equal(verdict.guarantees[0].coverage, "covered");
@@ -68,7 +65,13 @@ for (const [name, source, importOrder] of [
   ],
 ]) {
   test(`${name} stays under ecmascript`, () => {
-    const { verdict, out } = split(standard, [2], 1, source, importOrder);
+    const { verdict, out } = split(
+      standard,
+      [2],
+      1,
+      { target: "early.mjs", importOrder: importOrder, imports: { "entry.mjs": ["early.mjs"] } },
+      source
+    );
     assert.match(verdict.reason, /unit 2 may throw ahead of units it follows in the source/);
     assert.equal(existsSync(out), false);
   });
@@ -79,6 +82,7 @@ test("a fresh symbol cannot run ahead of a read of its own binding", () => {
     standard,
     [2],
     1,
+    earlyLeaf,
     'const state = {}; state.key = key; const key = Symbol("brand"); export { key };'
   );
   assert.match(verdict.reason, /region of unit 2/);

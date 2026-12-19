@@ -8,6 +8,7 @@ import { test } from "node:test";
 import vm from "node:vm";
 import { observeModule } from "../TestSupport/observe_module.mjs";
 import {
+  movedLeaf,
   certify,
   certifyMove,
   previewAfterRefusal,
@@ -15,6 +16,10 @@ import {
   stageMove,
   strictRefusal,
 } from "./check_move.mjs";
+
+const earlyLeaf = { target: "early.mjs", importOrder: [], imports: { "entry.mjs": ["early.mjs"] } };
+const prototypeLeaf = { target: "prototype.mjs", importOrder: [], imports: { "entry.mjs": ["prototype.mjs"] } };
+const fieldsLeaf = { target: "fields.mjs", importOrder: [], imports: { "entry.mjs": ["fields.mjs"] } };
 
 function windowFlags(out) {
   const file = out + "-window.json";
@@ -65,7 +70,7 @@ const cases = [
 ];
 
 function checkReordering({ source, candidate, setup, units, promises = ["ecmascript"] }) {
-  const { entry, operation, out } = stageMove(source, units, "early.mjs");
+  const { entry, operation, out } = stageMove(source, units, earlyLeaf);
   const dir = path.dirname(entry);
   const reordered = path.join(dir, "reordered.mjs");
   const host = path.join(dir, "host.mjs");
@@ -147,7 +152,7 @@ test("a temporary inherited setter intercepts a callback despite absence before 
   assert.equal(vm.runInContext(source, context), 42);
   assert.equal("saveItem" in context, false);
 
-  const { entry, operation, out } = stageMove(source, [0], "prototype.mjs");
+  const { entry, operation, out } = stageMove(source, [0], prototypeLeaf);
   const refused = strictRefusal(["--host-promise", "ecmascript", entry, operation, out]);
   assert.equal(refused.guarantee, "all-outcomes");
   assert.equal(refused.reference.end, "stopped");
@@ -188,7 +193,7 @@ test("public-field installation must precede an observable record initializer", 
   const ordered = (key) => [...prefix(key), install, record].join("\n");
   const units = [0, 1, 2, 3, 4];
   const flags = ["--host-promise", "ecmascript"];
-  const legacy = stageMove(ordered("readCodes"), units, "fields.mjs");
+  const legacy = stageMove(ordered("readCodes"), units, fieldsLeaf);
   for (const [extra, reason] of [
     [[], "unsupported host reference globalThis"],
     [windowFlags(legacy.out), "an object is written to a property of host value window"],
@@ -200,7 +205,7 @@ test("public-field installation must precede an observable record initializer", 
   }
 
   const fresh = [...flags, "--reference-fresh-global", "__readCodes"];
-  const { entry, operation, out } = stageMove(ordered("__readCodes"), units, "fields.mjs");
+  const { entry, operation, out } = stageMove(ordered("__readCodes"), units, fieldsLeaf);
   const verdict = certify(entry, operation, out, fresh);
   assert.deepEqual(verdict.referenceFreshGlobals, ["__readCodes"]);
   assert.ok(readFileSync(path.join(out, "fields.mjs")).length);
@@ -401,7 +406,8 @@ function refuteEnumCrossing(entry, log, promises) {
 test("a single enum write changes the exported binding at an unanswered hook", () => {
   const { entry, operation } = stageMove(
     'hook("before"); var Kind = (r => (r.item = "a", r))(Kind || {}); export { Kind };',
-    [1]
+    [1],
+    movedLeaf
   );
   refuteEnumCrossing(entry, operation, ["object-prototype-own-absent:item"]);
 });
@@ -607,7 +613,8 @@ test("a saved array iterator reads live values and stays exhausted", () => {
     const stillDone = cursor.next().done;
     if (first !== "a" || second !== "changed" || !done || !stillDone) throw 1;
     export { first, second, done, stillDone };`,
-    [0]
+    [0],
+    movedLeaf
   );
   const verdict = certify(entry, operation, out, [...windowFlags(out), "--host-promise", "ecmascript"]);
   assert.equal(verdict.reference.world, "deployment");
@@ -623,7 +630,8 @@ test("a materialized array iterator cannot silently skip a getter", () => {
     const cursor = Array.prototype[Symbol.iterator].call(items);
     Object.defineProperty(items, "0", { get() { throw new RangeError(); } });
     cursor.next();`,
-    [0]
+    [0],
+    movedLeaf
   );
   const refused = strictRefusal([...windowFlags(out), "--host-promise", "ecmascript", entry, operation, out]);
   assert.equal(refused.reference.reason, "Array iterator needs an own data element");
