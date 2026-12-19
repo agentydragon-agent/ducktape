@@ -29,7 +29,9 @@ private instance : DecidableEq world.σ := inferInstanceAs (DecidableEq Unit)
 private def exercise (capture stop : Bool) : IO Unit := do
   let s ← prepare capture stop
   let b : OfferTree.Batch := {existing := [], moves := [aliasMove], rows := [], order := .checked}
-  let i ← IO.ofExcept ((OfferGraph.run s b).mapError (·.reason))
+  let run := OfferGraph.run s b
+  unless run.path == (if capture then .offered else .full) do throw (IO.userError "wrong retry path")
+  let i ← IO.ofExcept (run.result.mapError (·.reason))
   let next := i.step.next
   have _planned := i.fromPlan
   have _settled := i.step.settled

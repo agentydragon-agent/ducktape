@@ -23,14 +23,19 @@ def install {s b} (w : Accepted s b) : Installed s b :=
     (by rw [← raw]; exact place.1) (by rw [← raw]; exact place.2)⟩
 
 /-- Construct a graph only after alternative selection succeeds. -/
-def run (s : GraphState) (b : Batch) : Except Refusal (Installed s b) :=
-  ((alternative (build s b)).result).map install
+def run (s : GraphState) (b : Batch) : Decision (Installed s b) :=
+  let decision := alternative (build s b)
+  ⟨decision.path, decision.result.map install⟩
 
 /-- Erasing graph construction returns the exact alternative winner or refusal. -/
 theorem run_winner (s : GraphState) (b : Batch) :
-    (run s b).map (·.winner) = (alternative (build s b)).result := by
+    (run s b).result.map (·.winner) = (alternative (build s b)).result := by
   unfold run
   cases (alternative (build s b)).result <;> rfl
+
+/-- Keep the selector's reach diagnostic alongside the installed graph. -/
+theorem run_path (s : GraphState) (b : Batch) :
+    (run s b).path = (alternative (build s b)).path := rfl
 
 theorem Installed.fromPlan {s b} (i : Installed s b) :
     s.FromBatchPlan b.existing b.moves b.rows b.order i.winner.flag i.step.next.parts := by
