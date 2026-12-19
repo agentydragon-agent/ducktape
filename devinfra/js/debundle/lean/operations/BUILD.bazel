@@ -3285,6 +3285,43 @@ lean_proof_test(
     deps = [":operations_attempt_observation"],
 )
 
+lean_library(
+    name = "operations_mixed_batch_fixture",
+    testonly = True,
+    srcs = ["Operations/MixedBatchFixture.lean"],
+    module_system = True,
+    deps = [
+        ":operations_graph",
+        "//devinfra/js/debundle/lean/native_js:input",
+    ],
+)
+
+executable_test(
+    name = "common_batch_boundary_test",
+    src = "Operations/CommonBatchBoundaryTest.lean",
+    module_system = True,
+    deps = [
+        ":operations_common_entry",
+        ":operations_mixed_batch_fixture",
+    ],
+)
+
+lean_proof_test(
+    name = "common_batch_boundary_axioms_test",
+    modules = [
+        "Operations.CommonEntry",
+        "Operations.Graph",
+    ],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.CommonValidator.check",
+        "EsmSplit.Approaches.Operations.GraphState.observeBeforeMotion_erase",
+    ],
+    deps = [
+        ":operations_common_entry",
+        ":operations_graph",
+    ],
+)
+
 executable_test(
     name = "mixed_batch_refusal_test",
     src = "Operations/MixedBatchRefusalTest.lean",
@@ -3293,7 +3330,7 @@ executable_test(
         ":operations_aligned_scalar_rows",
         ":operations_attempt_observation",
         ":operations_batch_selection",
-        "//devinfra/js/debundle/lean/native_js:input",
+        ":operations_mixed_batch_fixture",
     ],
 )
 
