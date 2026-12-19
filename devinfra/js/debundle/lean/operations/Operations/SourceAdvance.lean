@@ -1,0 +1,52 @@
+module
+
+public import Operations.ArithmeticAdvance
+public import Operations.ArithmeticFrame
+
+public section
+
+namespace EsmSplit.Approaches.Operations.ArithmeticAdvance
+
+open CoreJS CoreJS.LinkedBehavior ArithmeticPlacement ScheduleFrontier SemanticCut ArithmeticCuts
+
+def traceOf (before : Nat → Probe) (row : Nat → LinkedUnit) : Trace :=
+  ⟨before, ArithmeticFrame.reads ∘ row, ArithmeticFrame.writes ∘ row⟩
+
+/-- Scan keys and semantic addresses originate in the same source summary.
+A missing certificate keeps its unconditional barrier. -/
+def Trace.effects (a : Trace) (known : Nat → Bool) (i : Nat) : Effect :=
+  if known i then some ⟨(a.reads i).map ScalarSchedule.key, (a.writes i).map ScalarSchedule.key⟩
+  else none
+
+theorem Trace.covers (a : Trace) (known) : Covers a (a.effects known) := by
+  intro i b eq
+  unfold Trace.effects at eq
+  split at eq <;> cases eq
+  exact ⟨fun c h => List.mem_map_of_mem h, fun c h => List.mem_map_of_mem h⟩
+
+/-- Check budgets along the source once. Their next states supply the reference
+trace; applying this theorem does not evaluate a row at the reordered cut. -/
+theorem sourceAdvance {before : Nat → Probe} {row : Nat → LinkedUnit} {n x : Nat}
+    (budgets : ∀ i, i < n → Budget (before i) [row i])
+    (next : ∀ i (hi : i < n), (budgets i hi).next = before (i+1)) (hx : x < n)
+    (cov : Covers (traceOf before row) f) (en : Enabled (edge r f) E x) :
+    ArithmeticPrefix.Step (Invariant (traceOf before row) r f) E x (row x) := by
+  apply advance cov en
+  · apply source
+    intro i hi c outside
+    let b := budgets i (Nat.lt_trans hi hx)
+    obtain ⟨p⟩ := ArithmeticFrame.replay b (before i) (fun _ _ => rfl)
+    rw [← next i (Nat.lt_trans hi hx)]
+    change b.next.cellAt c = _
+    rw [p.reference.trans p.result.symm]
+    exact p.unchanged c outside
+  · intro s agreement
+    let b := budgets x hx
+    obtain ⟨p⟩ := ArithmeticFrame.replay b s agreement
+    refine ⟨p.budget, ?_, p.unchanged⟩
+    intro c hc
+    rw [← next x hx]
+    exact p.written c hc
+
+end EsmSplit.Approaches.Operations.ArithmeticAdvance
+end

@@ -11751,3 +11751,21 @@ lean_proof_test(
     ],
     deps = [":operations_arithmetic_advance"],
 )
+
+lean_library(
+    name = "operations_source_advance",
+    testonly = True,
+    srcs = ["Operations/SourceAdvance.lean"],
+    module_system = True,
+    deps = [
+        ":operations_arithmetic_advance",
+        ":operations_arithmetic_frame",
+    ],
+)
+
+lean_proof_test(
+    name = "source_advance_axioms_test",
+    modules = ["Operations.SourceAdvance"],
+    required_theorems = ["EsmSplit.Approaches.Operations.ArithmeticAdvance.sourceAdvance"],
+    deps = [":operations_source_advance"],
+)
