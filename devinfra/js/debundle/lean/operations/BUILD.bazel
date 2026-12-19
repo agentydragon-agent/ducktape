@@ -6249,7 +6249,6 @@ lean_proof_test(
     ],
     required_theorems = [
         "EsmSplit.Approaches.Operations.StartupCompletes.transfer",
-        "EsmSplit.Approaches.Operations.StartupCompletes.orderedAtReference",
         "EsmSplit.Approaches.Operations.ReferenceRun.strictSource_iff",
         "EsmSplit.Approaches.Operations.ExchangePlan.checkedFor?",
         "EsmSplit.Approaches.Operations.ExchangePlan.machineRoute",
@@ -6930,7 +6929,7 @@ lean_library(
     srcs = ["Operations/StartupCheckpoint.lean"],
     module_system = True,
     deps = [
-        ":operations_ordered_execution",
+        ":operations_machine_checkpoint",
         ":operations_reference",
     ],
 )
