@@ -70,8 +70,8 @@ rows at every common display and bound gives `all-outcomes`. Its
 `SameExports` premise compares the selected entries' public name/address
 pairs. A snapshot can start at the same value as a live export and still
 refer to a different cell. The [ordered test](Operations/OrderedAliasTest.lean)
-rejects this substitution and exercises the ordered instance on a split
-with a suspended call.
+rejects this substitution and carries a normal source startup across a split
+with a suspended call using the saved machine checkpoint.
 
 `published` takes a successful operation log and a supplied checked readback.
 The log preserves resolved name/address pairs for each original module

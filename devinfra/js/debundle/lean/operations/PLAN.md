@@ -43,7 +43,7 @@ for specific inputs or callers. It cannot unblock migration on its own.
 `SameExports` compares the selected entry's live export cells.
 `PreservesPublicExports` covers resolved names and cells of each original
 module. Neither check proves startup from another entry.
-See the [ordered instance](Operations/OrderedAliasTest.lean) and
+See the [ordered machine fixture](Operations/OrderedAliasTest.lean) and
 [live alias and snapshot](corpus_exports_test.mjs).
 The strict caller still needs to supply the [contract premises](ALGORITHM.md#contract)
 for the captured input and staged files.
