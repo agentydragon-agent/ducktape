@@ -36,6 +36,7 @@ theorem sourceAdvance {before : Nat → Probe} {row : Nat → LinkedUnit} {n x :
     intro i hi c outside
     let b := budgets i (Nat.lt_trans hi hx)
     obtain ⟨p⟩ := ArithmeticFrame.replay b (before i) (fun _ _ => rfl)
+    change (before (i+1)).cellAt c = (before i).cellAt c
     rw [← next i (Nat.lt_trans hi hx)]
     change b.next.cellAt c = _
     rw [p.reference.trans p.result.symm]
@@ -45,6 +46,7 @@ theorem sourceAdvance {before : Nat → Probe} {row : Nat → LinkedUnit} {n x :
     obtain ⟨p⟩ := ArithmeticFrame.replay b s agreement
     refine ⟨p.budget, ?_, p.unchanged⟩
     intro c hc
+    change p.budget.next.cellAt c = (before (x+1)).cellAt c
     rw [← next x hx]
     exact p.written c hc
 

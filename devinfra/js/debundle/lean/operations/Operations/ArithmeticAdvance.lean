@@ -74,7 +74,7 @@ theorem source (a : Trace) (n : Nat)
 
 /-- If the scan calls a footprint known, it must cover the replay
 derivation's actual addresses. A barrier needs no such claim. -/
-def Covers (a : Trace) (f : Nat → Effect) := ∀ i b, f i = some b →
+@[expose] def Covers (a : Trace) (f : Nat → Effect) := ∀ i b, f i = some b →
   (∀ c ∈ a.reads i, ScalarSchedule.key c ∈ b.reads) ∧
   (∀ c ∈ a.writes i, ScalarSchedule.key c ∈ b.writes)
 
