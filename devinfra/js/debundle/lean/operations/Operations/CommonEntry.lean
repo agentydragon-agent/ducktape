@@ -24,7 +24,7 @@ def checkDetailed (pair : CheckedProbePair p q) : Except ScheduleFrontier.Schedu
         return ReachedCallInterval.prepareAt prep i
     return arithmeticPrefix prep n
 
-def check (pair : CheckedProbePair p q) : Except String (Result p q) :=
+@[expose] def check (pair : CheckedProbePair p q) : Except String (Result p q) :=
   (checkDetailed pair).mapError ScheduleFrontier.ScheduleIndex.Failure.erase
 
 theorem checkDetailed_erase (pair : CheckedProbePair p q) :

@@ -216,13 +216,14 @@ theorem scanChecked_erase (x : ScheduleIndex) (keys : x.check = true) (fx : Nat 
     (scanChecked x keys fx msg).mapError Failure.erase =
       (if ok : scan fx x.rank {} x.source then .ok ⟨ok⟩ else .error msg) := by
   have erase := scanHit_erase fx x.rank {} x.source
-  cases h : scanHit fx x.rank {} x.source with
-  | none =>
-    have ok : scan fx x.rank {} x.source = true := by simpa [h] using erase.symm
-    simp [scanChecked, h, ok, Except.mapError]
-  | some hit =>
-    have bad : scan fx x.rank {} x.source = false := by simpa [h] using erase.symm
-    simp [scanChecked, h, bad, Except.mapError, Failure.erase]
+  unfold scanChecked
+  split
+  · rename_i h
+    have ok : scan fx x.rank {} x.source = true := by simpa only [h, Option.isNone_none] using erase.symm
+    simp [ok, Except.mapError]
+  · rename_i hit h
+    have bad : scan fx x.rank {} x.source = false := by simpa only [h, Option.isNone_some] using erase.symm
+    simp [bad, Except.mapError, Failure.erase]
 
 end ScheduleIndex
 end ScheduleFrontier
