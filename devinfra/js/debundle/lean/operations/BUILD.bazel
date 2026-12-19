@@ -13105,3 +13105,24 @@ executable_test(
         ":operations_startup_transfer",
     ],
 )
+
+lean_library(
+    name = "operations_leading_alloc_cut",
+    testonly = True,
+    srcs = ["Operations/LeadingAllocCut.lean"],
+    module_system = True,
+    deps = [
+        ":operations_common_arithmetic",
+        ":operations_reached_call_effects",
+    ],
+)
+
+lean_proof_test(
+    name = "leading_alloc_cut_axioms_test",
+    modules = ["Operations.LeadingAllocCut"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.LeadingAllocCut.cutsOf",
+        "EsmSplit.Approaches.Operations.LeadingAllocCut.summary?",
+    ],
+    deps = [":operations_leading_alloc_cut"],
+)
