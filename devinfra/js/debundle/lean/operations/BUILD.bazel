@@ -13230,3 +13230,47 @@ lean_proof_test(
     ],
     deps = [":operations_promised_graph"],
 )
+
+proof_module_test_lib(
+    name = "operations_step_readback",
+    testonly = True,
+    src = "Operations/StepReadback.lean",
+    module = "Operations.StepReadback",
+    native = True,
+    deps = [
+        ":operations_common_next",
+        ":operations_graph",
+        ":operations_graph_realization",
+    ],
+)
+
+lean_library(
+    name = "operations_promised_readback",
+    testonly = True,
+    srcs = ["Operations/PromisedReadback.lean"],
+    module_system = True,
+    deps = [
+        ":operations_promised_graph",
+        ":operations_step_readback",
+    ],
+)
+
+lean_proof_test(
+    name = "promised_readback_axioms_test",
+    modules = ["Operations.PromisedReadback"],
+    required_theorems = ["EsmSplit.Approaches.Operations.PromisedGraph.staged"],
+    deps = [":operations_promised_readback"],
+)
+
+executable_test(
+    name = "promised_graph_test",
+    src = "Operations/PromisedGraphTest.lean",
+    module_system = True,
+    deps = [
+        ":operations_promised_readback",
+        ":operations_startup_transfer",
+        "//devinfra/js/debundle/lean:estree_emit",
+        "//devinfra/js/debundle/lean:module_files",
+        "//devinfra/js/debundle/lean/native_js:input",
+    ],
+)
