@@ -13105,3 +13105,23 @@ executable_test(
         ":operations_startup_transfer",
     ],
 )
+
+proof_module_test_lib(
+    name = "operations_offer_readback",
+    testonly = True,
+    src = "Operations/OfferReadback.lean",
+    module = "Operations.OfferReadback",
+    native = True,
+    deps = [
+        ":operations_graph",
+        ":operations_graph_realization",
+        ":operations_offer_graph",
+    ],
+)
+
+lean_proof_test(
+    name = "offer_readback_axioms_test",
+    modules = ["Operations.OfferReadback"],
+    required_theorems = ["EsmSplit.Approaches.Operations.OfferReadback.ofChecked"],
+    deps = [":operations_offer_readback"],
+)
