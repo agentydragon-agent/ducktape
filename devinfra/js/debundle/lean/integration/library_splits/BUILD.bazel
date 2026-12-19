@@ -102,6 +102,22 @@ _LIBRARY_SOURCES = [":real_bundles/" + variant + ".mjs" for variant in _LIBRARY_
     for library in _LIBRARY_VARIANTS
 ]
 
+js_test(
+    name = "acorn_tokenizer_test",
+    size = "medium",
+    args = [
+        "$(rootpath :real_bundles/acorn.mjs)",
+        "$(rootpath acorn/tokenizer.json)",
+    ],
+    data = [
+        "acorn/tokenizer.json",
+        ":real_bundles/acorn.mjs",
+        "//devinfra/js/debundle/lean:operations",
+    ],
+    entry_point = "acorn_tokenizer_test.mjs",
+    env = {"OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)"},
+)
+
 js_library(
     name = "lint_sources",
     testonly = True,
