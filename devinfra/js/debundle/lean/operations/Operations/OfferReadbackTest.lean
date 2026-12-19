@@ -58,7 +58,8 @@ private def exercise (root : System.FilePath) (capture : Bool) : IO Unit := do
       IO.FS.writeFile path edited
       let reread ← loadModule path
       let some written := reread.writtenImports | throw (IO.userError "missing import report")
-      let stale := {tree with files := tree.files.insert "key.mjs" reread.program,
+      let stale := { tree with
+        files := tree.files.insert "key.mjs" reread.program
         writtenImports := tree.writtenImports.insert "key.mjs" written}
       let .error reason := GraphRealization.check input initial next stale | throw (IO.userError "accepted stale key")
       IO.println s!"retained={capture}; both runners at {referenceFuel}; stale file: {reason}"
