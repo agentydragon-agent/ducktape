@@ -11729,3 +11729,54 @@ executable_test(
         ":operations_scalar_schedule",
     ],
 )
+
+lean_library(
+    name = "operations_corpus_batch_fixture",
+    testonly = True,
+    srcs = ["Operations/CorpusBatchFixture.lean"],
+    module_system = True,
+    deps = [
+        ":operations_resolved",
+        ":operations_selector_resolution",
+        ":operations_selector_spec_tree",
+        "//devinfra/js/debundle/lean:module_files",
+        "@lean4_hash//:fast",
+        "@lean4_hash//:hex",
+    ],
+)
+
+lean_library(
+    name = "operations_reached_call_alignment",
+    testonly = True,
+    srcs = ["Operations/ReachedCallAlignment.lean"],
+    module_system = True,
+    deps = [
+        ":operations_aligned_scalar_rows",
+        ":operations_constant_call_placement",
+    ],
+)
+
+lean_proof_test(
+    name = "reached_call_alignment_axioms_test",
+    modules = ["Operations.ReachedCallAlignment"],
+    required_theorems = ["EsmSplit.Approaches.Operations.ReachedCallAlignment.Prepared.close"],
+    deps = [":operations_reached_call_alignment"],
+)
+
+test_runner(
+    name = "reached_call_alignment_runner",
+    src = "Operations/ReachedCallAlignmentTest.lean",
+    module_system = True,
+    deps = [
+        ":operations_corpus_batch_fixture",
+        ":operations_reached_call_alignment",
+        ":operations_scalar_startup",
+    ],
+)
+
+js_test(
+    name = "reached_call_alignment_test",
+    data = [":reached_call_alignment_runner"] + glob(["fixtures/cli/captures_startup/**"]),
+    entry_point = "reached_call_alignment_test.mjs",
+    env = {"REACHED_CALL": "$(rootpath :reached_call_alignment_runner)"},
+)
