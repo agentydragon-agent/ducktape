@@ -13311,3 +13311,15 @@ lean_proof_test(
         ":operations_offer_graph",
     ],
 )
+
+test_runner(
+    name = "acorn_location_checkpoint_runner",
+    src = "Operations/AcornLocationCheckpoint.lean",
+    module_system = True,
+    visibility = ["//devinfra/js/debundle/lean/integration/library_splits:__pkg__"],
+    deps = [
+        ":operations_graph",
+        ":operations_scalar_startup",
+        "//devinfra/js/debundle/lean:module_files",
+    ],
+)
