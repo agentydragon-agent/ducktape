@@ -2,6 +2,9 @@ load("@aspect_rules_js//js:defs.bzl", "js_binary", "js_library", "js_run_binary"
 load("@npm_split_proof//:defs.bzl", "npm_link_all_packages")
 load("//devinfra/lint:linters.bzl", "eslint_test")
 
+# Standalone Callgrind driver; invokes Bazel on the reached fixtures.
+# gazelle:exclude profile_reached.py
+
 npm_link_all_packages(name = "node_modules")
 
 _NATIVE_PARSE_DATA = [
