@@ -1886,26 +1886,15 @@ private def cycleNamed (planned : Program) (refused : Refused) : Refused :=
     { refused with reason := s!"move would create an import cycle between {importer} and {dep}; {refused.reason}" }
   | none => refused
 
-/-- Plan, settle and check one move, retrying with the earlier requests kept. -/
+/-- Plan, settle and check the requested move once. -/
 private def GraphState.applyMove (state : GraphState) (request : MoveOperation) (existing : List String) :
-    Except Refusal GraphState :=
-  -- A layout refusal says more than an import-order mismatch, so the exact
-  -- order is checked last.
-  let plan (retain : Bool) := state.plan state.parts existing request retain (checkExact := false)
-  let attempt (result : Except String (Array GraphPart × List GraphUnitId)) : Except Refusal GraphState := do
-    let (next, _) ← result.mapError Refusal.ofReason
-    let next ← (state.settle next).mapError (·.toRefusal .importList)
-    let planned := state.together next
-    let layout ← (state.check next [request]).mapError fun refused =>
-      (cycleNamed planned refused).toRefusal .other
-    return { state with parts := next, layout }
-  let plain := plan false
-  preferRequests (·.layout.strength) Refusal.bothFailed (attempt plain) fun _ =>
-    -- Compare the original request orders, even if settling changed the first layout.
-    let kept := plan true
-    let order (result : Except String (Array GraphPart × List GraphUnitId)) :=
-      result.toOption.map fun planned => (state.together planned.1).evalOrder
-    if order plain == order kept then none else some (attempt kept)
+    Except Refusal GraphState := do
+  let (next, _) ← (state.plan state.parts existing request false (checkExact := false)).mapError Refusal.ofReason
+  let next ← (state.settle next).mapError (·.toRefusal .importList)
+  let planned := state.together next
+  let layout ← (state.check next [request]).mapError fun refused =>
+    (cycleNamed planned refused).toRefusal .other
+  return { state with parts := next, layout }
 
 /-- Check one operation against `state`. `existing` lists the requested
 targets that already exist next to the input. A graph that uses `import()` or
@@ -2082,8 +2071,8 @@ private theorem GraphState.settle_sources {state : GraphState} {parts output}
   repeat' first | contradiction | split at h
   all_goals cases h; rfl
 
-/-- Moving units may add modules and change imports. Both the first plan
-and the retained-request retry keep each source name, original module and
+/-- Moving units may add modules and change imports. The move keeps
+each source name, original module and
 stand-in marker in its source slot. -/
 theorem GraphState.apply_move_sources {state next : GraphState} {request existing}
     (accepted : state.apply (.move request) existing = .ok next) :
@@ -2091,7 +2080,6 @@ theorem GraphState.apply_move_sources {state next : GraphState} {request existin
       state.parts.toList.map (fun p => (p.file.name, p.original, p.standIn)) := by
   replace accepted := GraphState.apply_move accepted
   simp only [GraphState.applyMove, bind, Except.bind, pure, Except.pure] at accepted
-  rcases preferRequests_checked accepted with accepted | accepted
   all_goals repeat' first | contradiction | split at accepted
   all_goals cases accepted
   all_goals
@@ -2271,7 +2259,6 @@ private theorem GraphState.apply_installed {state next : GraphState} {op : Opera
   | move =>
     replace accepted := GraphState.apply_move accepted
     simp only [GraphState.applyMove, bind, Except.bind, pure, Except.pure] at accepted
-    rcases preferRequests_checked accepted with accepted | accepted
     all_goals repeat' first | contradiction | split at accepted
     all_goals cases accepted
     all_goals exact ⟨rfl, rfl, check_advances (of_mapError_ok (by assumption))⟩
@@ -2293,7 +2280,6 @@ private theorem GraphState.apply_promises {state next : GraphState} {op : Operat
   | move =>
     replace accepted := GraphState.apply_move accepted
     simp only [GraphState.applyMove, bind, Except.bind, pure, Except.pure] at accepted
-    rcases preferRequests_checked accepted with accepted | accepted
     all_goals repeat' first | contradiction | split at accepted
     all_goals cases accepted
     all_goals rfl
