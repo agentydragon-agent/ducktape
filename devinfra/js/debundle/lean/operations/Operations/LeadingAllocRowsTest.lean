@@ -16,6 +16,8 @@ private def check (x y : String) (ok : Bool) : IO Unit := do
     if let some d := hit then
       unless d.left.addr.region == u.id+1 && d.right.addr.region == v.id+1 do
         throw (IO.userError "lost source orientation")
+      let .ok () written := setCell d.left.addr (.num 1) ready | throw (IO.userError "write fixture")
+      if (LeadingAllocRows.check? written u v).isSome then throw (IO.userError "initialized destination")
       for dirty in [{ready with jobs := #[.microtask .undef]}, {ready with microtaskErrors := #[.undef]}] do
         if (LeadingAllocRows.check? dirty u v).isSome then throw (IO.userError "pending work")
       if (LeadingAllocRows.check? ready (v.id,u.stmt,u.env) v).isSome ||
@@ -23,6 +25,7 @@ private def check (x y : String) (ok : Bool) : IO Unit := do
         throw (IO.userError "accepted wrong occurrence or scope")
 
 public def main : IO Unit := do
-  for (x,y) in [("7","[11]"),("7","{id:11}"),("[7]","11")] do check x y true
-  for (x,y) in [("[7]","[11]"),("7","{other:11}"),("7","{['id']:11}"),
+  -- A quoted constant computed key is lowered to the same linked string key.
+  for (x,y) in [("7","{['id']:11}"),("7","[11]"),("7","{id:11}"),("[7]","11")] do check x y true
+  for (x,y) in [("[7]","[11]"),("7","{other:11}"),("7","{[a]:11}"),
       ("7","[new WeakMap([])]"),("7","[a]"),("true","[11]")] do check x y false
