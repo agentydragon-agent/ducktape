@@ -11729,3 +11729,32 @@ executable_test(
         ":operations_scalar_schedule",
     ],
 )
+
+lean_library(
+    name = "operations_arithmetic_scan",
+    testonly = True,
+    srcs = ["Operations/ArithmeticScan.lean"],
+    module_system = True,
+    deps = [":operations_scalar_schedule"],
+)
+
+executable_test(
+    name = "arithmetic_scan_test",
+    src = "Operations/ArithmeticScanTest.lean",
+    module_system = True,
+    deps = [
+        ":operations_aligned_scalar_fixture",
+        ":operations_arithmetic_scan",
+    ],
+)
+
+lean_proof_test(
+    name = "arithmetic_scan_axioms_test",
+    modules = ["Operations.ArithmeticScan"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.ArithmeticScan.atRead",
+        "EsmSplit.Approaches.Operations.ArithmeticScan.empty",
+        "EsmSplit.Approaches.Operations.ArithmeticScan.step",
+    ],
+    deps = [":operations_arithmetic_scan"],
+)
