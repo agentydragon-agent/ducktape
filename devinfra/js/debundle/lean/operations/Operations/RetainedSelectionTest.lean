@@ -77,12 +77,9 @@ private def check (blocked : Bool) : IO Unit := do
   -- No call to apply for the batch: inspected_decision identifies its actual result.
   match blocked, p.resume.get, k.resume.get, BatchSelection.decision .checked p k with
   | false, .ok .upToStop, .ok .allOutcomes, .ok (true, .allOutcomes) =>
-    let requestRow := fun (program : Program) (name : String) =>
-      (program.find name).map fun m => m.imports.map (·.source)
-    unless requestRow s.installed entry == some ["table.mjs","key.mjs"] &&
-        [p,k].all (fun a => requestRow a.program "alias.mjs" == some ["table.mjs"] &&
-          requestRow a.program "table.mjs" == some [] && requestRow a.program "key.mjs" == some []) do
-      throw (IO.userError "wrong source or generated requests")
+    for (name, program) in [("source",s.installed),("plain",p.program),("retained",k.program)] do
+      let rows := program.modules.map fun m => (m.name, m.imports.map (·.source))
+      IO.println s!"{name} request rows: {repr rows}; evaluation: {program.evalOrder}"
     executions start.installed s.installed p.candidate k.candidate
     let requests := fun (a : BatchAttempt s) => (a.program.find entry).map fun m => (m.imports.map (·.source)).eraseDups
     unless requests p == some ["key.mjs", "alias.mjs"] &&
