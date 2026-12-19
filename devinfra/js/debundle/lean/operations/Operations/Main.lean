@@ -401,7 +401,7 @@ private def publish (layout : OutputLayout) (out work : System.FilePath)
         let raw := layout.physical absentKeys emptyMap files
         let ⟨actual, read⟩ ← GraphRealization.verifyDecode readback raw layout.standIns program layout.literalWriter
         let ⟨evidence⟩ ← checkReadback readback actual read
-        return ⟨readback, read.writes, read.finished ▸ evidence⟩
+        return ⟨readback, read.writes, (congrArg (post readback) read.finished).mp evidence⟩
       if verified.isOk then
         if let some sink := frameMap then sink.set (some (← FrameMap.build parts nodes layout.pinned program readback files))
       pure verified
@@ -519,7 +519,7 @@ private def publishGraph (sink : ReportSink) (checked : ReportedGraph sink) (inp
       fun tree actual read => do
         let ⟨agreed, verified⟩ ← selected tree actual read.decoded (fun full => by
           simpa only [layout, output, graphOutput, state, OutputLayout.physical, absentKeys, emptyMap,
-            GraphRealization.FullDecode, GraphRealization.physical, full, if_pos] using read) report
+            GraphRealization.FullDecode, GraphRealization.physical, full, ↓reduceIte] using read) report
         return ⟨⟨verified, verify verified⟩, agreed⟩
     return ⟨by
       obtain ⟨tree, _, evidence, _⟩ := both
@@ -699,7 +699,7 @@ private def applyResolved (promises : List CoreJS.HostPromise) (name : String)
           RegistrationConfig.Selected index keepGoing guarantees.expected plan config actual)
       (fun tree actual read fullDecode report => do
         let ⟨staged⟩ ← SelectorRealization.stage initResult.property plan covered agree kept tree actual read
-          (fun full => GraphRealization.checkSites files init names.state tree (fullDecode full))
+          (fun full => GraphRealization.checkSites files init names.state tree full (fullDecode full))
         let ⟨delivered⟩ ← NamedSlices.deliver routes staged
         -- Only the full path proved the installation during physical readback.
         let ⟨verified⟩ ← if full : files.standIns = [] then

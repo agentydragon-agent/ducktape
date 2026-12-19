@@ -3439,6 +3439,8 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.GraphState.inspectBatch_checked",
         "EsmSplit.Approaches.Operations.GraphState.inspectBatch_parts",
         "EsmSplit.Approaches.Operations.GraphRealization.check",
+        "EsmSplit.Approaches.Operations.GraphRealization.verifyDecode",
+        "EsmSplit.Approaches.Operations.GraphRealization.checkSites",
         "EsmSplit.Approaches.Operations.GraphRealization.locate",
         "EsmSplit.Approaches.Operations.GraphRealization.Checked.literalWriterSite",
         "EsmSplit.Approaches.Operations.GraphRealization.Checked.rawDecoded",

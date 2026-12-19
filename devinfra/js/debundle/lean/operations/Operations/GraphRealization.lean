@@ -189,15 +189,16 @@ abbrev FullDecode (input : GraphInput) (final : GraphState) (tree : Readback) (a
 /-- Only physical sites and printed spelling remain after the staged decoder.
 The decoded program and write certificate must belong to this exact tree. -/
 def checkSites (input : GraphInput) (initial final : GraphState) (tree : Readback)
-    {actual} (read : FullDecode input final tree actual) : Except String (PLift (Checked input initial final tree)) := do
+    (_full : input.standIns = []) {actual} (read : FullDecode input final tree actual) : Except String (PLift (Checked input initial final tree)) := do
   let ⟨sites⟩ ← checkEach (p := Scanned initial final tree) (scan initial final tree) final.checked.program.modules
   return ⟨⟨read.finished.symm.trans read.decoded, read.writes, sites⟩⟩
 
 def check (input : GraphInput) (initial final : GraphState) (tree : Readback) :
     Except String (PLift (Checked input initial final tree)) := do
-  unless input.standIns.isEmpty do throw "physical placement requires fully decoded modules"
-  let ⟨_, read⟩ ← verifyDecode tree (physical input final tree) [] final.checked.program (literalSplit? final.parts)
-  checkSites input initial final tree read
+  if full : input.standIns = [] then
+    let ⟨_, read⟩ ← verifyDecode tree (physical input final tree) [] final.checked.program (literalSplit? final.parts)
+    checkSites input initial final tree full read
+  else throw "physical placement requires fully decoded modules"
 
 /-- Placement, physical locations and reinstallation all concern one
 decoder result and the exact moves retained from this run. -/
