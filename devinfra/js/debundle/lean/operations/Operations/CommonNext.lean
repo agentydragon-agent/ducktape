@@ -1,24 +1,13 @@
 module
 
 public import Operations.InstalledExact
-public import Operations.CommonEntry
-import all Operations.CommonEntry
-import all Operations.CommonValidator
-import all Operations.Graph
+public import Operations.CommonNextFacts
 
 public section
 
 namespace EsmSplit.Approaches.Operations.CommonNext
 
 open CoreJS CoreJS.LinkedBehavior
-
-/-- Recover the ready-state equality from the successful preparation in this
-very check. This theorem is erased: it does not prepare or compare links at runtime. -/
-theorem readyOfCheck {pair : CheckedProbePair p q} {r}
-    (hit : CommonValidator.check pair = .ok r) : pair.before.ready = pair.after.ready := by
-  cases h : ScalarSchedule.prepare pair with
-  | error why => simp [CommonValidator.check, CommonValidator.checkView, h, bind, Except.bind] at hit
-  | ok prepared => exact prepared.rows.aligned.ready
 
 /-- One installed graph step. The source program and original modules remain
 the baseline. The new checked program comes from the settled parts; the moves
@@ -48,7 +37,7 @@ def construct (s : GraphState) (moves : List MoveOperation) (parts : Array Graph
   let layout : CheckedLayout s.promises s.installed s.before.modules :=
     { installed := q, link := .ok pair.after, proof := saved.proof, publicExports := publicNames,
       moves := s.layout.moves ++ moves }
-  ⟨{ s with parts, layout }, rfl, rfl, rfl, rfl, rfl, install, placement,
+  ⟨{ s with parts, layout }, rfl, rfl, rfl, rfl, rfl, by simpa only [raw] using install, by simpa only [raw] using placement,
     InstalledExact.savedSchedule_strength pair ready r s.promises⟩
 
 /-- Adapter for the existing exports-first fixed-plan inspection. Its public

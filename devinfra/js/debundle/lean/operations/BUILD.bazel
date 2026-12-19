@@ -12924,15 +12924,25 @@ lean_proof_test(
     deps = [":operations_preferred_branch_proof"],
 )
 
+proof_module_test_lib(
+    name = "operations_common_next_facts",
+    testonly = True,
+    src = "Operations/CommonNextFacts.lean",
+    module = "Operations.CommonNextFacts",
+    deps = [
+        ":operations_common_entry",
+        ":operations_common_validator",
+        ":operations_graph",
+    ],
+)
+
 lean_library(
     name = "operations_common_next",
     testonly = True,
     srcs = ["Operations/CommonNext.lean"],
     module_system = True,
     deps = [
-        ":operations_common_entry",
-        ":operations_common_validator",
-        ":operations_graph",
+        ":operations_common_next_facts",
         ":operations_installed_exact",
     ],
 )
