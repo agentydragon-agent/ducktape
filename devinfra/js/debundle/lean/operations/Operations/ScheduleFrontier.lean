@@ -287,7 +287,7 @@ private theorem History.hit (h : History seen rank fx f) (pos : 0 < rank i)
     simp only [firstHit] at got
     split at got <;> cases got
     obtain ⟨j,s,r,_⟩ := h.allR.get (by omega)
-    exact ⟨rfl,rfl,by omega,j,s,r,rfl⟩
+    exact ⟨rfl,rfl,by dsimp; omega,j,s,r,rfl⟩
   | some a =>
     rw [he] at got
     simp only [firstHit] at got
@@ -316,17 +316,19 @@ private theorem History.hit (h : History seen rank fx f) (pos : 0 < rank i)
               apply t.resolve_right
               intro wrote
               have cov := h.covered j s
-              rw [Covered, ev] at cov
+              unfold Covered at cov
+              rw [ev] at cov
               have lower := cov.2.1 k wrote
               obtain ⟨w,sw,rw',a',ew,mem'⟩ := (h.wr k).get (by omega)
               have cw := h.covered w sw
-              rw [Covered, ew] at cw
+              unfold Covered at cw
+              rw [ew] at cw
               have upper := cw.2.2 k (.inr mem')
               omega
             exact ⟨rfl,rfl,le,j,s,r.trans eq,by simpa [ev,isWr,Hazard.matches] using And.intro rdMem mem⟩
     · cases got
       obtain ⟨j,s,r,e⟩ := h.bar.get (by omega)
-      exact ⟨rfl,rfl,by omega,j,s,r,e⟩
+      exact ⟨rfl,rfl,by dsimp; omega,j,s,r,e⟩
 
 /-- The maximum used by the first failed test is attained by a strictly earlier
 source slot. A checked index below upgrades the rank bound to a strict inversion. -/
