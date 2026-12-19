@@ -64,13 +64,17 @@ public theorem inspected_decision {p k} (hp : s.inspectBatch existing moves rows
     exact ⟨picked, refused_iff.mp picked⟩
   cases hf : first with
   | error e =>
-    cases hg : retryGate order p k <;> cases hr : retained with
-    | error f =>
-      apply refused <;> simp_all [decision, tagged, preferRequests, Except.map]
-    | ok b =>
-      first
-      | apply refused; simp_all [decision, tagged, preferRequests, Except.map]
-      | simpa [decision, pv, hf, hg, kv, hr, Except.map] using
+    cases hg : retryGate order p k with
+    | false =>
+      simpa [decision, pv, hf, hg, Except.map] using
+        refused e (by simp [tagged, preferRequests, hf, gate, hg, Except.map])
+    | true =>
+      cases hr : retained with
+      | error f =>
+        simpa [decision, pv, hf, hg, kv, hr, Except.map] using
+          refused (combined e f) (by simp [tagged, preferRequests, hf, gate, hg, hr, Except.map])
+      | ok b =>
+        simpa [decision, pv, hf, hg, kv, hr, Except.map] using
           success true b (by simp [tagged, preferRequests, hf, gate, hg, hr, Except.map]) (partsK b hr)
   | ok a =>
     have plain := success false a

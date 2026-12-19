@@ -22,9 +22,14 @@ private def check (blocked : Bool) : IO Unit := do
   unless BatchSelection.retryGate .checked p k do throw (IO.userError "expected a changed evaluation order")
   -- No call to apply for the batch: inspected_decision identifies its actual result.
   match blocked, p.resume.get, k.resume.get, BatchSelection.decision .checked p k with
-  | false, .ok .upToStop, .ok .allOutcomes, .ok (true, .allOutcomes) => pure ()
+  | false, .ok .upToStop, .ok .allOutcomes, .ok (true, .allOutcomes) =>
+    let requests := fun (a : BatchAttempt s) => (a.program.find entry).map fun m => (m.imports.map (·.source)).eraseDups
+    unless requests p == some ["key.mjs", "alias.mjs"] &&
+        requests k == some ["table.mjs", "key.mjs", "alias.mjs"] do
+      throw (IO.userError "selected the wrong entry requests")
   | true, .error plain, .error kept, .error both =>
-    unless plain.scheduleFailure.isSome && kept.scheduleFailure.isSome &&
+    let ids := fun (r : Refusal) => r.scheduleFailure.map fun failure => failure.namedUnits.map (·.id)
+    unless ids plain == some [0, 1] && ids kept == some [2, 3] &&
         both.reason == plain.reason && (both.retainedFailure.map (·.reason)) == some kept.reason do
       throw (IO.userError "lost a motion refusal")
   | _, _, _, _ => throw (IO.userError s!"unexpected selection (blocked={blocked})")
