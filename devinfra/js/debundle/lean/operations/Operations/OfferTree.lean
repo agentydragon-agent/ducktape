@@ -6,6 +6,8 @@ import all Operations.ReachedBatch
 import all Operations.BatchSelection
 import all Operations.Move
 import all Operations.Graph
+import all Operations.Schedule
+import all EsmSplit.CoreJS.LinkedPivotCertificate
 
 namespace EsmSplit.Approaches.Operations.BatchSelection.OfferTree
 
@@ -29,6 +31,8 @@ public structure Accepted (s : GraphState) (b : Batch) where
 public structure Cell (α : Type) where
   original : Thunk (Reached.Check Unit)
   alternative : Thunk (Except Refusal α)
+  /-- Diagnostic only. Kept lazy even when the checker has already selected a winner. -/
+  effective : Thunk (Option (List HostPromise))
 
 public inductive Gate (α : Type) where
   | preserve | equalOrder | planFailed (why : Refusal) | offered (a : Cell α)
@@ -38,9 +42,9 @@ public inductive Tree (α : Type) where
   | ready (first : Cell α) (kept : Thunk (Gate α))
 
 private def onOk (r : Except Refusal α) (bad : Refusal → β) (good : ∀ x, r = .ok x → β) : β :=
-  match h : r with
+  match r with
   | .error why => bad why
-  | .ok x => good x h
+  | .ok x => good x rfl
 
 private theorem onOk_ok {r : Except Refusal α} (h : r = .ok x) (bad good) :
     @onOk α β r bad good = good x h := by subst r; rfl
@@ -49,7 +53,7 @@ private theorem onOk_error {r : Except Refusal α} (h : r = .error e) (bad good)
     @onOk α β r bad good = bad e := by subst r; rfl
 
 private def early (why : Refusal) : Cell α :=
-  ⟨Thunk.mk fun _ => .beforeLink why, Thunk.mk fun _ => .error why⟩
+  ⟨Thunk.mk fun _ => .beforeLink why, Thunk.mk fun _ => .error why, Thunk.mk fun _ => none⟩
 
 private def attempt (s : GraphState) (b : Batch) (p : BatchPlan) (prep : PreparedLayout s) : MotionAttempt s :=
   ⟨prep.parts, prep.program, prep.candidate, prep.pair, prep.exportGate b.order p.2,
@@ -72,7 +76,16 @@ private def cell (s : GraphState) (b : Batch) (flag : Bool) (p : BatchPlan)
     let alternative := Thunk.mk fun _ =>
       onOk (PairedComparison.certify s a.pair a.checkExports) Except.error fun cert hc =>
         Except.ok ⟨flag, a, attempt_seen s b flag p hp hl, cert, hc⟩
-    ⟨original, alternative⟩
+    let effective := Thunk.mk fun _ =>
+      let rows := OrderedMachine.scheduleRows prep.pair
+      -- Apply the naming guard and the linked-row source-write filter to
+      -- the actual source rows. This does not invoke either motion check.
+      let ps := if (captureConflict? rows.before.full rows.after.full).isSome then
+        s.promises.filter fun p => !(p matches .observations .. | .intrinsic .. | .unreplacedBinding ..)
+        else s.promises
+      let writes := writtenReads ps rows.before.full
+      some (if writes.isEmpty then ps else (HostPromise.withoutReads writes ps).1)
+    ⟨original, alternative, effective⟩
 
 private def gate (s : GraphState) (b : Batch) (plan : Bool → Except Refusal BatchPlan)
     (hp : s.prepareBatch s.parts b.existing b.moves b.rows b.order = .ok plan) (p : BatchPlan) :
