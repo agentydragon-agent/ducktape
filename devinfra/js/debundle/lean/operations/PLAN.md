@@ -58,6 +58,10 @@ the all-bound machine family. Behavioral layouts can transfer startup at
 one bound. The [fuel example](Operations/MachineFuelBoundary.lean)
 shows why the old depth verdict can differ even with normal startup.
 Migrate its useful controls to machine observations and remove the depth test.
+The [private-throw fixture](Operations/PrivateThrowPivotTest.lean) now checks
+the suspending machine's abrupt observations. Removing the CLI dependency
+on recursive literal evaluation still needs the projected-swap checker to
+stop requesting evaluator runs, including depth-padded record and string reads.
 
 The [scalar reorder](Operations/ScalarStartupTest.lean) uses saved
 machine evidence. At fuel one, the [ordered checker](Operations/OrderedExecution.lean)
