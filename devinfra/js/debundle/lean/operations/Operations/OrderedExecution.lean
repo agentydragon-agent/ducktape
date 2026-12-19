@@ -466,6 +466,72 @@ theorem Evidence.before {p q : Program} (ev : Evidence p q) (pair : CheckedProbe
   simpa only [beforeJobs, M.bind_apply, link_from_probe pair.before world display,
     link_from_probe pair.after world display, CheckedLink.forWorld] using same
 
+/-- The first tick of a singleton lexical block allocates its local cell but
+does not evaluate the initializer. Allocation can stop if its region is absent. -/
+theorem runUnits_letBlock_one (w : World) (s : State w) (env : Env) (id : Nat) (x : Name)
+    (rhs : Expr) (rest : List LinkedUnit) (region : id + 1 < s.cells.size) :
+    Machine.runUnits 1 ((id, .block [.decl .let_ x rhs], env) :: rest) s = .fuel := by
+  let start := { s with region := id + 1 }
+  let b : Binding := { value := none, mutable := true }
+  let cells := s.cells[id + 1]'region
+  let addr : Addr := ⟨id + 1, cells.size⟩
+  let next := { start with cells := s.cells.set! (id + 1) (cells.push b) }
+  have alloc : newCell b start = .ok addr next := by
+    simp only [newCell, start, Array.getElem?_eq_getElem region]
+    rfl
+  let body := [Stmt.decl .let_ x rhs]
+  have enter : enterBlock env body start = .ok { env with vars := (x, addr) :: env.vars } next := by
+    unfold enterBlock
+    rw [show (lexDecls body).map _ = [(x, b)] by rfl, show funDecls body = [] by rfl]
+    simp only [declare, newCells, M.bind_apply, alloc]
+    rfl
+  rw [Machine.runUnits, M.bind_apply, inRegion_result]
+  have stopped : Machine.execStmt 1 env (.block body) start = .fuel := by
+    simp only [Machine.execStmt, Machine.run, Machine.Config.stop?, Machine.Config.finished?,
+      Machine.Config.pause?, Machine.step, Machine.guarded, attempt, Machine.enter,
+      Functor.map, bind, pure, enter]
+    rfl
+  rw [stopped]
+
+/-- Sufficient evidence that a nonempty full schedule exhausts its first
+tick at a state with the given number of cell regions. -/
+def exhaustsOne? (rows : List LinkedUnit) (regions : Nat) :
+    Option (PLift (∀ w (s : State w), s.cells.size = regions → Machine.runUnits 1 rows s = .fuel)) :=
+  match rows with
+  | [] => none
+  | u :: rest =>
+    if pureHead : pureStart (u :: rest) then
+      some ⟨fun _ s _ => runUnits_lowFuel 1 (by decide) (fun _ => pureHead) s⟩
+    else match u with
+      | (id, .block [.decl .let_ x rhs], env) =>
+        if valid : id + 1 < regions then
+          some ⟨fun w s size => runUnits_letBlock_one w s env id x rhs rest (by rwa [size])⟩
+        else none
+      | _ => none
+
+/-- Preserve matching first actions (including a common pause); otherwise
+each full head must independently exhaust fuel at its own linked state. -/
+def linkedStart (pair : CheckedProbePair p q) : Bool :=
+  let us := unitsOf pair.before.linked
+  let vs := unitsOf pair.after.linked
+  sameStart us vs || ((exhaustsOne? us pair.before.ready.cells.size).isSome &&
+    (exhaustsOne? vs pair.after.ready.cells.size).isSome)
+
+theorem Evidence.beforeLinked {p q : Program} (ev : Evidence p q) (pair : CheckedProbePair p q)
+    (fuel : Nat) (safe : fuel = 1 → linkedStart pair = true) :
+    ∀ w d, beforeJobs w d fuel p = beforeJobs w d fuel q := by
+  by_cases one : fuel = 1
+  · subst fuel
+    rcases Bool.or_eq_true_iff.mp (safe rfl) with old | fresh
+    · exact ev.before pair 1 (fun _ => old)
+    · obtain ⟨l, r⟩ := Bool.and_eq_true_iff.mp fresh
+      obtain ⟨⟨left⟩, _⟩ := Option.isSome_iff_exists.mp l
+      obtain ⟨⟨right⟩, _⟩ := Option.isSome_iff_exists.mp r
+      intro w d
+      simp only [beforeJobs, M.bind_apply, link_from_probe pair.before w d, link_from_probe pair.after w d]
+      exact (left w _ rfl).trans (right w _ rfl).symm
+  · exact ev.before pair fuel (fun h => (one h).elim)
+
 /-- The saved ordered proof compares checkpoints from two ticks on.
 On full rows with matching first actions it covers every budget. -/
 theorem Evidence.schedule {p q : Program} (ev : Evidence p q) (pair : CheckedProbePair p q)

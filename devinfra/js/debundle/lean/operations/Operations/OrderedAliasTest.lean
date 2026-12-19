@@ -195,6 +195,14 @@ public def main (args : List String) : IO Unit := do
   exportCell
   emptyAtZero
   opaqueCutoff
+  -- A missing allocation region is a model stop, not an exhausted tick.
+  let link ← IO.ofExcept (checkLink (Program.single [.block [.decl .let_ "x" (.num 1)]]))
+  let [u] := unitsOf link.linked | throw (IO.userError "expected one lexical block")
+  let missing := { link.ready with cells := #[] }
+  if (OrderedMachine.exhaustsOne? [u] missing.cells.size).isSome then
+    throw (IO.userError "certified a block whose region is missing")
+  let .unknown (.model "model: no such region") _ := Machine.runUnits 1 [u] missing |
+    throw (IO.userError "missing region did not stop lexical allocation")
   tinyBounds
   bareRead
   let file :: flags := args | throw (IO.userError "expected an entry file")
