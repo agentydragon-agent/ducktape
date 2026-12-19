@@ -1692,12 +1692,22 @@ theorem GraphState.observeBeforeMotion_placement {s : GraphState} {existing move
     (ok : s.observeBeforeMotion existing moves imports order retain = .ok a) :
     LinkedInput.installTemplates a.program s.templates = .ok a.candidate ∧
     PlacementIntent.Realizes s.before s.widths (s.layout.moves ++ moves) a.program := by
-  unfold GraphState.observeBeforeMotion at ok
-  simp only [bind, Except.bind, Except.mapError, pure, Except.pure] at ok
-  repeat' first | contradiction | split at ok
-  cases ok
-  obtain ⟨installed, placed, requested, _, program⟩ := beforeMotion_checked (by assumption)
-  exact ⟨program.symm ▸ installed, program.symm ▸ (requested ▸ placed)⟩
+  cases plan : s.planBatch s.parts existing moves imports order retain with
+  | error => simp [GraphState.observeBeforeMotion, plan, bind, Except.bind] at ok
+  | ok p =>
+    obtain ⟨parts, selected⟩ := p
+    cases ordered : s.checkBatchOrder order parts with
+    | error => simp [GraphState.observeBeforeMotion, plan, ordered, bind, Except.bind] at ok
+    | ok u =>
+      cases u
+      cases prepared : s.beforeMotion parts moves with
+      | error => simp [GraphState.observeBeforeMotion, plan, ordered, prepared, bind, Except.bind, Except.mapError] at ok
+      | ok prep =>
+        simp only [GraphState.observeBeforeMotion, plan, ordered, prepared, bind, Except.bind,
+          Except.mapError, pure, Except.pure] at ok
+        cases ok
+        obtain ⟨installed, placed, requested, _, program⟩ := beforeMotion_checked prepared
+        simpa only [program, requested] using And.intro installed (requested ▸ placed)
 
 /-- Discarding the observation preserves the entire verdict, including early
 refusals and the priority of motion over exports in a prepared layout. -/
