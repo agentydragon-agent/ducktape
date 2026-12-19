@@ -13105,3 +13105,29 @@ executable_test(
         ":operations_startup_transfer",
     ],
 )
+
+lean_library(
+    name = "leading_alloc_machine",
+    testonly = True,
+    srcs = ["Operations/LeadingAllocMachine.lean"],
+    module_system = True,
+    deps = [":operations_machine_prefix"],
+)
+
+lean_proof_test(
+    name = "leading_alloc_machine_axioms_test",
+    modules = ["Operations.LeadingAllocMachine"],
+    required_theorems = ["EsmSplit.Approaches.Operations.LeadingAllocMachine.check?"],
+    deps = [":leading_alloc_machine"],
+)
+
+executable_test(
+    name = "leading_alloc_machine_test",
+    src = "Operations/LeadingAllocMachineTest.lean",
+    module_system = True,
+    deps = [
+        ":leading_alloc_machine",
+        ":operations_graph",
+        "//devinfra/js/debundle/lean/native_js:input",
+    ],
+)
