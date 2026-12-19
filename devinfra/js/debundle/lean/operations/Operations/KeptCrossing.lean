@@ -119,7 +119,10 @@ def step? (snapshot : State World.probe) (pre : List LinkedUnit) (a b : LinkedUn
       Machine.runUnits (n+2) pre s = .ok () mid →
       Machine.runUnits (n+2) [a,b] mid = Machine.runUnits (n+2) [b,a] mid)) := do
   let ⟨pair⟩ ← pair? snapshot pre a b
-  return ⟨fun w n _ ⟨d,rfl⟩ mid ran => pair w d (n+2) mid ran⟩
+  return ⟨by
+    intro w n s start mid ran
+    obtain ⟨d, hs⟩ := start
+    exact pair w d (n+2) mid (hs ▸ ran)⟩
 
 end EsmSplit.Approaches.Operations.KeptCrossing
 end
