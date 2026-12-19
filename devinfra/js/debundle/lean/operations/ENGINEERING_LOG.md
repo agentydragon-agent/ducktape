@@ -5,6 +5,49 @@ proof, name the production caller and the property the caller consumes.
 For a regression, record the smallest failing case, the control and the
 remaining limitation. Link the library evaluation separately.
 
+## 2026-12-18: what the YAML and Zod refusals establish
+
+On `7a0b1485`, the [nine-library comparison](https://app.buildbuddy.io/invocation/9f8a8540-0dd5-4389-9ba9-e0234c3b7e9e)
+agreed on the winning motion checks. Reproduce it with
+[`ced16780` and its test-only overlay](https://app.buildbuddy.io/invocation/b44dc3c5-cb1c-432c-849e-9daf5ac339aa).
+For YAML and Zod, both validators refused the ordinary plain layout.
+Retaining requests gave the same module order, so production skipped that
+motion check. It then tried a **different request**: the source-order proposal,
+plain, accepted at all outcomes. The successful CLI receipt contains that
+batch, subsequent renames (232 for YAML, none for Zod), and normal startup;
+the losing reason appears only in the offline trace.
+
+| Ordinary plain attempt | Production motion refusal                                                                                                                                        | First scalar obstruction (zero-based positions)               |
+| ---------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------- |
+| YAML, 256 rows         | Cannot exchange IDs 3/4: 4 (`Symbol.for("yaml.alias")`) may throw ahead of 0. The message also identifies the `Object.defineProperty` capture crossing unit 249. | ID 4 moves to position 0 ahead of IDs 0–3 at 249–252.         |
+| Zod, 1,070 rows        | Cannot exchange IDs 7/8; ID 9 may throw ahead of 3. IDs 8/9 move to positions 2/3 in the core utility module.                                                    | ID 4 moves to position 1,066 ahead of IDs 2/3 at 1,068/1,069. |
+
+In each scalar scan, ID 4 is a barrier: the frontier refuses an inversion
+outside independent literal writes and returns `conflicting schedule`.
+This does not prove a runtime throw. YAML used the ECMAScript promise with
+renames on. Zod used renames off and the ECMAScript, ECMAScript-global and
+native-object-freeze promises. Its normal reference run additionally selected
+Node error objects, string compilation, absent `navigator` and fresh
+`__zod_globalConfig` / `__zod_globalRegistry`; those are reference settings.
+
+The [focused reproduction](https://app.buildbuddy.io/invocation/ccaddc1d-fbd8-468a-961c-34849f69b316)
+also ran [the explicit batch refusal control](retained_requests_test.mjs).
+Operation 3 fails even after retention changes import order: exit 1, no output
+tree, primary `refusal.scheduleFailure` names IDs 0/1 and nested
+`retainedRequestsFailure.scheduleFailure` names 2/3. This is a raw operation
+log, separate from the two successful authored runs. On an authored total
+refusal, `executePreferred` normally returns the ordinary refusal if its
+source-order proposal fails; it does not return a history of both proposals.
+
+The comparison requires one winning request and installed program to match,
+then checks the batch receipt against the CLI. It treats any two refusals as
+agreement and requires a winner to emit a trace. In the
+[mutation control](https://app.buildbuddy.io/invocation/b53bbb37-8ca3-446c-8488-fb6c9d84beb8),
+deleting YAML's losing phase or relabeling Zod's losing plain attempt as
+retained with invented reasons still passed the report assertions.
+To claim diagnostic parity, check the ordered attempts and each validator's
+own first obstruction, and exercise the no-winner path.
+
 ## 2026-12-17: strict splits and the isolated writer
 
 At [1c17a10249f6](https://github.com/agentydragon/ducktape/commit/1c17a10249f6e181c2e8edc3d383f5a83254d4a7),
