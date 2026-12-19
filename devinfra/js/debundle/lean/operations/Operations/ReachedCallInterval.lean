@@ -65,9 +65,11 @@ def hasCall (pair : CheckedProbePair p q) : Bool := (callSlot? pair).isSome
 def barrier (pair : CheckedProbePair p q) (why : String) : CommonValidator.Summary pair :=
   ⟨fun _ => none, fun _ => .error why⟩
 
-def prepare (pair : CheckedProbePair p q) : CommonValidator.Summary pair := Id.run do
+/-- Use the source slot already identified by the integrated recognizer.
+The successful plan still has to identify that same moved occurrence. -/
+def prepareAt (pair : CheckedProbePair p q) (c : Nat) : CommonValidator.Summary pair := Id.run do
+  unless c < (slots pair).sourceKeys.size do return barrier pair "source slot out of bounds"
   let row := unitAt pair
-  let some c := callSlot? pair | return barrier pair "missing source call"
   let some pre := prefix? row (row c) pair.before.ready c | return barrier pair "unsupported source prefix"
   let some call := call? (pre.st c) (row c) | return barrier pair "unsupported source call"
   let fx := fun i => if i = c then call.fx else lookup pre.effects i
@@ -95,6 +97,11 @@ def prepare (pair : CheckedProbePair p q) : CommonValidator.Summary pair := Id.r
         exact laws k low lt ind m w d n }
     return ⟨⟨fun w d n => ⟨CallInterval.cuts shape (steps false w d n)⟩,
       fun w d n => ⟨CallInterval.cuts shape (steps true w d n)⟩⟩⟩⟩
+
+def prepare (pair : CheckedProbePair p q) : CommonValidator.Summary pair :=
+  match callSlot? pair with
+  | some c => prepareAt pair c
+  | none => barrier pair "missing source call"
 
 end EsmSplit.Approaches.Operations.ReachedCallInterval
 end
