@@ -11729,3 +11729,25 @@ executable_test(
         ":operations_scalar_schedule",
     ],
 )
+
+lean_library(
+    name = "operations_arithmetic_coverage",
+    testonly = True,
+    srcs = ["Operations/ArithmeticCoverage.lean"],
+    module_system = True,
+    deps = [
+        ":operations_arithmetic_exchange",
+        ":operations_source_advance",
+    ],
+)
+
+lean_proof_test(
+    name = "arithmetic_coverage_axioms_test",
+    modules = ["Operations.ArithmeticCoverage"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.ArithmeticCoverage.exactKeys",
+        "EsmSplit.Approaches.Operations.ArithmeticCoverage.cover",
+        "EsmSplit.Approaches.Operations.ArithmeticCoverage.framed",
+    ],
+    deps = [":operations_arithmetic_coverage"],
+)
