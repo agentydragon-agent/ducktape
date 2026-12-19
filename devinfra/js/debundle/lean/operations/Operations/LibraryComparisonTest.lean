@@ -184,7 +184,7 @@ private def logRefusal (entry log : System.FilePath) (o : ReferenceOptions) : IO
   let ops ← IO.ofExcept (Operation.parseLog (← IO.ofExcept (Json.parse (← IO.FS.readFile log))))
   let files ← discover file deps root false [name] (HostPromise.importMetaAbsentKeys ps)
   let mut state ← IO.ofExcept (GraphState.init ps name files)
-  let existing ← ((ops.flatMap (·.moveOps)).map (·.target)).filterM fun target => (root / target).pathExists
+  let existing ← ((ops.flatMap (·.moveOps)).map (·.target)).filterM fun (target : String) => (root / target).pathExists
   for op in ops.dropLast do state ← IO.ofExcept ((state.apply op existing).mapError (·.reason))
   let some op := ops.getLast? | throw (IO.userError "empty log")
   let p ← phase state existing op
