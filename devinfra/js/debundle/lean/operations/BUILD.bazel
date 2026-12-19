@@ -11729,3 +11729,26 @@ executable_test(
         ":operations_scalar_schedule",
     ],
 )
+
+lean_library(
+    name = "operations_arithmetic_frame",
+    testonly = True,
+    srcs = ["Operations/ArithmeticFrame.lean"],
+    module_system = True,
+    deps = [
+        ":operations_arithmetic_audit",
+        "//devinfra/js/debundle/lean:corejs_binding_update",
+        "//devinfra/js/debundle/lean:corejs_suspending_fuel",
+    ],
+)
+
+lean_proof_test(
+    name = "arithmetic_frame_axioms_test",
+    modules = ["Operations.ArithmeticFrame"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.ArithmeticFrame.replay",
+        "EsmSplit.Approaches.Operations.ArithmeticFrame.Replay.written",
+        "EsmSplit.Approaches.Operations.ArithmeticFrame.Replay.unchanged",
+    ],
+    deps = [":operations_arithmetic_frame"],
+)
