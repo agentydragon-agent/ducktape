@@ -11729,3 +11729,35 @@ executable_test(
         ":operations_scalar_schedule",
     ],
 )
+
+lean_library(
+    name = "operations_common_validator",
+    testonly = True,
+    srcs = ["Operations/CommonValidator.lean"],
+    module_system = True,
+    deps = [":operations_guarded_plan"],
+)
+
+lean_library(
+    name = "operations_common_arithmetic",
+    testonly = True,
+    srcs = ["Operations/CommonArithmetic.lean"],
+    module_system = True,
+    deps = [
+        ":operations_common_validator",
+        ":operations_guarded_arithmetic",
+    ],
+)
+
+lean_proof_test(
+    name = "common_validator_axioms_test",
+    modules = [
+        "Operations.CommonArithmetic",
+        "Operations.CommonValidator",
+    ],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.CommonValidator.arithmetic",
+        "EsmSplit.Approaches.Operations.CommonValidator.checkWith",
+    ],
+    deps = [":operations_common_arithmetic"],
+)
