@@ -137,10 +137,21 @@ Refuse missing evidence on the fixed order.
 <a id="stage-d"></a>
 
 **D · Retire superseded paths in the candidate · Checker maintainer · Blocked on E and O.**
-The [registration fixture](Operations/RegistrationFrameTest.lean) now
-uses machine readback directly. Its [dependency check](BUILD.bazel) excludes
-`LegacyHolds`. The [registration](Operations/RegistrationReadback.lean)
-and [staged layout](Operations/StagedLayout.lean) audits remain separate.
+The [registration readback](Operations/RegistrationReadback.lean) and its
+[fixture](Operations/RegistrationFrameTest.lean) use the suspending machine.
+The recursive registration frame checker is retired. The fixture still tests
+two private writes on a throw, a callback that captures the flag, and the
+[two-tick exhaustion vs. host refusal](Operations/RegistrationControls.lean).
+Its [dependency check](BUILD.bazel) excludes `LegacyHolds` and the retired
+frame; [staged layout](Operations/StagedLayout.lean) has its own audit.
+
+The [private reset rule](ALGORITHM.md#private-registration-reset) closes
+the former single-budget gap for the emitted registration split. When the
+prefix and call preserve the flag's live `undefined` binding, the fixed
+exchange preserves the machine checkpoint at every budget. If the callback
+writes the flag, delaying the reset erases that write and the checker
+refuses the exchange. Normal source startup, FIFO drain and installation
+of the reread files remain separate checks.
 
 1. [`legacy_holds_axioms_test`](BUILD.bazel) requires `MoveProof.holds`.
    [`operations_axioms_test`](../BUILD.bazel) also requires `CheckedLayout.holds`

@@ -921,6 +921,8 @@ that preserves the dispatch cell, callee object and captured inputs.
 For example, `snapshot = calls` leaves the writer ready to run, but the
 writer cannot cross it: the snapshot reads the very cell the call writes.
 
+<a id="private-registration-reset"></a>
+
 **A private reset across a registration call.** In the fixed split,
 `var flag = undefined` can move past `saved(reader)` when the linked
 flag already holds `undefined` and the common prefix and call cannot
