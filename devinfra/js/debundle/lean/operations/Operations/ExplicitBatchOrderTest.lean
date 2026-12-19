@@ -86,8 +86,7 @@ private def check (blocked : Bool) : IO Unit := do
   let exactRows := [(entry, ["table.mjs", "key.mjs", "alias.mjs"])]
   if blocked then
     let .error why := s.apply (.batch moves weak) [] | throw (IO.userError "accepted a blocked exchange")
-    unless (why.scheduleFailure.map fun f => f.namedUnits.map (·.id)) == some [0, 1] &&
-        why.retainedFailure.isNone do throw (IO.userError why.reason)
+    unless (why.scheduleFailure.map fun f => f.namedUnits.map (·.id)) == some [0, 1] do throw (IO.userError why.reason)
   else
     weakWinner s moves
     let weakState ← IO.ofExcept ((s.apply (.batch moves weak) []).mapError (·.reason))

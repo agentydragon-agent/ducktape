@@ -10,8 +10,7 @@ namespace EsmSplit.Approaches.Operations.BatchSelection
 
 open CoreJS ModuleFiles
 
-/-- Identify the callback's reinstalled program with the winning plain
-installation. The winner stays in Prop: no second application of the batch. -/
+/-- The program reinstalled by the callback is the one checked by batch application. -/
 theorem selectedReceipt {s : GraphState} {existing moves rows order a}
     (seen : s.inspectBatch existing moves rows order false = .ok a)
     (full : a.resume.get = .ok .allOutcomes)
@@ -24,13 +23,13 @@ theorem selectedReceipt {s : GraphState} {existing moves rows order a}
       s.apply (.batch moves rows order) existing = .ok next ∧
       next.parts = a.parts ∧ next.layout.strength = .allOutcomes ∧
       next.layout.installed = run.program := by
-  obtain ⟨next, picked, applied, parts, strength⟩ := plain_full seen full
+  obtain ⟨next, applied, parts, strength⟩ := GraphState.applyBatch_inspected seen full
   obtain ⟨built, plan⟩ := GraphState.inspectBatch_parts seen
   have installed := (GraphState.inspectBatch_checked seen).1
   have same := Except.ok.inj (run.installed.symm.trans (physical.installed installed))
   have selected := GraphState.apply_batch_installation applied
   rw [parts, ← built] at selected
-  exact ⟨plan, same, next, picked, applied, parts, strength,
+  exact ⟨plan, same, next, by simp [Picked, applied, Except.map], applied, parts, strength,
     (Except.ok.inj (selected.symm.trans installed)).trans same.symm⟩
 
 end EsmSplit.Approaches.Operations.BatchSelection
