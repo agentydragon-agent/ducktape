@@ -44,7 +44,13 @@ test("move a factory call and a getter, preserving order, receiver, and object i
 });
 
 function operation(units) {
-  return { source: "entry.mjs", target: "worker.mjs", units };
+  return {
+    source: "entry.mjs",
+    target: "worker.mjs",
+    units,
+    importOrder: [],
+    imports: { "entry.mjs": ["worker.mjs"] },
+  };
 }
 
 test("refuse to evaluate the getter before the factory and publish no files", () => {

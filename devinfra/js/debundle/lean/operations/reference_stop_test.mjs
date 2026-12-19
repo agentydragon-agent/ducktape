@@ -8,15 +8,20 @@ import vm from "node:vm";
 
 // The verdict's `reference`: where a run of the original stops in the
 // reference world, and whether each accepted move's units run before it.
-function split(files, units, flags = ["--placement-only"], expectedStatus = 0) {
-  return runSplit(files, units, flags, expectedStatus).verdict;
+function split(files, units, flags = ["--placement-only"], expectedStatus = 0, requests) {
+  return runSplit(files, units, flags, expectedStatus, requests).verdict;
 }
 
-function runSplit(files, units, flags, expectedStatus = 0) {
+function runSplit(files, units, flags, expectedStatus = 0, requests = ["values.mjs"]) {
   const root = mkdtempSync(path.join(process.env.TEST_TMPDIR, "reference-stop-"));
   for (const [name, source] of Object.entries(files)) writeFileSync(path.join(root, name), source);
   const ops = path.join(root, "operations.json");
-  writeFileSync(ops, JSON.stringify([{ source: "entry.mjs", target: "values.mjs", units }]));
+  writeFileSync(
+    ops,
+    JSON.stringify([
+      { source: "entry.mjs", target: "values.mjs", units, importOrder: [], imports: { "entry.mjs": requests } },
+    ])
+  );
   const run = spawnSync(process.env.OPERATIONS, [...flags, path.join(root, "entry.mjs"), ops, path.join(root, "out")], {
     encoding: "utf8",
   });
@@ -310,7 +315,7 @@ test("a startup failure points to the original statement or individual declarato
       "entry.mjs": 'import "./other.mjs"; export const x=1;',
       "other.mjs": "/*🌱*/" + code,
     };
-    const { verdict, root } = runSplit(files, [1], [], 1);
+    const { verdict, root } = runSplit(files, [1], [], 1, ["other.mjs", "values.mjs"]);
     assert.equal(verdict.reference.end, end, verdict.reason);
     assert.equal(verdict.reference.module, "other.mjs");
     assert.equal(files[verdict.reference.module].slice(...verdict.reference.range), fragment);
@@ -430,7 +435,10 @@ test("an untouched dependency is a stand-in the reference world does not run", (
       "entry.mjs": 'import { x } from "./dep.mjs"; const late = { k: 1 }; export const result = [x, late];',
       "dep.mjs": "export const x = 1;",
     },
-    [1]
+    [1],
+    ["--placement-only"],
+    0,
+    ["dep.mjs", "values.mjs"]
   );
   assert.deepEqual(
     { end: verdict.reference.end, cause: verdict.reference.cause, module: verdict.reference.module },

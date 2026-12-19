@@ -179,7 +179,18 @@ test("move a missing property read under the matching prototype-key promise", ()
   const operation = path.join(dir, "move.json");
   const out = path.join(dir, "split");
   writeFileSync(entry, source + " export const missing = chosen === undefined;");
-  writeFileSync(operation, JSON.stringify([{ source: "entry.mjs", target: "worker.mjs", units: [1, 2] }]));
+  writeFileSync(
+    operation,
+    JSON.stringify([
+      {
+        source: "entry.mjs",
+        target: "worker.mjs",
+        units: [1, 2],
+        importOrder: [],
+        imports: { "entry.mjs": ["worker.mjs"] },
+      },
+    ])
+  );
   previewAfterRefusal([...promise, entry, operation, out], { level: "up-to-stop", stop: "report" });
   const original = observeModule(entry, host);
   assert.deepEqual(original.exports, { missing: true });
@@ -232,7 +243,18 @@ test("move Number arithmetic when a retained read projects in only one schedule"
       "export { angle, label, threshold };",
     ].join("\n")
   );
-  writeFileSync(operation, JSON.stringify([{ source: "entry.mjs", target: "constants.mjs", units: [0, 2, 3, 4] }]));
+  writeFileSync(
+    operation,
+    JSON.stringify([
+      {
+        source: "entry.mjs",
+        target: "constants.mjs",
+        units: [0, 2, 3, 4],
+        importOrder: [],
+        imports: { "entry.mjs": ["constants.mjs"] },
+      },
+    ])
+  );
   strictRefusal([entry, operation, out + "-unpromised"]);
   certifyMove(entry, operation, out, ["--host-promise", "ecmascript"]);
   const expected = { output: "", exports: { angle: Math.PI, label: "short", threshold: 6 } };
@@ -282,7 +304,18 @@ test("move a template and a concatenation of initialized const strings", () => {
       "export { label };",
     ].join("\n")
   );
-  writeFileSync(operation, JSON.stringify([{ source: "entry.mjs", target: "labels.mjs", units: [1, 2, 3] }]));
+  writeFileSync(
+    operation,
+    JSON.stringify([
+      {
+        source: "entry.mjs",
+        target: "labels.mjs",
+        units: [1, 2, 3],
+        importOrder: [],
+        imports: { "entry.mjs": ["labels.mjs"] },
+      },
+    ])
+  );
   previewAfterRefusal([entry, operation, out], { level: "up-to-stop", stop: "report" });
   const original = observeModule(entry, host);
   assert.deepEqual(original, { output: '["before"]\n', exports: { label: "[item]:item" } });

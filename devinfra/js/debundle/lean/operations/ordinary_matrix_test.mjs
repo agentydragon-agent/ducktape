@@ -141,7 +141,15 @@ async function publish(example, control = false) {
   if (cycle && !control) {
     writeFileSync(
       operation,
-      JSON.stringify([{ source: "entry.mjs", target: "moved.mjs", units, importOrder: ["entry.mjs"] }])
+      JSON.stringify([
+        {
+          source: "entry.mjs",
+          target: "moved.mjs",
+          units,
+          importOrder: ["entry.mjs"],
+          imports: { "entry.mjs": ["moved.mjs"] },
+        },
+      ])
     );
   }
   const verdict = certify(entry, operation, out, flags);

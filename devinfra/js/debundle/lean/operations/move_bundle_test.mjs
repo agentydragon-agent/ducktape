@@ -44,7 +44,19 @@ test("an explicit move op is still accepted", () => {
   const fixture = path.join(fixtures, "simple_move");
   const operations = path.join(tmp, "explicit-move.json");
   const out = path.join(tmp, "explicit-move");
-  writeFileSync(operations, JSON.stringify([{ op: "move", source: "entry.mjs", target: "elements.mjs", units: [0] }]));
+  writeFileSync(
+    operations,
+    JSON.stringify([
+      {
+        op: "move",
+        source: "entry.mjs",
+        target: "elements.mjs",
+        units: [0],
+        importOrder: [],
+        imports: { "entry.mjs": ["elements.mjs"] },
+      },
+    ])
+  );
   const accepted = spawnSync(process.env.OPERATIONS, [path.join(fixture, "entry.mjs"), operations, out], {
     encoding: "utf8",
   });
@@ -117,7 +129,19 @@ for (const [name, op] of [
     const fixture = path.join(fixtures, "simple_move");
     const operations = path.join(tmp, `invalid-op-${name}.json`);
     const out = path.join(tmp, `invalid-op-${name}`);
-    writeFileSync(operations, JSON.stringify([{ op, source: "entry.mjs", target: "elements.mjs", units: [0] }]));
+    writeFileSync(
+      operations,
+      JSON.stringify([
+        {
+          op,
+          source: "entry.mjs",
+          target: "elements.mjs",
+          units: [0],
+          importOrder: [],
+          imports: { "entry.mjs": ["elements.mjs"] },
+        },
+      ])
+    );
     const rejected = spawnSync(process.env.OPERATIONS, [path.join(fixture, "entry.mjs"), operations, out], {
       encoding: "utf8",
     });
@@ -135,7 +159,16 @@ test("rejects an unknown string op instead of interpreting it as a move", () => 
   const out = path.join(tmp, "unknown-op");
   writeFileSync(
     operations,
-    JSON.stringify([{ op: "shuffle", source: "entry.mjs", target: "elements.mjs", units: [0] }])
+    JSON.stringify([
+      {
+        op: "shuffle",
+        source: "entry.mjs",
+        target: "elements.mjs",
+        units: [0],
+        importOrder: [],
+        imports: { "entry.mjs": ["elements.mjs"] },
+      },
+    ])
   );
   const rejected = spawnSync(process.env.OPERATIONS, [path.join(fixture, "entry.mjs"), operations, out], {
     encoding: "utf8",
