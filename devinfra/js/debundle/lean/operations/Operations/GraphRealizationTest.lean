@@ -1,6 +1,7 @@
 module
 
 import Operations.GraphRealization
+import Operations.LexicalFirstTick
 import Operations.StartupTransfer
 import EsmSplit.CoreJS.AppendExchangeReplay
 import EsmSplit.CoreJS.LinkWorld
@@ -307,7 +308,7 @@ private def orderedFirstTick (root : System.FilePath) : IO Unit := do
       let run := ReferenceRun.of links.before final.promises base display
       let ⟨normal, exactLevel⟩ ← IO.ofExcept (run.strictSource layout.proof.strength)
       let ⟨startup⟩ ← IO.ofExcept (checkStartupAt normal layout exactLevel)
-      let .ordered _ := layout.proof | throw (IO.userError "expected an ordered placement")
+      let .ordered saved := layout.proof | throw (IO.userError "expected an ordered placement")
       if OrderedMachine.sameStart (unitsOf links.before.linked) (unitsOf links.after.linked) ||
           layout.checkedFor?.isSome then
         throw (IO.userError "certified every bound across the lexical first step")
@@ -316,6 +317,17 @@ private def orderedFirstTick (root : System.FilePath) : IO Unit := do
       have _normalOnDisk : StartupAt final.promises final.installed output.val display _ referenceFuel := by
         rw [output.property.2]
         exact startup
+      let some ⟨ev⟩ := saved.machine | throw (IO.userError "missing ordered machine evidence")
+      match left : unitsOf links.before.linked, right : unitsOf links.after.linked with
+      | (i, .varDecl x, a) :: us, (j, .block [.decl .let_ y rhs], b) :: vs =>
+        if region : j + 1 < links.after.ready.cells.size then
+          have allTicks : SameScheduleFrom 0 final.installed output.val := by
+            rw [output.property.2]
+            exact LexicalFirstTick.allBounds links ev left right region
+          have _afterDrain := fun w d n => allTicks.run w d (Nat.zero_le n)
+          pure ()
+        else throw (IO.userError "the block has no allocation region")
+      | _, _ => throw (IO.userError "expected the var and singleton let block as the full heads")
       let world := (ReferenceRun.select links.before final.promises base).1
       for p in [final.installed, output.val] do
         let .fuel := Machine.runProgram world display 1 p |

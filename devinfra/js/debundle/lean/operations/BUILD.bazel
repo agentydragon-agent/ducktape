@@ -8484,12 +8484,31 @@ js_test(
     env = {"SOURCE_RUNNER": "$(rootpath :source_evidence_test_runner)"},
 )
 
+lean_library(
+    name = "operations_lexical_first_tick",
+    testonly = True,
+    srcs = ["Operations/LexicalFirstTick.lean"],
+    module_system = True,
+    deps = [":operations_ordered_execution"],
+)
+
+lean_proof_test(
+    name = "lexical_first_tick_axioms_test",
+    modules = ["Operations.LexicalFirstTick"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.LexicalFirstTick.allBounds",
+        "EsmSplit.Approaches.Operations.LexicalFirstTick.block_one",
+    ],
+    deps = [":operations_lexical_first_tick"],
+)
+
 executable_test(
     name = "operations_graph_realization_test",
     src = "Operations/GraphRealizationTest.lean",
     module_system = True,
     deps = [
         ":operations_graph_realization",
+        ":operations_lexical_first_tick",
         ":operations_startup_transfer",
         "//devinfra/js/debundle/lean:corejs_append_exchange_replay",
         "//devinfra/js/debundle/lean:corejs_link_world",
