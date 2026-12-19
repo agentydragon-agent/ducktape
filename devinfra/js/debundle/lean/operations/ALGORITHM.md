@@ -812,7 +812,7 @@ The test-only guarded suffix adapter takes a complete row alignment. After
 projection it peels equal occurrence keys from the end, checks the arithmetic
 plan once on the remaining prefixes, and applies `OrderedRows.append` to each
 runner at the original fuel and linked start. For example, independent
-initializers may exchange before an unchanged promise reaction and throw. A
+initializers may exchange before an unchanged microtask enqueue and throw. A
 reaction before the last mismatch still needs a source guard. Equal syntax
 at different occurrences does not make a shared suffix.
 
