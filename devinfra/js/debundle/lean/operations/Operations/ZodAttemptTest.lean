@@ -63,7 +63,7 @@ private def inspect (input : LibraryBatch.Input) : IO Json := do
       ("scalar", toJson (match verdict.scalar with | .ok x => x.label | .error e => e)),
       ("sameOrder", toJson (ids src == ids dst)), ("firstMoved", toJson (moved.map (location ·.id))),
       ("legacyNamed", toJson (match verdict.legacy with
-        | .error e => e.scheduleFailure.map fun (fail : ScheduleFailure) => fail.namedUnits.map (location ·.id)
+        | .error e => e.scheduleFailure.map fun (fail : ScheduleFailure) => fail.namedUnits.map (fun (u : ScheduleUnit) => location u.id)
         | .ok _ => none)),
       ("firstConflict", toJson (crossing (ScalarSchedule.slots a.pair) src location))]
 
