@@ -2604,7 +2604,7 @@ executable_test(
     src = "Operations/InstalledPropertyReadTest.lean",
     module_system = True,
     deps = [
-        ":operations_graph",
+        ":operations_graph_realization",
         ":operations_joint_placement",
         ":operations_property_read_audit",
         ":operations_startup_transfer",
@@ -2741,6 +2741,7 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.MachineCapture.compared?",
         "EsmSplit.Approaches.Operations.MachineCapture.First.machine",
         "EsmSplit.Approaches.Operations.MachineCapture.Walk.machine",
+        "EsmSplit.Approaches.Operations.MachineCapture.Script.machine",
         "EsmSplit.Approaches.Operations.MachineCapture.first?",
     ],
     deps = [":operations_machine_capture"],

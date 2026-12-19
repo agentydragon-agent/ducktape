@@ -220,7 +220,7 @@ private def checkExactExchange (promises : List HostPromise) {source candidate :
     let machine := saved.checked.unconditional
     return .exchanged swap (.ordinary ⟨.allOutcomes, machine.sameExports, .placed ⟨saved, .constant call⟩ (fun _ _ => trivial)⟩)
       none (.machine machine)
-  if let some placed := JointDecision.capture? promises work savedBoundary then
+  if let some placed := JointDecision.capture? promises work compact savedBoundary then
     let checked := placed.saved.checked
     return .exchanged swap (.ordinary ⟨.allOutcomes, checked.sameExports, .placed placed (fun _ hw => hw)⟩) none
       (.conditional checked work (.generated plan))

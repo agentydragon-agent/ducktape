@@ -106,7 +106,7 @@ private def checkCapture : IO Unit := do
   for (a, b) in [(marker, saved), (saved, marker)] do
     require (StableRead.capture? [.ecmascript] s [] a b).isSome "direct capture on original rows"
     require (StableRead.capture? [] s [] a b).isNone "missing promise"
-    require (StableRead.capture? [.ecmascript] s [marker] a b).isNone "stale link state"
+    require (StableRead.capture? [.ecmascript] s [(2, .throw .null, marker.env)] a b).isNone "unreached capture after throw"
   require (StableRead.capture? [.ecmascript] s [] saved alias).isNone "shared destination"
 
 def main : IO Unit := do

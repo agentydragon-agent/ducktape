@@ -1528,6 +1528,16 @@ method or a key needing conversion cannot justify this call.
 [Registry declarations](Operations/MachineRegistryTest.lean) exercise
 the live destination and the completion boundary in either order.
 
+In `const seed=7; const marker=true; var saved=Object.defineProperty;`,
+moving `saved` first uses positions `[1,0]`. At the first crossing the
+checker has already initialized `seed`; at the second it starts at the link
+state. [Each crossing](Operations/MachineCapture.lean) retains the reached
+declarations, observed property, live destinations and disjoint reads and writes.
+The common tail receives the same machine result at every budget. The final
+comparison checks the target's captures and scopes. A filtered Object binding
+refuses the crossing; an empty script cannot substitute a different initializer.
+The test-only evaluator audit consumes the same saved crossings.
+
 The old `LinkedPivotCheck.pureInitializer?` still supplies a depth-indexed
 locality and completion proof to `ExactProjectedSwap`. For the same
 property read, depth three suffices there, while three machine ticks
