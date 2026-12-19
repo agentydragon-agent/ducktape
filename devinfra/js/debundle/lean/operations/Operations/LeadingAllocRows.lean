@@ -33,10 +33,12 @@ structure Slot (ready : State World.probe) (u : LinkedUnit) where
   initial : ready.cellAt addr = some ⟨none,false⟩
 
 private def slot? (ready : State World.probe) (u : LinkedUnit) : Option (Slot ready u) := do
-  let some (a,k) := h : decode u | none
-  if ho : a.region = u.id + 1 then
-    if hi : ready.cellAt a = some ⟨none,false⟩ then return ⟨a,k,h,ho,hi⟩
-  none
+  match h : decode u with
+  | none => none
+  | some (a,k) =>
+    if ho : a.region = u.id + 1 then
+      if hi : ready.cellAt a = some ⟨none,false⟩ then return ⟨a,k,h,ho,hi⟩
+    none
 
 /-- The indices prevent reusing these addresses or guards for a different
 ready state or pair. Operational fuel checks belong to the two runners. -/

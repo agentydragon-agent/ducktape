@@ -19,7 +19,7 @@ private def check (x y : String) (ok : Bool) : IO Unit := do
       for dirty in [{ready with jobs := #[.microtask .undef]}, {ready with microtaskErrors := #[.undef]}] do
         if (LeadingAllocRows.check? dirty u v).isSome then throw (IO.userError "pending work")
       if (LeadingAllocRows.check? ready (v.id,u.stmt,u.env) v).isSome ||
-          (LeadingAllocRows.check? ready (u.id,u.stmt,v.env) v).isSome then
+          (LeadingAllocRows.check? ready (u.id,u.stmt,{u.env with vars := []}) v).isSome then
         throw (IO.userError "accepted wrong occurrence or scope")
 
 public def main : IO Unit := do
