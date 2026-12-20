@@ -177,9 +177,10 @@ def PrimaryCause.label : PrimaryCause → String
   | .ownedDependency => "owned-dependency"
   | .direct => "direct"
 
-/-- The checker phase that determines whether an authored-import hint would be redundant. -/
+/-- The refusing checker phase. Import-list failures already explain the request. -/
 inductive RefusalKind where
   | importList
+  | publicExports
   | other
   deriving BEq
 
@@ -217,7 +218,10 @@ def Refusal.ofReason (reason : String) : Refusal := { reason }
 
 def Refusal.fields (r : Refusal) : List (String × Lean.Json) :=
   let dependencies := r.missingDependencies.map (·.map DependencyRow.toJson) |>.getD (r.backEdges.map (·.toJson))
-  ("reason", .str r.reason) ::
+  let blocker := if r.kind == .publicExports then [("blocker", Lean.Json.str "export-mismatch")]
+    else if r.scheduleFailure.isSome then [("blocker", Lean.Json.str "schedule-proof")]
+    else []
+  ("reason", .str r.reason) :: blocker ++
     (r.implicated.map fun moves => [("implicated", Lean.toJson moves)]).getD [] ++
     [("primaryCause", .str r.primaryCause.label)] ++
     (if dependencies.isEmpty then [] else [("missingDependencies", .arr dependencies.toArray)]) ++
@@ -888,11 +892,13 @@ theorem GraphState.rename_readback {state next : GraphState} {facts : GraphModul
 private structure Refused where
   reason : String
   units : List GraphUnitId := []
+  exportMismatch : Bool := false
   backEdges : List BackEdge := []
   scheduleFailure : Option ScheduleFailure := none
 
 private def Refused.toRefusal (refused : Refused) (kind : RefusalKind) : Refusal :=
-  { reason := refused.reason, kind, backEdges := refused.backEdges, scheduleFailure := refused.scheduleFailure }
+  { reason := refused.reason, kind := if refused.exportMismatch then .publicExports else kind
+    backEdges := refused.backEdges, scheduleFailure := refused.scheduleFailure }
 
 /-- The units an export mismatch of `original` implicates: those declaring a
 public binding whose cell differs, and, for a public name only `after` has
@@ -977,6 +983,7 @@ private def checkPublicExports (parts : Array GraphPart) (candidate : Program)
         · exact tail m hm⟩
     else
       throw { reason := s!"{original.name}: {EntryExports.mismatch a b}"
+              exportMismatch := true
               units := exportUnits original candidate a b
               backEdges := backEdges parts original candidate a b }
 
@@ -1069,15 +1076,18 @@ private def PreparedLayout.finish {state : GraphState} (prep : PreparedLayout st
     Except Refused (CheckedLayout state.promises state.installed state.before.modules) := do
   let pair := prep.pair
   -- The schedule check may refuse first while public names also differ.
-  let edges : Unit → List BackEdge := fun _ => state.before.modules.flatMap fun original =>
+  let mismatches := fun _ : Unit => state.before.modules.filterMap fun original =>
     let resolve := (EntryExports.resolve original.name ·)
     match resolve pair.before.linked, resolve pair.after.linked with
-    | .ok a, .ok b => backEdges prep.parts original prep.program a b
-    | _, _ => []
+    | .ok a, .ok b =>
+      if a.Perm b then none else some (backEdges prep.parts original prep.program a b)
+    | _, _ => none
   let checked ← (checkMoveNaming state.promises pair (allowInitializerSwap := true)
       (incoming := prep.incoming)).mapError
     fun (refused : MoveRefusal) =>
-      ({ reason := refused.reason, units := refused.units.map GraphUnitId.ofNat, backEdges := edges (),
+      let changes := mismatches ()
+      ({ reason := refused.reason, units := refused.units.map GraphUnitId.ofNat,
+         exportMismatch := !changes.isEmpty, backEdges := changes.flatten,
          scheduleFailure := refused.scheduleFailure.map (·.withSources state.nodes) } : Refused)
   let ⟨publicExports⟩ ← prep.checkExports checked.exports
   return {
