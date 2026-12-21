@@ -9,6 +9,8 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/mcp_edge/internal/sqlcdb"
+
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/google/uuid"
 	"google.golang.org/grpc/codes"
@@ -94,7 +96,7 @@ func digest(value string) string {
 
 // lockEnrollment reads the live enrollment the handle names and locks it.
 func lockEnrollment(ctx context.Context, tx *sql.Tx, handle string) (enrollment, error) {
-	e, err := lockEnrollmentWhere(ctx, tx, "handle_hash", digest(handle))
+	e, err := enrollmentFromRow(sqlcdb.New(tx).LockEnrollmentByHandle(ctx, digest(handle)))
 	switch {
 	case errors.Is(err, sql.ErrNoRows):
 		return e, errEnrollmentNotFound
@@ -106,32 +108,21 @@ func lockEnrollment(ctx context.Context, tx *sql.Tx, handle string) (enrollment,
 	return e, nil
 }
 
-// lockEnrollmentWhere reads the enrollment whose column holds the value, live or not, and locks it.
-func lockEnrollmentWhere(ctx context.Context, tx *sql.Tx, column string, value any) (enrollment, error) {
-	var e enrollment
-	var issuer, subject, displayName *string
-	var identityName *string
-	var identityUID *uuid.UUID
-	var connectionID *uuid.UUID
-	var connectionVersion *int64
-	err := tx.QueryRowContext(
-		ctx, `
-		SELECT id, issuer, client_id, client_name, redirect_uri, upstream_url, expires_at, version, operator_issuer,
-			operator_subject, verdict, caller_identity_name, caller_identity_uid, display_name, connection_id, connection_version,
-			exchange_claimed_at
-		FROM connection_enrollment WHERE `+column+` = $1 FOR UPDATE`, value,
-	).Scan(
-		&e.id, &e.issuer, &e.clientID, &e.clientName, &e.redirectURI, &e.upstreamURL, &e.expiresAt, &e.version,
-		&issuer, &subject, &e.verdict, &identityName, &identityUID, &displayName, &connectionID, &connectionVersion,
-		&e.claimedAt,
-	)
+func enrollmentFromRow(r sqlcdb.ConnectionEnrollment, err error) (enrollment, error) {
 	if err != nil {
-		return e, err
+		return enrollment{}, err
 	}
+	e := enrollment{
+		id: r.ID, issuer: r.Issuer, clientID: r.ClientID, clientName: r.ClientName,
+		redirectURI: r.RedirectURI, upstreamURL: r.UpstreamURL, expiresAt: r.ExpiresAt, version: r.Version,
+		verdict: (*verdict)(r.Verdict), claimedAt: r.ExchangeClaimedAt,
+	}
+	issuer, subject := r.OperatorIssuer, r.OperatorSubject
+	connectionID, connectionVersion, displayName := r.ConnectionID, r.ConnectionVersion, r.DisplayName
 	if issuer != nil && subject != nil {
 		e.operator = &Operator{Issuer: *issuer, Subject: *subject}
 	}
-	allowedIdentity, err := identityFromColumns(identityName, identityUID)
+	allowedIdentity, err := identityFromColumns(r.CallerIdentityName, r.CallerIdentityUID)
 	if err != nil {
 		return e, err
 	}
@@ -166,9 +157,9 @@ func (s *Store) previewEnrollment(ctx context.Context, handle string, by Operato
 			return err
 		}
 		if e.operator == nil {
-			if _, err := tx.ExecContext(ctx, `
-				UPDATE connection_enrollment SET operator_issuer = $2, operator_subject = $3 WHERE id = $1`,
-				e.id, by.Issuer, by.Subject); err != nil {
+			if err := sqlcdb.New(tx).SetOperator(ctx, sqlcdb.SetOperatorParams{
+				ID: e.id, OperatorIssuer: &by.Issuer, OperatorSubject: &by.Subject,
+			}); err != nil {
 				return err
 			}
 			e.operator = &by
@@ -199,7 +190,8 @@ func (s *Store) decideEnrollment(ctx context.Context, handle string, d decision,
 			return status.Error(codes.Aborted, "enrollment version changed")
 		}
 		decided := verdictDeny
-		var identityName, identityUID any
+		var identityName *string
+		var identityUID *uuid.UUID
 		var displayName *string
 		var connectionID *uuid.UUID
 		var connectionVersion *int64
@@ -219,13 +211,12 @@ func (s *Store) decideEnrollment(ctx context.Context, handle string, d decision,
 			if err != nil {
 				return err
 			}
-			identityName, identityUID = selected.Name, uid
+			identityName, identityUID = &selected.Name, &uid
 			switch choice := d.allow.connection.(type) {
 			case newConnection:
 				displayName = &choice.displayName
 			case reconnection:
-				var current int64
-				err := tx.QueryRowContext(ctx, `SELECT version FROM external_connection WHERE id = $1`, choice.id).Scan(&current)
+				current, err := sqlcdb.New(tx).ConnectionVersion(ctx, choice.id)
 				switch {
 				case errors.Is(err, sql.ErrNoRows):
 					return errConnectionNotFound
@@ -237,10 +228,10 @@ func (s *Store) decideEnrollment(ctx context.Context, handle string, d decision,
 				connectionID, connectionVersion = &choice.id, &choice.expectedVersion
 			}
 		}
-		if _, err := tx.ExecContext(ctx, `
-			UPDATE connection_enrollment SET verdict = $2, version = version + 1, caller_identity_name = $3,
-				caller_identity_uid = $4, display_name = $5, connection_id = $6, connection_version = $7
-			WHERE id = $1`, e.id, decided, identityName, identityUID, displayName, connectionID, connectionVersion); err != nil {
+		if err := sqlcdb.New(tx).DecideEnrollment(ctx, sqlcdb.DecideEnrollmentParams{
+			ID: e.id, Verdict: (*string)(&decided), CallerIdentityName: identityName, CallerIdentityUID: identityUID,
+			DisplayName: displayName, ConnectionID: connectionID, ConnectionVersion: connectionVersion,
+		}); err != nil {
 			return err
 		}
 		result = decisionResult{verdict: decided}

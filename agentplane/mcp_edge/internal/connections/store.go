@@ -12,13 +12,15 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"math"
 	"slices"
 	"time"
+
+	"github.com/agentydragon/ducktape/agentplane/mcp_edge/internal/sqlcdb"
 
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/postgres"
 	"github.com/google/uuid"
-	"github.com/lib/pq"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 )
@@ -144,103 +146,70 @@ func identityFromColumns(name *string, uid *uuid.UUID) (*auth.Identity, error) {
 	return &auth.Identity{Name: *name, UID: uid.String()}, nil
 }
 
-const connectionColumns = `id, display_name, version, created_at, updated_at, bound_identity_name, bound_identity_uid`
-
-func scanConnections(ctx context.Context, tx *sql.Tx, query string, args ...any) ([]connection, error) {
-	rows, err := tx.QueryContext(ctx, query, args...)
-	if err != nil {
-		return nil, err
+func withGrants(ctx context.Context, q *sqlcdb.Queries, rows []sqlcdb.ExternalConnection) ([]connection, error) {
+	if len(rows) == 0 {
+		return nil, nil
 	}
-	defer rows.Close()
-	var connections []connection
-	for rows.Next() {
-		var c connection
-		var boundIdentityName *string
-		var boundIdentityUID *uuid.UUID
-		if err := rows.Scan(&c.id, &c.displayName, &c.version, &c.createdAt, &c.updatedAt, &boundIdentityName, &boundIdentityUID); err != nil {
-			return nil, err
-		}
-		identity, err := identityFromColumns(boundIdentityName, boundIdentityUID)
+	ids := make([]uuid.UUID, len(rows))
+	index := make(map[uuid.UUID]int, len(rows))
+	connections := make([]connection, len(rows))
+	for i, r := range rows {
+		identity, err := identityFromColumns(r.BoundIdentityName, r.BoundIdentityUID)
 		if err != nil {
 			return nil, err
 		}
-		c.boundIdentity = identity
-		connections = append(connections, c)
+		connections[i] = connection{
+			id: r.ID, displayName: r.DisplayName, version: r.Version,
+			createdAt: r.CreatedAt, updatedAt: r.UpdatedAt, boundIdentity: identity,
+		}
+		ids[i], index[r.ID] = r.ID, i
 	}
-	if err := rows.Err(); err != nil {
+	grants, err := q.ConnectionGrants(ctx, ids)
+	if err != nil {
 		return nil, err
 	}
-	return connections, attachGrants(ctx, tx, connections)
-}
-
-// attachGrants reads the grants of the connections into them.
-func attachGrants(ctx context.Context, tx *sql.Tx, connections []connection) error {
-	if len(connections) == 0 {
-		return nil
-	}
-	ids := make([]uuid.UUID, len(connections))
-	index := make(map[uuid.UUID]int, len(connections))
-	for i, c := range connections {
-		ids[i] = c.id
-		index[c.id] = i
-	}
-	rows, err := tx.QueryContext(ctx, `
-		SELECT id, connection_id, revision, original_identity_name, original_identity_uid, issuer, client_id, status, created_at,
-			activated_at, revoked_at
-		FROM external_connection_grant WHERE connection_id = ANY($1::uuid[]) ORDER BY revision`, pq.Array(ids))
-	if err != nil {
-		return err
-	}
-	defer rows.Close()
-	for rows.Next() {
-		var g grant
-		var identityName *string
-		var identityUID *uuid.UUID
-		if err := rows.Scan(
-			&g.id, &g.connectionID, &g.revision, &identityName, &identityUID, &g.issuer, &g.clientID, &g.status, &g.createdAt,
-			&g.activatedAt, &g.revokedAt,
-		); err != nil {
-			return err
-		}
-		identity, err := identityFromColumns(identityName, identityUID)
+	for _, g := range grants {
+		identity, err := identityFromColumns(g.OriginalIdentityName, g.OriginalIdentityUID)
 		if err != nil {
-			return err
+			return nil, err
 		}
-		g.identity = identity
-		owner := &connections[index[g.connectionID]]
-		owner.grants = append(owner.grants, g)
+		owner := &connections[index[g.ConnectionID]]
+		owner.grants = append(owner.grants, grant{
+			id: g.ID, connectionID: g.ConnectionID, revision: g.Revision, identity: identity,
+			issuer: g.Issuer, clientID: g.ClientID, status: grantStatus(g.Status),
+			createdAt: g.CreatedAt, activatedAt: g.ActivatedAt, revokedAt: g.RevokedAt,
+		})
 	}
-	return rows.Err()
+	return connections, nil
 }
 
 // list returns the Connections oldest first: those after `after` when it is set, and at most limit of them when
 // limit is positive.
 func (s *Store) list(ctx context.Context, after *position, limit int) ([]connection, error) {
-	query, args := `SELECT `+connectionColumns+` FROM external_connection`, []any{}
-	if after != nil {
-		query += ` WHERE (created_at, id) > ($1, $2)`
-		args = append(args, after.createdAt, after.id)
-	}
-	query += ` ORDER BY created_at, id`
-	if limit > 0 {
-		query += fmt.Sprintf(` LIMIT %d`, limit)
+	if limit <= 0 {
+		limit = math.MaxInt
 	}
 	var connections []connection
 	err := s.read(ctx, func(tx *sql.Tx) error {
+		q := sqlcdb.New(tx)
+		var rows []sqlcdb.ExternalConnection
 		var err error
-		connections, err = scanConnections(ctx, tx, query, args...)
+		if after == nil {
+			rows, err = q.ListConnections(ctx, int64(limit))
+		} else {
+			rows, err = q.ListConnectionsAfter(ctx, sqlcdb.ListConnectionsAfterParams{AfterTime: after.createdAt, AfterID: after.id, PageSize: int64(limit)})
+		}
+		if err != nil {
+			return err
+		}
+		connections, err = withGrants(ctx, q, rows)
 		return err
 	})
 	return connections, err
 }
 
 func (s *Store) get(ctx context.Context, id uuid.UUID) (connection, error) {
-	var found []connection
-	err := s.read(ctx, func(tx *sql.Tx) error {
-		var err error
-		found, err = scanConnections(ctx, tx, `SELECT `+connectionColumns+` FROM external_connection WHERE id = $1`, id)
-		return err
-	})
+	found, err := s.find(ctx, []uuid.UUID{id})
 	if err != nil {
 		return connection{}, err
 	}
@@ -252,16 +221,27 @@ func (s *Store) get(ctx context.Context, id uuid.UUID) (connection, error) {
 
 // versions is the version of every Connection.
 func (s *Store) versions(ctx context.Context) (map[uuid.UUID]int64, error) {
-	return postgres.QueryVersions(ctx, s.db, `SELECT id, version FROM external_connection`)
+	rows, err := sqlcdb.New(s.db).ConnectionVersions(ctx)
+	if err != nil {
+		return nil, err
+	}
+	versions := make(map[uuid.UUID]int64, len(rows))
+	for _, r := range rows {
+		versions[r.ID] = r.Version
+	}
+	return versions, nil
 }
 
 // find returns the Connections among ids, in no particular order.
 func (s *Store) find(ctx context.Context, ids []uuid.UUID) ([]connection, error) {
 	var connections []connection
 	err := s.read(ctx, func(tx *sql.Tx) error {
-		var err error
-		connections, err = scanConnections(ctx, tx,
-			`SELECT `+connectionColumns+` FROM external_connection WHERE id = ANY($1::uuid[])`, pq.Array(ids))
+		q := sqlcdb.New(tx)
+		rows, err := q.FindConnections(ctx, ids)
+		if err != nil {
+			return err
+		}
+		connections, err = withGrants(ctx, q, rows)
 		return err
 	})
 	return connections, err
@@ -283,12 +263,17 @@ func (s *Store) change(ctx context.Context, id uuid.UUID, f func(*sql.Tx, *conne
 func changeConnection(
 	ctx context.Context, tx *sql.Tx, id uuid.UUID, f func(*sql.Tx, *connection) (bool, error),
 ) (connection, error) {
-	found, err := scanConnections(ctx, tx, `SELECT `+connectionColumns+` FROM external_connection WHERE id = $1 FOR UPDATE`, id)
+	q := sqlcdb.New(tx)
+	row, err := q.LockConnection(ctx, id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return connection{}, errConnectionNotFound
+	}
 	if err != nil {
 		return connection{}, err
 	}
-	if len(found) == 0 {
-		return connection{}, errConnectionNotFound
+	found, err := withGrants(ctx, q, []sqlcdb.ExternalConnection{row})
+	if err != nil {
+		return connection{}, err
 	}
 	changed := found[0]
 	wrote, err := f(tx, &changed)
@@ -298,18 +283,19 @@ func changeConnection(
 	changed.version++
 	changed.updatedAt = now()
 	// NULL while the Connection is unbound.
-	var boundName, boundUID any
+	var boundName *string
+	var boundUID *uuid.UUID
 	if changed.boundIdentity != nil {
 		uid, err := parseIdentityUID(*changed.boundIdentity)
 		if err != nil {
 			return changed, err
 		}
-		boundName, boundUID = changed.boundIdentity.Name, uid
+		boundName, boundUID = &changed.boundIdentity.Name, &uid
 	}
-	if _, err := tx.ExecContext(ctx, `
-		UPDATE external_connection SET display_name = $2, bound_identity_name = $3, bound_identity_uid = $4,
-			version = $5, updated_at = $6 WHERE id = $1`,
-		changed.id, changed.displayName, boundName, boundUID, changed.version, changed.updatedAt); err != nil {
+	if err := q.UpdateConnection(ctx, sqlcdb.UpdateConnectionParams{
+		ID: changed.id, DisplayName: changed.displayName, BoundIdentityName: boundName, BoundIdentityUID: boundUID,
+		Version: changed.version, UpdatedAt: changed.updatedAt,
+	}); err != nil {
 		return changed, err
 	}
 	return changed, notify(ctx, tx)
@@ -397,9 +383,9 @@ func (s *Store) unbind(ctx context.Context, id uuid.UUID, expectedVersion int64)
 			}
 		}
 		released, c.boundIdentity = c.boundIdentity, nil
-		_, err := tx.ExecContext(ctx, `
-			UPDATE external_connection_grant SET status = $2, revoked_at = $3 WHERE connection_id = $1 AND status <> $2`,
-			c.id, grantRevoked, revokedAt)
+		err := sqlcdb.New(tx).RevokeConnectionGrants(ctx, sqlcdb.RevokeConnectionGrantsParams{
+			ConnectionID: c.id, Status: string(grantRevoked), RevokedAt: &revokedAt,
+		})
 		return true, err
 	})
 	if err == nil && released != nil {

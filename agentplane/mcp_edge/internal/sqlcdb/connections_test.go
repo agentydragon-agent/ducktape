@@ -41,7 +41,7 @@ func TestMigratedConnectionPage(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(rows) != 1 || rows[0].ID != first || rows[0].BoundIdentityName.Valid || rows[0].BoundIdentityUid.Valid {
+	if len(rows) != 1 || rows[0].ID != first || rows[0].BoundIdentityName != nil || rows[0].BoundIdentityUID != nil {
 		t.Fatalf("expected one unbound connection, got %+v", rows)
 	}
 	page.AfterID = rows[0].ID
@@ -49,8 +49,8 @@ func TestMigratedConnectionPage(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(rows) != 1 || rows[0].ID != second || !rows[0].BoundIdentityName.Valid || rows[0].BoundIdentityName.String != "agent" ||
-		!rows[0].BoundIdentityUid.Valid || rows[0].BoundIdentityUid.UUID != uid {
+	if len(rows) != 1 || rows[0].ID != second || rows[0].BoundIdentityName == nil || *rows[0].BoundIdentityName != "agent" ||
+		rows[0].BoundIdentityUID == nil || *rows[0].BoundIdentityUID != uid {
 		t.Fatalf("expected one bound connection, got %+v", rows)
 	}
 }

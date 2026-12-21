@@ -4,16 +4,22 @@ load(":generate.bzl", "generate")
 
 generate(
     name = "generated",
-    queries = "connections.sql",
+    queries = [
+        "auth.sql",
+        "connections.sql",
+    ],
     schema = "//agentplane/mcp_edge/migrations:sql",
 )
 
 go_library(
     name = "sqlcdb",
-    testonly = True,
     srcs = [":generated"],
-    importpath = "github.com/agentydragon/ducktape/agentplane/mcp_edge/internal/connections/sqlcdb",
-    deps = ["@com_github_google_uuid//:uuid"],
+    importpath = "github.com/agentydragon/ducktape/agentplane/mcp_edge/internal/sqlcdb",
+    visibility = ["//agentplane/mcp_edge/internal:__subpackages__"],
+    deps = [
+        "@com_github_google_uuid//:uuid",
+        "@com_github_lib_pq//:pq",
+    ],
 )
 
 go_test(
