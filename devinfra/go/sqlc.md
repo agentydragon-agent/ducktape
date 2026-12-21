@@ -40,13 +40,27 @@ Keep the generated files out of Git.
   shorter arrays with NULL. Array nullability and nullable elements differ: egress
   uses varchar[] and bigint[] overrides for pointer elements. Test mixed batches.
 
+## Check a schema
+
+Use `sqlc_migrations` in the [migration package](../../agentplane/egress/internal/history/migrations/BUILD.bazel).
+Its `:sql` filegroup feeds both the Go library's `embedsrcs` and sqlc. Use unique,
+zero-padded basenames: sqlc reads them in lexical order. Keep DDL at the top
+level. A procedural guard can precede it, but sqlc cannot see tables created
+inside a DO block or by a Go migration.
+
+The macro adds a Bazel test that runs sqlc generation with a query against
+`probe_table`. Pick a persistent table in the service's schema. The test fails
+on analysis errors or if the table is missing. It does not execute SQL or
+check every column. Keep the PostgreSQL integration tests.
+
+```sh
+bbr test //agentplane/egress/internal/history/migrations:sqlc_schema_test
+```
+
 ## Adopt another service
 
-1. Expose the service's Goose scripts as a filegroup. Use unique zero-padded basenames:
-   sqlc receives them in lexical order. Check that static analysis sees the final schema.
-   For example, egress needs a checked projection of its v5 fresh-install branch because
-   the DDL is inside a DO block. Goose always runs the original. Go migrations need
-   separate schema inputs if they change tables.
+1. Declare the migration files and probe as above. Give the generated package
+   visibility to the filegroup.
 2. Copy the [MCP Edge package](../../agentplane/mcp_edge/internal/sqlcdb/BUILD.bazel)
    into an internal `sqlcdb` directory. Set the schema and queries. The package path
    determines the import path and visibility to the parent subtree. Use `column_types`

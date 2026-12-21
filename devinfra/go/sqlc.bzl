@@ -1,11 +1,17 @@
 """Generate Go bindings from PostgreSQL migrations and named queries."""
 
+load("@bazel_skylib//rules:build_test.bzl", "build_test")
 load("@io_bazel_rules_go//go:def.bzl", "go_library")
 
 def _basename(f):
     return f.basename
 
 def _generate(ctx):
+    queries = ctx.files.queries
+    if ctx.attr.probe_table:
+        probe = ctx.actions.declare_file("probe.sql")
+        ctx.actions.write(probe, "-- name: Probe :many\nSELECT * FROM %s LIMIT 0;\n" % ctx.attr.probe_table)
+        queries = [probe]
     config = ctx.actions.declare_file("sqlc.json")
 
     # sqlc resolves paths relative to the config, Bazel relative to the execroot.
@@ -15,7 +21,7 @@ def _generate(ctx):
         "sql": [{
             "engine": "postgresql",
             "schema": [root + f.path for f in sorted(ctx.files.schema, key = _basename)],
-            "queries": [root + f.path for f in ctx.files.queries],
+            "queries": [root + f.path for f in queries],
             "gen": {"go": {
                 "package": "sqlcdb",
                 "out": ".",
@@ -31,11 +37,11 @@ def _generate(ctx):
             }},
         }],
     }))
-    outputs = [ctx.actions.declare_file(f) for f in ["db.go", "models.go"] + [q.basename + ".go" for q in ctx.files.queries]]
+    outputs = [ctx.actions.declare_file(f) for f in ["db.go", "models.go"] + [q.basename + ".go" for q in queries]]
     ctx.actions.run(
         executable = ctx.executable._sqlc,
         arguments = ["generate", "-f", config.path],
-        inputs = [config] + ctx.files.queries + ctx.files.schema,
+        inputs = [config] + queries + ctx.files.schema,
         outputs = outputs,
         mnemonic = "SqlcGenerate",
     )
@@ -44,8 +50,9 @@ def _generate(ctx):
 _sqlc = rule(
     implementation = _generate,
     attrs = {
-        "overrides": attr.string(),
-        "queries": attr.label_list(allow_files = [".sql"], mandatory = True),
+        "overrides": attr.string(default = "[]"),
+        "probe_table": attr.string(),
+        "queries": attr.label_list(allow_files = [".sql"]),
         "schema": attr.label(allow_files = [".sql"], mandatory = True),
         "_sqlc": attr.label(default = Label("@multitool//tools/sqlc"), executable = True, cfg = "exec"),
     },
@@ -81,4 +88,18 @@ def sqlc_go_library(name, schema, queries, column_types = {}, db_types = {}, dep
         importpath = "github.com/agentydragon/ducktape/" + package,
         visibility = ["//" + package.rpartition("/")[0] + ":__subpackages__"],
         deps = ["@com_github_google_uuid//:uuid", "@com_github_lib_pq//:pq"] + deps,
+    )
+
+def sqlc_migrations(name, srcs, probe_table, visibility = None):
+    """Share the Goose files with sqlc and require a real table to resolve in CI."""
+    native.filegroup(name = name, srcs = srcs, visibility = visibility)
+    _sqlc(
+        name = name + "_probe",
+        schema = ":" + name,
+        probe_table = probe_table,
+        testonly = True,
+    )
+    build_test(
+        name = "sqlc_schema_test",
+        targets = [":" + name + "_probe"],
     )
