@@ -3,6 +3,8 @@ import {
   fromJson,
   toJson,
   type DescMethod,
+  type DescMethodUnary,
+  type DescMethodServerStreaming,
   type DescService,
   type JsonObject,
   type JsonValue,
@@ -117,13 +119,13 @@ export function connectFetch(fetcher: typeof fetch): typeof fetch {
     };
     const decode = (value: unknown) => fromJson(method.output, value as JsonValue, { ignoreUnknownFields: true });
     if (method.methodKind === "unary") {
-      router.rpc(method, async (request: Message, context: HandlerContext) => {
+      router.rpc(method as DescMethodUnary, async (request: Message, context: HandlerContext) => {
         const response = await respond(request, context);
         const text = await response.text();
         return decode(text ? JSON.parse(text) : {});
       });
     } else if (method.methodKind === "server_streaming") {
-      router.rpc(method, async function* (request: Message, context: HandlerContext) {
+      router.rpc(method as DescMethodServerStreaming, async function* (request: Message, context: HandlerContext) {
         const response = await respond(request, context);
         if (!(response instanceof RpcStream)) throw new Error("Expected RpcStream for " + method.name);
         const reader = response.frames.getReader();
