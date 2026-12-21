@@ -44,8 +44,8 @@ Keep the generated files out of Git.
 
 1. Expose the service's Goose scripts as a filegroup. Use unique zero-padded basenames:
    sqlc receives them in lexical order. Check that static analysis sees the final schema.
-   Keep schema DDL at the top level: sqlc skips statements inside procedural blocks.
-   Keep baseline guards in a separate DO block. Go migrations need
+   For example, egress needs a checked projection of its v5 fresh-install branch because
+   the DDL is inside a DO block. Goose always runs the original. Go migrations need
    separate schema inputs if they change tables.
 2. Copy the [MCP Edge package](../../agentplane/mcp_edge/internal/sqlcdb/BUILD.bazel)
    into an internal `sqlcdb` directory. Set the schema and queries. The package path

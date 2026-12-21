@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"errors"
 	"reflect"
-	"strings"
 	"testing"
 	"time"
 
@@ -562,6 +561,9 @@ func TestFollowWakesWhenAReplicaCommitsAndEndsWhenItsConnectionIsLost(t *testing
 
 func TestBaselinePreservesDecisionsWithoutIdentityUID(t *testing.T) {
 	db := postgres.Open(t, integrationDatabase.Clone(t))
+	// Recreate the deployed v4 shape before inserting a decision from an old writer.
+	postgres.Exec(t, db, `ALTER TABLE egress_decision DROP COLUMN subject_identity_uid`)
+	postgres.Exec(t, db, `UPDATE egress_goose_version SET version_id = 4 WHERE version_id = 5`)
 	postgres.Exec(t, db, `INSERT INTO egress_decision
 		(event_id, decided_at, producer_id, connection_id, phase, method, host, port, outcome, substituted, subject_identity)
 		VALUES (gen_random_uuid(), now(), gen_random_uuid(), 'conn', 'request', 'GET', 'example.org', 443, 'allow', false, 'agent')`)
@@ -594,14 +596,5 @@ func TestBatchPreservesNullableFields(t *testing.T) {
 		if !reflect.DeepEqual(got[i], want[i]) {
 			t.Fatalf("record %d: got %+v, want %+v", i, got[i], want[i])
 		}
-	}
-}
-
-func TestBaselineRejectsV4(t *testing.T) {
-	db := postgres.Open(t, integrationDatabase.Clone(t))
-	postgres.Exec(t, db, `ALTER TABLE egress_decision DROP COLUMN subject_identity_uid`)
-	postgres.Exec(t, db, `UPDATE egress_goose_version SET version_id=4 WHERE version_id=5`)
-	if err := migrations.Up(t.Context(), db); err == nil || !strings.Contains(err.Error(), "finish migration") {
-		t.Fatalf("expected v4 upgrade instructions, got %v", err)
 	}
 }

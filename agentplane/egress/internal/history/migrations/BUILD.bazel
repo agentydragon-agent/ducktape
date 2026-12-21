@@ -3,14 +3,28 @@ load("@io_bazel_rules_go//go:def.bzl", "go_library")
 go_library(
     name = "history_migrations",
     srcs = ["migrations.go"],
-    embedsrcs = [":sql"],
+    embedsrcs = glob(["history/*.sql"]),
     importpath = "github.com/agentydragon/ducktape/agentplane/egress/internal/history/migrations",
     visibility = ["//agentplane/egress:__subpackages__"],
     deps = ["//agentplane/postgres/migrate"],
 )
 
+# sqlc cannot see DDL nested in a DO block. Select the fresh-install arm
+# and the unconditional statements after it, only for schema analysis.
+genrule(
+    name = "baseline_schema",
+    srcs = ["history/00005_baseline.sql"],
+    outs = ["00005_baseline.sql"],
+    cmd = "$(execpath //agentplane/egress/internal/history/migrations/sqlcbaseline) $< $@",
+    tools = ["//agentplane/egress/internal/history/migrations/sqlcbaseline"],
+)
+
 filegroup(
     name = "sql",
-    srcs = glob(["history/*.sql"]),
+    srcs = [":baseline_schema"] + glob(
+        ["history/*.sql"],
+        allow_empty = True,
+        exclude = ["history/00005_baseline.sql"],
+    ),
     visibility = ["//agentplane/egress/internal/history:__subpackages__"],
 )
