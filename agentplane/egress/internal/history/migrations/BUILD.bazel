@@ -15,7 +15,8 @@ genrule(
     name = "baseline_schema",
     srcs = ["history/00005_baseline.sql"],
     outs = ["00005_baseline.sql"],
-    cmd = "sed -n '/^        CREATE TABLE/,/^    ELSIF/{ /^    ELSIF/!p; }; /^-- +goose StatementEnd/,$$p' $< > $@",
+    cmd = "$(execpath //agentplane/egress/internal/history/migrations/sqlcbaseline) $< $@",
+    tools = ["//agentplane/egress/internal/history/migrations/sqlcbaseline"],
 )
 
 filegroup(
