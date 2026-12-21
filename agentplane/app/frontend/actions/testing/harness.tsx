@@ -5,12 +5,24 @@ import { QueryClientProvider, type QueryClient } from "@tanstack/react-query";
 import { type ReactNode, act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, vi } from "vitest";
-import { create, fromJson, type JsonObject } from "@bufbuild/protobuf";
+import {
+  create,
+  fromJson,
+  isMessage,
+  toJson,
+  type DescMethodServerStreaming,
+  type DescMethodUnary,
+  type JsonObject,
+  type JsonValue,
+  type Message,
+} from "@bufbuild/protobuf";
 import { TimestampSchema, ValueSchema } from "@bufbuild/protobuf/wkt";
-import { connectFetch, RpcStream } from "../../testing/connect_fetch";
+import { Code, ConnectError } from "@connectrpc/connect";
+import { connectErrorFromResponse, rpcFetch, rpcRoute, RpcStream, type RpcRoute } from "../../testing/connect_fetch";
 
 import { createAppQueryClient } from "../../transport/query";
 import {
+  ActionService,
   ActionRequestSchema,
   ActionState,
   ActionIdentitySchema,
@@ -23,7 +35,10 @@ import {
   type ActionRequest,
   type ListActionRequestHistoryResponse,
 } from "../../../../action_service/api/contracts/action_service_pb";
-import type { McpServerLinkage } from "../../../../action_service/api/contracts/operator_action_service_pb";
+import {
+  OperatorActionService,
+  type McpServerLinkage,
+} from "../../../../action_service/api/contracts/operator_action_service_pb";
 import { parseCallToolResult, type CallToolResult } from "../call_tool_result";
 import {
   actionGroupUpsertProtoJson,
@@ -268,11 +283,12 @@ export class TestRpcStream {
   static readonly opened: Map<string, TestRpcStream> = new Map();
   static current: TestRpcStream | undefined;
   private static readonly openWaiters = new Map<string, ((watch: TestRpcStream) => void)[]>();
-  private controller: ReadableStreamDefaultController<unknown> | undefined;
-  readonly response: RpcStream;
+  private controller: ReadableStreamDefaultController<Message> | undefined;
+  readonly response: RpcStream<Message>;
   readonly url: string;
   readonly signal: AbortSignal | undefined;
   readonly request: unknown;
+  private readonly method: DescMethodServerStreaming;
   /** Whether this stream already sent its one snapshot. */
   snapshotSent = false;
 
@@ -301,11 +317,17 @@ export class TestRpcStream {
     TestRpcStream.current = undefined;
   }
 
-  constructor(url: string, signal: AbortSignal | null | undefined, request: unknown) {
+  constructor(
+    url: string,
+    signal: AbortSignal | null | undefined,
+    request: unknown,
+    method: DescMethodServerStreaming
+  ) {
     this.url = url;
     this.signal = signal ?? undefined;
     this.request = request;
-    const stream = new ReadableStream<unknown>({
+    this.method = method;
+    const stream = new ReadableStream<Message>({
       start: (controller) => {
         this.controller = controller;
       },
@@ -361,7 +383,7 @@ export class TestRpcStream {
   }
 
   sendFrame(frame: unknown): void {
-    this.controller?.enqueue(frame);
+    this.controller?.enqueue(fromJson(this.method.output, frame as JsonValue, { ignoreUnknownFields: true }));
   }
 
   drop(): void {
@@ -383,29 +405,51 @@ function installActionFetch(): void {
   if (actionFetchInstalled) return;
   actionFetchInstalled = true;
   originalFetch = globalThis.fetch.bind(globalThis);
-  vi.stubGlobal(
-    "fetch",
-    connectFetch(async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
-      const rawUrl = typeof input === "string" ? input : input instanceof Request ? input.url : input.href;
-      const url = new URL(rawUrl, "https://app.invalid");
-      if (!url.pathname.startsWith("/upstream/actions/")) return originalFetch(input, init);
-      const method = (init?.method ?? (input instanceof Request ? input.method : "GET")).toUpperCase();
-      const requestBody = typeof init?.body === "string" ? JSON.parse(init.body) : undefined;
-      if ([ACTION_REQUEST_WATCH, ACTION_GROUP_WATCH, MCP_LINKAGE_WATCH].includes(url.pathname)) {
-        const watch = new TestRpcStream(url.pathname, init?.signal, requestBody);
-        return watch.response;
-      }
-      const sent: Sent = {
-        method,
-        path: url.pathname,
-        body: requestBody,
-      };
+  const unary = (method: DescMethodUnary, path: string): RpcRoute =>
+    rpcRoute("actions", method, async (request) => {
+      const sent: Sent = { method: "POST", path, body: toJson(method.input, request) };
       const answer = await actionAnswer(sent);
-      if (answer === undefined) throw new Error(`unexpected ${method} ${url.pathname}`);
-      if (answer instanceof Response) return answer;
-      return Response.json(actionResponse(url.pathname, answer));
-    })
-  );
+      if (answer === undefined) throw new ConnectError(`unexpected POST ${path}`, Code.NotFound);
+      if (answer instanceof Response) {
+        if (!answer.ok) throw await connectErrorFromResponse(answer);
+        return fromJson(method.output, (await answer.json()) as JsonValue, { ignoreUnknownFields: true });
+      }
+      const response = actionResponse(path, answer);
+      if (response instanceof Response) throw new Error(`unexpected HTTP response fixture for ${path}`);
+      return isMessage(response, method.output)
+        ? response
+        : fromJson(method.output, response as JsonValue, { ignoreUnknownFields: true });
+    });
+  const watch = (method: DescMethodServerStreaming, path: string): RpcRoute =>
+    rpcRoute(
+      "actions",
+      method,
+      (request, signal) => new TestRpcStream(path, signal, toJson(method.input, request), method).response
+    );
+  const routes = [
+    watch(ActionService.method.watchActionRequests, ACTION_REQUEST_WATCH),
+    watch(ActionService.method.watchActionGroups, ACTION_GROUP_WATCH),
+    watch(OperatorActionService.method.watchMcpServers, MCP_LINKAGE_WATCH),
+    unary(ActionService.method.listActionGroups, LIST_ACTION_GROUPS_PATH),
+    unary(ActionService.method.listActionRequests, LIST_ACTION_REQUESTS_PATH),
+    unary(ActionService.method.listActionRequestHistory, LIST_ACTION_HISTORY_PATH),
+    unary(ActionService.method.getActionRequest, GET_ACTION_REQUEST_PATH),
+    unary(OperatorActionService.method.decideActionRequest, DECIDE_ACTION_REQUEST_PATH),
+    unary(OperatorActionService.method.startMcpServerLinkage, START_MCP_SERVER_LINKAGE_PATH),
+    unary(OperatorActionService.method.disconnectMcpServer, DISCONNECT_MCP_SERVER_PATH),
+    unary(OperatorActionService.method.getShellCommandPreview, GET_SHELL_COMMAND_PREVIEW_PATH),
+    unary(OperatorActionService.method.getGmailResourceSummaries, GET_GMAIL_RESOURCE_SUMMARIES_PATH),
+    unary(OperatorActionService.method.getGoogleCalendarEventPreview, GET_GOOGLE_CALENDAR_EVENT_PREVIEW_PATH),
+    unary(OperatorActionService.method.getGrocyReferenceSummaries, GET_GROCY_REFERENCE_SUMMARIES_PATH),
+  ];
+  const fallback: typeof fetch = (input, init) => {
+    const rawUrl = typeof input === "string" ? input : input instanceof Request ? input.url : input.href;
+    const url = new URL(rawUrl, "https://app.invalid");
+    if (url.pathname.startsWith("/upstream/actions/"))
+      return Promise.reject(new Error(`unexpected Action RPC ${url.pathname}`));
+    return originalFetch(input, init);
+  };
+  vi.stubGlobal("fetch", rpcFetch(routes, fallback));
 }
 
 /** Mounts `node` in the app's Mantine provider, until the test ends. */

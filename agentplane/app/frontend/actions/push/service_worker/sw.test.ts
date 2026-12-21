@@ -2,24 +2,21 @@ import { readFileSync } from "node:fs";
 import { TextDecoder, TextEncoder } from "node:util";
 import { URLSearchParams } from "node:url";
 import { runInNewContext } from "node:vm";
-import { create, fromJson, type JsonObject } from "@bufbuild/protobuf";
+import { create, fromJson, type JsonObject, type JsonValue, type Message } from "@bufbuild/protobuf";
+import { Code, ConnectError } from "@connectrpc/connect";
 import { describe, expect, it } from "vitest";
 
 import {
+  ActionService,
   ActionState,
   ExecutionProfileSchema,
   Verdict as ProtoVerdict,
   type ActionRequest,
 } from "../../../../../action_service/api/contracts/action_service_pb";
 import { ExecutionProfileMode } from "../../../../../action_service/api/contracts/execution_profile_mode_pb";
-import { DecideActionRequestRequestSchema } from "../../../../../action_service/api/contracts/operator_action_service_pb";
-import { connectFetch } from "../../../testing/connect_fetch";
-import {
-  actionRequest,
-  decideActionRequestProtoJson,
-  getActionRequestProtoJson,
-  listActionRequestsProtoJson,
-} from "../../testing/proto_fixtures";
+import { OperatorActionService } from "../../../../../action_service/api/contracts/operator_action_service_pb";
+import { connectErrorFromResponse, rpcFetch, rpcRoute } from "../../../testing/connect_fetch";
+import { actionRequest } from "../../testing/proto_fixtures";
 
 const ACTION_SERVICE = "/upstream/actions/agentplane.action_service.ActionService/";
 const OPERATOR_ACTION_SERVICE = "/upstream/actions/agentplane.action_service.OperatorActionService/";
@@ -47,7 +44,7 @@ type TestEvent = {
 
 type TestWorker = {
   listeners: Map<string, (event: TestEvent & { waitUntil(promise: Promise<unknown>): void }) => void>;
-  requests: Array<{ url: string; options?: RequestInit }>;
+  requests: Array<{ url: string; request: Message }>;
   windows: string[];
   notices: Notice[];
   closed: string[];
@@ -115,25 +112,40 @@ function loadWorker(
     setTimeout,
     clearTimeout,
     caches: { match: async () => (options.previews ? new Response() : undefined) },
-    fetch: connectFetch(async (input: RequestInfo | URL, options?: RequestInit) => {
-      const url = String(input);
-      requests.push({ url, options });
-      const request = JSON.parse(String(options?.body ?? "{}")) as { requestId?: string };
-      if (url === GET_GMAIL_THREAD_SUMMARIES || url === GET_TANA_NODE_SUMMARIES)
-        return lookup ? lookup() : Response.json({}, { status: 503 });
-      if (url === GET_ACTION_REQUEST) {
-        const requestId = request.requestId;
-        const action = pending?.find((request) => request.id === requestId);
-        return action === undefined
-          ? Response.json({}, { status: 404 })
-          : Response.json(getActionRequestProtoJson(action));
-      }
-      if (url === DECIDE_ACTION_REQUEST)
-        return Response.json(pending?.[0] ? decideActionRequestProtoJson(pending[0]) : {});
-      if (url === LIST_ACTION_REQUESTS)
-        return Response.json(listActionRequestsProtoJson(pending ?? []), { status: pending !== null ? 200 : 403 });
-      throw new Error(`unexpected Action RPC ${url}`);
-    }),
+    fetch: rpcFetch([
+      rpcRoute("actions", ActionService.method.getActionRequest, (request) => {
+        requests.push({ url: GET_ACTION_REQUEST, request });
+        const action = pending?.find((candidate) => candidate.id === request.requestId);
+        if (action === undefined) throw new ConnectError("Action request not found", Code.NotFound);
+        return { actionRequest: action };
+      }),
+      rpcRoute("actions", ActionService.method.listActionRequests, (request) => {
+        requests.push({ url: LIST_ACTION_REQUESTS, request });
+        if (pending === null) throw new ConnectError("Action request list unavailable", Code.PermissionDenied);
+        return { actionRequests: pending };
+      }),
+      rpcRoute("actions", OperatorActionService.method.decideActionRequest, (request) => {
+        requests.push({ url: DECIDE_ACTION_REQUEST, request });
+        return { actionRequest: pending?.[0] };
+      }),
+      rpcRoute("actions", OperatorActionService.method.getGmailThreadSummaries, async (request) => {
+        requests.push({ url: GET_GMAIL_THREAD_SUMMARIES, request });
+        if (!lookup) throw new ConnectError("Preview unavailable", Code.Unavailable);
+        const response = await lookup();
+        if (!response.ok) throw await connectErrorFromResponse(response);
+        return fromJson(
+          OperatorActionService.method.getGmailThreadSummaries.output,
+          (await response.json()) as JsonValue
+        );
+      }),
+      rpcRoute("actions", OperatorActionService.method.getTanaNodeSummaries, async (request) => {
+        requests.push({ url: GET_TANA_NODE_SUMMARIES, request });
+        if (!lookup) throw new ConnectError("Preview unavailable", Code.Unavailable);
+        const response = await lookup();
+        if (!response.ok) throw await connectErrorFromResponse(response);
+        return fromJson(OperatorActionService.method.getTanaNodeSummaries.output, (await response.json()) as JsonValue);
+      }),
+    ]),
     crypto: { randomUUID: () => "test-intent" },
   });
 
@@ -218,7 +230,7 @@ describe("service worker notifications", () => {
     const enabled = loadWorker({ pending: [pending], previews: true, lookup });
     expect((await show(enabled)).body).toBe("Deployment review · +1 thread");
     expect(enabled.requests[1]?.url).toBe(GET_GMAIL_THREAD_SUMMARIES);
-    expect(JSON.parse(String(enabled.requests[1]?.options?.body))).toEqual({ requestId: pending.id });
+    expect(enabled.requests[1]?.request).toMatchObject({ requestId: pending.id });
   });
 
   it("shows Tana names when available and falls back if the lookup fails", async () => {
@@ -239,7 +251,7 @@ describe("service worker notifications", () => {
     const enabled = loadWorker({ pending: [pending], previews: true, lookup });
     expect((await show(enabled)).body).toBe("Draft notes → Website project");
     expect(enabled.requests[1]?.url).toBe(GET_TANA_NODE_SUMMARIES);
-    expect(JSON.parse(String(enabled.requests[1]?.options?.body))).toEqual({ requestId: pending.id });
+    expect(enabled.requests[1]?.request).toMatchObject({ requestId: pending.id });
 
     const unavailable = loadWorker({ pending: [pending], previews: true });
     expect((await show(unavailable)).body).toBe("Move the draft into the project.");
@@ -322,17 +334,15 @@ describe("service worker notifications", () => {
     expect(worker.requests).toHaveLength(3);
     const [, read, write] = worker.requests;
     expect(read.url).toBe(GET_ACTION_REQUEST);
-    expect(read.options?.method).toBe("POST");
-    expect(JSON.parse(String(read.options?.body))).toEqual({ requestId: pending.id });
+    expect(read.request).toMatchObject({ requestId: pending.id });
     expect(write.url).toBe(DECIDE_ACTION_REQUEST);
-    expect(write.options?.method).toBe("POST");
-    expect(write.options?.credentials).toBeUndefined();
-    const decision = fromJson(DecideActionRequestRequestSchema, JSON.parse(String(write.options?.body)));
-    expect(decision.verdict).toBe(verdict);
-    expect(decision.requestId).toBe(pending.id);
-    expect(decision.expectedVersion).toBe(pending.version);
-    expect(decision.idempotencyKey).toEqual(expect.any(String));
-    expect(decision.decisionNote).toBeUndefined();
+    expect(write.request).toMatchObject({
+      verdict,
+      requestId: pending.id,
+      expectedVersion: pending.version,
+      idempotencyKey: expect.any(String),
+    });
+    expect(write.request).not.toHaveProperty("decisionNote");
     expect(worker.windows).toEqual([]);
   });
 
@@ -342,7 +352,7 @@ describe("service worker notifications", () => {
     await click(worker, oldDecision(pending, version), "approve");
     expect(worker.requests).toHaveLength(1);
     expect(worker.requests[0]?.url).toBe(GET_ACTION_REQUEST);
-    expect(JSON.parse(String(worker.requests[0]?.options?.body))).toEqual({ requestId: pending.id });
+    expect(worker.requests[0]?.request).toMatchObject({ requestId: pending.id });
     expect(worker.windows).toEqual([`/#/actions/${pending.id}`]);
   });
 

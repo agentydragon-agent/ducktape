@@ -72,6 +72,18 @@ function fixtureError(value: unknown, status: number): ConnectError {
   );
 }
 
+/** Turn a recorded HTTP failure into the RPC failure a generated client receives. */
+export async function connectErrorFromResponse(response: Response): Promise<ConnectError> {
+  const text = await response.text();
+  let value: unknown = text;
+  try {
+    value = JSON.parse(text);
+  } catch {
+    /* plain HTTP failure */
+  }
+  return fixtureError(value, response.status);
+}
+
 /** A controllable stream of response messages. Connect owns framing and terminal status. */
 export class RpcStream<T = unknown> extends Response {
   constructor(readonly frames: ReadableStream<T>) {
@@ -151,14 +163,7 @@ function rpcHandler(
     if (response === undefined) throw new ConnectError("No fixture for request", Code.NotFound);
     if (!(response instanceof Response) || response instanceof RpcStream) return response;
     if (!response.ok) {
-      const text = await response.text();
-      let value: unknown = text;
-      try {
-        value = JSON.parse(text);
-      } catch {
-        /* plain HTTP failure */
-      }
-      throw fixtureError(value, response.status);
+      throw await connectErrorFromResponse(response);
     }
     const account = response.headers.get("Agentplane-Cache-Account");
     if (account) context.responseHeader.set("Agentplane-Cache-Account", account);
