@@ -1,0 +1,45 @@
+# gazelle:ignore
+
+load("//devinfra/go:sqlc.bzl", "sqlc_go_library")
+
+sqlc_go_library(
+    name = "sqlcdb",
+    importpath = "github.com/agentydragon/ducktape/agentplane/egress/internal/history/sqlcdb",
+    overrides = [
+        {
+            "db_type": "pg_catalog.varchar",
+            "go_type": {
+                "type": "string",
+                "pointer": True,
+            },
+        },
+        {
+            "db_type": "pg_catalog.int8",
+            "go_type": {
+                "type": "int",
+                "pointer": True,
+            },
+        },
+        {
+            "column": "egress_decision.address",
+            "go_type": {
+                "type": "string",
+                "pointer": True,
+            },
+        },
+        {
+            "column": "egress_decision.rule",
+            "go_type": {
+                "type": "int",
+                "pointer": True,
+            },
+        },
+        {
+            "column": "egress_decision.port",
+            "go_type": "int",
+        },
+    ],
+    queries = ["history.sql"],
+    schema = "//agentplane/egress/internal/history/migrations:sql",
+    visibility = ["//agentplane/egress/internal/history:__subpackages__"],
+)

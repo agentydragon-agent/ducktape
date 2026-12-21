@@ -8,3 +8,22 @@ go_library(
     visibility = ["//agentplane/egress:__subpackages__"],
     deps = ["//agentplane/postgres/migrate"],
 )
+
+# sqlc cannot see DDL nested in a DO block. Select the fresh-install arm
+# and the unconditional statements after it, only for schema analysis.
+genrule(
+    name = "baseline_schema",
+    srcs = ["history/00005_baseline.sql"],
+    outs = ["00005_baseline.sql"],
+    cmd = "sed -n '/^        CREATE TABLE/,/^    ELSIF/{ /^    ELSIF/!p; }; /^-- +goose StatementEnd/,$$p' $< > $@",
+)
+
+filegroup(
+    name = "sql",
+    srcs = [":baseline_schema"] + glob(
+        ["history/*.sql"],
+        allow_empty = True,
+        exclude = ["history/00005_baseline.sql"],
+    ),
+    visibility = ["//agentplane/egress/internal/history:__subpackages__"],
+)
