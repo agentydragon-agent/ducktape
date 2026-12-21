@@ -43,6 +43,12 @@ importers:
       '@electric-sql/client':
         specifier: 1.5.28
         version: 1.5.28
+      '@electric-sql/pglite':
+        specifier: 0.6.3
+        version: 0.6.3
+      '@electric-sql/pglite-tools':
+        specifier: 0.5.3
+        version: 0.5.3(@electric-sql/pglite@0.6.3)
       '@lezer/highlight':
         specifier: ^1.2.5
         version: 1.2.5
@@ -510,6 +516,14 @@ packages:
   '@electric-sql/client@1.5.28':
     resolution: {integrity: sha512-b0cym3YWXL6PbQmEF0xDRsLt2xgXX46stvOSRAIXRPAP6dLZIHZL0o0HxeTdsZ27L3PbIg6Pw6KnyanRVGtWPA==}
     hasBin: true
+
+  '@electric-sql/pglite-tools@0.5.3':
+    resolution: {integrity: sha512-rYcdyYMGXPKaY0pfHCc0aVqO/LiVW2/QreNV6mqdKrWMsz/cm04/gbAL7xg8NADn2cHC8Z/o2XnIsd1wVWR8qQ==}
+    peerDependencies:
+      '@electric-sql/pglite': 0.6.3
+
+  '@electric-sql/pglite@0.6.3':
+    resolution: {integrity: sha512-iTCYXXUbH81ZxLZ2A79/pOSpVfPlP2lzxmWSCKTfvI6C6MoXuouHPl/PJwSPbvdq9YzJX+Vqp0SmsmykrUAYOQ==}
 
   '@esbuild/aix-ppc64@0.28.2':
     resolution: {integrity: sha512-XExcO+dvLKvVtNTibSTBej1NCAbaGhWn9Ww1ZPx80qsahhPFe/8jgWP0IchNe0F3HwkU7n8ejhH8bjonqht8mQ==}
@@ -5029,6 +5043,12 @@ snapshots:
       '@microsoft/fetch-event-source': 2.0.1
     optionalDependencies:
       '@rollup/rollup-darwin-arm64': 4.63.4
+
+  '@electric-sql/pglite-tools@0.5.3(@electric-sql/pglite@0.6.3)':
+    dependencies:
+      '@electric-sql/pglite': 0.6.3
+
+  '@electric-sql/pglite@0.6.3': {}
 
   '@esbuild/aix-ppc64@0.28.2':
     optional: true
