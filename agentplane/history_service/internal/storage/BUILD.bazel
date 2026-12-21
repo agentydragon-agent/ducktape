@@ -7,6 +7,7 @@ go_library(
     name = "storage",
     srcs = [
         "append_metrics.go",
+        "attachment.go",
         "blocks.go",
         "compact_history.go",
         "delta_templates.go",
@@ -36,6 +37,7 @@ go_library(
         "@io_k8s_apimachinery//pkg/util/validation",
         "@io_opentelemetry_go_otel//attribute",
         "@io_opentelemetry_go_otel_metric//:metric",
+        "@org_golang_google_protobuf//encoding/protojson",
         "@org_golang_google_protobuf//encoding/protowire",
         "@org_golang_google_protobuf//proto",
     ],

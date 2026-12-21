@@ -28,6 +28,7 @@ type summary struct {
 	lastEventAt    sql.NullTime
 	lastTurnStatus sql.NullInt64
 	attached       json.RawMessage
+	attachedWire   []byte
 	end            json.RawMessage
 	idleSince      sql.NullTime
 }
@@ -35,9 +36,9 @@ type summary struct {
 func loadSummary(ctx context.Context, tx *sql.Tx, threadID uuid.UUID) (*summary, error) {
 	var found summary
 	var attached, end []byte
-	err := tx.QueryRowContext(ctx, `SELECT first_event_at, last_event_at, last_turn_status, attached, "end", idle_since
+	err := tx.QueryRowContext(ctx, `SELECT first_event_at, last_event_at, last_turn_status, attached, attached_wire, "end", idle_since
 		FROM thread_history_summary WHERE thread_id = $1`, threadID).
-		Scan(&found.firstEventAt, &found.lastEventAt, &found.lastTurnStatus, &attached, &end, &found.idleSince)
+		Scan(&found.firstEventAt, &found.lastEventAt, &found.lastTurnStatus, &attached, &found.attachedWire, &end, &found.idleSince)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
@@ -49,9 +50,9 @@ func loadSummary(ctx context.Context, tx *sql.Tx, threadID uuid.UUID) (*summary,
 func (s *summary) store(ctx context.Context, tx *sql.Tx, threadID uuid.UUID) error {
 	_, err := tx.ExecContext(ctx, `UPDATE thread_history_summary
 		SET first_event_at = $2, last_event_at = $3, last_turn_status = $4, attached = $5::json, "end" = $6::json,
-			idle_since = $7
+			idle_since = $7, attached_wire = $8
 		WHERE thread_id = $1`, threadID, s.firstEventAt, s.lastEventAt, s.lastTurnStatus, nullable(s.attached),
-		nullable(s.end), s.idleSince)
+		nullable(s.end), s.idleSince, s.attachedWire)
 	return err
 }
 

@@ -7,6 +7,7 @@ import (
 	"fmt"
 
 	historypb "github.com/agentydragon/ducktape/agentplane/history_service/api/history/history_servicepb"
+	"github.com/agentydragon/ducktape/agentplane/history_service/internal/storage"
 	"github.com/agentydragon/ducktape/agentplane/history_service/internal/threadfold"
 	eventpb "github.com/agentydragon/ducktape/agentplane/proto/event"
 	eventlogpb "github.com/agentydragon/ducktape/agentplane/proto/event_log"
@@ -25,12 +26,9 @@ func projectLifecycle(
 	page *historypb.ReadSessionEventsResponse, throughCursor uint64,
 ) (bool, error) {
 	previous := *summary
-	var attached *sessionpb.Attached
-	if summary.attached != nil {
-		attached = &sessionpb.Attached{}
-		if err := protojson.Unmarshal(summary.attached, attached); err != nil {
-			return false, fmt.Errorf("%w: saved attachment: %w", ErrInconsistentFold, err)
-		}
+	attached, err := storage.DecodeAttachment(summary.attachedWire, summary.attached)
+	if err != nil {
+		return false, fmt.Errorf("%w: saved attachment: %w", ErrInconsistentFold, err)
 	}
 	// end is nil for a stream that has not ended, empty for one that ended cleanly, and otherwise the failure
 	// that ended it.
@@ -91,7 +89,10 @@ func projectLifecycle(
 	if target := sessionplacement.Target(stored.GetSpec().GetPlacement()); target != nil {
 		target.Name = ""
 	}
-	var err error
+	if summary.attachedWire, err = proto.Marshal(stored); err != nil {
+		return false, err
+	}
+	// Continue writing the JSON projection while older readers can restart.
 	if summary.attached, err = protojson.Marshal(stored); err != nil {
 		return false, err
 	}

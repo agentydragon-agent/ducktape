@@ -759,3 +759,27 @@ func TestSummaryKeepsOpaqueJSON(t *testing.T) {
 		t.Fatalf("summary got attached=%s end=%s, want attached=%s end=%s", got.attached, got.end, attached, ended)
 	}
 }
+
+func TestLegacyAttachmentWriterInvalidatesBinarySnapshot(t *testing.T) {
+	f := newProjectorFixture(t)
+	id := f.retained(t, f.history)
+	wire, err := proto.Marshal(&sessionpb.Attached{LastCursor: 7})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := withTx(t, f.db, func(tx *sql.Tx) error {
+		s := summary{attached: []byte(`{"lastCursor":"7"}`), attachedWire: wire}
+		return s.store(t.Context(), tx, id)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(f.summary(t, id).attachedWire, wire) {
+		t.Fatal("missing binary snapshot")
+	}
+	postgres.Exec(t, f.db, `UPDATE thread_history_summary SET attached='{"lastCursor":"8"}' WHERE thread_id=$1`, id)
+	got := f.summary(t, id)
+	attached, err := storage.DecodeAttachment(got.attachedWire, got.attached)
+	if err != nil || attached.GetLastCursor() != 8 {
+		t.Fatalf("legacy update: got %v, %v", attached, err)
+	}
+}

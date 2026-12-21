@@ -11,10 +11,8 @@ import (
 	historypb "github.com/agentydragon/ducktape/agentplane/history_service/api/history/history_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/history_service/internal/storage"
 	eventpb "github.com/agentydragon/ducktape/agentplane/proto/event"
-	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
 	"github.com/google/uuid"
 	"github.com/lib/pq"
-	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
@@ -101,7 +99,7 @@ func (r *Reader) summaries(ctx context.Context, sessionIDs []uuid.UUID) ([]*hist
 	args := append([]any{pq.Array(sessionIDs)}, scopeArgs...)
 	rows, err := r.DB.QueryContext(ctx, `SELECT h.id, h.last_cursor, h.environment_name, h.environment_uid,
 			c.projection_epoch, c.through_cursor, s.first_event_at, s.last_event_at, s.last_model_activity_at,
-			s.idle_since, s.last_turn_status, s.attached, s."end"
+			s.idle_since, s.last_turn_status, s.attached, s.attached_wire, s."end"
 		FROM session_history h
 		LEFT JOIN thread_history_summary s ON s.thread_id = h.id
 		LEFT JOIN thread_checkpoint c ON c.thread_id = h.id
@@ -120,10 +118,10 @@ func (r *Reader) summaries(ctx context.Context, sessionIDs []uuid.UUID) ([]*hist
 			folded                                              sql.Null[uint64]
 			firstEvent, lastEvent, lastModelActivity, idleSince sql.Null[time.Time]
 			turnStatus                                          sql.Null[eventpb.TurnStatus]
-			attached, end                                       []byte
+			attached, wire, end                                 []byte
 		)
 		if err := rows.Scan(&sessionID, &committed, &name, &sandboxUID, &epoch, &folded, &firstEvent, &lastEvent,
-			&lastModelActivity, &idleSince, &turnStatus, &attached, &end); err != nil {
+			&lastModelActivity, &idleSince, &turnStatus, &attached, &wire, &end); err != nil {
 			return nil, err
 		}
 		summary := &historypb.SessionSummary{
@@ -143,11 +141,11 @@ func (r *Reader) summaries(ctx context.Context, sessionIDs []uuid.UUID) ([]*hist
 		if turnStatus.Valid {
 			summary.LastTurnStatus = &turnStatus.V
 		}
-		if attached != nil {
-			summary.Attached = &sessionpb.Attached{}
-			if err := protojson.Unmarshal(attached, summary.Attached); err != nil {
-				return nil, fmt.Errorf("attachment of Session %s: %w", sessionID, err)
-			}
+		summary.Attached, err = storage.DecodeAttachment(wire, attached)
+		if err != nil {
+			return nil, fmt.Errorf("attachment of Session %s: %w", sessionID, err)
+		}
+		if summary.Attached != nil {
 			if summary.FeedStatus, summary.FeedError, err = feedStatus(end); err != nil {
 				return nil, fmt.Errorf("end of Session %s: %w", sessionID, err)
 			}
