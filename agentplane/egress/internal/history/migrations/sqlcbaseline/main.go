@@ -29,6 +29,10 @@ func main() {
 // Match the control flow of this particular baseline. Refuse unexpected branches
 // rather than silently feeding sqlc part of the schema.
 func schema(script string) (string, error) {
+	// The squashed v5 has a standalone guard followed by ordinary DDL.
+	if strings.Contains(script, "\n-- +goose StatementEnd\n\nCREATE TABLE egress_decision (") {
+		return script, nil
+	}
 	const (
 		before = iota
 		fresh
