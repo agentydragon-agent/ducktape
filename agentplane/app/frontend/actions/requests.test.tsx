@@ -15,9 +15,12 @@ import { timestampText } from "../transport/response_fields";
 import { actionCaller } from "./presentation";
 import { listActionRequests } from "./client";
 import { ActionRequests, stateLabel } from "./requests";
+import { connectFetch } from "../testing/connect_fetch";
 import {
   ACTION_REQUEST_WATCH,
-  TestNdjsonWatch,
+  DECIDE_ACTION_REQUEST_PATH,
+  LIST_ACTION_REQUESTS_PATH,
+  TestRpcStream,
   answerApi,
   button,
   mount,
@@ -103,7 +106,10 @@ describe("ActionRequests", () => {
     const response = toJson(ActionRequestSchema, row);
 
     await expect(
-      listActionRequests(undefined, async () => Response.json({ actionRequests: [response] }))
+      listActionRequests(
+        undefined,
+        connectFetch(async () => Response.json({ actionRequests: [response] }))
+      )
     ).rejects.toThrow(`The Action Service returned an Identity caller without a ${field}.`);
   });
 
@@ -114,10 +120,16 @@ describe("ActionRequests", () => {
       { actionRequests: [toJson(ActionRequestSchema, rows[1])] },
     ];
     const cursors: Array<string | null> = [];
-    const listed = await listActionRequests(ActionState.DECISION_PENDING, async (input) => {
-      cursors.push(new URL(String(input), "https://test.invalid").searchParams.get("cursor"));
-      return Response.json(pages[cursors.length - 1]);
-    });
+    const listed = await listActionRequests(
+      ActionState.DECISION_PENDING,
+      connectFetch(async (input, init) => {
+        expect(input).toBe(LIST_ACTION_REQUESTS_PATH);
+        expect(init?.method).toBe("POST");
+        const request = JSON.parse(String(init?.body)) as { cursor?: string };
+        cursors.push(request.cursor ?? null);
+        return Response.json(pages[cursors.length - 1]);
+      })
+    );
     expect(listed.map((row) => row.id)).toEqual(rows.map((row) => row.id));
     expect(cursors).toEqual([null, "fake-cursor"]);
   });
@@ -128,7 +140,10 @@ describe("ActionRequests", () => {
     const response = toJson(ActionRequestSchema, row);
 
     await expect(
-      listActionRequests(undefined, async () => Response.json({ actionRequests: [response] }))
+      listActionRequests(
+        undefined,
+        connectFetch(async () => Response.json({ actionRequests: [response] }))
+      )
     ).rejects.toThrow("The Action Service returned an ActionRequest with multiple callers.");
   });
 
@@ -208,8 +223,8 @@ describe("ActionRequests", () => {
     expect(sent).toMatchObject([
       {
         method: "POST",
-        path: `/upstream/actions/v1/operator/action-requests/${pending.id}/decision`,
-        body: { verdict: `VERDICT_${verdict.toUpperCase()}`, expectedVersion: "1" },
+        path: DECIDE_ACTION_REQUEST_PATH,
+        body: { requestId: pending.id, verdict: `VERDICT_${verdict.toUpperCase()}`, expectedVersion: "1" },
       },
     ]);
     expect(container.textContent).toContain("Pending (0)");
@@ -229,7 +244,7 @@ describe("ActionRequests", () => {
     await send([request(ActionState.DENIED, 1)]);
     expect(container.textContent).toContain("Pending (0)");
     expect(sent).toEqual([]);
-    const stream = TestNdjsonWatch.opened.get(ACTION_REQUEST_WATCH);
+    const stream = TestRpcStream.opened.get(ACTION_REQUEST_WATCH);
     expect(stream?.url).toBe(ACTION_REQUEST_WATCH);
     await unmountLast();
     expect(stream?.signal?.aborted).toBe(true);
@@ -244,8 +259,8 @@ describe("ActionRequests", () => {
     const container = await renderLive(<ActionRequests />, [kept]);
     const replay = await reopen(ACTION_REQUEST_WATCH);
     await act(async () => {
-      replay.sendRaw(JSON.stringify({ result: actionRequestsSnapshotProtoJson([kept]) }));
-      replay.sendRaw(JSON.stringify({ result: actionRequestUpsertProtoJson(early) }));
+      replay.sendFrame(actionRequestsSnapshotProtoJson([kept]));
+      replay.sendFrame(actionRequestUpsertProtoJson(early));
     });
     await vi.waitFor(() => expect(replay.signal?.aborted).toBe(true));
     expect(container.textContent).toContain("Pending (1)");
@@ -258,7 +273,7 @@ describe("ActionRequests", () => {
       const container = await renderLive(<ActionRequests />, [request(ActionState.DECISION_PENDING, 1)]);
       await act(async () => {
         // A dropped fetch stream is retried with a fresh request after backoff.
-        TestNdjsonWatch.current!.drop();
+        TestRpcStream.current!.drop();
       });
       expect([...streamRegistry.getStatuses().values()].map((status) => status.standing)).toEqual(["current"]);
       expect(container.textContent).toContain("Pending (1)");

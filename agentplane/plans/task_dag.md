@@ -3034,7 +3034,7 @@ Electric replicates two History tables, `thread_entity` and `thread_payload_chun
 projection epoch, through the app's authorizing [proxy](../app/internal/electricproxy/electric.go), for
 the thread view alone ([`electric/sync.tsx`](../app/frontend/sessions/electric/sync.tsx)). Every
 other live browser view already follows gRPC watches through the app facade
-([`watch_stream.ts`](../app/frontend/transport/watch_stream.ts)). Its costs are:
+([`connect.ts`](../app/frontend/transport/connect.ts)). Its costs are:
 
 - a single-replica `Recreate` Deployment with a 5 GiB `emptyDir` ([exception](../docs/electric_single_replica.md));
 - a logical replication slot on the History database;
@@ -3064,12 +3064,10 @@ implementation, and API and test-tier work.
 Decision nodes do not authorize runtime changes. Detailed code paths and alternatives are in the
 [delivery and harness design note](../docs/runner_delivery_and_harness_design.md).
 
-**Approved transport direction (operator, 2026-10-15 UTC):** gRPC for internal APIs,
-gRPC-Gateway for the generated HTTP/JSON facade, and an ergonomic CLI, adopted incrementally by
-service and interface. Use JSON server streams for watches/waits and native gRPC for full duplex.
-Individual service migrations and the CLI rollout remain separate work items below, and the
-HTTP/JSON facade is built per service inside each migration; this direction authorizes no runtime change
-beyond the transport track nodes the operator dispatched.
+The original 2026-10-15 transport plan paired native gRPC with generated HTTP/JSON facades.
+The browser now uses binary Connect for unary calls and watches. The CLI and internal services
+use native gRPC. See [service boundaries](../docs/service_boundaries.md#http-and-grpc-boundaries)
+for the current rules on direct HTTP endpoints. The migration nodes below record the earlier plan.
 
 ```mermaid
 flowchart LR

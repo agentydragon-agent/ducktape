@@ -17,6 +17,7 @@ import { MemoryRouter, Route, Routes, useLocation } from "react-router";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { cleanupMounted, renderWithMantine } from "../../../../util/frontend/testing/react";
 
+import { connectFetch } from "../testing/connect_fetch";
 import { threadMetadataListResponse, threadMetadataWatch } from "../testing/thread_metadata";
 import { FeedStatus, SessionSummarySchema } from "../../../history_service/api/history/history_service_pb";
 import { SessionSchema } from "../../../session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
@@ -36,6 +37,10 @@ import {
 } from "../sessions/testing/state";
 
 type ThreadView = ThreadClientModule.ThreadView;
+
+const DISPATCHER = "/upstream/dispatcher/agentplane.runner_gateway.dispatcher.SessionDispatcher/";
+const HISTORY = "/upstream/history/agentplane.history_service.HistoryService/";
+const ENVIRONMENTS = "/upstream/environments/agentplane.environments.v1.EnvironmentService/";
 
 const fetchMock = vi.hoisted(() => {
   const fetch = vi.fn<(input: RequestInfo | URL, init?: RequestInit) => Promise<Response>>();
@@ -120,7 +125,7 @@ async function pushSessionChange(session: NonNullable<ThreadViewInit["session"]>
   }).session;
   if (!updated) throw new Error("Expected Dispatcher Session activity");
   await act(async () => {
-    latestOn(sessionWatches, "/upstream/dispatcher/v1/sessions:watch").send({
+    latestOn(sessionWatches, `${DISPATCHER}WatchSessions`).send({
       session: toJson(SessionSchema, updated),
       resumeToken: "pushed-session",
     });
@@ -163,18 +168,17 @@ async function render(
   onClose: ReturnType<typeof vi.fn>;
   stream: ThreadWatchEnd;
   sandboxStream: { served: ServedWatch[]; pathname: string };
-  noticeUrls: string[];
+  noticeSessionIds: string[];
 }> {
-  const noticeUrls: string[] = [];
+  const noticeSessionIds: string[] = [];
   const threadServed: ServedWatch[] = [];
   sessionWatches = threadServed;
   const served = serveEventStreams(
     (stream) => {
       const { pathname } = stream.url;
-      const match = pathname.match(/^\/upstream\/dispatcher\/v1\/sessions\/([^/]+)\/mailbox\/status:watch$/);
-      if (match) {
-        noticeUrls.push(stream.url.href);
-        const session = decodeURIComponent(match[1]);
+      if (pathname === `${DISPATCHER}WatchMailboxStatus`) {
+        const session = String(stream.request.sessionId ?? "");
+        noticeSessionIds.push(session);
         const notice = options.notices?.[session];
         stream.send({
           status: notice
@@ -182,17 +186,17 @@ async function render(
                 mailbox: { sessionId: session, mailboxId: session },
                 unannouncedCount: String(notice.queued ?? 0),
                 unacknowledgedCount: String((notice.queued ?? 0) + (notice.unacknowledged ?? 0)),
-                noticeDueAt: notice.eligibleAt,
-                latestNotice: notice.noticeState
-                  ? { throughCursor: "1", state: notice.noticeState, reason: notice.error }
-                  : undefined,
+                ...(notice.eligibleAt && { noticeDueAt: notice.eligibleAt }),
+                ...(notice.noticeState && {
+                  latestNotice: { throughCursor: "1", state: notice.noticeState, reason: notice.error ?? "" },
+                }),
               }
             : {},
         });
         return;
       }
       if (reconnected(served, stream)) return;
-      if (pathname === "/upstream/environments/v1/environments:watch") {
+      if (pathname === `${ENVIRONMENTS}WatchEnvironments`) {
         stream.send({
           snapshot: {
             environments: Object.values(sandboxes).map((sandbox) => toJson(EnvironmentDescriptorSchema, sandbox)),
@@ -204,62 +208,68 @@ async function render(
       throw new Error(`Unexpected event stream route: ${pathname}`);
     },
     undefined,
-    (path) =>
-      /^\/upstream\/dispatcher\/v1\/sessions\/[^/]+\/mailbox\/status:watch$/.test(path) ||
-      path === "/upstream/environments/v1/environments:watch"
+    (path) => path === `${DISPATCHER}WatchMailboxStatus` || path === `${ENVIRONMENTS}WatchEnvironments`
   );
   listedThreads = threads;
   const eventFetch = globalThis.fetch;
-  vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => {
-    const url = new URL(String(input), "http://test");
-    if (url.pathname === "/upstream/app/agentplane.app.AppService/ListThreadMetadata" && init?.method === "POST") {
-      return Promise.resolve(threadMetadataListResponse(listedThreads.map((row) => row.metadata)));
-    }
-    if (url.pathname === "/upstream/app/agentplane.app.AppService/WatchThreadMetadata" && init?.method === "POST") {
-      const watch = threadMetadataWatch(String(input), init.signal ?? undefined);
-      threadServed.push(watch);
-      if (!reconnected(threadServed, watch)) watch.send({ changed: {}, updatesConnected: true });
-      return Promise.resolve(watch.response);
-    }
-    if (url.pathname === "/upstream/environments/v1/environments:batchGetResourceSummaries" && init?.method === "POST")
-      return Promise.resolve(Response.json({ items: [] }));
-    if (new Headers(init?.headers).get("Accept") === "application/x-ndjson") {
-      if (
-        url.pathname === "/upstream/dispatcher/v1/sessions:watch" ||
-        url.pathname === "/upstream/dispatcher/v1/historicalThreads:watch" ||
-        url.pathname === "/upstream/history/v1/session-summaries:watch"
-      ) {
-        const watch = new ServedWatch(String(input), init?.signal ?? undefined);
+  vi.stubGlobal(
+    "fetch",
+    connectFetch((input: RequestInfo | URL, init?: RequestInit) => {
+      const url = new URL(String(input), "http://test");
+      if (url.pathname === "/upstream/app/agentplane.app.AppService/ListThreadMetadata" && init?.method === "POST") {
+        return Promise.resolve(threadMetadataListResponse(listedThreads.map((row) => row.metadata)));
+      }
+      if (url.pathname === "/upstream/app/agentplane.app.AppService/WatchThreadMetadata" && init?.method === "POST") {
+        const watch = threadMetadataWatch(String(input), init.signal ?? undefined);
         threadServed.push(watch);
-        if (!reconnected(threadServed, watch)) {
-          if (url.pathname === "/upstream/dispatcher/v1/sessions:watch") {
-            for (const [index, candidate] of listedThreads.entries()) {
-              if (candidate.session)
-                watch.send({ session: toJson(SessionSchema, candidate.session), resumeToken: `test-session-${index}` });
-            }
-            watch.send({ caughtUp: {}, resumeToken: "test-snapshot-token" });
-          } else if (url.pathname === "/upstream/dispatcher/v1/historicalThreads:watch") {
-            watch.send({ caughtUp: {}, resumeToken: "test-historical-token" });
-          } else {
-            const ids = url.searchParams.getAll("selected.session_ids");
-            watch.send({
-              snapshot: {
-                summaries: listedThreads
-                  .filter((row) => ids.includes(row.metadata.threadId))
-                  .map((row) => toJson(SessionSummarySchema, create(SessionSummarySchema, row.summary))),
-              },
-            });
-          }
-        }
+        if (!reconnected(threadServed, watch)) watch.send({ changed: {}, updatesConnected: true });
         return Promise.resolve(watch.response);
       }
-    }
-    return eventFetch(input, init);
-  });
+      if (url.pathname === `${ENVIRONMENTS}BatchGetEnvironmentResourceSummaries` && init?.method === "POST")
+        return Promise.resolve(Response.json({ items: [] }));
+      if (new Headers(init?.headers).get("Accept") === "application/connect+json") {
+        const request = JSON.parse(String(init?.body)) as Record<string, unknown>;
+        if (
+          url.pathname === `${DISPATCHER}WatchSessions` ||
+          url.pathname === `${DISPATCHER}WatchHistoricalThreads` ||
+          url.pathname === `${HISTORY}WatchSessionSummaries`
+        ) {
+          const watch = new ServedWatch(String(input), init?.signal ?? undefined, { request });
+          threadServed.push(watch);
+          if (!reconnected(threadServed, watch)) {
+            if (url.pathname === `${DISPATCHER}WatchSessions`) {
+              for (const [index, candidate] of listedThreads.entries()) {
+                if (candidate.session)
+                  watch.send({
+                    session: toJson(SessionSchema, candidate.session),
+                    resumeToken: `test-session-${index}`,
+                  });
+              }
+              watch.send({ caughtUp: {}, resumeToken: "test-snapshot-token" });
+            } else if (url.pathname === `${DISPATCHER}WatchHistoricalThreads`) {
+              watch.send({ caughtUp: {}, resumeToken: "test-historical-token" });
+            } else {
+              const selected = request.selected as { sessionIds?: string[] } | undefined;
+              const ids = selected?.sessionIds ?? [];
+              watch.send({
+                snapshot: {
+                  summaries: listedThreads
+                    .filter((row) => ids.includes(row.metadata.threadId))
+                    .map((row) => toJson(SessionSummarySchema, create(SessionSummarySchema, row.summary))),
+                },
+              });
+            }
+          }
+          return Promise.resolve(watch.response);
+        }
+      }
+      return eventFetch(input, init);
+    })
+  );
   fetchMock.mockImplementation((input: RequestInfo | URL, init?: RequestInit) => {
-    const request = input instanceof Request ? input : new Request(input, init);
+    const request = input instanceof Request ? input : new Request(new URL(String(input), "http://test"), init);
     const url = new URL(request.url);
-    if (url.pathname === "/upstream/app-config/v1/models") {
+    if (url.pathname === "/upstream/app/agentplane.app.AppService/ListModels") {
       return Promise.resolve(
         Response.json({
           models: [],
@@ -270,10 +280,10 @@ async function render(
         })
       );
     }
-    if (/^\/upstream\/dispatcher\/v1\/sessions\/[^/]+:(un)?archive$/.test(url.pathname)) {
+    if (url.pathname === `${DISPATCHER}ArchiveSession` || url.pathname === `${DISPATCHER}UnarchiveSession`) {
       return Promise.resolve(new Response(null, { status: 204 }));
     }
-    if (/^\/upstream\/dispatcher\/v1\/sessions\/[^/]+\/subscriptions$/.test(url.pathname)) {
+    if (url.pathname === `${DISPATCHER}ListSubscriptions`) {
       return Promise.resolve(Response.json({ subscriptions: [] }));
     }
     throw new Error(`Unexpected request: ${request.method} ${url.pathname}`);
@@ -307,8 +317,8 @@ async function render(
       served: threadServed,
       pathname: "/upstream/app/agentplane.app.AppService/WatchThreadMetadata",
     },
-    sandboxStream: { served, pathname: "/upstream/environments/v1/environments:watch" },
-    noticeUrls,
+    sandboxStream: { served, pathname: `${ENVIRONMENTS}WatchEnvironments` },
+    noticeSessionIds,
   };
 }
 
@@ -710,14 +720,17 @@ it("hides archived threads until the switch is toggled, and archives a thread fr
   await act(async () => archiveButton.click());
   const archiveCall = fetchMock.mock.calls.find(
     ([input, init]) =>
-      new URL((input instanceof Request ? input : new Request(input, init)).url).pathname ===
-      "/upstream/dispatcher/v1/sessions/t-1:archive"
+      new URL((input instanceof Request ? input : new Request(new URL(String(input), "http://test"), init)).url)
+        .pathname === `${DISPATCHER}ArchiveSession`
   );
   expect(archiveCall).toBeDefined();
   if (!archiveCall) throw new Error("missing archive request");
-  expect(
-    (archiveCall[0] instanceof Request ? archiveCall[0] : new Request(archiveCall[0], archiveCall[1])).method
-  ).toBe("POST");
+  const archiveRequest =
+    archiveCall[0] instanceof Request
+      ? archiveCall[0]
+      : new Request(new URL(String(archiveCall[0]), "http://test"), archiveCall[1]);
+  expect(archiveRequest.method).toBe("POST");
+  expect(await archiveRequest.json()).toEqual({ sessionId: "t-1" });
 });
 
 it("grows the window a page at a time and narrows it to a search", async () => {
@@ -826,8 +839,8 @@ it.each([
   await act(async () => archiveButton.click());
   const archiveCall = fetchMock.mock.calls.find(
     ([input, init]) =>
-      new URL((input instanceof Request ? input : new Request(input, init)).url).pathname ===
-      "/upstream/dispatcher/v1/sessions/t-1:archive"
+      new URL((input instanceof Request ? input : new Request(new URL(String(input), "http://test"), init)).url)
+        .pathname === `${DISPATCHER}ArchiveSession`
   );
   expect(archiveCall).toBeDefined();
 });
@@ -1050,7 +1063,7 @@ it("counts each listed thread's unprocessed notifications and flags failed deliv
     sandboxThread("00000000-0000-4000-8000-000000000003", "Delivery-failed thread", "box"),
     sandboxThread("00000000-0000-4000-8000-000000000004", "Empty-inbox thread", "box"),
   ];
-  const { noticeUrls } = await render(threads, sandboxes, {
+  const { noticeSessionIds } = await render(threads, sandboxes, {
     notices: {
       "00000000-0000-4000-8000-000000000001": {
         queued: 2,
@@ -1067,9 +1080,7 @@ it("counts each listed thread's unprocessed notifications and flags failed deliv
     },
   });
   await act(async () => {});
-  expect(
-    noticeUrls.map((url) => decodeURIComponent(new URL(url, "http://test").pathname.split("/").at(-3)!)).sort()
-  ).toEqual(threads.map(({ metadata }) => metadata.threadId).sort());
+  expect(noticeSessionIds.sort()).toEqual(threads.map(({ metadata }) => metadata.threadId).sort());
   const badge = (name: string): [string | null, string | null] | undefined => {
     const element = row(name).querySelector(".agentplane-thread-list-row-notices");
     return element === null ? undefined : [element.getAttribute("data-state"), element.textContent];
@@ -1081,6 +1092,8 @@ it("counts each listed thread's unprocessed notifications and flags failed deliv
   expect(badge("Empty-inbox thread")).toBeUndefined();
   // Viewing the list sends nothing back: only the agent acknowledges its inbox.
   expect(
-    fetchMock.mock.calls.map(([input, init]) => (input instanceof Request ? input : new Request(input, init)).method)
-  ).not.toContain("POST");
+    fetchMock.mock.calls.map(
+      ([input]) => new URL(input instanceof Request ? input.url : String(input), "http://test").pathname
+    )
+  ).not.toContain(`${DISPATCHER}AcknowledgeMailbox`);
 });

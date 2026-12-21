@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { connectFetch } from "../testing/connect_fetch";
 import { create, toJson } from "@bufbuild/protobuf";
 import { EnvironmentDescriptorSchema } from "../../../environments/v1/environment_service_pb";
 import { readySandbox } from "../testing/sandbox";
@@ -17,6 +18,10 @@ import { Sidebar } from "../shell/sidebar";
 import { ServedWatch, serveEventStreams } from "../testing/watch";
 import { threadView } from "./testing/state";
 import { timestampFromDate } from "@bufbuild/protobuf/wkt";
+
+const DISPATCHER = "/upstream/dispatcher/agentplane.runner_gateway.dispatcher.SessionDispatcher/";
+const HISTORY = "/upstream/history/agentplane.history_service.HistoryService/";
+const ENVIRONMENTS = "/upstream/environments/agentplane.environments.v1.EnvironmentService/";
 
 let container: HTMLDivElement;
 let summaryWatch: ServedWatch | undefined;
@@ -54,11 +59,11 @@ async function render(): Promise<{ threadStreams: string[]; listRequests: string
   serveEventStreams(
     (stream) => {
       const { pathname, searchParams } = stream.url;
-      if (/^\/upstream\/dispatcher\/v1\/sessions\/[^/]+\/mailbox\/status:watch$/.test(pathname)) {
+      if (pathname === `${DISPATCHER}WatchMailboxStatus`) {
         stream.send({ status: {} });
         return;
       }
-      if (pathname === "/upstream/environments/v1/environments:watch") {
+      if (pathname === `${ENVIRONMENTS}WatchEnvironments`) {
         stream.send({ snapshot: { environments: [toJson(EnvironmentDescriptorSchema, SANDBOX)] } });
         stream.send({ snapshotComplete: {} });
         return;
@@ -66,58 +71,61 @@ async function render(): Promise<{ threadStreams: string[]; listRequests: string
       throw new Error(`Unexpected event stream route: ${pathname}${searchParams}`);
     },
     otherFetch,
-    (path) =>
-      /^\/upstream\/dispatcher\/v1\/sessions\/[^/]+\/mailbox\/status:watch$/.test(path) ||
-      path === "/upstream/environments/v1/environments:watch"
+    (path) => path === `${DISPATCHER}WatchMailboxStatus` || path === `${ENVIRONMENTS}WatchEnvironments`
   );
   const eventFetch = globalThis.fetch;
-  vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => {
-    const pathname = new URL(String(input), window.location.href).pathname;
-    if (pathname === "/upstream/app/agentplane.app.AppService/ListThreadMetadata" && init?.method === "POST") {
-      listRequests.push(pathname);
-      return Promise.resolve(threadMetadataListResponse(THREADS.map((row) => row.metadata)));
-    }
-    if (pathname === "/upstream/app/agentplane.app.AppService/WatchThreadMetadata" && init?.method === "POST") {
-      const watch = threadMetadataWatch(String(input), init.signal ?? undefined);
-      threadStreams.push(pathname);
-      watch.send({ changed: {}, updatesConnected: true });
-      return Promise.resolve(watch.response);
-    }
-    if (new Headers(init?.headers).get("Accept") === "application/x-ndjson") {
-      const watch = new ServedWatch(String(input), init?.signal ?? undefined);
-      const pathname = watch.url.pathname;
-      if (pathname === "/upstream/environments/v1/environments:watch" || pathname.endsWith("/mailbox/status:watch"))
-        return eventFetch(input, init);
-      if (
-        pathname !== "/upstream/dispatcher/v1/sessions:watch" &&
-        pathname !== "/upstream/dispatcher/v1/historicalThreads:watch" &&
-        pathname !== "/upstream/history/v1/session-summaries:watch"
-      ) {
-        throw new Error(`Unexpected Thread watch route: ${pathname}`);
+  vi.stubGlobal(
+    "fetch",
+    connectFetch((input: RequestInfo | URL, init?: RequestInit) => {
+      const pathname = new URL(String(input), window.location.href).pathname;
+      if (pathname === "/upstream/app/agentplane.app.AppService/ListThreadMetadata" && init?.method === "POST") {
+        listRequests.push(pathname);
+        return Promise.resolve(threadMetadataListResponse(THREADS.map((row) => row.metadata)));
       }
-      threadStreams.push(pathname);
-      if (pathname === "/upstream/dispatcher/v1/sessions:watch") {
-        for (const candidate of THREADS)
-          if (candidate.session)
-            watch.send({ session: toJson(SessionSchema, candidate.session), resumeToken: "test-session" });
-        watch.send({ caughtUp: {}, resumeToken: "test-snapshot-token" });
-      } else if (pathname === "/upstream/dispatcher/v1/historicalThreads:watch") {
-        watch.send({ caughtUp: {}, resumeToken: "test-historical-token" });
-      } else {
-        summaryWatch = watch;
-        const ids = watch.url.searchParams.getAll("selected.session_ids");
-        watch.send({
-          snapshot: {
-            summaries: THREADS.filter((row) => ids.includes(row.metadata.threadId)).map((row) =>
-              toJson(SessionSummarySchema, create(SessionSummarySchema, row.summary))
-            ),
-          },
-        });
+      if (pathname === "/upstream/app/agentplane.app.AppService/WatchThreadMetadata" && init?.method === "POST") {
+        const watch = threadMetadataWatch(String(input), init.signal ?? undefined);
+        threadStreams.push(pathname);
+        watch.send({ changed: {}, updatesConnected: true });
+        return Promise.resolve(watch.response);
       }
-      return Promise.resolve(watch.response);
-    }
-    return eventFetch(input, init);
-  });
+      if (new Headers(init?.headers).get("Accept") === "application/connect+json") {
+        const request = JSON.parse(String(init?.body)) as Record<string, unknown>;
+        const watch = new ServedWatch(String(input), init?.signal ?? undefined, { request });
+        const pathname = watch.url.pathname;
+        if (pathname === `${ENVIRONMENTS}WatchEnvironments` || pathname === `${DISPATCHER}WatchMailboxStatus`)
+          return eventFetch(input, init);
+        if (
+          pathname !== `${DISPATCHER}WatchSessions` &&
+          pathname !== `${DISPATCHER}WatchHistoricalThreads` &&
+          pathname !== `${HISTORY}WatchSessionSummaries`
+        ) {
+          throw new Error(`Unexpected Thread watch route: ${pathname}`);
+        }
+        threadStreams.push(pathname);
+        if (pathname === `${DISPATCHER}WatchSessions`) {
+          for (const candidate of THREADS)
+            if (candidate.session)
+              watch.send({ session: toJson(SessionSchema, candidate.session), resumeToken: "test-session" });
+          watch.send({ caughtUp: {}, resumeToken: "test-snapshot-token" });
+        } else if (pathname === `${DISPATCHER}WatchHistoricalThreads`) {
+          watch.send({ caughtUp: {}, resumeToken: "test-historical-token" });
+        } else {
+          summaryWatch = watch;
+          const selected = watch.request.selected as { sessionIds?: string[] } | undefined;
+          const ids = selected?.sessionIds ?? [];
+          watch.send({
+            snapshot: {
+              summaries: THREADS.filter((row) => ids.includes(row.metadata.threadId)).map((row) =>
+                toJson(SessionSummarySchema, create(SessionSummarySchema, row.summary))
+              ),
+            },
+          });
+        }
+        return Promise.resolve(watch.response);
+      }
+      return eventFetch(input, init);
+    })
+  );
   container = await renderWithMantine(
     <MemoryRouter>
       <RoutedThreadsLiveProvider>
@@ -159,9 +167,10 @@ function searchBox(scope: HTMLElement): HTMLInputElement {
 
 it("adds each Thread's harness, model and last activity to its row, which the sidebar leaves out", async () => {
   await render();
-  const fields = summaryWatch?.url.searchParams.get("selected.field_mask")?.split(",") ?? [];
-  expect(fields).toContain("last_event_at");
-  expect(fields).not.toContain("last_model_activity_at");
+  const selected = summaryWatch?.request.selected as { fieldMask?: string; fieldUpdates?: boolean } | undefined;
+  const fields = selected?.fieldMask?.split(",") ?? [];
+  expect(fields).toContain("lastEventAt");
+  expect(fields).not.toContain("lastModelActivityAt");
   expect(fields).not.toContain("idle_since");
   const alpha = row(home(), "Alpha thread").querySelector(".agentplane-thread-list-row-detail");
   expect(alpha?.textContent).toContain("Claude");
@@ -173,7 +182,8 @@ it("adds each Thread's harness, model and last activity to its row, which the si
 
 it("merges changed summary fields and clears absent values", async () => {
   await render();
-  expect(summaryWatch?.url.searchParams.get("selected.field_updates")).toBe("true");
+  const selected = summaryWatch?.request.selected as { fieldMask?: string; fieldUpdates?: boolean } | undefined;
+  expect(selected?.fieldUpdates).toBe(true);
   await act(async () => {
     summaryWatch?.send({
       summaryUpdate: {
@@ -202,11 +212,11 @@ it("shares one search with the sidebar while reusing the generated update watche
   });
   expect(searchBox(sidebar()).value).toBe("beta");
   await act(async () => vi.runAllTimers());
-  expect(threadStreams.filter((path) => path === "/upstream/dispatcher/v1/sessions:watch")).toHaveLength(1);
+  expect(threadStreams.filter((path) => path === `${DISPATCHER}WatchSessions`)).toHaveLength(1);
   expect(
     threadStreams.filter((path) => path === "/upstream/app/agentplane.app.AppService/WatchThreadMetadata")
   ).toHaveLength(1);
-  expect(threadStreams.filter((path) => path === "/upstream/history/v1/session-summaries:watch")).toHaveLength(2);
+  expect(threadStreams.filter((path) => path === `${HISTORY}WatchSessionSummaries`)).toHaveLength(2);
   expect(listRequests).toHaveLength(1);
   for (const scope of [home(), sidebar()]) {
     expect(row(scope, "Beta thread")).toBeDefined();

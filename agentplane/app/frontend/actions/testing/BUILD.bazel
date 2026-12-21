@@ -42,6 +42,7 @@ ts_library(
         "//agentplane/app/frontend/actions:call_tool_result",
         "//agentplane/app/frontend/actions/rendering:dispatch",
         "//agentplane/app/frontend/actions/rendering:index",
+        "//agentplane/app/frontend/testing:connect_fetch",
         "//agentplane/app/frontend/transport:query",
     ],
 )
@@ -58,7 +59,8 @@ ts_library(
     deps = [
         "//:node_modules/@bufbuild/protobuf",
         "//agentplane/action_service/api/contracts:action_service_pb",
-        "//agentplane/app/frontend/testing:fetch_mock",
+        "//agentplane/action_service/api/contracts:operator_action_service_pb",
+        "//agentplane/app/frontend/testing:connect_fetch",
     ],
 )
 

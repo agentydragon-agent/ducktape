@@ -1,11 +1,17 @@
 // @vitest-environment happy-dom
+import { create } from "@bufbuild/protobuf";
+import { WireType } from "@bufbuild/protobuf/wire";
+import { createClient } from "@connectrpc/connect";
+import { createConnectTransport } from "@connectrpc/connect-web";
+import { AppService, ListThreadMetadataRequestSchema, ListThreadMetadataResponseSchema } from "../../app_service_pb";
+import { rpcRoute } from "./connect_fetch";
 import { expect, it } from "vitest";
-import { liveNdjsonWatch, publishStreams } from "./network";
+import { liveRpcWatch, publishStreams } from "./network";
 
 it("publishes deltas only to matching live watches and removes canceled readers", async () => {
   const updates: string[] = [];
-  const response = liveNdjsonWatch(
-    "/upstream/actions/v1/requests:watch",
+  const response = liveRpcWatch(
+    "WatchActionRequests",
     [{ snapshotComplete: {} }],
     () => {
       updates.push("published");
@@ -13,15 +19,15 @@ it("publishes deltas only to matching live watches and removes canceled readers"
     },
     undefined
   );
-  const reader = response.body!.pipeThrough(new TextDecoderStream()).getReader();
-  expect((await reader.read()).value).toBe('{"result":{"snapshotComplete":{}}}\n');
-  publishStreams("other:watch");
+  const reader = response.frames.getReader();
+  expect((await reader.read()).value).toEqual({ snapshotComplete: {} });
+  publishStreams("WatchOther");
   expect(updates).toEqual([]);
-  publishStreams("requests:watch");
-  expect((await reader.read()).value).toBe('{"result":{"upsert":{"id":"changed"}}}\n');
+  publishStreams("WatchActionRequests");
+  expect((await reader.read()).value).toEqual({ upsert: { id: "changed" } });
   expect(updates).toEqual(["published"]);
   await reader.cancel();
-  publishStreams("requests:watch");
+  publishStreams("WatchActionRequests");
   expect(updates).toEqual(["published"]);
 });
 
@@ -30,8 +36,8 @@ it("removes an aborted watch and honors a signal already aborted at construction
     const stopped = new AbortController();
     let published = false;
     if (alreadyAborted) stopped.abort();
-    const response = liveNdjsonWatch(
-      "/abort:watch",
+    const response = liveRpcWatch(
+      "/WatchAbort",
       [],
       () => {
         published = true;
@@ -39,10 +45,31 @@ it("removes an aborted watch and honors a signal already aborted at construction
       },
       stopped.signal
     );
-    const reader = response.body!.getReader();
+    const reader = response.frames.getReader();
     if (!alreadyAborted) stopped.abort();
     await expect(reader.read()).rejects.toThrow("aborted");
-    publishStreams("abort:watch");
+    publishStreams("WatchAbort");
     expect(published).toBe(false);
   }
+});
+
+it("preserves unknown protobuf fields through a visual RPC in both directions", async () => {
+  const route = rpcRoute("app", AppService.method.listThreadMetadata, (request) => {
+    const page = create(ListThreadMetadataResponseSchema, { nextPageToken: request.pageToken });
+    page.$unknown = request.$unknown;
+    return page;
+  });
+  const client = createClient(
+    AppService,
+    createConnectTransport({
+      baseUrl: "http://test/upstream/app",
+      useBinaryFormat: true,
+      fetch: (input, init) => route.handle(new Request(input, init)),
+    })
+  );
+  const request = create(ListThreadMetadataRequestSchema, { pageToken: "page" });
+  request.$unknown = [{ no: 100, wireType: WireType.Varint, data: new Uint8Array([42]) }];
+  const page = await client.listThreadMetadata(request);
+  expect(page.nextPageToken).toBe("page");
+  expect(page.$unknown).toEqual(request.$unknown);
 });

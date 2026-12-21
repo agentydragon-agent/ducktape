@@ -5,7 +5,8 @@ import {
   ActionRequestSchema,
   type ActionRequest,
 } from "../../../../action_service/api/contracts/action_service_pb";
-import type { Route } from "../../testing/fetch_mock";
+import { rpcRoute, type RpcRoute } from "../../testing/connect_fetch";
+import { OperatorActionService } from "../../../../action_service/api/contracts/operator_action_service_pb";
 
 export type ActionKey = { group: string; name: string; presentationContract?: string };
 export type ActionArguments = NonNullable<ActionRequest["arguments"]>;
@@ -141,10 +142,16 @@ export function actionReceipt(
   return receipt;
 }
 
-export function actionIntegrationSummaryRoute(current: () => Record<string, JsonValue> | null): Route {
+export function actionIntegrationSummaryRoutes(current: () => Record<string, JsonValue> | null): RpcRoute[] {
+  const methods = OperatorActionService.method;
   return [
-    "GET",
-    /^\/upstream\/actions\/v1\/operator\/action-requests\/[^/]+\/(gmail-thread-summaries|gmail-resource-summaries|github-label-summaries|github-push-files-preview|shell-command-preview|tana-node-summaries|google-calendar-event-preview|grocy-reference-summaries)$/,
-    (match) => current()?.[match[1]!],
+    rpcRoute("actions", methods.getGmailThreadSummaries, () => current()?.["gmail-thread-summaries"]),
+    rpcRoute("actions", methods.getGmailResourceSummaries, () => current()?.["gmail-resource-summaries"]),
+    rpcRoute("actions", methods.getGitHubLabelSummaries, () => current()?.["github-label-summaries"]),
+    rpcRoute("actions", methods.getGitHubPushFilesPreview, () => current()?.["github-push-files-preview"]),
+    rpcRoute("actions", methods.getShellCommandPreview, () => current()?.["shell-command-preview"]),
+    rpcRoute("actions", methods.getTanaNodeSummaries, () => current()?.["tana-node-summaries"]),
+    rpcRoute("actions", methods.getGoogleCalendarEventPreview, () => current()?.["google-calendar-event-preview"]),
+    rpcRoute("actions", methods.getGrocyReferenceSummaries, () => current()?.["grocy-reference-summaries"]),
   ];
 }

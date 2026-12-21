@@ -2763,6 +2763,23 @@ The common lift restores the unchanged suffix and checks the link boundary.
 A record, array, lexical read, arithmetic initializer or forwarded closure
 needs no rule for the syntax of its neighbors.
 
+For a common prefix, `Compose.sharedCut` checks both linked orders
+and the first machine transition. A failed check selects an empty
+prefix, so each full order must stand on its own. Otherwise both tails
+start at the same reached state. [`PrefixBudgetFor.extend`](Operations/Machine/Prefix.lean)
+takes the maximum of the prefix and tail thresholds for each order.
+The domain includes the host premises used by the prefix and either tail.
+
+The [record fixture](Operations/Test/RecordPrefixTest.lean) moves an
+allocation across three declarations after 101 shared rows. Changing
+the middle declaration to read the allocation must fail. Temporary
+counters on the independent case measured
+[210 row steps](https://app.buildbuddy.io/invocation/10bd88b9-bb33-425a-8e9f-12154dc26595)
+before sharing and [109](https://app.buildbuddy.io/invocation/9ca8c727-b771-46d5-a01a-7fafe11cf6c7)
+afterward: 101 plus two tails of four. Separate replay visited the three
+supplied positions once each. Recheck `record_prefix_test` and
+`joint_decision_axioms_test`.
+
 The [prefix checker](Operations/Machine/Prefix.lean) and whole-order
 composition both call `sharedRow?` for scalar writes, functions, objects,
 computed reads and constant calls. Each receives the reached store.
@@ -2780,9 +2797,31 @@ String append uses the same reached-state step as scalar assignment.
 Function and retained closure initialization supply separate steps. The
 comparison is symmetric and checks the writable text cell in each order.
 
-[Local calls](Operations/Machine/CallRow.lean) contribute the resolved
-callee's cost, writes and post-state. Each order resolves the next call
-against its own intermediate store. A call need not be the last swap.
+[Arithmetic initializers](Operations/Arithmetic/Placement.lean) and
+[local calls](Operations/Machine/CallRow.lean) use the same
+[expression derivation](Operations/Machine/Projection.lean). Unary minus
+on a Number keeps the operand's reads and costs two additional transitions.
+For [ApplyStringOrNumericBinaryOperator](https://tc39.es/ecma262/#sec-applystringornumericbinaryoperator),
+[`binop_arithmetic`](../EsmSplit/CoreJS/Runtime/Operators.lean) removes the
+host classifier only for non-comparison operators. Require a successful
+operation and exclude addition that could call user code. String addition
+therefore works both in a writable initializer and in a return expression.
+
+[ArgumentListEvaluation](https://tc39.es/ecma262/#sec-runtime-semantics-argumentlistevaluation)
+starts after saving the callee. The [call budget](Operations/Machine/Initializer.lean)
+charges one tick for an empty list or the operand cost plus four for an
+single argument. The checker requires a primitive value. Keep the
+[ordered calls](Operations/Test/MoveTest.lean) that pass a function as an
+argument: a handler can observe which result cell was initialized first.
+Spread would require iterator evidence.
+[Function entry](Operations/SingleArgumentCall.lean) receives the derived
+value, even when the parameter shadows an outer name. Resume in the store
+returned by the call. Each order resolves the callee and operands anew.
+
+Run `corpus_arithmetic_test` for the [strict layouts](fixtures/cli/arithmetic_primitives/),
+including the earlier snapshot and three uninitialized reads. Audit the
+argument, call and schedule proofs with `operations_shared_prefix_axioms_test`,
+`single_argument_call_axioms_test` and `joint_decision_axioms_test`.
 
 RegExp construction uses the same reached-state fold. Constructor and
 factory rows carry their admitted-world budget and check the live callee;

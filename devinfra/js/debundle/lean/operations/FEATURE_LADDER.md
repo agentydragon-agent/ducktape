@@ -31,6 +31,11 @@ Run each group with `bbr test //devinfra/js/debundle/lean/operations:corpus_<gro
    stays 42, the snapshot stays 10, and the assignment and final balance are
    both 15. Moving the write ahead of the snapshot changes that read;
    extracting the binding without its writer leaves an assignment to an import.
+   The [primitive layouts](fixtures/cli/arithmetic_primitives/) exercise
+   signed zero, string assignment and calls with a computed NaN or a
+   string. Advancing the write across a snapshot changes its value.
+   An earlier argument, negation or captured read can hit the temporal
+   dead zone.
 4. [functions](corpus_functions_test.mjs): Swap two independent function
    owners and run the caller from the entry or a third module. After
    `reverse()`, `run(4)` must change from 10 to 6. Calls can cross module
@@ -83,10 +88,8 @@ Run each group with `bbr test //devinfra/js/debundle/lean/operations:corpus_<gro
     Moving the same block ahead of an earlier read is refused: that snapshot
     would change from `undefined` to `10`.
 
-## Safe layouts still to certify
-
-- Given `const initial = 1; function write() { initial = 3; } export { initial, write };`,
-  move only `write`. After startup the assignment already throws `TypeError`
-  and leaves `initial` at 1. Preserve both observations. With a mutable
-  binding, the original write succeeds, so making it write to an import
-  would change behavior.
+    Moving only [the literal writer](fixtures/cli/bindings_initialized/literal.mjs)
+    keeps the initialized constant at 1 and the assignment throws `TypeError`.
+    The [mutable control](fixtures/cli/bindings_initialized/mutable.mjs) must
+    refuse: the original write succeeds. The [proof](../SPEC.md#acceptance)
+    covers the isolated literal assignment, not an arbitrary right-hand side.

@@ -40,13 +40,10 @@ applies before [common lowering](../../SPEC.md#acceptance).
 
 ### Move a calculation ahead of an independent initializer
 
-The [four arithmetic and call cases](plain_clients/known_numeric/README.md)
-keep the local binding with its reader. Strict startup stops because the
-checker proves only `up-to-stop`. Promote each fixed layout into the
-[arithmetic corpus](../corpus_arithmetic_test.mjs) with `runSpec` and
-renaming off. Check the requested owner and compare both entries to the
-listed values using `assert.deepStrictEqual` so that `-0` differs from
-`0` and `NaN` compares equal to itself.
+The [four arithmetic and call cases](../fixtures/cli/arithmetic_primitives/)
+keep the local binding with its reader. The [arithmetic corpus](../corpus_arithmetic_test.mjs)
+now tests the source and emitted exports with strict comparisons and
+checks refusal for a changed snapshot and uninitialized reads.
 
 ## Preview compatibility when migrating batch checks
 

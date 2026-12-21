@@ -15,119 +15,92 @@ import (
 func TestForwardHTTPForwardsOnlyAllowlistedHeaders(t *testing.T) {
 	var forwarded *http.Request
 	upstream := NewHandlerUpstream(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) { forwarded = r }))
-	request := httptest.NewRequest(http.MethodPatch, "/upstream/v1/items/42?dry_run=true", nil)
-	request.Header.Set("Accept", "application/json")
-	request.Header.Set("Content-Type", "application/json")
+	request := httptest.NewRequest(http.MethodPost, "/upstream/test.v1.Items/Update?dry_run=true", nil)
+	request.Header.Set("Accept", "application/proto")
+	request.Header.Set("Content-Type", "application/proto")
+	request.Header.Set("Connect-Protocol-Version", "1")
 	request.Header.Set("User-Agent", strings.Repeat("x", 301))
 	request.Header.Set("Cookie", "browser-cookie")
 	request.Header.Set("Authorization", "browser-credential")
 	request.Header.Set("X-Secret", "secret")
-	if err := upstream.ForwardHTTP(httptest.NewRecorder(), request, request.Context(), "v1/items/42", "operator-token"); err != nil {
+	if err := upstream.ForwardHTTP(httptest.NewRecorder(), request, request.Context(), "operator-token"); err != nil {
 		t.Fatal(err)
 	}
-	if forwarded.Method != http.MethodPatch || forwarded.URL.Path != "/v1/items/42" || forwarded.URL.RawQuery != "dry_run=true" {
+	if forwarded.Method != http.MethodPost || forwarded.URL.Path != request.URL.Path || forwarded.URL.RawQuery != "dry_run=true" {
 		t.Errorf("forwarded request = %s %s?%s", forwarded.Method, forwarded.URL.Path, forwarded.URL.RawQuery)
 	}
 	want := http.Header{
-		"Accept": {"application/json"}, "Content-Type": {"application/json"}, "User-Agent": {strings.Repeat("x", 300)},
-		"Authorization": {"Bearer operator-token"}, "Accept-Encoding": {"identity"},
+		"Accept": {"application/proto"}, "Content-Type": {"application/proto"}, "User-Agent": {strings.Repeat("x", 300)},
+		"Connect-Protocol-Version": {"1"}, "Authorization": {"Bearer operator-token"}, "Accept-Encoding": {"identity"},
 	}
 	if !reflect.DeepEqual(forwarded.Header, want) {
 		t.Errorf("forwarded headers = %v, want %v", forwarded.Header, want)
 	}
 }
 
-func TestGeneratedFacadeRouteAllowed(t *testing.T) {
-	for _, test := range []struct {
-		method string
-		path   string
-		want   bool
-	}{
-		{http.MethodGet, "v1/items", true},
-		{http.MethodPost, "v1/items:search", true},
-		{http.MethodPatch, "v1/items/42", true},
-		{http.MethodDelete, "v1/items/42", true},
-		{http.MethodPut, "v1/items/42", false},
-		{http.MethodPost, "v2/items", false},
-		{http.MethodPost, "v1/../admin", false},
-		{http.MethodPost, "v1//items", false},
-		{http.MethodPost, `v1/items\admin`, false},
-	} {
-		t.Run(test.method+"_"+test.path, func(t *testing.T) {
-			if got := GeneratedFacadeRouteAllowed(test.method, test.path); got != test.want {
-				t.Fatalf("GeneratedFacadeRouteAllowed(%q, %q) = %v, want %v", test.method, test.path, got, test.want)
-			}
-		})
-	}
-}
-
 func TestRelayFlushesSmallLiveUpdatesAndCancelsUpstreamOnDisconnect(t *testing.T) {
-	for _, contentType := range []string{"text/event-stream", "application/x-ndjson"} {
-		t.Run(contentType, func(t *testing.T) {
-			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-			defer cancel()
-			emit := make(chan string)
-			upstreamClosed := make(chan struct{})
-			upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				defer close(upstreamClosed)
-				w.Header().Set("Content-Type", contentType)
-				w.WriteHeader(http.StatusOK)
-				w.(http.Flusher).Flush()
-				for {
-					select {
-					case <-r.Context().Done():
-						return
-					case data := <-emit:
-						_, _ = io.WriteString(w, data)
-						w.(http.Flusher).Flush()
-					}
-				}
-			}))
-			defer upstream.Close()
-			proxy, err := NewUpstreamProxy(upstream.Client(), upstream.URL)
-			if err != nil {
-				t.Fatal(err)
-			}
-			relay := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				proxy.Relay(w, r, RelayRequest{
-					Method: http.MethodGet, Path: "watch", Header: http.Header{},
-					ResponseHeaders: map[string]struct{}{"content-type": {}}, CacheControl: "no-store",
-					OnError: func(http.ResponseWriter, *http.Request, error) { t.Error("relay failed") },
-				})
-			}))
-			defer relay.Close()
-			request, err := http.NewRequestWithContext(ctx, http.MethodGet, relay.URL, nil)
-			if err != nil {
-				t.Fatal(err)
-			}
-			response, err := relay.Client().Do(request)
-			if err != nil {
-				t.Fatalf("headers did not arrive before the first update: %v", err)
-			}
-			defer response.Body.Close()
-			for _, update := range []string{"data: first\n\n", "data: second\n\n"} {
-				select {
-				case emit <- update:
-				case <-ctx.Done():
-					t.Fatal(ctx.Err())
-				}
-				body := make([]byte, len(update))
-				if _, err := io.ReadFull(response.Body, body); err != nil {
-					t.Fatalf("small update was buffered until a later write: %v", err)
-				}
-				if string(body) != update {
-					t.Fatalf("update = %q, want %q", body, update)
-				}
-			}
-			if err := response.Body.Close(); err != nil {
-				t.Fatal(err)
-			}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	emit := make(chan string)
+	upstreamClosed := make(chan struct{})
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		defer close(upstreamClosed)
+		w.Header().Set("Content-Type", "text/event-stream; charset=utf-8")
+		w.WriteHeader(http.StatusOK)
+		w.(http.Flusher).Flush()
+		for {
 			select {
-			case <-upstreamClosed:
-			case <-ctx.Done():
-				t.Fatal("browser disconnect did not close the upstream watch")
+			case <-r.Context().Done():
+				return
+			case data := <-emit:
+				_, _ = io.WriteString(w, data)
+				w.(http.Flusher).Flush()
 			}
+		}
+	}))
+	defer upstream.Close()
+	proxy, err := NewUpstreamProxy(upstream.Client(), upstream.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	relay := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		proxy.Relay(w, r, RelayRequest{
+			Method: http.MethodGet, Path: "watch", Header: http.Header{},
+			ResponseHeaders: map[string]struct{}{"content-type": {}}, CacheControl: "no-store",
+			OnError: func(http.ResponseWriter, *http.Request, error) { t.Error("relay failed") },
 		})
+	}))
+	defer relay.Close()
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, relay.URL, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	response, err := relay.Client().Do(request)
+	if err != nil {
+		t.Fatalf("headers did not arrive before the first update: %v", err)
+	}
+	defer response.Body.Close()
+	for _, update := range []string{"data: first\n\n", "data: second\n\n"} {
+		select {
+		case emit <- update:
+		case <-ctx.Done():
+			t.Fatal(ctx.Err())
+		}
+		body := make([]byte, len(update))
+		if _, err := io.ReadFull(response.Body, body); err != nil {
+			t.Fatalf("small update was buffered until a later write: %v", err)
+		}
+		if string(body) != update {
+			t.Fatalf("update = %q, want %q", body, update)
+		}
+	}
+	if err := response.Body.Close(); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-upstreamClosed:
+	case <-ctx.Done():
+		t.Fatal("browser disconnect did not close the upstream watch")
 	}
 }
 
