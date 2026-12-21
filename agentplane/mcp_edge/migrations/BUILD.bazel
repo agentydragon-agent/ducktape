@@ -1,9 +1,15 @@
 load("@io_bazel_rules_go//go:def.bzl", "go_library", "go_test")
 
+filegroup(
+    name = "sql",
+    srcs = glob(["mcp_edge/*.sql"]),
+    visibility = ["//agentplane/mcp_edge:__subpackages__"],
+)
+
 go_library(
     name = "migrations",
     srcs = ["migrations.go"],
-    embedsrcs = glob(["mcp_edge/*.sql"]),
+    embedsrcs = [":sql"],
     importpath = "github.com/agentydragon/ducktape/agentplane/mcp_edge/migrations",
     visibility = ["//agentplane/mcp_edge:__subpackages__"],
     deps = ["//agentplane/postgres/migrate"],
