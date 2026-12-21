@@ -2,7 +2,6 @@ package connections
 
 import (
 	"context"
-	"database/sql"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -160,8 +159,8 @@ func (s *Store) RunClaimSync(ctx context.Context, period time.Duration) {
 // boundClaims lists the claim every bound Connection holds, read on one snapshot.
 func (s *Store) boundClaims(ctx context.Context) ([]identityclaims.Claim, error) {
 	var claims []identityclaims.Claim
-	err := s.read(ctx, func(tx *sql.Tx) error {
-		rows, err := sqlcdb.New(tx).BoundClaims(ctx)
+	err := s.read(ctx, func(tx *sqlcdb.Queries) error {
+		rows, err := tx.BoundClaims(ctx)
 		if err != nil {
 			return err
 		}

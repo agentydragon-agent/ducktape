@@ -63,7 +63,7 @@ func (s *Server) Authorize(ctx context.Context, r *op.ClientRequest[oidc.AuthReq
 		state = &request.State
 	}
 	var handle string
-	err := s.transaction(ctx, func(tx *sql.Tx) error {
+	err := s.transaction(ctx, func(tx sqlcdb.Tx) error {
 		var expiresAt time.Time
 		var err error
 		handle, expiresAt, err = s.connections.CreateEnrollment(ctx, tx, connections.NewEnrollment{
@@ -74,7 +74,7 @@ func (s *Server) Authorize(ctx context.Context, r *op.ClientRequest[oidc.AuthReq
 		if err != nil {
 			return err
 		}
-		return sqlcdb.New(tx).CreateAuthorization(ctx, sqlcdb.CreateAuthorizationParams{
+		return tx.CreateAuthorization(ctx, sqlcdb.CreateAuthorizationParams{
 			ID: id, ClientID: request.ClientID, RedirectURI: request.RedirectURI, CodeChallenge: request.CodeChallenge,
 			State: state, ExpiresAt: expiresAt, UpstreamStateHash: digest(upstreamState), UpstreamVerifier: upstreamVerifier,
 		})
@@ -107,7 +107,7 @@ const (
 func (s *Server) callback(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	query := r.URL.Query()
-	q := sqlcdb.New(s.db)
+	q := s.queries
 	pending, err := q.PendingAuthorization(ctx, digest(query.Get("state")))
 	switch {
 	case errors.Is(err, sql.ErrNoRows):

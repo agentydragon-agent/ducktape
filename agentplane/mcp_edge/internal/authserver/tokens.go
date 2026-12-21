@@ -60,10 +60,9 @@ func (s *Server) CodeExchange(ctx context.Context, r *op.ClientRequest[oidc.Acce
 	var replayed error
 	// activation is the Connection bind the transaction made; it ends once the transaction has.
 	var activation *connections.Activation
-	err := s.transaction(ctx, func(tx *sql.Tx) error {
-		q := sqlcdb.New(tx)
+	err := s.transaction(ctx, func(tx sqlcdb.Tx) error {
 		hash := digest(r.Data.Code)
-		code, err := q.LockCode(ctx, &hash)
+		code, err := tx.LockCode(ctx, &hash)
 		switch {
 		case errors.Is(err, sql.ErrNoRows):
 			return oidc.ErrInvalidGrant().WithDescription(codeInvalid)
@@ -86,7 +85,7 @@ func (s *Server) CodeExchange(ctx context.Context, r *op.ClientRequest[oidc.Acce
 		if activation, err = s.connections.Activate(ctx, tx, code.ID, s.approver); err != nil {
 			return err
 		}
-		if err := q.MarkExchanged(ctx, sqlcdb.MarkExchangedParams{ID: code.ID, ExchangedAt: new(time.Now())}); err != nil {
+		if err := tx.MarkExchanged(ctx, sqlcdb.MarkExchangedParams{ID: code.ID, ExchangedAt: new(time.Now())}); err != nil {
 			return err
 		}
 		refreshable := code.UpstreamRefreshToken != nil && op.ValidateGrantType(r.Client, oidc.GrantTypeRefreshToken)
@@ -112,10 +111,9 @@ func (s *Server) RefreshToken(ctx context.Context, r *op.ClientRequest[oidc.Refr
 	var response *op.Response
 	// reused is the refusal of a reuse, which commits the revocation.
 	var reused error
-	err := s.transaction(ctx, func(tx *sql.Tx) error {
-		q := sqlcdb.New(tx)
+	err := s.transaction(ctx, func(tx sqlcdb.Tx) error {
 		hash := digest(r.Data.RefreshToken)
-		refresh, err := q.LockRefresh(ctx, hash)
+		refresh, err := tx.LockRefresh(ctx, hash)
 		switch {
 		case errors.Is(err, sql.ErrNoRows):
 			return oidc.ErrInvalidGrant().WithDescription(grantInvalid)
@@ -141,12 +139,12 @@ func (s *Server) RefreshToken(ctx context.Context, r *op.ClientRequest[oidc.Refr
 		case err != nil:
 			return oidc.ErrInvalidGrant().WithDescription(upstreamUnverified).WithParent(err)
 		}
-		if err := q.UpdateUpstream(ctx, sqlcdb.UpdateUpstreamParams{
+		if err := tx.UpdateUpstream(ctx, sqlcdb.UpdateUpstreamParams{
 			ID: refresh.ID, UpstreamExpiresAt: &signedIn.expiresAt, UpstreamRefreshToken: signedIn.refreshToken,
 		}); err != nil {
 			return err
 		}
-		if err := q.MarkRotated(ctx, sqlcdb.MarkRotatedParams{TokenHash: hash, RotatedAt: new(time.Now())}); err != nil {
+		if err := tx.MarkRotated(ctx, sqlcdb.MarkRotatedParams{TokenHash: hash, RotatedAt: new(time.Now())}); err != nil {
 			return err
 		}
 		response, err = issue(ctx, tx, refresh.ID, signedIn.expiresAt, signedIn.refreshToken != nil)
@@ -163,7 +161,7 @@ func (s *Server) RefreshToken(ctx context.Context, r *op.ClientRequest[oidc.Refr
 
 // issue mints the authorization's access token, and a refresh token when refreshable. The access token lapses with
 // the operator's upstream session at the latest.
-func issue(ctx context.Context, tx *sql.Tx, id uuid.UUID, upstreamExpiresAt time.Time, refreshable bool) (*op.Response, error) {
+func issue(ctx context.Context, tx sqlcdb.Tx, id uuid.UUID, upstreamExpiresAt time.Time, refreshable bool) (*op.Response, error) {
 	now := time.Now()
 	expiresAt := now.Add(accessTokenLifetime)
 	if upstreamExpiresAt.Before(expiresAt) {
@@ -177,7 +175,7 @@ func issue(ctx context.Context, tx *sql.Tx, id uuid.UUID, upstreamExpiresAt time
 		Scope: oidc.SpaceDelimitedArray{scopeActions},
 	}
 	store := func(token, kind string, expiresAt time.Time) error {
-		return sqlcdb.New(tx).CreateToken(ctx, sqlcdb.CreateTokenParams{
+		return tx.CreateToken(ctx, sqlcdb.CreateTokenParams{
 			TokenHash: digest(token), AuthorizationID: id, Kind: kind, ExpiresAt: expiresAt,
 		})
 	}
@@ -199,8 +197,8 @@ func issue(ctx context.Context, tx *sql.Tx, id uuid.UUID, upstreamExpiresAt time
 // Revocation (RFC 7009) revokes the grant of a token the client holds. A token that is unknown, or another client's,
 // is answered the same and revokes nothing.
 func (s *Server) Revocation(ctx context.Context, r *op.ClientRequest[oidc.RevocationRequest]) (*op.Response, error) {
-	err := s.transaction(ctx, func(tx *sql.Tx) error {
-		owner, err := sqlcdb.New(tx).TokenOwner(ctx, digest(r.Data.Token))
+	err := s.transaction(ctx, func(tx sqlcdb.Tx) error {
+		owner, err := tx.TokenOwner(ctx, digest(r.Data.Token))
 		switch {
 		case errors.Is(err, sql.ErrNoRows):
 			return nil
@@ -244,12 +242,13 @@ type ConnectionTokenInfo struct {
 // VerifyConnectionBearer resolves an unexpired access token to its current Connection, grant, and exact live Identity.
 // A fault of the database or Identity API is wrapped in mcpserver.ErrAuthorityUnavailable.
 func (s *Server) VerifyConnectionBearer(ctx context.Context, token string) (*ConnectionTokenInfo, error) {
-	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	dbtx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", mcpserver.ErrAuthorityUnavailable, err)
 	}
-	defer tx.Rollback()
-	access, err := sqlcdb.New(tx).AccessToken(ctx, digest(token))
+	defer dbtx.Rollback()
+	tx := s.queries.Bind(dbtx)
+	access, err := tx.AccessToken(ctx, digest(token))
 	switch {
 	case errors.Is(err, sql.ErrNoRows):
 		return nil, auth.ErrInvalidToken

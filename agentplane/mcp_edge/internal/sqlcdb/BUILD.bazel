@@ -4,30 +4,18 @@ load("//devinfra/go:sqlc.bzl", "sqlc_go_library")
 
 sqlc_go_library(
     name = "sqlcdb",
-    importpath = "github.com/agentydragon/ducktape/agentplane/mcp_edge/internal/sqlcdb",
-    overrides = [
-        {
-            "column": "external_connection.version",
-            "go_type": "int64",
-        },
-        {
-            "column": "connection_enrollment.version",
-            "go_type": "int64",
-        },
-        {
-            "column": "connection_enrollment.connection_version",
-            "go_type": {
-                "type": "int64",
-                "pointer": True,
-            },
-        },
-    ],
+    srcs = ["transaction.go"],
+    column_types = {
+        "external_connection.version": "int64",
+        "connection_enrollment.version": "int64",
+        "connection_enrollment.connection_version": "*int64",
+    },
     queries = [
         "auth.sql",
         "connections.sql",
     ],
     schema = "//agentplane/mcp_edge/migrations:sql",
-    visibility = ["//agentplane/mcp_edge/internal:__subpackages__"],
+    deps = ["//agentplane/postgres"],
 )
 
 go_test(

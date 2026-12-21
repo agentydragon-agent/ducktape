@@ -95,8 +95,8 @@ func digest(value string) string {
 }
 
 // lockEnrollment reads the live enrollment the handle names and locks it.
-func lockEnrollment(ctx context.Context, tx *sql.Tx, handle string) (enrollment, error) {
-	e, err := enrollmentFromRow(sqlcdb.New(tx).LockEnrollmentByHandle(ctx, digest(handle)))
+func lockEnrollment(ctx context.Context, tx sqlcdb.Tx, handle string) (enrollment, error) {
+	e, err := enrollmentFromRow(tx.LockEnrollmentByHandle(ctx, digest(handle)))
 	switch {
 	case errors.Is(err, sql.ErrNoRows):
 		return e, errEnrollmentNotFound
@@ -151,13 +151,13 @@ func (e enrollment) requireOperator(by Operator) error {
 // previewEnrollment shows the operator the enrollment, which the first preview pins to its operator.
 func (s *Store) previewEnrollment(ctx context.Context, handle string, by Operator) (enrollment, error) {
 	var previewed enrollment
-	err := s.transaction(ctx, func(tx *sql.Tx) error {
+	err := s.transaction(ctx, func(tx sqlcdb.Tx) error {
 		e, err := lockEnrollment(ctx, tx, handle)
 		if err != nil {
 			return err
 		}
 		if e.operator == nil {
-			if err := sqlcdb.New(tx).SetOperator(ctx, sqlcdb.SetOperatorParams{
+			if err := tx.SetOperator(ctx, sqlcdb.SetOperatorParams{
 				ID: e.id, OperatorIssuer: &by.Issuer, OperatorSubject: &by.Subject,
 			}); err != nil {
 				return err
@@ -175,7 +175,7 @@ func (s *Store) previewEnrollment(ctx context.Context, handle string, by Operato
 // Connection: it grants nothing until the authorization server turns it into a grant.
 func (s *Store) decideEnrollment(ctx context.Context, handle string, d decision, by Operator) (decisionResult, error) {
 	var result decisionResult
-	err := s.transaction(ctx, func(tx *sql.Tx) error {
+	err := s.transaction(ctx, func(tx sqlcdb.Tx) error {
 		e, err := lockEnrollment(ctx, tx, handle)
 		if err != nil {
 			return err
@@ -216,7 +216,7 @@ func (s *Store) decideEnrollment(ctx context.Context, handle string, d decision,
 			case newConnection:
 				displayName = &choice.displayName
 			case reconnection:
-				current, err := sqlcdb.New(tx).ConnectionVersion(ctx, choice.id)
+				current, err := tx.ConnectionVersion(ctx, choice.id)
 				switch {
 				case errors.Is(err, sql.ErrNoRows):
 					return errConnectionNotFound
@@ -228,7 +228,7 @@ func (s *Store) decideEnrollment(ctx context.Context, handle string, d decision,
 				connectionID, connectionVersion = &choice.id, &choice.expectedVersion
 			}
 		}
-		if err := sqlcdb.New(tx).DecideEnrollment(ctx, sqlcdb.DecideEnrollmentParams{
+		if err := tx.DecideEnrollment(ctx, sqlcdb.DecideEnrollmentParams{
 			ID: e.id, Verdict: (*string)(&decided), CallerIdentityName: identityName, CallerIdentityUID: identityUID,
 			DisplayName: displayName, ConnectionID: connectionID, ConnectionVersion: connectionVersion,
 		}); err != nil {

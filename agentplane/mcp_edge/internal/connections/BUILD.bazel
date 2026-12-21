@@ -51,6 +51,7 @@ go_test(
         "//agentplane/grpc/facade",
         "//agentplane/identity/auth",
         "//agentplane/mcp_edge/api/connection:connection_service_go_proto",
+        "//agentplane/mcp_edge/internal/sqlcdb",
         "//agentplane/mcp_edge/migrations",
         "//agentplane/net/peertls",
         "//agentplane/policy/identityclaims",

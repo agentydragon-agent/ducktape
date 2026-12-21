@@ -40,13 +40,14 @@ type IdentityCatalog interface {
 // transaction; one that changes a Connection or a grant notifies UpdatesChannel in it.
 type Store struct {
 	db           *sql.DB
+	queries      *sqlcdb.Queries
 	identities   IdentityCatalog
 	identityUIDs auth.IdentityUIDReader
 	claims       *Claimer
 }
 
 func NewStore(db *sql.DB, identities IdentityCatalog, identityUIDs auth.IdentityUIDReader, claims *Claimer) *Store {
-	return &Store{db: db, identities: identities, identityUIDs: identityUIDs, claims: claims}
+	return &Store{db: db, queries: sqlcdb.New(db), identities: identities, identityUIDs: identityUIDs, claims: claims}
 }
 
 func (s *Store) liveIdentity(ctx context.Context, identity auth.Identity) (bool, error) {
@@ -119,13 +120,13 @@ var (
 // now is the time a write records: PostgreSQL keeps microseconds, so a value read back equals the one written.
 func now() time.Time { return time.Now().UTC().Truncate(time.Microsecond) }
 
-func (s *Store) transaction(ctx context.Context, f func(*sql.Tx) error) error {
-	return postgres.Transaction(ctx, s.db, sql.TxOptions{}, f)
+func (s *Store) transaction(ctx context.Context, f func(sqlcdb.Tx) error) error {
+	return postgres.Transaction(ctx, s.db, sql.TxOptions{}, func(tx *sql.Tx) error { return f(s.queries.Bind(tx)) })
 }
 
 // read runs f on one snapshot, so a Connection and its grants agree.
-func (s *Store) read(ctx context.Context, f func(*sql.Tx) error) error {
-	return postgres.ReadTransaction(ctx, s.db, postgres.SnapshotOptions(), f)
+func (s *Store) read(ctx context.Context, f func(*sqlcdb.Queries) error) error {
+	return postgres.ReadTransaction(ctx, s.db, postgres.SnapshotOptions(), func(tx *sql.Tx) error { return f(s.queries.WithTx(tx)) })
 }
 
 func parseIdentityUID(identity auth.Identity) (uuid.UUID, error) {
@@ -190,8 +191,7 @@ func (s *Store) list(ctx context.Context, after *position, limit int) ([]connect
 		limit = math.MaxInt
 	}
 	var connections []connection
-	err := s.read(ctx, func(tx *sql.Tx) error {
-		q := sqlcdb.New(tx)
+	err := s.read(ctx, func(q *sqlcdb.Queries) error {
 		var rows []sqlcdb.ExternalConnection
 		var err error
 		if after == nil {
@@ -221,7 +221,7 @@ func (s *Store) get(ctx context.Context, id uuid.UUID) (connection, error) {
 
 // versions is the version of every Connection.
 func (s *Store) versions(ctx context.Context) (map[uuid.UUID]int64, error) {
-	rows, err := sqlcdb.New(s.db).ConnectionVersions(ctx)
+	rows, err := s.queries.ConnectionVersions(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -235,8 +235,7 @@ func (s *Store) versions(ctx context.Context) (map[uuid.UUID]int64, error) {
 // find returns the Connections among ids, in no particular order.
 func (s *Store) find(ctx context.Context, ids []uuid.UUID) ([]connection, error) {
 	var connections []connection
-	err := s.read(ctx, func(tx *sql.Tx) error {
-		q := sqlcdb.New(tx)
+	err := s.read(ctx, func(q *sqlcdb.Queries) error {
 		rows, err := q.FindConnections(ctx, ids)
 		if err != nil {
 			return err
@@ -248,9 +247,9 @@ func (s *Store) find(ctx context.Context, ids []uuid.UUID) ([]connection, error)
 }
 
 // change runs changeConnection in a transaction of its own.
-func (s *Store) change(ctx context.Context, id uuid.UUID, f func(*sql.Tx, *connection) (bool, error)) (connection, error) {
+func (s *Store) change(ctx context.Context, id uuid.UUID, f func(sqlcdb.Tx, *connection) (bool, error)) (connection, error) {
 	var changed connection
-	err := s.transaction(ctx, func(tx *sql.Tx) error {
+	err := s.transaction(ctx, func(tx sqlcdb.Tx) error {
 		var err error
 		changed, err = changeConnection(ctx, tx, id, f)
 		return err
@@ -261,9 +260,9 @@ func (s *Store) change(ctx context.Context, id uuid.UUID, f func(*sql.Tx, *conne
 // changeConnection locks the Connection, lets f change it, and writes it back and notifies UpdatesChannel when f
 // reports that it did. A Connection's grants are changed only under its lock.
 func changeConnection(
-	ctx context.Context, tx *sql.Tx, id uuid.UUID, f func(*sql.Tx, *connection) (bool, error),
+	ctx context.Context, tx sqlcdb.Tx, id uuid.UUID, f func(sqlcdb.Tx, *connection) (bool, error),
 ) (connection, error) {
-	q := sqlcdb.New(tx)
+	q := tx.Queries
 	row, err := q.LockConnection(ctx, id)
 	if errors.Is(err, sql.ErrNoRows) {
 		return connection{}, errConnectionNotFound
@@ -298,12 +297,7 @@ func changeConnection(
 	}); err != nil {
 		return changed, err
 	}
-	return changed, notify(ctx, tx)
-}
-
-// notify wakes the readers of UpdatesChannel when tx commits.
-func notify(ctx context.Context, tx *sql.Tx) error {
-	return postgres.Notify(ctx, tx, UpdatesChannel, "")
+	return changed, tx.Notify(ctx, UpdatesChannel)
 }
 
 func requireVersion(c *connection, expected int64) error {
@@ -314,7 +308,7 @@ func requireVersion(c *connection, expected int64) error {
 }
 
 func (s *Store) rename(ctx context.Context, id uuid.UUID, expectedVersion int64, name string) (connection, error) {
-	return s.change(ctx, id, func(_ *sql.Tx, c *connection) (bool, error) {
+	return s.change(ctx, id, func(_ sqlcdb.Tx, c *connection) (bool, error) {
 		if err := requireVersion(c, expectedVersion); err != nil {
 			return false, err
 		}
@@ -328,7 +322,7 @@ func (s *Store) rename(ctx context.Context, id uuid.UUID, expectedVersion int64,
 func (s *Store) rebind(ctx context.Context, id uuid.UUID, expectedVersion int64, identity auth.Identity) (connection, error) {
 	defer s.claims.bind()()
 	var registered, replaced *auth.Identity
-	c, err := s.change(ctx, id, func(_ *sql.Tx, c *connection) (bool, error) {
+	c, err := s.change(ctx, id, func(_ sqlcdb.Tx, c *connection) (bool, error) {
 		if err := requireVersion(c, expectedVersion); err != nil {
 			return false, err
 		}
@@ -369,7 +363,7 @@ func (s *Store) rebind(ctx context.Context, id uuid.UUID, expectedVersion int64,
 func (s *Store) unbind(ctx context.Context, id uuid.UUID, expectedVersion int64) (connection, error) {
 	defer s.claims.bind()()
 	var released *auth.Identity
-	c, err := s.change(ctx, id, func(tx *sql.Tx, c *connection) (bool, error) {
+	c, err := s.change(ctx, id, func(tx sqlcdb.Tx, c *connection) (bool, error) {
 		if !slices.ContainsFunc(c.grants, func(g grant) bool { return g.status != grantRevoked }) {
 			return false, nil
 		}
@@ -383,7 +377,7 @@ func (s *Store) unbind(ctx context.Context, id uuid.UUID, expectedVersion int64)
 			}
 		}
 		released, c.boundIdentity = c.boundIdentity, nil
-		err := sqlcdb.New(tx).RevokeConnectionGrants(ctx, sqlcdb.RevokeConnectionGrantsParams{
+		err := tx.RevokeConnectionGrants(ctx, sqlcdb.RevokeConnectionGrantsParams{
 			ConnectionID: c.id, Status: string(grantRevoked), RevokedAt: &revokedAt,
 		})
 		return true, err

@@ -31,6 +31,7 @@ const (
 // Store is the decision table. Appends are idempotent on the event ID, so a write whose
 // acknowledgement was lost can simply be sent again.
 type Store struct {
+	queries   *sqlcdb.Queries
 	db        *sql.DB
 	retention time.Duration
 	capacity  int
@@ -47,7 +48,7 @@ func NewStore(db *sql.DB, retention time.Duration, capacity int) (*Store, error)
 	if retention <= 0 || capacity < 1 || capacity > MaxCapacity {
 		return nil, fmt.Errorf("positive retention and capacity between 1 and %d required: %v, %d", MaxCapacity, retention, capacity)
 	}
-	return &Store{db: db, retention: retention, capacity: capacity}, nil
+	return &Store{db: db, queries: sqlcdb.New(db), retention: retention, capacity: capacity}, nil
 }
 
 // Window reports the retention and capacity the store applies to every subject read.
@@ -58,9 +59,9 @@ func (s *Store) Append(ctx context.Context, records []decision.Record) error {
 	if len(records) == 0 {
 		return nil
 	}
-	return s.write(ctx, func(ctx context.Context, tx *sql.Tx) error {
+	return s.write(ctx, func(ctx context.Context, tx *sql.Tx, q *sqlcdb.Queries) error {
 		for chunk := range slices.Chunk(records, appendChunk) {
-			if err := appendRecords(ctx, sqlcdb.New(tx), chunk); err != nil {
+			if err := appendRecords(ctx, q, chunk); err != nil {
 				return err
 			}
 		}
@@ -80,8 +81,7 @@ func (s *Store) ProbeWrite(ctx context.Context) error {
 		EventID: uuid.New(), At: time.Now(), Phase: decision.HTTPRequest,
 		Method: "GET", Host: "history-probe.invalid", Port: 80, Outcome: decision.Allow,
 	}
-	return s.write(ctx, func(ctx context.Context, tx *sql.Tx) error {
-		q := sqlcdb.New(tx)
+	return s.write(ctx, func(ctx context.Context, tx *sql.Tx, q *sqlcdb.Queries) error {
 		if err := appendRecords(ctx, q, []decision.Record{record}); err != nil {
 			return err
 		}
@@ -89,7 +89,7 @@ func (s *Store) ProbeWrite(ctx context.Context) error {
 	})
 }
 
-func (s *Store) write(ctx context.Context, write func(context.Context, *sql.Tx) error) error {
+func (s *Store) write(ctx context.Context, write func(context.Context, *sql.Tx, *sqlcdb.Queries) error) error {
 	ctx, cancel := context.WithTimeout(ctx, database.OperationTimeout)
 	defer cancel()
 	tx, err := s.db.BeginTx(ctx, nil)
@@ -99,10 +99,11 @@ func (s *Store) write(ctx context.Context, write func(context.Context, *sql.Tx) 
 	defer tx.Rollback()
 	// Require PostgreSQL to flush WAL before acknowledging the commit, even with a session
 	// default of synchronous_commit=off. Replication durability follows the server configuration.
-	if err := sqlcdb.New(tx).SyncCommit(ctx); err != nil {
+	q := s.queries.WithTx(tx)
+	if err := q.SyncCommit(ctx); err != nil {
 		return err
 	}
-	if err := write(ctx, tx); err != nil {
+	if err := write(ctx, tx, q); err != nil {
 		return err
 	}
 	if err := tx.Commit(); err != nil {
@@ -115,18 +116,21 @@ func appendRecords(ctx context.Context, q *sqlcdb.Queries, records []decision.Re
 	if len(records) != 1 {
 		return q.AppendDecisions(ctx, batchParams(records))
 	}
-	r := records[0]
+	return q.AppendDecision(ctx, decisionParams(records[0]))
+}
+
+func decisionParams(r decision.Record) sqlcdb.AppendDecisionParams {
 	namespace, name, identity, uid := subjectColumns(r.Subject)
 	row := sqlcdb.AppendDecisionParams{
 		EventID: r.EventID, DecidedAt: r.At, ProducerID: r.ProducerID, SubjectNamespace: namespace, SubjectName: name,
-		SourcePodUID: r.SourcePodUID, ConnectionID: r.ConnectionID, Phase: string(r.Phase), Method: r.Method, Host: r.Host,
-		Port: r.Port, Outcome: string(r.Outcome), Reason: (*string)(r.Reason), Binding: r.Binding, Policy: r.Policy,
+		SourcePodUID: r.SourcePodUID, ConnectionID: r.ConnectionID, Phase: r.Phase, Method: r.Method, Host: r.Host,
+		Port: r.Port, Outcome: r.Outcome, Reason: r.Reason, Binding: r.Binding, Policy: r.Policy,
 		Rule: r.Rule, Substituted: r.Substituted, Address: r.Address, SubjectIdentity: identity, SubjectIdentityUID: uid,
 	}
 	if a := r.Impersonated; a != nil {
 		row.ImpersonatedNamespace, row.ImpersonatedName = &a.Namespace, &a.Name
 	}
-	return q.AppendDecision(ctx, row)
+	return row
 }
 
 // subjectColumns is a subject as its row stores it: a ServiceAccount's namespace and name, or an
@@ -152,8 +156,8 @@ func decisions(rows []sqlcdb.EgressDecision) []decision.Record {
 	for i, r := range rows {
 		record := decision.Record{
 			EventID: r.EventID, At: r.DecidedAt, ProducerID: r.ProducerID, SourcePodUID: r.SourcePodUID,
-			ConnectionID: r.ConnectionID, Phase: decision.Phase(r.Phase), Method: r.Method, Host: r.Host, Port: r.Port,
-			Outcome: decision.Outcome(r.Outcome), Reason: (*decision.Reason)(r.Reason), Binding: r.Binding, Policy: r.Policy,
+			ConnectionID: r.ConnectionID, Phase: r.Phase, Method: r.Method, Host: r.Host, Port: r.Port,
+			Outcome: r.Outcome, Reason: r.Reason, Binding: r.Binding, Policy: r.Policy,
 			Rule: r.Rule, Substituted: r.Substituted, Address: r.Address,
 		}
 		switch {
@@ -180,7 +184,7 @@ func decisions(rows []sqlcdb.EgressDecision) []decision.Record {
 func (s *Store) Recent(ctx context.Context, subject decision.Subject) ([]decision.Record, error) {
 	ctx, cancel := context.WithTimeout(ctx, database.OperationTimeout)
 	defer cancel()
-	q := sqlcdb.New(s.db)
+	q := s.queries
 	since, capacity := time.Now().Add(-s.retention), int32(s.capacity)
 	var rows []sqlcdb.EgressDecision
 	var err error
@@ -210,7 +214,7 @@ func (s *Store) ByEventIDs(ctx context.Context, eventIDs []uuid.UUID) ([]decisio
 	}
 	ctx, cancel := context.WithTimeout(ctx, database.OperationTimeout)
 	defer cancel()
-	rows, err := sqlcdb.New(s.db).DecisionsByID(ctx, eventIDs)
+	rows, err := s.queries.DecisionsByID(ctx, eventIDs)
 	if err != nil {
 		return nil, err
 	}
@@ -222,7 +226,7 @@ func (s *Store) ByEventIDs(ctx context.Context, eventIDs []uuid.UUID) ([]decisio
 func (s *Store) Readable(ctx context.Context) error {
 	ctx, cancel := context.WithTimeout(ctx, database.OperationTimeout)
 	defer cancel()
-	_, err := sqlcdb.New(s.db).Readable(ctx, time.Now().Add(-s.retention))
+	_, err := s.queries.Readable(ctx, time.Now().Add(-s.retention))
 	return err
 }
 
@@ -231,7 +235,7 @@ func (s *Store) Readable(ctx context.Context) error {
 func (s *Store) Cleanup(ctx context.Context) error {
 	ctx, cancel := context.WithTimeout(ctx, database.OperationTimeout)
 	defer cancel()
-	return sqlcdb.New(s.db).Cleanup(ctx, sqlcdb.CleanupParams{DecidedAt: time.Now().Add(-s.retention), BatchSize: cleanupBatch})
+	return s.queries.Cleanup(ctx, sqlcdb.CleanupParams{DecidedAt: time.Now().Add(-s.retention), BatchSize: cleanupBatch})
 }
 
 func batchParams(records []decision.Record) sqlcdb.AppendDecisionsParams {
@@ -259,17 +263,16 @@ func batchParams(records []decision.Record) sqlcdb.AppendDecisionsParams {
 		SubjectIdentity:       make([]*string, len(records)),
 		SubjectIdentityUID:    make([]*string, len(records)),
 	}
-	for i, r := range records {
-		b.EventID[i], b.DecidedAt[i], b.ProducerID[i] = r.EventID, r.At, r.ProducerID
-		b.SubjectNamespace[i], b.SubjectName[i], b.SubjectIdentity[i], b.SubjectIdentityUID[i] = subjectColumns(r.Subject)
+	for i := range records {
+		r := decisionParams(records[i])
+		b.EventID[i], b.DecidedAt[i], b.ProducerID[i] = r.EventID, r.DecidedAt, r.ProducerID
+		b.SubjectNamespace[i], b.SubjectName[i], b.SubjectIdentity[i], b.SubjectIdentityUID[i] = r.SubjectNamespace, r.SubjectName, r.SubjectIdentity, r.SubjectIdentityUID
 		b.SourcePodUID[i], b.ConnectionID[i] = r.SourcePodUID, r.ConnectionID
 		b.Phase[i], b.Method[i], b.Host[i], b.Port[i] = string(r.Phase), r.Method, r.Host, int32(r.Port)
 		b.Outcome[i], b.Reason[i] = string(r.Outcome), (*string)(r.Reason)
 		b.Binding[i], b.Policy[i], b.Rule[i] = r.Binding, r.Policy, r.Rule
 		b.Substituted[i], b.Address[i] = r.Substituted, r.Address
-		if a := r.Impersonated; a != nil {
-			b.ImpersonatedNamespace[i], b.ImpersonatedName[i] = &a.Namespace, &a.Name
-		}
+		b.ImpersonatedNamespace[i], b.ImpersonatedName[i] = r.ImpersonatedNamespace, r.ImpersonatedName
 	}
 	return b
 }

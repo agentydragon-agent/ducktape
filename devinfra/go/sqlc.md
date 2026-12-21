@@ -13,7 +13,8 @@ when the affected count matters. Bind values, including limits. Use `sqlc.arg(na
 when inference would produce an unclear parameter name. Choose between static queries
 in Go for different columns, locks, or predicates.
 
-Use `sqlcdb.New(tx)` inside a transaction and `sqlcdb.New(db)` outside one. Keep
+Initialize `sqlcdb.New(db)` once per store. Bind queries with `WithTx` at the
+transaction boundary. MCP Edge uses `Bind` to include transactional notifications. Keep
 authorization and conversion to domain objects in the caller. Test the query against
 the migrated PostgreSQL database: static analysis cannot check all runtime behavior.
 
@@ -47,8 +48,11 @@ Keep the generated files out of Git.
    the DDL is inside a DO block. Goose always runs the original. Go migrations need
    separate schema inputs if they change tables.
 2. Copy the [MCP Edge package](../../agentplane/mcp_edge/internal/sqlcdb/BUILD.bazel)
-   into an internal `sqlcdb` directory. Set the import path, visibility, schema, queries,
-   and service-specific overrides. Keep one generator per package and unique query
+   into an internal `sqlcdb` directory. Set the schema and queries. The package path
+   determines the import path and visibility to the parent subtree. Use `column_types`
+   for specific columns and `db_types` for PostgreSQL types. Values are Go types such
+   as `*int64` or fully qualified names like `example.org/model.Status`; add the
+   corresponding Bazel targets to `deps`. Keep one generator per package and unique query
    filenames. Add the library to consumer deps. The generated package is managed by
    the macro; keep its Gazelle ignore directive.
 3. Run `gazelle --mode=diff agentplane/mcp_edge` with your service path and test the

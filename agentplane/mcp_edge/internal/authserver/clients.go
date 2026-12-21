@@ -54,7 +54,7 @@ func (s *Server) client(ctx context.Context, id string) (*client, error) {
 	if strings.HasPrefix(id, "https://") {
 		return s.documentClient(ctx, id)
 	}
-	document, err := sqlcdb.New(s.db).ClientMetadata(ctx, id)
+	document, err := s.queries.ClientMetadata(ctx, id)
 	switch {
 	case errors.Is(err, sql.ErrNoRows):
 		return nil, oidc.ErrInvalidClient().WithDescription("unknown client_id")
@@ -224,7 +224,7 @@ func (s *Server) register(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	id := rand.Text()
-	if err := sqlcdb.New(s.db).RegisterClient(r.Context(), sqlcdb.RegisterClientParams{ClientID: id, Metadata: document}); err != nil {
+	if err := s.queries.RegisterClient(r.Context(), sqlcdb.RegisterClientParams{ClientID: id, Metadata: document}); err != nil {
 		op.WriteError(w, r, unavailable(err), nil)
 		return
 	}

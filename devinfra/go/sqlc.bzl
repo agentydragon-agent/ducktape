@@ -51,8 +51,24 @@ _sqlc = rule(
     },
 )
 
-def sqlc_go_library(name, schema, queries, importpath, visibility, overrides = []):
-    """Generate a sqlcdb package from one service's ordered Goose scripts."""
+def _go_type(value):
+    pointer = value.startswith("*")
+    path, _, name = (value[1:] if pointer else value).rpartition(".")
+    result = {"type": name, "pointer": pointer}
+    if path:
+        result["import"] = path
+    return result
+
+def sqlc_go_library(name, schema, queries, column_types = {}, db_types = {}, deps = [], srcs = []):
+    """Generate sqlcdb with optional Go types keyed by table.column or PostgreSQL type."""
+    package = native.package_name()
+    overrides = [
+        {"column": column, "go_type": _go_type(value)}
+        for column, value in column_types.items()
+    ] + [
+        {"db_type": db_type, "go_type": _go_type(value)}
+        for db_type, value in db_types.items()
+    ]
     _sqlc(
         name = name + "_generated",
         schema = schema,
@@ -61,8 +77,8 @@ def sqlc_go_library(name, schema, queries, importpath, visibility, overrides = [
     )
     go_library(
         name = name,
-        srcs = [":" + name + "_generated"],
-        importpath = importpath,
-        visibility = visibility,
-        deps = ["@com_github_google_uuid//:uuid", "@com_github_lib_pq//:pq"],
+        srcs = [":" + name + "_generated"] + srcs,
+        importpath = "github.com/agentydragon/ducktape/" + package,
+        visibility = ["//" + package.rpartition("/")[0] + ":__subpackages__"],
+        deps = ["@com_github_google_uuid//:uuid", "@com_github_lib_pq//:pq"] + deps,
     )
