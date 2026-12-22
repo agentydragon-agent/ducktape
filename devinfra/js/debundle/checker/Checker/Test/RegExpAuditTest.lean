@@ -96,7 +96,7 @@ private def checkGraphDispatch : IO Unit := do
   unless safe == some .allOutcomes do
     throw (IO.userError "graph API did not certify the static RegExp concatenation exchange")
   let rejected ← graphMove
-    "function makePattern() { throw new Error('pattern failure'); } const matcher = new RegExp(makePattern()); const marker = 'marker'; export { matcher, marker };" 2
+    "function makePattern() { return marker; } const matcher = new RegExp(makePattern()); const marker = 'marker'; export { matcher, marker };" 2
   if rejected.isSome then
     throw (IO.userError "graph API moved a marker across the throwing RegExp call")
 
