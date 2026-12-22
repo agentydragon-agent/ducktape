@@ -2525,6 +2525,12 @@ of claiming a weaker guarantee. With `--report-exchanges`, keep the
 observation and its exchange inventory for diagnostics. The publication
 gate independently requires an unconditional all-outcomes machine proof.
 
+When a refusal needs a capture diagnostic, `hostEvents` resolves both
+receivers and alias destinations through `ScopeIndex.of`. Consecutive
+rows of one module share its index; a change of bindings rebuilds it.
+The index agrees with list lookup, including the first binding of a
+shadowed name. The alias table still follows linked cells across modules.
+
 The [script fixture](../checker/Checker/Machine/Test/LiteralScriptTest.lean)
 checks that a list of moves alone cannot supply preview evidence.
 

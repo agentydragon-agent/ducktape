@@ -606,7 +606,9 @@ activation before and after the common drain.
 For the schedule capture-index refactor, run `property_read_test` in the
 checker package. Its independent-read, aliased-store and entry-output cases
 exercise capture matching, receiver aliases and the union of source/target
-capture IDs used by `Schedule.captureConflicts`.
+capture IDs used by `Schedule.captureConflicts`. The aliased-store test
+also changes the receiver's scope for one row, then restores the original
+scope: `hostEvents` must follow each cell rather than its spelling.
 
 For operand proofs run `operations_machine_projection_axioms_test`,
 `arithmetic_frame_axioms_test` and `reached_call_guard_axioms_test`.

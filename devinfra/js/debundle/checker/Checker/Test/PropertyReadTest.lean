@@ -145,6 +145,14 @@ private def checkAliasedStore : IO Unit := do
   let conflicts := Schedule.captureConflicts ps units [root,copy,store,first,last]
   unless conflicts.any (fun c => c.method == .objectFreeze) do
     throw (IO.userError "lost a capture crossing an aliased write")
+  -- A different module can spell the receiver the same way without
+  -- sharing the captured cell. The following row returns to the old scope.
+  let some other := store.env.vars.lookup "before" | throw (IO.userError "missing second cell")
+  let shadow : LinkedUnit := (store.id, store.stmt, { store.env with vars := [("root", other)] })
+  let events := hostEvents [root,copy,first,shadow,last]
+  unless (events[3]?.bind (·.mutation)).map (·.receivers) == some [] &&
+      (events[4]?.bind (·.capture)).map (·.receivers) == some ["Object"] do
+    throw (IO.userError "reused a capture binding across scopes")
 
 public def main : IO Unit := do
   checkAliasedStore

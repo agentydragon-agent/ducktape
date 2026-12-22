@@ -45,10 +45,15 @@ effects as barriers independently of explicit descriptor mutations. -/
 def hostEvents (units : List LinkedUnit) : Array HostEvent := Id.run do
   let mut aliases : Std.HashMap Addr (List String) := {}
   let mut events := #[]
+  let mut previous : Option ScopeIndex := none
   for u in units do
+    -- Consecutive units in a module share their linked bindings. Index
+    -- them once instead of walking the whole scope for each declaration.
+    let ⟨scope, _⟩ := ScopeIndex.of u.env.vars previous
+    previous := some scope
     let receiver (e : Expr) := match e with
       | .prim (.globalRef name) [] => [name]
-      | .var name => ((u.env.vars.lookup name).bind fun c => aliases[c]?).getD []
+      | .var name => (scope.map[name]?.bind fun c => aliases[c]?).getD []
       | _ => []
     let access (base key : Expr) : PropertyAccess :=
       ⟨receiver base, match key with | .str text => text.toString? | _ => none⟩
@@ -63,7 +68,7 @@ def hostEvents (units : List LinkedUnit) : Array HostEvent := Id.run do
     let some (name, value) := (match u.stmt with
       | .decl _ name e | .expr (.assign (.var name) e) => some (name,e)
       | _ => none) | continue
-    if let some cell := u.env.vars.lookup name then
+    if let some cell := scope.map[name]? then
       for globalName in receiver value do
         aliases := aliases.insert cell ((aliases.getD cell []).insert globalName)
   return events
