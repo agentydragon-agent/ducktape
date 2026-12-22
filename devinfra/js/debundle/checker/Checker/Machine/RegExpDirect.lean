@@ -39,6 +39,7 @@ private theorem staticTextAdd {a b : JSString} (env : Env) (s : State w) :
   rw [show n+5 = (n+1) + (1+1+2) by omega, Evaluates.operands left right .add k (n+1)]
   have operation : applyBinary (Machine.call n) .add (.str a) (.str b) s = .ok (.str (a ++ b)) s := by
     simp [applyBinary, objectAddition, binop, binopNumeric, toStr]
+    rfl
   exact resumeValue operation k n
 
 private theorem staticTextArguments {a b : JSString} (env : Env) (s : State w) (n : Nat) :
@@ -46,9 +47,8 @@ private theorem staticTextArguments {a b : JSString} (env : Env) (s : State w) (
   intro k
   have args : SharedPrefix.Arguments s env [.binary .add (.str a) (.str b)]
       [.str (a ++ b)] 9 := SharedPrefix.Arguments.single rfl (staticTextAdd env s)
-  unfold SharedPrefix.Arguments at args
   rw [show n+11 = (n+2)+9 by omega]
-  exact args k (n+2)
+  exact SharedPrefix.Arguments.at args k (n+2)
 
 /-- The constructor proof for one statically concatenated string argument. -/
 private theorem constructedStatic {a b : JSString} {data : RegExpData} (read : Native w)

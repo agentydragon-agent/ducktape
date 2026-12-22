@@ -662,6 +662,15 @@ argument adds two string literals, with the same linked row ids in both
 orders. Its throwing-call control remains refused; template substitutions and
 identifier reads remain outside this narrow proof.
 
+The independent private-literal crossing is already handled by
+`RotationObservation`: each crossed row must pass the destination-region and
+reference checks, while throw and stop boundaries compare visible snapshots.
+That supports arbitrary intervening rows satisfying those checks at
+up-to-stop strength. It does not justify an all-outcomes state equality: the
+existing non-callable-call control in `machine_exchange_test` shows the
+private cell initialized in only one thrown state. The string-addition RegExp
+case above uses a separate exact machine proof.
+
 `property_read_test`, `installed_property_read_test` and
 `operations_machine_projection_test` compare effective promises at the
 live binding, including filtered observations and changed suffixes.

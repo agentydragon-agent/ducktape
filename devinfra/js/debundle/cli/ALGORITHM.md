@@ -3142,6 +3142,14 @@ RegExp construction uses the same reached-state fold. Constructor and
 factory rows carry their admitted-world budget and check the live callee;
 no schedule pattern chooses between pairs and triples.
 
+The direct constructor rule also accepts an argument formed by adding two
+string literals. Its proof evaluates both operands in the unchanged store,
+proves their primitive-string concatenation, and then applies the same
+admitted `RegExp` constructor law. Calls, substitutions and identifier reads
+remain outside the rule. This narrow all-outcomes proof is separate from the
+private-literal rotation below: general initializer crossings compare visible
+exits and may provide only up-to-stop equivalence.
+
 Descriptor reads enter the same fold through their checked derivation.
 Each order folds once. Each step records whether it required a host premise.
 The prefix combines these flags and the comparison restricts the proof

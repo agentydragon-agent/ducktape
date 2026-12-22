@@ -54,6 +54,15 @@ private def directOrMarker? (ps : List HostPromise) (native : NativeRead ps) (s 
     let ⟨b, realized⟩ ← MachineDeclaration.lexicalBudget? s id (kind := .const) (by decide) r
     return ⟨⟨b.threshold, b.next, fun fuel w _ => b.run fuel w trivial⟩, false, by
       obtain ⟨_, v, value, post⟩ := realized
+      have valueText : v = .str text := by
+        cases source : r.source with
+        | literal literal hit =>
+          rw [source] at value
+          change literal = v at value
+          have literalText : .str text = literal := by
+            simpa only [Expr.literalValue?, Option.some.injEq] using hit
+          exact Eq.symm (literalText.trans value)
+      subst v
       change Write ps s _ false b.next
       rw [post]
       exact .text r value⟩

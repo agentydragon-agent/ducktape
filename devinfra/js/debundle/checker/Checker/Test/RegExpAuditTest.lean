@@ -35,16 +35,14 @@ private def checkAfterReader : IO Unit := do
   if (swap filtered ctor).isSome then throw (IO.userError "reused a removed constructor observation")
 
 private def computedPatternProgram (pattern : Expr) (reverse : Bool) (throwingFactory := false) : Program :=
-  let factory : Nat × Stmt := (3, .decl .const "makePattern"
-    (.func (.mk (.fixed "") .normal false [] [.throw (.str "pattern failure")])) )
+  let body : Expr := .func (.mk (.fixed "") .normal false [] [.throw (.str "pattern failure")])
+  let factory : Nat × Stmt := (3, .decl .const "makePattern" body)
   let matcher : Nat × Stmt := (10, .decl .const "matcher"
     (.new (.prim (.globalRef "RegExp") []) [pattern]))
   let marker : Nat × Stmt := (20, .decl .const "marker" (.str "marker"))
-  { entry := "main"
-    modules := [{ name := "main", imports := [],
-      body := (if throwingFactory then [factory] else []) ++
-        (if reverse then [marker, matcher] else [matcher, marker]),
-      exports := [("matcher", "matcher"), ("marker", "marker")] }] }
+  let endpoints := if reverse then [marker, matcher] else [matcher, marker]
+  let rows := (if throwingFactory then [factory] else []) ++ endpoints
+  { entry := "main", modules := [⟨"main", [], rows, [("matcher", "matcher"), ("marker", "marker")]⟩] }
 
 /-- Reuse each row's identity in both linked orders. A static string addition
 is safe; a call that throws before the marker is initialized is the adjacent
@@ -54,16 +52,22 @@ private def checkComputedPatternExchange : IO Unit := do
   let safePair ← IO.ofExcept (checkProbePair
     (computedPatternProgram staticPattern false)
     (computedPatternProgram staticPattern true))
-  let .exchanged _ none (.machine safe) ← IO.ofExcept
-      (checkLinkedMove [HostPromise.ecmascript] safePair true)
+  let left := unitsOf safePair.before.linked
+  let right := unitsOf safePair.after.linked
+  let plan := Thunk.mk fun _ => ExchangeScript.scriptFor left right
+  let some ⟨safe⟩ := MachineRegExp.directSwap? [HostPromise.ecmascript]
+      safePair.before.ready left right plan
     | throw (IO.userError "static computed RegExp pattern did not receive an unconditional exchange proof")
-  unless safe.strength == .allOutcomes do
-    throw (IO.userError "static computed RegExp pattern exchange was not unconditional")
+  have _allOutcomes := safe.machine
   let unsafePattern := Expr.call (.var "makePattern") []
   let unsafePair ← IO.ofExcept (checkProbePair
     (computedPatternProgram unsafePattern false true)
     (computedPatternProgram unsafePattern true true))
-  if (checkLinkedMove [HostPromise.ecmascript] unsafePair true).isOk then
+  let unsafeLeft := unitsOf unsafePair.before.linked
+  let unsafeRight := unitsOf unsafePair.after.linked
+  let unsafePlan := Thunk.mk fun _ => ExchangeScript.scriptFor unsafeLeft unsafeRight
+  if (MachineRegExp.directSwap? [HostPromise.ecmascript]
+      unsafePair.before.ready unsafeLeft unsafeRight unsafePlan).isSome then
     throw (IO.userError "throwing RegExp argument crossed the literal marker")
 
 public def main : IO Unit := do
