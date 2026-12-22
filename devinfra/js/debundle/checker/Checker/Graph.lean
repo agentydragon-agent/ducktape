@@ -1,5 +1,6 @@
 module
 
+import Checker.Schedule.Profile
 public import Checker.Graph.Replay
 public import Checker.Diagnostics.Refusal
 public import Checker.Graph.Module
@@ -542,14 +543,15 @@ private def PreparedLayout.finish {state : GraphState} (prep : PreparedLayout st
     | .ok a, .ok b =>
       if a.Perm b then none else some (backEdges prep.parts original prep.program a b)
     | _, _ => none
-  let checked ← (checkMoveNaming state.promises pair (allowInitializerSwap := true)
+  let checked ← (scheduleStage "checkMoveNaming" fun _ =>
+    checkMoveNaming state.promises pair (allowInitializerSwap := true)
       (incoming := prep.incoming)).mapError
     fun (refused : MoveRefusal) =>
       let changes := mismatches ()
       ({ reason := refused.reason, units := refused.units.map GraphUnitId.ofNat,
          exportMismatch := !changes.isEmpty, backEdges := changes.flatten,
          scheduleFailure := refused.scheduleFailure.map (·.withSources state.nodes) } : Refused)
-  let ⟨publicExports⟩ ← prep.checkExports checked.exports
+  let ⟨publicExports⟩ ← scheduleStage "checkExports" fun _ => prep.checkExports checked.exports
   return {
     installed := prep.candidate
     link := .ok pair.after

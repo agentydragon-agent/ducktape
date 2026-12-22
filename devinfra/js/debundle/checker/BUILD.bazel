@@ -830,6 +830,13 @@ test_runner(
 )
 
 lean_library(
+    name = "checker_schedule_profile",
+    testonly = False,
+    srcs = ["Checker/Schedule/Profile.lean"],
+    module_system = True,
+)
+
+lean_library(
     name = "checker_joint_decision",
     testonly = False,
     srcs = ["Checker/JointDecision.lean"],
@@ -838,6 +845,7 @@ lean_library(
         ":checker_linked_exchange",
         ":checker_machine_compose",
         ":checker_schedule_prepare",
+        ":checker_schedule_profile",
         ":checker_static_segment",
     ],
 )
@@ -1119,6 +1127,7 @@ lean_library(
         ":checker_schedule_capture",
         ":checker_schedule_evidence",
         ":checker_schedule_prepare",
+        ":checker_schedule_profile",
         "//devinfra/js/debundle:corejs_host_promise",
         "//devinfra/js/debundle:corejs_link_world",
         "//devinfra/js/debundle:corejs_linked_schedule_difference",
@@ -1266,6 +1275,7 @@ lean_library(
         ":checker_machine_prefix",
         ":checker_machine_statement",
         ":checker_schedule_prepare",
+        ":checker_schedule_profile",
     ],
 )
 
@@ -1429,6 +1439,7 @@ lean_library(
         ":checker_public_exports",
         ":checker_rename",
         ":checker_schedule",
+        ":checker_schedule_profile",
         "//devinfra/js/debundle:corejs_entry_exports",
         "//devinfra/js/debundle:corejs_linked_input",
         "//devinfra/js/debundle:corejs_module_input",
@@ -4321,6 +4332,7 @@ lean_library(
         ":checker_machine_division",
         ":checker_machine_freeze",
         ":checker_machine_symbol",
+        ":checker_schedule_profile",
         "//devinfra/js/debundle:corejs_host_write_filter",
     ],
 )
@@ -4343,6 +4355,7 @@ lean_library(
     module_system = True,
     deps = [
         ":checker_host_local_exchange",
+        ":checker_schedule_profile",
     ],
 )
 
@@ -4719,6 +4732,7 @@ lean_library(
         ":checker_machine_property_frontier",
         ":checker_machine_region_frontier",
         ":checker_schedule_prepare",
+        ":checker_schedule_profile",
     ],
 )
 

@@ -2567,3 +2567,22 @@ runs with the same input, options and `proofRoute`. Raw `log` includes
 `link`, `execute` and `startup` separately. Both time entry parsing,
 discovery and `publish` (including staged readback). Durations include
 waiting for I/O and can overlap; don't sum nested measurements.
+
+If `execute` never finishes, set `DEBUNDLE_TRACE_SCHEDULE=1` to trace
+the linked schedule checks. Timestamp stderr as it arrives, for example:
+
+```bash
+DEBUNDLE_PROFILE=1 DEBUNDLE_TRACE_SCHEDULE=1 debundle "$@" \
+  2> >(python -u -c 'import sys, time
+start = time.monotonic()
+for line in sys.stdin:
+    print(f"{time.monotonic() - start:.6f}", line, end="")' >&2)
+```
+
+Each `debundle-schedule begin NAME` has a matching `debundle-schedule end NAME`
+when the check returns, including on refusal. A timeout leaves open stages;
+the last open stage is the innermost one. Compare the prefix scan (`scanPair`),
+interval proofs (`interval`) and any adjacent exchanges (`replayFrom`) with
+the weaker observation fallback (`rotation`). The latter can repeat a
+`commute` check for many rows. Tracing adds I/O per check, so use these
+timestamps for diagnosis and disable tracing for benchmarks.

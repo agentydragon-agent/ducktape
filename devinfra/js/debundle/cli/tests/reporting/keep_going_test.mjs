@@ -16,16 +16,27 @@ function operations(args, { certified = false, profile = false } = {}) {
   const flags = certified ? [] : ["--placement-only"];
   const run = spawnSync(process.env.DEBUNDLE, [...flags, ...args], {
     encoding: "utf8",
-    env: { ...process.env, DEBUNDLE_PROFILE: profile ? "1" : "0" },
+    env: { ...process.env, DEBUNDLE_PROFILE: profile ? "1" : "0", DEBUNDLE_TRACE_SCHEDULE: profile ? "1" : "0" },
   });
   assert.ifError(run.error);
   assert.equal(run.signal, null, run.stderr);
   if (profile) {
+    const stack = [];
+    const completed = [];
+    for (const [, edge, name] of run.stderr.matchAll(/^debundle-schedule (begin|end) (\w+)$/gm)) {
+      if (edge === "begin") stack.push(name);
+      else {
+        assert.equal(stack.pop(), name, run.stderr);
+        completed.push(name);
+      }
+    }
+    assert.deepEqual(stack, []);
+    assert.ok(completed.includes("checkMoveNaming"), run.stderr);
     for (const stage of ["parse", "discover", "link", "startup", "log", "publish"]) {
       assert.match(run.stderr, new RegExp(`^debundle-profile ${stage} [0-9]+ ns$`, "m"));
     }
   } else {
-    assert.doesNotMatch(run.stderr, /debundle-profile/);
+    assert.doesNotMatch(run.stderr, /debundle-(profile|schedule)/);
   }
   return { status: run.status, verdict: JSON.parse(run.stdout) };
 }

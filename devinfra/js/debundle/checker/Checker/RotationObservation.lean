@@ -1,5 +1,6 @@
 module
 
+import Checker.Schedule.Profile
 public import Checker.Host.LocalExchange
 
 public section
@@ -93,12 +94,12 @@ private def observationLaws (held : Std.HashSet Nat) (work : Prepared p q) (ps :
     let step? : Option (Across ps s pending row) := do
       guard (!held.contains row.id)
       if empty : pending = [] then
-        let b ← completionStep? ps s row
+        let b ← scheduleStage "completionStep" fun _ => completionStep? ps s row
         return ⟨b.threshold,b.next,b.run,by
           intro w hw d n enough
           rw [empty,List.nil_append,cons _ row,M.bind_apply,b.run w hw d n enough]
           exact .refl _⟩
-      commute? work ps s pending row
+      scheduleStage "commute" fun _ => commute? work ps s pending row
     match step? with
     | none => return ⟨(s,pending ++ [row]),fun xs tail => by
         simpa only [List.append_assoc,List.singleton_append] using tail⟩
@@ -131,8 +132,8 @@ def reordered? (work : Prepared p q) (ps : List HostPromise)
     (cuts : Compose.Cuts ps work.pair.before.ready work.left work.right)
     (frame : ∀ s xs ys, Option (Rotation ps s xs ys)) :
     Option (Rotation ps work.pair.before.ready work.left work.right) := do
-  let (l,r) ← Compose.align (fun held => continueAt held work ps cuts.left)
-    (fun held => continueAt held work ps cuts.right) (·.pending) (·.pending)
+  let (l,r) ← Compose.align (fun held => scheduleStage "continueLeft" fun _ => continueAt held work ps cuts.left)
+    (fun held => scheduleStage "continueRight" fun _ => continueAt held work ps cuts.right) (·.pending) (·.pending)
     (fun xs => (terminal? xs).isSome) {} (work.left.length+1)
   let close : Option ((bound : Nat) × PLift (∀ w, HostPromise.Worlds ps w → ∀ d n, bound ≤ n+2 →
       SameAt (Machine.runUnits (n+2) l.pending (linkState w d l.next))

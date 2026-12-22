@@ -1,5 +1,6 @@
 module
 
+import Checker.Schedule.Profile
 public import Checker.Host.Allocation
 public import Checker.Host.Completion
 public import Checker.Machine.BaseClass
@@ -279,7 +280,7 @@ private def privateStep? (work : Prepared p q) (ps : List HostPromise)
     (s : State World.probe) (pending : List LinkedUnit) (row : LinkedUnit) :
     Option (Across ps s pending row) := do
   let init ← declaration? work ps s row
-  let hidden ← observerClosure? s (row.id+1)
+  let hidden ← scheduleStage "observerClosure" fun _ => observerClosure? s (row.id+1)
   let .isTrue ok := (inferInstance : Decidable (0 ∉ hidden ∧ accessOk s [] (outsideMask hidden row) ∧
     pending.all (respects hidden row) ∧ s.region = 0)) | none
   return ⟨init.ticks, init.next, fun w hw d n => init.step w hw d (n+2), by
@@ -301,12 +302,12 @@ def commute? (work : Prepared p q) (ps : List HostPromise)
         fun w hw d n enough => h.step w (admit w hw) d n enough,
         fun w hw d n enough => writeRows h w (admit w hw) d n enough []⟩
     | _ => none
-  if let some a := single pending then return a
-  if let some a := across? work ps pending s row then return a
-  if let some a := privateStep? work ps s pending row then return a
+  if let some a := (scheduleStage "single" fun _ => single pending) then return a
+  if let some a := (scheduleStage "across" fun _ => across? work ps pending s row) then return a
+  if let some a := (scheduleStage "privateStep" fun _ => privateStep? work ps s pending row) then return a
   -- A single peer already used the same frame in acrossCall?.
   guard (pending.length != 1)
-  let h ← allocation? ps s pending row
+  let h ← scheduleStage "allocation" fun _ => allocation? ps s pending row
   return ⟨h.ticks, h.next, fun w _ => h.run w, by
     intro w hw d n enough
     have move := h.rows w hw d n enough

@@ -1,5 +1,6 @@
 module
 
+import Checker.Schedule.Profile
 public import Checker.StaticSegment
 public import Checker.Schedule.Prepare
 public import Checker.Machine.Compose
@@ -155,12 +156,12 @@ private def certify (laws : Laws s R) (index : Schedule.Inventory)
           · contradiction
           cases h
           exact cert w d n
-  match MachineExchange.interval? a b facts s.heap.size index path with
+  match (scheduleStage "interval" fun _ => MachineExchange.interval? a b facts s.heap.size index path) with
   | .ok ⟨cert⟩ =>
     return laws.lift fun w d n => MachineExchange.afterPrefix _ _ _ _ _ fun t h =>
       cert t (valid w d n t h) (MachineRegionExchange.prefixStore h).1 n
   | .error failed =>
-    (replayFrom laws base.get a b (index.plan 0)).mapError (explain failed)
+    (scheduleStage "replayFrom" fun _ => replayFrom laws base.get a b (index.plan 0)).mapError (explain failed)
 
 private def intervals (laws : Laws s R) : List Nat → (pre : Thunk (List LinkedUnit)) →
     (xs ys : List LinkedUnit) → (facts : Facts) →
@@ -172,7 +173,7 @@ private def intervals (laws : Laws s R) : List Nat → (pre : Thunk (List Linked
   | k :: more, pre, xs, ys, facts, valid => do
     let a := xs.take k
     let b := ys.take k
-    let path := analyze facts none a
+    let path := scheduleStage "analyzeInterval" fun _ => analyze facts none a
     let some slots := Schedule.inventory? a b | throw ("invalid occurrence interval" : ExactProjectedSwap.ExchangeRefusal)
     let first ← (certify laws slots pre a b facts valid path).mapError (remaining (xs.drop k) (ys.drop k))
     let rest ← intervals laws more (Thunk.mk fun _ => pre.get ++ a) (xs.drop k) (ys.drop k) path.final (by
@@ -206,8 +207,9 @@ def derive (ps : List HostPromise) {pair : CheckedProbePair p q} (prepared : Sch
       prepared.work.get.left prepared.work.get.right))) :
     Except ExactProjectedSwap.ExchangeRefusal (Agreement ps prepared.work.get) := do
   let work := prepared.work.get
-  let some inventory := prepared.inventory.get | throw ("invalid linked occurrence inventory" : ExactProjectedSwap.ExchangeRefusal)
-  if let some row := prepared.changed.get then
+  let some inventory := (scheduleStage "inventory" fun _ => prepared.inventory.get) |
+    throw ("invalid linked occurrence inventory" : ExactProjectedSwap.ExchangeRefusal)
+  if let some row := (scheduleStage "changed" fun _ => prepared.changed.get) then
     unless (DenseDecision.aligned? ps work inventory.single?).isSome do
       throw { reason := s!"unit {row.id} changed its statement or captured bindings", units := [row.id] }
   let some scanned := cuts.get | throw ("unmatched pending occurrences" : ExactProjectedSwap.ExchangeRefusal)

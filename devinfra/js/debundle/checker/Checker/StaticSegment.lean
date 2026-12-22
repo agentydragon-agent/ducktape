@@ -1,5 +1,6 @@
 module
 
+import Checker.Schedule.Profile
 public import Checker.Machine.PropertyFrontier
 public import Checker.Machine.RegionFrontier
 public import Checker.Schedule.Prepare
@@ -39,8 +40,8 @@ private def certify? {us vs : List LinkedUnit} {P : ∀ {w}, State w → Prop}
   let .isTrue len := (inferInstance : Decidable (x.sourceKeys.size = actions.length)) | throw (.other "invalid action count")
   let ⟨row,src⟩ := table actions x.sourceKeys.size len
   let effect := fun i => (row i).effect
-  let ⟨scan⟩ ← x.scanChecked ok effect "dependent actions"
-  let ⟨ordered⟩ ← (checkOrdered (execute (x.target.map row)) vs).mapError .other
+  let ⟨scan⟩ ← scheduleStage "scanChecked" fun _ => x.scanChecked ok effect "dependent actions"
+  let ⟨ordered⟩ ← (scheduleStage "checkOrdered" fun _ => checkOrdered (execute (x.target.map row)) vs).mapError .other
   return ⟨by
     intro w s h n
     have start := ready s h
@@ -69,7 +70,8 @@ def interval? (us vs : List LinkedUnit) (f : Facts) (size : Nat) (slots : Schedu
     Except ScheduleIndex.Failure (PLift (∀ {w} (s : State w), f.Holds s → s.heap.size = size →
       ∀ n, Machine.runUnits (n+2) us s = Machine.runUnits (n+2) vs s)) := do
   if path.actions.any (·.effect.isNone) then
-    if let some block := MachineRegionExchange.collect f size {} us path.rows then
+    if let some block := (scheduleStage "regionCollect" fun _ =>
+      MachineRegionExchange.collect f size {} us path.rows) then
       let ⟨mixed⟩ ← certify? (vs := vs) (enabled := @MachineRegionExchange.Enabled)
         (P := fun s => f.Holds s ∧ s.heap.size = size)
         MachineRegionExchange.exchange slots block.actions block.units

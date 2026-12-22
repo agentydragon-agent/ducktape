@@ -1,5 +1,6 @@
 module
 
+import Checker.Schedule.Profile
 public import Checker.DenseDecision
 public import Checker.JointDecision
 public import Checker.LinkedExchange
@@ -219,7 +220,7 @@ private def exactRule (promises : List HostPromise) {source candidate : Program}
     match ← JointDecision.exact? promises prepared cuts boundary with
     | .inl placed => return .ofMachinePlacement swap.1 placed
     | .inr placed => return .ofAdmittedPlacement swap.1 placed ⟨prepared.compact⟩
-  return .ordered (← checkOrderedPlacement pair rows ready (!allowInitializerSwap))
+  return .ordered (← (scheduleStage "ordered" fun _ => checkOrderedPlacement pair rows ready (!allowInitializerSwap)))
 
 /-- Require the full linked family for an exact verdict. Keep the failed
 obligation with a weaker observation for diagnostics. Observing an exit
@@ -237,9 +238,11 @@ private def checkUnder (promises : List HostPromise) {source candidate : Program
   let compact := prepared.compact
   let changed := prepared.changed
   let boundary := Thunk.mk fun _ => (linkCheck work.get.pair work.get.rows).get
-  let cuts := Thunk.mk fun _ => Compose.scanPair promises work.get.pair.before.ready
-    work.get.left work.get.right (promises.contains .nativeArrayIteration) prepared.inventory.get
-  let attempt := exactRule promises pair rows allowInitializerSwap prepared cuts boundary
+  let cuts := Thunk.mk fun _ => scheduleStage "scanPair" fun _ =>
+    Compose.scanPair promises work.get.pair.before.ready
+      work.get.left work.get.right (promises.contains .nativeArrayIteration) prepared.inventory.get
+  let attempt := scheduleStage "exactRule" fun _ =>
+    exactRule promises pair rows allowInitializerSwap prepared cuts boundary
   match attempt with
   | .ok checked => return checked
   | .error refusal => do
@@ -251,8 +254,9 @@ private def checkUnder (promises : List HostPromise) {source candidate : Program
         (scheduleDifference : Option LinkedScheduleDifference := none)
         (crossed : Option Nat := none) : MoveRefusal :=
       -- Locate the crossed unit without attributing the refusal to its operation.
-      let (reason, failure) := explainScheduleFailure source candidate before after (ids ++ crossed.toList)
-        why obligation exactExchange obligationCode regionWitness scheduleDifference
+      let (reason, failure) := scheduleStage "explainScheduleFailure" fun _ =>
+        explainScheduleFailure source candidate before after (ids ++ crossed.toList)
+          why obligation exactExchange obligationCode regionWitness scheduleDifference
       { reason, units := ids.eraseDups, scheduleFailure := some {failure with bindingConflict := refusal.bindingConflict} }
     let .isTrue allowed := (inferInstance : Decidable (allowInitializerSwap = true)) |
       throw (located refusal.units exact exact exact (scheduleDifference := refusal.scheduleDifference))
@@ -272,7 +276,8 @@ private def checkUnder (promises : List HostPromise) {source candidate : Program
     -- A terminal observation cannot waive scope or inventory checks.
     if initial.get.isSome && prepared.inventory.get.isSome && changed.get.isNone then
       if let .ok saved := boundary.get then
-        if let some ⟨same⟩ := cuts.get.bind (HostRotation.batch? work.get promises) then
+        if let some ⟨same⟩ := (scheduleStage "rotation" fun _ =>
+          cuts.get.bind (HostRotation.batch? work.get promises)) then
           return .exchanged allowed (some firstFailure)
             (.observation saved.down.exported same work.get ⟨compact⟩)
     if !exportsMatchFrom pair.before pair.after then
@@ -282,7 +287,7 @@ private def checkUnder (promises : List HostPromise) {source candidate : Program
           throw (located refusal.units s!"{exact}; {why}" why exact)
     if refusal.bindingConflict.isSome then
       throw (located refusal.units exact exact exact)
-    let pivot := pivotFailure promises pair.before.ready incoming before after
+    let pivot := scheduleStage "pivotFailure" fun _ => pivotFailure promises pair.before.ready incoming before after
     throw (located refusal.units s!"{exact}; {pivot.reason}" pivot.reason exact
       (StructuralRefusal.reasonCode pivot) (StructuralRefusal.regionWitness? pivot)
       (StructuralRefusal.linkedScheduleDifference? pivot))
@@ -297,7 +302,8 @@ def checkMoveNaming (promises : List HostPromise) {source candidate : Program}
       Thunk.mk fun _ => IncomingRegions.prepare? pair.before.ready)
     (rows : OrderedMachine.ScheduleRows pair := OrderedMachine.scheduleRows pair) :
     Except MoveRefusal (Checked promises source candidate allowInitializerSwap) := do
-  let conflicts := Schedule.captureConflicts promises rows.before.full rows.after.full
+  let conflicts := scheduleStage "captureConflicts" fun _ =>
+    Schedule.captureConflicts promises rows.before.full rows.after.full
   let first :: _ := conflicts | return ← checkUnder promises pair rows allowInitializerSwap incoming
   let ⟨effective, valid⟩ := HostPromise.withoutReads (conflicts.map (·.read)) promises
   let method := first.method

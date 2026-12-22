@@ -1,5 +1,6 @@
 module
 
+import Checker.Schedule.Profile
 public import Checker.Machine.Prefix
 public import Checker.Machine.Exchange
 public import Checker.Schedule.Prepare
@@ -135,8 +136,8 @@ private def sharedCut (us vs : List LinkedUnit) :
 private def shared (ps : List HostPromise) (s : State World.probe) (us vs : List LinkedUnit) (native : Bool) :
     (k : Nat) × Budget ps s (us.take k) × PLift (∀ w n, (Machine.runUnits n (us.take k) : M w Unit) =
       Machine.runUnits n (vs.take k)) := Id.run do
-  let ⟨k,same⟩ := sharedCut us vs
-  if let some start := prefix? ps s (us.take k) native then return ⟨k,start,⟨same⟩⟩
+  let ⟨k,same⟩ := scheduleStage "sharedCut" fun _ => sharedCut us vs
+  if let some start := (scheduleStage "sharedPrefix" fun _ => prefix? ps s (us.take k) native) then return ⟨k,start,⟨same⟩⟩
   return ⟨0,⟨false,.empty s⟩,⟨fun _ _ => rfl⟩⟩
 
 /-- The two cuts are the input to every consumer. A weaker request
@@ -170,8 +171,8 @@ def scanPair (ps : List HostPromise) (s : State World.probe) (us vs : List Linke
   let some index := inventory | none
   let ⟨k,base,⟨same⟩⟩ := shared ps s us vs native
   let laws := exactLaws ps native
-  let left := laws.history base.2.next (us.drop k)
-  let right := laws.history base.2.next (vs.drop k)
+  let left := scheduleStage "historyLeft" fun _ => laws.history base.2.next (us.drop k)
+  let right := scheduleStage "historyRight" fun _ => laws.history base.2.next (vs.drop k)
   let stop := lastClosed index k (min left.count right.count)
   let l := left.take stop
   let r := right.take stop
