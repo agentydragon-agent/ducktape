@@ -593,6 +593,9 @@ For ordered segment certification run `checker_static_segment_test` and
 environments even after a row that allows different scopes. Audit
 `OrderedMachine.compatible_eq_cached` in `checker_ordered_machine_axioms_test`
 and the segment callers in `checker_static_segment_axioms_test`.
+Run `//devinfra/js/debundle:linked_pivot_check_test` for unit matching.
+Check shadowed bindings and the first mismatched capture across direct
+and indexed lookups in a two-row schedule.
 
 For prefix composition run `operations_shared_prefix_test`,
 `operations_shared_prefix_axioms_test` and `exchanged_export_read_test`.

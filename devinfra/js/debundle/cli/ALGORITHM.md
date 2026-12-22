@@ -2507,7 +2507,11 @@ When checking the reordered segment against the target, [scope
 compatibility](../checker/Checker/Ordered/Execution.lean) reuses the last
 environment comparison while both schedules stay in their respective
 scopes. Each statement still needs its own scope proof if those environments
-differ. The check of syntax and captured cells runs first as before.
+differ. [Unit matching](../EsmSplit/CoreJS/Equivalence/UnitMatch.lean)
+checks syntax and captured cells first. A single row or adjacent exchange
+can use direct binding lookups for up to two free names per statement.
+Longer schedules and larger capture sets use scope indexes, which subsequent
+rows reuse while their bindings stay equal.
 The [lift](../checker/Checker/Machine/Schedule.lean) checks the suffix, first tick
 and empty schedules before saving an all-budget proof.
 
