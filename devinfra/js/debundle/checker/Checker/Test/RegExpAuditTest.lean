@@ -8,6 +8,7 @@ import EsmSplit.CoreJS.Runtime.ECMAScript.Startup
 import NativeJs.Input
 
 open CoreJS CoreJS.LinkedBehavior Debundle.Checker
+open Debundle.Request
 
 /-- The reader has already published a live object. Redirecting both copies
 of the constructor row to its cell preserves the permutation and the costs,
@@ -94,9 +95,9 @@ private def checkGraphDispatch : IO Unit := do
     "const matcher = new RegExp('^' + 'x$'); const marker = 'marker'; export { matcher, marker };" 1
   unless safe == some .allOutcomes do
     throw (IO.userError "graph API did not certify the static RegExp concatenation exchange")
-  let unsafe ← graphMove
+  let rejected ← graphMove
     "function makePattern() { throw new Error('pattern failure'); } const matcher = new RegExp(makePattern()); const marker = 'marker'; export { matcher, marker };" 2
-  if unsafe.isSome then
+  if rejected.isSome then
     throw (IO.userError "graph API moved a marker across the throwing RegExp call")
 
 public def main : IO Unit := do
