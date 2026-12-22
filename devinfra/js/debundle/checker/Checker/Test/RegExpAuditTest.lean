@@ -34,29 +34,40 @@ private def checkAfterReader : IO Unit := do
   let ⟨filtered, _⟩ := HostPromise.withoutReads [.binding "RegExp"] ps
   if (swap filtered ctor).isSome then throw (IO.userError "reused a removed constructor observation")
 
-/-- Static template concatenation is a safe, standalone input to RegExp, but
-the exact checker currently refuses its exchange with a literal marker. Keep a
-nearby effectful argument refused so filling this gap cannot turn expression
-evaluation into an implicit stability assumption. -/
-private def checkComputedPatternBoundary : IO Unit := do
-  let staticPattern := Expr.binary .add (.str "^") (.binary .add (.str "x") (.str "$"))
-  let throwingPattern := Expr.call (.var "makePattern") []
-  let check (pattern : Expr) : IO Bool := do
-    let source := Program.single [
-      .decl .var "matcher" (.new (.prim (.globalRef "RegExp") []) [pattern]),
-      .decl .var "marker" (.str "marker")]
-    let candidate := Program.single [
-      .decl .var "marker" (.str "marker"),
-      .decl .var "matcher" (.new (.prim (.globalRef "RegExp") []) [pattern])]
-    let pair ← IO.ofExcept (checkProbePair source candidate)
-    return (checkLinkedMove [HostPromise.ecmascript] pair true).isOk
-  if ← check staticPattern then
-    throw (IO.userError "checker accepted a static template expression without an argument proof")
-  if ← check throwingPattern then
-    throw (IO.userError "effectful RegExp argument crossed the literal marker")
+private def computedPatternProgram (pattern : Expr) (reverse : Bool) (throwingFactory := false) : Program :=
+  let factory : Nat × Stmt := (3, .decl .const "makePattern"
+    (.func (.mk (.fixed "") .normal false [] [.throw (.str "pattern failure")])) )
+  let matcher : Nat × Stmt := (10, .decl .const "matcher"
+    (.new (.prim (.globalRef "RegExp") []) [pattern]))
+  let marker : Nat × Stmt := (20, .decl .const "marker" (.str "marker"))
+  { entry := "main"
+    modules := [{ name := "main", imports := [],
+      body := (if throwingFactory then [factory] else []) ++
+        (if reverse then [marker, matcher] else [matcher, marker]),
+      exports := [("matcher", "matcher"), ("marker", "marker")] }] }
+
+/-- Reuse each row's identity in both linked orders. A static string addition
+is safe; a call that throws before the marker is initialized is the adjacent
+unsafe control. -/
+private def checkComputedPatternExchange : IO Unit := do
+  let staticPattern := Expr.binary .add (.str "^") (.str "x$")
+  let safePair ← IO.ofExcept (checkProbePair
+    (computedPatternProgram staticPattern false)
+    (computedPatternProgram staticPattern true))
+  let .exchanged _ none (.machine safe) ← IO.ofExcept
+      (checkLinkedMove [HostPromise.ecmascript] safePair true)
+    | throw (IO.userError "static computed RegExp pattern did not receive an unconditional exchange proof")
+  unless safe.strength == .allOutcomes do
+    throw (IO.userError "static computed RegExp pattern exchange was not unconditional")
+  let unsafePattern := Expr.call (.var "makePattern") []
+  let unsafePair ← IO.ofExcept (checkProbePair
+    (computedPatternProgram unsafePattern false true)
+    (computedPatternProgram unsafePattern true true))
+  if (checkLinkedMove [HostPromise.ecmascript] unsafePair true).isOk then
+    throw (IO.userError "throwing RegExp argument crossed the literal marker")
 
 public def main : IO Unit := do
-  checkComputedPatternBoundary
+  checkComputedPatternExchange
   checkAfterReader
   let p := Program.single [
     .decl .var "aux" (.new (.prim (.globalRef "RegExp") []) [.str "x"]),
