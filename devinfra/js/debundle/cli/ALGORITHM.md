@@ -1138,6 +1138,16 @@ rows. The terminal check compares statements and captures.
 rejects a target that replaces the constructor with its padded literal even
 when the requested swap is valid.
 
+**Computed RegExp patterns.** The direct constructor exchange currently
+certifies only a constructor whose argument is a string literal. A static
+template lowered to string concatenation, such as
+`new RegExp("^" + "x" + "$")`, is safe to exchange with a literal marker but
+the full checker currently refuses the exchange. The focused `RegExpAuditTest`
+records that refusal beside an effectful pattern call, which must remain
+refused. Extending this rule needs an evaluation proof for the pattern
+expression at each reached state; it must not infer stability from the global
+`RegExp` binding or from equal allocation budgets.
+
 **Reached calls (test only).** At a checked cut, [call effects](../checker/Checker/Reached/CallEffects.lean)
 turn frontier independence into a pair exchange for a nullary reader
 and a lexical peer, or a captured counter writer and a literal marker.

@@ -2,6 +2,7 @@ module
 
 import Checker.Machine.Compose
 import Checker.Machine.Test.RegExpExchange
+import Checker.Schedule
 import EsmSplit.CoreJS.Runtime.ECMAScript.Startup
 
 open CoreJS CoreJS.LinkedBehavior Debundle.Checker
@@ -33,7 +34,29 @@ private def checkAfterReader : IO Unit := do
   let ⟨filtered, _⟩ := HostPromise.withoutReads [.binding "RegExp"] ps
   if (swap filtered ctor).isSome then throw (IO.userError "reused a removed constructor observation")
 
+/-- Static template concatenation is a safe, standalone input to RegExp, but
+the exact checker currently refuses its exchange with a literal marker. Keep a
+nearby effectful argument refused so filling this gap cannot turn expression
+evaluation into an implicit stability assumption. -/
+private def checkComputedPatternBoundary : IO Unit := do
+  let staticPattern := Expr.binary .add (.str "^") (.binary .add (.str "x") (.str "$"))
+  let throwingPattern := Expr.call (.var "makePattern") []
+  let check (pattern : Expr) : IO Bool := do
+    let source := Program.single [
+      .decl .var "matcher" (.new (.prim (.globalRef "RegExp") []) [pattern]),
+      .decl .var "marker" (.str "marker")]
+    let candidate := Program.single [
+      .decl .var "marker" (.str "marker"),
+      .decl .var "matcher" (.new (.prim (.globalRef "RegExp") []) [pattern])]
+    let pair ← IO.ofExcept (checkProbePair source candidate)
+    return (checkLinkedMove [HostPromise.ecmascript] pair true).isOk
+  if ← check staticPattern then
+    throw (IO.userError "checker accepted a static template expression without an argument proof")
+  if ← check throwingPattern then
+    throw (IO.userError "effectful RegExp argument crossed the literal marker")
+
 public def main : IO Unit := do
+  checkComputedPatternBoundary
   checkAfterReader
   let p := Program.single [
     .decl .var "aux" (.new (.prim (.globalRef "RegExp") []) [.str "x"]),

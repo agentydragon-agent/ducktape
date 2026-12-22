@@ -657,6 +657,10 @@ the same composition under the linked prefix.
 
 `machine_regexp_dispatch_test` checks the shared comparison in both
 directions on the construction audit corpus and with the promise removed.
+`regexp_audit_test` now also pins a safe static computed-pattern exchange that
+currently lacks a direct certificate, beside an effectful-pattern control
+that remains refused. A future expression-aware constructor rule must prove
+the argument evaluation against reached state before this safe case can pass.
 
 `property_read_test`, `installed_property_read_test` and
 `operations_machine_projection_test` compare effective promises at the

@@ -1038,6 +1038,7 @@ executable_test(
     deps = [
         ":checker_machine_compose",
         ":checker_machine_test_regexp_exchange",
+        ":checker_schedule",
         "//devinfra/js/debundle:corejs_runtime_ecmascript_startup",
     ],
 )
