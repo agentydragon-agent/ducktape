@@ -26,6 +26,31 @@ function exercise(count, main, expected) {
   const scenario = structuredClone(config);
   const keep = new Set(scenario.import_order.editor.slice(0, count));
   const front = new Set(scenario.import_order.main.slice(0, main));
+  // Leave the location-sensitive vendors and their importers in the entry.
+  // Transfer their remaining module dependencies to the entry as well.
+  if (expected.keepLocationSensitive) {
+    front.delete("vendor/jotai/esm/vanilla");
+    front.delete("vendor/zustand/esm/vanilla");
+    const edges = new Map(
+      specFiles
+        .filter((f) => f.startsWith(modulesRoot + "/main/"))
+        .map((f) => [f.slice(modulesRoot.length + 6, -5).toLowerCase(), parse(readFileSync(f, "utf8")).imports ?? []])
+    );
+    let before;
+    do {
+      before = front.size;
+      for (const name of front)
+        if (edges.get(name)?.some((r) => r.module && !r.chunk && !front.has(r.module))) front.delete(name);
+    } while (front.size !== before);
+    assert.equal(front.size, 195);
+    const entry = new Set(scenario.chunk_imports.main.filter((r) => !r.chunk).map((r) => r.module));
+    for (const [owner, deps] of edges)
+      if (!front.has(owner)) for (const r of deps) if (!r.chunk && r.module) entry.add(r.module);
+    scenario.chunk_imports.main = [
+      ...scenario.chunk_imports.main.filter((r) => r.chunk),
+      ...[...front].filter((name) => entry.has(name)).map((module) => ({ module })),
+    ];
+  }
   scenario.import_order.main = [...front];
   scenario.import_order.editor = [...keep];
   scenario.chunk_imports.editor = scenario.chunk_imports.editor.filter((row) => row.chunk || keep.has(row.module));
@@ -88,6 +113,7 @@ function exercise(count, main, expected) {
     assert.match(verdict.reason, expected.reason);
     assert.equal(existsSync(output), false);
     if (expected.exchange) {
+      console.log("First exchange", verdict.allOutcomesFailure?.exchangeInventory?.refusals?.[0]);
       assert.equal(verdict.guarantee, "up-to-stop");
       assert.deepEqual(verdict.allOutcomesFailure.exchangeInventory.refusals[0], expected.exchange);
     }
@@ -112,6 +138,7 @@ function exercise(count, main, expected) {
 // Keep all bundle inputs. Vary only the requested placements.
 exercise(43, 12, { owners: 84 });
 if (!process.argv.includes("--browser")) {
-  exercise(119, 0, { owners: 148, reason: /all-outcomes proof/, exchange: [3420, 3421] });
+  exercise(43, 251, { keepLocationSensitive: true, owners: 267, reason: /cannot justify the Math\.min capture/ });
+  exercise(119, 0, { owners: 148, reason: /all-outcomes proof/, exchange: [3389, 3421] });
   exercise(119, 251, { owners: 399, reason: /unit 23 uses import/ });
 }
