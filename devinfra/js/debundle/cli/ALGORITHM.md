@@ -3150,6 +3150,13 @@ remain outside the rule. This narrow all-outcomes proof is separate from the
 private-literal rotation below: general initializer crossings compare visible
 exits and may provide only up-to-stop equivalence.
 
+The rule is reachable from the graph API: `GraphState.apply` checks the
+installed schedule through `checkLinkedMove`, whose machine prefix dispatch
+uses `Statement.step?` and `MachineRegExp.row?`. The graph regression keeps the
+effective ECMAScript constructor premise, accepts the static addition at
+all-outcomes strength, and refuses moving a marker ahead of a call that reads
+it before initialization.
+
 Descriptor reads enter the same fold through their checked derivation.
 Each order folds once. Each step records whether it required a host premise.
 The prefix combines these flags and the comparison restricts the proof

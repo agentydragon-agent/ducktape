@@ -660,7 +660,10 @@ directions on the construction audit corpus and with the promise removed.
 `regexp_audit_test` proves an unconditional exchange for a constructor whose
 argument adds two string literals, with the same linked row ids in both
 orders. Its throwing-call control remains refused; template substitutions and
-identifier reads remain outside this narrow proof.
+identifier reads remain outside this narrow direct proof. The same target now
+checks the public `GraphState.apply` route: static addition is accepted with
+all-outcomes strength under `.ecmascript`, while moving the marker ahead of a
+constructor call that reads it in the temporal dead zone is refused.
 
 The independent private-literal crossing is already handled by
 `RotationObservation`: each crossed row must pass the destination-region and
