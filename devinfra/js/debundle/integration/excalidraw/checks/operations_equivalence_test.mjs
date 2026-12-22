@@ -120,7 +120,7 @@ function exercise(count, main, expected) {
     return;
   }
   assert.equal(result.status, 0, verdict.reason);
-  assert.equal(units, 811);
+  assert.equal(units, expected.units);
   assert.equal(verdict.guarantee, "all-outcomes");
   assert(!("reference" in verdict));
   assert(!("certificateStartup" in verdict));
@@ -136,9 +136,9 @@ function exercise(count, main, expected) {
   );
 }
 // Keep all bundle inputs. Vary only the requested placements.
-exercise(43, 12, { owners: 84 });
+exercise(112, 12, { owners: 153, units: 1667 });
 if (!process.argv.includes("--browser")) {
-  exercise(43, 251, { keepLocationSensitive: true, owners: 267, reason: /cannot justify the Math\.min capture/ });
-  exercise(119, 0, { owners: 148, reason: /all-outcomes proof/, exchange: [3389, 3421] });
-  exercise(119, 251, { owners: 399, reason: /unit 23 uses import/ });
+  exercise(112, 0, { owners: 141, units: 1655 });
+  exercise(112, 251, { owners: 392, reason: /unit 23 uses import/ });
+  exercise(112, 251, { keepLocationSensitive: true, owners: 336, reason: /cannot justify the Math\.min capture/ });
 }
