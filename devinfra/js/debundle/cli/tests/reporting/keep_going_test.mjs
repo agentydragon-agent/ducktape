@@ -164,7 +164,7 @@ test("retrying a refused producer keeps the original diagnostic and publishes on
       operation: 1,
       request: early,
       reason:
-        "phases change startup order at position 0: expected counter-entry.mjs unit 0, found counter-entry.mjs unit 1",
+        "phases change startup order at position 0: expected counter-entry.mjs unit 0, found counter-entry.mjs unit 1; grouping noncontiguous units is supported, but exact phases cannot move intervening units with them",
       primaryCause: "direct",
     },
   ]);

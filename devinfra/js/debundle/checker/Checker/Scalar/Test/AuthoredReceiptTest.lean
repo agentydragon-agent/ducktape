@@ -22,7 +22,7 @@ public def main (args : List String) : IO Unit := do
   -- request list untouched. The pair runs units 0 and 2 before the middle runs unit 1.
   let .error order := p.initial.apply (.batch ScalarTree.moves ScalarTree.requests .preserve) [] |
     throw (IO.userError "preserve admitted the checked-order interleaving")
-  unless order.reason == "phases change startup order at position 1: expected main.mjs unit 1, found main.mjs unit 2" do
+  unless order.reason == "phases change startup order at position 1: expected main.mjs unit 1, found main.mjs unit 2; grouping noncontiguous units is supported, but exact phases cannot move intervening units with them" do
     throw (IO.userError order.reason)
   let out := System.FilePath.mk out
   let stage (dest work : String) (fuel : Nat) := ScalarTree.stage p (out / dest) (out / work) fun tree physical => do

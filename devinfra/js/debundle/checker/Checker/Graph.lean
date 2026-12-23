@@ -925,7 +925,7 @@ private def GraphState.orderMismatch (state : GraphState) (candidateOrder : List
     | some id => match state.locateUnit (GraphUnitId.ofNat id) with
       | some (module, ordinal) => s!"{module} unit {ordinal.toNat}"
       | none => s!"linked unit {id}"
-  Refusal.ofReason s!"phases change startup order at position {shared.length}: expected {describe originalOrder}, found {describe candidateOrder}"
+  Refusal.ofReason s!"phases change startup order at position {shared.length}: expected {describe originalOrder}, found {describe candidateOrder}; grouping noncontiguous units is supported, but exact phases cannot move intervening units with them"
 
 private def GraphState.checkBatchOrder (state : GraphState) (order : BatchOrder) (parts : Array GraphPart) :
     Except Refusal Unit := do

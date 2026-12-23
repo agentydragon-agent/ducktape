@@ -25,7 +25,7 @@ private def earlyRefusals : IO Unit := do
     let .error why := s.observeBeforeMotion [] earlyMoves rows .preserve
       | throw (IO.userError "early refusal exposed a pair")
     let expected := if declared then
-        "phases change startup order at position 0: expected counter-entry.mjs unit 0, found counter-entry.mjs unit 1"
+        "phases change startup order at position 0: expected counter-entry.mjs unit 0, found counter-entry.mjs unit 1; grouping noncontiguous units is supported, but exact phases cannot move intervening units with them"
       else "counter-entry.mjs: missing declared imports"
     unless why.reason == expected && why.scheduleFailure.isNone do throw (IO.userError why.reason)
 
