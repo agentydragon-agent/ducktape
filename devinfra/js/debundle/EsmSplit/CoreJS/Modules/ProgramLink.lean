@@ -420,6 +420,7 @@ def ScopeIndex.capture (index : ScopeIndex) (env : Env) (names : List Name) : En
 theorem ScopeIndex.capture_eq {index : ScopeIndex} {env : Env} (h : index.vars = env.vars)
     (names : List Name) : index.capture env names = env.capture names := by
   simp only [ScopeIndex.capture, Env.capture, index.exact, h, Env.bindingMap_lookup]
+  split <;> simp_all
 
 /-- `makeFunc` with the scope's bindings looked up through `index`. A function
 with a self binding declares a new frame first, so it takes `makeFunc`. -/

@@ -148,7 +148,11 @@ theorem Env.bindingMap_lookup (vars : List (Name × Addr)) (x : Name) :
 keeps the bindings its code can mean (`Func.closes`) and no others, so two scopes that give those names the same
 bindings give the same closure. -/
 def Env.capture (env : Env) (names : List Name) : Env where
-  vars := names.eraseDups.filterMap fun x => ((Env.bindingMap env.vars)[x]?).map (x, ·)
+  vars := if names.isEmpty then [] else if names.eraseDups.length * 3 < env.vars.length then
+    names.eraseDups.filterMap fun x => (env.vars.lookup x).map (x, ·)
+  else
+    let index := Env.bindingMap env.vars
+    names.eraseDups.filterMap fun x => (index[x]?).map (x, ·)
   this := env.this
   home := env.home
 
@@ -159,7 +163,9 @@ def Env.captureLookup (env : Env) (names : List Name) : Env where
 
 theorem Env.capture_eq_lookup (env : Env) (names : List Name) :
     env.capture names = env.captureLookup names := by
-  simp [Env.capture, Env.captureLookup, Env.bindingMap_lookup]
+  by_cases h : names = []
+  · subst names; rfl
+  · simp [Env.capture, Env.captureLookup, Env.bindingMap_lookup, h]
 
 /-- A global environment's declarative bindings and object environment share one heap.
 The supplied object must be an ordinary modeled object with a complete property snapshot.

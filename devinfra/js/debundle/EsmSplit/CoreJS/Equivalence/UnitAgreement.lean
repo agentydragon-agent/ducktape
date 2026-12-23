@@ -59,8 +59,11 @@ theorem Agree.withHome {N : List Name} {env env' : Env} (h : Agree N env env')
 
 theorem capture_agree {N : List Name} {env env' : Env} (h : Agree N env env') :
     env.capture N = env'.capture N := by
-  unfold Env.capture
-  rw [h.this, h.home, filterMap_congr _ fun x hx => by rw [h.vars x (List.mem_eraseDups.1 hx)]]
+  rw [Env.capture_eq_lookup, Env.capture_eq_lookup]
+  simp only [Env.captureLookup, h.this, h.home]
+  congr 1
+  exact filterMap_congr _ fun x hx => by
+    rw [h.vars x (List.mem_eraseDups.1 hx)]
 
 theorem lookup_filterMap (f : Name → Option Addr) (x : Name) :
     ∀ (l : List Name),
@@ -82,8 +85,9 @@ theorem lookup_filterMap (f : Name → Option Addr) (x : Name) :
       | some a => simp [hf, List.lookup_cons, hne, ih, hxy]
 
 theorem Agree.capture (env : Env) (N : List Name) : Agree N (env.capture N) env := by
+  rw [Env.capture_eq_lookup]
   refine ⟨rfl, rfl, fun x hx => ?_⟩
-  simp only [Env.capture, lookup_filterMap, List.mem_eraseDups, hx, ite_true]
+  simp only [Env.captureLookup, lookup_filterMap, List.mem_eraseDups, hx, ite_true]
 
 /-- The same statement under the same identity, in two scopes that agree on the names it mentions. -/
 def SameUnit (u u' : LinkedUnit) : Prop :=

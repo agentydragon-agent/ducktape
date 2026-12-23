@@ -115,6 +115,7 @@ theorem Env.Safe.lookup {A : HeapNode → Prop} {env : Env} (safe : Env.Safe A e
 
 theorem Env.Safe.capture {A : HeapNode → Prop} {env : Env} (safe : Env.Safe A env)
     (names : List Name) : Env.Safe A (env.capture names) := by
+  rw [Env.capture_eq_lookup]
   intro node h
   rcases List.mem_append.mp h with cells | this
   · obtain ⟨p, hp, rfl⟩ := List.mem_map.mp cells

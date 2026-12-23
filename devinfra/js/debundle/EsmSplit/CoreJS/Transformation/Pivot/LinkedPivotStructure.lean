@@ -97,7 +97,8 @@ private theorem capture_mem {env : Env} {i : ScopeIndex} (hi : i.vars = env.vars
     n ∈ (free.filterMap fun x => i.map[x]?.map HeapNode.cell) ++
         (env.home.toList.map HeapNode.obj ++ env.this.nodes) ↔
       n ∈ (env.capture free).nodes := by
-  simp only [Env.capture, Env.nodes, List.mem_append, List.mem_filterMap, List.mem_map,
+  rw [Env.capture_eq_lookup]
+  simp only [Env.captureLookup, Env.nodes, List.mem_append, List.mem_filterMap, List.mem_map,
     List.mem_eraseDups, i.exact, hi, Option.map_eq_some_iff]
   constructor
   · rintro (⟨x, hx, a, ha, rfl⟩ | rest)
