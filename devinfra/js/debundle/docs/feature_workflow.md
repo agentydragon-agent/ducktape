@@ -89,6 +89,23 @@ Draft the whole feature before running the checker. When there is only one
 credible layout and you need its files, go straight to publication. When a
 risky extension may block the group, prepare two complete spec trees: the
 core and the core plus the extension. Use the same captured input for both.
+
+Choose the cheapest check that answers the current question:
+
+| Question                                                 | Command                                                               | What it establishes                                                                                        |
+| -------------------------------------------------------- | --------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| Is this one complete spec selectable and schedulable?    | `debundle --equivalence-only --trial-only ... main.js`                | One provisional layout result; no files are written or read back.                                          |
+| Which selector edit works, before layout planning?       | `debundle --equivalence-only --selector-batch selectors.json main.js` | One provisional selector result per row; it does not check linking or the schedule.                        |
+| Which complete candidate layout passes the layout proof? | `debundle --equivalence-only --trial-batch layouts.json main.js`      | One provisional full-layout result per row; no candidate is published or read back.                        |
+| Does each next edit depend on the preceding result?      | `debundle --equivalence-only --repl main.js`                          | Repeated provisional trials against one loaded source snapshot.                                            |
+| Is the selected layout ready to accept?                  | Run once without trial flags and give an output directory.            | A file verdict, including emitted-file readback; require `status: "accepted"` and the requested guarantee. |
+
+`finding` events on stderr are advisory observations. They can describe a
+placement worth review even when a proposal passes. A successful trial is
+`provisional`, never `accepted`; only the full command with output files can
+produce the accepted verdict. `--placement-only` is also a preview and does
+not replace that final run.
+
 For example, save this as `layouts.json`:
 
 ```json
@@ -162,10 +179,16 @@ formatting and imports.
 
 ## Run a recovery round with several authors
 
-Start each round from the same accepted revision. Hand out disjoint
-behavior questions, not ranges of minified symbols. Give each author the
-entry, dependencies, spec tree, and an ownership index from the last file
-verdict. For example:
+Start each round from one accepted revision and one immutable input snapshot:
+the entry and dependencies, chunk list, checker revision, spec tree and the
+last accepted ownership index. Give each author a disjoint behavior question
+and module scope, not ranges of minified symbols. Each author works in an
+isolated worktree and owns only their module YAML additions. The coordinator
+owns the shared config, import order, chunk imports, integration and
+publication. Never let workers edit a shared output directory or treat unit
+coordinates from another source snapshot as identity.
+
+For the starting ownership index:
 
 ```sh
 jq -r '.moves[] | . as $m | .units[] | [$m.source, ., $m.owner] | @tsv' verdict.json > owners.tsv
@@ -175,29 +198,40 @@ Unit numbers are coordinates within that capture. Never use them as
 selectors. Check the index even when a name looks new: two plausible names
 can describe the same declaration.
 
-Ask each author for a directory of additions relative to the modules root,
-the expected units and imports in dependency order, one caller that shows
-why they matter, deferred dependencies, and elapsed minutes. Keep the
-coordinator responsible for shared config, validation and publishing.
-Use a time limit and reassign missing work; a dispatched request is not a
-completed handoff.
+Give each worker the baseline revision, exact input paths, assigned question,
+allowed module paths, known dependencies, a time limit, and the expected
+handoff shape. Ask for only the branch or patch plus a compact report: module
+paths and responsibilities, structural selectors, proposed imports and order,
+one caller showing why each module matters, expected source units as a review
+aid, deferred dependencies, checks run, and remaining blocker. The report
+should fit in a few lines per module. A dispatched request is not a completed
+handoff; reassign missing work after the time limit.
 
-1. Reject duplicate paths or overlapping units before copying. Check
-   caller relationships, argument roles and stable anchors against source.
-   Keep config order and chunk requests in sync with the additions.
-2. For uncertain selector alternatives run
-   `debundle --equivalence-only --selector-batch layouts.json main.js`.
-   Each row checks the whole selection against the shared input and stops
-   before planning. Inspect all `selectorFailure.outcomes`, including
-   conflicts outside the first diagnostic. Repair them together.
-3. If the combined layout is already ready for publication, go directly to
-   a full run. Failed selection also stops early there. If execution stalls,
-   try a subset without the ordering-sensitive declarations (classes,
-   adjacent declarators or eager initializers). Preserve the omitted files
-   and test them separately before attributing the cost to a specific one.
-4. Compare actual ownership to the handoff, including old units that should
-   stay put. Review emitted sizes and names. Feed the new index and
-   unresolved dependencies into the next round.
+1. Reconcile module paths and claims before merging. Check caller
+   relationships, argument roles and stable anchors against the common
+   snapshot. Detect duplicate paths and overlapping units. The coordinator
+   resolves the combined `import_order` and `chunk_imports`; do not concatenate
+   worker lists blindly. Reconcile dependency edges and each worker's order
+   proposal, then let the full layout proof establish whether the combined
+   order is valid.
+2. For selector conflicts, build temporary whole-spec variants that add
+   disjoint worker scopes to the same baseline, then use
+   `--selector-batch`. Compare the baseline, each worker addition, and
+   balanced subsets to bisect a conflict. Read all `selectorFailure.outcomes`,
+   not only the first refusal, and repair the smallest conflicting scopes
+   together. Do not treat a clean selector row as proof of a valid layout.
+3. Once selectors agree, use `--trial-batch` for complete candidate layouts
+   when a risk remains. Otherwise run the combined layout directly. A batch
+   result is still provisional. A timeout or refusal should retain the last
+   complete result; if necessary, split the candidate by dependency groups,
+   test the omitted modules separately, then recheck the union. Do not infer
+   that an omitted group is safe from a passing subset.
+4. Review the final file verdict and compare actual ownership to the worker
+   handoffs, including units that should remain in the entry. Inspect emitted
+   module names and imports, then load the emitted entry and exercise the
+   feature in the original and split builds. Only after that full proof and
+   emitted-module check is the layout accepted. Feed the final ownership
+   index and unresolved dependencies into the next round.
 
 For a timing comparison, keep the binary, inputs, row order and machine
 fixed. Time both selector and layout batches with `DEBUNDLE_PROFILE=1`.

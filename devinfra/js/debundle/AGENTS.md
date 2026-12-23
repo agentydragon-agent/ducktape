@@ -39,6 +39,8 @@ Dispatch with the Agent tool's `isolation: "worktree"`. On signs of missed isola
 `git status`), bail and re-dispatch isolated; don't recover from contamination. The
 orchestrator keeps the main worktree and never disturbs in-flight worker trees.
 
+For feature authoring, follow [the recovery-round workflow](docs/feature_workflow.md#run-a-recovery-round-with-several-authors): freeze one source/checker/spec baseline, assign disjoint behavior and module scopes, and keep shared config and publication with the coordinator. Require a compact handoff with selectors, dependencies, proposed order, caller evidence, checks and blockers. Reconcile ownership and import order, bisect selector conflicts on the same baseline, then run a full layout proof and exercise emitted modules before calling the result accepted. Use [the feedback-loop guide](docs/feature_workflow.md#pay-for-a-group-at-a-time) to choose a single trial, selector batch, full layout batch or REPL; placement findings are advisory and trial rows are provisional.
+
 **Signing (web sessions)**: `/tmp/code-sign` (`gpg.ssh.program`) works only with cwd
 `/home/user/ducktape`; in a worktree it fails `status 400: missing source`. Ratified
 narrow exception: ephemeral worker worktrees commit `--no-gpg-sign` and push unsigned
