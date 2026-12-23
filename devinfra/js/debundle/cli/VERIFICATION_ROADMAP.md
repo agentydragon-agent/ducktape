@@ -685,15 +685,18 @@ for host-dependent moves. After changing the proposed private heap, also
 check `reached_peers_test` and the captured reader in `reached_fields_test`:
 a peer calling the reader must still block moving the value it reads.
 For host rotation, audit `HostRotation.PeerRoots.extend?`, `PeerRoots.check?`,
-`peerIndex_eq`, `acrossReading?`,
-`planWindow?` and `allocation?` in `rotation_observation_axioms_test`.
+`peerIndex_eq`, `acrossReading?`, `localWindow?`, `planWindow?` and
+`allocation?` in `rotation_observation_axioms_test`.
 Run `record_rotation_test` and `reached_fields_test`. The latter checks
 successive declarations crossing a call that captures a separate binding.
 A second delayed call reading the moved binding must still block the
 move. The `allocationFrame` case also checks that a saved frame retains
 the binding reached through a hoisted reader. It rejects a mask missing
 that indirect target and a mask missing a later call's direct capture,
-then accepts the extended mask. Recheck `machine_batch_axioms_test`
+then accepts the extended mask. For a regular expression between two
+scalar declarations, check that a hoisted reader blocks moving the
+expression only when the delayed call can reach the reader.
+Recheck `machine_batch_axioms_test`
 for composition with the residual exchange proof.
 
 For machine job and checked reaction changes, run
