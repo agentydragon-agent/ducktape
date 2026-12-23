@@ -51,6 +51,16 @@ public def main : IO Unit := do
   let splitExhaustive ← onlyChunk splitInput false
   check (splitChunk.entities.map (·.entity) == splitExhaustive.entities.map (·.entity))
     "indexed split-declarator candidates differ from exhaustive matching"
+  let splitAnalysis := ProgramAnalysis.ofProgram splitInput.program
+  let splitReused ← onlyChunk { splitInput with analysis := some splitAnalysis }
+  check (splitReused.entities.map (·.entity) == splitChunk.entities.map (·.entity))
+    "reusing exact source analysis changed selector rows"
+  let changedProgram := (← IO.ofExcept (NativeJs.resolveSource "const unrelated = 0;")).program
+  let changedInput := { splitInput with program := changedProgram, analysis := some splitAnalysis }
+  let changedReused ← onlyChunk changedInput
+  let changedFresh ← onlyChunk { changedInput with analysis := none }
+  check (changedReused.entities.map (·.entity) == changedFresh.entities.map (·.entity))
+    "source analysis from another exact program was reused"
   let some splitCandidate := splitChunk.entities[0]? |
     throw (IO.userError "split-declarator selector produced no entity")
   check (splitCandidate.entity.rows.size == 1) "split-declarator selector should have one row"
@@ -168,6 +178,9 @@ public def main : IO Unit := do
   let claimExhaustive ← onlyChunk claimInput false
   check (claimChunk.entities.map (·.entity) == claimExhaustive.entities.map (·.entity))
     "indexed anonymous claim candidates differ from exhaustive matching"
+  let claimReused ← onlyChunk { claimInput with analysis := some (ProgramAnalysis.ofProgram claimInput.program) }
+  check (claimReused.entities.map (·.entity) == claimChunk.entities.map (·.entity))
+    "reusing exact source analysis changed ambiguous claim rows"
   let claimCandidate := claimChunk.entities[0]!
   check (claimCandidate.entity.rows.size == 2) "claim selector should retain both top-level alignments"
   let narrowed := Selector.Resolution.narrow claimCandidate.entity
@@ -175,6 +188,10 @@ public def main : IO Unit := do
   | #[.ambiguous places] =>
     check (places.size == 2) "ambiguous claim should expose both source places"
   | _ => throw (IO.userError "two matching claim sites should remain ambiguous")
+  unless Selector.Resolution.decisions claimReused.entities[0]!.entity
+      (Selector.Resolution.narrow claimReused.entities[0]!.entity) ==
+      Selector.Resolution.decisions claimCandidate.entity narrowed do
+    throw (IO.userError "reusing source analysis changed the ambiguity decision")
 
   -- A run hole is an unconstrained sibling run; its indexed path must retain
   -- every complete alignment and the same claim target positions.

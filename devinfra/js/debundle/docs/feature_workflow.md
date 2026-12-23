@@ -109,6 +109,11 @@ Each layout still pays for selection and checking its candidate graph.
 Putting every prefix of a growing spec in the batch still costs one check
 per prefix.
 
+If you need a verdict before drafting the next edit, use
+[interactive trials](../cli/README.md#try-layouts-interactively).
+Keep `debundle --repl main.js` open and send a new request after each
+spec edit. Restart the process when the input source changes.
+
 - **Missing or ambiguous:** inspect the closest alternatives. Keep a
   discriminating operation or relationship, then retry the affected group.
 - **Order refusal:** inspect the named dependency. If the blocker is unclear,
