@@ -201,9 +201,11 @@ patterns and overlapping claims before planning. A successful row can
 still fail scheduling, linking, renaming or publication. Use the full
 command with an output directory for a file verdict.
 
-The CLI flushes progress and findings to stderr as JSON lines. Read stdout
-for the verdict. A `progress` event names the stage starting; a `finding`
-event describes a refusal or a placement worth checking. For example,
+By default, the CLI flushes progress and findings to stderr as JSON lines.
+Read stdout for the verdict. If you set `DEBUNDLE_PROFILE=1`, stderr also
+includes plain-text `debundle-profile` timing lines.
+A `progress` event names the stage starting. A `finding` event describes
+a proof, a refusal or a placement worth checking. For example,
 `duplicate_unit_claim` lists selectors claiming the same unit, and
 `owner_interleaving` shows three claims in source order whose owners are
 A, B, A. Both placement findings are advisory. Each claim includes its
@@ -220,8 +222,8 @@ you edit the spec. Once the CLI reports `ready`, changes to the entry or
 its dependencies on disk have no effect on the loaded graph. Restart the
 process to load new source or change analysis settings. For example, use
 `debundle --renames=on --repl main.js` to enable renames for every trial.
-If loading fails, the CLI reports the cause on stderr and exits without a
-`ready` event.
+If loading fails, the CLI writes a `refusal` finding to stderr and exits
+without a `ready` event. Read the reason in `claims.reason`.
 
 Read one JSON line from stdout before sending any input. The snapshot is
 an opaque string unique to this process. For example, the first line might be

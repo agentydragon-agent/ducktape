@@ -18,7 +18,17 @@ function run(source, { flags = [], units = [0], status, batch = false }) {
   assert.ifError(child.error);
   assert.equal(child.status, status, child.stdout + child.stderr);
   assert.equal(existsSync(out), status === 0);
-  return JSON.parse(child.stdout);
+  const verdict = JSON.parse(child.stdout);
+  if (verdict.startupBlocker) {
+    const refusals = child.stderr
+      .trim()
+      .split("\n")
+      .map(JSON.parse)
+      .filter(({ event, kind }) => event === "finding" && (kind === "refusal" || kind === "startup-refusal"));
+    assert.equal(refusals.length, 1, child.stderr);
+    assert.equal(refusals[0].claims.blocker, verdict.startupBlocker);
+  }
+  return verdict;
 }
 
 const exact = "const x = 42; export { x };";
