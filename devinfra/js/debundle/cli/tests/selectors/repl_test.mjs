@@ -34,9 +34,7 @@ function coldTrial({ manifest, chunks }, status, flags = []) {
 }
 
 async function startSession(t, flags = []) {
-  const child = spawn(process.env.DEBUNDLE, [...flags, "--repl", entry], {
-    env: { ...process.env, DEBUNDLE_PROFILE: "1" },
-  });
+  const child = spawn(process.env.DEBUNDLE, [...flags, "--repl", entry]);
   t.after(() => child.kill());
   const closed = once(child, "close");
   let stderr = "";
@@ -75,9 +73,12 @@ async function startSession(t, flags = []) {
     child.stdin.end();
     assert.deepEqual(await closed, [0, null], stderr);
     assert.ok((await lines.next()).done, "Unexpected extra stdout");
-    assert.equal(stderr.match(/debundle-profile parse /g)?.length, 1, stderr);
-    assert.equal(stderr.match(/debundle-profile discover /g)?.length, 1, stderr);
-    assert.doesNotMatch(stderr, /debundle-profile (startup|publish) /);
+    const events = stderr.trim().split("\n").map(JSON.parse);
+    const stages = events.filter(({ event }) => event === "progress").map(({ stage }) => stage);
+    assert.equal(stages.filter((stage) => stage === "parse").length, 1, stderr);
+    assert.equal(stages.filter((stage) => stage === "discover").length, 1, stderr);
+    assert.ok(!stages.includes("startup") && !stages.includes("publish"), stderr);
+    return events.filter(({ event }) => event === "finding");
   }
 
   return { snapshot, send, finish };
@@ -115,7 +116,12 @@ test(
     const whole = { ...request, id: "whole", manifest, chunks: chunks.toReversed() };
     const expected = coldTrial(whole, "provisional");
     assert.deepEqual(await first.send(whole, "provisional"), expected);
-    await first.finish();
+    const findings = await first.finish();
+    assert.deepEqual(
+      findings.filter(({ kind }) => kind === "refusal").map(({ id }) => id),
+      ["write"]
+    );
+    assert.ok(findings.every(({ id }) => ["read", "write", "whole"].includes(id)));
 
     const flags = ["--renames=on"];
     const renamed = coldTrial(whole, "provisional", flags);
@@ -128,14 +134,27 @@ test(
     coldTrial(whole, "rejected", flags);
     await second.send(whole, "error");
     assert.deepEqual(await second.send({ ...whole, snapshot: second.snapshot, id: "again" }, "provisional"), renamed);
-    await second.finish();
+    const recovered = await second.finish();
+    assert.ok(recovered.every(({ id }) => id === "again"));
   }
 );
 
-test("a missing entry fails before the REPL advertises a snapshot", () => {
-  const result = spawnSync(process.env.DEBUNDLE, ["--repl", path.join(root, "missing.mjs")], { encoding: "utf8" });
-  assert.ifError(result.error);
-  assert.equal(result.status, 1, result.stderr);
-  assert.equal(result.stdout, "");
-  assert.match(result.stderr, /missing\.mjs/);
+test("REPL startup failures report a JSON refusal without advertising a snapshot", () => {
+  for (const args of [
+    ["--repl", path.join(root, "missing.mjs")],
+    ["--placement-only", "--repl", entry],
+    ["--repl"],
+    ["--repl", entry, "extra"],
+  ]) {
+    const result = spawnSync(process.env.DEBUNDLE, args, { encoding: "utf8" });
+    assert.ifError(result.error);
+    assert.equal(result.status, 1, result.stderr);
+    assert.equal(result.stdout, "");
+    const events = result.stderr.trim().split("\n").map(JSON.parse);
+    const failures = events.filter(({ event }) => event === "finding");
+    assert.equal(failures.length, 1, result.stderr);
+    assert.equal(failures[0].kind, "refusal");
+    assert.ok(failures[0].claims.reason);
+    if (args[1]?.endsWith("missing.mjs")) assert.match(failures[0].claims.reason, /missing\.mjs/);
+  }
 });
