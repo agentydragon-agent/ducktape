@@ -1,5 +1,7 @@
 module
 
+import Lean.Util.Profile
+
 import Cli.Application.RunAuthored
 import Cli.Application.RunLog
 import Cli.Args
@@ -283,6 +285,7 @@ end Debundle.Cli
 /-- Exit explicitly: a reference run given up after its budget may still be running. -/
 def main (args : List String) : IO UInt32 := do
   let code ← Debundle.Cli.main args
+  Lean.displayCumulativeProfilingTimes
   (← IO.getStdout).flush
   IO.Process.exit code.toUInt8
 end

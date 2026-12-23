@@ -100,13 +100,13 @@ private def advanceWindow? (work : Prepared p q) (ps : List HostPromise) (s : St
     (pending : List LinkedUnit) (roots : Option (PeerRoots pending)) (cache : Window s pending) (row : LinkedUnit) :
     Option ((h : Across ps s pending row) × Window h.next pending) := do
   if empty : pending = [] then
-    let b ← completionStep? ps s row
+    let b ← (profileRule row.id "host-completion" fun _ => completionStep? ps s row)
     return ⟨⟨b.threshold,b.next,b.run,by
       intro w hw d n enough
       rw [empty,List.nil_append,cons _ row,M.bind_apply,b.run w hw d n enough]
       exact .refl _⟩,.unchecked⟩
   let scopes := Thunk.mk fun _ => roots
-  let declaration := Thunk.mk fun _ => declaration? work ps s row
+  let declaration := Thunk.mk fun _ => (profileRule row.id "host-declaration" fun _ => declaration? work ps s row)
   if row.stmt matches .decl .. then
     let proposal := Thunk.mk fun _ => match cache with
       | .allocation saved => some saved.proposal
@@ -114,16 +114,16 @@ private def advanceWindow? (work : Prepared p q) (ps : List HostPromise) (s : St
     if !(cache matches .allocation _) then
       let frame := Thunk.mk fun _ => match cache with
         | .reading kept => some ⟨kept⟩
-        | _ => roots.bind (peerFrame? s pending)
-      if let some ⟨h,kept⟩ := acrossReading? ps pending s row frame then
+        | _ => (profileRule row.id "host-peer-frame" fun _ => roots.bind (peerFrame? s pending))
+      if let some ⟨h,kept⟩ := (profileRule row.id "host-reading" fun _ => acrossReading? ps pending s row frame) then
         return ⟨h,.reading kept⟩
-    if let some ⟨h,next⟩ := allocation? ps s pending row proposal then
+    if let some ⟨h,next⟩ := (profileRule row.id "host-allocation" fun _ => allocation? ps s pending row proposal) then
       return ⟨h.across,.allocation next⟩
     if let some init := declaration.get then
       if let some plan := proposal.get then
-        if let some ⟨h,next⟩ := localWindow? init plan then
+        if let some ⟨h,next⟩ := (profileRule row.id "host-local-window" fun _ => localWindow? init plan) then
           return ⟨h,.allocation next⟩
-  let h ← commute? work ps s pending row scopes (tryAllocation := false) (declaration := declaration)
+  let h ← (profileRule row.id "host-commute" fun _ => commute? work ps s pending row scopes (tryAllocation := false) (declaration := declaration))
   return ⟨h,.unchecked⟩
 
 /-- A sufficient-bound cursor carries earlier opaque effects verbatim.
@@ -133,9 +133,18 @@ private def observationLaws (held : Std.HashSet Nat) (work : Prepared p q) (ps :
   stop := fun c xs => ⟨0,c.state,c.pending ++ xs,fun _ _ _ _ _ => .refl _⟩
   step := fun ⟨s,pending,roots,cache⟩ row => do
     if pending.isEmpty && (terminal? [row]).isSome then none
-    let step? := if held.contains row.id then none else advanceWindow? work ps s pending roots cache row
+    let step? := profileRule row.id "host-step" fun _ =>
+      let run := fun _ : Unit =>
+        if held.contains row.id then none else advanceWindow? work ps s pending roots cache row
+      if row.id % 64 == 0 then
+        let count := roots.map (·.regions.size)
+        let visible := match cache with
+          | .allocation f => some f.visible.size
+          | _ => none
+        dbgTrace s!"debundle-window row={row.id} pending={pending.length} roots={count} visible={visible}" run
+      else run ()
     match step? with
-    | none => return ⟨⟨s,pending ++ [row],roots.bind (·.extend? [row]),.unchecked⟩,fun xs tail => by
+    | none => return ⟨⟨s,pending ++ [row],(profileRule row.id "host-add-roots" fun _ => roots.bind (·.extend? [row])),.unchecked⟩,fun xs tail => by
         simpa only [List.append_assoc,List.singleton_append] using tail⟩
     | some ⟨h,next⟩ =>
       return ⟨⟨h.next,pending,roots,next⟩,fun xs tail =>
@@ -154,7 +163,9 @@ private def continueAt (held : Std.HashSet Nat) (work : Prepared p q) (ps : List
     {s xs} (cut : Compose.Front (Compose.Budget ps) s xs) : Residual ps s xs :=
   let start := cut.budget.2
   let tail : Residual ps start.next cut.rest :=
-    (observationLaws held work ps).scan {state := start.next, pending := [], roots := some .empty} cut.rest
+    dbgTrace s!"debundle-host scan rows={cut.rest.length} held={held.size}" fun _ =>
+      profileRule 0 "host-scan" fun _ =>
+        (observationLaws held work ps).scan {state := start.next, pending := [], roots := some .empty} cut.rest
   ⟨max start.threshold tail.ticks,tail.next,tail.pending,by
     intro w hw d n enough
     conv => lhs; rw [cut.split, MachineExchange.append, M.bind_apply,
@@ -175,8 +186,8 @@ def reordered? (work : Prepared p q) (ps : List HostPromise)
         (Machine.runUnits (n+2) r.pending (linkState w d r.next)))) := do
     if let some ⟨exit⟩ := compareTerminal? l.next r.next l.pending r.pending then
       return ⟨4, ⟨fun w _ d n => exit w d (n+2)⟩⟩
-    let ⟨same⟩ ← StateMatch.probe l.next r.next
-    let ⟨cost,⟨proof⟩⟩ ← frame l.next l.pending r.pending
+    let ⟨same⟩ ← profileRule 0 "host-state-match" fun _ => StateMatch.probe l.next r.next
+    let ⟨cost,⟨proof⟩⟩ ← profileRule 0 "host-residual" fun _ => frame l.next l.pending r.pending
     return ⟨cost,⟨by rw [← same]; exact proof⟩⟩
   let ⟨bound,⟨same⟩⟩ ← close
   return ⟨max bound (max l.ticks r.ticks),⟨by

@@ -1,5 +1,7 @@
 module
 
+import Lean.Util.Profile
+
 import Std.Data.HashSet.Lemmas
 import EsmSplit.CoreJS.Footprint.Reachability
 public import Checker.Host.Preservation
@@ -22,6 +24,15 @@ open CoreJS.Machine.Suspending OrderedMachine MachineFamily
 variable {w : World} {p q : Program} {a b : Res w Unit}
 
 open RecordRotation
+
+/-- Diagnostic build only. Sample short rules and always report expensive ones.
+The CLI also prints cumulative exclusive times after a completed run. -/
+def profileRule {α : Type} (id : Nat) (stage : String) (run : Unit → α) : α :=
+  let sample := id % 64 == 0
+  let opts := Lean.profiler.threshold.set (Lean.profiler.set {} true) (if sample then 0 else 1)
+  if sample then
+    dbgTrace s!"debundle-host row={id} {stage}" fun _ => Lean.profileit stage opts run
+  else Lean.profileit stage opts run
 
 structure Advances (ps : List HostPromise) (s : State World.probe) (calls : List LinkedUnit) (row : LinkedUnit) where
   ticks : Nat
@@ -229,7 +240,7 @@ def PeerRoots.check? {peers} (roots : PeerRoots peers) (s : State World.probe)
   let keep := fun r => r ∉ visible
   let .isTrue ok := (inferInstance : Decidable (s.region = 0 ∧
     roots.regions.toList.all (fun r => decide (r ∈ visible)))) | none
-  let ⟨closed⟩ ← visibleAccess? s visible
+  let ⟨closed⟩ ← profileRule 1 "host-visible-store" fun _ => visibleAccess? s visible
   return ⟨ok.1,closed,by
     intro u mem
     obtain ⟨supported,own,nodes⟩ := roots.covers u mem
@@ -245,8 +256,8 @@ structure Proposal (s : State World.probe) (peers : List LinkedUnit) where
   check : Thunk (Option (PLift (ClosedWindow (fun r => r ∉ visible) s peers)))
 
 def PeerRoots.propose {peers} (roots : PeerRoots peers) (s : State World.probe) : Proposal s peers :=
-  let v := followRegions s {} (0 :: roots.regions.toList)
-  ⟨v,Thunk.mk fun _ => roots.check? s v⟩
+  let v := profileRule 1 "host-follow" fun _ => followRegions s {} (0 :: roots.regions.toList)
+  ⟨v,Thunk.mk fun _ => profileRule 1 "host-roots-check" fun _ => roots.check? s v⟩
 
 def AllocationFrame.proposal {s peers} (f : AllocationFrame s peers) : Proposal s peers :=
   ⟨f.visible,Thunk.mk fun _ => some ⟨f.closed⟩⟩
@@ -269,8 +280,8 @@ def allocation? (ps : List HostPromise) (s : State World.probe) (peers : List Li
   guard (allocationCandidate init)
   let ⟨visible,proof⟩ ← proposal.get
   let keep := fun g => g ∉ visible
-  if let some plan := MachineNestedArray.planOn? keep s row <|> MachineDerived.planOn? keep s row then
-    let ⟨h,next⟩ ← planWindow? ps s peers row plan (by simp) (by simp) proof
+  if let some plan := (profileRule row.id "host-nested-plan" fun _ => MachineNestedArray.planOn? keep s row) <|> (profileRule row.id "host-derived-plan" fun _ => MachineDerived.planOn? keep s row) then
+    let ⟨h,next⟩ ← (profileRule row.id "host-window" fun _ => planWindow? ps s peers row plan (by simp) (by simp) proof)
     return ⟨h,visible,next⟩
   let .isTrue mem := (inferInstance : Decidable (HostPromise.nativeArrayIteration ∈ ps)) | none
   -- GetIterator reads both @@iterator and next. A receiver reached
@@ -278,8 +289,8 @@ def allocation? (ps : List HostPromise) (s : State World.probe) (peers : List Li
   -- binding is independent of the source array.
   guard (!peers.any (mayStoreKey "next"))
   let ⟨native⟩ ← nativeArrayIteration? s
-  let plan ← MachinePathArray.planOn? true keep s row
-  let ⟨h,next⟩ ← planWindow? ps s peers row plan (fun _ => native) (fun _ => mem) proof
+  let plan ← (profileRule row.id "host-path-plan" fun _ => MachinePathArray.planOn? true keep s row)
+  let ⟨h,next⟩ ← (profileRule row.id "host-native-window" fun _ => planWindow? ps s peers row plan (fun _ => native) (fun _ => mem) proof)
   return ⟨h,visible,next⟩
 
 open MachinePrivateReset MachinePathArray in

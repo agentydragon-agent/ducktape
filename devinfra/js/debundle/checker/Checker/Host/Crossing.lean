@@ -184,7 +184,7 @@ def peerFrame? (s : State World.probe) (peers : List LinkedUnit) (roots : PeerRo
 def acrossReading? (ps : List HostPromise) (peers : List LinkedUnit)
     (s : State World.probe) (row : LinkedUnit) (frame : Thunk (Option (PLift (PeerFrame s peers)))) :
     Option {h : Across ps s peers row // PeerFrame h.next peers} := do
-  let ⟨localStep⟩ ← reading? peers row
+  let ⟨localStep⟩ ← (profileRule row.id "host-reading-input" fun _ => reading? peers row)
   let b ← MachinePrefix.ordinary? false s row
   let .isTrue ok := (inferInstance : Decidable (peerRegion peers (row.id+1) ≠ true ∧ s.region = 0)) | none
   let ⟨checked⟩ ← frame.get
@@ -278,7 +278,7 @@ def localWindow? {ps s peers row} (init : MachineCollection.Declaration ps s row
   -- A host-dependent declaration may have no proof world at the probe.
   -- Check the successor directly before saving its frame.
   if next : step.next.region = 0 then
-    let ⟨access⟩ ← visibleAccess? step.next proposal.visible
+    let ⟨access⟩ ← (profileRule row.id "host-successor-store" fun _ => visibleAccess? step.next proposal.visible)
     return ⟨step,proposal.visible,next,access,closed.2.2⟩
   none
 
@@ -340,7 +340,7 @@ private def privateStep? (ps : List HostPromise)
     (s : State World.probe) (pending : List LinkedUnit) (row : LinkedUnit)
     (init : MachineCollection.Declaration ps s row) (roots : PeerRoots pending)
     (away : row.id+1 ∉ roots.regions) : Option (Across ps s pending row) := do
-  let hidden ← observerClosure? s (row.id+1)
+  let hidden ← (profileRule row.id "host-observer-closure" fun _ => observerClosure? s (row.id+1))
   let .isTrue ok := (inferInstance : Decidable (0 ∉ hidden ∧ hidden.all (fun r => decide (r ∉ roots.regions)) ∧
     accessOk s [] (outsideMask hidden row) ∧ s.region = 0)) | none
   have safe : pending.all (respects hidden row) := by
@@ -375,9 +375,9 @@ def commute? (work : Prepared p q) (ps : List HostPromise)
     Option (Across ps s pending row) := do
   let single : (xs : List LinkedUnit) → Option (Across ps s xs row)
     | [call] => do
-      if let some move := acrossCall? ps call s row tryAllocation then return move
+      if let some move := (profileRule row.id "host-across-call" fun _ => acrossCall? ps call s row tryAllocation) then return move
       let ⟨kept,admit⟩ := HostPromise.withoutReads (writesBefore work ps row) ps
-      let h ← methodWrite? kept s call row
+      let h ← (profileRule row.id "host-method-write" fun _ => methodWrite? kept s call row)
       return ⟨h.ticks, {s.assign h.dest h.value with region := 0},
         fun w hw d n enough => h.step w (admit w hw) d n enough,
         fun w hw d n enough => writeRows h w (admit w hw) d n enough []⟩
@@ -392,7 +392,8 @@ def commute? (work : Prepared p q) (ps : List HostPromise)
       some (h, PLift.up ok)
     else none
   if let some (h, proof) := init then
-    if closed : accessOk s [] (outsideRegion (row.id+1)) then
+    if let .isTrue closed := profileRule row.id "host-outside-store" (fun _ =>
+        (inferInstance : Decidable (accessOk s [] (outsideRegion (row.id+1)) = true))) then
       return ⟨h.ticks,h.next,fun w hw d n => h.step w hw d (n+2),fun w hw d n enough =>
         window pending (h.localStep w hw _) (h.step w hw d _ enough) (accessOk_outsideRegion closed)
           (initial _ _ _ _) proof.down.1 (by
@@ -403,9 +404,9 @@ def commute? (work : Prepared p q) (ps : List HostPromise)
               fun eq => proof.down.2 (eq ▸ h)
             simp only [MachinePrivateReset.safe,outsideRegion,Bool.and_eq_true,bne_iff_ne,List.all_eq_true]
             exact ⟨⟨clear own,fun n h => clear (nodes n h)⟩,supported⟩)⟩
-  if let some ⟨a,_⟩ := acrossReading? ps pending s row (Thunk.mk fun _ => peerFrame? s pending roots) then return a
+  if let some ⟨a,_⟩ := (profileRule row.id "host-reading-retry" fun _ => acrossReading? ps pending s row (Thunk.mk fun _ => peerFrame? s pending roots)) then return a
   if let some (h, proof) := init then
-    if let some a := privateStep? ps s pending row h roots proof.down.2 then return a
+    if let some a := (profileRule row.id "host-private" fun _ => privateStep? ps s pending row h roots proof.down.2) then return a
   -- A single peer already used the same frame in acrossCall?.
   guard (tryAllocation && pending.length != 1)
   return (← allocation? ps s pending row (Thunk.mk fun _ => some (roots.propose s))).1.across

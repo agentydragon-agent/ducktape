@@ -170,20 +170,20 @@ private def pivotFailure (ps : List HostPromise) {w} (ready : State w) (incoming
   let fallback := StructuralRefusal.unclassified "no machine proof for the requested change in initialization order"
   let k := (before.zip after).takeWhile (fun (x,y) => x.id == y.id) |>.length
   let some target := after[k]? | return fallback
-  let some move := PreparedUnit.selectPivot? (PreparedUnit.ofUnits (before.drop k)) target.id none |
+  let some move := PreparedUnit.selectPivot? ((JointDecision.profilePass "pivot-remaining" fun _ => PreparedUnit.ofUnits (before.drop k))) target.id none |
     return .unclassified s!"unit {target.id} is missing from the remaining linked schedule"
   let pivot := move.pivot.unit
-  let pre := PreparedUnit.ofUnits (before.take k)
+  let pre := (JointDecision.profilePass "pivot-prefix" fun _ => PreparedUnit.ofUnits (before.take k))
   if (localPivotShape? ps pivot).isNone && !ownedAllocDecl pivot then
     return .coded (.nonLocalAllocation pivot.id) s!"unit {pivot.id} is not a local allocating declaration"
   unless (foreignReads pivot).all (cellReady ready (before.take k)) do
     return .unclassified s!"unit {pivot.id} may read a binding before its initialization (TDZ)"
   unless keysReady ready (before.take k) pivot do
     return .unclassified s!"unit {pivot.id} reads a computed key that may not hold a primitive"
-  match checkPivot ready incoming pre move.crossed pivot with
+  match (JointDecision.profilePass "pivot-access" fun _ => checkPivot ready incoming pre move.crossed pivot) with
   | .error why =>
     if why.reasonCode.isSome then return why
-    if let .error exposed := windowEnvelope ready pre move.crossed pivot (fun _ => false) then
+    if let .error exposed := (JointDecision.profilePass "pivot-envelope" fun _ => windowEnvelope ready pre move.crossed pivot (fun _ => false)) then
       return exposed
   | .ok _ => pure ()
   for read in foreignReadBindings pivot do
@@ -212,11 +212,11 @@ private def exactRule (promises : List HostPromise) {source candidate : Program}
       prepared.work.get.left prepared.work.get.right)))
     (boundary : LinkCheck prepared.work.get.pair) :
     Except ExactProjectedSwap.ExchangeRefusal (Checked promises source candidate allowInitializerSwap) := do
-  let work := prepared.work.get
-  let some ⟨ready⟩ := prepared.initial.get |
+  let work := JointDecision.profilePass "prepare" fun _ => prepared.work.get
+  let some ⟨ready⟩ := JointDecision.profilePass "initial" (fun _ => prepared.initial.get) |
     throw ({ reason := "hoisted link states differ" } : ExactProjectedSwap.ExchangeRefusal)
   if swap : allowInitializerSwap = true ∧ !work.sameOrder then
-    match ← JointDecision.exact? promises prepared cuts boundary with
+    match ← (JointDecision.profilePass "joint" fun _ => JointDecision.exact? promises prepared cuts boundary) with
     | .inl placed => return .ofMachinePlacement swap.1 placed
     | .inr placed => return .ofAdmittedPlacement swap.1 placed ⟨prepared.compact⟩
   return .ordered (← checkOrderedPlacement pair rows ready (!allowInitializerSwap))
@@ -237,9 +237,9 @@ private def checkUnder (promises : List HostPromise) {source candidate : Program
   let compact := prepared.compact
   let changed := prepared.changed
   let boundary := Thunk.mk fun _ => (linkCheck work.get.pair work.get.rows).get
-  let cuts := Thunk.mk fun _ => Compose.scanPair promises work.get.pair.before.ready
-    work.get.left work.get.right (promises.contains .nativeArrayIteration) prepared.inventory.get
-  let attempt := exactRule promises pair rows allowInitializerSwap prepared cuts boundary
+  let cuts := Thunk.mk fun _ => (JointDecision.profilePass "scan-pair" fun _ => Compose.scanPair promises work.get.pair.before.ready
+    work.get.left work.get.right (promises.contains .nativeArrayIteration) prepared.inventory.get)
+  let attempt := (JointDecision.profilePass "exact" fun _ => exactRule promises pair rows allowInitializerSwap prepared cuts boundary)
   match attempt with
   | .ok checked => return checked
   | .error refusal => do
@@ -251,13 +251,13 @@ private def checkUnder (promises : List HostPromise) {source candidate : Program
         (scheduleDifference : Option LinkedScheduleDifference := none)
         (crossed : Option Nat := none) : MoveRefusal :=
       -- Locate the crossed unit without attributing the refusal to its operation.
-      let (reason, failure) := explainScheduleFailure source candidate before after (ids ++ crossed.toList)
-        why obligation exactExchange obligationCode regionWitness scheduleDifference
+      let (reason, failure) := (JointDecision.profilePass "explain-failure" fun _ => explainScheduleFailure source candidate before after (ids ++ crossed.toList)
+        why obligation exactExchange obligationCode regionWitness scheduleDifference)
       let reason := if exactOnly then s!"equivalence requires an all-outcomes proof: {reason}" else reason
       { reason, units := ids.eraseDups, scheduleFailure := some {failure with bindingConflict := refusal.bindingConflict} }
     let .isTrue allowed := (inferInstance : Decidable (allowInitializerSwap = true)) |
       throw (located refusal.units exact exact exact (scheduleDifference := refusal.scheduleDifference))
-    if let some (id, crossed) := throwingAdvance? promises before after then
+    if let some (id, crossed) := (JointDecision.profilePass "throwing-advance" fun _ => throwingAdvance? promises before after) then
       let missing := ((before.find? (·.id == id)).bind fun u =>
         (OrdinaryEnum.site? u).map fun ⟨site, _⟩ => site.missingPromises promises).getD []
       let obligation := s!"unit {id} may throw ahead of units it follows in the source" ++
@@ -273,7 +273,7 @@ private def checkUnder (promises : List HostPromise) {source candidate : Program
     -- A terminal observation cannot waive scope or inventory checks.
     if !exactOnly && initial.get.isSome && prepared.inventory.get.isSome && changed.get.isNone then
       if let .ok saved := boundary.get then
-        if let some ⟨same⟩ := cuts.get.bind (HostRotation.batch? work.get promises) then
+        if let some ⟨same⟩ := (JointDecision.profilePass "host-rotation" fun _ => cuts.get.bind (HostRotation.batch? work.get promises)) then
           return .exchanged allowed (some firstFailure)
             (.observation saved.down.exported same work.get ⟨compact⟩)
     if !exportsMatchFrom pair.before pair.after then
@@ -283,7 +283,7 @@ private def checkUnder (promises : List HostPromise) {source candidate : Program
           throw (located refusal.units s!"{exact}; {why}" why exact)
     if refusal.bindingConflict.isSome then
       throw (located refusal.units exact exact exact)
-    let pivot := pivotFailure promises pair.before.ready incoming before after
+    let pivot := (JointDecision.profilePass "pivot-failure" fun _ => pivotFailure promises pair.before.ready incoming before after)
     throw (located refusal.units s!"{exact}; {pivot.reason}" pivot.reason exact
       (StructuralRefusal.reasonCode pivot) (StructuralRefusal.regionWitness? pivot)
       (StructuralRefusal.linkedScheduleDifference? pivot))
@@ -304,10 +304,10 @@ def checkMoveNaming (promises : List HostPromise) {source candidate : Program}
   -- withoutReads on [] is the identity. Only a refusal needs the diagnostic.
   if promises.isEmpty then
     return ← (checkUnder promises pair rows allowInitializerSwap incoming exactOnly).mapError fun refusal =>
-      match Schedule.captureConflicts promises rows.before.full rows.after.full with
+      match (JointDecision.profilePass "capture-conflicts" fun _ => Schedule.captureConflicts promises rows.before.full rows.after.full) with
       | [] => refusal
       | first :: _ => explain first refusal
-  let conflicts := Schedule.captureConflicts promises rows.before.full rows.after.full
+  let conflicts := (JointDecision.profilePass "capture-conflicts" fun _ => Schedule.captureConflicts promises rows.before.full rows.after.full)
   let first :: _ := conflicts | return ← checkUnder promises pair rows allowInitializerSwap incoming exactOnly
   let ⟨effective, valid⟩ := HostPromise.withoutReads (conflicts.map (·.read)) promises
   let checked ← (checkUnder effective pair rows allowInitializerSwap incoming exactOnly).mapError (explain first)
