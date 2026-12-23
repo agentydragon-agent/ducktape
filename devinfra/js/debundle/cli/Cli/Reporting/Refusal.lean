@@ -32,6 +32,19 @@ def _root_.Debundle.Checker.DependencyRow.toJson (row : DependencyRow) : Lean.Js
       | .refused _ reason => [("ownerRefusal", .str reason)]
       | _ => [])
 
+private def ClosureUnit.toJson (unit : ClosureUnit) : Lean.Json :=
+  Lean.Json.mkObj [("module", .str unit.module), ("unit", Lean.toJson unit.unit.toNat)]
+
+def _root_.Debundle.Checker.DependencyClosure.toJson (closure : DependencyClosure) : Lean.Json :=
+  Lean.Json.mkObj [
+    ("roots", .arr (closure.roots.map ClosureUnit.toJson).toArray),
+    ("units", .arr (closure.units.map ClosureUnit.toJson).toArray),
+    ("edges", .arr (closure.edges.map fun edge => Lean.Json.mkObj [
+      ("from", ClosureUnit.toJson edge.source), ("to", ClosureUnit.toJson edge.to),
+      ("transitive", .bool edge.transitive)]).toArray),
+    ("cycles", .arr (closure.cycles.map fun cycle =>
+      .arr (cycle.map ClosureUnit.toJson).toArray).toArray)]
+
 def _root_.Debundle.Checker.Refusal.fields (r : Refusal) : List (String × Lean.Json) :=
   let dependencies := r.missingDependencies.map (·.map DependencyRow.toJson) |>.getD (r.backEdges.map (·.toJson))
   let blocker := if r.kind == .publicExports then [("blocker", Lean.Json.str "export-mismatch")]
@@ -41,6 +54,7 @@ def _root_.Debundle.Checker.Refusal.fields (r : Refusal) : List (String × Lean.
     (r.implicated.map fun moves => [("implicated", Lean.toJson moves)]).getD [] ++
     [("primaryCause", .str r.primaryCause.label)] ++
     (if dependencies.isEmpty then [] else [("missingDependencies", .arr dependencies.toArray)]) ++
+    (r.dependencyClosure.map fun closure => [("dependencyClosure", closure.toJson)]).getD [] ++
     (r.scheduleFailure.map fun detail => [("scheduleFailure", detail.toJson)]).getD []
 
 end Debundle.Cli

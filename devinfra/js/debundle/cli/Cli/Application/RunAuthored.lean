@@ -199,6 +199,77 @@ private def indexSources (files : GraphInput) : Std.HashMap String IndexedSource
       digest := Thunk.mk fun _ => Hash.Sha256.Hex.encode (Hash.Sha256.Fast.sha256 file.source.toUTF8)
       facts := Thunk.mk fun _ => RenameFacts.ofNodes file.nodes }
 
+private def closureReachable (edges : List ClosureEdge) (start target : ClosureUnit) : Bool := Id.run do
+  let mut frontier := [start]
+  let mut seen := []
+  for _ in [:edges.length + 1] do
+    if frontier.contains target then return true
+    let fresh := frontier.filter (!seen.contains ·)
+    seen := seen ++ fresh
+    frontier := (fresh.flatMap fun unit => edges.filterMap fun edge =>
+      if edge.source == unit then some edge.to else none).eraseDups
+  return false
+
+/-- Build source-unit dependencies only after a refusal. Binding reads within
+the rejected owner's module expand transitively; imported bindings are terminal. -/
+private def refusalClosure (files : GraphInput) (moves : List Resolved.Move) (refusal : Refusal) : Option DependencyClosure := do
+  let rows ← refusal.missingDependencies
+  let sources := files.files.toList.map fun (file, original, _) => (file.name, original)
+  let findModule (name : String) := sources.find? (·.1 == name)
+  let roots := rows.flatMap fun row =>
+    match moves.find? (·.operation.target == row.readerModule) with
+    | some move => row.readerUnits.map fun unit =>
+        ({ module := move.operation.source, unit } : ClosureUnit)
+    | none => []
+  let roots := roots.eraseDups
+  guard (!roots.isEmpty)
+  let rootModules := roots.map (·.module) |>.eraseDups
+  let mut edges := []
+  for (name, original) in sources.filter fun (name, _) => rootModules.contains name do
+    let declarations := original.body.flatMap fun (id, stmt) =>
+      stmt.bindings.map fun (binding, _) => (binding, id)
+    for (id, stmt) in original.body do
+      let sourceUnit : ClosureUnit := { module := name, unit := FileUnitOrdinal.ofNat id }
+      for binding in stmt.free.eraseDups do
+        let targets := declarations.filterMap fun (declared, target) =>
+          if declared == binding && target != id then
+            some ({ module := name, unit := FileUnitOrdinal.ofNat target } : ClosureUnit)
+          else none
+        for target in targets do
+          edges := { source := sourceUnit, to := target } :: edges
+        for request in original.imports do
+          for (exported, localName) in request.names do
+            if localName == binding then
+              if let some (_, provider) := findModule request.source then
+                for (providerId, providerStmt) in provider.body do
+                  if providerStmt.bindings.any (·.1 == exported) then
+                    let terminal : ClosureEdge := {
+                      source := sourceUnit, to := { module := request.source, unit := FileUnitOrdinal.ofNat providerId },
+                      transitive := false }
+                    edges := terminal :: edges
+  let uniqueEdges := edges.eraseDups
+  let mut units := roots
+  let mut frontier := roots
+  for _ in [:uniqueEdges.length + 1] do
+    let next := (frontier.flatMap fun unit => uniqueEdges.filterMap fun edge =>
+      if edge.source == unit && edge.transitive then some edge.to else none).eraseDups
+    frontier := next.filter (!units.contains ·)
+    units := units ++ frontier
+  let localEdges := uniqueEdges.filter fun edge => edge.transitive && edge.source.module == edge.to.module
+  let mut cycles := []
+  let mut classified := []
+  for unit in units do
+    unless classified.contains unit do
+      let group := units.filter fun other =>
+        closureReachable localEdges unit other && closureReachable localEdges other unit
+      let cyclic := group.length > 1 || localEdges.any fun edge => edge.source == unit && edge.to == unit
+      classified := classified ++ group
+      if cyclic then cycles := cycles ++ [group]
+  let keptEdges := uniqueEdges.filter fun edge => units.contains edge.source
+  let terminals := keptEdges.filterMap fun edge =>
+    if edge.transitive then none else some edge.to
+  return { roots, units := (units ++ terminals).eraseDups, edges := keptEdges, cycles }
+
 /-- Apply selector placements derived from the exact `GraphInput` the caller supplies. -/
 private def applyResolved (promises : List CoreJS.HostPromise) (name : String)
     (root out work : System.FilePath) (files : GraphInput) (byFile : Std.HashMap String IndexedSource)
@@ -251,6 +322,7 @@ private def applyResolved (promises : List CoreJS.HostPromise) (name : String)
     | .ok state => pure (.ok state)
     | .error r => do
       let why ← Resolved.explainRefusal chunks resolved r.refusal
+      let why := { why with dependencyClosure := refusalClosure files resolved why }
       return .error { r with refusal := why }
   let result ← timedStage "execute" fun _ => IO.ofExcept (explainLog (SelectorReadback.execute init existing steps))
   if let .error _ := result then
