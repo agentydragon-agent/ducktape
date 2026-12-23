@@ -99,6 +99,9 @@ structure GraphState where
   promises : List HostPromise
   entry : String
   nodes : Array ESTree.TopLevel
+  /-- Stable source coordinates indexed by graph-wide unit ID. Parts split
+  during planning retain these original coordinates. -/
+  unitLocations : Array (String × FileUnitOrdinal)
   parts : Array GraphPart
   templates : List LinkedInput.TemplateSite
   uses : LocationUses
@@ -124,23 +127,18 @@ structure GraphUnitSource where
   ordinal : FileUnitOrdinal
   node : ESTree.TopLevel
 
-private def GraphState.locatePartUnit (state : GraphState) (unit : GraphUnitId) :
-    Option (GraphPart × FileUnitOrdinal) :=
-  state.parts.toList.findSome? fun part =>
-    (unit.localOrdinal part.base part.file.nodes.size).map fun ordinal => (part, ordinal)
-
 /-- The source file and its local ordinal for a graph-wide unit. -/
 def GraphState.locateUnit (state : GraphState) (unit : GraphUnitId) : Option (String × FileUnitOrdinal) :=
-  (state.locatePartUnit unit).map fun (part, ordinal) => (part.file.name, ordinal)
+  state.unitLocations[unit.toNat]?
 
 /-- Resolve the source node for a graph-wide unit, using the same bounded
 module scan as `locateUnit`. -/
 def GraphState.locateUnitSource (state : GraphState) (unit : GraphUnitId) : Except String GraphUnitSource := do
-  let some (part, ordinal) := state.locatePartUnit unit
+  let some (module, ordinal) := state.locateUnit unit
     | throw s!"no source for scheduled unit {unit.toNat}"
-  let some node := part.file.nodes[ordinal.toNat]?
+  let some node := state.nodes[unit.toNat]?
     | throw "invalid source ordinal"
-  return { module := part.file.name, ordinal, node }
+  return { module, ordinal, node }
 
 /-- Generated modules can export internal binding cells. Every original
 module retains its public export names and the live cell of each name. -/
@@ -191,6 +189,7 @@ def GraphState.init (promises : List HostPromise) (entry : String) (input : Grap
   unless input.absentKeys == HostPromise.importMetaAbsentKeys promises do
     throw "the graph was decoded under other import.meta promises than the checks assume"
   let mut nodes := #[]
+  let mut unitLocations := #[]
   let mut parts : Array GraphPart := #[]
   let mut templates := #[]
   let scanned ← LocationUses.scan (input.files.toList.filterMap fun (file, _, _) =>
@@ -210,6 +209,8 @@ def GraphState.init (promises : List HostPromise) (entry : String) (input : Grap
           some (SelectionRows.prepare file.nodes ⟨file.name, input.emptyMap⟩ absent) else none }
     parts := parts.push part
     nodes := nodes ++ file.nodes
+    unitLocations := unitLocations ++ file.nodes.mapIdx fun ordinal _ =>
+      (file.name, FileUnitOrdinal.ofNat ordinal)
   let before : Program := ⟨entry, parts.toList.flatMap (·.modules)⟩
   checkGraph before
   let ⟨_⟩ ← PlacementIntent.check before input.widths [] before
@@ -217,7 +218,7 @@ def GraphState.init (promises : List HostPromise) (entry : String) (input : Grap
   -- one template object the registry allocates for it.
   let installed ← LinkedInput.installTemplates before templates.toList
   let original := checkLink installed
-  return { promises, entry, nodes, parts, templates := templates.toList, uses, before, installed, widths := input.widths
+  return { promises, entry, nodes, unitLocations, parts, templates := templates.toList, uses, before, installed, widths := input.widths
            originalLink := original.map fun link =>
              ⟨link, Thunk.mk fun _ => IncomingRegions.prepare? link.ready⟩
            bindings := Thunk.mk fun _ => BindingCache.ofProgram before
@@ -599,7 +600,7 @@ theorem GraphState.init_sources {ps entry input state}
   cases initialized
   rename_i loop _ _ _ _ _ _ _ _ _
   exact collectRows (done := loop)
-    (fun s => s.2.1.toList.map (fun p => (p.file.name, p.original, p.standIn)))
+    (fun s => s.2.2.1.toList.map (fun p => (p.file.name, p.original, p.standIn)))
     (fun x => (x.1.name, x.2.1, input.standIns.contains x.1.name))
     (fun x s => ⟨_, rfl, by simp⟩)
 
