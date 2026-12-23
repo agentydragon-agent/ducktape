@@ -119,6 +119,11 @@ For example, save this as `layouts.json`:
 DEBUNDLE_PROFILE=1 debundle --equivalence-only --renames=on --trial-batch layouts.json main.js > trials.ndjson 2> stages.log
 ```
 
+`--selector-batch` uses the same nonempty array-of-argument-lists format as
+`--trial-batch`. Reuse `layouts.json` when each row describes a selector
+variant; use separate config and module roots when the layouts themselves
+differ.
+
 Read [each row](../cli/README.md#try-authored-layouts-before-publishing),
 including successes when the process exits 1. Check that the row count
 matches the request. Parsing, discovery and the original link are shared.
