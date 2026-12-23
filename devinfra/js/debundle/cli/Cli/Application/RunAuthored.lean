@@ -206,6 +206,9 @@ structure TrialInput where
   parsed : ParsedModule
   files : GraphInput
   byFile : Std.HashMap String IndexedSource
+  /-- Source-only selector projections and feature indexes survive equivalent
+  proposal runs. Each entry carries its exact parsed-program witness. -/
+  selectorAnalysis : IO.Ref (Std.HashMap String SelectorCandidates.ProgramAnalysis)
   promises : List CoreJS.HostPromise
   name : String
   initial : Thunk (Except String { s // GraphState.init promises name files = .ok s })
@@ -304,7 +307,7 @@ def runAuthored (promises : List CoreJS.HostPromise) (emptyMap : Bool) (path out
       -- SelectorReadback.execute checks one atomic batch. Display renames preserve its layout.
       let files := { files with repeatSelections := true, exactAt := if guarantees.exactFinal then 1 else 0 }
       let input : TrialInput := {
-        parsed, files, byFile := indexSources files, promises, name
+        parsed, files, byFile := indexSources files, selectorAnalysis := ← IO.mkRef {}, promises, name
         initial := Thunk.mk fun _ =>
           match GraphState.init promises name files with
           | .error why => .error why
@@ -336,6 +339,7 @@ def runAuthored (promises : List CoreJS.HostPromise) (emptyMap : Bool) (path out
     pure file
   unless boundSources.Nodup do throw (IO.userError "multiple authored chunks are bound to the same module")
   let input ← prepare boundSources
+  let trialInput := input
   let files := input.files
   let fromSelector {α : Type} (r : Except SelectorOutput.SelectorRefusal α) : IO α := do
     match r with
@@ -365,6 +369,15 @@ def runAuthored (promises : List CoreJS.HostPromise) (emptyMap : Bool) (path out
       chunkImports
       mode := modes.getD chunk .inlineInEntry
     }
+    let analyses ← trialInput.selectorAnalysis.get
+    let analysis := match analyses[file]? with
+      | some analysis =>
+        if analysis.program == source.ast then analysis
+        else SelectorCandidates.ProgramAnalysis.ofProgram source.ast
+      | none => SelectorCandidates.ProgramAnalysis.ofProgram source.ast
+    -- Keep exact entries as-is, including their cached negative result.
+    trialInput.selectorAnalysis.set (analyses.insert file analysis)
+    let input := { input with analysis := some analysis }
     if modules.isEmpty && chunkImports.isNone && input.mode.isInline then
       throw (IO.userError s!"missing chunk_imports.{chunk}; write [] for no requests")
     let origin ← timedStage "select" fun _ => fromSelector (SelectorResolution.certifyWithOriginsDetailed files file input)
