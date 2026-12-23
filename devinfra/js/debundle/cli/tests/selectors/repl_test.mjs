@@ -12,9 +12,10 @@ const spec = path.join(root, "config.yaml");
 const modules = path.join(root, "modules");
 const chunks = ["main=entry.mjs", "relay=relay.mjs", "provider=provider.mjs"];
 
-function coldTrial({ manifest }, status) {
+function coldTrial({ manifest, chunks }, status, flags = []) {
   const args = [
     "--equivalence-only",
+    ...flags,
     "--trial-only",
     "--spec-config",
     spec,
@@ -32,8 +33,10 @@ function coldTrial({ manifest }, status) {
   return verdict;
 }
 
-async function startSession(t) {
-  const child = spawn(process.env.DEBUNDLE, ["--repl", entry], { env: { ...process.env, DEBUNDLE_PROFILE: "1" } });
+async function startSession(t, flags = []) {
+  const child = spawn(process.env.DEBUNDLE, [...flags, "--repl", entry], {
+    env: { ...process.env, DEBUNDLE_PROFILE: "1" },
+  });
   t.after(() => child.kill());
   const closed = once(child, "close");
   let stderr = "";
@@ -61,6 +64,10 @@ async function startSession(t) {
     assert.equal(result.snapshot, snapshot);
     if (typeof row !== "string") assert.equal(result.id, row.id);
     assert.equal(result.status, status, JSON.stringify(result));
+    if (status === "error") {
+      assert.equal(typeof result.reason, "string");
+      assert.equal(result.verdict, undefined);
+    }
     return result.verdict;
   }
 
@@ -105,20 +112,30 @@ test(
     writeFileSync(manifest, JSON.stringify([path.join(modules, "whole", "owner.yaml")]));
     // Discovery would also load this overlapping selector. The manifest must be authoritative.
     copyFileSync(path.join(modules, "read", "owner.yaml"), path.join(modules, "whole", "extra.yaml"));
-    const whole = { ...request, id: "whole", manifest };
+    const whole = { ...request, id: "whole", manifest, chunks: chunks.toReversed() };
     const expected = coldTrial(whole, "provisional");
     assert.deepEqual(await first.send(whole, "provisional"), expected);
     await first.finish();
 
-    const second = await startSession(t);
+    const flags = ["--renames=on"];
+    const renamed = coldTrial(whole, "provisional", flags);
+    const second = await startSession(t, flags);
     assert.notEqual(second.snapshot, first.snapshot);
-    await second.send(whole, "error");
     // The dependency was loaded before ready. Editing it cannot mix new source into this session.
     const provider = path.join(root, "provider.mjs");
     unlinkSync(provider);
     writeFileSync(provider, "export {};\n");
-    coldTrial(whole, "rejected");
-    assert.deepEqual(await second.send({ ...whole, snapshot: second.snapshot, id: "again" }, "provisional"), expected);
+    coldTrial(whole, "rejected", flags);
+    await second.send(whole, "error");
+    assert.deepEqual(await second.send({ ...whole, snapshot: second.snapshot, id: "again" }, "provisional"), renamed);
     await second.finish();
   }
 );
+
+test("a missing entry fails before the REPL advertises a snapshot", () => {
+  const result = spawnSync(process.env.DEBUNDLE, ["--repl", path.join(root, "missing.mjs")], { encoding: "utf8" });
+  assert.ifError(result.error);
+  assert.equal(result.status, 1, result.stderr);
+  assert.equal(result.stdout, "");
+  assert.match(result.stderr, /missing\.mjs/);
+});

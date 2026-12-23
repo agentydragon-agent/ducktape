@@ -207,7 +207,10 @@ When the next edit depends on the last verdict, start `debundle --repl main.js`.
 It defaults to equivalence-only layout trials. Keep the process open while
 you edit the spec. Once the CLI reports `ready`, changes to the entry or
 its dependencies on disk have no effect on the loaded graph. Restart the
-process to load new source or change analysis settings.
+process to load new source or change analysis settings. For example, use
+`debundle --renames=on --repl main.js` to enable renames for every trial.
+If loading fails, the CLI reports the cause on stderr and exits without a
+`ready` event.
 
 Read one JSON line from stdout before sending any input. The snapshot is
 an opaque string unique to this process. For example, the first line might be
@@ -240,8 +243,8 @@ For example, a successful reply has this shape with the verdict abbreviated.
 - `provisional` and `rejected` include the full `--equivalence-only --trial-only`
   verdict. Each layout starts from the original graph, even after a refusal.
 - `error` means the request failed, for example due to malformed JSON, an
-  unknown operation or a stale snapshot. Fix the request and keep using the
-  session.
+  unknown operation or a stale snapshot. Read `reason`, fix the request
+  and keep using the session. Extra fields such as `entry` are errors.
 
 Close stdin to exit cleanly. Trials skip startup and publish no files.
 Run the chosen spec with `--equivalence-only` and an output directory for
