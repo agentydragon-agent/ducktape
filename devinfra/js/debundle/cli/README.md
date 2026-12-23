@@ -214,13 +214,21 @@ Interactive findings include the request ID.
 Batch findings include the proposal index. A `proposal` event gives that
 index, elapsed milliseconds and provisional or rejected status.
 
+Do not read an advisory `finding` as a refusal: placement findings can occur
+on a valid layout. `provisional` means the trial checks completed, but no
+files were published or read back. Only the ordinary command with an output
+directory can return the accepted file verdict. A successful batch row is a
+candidate to run that command, not an acceptance receipt.
+
 ### Try layouts interactively
 
 When the next edit depends on the last verdict, start `debundle --repl main.js`.
 It defaults to equivalence-only layout trials. Keep the process open while
 you edit the spec. Once the CLI reports `ready`, changes to the entry or
-its dependencies on disk have no effect on the loaded graph. Restart the
-process to load new source or change analysis settings. For example, use
+its dependencies on disk have no effect on the loaded graph: that source
+snapshot is fixed for the life of the process. Each request reads the current
+spec files against that same snapshot. Restart the process to load new source
+or change analysis settings. For example, use
 `debundle --renames=on --repl main.js` to enable renames for every trial.
 If loading fails, the CLI writes a `refusal` finding to stderr and exits
 without a `ready` event. Read the reason in `claims.reason`.
