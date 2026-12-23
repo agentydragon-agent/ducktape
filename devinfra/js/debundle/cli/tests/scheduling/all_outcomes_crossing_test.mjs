@@ -49,6 +49,18 @@ for (const [name, retained] of crossed) {
   });
 }
 
+test("move a group of independent primitive literals ahead of an unrelated initializer", () => {
+  const source = [
+    "const unrelated = 1 + 2;",
+    'const header = "header", quote = 34, comma = 44;',
+    "export { unrelated, header, quote, comma };",
+  ].join("\n");
+  const { entry, ops, out } = split(source, [1], movedLeaf);
+  const verdict = certify(entry, ops, out);
+  assert.equal(verdict.guarantee, "all-outcomes");
+  assert.deepEqual(observeModule(path.join(out, "entry.mjs")).exports, observeModule(entry).exports);
+});
+
 const marker = 'const moved = "marker";';
 const call = "const retained = make();";
 const publish = "export { retained, moved };";
