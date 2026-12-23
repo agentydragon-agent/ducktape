@@ -157,6 +157,22 @@ public def main : IO Unit := do
   check (throughChunk.ownership.units.map (·.owner) == throughPlacement.ownership.units.map (·.owner))
     "resolveChunk did not preserve through_match prefix ownership"
 
+  let repeatedThroughProgram ← IO.ofExcept (NativeJs.resolveSource
+    "init(); init(); const early = 0, enabled = true; tail();")
+  let repeatedThrough : ChunkProgram := { throughInput with
+    program := repeatedThroughProgram.program
+    modules := #[{ path := "startup", spec := {
+      throughMatch := some "const DECLARATORS, enabled = true;"
+      imports := some #[]
+    }}]
+  }
+  let repeatedThroughOutput ← IO.ofExcept (resolveOutput repeatedThrough)
+  let repeatedThroughOwners :=
+    (Placement.fromSelector repeatedThroughOutput.placement).ownership.units.map (·.owner)
+  check (repeatedThroughOwners ==
+      #[some "startup", some "startup", some "startup", some "startup", none])
+    "through_match overclaimed or skipped repeated leading statements before a split final target"
+
   let simpleThroughProgram ← IO.ofExcept (NativeJs.resolveSource
     "const early = 0; opaque().install(); tail();")
   let simpleThrough : ChunkProgram := { throughInput with
