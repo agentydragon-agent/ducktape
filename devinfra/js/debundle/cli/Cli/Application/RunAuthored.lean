@@ -206,6 +206,9 @@ structure TrialInput where
   parsed : ParsedModule
   files : GraphInput
   byFile : Std.HashMap String IndexedSource
+  /-- Source-only selector projections and feature indexes survive equivalent
+  proposal runs. Each entry carries its exact parsed-program witness. -/
+  selectorAnalysis : IO.Ref (Std.HashMap String SelectorCandidates.ProgramAnalysis)
   promises : List CoreJS.HostPromise
   name : String
   initial : Thunk (Except String { s // GraphState.init promises name files = .ok s })
@@ -276,6 +279,34 @@ private def applyResolved (input : TrialInput) (root out work : System.FilePath)
     return none
   return some (← publish run plan (numberLevels (batch.check.toList.map (·.ids.head!)) found))
 
+/-- Parse once, then discover with the bound source names when preview stand-ins
+are enabled. Full lowering is independent of those names, so a REPL can load
+the complete graph before it receives its first authored layout. -/
+def prepareAuthoredInput (path : System.FilePath) (name : String) (promises : List CoreJS.HostPromise)
+    (profile : CoreJS.HostProfile) (exactFinal : Bool) (renameMembers : Bool)
+    (emptyMap := false) (standIns := false) (collectConstructorOffsets := false) :
+    IO (List String → IO TrialInput) := do
+  let root := path.parent.getD "."
+  let parsed ← timedStage "parse" fun _ => loadModule path (collectConstructorOffsets := collectConstructorOffsets)
+    (identifierSpans := renameMembers)
+  let entry ← IO.ofExcept
+    (GraphModule.fromAST name parsed.program parsed.writtenImports parsed.constructorOffsets)
+  let deps ← IO.ofExcept (entry.dependencies.mapError fun why => s!"{name}: {why}")
+  IO.ofExcept (EsmSplit.validateModulePaths [name])
+  return fun boundSources => do
+    let files ← timedStage "discover" fun _ => discover entry deps root standIns boundSources
+      (CoreJS.HostPromise.importMetaAbsentKeys promises) emptyMap collectConstructorOffsets profile
+    -- SelectorReadback.execute checks one atomic batch. Display renames preserve its layout.
+    let files := { files with repeatSelections := true, exactAt := if exactFinal then 1 else 0 }
+    let input : TrialInput := {
+      parsed, files, byFile := indexSources files, selectorAnalysis := ← IO.mkRef {}, promises, name
+      initial := Thunk.mk fun _ =>
+        match GraphState.init promises name files with
+        | .error why => .error why
+        | .ok init => .ok ⟨init, rfl⟩
+    }
+    pure input
+
 /-- Resolve authored selectors against the very same ASTs used by Operations.
 The resulting placements stay in memory throughout the matching and move path. -/
 def runAuthored (promises : List CoreJS.HostPromise) (emptyMap : Bool) (path out work : System.FilePath)
@@ -292,24 +323,10 @@ def runAuthored (promises : List CoreJS.HostPromise) (emptyMap : Bool) (path out
     | none => pure none
   let prepare ← show IO (List String → IO TrialInput) from do
     if let some input := cached then return fun _ => pure input
-    let parsed ← timedStage "parse" fun _ => loadModule path (collectConstructorOffsets := guarantees.frameMap.isSome)
-      (identifierSpans := renameMembers)
-    let entry ← IO.ofExcept
-      (GraphModule.fromAST name parsed.program parsed.writtenImports parsed.constructorOffsets)
-    let deps ← IO.ofExcept (entry.dependencies.mapError fun why => s!"{name}: {why}")
-    IO.ofExcept (EsmSplit.validateModulePaths [name])
+    let load ← prepareAuthoredInput path name promises guarantees.deployment.profile guarantees.exactFinal
+      renameMembers emptyMap standIns guarantees.frameMap.isSome
     return fun boundSources => do
-      let files ← timedStage "discover" fun _ => discover entry deps root standIns boundSources
-        (CoreJS.HostPromise.importMetaAbsentKeys promises) emptyMap guarantees.frameMap.isSome guarantees.deployment.profile
-      -- SelectorReadback.execute checks one atomic batch. Display renames preserve its layout.
-      let files := { files with repeatSelections := true, exactAt := if guarantees.exactFinal then 1 else 0 }
-      let input : TrialInput := {
-        parsed, files, byFile := indexSources files, promises, name
-        initial := Thunk.mk fun _ =>
-          match GraphState.init promises name files with
-          | .error why => .error why
-          | .ok init => .ok ⟨init, rfl⟩
-      }
+      let input ← load boundSources
       if let some cache := trial then cache.set (some input)
       pure input
   -- Resolution filters import priority to owners with claims. Check the
@@ -336,6 +353,7 @@ def runAuthored (promises : List CoreJS.HostPromise) (emptyMap : Bool) (path out
     pure file
   unless boundSources.Nodup do throw (IO.userError "multiple authored chunks are bound to the same module")
   let input ← prepare boundSources
+  let trialInput := input
   let files := input.files
   let emitPlacement (chunk : String) (findings : Array Selector.Export.PlacementFinding) : IO Unit := do
     for finding in findings do
@@ -375,6 +393,15 @@ def runAuthored (promises : List CoreJS.HostPromise) (emptyMap : Bool) (path out
       chunkImports
       mode := modes.getD chunk .inlineInEntry
     }
+    let analyses ← trialInput.selectorAnalysis.get
+    let analysis := match analyses[file]? with
+      | some analysis =>
+        if analysis.program == source.ast then analysis
+        else SelectorCandidates.ProgramAnalysis.ofProgram source.ast
+      | none => SelectorCandidates.ProgramAnalysis.ofProgram source.ast
+    -- Keep exact entries as-is, including their cached negative result.
+    trialInput.selectorAnalysis.set (analyses.insert file analysis)
+    let input := { input with analysis := some analysis }
     if modules.isEmpty && chunkImports.isNone && input.mode.isInline then
       throw (IO.userError s!"missing chunk_imports.{chunk}; write [] for no requests")
     let origin ← timedStage "select" fun _ => fromSelector chunk (SelectorResolution.certifyWithOriginsDetailed files file input)
