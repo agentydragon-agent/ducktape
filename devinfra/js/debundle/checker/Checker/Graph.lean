@@ -494,15 +494,15 @@ private structure PreparedLayout (state : GraphState) where
 private def GraphState.beforeMotion (state : GraphState) (parts : Array GraphPart) (moves : List MoveOperation) :
     Except Refused (PreparedLayout state) := do
   let after := state.together parts
-  named (checkGraph after)
-  named (checkLiteralRoute parts after)
+  named ((JointDecision.profilePass "check-graph" fun _ => checkGraph after))
+  named ((JointDecision.profilePass "literal-route" fun _ => checkLiteralRoute parts after))
   let requested := state.layout.moves ++ moves
-  let ⟨_⟩ ← named (PlacementIntent.check state.before state.widths requested after)
+  let ⟨_⟩ ← named ((JointDecision.profilePass "placement" fun _ => PlacementIntent.check state.before state.widths requested after))
   let candidate ← named (LinkedInput.installTemplates after state.templates)
   -- `checkProbePair state.installed candidate`, with the original side shared.
-  let shared ← named (state.originalLink.mapError ("original linker: " ++ ·))
+  let shared ← named ((JointDecision.profilePass "source-link" fun _ => state.originalLink.mapError ("original linker: " ++ ·)))
   let pair : CheckedProbePair state.installed candidate :=
-    ⟨shared.link, ← named ((checkLinkCached candidate state.bindings.get).mapError ("candidate linker: " ++ ·))⟩
+    ⟨shared.link, ← named (((JointDecision.profilePass "candidate-link" fun _ => checkLinkCached candidate state.bindings.get)).mapError ("candidate linker: " ++ ·))⟩
   return ⟨parts, after, requested, candidate, pair, shared.incoming⟩
 
 private def PreparedLayout.checkExports {state : GraphState} (prep : PreparedLayout state)
@@ -544,14 +544,14 @@ private def PreparedLayout.finish {state : GraphState} (prep : PreparedLayout st
     | .ok a, .ok b =>
       if a.Perm b then none else some (backEdges prep.parts original prep.program a b)
     | _, _ => none
-  let checked ← (checkMoveNaming state.promises pair (allowInitializerSwap := true)
-      (incoming := prep.incoming) (exactOnly := state.layout.exactAt == 1)).mapError
+  let checked ← ((JointDecision.profilePass "check-move" fun _ => checkMoveNaming state.promises pair (allowInitializerSwap := true)
+      (incoming := prep.incoming) (exactOnly := state.layout.exactAt == 1))).mapError
     fun (refused : MoveRefusal) =>
-      let changes := mismatches ()
+      let changes := JointDecision.profilePass "export-mismatches" fun _ => mismatches ()
       ({ reason := refused.reason, units := refused.units.map GraphUnitId.ofNat,
          exportMismatch := !changes.isEmpty, backEdges := changes.flatten,
          scheduleFailure := refused.scheduleFailure.map (·.withSources state.nodes) } : Refused)
-  let ⟨publicExports⟩ ← prep.checkExports checked.exports
+  let ⟨publicExports⟩ ← (JointDecision.profilePass "public-exports" fun _ => prep.checkExports checked.exports)
   return {
     installed := prep.candidate
     link := .ok pair.after
@@ -911,7 +911,7 @@ affected file once and check its final request lists. -/
 private def GraphState.planBatch (state : GraphState) (parts : Array GraphPart) (existing : List String)
     (moves : List MoveOperation) (imports : List (String × List String)) (order : BatchOrder) :
     Except Refusal BatchPlan := do
-  requirePhaseRows order parts moves imports
+  (JointDecision.profilePass "phase-rows" fun _ => requirePhaseRows order parts moves imports)
   let declared ← (declare parts imports).mapError Refusal.ofReason
   let (planned, selected) ← state.planDeclared declared existing moves order
   let settled ← (state.settle planned).mapError (batchRefusal order selected .importList)
