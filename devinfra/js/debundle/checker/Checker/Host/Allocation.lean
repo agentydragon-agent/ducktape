@@ -1,5 +1,7 @@
 module
 
+import Lean.Util.Profile
+
 import EsmSplit.CoreJS.Footprint.Reachability
 public import Checker.Host.Preservation
 public import EsmSplit.CoreJS.Host.HostWriteFilter
@@ -21,6 +23,15 @@ open CoreJS.Machine.Suspending OrderedMachine MachineFamily
 variable {w : World} {p q : Program} {a b : Res w Unit}
 
 open RecordRotation
+
+/-- Diagnostic build only. Sample short rules and always report expensive ones.
+The CLI also prints cumulative exclusive times after a completed run. -/
+def profileRule {α : Type} (id : Nat) (stage : String) (run : Unit → α) : α :=
+  let sample := id % 64 == 0
+  let opts := Lean.profiler.threshold.set (Lean.profiler.set {} true) (if sample then 0 else 3)
+  if sample then
+    dbgTrace s!"debundle-host row={id} {stage}" fun _ => Lean.profileit stage opts run
+  else Lean.profileit stage opts run
 
 structure Advances (ps : List HostPromise) (s : State World.probe) (calls : List LinkedUnit) (row : LinkedUnit) where
   ticks : Nat
@@ -185,10 +196,10 @@ def allocation? (ps : List HostPromise) (s : State World.probe) (peers : List Li
   let ⟨visible,proof⟩ : (v : Std.HashSet Nat) × Option (PLift (ClosedWindow (fun r => r ∉ v) s peers)) :=
     match cached with
     | some f => ⟨f.visible,some ⟨f.closed⟩⟩
-    | none => ⟨exposed s peers,none⟩
+    | none => ⟨(profileRule row.id "host-exposed" fun _ => exposed s peers),none⟩
   let keep := fun g => g ∉ visible
-  if let some plan := MachineNestedArray.planOn? keep s row <|> MachineDerived.planOn? keep s row then
-    let ⟨h,next⟩ ← planWindow? ps s peers row plan (by simp) (by simp) proof
+  if let some plan := (profileRule row.id "host-nested-plan" fun _ => MachineNestedArray.planOn? keep s row) <|> (profileRule row.id "host-derived-plan" fun _ => MachineDerived.planOn? keep s row) then
+    let ⟨h,next⟩ ← (profileRule row.id "host-window" fun _ => planWindow? ps s peers row plan (by simp) (by simp) proof)
     return ⟨h,visible,next⟩
   let .isTrue mem := (inferInstance : Decidable (HostPromise.nativeArrayIteration ∈ ps)) | none
   -- GetIterator reads both @@iterator and next. A receiver reached
@@ -196,8 +207,8 @@ def allocation? (ps : List HostPromise) (s : State World.probe) (peers : List Li
   -- binding is independent of the source array.
   guard (!peers.any (mayStoreKey "next"))
   let ⟨native⟩ ← nativeArrayIteration? s
-  let plan ← MachinePathArray.planOn? true keep s row
-  let ⟨h,next⟩ ← planWindow? ps s peers row plan (fun _ => native) (fun _ => mem) proof
+  let plan ← (profileRule row.id "host-path-plan" fun _ => MachinePathArray.planOn? true keep s row)
+  let ⟨h,next⟩ ← (profileRule row.id "host-native-window" fun _ => planWindow? ps s peers row plan (fun _ => native) (fun _ => mem) proof)
   return ⟨h,visible,next⟩
 
 open MachinePrivateReset MachinePathArray in

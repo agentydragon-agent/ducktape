@@ -1,5 +1,7 @@
 module
 
+import Lean.Util.Profile
+
 public import Checker.StaticSegment
 public import Checker.Schedule.Prepare
 public import Checker.Machine.Compose
@@ -10,6 +12,12 @@ public section
 namespace Debundle.Checker.JointDecision
 
 open CoreJS CoreJS.LinkedBehavior
+
+/-- Diagnostic build only. Print the stage on entry so an interrupted run
+still identifies the outstanding operation. Lean reports exclusive times. -/
+def profilePass {α : Type} (stage : String) (run : Unit → α) : α :=
+  dbgTrace ("debundle-enter " ++ stage) fun _ =>
+    Lean.profileit stage (Lean.profiler.threshold.set (Lean.profiler.set {} true) 0) run
 
 /-- The only evidence accepted for an exact change of order. The domain
 records whether any action actually needed the effective host promises. -/
@@ -158,12 +166,12 @@ private def certify (laws : Laws s R) (index : Schedule.Inventory)
           · contradiction
           cases h
           exact cert w d n
-  match MachineExchange.interval? a b facts s.heap.size index path with
+  match (JointDecision.profilePass "interval" fun _ => MachineExchange.interval? a b facts s.heap.size index path) with
   | .ok ⟨cert⟩ =>
     return laws.lift fun w d n => MachineExchange.afterPrefix _ _ _ _ _ fun t h =>
       cert t (valid w d n t h) (MachineRegionExchange.prefixStore h).1 n
   | .error failed =>
-    (replayFrom laws base.get a b (index.plan 0)).mapError (explain failed)
+    ((JointDecision.profilePass "replay" fun _ => replayFrom laws base.get a b (index.plan 0))).mapError (explain failed)
 
 private def intervals (laws : Laws s R) : List Nat → (pre : Thunk (List LinkedUnit)) →
     (xs ys : List LinkedUnit) → (facts : Facts) →
@@ -180,9 +188,9 @@ private def intervals (laws : Laws s R) : List Nat → (pre : Thunk (List Linked
         (FinalFacts facts a × R (pre.get ++ a) (pre.get ++ b)) from do
       if slots.val.rank 0 == 1 then
         if let .ok ⟨ordered⟩ := MachineExchange.checkOrdered a b then
-          return (finalFacts facts none a, laws.lift fun w d n =>
+          return ((JointDecision.profilePass "unchanged-facts" fun _ => finalFacts facts none a), laws.lift fun w d n =>
             MachineExchange.afterPrefix _ _ _ _ _ fun mid _ => congrFun (ordered.runs w n) mid)
-      let path := analyze facts none a
+      let path := (JointDecision.profilePass "analyze" fun _ => analyze facts none a)
       let proof ← (certify laws slots pre a b facts valid path).mapError (remaining (xs.drop k) (ys.drop k))
       return (path.toFinalFacts,proof))
     let rest ← intervals laws more (Thunk.mk fun _ => pre.get ++ a) (xs.drop k) (ys.drop k) path.final (by
@@ -195,7 +203,7 @@ private def intervals (laws : Laws s R) : List Nat → (pre : Thunk (List Linked
 
 def close (laws : Laws s R) (pre xs ys : List LinkedUnit) (slots : Schedule.Inventory) :
     Except ExactProjectedSwap.ExchangeRefusal (R (pre ++ xs) (pre ++ ys)) :=
-  let path := finalFacts (Facts.linked s) none pre
+  let path := (JointDecision.profilePass "prefix-facts" fun _ => finalFacts (Facts.linked s) none pre)
   intervals laws (widths slots) (Thunk.mk fun _ => pre) xs ys path.final (fun _ d _ _ h =>
     path.holds (Facts.afterPrefix (pre := []) (fuel := 0) ⟨d,rfl⟩ rfl) h)
 
@@ -208,7 +216,7 @@ private def frame (inventory : Schedule.Inventory) (changed : Option LinkedUnit)
     throw { reason := s!"unit {row.id} redirected a spread without an equal machine result", units := [row.id] }
   let some slots := (if pre.isEmpty then some inventory else Schedule.inventory? xs ys)
     | throw ("invalid residual occurrences" : ExactProjectedSwap.ExchangeRefusal)
-  close (exactLaws s) pre xs ys slots
+  (JointDecision.profilePass "close" fun _ => close (exactLaws s) pre xs ys slots)
 
 /-- Check the inventory before composing the two linked orders. -/
 def derive (ps : List HostPromise) {pair : CheckedProbePair p q} (prepared : Schedule.Preparation pair)
@@ -216,8 +224,8 @@ def derive (ps : List HostPromise) {pair : CheckedProbePair p q} (prepared : Sch
       prepared.work.get.left prepared.work.get.right))) :
     Except ExactProjectedSwap.ExchangeRefusal (Agreement ps prepared.work.get) := do
   let work := prepared.work.get
-  let some inventory := prepared.inventory.get | throw ("invalid linked occurrence inventory" : ExactProjectedSwap.ExchangeRefusal)
-  if let some row := prepared.changed.get then
+  let some inventory := (JointDecision.profilePass "inventory" fun _ => prepared.inventory.get) | throw ("invalid linked occurrence inventory" : ExactProjectedSwap.ExchangeRefusal)
+  if let some row := profilePass "changed" (fun _ => prepared.changed.get) then
     unless (DenseDecision.aligned? ps work inventory.single?).isSome do
       throw { reason := s!"unit {row.id} changed its statement or captured bindings", units := [row.id] }
   let some scanned := cuts.get | throw ("unmatched pending occurrences" : ExactProjectedSwap.ExchangeRefusal)
@@ -239,9 +247,9 @@ def exact? (ps : List HostPromise) {pair : CheckedProbePair p q} (prepared : Sch
       (PLift (MachineFamily.Boundary prepared.work.get.pair)))) :
     Except ExactProjectedSwap.ExchangeRefusal (JointPlacement.Saved (fun _ => True) prepared.work.get ⊕
       JointPlacement.Saved (HostPromise.Worlds ps) prepared.work.get) := do
-  let ⟨used,⟨runs⟩⟩ ← derive ps prepared cuts
+  let ⟨used,⟨runs⟩⟩ ← (JointDecision.profilePass "derive" fun _ => derive ps prepared cuts)
   let saved ← boundary.get
-  let ⟨lift⟩ ← (MachineFamily.checkedLift prepared.work.get (some saved)).mapError fun reason => {reason}
+  let ⟨lift⟩ ← ((JointDecision.profilePass "lift" fun _ => MachineFamily.checkedLift prepared.work.get (some saved))).mapError fun reason => {reason}
   if h : used = true then
     return .inr ⟨saved.down, lift.lift (HostPromise.Worlds ps) fun w hw => runs w (fun _ => hw)⟩
   else

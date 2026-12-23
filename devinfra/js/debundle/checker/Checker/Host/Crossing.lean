@@ -308,7 +308,7 @@ This also covers closures held through an arbitrary chain of aliases. -/
 private def privateStep? (ps : List HostPromise)
     (s : State World.probe) (pending : List LinkedUnit) (row : LinkedUnit)
     (init : MachineCollection.Declaration ps s row) : Option (Across ps s pending row) := do
-  let hidden ← observerClosure? s (row.id+1)
+  let hidden ← (profileRule row.id "host-observer-closure" fun _ => observerClosure? s (row.id+1))
   let .isTrue ok := (inferInstance : Decidable (0 ∉ hidden ∧ accessOk s [] (outsideMask hidden row) ∧
     pending.all (respects hidden row) ∧ s.region = 0)) | none
   return ⟨init.ticks, init.next, fun w hw d n => init.step w hw d (n+2), by
@@ -330,9 +330,9 @@ def commute? (work : Prepared p q) (ps : List HostPromise)
     Option (Across ps s pending row) := do
   let single : (xs : List LinkedUnit) → Option (Across ps s xs row)
     | [call] => do
-      if let some move := acrossCall? ps call s row then return move
+      if let some move := (profileRule row.id "host-across-call" fun _ => acrossCall? ps call s row) then return move
       let ⟨kept,admit⟩ := HostPromise.withoutReads (writesBefore work ps row) ps
-      let h ← methodWrite? kept s call row
+      let h ← (profileRule row.id "host-method-write" fun _ => methodWrite? kept s call row)
       return ⟨h.ticks, {s.assign h.dest h.value with region := 0},
         fun w hw d n enough => h.step w (admit w hw) d n enough,
         fun w hw d n enough => writeRows h w (admit w hw) d n enough []⟩
@@ -341,7 +341,7 @@ def commute? (work : Prepared p q) (ps : List HostPromise)
   -- Both declaration frames start at the same checkpoint, even when the
   -- intervening reading rule fails. A direct capture defeats either frame:
   -- masking additional regions can only exclude more nodes.
-  let init := (declaration? work ps s row).bind fun h =>
+  let init := ((profileRule row.id "host-declaration" fun _ => declaration? work ps s row)).bind fun h =>
     if ok : s.region = 0 ∧ pending.all (MachinePrivateReset.safe (row.id+1)) then
       some (h, PLift.up ok)
     else none
@@ -350,12 +350,12 @@ def commute? (work : Prepared p q) (ps : List HostPromise)
       return ⟨h.ticks,h.next,fun w hw d n => h.step w hw d (n+2),fun w hw d n enough =>
         window pending (h.localStep w hw _) (h.step w hw d _ enough) (accessOk_outsideRegion closed)
           (initial _ _ _ _) proof.down.1 proof.down.2⟩
-  if let some ⟨a,_⟩ := acrossReading? ps pending s row (Thunk.mk fun _ => peerFrame? s pending) then return a
+  if let some ⟨a,_⟩ := (profileRule row.id "host-reading-retry" fun _ => acrossReading? ps pending s row (Thunk.mk fun _ => peerFrame? s pending)) then return a
   if let some (h, _) := init then
-    if let some a := privateStep? ps s pending row h then return a
+    if let some a := (profileRule row.id "host-private" fun _ => privateStep? ps s pending row h) then return a
   -- A single peer already used the same frame in acrossCall?.
   guard (pending.length != 1)
-  return (← allocation? ps s pending row).1.across
+  return (← (profileRule row.id "host-allocation-retry" fun _ => allocation? ps s pending row)).1.across
 
 end Debundle.Checker.HostRotation
 end
