@@ -75,6 +75,27 @@ to the format; internal keys can be mangled too. Avoid generated spellings
 even in examples copied from a capture. A hash, unit number or source offset
 can help locate code during one investigation; keep it out of identity checks.
 
+Prefer a short structural pattern with a distinctive operation or literal,
+and holes for names and incidental expressions. For example, this selector
+identifies the clamp operation without depending on its parameter spelling or
+the exact expression passed to `Math.max`:
+
+```yaml
+source_matches:
+  - match: "function clamp(value) { return Math.max(EXPR, value); }"
+    bindings: [clamp]
+```
+
+The corresponding synthetic `syntax_functions` fixture runs this pattern
+through the real selector and checks the emitted function's behavior. For a
+new pattern, check it against an input with consistently renamed locals and
+small incidental edits. Confirm that it still resolves exactly once to the
+intended declaration, and that its owner contains only the intended units;
+include a nearby lookalike when one could also match. If it matches zero or
+several declarations, add the smallest stable distinction that makes the
+choice clear. Avoid long exact bodies: incidental statements make selectors
+fragile, while minified free names make them depend on one build's spelling.
+
 Try a **rename rehearsal** on a disposable input. Consistently rename local
 bindings and their uses, preserving scope, property keys and public exports.
 Run the unchanged selectors and inspect what they own. Include a nearby
