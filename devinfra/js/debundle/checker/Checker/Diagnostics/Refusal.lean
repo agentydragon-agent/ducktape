@@ -76,18 +76,33 @@ structure ClosureUnit where
   deriving Repr, BEq
 
 /-- A binding read from one source unit to the unit that declares it. -/
-structure ClosureEdge where
-  source : ClosureUnit
-  to : ClosureUnit
-  transitive : Bool := true
+structure BlockerPath where
+  module : String
+  binding : String
+  readable : Option String := none
+  declaringUnit : FileUnitOrdinal
+  standing : Standing
+  units : List ClosureUnit
+  deriving Repr, BEq
+
+structure OwnerSelectors where
+  unit : FileUnitOrdinal
+  bindings : List (String × String)
+  deriving Repr, BEq
+
+structure DestinationDependencyGroup where
+  chunk : String
+  owner : String
+  readerModule : String
+  readerUnits : List FileUnitOrdinal
+  selectors : List OwnerSelectors
+  blockers : List BlockerPath
+  cycles : List (List ClosureUnit)
   deriving Repr, BEq
 
 /-- Source units needed by a rejected owner, plus dependency cycles. -/
 structure DependencyClosure where
-  roots : List ClosureUnit
-  units : List ClosureUnit
-  edges : List ClosureEdge
-  cycles : List (List ClosureUnit)
+  destinations : List DestinationDependencyGroup
   deriving Repr, BEq
 
 /-- Stable machine-readable summary of a refusal's primary cause. -/

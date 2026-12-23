@@ -35,15 +35,31 @@ def _root_.Debundle.Checker.DependencyRow.toJson (row : DependencyRow) : Lean.Js
 private def ClosureUnit.toJson (unit : ClosureUnit) : Lean.Json :=
   Lean.Json.mkObj [("module", .str unit.module), ("unit", Lean.toJson unit.unit.toNat)]
 
-def _root_.Debundle.Checker.DependencyClosure.toJson (closure : DependencyClosure) : Lean.Json :=
+private def OwnerSelectors.toJson (selectors : OwnerSelectors) : Lean.Json :=
+  Lean.Json.mkObj [("unit", Lean.toJson selectors.unit.toNat),
+    ("bindings", .arr (selectors.bindings.map fun (source, readable) =>
+      Lean.Json.mkObj [("source", .str source), ("readable", .str readable)]).toArray)]
+
+private def BlockerPath.toJson (path : BlockerPath) : Lean.Json :=
+  Lean.Json.mkObj <| [
+    ("module", .str path.module), ("binding", .str path.binding),
+    ("declaringUnit", Lean.toJson path.declaringUnit.toNat),
+    ("status", .str path.standing.status),
+    ("units", .arr (path.units.map ClosureUnit.toJson).toArray)] ++
+    path.readable.toList.map fun readable => ("readable", .str readable)
+
+private def DestinationDependencyGroup.toJson (group : DestinationDependencyGroup) : Lean.Json :=
   Lean.Json.mkObj [
-    ("roots", .arr (closure.roots.map ClosureUnit.toJson).toArray),
-    ("units", .arr (closure.units.map ClosureUnit.toJson).toArray),
-    ("edges", .arr (closure.edges.map fun edge => Lean.Json.mkObj [
-      ("from", ClosureUnit.toJson edge.source), ("to", ClosureUnit.toJson edge.to),
-      ("transitive", .bool edge.transitive)]).toArray),
-    ("cycles", .arr (closure.cycles.map fun cycle =>
+    ("chunk", .str group.chunk), ("owner", .str group.owner),
+    ("readerModule", .str group.readerModule),
+    ("readerUnits", Lean.toJson (group.readerUnits.map FileUnitOrdinal.toNat)),
+    ("selectors", .arr (group.selectors.map OwnerSelectors.toJson).toArray),
+    ("blockers", .arr (group.blockers.map BlockerPath.toJson).toArray),
+    ("cycles", .arr (group.cycles.map fun cycle =>
       .arr (cycle.map ClosureUnit.toJson).toArray).toArray)]
+
+def _root_.Debundle.Checker.DependencyClosure.toJson (closure : DependencyClosure) : Lean.Json :=
+  Lean.Json.mkObj [("destinations", .arr (closure.destinations.map DestinationDependencyGroup.toJson).toArray)]
 
 def _root_.Debundle.Checker.Refusal.fields (r : Refusal) : List (String × Lean.Json) :=
   let dependencies := r.missingDependencies.map (·.map DependencyRow.toJson) |>.getD (r.backEdges.map (·.toJson))

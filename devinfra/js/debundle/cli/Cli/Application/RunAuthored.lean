@@ -199,6 +199,42 @@ private def indexSources (files : GraphInput) : Std.HashMap String IndexedSource
       digest := Thunk.mk fun _ => Hash.Sha256.Hex.encode (Hash.Sha256.Fast.sha256 file.source.toUTF8)
       facts := Thunk.mk fun _ => RenameFacts.ofNodes file.nodes }
 
+/-- Preserve the ownership boundary of the authored move that the resolver
+reported. A row without an owner cannot be attributed to a destination. -/
+private def refusalClosure (moves : List Resolved.Move) (refusal : Refusal) : Option DependencyClosure := do
+  let rows ← refusal.missingDependencies
+  let grouped := rows.foldl (init := ({} : Std.HashMap ChunkOwner (List DependencyRow))) fun groups row =>
+    match row.readerOwner with
+    | none => groups
+    | some owner => groups.insert owner (row :: (groups[owner]?.getD []))
+  let destinations := grouped.toList.filterMap fun (owner, ownerRows) => do
+    let move ← moves.find? (fun move => move.chunk == owner.chunk && move.owner == owner.owner)
+    let initial : Std.HashSet FileUnitOrdinal × List FileUnitOrdinal := (∅, [])
+    let (_, readerUnitsRev) := ownerRows.foldl (init := initial) fun (seen, units) row =>
+      row.readerUnits.foldl (init := (seen, units)) fun (seen, units) unit =>
+        if seen.contains unit then (seen, units) else (seen.insert unit, unit :: units)
+    let readerUnits := readerUnitsRev.reverse
+    let selectors := readerUnits.map fun unit =>
+      let members := move.members.find? (fun (ordinal, _) => ordinal == unit.toNat) |>.map Prod.snd |>.getD []
+      { unit, bindings := members }
+    let blockers := ownerRows.flatMap fun row =>
+      row.readerUnits.map fun unit => {
+        module := row.module, binding := row.binding, readable := row.readable,
+        declaringUnit := row.declaringUnit, standing := row.standing,
+        units := [{ module := move.operation.source, unit }, { module := row.module, unit := row.declaringUnit }]
+      }
+    let group : DestinationDependencyGroup := {
+      chunk := owner.chunk
+      owner := owner.owner
+      readerModule := move.operation.target
+      readerUnits := readerUnits
+      selectors := selectors
+      blockers := blockers
+      cycles := []
+    }
+    some group
+  return { destinations }
+
 /-- One invocation fixes the entry and parsing options. Equivalence trials
 fully lower dependencies, so discovery and the original link are independent
 of selector ownership. Selector-only rows never force the link. -/
@@ -260,6 +296,7 @@ private def applyResolved (input : TrialInput) (root out work : System.FilePath)
     | .ok state => pure (.ok state)
     | .error r => do
       let why ← Resolved.explainRefusal chunks resolved r.refusal
+      let why := { why with dependencyClosure := refusalClosure resolved why }
       return .error { r with refusal := why }
   let result ← timedStage "execute" fun _ => IO.ofExcept (explainLog (SelectorReadback.execute init existing steps))
   if let .error _ := result then

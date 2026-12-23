@@ -3,4 +3,7 @@ const relay = () => scale;
 function mul(value) {
   return value * scale();
 }
-export { mul as result };
+function unrelated() {
+  return 1;
+}
+export { mul as result, unrelated };
