@@ -2,6 +2,7 @@ module
 
 public import EsmSplit.CoreJS.IntrinsicName
 public import EsmSplit.CoreJS.Runtime.ECMAScript.RegExp.Pattern
+public import Std.Data.HashMap.Lemmas
 
 @[expose] public section
 
@@ -127,13 +128,38 @@ structure Env where
   home : Option Addr := none
   deriving DecidableEq
 
+/-- Index the first binding for each name, preserving `List.lookup`'s shadowing rule. -/
+def Env.bindingMap (vars : List (Name × Addr)) : Std.HashMap Name Addr :=
+  vars.foldr (fun b m => m.insert b.1 b.2) {}
+
+theorem Env.bindingMap_lookup (vars : List (Name × Addr)) (x : Name) :
+    (Env.bindingMap vars)[x]? = vars.lookup x := by
+  induction vars with
+  | nil => simp [Env.bindingMap]
+  | cons b rest ih =>
+    simp only [Env.bindingMap, List.foldr_cons] at ih ⊢
+    rw [Std.HashMap.getElem?_insert, ih]
+    by_cases h : x = b.1
+    · subst h; simp [List.lookup]
+    · have heq : (x == b.1) = false := beq_false_of_ne h
+      simp [List.lookup, heq, Ne.symm h]
+
 /-- The bindings of `names`, receiver and home object: what a closure keeps of its scope. A function
 keeps the bindings its code can mean (`Func.closes`) and no others, so two scopes that give those names the same
 bindings give the same closure. -/
 def Env.capture (env : Env) (names : List Name) : Env where
+  vars := names.eraseDups.filterMap fun x => ((Env.bindingMap env.vars)[x]?).map (x, ·)
+  this := env.this
+  home := env.home
+
+def Env.captureLookup (env : Env) (names : List Name) : Env where
   vars := names.eraseDups.filterMap fun x => (env.vars.lookup x).map (x, ·)
   this := env.this
   home := env.home
+
+theorem Env.capture_eq_lookup (env : Env) (names : List Name) :
+    env.capture names = env.captureLookup names := by
+  simp [Env.capture, Env.captureLookup, Env.bindingMap_lookup]
 
 /-- A global environment's declarative bindings and object environment share one heap.
 The supplied object must be an ordinary modeled object with a complete property snapshot.

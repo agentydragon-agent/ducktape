@@ -314,19 +314,11 @@ def unitsOf (linked : List (Module × Env)) : List LinkedUnit :=
 
 /-- Index the first cell for each name, including repeated declarations. -/
 def bindingMap (vars : List (Name × Addr)) : Std.HashMap Name Addr :=
-  vars.foldr (fun b m => m.insert b.1 b.2) {}
+  Env.bindingMap vars
 
 theorem bindingMap_lookup (vars : List (Name × Addr)) (x : Name) :
     (bindingMap vars)[x]? = vars.lookup x := by
-  induction vars with
-  | nil => simp [bindingMap]
-  | cons b rest ih =>
-    simp only [bindingMap, List.foldr_cons] at ih ⊢
-    rw [Std.HashMap.getElem?_insert, ih]
-    by_cases h : x = b.1
-    · subst h; simp [List.lookup]
-    · have : (x == b.fst) = false := beq_false_of_ne h
-      simp [List.lookup, this, Ne.symm h]
+  exact Env.bindingMap_lookup vars x
 
 /-- `List.lookup` on a scope's bindings through a hash map. Every unit of a
 module has the module's scope, often tens of thousands of bindings. -/
@@ -427,7 +419,7 @@ def ScopeIndex.capture (index : ScopeIndex) (env : Env) (names : List Name) : En
 
 theorem ScopeIndex.capture_eq {index : ScopeIndex} {env : Env} (h : index.vars = env.vars)
     (names : List Name) : index.capture env names = env.capture names := by
-  simp only [ScopeIndex.capture, Env.capture, index.exact, h]
+  simp only [ScopeIndex.capture, Env.capture, index.exact, h, Env.bindingMap_lookup]
 
 /-- `makeFunc` with the scope's bindings looked up through `index`. A function
 with a self binding declares a new frame first, so it takes `makeFunc`. -/
