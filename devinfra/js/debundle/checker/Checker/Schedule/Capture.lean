@@ -28,12 +28,14 @@ private def capturesFrom (method : StableIntrinsic) (events : Array CaptureEvent
       ids := ids.insert event.unit.id
   return ids
 
-/-- An inert unit, literal initializer or closure creation cannot replace a
-realm method or invoke a setter. Do not extend this to arbitrary computed
-keys or property reads: their coercions and getters can run supplied code. -/
+/-- An inert unit, primitive or closed numeric initializer, or closure creation
+cannot replace a realm method or invoke a setter. `literalArithmetic` only
+admits number literals and operators that never coerce objects. Do not extend
+this to arbitrary computed keys or property reads: their coercions and getters
+can run supplied code. -/
 private def transparentToCapture (stmt : CoreJS.Stmt) : Bool :=
   stmt.inert || match stmt with
-    | .decl _ _ e => e.isLiteral || (e matches .func _)
+    | .decl _ _ e => e.isLiteral || e.literalArithmetic || (e matches .func _)
     | _ => false
 
 /-- An entry logger with primitive arguments supplies neither local code

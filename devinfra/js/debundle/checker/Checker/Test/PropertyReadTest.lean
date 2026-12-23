@@ -113,6 +113,24 @@ private def checkEntryOutput : IO Unit := do
   if (conflicts [store,output,read] [store,read,output]).isEmpty then
     throw (IO.userError "assumed a replaced logger was still an entry output")
 
+private def checkTransparentInitializers : IO Unit := do
+  -- Closed numeric arithmetic cannot call user code or replace a captured
+  -- intrinsic, so it may cross the read under the same explicit premise.
+  let arithmetic := .decl .const "computed" (.binary .add (.num 1) (.num 2))
+  -- Calls remain barriers: a call can mutate the captured descriptor even
+  -- when its callee is an ordinary lexical binding.
+  let effect := .expr (.call (.var "effect") [])
+  for (peer, shouldConflict) in [(arithmetic, false), (effect, true)] do
+    for flip in [false, true] do
+      let pair ← IO.ofExcept (checkProbePair (program flip peer) (program (!flip) peer))
+      let rows := OrderedMachine.scheduleRows pair
+      let conflicts := Schedule.captureConflicts [.ecmascript] rows.before.full rows.after.full
+      if shouldConflict then
+        unless conflicts.any (fun c => c.method == .objectDefineProperty) do
+          throw (IO.userError "effectful call crossed the captured descriptor without a conflict")
+      else unless conflicts.isEmpty do
+        throw (IO.userError "closed numeric initializer blocked a stable capture")
+
 private def checkIndependentReads : IO Unit := do
   let read := Expr.get (.prim (.globalRef "Object") []) (.str "freeze")
   let ps := [HostPromise.ecmascript, .intrinsic .objectDefineProperty, .intrinsic .objectFreeze]
@@ -149,6 +167,7 @@ private def checkAliasedStore : IO Unit := do
 public def main : IO Unit := do
   checkAliasedStore
   checkEntryOutput
+  checkTransparentInitializers
   checkIndependentReads
   checkReachedPrefix
   checkRotation
