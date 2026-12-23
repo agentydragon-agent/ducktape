@@ -606,6 +606,13 @@ crossed region with `checker_machine_region_test` and
 `checker_machine_region_axioms_test`. The CLI's `authored_spec_test` checks
 that a class can cross an unrelated declaration but not its input.
 
+Run `checker_machine_class_members_test` and
+`checker_machine_class_members_axioms_test` for lexical class keys.
+Check the cutoff, symbol identity, merged accessors, deferred field keys
+and rejection of shadowed, host and coercing inputs. Run
+`linked_class_pivot_test` for the exported class and a move before its
+key is initialized.
+
 Run `//devinfra/js/debundle:linked_pivot_check_test` for unit matching.
 Check shadowed bindings and the first mismatched capture across direct
 and indexed lookups in a two-row schedule.
