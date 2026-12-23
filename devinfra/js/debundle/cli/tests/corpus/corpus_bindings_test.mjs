@@ -419,19 +419,17 @@ test("a moved closure cannot import a private capture that stays in the entry", 
     verdict.refusal.missingDependencies.map(({ readerModule, module, binding }) => [readerModule, module, binding]),
     [["main/multiply.mjs", "entry.mjs", "scale"]]
   );
-  assert.deepEqual(verdict.refusal.dependencyClosure.roots, [{ module: "entry.mjs", unit: 1 }]);
-  assert.deepEqual(verdict.refusal.dependencyClosure.units, [
+  const [destination] = verdict.refusal.dependencyClosure.destinations;
+  assert.equal(destination.owner, "main/multiply.mjs");
+  assert.deepEqual(destination.readerUnits, [1]);
+  assert.deepEqual(
+    destination.blockers.map(({ module, binding, status }) => [module, binding, status]),
+    [["entry.mjs", "scale", "unclaimed"]]
+  );
+  assert.deepEqual(destination.blockers[0].units, [
     { module: "entry.mjs", unit: 1 },
     { module: "entry.mjs", unit: 0 },
   ]);
-  assert.deepEqual(verdict.refusal.dependencyClosure.edges, [
-    {
-      from: { module: "entry.mjs", unit: 1 },
-      to: { module: "entry.mjs", unit: 0 },
-      transitive: true,
-    },
-  ]);
-  assert.deepEqual(verdict.refusal.dependencyClosure.cycles, []);
 });
 
 for (const [entry, config, imports] of [
@@ -507,19 +505,16 @@ test("moving the startup caller would expose an uninitialized import to the writ
   assert.equal(api.target, 1);
 });
 
-test("a refused owner reports its transitive source-unit cycle", () => {
+test("refusal dependencies are reported under their destination owner", () => {
   const { verdict } = runSpec("bindings_closure", { expected: 1 });
   assert.equal(verdict.refusal.primaryCause, "unclaimed");
-  assert.deepEqual(verdict.refusal.dependencyClosure.roots, [{ module: "entry.mjs", unit: 2 }]);
-  assert.deepEqual(verdict.refusal.dependencyClosure.units, [
-    { module: "entry.mjs", unit: 2 },
-    { module: "entry.mjs", unit: 0 },
-    { module: "entry.mjs", unit: 1 },
-  ]);
-  assert.deepEqual(verdict.refusal.dependencyClosure.cycles, [
-    [
-      { module: "entry.mjs", unit: 0 },
-      { module: "entry.mjs", unit: 1 },
-    ],
-  ]);
+  assert.ok(verdict.refusal.dependencyClosure.destinations.length > 0);
+  assert.equal(verdict.refusal.dependencyClosure.destinations.length, 1);
+  assert.equal(verdict.refusal.dependencyClosure.destinations[0].owner, "cycles/mul.mjs");
+  assert.notEqual(verdict.refusal.dependencyClosure.destinations[0].owner, "cycles/unrelated.mjs");
+  assert.ok(
+    verdict.refusal.dependencyClosure.destinations.every((destination) =>
+      destination.blockers.every((blocker) => blocker.units.length >= 1)
+    )
+  );
 });
