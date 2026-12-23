@@ -201,6 +201,52 @@ patterns and overlapping claims before planning. A successful row can
 still fail scheduling, linking, renaming or publication. Use the full
 command with an output directory for a file verdict.
 
+### Try layouts interactively
+
+When the next edit depends on the last verdict, start `debundle --repl main.js`.
+It defaults to equivalence-only layout trials. Keep the process open while
+you edit the spec. Once the CLI reports `ready`, changes to the entry or
+its dependencies on disk have no effect on the loaded graph. Restart the
+process to load new source or change analysis settings.
+
+Read one JSON line from stdout before sending any input. The snapshot is
+an opaque string unique to this process. For example, the first line might be
+
+```json
+{ "event": "ready", "version": 1, "snapshot": "s1" }
+```
+
+Copy that snapshot into each request. Send one JSON object per line on
+stdin, including the final newline. Choose a string `id` to match the reply.
+
+```text
+{"id":"42","op":"try","snapshot":"s1","spec":"config.yaml","modules":"modules","chunks":["main=main.js"]}
+```
+
+Each trial reads the config and selector YAML again. By default it searches
+the configured roots under `modules`. To give the exact list, add
+`"manifest":"selectors.json"` to the request. That file contains a JSON
+array of paths such as `["modules/main/owner.yaml"]`. Each `chunks` item
+uses the same `ID=MODULE` syntax as `--chunk`.
+
+Read one flushed `result` line from stdout per request. Progress goes to
+stderr. The reply echoes the request ID and carries the current snapshot.
+For example, a successful reply has this shape with the verdict abbreviated.
+
+```text
+{"event":"result","id":"42","snapshot":"s1","status":"provisional","verdict":{"status":"provisional","scope":"layout","mode":"equivalence-only"}}
+```
+
+- `provisional` and `rejected` include the full `--equivalence-only --trial-only`
+  verdict. Each layout starts from the original graph, even after a refusal.
+- `error` means the request failed, for example due to malformed JSON, an
+  unknown operation or a stale snapshot. Fix the request and keep using the
+  session.
+
+Close stdin to exit cleanly. Trials skip startup and publish no files.
+Run the chosen spec with `--equivalence-only` and an output directory for
+a file verdict.
+
 ### Placement preview
 
 For placement development, pass `--placement-only` before the input arguments. This mode can emit a preview of checked moves with incomplete startup or a weaker proof. Its verdict reports `mode: "placement-only"`. The same mode is available to an explicitly configured preview materialization. [CLI regressions](tests/runtime/certified_startup_test.mjs)
