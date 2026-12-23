@@ -238,3 +238,14 @@ fixed. Time both selector and layout batches with `DEBUNDLE_PROFILE=1`.
 Separate one-time parse and discovery from each row's selection. Reverse
 the run order on the repeat. If parsing dominates both, adding a selector
 pass before every ordinary run will probably make things slower.
+
+For cold-versus-warm use, collect `DEBUNDLE_PROFILE=1` output from a fresh
+single trial, a batch, and repeated requests in one REPL against the same
+source and spec rows. A batch shares parse and discovery across its rows;
+each row still pays for its own selection and layout checks. A REPL keeps its
+loaded source graph, but rereads YAML and checks each request. Compare the
+reported parse, discovery and per-row phases; do not assume that a warm REPL
+beats a batch or that either is faster overall. The synthetic
+[`authored_spec_test`](../cli/tests/selectors/authored_spec_test.mjs) and
+[`repl_test`](../cli/tests/selectors/repl_test.mjs) assert the one-time parse
+and discovery behavior without claiming a speedup.
