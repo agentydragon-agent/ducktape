@@ -419,6 +419,19 @@ test("a moved closure cannot import a private capture that stays in the entry", 
     verdict.refusal.missingDependencies.map(({ readerModule, module, binding }) => [readerModule, module, binding]),
     [["main/multiply.mjs", "entry.mjs", "scale"]]
   );
+  assert.deepEqual(verdict.refusal.dependencyClosure.roots, [{ module: "entry.mjs", unit: 1 }]);
+  assert.deepEqual(verdict.refusal.dependencyClosure.units, [
+    { module: "entry.mjs", unit: 1 },
+    { module: "entry.mjs", unit: 0 },
+  ]);
+  assert.deepEqual(verdict.refusal.dependencyClosure.edges, [
+    {
+      from: { module: "entry.mjs", unit: 1 },
+      to: { module: "entry.mjs", unit: 0 },
+      transitive: true,
+    },
+  ]);
+  assert.deepEqual(verdict.refusal.dependencyClosure.cycles, []);
 });
 
 for (const [entry, config, imports] of [
@@ -492,4 +505,21 @@ test("moving the startup caller would expose an uninitialized import to the writ
   assert.throws(() => api.write(), TypeError);
   assert.equal(api.calls, 2);
   assert.equal(api.target, 1);
+});
+
+test("a refused owner reports its transitive source-unit cycle", () => {
+  const { verdict } = runSpec("bindings_closure", { expected: 1 });
+  assert.equal(verdict.refusal.primaryCause, "unclaimed");
+  assert.deepEqual(verdict.refusal.dependencyClosure.roots, [{ module: "entry.mjs", unit: 2 }]);
+  assert.deepEqual(verdict.refusal.dependencyClosure.units, [
+    { module: "entry.mjs", unit: 2 },
+    { module: "entry.mjs", unit: 0 },
+    { module: "entry.mjs", unit: 1 },
+  ]);
+  assert.deepEqual(verdict.refusal.dependencyClosure.cycles, [
+    [
+      { module: "entry.mjs", unit: 0 },
+      { module: "entry.mjs", unit: 1 },
+    ],
+  ]);
 });
