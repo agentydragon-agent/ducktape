@@ -69,6 +69,27 @@ structure DependencyRow where
   standing : Standing
   deriving Repr, BEq
 
+/-- A source unit in the local dependency closure attached to a refusal. -/
+structure ClosureUnit where
+  module : String
+  unit : FileUnitOrdinal
+  deriving Repr, BEq
+
+/-- A binding read from one source unit to the unit that declares it. -/
+structure ClosureEdge where
+  source : ClosureUnit
+  to : ClosureUnit
+  transitive : Bool := true
+  deriving Repr, BEq
+
+/-- Source units needed by a rejected owner, plus dependency cycles. -/
+structure DependencyClosure where
+  roots : List ClosureUnit
+  units : List ClosureUnit
+  edges : List ClosureEdge
+  cycles : List (List ClosureUnit)
+  deriving Repr, BEq
+
 /-- Stable machine-readable summary of a refusal's primary cause. -/
 inductive PrimaryCause where
   | unclaimed
@@ -107,6 +128,7 @@ structure Refusal where
   planned : Bool := false
   backEdges : List BackEdge := []
   missingDependencies : Option (List DependencyRow) := none
+  dependencyClosure : Option DependencyClosure := none
   /-- Additional evidence from a failed linked-schedule obligation. Diagnostics only. -/
   scheduleFailure : Option ScheduleFailure := none
 
