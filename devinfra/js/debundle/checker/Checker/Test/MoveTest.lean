@@ -664,6 +664,45 @@ private def testObjectPlacement : IO Unit := do
   if (moveIn graph (extract "moved.mjs" [1])).isOk then
     throw (IO.userError "moved a write ahead of an object read in the TDZ")
 
+private def testObjectAcrossThrowingPeer : IO Unit := do
+  let checkRemainsUpToStop (label : String) (before after : Program) : IO Unit := do
+    let pair ← IO.ofExcept (checkProbePair before after)
+    match checkLinkedMove [] pair true with
+    | .ok checked =>
+      unless checked.proof.strength == CoreJS.LinkedBehavior.Strength.upToStop do
+        throw (IO.userError s!"{label}: moved a const object across a throwing peer with an all-outcomes proof")
+      unless checked.allOutcomesFailure.isSome do
+        throw (IO.userError s!"{label}: missing the all-outcomes counter-proof")
+    | .error refusal =>
+      throw (IO.userError s!"{label}: expected a prefix-only move, got {refusal}")
+  let host := (1, CoreJS.Stmt.expr (.call (.host "mayThrow") []))
+  let plain := (2, CoreJS.Stmt.decl .const "box" (.obj [.init (.str "key") (.str "value")]))
+  let plainBefore := placementEntry [host, plain]
+  let plainAfter := placementEntry [plain, host]
+  checkRemainsUpToStop "plain key" plainBefore plainAfter
+  let key := (0, CoreJS.Stmt.decl .const "key" (.str "key"))
+  let computed := (2, CoreJS.Stmt.decl .const "box" (.obj [.init (.var "key") (.str "value")]))
+  let computedHost := (1, CoreJS.Stmt.expr (.call (.host "mayThrow") []))
+  let computedBefore := placementEntry [key, computedHost, computed]
+  let computedAfter := placementEntry [key, computed, computedHost]
+  checkRemainsUpToStop "computed key" computedBefore computedAfter
+  let effectful := (2, CoreJS.Stmt.decl .const "box"
+    (.obj [.init (.call (.host "key") []) (.str "value")]))
+  let effectfulHost := (1, CoreJS.Stmt.expr (.call (.host "mayThrow") []))
+  let effectfulBefore := placementEntry [effectfulHost, effectful]
+  let effectfulAfter := placementEntry [effectful, effectfulHost]
+  let effectfulPair ← IO.ofExcept (checkProbePair effectfulBefore effectfulAfter)
+  match checkLinkedMove [] effectfulPair true with
+  | .error _ => pure ()
+  | .ok _ =>
+    throw (IO.userError "effectful computed key: accepted a move across a throwing peer")
+  let literalComputed := (2, CoreJS.Stmt.decl .const "box"
+    (.obj [.init (.num 1) (.str "value")]))
+  let literalHost := (1, CoreJS.Stmt.expr (.call (.host "mayThrow") []))
+  let literalBefore := placementEntry [literalHost, literalComputed]
+  let literalAfter := placementEntry [literalComputed, literalHost]
+  checkRemainsUpToStop "literal computed key" literalBefore literalAfter
+
 /-- The early-initializer reader captures the live cell, not the value of item
 at function creation. Only the reader row is part of this ordinary prefix. -/
 private def testReaderObject : IO Unit := do
@@ -1186,6 +1225,7 @@ def test : IO Unit := do
   testSpreadPlacement
   testRegExpPlacement
   testObjectPlacement
+  testObjectAcrossThrowingPeer
   testReaderObject
   testPrivatePivot
   testAllocationPivot
