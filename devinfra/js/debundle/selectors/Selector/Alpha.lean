@@ -22,12 +22,12 @@ inductive FrameKind where
   | function_
   | catch_
   | lexical
-  deriving Repr, BEq, Inhabited
+  deriving Repr, BEq, Hashable, Inhabited
 
 structure Frame where
   kind : FrameKind
   pairs : List (String × String) := []
-  deriving Repr, BEq, Inhabited
+  deriving Repr, BEq, Hashable, Inhabited
 
 structure State where
   /-- Innermost frame first; the final frame is always a function frame. -/
@@ -36,7 +36,7 @@ structure State where
   /-- `none` records a free name which bound different names in different scopes. -/
   seen : List (String × Option String) := []
   inVar : Bool := false
-  deriving Repr, BEq, Inhabited
+  deriving Repr, BEq, Hashable, Inhabited
 
 def push (state : State) (kind : FrameKind) : State :=
   { state with frames := { kind } :: state.frames }

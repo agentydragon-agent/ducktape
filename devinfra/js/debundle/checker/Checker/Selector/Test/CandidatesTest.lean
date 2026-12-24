@@ -168,6 +168,8 @@ public def main : IO Unit := do
   let claimExhaustive ← onlyChunk claimInput false
   check (claimChunk.entities.map (·.entity) == claimExhaustive.entities.map (·.entity))
     "indexed anonymous claim candidates differ from exhaustive matching"
+  check (claimChunk.entities.map (·.identity) == claimExhaustive.entities.map (·.identity))
+    "memoized anonymous claim candidates changed candidate identity"
   let claimCandidate := claimChunk.entities[0]!
   check (claimCandidate.entity.rows.size == 2) "claim selector should retain both top-level alignments"
   let narrowed := Selector.Resolution.narrow claimCandidate.entity

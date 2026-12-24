@@ -159,6 +159,72 @@ def alignAllIndexedM (possiblePositions : Array (Array Nat))
     pattern subject 0 0 initial #[]).run budget
   return result
 
+/-- A suffix cache entry is valid only when both the subject cursor and the
+matcher state agree. Prefix positions are deliberately kept out of the key:
+the cached result contains suffix positions which each caller can prepend. -/
+structure MemoKey (σ : Type) where
+  patternIndex : Nat
+  subjectIndex : Nat
+  state : σ
+  deriving BEq, Hashable
+
+partial def searchMemoM [BEq σ] [Hashable σ] (possiblePositions : Option (Array (Array Nat)))
+    (matchItem : α → β → σ → Except ε (Option σ)) (exhausted : ε)
+    (pattern : Array (Part α)) (subject : Array β) (p s : Nat) (state : σ)
+    : StateT (Nat × Std.HashMap (MemoKey σ) (Array (Match σ))) (Except ε) (Array (Match σ)) := do
+  let key : MemoKey σ := ⟨p, s, state⟩
+  let (remaining, cache) ← get
+  if let some cached := cache[key]? then return cached
+  if remaining == 0 then throw exhausted
+  set (remaining - 1, cache)
+  let results ← if p == pattern.size then
+    pure (if s == subject.size then #[⟨state, #[]⟩] else #[])
+  else match pattern[p]? with
+    | none => pure #[]
+    | some .gap => do
+      let mut found := #[]
+      let candidates := if p + 1 == pattern.size then #[subject.size] else
+        match pattern[p + 1]?, possiblePositions with
+        | some (.item _), some index => positionsInRange (index[p + 1]?.getD #[]) s subject.size
+        | _, _ => Array.range (subject.size - s + 1) |>.map (· + s)
+      for candidate in candidates do
+        for suffix in (← searchMemoM possiblePositions matchItem exhausted pattern subject
+            (p + 1) candidate state) do
+          found := found.push { suffix with positions := #[none] ++ suffix.positions }
+      pure found
+    | some (.item value) => do
+      let some target := subject[s]? | pure #[]
+      let some next ← liftM (matchItem value target state) | pure #[]
+      let suffix ← searchMemoM possiblePositions matchItem exhausted pattern subject (p + 1) (s + 1) next
+      pure (suffix.map fun result => { result with positions := #[some s] ++ result.positions })
+    | some (.floating value) => do
+      let mut found := #[]
+      let candidates : Array Nat := match possiblePositions with
+        | some index => positionsInRange (index[p]?.getD #[]) s subject.size
+        | none => Array.range (subject.size - s) |>.map (· + s)
+      for candidate in candidates do
+        if let some target := subject[candidate]? then
+          if let some next ← liftM (matchItem value target state) then
+            for nextPos in [candidate + 1:subject.size + 1] do
+              for suffix in (← searchMemoM possiblePositions matchItem exhausted pattern subject
+                  (p + 1) nextPos next) do
+                found := found.push { suffix with positions := #[some candidate] ++ suffix.positions }
+      pure found
+  let (_, updatedCache) ← get
+  set ((← get).1, updatedCache.insert key results)
+  return results
+
+/-- Enumerate every top-level alignment while reusing suffix searches that
+reach the same pattern position, subject cursor, and matcher state. The budget
+counts unique states and retains the existing fail-closed limit semantics. -/
+def alignAllMemoizedIndexedM [BEq σ] [Hashable σ] (possiblePositions : Array (Array Nat))
+    (matchItem : α → β → σ → Except ε (Option σ))
+    (pattern : Array (Part α)) (subject : Array β) (initial : σ)
+    (budget : Nat) (exhausted : ε) : Except ε (Array (Match σ)) := do
+  let (result, _) ← (searchMemoM (some possiblePositions) matchItem exhausted
+    pattern subject 0 0 initial).run (budget, {})
+  return result
+
 end Selector.Align
 
 end

@@ -40,6 +40,19 @@ def main : IO Unit := do
     #[.gap, .item "x", .gap] #[1, 2, 1] [] 100 "budget exhausted")
   check (indexed.map (·.positions) == all.map (·.positions))
     "indexed top-level enumeration differs from exhaustive enumeration"
+  let memoized ← IO.ofExcept (alignAllMemoizedIndexedM #[#[], #[0, 1, 2], #[]] enumerate
+    #[.gap, .item "x", .gap] #[1, 2, 1] [] 100 "budget exhausted")
+  check (memoized.map (·.positions) == all.map (·.positions) &&
+    memoized.map (·.state) == all.map (·.state))
+    "memoized top-level enumeration differs from exhaustive enumeration"
+  let convergedPattern := #[.gap, .gap, .item "x", .gap]
+  let convergedSubject := #[1, 2]
+  let convergedAll ← IO.ofExcept (alignAllM enumerate convergedPattern convergedSubject [] 100 "budget exhausted")
+  let convergedMemo ← IO.ofExcept (alignAllMemoizedIndexedM #[#[], #[], #[0, 1], #[]]
+    enumerate convergedPattern convergedSubject [] 100 "budget exhausted")
+  check (convergedMemo.map (·.positions) == convergedAll.map (·.positions) &&
+    convergedMemo.map (·.state) == convergedAll.map (·.state))
+    "memoized suffix reuse lost converged prefixes"
   let repeated ← IO.ofExcept (alignAllM enumerate #[.item "x", .gap, .item "x"] #[1, 2, 1] [] 100 "budget exhausted")
   check (repeated.size == 1 && repeated[0]!.state.lookup "x" == some 1)
     "alignment branches did not preserve independent identifier mappings"

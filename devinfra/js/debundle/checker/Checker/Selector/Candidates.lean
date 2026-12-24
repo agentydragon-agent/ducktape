@@ -56,7 +56,7 @@ structure Identity where
   targets : Array Target
   note : Option String := none
   comment : Option String := none
-  deriving Repr, Inhabited
+  deriving Repr, BEq, Inhabited
 
 /-- Explicit local template declarations paired with their source identities. -/
 structure ExportGuard where
@@ -492,7 +492,7 @@ private def makeRows (context : SourceContext) (template : Program) (targets : A
     let normalized := normalizeParts patternParts
     let matchItem := fun pattern subject state => Selector.Match.matchTree pattern subject mode state
     let alignments ← if useIndex then
-      Selector.Align.alignAllIndexedM (positionsForParts context.subjectPositions normalized)
+      Selector.Align.alignAllMemoizedIndexedM (positionsForParts context.subjectPositions normalized)
         matchItem normalized context.subjects initial budget
         "selector top-level alignment budget exhausted"
     else
@@ -831,6 +831,8 @@ def assertIndexEquivalent (inputs : Array ChunkProgram) (budget := 100000) : Exc
   for (indexedChunk, exhaustiveChunk) in indexed.zip exhaustive do
     if indexedChunk.chunk != exhaustiveChunk.chunk then
       throw s!"indexed candidate generation changed chunk order at {indexedChunk.chunk}"
+    if indexedChunk.entities.map (·.identity) != exhaustiveChunk.entities.map (·.identity) then
+      throw s!"indexed candidate identities differ from exhaustive matching in chunk {indexedChunk.chunk}"
     if indexedChunk.entities.map (·.entity) != exhaustiveChunk.entities.map (·.entity) then
       throw s!"indexed candidate rows differ from exhaustive matching in chunk {indexedChunk.chunk}"
     let indexedSettled ← settleCandidates indexedChunk
