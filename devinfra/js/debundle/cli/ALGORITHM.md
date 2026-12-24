@@ -769,9 +769,12 @@ state yields at most one row. Deduplicate complete rows in discovery order;
 projecting away free names before reference narrowing can merge distinct matches.
 
 **Startup prefixes.** For `through_match`, take the last split ordinal
-of the unique matched statement. Leave static imports in place and assign
-the other units through that ordinal to the startup owner. Reject an import
-endpoint. `Selector.Export.placementFrom` first records explicit claims, then
+of the unique matched statement. Assign executable units through that ordinal
+to the startup owner. `ESTreeUnits.isMetadata` identifies static imports and
+standalone named export lists. They keep their ordinals without taking a body
+slot or serving as an endpoint. Exported declarations have body slots. The
+planner, selector, graph check and `LinkedInput.executableSlots` use the same
+predicate. `Selector.Export.placementFrom` first records explicit claims, then
 expands prefixes, then fills unowned executable slots with the catchall.
 An explicit claim by a different owner conflicts even if that owner is also
 the catchall. Derive retained owners and their imports from the final rows.
