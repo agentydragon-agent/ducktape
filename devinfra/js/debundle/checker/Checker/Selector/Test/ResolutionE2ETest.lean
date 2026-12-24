@@ -166,6 +166,29 @@ public def main : IO Unit := do
   check (split.ownership.units.map (·.owner) == #[some "startup", some "startup", some "rest", some "rest"])
     "the catchall took a split declarator from the prefix"
 
+  let seriesProgram ← IO.ofExcept (NativeJs.resolveSource
+    "opaquePrelude('prelude'); const first = 1; const second = 2; opaqueContinuation('continuation'); import './kept.mjs'; tail();")
+  let series : ChunkProgram := { throughInput with
+    program := seriesProgram.program
+    modules := #[
+      { path := "prelude", spec := { throughMatch := some "opaquePrelude('prelude');", imports := some #[] } },
+      { path := "first", spec := {
+        sourceMatches := #[{ matchSource := "const first = 1;", kind := .bindings ⟨.local "first", #[]⟩ }]
+        imports := some #[]
+      } },
+      { path := "second", spec := {
+        sourceMatches := #[{ matchSource := "const second = 2;", kind := .bindings ⟨.local "second", #[]⟩ }]
+        imports := some #[]
+      } },
+      { path := "continuation", spec := { throughMatch := some "opaqueContinuation('continuation');", imports := some #[] } }
+    ]
+    importOrder := #["prelude", "first", "second", "continuation"]
+  }
+  let seriesChunk ← IO.ofExcept (resolveChunk series)
+  check (seriesChunk.ownership.units.map (·.owner) ==
+      #[some "prelude", some "first", some "second", some "continuation", none, none])
+    "ordered through_match endpoints did not preserve explicit owners and residual imports"
+
   let importedCall : ChunkProgram := { throughInput with
     program := (← IO.ofExcept (NativeJs.resolveSource
       "const ready = true; import { log } from './vendor.js'; log(ready);")).program

@@ -768,13 +768,16 @@ exports respectively.
 state yields at most one row. Deduplicate complete rows in discovery order;
 projecting away free names before reference narrowing can merge distinct matches.
 
-**Startup prefixes.** For `through_match`, take the last split ordinal
-of the unique matched statement. Leave static imports in place and assign
-the other units through that ordinal to the startup owner. Reject an import
-endpoint. `Selector.Export.placementFrom` first records explicit claims, then
-expands prefixes, then fills unowned executable slots with the catchall.
-An explicit claim by a different owner conflicts even if that owner is also
-the catchall. Derive retained owners and their imports from the final rows.
+**Startup prefixes.** For each `through_match`, take the last split ordinal
+of its unique matched statement and sort endpoints by source position. The
+first endpoint claims the startup prefix. Each later endpoint claims the
+unowned executable units after the previous endpoint through its endpoint,
+preserving exact claims already made in that span. Leave unclaimed static
+imports in place and reject an import endpoint. `Selector.Export.placementFrom`
+first records explicit claims, then expands through spans, then fills unowned
+executable slots with the catchall. An explicit claim by a different owner
+conflicts inside the first prefix; later spans can contain exact owners.
+Derive retained owners and their imports from the final rows.
 `Checked.prefixRow` checks the ownership of each ordinal against
 the graph's split nodes independently of the selector index. Original claims
 and private helper expansion use the same graph rows. The usual request

@@ -57,8 +57,8 @@ rebuild.
 
 ## Claiming a leading startup prefix
 
-When one module owns the contiguous startup prefix of a chunk, use the
-module-level `through_match` selector to identify its final statement:
+Use the module-level `through_match` selector to identify the final statement
+of a startup span:
 
 ```yaml
 through_match: "EXPR().install();"
@@ -66,17 +66,24 @@ through_match: "EXPR().install();"
 
 `through_match` uses the same structural template matcher as
 `source_matches[]`. The template must resolve to one source location.
-The module claims the prefix through the final matched statement, including
-all its split declarators. Static imports inside the prefix stay in the
-original file. Choose a statement other than an import as the endpoint.
+The first `through_match` endpoint in a chunk claims the prefix through its
+matched statement, including all its split declarators. Later endpoints claim
+the source units after the previous endpoint through their matched statement.
+Units already claimed by exact selectors in a later span keep those owners;
+the through owner takes the other executable units. Unclaimed static imports
+inside a span stay in the original file. Choose a statement other than an
+import as each endpoint. Endpoints are ordered by source position, regardless
+of module declaration order. Units after the final endpoint remain in the
+entry unless a catchall owns them.
 
 Keep the original side-effect requests in `chunk_imports`. If a moved
 statement reads an imported binding, include its provider in the startup
 module's `imports` too. See the [startup fixture](../cli/fixtures/cli/bindings_prefix_import/config.yaml).
 
-With `catchall_file`, the prefix is claimed first. The catchall receives
-only the remaining unclaimed executable units. An explicit selector on the
-catchall module still conflicts if it claims a unit in another owner's prefix.
+With `catchall_file`, all through spans and explicit selectors are claimed
+first. The catchall receives only the remaining unclaimed executable units.
+An explicit selector inside the first through span still conflicts; exact
+selectors in later spans retain their ownership.
 
 A closure in the prefix can capture a later private binding. Leaving the
 binding in the entry would require adding a public export. In the
