@@ -157,6 +157,13 @@ If you need a verdict before drafting the next edit, use
 Keep `debundle --repl main.js` open and send a new request after each
 spec edit. Restart the process when the input source changes.
 
+Each file in that loaded graph has its own selector analysis. If a proposal
+rebinds a chunk to another file, selectors use that file's analysis; restoring
+the original binding uses the original file again. Proposal-specific matches,
+dependency checks and refusal paths are recalculated for each request. This
+keeps a prior proposal's paths from being reused after its selectors or chunk
+bindings change.
+
 - **Missing or ambiguous:** inspect the closest alternatives. Keep a
   discriminating operation or relationship, then retry the affected group.
 - **Order refusal:** inspect the named dependency. If the blocker is unclear,
