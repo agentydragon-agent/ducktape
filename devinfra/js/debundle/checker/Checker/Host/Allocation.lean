@@ -201,7 +201,7 @@ def visibleAccess? (s : State World.probe) (visible : Std.HashSet Nat) :
   let allowed := visibleToCall (fun r => r ∉ visible)
   let .isTrue ok := (inferInstance : Decidable (
     s.world.handed.all (fun a => allowed (.obj a)) ∧ visible.toList.all (fun r =>
-      (s.heap[r]?.getD #[]).all (fun o => o.allNodes allowed) &&
+      rowAllNodes allowed (s.heap[r]?.getD #[]).toList none &&
       (s.cells[r]?.getD #[]).all (fun b => b.nodes.all allowed)))) | none
   return ⟨accessOk_iff.mpr (by
     refine ⟨Array.all_eq_true_iff_forall_mem.mp ok.1,by simp,?_⟩
@@ -214,7 +214,7 @@ def visibleAccess? (s : State World.probe) (visible : Std.HashSet Nat) :
       obtain ⟨row,hr,hi⟩ := Option.bind_eq_some_iff.mp found
       have objects := checked.1
       simp only [HeapNode.addr,hr,Option.getD_some] at objects
-      have safe := Array.all_eq_true_iff_forall_mem.mp objects o (Array.mem_of_getElem? hi)
+      have safe := rowAllNodes_mem_sound objects (Array.mem_toList_iff.mpr (Array.mem_of_getElem? hi))
       rw [Obj.allNodes_eq] at safe
       exact List.all_eq_true.mp safe _ node
     | @cell a b _ found node =>
