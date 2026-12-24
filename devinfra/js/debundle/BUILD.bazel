@@ -2919,6 +2919,7 @@ lean_proof_test(
         "CoreJS.reachFrame_mapSet",
         "CoreJS.reachFrame_readMap",
         "CoreJS.reachFrame_readMapPair",
+        "CoreJS.rowAllNodes_eq",
         "CoreJS.setKey_safe",
     ],
     deps = [

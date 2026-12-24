@@ -145,6 +145,30 @@ theorem rowAllNodes_mem_sound {p : HeapNode → Bool} {os : List Obj} (ok : rowA
     {o : Obj} (mem : o ∈ os) : o.allNodes p = true :=
   rowAllNodes_sound (fun _ h => by cases h) ok o mem
 
+private theorem rowAllNodes_complete {p : HeapNode → Bool} :
+    ∀ {os : List Obj} {last : Option (List (Option Addr))},
+      (∀ o ∈ os, o.allNodes p = true) → rowAllNodes p os last = true
+  | [], _, _ => rfl
+  | o :: os, last, h => by
+    have head := h o List.mem_cons_self
+    have tail : ∀ x ∈ os, x.allNodes p = true := fun x hx => h x (List.mem_cons_of_mem o hx)
+    unfold rowAllNodes
+    split
+    · have parts := head
+      rw [Obj.allNodes_split, Bool.and_eq_true] at parts
+      simp only [Bool.and_eq_true, Bool.or_eq_true]
+      exact ⟨⟨parts.1, .inr head⟩, rowAllNodes_complete tail⟩
+    · rw [Bool.and_eq_true]
+      exact ⟨head, rowAllNodes_complete tail⟩
+
+/-- Starting each row with no remembered captures gives the same verdict as checking every object. -/
+theorem rowAllNodes_eq (p : HeapNode → Bool) (row : Array Obj) :
+    rowAllNodes p row.toList none = row.all (fun o => o.allNodes p) := by
+  apply Bool.eq_iff_iff.mpr
+  rw [Array.all_eq_true_iff_forall_mem]
+  exact ⟨fun ok _ h => rowAllNodes_mem_sound ok (Array.mem_toList_iff.mpr h),
+    fun ok => rowAllNodes_complete (fun o h => ok o (Array.mem_toList_iff.mp h))⟩
+
 def IncomingRegions.prepare? (s : State W) : Option (IncomingRegions s) := do
   let collectBinding := fun targets (b : Binding) =>
     b.nodes.foldl (fun targets node => targets.insert node.addr.region) targets

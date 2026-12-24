@@ -3043,6 +3043,17 @@ Every outgoing edge starts in one of those rows, so the resulting
 `Access` proof also covers the full store. A closure in a visible row
 can still expose a binding outside the proposal and defeat the check.
 
+`visibleAccess?` starts each object row with an empty capture history.
+When an opaque function has the same capture list as the previous opaque
+function in that row, the earlier check covers those cells. An intervening
+ordinary object leaves the list in place. The checker still checks each
+function's prototype, properties and internal references. A changed list
+requires a fresh check, even if only its last slot differs.
+[`rowAllNodes_eq`](../EsmSplit/CoreJS/Footprint/Reachability.lean) proves
+that this scan gives the same verdict as checking every object separately
+for any visibility predicate. Both `PeerRoots.check?` and the successor
+check in `localWindow?` start fresh for the current state and mask.
+
 The [reading rule](../checker/Checker/Host/Crossing.lean) checks the
 operand and execution budget, then checks that region zero and the
 peers' regions contain every peer capture and are closed under heap

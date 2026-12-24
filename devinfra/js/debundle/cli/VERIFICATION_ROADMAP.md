@@ -707,6 +707,13 @@ the end of the heap, an object handed to the host, and refusal to extend
 the index through an `await` that retains its environment. After assigning
 an object to the cell, the stale mask must fail and a fresh traversal must
 find the object's region.
+
+Audit `CoreJS.rowAllNodes_eq` in `corejs_map_key_axioms_test`. The
+`sharedCaptures` case in `reached_fields_test` calls `visibleAccess?`
+with two opaque functions separated by an ordinary object. Check that
+sharing captures succeeds and that a prototype, property or changed last
+capture on the second function requires the referenced region to be visible.
+
 Between two scalar declarations,
 `allocationFrame` checks that allocation planning declines a regular
 expression, `localWindow?` accepts it, and the next allocation can use

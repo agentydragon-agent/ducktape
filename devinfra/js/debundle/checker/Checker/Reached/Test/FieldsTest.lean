@@ -231,6 +231,32 @@ private def peerRoots : IO Unit := do
   if (roots.extend? [(0,.expr pause,env)]).isSome then
     throw (IO.userError "extended roots through an await that retains its environment")
 
+/-- The ordinary object between two opaque functions leaves the previous
+capture list available. Only the second function can expose region 2. -/
+private def sharedCaptures : IO Unit := do
+  let base := initialState World.probe 2 []
+  let captures : List (Option Addr) := [some ⟨1,0⟩,none,some ⟨1,1⟩]
+  let plain : Obj := {proto := none, props := []}
+  let first := {plain with code := some (.opaque 0 0 captures false)}
+  let second := {plain with code := some (.opaque 0 1 captures true)}
+  let hidden : Addr := ⟨2,0⟩
+  let binding : Binding := ⟨some .undef,true⟩
+  let accepts := fun (o : Obj) (mask : List Nat) =>
+    let s := {base with
+      heap := (base.heap.set! 1 #[first,plain,o]).set! 2 #[plain]
+      cells := #[#[],#[binding,binding],#[binding]]}
+    (HostRotation.visibleAccess? s (Std.HashSet.ofList mask)).isSome
+  unless accepts second [1] do
+    throw (IO.userError "rejected shared captures in the visible region")
+  let proto := {second with proto := some hidden}
+  let prop := {second with props := [(.str "x",.data (.obj hidden) true true true)]}
+  let changed := {second with code := some (.opaque 0 1 [some ⟨1,0⟩,none,some hidden] true)}
+  for (edge,o) in [("prototype",proto), ("property",prop), ("last capture",changed)] do
+    unless accepts o [1,2] do
+      throw (IO.userError s!"rejected the second function's visible {edge}")
+    if accepts o [1] then
+      throw (IO.userError s!"ignored the second function's hidden {edge}")
+
 /-- Grow the delayed word at a fixed checkpoint, then independently
 carry the original frame through a regular expression and another allocation. -/
 private def allocationFrame : IO Unit := do
@@ -317,6 +343,7 @@ private def aliasOverwrite : IO Unit := do
 public def main : IO Unit := do
   aliasOverwrite
   peerRoots
+  sharedCaptures
   allocationFrame
   let captured := "var shared = 0; report(shared); var first = 2; var second = 3; "
   let after := "var last = 4; console.log(first,second,last);"
