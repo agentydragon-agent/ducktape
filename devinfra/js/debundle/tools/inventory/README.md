@@ -62,6 +62,47 @@ jq '.units as $u | $u[] as $writer | $writer.writes[] |
    provider: $provider.ordinal, providerOwner: $provider.owner}' inventory.json
 ```
 
+## Inspect owner cohesion
+
+Use an inventory made with an accepted, non-preview file verdict. Each
+report covers one original source file. Start with singletons and the
+smallest owners. The example uses 128 original bytes as a review cutoff.
+
+```sh
+bb run //devinfra/js/debundle/tools/inventory:cohesion -- "$PWD/inventory.json" > cohesion.json
+jq '.owners | sort_by(.bytes)[] |
+  select((.components | flatten | length) == 1 or .bytes <= 128) |
+  {owner, bytes, components, consumers}' cohesion.json
+```
+
+`components` lists groups of unit ordinals connected by lexical reads or
+writes within the owner, ignoring direction. A singleton has one unit.
+`bytes` sums the original executable spans, so check the emitted code before
+judging a [module boundary](../../docs/module_shape.md). A minified function
+can occupy a single line.
+
+Inspect disconnected owners and owners with more outgoing than internal
+edges, starting with the most outgoing edges.
+
+```sh
+jq '.owners | sort_by(-.externalEdges)[] |
+  select((.components | length) > 1 or .externalEdges > .internalEdges)' cohesion.json
+```
+
+Each directed edge counts a distinct pair of using and defining units.
+Repeated uses, updates and destructured names count once per pair.
+Self-references and metadata consumers are excluded. An ambiguous declaration
+goes in `ambiguous` and contributes no edge. Shared dependencies outside the
+owner do not join its components.
+
+- `providers`, `retained` and `imports` list distinct external provider ordinals
+  in other owners, in the original file's remaining code and in import
+  declarations, respectively.
+- `consumers` lists external executable units in this source that read or
+  write a binding in the owner. Follow these ordinals in `inventory.json`
+  for the names and owners. Readers in other files and side-effect-only
+  imports are outside this lexical analysis.
+
 ## Interpretation
 
 - `units[i]` is source ordinal `i`. The statement index and any variable

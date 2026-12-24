@@ -26,6 +26,21 @@ js_test(
     env = {"INVENTORY": "$(rootpath :inventory)"},
 )
 
+js_binary(
+    name = "cohesion",
+    entry_point = "cohesion.mjs",
+)
+
+js_test(
+    name = "cohesion_test",
+    data = [
+        ":cohesion",
+        ":index",
+    ],
+    entry_point = "cohesion_test.mjs",
+    env = {"COHESION": "$(rootpath :cohesion)"},
+)
+
 js_library(
     name = "lint_sources",
     testonly = True,
