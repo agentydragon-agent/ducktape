@@ -28,6 +28,9 @@ structure Resource where
 structure BrowserOptions where
   nativeRecord : Bool := false
   emptyMap : Bool := false
+  /-- The deployment has canonical static module URLs and synchronous standard
+  `import.meta.resolve`; output may resolve back to a source module. -/
+  staticResolve : Bool := false
 
 inductive Use where
   | metaUrl
@@ -71,6 +74,25 @@ partial def importMetaSealed (keys : List String) (n : ESTree.Node) : Bool :=
   | .stmt (.forIn (.pattern p) ..) | .stmt (.forOf _ (.pattern p) ..) => !targetsImportMeta p && rest
   | _ => rest
 
+/-- Every metadata access in `n` is a direct, nonoptional, read-only
+`import.meta.url` read. In particular, the metadata object cannot escape and
+code cannot change the URL before a deferred read. -/
+partial def importMetaUrlSealed (n : ESTree.Node) : Bool :=
+  let rest := n.children.all importMetaUrlSealed
+  match n with
+  | .expr (.member m) =>
+    if importMeta m.object then
+      !m.optional && match m.property with
+        | .identifier p => p.name == "url"
+        | _ => false
+    else rest
+  | .expr (.assign _ left _) => !targetsImportMeta left && rest
+  | .expr (.update _ _ (.member m)) | .expr (.unary .delete (.member m)) => !importMeta m.object && rest
+  | .expr e => !importMeta e && rest
+  | .pattern p => !targetsImportMeta p && rest
+  | .stmt (.forIn (.pattern p) ..) | .stmt (.forOf _ (.pattern p) ..) => !targetsImportMeta p && rest
+  | _ => rest
+
 /-- The keys among `keys` that no module code can add to the metadata object of the module made of `nodes`
 (`importMetaSealed`). -/
 def absentImportMetaKeys (keys : List String) (nodes : Array ESTree.TopLevel) : List String :=
@@ -97,7 +119,9 @@ partial def unresolved (absent : List String) (location : ModuleInput.Location) 
   match n with
   | .expr e =>
     if (ModuleInput.literalImportTarget location.path e).isSome ||
-        (ModuleInput.literalImportSpecifier e).any location.rejects || ModuleInput.isImportMetaUrl e ||
+        (ModuleInput.literalImportSpecifier e).any location.rejects ||
+        ModuleInput.isImportMetaUrl e ||
+        (location.staticResolve && (ModuleInput.resolvedMetaTarget location.path e).isSome) ||
         (stopAtUnresolvedLiterals && (ModuleInput.literalImportSpecifier e).isSome) ||
         (ModuleInput.absentImportMetaKey? absent e).isSome then false
     else e matches .importCall .. || importMeta e || n.children.any (fun c => unresolved absent location c stopAtUnresolvedLiterals)
@@ -114,7 +138,9 @@ partial def readsImportMeta (absent : List String) (n : ESTree.Node) : Bool :=
 when the emitter can rebase each request to the same path, or the browser's empty import map guarantees its
 rejection from any referrer. -/
 def relocatable (absent : List String) (location : ModuleInput.Location) (n : ESTree.Node) : Bool :=
-  dependent absent n && !readsImportMeta absent n && !unresolved absent location n
+  dependent absent n &&
+    (!readsImportMeta absent n || (location.staticResolve && importMetaUrlSealed n)) &&
+    !unresolved absent location n
 
 /-- URL dependencies present in a parsed node, including nested function bodies. -/
 partial def uses (entry : String) (n : ESTree.Node) (options : BrowserOptions := {}) :
@@ -176,8 +202,9 @@ def providerUses (file : ESTree.Program) (name : String) (resource : Resource) (
 
 /-- Check every URL-sensitive source ordinal against the placement, equal effective entry URLs,
 and the same effective target URL and source for every literal relative dynamic import. The plan
-must use fresh output paths. Import maps, custom loaders and context-dependent responses require
-a different deployment model. This is a location check, separate from the execution semantics. -/
+must use fresh output paths. `staticResolve` additionally assumes a canonical static module tree:
+relative resolution is synchronous and total, with no redirects, import maps, custom loaders,
+queries or fragments. This is a location check, separate from the execution semantics. -/
 def check (source : ESTree.Program) (sourceEntry : String) (P : EsmSplit.ModulePlan)
     (before after : String → Option Resource) (options : BrowserOptions := {}) :
     Except String (Array (Nat × Use)) := do
@@ -199,8 +226,25 @@ def check (source : ESTree.Program) (sourceEntry : String) (P : EsmSplit.ModuleP
   unless (P.mods.flatMap (·.stmts)).Perm (List.range count) do
     throw "placement must cover every original unit once"
   let retained := Std.HashSet.ofList entry.stmts
+  let movedMetaUrl := sites.any fun (id, use) => use == .metaUrl && !retained.contains id
+  if movedMetaUrl then
+    unless options.staticResolve do
+      throw "URL-sensitive units must stay in the entry without --static-import-meta-resolve"
+    let nodes ← ESTreeUnits.checkedNodes source old.source
+    unless nodes.all (ModuleLocation.importMetaUrlSealed ∘ ESTree.Node.ofModuleItem ∘ (·.item)) do
+      throw "--static-import-meta-resolve requires every import.meta access in the original module to be a direct, nonoptional, read-only import.meta.url read"
+    if old.effectiveUrl.contains '?' || old.effectiveUrl.contains '#' then
+      throw "--static-import-meta-resolve requires a canonical entry URL without a query or fragment"
+    for (id, use) in sites do
+      if use == .metaUrl && !retained.contains id then
+        let some owner := P.mods.find? (fun m => m.stmts.contains id) |
+          throw s!"URL-sensitive unit {id} has no output owner"
+        unless owner.name != P.entry &&
+            (ModuleInput.resolve owner.name (EsmSplit.relativeUrlSpecifier owner.name sourceEntry)).toOption ==
+              some sourceEntry do
+          throw s!"URL-sensitive unit {id} has no canonical relative path back to the original entry"
   for (id, use) in sites do
-    unless retained.contains id do
+    unless retained.contains id || (options.staticResolve && use == .metaUrl && movedMetaUrl) do
       throw s!"URL-sensitive unit {id} moved from the entry"
     if let .dynamicImport _ target := use then
       if names.contains target then
