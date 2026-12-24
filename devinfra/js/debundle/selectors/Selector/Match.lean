@@ -67,6 +67,8 @@ inductive Pattern where
   | containsBindingPending (category : Category) (anchor : String)
   /-- The deferred statement-list form of `containsBindingPending`. -/
   | listContainsBindingPending (anchor : String) (inner : Pattern)
+  /-- Match selector members as an unordered injective subset. -/
+  | unorderedMembers (members : Array Pattern)
   /-- A compiled `STR_LITERAL_MATCHING_RE` predicate. -/
   | stringRegex (pattern : Debundle.SelectorRegex.Compiled)
   | identifier (role : IdentifierRole) (name : String)
@@ -106,6 +108,7 @@ partial def bindingAnchors (pattern : Pattern) : Array String := Id.run do
         match part with
         | Align.Part.gap => found
         | Align.Part.item child | Align.Part.floating child => found ++ bindingAnchors child) #[]
+    | .unorderedMembers members => members.foldl (fun found child => found ++ bindingAnchors child) #[]
     | _ => #[]
   return anchors.foldl addAnchor #[]
 
@@ -114,6 +117,22 @@ def settledBinding (bindings : List (String × String)) (anchor : String) : Exce
   | [(_, binding)] => return binding
   | [] => throw s!"unresolved AST_CONTAINS_BINDING anchor `{anchor}`"
   | _ => throw s!"multiple settled bindings for AST_CONTAINS_BINDING anchor `{anchor}`"
+
+def patternMethodKey : Pattern → Option String
+  | .node .classMember "Method" labels _ _ _ children =>
+    match children[0]? with
+    | some (Align.Part.item (Pattern.identifier .literal name)) => some (String.intercalate ":" labels ++ ":" ++ name)
+    | some (Align.Part.item (Pattern.literal (.string name))) => some (String.intercalate ":" labels ++ ":" ++ name)
+    | _ => none
+  | _ => none
+
+def subjectMethodKey : Subject → Option String
+  | .node .classMember "Method" labels children =>
+    match children[0]? with
+    | some (Subject.identifier .literal name _) => some (String.intercalate ":" labels ++ ":" ++ name)
+    | some (Subject.literal (.string name)) => some (String.intercalate ":" labels ++ ":" ++ name)
+    | _ => none
+  | _ => none
 
 /-- Replace each authored one-argument binding predicate with the resolved
 predicate the structural matcher understands. Duplicate or missing anchor
@@ -134,6 +153,7 @@ partial def bindAnchors (pattern : Pattern) (bindings : List (String × String))
       | .item child => return Align.Part.item (← bindAnchors child bindings)
       | .floating child => return Align.Part.floating (← bindAnchors child bindings)
     return .node category kind labels frame varDeclaration resetVar children
+  | .unorderedMembers members => return .unorderedMembers (← members.mapM (bindAnchors · bindings))
   | other => return other
 
 /-- A match returns the identifier correspondence that survived alignment.
@@ -142,6 +162,29 @@ normal non-match. -/
 partial def matchTreeUnchecked (pattern : Pattern) (subject : Subject)
     (mode : Alpha.Mode) (state : Alpha.State) : Except String (Option Alpha.State) := do
   match pattern, subject with
+  | .unorderedMembers patterns, .node .other "List" ["body"] subjects => do
+    let keys ← patterns.mapM fun pattern =>
+      match patternMethodKey pattern with
+      | some key => pure key
+      | none => throw "ANY_METHODS only accepts methods with static, non-computed names"
+    for i in [:keys.size] do
+      for j in [i + 1:keys.size] do
+        if keys[i]! == keys[j]! then throw s!"repeated ANY_METHODS selector key `{keys[i]!}`"
+    let mut candidates : Array (String × Subject) := #[]
+    for subject in subjects do
+      if let some key := subjectMethodKey subject then
+        if keys.contains key then
+          if candidates.any (fun (previous, _) => previous == key) then
+            throw s!"ambiguous repeated class method key `{key}` under ANY_METHODS"
+          candidates := candidates.push (key, subject)
+    let mut resultState := state
+    for i in [:patterns.size] do
+      let some (_, candidate) := candidates.find? (fun (key, _) => key == keys[i]!) |
+        return none
+      let some next ← matchTreeUnchecked patterns[i]! candidate mode resultState | return none
+      resultState := next
+    return some resultState
+  | .unorderedMembers _, _ => return none
   | .any expected, _ => return if subject.category == expected then some state else none
   | .literal expected, .literal actual => return if expected == actual then some state else none
   | .containsString expected, _ =>

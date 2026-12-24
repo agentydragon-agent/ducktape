@@ -748,6 +748,31 @@ statements inside an anchored method only when those statements are part of the
 intended fingerprint; otherwise small upstream body drift will make the class
 miss even though the method anchors are still present.
 
+`ANY_METHODS;` must be the first member of a class pattern. It opts the class
+into matching its remaining method patterns as an unordered subset of the
+candidate class. It ignores additional
+class members and matches method signatures and bodies with the ordinary
+structural matcher. Every pinned method needs a static, non-computed name;
+repeated pinned names and repeated matching names in the candidate class fail
+closed. This marker cannot be combined with `ANYTHING;` in the same class
+pattern. For example:
+
+```js
+class K {
+  ANY_METHODS;
+  open(value) {
+    return value;
+  }
+  close(other) {
+    return other;
+  }
+}
+```
+
+This matches the two named methods in either source order, even when other
+members are present. A second candidate class that satisfies the pattern is
+still ambiguous under normal selector assignment rules.
+
 A hole works in **any** position — leading, middle, or trailing. Identifiers
 match by an alpha-correspondence the matcher builds as it walks both trees, and
 a hole never contributes the identifiers it absorbs, so the members or
