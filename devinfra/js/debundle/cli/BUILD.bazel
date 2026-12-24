@@ -509,6 +509,17 @@ js_test(
 )
 
 js_test(
+    name = "late_throwing_initializer_test",
+    data = [
+        "fixtures/late_throwing_initializer/entry.mjs",
+        "fixtures/late_throwing_initializer/runtime.mjs",
+        "//devinfra/js/debundle",
+    ],
+    entry_point = "tests/scheduling/late_throwing_initializer_test.mjs",
+    env = {"DEBUNDLE": "$(rootpath //devinfra/js/debundle:debundle)"},
+)
+
+js_test(
     name = "dynamic_import_test",
     data = [
         "fixtures/dynamic_import/entry.mjs",

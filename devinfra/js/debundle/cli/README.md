@@ -746,6 +746,37 @@ and emitted-source checks also apply. For ordinary imports and calls, the
 original syntax executes in the destination module, with the same lookup,
 receiver and argument order.
 
+For a potentially throwing initializer that must stay after earlier effects,
+place those effects and any earlier declarations in a prefix phase, the
+initializer and its immediate follow-up in the next phase, and later effects
+in a continuation phase. For example, given `import { finish, notify,
+TextDecoder } from "./runtime.mjs"; notify(); const tag = 7; const reader =
+new TextDecoder("utf-8"); void reader; finish(tag);`, use:
+
+```json
+[
+  {
+    "op": "phases",
+    "source": "entry.mjs",
+    "phases": [
+      { "target": "prepare.mjs", "units": [1, 2], "importOrder": ["runtime.mjs"] },
+      { "target": "reader.mjs", "units": [3, 4], "importOrder": ["prepare.mjs", "runtime.mjs"] },
+      { "target": "tail.mjs", "units": [5], "importOrder": ["reader.mjs", "prepare.mjs", "runtime.mjs"] }
+    ],
+    "imports": {
+      "entry.mjs": ["tail.mjs", "reader.mjs", "prepare.mjs", "runtime.mjs"],
+      "runtime.mjs": []
+    }
+  }
+]
+```
+
+The continuation is needed because static dependencies run before the entry
+body. The phase chain keeps the constructor after `notify()` and `tag`, and
+keeps `finish(tag)` after the constructor, including when construction throws.
+The [late initializer test](tests/scheduling/late_throwing_initializer_test.mjs)
+checks both normal and throwing ESM execution against the original source.
+
 ### Batches
 
 `{"op": "batch", "moves": [<move>, …], "imports": {…}}` applies its moves in order as one
