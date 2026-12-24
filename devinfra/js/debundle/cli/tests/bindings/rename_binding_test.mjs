@@ -527,7 +527,7 @@ test("a destructuring default infers the module target name rather than the prop
   assert.equal(existsSync(unsafe), false);
 });
 
-test("a moved initializer keeps the inferred name of its exported arrow", async () => {
+test("a moved initializer infers its exported arrow name from the final display", async () => {
   const tmp = mkdtempSync(path.join(process.env.TEST_TMPDIR, "rename-inferred-"));
   const entry = path.join(tmp, "entry.mjs");
   const ops = path.join(tmp, "operations.json");
@@ -540,7 +540,7 @@ test("a moved initializer keeps the inferred name of its exported arrow", async 
     api.init();
     return [api.task.name, api.task()];
   };
-  const split = (binding, to, out) => {
+  const split = (binding, to, out, module = "worker.mjs") => {
     const move = {
       source: "entry.mjs",
       target: "worker.mjs",
@@ -548,7 +548,7 @@ test("a moved initializer keeps the inferred name of its exported arrow", async 
       importOrder: [],
       imports: { "entry.mjs": ["worker.mjs"] },
     };
-    const rename = { op: "rename", module: "worker.mjs", binding, to };
+    const rename = { op: "rename", module, binding, to };
     writeFileSync(ops, JSON.stringify([move, rename]));
     return operations(entry, ops, out);
   };
@@ -558,11 +558,44 @@ test("a moved initializer keeps the inferred name of its exported arrow", async 
   assert.match(readFileSync(path.join(safe, "worker.mjs"), "utf8"), /task = \(\) => result/);
   assert.deepEqual(await observe(entry), ["task", 42]);
   assert.deepEqual(await observe(path.join(safe, "entry.mjs")), ["task", 42]);
-  const unsafe = path.join(tmp, "unsafe");
-  const refused = split("task", "job", unsafe);
+  const renamed = path.join(tmp, "renamed");
+  const accepted = split("task", "job", renamed);
+  assert.equal(accepted.status, 0, accepted.stdout + accepted.stderr);
+  assert.deepEqual(await observe(path.join(renamed, "entry.mjs")), ["job", 42]);
+
+  const wrongOwner = path.join(tmp, "wrong-owner");
+  const refused = split("task", "job", wrongOwner, "entry.mjs");
   assert.equal(refused.status, 1, refused.stdout + refused.stderr);
-  assert.match(JSON.parse(refused.stdout).reason, /function body assigns.*task/);
-  assert.equal(existsSync(unsafe), false);
+  assert.match(JSON.parse(refused.stdout).reason, /declaration of .*task.* is not in .*entry/);
+  assert.equal(existsSync(wrongOwner), false);
+});
+
+test("one display names repeated assignments through the live export", async () => {
+  const tmp = mkdtempSync(path.join(process.env.TEST_TMPDIR, "rename-repeated-"));
+  const entry = path.join(tmp, "entry.mjs");
+  const ops = path.join(tmp, "operations.json");
+  const out = path.join(tmp, "out");
+  writeFileSync(
+    entry,
+    `let task;
+    function init() {
+      task = function () { return 7; };
+      const first = task;
+      task = class { value() { return 9; } };
+      return first;
+    }
+    function reset() { task = undefined; task ??= () => 11; }
+    export { task as api, init, reset };`
+  );
+  const rename = (binding, to) => ({ op: "rename", module: "entry.mjs", binding, to });
+  writeFileSync(ops, JSON.stringify([rename("task", "temp"), rename("temp", "job")]));
+  const run = operations(entry, ops, out);
+  assert.equal(run.status, 0, run.stdout + run.stderr);
+  const result = await import(path.join(out, "entry.mjs"));
+  const first = result.init();
+  assert.deepEqual([first.name, first(), result.api.name, new result.api().value()], ["job", 7, "job", 9]);
+  result.reset();
+  assert.deepEqual([result.api.name, result.api()], ["job", 11]);
 });
 
 test("a shorthand parameter keeps its key when a different module binding is renamed", async () => {
@@ -588,10 +621,16 @@ for (const [name, source, rename, reason] of [
     /opaque code makes/,
   ],
   [
-    "a function a function body assigns",
-    "let f; function init() { f = () => 1; } init(); export { f };",
+    "an assignment inside a deferred generator",
+    "let f; function* init() { f = () => 1; } export { f, init };",
     { binding: "f", to: "g" },
     /function body assigns/,
+  ],
+  [
+    "an inferred name captured by the assigning function's parameter",
+    "let f; function init(g) { f = () => g; } export { f, init };",
+    { binding: "f", to: "g" },
+    /already names/,
   ],
   ["an invalid name", "const a = 1; export { a };", { binding: "a", to: "class" }, /not a valid binding name/],
   ["a module binding", "const a = 1; const b = 2; export { a, b };", { binding: "a", to: "b" }, /already names/],

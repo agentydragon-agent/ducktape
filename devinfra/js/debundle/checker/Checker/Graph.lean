@@ -11,6 +11,7 @@ public import Checker.LiteralWriterRoute
 public import Checker.PlacementIntent
 public import Checker.PublicExports
 public import Checker.Rename
+public import Checker.InferredName
 public import Checker.Graph.Plan
 public import EsmSplit.CoreJS.Modules.EntryExports
 public import EsmSplit.CoreJS.Modules.LinkedInput
@@ -240,6 +241,52 @@ theorem GraphState.init_installation {ps entry input state}
     LinkedInput.installTemplates state.before state.templates = .ok state.installed :=
   (init_installed initialized).2.2.2
 
+/-- The declaration key is the one used by linked lowering and startup,
+even after a move. Every assignment unit must account for all of its sites.
+Unrelated renames need neither the declaration index nor a body walk. -/
+def GraphPart.coversAssignments (part : GraphPart) (x : String) (sites : List Nat) : Bool :=
+  if sites.isEmpty then true else
+    match (LinkedInput.declaringUnits part.file.nodes part.base.toNat none)[x]? with
+    | none => false
+    | some unit =>
+      sites.eraseDups.all fun ordinal =>
+        let id := GraphUnitId.forOrdinal part.base (FileUnitOrdinal.ofNat ordinal)
+        match part.original.body.lookup id.toNat with
+        | none => false
+        | some stmt => InferredName.covers ⟨unit, x⟩ (sites.count ordinal) stmt
+
+/-- Specialize the final spelling invariant from `rename_readback` to
+one source site. The lowered names carry the exact declaring unit used
+by the startup display, including when the assignment moved elsewhere. -/
+theorem GraphPart.inferred_property {part : GraphPart} {facts : RenameFacts} {x : String} {ordinal : Nat}
+    (safe : ∀ y, facts.protectedBody part.coversAssignments y → part.renames.display y = y)
+    (changed : part.renames.display x ≠ x) (site : ordinal ∈ facts.bodyAssignments.getD x []) :
+    ∃ unit stmt names,
+      (LinkedInput.declaringUnits part.file.nodes part.base.toNat none)[x]? = some unit ∧
+      part.original.body.lookup (GraphUnitId.forOrdinal part.base (FileUnitOrdinal.ofNat ordinal)).toNat =
+        some stmt ∧
+      InferredName.statement x stmt = some names ∧ names.length = (facts.bodyAssignments.getD x []).count ordinal ∧
+      ∀ name ∈ names, name.property = .named ⟨unit, x⟩ false false true := by
+  have ok : part.coversAssignments x (facts.bodyAssignments.getD x []) := by
+    have unprotected := mt (safe x) changed
+    simp [RenameFacts.protectedBody] at unprotected
+    exact unprotected.2
+  unfold coversAssignments at ok
+  split at ok
+  · rename_i empty
+    rw [List.isEmpty_iff.mp empty] at site
+    contradiction
+  · split at ok
+    · contradiction
+    · rename_i unit key
+      have checked := List.all_eq_true.mp ok ordinal (List.mem_eraseDups.mpr site)
+      dsimp only at checked
+      split at checked
+      · contradiction
+      · rename_i stmt found
+        obtain ⟨names, trace, count, properties⟩ := InferredName.covers_property checked
+        exact ⟨unit, stmt, names, key, found, trace, count, properties⟩
+
 /-- Apply a rename to the part that holds its module. `facts` gives an
 original module's rename facts, so a caller renaming many bindings can scan
 each module once. -/
@@ -256,7 +303,7 @@ def GraphState.rename (state : GraphState) (facts : GraphModule → RenameFacts)
     refuse s!"the rename module `{op.module}` does not name a current module"
   let identity ← op.check (facts part.file) part.renames
     (fun unit => current.body.any (·.1 ==
-      (GraphUnitId.forOrdinal part.base (FileUnitOrdinal.ofNat unit)).toNat)) (opaqueMeans part.modules)
+      (GraphUnitId.forOrdinal part.base (FileUnitOrdinal.ofNat unit)).toNat)) ⟨opaqueMeans part.modules, part.coversAssignments⟩
   return { state with parts := parts.set! index { part with renames := part.renames.set identity op.to } }
 
 /-- A successful graph rename leaves both checked CoreJS programs intact.
@@ -299,7 +346,7 @@ theorem GraphState.rename_sequence {state next : GraphState} {facts : GraphModul
 private def GraphState.SafeNames (state : GraphState) (facts : GraphModule → RenameFacts) : Prop :=
   ∀ (i : Nat) (part : GraphPart), state.parts[i]? = some part →
     part.renames.Separated (facts part.file) ∧
-    ∀ x, (facts part.file).namedInBody.contains x → part.renames.display x = x
+    ∀ x, (facts part.file).protectedBody part.coversAssignments x → part.renames.display x = x
 
 private theorem GraphState.rename_safeNames {state next : GraphState} {facts : GraphModule → RenameFacts}
     {op : RenameOperation} (initial : state.SafeNames facts) (accepted : state.rename facts op = .ok next) :
@@ -323,15 +370,15 @@ private theorem GraphState.rename_safeNames {state next : GraphState} {facts : G
     simpa [Array.set!, same] using member
 
 /-- Starting with fresh tables, renames may interleave parts and use intermediate
-spellings. Each final table restores resolved identities and leaves targets that
-the body scan flagged for inferred names unchanged. -/
+spellings. Each final table restores resolved identities and keeps the original
+spelling wherever an inferred name lacks a matching declaration key. -/
 theorem GraphState.rename_readback {state next : GraphState} {facts : GraphModule → RenameFacts}
     {ops : List RenameOperation}
     (fresh : ∀ (i : Nat) (part : GraphPart), state.parts[i]? = some part → part.renames = [])
     (accepted : ops.foldlM (fun s op => s.rename facts op) state = .ok next)
     {i : Nat} {part : GraphPart} (member : next.parts[i]? = some part) :
     (∀ x, (facts part.file).resolved.contains x → part.renames.restore (part.renames.display x) = x) ∧
-    ∀ x, (facts part.file).namedInBody.contains x → part.renames.display x = x := by
+    ∀ x, (facts part.file).protectedBody part.coversAssignments x → part.renames.display x = x := by
   have initial : state.SafeNames facts := by
     intro j p hp
     rw [fresh j p hp]

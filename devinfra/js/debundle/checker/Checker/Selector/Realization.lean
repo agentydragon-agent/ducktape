@@ -244,7 +244,7 @@ structure Evidence (sources : List (SelectorResolution.Checked input))
   physical : GraphRealization.Realized input initial edits.state (operations run.steps.toList) tree
   safe : ∀ part ∈ edits.state.checked.parts,
     (∀ x, (scan part.file).resolved.contains x → part.renames.restore (part.renames.display x) = x) ∧
-    ∀ x, (scan part.file).namedInBody.contains x → part.renames.display x = x
+    ∀ x, (scan part.file).protectedBody part.coversAssignments x → part.renames.display x = x
   baseline : LinkedInput.installTemplates initial.before initial.templates = .ok initial.installed
   exports : PreservesPublicExports initial.before.modules initial.installed edits.state.layout.installed
 

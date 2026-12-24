@@ -110,9 +110,11 @@ structure RenameFacts where
   /-- Bindings whose spelling becomes a function's or class's `name` at module level, outside any function or
   class body. -/
   named : Std.HashSet String := {}
-  /-- Module-scope bindings that code inside a function or class body assigns an anonymous function or class to.
-  That body may be opaque, and opaque code names the function itself. -/
+  /-- Defaults and other targets without a direct assignment witness. -/
   namedInBody : Std.HashSet String := {}
+  /-- One source ordinal per anonymous identifier assignment inside a body,
+  including repeated assignments in the same unit. -/
+  bodyAssignments : Std.HashMap String (List Nat) := {}
   /-- Spellings that are also a property key in a shorthand property or pattern. -/
   shorthand : Std.HashSet String := {}
   /-- Spellings under syntax the model and printer do not represent. -/
@@ -171,11 +173,15 @@ def scanNode (self : Option ClassSelf.Binding) (unit : Nat) (exported inBody : B
     (facts : RenameFacts) (node : Node) (outerFunction : Option String := none) : RenameFacts :=
   let name (facts : RenameFacts) (x : String) : RenameFacts :=
     if inBody then facts else { facts with named := facts.named.insert x }
-  let assigned (facts : RenameFacts) (left : Pattern) : RenameFacts :=
+  let assigned (facts : RenameFacts) (left : Pattern) (direct : Bool) : RenameFacts :=
     match left with
     | .identifier id =>
       if !inBody then { facts with named := facts.named.insert id.name }
-      else if id.binding == some .module then { facts with namedInBody := facts.namedInBody.insert id.name }
+      else if id.binding == some .module then
+        if direct then
+          let sites := unit :: facts.bodyAssignments.getD id.name []
+          { facts with bodyAssignments := facts.bodyAssignments.insert id.name sites }
+        else { facts with namedInBody := facts.namedInBody.insert id.name }
       else facts
     | _ => facts
   let facts :=
@@ -203,8 +209,10 @@ def scanNode (self : Option ClassSelf.Binding) (unit : Nat) (exported inBody : B
       match patternName d.id, d.init with
       | some x, some init => if anonymousDefinition init then name facts x else facts
       | _, _ => facts
-    | .expr (.assign _ left right) | .pattern (.assign left right) =>
-      if anonymousDefinition right then assigned facts left else facts
+    | .expr (.assign op left right) =>
+      if anonymousDefinition right then assigned facts left (op matches .assign | .logical _) else facts
+    | .pattern (.assign left right) =>
+      if anonymousDefinition right then assigned facts left false else facts
     | .stmt (.declaration (.function_ f)) =>
       match f.id with
       | some id => name facts id.name
@@ -324,11 +332,20 @@ def RenameFacts.collision (facts : RenameFacts) (r : Renames) (x dest : String) 
   let reserved := facts.resolved.contains dest && (!r.any (·.1 == dest) || r.any (·.1 == x))
   r.any (·.2 == dest) || (dest != x && (reserved || facts.capture x dest))
 
+/-- These checks use the actual linked units in the original lexical scope.
+The syntax scan alone cannot tell whether a callable was deferred. -/
+structure RenameGuards where
+  opaqueCode : String → Bool
+  covers : String → List Nat → Bool
+
+def RenameFacts.protectedBody (facts : RenameFacts) (covers : String → List Nat → Bool) (x : String) : Bool :=
+  facts.namedInBody.contains x || !covers x (facts.bodyAssignments.getD x [])
+
 /-- The identity a rename gives the new spelling `to`, after the checks.
 `holds unit` says whether the named module currently holds the source unit.
-`opaqueCode x` says whether opaque code of the original module can mean `x` (`opaqueMeans`). -/
+`guards` checks opaque units and inferred names against the lowered program. -/
 def _root_.Debundle.Request.RenameOperation.check (op : RenameOperation) (facts : RenameFacts) (renames : Renames)
-    (holds : Nat → Bool) (opaqueCode : String → Bool) : Except RenameRefusal String := do
+    (holds : Nat → Bool) (guards : RenameGuards) : Except RenameRefusal String := do
   let refuse {α : Type} (category : RenameRefusal.Category) (reason : String) : Except RenameRefusal α :=
     throw { category, reason }
   let some x := renames.identity? op.binding
@@ -342,12 +359,12 @@ def _root_.Debundle.Request.RenameOperation.check (op : RenameOperation) (facts 
     refuse .invalidName s!"`{op.to}` is not a valid binding name"
   if op.to == op.binding then
     refuse .unchanged s!"`{op.binding}` already has that name"
-  if facts.named.contains x && opaqueCode x then
+  if facts.named.contains x && guards.opaqueCode x then
     refuse .opaqueName
       s!"`{op.binding}` names a function or class that opaque code makes, whose `name` keeps the old spelling"
-  if facts.namedInBody.contains x then
+  if facts.protectedBody guards.covers x then
     refuse .opaqueName
-      s!"a function body assigns a function or class to `{op.binding}`; opaque code names it by the old spelling"
+      s!"a function body assigns a function or class to `{op.binding}` without a verified display name"
   if facts.inlineExported.contains x then
     refuse .inlineExport s!"`{op.binding}` is published by an inline export, whose public name would change"
   if facts.shorthand.contains x then
@@ -418,8 +435,8 @@ theorem Renames.Separated.no_capture {r : Renames} {facts : RenameFacts} (safe :
     simpa using clear unit site
 
 theorem _root_.Debundle.Request.RenameOperation.check_separated {op : RenameOperation} {facts : RenameFacts}
-    {r : Renames} {holds : Nat → Bool} {opaqueCode : String → Bool} {x : String}
-    (before : r.Separated facts) (accepted : op.check facts r holds opaqueCode = .ok x) :
+    {r : Renames} {holds : Nat → Bool} {guards : RenameGuards} {x : String}
+    (before : r.Separated facts) (accepted : op.check facts r holds guards = .ok x) :
     (r.set x op.to).Separated facts := by
   have fresh : (∀ p ∈ r, p.2 ≠ op.to) ∧ (op.to = x ∨
       ((facts.resolved.contains op.to → ∃ q ∈ r, q.1 = op.to) ∧ facts.capture x op.to = false)) := by
@@ -438,11 +455,11 @@ theorem _root_.Debundle.Request.RenameOperation.check_separated {op : RenameOper
 
 /-- In a body, assigning an anonymous function or class to a module binding
 can give it the target's spelling as its observable name. An accepted rename
-preserves the display of every such target recorded by the scan. -/
+preserves every spelling without complete display-key coverage. -/
 theorem _root_.Debundle.Request.RenameOperation.check_preserves_body_name {op : RenameOperation} {facts : RenameFacts}
-    {r : Renames} {holds : Nat → Bool} {opaqueCode : String → Bool} {x target : String}
-    (accepted : op.check facts r holds opaqueCode = .ok x)
-    (named : facts.namedInBody.contains target) :
+    {r : Renames} {holds : Nat → Bool} {guards : RenameGuards} {x target : String}
+    (accepted : op.check facts r holds guards = .ok x)
+    (named : facts.protectedBody guards.covers target) :
     (r.set x op.to).display target = r.display target := by
   rw [Renames.display_set]
   split
@@ -456,18 +473,24 @@ theorem _root_.Debundle.Request.RenameOperation.check_preserves_body_name {op : 
       grind
   · rfl
 
-/-- At a body assignment `task = () => ...`, the resolved module target
-supplies the inferred name. The scan step provides the guard's premise. -/
-theorem _root_.Debundle.Request.RenameOperation.check_preserves_arrow_assignment {op : RenameOperation}
+/-- Changing the spelling at an arrow assignment requires coverage of
+this site together with every earlier assignment to the same identity. -/
+theorem _root_.Debundle.Request.RenameOperation.check_covers_arrow_assignment {op : RenameOperation}
     {self : Option ClassSelf.Binding}
     {unit : Nat} {exported : Bool} {facts : RenameFacts} {target : Identifier} {arrow : ESTree.Function}
-    {r : Renames} {holds : Nat → Bool} {opaqueCode : String → Bool} {x : String}
+    {r : Renames} {holds : Nat → Bool} {guards : RenameGuards} {x : String}
     (resolved : target.binding = some .module)
     (accepted : op.check (scanNode self unit exported true facts
-      (.expr (.assign .assign (.identifier target) (.arrow arrow)))) r holds opaqueCode = .ok x) :
-    (r.set x op.to).display target.name = r.display target.name := by
+      (.expr (.assign .assign (.identifier target) (.arrow arrow)))) r holds guards = .ok x)
+    (changed : (r.set x op.to).display target.name ≠ r.display target.name) :
+    guards.covers target.name (unit :: facts.bodyAssignments.getD target.name []) := by
+  apply Classical.byContradiction
+  intro missing
+  simp at missing
+  apply changed
   refine RenameOperation.check_preserves_body_name accepted ?_
-  simp [scanNode, anonymousDefinition, resolved, show (Resolution.module == Resolution.module) = true from rfl]
+  simp [RenameFacts.protectedBody, scanNode, anonymousDefinition, resolved, missing,
+    show (Resolution.module == Resolution.module) = true from rfl]
 
 /-! ## Printing and reading back -/
 
@@ -475,8 +498,8 @@ theorem _root_.Debundle.Request.RenameOperation.check_preserves_arrow_assignment
 each resolved module use the requested spelling, even if the request used
 an intermediate name. All other identifier metadata stays intact. -/
 theorem _root_.Debundle.Request.RenameOperation.emits_target {op : RenameOperation} {facts : RenameFacts}
-    {r : Renames} {holds : Nat → Bool} {opaqueCode : String → Bool} {x : String}
-    (accepted : op.check facts r holds opaqueCode = .ok x)
+    {r : Renames} {holds : Nat → Bool} {guards : RenameGuards} {x : String}
+    (accepted : op.check facts r holds guards = .ok x)
     (self : Option ClassSelf.Binding) (id : Identifier) (resolved : id.binding = some .module)
     (selected : r.identity? op.binding = some id.name) :
     ESTreeEmit.displayIdentifier (r.set x op.to).display self id = { id with name := op.to } := by
@@ -502,10 +525,10 @@ def restoreIdentifier (restore : String → String) (classSelf : Option ClassSel
 other than the last selected binding read back through the final table.
 This compares the two identifier callbacks, assuming module resolution. -/
 theorem Renames.checked_emission {facts : RenameFacts} {before after : Renames}
-    {holds : Nat → Bool} {opaqueCode : String → Bool} {ops : List RenameOperation}
+    {holds : Nat → Bool} {guards : RenameGuards} {ops : List RenameOperation}
     (initial : before.Separated facts)
     (accepted : ops.foldlM (fun (r : Renames) op => do
-      let x ← op.check facts r holds opaqueCode
+      let x ← op.check facts r holds guards
       pure (r.set x op.to)) before = .ok after) :
     after.Separated facts ∧
     ∀ (id : Identifier) (source output : Option ClassSelf.Binding),
@@ -521,7 +544,7 @@ theorem Renames.checked_emission {facts : RenameFacts} {before after : Renames}
     rw [← resolved]
   | cons op ops ih =>
     rw [List.foldlM_cons] at accepted
-    cases step : op.check facts before holds opaqueCode with
+    cases step : op.check facts before holds guards with
     | error why => rw [step] at accepted; contradiction
     | ok x =>
       rw [step] at accepted
@@ -536,9 +559,9 @@ def restoreExportSpecifier (restore : String → String) (ownExports : Bool) (s 
 back a local reference to a different resolved binding cannot reproduce the
 expected export, even when the two cells contain the same value. -/
 theorem Renames.checked_export_target {facts : RenameFacts} {after : Renames}
-    {holds : Nat → Bool} {opaqueCode : String → Bool} {ops : List RenameOperation}
+    {holds : Nat → Bool} {guards : RenameGuards} {ops : List RenameOperation}
     (accepted : ops.foldlM (fun (r : Renames) op => do
-      let x ← op.check facts r holds opaqueCode
+      let x ← op.check facts r holds guards
       pure (r.set x op.to)) [] = .ok after)
     (id : Identifier) (known : facts.resolved.contains id.name)
     (published : ModuleExportName) (expected : String) :

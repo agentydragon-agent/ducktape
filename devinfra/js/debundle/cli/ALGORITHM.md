@@ -2704,7 +2704,32 @@ The authored CLI shares a deferred rename scan per chunk. A placement
 with renaming off needs no such scan. [Measurements](../integration/library_splits/PLAIN_COST.md#machine-cli-scan-bindings-on-demand)
 cover both modes on full entries. Recheck binding witnesses, rename
 readback and the physical output with `binding_rename_witnesses_test`,
-`operations_rename_readback_test` and `corpus_emission_test`.
+`checker_rename_readback_test` and `corpus_emission_test`.
+
+**Inferred names in nested assignments.** For an anonymous function, arrow
+or class assigned to a module identifier by `=`, `&&=`, `||=` or `??=`,
+ECMAScript NamedEvaluation supplies the identifier's spelling to
+SetFunctionName. [Linked lowering](../EsmSplit/CoreJS/Lowering/FromESTree.lean)
+passes the declaration's display key to the definition. A deferred body
+can hide the assignment, so the source scan alone cannot authorize a rename.
+
+[GraphPart.coversAssignments](../checker/Checker/Graph.lean) groups the
+source sites by original unit and checks the lowered code of each one.
+[InferredName.covers](../checker/Checker/InferredName.lean) requires the
+same number of anonymous assignments and the same declaration key on
+every inferred name. A deferred callable capturing the target, an opaque
+unit, an unsupported use or a destructuring default still blocks the rename.
+A captured reference and a declaration may move together. The current owner
+check, capture check and restored binding identities still apply.
+
+`GraphState.rename_readback` keeps uncovered spellings fixed across a
+rename sequence. `GraphPart.inferred_property` gives the display-backed
+name property for a changed target at each recorded unit. Selector
+realization carries the same invariant. Both installed programs run at the
+final display, so reading `.name` can distinguish a rename from the original
+spelling. Recheck `checker_axioms_test`, `selector_realization_axioms_test`,
+`checker_rename_readback_test` and `rename_binding_test` for the proof,
+wrong keys, deferred bodies, moved assignments and live exports.
 
 [Refusal diagnostics](README.md#certified-startup) preserve evidence from
 both checks. A failed schedule proof can coexist with a public export

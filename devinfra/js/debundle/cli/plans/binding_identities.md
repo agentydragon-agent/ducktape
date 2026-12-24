@@ -8,10 +8,16 @@ Paths are relative to `devinfra/js/debundle/`.
 
 ## Opaque code
 
-`RenameOperation.check` refuses (`opaque-name`) a binding that names a function or class when opaque code may give that name: an opaque statement can mean the binding (`opaqueMeans`), or a function or class body assigns an anonymous definition to it (`RenameFacts.namedInBody`; the body may lower opaque).
+`RenameOperation.check` refuses (`opaque-name`) when opaque code can supply
+a spelling that the common display cannot change.
 
-- Opaque statements name their functions `.fixed` (`initOpaque`, `initClosures` in `CoreJS/Eval.lean`). Their hoists carry spellings only; give them `DisplayKey`s to lift the first case.
-- The second case needs the lowering to say which bodies are opaque, or the world protocol to carry display keys for definitions it names.
+- Opaque statements name their functions `.fixed` (`initOpaque`, `initClosures`).
+  Their hoists carry spellings only. Give them `DisplayKey`s to lift this restriction.
+- [Nested assignments](../../checker/Checker/InferredName.lean) can use
+  the original declaration's display key when the linked code accounts
+  for every site. Destructuring defaults need their own lowering evidence.
+  Assignments inside deferred bodies need the world protocol to carry
+  display keys for the definitions it names.
 
 ## Relaxations of the current checks
 

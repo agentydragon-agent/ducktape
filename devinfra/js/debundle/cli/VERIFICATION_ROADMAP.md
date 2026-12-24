@@ -772,6 +772,12 @@ For machine job and checked reaction changes, run
 `suspending_fuel_no_checked_job_test` keeps the graph client's checked
 reaction out of the machine fuel proof.
 
+For inferred names, recheck `GraphPart.inferred_property` and
+`GraphState.rename_readback` with `checker_axioms_test` and selector
+publication with `selector_realization_axioms_test`. Run
+`checker_rename_readback_test` for missing or wrong keys and
+`rename_binding_test` for live exports, capture, routing and deferred bodies.
+
 For physical publication run `keep_going_test` (refused then accepted rename and strict replay),
 `operations_graph_realization_test` (stale physical spelling), `authored_spec_test` and
 `certified_startup_test`. See the [proof map](../PROOF_MAP.md).

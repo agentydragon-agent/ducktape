@@ -2428,10 +2428,11 @@ refuses a binding when:
 
 - it is not a module-scope declaration of the module, such as an import or a
   parameter;
-- opaque code may name a function or class after it: it names a function or
-  class and an opaque statement can mean it, or a function or class body
-  assigns an anonymous function or class to it. Opaque code names functions
-  by their spelling;
+- an opaque statement can use it and it names a function or class at
+  module level, or a nested assignment lacks a verified display key.
+  For example, `function init() { task = () => 7; }` can give the arrow
+  the new name when CoreJS models the assignment. Destructuring defaults
+  and assignments hidden inside deferred bodies still block the rename;
 - an inline export publishes it, so its public name would change;
 - it appears in a shorthand property or pattern, whose key would change;
 - `to` is not a valid binding name or is a reserved word;
