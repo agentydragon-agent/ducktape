@@ -9,6 +9,14 @@ open Selector.Align
 private def check (condition : Bool) (message : String) : IO Unit := do
   unless condition do throw (IO.userError message)
 
+private def sameMatches [BEq σ] (left right : Except String (Array (Match σ))) : Bool :=
+  match left, right with
+  | .error leftError, .error rightError => leftError == rightError
+  | .ok leftMatches, .ok rightMatches =>
+    leftMatches.map (·.positions) == rightMatches.map (·.positions) &&
+      leftMatches.map (·.state) == rightMatches.map (·.state)
+  | _, _ => false
+
 /-- A fresh variable records one subject; another occurrence must agree. -/
 private def bind (name : String) (value : Nat) (state : List (String × Nat)) : Option (List (String × Nat)) :=
   match state.lookup name with
@@ -53,6 +61,33 @@ def main : IO Unit := do
   check (convergedMemo.map (·.positions) == convergedAll.map (·.positions) &&
     convergedMemo.map (·.state) == convergedAll.map (·.state))
     "memoized suffix reuse lost converged prefixes"
+  for budget in [0:40] do
+    let baseline := alignAllIndexedM #[#[], #[], #[0, 1, 2], #[]] enumerate
+      convergedPattern convergedSubject [] budget "budget exhausted"
+    let memoized := alignAllMemoizedIndexedM #[#[], #[], #[0, 1, 2], #[]] enumerate
+      convergedPattern convergedSubject [] budget "budget exhausted"
+    check (sameMatches baseline memoized) s!"memoized search changed budget behavior at {budget}"
+
+  -- A final gap is completed in its own state; it does not recurse to an
+  -- extra terminal state or consume an extra unit of the shared work budget.
+  for budget in [0:5] do
+    let baseline := alignAllIndexedM #[#[0], #[]] enumerate #[.item "x", .gap]
+      #[1, 2] [] budget "budget exhausted"
+    let memoized := alignAllMemoizedIndexedM #[#[0], #[]] enumerate #[.item "x", .gap]
+      #[1, 2] [] budget "budget exhausted"
+    check (sameMatches baseline memoized) s!"final-gap budget behavior changed at {budget}"
+
+  -- All failing item suffixes converge at the same pattern/cursor/state keys.
+  -- Reusing them must charge the complete saved visit count on every hit.
+  let reject : String → Nat → Unit → Except String (Option Unit) :=
+    fun _ value state => .ok (if value == 0 then some state else none)
+  let failingPattern := #[.gap, .gap, .item "x"]
+  let failingSubject := Array.replicate 5 1
+  let failingIndex := #[#[], #[], Array.range 5]
+  for budget in [0:80] do
+    let baseline := alignAllIndexedM failingIndex reject failingPattern failingSubject () budget "budget exhausted"
+    let memoized := alignAllMemoizedIndexedM failingIndex reject failingPattern failingSubject () budget "budget exhausted"
+    check (sameMatches baseline memoized) s!"failure-cache hit changed budget behavior at {budget}"
   let repeated ← IO.ofExcept (alignAllM enumerate #[.item "x", .gap, .item "x"] #[1, 2, 1] [] 100 "budget exhausted")
   check (repeated.size == 1 && repeated[0]!.state.lookup "x" == some 1)
     "alignment branches did not preserve independent identifier mappings"

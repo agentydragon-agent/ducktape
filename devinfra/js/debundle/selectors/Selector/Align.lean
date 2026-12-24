@@ -171,10 +171,13 @@ structure MemoKey (σ : Type) where
 partial def searchMemoM [BEq σ] [Hashable σ] (possiblePositions : Option (Array (Array Nat)))
     (matchItem : α → β → σ → Except ε (Option σ)) (exhausted : ε)
     (pattern : Array (Part α)) (subject : Array β) (p s : Nat) (state : σ)
-    : StateT (Nat × Std.HashMap (MemoKey σ) (Array (Match σ))) (Except ε) (Array (Match σ)) := do
+    : StateT (Nat × Std.HashMap (MemoKey σ) Nat) (Except ε) (Array (Match σ)) := do
   let key : MemoKey σ := ⟨p, s, state⟩
   let (remaining, cache) ← get
-  if let some cached := cache[key]? then return cached
+  if let some cachedVisits := cache[key]? then
+    if remaining < cachedVisits then throw exhausted
+    set (remaining - cachedVisits, cache)
+    return #[]
   if remaining == 0 then throw exhausted
   set (remaining - 1, cache)
   let results ← if p == pattern.size then
@@ -182,16 +185,18 @@ partial def searchMemoM [BEq σ] [Hashable σ] (possiblePositions : Option (Arra
   else match pattern[p]? with
     | none => pure #[]
     | some .gap => do
-      let mut found := #[]
-      let candidates := if p + 1 == pattern.size then #[subject.size] else
-        match pattern[p + 1]?, possiblePositions with
-        | some (.item _), some index => positionsInRange (index[p + 1]?.getD #[]) s subject.size
-        | _, _ => Array.range (subject.size - s + 1) |>.map (· + s)
-      for candidate in candidates do
-        for suffix in (← searchMemoM possiblePositions matchItem exhausted pattern subject
-            (p + 1) candidate state) do
-          found := found.push { suffix with positions := #[none] ++ suffix.positions }
-      pure found
+      if p + 1 == pattern.size then
+        pure #[⟨state, #[none]⟩]
+      else
+        let mut found := #[]
+        let candidates : Array Nat := match pattern[p + 1]?, possiblePositions with
+          | some (.item _), some index => positionsInRange (index[p + 1]?.getD #[]) s subject.size
+          | _, _ => Array.range (subject.size - s + 1) |>.map (· + s)
+        for candidate in candidates do
+          for suffix in (← searchMemoM possiblePositions matchItem exhausted pattern subject
+              (p + 1) candidate state) do
+            found := found.push { suffix with positions := #[none] ++ suffix.positions }
+        pure found
     | some (.item value) => do
       let some target := subject[s]? | pure #[]
       let some next ← liftM (matchItem value target state) | pure #[]
@@ -210,8 +215,11 @@ partial def searchMemoM [BEq σ] [Hashable σ] (possiblePositions : Option (Arra
                   (p + 1) nextPos next) do
                 found := found.push { suffix with positions := #[some candidate] ++ suffix.positions }
       pure found
-  let (_, updatedCache) ← get
-  set ((← get).1, updatedCache.insert key results)
+  let (remainingAfter, updatedCache) ← get
+  let updatedCache := if results.isEmpty then
+    updatedCache.insert key (remaining - remainingAfter)
+  else updatedCache
+  set (remainingAfter, updatedCache)
   return results
 
 /-- Enumerate every top-level alignment while reusing suffix searches that
