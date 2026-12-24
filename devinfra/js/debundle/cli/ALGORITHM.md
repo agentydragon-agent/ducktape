@@ -785,6 +785,12 @@ exports respectively.
 state yields at most one row. Deduplicate complete rows in discovery order;
 projecting away free names before reference narrowing can merge distinct matches.
 
+[The selector index](../checker/Checker/Selector/Candidates.lean) records
+each feature once per statement and once per matching split unit. Append
+positions in source order inside `HashMap.alter` so the map releases the
+old array before `push`. Looking it up separately keeps the array shared
+and copies the growing list on every append for a common feature.
+
 **Anonymous claims.** [Candidate generation](../checker/Checker/Selector/Candidates.lean)
 checks the projected top-level statements before deferring anchors or adding
 the gaps that let a window match anywhere in the source. Both exact and
