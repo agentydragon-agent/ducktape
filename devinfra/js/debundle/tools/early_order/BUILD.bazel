@@ -1,0 +1,38 @@
+load("@aspect_rules_js//js:defs.bzl", "js_binary", "js_library", "js_test")
+load("//devinfra/lint:linters.bzl", "eslint_test")
+
+js_library(
+    name = "order",
+    srcs = ["order.mjs"],
+)
+
+js_binary(
+    name = "early_order",
+    data = [
+        ":order",
+        "//:node_modules/yaml",
+    ],
+    entry_point = "early_order.mjs",
+)
+
+js_test(
+    name = "order_test",
+    data = [
+        ":early_order",
+        ":order",
+        "//devinfra/js/debundle/tools/inventory:index",
+    ],
+    entry_point = "order_test.mjs",
+    env = {"EARLY_ORDER": "$(rootpath :early_order)"},
+)
+
+js_library(
+    name = "lint_sources",
+    testonly = True,
+    srcs = glob(["*.mjs"]),
+)
+
+eslint_test(
+    name = "eslint_test",
+    srcs = [":lint_sources"],
+)

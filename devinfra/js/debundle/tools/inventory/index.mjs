@@ -1,5 +1,6 @@
 import { acorn, eslintScope } from "../../frontend/parser.mjs";
 import { parseModule, topLevelStatements } from "../../frontend/scope_metadata.mjs";
+import { deferredReferenceTest } from "../../lowering/scope_footprints.mjs";
 
 // The scope manager indexes identifiers by UTF-16 offset. Search the original
 // ranges, including the individual pieces of a packed declaration.
@@ -41,11 +42,15 @@ function sourceUnits(code, spans) {
       statement,
       declarator: declaration.type === "VariableDeclaration" ? ordinal - first : null,
       kind: declaration.type,
+      hoisted:
+        declaration.type === "FunctionDeclaration" ||
+        (declaration.type === "VariableDeclaration" && declaration.kind === "var" && !declaration.declarations[0].init),
       metadata,
       startByte,
       bytes,
       bindings: [],
       refs: [],
+      eagerReads: [],
       writes: [],
       owner: null,
     };
@@ -73,23 +78,28 @@ function applyMoves(units, verdict, source) {
   if (!found) throw new Error(`no verdict source ${source}, check --source`);
 }
 
-function indexReferences(units, spans, moduleScope) {
+function indexReferences(units, spans, moduleScope, isDeferred) {
   for (const variable of moduleScope.variables) {
     const providers = new Set();
     for (const id of variable.identifiers) providers.add(ordinalAt(spans, id.start));
     if (!providers.size) continue;
     for (const ordinal of providers) units[ordinal].bindings.push(variable.name);
     const readers = new Set();
+    const eager = new Set();
     const writers = new Set();
     for (const ref of variable.references) {
       // eslint-scope also reports declaration initializers as writes.
       if (ref.init) continue;
       const ordinal = ordinalAt(spans, ref.identifier.start);
-      if (ref.isRead()) readers.add(ordinal);
+      if (ref.isRead()) {
+        readers.add(ordinal);
+        if (!isDeferred(ref)) eager.add(ordinal);
+      }
       if (ref.isWrite()) writers.add(ordinal);
     }
     const edge = { name: variable.name, providers: [...providers] };
     for (const ordinal of readers) units[ordinal].refs.push(edge);
+    for (const ordinal of eager) units[ordinal].eagerReads.push(variable.name);
     for (const ordinal of writers) units[ordinal].writes.push(edge);
   }
 }
@@ -122,7 +132,7 @@ export function inventory(code, source, verdict) {
   const spans = topLevelStatements(ast);
   const units = sourceUnits(code, spans);
   if (verdict !== undefined) applyMoves(units, verdict, source);
-  indexReferences(units, spans, scopes.acquire(ast, true));
+  indexReferences(units, spans, scopes.acquire(ast, true), deferredReferenceTest(scopes));
   let movedBytes = 0;
   let unclaimedBytes = 0;
   for (const unit of units) {

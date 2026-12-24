@@ -84,6 +84,10 @@ jq '.units as $u | $u[] as $writer | $writer.writes[] |
   reads `x`. Both lists cover imports and deferred bodies, omit unresolved
   globals and give all candidate ordinals for repeated declarations.
   Acorn and eslint-scope can differ from Debundle's native parser and checker.
+- [Early order](../early_order/README.md) uses `eagerReads` for names read
+  outside function bodies and instance field values. A name with both eager
+  and deferred reads appears once. `hoisted` flags function declarations and
+  bare `var` declarations. A `var` initializer still runs in body order.
 - `providers` ranks unclaimed declarations by the total bytes of distinct
   other unclaimed executable units that read them, then by source ordinal.
   A reader using several bindings from one declaration counts once. This

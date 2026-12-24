@@ -4,9 +4,11 @@ load("//devinfra/lint:linters.bzl", "eslint_test")
 js_library(
     name = "index",
     srcs = ["index.mjs"],
+    visibility = ["//devinfra/js/debundle/tools/early_order:__pkg__"],
     deps = [
         "//devinfra/js/debundle/frontend:parser",
         "//devinfra/js/debundle/frontend:scope_metadata",
+        "//devinfra/js/debundle/lowering:scope_footprints",
     ],
 )
 

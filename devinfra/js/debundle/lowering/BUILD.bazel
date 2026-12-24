@@ -13,11 +13,17 @@ js_binary(
     tags = ["manual"],
 )
 
+js_library(
+    name = "scope_footprints",
+    srcs = ["scope_footprints.mjs"],
+    visibility = ["//devinfra/js/debundle/tools/inventory:__pkg__"],
+)
+
 js_binary(
     name = "compare_footprints",
     data = [
-        "scope_footprints.mjs",
         "statement_shape.mjs",
+        ":scope_footprints",
         "//devinfra/js/debundle/frontend:parser",
         "//devinfra/js/debundle/frontend:scope_metadata",
         "//devinfra/js/debundle/x/translation_validation:lower",
@@ -30,7 +36,7 @@ js_binary(
 js_test(
     name = "scope_footprints_test",
     data = [
-        "scope_footprints.mjs",
+        ":scope_footprints",
         "//devinfra/js/debundle/frontend:parser",
         "//devinfra/js/debundle/frontend:scope_metadata",
         "//devinfra/js/debundle/x/translation_validation:lower",
