@@ -1726,3 +1726,49 @@ test("selector batches do not report private helper units as selector indices", 
     },
   ]);
 });
+
+test("a deferred import of a retained chunk sees a later unexported selected binding", async () => {
+  const dir = path.join(tmp, "deferred-private-import");
+  const owners = path.join(dir, "modules");
+  mkdirSync(path.join(owners, "main"), { recursive: true });
+  mkdirSync(path.join(owners, "dep"), { recursive: true });
+  const entry = path.join(dir, "main.js");
+  const dependency = path.join(dir, "dep.js");
+  const spec = path.join(dir, "config.yaml");
+  writeFileSync(entry, 'import "./dep.js";\nexport function load() { return import("./dep.js"); }\n');
+  writeFileSync(
+    dependency,
+    "export let count = 0;\nexport function bump() { count++; }\nexport function read() { return callback() + count; }\nconst callback = () => 7;\n"
+  );
+  writeFileSync(
+    spec,
+    `main_chunk_id: main\nmodule_roots: {main: main, dep: dep}\ninputs: {root: ., js_list_path: js-files.txt}\nunassigned_mode: {main: {kind: inline_in_entry}, dep: {kind: inline_in_entry}}\nimport_order: {main: [loader], dep: [callback]}\nchunk_imports: {main: [{chunk: dep}, {module: loader}], dep: [{module: callback}]}\n`
+  );
+  writeFileSync(path.join(dir, "js-files.txt"), "main.js\ndep.js\n");
+  writeFileSync(path.join(owners, "main/loader.yaml"), "imports: []\nmembers: [{selector: {binding: {name: load}}}]\n");
+  writeFileSync(
+    path.join(owners, "dep/callback.yaml"),
+    "imports: []\nmembers: [{selector: {binding: {name: callback}}}]\n"
+  );
+  const out = path.join(dir, "out");
+  const result = spawnSync(
+    process.env.DEBUNDLE,
+    ["--spec-config", spec, "--modules-root", owners, "--chunk", "main=main.js", "--chunk", "dep=dep.js", entry, out],
+    { encoding: "utf8" }
+  );
+  assert.ifError(result.error);
+  const verdict = JSON.parse(result.stdout);
+  assert.equal(result.status, 0, JSON.stringify(verdict));
+  const originalMain = await import(pathToFileURL(entry));
+  const originalDep = await import(pathToFileURL(dependency));
+  const emitted = await import(pathToFileURL(path.join(out, "main.js")));
+  assert.deepEqual(Object.keys(emitted).sort(), ["load"]);
+  const namespace = await emitted.load();
+  assert.deepEqual(Object.keys(originalMain).sort(), Object.keys(emitted).sort());
+  assert.deepEqual(Object.keys(namespace).sort(), Object.keys(originalDep).sort());
+  assert.deepEqual(Object.keys(namespace).sort(), ["bump", "count", "read"]);
+  assert.equal(namespace.read(), 7);
+  namespace.bump();
+  assert.equal(namespace.count, 1);
+  assert.equal(namespace.read(), 8);
+});

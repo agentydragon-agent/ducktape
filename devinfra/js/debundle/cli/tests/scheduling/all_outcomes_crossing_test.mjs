@@ -28,6 +28,20 @@ function split(source, units, layout) {
   return { entry, ops, out };
 }
 
+test("moving a closed non-escaping const arrow ahead of a may-throw call proves only up-to-stop", () => {
+  const source = "document.foo();\nconst callback = () => 7;\n";
+  const { entry, ops, out } = split(source, [1], movedLeaf);
+  const result = placement([entry, ops, out]);
+  assert.equal(result.guarantees[0].level, "up-to-stop");
+});
+
+test("moving an exported const arrow ahead of a may-throw call proves only up-to-stop", () => {
+  const source = "document.foo();\nconst callback = () => 7;\nexport { callback };\n";
+  const { entry, ops, out } = split(source, [1], movedLeaf);
+  const result = placement([entry, ops, out]);
+  assert.equal(result.guarantees[0].level, "up-to-stop");
+});
+
 const crossed = [
   ["a primitive initializer", "const retained = 1;"],
   ["an empty object literal", "const retained = {};"],
