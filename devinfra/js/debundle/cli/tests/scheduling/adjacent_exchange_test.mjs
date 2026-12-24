@@ -88,6 +88,25 @@ for (const [name, initializer, field] of [
   });
 }
 
+test("advance a two-member numeric enum across independent initializers", () => {
+  const source = [
+    'const first = "a";',
+    'const second = "b";',
+    'var Kind = (e => (e[e.low = 731] = "low", e[e.high = 732] = "high", e))(Kind || {});',
+    'console.log(first, second, Object.hasOwn(Kind, "low"), Object.hasOwn(Kind, "high"));',
+  ].join("\n");
+  const { entry, emitted } = preview(source, [2]);
+  const host = path.join(path.dirname(entry), "setter.mjs");
+  writeFileSync(
+    host,
+    'Object.defineProperty(Object.prototype, "731", { set(v) { console.log("reverse", 731, v); } });\n' +
+      'Object.defineProperty(Object.prototype, "732", { set(v) { console.log("reverse", 732, v); } });'
+  );
+  const before = observeModule(entry, host);
+  assert.deepEqual(before, { output: "reverse 731 low\nreverse 732 high\na b true true\n", exports: {} });
+  assert.deepEqual(observeModule(emitted, host), before);
+});
+
 test("an enum cannot cross a local declaration that its initializer reads", () => {
   const source = 'const first = "a"; const second = "b"; var Kind = (e => (e.member = second, e))(Kind || {});';
   refuseAdvance(source, [2], movedReadingEntry);
