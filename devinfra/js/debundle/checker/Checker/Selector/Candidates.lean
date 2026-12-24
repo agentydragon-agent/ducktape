@@ -767,7 +767,7 @@ def prepareChunk (input : ChunkProgram) (budget := 100000) (useIndex := true) :
       let selectorIndex := module.spec.sourceMatches.size
       let sourceMatch : SourceMatch := {
         matchSource := throughMatch
-        kind := .claimStatement false none
+        kind := .claimStatement none
       }
       match ← makeDraft input.chunk context module selectorIndex sourceMatch budget useIndex true with
       | some draft => drafts := drafts.push draft

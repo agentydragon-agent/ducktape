@@ -405,11 +405,10 @@ test("an anonymous claim selects only the last statement across a gap", async ()
   const setup = "const a = 14;";
   const effect = "if (true) { void 3; void 4; }";
   const gap = `${setup} STMT_LIST_between; ${effect}`;
-  const claim = (pattern, exact = false) => `imports: []
+  const claim = (pattern) => `imports: []
 source_matches:
   - match: '${pattern}'
     claim_statement: true
-    exact: ${exact}
 `;
   for (const [tag, between, result] of [
     ["adjacent", "", "a"],
@@ -419,15 +418,15 @@ source_matches:
     // The catchall keeps the intervening assignment in source order and
     // receives exactly the units left unclaimed by the two selectors.
     const rest = between ? [["rest", "imports: []\n"]] : [];
-    const attempt = (label, pattern, exact = false, extra = []) => {
-      const members = [pin(pins[0]), ...rest, ["effect", claim(pattern, exact)], ...extra];
+    const attempt = (label, pattern, extra = []) => {
+      const members = [pin(pins[0]), ...rest, ["effect", claim(pattern)], ...extra];
       return runSpec(`claim-window-${tag}-${label}`, source, members, [], {
         mode: between ? { kind: "catchall_file", target: "rest" } : undefined,
         chunkImports: modulesOf(...members.map(([owner]) => owner)),
       });
     };
-    const accepted = async (label, pattern, exact) => {
-      const { status, verdict, out } = await attempt(label, pattern, exact);
+    const accepted = async (label, pattern) => {
+      const { status, verdict, out } = await attempt(label, pattern);
       assert.equal(status, 0, verdict.reason);
       assert.deepEqual(
         verdict.moves.map(({ owner, units }) => [owner, units]),
@@ -436,16 +435,16 @@ source_matches:
       assert.equal((await import(pathToFileURL(path.join(out, "main.mjs")))).result, 14);
     };
     await accepted("gap", gap);
-    await accepted("exact", `${setup} STMT_LIST; ${effect}`, true);
+    await accepted("shape", `${setup} STMT_LIST; ${effect}`);
     if (!between) {
-      await accepted("adjacent-exact", `${setup} ${effect}`, true);
-      await accepted("nested", "if (true) { STMT_LIST_setup; void 4; }", true);
+      await accepted("adjacent", `${setup} ${effect}`);
+      await accepted("nested", "if (true) { STMT_LIST_setup; void 4; }");
       continue;
     }
     await accepted("leading", `STMT_LIST; ${effect}`);
     rejected(await attempt("no-gap", `${setup} ${effect}`), /noMatch/);
-    rejected(await attempt("wrong-name", `const b = 14; STMT_LIST; ${effect}`, true), /noMatch/);
-    const collision = await attempt("collision", gap, false, [["other", claim(effect)]]);
+    await accepted("renamed-binding", `const b = 14; STMT_LIST; ${effect}`);
+    const collision = await attempt("collision", gap, [["other", claim(effect)]]);
     rejected(collision, /shares a resolved source unit/);
     assert.equal(collision.verdict.selectorFailure.counts.unsatisfiable, 2);
     const invalid = /claim_statement requires a fixed final statement/;
