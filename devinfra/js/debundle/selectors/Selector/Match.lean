@@ -68,7 +68,7 @@ inductive Pattern where
   /-- The deferred statement-list form of `containsBindingPending`. -/
   | listContainsBindingPending (anchor : String) (inner : Pattern)
   /-- Match selector members as an unordered injective subset. -/
-  | unorderedMembers (members : Array Pattern)
+  | unorderedMembers (members : Array (String × Pattern))
   /-- A compiled `STR_LITERAL_MATCHING_RE` predicate. -/
   | stringRegex (pattern : Debundle.SelectorRegex.Compiled)
   | identifier (role : IdentifierRole) (name : String)
@@ -108,7 +108,8 @@ partial def bindingAnchors (pattern : Pattern) : Array String := Id.run do
         match part with
         | Align.Part.gap => found
         | Align.Part.item child | Align.Part.floating child => found ++ bindingAnchors child) #[]
-    | .unorderedMembers members => members.foldl (fun found child => found ++ bindingAnchors child) #[]
+    | .unorderedMembers members =>
+      members.flatMap fun (member : String × Pattern) => bindingAnchors member.2
     | _ => #[]
   return anchors.foldl addAnchor #[]
 
@@ -153,7 +154,9 @@ partial def bindAnchors (pattern : Pattern) (bindings : List (String × String))
       | .item child => return Align.Part.item (← bindAnchors child bindings)
       | .floating child => return Align.Part.floating (← bindAnchors child bindings)
     return .node category kind labels frame varDeclaration resetVar children
-  | .unorderedMembers members => return .unorderedMembers (← members.mapM (bindAnchors · bindings))
+  | .unorderedMembers members =>
+    return .unorderedMembers (← members.mapM fun (key, child) => do
+      return (key, ← bindAnchors child bindings))
   | other => return other
 
 /-- A match returns the identifier correspondence that survived alignment.
@@ -163,25 +166,19 @@ partial def matchTreeUnchecked (pattern : Pattern) (subject : Subject)
     (mode : Alpha.Mode) (state : Alpha.State) : Except String (Option Alpha.State) := do
   match pattern, subject with
   | .unorderedMembers patterns, .node .other "List" ["body"] subjects => do
-    let keys ← patterns.mapM fun pattern =>
-      match patternMethodKey pattern with
-      | some key => pure key
-      | none => throw "ANY_METHODS only accepts methods with static, non-computed names"
-    for i in [:keys.size] do
-      for j in [i + 1:keys.size] do
-        if keys[i]! == keys[j]! then throw s!"repeated ANY_METHODS selector key `{keys[i]!}`"
-    let mut candidates : Array (String × Subject) := #[]
+    let mut candidates : Std.HashMap String (Option Subject) := {}
+    for (key, _) in patterns do
+      candidates := candidates.insert key none
     for subject in subjects do
-      if let some key := subjectMethodKey subject then
-        if keys.contains key then
-          if candidates.any (fun (previous, _) => previous == key) then
-            throw s!"ambiguous repeated class method key `{key}` under ANY_METHODS"
-          candidates := candidates.push (key, subject)
+      let some key := subjectMethodKey subject | continue
+      let some previous := candidates[key]? | continue
+      if previous.isSome then
+        throw s!"ambiguous repeated class method key `{key}` under ANY_METHODS"
+      candidates := candidates.insert key (some subject)
     let mut resultState := state
-    for i in [:patterns.size] do
-      let some (_, candidate) := candidates.find? (fun (key, _) => key == keys[i]!) |
-        return none
-      let some next ← matchTreeUnchecked patterns[i]! candidate mode resultState | return none
+    for (key, pattern) in patterns do
+      let some (some candidate) := candidates[key]? | return none
+      let some next ← matchTreeUnchecked pattern candidate mode resultState | return none
       resultState := next
     return some resultState
   | .unorderedMembers _, _ => return none

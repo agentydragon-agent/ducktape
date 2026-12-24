@@ -343,27 +343,24 @@ partial def classBodyTree (mode : Mode) (class_ : ESTree.Class) : Except String 
   let mut members := #[]
   let mut unordered := #[]
   let mut unorderedMode := false
-  let mut sawMarker := false
   for member in class_.body do
-    match member with
-    | .property { key := .identifier id, value := none, .. } =>
+    if let .property { key := .identifier id, value := none, static := isStatic, .. } := member then
       if mode == .pattern && isKeyword id.name "ANY_METHODS" then
-        if sawMarker then throw "duplicate ANY_METHODS marker in class selector"
+        if isStatic then throw "ANY_METHODS must be a bare class field"
+        if unorderedMode then throw "duplicate ANY_METHODS marker in class selector"
         if !members.isEmpty then throw "ANY_METHODS must be the first class selector member"
-        sawMarker := true
         unorderedMode := true
-      else if mode == .pattern && isKeyword id.name "ANYTHING" then
+        continue
+      if mode == .pattern && isKeyword id.name "ANYTHING" then
         if unorderedMode then throw "ANYTHING cannot be combined with ANY_METHODS"
         members := members.push .gap
-      else if unorderedMode then unordered := unordered.push (← classMemberTree mode member)
-      else members := members.push (item (← classMemberTree mode member))
-    | _ =>
-      if unorderedMode then unordered := unordered.push (← classMemberTree mode member)
-      else members := members.push (item (← classMemberTree mode member))
-  if sawMarker then
-    if unordered.isEmpty then throw "ANY_METHODS requires at least one class member pattern"
-    members := #[item (.unorderedMembers unordered)]
-  return node .other "Class" #[item (optionNode "superClass" superClass), item (listNode "body" members)]
+        continue
+    let tree ← classMemberTree mode member
+    if unorderedMode then unordered := unordered.push tree
+    else members := members.push (item tree)
+  if unorderedMode && unordered.isEmpty then throw "ANY_METHODS requires at least one method"
+  let body := if unorderedMode then Tree.unorderedMembers unordered else listNode "body" members
+  return node .other "Class" #[item (optionNode "superClass" superClass), item body]
 
 partial def classMemberTree (mode : Mode) (member : ClassMember) : Except String Tree := do
   match member with
@@ -694,12 +691,18 @@ partial def treeToPattern : Tree → Except String Selector.Match.Pattern
   | .containsBindingPending anchor => pure (.containsBindingPending .expression anchor)
   | .stringRegex compiled => pure (.stringRegex compiled)
   | .unorderedMembers members => do
-    return .unorderedMembers (← members.mapM treeToPattern)
+    let mut keys : Std.HashSet String := {}
+    let mut patterns := #[]
+    for member in members do
+      let pattern ← treeToPattern member
+      let some key := patternMethodKey pattern |
+        throw "ANY_METHODS requires public methods or accessors with non-computed names"
+      if keys.contains key then throw s!"repeated ANY_METHODS selector key `{key}`"
+      keys := keys.insert key
+      patterns := patterns.push (key, pattern)
+    return .unorderedMembers patterns
   | .identifier role name _ => pure (.identifier role name)
   | .node category kind labels frame varDeclaration resetVar children => do
-    if category == .other && kind == "List" && labels == ["body"] then
-      if let some (TreePart.item (Tree.unorderedMembers members)) := children[0]? then
-        return .unorderedMembers (← members.mapM treeToPattern)
     let mut result := #[]
     let mut bindingAnchors := #[]
     for child in children do

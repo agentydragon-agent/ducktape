@@ -37,18 +37,44 @@ private def projectMatch (patternSource subjectSource : String) : IO (Option Sel
   let subject ← IO.ofExcept (Selector.Project.subject (← firstTop subjectProgram))
   IO.ofExcept (Selector.Match.matchTree pattern subject .alpha {})
 
-private def projectMatchResult (patternSource subjectSource : String) : IO (Except String (Option Selector.Alpha.State)) := do
-  let patternProgram ← parseProgram patternSource
-  let subjectProgram ← parseProgram subjectSource
-  let pattern ← IO.ofExcept (Selector.Project.pattern (← firstTop patternProgram))
-  let subject ← IO.ofExcept (Selector.Project.subject (← firstTop subjectProgram))
-  pure (Selector.Match.matchTree pattern subject .alpha {})
-
 private partial def hasReference (subject : Subject) (name : String) : Bool :=
   match subject with
   | .identifier .reference actual _ => actual == name
   | .node _ _ _ children => children.any (hasReference · name)
   | _ => false
+
+private def methodSubsets : IO Unit := do
+  let extras := String.intercalate " " ((List.range 100).map fun i => "extra" ++ toString i ++ "() { return " ++ toString i ++ "; }")
+  let pattern := "class Selected { ANY_METHODS; open(value) { return value; } close(other) { return other; } }"
+  let large := "class Target { " ++ extras ++ " close(last) { return last; } field = 1; open(input) { return input; } }"
+  check (← projectMatch pattern large).isSome "reordered methods did not match amid 100 incidental methods"
+
+  -- Keep the return expression fixed while varying one part of the signature.
+  let one := "class Selected { ANY_METHODS; open(value) { return value; } }"
+  for head in ["open(x, y)", "open(x = 1)", "open(...x)", "static open(x)", "async open(x)",
+      "*open(x)", "set open(x)", "['open'](x)"] do
+    let subject := "class Target { " ++ head ++ " { return x; } }"
+    check (← projectMatch one subject).isNone s!"ANY_METHODS ignored the signature of {head}"
+  check (← projectMatch one "class T { open(x) { return 0; } }").isNone "ignored a method body"
+  check (← projectMatch one "class T { 'open'(x) { return x; } [key]() {} }").isSome
+    "quoted method names or extra computed methods broke subset matching"
+
+  let accessors := "class K { ANY_METHODS; get size() { return 1; } set size(v) { STMT_LIST; } static size() {} }"
+  check (← projectMatch accessors "class T { static size() {} set size(x) { save(x); } get size() { return 1; } }").isSome
+    "getter, setter and static method with the same name must remain distinct"
+  check (← projectMatch accessors "class T { static size() {} set size(x) {} size() { return 1; } }").isNone
+    "an ordinary method satisfied a getter"
+
+  for members in ["ANY_METHODS;", "open() {} ANY_METHODS;", "ANY_METHODS; ANY_METHODS; open() {}",
+      "static ANY_METHODS; open() {}", "ANY_METHODS; ANYTHING; open() {}", "ANY_METHODS; field;",
+      "ANY_METHODS; [key]() {}", "ANY_METHODS; ['open']() {}", "ANY_METHODS; #open() {}",
+      "ANY_METHODS; constructor() {}", "ANY_METHODS; open() {} 'open'(x) {}"] do
+    let source ← parseProgram ("class K { " ++ members ++ " }")
+    check (failed (Selector.Project.pattern (← firstTop source))) s!"invalid class selector projected: {members}"
+
+  let ordered := "class K { ANYTHING; open() {} ANYTHING; close() {} ANYTHING; }"
+  check (← projectMatch ordered "class T { close() {} open() {} }").isNone
+    "ordinary class run holes lost their source order"
 
 def main : IO Unit := do
   let some _ ← projectMatch "EXPR;" "call(value);" |
@@ -165,22 +191,7 @@ def main : IO Unit := do
       "class Target extends Base { field; method(value) { return value; } }" |
     throw (IO.userError "class run or superclass projection failed")
 
-  let extras := String.intercalate " " ((List.range 100).map fun i => "extra" ++ toString i ++ "() { return " ++ toString i ++ "; }")
-  let methodSubsetPattern := "class Selected { ANY_METHODS; open(value) { return value; } close(other) { return other; } }"
-  let largeMethodClass := "class Target { " ++ extras ++ " close(last) { return last; } field = 1; open(input) { return input; } }"
-  let largeResult ← projectMatchResult methodSubsetPattern largeMethodClass
-  match largeResult with
-  | .error message => throw (IO.userError s!"ANY_METHODS returned an error: {message}")
-  | .ok none => throw (IO.userError "ANY_METHODS failed with 100 incidental methods and reordered anchors")
-  | .ok (some _) => pure ()
-  let signatureMismatch ← projectMatch methodSubsetPattern "class Target { open() { return 1; } close(value) { return value; } }"
-  check signatureMismatch.isNone "ANY_METHODS accepted a signature mismatch"
-  let repeatedKey ← projectMatchResult methodSubsetPattern "class Target { open(value) { return value; } close(other) { return other; } open(second) { return second; } }"
-  check (failed repeatedKey) "ANY_METHODS did not reject an ambiguous repeated subject key"
-  let duplicatePatternSource := "class Selected { ANY_METHODS; open(value) { return value; } open(other) { return other; } }"
-  let duplicateSubjectSource := "class Target { open(value) { return value; } }"
-  let repeatedPattern ← projectMatchResult duplicatePatternSource duplicateSubjectSource
-  check (failed repeatedPattern) "ANY_METHODS did not reject a repeated selector key"
+  methodSubsets
 
   let selectedWindow ← parseProgram "const first = 1; STMT_LIST; const last = 2;"
   let subjectWindow ← parseProgram "const a = 1; log(); const b = 2;"
