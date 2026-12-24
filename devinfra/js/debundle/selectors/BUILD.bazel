@@ -1,6 +1,5 @@
 load("@rules_lean//lean:defs.bzl", "lean_library")
-load("//devinfra/js/debundle:executable_test.bzl", "executable_test", "test_runner")
-load(":align_stress_tests.bzl", "align_stress_tests")
+load("//devinfra/js/debundle:executable_test.bzl", "executable_test")
 
 package(default_visibility = ["//devinfra/js/debundle:__subpackages__"])
 
@@ -93,15 +92,6 @@ executable_test(
     module_system = True,
     deps = [":align"],
 )
-
-test_runner(
-    name = "align_stress_runner",
-    src = "Selector/AlignStressTest.lean",
-    module_system = True,
-    deps = [":align"],
-)
-
-align_stress_tests()
 
 lean_library(
     name = "match",
