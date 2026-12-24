@@ -809,8 +809,11 @@ expands spans, then fills unowned executable slots with the catchall. An
 explicit claim by a different owner conflicts inside the first prefix. Derive
 retained owners and their imports from the final rows. `Checked.prefixRow`
 checks each span against the graph's split nodes independently of the selector
-index. Original claims and private helper expansion use the same spans. The
-usual request and schedule checks still apply to the moved code.
+index, including every declarator in a mixed declaration. Location-sensitive
+hoisted functions stay in the entry but count as claimed executable rows;
+graph metadata is filtered from executable claims. Eager location-dependent
+rows are refused. Original claims and private helper expansion use the same
+spans. The usual request and schedule checks still apply to the moved code.
 
 **Prepared chunks.** Project source subjects and match structural templates once.
 Private helper expansion extends the pins, reclassifies references and replays

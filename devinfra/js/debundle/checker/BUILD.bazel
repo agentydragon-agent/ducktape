@@ -9009,7 +9009,9 @@ executable_test(
     module_system = True,
     deps = [
         ":checker_selector_output",
+        ":checker_selector_resolution",
         ":checker_selector_spec_tree",
+        "//devinfra/js/debundle:estree_units",
         "//devinfra/js/debundle/native_js:input",
     ],
 )

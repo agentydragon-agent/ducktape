@@ -2,7 +2,9 @@ module
 
 import Checker.Selector.Output
 import Checker.Selector.Placement
+import Checker.Selector.Resolution
 import Checker.Selector.SpecTree
+import EsmSplit.ESTreeUnits
 import NativeJs.Input
 import Lean.Data.Json
 
@@ -223,12 +225,21 @@ public def main : IO Unit := do
   }
   check (!(resolveChunk eagerMeta).isOk) "accepted a prefix moving an eager import.meta.url read"
 
-  let eagerDynamic : ChunkProgram := { throughInput with
-    program := (← IO.ofExcept (NativeJs.resolveSource
-      "const pending = import(target); const final = true; export { final }; ")).program
-    modules := #[{ path := "startup", spec := { throughMatch := some "const final = true;", imports := some #[] } }]
-  }
-  check (!(resolveChunk eagerDynamic).isOk) "accepted a prefix moving an unresolved eager dynamic import"
+  for dynamicSource in #[
+      "const safe = true, pending = import(target); const final = true; export { final };",
+      "const pending = import(target), safe = true; const final = true; export { final };"
+    ] do
+    let dynamicProgram ← IO.ofExcept (NativeJs.resolveSource dynamicSource)
+    let statementUnits ← IO.ofExcept (ESTreeUnits.byStatement dynamicProgram.program)
+    let nodes := statementUnits.foldl (fun all units => all ++ units) #[]
+    check (!(Debundle.Checker.SelectorResolution.prefixLocationSafe nodes 0 2))
+      "selector resolution accepted an eager dynamic import in a split declaration"
+    let eagerDynamic : ChunkProgram := { throughInput with
+      program := dynamicProgram.program
+      modules := #[{ path := "startup", spec := { throughMatch := some "const final = true;", imports := some #[] } }]
+    }
+    check (!(resolveChunk eagerDynamic).isOk)
+      "accepted a prefix moving an unresolved eager dynamic import in a split declaration"
 
   let defaultFunction : ChunkProgram := { throughInput with
     program := (← IO.ofExcept (NativeJs.resolveSource

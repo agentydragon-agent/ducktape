@@ -79,17 +79,17 @@ private def prefixWitness : IO Unit := do
     path := "startup"
     spec := { imports := some #[], throughMatch := some "export const last = 3;" }
   }]
-  let source := "export const a = 1, b = 2; import './effect.mjs'; export { b as alias }; export const c = 3; const d = 4;"
+  let source := "export const a = 1, b = 2; import './effect.mjs'; function localLocation() { return import.meta.url; } export { b as alias }; export const c = 3; const d = 4;"
   let (input, chunk, receipt) ← IO.ofExcept (resolve source modules)
   let checked ← IO.ofExcept (SelectorResolution.certify input modules chunk receipt)
   let taken := SelectorResolution.claimed input entry checked.index [] receipt.hits
-  unless taken.size == 3 && [0, 1, 4].all taken.contains && checked.remaining == [5] do
-    throw (IO.userError "prefix claims must include exported declarations and exclude module metadata")
+  unless taken.size == 4 && [0, 1, 3, 5].all taken.contains && checked.remaining == [6] do
+    throw (IO.userError "prefix claims must include stationary functions and exported declarations while excluding module metadata")
   let [hit] := receipt.hits | throw (IO.userError "expected one prefix endpoint")
   if SelectorResolution.witnessed input entry { hit with ordinal := 3 } then
     throw (IO.userError "accepted a named export list as a prefix endpoint")
   -- A forged placement cannot move metadata or leave a declaration behind.
-  for (i, owner) in [(2, some "startup"), (3, some "startup"), (1, none)] do
+  for (i, owner) in [(2, some "startup"), (3, some "startup"), (4, some "startup"), (1, none)] do
     let units := chunk.placement.ownership.units.set! i ⟨i, owner⟩
     let wrong := { chunk with placement := { chunk.placement with ownership := { chunk.placement.ownership with units } } }
     let .error why := SelectorResolution.certify input modules wrong receipt |
@@ -120,7 +120,7 @@ private def prefixSeriesWitness : IO Unit := do
   -- Match the canonical path order used by the authored spec loader. Endpoint
   -- placement must still follow source ordinals, not this module ordering.
   let modules := #[continuation, first, prelude, second]
-  let source := "const seed = { prelude: 1, first: 2, second: 3, continuation: 4, final: 5, tail: 6 }; opaquePrelude(seed.prelude); const first = seed.first; export { first as exposed }; const second = seed.second; const opaqueContinuation = seed.continuation; const final = seed.final; export { final, tail }; import './kept.mjs'; const tail = seed.tail;"
+  let source := "const seed = { prelude: 1, first: 2, second: 3, continuation: 4, final: 5, tail: 6 }; opaquePrelude(seed.prelude); const first = seed.first; export { first as exposed }; const second = seed.second; const opaqueContinuation = seed.continuation; function localLocation() { return import.meta.url; } const final = seed.final; export { final, tail }; import './kept.mjs'; const tail = seed.tail;"
   let (input, chunk, receipt) ← IO.ofExcept (resolve source modules)
   let checked ← match SelectorResolution.certify input modules chunk receipt with
     | .ok checked => pure checked
@@ -130,9 +130,10 @@ private def prefixSeriesWitness : IO Unit := do
       throw (IO.userError s!"ordered series certification failed: {why}; hits={labels (receipt.hits.map (·.target))}; targets={labels (SelectorResolution.targets modules)}")
   unless chunk.placement.ownership.units.map (·.owner) ==
       #[some "prelude", some "prelude", some "first", none, some "second", some "continuation",
-        some "continuation", none, none, none] do
+        none, some "continuation", none, none, none] do
     throw (IO.userError "certification changed ordered through spans, explicit owners or metadata")
-  unless checked.remaining == [9] do
+  let taken := SelectorResolution.claimed input entry checked.index (SelectorResolution.pins modules) receipt.hits
+  unless taken.contains 6 && !taken.contains 3 && !taken.contains 8 && checked.remaining == [10] do
     throw (IO.userError s!"through span certification claimed residual units {checked.remaining}")
   let badUnits := chunk.placement.ownership.units.set! 3 ⟨3, some "continuation"⟩
   let wrong := { chunk with placement := { chunk.placement with

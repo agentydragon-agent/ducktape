@@ -569,7 +569,8 @@ theorem Checked.matched (source : Checked input) {target : MatchTarget} (wanted 
     simpa [placed] using placedHit⟩
 
 /-- Every split ordinal through the endpoint keeps its identity. Module
-metadata stays unowned and each executable row belongs to the startup owner. -/
+metadata stays out of executable claims, stationary functions remain claimed
+in place, and each other executable row belongs to the startup owner. -/
 theorem Checked.prefixRow (source : Checked input) {hit : Matched} (mem : hit ∈ source.receipt.hits)
     (through : hit.target.throughLeading = true) {i : Nat} {owner : Option String}
     (expected : (i, owner) ∈ prefixRows source.prefixes hit) :
