@@ -693,9 +693,12 @@ A second delayed call reading the moved binding must still block the
 move. The `allocationFrame` case also checks that a saved frame retains
 the binding reached through a hoisted reader. It rejects a mask missing
 that indirect target and a mask missing a later call's direct capture,
-then accepts the extended mask. For a regular expression between two
-scalar declarations, check that a hoisted reader blocks moving the
-expression only when the delayed call can reach the reader.
+then accepts the extended mask. Between two scalar declarations,
+`allocationFrame` checks that allocation planning declines a regular
+expression, `localWindow?` accepts it, and the next allocation can use
+the returned frame. Both rules must reject the hoisted reader's target.
+The batch cases check that a hoisted reader blocks moving the expression
+only when the delayed call can reach the reader.
 Recheck `machine_batch_axioms_test`
 for composition with the residual exchange proof.
 
