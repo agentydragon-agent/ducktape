@@ -98,6 +98,16 @@ test(
     writeFileSync(spec, readFileSync(path.join(root, "read.yaml")));
     const read = coldTrial(request, "provisional");
     assert.deepEqual(await first.send({ ...request, id: "read" }, "provisional"), read);
+    // The same chunk now points at a file that imports read instead of declaring it.
+    const swapped = {
+      ...request,
+      id: "swapped",
+      chunks: ["main=entry.mjs", "relay=provider.mjs", "provider=relay.mjs"],
+    };
+    const missing = coldTrial(swapped, "rejected");
+    assert.match(missing.reason, /no match for exact binding `read`/);
+    assert.deepEqual(await first.send(swapped, "rejected"), missing);
+    assert.deepEqual(await first.send({ ...request, id: "restored" }, "provisional"), read);
     writeFileSync(spec, readFileSync(path.join(root, "write.yaml")));
     const write = coldTrial(request, "rejected");
     assert.match(write.reason, /assignment to imported binding/);
@@ -119,9 +129,9 @@ test(
     const findings = await first.finish();
     assert.deepEqual(
       findings.filter(({ kind }) => kind === "refusal").map(({ id }) => id),
-      ["write"]
+      ["swapped", "write"]
     );
-    assert.ok(findings.every(({ id }) => ["read", "write", "whole"].includes(id)));
+    assert.ok(findings.every(({ id }) => ["read", "swapped", "restored", "write", "whole"].includes(id)));
 
     const flags = ["--renames=on"];
     const renamed = coldTrial(whole, "provisional", flags);
