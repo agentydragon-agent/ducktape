@@ -26,6 +26,7 @@ mutual
     | containsString (value : String)
     | containsBindingPending (anchor : String)
     | stringRegex (compiled : Debundle.SelectorRegex.Compiled)
+    | unorderedMembers (members : Array Tree)
     | identifier (role : IdentifierRole) (name : String) (anchorEligible : Bool := false)
     | node (category : Category) (kind : String) (labels : List String)
         (frame : Option Alpha.FrameKind) (varDeclaration : Option Bool) (resetVar : Bool)
@@ -340,12 +341,28 @@ partial def classBodyTree (mode : Mode) (class_ : ESTree.Class) : Except String 
     | some expression => some <$> exprTree mode expression
     | none => pure none
   let mut members := #[]
+  let mut unordered := #[]
+  let mut unorderedMode := false
+  let mut sawMarker := false
   for member in class_.body do
     match member with
     | .property { key := .identifier id, value := none, .. } =>
-      if mode == .pattern && isKeyword id.name "ANYTHING" then members := members.push .gap
+      if mode == .pattern && isKeyword id.name "ANY_METHODS" then
+        if sawMarker then throw "duplicate ANY_METHODS marker in class selector"
+        if !members.isEmpty then throw "ANY_METHODS must be the first class selector member"
+        sawMarker := true
+        unorderedMode := true
+      else if mode == .pattern && isKeyword id.name "ANYTHING" then
+        if unorderedMode then throw "ANYTHING cannot be combined with ANY_METHODS"
+        members := members.push .gap
+      else if unorderedMode then unordered := unordered.push (← classMemberTree mode member)
       else members := members.push (item (← classMemberTree mode member))
-    | _ => members := members.push (item (← classMemberTree mode member))
+    | _ =>
+      if unorderedMode then unordered := unordered.push (← classMemberTree mode member)
+      else members := members.push (item (← classMemberTree mode member))
+  if sawMarker then
+    if unordered.isEmpty then throw "ANY_METHODS requires at least one class member pattern"
+    members := #[item (.unorderedMembers unordered)]
   return node .other "Class" #[item (optionNode "superClass" superClass), item (listNode "body" members)]
 
 partial def classMemberTree (mode : Mode) (member : ClassMember) : Except String Tree := do
@@ -655,6 +672,7 @@ partial def treeToSubject : Tree → Except String Subject
   | .containsString _ => throw "cannot project a selector predicate into a subject tree"
   | .containsBindingPending _ => throw "cannot project a selector predicate into a subject tree"
   | .stringRegex _ => throw "cannot project a selector predicate into a subject tree"
+  | .unorderedMembers _ => throw "cannot project a selector predicate into a subject tree"
   | .identifier role name anchorEligible => pure (.identifier role name anchorEligible)
   | .node category kind labels _ _ _ children => do
     let mut result := #[]
@@ -675,8 +693,13 @@ partial def treeToPattern : Tree → Except String Selector.Match.Pattern
   | .containsString value => pure (.containsString value)
   | .containsBindingPending anchor => pure (.containsBindingPending .expression anchor)
   | .stringRegex compiled => pure (.stringRegex compiled)
+  | .unorderedMembers members => do
+    return .unorderedMembers (← members.mapM treeToPattern)
   | .identifier role name _ => pure (.identifier role name)
   | .node category kind labels frame varDeclaration resetVar children => do
+    if category == .other && kind == "List" && labels == ["body"] then
+      if let some (TreePart.item (Tree.unorderedMembers members)) := children[0]? then
+        return .unorderedMembers (← members.mapM treeToPattern)
     let mut result := #[]
     let mut bindingAnchors := #[]
     for child in children do

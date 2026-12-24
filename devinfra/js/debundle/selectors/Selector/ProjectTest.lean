@@ -37,6 +37,13 @@ private def projectMatch (patternSource subjectSource : String) : IO (Option Sel
   let subject ← IO.ofExcept (Selector.Project.subject (← firstTop subjectProgram))
   IO.ofExcept (Selector.Match.matchTree pattern subject .alpha {})
 
+private def projectMatchResult (patternSource subjectSource : String) : IO (Except String (Option Selector.Alpha.State)) := do
+  let patternProgram ← parseProgram patternSource
+  let subjectProgram ← parseProgram subjectSource
+  let pattern ← IO.ofExcept (Selector.Project.pattern (← firstTop patternProgram))
+  let subject ← IO.ofExcept (Selector.Project.subject (← firstTop subjectProgram))
+  pure (Selector.Match.matchTree pattern subject .alpha {})
+
 private partial def hasReference (subject : Subject) (name : String) : Bool :=
   match subject with
   | .identifier .reference actual _ => actual == name
@@ -157,6 +164,23 @@ def main : IO Unit := do
       "class Selected extends Base { ANYTHING; method(arg) { return arg; } }"
       "class Target extends Base { field; method(value) { return value; } }" |
     throw (IO.userError "class run or superclass projection failed")
+
+  let extras := String.intercalate " " ((List.range 100).map fun i => "extra" ++ toString i ++ "() { return " ++ toString i ++ "; }")
+  let methodSubsetPattern := "class Selected { ANY_METHODS; open(value) { return value; } close(other) { return other; } }"
+  let largeMethodClass := "class Target { " ++ extras ++ " close(last) { return last; } field = 1; open(input) { return input; } }"
+  let largeResult ← projectMatchResult methodSubsetPattern largeMethodClass
+  match largeResult with
+  | .error message => throw (IO.userError s!"ANY_METHODS returned an error: {message}")
+  | .ok none => throw (IO.userError "ANY_METHODS failed with 100 incidental methods and reordered anchors")
+  | .ok (some _) => pure ()
+  let signatureMismatch ← projectMatch methodSubsetPattern "class Target { open() { return 1; } close(value) { return value; } }"
+  check signatureMismatch.isNone "ANY_METHODS accepted a signature mismatch"
+  let repeatedKey ← projectMatchResult methodSubsetPattern "class Target { open(value) { return value; } close(other) { return other; } open(second) { return second; } }"
+  check (failed repeatedKey) "ANY_METHODS did not reject an ambiguous repeated subject key"
+  let duplicatePatternSource := "class Selected { ANY_METHODS; open(value) { return value; } open(other) { return other; } }"
+  let duplicateSubjectSource := "class Target { open(value) { return value; } }"
+  let repeatedPattern ← projectMatchResult duplicatePatternSource duplicateSubjectSource
+  check (failed repeatedPattern) "ANY_METHODS did not reject a repeated selector key"
 
   let selectedWindow ← parseProgram "const first = 1; STMT_LIST; const last = 2;"
   let subjectWindow ← parseProgram "const a = 1; log(); const b = 2;"
