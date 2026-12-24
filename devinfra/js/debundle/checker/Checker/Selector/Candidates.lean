@@ -219,28 +219,6 @@ structure SourceContext where
   unitSubjectPositions : SubjectPositionIndex
   deriving Inhabited
 
-/-- Immutable source-only selector analysis. Trial runs may reuse it only
-when the complete parsed program is equal; failures are retained too. -/
-structure ProgramAnalysis where
-  private mk ::
-  program : Program
-  context : Except String SourceContext
-
-/-- One parsed source program per chunk, shared by every logical module in it.
-Keeping the AST at this level makes it impossible for module inputs to silently
-disagree about the source being matched. `analysis` is an optional immutable
-reuse entry whose exact source program is checked before use. -/
-structure ChunkProgram where
-  chunk : String
-  program : Program
-  modules : Array ModuleSpec
-  sourceSha256 : Option String := none
-  importOrder : Array String := #[]
-  chunkImports : Option (Array DeclaredImport) := none
-  mode : UnassignedMode := .inlineInEntry
-  analysis : Option ProgramAnalysis := none
-  deriving Inhabited
-
 structure ChunkCandidates where
   chunk : String
   program : Program
@@ -277,7 +255,8 @@ private def kindOf (topLevel : TopLevel) : UnitKind :=
   | .exportDefault (.class_ _) => .class_
   | _ => .other
 
-private def sourceContext (program : Program) (index : Selector.Source.Index) : Except String SourceContext := do
+def sourceContext (program : Program) : Except String SourceContext := do
+  let index ← Selector.Source.index program
   let mut subjects := #[]
   let mut units := #[]
   let mut unitSubjects := #[]
@@ -317,12 +296,27 @@ private def sourceContext (program : Program) (index : Selector.Source.Index) : 
     unitSubjectPositions := { byFeature := unitPostings, allPositions := unitSubjects.mapIdx fun i _ => i }
   }
 
-/-- Build source-only analysis once so a trial owner can retain it across
-proposals. The context includes negative projection results as well as indexes. -/
-def ProgramAnalysis.ofProgram (program : Program) : ProgramAnalysis :=
-  { program, context := do
-      let index ← Selector.Source.index program
-      sourceContext program index }
+/-- Force projection only when a selector needs this file. The equation covers
+both successful indexes and projection errors for this exact parsed program. -/
+structure ProgramAnalysis (program : Program) where
+  context : Thunk (Except String SourceContext)
+  correct : context.get = sourceContext program
+
+def ProgramAnalysis.ofProgram (program : Program) : ProgramAnalysis program :=
+  ⟨Thunk.mk fun _ => sourceContext program, rfl⟩
+
+/-- One parsed source program per chunk. Proposals may share its analysis
+while providing their own modules, routing policy and import order. -/
+structure ChunkProgram where
+  chunk : String
+  program : Program
+  modules : Array ModuleSpec
+  sourceSha256 : Option String := none
+  importOrder : Array String := #[]
+  chunkImports : Option (Array DeclaredImport) := none
+  mode : UnassignedMode := .inlineInEntry
+  analysis : ProgramAnalysis program := .ofProgram program
+  deriving Inhabited
 
 private partial def patternRoles (pattern : Selector.Match.Pattern) : Array (Selector.Match.IdentifierRole × String) :=
   match pattern with
@@ -762,11 +756,7 @@ def prepareChunk (input : ChunkProgram) (budget := 100000) (useIndex := true) :
     if paths.contains module.canonicalPath then
       throw s!"chunk {input.chunk} repeats logical module path {module.path}"
     paths := paths.insert module.canonicalPath
-  let analysis := match input.analysis with
-    | some analysis =>
-      if analysis.program == input.program then analysis else ProgramAnalysis.ofProgram input.program
-    | none => ProgramAnalysis.ofProgram input.program
-  let context ← analysis.context
+  let context ← input.analysis.context.get
   let mut drafts := #[]
   for module in input.modules do
     for (sourceMatch, selectorIndex) in module.spec.sourceMatches.zipIdx do

@@ -51,16 +51,16 @@ public def main : IO Unit := do
   let splitExhaustive ← onlyChunk splitInput false
   check (splitChunk.entities.map (·.entity) == splitExhaustive.entities.map (·.entity))
     "indexed split-declarator candidates differ from exhaustive matching"
-  let splitAnalysis := ProgramAnalysis.ofProgram splitInput.program
-  let splitReused ← onlyChunk { splitInput with analysis := some splitAnalysis }
-  check (splitReused.entities.map (·.entity) == splitChunk.entities.map (·.entity))
-    "reusing exact source analysis changed selector rows"
-  let changedProgram := (← IO.ofExcept (NativeJs.resolveSource "const unrelated = 0;")).program
-  let changedInput := { splitInput with program := changedProgram, analysis := some splitAnalysis }
-  let changedReused ← onlyChunk changedInput
-  let changedFresh ← onlyChunk { changedInput with analysis := none }
-  check (changedReused.entities.map (·.entity) == changedFresh.entities.map (·.entity))
-    "source analysis from another exact program was reused"
+  -- Reuse the same projection with a different selector. Only the source
+  -- analysis is shared, so the new target must resolve to the first unit.
+  let edited := { splitInput with modules := #[moduleSpec "module" {
+    sourceMatches := #[bindingMatch "const selected = 1;" "selected"]
+  }] }
+  let reused ← onlyChunk edited
+  let fresh ← onlyChunk { edited with analysis := .ofProgram edited.program }
+  check (reused.entities.map (·.entity) == fresh.entities.map (·.entity) &&
+    reused.entities[0]!.entity.rows[0]!.places[0]!.binding == some "first")
+    "editing a selector against shared source analysis changed its matches"
   let some splitCandidate := splitChunk.entities[0]? |
     throw (IO.userError "split-declarator selector produced no entity")
   check (splitCandidate.entity.rows.size == 1) "split-declarator selector should have one row"
@@ -178,7 +178,7 @@ public def main : IO Unit := do
   let claimExhaustive ← onlyChunk claimInput false
   check (claimChunk.entities.map (·.entity) == claimExhaustive.entities.map (·.entity))
     "indexed anonymous claim candidates differ from exhaustive matching"
-  let claimReused ← onlyChunk { claimInput with analysis := some (ProgramAnalysis.ofProgram claimInput.program) }
+  let claimReused ← onlyChunk claimInput
   check (claimReused.entities.map (·.entity) == claimChunk.entities.map (·.entity))
     "reusing exact source analysis changed ambiguous claim rows"
   let claimCandidate := claimChunk.entities[0]!
