@@ -1765,12 +1765,13 @@ this is diagnostics: it is computed after the refusal and never changes it.
 Authored refusals also have `dependencyClosure.destinations`, in the first-seen
 order of their exact `(chunk, owner)` reader keys. A destination includes its
 reader module, the directly reading units and selector bindings, and
-`blockers`. Each blocker keeps the direct missing binding and a `units` path
-whose entries are scoped by chunk, source module and unit ordinal. Paths use
-scope-resolved source references and include one shortest path to each
-reachable declaration; they do not propose additional moves. `cycles` lists
-only reachable directed cycles, with the closing unit repeated at the end.
-Shared prefixes or cycles can therefore appear for more than one destination.
+`blockers`. Each blocker keeps the direct missing binding, its declaring unit,
+and the reading units. `paths` stores a compact shortest path forest: each row
+names a chunk, module, root unit, unit and optional parent unit. To recover a
+path, follow parent units within the same root until the root itself. This
+stores shared prefixes once per root instead of repeating them in each blocker.
+`cycles` lists reachable directed cycles, with the closing unit repeated at the
+end. Shared paths or cycles can appear for more than one destination.
 
 Every operation refusal also has a machine-readable `primaryCause`: `unclaimed`
 for a spec gap, `owned-dependency` for a selected provider, and `direct`

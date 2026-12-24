@@ -41,12 +41,19 @@ private def OwnerSelectors.toJson (selectors : OwnerSelectors) : Lean.Json :=
     ("bindings", .arr (selectors.bindings.map fun (source, readable) =>
       Lean.Json.mkObj [("source", .str source), ("readable", .str readable)]).toArray)]
 
+private def ClosurePathNode.toJson (path : ClosurePathNode) : Lean.Json :=
+  Lean.Json.mkObj <| [
+    ("chunk", .str path.chunk), ("module", .str path.module),
+    ("root", Lean.toJson path.root.toNat), ("unit", Lean.toJson path.unit.toNat)] ++
+    path.parent.toList.map fun parent => ("parent", Lean.toJson parent.toNat)
+
 private def BlockerPath.toJson (path : BlockerPath) : Lean.Json :=
   Lean.Json.mkObj <| [
+    ("chunk", .str path.chunk), ("readerModule", .str path.readerModule),
     ("module", .str path.module), ("binding", .str path.binding),
     ("declaringUnit", Lean.toJson path.declaringUnit.toNat),
     ("status", .str path.standing.status),
-    ("units", .arr (path.units.map ClosureUnit.toJson).toArray)] ++
+    ("readerUnits", Lean.toJson (path.readerUnits.map FileUnitOrdinal.toNat))] ++
     path.readable.toList.map fun readable => ("readable", .str readable)
 
 private def DestinationDependencyGroup.toJson (group : DestinationDependencyGroup) : Lean.Json :=
@@ -56,6 +63,7 @@ private def DestinationDependencyGroup.toJson (group : DestinationDependencyGrou
     ("readerUnits", Lean.toJson (group.readerUnits.map FileUnitOrdinal.toNat)),
     ("selectors", .arr (group.selectors.map OwnerSelectors.toJson).toArray),
     ("blockers", .arr (group.blockers.map BlockerPath.toJson).toArray),
+    ("paths", .arr (group.paths.map ClosurePathNode.toJson).toArray),
     ("cycles", .arr (group.cycles.map fun cycle =>
       .arr (cycle.map ClosureUnit.toJson).toArray).toArray)]
 

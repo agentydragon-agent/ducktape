@@ -215,15 +215,13 @@ private def dependencyIndex (facts : RenameFacts) : Std.HashMap Nat (List Nat) :
     ordered := ordered.insert reader (declarations.mergeSort (· ≤ ·))
   return ordered
 
-private partial def indexedPath (parents : Std.HashMap Nat (Option Nat)) (unit : Nat) : List Nat :=
-  match parents[unit]? with
-  | some none => [unit]
-  | some (some parent) => indexedPath parents parent ++ [unit]
-  | none => [unit]
+private structure IndexedPaths where
+  parents : Std.HashMap Nat (Option Nat)
+  units : Array Nat
 
 /-- Breadth-first indexed paths keep one deterministic shortest path to every
 reachable source unit. The indexed source facts already resolve lexical scope. -/
-private def indexedPaths (edges : Std.HashMap Nat (List Nat)) (start : Nat) : Array (List Nat) := Id.run do
+private def indexedPaths (edges : Std.HashMap Nat (List Nat)) (start : Nat) : IndexedPaths := Id.run do
   let mut parents : Std.HashMap Nat (Option Nat) := {}
   parents := parents.insert start none
   let mut queue := #[start]
@@ -235,9 +233,7 @@ private def indexedPaths (edges : Std.HashMap Nat (List Nat)) (start : Nat) : Ar
         parents := parents.insert target (some current)
         queue := queue.push target
     cursor := cursor + 1
-  let mut paths := #[]
-  for unit in queue do paths := paths.push (indexedPath parents unit)
-  return paths
+  return { parents, units := queue }
 
 /-- Report only back-edge cycles in the reachable, scope-resolved unit graph.
 The iterative color walk visits each indexed unit and edge at most once. -/
@@ -319,7 +315,7 @@ private def refusalClosure (moves : List Resolved.Move) (sources : Std.HashMap S
       { unit, bindings := memberIndex.getD unit.toNat [] }
     let mut blockers := #[]
     let mut cycles := #[]
-    let mut pathsByStart : Std.HashMap ((String × String) × Nat) (Array (List Nat)) := {}
+    let mut pathsByStart : Std.HashMap ((String × String) × Nat) IndexedPaths := {}
     let mut rootsByScope : Array ((String × String) × Array Nat) := #[]
     let mut scopeIndex : Std.HashMap (String × String) Nat := {}
     for row in ownerRows do
@@ -334,6 +330,15 @@ private def refusalClosure (moves : List Resolved.Move) (sources : Std.HashMap S
       else
         scopeIndex := scopeIndex.insert scope rootsByScope.size
         rootsByScope := rootsByScope.push (scope, #[start])
+    let mut paths := #[]
+    for (scope, roots) in rootsByScope do
+      for root in roots do
+        let indexed := pathsByStart.getD (scope, root) { parents := {}, units := #[] }
+        for unit in indexed.units do
+          paths := paths.push {
+            chunk := scope.1, module := scope.2,
+            root := FileUnitOrdinal.ofNat root, unit := FileUnitOrdinal.ofNat unit,
+            parent := (indexed.parents[unit]?).bind (fun parent => parent.map FileUnitOrdinal.ofNat) }
     for (scope, roots) in rootsByScope do
       let unitCycles := indexedCycles (edgeIndex.getD scope {}) roots.toList
       for cycle in unitCycles do
@@ -341,15 +346,11 @@ private def refusalClosure (moves : List Resolved.Move) (sources : Std.HashMap S
           { chunk := scope.1, module := scope.2, unit := FileUnitOrdinal.ofNat unit }
         unless cycles.toList.contains scopedUnits do cycles := cycles.push scopedUnits
     for row in ownerRows do
-      let paths := pathsByStart.getD ((row.chunk, row.module), row.declaringUnit.toNat) #[]
-      for readerUnit in row.readerUnits do
-        let reader : ClosureUnit := { chunk := owner.chunk, module := move.operation.source, unit := readerUnit }
-        for path in paths do
-          let units : List ClosureUnit := reader :: (path.map fun unit =>
-            { chunk := row.chunk, module := row.module, unit := FileUnitOrdinal.ofNat unit })
-          blockers := blockers.push {
-            module := row.module, binding := row.binding, readable := row.readable,
-            declaringUnit := row.declaringUnit, standing := row.standing, units }
+      blockers := blockers.push {
+        chunk := row.chunk, readerModule := move.operation.source,
+        module := row.module, binding := row.binding,
+        readable := row.readable, declaringUnit := row.declaringUnit,
+        standing := row.standing, readerUnits := row.readerUnits }
     some {
       chunk := owner.chunk
       owner := owner.owner
@@ -357,6 +358,7 @@ private def refusalClosure (moves : List Resolved.Move) (sources : Std.HashMap S
       readerUnits := readerUnits.toList
       selectors := selectors
       blockers := blockers.toList
+      paths := paths.toList
       cycles := cycles.toList
     }
   return { destinations }

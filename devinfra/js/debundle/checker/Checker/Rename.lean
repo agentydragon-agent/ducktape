@@ -194,7 +194,7 @@ def scanNode (self : Option ClassSelf.Binding) (unit : Nat) (exported inBody : B
           if seen.head? == some unit then facts
           else { facts with occurrences := facts.occurrences.insert id.name (unit :: seen) }
         else facts
-      if id.declares then
+      if id.declares && id.binding == some .module then
         { facts with
           declaring := facts.declaring.insert id.name (unit :: (facts.declaring.getD id.name []))
           inlineExported := if exported then facts.inlineExported.insert id.name else facts.inlineExported }
