@@ -167,14 +167,20 @@ partial def matchTreeUnchecked (pattern : Pattern) (subject : Subject)
   match pattern, subject with
   | .unorderedMembers patterns, .node .other "List" ["body"] subjects => do
     let mut candidates : Std.HashMap String (Option Subject) := {}
+    let mut repeated : Std.HashSet String := {}
     for (key, _) in patterns do
       candidates := candidates.insert key none
     for subject in subjects do
       let some key := subjectMethodKey subject | continue
       let some previous := candidates[key]? | continue
       if previous.isSome then
+        repeated := repeated.insert key
+      else candidates := candidates.insert key (some subject)
+    for (key, _) in patterns do
+      let some (some _) := candidates[key]? | return none
+    for (key, _) in patterns do
+      if repeated.contains key then
         throw s!"ambiguous repeated class method key `{key}` under ANY_METHODS"
-      candidates := candidates.insert key (some subject)
     let mut resultState := state
     for (key, pattern) in patterns do
       let some (some candidate) := candidates[key]? | return none

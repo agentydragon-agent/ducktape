@@ -53,8 +53,8 @@ private def methodSubsets : IO Unit := do
     check (result.rows.map (·.places[0]!.binding) == #[some "First"])
       "method reference failed to narrow matching classes to the owner of the selected binding"
 
-  -- An absent second method must not let the index hide an ambiguous first key.
-  let duplicate ← mkInput "main" "class Target { reset() {} 'reset'(x) {} }"
+  -- A complete candidate with a repeated requested key remains ambiguous under the index.
+  let duplicate ← mkInput "main" "class Target { reset() {} 'reset'(x) {} read() { return value; } }"
     #[moduleSpec "methods" { sourceMatches := #[selector] }]
   for indexed in [true, false] do
     let .error reason := generate #[duplicate] 100000 indexed |

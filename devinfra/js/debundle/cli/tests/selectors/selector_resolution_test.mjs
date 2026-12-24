@@ -95,6 +95,7 @@ test("source_matches accepts reordered method anchors and rejects repeated candi
     bindings: [stable]
 `;
   const source = `const stable = 14;
+class Distractor { open(first) { return 1; } open(second) { return 2; } }
 class Widget { ${extras} close(last) { return stable; } open(input) { return stable; } }
 export const result = new Widget().open(0);`;
   const member = [
@@ -102,6 +103,7 @@ export const result = new Widget().open(0);`;
     `imports: []
 members:
   - selector: {binding: {name: result, kind: variable_declarator}}
+  - selector: {binding: {name: Distractor, kind: class_declaration}}
   - selector: {binding: {name: Widget, kind: class_declaration}}
 ${pattern}`,
   ];
