@@ -65,14 +65,11 @@ def targets (modules : Array SelectorCandidates.ModuleSpec) : List MatchTarget :
     let owner := m.canonicalPath.getD m.path
     let ordinary := m.spec.sourceMatches.toList.zipIdx.flatMap fun (pattern, i) =>
       match pattern.kind with
-      | .claimStatement .. => [⟨owner, i, pattern.matchSource, none, false⟩]
+      | .claimStatement .. => [⟨owner, i, pattern.matchSource, none, false, true⟩]
       | .bindings bs => bs.toArray.toList.map fun b =>
-        let pair := match b with
-          | .local n => (n, n)
-          | .detailed n alias => (n, alias.getD n)
-        ⟨owner, i, pattern.matchSource, some pair, false⟩
+        ⟨owner, i, pattern.matchSource, some (b.localName, b.readable), false, b.rename⟩
     let through := m.spec.throughMatch.toList.map fun pattern =>
-      ⟨owner, m.spec.sourceMatches.size, pattern, none, true⟩
+      ⟨owner, m.spec.sourceMatches.size, pattern, none, true, true⟩
     ordinary ++ through
 
 private def hitOwner (chunk : ChunkPlacement) (hit : Matched) : Bool :=

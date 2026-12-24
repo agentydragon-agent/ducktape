@@ -55,14 +55,20 @@ private def unclaimedWitness : IO Unit := do
       unless why.contains "unclaimed executable unit 1" do throw (IO.userError why)
 
 private def structuralWitness : IO Unit := do
-  let pattern : SelectorCandidates.ModuleSpec := {
+  let spec (rename : Bool) : SelectorCandidates.ModuleSpec := {
     path := "part"
     spec := { imports := some #[], sourceMatches := #[{
       matchSource := "const local = 5;"
-      kind := .bindings ⟨.detailed "local" (some "first"), #[]⟩ }] }
+      kind := .bindings ⟨{ localName := "local", name := some "first", rename }, #[]⟩ }] }
   }
-  let (input, chunk, hits) ← IO.ofExcept (resolve "const a = 5; const b = 9;" #[pattern])
+  let source := "const a = 5; const b = 9;"
+  let pattern := spec true
+  let (input, chunk, hits) ← IO.ofExcept (resolve source #[pattern])
   let _ ← IO.ofExcept (SelectorResolution.certify input #[pattern] chunk hits)
+  -- The same source, placement and label cannot authorize a different rename policy.
+  let (_, _, preservedHits) ← IO.ofExcept (resolve source #[spec false])
+  if (SelectorResolution.certify input #[pattern] chunk preservedHits).isOk then
+    throw (IO.userError "accepted an unauthored rename opt-out")
   let wrong := { chunk with placement := { chunk.placement with members := #[[("b", "first")], []] } }
   let .error why := SelectorResolution.certify input #[pattern] wrong hits
     | throw (IO.userError "accepted a substituted structural binding")
@@ -105,13 +111,13 @@ private def prefixSeriesWitness : IO Unit := do
     path := "first"
     spec := { imports := some #[.module "prelude"], sourceMatches := #[{
       matchSource := "const first = seed.first;"
-      kind := .bindings ⟨.local "first", #[]⟩ }] }
+      kind := .bindings ⟨{ localName := "first" }, #[]⟩ }] }
   }
   let second : SelectorCandidates.ModuleSpec := {
     path := "second"
     spec := { imports := some #[.module "prelude"], sourceMatches := #[{
       matchSource := "const second = seed.second;"
-      kind := .bindings ⟨.local "second", #[]⟩ }] }
+      kind := .bindings ⟨{ localName := "second" }, #[]⟩ }] }
   }
   let continuation : SelectorCandidates.ModuleSpec := {
     path := "continuation"
@@ -145,7 +151,7 @@ private def prefixSeriesWitness : IO Unit := do
   let helperPrelude := { prelude with spec := { prelude.spec with throughMatch := some "const early = seed.early + hidden();" } }
   let helperMiddle := { first with spec := { first.spec with sourceMatches := #[{
     matchSource := "const middle = seed.middle;"
-    kind := .bindings ⟨.local "middle", #[]⟩ }] } }
+    kind := .bindings ⟨{ localName := "middle" }, #[]⟩ }] } }
   let helperContinuation := { continuation with spec := { continuation.spec with
     throughMatch := some "opaqueContinuation(seed.continuation);"
     privateHelpers := true } }
@@ -180,7 +186,8 @@ private def anonymousWitness : IO Unit := do
 private def omissions : IO Unit := do
   let structural : SelectorCandidates.ModuleSpec := {
     path := "left"
-    spec := { imports := some #[], sourceMatches := #[{ matchSource := "const first = 5;", kind := .bindings ⟨.local "first", #[]⟩ }] }
+    spec := { imports := some #[], sourceMatches := #[{
+      matchSource := "const first = 5;", kind := .bindings ⟨{ localName := "first" }, #[]⟩ }] }
   }
   let direct := member "right" "b" "second"
   let modules := #[structural, direct]
@@ -339,7 +346,7 @@ private def checkOriginDiagnostics : IO Unit := do
     path := "owner"
     spec := { privateHelpers := true, sourceMatches := #[{
       matchSource := "function run(value) { return { result: EXPR }; }"
-      kind := .bindings ⟨.local "run", #[]⟩ }] } }
+      kind := .bindings ⟨{ localName := "run" }, #[]⟩ }] } }
   let spec := { specFor "run" with modules := #[missing] }
   let .error fromOrigins := SelectorResolution.certifyWithOriginsDetailed files entry spec |
     throw (IO.userError "missing selector certified")

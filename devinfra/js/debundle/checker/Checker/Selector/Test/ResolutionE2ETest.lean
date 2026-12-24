@@ -173,11 +173,11 @@ public def main : IO Unit := do
     modules := #[
       { path := "prelude", spec := { throughMatch := some "opaquePrelude(seed.prelude);", imports := some #[] } },
       { path := "first", spec := {
-        sourceMatches := #[{ matchSource := "const first = seed.first;", kind := .bindings ⟨.local "first", #[]⟩ }]
+        sourceMatches := #[{ matchSource := "const first = seed.first;", kind := .bindings ⟨{ localName := "first" }, #[]⟩ }]
         imports := some #[]
       } },
       { path := "second", spec := {
-        sourceMatches := #[{ matchSource := "const second = seed.second;", kind := .bindings ⟨.local "second", #[]⟩ }]
+        sourceMatches := #[{ matchSource := "const second = seed.second;", kind := .bindings ⟨{ localName := "second" }, #[]⟩ }]
         imports := some #[]
       } },
       { path := "continuation", spec := { throughMatch := some "const final = seed.final;", imports := some #[] } }
@@ -239,7 +239,7 @@ public def main : IO Unit := do
   check (!(resolveOutput ambiguous).isOk) "accepted an ambiguous through_match"
   let conflictingBinding : SourceMatch := {
     matchSource := "const early = 0;"
-    kind := .bindings ⟨.local "early", #[]⟩
+    kind := .bindings ⟨{ localName := "early" }, #[]⟩
   }
   let startupSpec : Module := { throughMatch := some "opaque().install();", imports := some #[] }
   let otherSpec : Module := { sourceMatches := #[conflictingBinding], imports := some #[] }
