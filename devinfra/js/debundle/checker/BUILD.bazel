@@ -9336,6 +9336,7 @@ executable_test(
         ":checker_machine_private_reset",
         ":checker_record_rotation",
         ":checker_startup_transfer",
+        "//devinfra/js/debundle:corejs_state_match",
         "//devinfra/js/debundle/native_js:input",
     ],
 )
