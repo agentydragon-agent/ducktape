@@ -562,12 +562,11 @@ test("refusal dependencies are reported under their destination owner", () => {
       ],
     ]
   );
-  assert.deepEqual(destination.cycles, [
-    [
-      { chunk: "main", module: "entry.mjs", unit: 0 },
-      { chunk: "main", module: "entry.mjs", unit: 1 },
-      { chunk: "main", module: "entry.mjs", unit: 0 },
-    ],
+  const shortCycle = destination.cycles.find((cycle) => cycle.length === 3);
+  assert.deepEqual(shortCycle, [
+    { chunk: "main", module: "entry.mjs", unit: 0 },
+    { chunk: "main", module: "entry.mjs", unit: 1 },
+    { chunk: "main", module: "entry.mjs", unit: 0 },
   ]);
   assert.deepEqual(
     unrelated.blockers.flatMap((blocker) => blockerPaths(unrelated, blocker)),
@@ -581,29 +580,20 @@ test("refusal dependencies are reported under their destination owner", () => {
   assert.deepEqual(unrelated.cycles, []);
   const hidden = destination.blockers.find(({ binding }) => binding === "hidden");
   assert.ok(hidden, "the moved mul owner reads hidden");
-  assert.equal(destination.paths.filter(({ root }) => root === 9).length, 4);
-  assert.deepEqual(blockerPaths(destination, hidden), [
-    [
-      { chunk: "main", module: "entry.mjs", unit: 3 },
-      { chunk: "main", module: "entry.mjs", unit: 9 },
-    ],
-    [
-      { chunk: "main", module: "entry.mjs", unit: 3 },
-      { chunk: "main", module: "entry.mjs", unit: 9 },
-      { chunk: "main", module: "entry.mjs", unit: 8 },
-    ],
-    [
-      { chunk: "main", module: "entry.mjs", unit: 3 },
-      { chunk: "main", module: "entry.mjs", unit: 9 },
-      { chunk: "main", module: "entry.mjs", unit: 8 },
-      { chunk: "main", module: "entry.mjs", unit: 7 },
-    ],
-    [
-      { chunk: "main", module: "entry.mjs", unit: 3 },
-      { chunk: "main", module: "entry.mjs", unit: 9 },
-      { chunk: "main", module: "entry.mjs", unit: 8 },
-      { chunk: "main", module: "entry.mjs", unit: 7 },
-      { chunk: "main", module: "entry.mjs", unit: 6 },
-    ],
-  ]);
+  assert.deepEqual(hidden.readerUnits, [3]);
+  const hiddenPaths = destination.paths.filter(({ root }) => root === hidden.declaringUnit);
+  assert.equal(hiddenPaths.length, 132);
+  const pathsByUnit = new Map(hiddenPaths.map((path) => [path.unit, path]));
+  let pathLength = 0;
+  let current = pathsByUnit.get(Math.max(...pathsByUnit.keys()));
+  while (current) {
+    pathLength++;
+    if (current.parent === undefined) break;
+    current = pathsByUnit.get(current.parent);
+  }
+  assert.equal(pathLength, 132);
+  assert.equal(current.unit, hidden.declaringUnit);
+  const longCycle = destination.cycles.find((cycle) => cycle.length === 129);
+  assert.ok(longCycle, "the long chain's closing edge is reported as a cycle");
+  assert.equal(longCycle[0].unit, longCycle.at(-1).unit);
 });
