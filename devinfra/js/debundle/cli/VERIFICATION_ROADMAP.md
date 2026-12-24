@@ -561,9 +561,11 @@ Audit `ExchangePlan.family`, `ExchangePlan.checkedFor?_iff` and
 Exercise both sides of the strength check with `mixed_seed_pivot_test` and
 `projected_stop_test`; `machine_literal_script_test` checks bounded replay.
 
-Use `operations_selector_candidates_test` for indexed versus exhaustive matching,
-`authored_spec_test` for chunk coverage and `operations_machine_capture_axioms_test`
-for the remaining intrinsic capture proofs.
+Use `checker_selector_candidates_test` for indexed versus exhaustive matching
+and fresh versus shared source projection after a selector edit. In `repl_test`,
+rebind a chunk to a different file, restore it and compare each verdict with
+a fresh trial. Check chunk coverage with `authored_spec_test` and the remaining
+intrinsic capture proofs with `checker_machine_capture_axioms_test`.
 
 `corpus_bindings_test` checks helper closure. Pair it with `selector_resolution_test`
 and `selector_readback_axioms_test` for the receipt from the prepared chunk.

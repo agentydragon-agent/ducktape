@@ -186,9 +186,10 @@ private def verifyAuthored {ps entry}
       exact RegistrationConfig.selected staged full pinned (report.matched certified) v (shared route)⟩, verified⟩
 
 /-- Immutable source data shared across candidate layouts. Unselected dependencies
-need neither hashing nor rename analysis. -/
+need no hashing, selector projection or rename analysis. -/
 structure IndexedSource where
   file : GraphModule
+  analysis : SelectorCandidates.ProgramAnalysis file.ast
   digest : Thunk String
   facts : Thunk RenameFacts
 
@@ -196,6 +197,7 @@ private def indexSources (files : GraphInput) : Std.HashMap String IndexedSource
   files.sourceIndex.map fun _ item =>
     let file := item.file
     { file
+      analysis := .ofProgram file.ast
       digest := Thunk.mk fun _ => Hash.Sha256.Hex.encode (Hash.Sha256.Fast.sha256 file.source.toUTF8)
       facts := Thunk.mk fun _ => RenameFacts.ofNodes file.nodes }
 
@@ -206,9 +208,6 @@ structure TrialInput where
   parsed : ParsedModule
   files : GraphInput
   byFile : Std.HashMap String IndexedSource
-  /-- Source-only selector projections and feature indexes survive equivalent
-  proposal runs. Each entry carries its exact parsed-program witness. -/
-  selectorAnalysis : IO.Ref (Std.HashMap String SelectorCandidates.ProgramAnalysis)
   promises : List CoreJS.HostPromise
   name : String
   initial : Thunk (Except String { s // GraphState.init promises name files = .ok s })
@@ -299,7 +298,7 @@ def prepareAuthoredInput (path : System.FilePath) (name : String) (promises : Li
     -- SelectorReadback.execute checks one atomic batch. Display renames preserve its layout.
     let files := { files with repeatSelections := true, exactAt := if exactFinal then 1 else 0 }
     let input : TrialInput := {
-      parsed, files, byFile := indexSources files, selectorAnalysis := ← IO.mkRef {}, promises, name
+      parsed, files, byFile := indexSources files, promises, name
       initial := Thunk.mk fun _ =>
         match GraphState.init promises name files with
         | .error why => .error why
@@ -353,7 +352,6 @@ def runAuthored (promises : List CoreJS.HostPromise) (emptyMap : Bool) (path out
     pure file
   unless boundSources.Nodup do throw (IO.userError "multiple authored chunks are bound to the same module")
   let input ← prepare boundSources
-  let trialInput := input
   let files := input.files
   let emitPlacement (chunk : String) (findings : Array Selector.Export.PlacementFinding) : IO Unit := do
     for finding in findings do
@@ -387,21 +385,13 @@ def runAuthored (promises : List CoreJS.HostPromise) (emptyMap : Bool) (path out
     let input : SelectorCandidates.ChunkProgram := {
       chunk
       program := source.ast
+      analysis := item.analysis
       modules
       sourceSha256 := some digest
       importOrder := priority
       chunkImports
       mode := modes.getD chunk .inlineInEntry
     }
-    let analyses ← trialInput.selectorAnalysis.get
-    let analysis := match analyses[file]? with
-      | some analysis =>
-        if analysis.program == source.ast then analysis
-        else SelectorCandidates.ProgramAnalysis.ofProgram source.ast
-      | none => SelectorCandidates.ProgramAnalysis.ofProgram source.ast
-    -- Keep exact entries as-is, including their cached negative result.
-    trialInput.selectorAnalysis.set (analyses.insert file analysis)
-    let input := { input with analysis := some analysis }
     if modules.isEmpty && chunkImports.isNone && input.mode.isInline then
       throw (IO.userError s!"missing chunk_imports.{chunk}; write [] for no requests")
     let origin ← timedStage "select" fun _ => fromSelector chunk (SelectorResolution.certifyWithOriginsDetailed files file input)
