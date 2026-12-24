@@ -3,6 +3,25 @@ import { test } from "node:test";
 import { pathToFileURL } from "node:url";
 import { runSpec } from "../../cli_fixture.mjs";
 
+function blockerPaths(destination, blocker) {
+  const roots = destination.paths.filter(
+    (path) => path.chunk === blocker.chunk && path.module === blocker.module && path.root === blocker.declaringUnit
+  );
+  return blocker.readerUnits.flatMap((readerUnit) =>
+    roots.map((end) => {
+      const reversePath = [];
+      let current = end;
+      while (true) {
+        reversePath.push({ chunk: end.chunk, module: end.module, unit: current.unit });
+        if (current.parent === undefined) break;
+        current = roots.find((path) => path.unit === current.parent);
+        assert.ok(current, "each compact path node has a parent in the same tree");
+      }
+      return [{ chunk: destination.chunk, module: blocker.readerModule, unit: readerUnit }, ...reversePath.reverse()];
+    })
+  );
+}
+
 test("moving only the literal writer preserves the initialized const and the assignment error", async () => {
   const split = runSpec("bindings_initialized", { entry: "literal.mjs", flags: ["--renames=off"] });
   assert.ok(split.verdict.moves.length > 0);
@@ -427,9 +446,11 @@ test("a moved closure cannot import a private capture that stays in the entry", 
     destination.blockers.map(({ module, binding, status }) => [module, binding, status]),
     [["entry.mjs", "scale", "unclaimed"]]
   );
-  assert.deepEqual(destination.blockers[0].units, [
-    { chunk: "main", module: "entry.mjs", unit: 1 },
-    { chunk: "main", module: "entry.mjs", unit: 0 },
+  assert.deepEqual(blockerPaths(destination, destination.blockers[0]), [
+    [
+      { chunk: "main", module: "entry.mjs", unit: 1 },
+      { chunk: "main", module: "entry.mjs", unit: 0 },
+    ],
   ]);
 });
 
@@ -520,7 +541,9 @@ test("refusal dependencies are reported under their destination owner", () => {
   );
   const [destination, unrelated] = destinations;
   assert.deepEqual(
-    destination.blockers.map(({ units }) => units),
+    destination.blockers
+      .filter(({ binding }) => binding !== "hidden")
+      .flatMap((blocker) => blockerPaths(destination, blocker)),
     [
       [
         { chunk: "main", module: "entry.mjs", unit: 3 },
@@ -547,7 +570,7 @@ test("refusal dependencies are reported under their destination owner", () => {
     ],
   ]);
   assert.deepEqual(
-    unrelated.blockers.map(({ units }) => units),
+    unrelated.blockers.flatMap((blocker) => blockerPaths(unrelated, blocker)),
     [
       [
         { chunk: "main", module: "entry.mjs", unit: 4 },
@@ -556,4 +579,31 @@ test("refusal dependencies are reported under their destination owner", () => {
     ]
   );
   assert.deepEqual(unrelated.cycles, []);
+  const hidden = destination.blockers.find(({ binding }) => binding === "hidden");
+  assert.ok(hidden, "the moved mul owner reads hidden");
+  assert.equal(destination.paths.filter(({ root }) => root === 9).length, 4);
+  assert.deepEqual(blockerPaths(destination, hidden), [
+    [
+      { chunk: "main", module: "entry.mjs", unit: 3 },
+      { chunk: "main", module: "entry.mjs", unit: 9 },
+    ],
+    [
+      { chunk: "main", module: "entry.mjs", unit: 3 },
+      { chunk: "main", module: "entry.mjs", unit: 9 },
+      { chunk: "main", module: "entry.mjs", unit: 8 },
+    ],
+    [
+      { chunk: "main", module: "entry.mjs", unit: 3 },
+      { chunk: "main", module: "entry.mjs", unit: 9 },
+      { chunk: "main", module: "entry.mjs", unit: 8 },
+      { chunk: "main", module: "entry.mjs", unit: 7 },
+    ],
+    [
+      { chunk: "main", module: "entry.mjs", unit: 3 },
+      { chunk: "main", module: "entry.mjs", unit: 9 },
+      { chunk: "main", module: "entry.mjs", unit: 8 },
+      { chunk: "main", module: "entry.mjs", unit: 7 },
+      { chunk: "main", module: "entry.mjs", unit: 6 },
+    ],
+  ]);
 });

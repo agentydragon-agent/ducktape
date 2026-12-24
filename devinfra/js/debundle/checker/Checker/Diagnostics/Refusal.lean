@@ -76,14 +76,25 @@ structure ClosureUnit where
   unit : FileUnitOrdinal
   deriving Repr, BEq, Hashable
 
-/-- A binding read from one source unit to the unit that declares it. -/
+/-- One parent link in a shortest path tree rooted at `root`. -/
+structure ClosurePathNode where
+  chunk : String
+  module : String
+  root : FileUnitOrdinal
+  unit : FileUnitOrdinal
+  parent : Option FileUnitOrdinal
+  deriving Repr, BEq
+
+/-- A missing binding and the units that read it. -/
 structure BlockerPath where
+  chunk : String
+  readerModule : String
   module : String
   binding : String
   readable : Option String := none
   declaringUnit : FileUnitOrdinal
   standing : Standing
-  units : List ClosureUnit
+  readerUnits : List FileUnitOrdinal
   deriving Repr, BEq
 
 structure OwnerSelectors where
@@ -98,6 +109,7 @@ structure DestinationDependencyGroup where
   readerUnits : List FileUnitOrdinal
   selectors : List OwnerSelectors
   blockers : List BlockerPath
+  paths : List ClosurePathNode
   cycles : List (List ClosureUnit)
   deriving Repr, BEq
 
