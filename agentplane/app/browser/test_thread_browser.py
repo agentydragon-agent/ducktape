@@ -1261,8 +1261,12 @@ async def test_sidebar_receives_rename_and_archive_from_another_app_replica(
     await expect(unarchive).to_be_visible()
     filters = sidebar.get_by_role("button", name="Thread filters")
     await filters.click()
-    await expect(page.get_by_role("menuitem", name="Show archived (1)", exact=True)).to_be_visible()
-    await page.keyboard.press("Escape")
+    archived_switch = sidebar.get_by_role("region", name="Thread filters").get_by_role(
+        "switch", name="Show archived threads", exact=True
+    )
+    await expect(archived_switch).to_be_visible()
+    await expect(archived_switch).not_to_be_checked()
+    await filters.click()
     await expect(page).to_have_url(f"{thread_browser.ingress.url}/#/threads/{thread.id}")
     await page.screenshot(path=undeclared_outputs_dir() / "sidebar-replica-updates.png")
 
@@ -1618,13 +1622,14 @@ async def test_browser_sends_a_command_and_transitions_its_message_to_confirmed_
     await page.reload()
     await thread_browser.start_replay()
     await expect(page.get_by_text("Test retained prefix", exact=True)).to_be_visible()
-    command_id = f"{uuid_namespace}000001-0000-8000-8000-000000000000"
     composer = message_composer(page)
     await composer.fill("Test input from the real browser")
     await composer.press("Enter")
     async with asyncio.timeout(15):
         command = await source.runner.commands.get()
-    assert command.command_id == command_id
+    # The first revision of a composer writer drawn from the pinned sequence. Which draw it is depends
+    # on what ran before the thread page mounted, which loads on demand.
+    assert re.fullmatch(rf"{uuid_namespace}\d{{6}}-0000-8000-8000-000000000000", command.command_id)
     assert command.HasField("submit_input")
     assert command.submit_input.text == "Test input from the real browser"
     await expect_pending_message_bubble(page, command.submit_input.text)

@@ -768,6 +768,29 @@ exports respectively.
 state yields at most one row. Deduplicate complete rows in discovery order;
 projecting away free names before reference narrowing can merge distinct matches.
 
+**Anonymous claims.** [Candidate generation](../checker/Checker/Selector/Candidates.lean)
+checks the projected top-level statements before deferring anchors or adding
+the gaps that let a window match anywhere in the source. Both exact and
+alpha-renamed patterns may have top-level gaps before the target. Reject
+a trailing gap so that skipping the implicit trailing search gap always
+leaves the target position. After alignment, `claimUnit` checks that this
+statement is anonymous and occupies one unit. Only that unit enters the row.
+
+**Startup prefixes.** For `through_match`, take the last split ordinal
+of the unique matched statement. Assign executable units through that ordinal
+to the startup owner. `ESTreeUnits.isMetadata` identifies static imports and
+standalone named export lists. They keep their ordinals without taking a body
+slot or serving as an endpoint. Exported declarations have body slots. The
+planner, selector, graph check and `LinkedInput.executableSlots` use the same
+predicate. `Selector.Export.placementFrom` first records explicit claims, then
+expands prefixes, then fills unowned executable slots with the catchall.
+An explicit claim by a different owner conflicts even if that owner is also
+the catchall. Derive retained owners and their imports from the final rows.
+`Checked.prefixRow` checks the ownership of each ordinal against
+the graph's split nodes independently of the selector index. Original claims
+and private helper expansion use the same graph rows. The usual request
+and schedule checks still apply to the moved code.
+
 **Prepared chunks.** Project source subjects and match structural templates once.
 Private helper expansion extends the pins, reclassifies references and replays
 guards against the saved source. Require the original targets, ordinals and
@@ -1833,11 +1856,12 @@ call and frozen destinations.
 
 In the [authored layout](fixtures/resolved/source/main.js), the hoisted
 `describe` closes over `label` before `record("start")` runs. The
-[window check](../checker/Checker/RotationObservation.lean) follows incoming
-edges to propose a list of closures to keep private alongside `label`.
-It then checks the whole store for outgoing edges from the remaining
-regions into that set. Every statement crossed on either side must
-allocate outside the hidden regions and capture only allowed names.
+[window check](../checker/Checker/RotationObservation.lean) first
+tries an envelope containing the calls' regions, captures and reachable
+objects. The private fallback follows incoming edges to find closures
+to hide alongside `label`. It checks the remaining regions for edges into
+that set. Every crossed statement must allocate outside the hidden regions
+and capture only allowed names.
 A call through `describe` or another hoist that captures it fails this
 check. The root region must remain available for intrinsics.
 
@@ -2769,6 +2793,13 @@ For example, swapping two allocations after a 128-copy reversal requires
 one allocation proof. A dependency in that pair still fails. The report
 appends untested pairs from later intervals only on demand.
 
+For a run of fixed points, check the linked rows and scopes directly.
+After that check, [`finalFacts`](../checker/Checker/Machine/LiveBindings.lean)
+passes the established bindings to the next interval. It uses the same
+row rules as the exchange scan and can release each intermediate set of
+initialized bindings. If an opaque statement clears the set, later
+reads still need a new supplier or an independent link premise.
+
 The same `close` fold serves exact equality, [preview](../checker/Checker/Machine/Batch.lean)
 and [a fixed budget](../checker/Checker/Machine/BeforeJobs.lean). A consumer supplies
 four laws: lift an exact comparison, compose consecutive changes, extend
@@ -2785,6 +2816,9 @@ must cross on its way to the target. Prepend that descending run to the
 plan. A Fenwick tree gives O(n log n) planning time and O(n) storage for
 n rows even for a reversal. Replay requests one position at a time. Its
 cost still depends on the crossings actually checked and their prefixes.
+Successive positions in a rotation often shorten the same prefix. Replay
+reuses the first scope index where the bindings agree, then derives the
+facts for the actual prefix at each position.
 A caller requesting all remaining pairs can force a quadratic report.
 
 The [binding update](../checker/Checker/Machine/Declaration.lean) derives the
@@ -2965,14 +2999,27 @@ changes a suffix capture: at 8 steps the common prefix exhausts fuel, but
 at 256 the checker reaches the change and refuses it. An incompatible
 prefix fails even at 8 steps.
 
-For `field(Bounds, key, value)`, a machine frame that protects the binding
-of `Bounds` cannot grant the call access to the whole lexical scope.
-[Save the first operand](../checker/Checker/Machine/ArgumentFrame.lean) after
-reading the callee. At eight steps or more the residual machine keeps
-the precise remaining budget, both saved values, and only the free names
-of the remaining arguments. A failing callee lookup still raises its own
-error. Access to the class object permits property updates; access to
-the outer cell through a closure or a later operand fails this frame.
+`const copy = source` can cross `keep(next(), source)`. The declaration
+already requires `source` to be initialized in the reached state, so the
+call does not have to read it to prove that. The difficulty is the
+call's scope. A machine frame treats every reachable cell as writable, so
+a frame that protects `source` cannot admit a scope that mentions it.
+[Shared reads](../checker/Checker/Machine/LexicalRead.lean) split the
+evaluation at each direct
+[GetValue](https://tc39.es/ecma262/#sec-getvalue) of a protected cell. All
+other work, including iterators, callbacks and throws, runs in a frame
+that fixes the cell, so the read returns the value from the start. The
+position of the read does not matter. A closure or assignment target
+that mentions the cell must fit the frame and is refused. So is a cell
+reachable through the heap or a queued job. Object literals and `typeof`
+that mention a protected binding are not analyzed yet.
+
+`acrossSharedReads?` in [Crossing](../checker/Checker/Host/Crossing.lean)
+applies this to any declaration whose own step finishes in the reached state.
+The bindings its initializer reads are the protected cells. The kind only
+matters to that step, through its write law. The
+[controls](../checker/Checker/Host/Test/SharedReadTest.lean) run both
+orders for each refusal and check that they differ.
 
 For [the alias extraction](tests/bindings/field_alias_test.mjs), first isolate the
 class declaration from the common prologue. Evaluate it at the front
@@ -3015,15 +3062,100 @@ input regions and the destination. In [the test](../checker/Checker/Reached/Test
 an independent call cannot change the projected property. The write
 `seed.value = 5` reaches the protected region and prevents the move.
 
-In [host crossing](../checker/Checker/Host/Crossing.lean), check the
-declaration before scanning the heap for isolation. If either check
-fails, try the reading rule. Check its operand and execution budget before
-testing closure of the peer regions. For this window, index region zero
-and the peers' regions once. Check the peers' captures and scope support
-first. Only then scan the heap edges using the same set.
-`peerIndex_eq` shows that membership agrees with the list predicate
-used by the frame proof. Each successful rule still needs its own frame at
-the reached state.
+For a fresh record with distinct string keys and closed literal values,
+the [literal planner](../checker/Checker/Machine/LiteralObject.lean)
+builds the ordered data descriptors once. It checks each decoded key
+against a hash set of earlier names. `MachineLiteralBudget.plain?`
+proves that each value evaluates without reading or changing the partial
+object. `splitField` proves that allocating the extended record gives the
+same address and state as allocating the previous record and running
+`CreateDataPropertyOrThrow` on the new key in a nonroot region.
+`MachineNestedArray.literalRecord` therefore needs one private allocation.
+It replays all the individual machine steps, including the key and value
+costs. A repeated key, a binding read or a nested allocation sends the
+record through the sequential field planner, which can still batch
+literal records inside it.
+
+Repeatedly appending to the growing property list took
+[7.43 seconds](https://app.buildbuddy.io/invocation/3190c63a-5172-4bc3-ba02-00fcb4a6afcf)
+in `MachineNestedArray.planOn?` for a synthetic declaration with 8,192
+distinct numeric fields after an independent call. The
+[batched plan](https://app.buildbuddy.io/invocation/edfec790-8882-443b-96de-61687aac1921)
+took 3.75 ms in the same Lean profiler sweep. Both accepted all six
+widths from 8 to 8,192. These timings cover the host allocation planner
+alone.
+
+The [declaration checker](../checker/Checker/Machine/Object.lean)
+uses the same ordered descriptors and erased `MachineLiteralObject.Writes`
+trace. `MachineObject.writesRun` proves the fuel boundary up to the empty
+property list. The nested planner consumes its final property step there.
+For a declaration, the checker runs the usual four-step continuation on
+the finished object, including the destination write. A frozen `var`
+still fails. The trace also supplies the publication and region proofs
+for declarations with literal names. Computed keys still require the
+sequential checker and cannot supply those stronger proofs.
+
+In [five paired Lean profiler sweeps](https://app.buildbuddy.io/invocation/04c0aeff-3138-4ec4-bc7f-bad051383bed)
+of `MachineObject.check?` on synthetic numeric records, median time fell
+from 822 to 2.76 ms for 8,192 fields and from 43.4 to 0.434 ms for
+2,048 fields. The eight-field control took 9.92 and 6.02 µs respectively.
+Both versions returned identical fuel thresholds and full states at all
+nine widths, including empty and single-field records.
+
+During [host rotation](../checker/Checker/RotationObservation.lean),
+try two reusable proofs for declarations crossing delayed actions.
+Both use [the same index](../checker/Checker/Host/Allocation.lean) of
+direct roots. When an action is delayed, `PeerRoots.extend?` records its
+own region and the regions captured by its linked environment. It checks
+scope support when extending the index. The single-call fallback can
+repeat that check. An unsupported action prevents later use of the index.
+The index covers the entire delayed word, even when a new action
+invalidates the previous heap proof.
+
+For each proposed envelope, `PeerRoots.check?` checks that it contains
+the direct roots and the objects handed to the host. It reads both the
+object and binding rows for each included region in the current state.
+Every outgoing edge starts in one of those rows, so the resulting
+`Access` proof also covers the full store. A closure in a visible row
+can still expose a binding outside the proposal and defeat the check.
+
+The [reading rule](../checker/Checker/Host/Crossing.lean) checks the
+operand and execution budget, then checks that region zero and the
+peers' regions contain every peer capture and are closed under heap
+and binding edges. `peerIndex_eq` identifies the indexed regions with
+the frame predicate. The declaration changes only its own region outside
+this set, so the next declaration can reuse the proof. Delaying another
+action invalidates it.
+
+If the peers capture bindings elsewhere, the allocation rule can
+instead use the larger set of regions reachable from those captures.
+It checks each initializer's reads, destination and required host promises
+at the reached state. `Local.inRegion_put` and `Access.put` prove that
+updating only a region outside this set preserves closure, even when the
+new row holds a function that captures other bindings.
+
+If allocation planning fails, `localWindow?` can use the same proposed
+envelope for a declaration with a separate local execution proof, such
+as a regular expression literal. The destination must be outside the
+envelope. The declaration proof can depend on host promises that the
+probe does not satisfy, so check the resulting state's visible rows
+before caching the frame. The cursor shares the declaration proof with
+the private fallback and tries allocation only once per row, including
+for a single delayed call. A miss still tries the other crossing rules.
+If an unsupported action prevents extending the index, the cursor clears
+the frame and skips the window checks. The declaration proof stays lazy
+and the single-call rules can still run. The all-outcomes check and its
+refusal still precede this observation pass.
+
+Delaying another action invalidates the frame proof for the enlarged
+word and leaves the reached state unchanged. The cursor keeps the regions
+it already expanded, even if the previous plan failed. It queues each new
+action's region and direct captures until a declaration needs a proposal.
+`PeerRoots.resume` follows edges only from newly reached regions.
+The worklist and visited set are hints. `PeerRoots.check?` still checks
+the proposed envelope against the entire delayed word and reached store.
+A step that changes the state discards the traversal unless it supplies
+a checked allocation frame for the successor.
 
 Before building the [allocation frame](../checker/Checker/Host/Allocation.lean),
 check the declaration's initializer. A call such as `make()` cannot start
@@ -3161,26 +3293,57 @@ The common lift restores the unchanged suffix and checks the link boundary.
 A record, array, lexical read, arithmetic initializer or forwarded closure
 needs no rule for the syntax of its neighbors.
 
-`Compose.scanPair` records the successful steps on each side. The
-largest target rank seen at position i tells whether all source rows
-through i have arrived. Select the last such cut reached on both sides;
-materializing its budget composes the stored steps without evaluating
-either tail again. This rule applies to exact prefixes. The observation
+`Compose.scanPair` finds the last closed cut reached on both sides. A
+cut after i rows is closed when the largest target rank seen so far is
+at most i. Moving one class to the front of a block leaves no closed
+interior cut. In that case `scanTails` needs only the two final budgets.
+If either order stops early, the entire block remains pending. When
+shorter cuts are possible, retain each successful step so the selected
+budget can be composed without reevaluating the tails. The observation
 continuation can advance across pending rows and needs a different join.
 For a supplied exchange word every adjacent exchange must remove an
 inversion, and the final ranks must be in order. This admits both shortest
 words for a three-row reversal while rejecting redundant round trips.
 
-If the source stalls inside the common ID prefix, `Compose.sharedCut`
-skips comparing its scopes and statements. The target starts at the
-original state and the source keeps its history. Otherwise, sharing
-requires agreement of the linked rows and the first machine transition.
-Failure still sends the target back to the original state. On success,
-the proof transfers the source prefix budget to the target. Only the
-target scans from that cut, so subtract the shared count from the source
-count when aligning the tails. [`PrefixBudgetFor.extend`](../checker/Checker/Machine/Prefix.lean)
-takes the maximum of the target prefix and tail thresholds.
-The domain includes the host premises used by the prefix and either tail.
+When an active declaration moves in the entry, the common ID prefix
+can include every statement of a large dependency. Keeping every
+intermediate state there retains a new copy of the linked cell array
+after each write. [`Compose.scanPrefix`](../checker/Checker/Machine/Compose.lean)
+carries the maximum threshold, accumulated host requirements and latest
+state through that prefix. `sharedCut` transfers the resulting budget
+only after checking both the linked rows and the first machine transition.
+Both tails then start at the shared cut. Each tail keeps its own
+proof, and [`PrefixBudgetFor.extend`](../checker/Checker/Machine/Prefix.lean)
+combines it with the corresponding prefix budget.
+
+If the source encounters an unsupported statement, check only the rows
+it completed. On success, the statement stays pending and both scans
+resume there. A failed scope or first-tick comparison sends both scans
+back to the original state.
+
+Residual exchanges can also request an ordinary checkpoint without host
+premises or native array iteration. [`prefixBudgetFor?`](../checker/Checker/Machine/Prefix.lean)
+extends its budget one row at a time. It returns no budget if any row
+fails, without retaining the store before each write until that failure.
+
+In a synthetic trial, 9,700 entry units imported 1,024 names from a
+provider with 12,000 declarations. Moving 650 functions to 300 modules
+took 1.36 s in the CLI's execute stage in both runs. Adding one class
+at entry position 830 raised that stage to
+[6.03 s with histories](https://app.buildbuddy.io/invocation/2ec4764a-0fa3-4023-a8ba-5e8fa6b6eb9d)
+and [2.15 s with streaming](https://app.buildbuddy.io/invocation/43d3178e-971e-4cb9-a237-e51868ac022d).
+Peak RSS for the class trial fell from 2,382,184 to 140,400 KiB.
+Both trials produced the same verdict hashes as before.
+
+A second trial put a mutable cell, setter and getter immediately after
+the class and called the setter 100 rows later. Moving the registry
+with an opaque call near the end of the provider exercised the
+fallback. The same refusal took
+[14.85 s and 4,266,552 KiB](https://app.buildbuddy.io/invocation/40075482-6aec-4dc8-b440-4e93ce07a5a7)
+before and [5.26 s and 132,760 KiB](https://app.buildbuddy.io/invocation/cf99e81a-6d5b-410a-92ae-79dfbecf3602)
+after streaming the completed prefix and replay checkpoint. With the
+call first, execution fell from 5.51 s to 2.74 s. Without the call the
+registry move succeeded in both runs.
 
 The [record fixture](../checker/Checker/Test/RecordPrefixTest.lean) moves an
 allocation across three declarations after 101 shared rows. Changing

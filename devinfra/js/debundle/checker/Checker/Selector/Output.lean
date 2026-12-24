@@ -31,6 +31,7 @@ private def selectorKind : SelectorCandidates.SelectorKind → Selector.Export.S
   | .memberBinding => .binding
   | .sourceMatch => .sourceMatches
   | .claimStatement => .anonymousStatement
+  | .throughMatch => .throughMatch
 
 private def sourceMatchPreview (source : String) : String := Id.run do
   let mut words : Array String := #[]
@@ -101,7 +102,7 @@ private def sourceEntityInfo (chunk : ChunkCandidates) (candidate : Candidate) :
     Except String Selector.Export.EntityInfo := do
   let references ← candidate.entity.references.filterMapM (referenceInfo chunk candidate)
   let targets := candidate.identity.targets.map fun target => {
-    entity := if candidate.identity.kind == .claimStatement then
+    entity := if candidate.identity.kind == .claimStatement || candidate.identity.kind == .throughMatch then
       .anonymousStatement (candidate.identity.anonymousStatementIndex.getD 0)
     else .export target.exportName
     targetBinding := target.binding
@@ -458,6 +459,7 @@ structure MatchTarget where
   selectorIndex : Nat
   pattern : String
   names : Option (String × String)
+  throughLeading : Bool := false
   deriving DecidableEq
 
 structure Matched where
@@ -480,7 +482,7 @@ def chosen (entity : Entity) (result : Result) : Option (List Place) :=
 def project (id : Identity) (places : List Place) : List Matched :=
   id.targets.toList.zipWith (fun target place =>
     let names := target.binding.map (·, target.exportName)
-    ⟨⟨id.canonicalModulePath, id.selectorIndex, id.selectorPreview, names⟩,
+    ⟨⟨id.canonicalModulePath, id.selectorIndex, id.selectorPreview, names, id.kind == .throughMatch⟩,
       place.unit.toNat, place.binding⟩) places
 
 /-- Require a single whole candidate row, not unrelated per-position

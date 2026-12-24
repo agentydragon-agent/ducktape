@@ -560,9 +560,26 @@ registerRoutes(
   rpcRoute(EnvironmentService.method.listVolumes, () =>
     create(ListVolumesResponseSchema, { volumes: retainedVolumes })
   ),
+  rpcRoute(EnvironmentService.method.watchVolumes, (_input, signal) => {
+    let previous = new Set(retainedVolumes.map((v) => v.request!.uid));
+    return liveRpcWatch(
+      EnvironmentService.method.watchVolumes,
+      [{ frame: { case: "snapshot", value: { volumes: [...retainedVolumes] } } }, snapshotComplete],
+      () => {
+        const current = new Set(retainedVolumes.map((v) => v.request!.uid));
+        const removed = [...previous]
+          .filter((uid) => !current.has(uid))
+          .map((uid) => ({ frame: { case: "removed" as const, value: { uid } } }));
+        previous = current;
+        return [...removed, ...retainedVolumes.map((value) => ({ frame: { case: "upsert" as const, value } }))];
+      },
+      signal
+    );
+  }),
   rpcRoute(EnvironmentService.method.createVolume, (request) => {
     const volume = create(VolumeSchema, { request, claimUid: "created-claim", backingState: "Pending" });
     retainedVolumes.push(volume);
+    publishStreams(EnvironmentService.method.watchVolumes);
     return volume;
   }),
   rpcRoute(EnvironmentService.method.deleteVolume, ({ uid }) => {
@@ -570,24 +587,37 @@ registerRoutes(
     if (index === -1 || retainedVolumes[index]!.environmentUid)
       throw new ConnectError("Volume unavailable", Code.Aborted);
     retainedVolumes.splice(index, 1);
+    publishStreams(EnvironmentService.method.watchVolumes);
     return {};
   }),
-  rpcRoute(EnvironmentService.method.listRuntimeAssignments, () => ({
-    items: [
-      {
-        environmentUid: "runtime-ready-sandbox-uid",
-        environmentName: "ready-sandbox",
-        generation: 12n,
-        incarnationUid: "runtime-ready-sandbox-pod",
-        host: "10.42.0.18",
-        port: 7443,
-        expectedPeerUri: "spiffe://agentplane.test/ns/sandboxes/sa/ready-sandbox",
-        admission: RuntimeAdmission.SERVING,
-        acceptedBootId: "runtime-boot-12",
-      },
-    ],
-    nextPageToken: "",
-  })),
+  rpcRoute(EnvironmentService.method.watchRuntimeAssignments, (_input, signal) =>
+    rpcWatch(
+      [
+        {
+          frame: {
+            case: "snapshot" as const,
+            value: {
+              assignments: [
+                {
+                  environmentUid: "runtime-ready-sandbox-uid",
+                  environmentName: "ready-sandbox",
+                  generation: 12n,
+                  incarnationUid: "runtime-ready-sandbox-pod",
+                  host: "10.42.0.18",
+                  port: 7443,
+                  expectedPeerUri: "spiffe://agentplane.test/ns/sandboxes/sa/ready-sandbox",
+                  admission: RuntimeAdmission.SERVING,
+                  acceptedBootId: "runtime-boot-12",
+                },
+              ],
+            },
+          },
+        },
+        snapshotComplete,
+      ],
+      signal
+    )
+  ),
   rpcRoute(EnvironmentService.method.listEnvironmentTemplates, () => ({ names: ["runner"] })),
   rpcRoute(AppService.method.getSandboxForm, () => ({
     policySets: [...TEST_CODER_POLICY_SETS, "pypi", "github-public"],
@@ -707,26 +737,31 @@ registerRoutes(
       }),
     });
   }),
-  rpcRoute(EnvironmentService.method.getRuntimeDiagnostics, (input) =>
-    runtimeDiagnosticsFixture(sandboxByUid(input.environmentUid)!.uid, {
-      environmentRuntimeBootId: "visual-runner-boot-01",
-      lifecycle: acknowledgedQuiescingLifecycleFixture({
-        generation: 3n,
-        sessionId: "ready-session",
-        journalSealUid: "visual-incarnation-01",
-        journalSealCursor: 19n,
-        acknowledgementCursor: 18n,
-      }),
-      processes: [
-        {
-          processId: "visual-claude-process-01",
-          pid: 18001n,
-          harness: Harness.CLAUDE,
-          state: ProcessState.RUNNING,
-          assignedSessionIds: ["ready-session"],
-        },
+  rpcRoute(EnvironmentService.method.watchRuntimeDiagnostics, (input, signal) =>
+    rpcWatch(
+      [
+        runtimeDiagnosticsFixture(sandboxByUid(input.environmentUid)!.uid, {
+          environmentRuntimeBootId: "visual-runner-boot-01",
+          lifecycle: acknowledgedQuiescingLifecycleFixture({
+            generation: 3n,
+            sessionId: "ready-session",
+            journalSealUid: "visual-incarnation-01",
+            journalSealCursor: 19n,
+            acknowledgementCursor: 18n,
+          }),
+          processes: [
+            {
+              processId: "visual-claude-process-01",
+              pid: 18001n,
+              harness: Harness.CLAUDE,
+              state: ProcessState.RUNNING,
+              assignedSessionIds: ["ready-session"],
+            },
+          ],
+        }),
       ],
-    })
+      signal
+    )
   )
 );
 
@@ -797,12 +832,12 @@ registerRoutes(
 registerRoutes(
   ...dispatcherInventoryRoutes(threadState, flags),
   // The current WorkloadCredential record is independent of a Sandbox's configured Identity.
-  rpcRoute(EnvironmentService.method.getEnvironmentIdentityRecord, (input) => {
+  rpcRoute(EnvironmentService.method.watchEnvironmentIdentityRecord, (input, signal) => {
     const sandbox = sandboxByUid(input.environmentUid);
     if (!sandbox) return fail(Code.NotFound, "environment not found");
     const identityName = RETAINED_IDENTITY_RECORDS.get(sandbox.name);
     const identity = identityName ? identities.find((item) => item.identity?.name === identityName)?.identity : null;
-    return identity ? { identity: { name: identity.name, uid: identity.uid } } : {};
+    return rpcWatch([identity ? { identity: { name: identity.name, uid: identity.uid } } : {}], signal);
   }),
   rpcRoute(EnvironmentService.method.setEnvironmentIdentity, (input) => {
     const sandbox = sandboxByUid(input.environmentUid);

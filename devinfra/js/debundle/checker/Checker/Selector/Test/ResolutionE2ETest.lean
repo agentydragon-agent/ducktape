@@ -135,3 +135,98 @@ public def main : IO Unit := do
   check (placement.imports == [("logic", [Debundle.Checker.Resolved.ImportEntry.module "vendor/math",
       Debundle.Checker.Resolved.ImportEntry.chunk "vendor"])])
     "authored module and chunk imports were not retained in typed placement"
+
+  let throughSource := "const early = 0, enabled = true; opaque().install(); tail();"
+  let throughProgram ← IO.ofExcept (NativeJs.resolveSource throughSource)
+  let throughInput : ChunkProgram := {
+    chunk := "main"
+    program := throughProgram.program
+    modules := #[{ path := "startup", spec := {
+      throughMatch := some "const DECLARATORS, enabled = true;"
+      imports := some #[]
+    }}]
+    sourceSha256 := some digest
+    importOrder := #["startup"]
+  }
+  let throughOutput ← IO.ofExcept (resolveOutput throughInput)
+  let throughPlacement := Placement.fromSelector throughOutput.placement
+  check (throughPlacement.ownership.units.map (·.owner) ==
+      #[some "startup", some "startup", none, none])
+    "through_match did not claim the contiguous prefix through the final split declarator"
+  let throughChunk ← IO.ofExcept (resolveChunk throughInput)
+  check (throughChunk.ownership.units.map (·.owner) == throughPlacement.ownership.units.map (·.owner))
+    "resolveChunk did not preserve through_match prefix ownership"
+
+  let withRest (input : ChunkProgram) : ChunkProgram := { input with
+    mode := .catchallFile "rest"
+    modules := input.modules.push { path := "rest", spec := { imports := some #[] } }
+    importOrder := input.importOrder.push "rest"
+  }
+  let split ← IO.ofExcept (resolveChunk (withRest throughInput))
+  check (split.ownership.units.map (·.owner) == #[some "startup", some "startup", some "rest", some "rest"])
+    "the catchall took a split declarator from the prefix"
+
+  let importedCall : ChunkProgram := { throughInput with
+    program := (← IO.ofExcept (NativeJs.resolveSource
+      "const ready = true; import { log } from './vendor.js'; log(ready);")).program
+    modules := #[{ path := "startup", spec := { throughMatch := some "log(ready);", imports := some #[] } }]
+  }
+  let called ← IO.ofExcept (resolveChunk importedCall)
+  check (called.ownership.units.map (·.owner) == #[some "startup", none, some "startup"])
+    "through_match must preserve the import between a declaration and its use"
+
+  let exhausted ← IO.ofExcept (resolveChunk (withRest importedCall))
+  check (exhausted.ownership.units.map (·.owner) == #[some "startup", none, some "startup"] &&
+      exhausted.ownership.owners == ["startup"] && exhausted.imports == [("startup", [])])
+    "a prefix spanning all executable units retained an empty catchall or moved the import"
+
+  let importEnd : ChunkProgram := { throughInput with
+    program := (← IO.ofExcept (NativeJs.resolveSource "const early = 0; import './effect.mjs';")).program
+    modules := #[{ path := "startup", spec := { throughMatch := some "import './effect.mjs';", imports := some #[] } }]
+  }
+  let .error why := resolveOutput importEnd | throw (IO.userError "accepted a static import as the prefix endpoint")
+  check (why.contains "startup: through_match: static import at unit 1") why
+
+  let simpleThroughProgram ← IO.ofExcept (NativeJs.resolveSource
+    "const early = 0; opaque().install(); tail();")
+  let simpleThrough : ChunkProgram := { throughInput with
+    program := simpleThroughProgram.program
+    modules := #[{ path := "startup", spec := {
+      throughMatch := some "EXPR().install();"
+      imports := some #[]
+    }}]
+  }
+  let simpleThroughOutput ← IO.ofExcept (resolveOutput simpleThrough)
+  check ((Placement.fromSelector simpleThroughOutput.placement).ownership.units.map (·.owner) ==
+      #[some "startup", some "startup", none])
+    "through_match did not claim its simple leading startup prefix"
+
+  let missing : ChunkProgram := { throughInput with
+    program := (← IO.ofExcept (NativeJs.resolveSource "init();")).program
+    modules := #[{ path := "startup", spec := {
+      throughMatch := some "EXPR().install();"
+      imports := some #[]
+    }}]
+  }
+  check (!(resolveOutput missing).isOk) "accepted a missing through_match"
+  let ambiguous : ChunkProgram := { missing with
+    program := (← IO.ofExcept (NativeJs.resolveSource "one().install(); two().install();")).program
+  }
+  check (!(resolveOutput ambiguous).isOk) "accepted an ambiguous through_match"
+  let conflictingBinding : SourceMatch := {
+    matchSource := "const early = 0;"
+    kind := .bindings ⟨.local "early", #[]⟩
+  }
+  let startupSpec : Module := { throughMatch := some "opaque().install();", imports := some #[] }
+  let otherSpec : Module := { sourceMatches := #[conflictingBinding], imports := some #[] }
+  let conflict : ChunkProgram := { throughInput with
+    modules := #[
+      { path := "startup", spec := startupSpec },
+      { path := "other", spec := otherSpec }
+    ]
+    importOrder := #["startup", "other"]
+  }
+  check (!(resolveOutput conflict).isOk) "accepted a through_match prefix conflicting with another owner"
+  let .error why := resolveOutput { conflict with mode := .catchallFile "other" }
+    | throw (IO.userError "a prefix overwrote an explicit claim made by the catchall owner")
+  check (why.contains "startup prefix conflicts at unit 0, already claimed by other") why

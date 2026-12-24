@@ -83,27 +83,82 @@ private structure Residual (ps : List HostPromise) (s : State World.probe) (xs :
     SameAt (Machine.runUnits (n+2) xs (linkState w d s))
       (Machine.runUnits (n+2) pending (linkState w d next))
 
+/-- Only a proved frame survives a state change. Delaying another row
+leaves the state unchanged, so we can keep the traversal as a hint. -/
+private inductive Window (s : State World.probe) (pending : List LinkedUnit) where
+  | unchecked
+  | growing (seen : Std.HashSet Nat) (todo : List Nat)
+  | reading (frame : PeerFrame s pending)
+  | allocation (frame : AllocationFrame s pending)
+
+private structure Cursor where
+  state : State World.probe
+  pending : List LinkedUnit
+  roots : Option (PeerRoots pending)
+  cache : Window state pending := .unchecked
+
+private def Cursor.delay {s pending} (roots : Option (PeerRoots pending)) (cache : Window s pending)
+    (row : LinkedUnit) : Cursor :=
+  let extended := roots.bind (·.extend? [row])
+  let next : Window s (pending ++ [row]) := match cache, extended with
+    | .allocation saved, some (_,added) => .growing saved.visible added
+    | .growing seen todo, some (_,added) => .growing seen (added ++ todo)
+    | _, _ => .unchecked
+  ⟨s,pending ++ [row],extended.map Prod.fst,next⟩
+
+/-- A missed move leaves the checkpoint unchanged. Return any traversal
+the declaration attempted, even if no plan could use its result. -/
+private def advanceWindow (work : Prepared p q) (ps : List HostPromise) (s : State World.probe)
+    (pending : List LinkedUnit) (roots : Option (PeerRoots pending)) (cache : Window s pending) (row : LinkedUnit) :
+    Except (Window s pending) ((h : Across ps s pending row) × Window h.next pending) := do
+  if empty : pending = [] then
+    let some b := completionStep? ps s row | throw cache
+    return ⟨⟨b.threshold,b.next,b.run,by
+      intro w hw d n enough
+      rw [empty,List.nil_append,cons _ row,M.bind_apply,b.run w hw d n enough]
+      exact .refl _⟩,.unchecked⟩
+  let scopes := Thunk.mk fun _ => roots
+  let declaration := Thunk.mk fun _ => declaration? work ps s row
+  let mut onMiss := cache
+  -- A failed extension clears both the index and the frame. Keep the
+  -- declaration lazy in that case and still try the single-call rules.
+  if let (.decl _ _ init, some index) := (row.stmt, roots) then
+    if !(cache matches .allocation _) then
+      let frame := Thunk.mk fun _ => match cache with
+        | .reading kept => some ⟨kept⟩
+        | _ => peerFrame? s pending index
+      if let some ⟨h,kept⟩ := acrossReading? ps pending s row frame then
+        return ⟨h,.reading kept⟩
+    if allocationCandidate init || declaration.get.isSome then
+      let plan := match cache with
+        | .allocation saved => saved.proposal
+        | .growing seen todo => index.resume s seen todo
+        | _ => index.propose s
+      if let some ⟨h,next⟩ := allocation? ps s pending row (Thunk.mk fun _ => some plan) then
+        return ⟨h.across,.allocation next⟩
+      if let some decl := declaration.get then
+        if let some ⟨h,next⟩ := localWindow? decl plan then
+          return ⟨h,.allocation next⟩
+      onMiss := .growing plan.visible []
+  let some h := commute? work ps s pending row scopes (tryAllocation := false) (declaration := declaration)
+    | throw onMiss
+  return ⟨h,.unchecked⟩
+
 /-- A sufficient-bound cursor carries earlier opaque effects verbatim.
 Only a proof against every one of them can advance the current row. -/
 private def observationLaws (held : Std.HashSet Nat) (work : Prepared p q) (ps : List HostPromise) :
-    Compose.Driver (State World.probe × List LinkedUnit) (fun c xs => Residual ps c.1 (c.2 ++ xs)) where
-  stop := fun c xs => ⟨0,c.1,c.2 ++ xs,fun _ _ _ _ _ => .refl _⟩
-  step := fun (s,pending) row => do
+    Compose.Driver Cursor (fun c xs => Residual ps c.state (c.pending ++ xs)) where
+  stop := fun c xs => ⟨0,c.state,c.pending ++ xs,fun _ _ _ _ _ => .refl _⟩
+  step := fun ⟨s,pending,roots,cache⟩ row => do
     if pending.isEmpty && (terminal? [row]).isSome then none
-    let step? : Option (Across ps s pending row) := do
-      guard (!held.contains row.id)
-      if empty : pending = [] then
-        let b ← completionStep? ps s row
-        return ⟨b.threshold,b.next,b.run,by
-          intro w hw d n enough
-          rw [empty,List.nil_append,cons _ row,M.bind_apply,b.run w hw d n enough]
-          exact .refl _⟩
-      commute? work ps s pending row
-    match step? with
-    | none => return ⟨(s,pending ++ [row]),fun xs tail => by
+    let result := if held.contains row.id then .error cache else advanceWindow work ps s pending roots cache row
+    match result with
+    | .error prev =>
+      return ⟨Cursor.delay roots prev row,fun xs tail => by
+        change Residual ps s ((pending ++ [row]) ++ xs) at tail
         simpa only [List.append_assoc,List.singleton_append] using tail⟩
-    | some h =>
-      return ⟨(h.next,pending),fun xs tail =>
+    | .ok ⟨h,next⟩ =>
+      return ⟨⟨h.next,pending,roots,next⟩,fun xs tail =>
         ⟨max h.ticks tail.ticks,tail.next,tail.pending,by
           intro w hw d n enough
           have one := (h.move w hw d n (by omega)).bind (fun _ => Machine.runUnits (n+2) xs)
@@ -118,7 +173,8 @@ Only the pending word can acquire further sufficient-bound evidence. -/
 private def continueAt (held : Std.HashSet Nat) (work : Prepared p q) (ps : List HostPromise)
     {s xs} (cut : Compose.Front (Compose.Budget ps) s xs) : Residual ps s xs :=
   let start := cut.budget.2
-  let tail : Residual ps start.next cut.rest := (observationLaws held work ps).scan (start.next,[]) cut.rest
+  let tail : Residual ps start.next cut.rest :=
+    (observationLaws held work ps).scan {state := start.next, pending := [], roots := some .empty} cut.rest
   ⟨max start.threshold tail.ticks,tail.next,tail.pending,by
     intro w hw d n enough
     conv => lhs; rw [cut.split, MachineExchange.append, M.bind_apply,

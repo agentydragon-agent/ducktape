@@ -493,3 +493,115 @@ test("moving the startup caller would expose an uninitialized import to the writ
   assert.equal(api.calls, 2);
   assert.equal(api.target, 1);
 });
+
+const startupChunks = ["effect=effect.mjs", "provider=provider.mjs"];
+
+test("a startup prefix crosses static imports without moving their edges", async () => {
+  const { entry, ast, importOutput } = runSpec("bindings_prefix_import", { chunks: startupChunks });
+  const requests = (file) => ast(file).body.filter((node) => node.type === "ImportDeclaration");
+  assert.deepEqual(
+    requests("entry.mjs").map((node) => node.source.value),
+    ["./effect.mjs", "./provider.mjs", "./main/startup.mjs"]
+  );
+  assert.deepEqual(
+    requests("main/startup.mjs").map((node) => node.source.value),
+    ["../provider.mjs"]
+  );
+  // The side-effect import writes 1 before the moved calls append 2 and 3.
+  for (const api of [await import(entry), await importOutput()]) {
+    assert.deepEqual(api.result, [12, 123, 123]);
+  }
+  const startup = await importOutput("main/startup.mjs");
+  assert.deepEqual([startup.first, startup.second], [12, 123]);
+});
+
+test("a static import after the startup prefix still evaluates before its moved body", async () => {
+  const { entry, ast, importOutput } = runSpec("bindings_prefix_import", {
+    entry: "late-entry.mjs",
+    config: "late.yaml",
+    chunks: ["effect=late-before-effect.mjs", "provider=late-provider.mjs", "late-effect=late-effect.mjs"],
+  });
+  const requests = (file) => ast(file).body.filter((node) => node.type === "ImportDeclaration");
+  assert.deepEqual(
+    requests("late-entry.mjs").map((node) => node.source.value),
+    ["./late-before-effect.mjs", "./late-provider.mjs", "./late-effect.mjs", "./main/startup.mjs"]
+  );
+  for (const api of [await import(entry), await importOutput()]) {
+    // Both side-effect imports evaluate before either moved statement: 1, 4, 2, 3.
+    assert.deepEqual(api.result, [142, 1423, 1423]);
+  }
+});
+
+for (const [config, reason] of [
+  ["missing.yaml", /startup\.mjs: imports: missing provider\.mjs/],
+  ["no-effect.yaml", /missing effect\.mjs .*side-effect import/],
+  ["reordered.yaml", /move changes executable source order/],
+]) {
+  test(`a startup prefix still checks imported reads and side effects with ${config}`, () => {
+    const { verdict } = runSpec("bindings_prefix_import", { chunks: startupChunks, config, expected: 1 });
+    assert.match(verdict.reason, reason);
+  });
+}
+
+test("a startup prefix reads the catchall's private cell before and after initialization", async () => {
+  const { entry, importOutput } = runSpec("bindings_prefix_rest");
+  for (const api of [await import(entry), await importOutput()]) {
+    assert.deepEqual(Object.keys(api), ["early", "read"]);
+    assert.equal(api.early, undefined);
+    assert.equal(api.read(), 5);
+  }
+  const startup = await importOutput("main/startup.mjs");
+  assert.equal(startup.read, (await importOutput()).read);
+  assert.equal((await importOutput("main/rest.mjs")).late, 5);
+});
+
+test("a startup prefix moves the exported declaration and leaves its alias on the entry", async () => {
+  const { entry, importOutput } = runSpec("bindings_prefix_rest", { entry: "metadata.mjs" });
+  const output = await importOutput();
+  for (const api of [await import(entry), output]) {
+    assert.deepEqual(Object.keys(api), ["capture", "early", "read"]);
+    assert.equal(api.capture, api.read);
+    assert.equal(api.early, undefined);
+    assert.equal(api.capture(), 5);
+  }
+  const startup = await importOutput("main/startup.mjs");
+  assert.equal(startup.read, output.read);
+  assert.equal(Object.hasOwn(startup, "capture"), false);
+});
+
+test("reversing the requests would initialize the captured var before the early read", () => {
+  const { verdict } = runSpec("bindings_prefix_rest", { config: "reversed.yaml", expected: 1 });
+  assert.equal(verdict.refusal.blocker, "schedule-proof");
+});
+
+test("leaving the private cell in the entry would add a public export", () => {
+  const { verdict } = runSpec("bindings_prefix_rest", { config: "inline.yaml", expected: 1 });
+  assert.equal(verdict.refusal.blocker, "export-mismatch");
+  assert.equal(verdict.refusal.primaryCause, "unclaimed");
+  assert.deepEqual(
+    verdict.refusal.missingDependencies.map(({ binding }) => binding),
+    ["late"]
+  );
+});
+
+for (const entry of ["entry.mjs", "spread.mjs"]) {
+  test(`a copy can cross a call that reads its source after another effect in ${entry}`, async () => {
+    const split = runSpec("bindings_shared_read", { entry, ecmascript: true, preview: { level: "up-to-stop" } });
+    const { source } = await split.importOutput("main/pair.mjs");
+    const api = await split.importOutput();
+    assert.equal(api.copy, source);
+    assert.deepEqual(api.kept, [1, source]);
+    assert.equal(api.calls, 1);
+  });
+}
+
+test("a copy cannot cross a call whose earlier argument replaces its source", async () => {
+  const { entry, verdict } = runSpec("bindings_shared_read", {
+    entry: "writer.mjs",
+    config: "writer.yaml",
+    expected: 1,
+  });
+  assert.equal(verdict.refusal.scheduleFailure.obligationCode, "structural_moved_region_access");
+  const api = await import(entry);
+  assert.equal(api.copy.value, 2);
+});

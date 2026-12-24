@@ -1,10 +1,13 @@
 module
 
+import Checker.Host.Allocation
 import Checker.Host.Rotation
 import Checker.Machine.Batch
+import Checker.Machine.Object
 import Checker.RecordRotation
 import Checker.Machine.PrivateReset
 import Checker.Startup.Transfer
+import EsmSplit.CoreJS.Equivalence.StateMatch
 import NativeJs.Input
 
 open Debundle.Request
@@ -196,6 +199,113 @@ private def batch (source : String) (ids : List Nat) (expected : Bool)
   if (cuts.bind (HostRotation.batch? work [])).isSome != expected then
     throw (IO.userError s!"unexpected machine batch verdict for {source}")
 
+/-- Region 2 has a cell but no heap row. Only the cell or a handoff to
+the host can expose the object in region 1. -/
+private def peerRoots : IO Unit := do
+  let cell : Addr := ⟨2,0⟩
+  let object : Addr := ⟨1,0⟩
+  let env : Env := ⟨[("value",cell)],.undef,none⟩
+  let peer : LinkedUnit := (1,.varDecl "value",env)
+  let some roots := HostRotation.PeerRoots.ofList? [peer]
+    | throw (IO.userError "missing roots for a variable declaration")
+  let base := initialState World.probe 1 []
+  let state := {base with
+    heap := base.heap.set! 1 #[{proto := none, props := []}]
+    cells := base.cells.push #[⟨some .undef,true⟩]}
+  let visible := Std.HashSet.ofList [0,cell.region]
+  unless (roots.check? state visible).isSome do
+    throw (IO.userError "rejected a closed cell beyond the heap bounds")
+  let assigned := state.assign cell (.obj object)
+  if (roots.resume assigned visible []).check.get.isSome then
+    throw (IO.userError "accepted the stale cell envelope after assignment")
+  unless (roots.propose assigned).check.get.isSome do
+    throw (IO.userError "fresh traversal missed the new cell target")
+  let handed := {state with world := {state.world with handed := #[object]}}
+  for (source,s) in [("cell",assigned), ("host handoff",handed)] do
+    if (roots.check? s visible).isSome then
+      throw (IO.userError s!"ignored an object exposed by a {source}")
+    unless (roots.check? s (visible.insert object.region)).isSome do
+      throw (IO.userError s!"rejected the closed envelope for a {source}")
+  let read := Expr.var "value"
+  unless (roots.extend? [(0,.expr read,env)]).isSome do
+    throw (IO.userError "could not extend roots with a read")
+  let pause := Expr.prim (.await (.assign "value")) [read]
+  if (roots.extend? [(0,.expr pause,env)]).isSome then
+    throw (IO.userError "extended roots through an await that retains its environment")
+
+/-- Grow the delayed word at a fixed checkpoint, then independently
+carry the original frame through a regular expression and another allocation. -/
+private def allocationFrame : IO Unit := do
+  let source := "function read() { return target; } function watch() { return late; } " ++
+    "report(read); var a = 1; var pattern = /a/g; var b = 2; var target = 3; " ++
+    "report(a); report(watch); var late = 4;"
+  let parsed ← IO.ofExcept (NativeJs.resolveSource source)
+  let file ← IO.ofExcept (GraphModule.fromAST "entry.mjs" parsed.program)
+  let input ← IO.ofExcept (({} : GraphInput).push file)
+  let graph ← IO.ofExcept (GraphState.init [] "entry.mjs" input)
+  let pair ← IO.ofExcept (checkProbePair graph.installed graph.installed)
+  let work := MachineFamily.prepare pair (OrderedMachine.scheduleRows pair)
+  let [call,a,pattern,b,target,later,watch,late] := OrderedMachine.active pair.before
+    | throw (IO.userError "unexpected allocation window")
+  let some ⟨first,frame⟩ := HostRotation.allocation? [] pair.before.ready [call] a
+    | throw (IO.userError "missing allocation frame")
+  let some roots := HostRotation.PeerRoots.ofList? [call]
+    | throw (IO.userError "missing direct capture index")
+  unless (roots.check? first.next frame.visible).isSome do
+    throw (IO.userError "independent initialization broke the frame")
+  if (roots.check? first.next (frame.visible.erase (target.id+1))).isSome then
+    throw (IO.userError "accepted an envelope missing the hoisted reader's target")
+  let some (more,added) := roots.extend? [later] | throw (IO.userError "could not extend the capture index")
+  let some (both,new) := more.extend? [watch] | throw (IO.userError "missing the second reader")
+  let plan := both.resume first.next frame.visible (new ++ added)
+  unless plan.check.get.isSome && plan.visible.contains (late.id+1) && !plan.visible.contains (b.id+1) do
+    throw (IO.userError "resuming the traversal lost a capture or exposed an unrelated binding")
+  if (both.resume first.next frame.visible new).check.get.isSome then
+    throw (IO.userError "accepted a traversal that skipped a delayed call")
+  if (both.resume first.next (plan.visible.erase (late.id+1)) []).check.get.isSome then
+    throw (IO.userError "trusted an incomplete traversal of the new reader")
+  let extended := frame.visible.insert (later.id+1)
+  if (more.check? first.next extended).isSome then
+    throw (IO.userError "ignored the later call's capture")
+  unless (more.check? first.next (extended.insert (a.id+1))).isSome do
+    throw (IO.userError "rejected the extended envelope")
+  let proposal := frame.proposal
+  if (HostRotation.allocation? [] first.next [call] pattern (Thunk.mk fun _ => some proposal)).isSome then
+    throw (IO.userError "expected the regular expression to require a local declaration proof")
+  let some init := HostRotation.declaration? work [] first.next pattern
+    | throw (IO.userError "missing regular expression declaration proof")
+  let some ⟨step,saved⟩ := HostRotation.localWindow? init proposal
+    | throw (IO.userError "regular expression lost the allocation frame")
+  let some ⟨second,next⟩ := HostRotation.allocation? [] step.next [call] b (Thunk.mk fun _ => some saved.proposal)
+    | throw (IO.userError "could not reuse the regular expression's successor frame")
+  let some protectedInit := HostRotation.declaration? work [] second.next target
+    | throw (IO.userError "missing declaration proof for the hoisted reader's target")
+  if (HostRotation.localWindow? protectedInit next.proposal).isSome then
+    throw (IO.userError "local declaration ignored the hoisted reader")
+  if (HostRotation.allocation? [] second.next [call] target (Thunk.mk fun _ => some next.proposal)).isSome then
+    throw (IO.userError "saved frame ignored the hoisted reader")
+
+/-- Exercise a wide literal through the same allocation planner used for
+host crossings. The complete property list must stay in source order. -/
+private def wideRecord : IO Unit := do
+  let indices := List.range 8192
+  let props := String.intercalate ", " (indices.map fun i => s!"field{i}: {i}")
+  let parsed ← IO.ofExcept (NativeJs.resolveSource ("report(0); var tree = {" ++ props ++ "};"))
+  let file ← IO.ofExcept (GraphModule.fromAST "entry.mjs" parsed.program)
+  let input ← IO.ofExcept (({} : GraphInput).push file)
+  let graph ← IO.ofExcept (GraphState.init [] "entry.mjs" input)
+  let linked ← IO.ofExcept (checkLink graph.installed)
+  let [call,row] := OrderedMachine.active linked | throw (IO.userError "unexpected record schedule")
+  let some ⟨step,_⟩ := HostRotation.allocation? [] linked.ready [call] row
+    | throw (IO.userError "could not move a wide record across an independent call")
+  let some budget := MachineObject.check? linked.ready row | throw (IO.userError "missing wide declaration")
+  unless budget.threshold == indices.length*6+6 && (StateMatch.probe budget.next step.next).isSome do
+    throw (IO.userError "wide declaration disagrees with the allocation plan")
+  let .ok (.obj a) _ := readVar row.env "tree" step.next | throw (IO.userError "unpublished record")
+  let some obj := step.next.objAt a | throw (IO.userError "missing record")
+  unless obj.props.map Prod.fst == indices.map (fun i => PropertyKey.str s!"field{i}") do
+    throw (IO.userError "wide record changed property order")
+
 private def memberAcrossArray : IO Unit := do
   let move (rhs : String) : IO (Except String GraphState) := do
     let parsed ← IO.ofExcept (NativeJs.resolveSource
@@ -229,6 +339,16 @@ private def aliasOverwrite : IO Unit := do
 
 public def main : IO Unit := do
   aliasOverwrite
+  peerRoots
+  allocationFrame
+  wideRecord
+  let captured := "var shared = 0; report(shared); var first = 2; var second = 3; "
+  let after := "var last = 4; console.log(first,second,last);"
+  batch (captured ++ "report(shared); " ++ after) [2,3,5] true
+  batch (captured ++ "report(last); " ++ after) [2,3,5] false
+  let growing := "function read() { return last; } " ++ captured
+  batch (growing ++ "report(shared); report(0); " ++ after) [3,4,7] true
+  batch (growing ++ "report(read); report(0); " ++ after) [3,4,7] false
   batch "report(0); var first = 2; report(1); var last = 3; console.log(first,last);" [1,3] true
   batch "report(0); var first = 2; report(last); var last = 3; console.log(first,last);" [1,3] false
   let prefixRows := "var first = 2; var second = 3; "
@@ -251,12 +371,18 @@ public def main : IO Unit := do
   batch (alias ++ "report(1); " ++ publish) [2,4] true
   batch (alias ++ "report(read()); " ++ publish) [2,4] false
   let earlier := "var publicValue = 1; function read() { return tree; } "
+  let pattern := "var first = 1; var tree = /a/g; var last = 2; console.log(read(),first,last);"
+  batch (earlier ++ "report(publicValue); " ++ pattern) [0,3,4,5] true
+  batch (earlier ++ "report(read()); " ++ pattern) [0,3,4,5] false
   let tree := "var tree = [{ values: [1, 2] }]; console.log(read());"
   batch (earlier ++ "report(publicValue); " ++ tree) [0,3] true
   batch (earlier ++ "report(read()); " ++ tree) [0,3] false
   let nested := "var tree = [{ values: [1, 2] }]; console.log(tree[0].values);"
   batch ("report(0); " ++ nested) [1] true
   batch ("report(tree); " ++ nested) [1] false
+  let literal := "var tree = { z: 1, label: 'a', flag: !0 }; console.log(tree.z);"
+  batch ("report(0); " ++ literal) [1] true
+  batch ("report(tree); " ++ literal) [1] false
   let record := "var dict = { next: () => 3, values: [] }; console.log(dict.next());"
   batch ("report(0); " ++ record) [1] true
   batch ("report(dict); " ++ record) [1] false

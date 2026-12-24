@@ -48,6 +48,16 @@ server's, makes no check.
 The first load leaves out the code editor. Until it arrives, code shows as plain text with hidden
 characters marked, and inline code is uncoloured. If it cannot load, the text stays that way.
 
+It also leaves out every screen but Home, and the Settings dialog: each loads the first time it
+opens. If one cannot load, as when a tab from before a rollout asks for code the new build lacks,
+its place shows the error and a Reload button, and the sidebar and other routes keep working.
+
+The first load also leaves out the Action renderers, fetched when the first Action view opens:
+until they arrive, a pending queue shows its heading without rows. If they cannot load, every
+Action shows the generic view of an Action without a renderer, which offers no decision buttons on
+its compact card. A pending queue then says so above its rows and offers a reload; the full card
+keeps its buttons.
+
 ## Agent messages
 
 Links in agent-written Markdown open in a new tab or window, leaving the thread open. Completed
@@ -99,7 +109,7 @@ controller-reported stop stage is `Stopped` shows the identity selector and chan
 or clearing it warns that the next identity can read files earlier agents left in the same
 workspace. The app sends an exact namespace/name/UID target to EnvironmentService through its
 authenticated facade and displays its admission refusal message. The "Retained identity record"
-reads the current Sandbox-owned WorkloadCredential on demand and offers an explicit refresh. An
+watches the current Sandbox-owned WorkloadCredential while the panel is mounted. An
 empty record is not historical proof: older credentials are revoked, and the UI says this is not
 a complete history. The new-environment identity picker awaits the open creation-contract question.
 
@@ -134,7 +144,7 @@ clears, while retaining unchanged metadata; it also accepts full summary updates
 status fields for listed Sessions; detailed lists additionally watch last-event times, and the open
 Thread alone watches model activity and idle timestamps.
 The sidebar keeps Search threads and its filter menu above the scrolling list.
-Show archived is in the vertical-dots menu to the right of Search threads.
+The chevron to the right of Search threads expands the Show archived switch inline, above the results.
 
 The Thread page uses Dispatcher placement to identify the exact Environment before History exists.
 A detached native Session shows “Detached” separately from suspension. Its Environment
@@ -340,8 +350,9 @@ RAM or filesystem space inside a guest disk.
 
 ## Runtime diagnostics
 
-The Status tab reads the EnvironmentService diagnostics RPCs through the authenticated
-app. It requires matching namespace/name/UID, a workload incarnation, an observation timestamp and
+The active Status tab watches Runtime diagnostics through the authenticated app.
+It stops observing when the tab closes or the Sandbox is suspended. During reconnect it
+labels the most recent observation for the same workload as last seen. It requires matching namespace/name/UID, a workload incarnation, an observation timestamp and
 a Runtime boot ID before displaying a snapshot. Missing or mismatched evidence is unavailable.
 
 The Status tab shows the Runtime's desired lifecycle mode and generation alongside the aggregate
@@ -350,28 +361,30 @@ controller's first unmet barrier and its resource/process identity, available ad
 journal seal identity, acknowledgement cursor, and surfaced lifecycle error. When progress belongs
 to an older generation, it is labeled as last progress and its blocker and error are withheld.
 
-The browser uses binary Connect to list, create and delete retained volumes. It follows the
-server's volume UID cursor through all pages and never retries mutations over JSON.
+The browser uses binary Connect to watch, list, create and delete retained volumes.
+List reads follow the volume UID cursor through all pages. Mutations never retry over JSON.
 The new Sandbox form fetches retained volumes automatically on open and after volume creation.
 Workspace and harness store pickers share the inventory. A failed read offers a retry without
-blocking launches using template defaults. The Volumes page (/volumes) lists all retained volumes,
+blocking launches using template defaults. The Volumes page (/volumes) watches all retained volumes,
 including attached and deleting ones, with links to the attached Sandboxes. Only the inventory
 offers deletion. An unattached volume with a pinned pending, bound, lost or missing claim can be
 deleted after confirming its full ID and storage details. The service rechecks attachment and claim
-ownership. A confirmed deletion removes just that row, preserving the search and expanded
-details. An uncertain result refreshes the inventory in place and offers a retry for unfinished
-deletions, including claims still terminating. The page never retries a deletion automatically.
+ownership. The watch updates and removes individual rows, preserving search and expanded details.
+While reconnecting, the last complete inventory remains visible and deletion is disabled until
+the replacement snapshot is complete. The page offers an explicit retry for unfinished deletions,
+including claims still terminating. It never retries a deletion automatically.
 
 **Delete unused** includes eligible volumes matching the current search, across the whole
 inventory when the search is empty. It skips attached volumes, deletions already in progress,
-claims with uncertain ownership and harness stores without a successful Session lookup or
-with retained Sessions. The confirmation lists the exact volumes and total capacity.
+claims with uncertain ownership and harness stores referenced by retained Sessions or whose
+Session inventory watch is not current. The confirmation lists the exact volumes and total
+capacity. A volume that becomes ineligible disables an open confirmation.
 Each deletion is checked independently. Failures identify the affected volumes.
 
-The Sandboxes list includes a Runtime assignments table from the EnvironmentService's paginated
+The Sandboxes list includes a Runtime assignments table from the EnvironmentService's watched
 inventory. It shows each Environment's Runtime generation, incarnation, host and port, expected peer
-URI, admission mode, and accepted boot ID. Refresh reloads every page; selecting an Environment
-opens its Sandbox page. The table is a point-in-time read; Refresh requests a new inventory.
+URI, admission mode, and accepted boot ID. Selecting an Environment opens its Sandbox page. Each complete snapshot
+replaces the table. During reconnect the last seen rows stay visible with navigation disabled.
 
 ## System status
 
