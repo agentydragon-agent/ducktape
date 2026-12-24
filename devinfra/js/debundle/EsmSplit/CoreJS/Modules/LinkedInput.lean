@@ -37,7 +37,7 @@ UTF-16 code units in Lean's JSON decoder, so with `keepMalformedTemplateRaw` opa
 With `importer`, the unit's module path, each relative `import()` specifier is the module path it requests: a
 moved unit keeps its requests although its specifiers change. -/
 private def unitSyntax (item : ESTree.ModuleItem) (keepMalformedTemplateRaw := false)
-    (importer : Option String := none) : ESTree.ModuleItem :=
+    (importer : Option String := none) (staticResolve := false) : ESTree.ModuleItem :=
   Id.run <| ESTree.Map.moduleItem {
     span := fun _ => none
     importSpecifier := fun l =>
@@ -47,6 +47,17 @@ private def unitSyntax (item : ESTree.ModuleItem) (keepMalformedTemplateRaw := f
     identifier := fun id =>
       { id with binder := none, binding := if id.binding == some .imported then some .module else id.binding }
     literal := fun l => { l with raw := none }
+    expression := fun e =>
+      if !staticResolve then e
+      else match importer with
+        | none => e
+        | some path =>
+          let target :=
+            if ModuleInput.isImportMetaUrl e then some path
+            else ModuleInput.resolvedMetaTarget path e
+          match target with
+          | some target => .unknown ("static-import-meta-url:" ++ target) none #[]
+          | none => e
     templateElement := fun tagged t =>
       if tagged || (keepMalformedTemplateRaw && !t.cookedWellFormed) then t else { t with raw := "" }
     function := fun f => pure { f with site := none }
@@ -699,9 +710,10 @@ def executableSlots (nodes : Array ESTree.TopLevel) : Array Nat := Id.run do
 /-- Equal ordered expression trees (including nested constructors) after spelling
 restoration. Relative dynamic imports are compared by their resolved targets.
 Use this before pairing lexical constructor occurrences. -/
-def sameSiteSyntax (source emitted : ESTree.ModuleItem) (sourcePath emittedPath : String) : Bool :=
-  unitSyntax (unwrapExportedDeclaration source) true (importer := sourcePath) ==
-    unitSyntax (unwrapExportedDeclaration emitted) true (importer := emittedPath)
+def sameSiteSyntax (source emitted : ESTree.ModuleItem) (sourcePath emittedPath : String)
+    (staticResolve := false) : Bool :=
+  unitSyntax (unwrapExportedDeclaration source) true (importer := sourcePath) (staticResolve := staticResolve) ==
+    unitSyntax (unwrapExportedDeclaration emitted) true (importer := emittedPath) (staticResolve := staticResolve)
 
 /-- Lower linked output syntax using its original executable ordinals. Imports
 and exports come from the syntax, and the body must account for every ordinal.
@@ -737,7 +749,7 @@ def parseLinkedModuleWithOrdinals (name : String) (nodes : Array ESTree.TopLevel
         unless
           unitSyntax actual (keepMalformedTemplateRaw := true) (importer := name) ==
             unitSyntax (unwrapExportedDeclaration expected.item) (keepMalformedTemplateRaw := true)
-              (importer := origin) do
+              (importer := origin) (staticResolve := staticResolve) do
           throw s!"{name}: emitted syntax differs from original {kind} {id}"
     return (id, stmt)
   return {
