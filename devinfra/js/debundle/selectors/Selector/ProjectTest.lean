@@ -58,6 +58,10 @@ private def methodSubsets : IO Unit := do
   check (← projectMatch one "class T { open(x) { return 0; } }").isNone "ignored a method body"
   check (← projectMatch one "class T { 'open'(x) { return x; } [key]() {} }").isSome
     "quoted method names or extra computed methods broke subset matching"
+  check (← projectMatch one "class T { field = true; static open(x) {} another = 0; open(x) { return x; } }").isSome
+    "static and instance methods with the same name were treated as ambiguous"
+  check (← projectMatch one "class T { field = true; renamedOpen(x) { return x; } }").isNone
+    "a class field edit made a renamed method key match"
 
   let accessors := "class K { ANY_METHODS; get size() { return 1; } set size(v) { STMT_LIST; } static size() {} }"
   check (← projectMatch accessors "class T { static size() {} set size(x) { save(x); } get size() { return 1; } }").isSome

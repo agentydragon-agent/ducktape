@@ -112,7 +112,7 @@ ${pattern}`,
   assert.deepEqual({ ...(await import(pathToFileURL(path.join(accepted.out, "main.mjs")))) }, { result: 14 });
 
   const duplicate = `const stable = 14;
-class Widget { open(first) { return stable; } close(other) { return stable; }
+class Widget { field = true; open(first) { return stable; } close(other) { return stable; }
     open(second) { return stable; } }
 export const result = new Widget().open(0);`;
   const refused = await runSpec("class-method-subset-duplicate", duplicate, [member], [], {
