@@ -363,6 +363,42 @@ private def testClassPlacement : IO Unit := do
   if (moveIn changed (extract "moved.mjs" [1])).isOk then
     throw (IO.userError "moved a write ahead of a static read in the TDZ")
 
+/-- Instance members are deferred until construction or method invocation.
+Moving their class across an unrelated earlier call must preserve that fact;
+eager static work and a call that observes the class name remain barriers. -/
+private def testClassAcrossCall : IO Unit := do
+  let check (text : String) : IO Bool := do
+    let graph ← graphSource text
+    let program := graph.installed
+    let [mod] := program.modules | throw (IO.userError "expected one source module")
+    let rows := mod.body
+    let some callPos := rows.findIdx? (fun row => row.2 matches .expr (.call ..))
+      | throw (IO.userError "missing call in class crossing fixture")
+    let some classPos := rows.findIdx? (fun row => row.2 matches .decl _ _ (.cls ..))
+      | throw (IO.userError "missing class in class crossing fixture")
+    unless callPos < classPos do throw (IO.userError "fixture class is not after its call")
+    let some unit := rows[classPos]? | throw (IO.userError "missing class row")
+    let reordered := rows.take callPos ++ [unit] ++
+      (rows.drop callPos).filter (fun row => row.1 != unit.1)
+    let candidate := {program with modules := [{mod with body := reordered}]}
+    let pair ← IO.ofExcept (checkProbePair program candidate)
+    return (checkLinkedMove [] pair true).toOption.any (fun proof => proof.proof.strength == .allOutcomes)
+
+  let deferred ← check
+    "function ping() { return 1; } ping(); class Box { value = ping(); read() { return this.value; } } export { Box };"
+  unless deferred do
+    throw (IO.userError "did not certify the deferred-only class across an unrelated call")
+
+  let eager ← check
+    "let count = 0; function ping() { count++; } ping(); class Box { static value = count; read() { return this.value; } } export { Box };"
+  if eager then
+    throw (IO.userError "certified eager static work across an earlier call")
+
+  let observed ← check
+    "function observe() { return Box; } observe(); class Box { value = 1; read() { return this.value; } } export { Box };"
+  if observed then
+    throw (IO.userError "certified a class crossing a call that observes its TDZ binding")
+
 private def testInitializerPlacement : IO Unit := do
   let seed : Nat × CoreJS.Stmt := (0, .decl .const "seed" (.num 7))
   let moved : Nat × CoreJS.Stmt := (1, .decl .const "moved" (.num 9))
@@ -1176,6 +1212,7 @@ def test : IO Unit := do
   testMovedOpenCall
   testHostBranch
   testClassPlacement
+  testClassAcrossCall
   testInitializerPlacement
   testConstantPlacement
   testSavedCallPlacement
