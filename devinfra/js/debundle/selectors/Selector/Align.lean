@@ -159,9 +159,9 @@ def alignAllIndexedM (possiblePositions : Array (Array Nat))
     pattern subject 0 0 initial #[]).run budget
   return result
 
-/-- A suffix cache entry is valid only when both the subject cursor and the
-matcher state agree. Prefix positions are deliberately kept out of the key:
-the cached result contains suffix positions which each caller can prepend. -/
+/-- A failed-suffix cache entry is valid only when the subject cursor and
+matcher state agree. Prefix positions are omitted because a failed suffix
+cannot contribute an alignment to any prefix. -/
 structure MemoKey (σ : Type) where
   patternIndex : Nat
   subjectIndex : Nat
@@ -222,9 +222,10 @@ partial def searchMemoM [BEq σ] [Hashable σ] (possiblePositions : Option (Arra
   set (remainingAfter, updatedCache)
   return results
 
-/-- Enumerate every top-level alignment while reusing suffix searches that
-reach the same pattern position, subject cursor, and matcher state. The budget
-counts unique states and retains the existing fail-closed limit semantics. -/
+/-- Enumerate every top-level alignment while reusing fully failed suffix
+searches that reach the same pattern position, subject cursor, and matcher
+state. Each cache hit charges the number of recursive visits made by the
+original search, preserving its fail-closed budget boundary exactly. -/
 def alignAllMemoizedIndexedM [BEq σ] [Hashable σ] (possiblePositions : Array (Array Nat))
     (matchItem : α → β → σ → Except ε (Option σ))
     (pattern : Array (Part α)) (subject : Array β) (initial : σ)
