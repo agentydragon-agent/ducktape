@@ -57,7 +57,13 @@ line count nor the number of files measures reconstruction quality.
 ## Write for the next build
 
 Use [structural selectors](selectors.md) and readable local names from the
-start. For example, for a writer that stores a list of record IDs:
+start. Every identifier in a source template, including an anonymous
+statement claim, matches by alpha correspondence. Keep stable literals,
+operators, property names and class member names as anchors; use holes for
+incidental statements and expressions. A statement-list gap is written
+`STMT_LIST;` inside a block. It matches a run of statements, including an
+empty run; use `STMT;` for a single-statement body. For example, for a writer
+that stores a list of record IDs:
 
 ```yaml
 imports: []
@@ -103,6 +109,41 @@ lookalike when possible: a reader and writer can mention the same keys.
 A unique match to the wrong operation is a failure. For a real release,
 inspect the new source and check that exact input again. The previous proof
 covers only the previous input.
+
+For a class, a stable method name can anchor the class while the class name,
+parameters and local bindings alpha-match. Leave unrelated members and method
+body statements as gaps when they are not part of the identity:
+
+```yaml
+source_matches:
+  - match: |
+      class Registry {
+        ANYTHING;
+        register(key, value) {
+          STMT_LIST;
+        }
+        ANYTHING;
+      }
+    bindings: [Registry]
+```
+
+Method names are structural property names, so use them only when the build
+keeps them stable. `ANYTHING;` leaves room for other class members, and
+`STMT_LIST;` leaves room for any statements inside the anchored method.
+
+When one module owns the leading startup prefix of a chunk, a module-level
+`through_match` identifies the final statement in that prefix:
+
+```yaml
+imports: []
+through_match: "EXPR().install();"
+```
+
+The match claims source units from the start of the chunk through the matched
+statement, including all split units from its final declaration. Static
+imports and standalone export lists remain metadata; they are not moved as
+part of that prefix. Missing, ambiguous or overlapping prefix claims fail
+closed.
 
 ## Pay for a group at a time
 
@@ -152,10 +193,14 @@ Each layout still pays for selection and checking its candidate graph.
 Putting every prefix of a growing spec in the batch still costs one check
 per prefix.
 
-If you need a verdict before drafting the next edit, use
+If a provisional equivalence result is enough to guide the next edit, use
 [interactive trials](../cli/README.md#try-layouts-interactively).
 Keep `debundle --repl main.js` open and send a new request after each
 spec edit. Restart the process when the input source changes.
+Each request is an independent provisional trial from the original graph; it
+does not continue a prior proposal's layout. The REPL does not accept host or
+deployment replay flags and never publishes files or returns an accepted
+verdict. Use the ordinary command for those checks.
 
 Each file in that loaded graph has its own selector analysis. If a proposal
 rebinds a chunk to another file, selectors use that file's analysis; restoring
