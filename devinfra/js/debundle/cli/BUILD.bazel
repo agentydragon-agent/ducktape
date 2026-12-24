@@ -520,6 +520,13 @@ js_test(
 )
 
 js_test(
+    name = "authored_phase_chain_test",
+    data = ["//devinfra/js/debundle"],
+    entry_point = "tests/selectors/authored_phase_chain_test.mjs",
+    env = {"DEBUNDLE": "$(rootpath //devinfra/js/debundle:debundle)"},
+)
+
+js_test(
     name = "dynamic_import_test",
     data = [
         "fixtures/dynamic_import/entry.mjs",
