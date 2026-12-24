@@ -187,7 +187,7 @@ public def main : IO Unit := do
   let .error why := resolveChunk anonymous | throw (IO.userError "a deferred anonymous claim accepted a declaration")
   check (why.contains "claim_statement requires one anonymous statement") why
 
-  let seriesSource := "const seed = { prelude: 1, first: 2, second: 3, continuation: 4, final: 5, tail: 6 }; opaquePrelude(seed.prelude); const first = seed.first; export { first as exposed }; const second = seed.second; const opaqueContinuation = seed.continuation; const final = seed.final; export { final, tail }; import './kept.mjs'; const tail = seed.tail;"
+  let seriesSource := "const seed = { prelude: 1, first: 2, second: 3, continuation: 4, final: 5, tail: 6 }; opaquePrelude(seed.prelude); const first = seed.first; export { first as exposed }; const second = seed.second; const opaqueContinuation = seed.continuation; function localLocation() { return import.meta.url; } const final = seed.final; export { final, tail }; import './kept.mjs'; const tail = seed.tail;"
   let seriesProgram ← IO.ofExcept (NativeJs.resolveSource seriesSource)
   let series : ChunkProgram := { throughInput with
     program := seriesProgram.program
@@ -208,8 +208,47 @@ public def main : IO Unit := do
   let seriesChunk ← IO.ofExcept (resolveChunk series)
   check (seriesChunk.ownership.units.map (·.owner) ==
       #[some "prelude", some "prelude", some "first", none, some "second", some "continuation",
-        some "continuation", none, none, none])
+        none, some "continuation", none, none, none])
     "ordered through_match spans did not preserve exact owners, metadata and residual units"
+  let stationaryCatchall ← IO.ofExcept (resolveChunk (withRest series))
+  check (stationaryCatchall.ownership.units.map (·.owner) ==
+      #[some "prelude", some "prelude", some "first", none, some "second", some "continuation",
+        none, some "continuation", none, none, some "rest"])
+    "ordered through_match moved a location-sensitive hoisted function or let catchall claim it"
+
+  let eagerMeta : ChunkProgram := { throughInput with
+    program := (← IO.ofExcept (NativeJs.resolveSource
+      "const url = import.meta.url; const final = url; export { final }; ")).program
+    modules := #[{ path := "startup", spec := { throughMatch := some "const final = url;", imports := some #[] } }]
+  }
+  check (!(resolveChunk eagerMeta).isOk) "accepted a prefix moving an eager import.meta.url read"
+
+  let eagerDynamic : ChunkProgram := { throughInput with
+    program := (← IO.ofExcept (NativeJs.resolveSource
+      "const pending = import(target); const final = true; export { final }; ")).program
+    modules := #[{ path := "startup", spec := { throughMatch := some "const final = true;", imports := some #[] } }]
+  }
+  check (!(resolveChunk eagerDynamic).isOk) "accepted a prefix moving an unresolved eager dynamic import"
+
+  let defaultFunction : ChunkProgram := { throughInput with
+    program := (← IO.ofExcept (NativeJs.resolveSource
+      "export default function localLocation() { return import.meta.url; } const final = true; export { final }; ")).program
+    modules := #[{ path := "startup", spec := { throughMatch := some "const final = true;", imports := some #[] } }]
+  }
+  let defaultFunctionChunk ← IO.ofExcept (resolveChunk defaultFunction)
+  check (defaultFunctionChunk.ownership.units.map (·.owner) == #[none, some "startup", none])
+    "moved a location-sensitive default-export function instead of keeping its hoisted row in the entry"
+
+  for lazySource in #[
+      "const pending = () => import('./lazy.mjs'); const final = true; export { final };",
+      "class Loader { load() { return import('./lazy.mjs'); } } const final = true; export { final };"
+    ] do
+    let lazyInput : ChunkProgram := { throughInput with
+      program := (← IO.ofExcept (NativeJs.resolveSource lazySource)).program
+      modules := #[{ path := "startup", spec := { throughMatch := some "const final = true;", imports := some #[] } }]
+    }
+    check (resolveChunk lazyInput).isOk
+      "refused a relocatable literal import inside a lazy arrow or class method"
 
   let importedCall : ChunkProgram := { throughInput with
     program := (← IO.ofExcept (NativeJs.resolveSource

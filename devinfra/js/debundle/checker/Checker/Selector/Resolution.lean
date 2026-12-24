@@ -2,6 +2,7 @@ module
 
 public import EsmSplit.CoreJS.Modules.LinkedInput
 public import EsmSplit.ESTreeUnits
+public import EsmSplit.CoreJS.Modules.ModuleLocation
 public import Checker.Selector.Output
 public import Checker.Selector.Readback
 
@@ -85,8 +86,20 @@ private def sourceNodes (input : GraphInput) (file : String) : Array ESTree.TopL
 def sourceNode (input : GraphInput) (file : String) (ordinal : Nat) : Option ESTree.TopLevel :=
   (sourceNodes input file)[ordinal]?
 
+def stationaryDependent (node : ESTree.TopLevel) : Bool :=
+  (node.item matches .statement (.declaration (.function_ _)) | .exportNamed { declaration := some (.function_ _), .. } | .exportDefault (.function_ _)) &&
+    CoreJS.ModuleLocation.dependent [] (.ofModuleItem node.item)
+
+def prefixLocationSafe (nodes : Array ESTree.TopLevel) (start endpoint : Nat) : Bool :=
+  (List.range (endpoint + 1 - start)).all fun offset =>
+    match nodes[start + offset]? with
+    | none => false
+    | some node =>
+      !CoreJS.ModuleLocation.dependent [] (.ofModuleItem node.item) (includeFunctionBodies := false)
+
 def prefixOwner (owner : String) (node : ESTree.TopLevel) : Option String :=
-  if ESTreeUnits.isMetadata node then none else some owner
+  let stationary := stationaryDependent node
+  if ESTreeUnits.isMetadata node || stationary then none else some owner
 
 /-- Per-receipt source-order facts reused across placement, ownership, and
 residual checks. -/
@@ -146,9 +159,17 @@ private def prefixUnits (prefixes : PrefixIndex) (hit : Matched) : List Nat :=
   (prefixRows prefixes hit).filterMap fun (i, owner) =>
     if owner == some hit.target.owner then some i else none
 
+private def prefixClaimUnits (prefixes : PrefixIndex) (hit : Matched) : List Nat :=
+  let start := prefixes.starts.getD hit.ordinal 0
+  (List.range (hit.ordinal + 1 - start)).filterMap fun offset =>
+    let i := start + offset
+    if prefixes.nodes[i]?.any (!ESTreeUnits.isMetadata ·) then some i else none
+
 def placedAt (prefixes : PrefixIndex) (chunk : ChunkPlacement) (hit : Matched) : Bool :=
   (if hit.target.throughLeading then
+    let start := prefixes.starts.getD hit.ordinal 0
     prefixes.ordered &&
+      prefixLocationSafe prefixes.nodes start hit.ordinal &&
       (prefixRows prefixes hit).all fun expected => row chunk expected.1 == some expected
    else hitOwner chunk hit) &&
     match hit.target.names with
@@ -179,7 +200,7 @@ def graphSource (input : GraphInput) (file : String) : Option String :=
 or retries. A packed declaration may contain both claimed and unclaimed units. -/
 def claimedWith (prefixes : PrefixIndex) (hits : List Matched) : Std.HashSet Nat :=
   Std.HashSet.ofList ((hits.flatMap fun hit =>
-    if hit.target.throughLeading then prefixUnits prefixes hit else [hit.ordinal]) ++
+    if hit.target.throughLeading then prefixClaimUnits prefixes hit else [hit.ordinal]) ++
     prefixes.directClaims)
 
 private def claimedAtMostOneSpan (input : GraphInput) (file : String)
@@ -190,7 +211,7 @@ private def claimedAtMostOneSpan (input : GraphInput) (file : String)
   for hit in hits do
     if hit.target.throughLeading then
       for i in [:hit.ordinal + 1] do
-        if (nodes[i]?.bind (prefixOwner hit.target.owner)) == some hit.target.owner then
+        if nodes[i]?.any (!ESTreeUnits.isMetadata ·) then
           result := i :: result
     else result := hit.ordinal :: result
   return Std.HashSet.ofList result

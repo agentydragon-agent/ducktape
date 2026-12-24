@@ -5,6 +5,7 @@ public import Selector.Diagnostics
 public import Selector.Resolution
 public import Selector.Source
 public import EsmSplit.ESTreeUnits
+public import EsmSplit.CoreJS.Modules.ModuleLocation
 
 @[expose] public section
 
@@ -493,6 +494,16 @@ def EntityInfo.describeTarget (info : EntityInfo) (position : Nat) : String := I
   let exported := (targetOutcomeName target.entity).map (fun name => s!", export {repr name}")
   return location ++ binding.getD "" ++ exported.getD ""
 
+private def sourcePieceIndices (source : Source.Index) : Array Nat := Id.run do
+  let mut seen : Std.HashMap Nat Nat := {}
+  let mut pieces := #[]
+  for unit in source.units do
+    let statement := Selector.Source.StatementIndex.toNat unit.statement
+    let piece := seen.getD statement 0
+    pieces := pieces.push piece
+    seen := seen.insert statement (piece + 1)
+  return pieces
+
 /-- Expand ordered through spans after point claims, before assigning residual
 slots or determining which owners need files. All split declarators of a
 statement share its metadata classification. -/
@@ -500,17 +511,30 @@ def claimPrefix (source : Source.Index) (info : EntityInfo) (start endpoint : Na
     (preserveClaims : Bool) (units : Array PlacementUnit) : Except String (Array PlacementUnit) := do
   let where_ := s!"{info.logicalModule}: through_match"
   let mut units := units
+  let pieces := sourcePieceIndices source
   for ordinal in [start: endpoint + 1] do
     let some row := units[ordinal]? | throw s!"{where_}: source unit {ordinal} is missing"
     let statement ← statementIndex source ⟨ordinal⟩
-    let some node := source.byStatement[statement]?.bind (·[0]?) |
+    let piece := pieces[ordinal]?.getD 0
+    let some node := source.byStatement[statement]?.bind (·[piece]?) |
       throw s!"{where_}: source unit {ordinal} has no statement"
+    let stationary :=
+      (node.item matches .statement (.declaration (.function_ _)) | .exportNamed { declaration := some (.function_ _), .. } | .exportDefault (.function_ _)) &&
+        CoreJS.ModuleLocation.dependent [] (.ofModuleItem node.item)
+    if !stationary && CoreJS.ModuleLocation.dependent [] (.ofModuleItem node.item) (includeFunctionBodies := false) then
+      throw s!"{where_}: eager import.meta or dynamic import use at unit {ordinal} cannot move in a startup prefix"
     if ESTreeUnits.isMetadata node then
       let kind := if node.item matches .import_ _ then "static import" else "named export list"
       if ordinal == endpoint then
         throw s!"{where_}: {kind} at unit {ordinal} cannot end a startup prefix"
       if row.owner.isSome then
         throw s!"{where_}: {kind} at unit {ordinal} must stay in the source module"
+      continue
+    if stationary then
+      if ordinal == endpoint then
+        throw s!"{where_}: location-sensitive hoisted function at unit {ordinal} cannot end a startup prefix"
+      if row.owner.isSome then
+        throw s!"{where_}: location-sensitive hoisted function at unit {ordinal} must stay in the source module"
       continue
     match row.owner with
     | none => units := units.set! ordinal { row with owner := some info.placementModule }
@@ -529,6 +553,7 @@ def placementFrom (chunkId sourceSha256 : String) (importOrder : Array String)
     throw "selector placement entity and metadata counts differ"
   let mut units := source.units.mapIdx fun ordinal _ => ({ ordinal } : PlacementUnit)
   let mut prefixes : Array (EntityInfo × Nat) := #[]
+  let mut reserved : Std.HashSet Nat := {}
   for (entity, entityIndex) in entities.zipIdx do
     let info := infos[entityIndex]!
     unless info.targets.size == entity.exports.size && info.targets.size == decisions[entityIndex]!.size do
@@ -570,13 +595,14 @@ def placementFrom (chunkId sourceSha256 : String) (importOrder : Array String)
     if endpoint < start then
       throw s!"{info.logicalModule}: through_match endpoint {endpoint} does not follow the previous endpoint {previousEndpoint}"
     units ← claimPrefix source info start endpoint (index > 0) units
+    for ordinal in [start: endpoint + 1] do reserved := reserved.insert ordinal
     previousEndpoint := endpoint
   -- Assign only unclaimed executable slots. A target may already own explicit
   -- claims, including readable names, and still receives just one move.
   if let some (owner, slots) := catchall then
     for i in slots do
       let some unit := units[i]? | throw s!"{chunkId}: missing catchall source unit {i}"
-      if unit.owner.isNone then units := units.set! i { unit with owner := some owner }
+      if unit.owner.isNone && !reserved.contains i then units := units.set! i { unit with owner := some owner }
   let retainedOwners := units.foldl (fun names unit => match unit.owner with
     | some owner => if names.contains owner then names else names.push owner
     | none => names) (#[] : Array String)
