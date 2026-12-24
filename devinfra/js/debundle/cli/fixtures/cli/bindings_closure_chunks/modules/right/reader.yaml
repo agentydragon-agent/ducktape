@@ -1,0 +1,3 @@
+members:
+  - selector: { binding: { name: reader, kind: function_declaration } }
+imports: [{ chunk: side }]

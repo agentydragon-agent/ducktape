@@ -25,3 +25,46 @@ private def usedLocals (name : CoreJS.Name) : Bool :=
   { source := "second.mjs", names := [("publicB", "localB")] },
 ]
 #guard Debundle.Checker.ImportProviders.usedBy providerImports (fun _ => false) == []
+
+private def duplicateTargetPlacement : ChunkPlacement := {
+  chunk := "main"
+  file := "entry.mjs"
+  placement := {
+    ownership := {
+      chunk := "main"
+      owners := ["left", "right"]
+      units := #[{ ordinal := 0, owner := none }]
+    }
+    members := #[[]]
+    imports := []
+  }
+}
+
+private def duplicateTargetMove (owner : String) : Move := {
+  chunk := "main"
+  owner
+  operation := {
+    source := "entry.mjs"
+    target := "shared.mjs"
+    units := [1]
+  }
+  members := []
+}
+
+private def duplicateTargetEdge : Debundle.Checker.BackEdge := {
+  module := "entry.mjs"
+  publicName := "seed"
+  binding := "seed"
+  declaring := [⟨0⟩]
+  readers := [("shared.mjs", [⟨1⟩])]
+}
+
+/-- A target claimed by more than one move has no exact owner attribution. -/
+private def duplicateTargetHasNoExactOwner : Bool :=
+  match explain [duplicateTargetPlacement]
+    [duplicateTargetMove "left", duplicateTargetMove "right", duplicateTargetMove "third"]
+    [duplicateTargetEdge] with
+  | .ok ([row], _) => row.readerOwner.isNone && row.readerModule == "shared.mjs"
+  | _ => false
+
+#guard duplicateTargetHasNoExactOwner

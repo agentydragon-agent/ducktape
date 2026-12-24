@@ -1,0 +1,8 @@
+main_chunk_id: main
+inputs: { root: ., js_list_path: js-files.txt }
+module_roots: { left: main, right: side }
+unassigned_mode:
+  main: { kind: inline_in_entry }
+  side: { kind: inline_in_entry }
+import_order: { main: [reader], side: [reader] }
+chunk_imports: { main: [{ chunk: side }, { module: reader }], side: [{ module: reader }] }

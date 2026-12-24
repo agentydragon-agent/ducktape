@@ -607,3 +607,42 @@ test("refusal dependencies are reported under their destination owner", () => {
     ],
   ]);
 });
+
+test("closure paths keep identical owner and binding names in separate chunks scoped", () => {
+  const { verdict } = runSpec("bindings_closure_chunks", {
+    chunks: ["side=side.mjs"],
+    expected: 1,
+  });
+  assert.equal(verdict.refusal.primaryCause, "unclaimed");
+  const destinations = verdict.refusal.dependencyClosure.destinations;
+  assert.deepEqual(
+    destinations.map(({ chunk, owner, readerModule }) => [chunk, owner, readerModule]),
+    [
+      ["main", "reader", "main/reader.mjs"],
+      ["side", "reader", "side/reader.mjs"],
+    ]
+  );
+  for (const destination of destinations) {
+    assert.ok(destination.blockers.length > 0);
+    assert.ok(destination.cycles.length > 0);
+    assert.ok(destination.paths.length > 0);
+    assert.ok(destination.paths.every((path) => path.chunk === destination.chunk));
+    assert.ok(destination.cycles.flat().every((unit) => unit.chunk === destination.chunk));
+    assert.ok(
+      destination.cycles
+        .flat()
+        .every((unit) => unit.module === (destination.chunk === "main" ? "entry.mjs" : "side.mjs"))
+    );
+    for (const blocker of destination.blockers) {
+      const paths = blockerPaths(destination, blocker);
+      assert.ok(paths.length > 0);
+      assert.ok(paths.every((path) => path.slice(1).every((unit) => unit.chunk === blocker.chunk)));
+    }
+    const keys = destination.paths.map(({ chunk, module, root, unit }) => `${chunk}/${module}/${root}/${unit}`);
+    assert.equal(new Set(keys).size, keys.length, "path nodes are unique per scope, root, and unit");
+  }
+  assert.ok(destinations[0].paths.some((path) => path.module === "entry.mjs"));
+  assert.ok(destinations[1].paths.some((path) => path.module === "side.mjs"));
+  const mainUnits = new Set(destinations[0].paths.map(({ unit }) => unit));
+  assert.ok(destinations[1].paths.some(({ unit }) => mainUnits.has(unit)));
+});
