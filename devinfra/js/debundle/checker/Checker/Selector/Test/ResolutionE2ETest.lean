@@ -16,6 +16,9 @@ open Debundle.Checker.SelectorOutput
 private def check (condition : Bool) (message : String) : IO Unit := do
   unless condition do throw (IO.userError message)
 
+private def withFreshProgram (input : ChunkProgram) (program : ESTree.Program) : ChunkProgram :=
+  { input with program, analysis := ProgramAnalysis.ofProgram program }
+
 public def main : IO Unit := do
   let source := String.intercalate "\n" [
     "import { helper } from \"vendor/math\";",
@@ -166,9 +169,10 @@ public def main : IO Unit := do
   check (split.ownership.units.map (·.owner) == #[some "startup", some "startup", some "rest", some "rest"])
     "the catchall took a split declarator from the prefix"
 
-  let importedCall : ChunkProgram := { throughInput with
-    program := (← IO.ofExcept (NativeJs.resolveSource
-      "const ready = true; import { log } from './vendor.js'; log(ready);")).program
+  let importedCallProgram ← IO.ofExcept (NativeJs.resolveSource
+    "const ready = true; import { log } from './vendor.js'; log(ready);")
+  let importedCall := withFreshProgram throughInput importedCallProgram.program
+  let importedCall : ChunkProgram := { importedCall with
     modules := #[{ path := "startup", spec := { throughMatch := some "log(ready);", imports := some #[] } }]
   }
   let called ← IO.ofExcept (resolveChunk importedCall)
@@ -180,8 +184,9 @@ public def main : IO Unit := do
       exhausted.ownership.owners == ["startup"] && exhausted.imports == [("startup", [])])
     "a prefix spanning all executable units retained an empty catchall or moved the import"
 
-  let importEnd : ChunkProgram := { throughInput with
-    program := (← IO.ofExcept (NativeJs.resolveSource "const early = 0; import './effect.mjs';")).program
+  let importEndProgram ← IO.ofExcept (NativeJs.resolveSource "const early = 0; import './effect.mjs';")
+  let importEnd := withFreshProgram throughInput importEndProgram.program
+  let importEnd : ChunkProgram := { importEnd with
     modules := #[{ path := "startup", spec := { throughMatch := some "import './effect.mjs';", imports := some #[] } }]
   }
   let .error why := resolveOutput importEnd | throw (IO.userError "accepted a static import as the prefix endpoint")
@@ -189,8 +194,8 @@ public def main : IO Unit := do
 
   let simpleThroughProgram ← IO.ofExcept (NativeJs.resolveSource
     "const early = 0; opaque().install(); tail();")
-  let simpleThrough : ChunkProgram := { throughInput with
-    program := simpleThroughProgram.program
+  let simpleThrough := withFreshProgram throughInput simpleThroughProgram.program
+  let simpleThrough : ChunkProgram := { simpleThrough with
     modules := #[{ path := "startup", spec := {
       throughMatch := some "EXPR().install();"
       imports := some #[]
@@ -201,17 +206,17 @@ public def main : IO Unit := do
       #[some "startup", some "startup", none])
     "through_match did not claim its simple leading startup prefix"
 
-  let missing : ChunkProgram := { throughInput with
-    program := (← IO.ofExcept (NativeJs.resolveSource "init();")).program
+  let missingProgram ← IO.ofExcept (NativeJs.resolveSource "init();")
+  let missing := withFreshProgram throughInput missingProgram.program
+  let missing : ChunkProgram := { missing with
     modules := #[{ path := "startup", spec := {
       throughMatch := some "EXPR().install();"
       imports := some #[]
     }}]
   }
   check (!(resolveOutput missing).isOk) "accepted a missing through_match"
-  let ambiguous : ChunkProgram := { missing with
-    program := (← IO.ofExcept (NativeJs.resolveSource "one().install(); two().install();")).program
-  }
+  let ambiguousProgram ← IO.ofExcept (NativeJs.resolveSource "one().install(); two().install();")
+  let ambiguous := withFreshProgram missing ambiguousProgram.program
   check (!(resolveOutput ambiguous).isOk) "accepted an ambiguous through_match"
   let conflictingBinding : SourceMatch := {
     matchSource := "const early = 0;"
