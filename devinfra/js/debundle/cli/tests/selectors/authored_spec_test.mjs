@@ -211,6 +211,45 @@ imports: [{module: prelude}]
   assert.deepEqual({ ...(await load(equivalent.out, "main.js")) }, expected);
 });
 
+test("stationary location-sensitive function stays in entry across a mixed declaration span", async () => {
+  const root = path.join(tmp, "stationary-location-span-case");
+  const entry = path.join(root, "main.js");
+  const owners = path.join(root, "modules");
+  const spec = path.join(root, "config.yaml");
+  mkdirSync(path.join(owners, "main"), { recursive: true });
+  writeFileSync(path.join(root, "package.json"), '{"type":"module"}\n');
+  writeFileSync(path.join(root, "js-files.txt"), "main.js\n");
+  writeFileSync(
+    entry,
+    "const left = 1, right = 2;\n" +
+      "function here() { return import.meta.url; }\n" +
+      "const trigger = true;\n" +
+      "export const observed = here();\n"
+  );
+  writeFileSync(
+    spec,
+    `main_chunk_id: main
+module_roots: {main: main}
+inputs: {root: ., js_list_path: js-files.txt}
+unassigned_mode: {main: {kind: inline_in_entry}}
+import_order: {main: [startup]}
+chunk_imports: {main: [{module: startup}]}
+`
+  );
+  writeFileSync(path.join(owners, "main", "startup.yaml"), 'through_match: "const trigger = true;"\nimports: []\n');
+
+  const result = run("stationary-location-span-out", { entry, owners, spec });
+  certified(result);
+  assert.deepEqual(
+    result.verdict.moves.map(({ owner, units }) => [owner, units]),
+    [["startup", [0, 1, 3]]]
+  );
+  const original = await import(pathToFileURL(entry).href);
+  const emitted = await load(result.out, "main.js");
+  assert.equal(original.observed, pathToFileURL(entry).href);
+  assert.equal(emitted.observed, pathToFileURL(path.join(result.out, "main.js")).href);
+});
+
 test("split_intervals cannot create undeclared owners", () => {
   const root = path.join(tmp, "interleaved-intervals");
   const entry = path.join(root, "main.js");
