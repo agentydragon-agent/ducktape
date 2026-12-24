@@ -141,6 +141,12 @@ private theorem rowAllNodes_sound {p : HeapNode → Bool} :
       · exact ok.1
       · exact rowAllNodes_sound known ok.2 x hx
 
+/-- Every object in a row accepted by `rowAllNodes` independently passes
+`Obj.allNodes`. The row check may have reused a neighboring opaque capture. -/
+theorem rowAllNodes_mem_sound {p : HeapNode → Bool} {os : List Obj}
+    (ok : rowAllNodes p os none = true) {o : Obj} (mem : o ∈ os) : o.allNodes p = true :=
+  rowAllNodes_sound (fun _ h => by cases h) ok o mem
+
 def IncomingRegions.prepare? (s : State W) : Option (IncomingRegions s) := do
   let collectBinding := fun targets (b : Binding) =>
     b.nodes.foldl (fun targets node => targets.insert node.addr.region) targets
