@@ -151,7 +151,7 @@ private def rebaseImports (origin : Option String) (importer : String) (staticRe
           object := .metaProperty (identifier "import") (identifier "meta")
           property := .identifier (identifier "resolve")
           optional := false })
-        #[.literal (literal entrySpecifier)] false
+        #[.expr (.literal (literal entrySpecifier))] false
       { ast with
         item := Id.run <| ESTree.Map.moduleItem {
           expression := fun e =>
