@@ -33,7 +33,8 @@ def _root_.Debundle.Checker.DependencyRow.toJson (row : DependencyRow) : Lean.Js
       | _ => [])
 
 private def ClosureUnit.toJson (unit : ClosureUnit) : Lean.Json :=
-  Lean.Json.mkObj [("module", .str unit.module), ("unit", Lean.toJson unit.unit.toNat)]
+  Lean.Json.mkObj [("chunk", .str unit.chunk), ("module", .str unit.module),
+    ("unit", Lean.toJson unit.unit.toNat)]
 
 private def OwnerSelectors.toJson (selectors : OwnerSelectors) : Lean.Json :=
   Lean.Json.mkObj [("unit", Lean.toJson selectors.unit.toNat),

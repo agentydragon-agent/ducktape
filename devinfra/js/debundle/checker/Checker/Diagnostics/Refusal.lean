@@ -71,9 +71,10 @@ structure DependencyRow where
 
 /-- A source unit in the local dependency closure attached to a refusal. -/
 structure ClosureUnit where
+  chunk : String
   module : String
   unit : FileUnitOrdinal
-  deriving Repr, BEq
+  deriving Repr, BEq, Hashable
 
 /-- A binding read from one source unit to the unit that declares it. -/
 structure BlockerPath where
