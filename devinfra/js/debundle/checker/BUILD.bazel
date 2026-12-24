@@ -3938,6 +3938,17 @@ executable_test(
 )
 
 executable_test(
+    name = "checker_machine_stable_read_hoist_test",
+    src = "Checker/Machine/Test/StableReadHoistTest.lean",
+    meta_deps = [
+        ":checker_machine_exchange",
+        ":checker_machine_prefix",
+    ],
+    module_system = True,
+    deps = [":checker_machine_exchange"],
+)
+
+executable_test(
     name = "checker_machine_dense_spread_test",
     src = "Checker/Machine/Test/DenseSpreadTest.lean",
     module_system = True,

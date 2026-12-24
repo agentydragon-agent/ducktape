@@ -325,6 +325,84 @@ private def projectedEffect? (contract : MachineProjection.Contract w) (n : Nat)
   if enough : row.threshold ≤ n + 8 then return row.effect enough
   else none
 
+/-- The captured `Object.defineProperty` binding is a stable host handle.
+Its declaration is a read followed by one binding assignment, so it can
+cross a hoisted empty function declaration without changing the reached
+store. Keep this rule tied to the exact intrinsic and syntax. -/
+private structure StableReadRow (s : State w) (u : LinkedUnit) where
+  cells : List Addr
+  dest : Addr
+  value : Val
+  threshold : Nat
+  enough : 2 ≤ threshold
+  step : ∀ fuel (t : State w), CellsAgree (· ∈ cells) t s → t.heap = s.heap →
+    CoreJS.inRegion u.id (Machine.execStmt fuel u.env u.stmt) t =
+      if fuel < threshold then .fuel else .ok .normal {t.assign dest value with region := 0}
+
+private def stableReadRow? (contract : MachineProjection.Contract w) (s : State w) :
+    (u : LinkedUnit) → Option (StableReadRow s u)
+  | (id, .decl .const name (.get (.prim (.globalRef "Object") []) (.str "defineProperty")), env) => do
+    let e := StableIntrinsic.objectDefineProperty.readExpr
+    let projected ← MachineProjection.project contract s env e
+    guard (projected.value == .host Object.definePropertyHandle)
+    let ⟨dest, bound, _access⟩ ← MachineProjection.destination? s env name .const
+    return ⟨projected.cells, dest, projected.value, projected.cost + 3, by omega, fun fuel t agree heap =>
+      MachineProjection.Reads.declarationBudget
+        (projected.replay {t with region := id+1} (fun c mem => agree c mem) heap)
+        bound (by intro var; cases var) fuel⟩
+  | _ => none
+
+private theorem emptyFunctionStep {id : Nat} {fn : Func} {env : Env} (fuel : Nat) (s : State w) :
+    CoreJS.inRegion id (Machine.execStmt fuel env (.funDecl fn)) s =
+      if fuel < 2 then .fuel else .ok .normal {s with region := 0} := by
+  match fuel with
+  | 0 | 1 | _ + 2 => rfl
+
+private theorem stableReadRunCons {u : LinkedUnit} {us : List LinkedUnit}
+    {s mid : State w} {fuel : Nat} {short : Prop} [Decidable short]
+    (first : CoreJS.inRegion u.id (Machine.execStmt fuel u.env u.stmt) s =
+      if short then .fuel else .ok .normal mid) :
+    Machine.runUnits fuel (u :: us) s = if short then .fuel else Machine.runUnits fuel us mid := by
+  rw [Machine.runUnits, M.bind_apply, first]
+  by_cases h : short <;> simp only [h, ↓reduceIte] <;> rfl
+
+private theorem commuteStableReadHoist {a b : LinkedUnit} {s : State w}
+    (read : StableReadRow s a) (fn : Func) (function : b.stmt = .funDecl fn)
+    (fuel : Nat) : Machine.runUnits fuel [a,b] s = Machine.runUnits fuel [b,a] s := by
+  obtain ⟨aid, astmt, aenv⟩ := a
+  obtain ⟨bid, bstmt, benv⟩ := b
+  change bstmt = .funDecl fn at function
+  subst bstmt
+  have readStep := read.step fuel s (fun _ _ => rfl) rfl
+  have functionStep := emptyFunctionStep (id := bid) (fn := fn) (env := benv) fuel s
+  have afterRead := emptyFunctionStep (id := bid) (fn := fn) (env := benv) fuel
+    {s.assign read.dest read.value with region := 0}
+  have readAfter := read.step fuel {s with region := 0} (fun _ _ => rfl) rfl
+  rw [stableReadRunCons readStep, stableReadRunCons afterRead,
+    stableReadRunCons functionStep, stableReadRunCons readAfter]
+  by_cases low : fuel < read.threshold
+  · by_cases short : fuel < 2
+    · simp [low, short]
+    · simp [low, short]
+  · have enough : 2 ≤ fuel := Nat.le_trans read.enough (Nat.le_of_not_gt low)
+    have short : ¬ fuel < 2 := by omega
+    have sameAssigned : {s.assign read.dest read.value with region := 0} =
+        {({s with region := 0}).assign read.dest read.value with region := 0} := by
+      cases s
+      rfl
+    simp only [low, short, ↓reduceIte]
+    simp [sameAssigned]
+
+private def stableReadHoist? (contract : MachineProjection.Contract w) (a b : LinkedUnit)
+    (n : Nat) (s : State w) : Option (PLift (Machine.runUnits (n+8) [a,b] s =
+      Machine.runUnits (n+8) [b,a] s)) := do
+  let read ← stableReadRow? contract s a
+  match fn : b.stmt with
+  | .funDecl f =>
+    guard f.body.isEmpty
+    return ⟨commuteStableReadHoist read f fn (n+8)⟩
+  | _ => none
+
 def effect? (n : Nat) (s : State w) (u : LinkedUnit) : Option (LocalEffect u n s) := do
   let update ← MachineDeclaration.update? s u
   if let some src := update.callee then
@@ -354,6 +432,11 @@ private def checkRows? (B : UnitSummaries) (i j : Nat)
 private def independent? (contract : MachineProjection.Contract w) (rows : Option UnitSummaries) (a b : LinkedUnit) (n : Nat) (s : State w) :
     Option (PLift (Machine.runUnits (n+8) [a, b] s =
       Machine.runUnits (n+8) [b, a] s)) := do
+  if rows.isNone then
+    if let some ⟨same⟩ := stableReadHoist? contract a b n s then
+      return ⟨same⟩
+    if let some ⟨same⟩ := stableReadHoist? contract b a n s then
+      return ⟨same.symm⟩
   let x ← effect? n s a <|> projectedEffect? contract n s a
   let y ← effect? n s b <|> projectedEffect? contract n s b
   if let some B := rows then
