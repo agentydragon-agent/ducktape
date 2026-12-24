@@ -596,6 +596,7 @@ test("refusal dependencies are reported under their destination owner", () => {
     ]
   );
   assert.deepEqual(unrelated.cycles, []);
+  assert.deepEqual(unrelated.cyclePaths, []);
   const hidden = destination.blockers.find(({ binding }) => binding === "hidden");
   assert.ok(hidden, "the moved mul owner reads hidden");
   assert.deepEqual(hidden.readerUnits, [3]);

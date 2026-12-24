@@ -353,12 +353,13 @@ private def refusalClosure (moves : List Resolved.Move) (sources : Std.HashMap S
             parent := (indexed.parents[unit]?).bind (fun parent => parent.map FileUnitOrdinal.ofNat) }
     for (scope, roots) in rootsByScope do
       let indexed := indexedCycles (edgeIndex.getD scope {}) roots.toList
-      for unit in indexed.units do
-        cyclePaths := cyclePaths.push {
-          chunk := scope.1, module := scope.2,
-          root := FileUnitOrdinal.ofNat (indexed.roots.getD unit unit),
-          unit := FileUnitOrdinal.ofNat unit,
-          parent := (indexed.parents[unit]?).bind (fun parent => parent.map FileUnitOrdinal.ofNat) }
+      if !indexed.backEdges.isEmpty then
+        for unit in indexed.units do
+          cyclePaths := cyclePaths.push {
+            chunk := scope.1, module := scope.2,
+            root := FileUnitOrdinal.ofNat (indexed.roots.getD unit unit),
+            unit := FileUnitOrdinal.ofNat unit,
+            parent := (indexed.parents[unit]?).bind (fun parent => parent.map FileUnitOrdinal.ofNat) }
       for (root, edgeFrom, edgeTo) in indexed.backEdges do
         cycles := cycles.push {
           chunk := scope.1, module := scope.2,
