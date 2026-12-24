@@ -2,6 +2,7 @@ module
 
 public import EsmSplit.CoreJS.Modules.LinkedInput
 public import EsmSplit.ESTreeUnits
+public import EsmSplit.CoreJS.Modules.ModuleLocation
 public import Checker.Selector.Output
 public import Checker.Selector.Readback
 
@@ -86,7 +87,10 @@ def sourceNode (input : GraphInput) (file : String) (ordinal : Nat) : Option EST
   (sourceNodes input file)[ordinal]?
 
 def prefixOwner (owner : String) (node : ESTree.TopLevel) : Option String :=
-  if ESTreeUnits.isMetadata node then none else some owner
+  let stationary :=
+    (node.item matches .statement (.declaration (.function_ _)) | .exportNamed { declaration := some (.function_ _), .. }) &&
+      CoreJS.ModuleLocation.dependent [] (.ofModuleItem node.item)
+  if ESTreeUnits.isMetadata node || stationary then none else some owner
 
 /-- Reconstruct the prefix from the graph's split nodes independently of
 the selector index. Imports and export lists retain their original ordinals. -/
@@ -158,7 +162,10 @@ or retries. A packed declaration may contain both claimed and unclaimed units. -
 def claimed (input : GraphInput) (file : String) (index : Std.HashMap String (List Nat))
     (direct : List Pin) (hits : List Matched) : Std.HashSet Nat :=
   Std.HashSet.ofList ((hits.flatMap fun hit =>
-    if hit.target.throughLeading then prefixUnits input file direct index hits hit else [hit.ordinal]) ++
+    if hit.target.throughLeading then
+      let start := prefixStart hits hit
+      List.range (hit.ordinal + 1 - start) |>.map (· + start)
+    else [hit.ordinal]) ++
     direct.flatMap fun pin => index.getD pin.binding [])
 
 /-- Expand only from named selectors that already resolved. A private function

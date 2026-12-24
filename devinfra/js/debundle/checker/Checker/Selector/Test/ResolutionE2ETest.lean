@@ -166,7 +166,7 @@ public def main : IO Unit := do
   check (split.ownership.units.map (·.owner) == #[some "startup", some "startup", some "rest", some "rest"])
     "the catchall took a split declarator from the prefix"
 
-  let seriesSource := "const seed = { prelude: 1, first: 2, second: 3, continuation: 4, final: 5, tail: 6 }; opaquePrelude(seed.prelude); const first = seed.first; export { first as exposed }; const second = seed.second; const opaqueContinuation = seed.continuation; const final = seed.final; export { final, tail }; import './kept.mjs'; const tail = seed.tail;"
+  let seriesSource := "const seed = { prelude: 1, first: 2, second: 3, continuation: 4, final: 5, tail: 6 }; opaquePrelude(seed.prelude); const first = seed.first; export { first as exposed }; const second = seed.second; const opaqueContinuation = seed.continuation; function localLocation() { return import.meta.url; } const final = seed.final; export { final, tail }; import './kept.mjs'; const tail = seed.tail;"
   let seriesProgram ← IO.ofExcept (NativeJs.resolveSource seriesSource)
   let series : ChunkProgram := { throughInput with
     program := seriesProgram.program
@@ -187,8 +187,27 @@ public def main : IO Unit := do
   let seriesChunk ← IO.ofExcept (resolveChunk series)
   check (seriesChunk.ownership.units.map (·.owner) ==
       #[some "prelude", some "prelude", some "first", none, some "second", some "continuation",
-        some "continuation", none, none, none])
+        none, some "continuation", none, none, none])
     "ordered through_match spans did not preserve exact owners, metadata and residual units"
+  let stationaryCatchall ← IO.ofExcept (resolveChunk (withRest series))
+  check (stationaryCatchall.ownership.units.map (·.owner) ==
+      #[some "prelude", some "prelude", some "first", none, some "second", some "continuation",
+        none, some "continuation", none, none, some "rest"])
+    "ordered through_match moved a location-sensitive hoisted function or let catchall claim it"
+
+  let eagerMeta : ChunkProgram := { throughInput with
+    program := (← IO.ofExcept (NativeJs.resolveSource
+      "const url = import.meta.url; const final = url; export { final }; ")).program
+    modules := #[{ path := "startup", spec := { throughMatch := some "const final = url;", imports := some #[] } }]
+  }
+  check (!(resolveChunk eagerMeta).isOk) "accepted a prefix moving an eager import.meta.url read"
+
+  let eagerDynamic : ChunkProgram := { throughInput with
+    program := (← IO.ofExcept (NativeJs.resolveSource
+      "const pending = import(target); const final = true; export { final }; ")).program
+    modules := #[{ path := "startup", spec := { throughMatch := some "const final = true;", imports := some #[] } }]
+  }
+  check (!(resolveChunk eagerDynamic).isOk) "accepted a prefix moving an unresolved eager dynamic import"
 
   let importedCall : ChunkProgram := { throughInput with
     program := (← IO.ofExcept (NativeJs.resolveSource

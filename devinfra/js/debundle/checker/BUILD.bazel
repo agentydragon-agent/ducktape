@@ -5993,6 +5993,7 @@ lean_library(
         ":checker_selector_output",
         ":checker_selector_readback",
         "//devinfra/js/debundle:corejs_linked_input",
+        "//devinfra/js/debundle:corejs_module_location",
         "//devinfra/js/debundle:estree_units",
     ],
 )
