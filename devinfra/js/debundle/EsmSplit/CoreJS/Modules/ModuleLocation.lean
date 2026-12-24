@@ -88,6 +88,18 @@ partial def dependent (absent : List String) (n : ESTree.Node) (includeFunctionB
     (ModuleInput.absentImportMetaKey? absent e).isNone && (importMeta e || n.children.any below)
   | _ => n.children.any below
 
+/-- Whether eager location-dependent work cannot be validated after a move. Literal option-free
+dynamic imports remain subject to the graph's path and module validation. -/
+partial def eagerUnsafe (absent : List String) (n : ESTree.Node) : Bool :=
+  match n with
+  | .expr (.function_ _) | .expr (.arrow _) | .stmt (.declaration (.function_ _)) => false
+  | .expr e =>
+      if e matches .importCall .. then
+        (ModuleInput.literalImportSpecifier e).isNone || n.children.any (eagerUnsafe absent)
+      else
+        (ModuleInput.absentImportMetaKey? absent e).isNone && importMeta e || n.children.any (eagerUnsafe absent)
+  | _ => n.children.any (eagerUnsafe absent)
+
 /-- Whether concrete lowering cannot resolve a location use. It resolves option-free relative literal
 requests against `location.path`, classifies bare requests the browser's empty import map rejects, and
 lowers non-optional `import.meta.url` reads to the module's URL. With `stopAtUnresolvedLiterals := true`,

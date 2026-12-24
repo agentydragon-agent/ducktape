@@ -95,7 +95,7 @@ def prefixLocationSafe (nodes : Array ESTree.TopLevel) (start endpoint : Nat) : 
     match nodes[start + offset]? with
     | none => false
     | some node =>
-      !CoreJS.ModuleLocation.dependent [] (.ofModuleItem node.item) (includeFunctionBodies := false)
+      !CoreJS.ModuleLocation.eagerUnsafe [] (.ofModuleItem node.item)
 
 def prefixOwner (owner : String) (node : ESTree.TopLevel) : Option String :=
   let stationary := stationaryDependent node

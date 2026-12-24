@@ -241,6 +241,13 @@ public def main : IO Unit := do
     check (!(resolveChunk eagerDynamic).isOk)
       "accepted a prefix moving an unresolved eager dynamic import in a split declaration"
 
+  let literalDynamicProgram ← IO.ofExcept (NativeJs.resolveSource
+    "const pending = import('./dep.mjs'), safe = true; const final = true; export { final }; ")
+  let literalDynamicUnits ← IO.ofExcept (ESTreeUnits.byStatement literalDynamicProgram.program)
+  let literalDynamicNodes := literalDynamicUnits.foldl (fun all units => all ++ units) #[]
+  check (Debundle.Checker.SelectorResolution.prefixLocationSafe literalDynamicNodes 0 2)
+    "rejected a literal dynamic import before graph path validation"
+
   let defaultFunction : ChunkProgram := { throughInput with
     program := (← IO.ofExcept (NativeJs.resolveSource
       "export default function localLocation() { return import.meta.url; } const final = true; export { final }; ")).program

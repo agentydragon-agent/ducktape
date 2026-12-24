@@ -494,7 +494,7 @@ def EntityInfo.describeTarget (info : EntityInfo) (position : Nat) : String := I
   let exported := (targetOutcomeName target.entity).map (fun name => s!", export {repr name}")
   return location ++ binding.getD "" ++ exported.getD ""
 
-private def sourcePieceIndices (source : Source.Index) : Array Nat := Id.run do
+def sourcePieceIndices (source : Source.Index) : Array Nat := Id.run do
   let mut seen : Std.HashMap Nat Nat := {}
   let mut pieces := #[]
   for unit in source.units do
@@ -521,7 +521,7 @@ def claimPrefix (source : Source.Index) (info : EntityInfo) (start endpoint : Na
     let stationary :=
       (node.item matches .statement (.declaration (.function_ _)) | .exportNamed { declaration := some (.function_ _), .. } | .exportDefault (.function_ _)) &&
         CoreJS.ModuleLocation.dependent [] (.ofModuleItem node.item)
-    if !stationary && CoreJS.ModuleLocation.dependent [] (.ofModuleItem node.item) (includeFunctionBodies := false) then
+    if !stationary && CoreJS.ModuleLocation.eagerUnsafe [] (.ofModuleItem node.item) then
       throw s!"{where_}: eager import.meta or dynamic import use at unit {ordinal} cannot move in a startup prefix"
     if ESTreeUnits.isMetadata node then
       let kind := if node.item matches .import_ _ then "static import" else "named export list"

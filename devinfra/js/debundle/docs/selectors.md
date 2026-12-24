@@ -77,7 +77,8 @@ cannot be endpoints. An exported declaration such as
 Each split declarator is checked on its own. A location-sensitive hoisted
 function stays in the original module while its executable ordinal remains
 reserved by the span, so a catchall cannot claim it. Eager `import.meta` and
-dynamic import uses in a moved span are refused.
+unresolved dynamic imports in a moved span are refused; literal dynamic imports
+remain subject to graph path validation.
 Endpoints are ordered by source position, regardless of module declaration
 order. Units after the final endpoint stay in the entry unless a catchall
 owns them. The original module keeps its public names.
