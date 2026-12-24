@@ -86,10 +86,19 @@ private def sourceNodes (input : GraphInput) (file : String) : Array ESTree.TopL
 def sourceNode (input : GraphInput) (file : String) (ordinal : Nat) : Option ESTree.TopLevel :=
   (sourceNodes input file)[ordinal]?
 
+def stationaryDependent (node : ESTree.TopLevel) : Bool :=
+  (node.item matches .statement (.declaration (.function_ _)) | .exportNamed { declaration := some (.function_ _), .. }) &&
+    CoreJS.ModuleLocation.dependent [] (.ofModuleItem node.item)
+
+def prefixLocationSafe (nodes : Array ESTree.TopLevel) (start endpoint : Nat) : Bool :=
+  (List.range (endpoint + 1 - start)).all fun offset =>
+    match nodes[start + offset]? with
+    | none => false
+    | some node =>
+      !CoreJS.ModuleLocation.dependent [] (.ofModuleItem node.item) || stationaryDependent node
+
 def prefixOwner (owner : String) (node : ESTree.TopLevel) : Option String :=
-  let stationary :=
-    (node.item matches .statement (.declaration (.function_ _)) | .exportNamed { declaration := some (.function_ _), .. }) &&
-      CoreJS.ModuleLocation.dependent [] (.ofModuleItem node.item)
+  let stationary := stationaryDependent node
   if ESTreeUnits.isMetadata node || stationary then none else some owner
 
 /-- Reconstruct the prefix from the graph's split nodes independently of
@@ -137,7 +146,9 @@ def placed (input : GraphInput) (chunk : ChunkPlacement) (modules : Array Select
   (if hit.target.throughLeading then
     let direct := pins modules
     let index := declarations input chunk.file
+    let start := prefixStart hits hit
     throughOrdered hits &&
+      prefixLocationSafe (sourceNodes input chunk.file) start hit.ordinal &&
       (prefixRows input chunk.file direct index hits hit).all fun expected => row chunk expected.1 == some expected
    else hitOwner chunk hit) &&
     match hit.target.names with
@@ -164,7 +175,10 @@ def claimed (input : GraphInput) (file : String) (index : Std.HashMap String (Li
   Std.HashSet.ofList ((hits.flatMap fun hit =>
     if hit.target.throughLeading then
       let start := prefixStart hits hit
-      List.range (hit.ordinal + 1 - start) |>.map (· + start)
+      let nodes := sourceNodes input file
+      (List.range (hit.ordinal + 1 - start)).filterMap fun offset =>
+        let ordinal := start + offset
+        if nodes[ordinal]?.any ESTreeUnits.isMetadata then none else some ordinal
     else [hit.ordinal]) ++
     direct.flatMap fun pin => index.getD pin.binding [])
 
@@ -499,7 +513,8 @@ theorem Checked.matched (source : Checked input) {target : MatchTarget} (wanted 
   exact ⟨hit, mem, eq, List.all_eq_true.mp source.structural hit mem⟩
 
 /-- Every split ordinal through the endpoint keeps its identity. Module
-metadata stays unowned and each executable row belongs to the startup owner. -/
+metadata stays out of executable claims, stationary functions remain claimed
+in place, and each other executable row belongs to the startup owner. -/
 theorem Checked.prefixRow (source : Checked input) {hit : Matched} (mem : hit ∈ source.receipt.hits)
     (through : hit.target.throughLeading = true) {i : Nat} {owner : Option String}
     (expected : (i, owner) ∈ prefixRows input source.chunk.file (pins source.modules)

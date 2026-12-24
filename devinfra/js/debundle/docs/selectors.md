@@ -74,6 +74,10 @@ owner takes the other executable units. Static imports and standalone export
 lists such as `export { read as capture };` stay in the original module. They
 cannot be endpoints. An exported declaration such as
 `export const read = () => late;` moves with its span and can be an endpoint.
+Each split declarator is checked on its own. A location-sensitive hoisted
+function stays in the original module while its executable ordinal remains
+reserved by the span, so a catchall cannot claim it. Eager `import.meta` and
+dynamic import uses in a moved span are refused.
 Endpoints are ordered by source position, regardless of module declaration
 order. Units after the final endpoint stay in the entry unless a catchall
 owns them. The original module keeps its public names.

@@ -503,8 +503,11 @@ def claimPrefix (source : Source.Index) (info : EntityInfo) (start endpoint : Na
   let mut units := units
   for ordinal in [start: endpoint + 1] do
     let some row := units[ordinal]? | throw s!"{where_}: source unit {ordinal} is missing"
-    let statement ← statementIndex source ⟨ordinal⟩
-    let some node := source.byStatement[statement]?.bind (·[0]?) |
+    let some sourceUnit := source.units[ordinal]? |
+      throw s!"{where_}: source unit {ordinal} is missing"
+    let statement := Selector.Source.StatementIndex.toNat sourceUnit.statement
+    let piece := (source.units.toList.take ordinal).filter (·.statement == sourceUnit.statement) |>.length
+    let some node := source.byStatement[statement]?.bind (·[piece]?) |
       throw s!"{where_}: source unit {ordinal} has no statement"
     let stationary :=
       (node.item matches .statement (.declaration (.function_ _)) | .exportNamed { declaration := some (.function_ _), .. }) &&
