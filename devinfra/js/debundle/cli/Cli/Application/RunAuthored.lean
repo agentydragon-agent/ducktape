@@ -199,40 +199,166 @@ private def indexSources (files : GraphInput) : Std.HashMap String IndexedSource
       digest := Thunk.mk fun _ => Hash.Sha256.Hex.encode (Hash.Sha256.Fast.sha256 file.source.toUTF8)
       facts := Thunk.mk fun _ => RenameFacts.ofNodes file.nodes }
 
+private def dependencyIndex (facts : RenameFacts) : Std.HashMap Nat (List Nat) := Id.run do
+  let bindings := facts.occurrences.toList.mergeSort fun left right => left.1 ≤ right.1
+  let mut result : Std.HashMap Nat (List Nat) := {}
+  for (name, readers) in bindings do
+    let declarations := (facts.declaring.getD name []).eraseDups.mergeSort (· ≤ ·)
+    for reader in readers do
+      for declaration in declarations do
+        unless reader == declaration do
+          let previous := result.getD reader []
+          unless previous.contains declaration do
+            result := result.insert reader (declaration :: previous)
+  let mut ordered : Std.HashMap Nat (List Nat) := {}
+  for (reader, declarations) in result.toList do
+    ordered := ordered.insert reader (declarations.mergeSort (· ≤ ·))
+  return ordered
+
+private partial def indexedPath (parents : Std.HashMap Nat (Option Nat)) (unit : Nat) : List Nat :=
+  match parents[unit]? with
+  | some none => [unit]
+  | some (some parent) => indexedPath parents parent ++ [unit]
+  | none => [unit]
+
+/-- Breadth-first indexed paths keep one deterministic shortest path to every
+reachable source unit. The indexed source facts already resolve lexical scope. -/
+private def indexedPaths (edges : Std.HashMap Nat (List Nat)) (start : Nat) : Array (List Nat) := Id.run do
+  let mut parents : Std.HashMap Nat (Option Nat) := {}
+  parents := parents.insert start none
+  let mut queue := #[start]
+  let mut cursor := 0
+  while cursor < queue.size do
+    let current := queue[cursor]!
+    for target in edges.getD current [] do
+      unless parents.contains target do
+        parents := parents.insert target (some current)
+        queue := queue.push target
+    cursor := cursor + 1
+  let mut paths := #[]
+  for unit in queue do paths := paths.push (indexedPath parents unit)
+  return paths
+
+/-- Report only back-edge cycles in the reachable, scope-resolved unit graph.
+The iterative color walk visits each indexed unit and edge at most once. -/
+private def indexedCycles (edges : Std.HashMap Nat (List Nat)) (roots : List Nat) : Array (List Nat) := Id.run do
+  let mut reachable : Std.HashSet Nat := Std.HashSet.ofList roots
+  let mut queue := roots.eraseDups.toArray
+  let mut cursor := 0
+  while cursor < queue.size do
+    let unit := queue[cursor]!
+    for target in edges.getD unit [] do
+      unless reachable.contains target do
+        reachable := reachable.insert target
+        queue := queue.push target
+    cursor := cursor + 1
+  let nodes := reachable.toList.mergeSort (· ≤ ·)
+  let mut colors : Std.HashMap Nat Nat := {}
+  let mut cycles := #[]
+  for root in nodes do
+    if (colors.getD root 0) != 0 then continue
+    colors := colors.insert root 1
+    let mut frames : Array (Nat × Nat) := #[(root, 0)]
+    while !frames.isEmpty do
+      let (current, offset) := frames.back!
+      let neighbors := (edges.getD current []).filter reachable.contains
+      if offset >= neighbors.length then
+        frames := frames.pop
+        colors := colors.insert current 2
+      else
+        frames := frames.set! (frames.size - 1) (current, offset + 1)
+        let next := neighbors[offset]!
+        match colors.getD next 0 with
+        | 0 =>
+          colors := colors.insert next 1
+          frames := frames.push (next, 0)
+        | 1 =>
+          let stack := frames.map Prod.fst
+          if let some start := stack.toList.findIdx? (· == next) then
+            let cycle := (stack.toList.drop start) ++ [next]
+            unless cycles.toList.contains cycle do cycles := cycles.push cycle
+        | _ => pure ()
+  return cycles
+
 /-- Preserve the ownership boundary of the authored move that the resolver
-reported. A row without an owner cannot be attributed to a destination. -/
-private def refusalClosure (moves : List Resolved.Move) (refusal : Refusal) : Option DependencyClosure := do
+reported. A row without an exact owner cannot be attributed to a destination. -/
+private def refusalClosure (moves : List Resolved.Move) (sources : Std.HashMap String IndexedSource)
+    (refusal : Refusal) : Option DependencyClosure := do
   let rows ← refusal.missingDependencies
-  let grouped := rows.foldl (init := ({} : Std.HashMap ChunkOwner (List DependencyRow))) fun groups row =>
-    match row.readerOwner with
-    | none => groups
-    | some owner => groups.insert owner (row :: (groups[owner]?.getD []))
+  let mut grouped : Array (ChunkOwner × Array DependencyRow) := #[]
+  let mut groupIndex : Std.HashMap ChunkOwner Nat := {}
+  for row in rows do
+    let some owner := row.readerOwner | continue
+    if let some index := groupIndex[owner]? then
+      grouped := grouped.modify index fun (key, ownerRows) => (key, ownerRows.push row)
+    else
+      groupIndex := groupIndex.insert owner grouped.size
+      grouped := grouped.push (owner, #[row])
+  let mut moveIndex : Std.HashMap ChunkOwner Resolved.Move := {}
+  for move in moves do
+    let owner : ChunkOwner := { chunk := move.chunk, owner := move.owner }
+    unless moveIndex.contains owner do moveIndex := moveIndex.insert owner move
+  let mut edgeIndex : Std.HashMap (String × String) (Std.HashMap Nat (List Nat)) := {}
+  for row in rows do
+    let scope := (row.chunk, row.module)
+    unless edgeIndex.contains scope do
+      if let some source := sources[row.module]? then
+        edgeIndex := edgeIndex.insert scope (dependencyIndex source.facts.get)
   let destinations := grouped.toList.filterMap fun (owner, ownerRows) => do
-    let move ← moves.find? (fun move => move.chunk == owner.chunk && move.owner == owner.owner)
-    let initial : Std.HashSet FileUnitOrdinal × List FileUnitOrdinal := (∅, [])
-    let (_, readerUnitsRev) := ownerRows.foldl (init := initial) fun (seen, units) row =>
-      row.readerUnits.foldl (init := (seen, units)) fun (seen, units) unit =>
-        if seen.contains unit then (seen, units) else (seen.insert unit, unit :: units)
-    let readerUnits := readerUnitsRev.reverse
-    let selectors := readerUnits.map fun unit =>
-      let members := move.members.find? (fun (ordinal, _) => ordinal == unit.toNat) |>.map Prod.snd |>.getD []
-      { unit, bindings := members }
-    let blockers := ownerRows.flatMap fun row =>
-      row.readerUnits.map fun unit => {
-        module := row.module, binding := row.binding, readable := row.readable,
-        declaringUnit := row.declaringUnit, standing := row.standing,
-        units := [{ module := move.operation.source, unit }, { module := row.module, unit := row.declaringUnit }]
-      }
-    let group : DestinationDependencyGroup := {
+    let move ← moveIndex[owner]?
+    let mut memberIndex : Std.HashMap Nat (List (String × String)) := {}
+    for (unit, bindings) in move.members do memberIndex := memberIndex.insert unit bindings
+    let mut readerSet : Std.HashSet FileUnitOrdinal := {}
+    let mut readerUnits := #[]
+    for row in ownerRows do
+      for unit in row.readerUnits do
+        unless readerSet.contains unit do
+          readerSet := readerSet.insert unit
+          readerUnits := readerUnits.push unit
+    let selectors := readerUnits.toList.map fun unit =>
+      { unit, bindings := memberIndex.getD unit.toNat [] }
+    let mut blockers := #[]
+    let mut cycles := #[]
+    let mut pathsByStart : Std.HashMap ((String × String) × Nat) (Array (List Nat)) := {}
+    let mut rootsByScope : Array ((String × String) × Array Nat) := #[]
+    let mut scopeIndex : Std.HashMap (String × String) Nat := {}
+    for row in ownerRows do
+      let scope := (row.chunk, row.module)
+      let start := row.declaringUnit.toNat
+      let pathKey := (scope, start)
+      unless pathsByStart.contains pathKey do
+        pathsByStart := pathsByStart.insert pathKey (indexedPaths (edgeIndex.getD scope {}) start)
+      if let some index := scopeIndex[scope]? then
+        let (key, roots) := rootsByScope[index]!
+        rootsByScope := rootsByScope.set! index (key, if roots.contains start then roots else roots.push start)
+      else
+        scopeIndex := scopeIndex.insert scope rootsByScope.size
+        rootsByScope := rootsByScope.push (scope, #[start])
+    for (scope, roots) in rootsByScope do
+      let unitCycles := indexedCycles (edgeIndex.getD scope {}) roots.toList
+      for cycle in unitCycles do
+        let scopedUnits : List ClosureUnit := cycle.map fun unit =>
+          { chunk := scope.1, module := scope.2, unit := FileUnitOrdinal.ofNat unit }
+        unless cycles.toList.contains scopedUnits do cycles := cycles.push scopedUnits
+    for row in ownerRows do
+      let paths := pathsByStart.getD ((row.chunk, row.module), row.declaringUnit.toNat) #[]
+      for readerUnit in row.readerUnits do
+        let reader : ClosureUnit := { chunk := owner.chunk, module := move.operation.source, unit := readerUnit }
+        for path in paths do
+          let units : List ClosureUnit := reader :: (path.map fun unit =>
+            { chunk := row.chunk, module := row.module, unit := FileUnitOrdinal.ofNat unit })
+          blockers := blockers.push {
+            module := row.module, binding := row.binding, readable := row.readable,
+            declaringUnit := row.declaringUnit, standing := row.standing, units }
+    some {
       chunk := owner.chunk
       owner := owner.owner
       readerModule := move.operation.target
-      readerUnits := readerUnits
+      readerUnits := readerUnits.toList
       selectors := selectors
-      blockers := blockers
-      cycles := []
+      blockers := blockers.toList
+      cycles := cycles.toList
     }
-    some group
   return { destinations }
 
 /-- One invocation fixes the entry and parsing options. Equivalence trials
@@ -296,7 +422,7 @@ private def applyResolved (input : TrialInput) (root out work : System.FilePath)
     | .ok state => pure (.ok state)
     | .error r => do
       let why ← Resolved.explainRefusal chunks resolved r.refusal
-      let why := { why with dependencyClosure := refusalClosure resolved why }
+      let why := { why with dependencyClosure := refusalClosure resolved input.byFile why }
       return .error { r with refusal := why }
   let result ← timedStage "execute" fun _ => IO.ofExcept (explainLog (SelectorReadback.execute init existing steps))
   if let .error _ := result then

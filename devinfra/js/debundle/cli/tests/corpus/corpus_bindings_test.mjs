@@ -420,15 +420,16 @@ test("a moved closure cannot import a private capture that stays in the entry", 
     [["main/multiply.mjs", "entry.mjs", "scale"]]
   );
   const [destination] = verdict.refusal.dependencyClosure.destinations;
-  assert.equal(destination.owner, "main/multiply.mjs");
+  assert.equal(destination.owner, "multiply");
+  assert.equal(destination.readerModule, "main/multiply.mjs");
   assert.deepEqual(destination.readerUnits, [1]);
   assert.deepEqual(
     destination.blockers.map(({ module, binding, status }) => [module, binding, status]),
     [["entry.mjs", "scale", "unclaimed"]]
   );
   assert.deepEqual(destination.blockers[0].units, [
-    { module: "entry.mjs", unit: 1 },
-    { module: "entry.mjs", unit: 0 },
+    { chunk: "main", module: "entry.mjs", unit: 1 },
+    { chunk: "main", module: "entry.mjs", unit: 0 },
   ]);
 });
 
@@ -509,12 +510,50 @@ test("refusal dependencies are reported under their destination owner", () => {
   const { verdict } = runSpec("bindings_closure", { expected: 1 });
   assert.equal(verdict.refusal.primaryCause, "unclaimed");
   assert.ok(verdict.refusal.dependencyClosure.destinations.length > 0);
-  assert.equal(verdict.refusal.dependencyClosure.destinations.length, 1);
-  assert.equal(verdict.refusal.dependencyClosure.destinations[0].owner, "cycles/mul.mjs");
-  assert.notEqual(verdict.refusal.dependencyClosure.destinations[0].owner, "cycles/unrelated.mjs");
-  assert.ok(
-    verdict.refusal.dependencyClosure.destinations.every((destination) =>
-      destination.blockers.every((blocker) => blocker.units.length >= 1)
-    )
+  const destinations = verdict.refusal.dependencyClosure.destinations;
+  assert.deepEqual(
+    destinations.map(({ chunk, owner, readerModule }) => [chunk, owner, readerModule]),
+    [
+      ["main", "mul", "main/mul.mjs"],
+      ["main", "unrelated", "main/unrelated.mjs"],
+    ]
   );
+  const [destination, unrelated] = destinations;
+  assert.deepEqual(
+    destination.blockers.map(({ units }) => units),
+    [
+      [
+        { chunk: "main", module: "entry.mjs", unit: 3 },
+        { chunk: "main", module: "entry.mjs", unit: 2 },
+      ],
+      [
+        { chunk: "main", module: "entry.mjs", unit: 3 },
+        { chunk: "main", module: "entry.mjs", unit: 2 },
+        { chunk: "main", module: "entry.mjs", unit: 0 },
+      ],
+      [
+        { chunk: "main", module: "entry.mjs", unit: 3 },
+        { chunk: "main", module: "entry.mjs", unit: 2 },
+        { chunk: "main", module: "entry.mjs", unit: 0 },
+        { chunk: "main", module: "entry.mjs", unit: 1 },
+      ],
+    ]
+  );
+  assert.deepEqual(destination.cycles, [
+    [
+      { chunk: "main", module: "entry.mjs", unit: 0 },
+      { chunk: "main", module: "entry.mjs", unit: 1 },
+      { chunk: "main", module: "entry.mjs", unit: 0 },
+    ],
+  ]);
+  assert.deepEqual(
+    unrelated.blockers.map(({ units }) => units),
+    [
+      [
+        { chunk: "main", module: "entry.mjs", unit: 4 },
+        { chunk: "main", module: "entry.mjs", unit: 5 },
+      ],
+    ]
+  );
+  assert.deepEqual(unrelated.cycles, []);
 });

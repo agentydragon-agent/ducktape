@@ -211,6 +211,15 @@ the declaring unit and where its owner stands. Returns the structured form
 and a sentence per reading owner. Diagnostics only: nothing here is checked. -/
 def explain (chunks : List ChunkPlacement) (moves : List Move)
     (edges : List BackEdge) : Except String (List DependencyRow × List String) := do
+  let mut movesByTarget : Std.HashMap String Move := {}
+  let mut duplicateTargets : Std.HashSet String := {}
+  for move in moves do
+    let target := move.operation.target
+    if movesByTarget.contains target then
+      movesByTarget := movesByTarget.erase target
+      duplicateTargets := duplicateTargets.insert target
+    else unless duplicateTargets.contains target do
+      movesByTarget := movesByTarget.insert target move
   let mut rows := #[]
   let mut sentences : Array (String × Array String) := #[]
   for edge in edges do
@@ -225,7 +234,7 @@ def explain (chunks : List ChunkPlacement) (moves : List Move)
       | some owner => .owned owner
       | none => .unclaimed
     for (reader, readers) in edge.readers do
-      let move := moves.find? (·.operation.target == reader)
+      let move := if duplicateTargets.contains reader then none else movesByTarget[reader]?
       let label := (move.map fun m => s!"{m.chunk}::{m.owner}").getD reader
       let name := (readable.map fun r => s!"`{edge.binding}` ({r})").getD s!"`{edge.binding}`"
       let sentence := s!"{name}, unit {declaring.toNat}, {standing.describe}"
