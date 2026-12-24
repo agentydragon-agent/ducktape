@@ -37,6 +37,11 @@ machine agreement at every budget.
    public name and address pairs. [Lookup](../EsmSplit/CoreJS/Modules/EntryExports.lean)
    additionally needs unique public names to turn permutation into
    agreement on the address returned for every key.
+   Build [`checker_resolved_test`](../checker/Checker/Test/ResolvedTest.lean)
+   to check local aliases, repeated providers, bare requests and binding
+   order in `ImportProviders.usedBy`. Run [`batch_move_test`](tests/scheduling/batch_move_test.mjs)
+   for a missing provider and `graph_realization_axioms_test` for
+   `GraphState.inspectBatch_checked` and `GraphState.applyAll_preservesPublicExports`.
    For hoist indexing, `corejs_cell_footprint_axioms_test` audits
    `CoreJS.initFunctions_eq_indexed` for every list of linked units.
    [`hoist_capture_test`](../checker/Checker/Test/HoistCaptureTest.lean)
