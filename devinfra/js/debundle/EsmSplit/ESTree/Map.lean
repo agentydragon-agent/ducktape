@@ -37,7 +37,7 @@ def moduleExportName : ModuleExportName → ModuleExportName
 
 mutual
 
-partial def expr (e : Expr) : m Expr := h.expression <$> exprRaw h e
+partial def expr (e : Expr) : m Expr := h.expression <$> exprRaw e
 
 partial def exprRaw : Expr → m Expr
   | .identifier id => pure (.identifier (h.identifier id))
