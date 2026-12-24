@@ -775,7 +775,7 @@ def prepareChunk (input : ChunkProgram) (budget := 100000) (useIndex := true) :
       match ← makeDraft input.chunk context module selectorIndex sourceMatch budget useIndex true with
       | some draft => drafts := drafts.push draft
       | none => throw s!"{module.path}: through_match did not produce a structural source candidate"
-  return ⟨{ input with analysis := some analysis }, context, drafts⟩
+  return ⟨input, context, drafts⟩
 
 def PreparedChunk.classify (prepared : PreparedChunk) (extra : ExtraPins := {}) :
     Except String ChunkCandidates := do
