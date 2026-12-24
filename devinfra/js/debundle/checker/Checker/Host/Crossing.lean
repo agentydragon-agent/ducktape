@@ -119,6 +119,9 @@ def peerRegion (peers : List LinkedUnit) (r : Nat) : Bool :=
 def peerIndex (peers : List LinkedUnit) : Std.HashSet Nat :=
   Std.HashSet.ofList (0 :: peers.map (fun u => u.id+1))
 
+def indexedPeerNode (index : Std.HashSet Nat) (node : HeapNode) : Bool :=
+  decide (node.addr.region ∈ index)
+
 theorem peerIndex_eq (peers : List LinkedUnit) (r : Nat) :
     decide (r ∈ peerIndex peers) = peerRegion peers r := by
   apply Bool.eq_iff_iff.mpr
@@ -127,6 +130,10 @@ theorem peerIndex_eq (peers : List LinkedUnit) (r : Nat) :
 
 def peerNode (peers : List LinkedUnit) (node : HeapNode) : Bool :=
   peerRegion peers node.addr.region
+
+theorem indexedPeerNode_eq (peers : List LinkedUnit) (node : HeapNode) :
+    indexedPeerNode (peerIndex peers) node = peerNode peers node := by
+  simp [indexedPeerNode, peerNode, peerIndex_eq, peerRegion]
 
 def peerSafe (allowed : HeapNode → Bool) (u : LinkedUnit) : Bool :=
   (u.env.capture u.stmt.free).nodes.all allowed && MachineScope.supported u.stmt
@@ -156,10 +163,17 @@ private def reading? (peers : List LinkedUnit) : (row : LinkedUnit) →
     Option (PLift (∀ w n, Local (row.id+1) (fun c => peerNode peers (.cell c) ≠ true)
       (Machine.execStmt n row.env row.stmt : M w Flow)))
   | (id,.decl kind x e,env) => do
+    let index := peerIndex peers
     let .isTrue own := (inferInstance : Decidable (LinkedBehavior.inRegion (id+1) env x = true)) | none
-    let ⟨arg⟩ ← MachineRegion.checkWith (id+1) (fun c => peerNode peers (.cell c) ≠ true) env e
-    return ⟨fun w => MachineRegion.declaration (arg w)
-      (fun _ found => LinkedBehavior.inRegion_owns own found) kind⟩
+    let ⟨arg⟩ ← MachineRegion.checkWith (id+1)
+      (fun c => indexedPeerNode index (.cell c) ≠ true) env e
+    return ⟨fun w => by
+      have localFast := MachineRegion.declaration (arg w)
+        (fun _ found => LinkedBehavior.inRegion_owns own found) kind
+      have indexEq : indexedPeerNode index = peerNode peers := by
+        funext node
+        simpa [index] using indexedPeerNode_eq peers node
+      simpa only [indexEq] using localFast⟩
   | _ => none
 
 /-- The peer envelope depends on the delayed rows and their reachable
@@ -170,7 +184,10 @@ structure PeerFrame (s : State World.probe) (peers : List LinkedUnit) : Prop whe
 
 def peerFrame? (s : State World.probe) (peers : List LinkedUnit) (roots : PeerRoots peers) :
     Option (PLift (PeerFrame s peers)) := do
-  let ⟨_,closed,scopes⟩ ← roots.check? s (peerIndex peers)
+  let index := peerIndex peers
+  let ⟨_,closed,_⟩ ← roots.check? s index
+  let .isTrue scopes := (inferInstance : Decidable
+    (peers.all (peerSafe (indexedPeerNode index)))) | none
   return ⟨by
     have same : visibleToCall (fun r => r ∉ peerIndex peers) = peerNode peers := by
       funext node
@@ -179,7 +196,16 @@ def peerFrame? (s : State World.probe) (peers : List LinkedUnit) (roots : PeerRo
     refine ⟨List.all_eq_true.mpr ?_,closed⟩
     intro u mem
     rw [peerSafe,← same,Bool.and_eq_true]
-    exact (scopes u mem).2⟩
+    have safe := List.all_eq_true.mp scopes u mem
+    change ((u.env.capture u.stmt.free).nodes.all (indexedPeerNode (peerIndex peers)) &&
+      MachineScope.supported u.stmt) = true at safe
+    rw [Bool.and_eq_true] at safe
+    have indexSame : indexedPeerNode (peerIndex peers) =
+        visibleToCall (fun r => r ∉ peerIndex peers) := by
+      funext node
+      rw [indexedPeerNode_eq]
+      exact (congrFun same node).symm
+    exact ⟨by simpa only [indexSame] using safe.1, safe.2⟩⟩
 
 def acrossReading? (ps : List HostPromise) (peers : List LinkedUnit)
     (s : State World.probe) (row : LinkedUnit) (frame : Thunk (Option (PLift (PeerFrame s peers)))) :
