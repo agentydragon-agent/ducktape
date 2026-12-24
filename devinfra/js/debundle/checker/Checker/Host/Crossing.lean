@@ -276,9 +276,32 @@ def localWindow? {ps s peers row} (init : MachineCollection.Declaration ps s row
     obtain ⟨inside,roots,supported⟩ := closed.2.2 u mem
     exact (frameOutside safe.1 inside roots supported safe.2 n w).2⟩
   -- A host-dependent declaration may have no proof world at the probe.
-  -- Check the successor directly before saving its frame.
+  -- With no promises, Local.inRegion_put proves the changed-region frame;
+  -- otherwise check the successor directly before saving it.
   if next : step.next.region = 0 then
-    let ⟨access⟩ ← visibleAccess? step.next proposal.visible
+    let checked : Option (PLift (accessOk (linkState World.probe [] step.next) []
+        (visibleToCall keep) = true)) := if empty : ps = [] then
+      have probeWorlds : HostPromise.Worlds ps World.probe := by
+        simp [empty, HostPromise.Worlds]
+      let run := init.step World.probe probeWorlds [] init.ticks (by omega)
+      have localStep := init.localStep World.probe probeWorlds init.ticks
+      have away : Away (row.id+1) (fun _ => False)
+          (fun x => visibleToCall keep x = true) := by
+        refine ⟨?_,fun _ _ h => h⟩
+        intro x allowed same
+        have hidden : ¬ keep x.addr.region := of_decide_eq_true allowed
+        exact hidden (same ▸ safe.2)
+      have access : accessOk (linkState World.probe [] step.next) []
+          (visibleToCall keep) = true := by
+        obtain ⟨heap,cells,eq⟩ := localStep.inRegion_put run
+        rw [eq]
+        have root : (linkState World.probe [] s).region = 0 := closed.1
+        simpa [State.put, root, keep] using accessOk_iff.mpr
+          ((accessOk_sound (s := linkState World.probe [] s) closed.2.1).put away heap cells)
+      some ⟨access⟩
+    else
+      visibleAccess? step.next proposal.visible
+    let ⟨access⟩ ← checked
     return ⟨step,proposal.visible,next,access,closed.2.2⟩
   none
 

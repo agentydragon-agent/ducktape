@@ -305,6 +305,46 @@ private def wideRecord : IO Unit := do
   let some obj := step.next.objAt a | throw (IO.userError "missing record")
   unless obj.props.map Prod.fst == indices.map (fun i => PropertyKey.str s!"field{i}") do
     throw (IO.userError "wide record changed property order")
+private structure SuccessorCursor (call : LinkedUnit) where
+  state : State World.probe
+  proposal : HostRotation.Proposal state [call]
+
+private partial def localWindows {p q : Program} (work : MachineFamily.Prepared p q)
+    (call : LinkedUnit) (cursor : SuccessorCursor call) : List LinkedUnit → IO (SuccessorCursor call)
+  | [] => pure cursor
+  | row :: rows => do
+    let some init := HostRotation.declaration? work [] cursor.state row
+      | throw (IO.userError "missing local declaration proof in successor sweep")
+    let some ⟨step,frame⟩ := HostRotation.localWindow? init cursor.proposal
+      | throw (IO.userError "local successor window failed in successor sweep")
+    localWindows work call ⟨step.next,frame.proposal⟩ rows
+
+/-- Keep a wide visible object live while many independent regular
+expressions cross the same delayed call. Compare the final probe store with
+ordinary sequential execution after carrying each proved successor frame. -/
+private def successorSweep : IO Unit := do
+  let width := 4096
+  let count := 128
+  let objects := String.intercalate "," ((List.range width).map fun i => "{value: " ++ toString i ++ "}")
+  let regexps := String.intercalate " " ((List.range count).map fun i => s!"var pattern{i} = /a/g;")
+  let parsed ← IO.ofExcept (NativeJs.resolveSource s!"var tree = [{objects}]; report(tree); {regexps}")
+  let file ← IO.ofExcept (GraphModule.fromAST "entry.mjs" parsed.program)
+  let input ← IO.ofExcept (({} : GraphInput).push file)
+  let graph ← IO.ofExcept (GraphState.init [] "entry.mjs" input)
+  let pair ← IO.ofExcept (checkProbePair graph.installed graph.installed)
+  let work := MachineFamily.prepare pair (OrderedMachine.scheduleRows pair)
+  let tree :: call :: rows := OrderedMachine.active pair.before
+    | throw (IO.userError "unexpected successor sweep schedule")
+  unless rows.length == count do throw (IO.userError "wrong successor sweep width")
+  let .ok () start := Machine.runUnits 100000 [tree] pair.before.ready
+    | throw (IO.userError "wide visible object did not initialize")
+  let some roots := HostRotation.PeerRoots.ofList? [call]
+    | throw (IO.userError "missing successor sweep roots")
+  let cursor ← localWindows work call ⟨start,roots.propose start⟩ rows
+  let .ok () expected := Machine.runUnits 100000 rows start
+    | throw (IO.userError "successor sweep declarations did not initialize")
+  unless (StateMatch.probe expected cursor.state).isSome do
+    throw (IO.userError "successor frames differ from ordinary execution")
 
 private def memberAcrossArray : IO Unit := do
   let move (rhs : String) : IO (Except String GraphState) := do
@@ -342,6 +382,7 @@ public def main : IO Unit := do
   peerRoots
   allocationFrame
   wideRecord
+  successorSweep
   let captured := "var shared = 0; report(shared); var first = 2; var second = 3; "
   let after := "var last = 4; console.log(first,second,last);"
   batch (captured ++ "report(shared); " ++ after) [2,3,5] true
