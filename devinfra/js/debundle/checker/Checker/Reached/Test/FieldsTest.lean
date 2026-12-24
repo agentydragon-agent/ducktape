@@ -200,13 +200,15 @@ private def batch (source : String) (ids : List Nat) (expected : Bool)
 /-- A saved allocation frame must still protect a binding reached through
 a hoisted function, even after two unrelated initializations. -/
 private def allocationFrame : IO Unit := do
-  let source := "function read() { return target; } report(read); var a = 1; var b = 2; var target = 3; report(a);"
+  let source := "function read() { return target; } function watch() { return late; } " ++
+    "report(read); var a = 1; var b = 2; var target = 3; report(a); report(watch); var late = 4;"
   let parsed ← IO.ofExcept (NativeJs.resolveSource source)
   let file ← IO.ofExcept (GraphModule.fromAST "entry.mjs" parsed.program)
   let input ← IO.ofExcept (({} : GraphInput).push file)
   let graph ← IO.ofExcept (GraphState.init [] "entry.mjs" input)
   let linked ← IO.ofExcept (checkLink graph.installed)
-  let [call,a,b,target,later] := OrderedMachine.active linked | throw (IO.userError "unexpected allocation window")
+  let [call,a,b,target,later,watch,late] := OrderedMachine.active linked
+    | throw (IO.userError "unexpected allocation window")
   let some ⟨first,frame⟩ := HostRotation.allocation? [] linked.ready [call] a
     | throw (IO.userError "missing allocation frame")
   let some roots := HostRotation.PeerRoots.ofList? [call]
@@ -215,7 +217,15 @@ private def allocationFrame : IO Unit := do
     throw (IO.userError "independent initialization broke the frame")
   if (roots.check? first.next (frame.visible.erase (target.id+1))).isSome then
     throw (IO.userError "accepted an envelope missing the hoisted reader's target")
-  let some more := roots.extend? [later] | throw (IO.userError "could not extend the capture index")
+  let some (more,added) := roots.extend? [later] | throw (IO.userError "could not extend the capture index")
+  let some (both,new) := more.extend? [watch] | throw (IO.userError "missing the second reader")
+  let plan := both.resume first.next frame.visible (new ++ added)
+  unless plan.check.get.isSome && plan.visible.contains (late.id+1) && !plan.visible.contains (b.id+1) do
+    throw (IO.userError "resuming the traversal lost a capture or exposed an unrelated binding")
+  if (both.resume first.next frame.visible new).check.get.isSome then
+    throw (IO.userError "accepted a traversal that skipped a delayed call")
+  if (both.resume first.next (plan.visible.erase (late.id+1)) []).check.get.isSome then
+    throw (IO.userError "trusted an incomplete traversal of the new reader")
   let extended := frame.visible.insert (later.id+1)
   if (more.check? first.next extended).isSome then
     throw (IO.userError "ignored the later call's capture")
@@ -264,6 +274,9 @@ public def main : IO Unit := do
   let after := "var last = 4; console.log(first,second,last);"
   batch (captured ++ "report(shared); " ++ after) [2,3,5] true
   batch (captured ++ "report(last); " ++ after) [2,3,5] false
+  let growing := "function read() { return last; } " ++ captured
+  batch (growing ++ "report(shared); report(0); " ++ after) [3,4,7] true
+  batch (growing ++ "report(read); report(0); " ++ after) [3,4,7] false
   batch "report(0); var first = 2; report(1); var last = 3; console.log(first,last);" [1,3] true
   batch "report(0); var first = 2; report(last); var last = 3; console.log(first,last);" [1,3] false
   let prefixRows := "var first = 2; var second = 3; "
