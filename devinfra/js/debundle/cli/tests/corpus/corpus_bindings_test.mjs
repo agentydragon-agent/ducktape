@@ -22,6 +22,22 @@ function blockerPaths(destination, blocker) {
   );
 }
 
+function cycleUnits(destination, cycle) {
+  const tree = destination.cyclePaths.filter(
+    (path) => path.chunk === cycle.chunk && path.module === cycle.module && path.root === cycle.root
+  );
+  const byUnit = new Map(tree.map((path) => [path.unit, path]));
+  const reversePath = [];
+  let current = byUnit.get(cycle.from);
+  while (current) {
+    reversePath.push({ chunk: cycle.chunk, module: cycle.module, unit: current.unit });
+    if (current.unit === cycle.to) break;
+    current = byUnit.get(current.parent);
+  }
+  assert.equal(current?.unit, cycle.to, "each cycle back edge points to an ancestor");
+  return [...reversePath.reverse(), { chunk: cycle.chunk, module: cycle.module, unit: cycle.to }];
+}
+
 test("moving only the literal writer preserves the initialized const and the assignment error", async () => {
   const split = runSpec("bindings_initialized", { entry: "literal.mjs", flags: ["--renames=off"] });
   assert.ok(split.verdict.moves.length > 0);
@@ -562,7 +578,9 @@ test("refusal dependencies are reported under their destination owner", () => {
       ],
     ]
   );
-  const shortCycle = destination.cycles.find((cycle) => cycle.length === 3);
+  const shortCycle = destination.cycles
+    .map((cycle) => cycleUnits(destination, cycle))
+    .find((cycle) => cycle.length === 3);
   assert.deepEqual(shortCycle, [
     { chunk: "main", module: "entry.mjs", unit: 0 },
     { chunk: "main", module: "entry.mjs", unit: 1 },
@@ -593,7 +611,9 @@ test("refusal dependencies are reported under their destination owner", () => {
   }
   assert.equal(pathLength, 132);
   assert.equal(current.unit, hidden.declaringUnit);
-  const longCycle = destination.cycles.find((cycle) => cycle.length === 129);
+  const longCycle = destination.cycles
+    .map((cycle) => cycleUnits(destination, cycle))
+    .find((cycle) => cycle.length === 129);
   assert.ok(longCycle, "the long chain's closing edge is reported as a cycle");
   assert.equal(longCycle[0].unit, longCycle.at(-1).unit);
 });

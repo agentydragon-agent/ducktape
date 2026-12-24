@@ -1770,8 +1770,11 @@ and the reading units. `paths` stores a compact shortest path forest: each row
 names a chunk, module, root unit, unit and optional parent unit. To recover a
 path, follow parent units within the same root until the root itself. This
 stores shared prefixes once per root instead of repeating them in each blocker.
-`cycles` lists reachable directed cycles, with the closing unit repeated at the
-end. Shared paths or cycles can appear for more than one destination.
+`cyclePaths` stores the DFS parent forest used by `cycles`. Each cycle row
+names a root and a back edge (`from` to `to`); follow parents from `from` to
+the ancestor `to`, reverse that path and append `to` to recover the cycle.
+This keeps shared cycle prefixes in the forest instead of repeating them in
+each reported cycle.
 
 Every operation refusal also has a machine-readable `primaryCause`: `unclaimed`
 for a spec gap, `owned-dependency` for a selected provider, and `direct`

@@ -235,9 +235,14 @@ private def indexedPaths (edges : Std.HashMap Nat (List Nat)) (start : Nat) : In
     cursor := cursor + 1
   return { parents, units := queue }
 
-/-- Report only back-edge cycles in the reachable, scope-resolved unit graph.
-The iterative color walk visits each indexed unit and edge at most once. -/
-private def indexedCycles (edges : Std.HashMap Nat (List Nat)) (roots : List Nat) : Array (List Nat) := Id.run do
+/-- DFS parents share cycle prefixes; each reachable node and edge is visited once. -/
+private structure IndexedCycles where
+  parents : Std.HashMap Nat (Option Nat)
+  roots : Std.HashMap Nat Nat
+  units : Array Nat
+  backEdges : Array (Nat × Nat × Nat)
+
+private def indexedCycles (edges : Std.HashMap Nat (List Nat)) (roots : List Nat) : IndexedCycles := Id.run do
   let mut reachable : Std.HashSet Nat := Std.HashSet.ofList roots
   let mut queue := roots.eraseDups.toArray
   let mut cursor := 0
@@ -250,10 +255,16 @@ private def indexedCycles (edges : Std.HashMap Nat (List Nat)) (roots : List Nat
     cursor := cursor + 1
   let nodes := reachable.toList.mergeSort (· ≤ ·)
   let mut colors : Std.HashMap Nat Nat := {}
-  let mut cycles := #[]
+  let mut parents : Std.HashMap Nat (Option Nat) := {}
+  let mut treeRoots : Std.HashMap Nat Nat := {}
+  let mut units := #[]
+  let mut backEdges := #[]
   for root in nodes do
     if (colors.getD root 0) != 0 then continue
     colors := colors.insert root 1
+    parents := parents.insert root none
+    treeRoots := treeRoots.insert root root
+    units := units.push root
     let mut frames : Array (Nat × Nat) := #[(root, 0)]
     while !frames.isEmpty do
       let (current, offset) := frames.back!
@@ -267,14 +278,14 @@ private def indexedCycles (edges : Std.HashMap Nat (List Nat)) (roots : List Nat
         match colors.getD next 0 with
         | 0 =>
           colors := colors.insert next 1
+          parents := parents.insert next (some current)
+          treeRoots := treeRoots.insert next (treeRoots.getD current current)
+          units := units.push next
           frames := frames.push (next, 0)
         | 1 =>
-          let stack := frames.map Prod.fst
-          if let some start := stack.toList.findIdx? (· == next) then
-            let cycle := (stack.toList.drop start) ++ [next]
-            unless cycles.toList.contains cycle do cycles := cycles.push cycle
+          backEdges := backEdges.push (treeRoots.getD current current, current, next)
         | _ => pure ()
-  return cycles
+  return { parents, roots := treeRoots, units, backEdges }
 
 /-- Preserve the ownership boundary of the authored move that the resolver
 reported. A row without an exact owner cannot be attributed to a destination. -/
@@ -315,6 +326,7 @@ private def refusalClosure (moves : List Resolved.Move) (sources : Std.HashMap S
       { unit, bindings := memberIndex.getD unit.toNat [] }
     let mut blockers := #[]
     let mut cycles := #[]
+    let mut cyclePaths := #[]
     let mut pathsByStart : Std.HashMap ((String × String) × Nat) IndexedPaths := {}
     let mut rootsByScope : Array ((String × String) × Array Nat) := #[]
     let mut scopeIndex : Std.HashMap (String × String) Nat := {}
@@ -340,11 +352,18 @@ private def refusalClosure (moves : List Resolved.Move) (sources : Std.HashMap S
             root := FileUnitOrdinal.ofNat root, unit := FileUnitOrdinal.ofNat unit,
             parent := (indexed.parents[unit]?).bind (fun parent => parent.map FileUnitOrdinal.ofNat) }
     for (scope, roots) in rootsByScope do
-      let unitCycles := indexedCycles (edgeIndex.getD scope {}) roots.toList
-      for cycle in unitCycles do
-        let scopedUnits : List ClosureUnit := cycle.map fun unit =>
-          { chunk := scope.1, module := scope.2, unit := FileUnitOrdinal.ofNat unit }
-        unless cycles.toList.contains scopedUnits do cycles := cycles.push scopedUnits
+      let indexed := indexedCycles (edgeIndex.getD scope {}) roots.toList
+      for unit in indexed.units do
+        cyclePaths := cyclePaths.push {
+          chunk := scope.1, module := scope.2,
+          root := FileUnitOrdinal.ofNat (indexed.roots.getD unit unit),
+          unit := FileUnitOrdinal.ofNat unit,
+          parent := (indexed.parents[unit]?).bind (fun parent => parent.map FileUnitOrdinal.ofNat) }
+      for (root, edgeFrom, edgeTo) in indexed.backEdges do
+        cycles := cycles.push {
+          chunk := scope.1, module := scope.2,
+          root := FileUnitOrdinal.ofNat root, edgeFrom := FileUnitOrdinal.ofNat edgeFrom,
+          edgeTo := FileUnitOrdinal.ofNat edgeTo }
     for row in ownerRows do
       blockers := blockers.push {
         chunk := row.chunk, readerModule := move.operation.source,
@@ -359,6 +378,7 @@ private def refusalClosure (moves : List Resolved.Move) (sources : Std.HashMap S
       selectors := selectors
       blockers := blockers.toList
       paths := paths.toList
+      cyclePaths := cyclePaths.toList
       cycles := cycles.toList
     }
   return { destinations }

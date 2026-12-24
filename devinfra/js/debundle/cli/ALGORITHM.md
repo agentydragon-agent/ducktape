@@ -2639,10 +2639,11 @@ identifies an exact `(chunk, owner)` for the reader. The CLI builds edges from
 the indexed rename facts, so lexical shadowing is already resolved; it reports
 deterministic shortest paths and reachable back-edge cycles within the same
 chunk and module scope. Shortest paths use one parent link per reached unit and
-root, keeping common prefixes shared in the report. This is explanatory
-evidence only: it does not add a move or change the refusal. The closure index
-is built once per source scope, and breadth-first traversal visits each
-reachable unit and edge once per declaring root.
+root, and cycle references use a shared DFS parent forest. Both keep common
+prefixes shared in the report. This is explanatory evidence only: it does not
+add a move or change the refusal. The closure index is built once per source
+scope, and each breadth-first or depth-first traversal visits every reachable
+unit and edge once per root.
 
 [Indirect writes](tests/corpus/corpus_captures_test.mjs) can occur in an accessor's
 `[[Get]]`, a callback's `Call` or `ToPropertyKey`. Running the result module

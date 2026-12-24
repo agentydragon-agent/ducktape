@@ -69,20 +69,22 @@ structure DependencyRow where
   standing : Standing
   deriving Repr, BEq
 
-/-- A source unit in the local dependency closure attached to a refusal. -/
-structure ClosureUnit where
-  chunk : String
-  module : String
-  unit : FileUnitOrdinal
-  deriving Repr, BEq, Hashable
-
-/-- One parent link in a shortest path tree rooted at `root`. -/
+/-- One parent link in a source-unit tree rooted at `root`. -/
 structure ClosurePathNode where
   chunk : String
   module : String
   root : FileUnitOrdinal
   unit : FileUnitOrdinal
   parent : Option FileUnitOrdinal
+  deriving Repr, BEq
+
+/-- A DFS back edge and its rooted tree identify one directed cycle. -/
+structure ClosureCycle where
+  chunk : String
+  module : String
+  root : FileUnitOrdinal
+  edgeFrom : FileUnitOrdinal
+  edgeTo : FileUnitOrdinal
   deriving Repr, BEq
 
 /-- A missing binding and the units that read it. -/
@@ -110,7 +112,8 @@ structure DestinationDependencyGroup where
   selectors : List OwnerSelectors
   blockers : List BlockerPath
   paths : List ClosurePathNode
-  cycles : List (List ClosureUnit)
+  cyclePaths : List ClosurePathNode
+  cycles : List ClosureCycle
   deriving Repr, BEq
 
 /-- Source units needed by a rejected owner, plus dependency cycles. -/

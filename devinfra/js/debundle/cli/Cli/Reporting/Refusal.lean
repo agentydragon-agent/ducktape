@@ -32,10 +32,6 @@ def _root_.Debundle.Checker.DependencyRow.toJson (row : DependencyRow) : Lean.Js
       | .refused _ reason => [("ownerRefusal", .str reason)]
       | _ => [])
 
-private def ClosureUnit.toJson (unit : ClosureUnit) : Lean.Json :=
-  Lean.Json.mkObj [("chunk", .str unit.chunk), ("module", .str unit.module),
-    ("unit", Lean.toJson unit.unit.toNat)]
-
 private def OwnerSelectors.toJson (selectors : OwnerSelectors) : Lean.Json :=
   Lean.Json.mkObj [("unit", Lean.toJson selectors.unit.toNat),
     ("bindings", .arr (selectors.bindings.map fun (source, readable) =>
@@ -46,6 +42,12 @@ private def ClosurePathNode.toJson (path : ClosurePathNode) : Lean.Json :=
     ("chunk", .str path.chunk), ("module", .str path.module),
     ("root", Lean.toJson path.root.toNat), ("unit", Lean.toJson path.unit.toNat)] ++
     path.parent.toList.map fun parent => ("parent", Lean.toJson parent.toNat)
+
+private def ClosureCycle.toJson (cycle : ClosureCycle) : Lean.Json :=
+  Lean.Json.mkObj [
+    ("chunk", .str cycle.chunk), ("module", .str cycle.module),
+    ("root", Lean.toJson cycle.root.toNat), ("from", Lean.toJson cycle.edgeFrom.toNat),
+    ("to", Lean.toJson cycle.edgeTo.toNat)]
 
 private def BlockerPath.toJson (path : BlockerPath) : Lean.Json :=
   Lean.Json.mkObj <| [
@@ -64,8 +66,8 @@ private def DestinationDependencyGroup.toJson (group : DestinationDependencyGrou
     ("selectors", .arr (group.selectors.map OwnerSelectors.toJson).toArray),
     ("blockers", .arr (group.blockers.map BlockerPath.toJson).toArray),
     ("paths", .arr (group.paths.map ClosurePathNode.toJson).toArray),
-    ("cycles", .arr (group.cycles.map fun cycle =>
-      .arr (cycle.map ClosureUnit.toJson).toArray).toArray)]
+    ("cyclePaths", .arr (group.cyclePaths.map ClosurePathNode.toJson).toArray),
+    ("cycles", .arr (group.cycles.map ClosureCycle.toJson).toArray)]
 
 def _root_.Debundle.Checker.DependencyClosure.toJson (closure : DependencyClosure) : Lean.Json :=
   Lean.Json.mkObj [("destinations", .arr (closure.destinations.map DestinationDependencyGroup.toJson).toArray)]
