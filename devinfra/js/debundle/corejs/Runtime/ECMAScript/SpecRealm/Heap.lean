@@ -167,15 +167,17 @@ def Object.propertiesToEntries (row : Object) : List (PropertyKey × CoreJS.Prop
 
 /-- Materialize an aliased object from its spec row. Its address is still the
 reserved alias address, and references in the row resolve through `addr`. -/
-def materializeChecked (id : Id) : Except String Obj := do
-  let row ← objectRowChecked id
+def Object.materializeChecked (row : Object) : Except String Obj := do
   match row.kind with
-  | .array | .immutablePrototype => throw s!"spec object {id} needs its hand-written object (`aliases`)"
+  | .array | .immutablePrototype => throw s!"spec object {row.id} needs its hand-written object (`aliases`)"
   | _ => return row.toObj
+
+def materializeChecked (id : Id) : Except String Obj := do
+  Object.materializeChecked (← objectRowChecked id)
 
 /-- Materialize a computed intrinsic path when it is present in the generated catalog. -/
 def materializePathChecked (path : String) : Except String Obj := do
-  return (← objectRowPathChecked path).toObj
+  Object.materializeChecked (← objectRowPathChecked path)
 
 /-- Materialize a closed generated intrinsic ID. -/
 def materializeFixed (id : IntrinsicId) : Obj :=
