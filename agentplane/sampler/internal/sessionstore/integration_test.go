@@ -207,7 +207,7 @@ func TestStoreSessionFreezesPlatformGuidanceAndRetainsRawBriefing(t *testing.T) 
 			Cwd:       "/fixture", Model: "fixture-model", Instructions: briefing,
 		},
 		Executor: &identitypb.SandboxDestination{
-			Owner:  &identitypb.ServiceAccount{Namespace: "fixture-executor-namespace", Name: "fixture-execution-account"},
+			Owner:  &identitypb.ServiceAccount{Namespace: "fixture-executor-namespace", Name: "fixture-executor"},
 			Target: &identitypb.EnvironmentTarget{Namespace: "fixture-executor-namespace", Name: "fixture-executor", Uid: "fixture-executor-uid"},
 		},
 		ExecutionIdentity: fixtureExecutionIdentity(),
@@ -217,9 +217,9 @@ func TestStoreSessionFreezesPlatformGuidanceAndRetainsRawBriefing(t *testing.T) 
 		if !strings.Contains(prompt, "Your Session ID is: "+sessionID) {
 			t.Fatalf("stored prompt lacks Session ID %q: %q", sessionID, prompt)
 		}
-		for _, sandboxIdentity := range []string{request.Executor.Target.Namespace, request.Executor.Target.Name, request.Executor.Target.Uid} {
-			if strings.Contains(prompt, sandboxIdentity) {
-				t.Fatalf("stored prompt contains Sandbox identity %q: %q", sandboxIdentity, prompt)
+		for _, environmentIdentity := range []string{request.Executor.Target.Namespace, request.Executor.Target.Name, request.Executor.Target.Uid} {
+			if strings.Contains(prompt, environmentIdentity) {
+				t.Fatalf("stored prompt contains Sandbox identity %q: %q", environmentIdentity, prompt)
 			}
 		}
 	}
@@ -257,6 +257,23 @@ func TestStoreSessionFreezesPlatformGuidanceAndRetainsRawBriefing(t *testing.T) 
 	}
 	if reopened.ConversationID != opened.ConversationID || !bytes.Equal(reopened.Configuration, opened.Configuration) {
 		t.Fatal("duplicate open replaced the conversation or raw opening")
+	}
+	exact := proto.CloneOf(request)
+	exact.Executor.Owner = nil
+	exact.Executor.Target.Namespace = ""
+	retry, err := store.CreateSession(t.Context(), exact, "fixture-caller-uid", protocol.APIStyleResponses, &guideB)
+	if err != nil || !bytes.Equal(retry.Configuration, opened.Configuration) {
+		t.Fatalf("exact retry changed legacy admission: %v", err)
+	}
+	bad := proto.CloneOf(request)
+	bad.Executor.Owner.Name = "another"
+	if _, err := store.CreateSession(t.Context(), bad, "fixture-caller-uid", protocol.APIStyleResponses, nil); !errors.Is(err, protocol.ErrInvalid) {
+		t.Fatalf("conflicting owner = %v", err)
+	}
+	bad = proto.CloneOf(request)
+	bad.Executor.Owner.Namespace, bad.Executor.Target.Namespace = "another", "another"
+	if _, err := store.CreateSession(t.Context(), bad, "fixture-caller-uid", protocol.APIStyleResponses, nil); !errors.Is(err, ErrConflict) {
+		t.Fatalf("changed legacy scope = %v", err)
 	}
 	olderRetry := proto.CloneOf(request)
 	olderRetry.ExecutionIdentity = nil
@@ -504,7 +521,7 @@ func seedLegacyBlock(t *testing.T, store *Store, session *Session) {
 func TestStoreRecoverSessionAbandonsBlockedCellAndFencesOldOwner(t *testing.T) {
 	store := newTestStore(t)
 	executor := &identitypb.SandboxDestination{
-		Owner:  &identitypb.ServiceAccount{Namespace: "fixture", Name: "executor"},
+		Owner:  &identitypb.ServiceAccount{Namespace: "fixture", Name: "fixture-sandbox"},
 		Target: &identitypb.EnvironmentTarget{Namespace: "fixture", Name: "fixture-sandbox", Uid: "fixture-sandbox-uid"},
 	}
 	const previousIncarnationUID = "fixture-previous-incarnation"
@@ -2559,7 +2576,7 @@ func TestDescribePreservesSessionConfigurationAndUpdatesModel(t *testing.T) {
 		ReasoningEffort: "high", Instructions: "stored instructions",
 	}
 	executor := &identitypb.SandboxDestination{
-		Owner:  &identitypb.ServiceAccount{Namespace: "fixture", Name: "executor"},
+		Owner:  &identitypb.ServiceAccount{Namespace: "fixture", Name: "fixture-sandbox"},
 		Target: &identitypb.EnvironmentTarget{Namespace: "fixture", Name: "fixture-sandbox", Uid: "fixture-sandbox-uid"},
 	}
 	session, err := openStoreSession(t, store, &sessionconfig.Configuration{
@@ -3068,7 +3085,7 @@ func TestStoreRequiresIdentityForEveryCreateAndDoesNotRewriteSession(t *testing.
 			Cwd: "/fixture", Model: "fixture-model",
 		},
 		Executor: &identitypb.SandboxDestination{
-			Owner: &identitypb.ServiceAccount{Namespace: target.GetNamespace(), Name: "executor"}, Target: target,
+			Owner: &identitypb.ServiceAccount{Namespace: target.GetNamespace(), Name: target.GetName()}, Target: target,
 		},
 	}
 	if _, err := store.CreateSession(t.Context(), request, "fixture-owner-uid", protocol.APIStyleResponses, nil); !errors.Is(err, protocol.ErrInvalid) {
@@ -3107,7 +3124,7 @@ func TestStoreRetryConflictsOnRetiredExecutionPrincipal(t *testing.T) {
 			Cwd: "/fixture", Model: "fixture-model",
 		},
 		Executor: &identitypb.SandboxDestination{
-			Owner: &identitypb.ServiceAccount{Namespace: target.GetNamespace(), Name: "executor"}, Target: target,
+			Owner: &identitypb.ServiceAccount{Namespace: target.GetNamespace(), Name: target.GetName()}, Target: target,
 		},
 		ExecutionIdentity: fixtureExecutionIdentity(),
 	}
@@ -3205,11 +3222,11 @@ func TestInitialExecutorBindingRetainsHistoryAndCreationIdempotency(t *testing.T
 	}
 	owner := claim(t, store, session)
 	defer func() { _ = store.Release(t.Context(), owner) }()
-	sandboxUID := request.GetExecutor().GetTarget().GetUid()
+	environmentUID := request.GetExecutor().GetTarget().GetUid()
 	if err := store.BindInitialExecutorSession(t.Context(), owner, "other-sandbox", "verified-incarnation", "native-session", nil); !errors.Is(err, protocol.ErrPrecondition) {
 		t.Fatalf("foreign Sandbox binding=%v", err)
 	}
-	if err := store.BindInitialExecutorSession(t.Context(), owner, sandboxUID, "verified-incarnation", "native-session", nil); err != nil {
+	if err := store.BindInitialExecutorSession(t.Context(), owner, environmentUID, "verified-incarnation", "native-session", nil); err != nil {
 		t.Fatal(err)
 	}
 	retained, err := store.GetSession(t.Context(), session.ID, "fixture-owner-uid")
@@ -3236,7 +3253,7 @@ func TestInitialExecutorBindingRetainsHistoryAndCreationIdempotency(t *testing.T
 			t.Fatalf("duplicate rewrote binding: %v", err)
 		}
 	}
-	if err := store.BindInitialExecutorSession(t.Context(), owner, sandboxUID, "other-incarnation", "other-native", nil); !errors.Is(err, protocol.ErrPrecondition) {
+	if err := store.BindInitialExecutorSession(t.Context(), owner, environmentUID, "other-incarnation", "other-native", nil); !errors.Is(err, protocol.ErrPrecondition) {
 		t.Fatalf("initial binding replaced established fence: %v", err)
 	}
 }

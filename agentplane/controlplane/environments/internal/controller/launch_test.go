@@ -3,7 +3,6 @@ package sandboxcontroller
 import (
 	"testing"
 
-	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/sandboxapi"
 	"github.com/agentydragon/ducktape/agentplane/env/envconfig"
 	"google.golang.org/protobuf/proto"
 	corev1 "k8s.io/api/core/v1"
@@ -26,24 +25,17 @@ func getLaunch(t *testing.T, c client.Client) (*corev1.ConfigMap, *envconfig.Lau
 	return configMap, parsed
 }
 
-func setBootstrap(t *testing.T, r *Reconciler, bootstrap string) {
-	t.Helper()
-	changeSpec(t, r, func(spec *sandboxapi.SandboxSpec) { spec.Bootstrap = bootstrap })
-}
-
-func TestRuntimeContainerMountsTheSandboxsLaunchFile(t *testing.T) {
+func TestRuntimeContainerMountsTheEnvironmentsLaunchFile(t *testing.T) {
 	t.Parallel()
 	r, c := newReconciler(t, true, testTemplate("test-image:v1"))
-	setBootstrap(t, r, "echo test-bootstrap")
 	reconcileOnce(t, r)
 
 	configMap, parsed := getLaunch(t, c)
-	if configMap == nil || !ownedBy(configMap, getSandbox(t, r)) {
+	if configMap == nil || !ownedBy(configMap, getEnvironment(t, r)) {
 		t.Fatalf("launch ConfigMap = %v, want one the Sandbox controls", configMap)
 	}
 	want := &envconfig.Launch{
-		Sandbox:   &envconfig.Sandbox{Namespace: proto.String(namespace), Name: proto.String(sandboxName), Uid: proto.String(sandboxUID)},
-		Bootstrap: proto.String("echo test-bootstrap"),
+		Sandbox: &envconfig.Sandbox{Namespace: proto.String(namespace), Name: proto.String(sandboxName), Uid: proto.String(environmentUID)},
 	}
 	if !proto.Equal(parsed, want) {
 		t.Errorf("launch = %+v, want %+v", parsed, want)
@@ -65,34 +57,6 @@ func TestRuntimeContainerMountsTheSandboxsLaunchFile(t *testing.T) {
 	}
 	if !found {
 		t.Errorf("Pod volumes = %v, want the launch ConfigMap", pod.Spec.Volumes)
-	}
-}
-
-func TestSandboxWithoutBootstrapLaunchesWithoutOne(t *testing.T) {
-	t.Parallel()
-	r, c := newReconciler(t, false, testTemplate("test-image:v1"))
-	reconcileOnce(t, r)
-
-	if _, parsed := getLaunch(t, c); parsed.Bootstrap != nil {
-		t.Errorf("launch bootstrap = %q, want none", parsed.GetBootstrap())
-	}
-}
-
-func TestChangedBootstrapReachesTheLaunchFileAndKeepsTheRunningPod(t *testing.T) {
-	t.Parallel()
-	r, c := newReconciler(t, true, testTemplate("test-image:v1"))
-	setBootstrap(t, r, "echo first")
-	reconcileOnce(t, r)
-	pod := getPod(t, c)
-
-	setBootstrap(t, r, "echo second")
-	reconcileOnce(t, r)
-
-	if _, parsed := getLaunch(t, c); parsed.GetBootstrap() != "echo second" {
-		t.Errorf("launch bootstrap = %q, want the changed one", parsed.GetBootstrap())
-	}
-	if again := getPod(t, c); again.UID != pod.UID {
-		t.Error("changing the bootstrap replaced the running Pod")
 	}
 }
 
@@ -123,7 +87,7 @@ func TestVMGetsTheLaunchFileAsADisk(t *testing.T) {
 func TestLaunchPublishesHarnessStorePin(t *testing.T) {
 	t.Parallel()
 	r, c := newReconciler(t, true, testTemplate("test-image:v1"))
-	box := getSandbox(t, r)
+	box := getEnvironment(t, r)
 	box.Spec.HarnessStoreUID = "00000000-0000-4000-8000-000000000001"
 	if waiting, err := r.Kube.ensureLaunch(t.Context(), box); err != nil || waiting != nil {
 		t.Fatalf("launch: %v, %v", waiting, err)

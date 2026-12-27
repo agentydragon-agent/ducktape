@@ -10,7 +10,6 @@ from datetime import timedelta
 from typing import Any, Self
 
 import grpc
-from google.protobuf.json_format import MessageToDict
 from google.protobuf.message import Message
 
 from agentplane.controlplane.environments.api import environment_service_pb2, environment_service_pb2_grpc
@@ -36,11 +35,6 @@ def is_stopped(view: environment_service_pb2.EnvironmentDescriptor) -> bool:
         view.observed_state.operating_mode == environment_service_pb2.OPERATING_MODE_SUSPENDED
         and view.observed_state.stop_stage == STOPPED_STAGE
     )
-
-
-def record_status(view: environment_service_pb2.EnvironmentDescriptor) -> dict[str, Any]:
-    """The controller's full status record, for facts the descriptor does not type."""
-    return MessageToDict(view.kubernetes_diagnostics.record_status)
 
 
 class EnvironmentServiceClient:
@@ -80,10 +74,11 @@ class EnvironmentServiceClient:
 
     async def get_environment(self, target: EnvironmentRef) -> environment_service_pb2.EnvironmentDescriptor:
         requested = self._copy_target(target)
-        descriptor = await self.unary(
+        response: environment_service_pb2.GetEnvironmentResponse = await self.unary(
             self.stub.GetEnvironment,
             environment_service_pb2.GetEnvironmentRequest(environment_uid=self._uid(requested)),
         )
+        descriptor = response.environment
         if descriptor.name != requested.name or descriptor.uid != requested.uid:
             raise RuntimeError(f"EnvironmentService returned a different target for {requested}")
         return descriptor

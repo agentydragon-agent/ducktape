@@ -83,12 +83,16 @@ func subscriptionDays(days *int32) (int32, error) {
 	return *days, nil
 }
 
-func (s *Service) CreateSubscription(ctx context.Context, r *notificationspb.CreateSubscriptionRequest) (*dispatcherpb.MailboxSubscription, error) {
+func (s *Service) CreateSubscription(ctx context.Context, r *notificationspb.CreateSubscriptionRequest) (*dispatcherpb.CreateSubscriptionResponse, error) {
 	owner, err := s.subscriptionOwner(ctx, r.GetSessionId())
 	if err != nil {
 		return nil, err
 	}
-	return s.createSubscription(ctx, r, owner)
+	sub, err := s.createSubscription(ctx, r, owner)
+	if err != nil {
+		return nil, err
+	}
+	return &dispatcherpb.CreateSubscriptionResponse{Subscription: sub}, nil
 }
 
 // SetupThreadSubscription only provisions the initial watch. The provider
@@ -136,15 +140,25 @@ func (s *Service) createSubscription(ctx context.Context, r *notificationspb.Cre
 		return nil, status.Error(codes.InvalidArgument, err.Error())
 	}
 	principal := githubAssignment
+	watched := r.Source.GetSession().GetSessionId()
 	switch provider {
 	case "actions":
 		principal = peertls.ActionsURI
+	case "sessions":
+		principal = peertls.SessionsURI
+		identity, ok := owner.(store.IdentityCaller)
+		if !ok {
+			return nil, status.Error(codes.PermissionDenied, "Session watches require the inbox owner")
+		}
+		if err := s.authorizeSessionWatch(ctx, identity, r.SessionId, watched); err != nil {
+			return nil, err
+		}
 	case "threads":
 		principal = peertls.ThreadsURI
 	}
 	spec := store.SubscriptionSpec{
 		Key: r.IdempotencyKey, Days: days, Provider: provider,
-		ProviderSPIFFEID: principal, Source: data,
+		ProviderSPIFFEID: principal, Source: data, WatchedSessionID: watched,
 	}
 	return subscriptionResult(s.Store.CreateSubscription(ctx, r.SessionId, spec, s.SubscriptionLimits, owner))
 }
@@ -161,23 +175,31 @@ func (s *Service) subscriptionTarget(ctx context.Context, sessionID, subscriptio
 	return owner, id, nil
 }
 
-func (s *Service) GetSubscription(ctx context.Context, r *dispatcherpb.GetSubscriptionRequest) (*dispatcherpb.MailboxSubscription, error) {
+func (s *Service) GetSubscription(ctx context.Context, r *dispatcherpb.GetSubscriptionRequest) (*dispatcherpb.GetSubscriptionResponse, error) {
 	owner, id, err := s.subscriptionTarget(ctx, r.GetSessionId(), r.GetSubscriptionId())
 	if err != nil {
 		return nil, err
 	}
-	return subscriptionResult(s.Store.GetSubscription(ctx, r.SessionId, id, owner))
+	sub, err := subscriptionResult(s.Store.GetSubscription(ctx, r.SessionId, id, owner))
+	if err != nil {
+		return nil, err
+	}
+	return &dispatcherpb.GetSubscriptionResponse{Subscription: sub}, nil
 }
 
-func (s *Service) CancelSubscription(ctx context.Context, r *dispatcherpb.CancelSubscriptionRequest) (*dispatcherpb.MailboxSubscription, error) {
+func (s *Service) CancelSubscription(ctx context.Context, r *dispatcherpb.CancelSubscriptionRequest) (*dispatcherpb.CancelSubscriptionResponse, error) {
 	owner, id, err := s.subscriptionTarget(ctx, r.GetSessionId(), r.GetSubscriptionId())
 	if err != nil {
 		return nil, err
 	}
-	return subscriptionResult(s.Store.UpdateSubscription(ctx, r.SessionId, id, nil, owner))
+	sub, err := subscriptionResult(s.Store.UpdateSubscription(ctx, r.SessionId, id, nil, owner))
+	if err != nil {
+		return nil, err
+	}
+	return &dispatcherpb.CancelSubscriptionResponse{Subscription: sub}, nil
 }
 
-func (s *Service) RenewSubscription(ctx context.Context, r *dispatcherpb.RenewSubscriptionRequest) (*dispatcherpb.MailboxSubscription, error) {
+func (s *Service) RenewSubscription(ctx context.Context, r *dispatcherpb.RenewSubscriptionRequest) (*dispatcherpb.RenewSubscriptionResponse, error) {
 	owner, id, err := s.subscriptionTarget(ctx, r.GetSubscription().GetSessionId(), r.GetSubscription().GetSubscriptionId())
 	if err != nil {
 		return nil, err
@@ -189,7 +211,20 @@ func (s *Service) RenewSubscription(ctx context.Context, r *dispatcherpb.RenewSu
 	if r.Version <= 0 {
 		return nil, status.Error(codes.InvalidArgument, "version must be positive")
 	}
-	return subscriptionResult(s.Store.UpdateSubscription(ctx, r.Subscription.SessionId, id, &store.Renewal{Days: days, Version: r.Version, Limits: s.SubscriptionLimits}, owner))
+	sub, err := subscriptionResult(s.Store.GetSubscription(ctx, r.Subscription.SessionId, id, owner))
+	if err != nil {
+		return nil, err
+	}
+	if target := sub.Source.GetSession(); target != nil {
+		if err := s.authorizeSessionWatch(ctx, owner, r.Subscription.SessionId, target.SessionId); err != nil {
+			return nil, err
+		}
+	}
+	renewed, err := subscriptionResult(s.Store.UpdateSubscription(ctx, r.Subscription.SessionId, id, &store.Renewal{Days: days, Version: r.Version, Limits: s.SubscriptionLimits}, owner))
+	if err != nil {
+		return nil, err
+	}
+	return &dispatcherpb.RenewSubscriptionResponse{Subscription: renewed}, nil
 }
 
 func (s *Service) ListSubscriptions(ctx context.Context, r *dispatcherpb.ListSubscriptionsRequest) (*dispatcherpb.ListSubscriptionsResponse, error) {
@@ -300,7 +335,8 @@ func (s *Service) WatchSubscriptions(r *dispatcherpb.WatchSubscriptionsRequest, 
 	}
 }
 
-func (s *Service) ReportProviderStatus(ctx context.Context, r *notificationspb.Subscription) (*dispatcherpb.ReportProviderStatusResponse, error) {
+func (s *Service) ReportProviderStatus(ctx context.Context, request *dispatcherpb.ReportProviderStatusRequest) (*dispatcherpb.ReportProviderStatusResponse, error) {
+	r := request.GetSubscription()
 	caller, err := s.providerCaller(ctx)
 	if err != nil {
 		return nil, err

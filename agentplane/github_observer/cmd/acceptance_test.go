@@ -74,8 +74,9 @@ func (d *mailboxDispatcher) WatchProviderSubscriptions(r *dispatcherpb.WatchProv
 	}
 }
 
-func (d *mailboxDispatcher) ReportProviderStatus(_ context.Context, sub *notificationspb.Subscription) (*dispatcherpb.ReportProviderStatusResponse, error) {
-	d.reports.Store(sub.Id, sub)
+func (d *mailboxDispatcher) ReportProviderStatus(_ context.Context, request *dispatcherpb.ReportProviderStatusRequest) (*dispatcherpb.ReportProviderStatusResponse, error) {
+	sub := request.GetSubscription()
+	d.reports.Store(sub.GetId(), sub)
 	return &dispatcherpb.ReportProviderStatusResponse{}, nil
 }
 
@@ -101,7 +102,7 @@ func (openingDispatcher) ListSubscriptions(context.Context, *dispatcherpb.ListSu
 }
 
 type openingDispatcher struct {
-	dispatcherpb.UnimplementedSessionDispatcherServer
+	dispatcherpb.UnimplementedSessionDispatcherServiceServer
 }
 
 func (openingDispatcher) GetSession(ctx context.Context, request *dispatcherpb.GetSessionRequest) (*dispatcherpb.GetSessionResponse, error) {
@@ -111,8 +112,8 @@ func (openingDispatcher) GetSession(ctx context.Context, request *dispatcherpb.G
 	return &dispatcherpb.GetSessionResponse{Session: &dispatcherpb.Session{
 		SessionId: testSession,
 		Identity: &identitypb.Identity{
-			Name: acceptanceWorkloads.sandbox.Identity.Name, Uid: string(acceptanceWorkloads.sandbox.Identity.UID),
+			Name: acceptanceWorkloads.environment.Identity.Name, Uid: string(acceptanceWorkloads.environment.Identity.UID),
 		},
-		Placement: &sessionpb.SessionPlacement{Kind: &sessionpb.SessionPlacement_EnvironmentHosted{EnvironmentHosted: &sessionpb.EnvironmentHostedPlacement{Environment: &sessionpb.ExactEnvironment{Name: sandboxName, Uid: sandboxUID}}}},
+		Placement: &sessionpb.SessionPlacement{Kind: &sessionpb.SessionPlacement_EnvironmentHosted{EnvironmentHosted: &sessionpb.EnvironmentHostedPlacement{Environment: &sessionpb.ExactEnvironment{Name: sandboxName, Uid: environmentUID}}}},
 	}}, nil
 }

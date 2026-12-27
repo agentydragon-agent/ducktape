@@ -47,22 +47,36 @@ def setOwn (props : List (PropertyKey × Property)) (k : PropertyKey) (p : Prope
   if props.any (·.1 == k) then props.map fun (k', p') => if k' == k then (k', p) else (k', p')
   else props ++ [(k, p)]
 
-/-- CanonicalNumericIndexString, with `some none` for an invalid integer
-index. Such a key never falls through a view to its prototype. -/
-def integerIndex (key : PropertyKey) : Option (Option Nat) := do
-  let name ← key.string?
-  if name == "-0" then return none
-  let n := Num.ofString name
-  guard (Num.toString n == name)
-  if n.isNaN || n.isInf || n < 0 || n > 9007199254740991 then return none
-  let i := n.toUInt64.toNat
-  return if Float.ofNat i == n then some i else none
+/-- Only ordinary keys fall through a typed array to its prototype.
+Canonical numeric keys either fail immediately or need a view bounds check. -/
+inductive IntegerIndex where
+  | ordinary
+  | invalid
+  | candidate (index : Nat)
+
+def IntegerIndex.isCanonical : IntegerIndex → Bool
+  | .ordinary => false
+  | .invalid | .candidate _ => true
+
+/-- [CanonicalNumericIndexString](https://tc39.es/ecma262/#sec-canonicalnumericindexstring)
+and the view-independent checks for a valid integer index. -/
+def integerIndex : PropertyKey → IntegerIndex
+  | .symbol _ => .ordinary
+  | .str name =>
+    let n := Num.ofString name
+    if name == "-0" then .invalid
+    else if Num.toString n != name then .ordinary
+    else if n.isNaN || n.isInf || n < 0 || n > 9007199254740991 then .invalid
+    else
+      let i := n.toUInt64.toNat
+      if Float.ofNat i == n then .candidate i else .invalid
 
 /-- [IsValidIntegerIndex](https://tc39.es/ecma262/#sec-isvalidintegerindex)
 for a modeled fixed-length view, after `integerIndex` has classified a
 canonical numeric key. Storage availability is checked separately. -/
-def IntegerView.validIntegerIndex? (view : IntegerView) (index : Option Nat) : Option Nat :=
-  index.filter (· < view.length)
+def IntegerView.validIntegerIndex? (view : IntegerView) : IntegerIndex → Option Nat
+  | .candidate i => if i < view.length then some i else none
+  | .ordinary | .invalid => none
 
 /-- A terminal prototype-walk result. A missing backing store is not a
 JavaScript property miss: the world could not supply the value. -/
@@ -80,24 +94,52 @@ def propertyAt (s : State W) (o : Obj) (key : PropertyKey) : Option PropertyResu
   | some p => some (.known (some p))
   | none =>
     match o.integerView, integerIndex key with
-    | some view, some index =>
+    | none, _ | _, .ordinary => none
+    | some view, index =>
       match view.validIntegerIndex? index with
       | none => some (.known none)
       | some i =>
         match W.integerElement view i s.world.state with
         | none => some .missingBacking
         | some value => some (.known (some (.data (.num value) true true true)))
-    | _, _ => none
 
-def findOnPrototype (s : State W) (test : Addr → Obj → Option α) : Nat → Addr → Option α
-  | 0, _ => none
-  | steps + 1, a =>
-    match s.objAt a with
-    | none => none
-    | some o =>
-      match test a o with
-      | some result => some result
-      | none => o.proto.bind (findOnPrototype s test steps)
+/-- One prototype search for both execution and read tracking. Inspection
+decides how to handle a missing object and may record the address. Exhaustion
+is separate from reaching the end of the chain: a bounded observer cannot
+infer absence when its own budget runs out. -/
+@[specialize] def findOnPrototypeWith (inspect : Addr → (Obj → β) → β) (test : Addr → Obj → Option α)
+    (finish : Option α → β) (exhausted : β) : Nat → Addr → β
+  | 0, _ => exhausted
+  | steps + 1, a => inspect a fun o =>
+    match test a o with
+    | some result => finish (some result)
+    | none =>
+      match o.proto with
+      | none => finish none
+      | some b => findOnPrototypeWith inspect test finish exhausted steps b
+
+def findOnPrototype (s : State W) (test : Addr → Obj → Option α) : Nat → Addr → Option α :=
+  findOnPrototypeWith (fun a k => (s.objAt a).bind k) test id none
+
+theorem findOnPrototype_zero (s : State W) (test : Addr → Obj → Option α) (a : Addr) :
+    findOnPrototype s test 0 a = none := rfl
+
+/-- The concrete instance satisfies the original evaluator equation at
+every fuel bound, including missing objects and null prototypes. -/
+theorem findOnPrototype_succ (s : State W) (test : Addr → Obj → Option α) (steps : Nat) (a : Addr) :
+    findOnPrototype s test (steps + 1) a =
+      match s.objAt a with
+      | none => none
+      | some o =>
+        match test a o with
+        | some result => some result
+        | none => o.proto.bind (findOnPrototype s test steps) := by
+  rw [findOnPrototype, findOnPrototypeWith]
+  cases s.objAt a with
+  | none => rfl
+  | some o =>
+    simp only [Option.bind_some]
+    cases test a o <;> cases o.proto <;> rfl
 
 /-- The first property named `k` on `a` and its prototypes. `steps` bounds the walk: a chain has no cycle, so the count of objects is enough. -/
 def findProp (s : State W) (steps : Nat) (a : Addr) (key : PropertyKey) : PropertyResult :=
@@ -275,7 +317,7 @@ def defineOwnProps (growth : Option Nat) (o : Obj) (k : PropertyKey) (p : Proper
 /-- Only an array-index write can grow the length. Ordinary named and symbol
 properties use the same descriptor rules as other objects. -/
 def ownIndexWrite (o : Obj) (k : PropertyKey) : Option (Option Nat) :=
-  if o.integerView.isSome && (integerIndex k).isSome then none
+  if o.integerView.isSome && (integerIndex k).isCanonical then none
   else if o.array && o.extensible && (k.string?.bind arrayIndex?).isSome then arrayIndexWrite o k
   else some none
 
@@ -283,7 +325,7 @@ def ownIndexWrite (o : Obj) (k : PropertyKey) : Option (Option Nat) :=
 handles indexed elements independently of extensibility. They live outside
 `props`, so an ordinary property miss alone cannot establish an addition. -/
 def Obj.hasOwnIntegerIndex (o : Obj) (k : PropertyKey) : Bool :=
-  o.integerView.any fun view => ((integerIndex k).bind view.validIntegerIndex?).isSome
+  o.integerView.any fun view => (view.validIntegerIndex? (integerIndex k)).isSome
 
 /-- Ordinary [[DefineOwnProperty]] with partial array support. A refusal is
 separate from an abrupt completion. An existing typed-array element reaches
@@ -521,7 +563,7 @@ def setOnReceiver (receiver : Val) (k : PropertyKey) (v : Val) : M W Unit := do
 object on the path explains the miss for a canonical numeric key. For any
 other key, an ordinary miss can proceed directly to receiver creation. -/
 def missingIntegerIndexOwner (s : State W) (a : Addr) (k : PropertyKey) : Option Addr :=
-  if (integerIndex k).isSome then
+  if (integerIndex k).isCanonical then
     findOnPrototype s (fun addr o => if o.integerView.isSome then some addr else none) s.objectCount a
   else none
 
@@ -530,9 +572,10 @@ def inspectMissingIntegerIndex (a : Addr) (k : PropertyKey) : M W (Option Addr) 
 
 /-- OrdinarySet and OrdinarySetWithOwnDescriptor on an ordinary property path.
 The first inherited descriptor determines whether to call a setter with the
-original receiver or define an own data property on that receiver. -/
-def ordinarySetOutcome (call : Call W) (a : Addr) (receiver : Val) (k : PropertyKey) (v : Val) :
-    M W SetOutcome := do
+original receiver or run `writeReceiver`. Only the latter can trigger the
+receiver's own descriptor and definition traps. -/
+def ordinarySetOutcome (call : Call W) (a : Addr) (receiver : Val) (k : PropertyKey) (v : Val)
+    (writeReceiver : M W SetOutcome) : M W SetOutcome := do
   match ← lookupProp a k with
   | some (.accessor _ .undef ..) =>
     return .rejected s!"cannot set property {k}, which has only a getter"
@@ -543,19 +586,18 @@ def ordinarySetOutcome (call : Call W) (a : Addr) (receiver : Val) (k : Property
     return .rejected s!"cannot assign to read only property {k}"
   | none =>
     match ← inspectMissingIntegerIndex a k with
-    | none => setOnReceiverOutcome receiver k v
+    | none => writeReceiver
     | some owner =>
       -- TypedArray [[Set]] returns true without creating a receiver property
       -- for an invalid index. Only the view itself converts the incoming value.
       if receiver == .obj owner then
         let _ ← lift (toNumber v)
-        return .applied
-      else return .applied
-  | some _ => setOnReceiverOutcome receiver k v
+      return .applied
+  | some _ => writeReceiver
 
 def setFromResult (call : Call W) (a : Addr) (receiver : Val) (k : PropertyKey) (v : Val) :
     M W Bool := do
-  return (← ordinarySetOutcome call a receiver k v).toBool
+  return (← ordinarySetOutcome call a receiver k v (setOnReceiverOutcome receiver k v)).toBool
 
 def checkProxySetInvariant (found : Property) (shown value : Val) : Except Abort Bool :=
   match found with
@@ -597,42 +639,12 @@ def setOnReceiverWithOutcome (call : Call W) (receiver : Val) (key : PropertyKey
           match defineTrap with
           | .null | .undef =>
             let object ← getNonProxyObj proxy.target
-            if object.integerView.isSome && (integerIndex key).isSome then
+            if object.integerView.isSome && (integerIndex key).isCanonical then
               unknown "an integer-indexed property is defined through a Proxy receiver"
             else defineOwnForSet proxy.target key desc
           | _ => unknown "unsupported Proxy defineProperty trap"
       | _ => unknown "unsupported Proxy getOwnPropertyDescriptor trap"
   | _ => setOnReceiverOutcome receiver key value
-
-def setOnReceiverWith (call : Call W) (receiver : Val) (key : PropertyKey) (value : Val) :
-    M W Unit := do
-  (← setOnReceiverWithOutcome call receiver key value).requireSuccess
-
-/-- OrdinarySet for a receiver whose own-property operations may dispatch to a
-Proxy. An inherited setter still receives the original receiver. Missing typed-array
-indices keep the existing integer-indexed no-op behavior. -/
-def ordinarySetWithOutcome (call : Call W) (a : Addr) (receiver : Val) (key : PropertyKey)
-    (value : Val) : M W SetOutcome := do
-  match ← lookupProp a key with
-  | some (.accessor _ .undef ..) =>
-    return .rejected s!"cannot set property {key}, which has only a getter"
-  | some (.accessor _ setter ..) =>
-    let _ ← call setter receiver [value]
-    return .applied
-  | some (.data _ false ..) | some (.named _ false ..) =>
-    return .rejected s!"cannot assign to read only property {key}"
-  | none =>
-    match ← inspectMissingIntegerIndex a key with
-    | none => setOnReceiverWithOutcome call receiver key value
-    | some owner =>
-      if receiver == .obj owner then
-        let _ ← lift (toNumber value)
-      return .applied
-  | some _ => setOnReceiverWithOutcome call receiver key value
-
-def ordinarySetWith (call : Call W) (a : Addr) (receiver : Val) (key : PropertyKey)
-    (value : Val) : M W Unit := do
-  (← ordinarySetWithOutcome call a receiver key value).requireSuccess
 
 /- The bound counts nested Proxy `[[Set]]` dispatches only. Ordinary prototype
 walks retain their heap-sized bound. -/
@@ -646,9 +658,7 @@ def setFromWithOutcomeFuel (fuel : Nat) (call : Call W) (a : Addr) (receiver : V
     (key : PropertyKey) (value : Val) : M W SetOutcome := do
   match ← inspectProxyLookup a key with
   | none =>
-    match ← inspectProxy receiver with
-    | none => ordinarySetOutcome call a receiver key value
-    | some _ => ordinarySetWithOutcome call a receiver key value
+    ordinarySetOutcome call a receiver key value (setOnReceiverWithOutcome call receiver key value)
   | some proxy =>
     match fuel with
     | 0 => unknown "Proxy set dispatch limit exceeded"
@@ -665,10 +675,6 @@ def setFromWithOutcomeFuel (fuel : Nat) (call : Call W) (a : Addr) (receiver : V
         else
           return .rejected s!"Proxy set trap returned false for property {key}"
 
-def setFromWithFuel (fuel : Nat) (call : Call W) (a : Addr) (receiver : Val)
-    (key : PropertyKey) (value : Val) : M W Unit := do
-  (← setFromWithOutcomeFuel fuel call a receiver key value).requireSuccess
-
 def setFromWithOutcome (call : Call W) (a : Addr) (receiver : Val)
     (key : PropertyKey) (value : Val) : M W SetOutcome :=
   setFromWithOutcomeFuel proxySetDispatchLimit call a receiver key value
@@ -678,8 +684,8 @@ def setFromWithResult (call : Call W) (a : Addr) (receiver : Val)
   return (← setFromWithOutcome call a receiver key value).toBool
 
 def setFromWith (call : Call W) (a : Addr) (receiver : Val) (key : PropertyKey) (value : Val) :
-    M W Unit :=
-  setFromWithFuel proxySetDispatchLimit call a receiver key value
+    M W Unit := do
+  (← setFromWithOutcome call a receiver key value).requireSuccess
 
 /-- `delete base[key]` in strict code. -/
 def deleteProp (base key : Val) : M W Val := do
@@ -689,7 +695,7 @@ def deleteProp (base key : Val) : M W Val := do
   | .obj a =>
     let k ← toKey key
     let o ← getNonProxyObj a
-    if o.integerView.isSome && (integerIndex k).isSome then
+    if o.integerView.isSome && (integerIndex k).isCanonical then
       unknown "deleting an integer-indexed property of a typed array"
     else match o.props.lookup k with
     | none =>

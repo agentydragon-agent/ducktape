@@ -269,6 +269,41 @@ def newCells? : (bs : List (Name × Binding)) → (s : Probe) →
 def declare? (env : Env) (bs : List (Name × Binding)) : Search (Run s (fun w => (declare env bs : M w Env))) := do
   (← newCells? bs s).then_ (g := fun w frame => (pure { env with vars := frame ++ env.vars } : M w Env)) fun _ _ => blind_pure _
 
+private theorem filterMap_same {α β : Type} {f g : α → Option β} {xs : List α}
+    (same : ∀ x ∈ xs, f x = g x) : xs.filterMap f = xs.filterMap g := by
+  induction xs with
+  | nil => rfl
+  | cons x xs ih =>
+    simp only [List.filterMap_cons, same x List.mem_cons_self, ih fun y h => same y (List.mem_cons_of_mem _ h)]
+
+/-- CreatePerIterationEnvironment reads the old cells before allocating the fresh ones.
+Read through the probe rather than materializing the full state on every iteration. -/
+def copyBindings? (env : Env) (names : List Name) :
+    Search (Run s (fun w => (copyBindings env names : M w Env))) := do
+  let reads := (names.filterMap (env.vars.lookup ·)).map Point.binding
+  let bindings := names.filterMap fun x => do
+    let b ← s.cellAt (← env.vars.lookup x)
+    pure (x, b)
+  let fresh ← declare? (s := s) env bindings
+  return ⟨merge fresh.reads reads, fresh.edits, fresh.outcome, fun w t region agree => by
+    have same : boundCells t env names = bindings := by
+      unfold boundCells bindings
+      apply filterMap_same
+      intro x mem
+      cases here : env.vars.lookup x with
+      | none => rfl
+      | some a =>
+        have cell : t.cellAt a = s.state.cellAt a := View.binding.inj
+          (agree (.binding a) (mem_merge.mpr (.inr (List.mem_map.mpr
+            ⟨a, List.mem_filterMap.mpr ⟨x, mem, here⟩, rfl⟩))))
+        change (t.cellAt a >>= fun b => some (x, b)) = (s.cellAt a >>= fun b => some (x, b))
+        rw [cell, s.state_cellAt]
+    obtain ⟨fits, ran⟩ := fresh.runs w t region (agree.mono fun _ h => mem_merge.mpr (.inl h))
+    refine ⟨fits, fun host => ?_⟩
+    change declare env (boundCells t env names) t = _
+    rw [same]
+    exact ran (host.mono fun _ h => mem_merge.mpr (.inl h))⟩
+
 private def addPrototype? (a : Addr) (kind : FuncKind) :
     Search (Run s (fun w => (addPrototype a kind : M w Unit))) := do
   let first ← alloc? (s := s) { proto := some kind.instanceProto, props :=
@@ -341,8 +376,8 @@ private def packRest? (f : Func) (args : List Val) :
   | .mk .. | .withDefaults .. | .opaque .. => return .ret _
 
 /-- FunctionDeclarationInstantiation. -/
-def enterFunction? (f : Func) (closed : Env) (this : Val) (args : List Val) :
-    Search (Run s (fun w => (enterFunction f closed this args : M w Env))) := do
+def enterFunction? (f : Func) (closed : Env) (this : Val) (args : List Val) (newTarget : Val := .undef) :
+    Search (Run s (fun w => (enterFunction f closed this args newTarget : M w Env))) := do
   let implicitArgs : Run s (fun w => (strictArgumentsBindings f args : M w (List (Name × Binding)))) ←
     Run.branch
       (fun _ => do
@@ -356,7 +391,7 @@ def enterFunction? (f : Func) (closed : Env) (this : Val) (args : List Val) :
       let vars := ((varNamesOf f.body).eraseDups.filter (!f.params.contains ·)).map fun x =>
         (x, { value := some .undef, mutable := true : Binding })
       let env ← declare { closed with this := if f.kind.isArrow then closed.this else this }
-        (((params ++ vars) ++ implicitArgs) ++ newTargetBindings f .undef)
+        (((params ++ vars) ++ implicitArgs) ++ newTargetBindings f newTarget)
       enterBlock env f.body : M w Env)) fun _ => do
     (← packRest? f args).bind fun _ => do
       (← declare? _ _).bind fun env => enterBlock? env f.body

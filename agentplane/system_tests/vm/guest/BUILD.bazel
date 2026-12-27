@@ -12,8 +12,6 @@ load("//devinfra/python:defs.bzl", "py_binary", "py_library", "py_test")
 package(
     default_testonly = True,
     default_visibility = [
-        "//agentplane/system_tests/firecracker/guest:__pkg__",
-        "//agentplane/system_tests/firecracker/kernel:__pkg__",
         "//agentplane/system_tests/vm:__subpackages__",
     ],
 )
@@ -301,7 +299,7 @@ pkg_tar(
 )
 
 # Debian's packages are /usr-merged; ELF interpreters and the init path name the top-level links. The
-# runner runs bootstrap scripts with /bin/sh.
+# runner runs Session setup scripts with /bin/sh.
 pkg_tar(
     name = "root_tar_base",
     empty_dirs = [

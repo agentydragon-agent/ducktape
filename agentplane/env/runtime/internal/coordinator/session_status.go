@@ -49,11 +49,11 @@ func (r *Runtime) sessionInventory(ctx context.Context) ([]*session.Session, err
 	return r.sessions.Inventory(), nil
 }
 
-func (r *Runtime) GetStatus(ctx context.Context, _ *sessionpb.GetStatusRequest) (*sessionpb.EnvironmentRuntimeStatus, error) {
+func (r *Runtime) GetStatus(ctx context.Context, _ *sessionpb.GetStatusRequest) (*sessionpb.GetStatusResponse, error) {
 	if err := r.authorizeSessionRead(ctx); err != nil {
 		return nil, err
 	}
-	result := &sessionpb.EnvironmentRuntimeStatus{EnvironmentRuntimeBootId: r.bootID}
+	result := &sessionpb.GetStatusResponse{EnvironmentRuntimeBootId: r.bootID}
 	for _, s := range r.sessions.Inventory() {
 		process := s.ProcessStatus()
 		if process != nil {
@@ -153,8 +153,6 @@ func sessionLifecycleBlocker(blocker lifecycle.Blocker) *sessionpb.EnvironmentRu
 		kind = sessionpb.EnvironmentRuntimeLifecycleBlockerKind_ENVIRONMENT_RUNTIME_LIFECYCLE_BLOCKER_KIND_CODEX_APP_SERVER
 	case lifecycle.ExecutionBackendPending:
 		kind = sessionpb.EnvironmentRuntimeLifecycleBlockerKind_ENVIRONMENT_RUNTIME_LIFECYCLE_BLOCKER_KIND_CODEX_EXEC_SERVER
-	case lifecycle.BootstrapPending:
-		kind = sessionpb.EnvironmentRuntimeLifecycleBlockerKind_ENVIRONMENT_RUNTIME_LIFECYCLE_BLOCKER_KIND_BOOTSTRAP
 	case lifecycle.ProcessCleanupPending:
 		kind = sessionpb.EnvironmentRuntimeLifecycleBlockerKind_ENVIRONMENT_RUNTIME_LIFECYCLE_BLOCKER_KIND_PROCESS_CLEANUP
 	case lifecycle.SessionInspectionPending:

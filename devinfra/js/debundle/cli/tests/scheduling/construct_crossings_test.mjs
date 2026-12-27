@@ -1,0 +1,167 @@
+import assert from "node:assert/strict";
+import { existsSync, writeFileSync } from "node:fs";
+import path from "node:path";
+import { test } from "node:test";
+import { observeModule } from "../../../test_support/observe_module.mjs";
+import { movedLeaf, runDebundle, stageMove, standardBuiltins } from "../../check_move.mjs";
+
+// Move the prefix and the array together. Only the array crosses the statement.
+// Run each order in a fresh Node process, even when the checker publishes nothing.
+function compare(prefix, statement, element, result, before, after, mustAccept = false, flags = []) {
+  const array = `const moved = [${element}];`;
+  const expose = `export const observed = [moved, ${result}];`;
+  const units = [...prefix.keys(), prefix.length + 1];
+  const { entry, operation, out } = stageMove([...prefix, statement, array, expose].join("\n"), units, movedLeaf);
+  const reordered = path.join(path.dirname(entry), "early.mjs");
+  writeFileSync(reordered, [...prefix, array, statement, expose].join("\n"));
+  const original = observeModule(entry);
+  assert.deepEqual(original, before);
+  assert.deepEqual(observeModule(reordered), after);
+
+  const run = runDebundle(["--equivalence-only", ...flags, entry, operation, out]);
+  const verdict = JSON.parse(run.stdout);
+  if (mustAccept) assert.equal(run.status, 0, verdict.reason);
+  if (run.status === 0) {
+    assert.deepEqual(original, after);
+    assert.equal(verdict.guarantee, "all_outcomes");
+    assert.deepEqual(observeModule(path.join(out, "entry.mjs")), original);
+  } else {
+    assert.equal(run.status, 1, run.stderr);
+    assert.ok(verdict.refusal?.scheduleFailure, verdict.reason);
+    assert.equal(existsSync(out), false);
+  }
+}
+
+const base = ["const src = { a: 1 };", "const alias = src;"];
+const value = (element, result) => ({ output: "", exports: { observed: [[element], result] } });
+const write = "alias.a = 2";
+function pair(statement, result, initial, mutation, before, after, setup = []) {
+  const prefix = base.concat(setup);
+  const name = [...setup, statement].join(" ");
+  test(`independent: ${name}`, () => {
+    const unchanged = value(1, initial);
+    compare(prefix, statement, "1", result, unchanged, unchanged, true);
+  });
+  test(`alias: ${name}`, () => {
+    compare(prefix, statement, mutation, result, before, after);
+  });
+}
+
+for (const [statement, result, setup] of [
+  ["const { a: r } = src;", "r"],
+  ["const [r] = [src.a];", "r"],
+  ["const r = { ...src };", "r.a"],
+  ["const r = [...[src.a]];", "r[0]"],
+  ["const r = new K();", "r.a", ["class K { constructor(){ this.a=src.a; } }"]],
+  ["const r = new K();", "r.a", ["class K { a=src.a; }"]],
+  ["const r = new K();", "r.a", ["class Parent { a=src.a; }", "class K extends Parent {}"]],
+  ["class K { static { this.a=src.a; } }", "K.a"],
+  ["const r = ({get a(){ return src.a; }}).a;", "r"],
+])
+  pair(statement, result, 1, write, value(2, 1), value(2, 2), setup);
+
+pair('const r = "a" in src;', "r", true, "delete alias.a", value(true, true), value(true, false));
+pair("const r = delete src.a;", "r", true, "alias.a === 1", value(false, true), value(true, true));
+pair("const r = src.a instanceof K;", "r", false, "alias.a = new K()", value({}, false), value({}, true), [
+  "class K {}",
+]);
+pair("src.b ??= 2;", "src.b", 2, "alias.b === 2", value(true, 2), value(false, 2));
+
+const loop = "for (let i = 0; i < 1; i++) { src.a++; }";
+for (const statement of [loop, `(() => { ${loop} })();`]) {
+  pair(statement, "src.a", 2, "alias.a", value(2, 2), value(1, 2));
+}
+
+test("a getter throws only after the alias write", () => {
+  compare(
+    base,
+    "const r = ({ get x() { if (src.a === 2) throw new RangeError(); return src.a; } }).x;",
+    write,
+    "r",
+    value(2, 1),
+    { error: "RangeError", output: "" }
+  );
+});
+
+test("a queued reader observes the last write through the alias", () => {
+  compare(
+    [...base, "Promise.resolve().then(() => { src.seen = src.a; });"],
+    "src.a = 3;",
+    write,
+    "src",
+    value(2, { a: 2, seen: 2 }),
+    value(2, { a: 3, seen: 3 })
+  );
+});
+
+test("Acorn-style RegExp reconstruction crosses an independent array", () => {
+  const lines = /\r\n?|\n|\u2028|\u2029/;
+  const expected = value(1, lines.source);
+  compare(
+    [`const lines = ${lines};`],
+    'const copy = new RegExp(lines.source, "g");',
+    "1",
+    "copy.source",
+    expected,
+    expected,
+    true,
+    standardBuiltins
+  );
+});
+
+test("source reads the current receiver, including a shadowing property", () => {
+  const setup = ["const box = { re: /a/ };"];
+  const read = 'const seen = box.re["source"];';
+  compare(setup, read, "(box.re = /b/).source", "seen", value("b", "a"), value("b", "b"));
+  compare(
+    setup,
+    read,
+    'Object.defineProperty(box.re, "source", {value:"x"}).source',
+    "seen",
+    value("x", "a"),
+    value("x", "x"),
+    false,
+    standardBuiltins
+  );
+});
+
+test("for-in visits inherited keys in order and observes shadowing", () => {
+  const setup = ["const src = { __proto__: { a: 0, b: 1 }, a: 2, c: 3 };", 'const seen = { keys: "" };'];
+  const loop = "(() => { for (var k in src) seen.keys += k; })();";
+  const expected = value(1, "acb");
+  compare(setup, loop, "1", "seen.keys", expected, expected, true);
+  compare(setup, loop, "delete src.a", "seen.keys", value(true, "acb"), value(true, "cab"));
+});
+
+test("export helper installs lazy getters through a captured defineProperty", () => {
+  const setup = [
+    "const define = Object.defineProperty;",
+    "const install = (out, table) => { for (var k in table) define(out, k, { get: table[k], enumerable: true }); };",
+    "const out = {};",
+  ];
+  const statement = "install(out, { x: () => moved });";
+  const expected = value(1, true);
+  compare(setup, statement, "1", '"x" in out', expected, expected, true, standardBuiltins);
+  compare(setup, statement, '"x" in out', '"x" in out', value(true, true), value(false, true), false, standardBuiltins);
+});
+
+test("defineProperty reads inherited descriptor fields before writing", () => {
+  const setup = ["const out = {};", "const base = { value: 1 };", "const desc = { __proto__: base };"];
+  const statement = 'Object.defineProperty(out, "x", desc);';
+  const expected = value(1, 1);
+  compare(setup, statement, "1", "out.x", expected, expected, true, standardBuiltins);
+  compare(setup, statement, "base.value = 2", "out.x", value(2, 1), value(2, 2), false, standardBuiltins);
+});
+
+test("a captureStackTrace feature test observes the host constructor", () => {
+  compare(
+    [],
+    'const supported = "captureStackTrace" in Error;',
+    "delete Error.captureStackTrace",
+    "supported",
+    value(true, true),
+    value(true, false),
+    false,
+    standardBuiltins
+  );
+});

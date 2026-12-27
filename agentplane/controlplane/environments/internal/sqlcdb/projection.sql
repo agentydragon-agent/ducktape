@@ -4,13 +4,13 @@ INSERT INTO environment_spec (
     spec_generation, template_name, preset,
     claim_id, desired_running, wake_on_send,
     allow_service_account_resume, wake_generation, idle_suspend_after_ns,
-    scope_runtime_state, bootstrap_utf8
+    scope_runtime_state
 ) VALUES (
     $1, $2, $3,
     $4, $5, $6,
     $7, $8, $9,
     $10, $11, $12,
-    $13, $14
+    $13
 );
 
 -- name: ProjectCreateReceipt :exec
@@ -48,15 +48,6 @@ INSERT INTO environment_lifecycle (
 INSERT INTO environment_runner_credential (
     environment_uid, pod_uid, last_vmi_uid,
     is_vm
-) VALUES (
-    $1, $2, $3,
-    $4
-);
-
--- name: ProjectFirecrackerSuspend :exec
-INSERT INTO environment_firecracker_suspend (
-    environment_uid, generation, idle_since,
-    step
 ) VALUES (
     $1, $2, $3,
     $4

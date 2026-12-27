@@ -189,7 +189,6 @@ ts_library(
         "//agentplane/frontend/ui:mark_glyph",
         "//agentplane/frontend/ui:placeholder",
         "//agentplane/frontend/ui:status_mark",
-        "//util/frontend:disclosure",
     ],
 )
 
@@ -386,7 +385,6 @@ agentplane_vitest_test(
         "//agentplane/harness_host:harness_host_pb",
         "//agentplane/history_service/api:history_service_pb",
         "//agentplane/policy/api:policy_service_pb",
-        "//agentplane/proto:identity_pb",
         "//agentplane/proto:session_pb",
         "//util/frontend:react_test_utils",
     ],
@@ -453,6 +451,7 @@ ts_library(
         "//agentplane/controlplane/environments/api:environment_service_pb",
         "//agentplane/frontend/identities:client",
         "//agentplane/frontend/transport:environments_client",
+        "//agentplane/frontend/transport:response_fields",
         "//agentplane/proto:identity_pb",
     ],
 )

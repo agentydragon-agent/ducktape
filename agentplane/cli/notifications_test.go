@@ -41,7 +41,7 @@ func TestSubscribeCreateAcceptsActionSourceAsProtoJSON(t *testing.T) {
 }
 
 type notificationsServer struct {
-	dispatcherpb.UnimplementedSessionDispatcherServer
+	dispatcherpb.UnimplementedSessionDispatcherServiceServer
 
 	subscription *dispatcherpb.MailboxSubscription
 	err          error
@@ -52,8 +52,8 @@ type notificationsServer struct {
 	unaryLog
 }
 
-func (s *notificationsServer) CreateSubscription(_ context.Context, request *notificationspb.CreateSubscriptionRequest) (*dispatcherpb.MailboxSubscription, error) {
-	return s.subscription, s.err
+func (s *notificationsServer) CreateSubscription(_ context.Context, request *notificationspb.CreateSubscriptionRequest) (*dispatcherpb.CreateSubscriptionResponse, error) {
+	return &dispatcherpb.CreateSubscriptionResponse{Subscription: s.subscription}, s.err
 }
 
 func (s *notificationsServer) ListSubscriptions(_ context.Context, request *dispatcherpb.ListSubscriptionsRequest) (*dispatcherpb.ListSubscriptionsResponse, error) {
@@ -63,22 +63,22 @@ func (s *notificationsServer) ListSubscriptions(_ context.Context, request *disp
 	return &dispatcherpb.ListSubscriptionsResponse{Subscriptions: []*dispatcherpb.MailboxSubscription{s.subscription}}, s.err
 }
 
-func (s *notificationsServer) GetSubscription(_ context.Context, request *dispatcherpb.GetSubscriptionRequest) (*dispatcherpb.MailboxSubscription, error) {
-	return s.subscription, s.err
+func (s *notificationsServer) GetSubscription(_ context.Context, request *dispatcherpb.GetSubscriptionRequest) (*dispatcherpb.GetSubscriptionResponse, error) {
+	return &dispatcherpb.GetSubscriptionResponse{Subscription: s.subscription}, s.err
 }
 
-func (s *notificationsServer) RenewSubscription(_ context.Context, request *dispatcherpb.RenewSubscriptionRequest) (*dispatcherpb.MailboxSubscription, error) {
-	return s.renewed, s.renewErr
+func (s *notificationsServer) RenewSubscription(_ context.Context, request *dispatcherpb.RenewSubscriptionRequest) (*dispatcherpb.RenewSubscriptionResponse, error) {
+	return &dispatcherpb.RenewSubscriptionResponse{Subscription: s.renewed}, s.renewErr
 }
 
-func (s *notificationsServer) CancelSubscription(_ context.Context, request *dispatcherpb.CancelSubscriptionRequest) (*dispatcherpb.MailboxSubscription, error) {
-	return s.subscription, s.err
+func (s *notificationsServer) CancelSubscription(_ context.Context, request *dispatcherpb.CancelSubscriptionRequest) (*dispatcherpb.CancelSubscriptionResponse, error) {
+	return &dispatcherpb.CancelSubscriptionResponse{Subscription: s.subscription}, s.err
 }
 
 func serveNotifications(t *testing.T, servicer *notificationsServer) string {
 	t.Helper()
 	server := servicer.newServer()
-	dispatcherpb.RegisterSessionDispatcherServer(server, servicer)
+	dispatcherpb.RegisterSessionDispatcherServiceServer(server, servicer)
 	address := grpcserver.Serve(t, server)
 	return "http://" + address
 }
@@ -560,7 +560,7 @@ func TestNotificationClientOmitsBearerWhenCredentialIsUnset(t *testing.T) {
 }
 
 type subscriptionDispatcher struct {
-	dispatcherpb.UnimplementedSessionDispatcherServer
+	dispatcherpb.UnimplementedSessionDispatcherServiceServer
 	unaryLog
 }
 
@@ -574,7 +574,7 @@ func (s *subscriptionDispatcher) ListSubscriptions(_ context.Context, r *dispatc
 func TestDispatcherSubscriptionCursorAndNoFallback(t *testing.T) {
 	f := new(subscriptionDispatcher)
 	srv := f.newServer()
-	dispatcherpb.RegisterSessionDispatcherServer(srv, f)
+	dispatcherpb.RegisterSessionDispatcherServiceServer(srv, f)
 	old := &notificationsServer{subscription: pullRequestSubscription(1, false)}
 	env := notificationsEnv(serveNotifications(t, old))
 	env["AGENTPLANE_NOTIFICATIONS_GRPC_URL"] = env["AGENTPLANE_SESSIONS_URL"]
@@ -586,5 +586,25 @@ func TestDispatcherSubscriptionCursorAndNoFallback(t *testing.T) {
 	}
 	if code, _, _ := invoke(env, "notifications", "cancel", subscriptionID); code == 0 {
 		t.Fatal("unimplemented Dispatcher cancellation fell back to legacy backend")
+	}
+}
+
+func TestSubscribeSession(t *testing.T) {
+	const watched = "77ce0f32-0065-49da-b32c-c875019c7afe"
+	server := &notificationsServer{subscription: &dispatcherpb.MailboxSubscription{
+		SubscriptionId: subscriptionID, Source: &notificationspb.Source{Provider: &notificationspb.Source_Session{Session: &notificationspb.SessionSource{SessionId: watched}}},
+	}}
+	env := notificationsEnv(serveNotifications(t, server))
+	for _, extra := range [][]string{nil, {"--key", "follow", "--session", "recipient", "--lifetime-days", "3"}} {
+		code, out, stderr := invoke(env, append([]string{"notifications", "subscribe", "session", watched}, extra...)...)
+		if code != 0 || !strings.Contains(out, "session "+watched) {
+			t.Fatalf("exit %d: %s %s", code, out, stderr)
+		}
+	}
+	calls := received[*notificationspb.CreateSubscriptionRequest](&server.unaryLog)
+	if len(calls) != 2 || calls[0].SessionId != "test-session" || calls[0].IdempotencyKey != "session:"+watched ||
+		!proto.Equal(calls[0].Source, server.subscription.Source) || calls[0].LifetimeDays != nil ||
+		calls[1].SessionId != "recipient" || calls[1].IdempotencyKey != "follow" || calls[1].GetLifetimeDays() != 3 {
+		t.Fatalf("requests: %v", calls)
 	}
 }

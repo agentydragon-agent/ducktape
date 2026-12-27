@@ -185,7 +185,7 @@ func TestWatchSessionsReportsMaterializationAndEnvironmentDeletion(t *testing.T)
 	if failed.GetSessionId() != failedID || failed.GetStatus().GetMaterialization() != dispatcherpb.SessionStatus_MATERIALIZATION_FAILED {
 		t.Fatalf("failed materialization update = %v", failed.GetStatus())
 	}
-	if err := queueStore.EndSandbox(ctx, environmentUID); err != nil {
+	if err := queueStore.EndEnvironment(ctx, environmentUID); err != nil {
 		t.Fatal(err)
 	}
 	deleted := map[string]*dispatcherpb.Session{}
@@ -224,6 +224,23 @@ func TestWatchSessionsWakesAcrossReplicaHubs(t *testing.T) {
 	}
 }
 
+func reconnectSessionListener(t *testing.T, queueStore *store.Store, hub *wakeups.Hub, applicationName string) {
+	t.Helper()
+	ctx := t.Context()
+	before := hub.Generation()
+	var terminated bool
+	if err := queueStore.DB.QueryRowContext(ctx, `SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE application_name=$1`, applicationName).Scan(&terminated); err != nil || !terminated {
+		t.Fatalf("terminate listener connection: terminated=%v err=%v", terminated, err)
+	}
+	deadline := time.Now().Add(10 * time.Second)
+	for hub.Generation() <= before || !hub.Connected() {
+		if time.Now().After(deadline) {
+			t.Fatal("Session watch listener did not reconnect")
+		}
+		runtime.Gosched()
+	}
+}
+
 func TestWatchSessionsReplaysSnapshotAfterListenerReconnect(t *testing.T) {
 	queueStore, databaseURL := testStoreWithURL(t, 3)
 	ctx := admitted(t)
@@ -243,18 +260,7 @@ func TestWatchSessionsReplaysSnapshotAfterListenerReconnect(t *testing.T) {
 		}
 	}
 	_ = receiveCaughtUp(t, run)
-	before := hub.Generation()
-	var terminated bool
-	if err := queueStore.DB.QueryRowContext(ctx, `SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE application_name=$1`, applicationName).Scan(&terminated); err != nil || !terminated {
-		t.Fatalf("terminate listener connection: terminated=%v err=%v", terminated, err)
-	}
-	deadline := time.Now().Add(10 * time.Second)
-	for hub.Generation() <= before || !hub.Connected() {
-		if time.Now().After(deadline) {
-			t.Fatal("Session watch listener did not reconnect")
-		}
-		runtime.Gosched()
-	}
+	reconnectSessionListener(t, queueStore, hub, applicationName)
 	replayed := map[string]bool{}
 	for {
 		frame := receiveSessionWatchFrame(t, run)
@@ -322,9 +328,9 @@ func TestSessionWatchScopeBindsTokensAndReadsToIdentity(t *testing.T) {
 	owner := store.IdentityCaller{Identity: &identitypb.Identity{Name: "test-watch-owner", Uid: uuid.NewString()}, Proof: store.IdentitySVID{}}
 	other := store.IdentityCaller{Identity: &identitypb.Identity{Name: "test-watch-other", Uid: uuid.NewString()}, Proof: store.IdentitySVID{}}
 	for _, caller := range []store.IdentityCaller{owner, other} {
-		id, sandboxUID := uuid.NewString(), uuid.NewString()
+		id, environmentUID := uuid.NewString(), uuid.NewString()
 		spec := &sessionpb.SessionSpec{}
-		if _, err := createSessionForCaller(queueStore, ctx, id, "test-watch-identity-"+id, sandboxUID, spec, nil,
+		if _, err := createSessionForCaller(queueStore, ctx, id, "test-watch-identity-"+id, environmentUID, spec, nil,
 			caller.Identity, caller); err != nil {
 			t.Fatal(err)
 		}
