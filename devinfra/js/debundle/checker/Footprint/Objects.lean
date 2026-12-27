@@ -38,34 +38,33 @@ def deleteProp? (base key : Val) : Search (Run s (fun w => (deleteProp base key 
 abbrev Invoke (n : Nat) := ∀ (s : Probe) (f this : Val) (args : List Val),
   Search (Symbolic s (fun w _ => (Machine.call n f this args : M w Val)))
 
-private def readDescriptor? (n : Nat) (call : Invoke n) (base : Val) (p : Option Property) :
-    Search (Run s (fun w => (match p with
-      | none => pure .undef
-      | some (.data v ..) => pure v
-      | some (.accessor .undef ..) => pure .undef
-      | some (.accessor getter ..) => Machine.call n getter base []
-      | some .unobserved => unknown "unobserved own property"
-      | some (.named key ..) => do return .str ((← getState).display.render key) : M w Val))) :=
-  match p with
+private def lookupRun {a : Addr} {k : PropertyKey} (info : Lookup s a k) :
+    Run s (fun w => (lookupProp a k : M w (Option Property))) :=
+  ⟨info.reads, [], .ok info.descriptor, fun _ t _ agree => ⟨trivial, fun _ => (info.correct t agree).2⟩⟩
+
+private def ordinaryRead? (n : Nat) (call : Invoke n) {a : Addr} {k : PropertyKey} (info : Lookup s a k) :
+    Search (Run s (fun w => (getOrdinaryFromWith (fun x => x) (Machine.call n) a (.obj a) k : M w Val))) := by
+  unfold getOrdinaryFromWith
+  refine compose (pure (lookupRun info)) (fun p {t} => ?_)
+  exact match p with
   | none => return .ret Val.undef
   | some (.data v ..) => return .ret v
   | some (.accessor getter ..) =>
     match getter with
     | .undef => return .ret Val.undef
-    | .obj a => do return (← call s (.obj a) base []).run
+    | .obj f => do return (← call t (.obj f) (.obj a) []).run
     | _ => failure
   | _ => failure
 
 /-- A getter runs with the original receiver, including for an inherited property. -/
 private def getFromLookup? (n : Nat) (call : Invoke n) {a : Addr} {k : PropertyKey} (lookup : Lookup s a k) :
     Search (Run s (fun w => (getFrom (Machine.call n) a (.obj a) k : M w Val))) := do
-  let read ← readDescriptor? n call (.obj a) lookup.descriptor
+  let read ← ordinaryRead? n call lookup
   return ⟨merge lookup.reads read.reads, read.edits, read.outcome, fun w t region agree => by
     have info := lookup.correct t (agree.mono fun _ mem => mem_merge.mpr (.inl mem))
     have body := read.runs w t region (agree.mono fun _ mem => mem_merge.mpr (.inr mem))
     refine ⟨body.1, fun host => ?_⟩
     rw [getFrom_of_noProxy _ _ info.1]
-    simp only [getOrdinaryFromWith, M.bind_apply, info.2]
     exact body.2 (host.mono fun _ mem => mem_merge.mpr (.inr mem))⟩
 
 private def getFrom? (n : Nat) (call : Invoke n) (a : Addr) (k : PropertyKey) :
@@ -74,12 +73,54 @@ private def getFrom? (n : Nat) (call : Invoke n) (a : Addr) (k : PropertyKey) :
 
 /-- Full ordinary lookup after the symbolic own-property fast path. -/
 def readProperty? (n : Nat) (call : Invoke n) (a : Addr) (key : Val) :
-    Search (Run s (fun w => (getProp (Machine.call n) (.obj a) key : M w Val))) := do
-  (← Run.ofBlind (m := fun w => (toKey key : M w PropertyKey)) fun _ => blind_lift _).bind fun k =>
-    getFrom? n call a k
+    Search (Run s (fun w => (getProp (Machine.call n) (.obj a) key : M w Val))) := by
+  simp only [getProp, getPropWith]
+  refine compose (Run.ofBlind fun _ => blind_lift _) (fun k {_} => ?_)
+  exact getFrom? n call a k
 
-/-- A fresh property write depends on the absence of a descriptor on every
-object in the chain. In particular, it cannot skip an inherited setter. -/
+private def createOnReceiver? (n : Nat) (a : Addr) (name : String) (v : Val) :
+    Search (Run s (fun w => (setOnReceiverWithOutcome (Machine.call n) (.obj a) (.str name) v : M w SetOutcome))) :=
+  match found : s.objAt a with
+  | none => failure
+  | some o =>
+    if ok : a.region ≠ 0 ∧ o.proxy = none ∧ o.array = false ∧ o.integerView = none ∧
+        o.extensible = true ∧ o.props.lookup (.str name) = none then
+      let f := Obj.withWrite (Obj.replaceData name v true true)
+      return ⟨[.object a], [.replace a (f o)], .ok .applied, fun w t _ agree => by
+        obtain ⟨own, plain, ordinary, view, extensible, field⟩ := ok
+        have here := (agree.object (a := a) (by simp)).trans ((s.state_objAt a).trans found)
+        have direct : inspectProxy (.obj a) t = .ok none t := by simp [inspectProxy, State.proxyOf, here, plain]
+        have get : getNonProxyObj a t = .ok o t := by simp [getNonProxyObj, here, plain]
+        refine ⟨⟨by simp only [Edit.Fits, here, Option.isSome_some], trivial⟩, fun _ => ?_⟩
+        simp only [setOnReceiverWithOutcome, M.bind_apply, direct, setOnReceiverOutcome, get, field,
+          ordinarySetWithOwnDescriptorReceiver, defineOwnForSet, defineOwnWith, ordinary, extensible,
+          ownIndexWrite, view, Option.isSome_none, Option.isNone_some, Option.getD_some, Bool.false_and,
+          Bool.false_eq_true, ↓reduceIte]
+        change (writeObj a (Obj.replaceData name v true true) >>= fun _ => pure SetOutcome.applied) t = _
+        rw [M.bind_apply, writeObj_of_region own, modifyObj_at here]
+        rfl⟩
+    else failure
+
+/-- Only a complete miss can create a property. Refuse every inherited
+descriptor, including a setter, before examining the receiver write. -/
+private def freshOutcome? (n : Nat) {a : Addr} (name : String) (v : Val) (info : Lookup s a (.str name))
+    (nonIndex : (integerIndex (.str name)).isCanonical = false) :
+    Search (Run s (fun w => (ordinarySetOutcome (Machine.call n) a (.obj a) (.str name) v
+      (setOnReceiverWithOutcome (Machine.call n) (.obj a) (.str name) v) : M w SetOutcome))) := by
+  unfold ordinarySetOutcome
+  refine compose (pure (lookupRun info)) (fun p {_} => ?_)
+  cases p with
+  | some => exact failure
+  | none =>
+    refine compose ?_ (fun owner {_} => ?_)
+    · exact pure ⟨[], [], .ok none, fun _ _ _ _ => ⟨trivial, fun _ => by
+        simp [inspectMissingIntegerIndex, missingIntegerIndexOwner, nonIndex]; rfl⟩⟩
+    · cases owner with
+      | none => exact createOnReceiver? n a name v
+      | some => exact failure
+
+/-- Keep the own-data fast path. On a miss, use the same chain evidence for
+proxy exclusion and OrdinarySet so the search only pays for one walk. -/
 def setProperty? (n : Nat) (base key v : Val) :
     Search (Run s (fun w => (setProp (Machine.call n) base key v : M w Unit))) :=
   match base, key with
@@ -91,18 +132,27 @@ def setProperty? (n : Nat) (base key v : Val) :
         if ok : text = (name : JSString) ∧ a.region ≠ 0 ∧ o.proxy = none ∧ o.array = false ∧
             o.integerView = none ∧ o.extensible = true ∧ (integerIndex (.str name)).isCanonical = false then do
           let result ← lookup? s a (.str name)
-          if absent : result.descriptor = none then
-            let f := Obj.withWrite (Obj.replaceData name v true true)
-            return ⟨merge result.reads [.object a], [.replace a (f o)], .ok (), fun w t _ agree => by
-              obtain ⟨rfl, own, plain, ordinary, view, extensible, nonIndex⟩ := ok
-              have here := (agree.object (a := a) (mem_merge.mpr (.inr (by simp)))).trans ((s.state_objAt a).trans found)
-              have miss := (result.correct t (agree.mono fun _ mem => mem_merge.mpr (.inl mem))).2
-              rw [absent] at miss
-              refine ⟨⟨by simp only [Edit.Fits, here, Option.isSome_some], trivial⟩, fun _ => ?_⟩
-              rw [setProp_fresh name v _ here plain ordinary view extensible field nonIndex miss,
-                writeObj_of_region own]
-              exact modifyObj_at here f⟩
-          else failure
+          let ⟨_, _, _, _, _, _, nonIndex⟩ := ok
+          let write ← compose (freshOutcome? n name v result nonIndex)
+            (g := fun w outcome => (outcome.requireSuccess : M w Unit)) fun outcome {_} =>
+              match outcome with
+              | .applied => pure (.ret ())
+              | .rejected _ => failure
+          return ⟨merge (merge result.reads [.object a]) write.reads, write.edits, write.outcome,
+            fun w t region agree => by
+              obtain ⟨rfl, _, plain, _, view, _, _⟩ := ok
+              have guards := agree.mono (ps := merge result.reads [.object a]) fun _ mem => mem_merge.mpr (.inl mem)
+              have here := (guards.object (a := a) (mem_merge.mpr (.inr (by simp)))).trans ((s.state_objAt a).trans found)
+              have noProxy := (result.correct t (guards.mono fun _ mem => mem_merge.mpr (.inl mem))).1
+              have direct : inspectProxy (.obj a) t = .ok none t := by simp [inspectProxy, State.proxyOf, here, plain]
+              have get : getNonProxyObj a t = .ok o t := by simp [getNonProxyObj, here, plain]
+              have body := write.runs w t region (agree.mono fun _ mem => mem_merge.mpr (.inr mem))
+              refine ⟨body.1, fun host => ?_⟩
+              simp only [setProp, M.bind_apply, show toKey (.str name) t = .ok (.str name) t from rfl,
+                direct, get, view]
+              rw [setFromWith, setFromWithOutcome, setFromWithOutcomeFuel.eq_1]
+              simp only [M.bind_apply, inspectProxyLookup, noProxy]
+              exact body.2 (host.mono fun _ mem => mem_merge.mpr (.inr mem))⟩
         else failure
       | some _ => setOwn? n (.obj a) (.str text) v
     | _, _ => failure
@@ -200,11 +250,9 @@ private def descriptorField (n : Nat) (a : Addr) (k : String) {w : World} : M w 
 private def field? (n : Nat) (call : Invoke n) (a : Addr) (k : String) :
     Search (Run s (fun w => (descriptorField n a k : M w (Option Val)))) := do
   let info ← lookup? s a k
-  let found : Run s (fun w => (lookupProp a k : M w (Option Property))) :=
-    ⟨info.reads, [], .ok info.descriptor, fun _ t _ agree => ⟨trivial, fun _ => (info.correct t agree).2⟩⟩
   -- Presence leaves the state unchanged. Reuse its evidence only for this Get:
   -- a getter can change the descriptor before the next field is examined.
-  found.bind fun _ =>
+  (lookupRun info).bind fun _ =>
     Run.branch (fun _ => do
       let read : Run s (fun w => (getProp (Machine.call n) (.obj a) (.str k) : M w Val)) :=
         (← getFromLookup? n call info).cast fun _ _ _ _ => rfl
