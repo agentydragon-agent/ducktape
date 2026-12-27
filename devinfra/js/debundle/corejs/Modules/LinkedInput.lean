@@ -434,6 +434,19 @@ private def BodyFormat.lowerControlFlow (format : BodyFormat) (profile : HostPro
       (StructuralRefusal.mapReason fun why => s!"{concreteWhy}; as an opaque unit: {why}")
     return some { retained with disposition := .unsupportedSyntax concreteWhy }
 
+private def BodyFormat.lowerCallInitializer (format : BodyFormat) (origin : Nat) (j : ESTree.Stmt)
+    (exported : Bool) (located : Option ModuleInput.Location)
+    (lowerConcrete : Except StructuralRefusal LoweredUnit) : Except StructuralRefusal (Option LoweredUnit) := do
+  unless located.isNone && constCallInitializer j do
+    return none
+  let kind := (checkedDeclarationSyntax j).getD (ESTree.Node.stmt j).type
+  let checked : Except StructuralRefusal LoweredUnit := do
+    checkOperationsDeclarationContext (.stmt j) kind none format.shared
+    lowerConcrete
+  match checked with
+  | .ok lowered => return some lowered
+  | .error _ => return some (← format.retainUnit origin j exported none)
+
 /-- `declaring` is as for `FromESTree.linkedUnit`. -/
 private partial def BodyFormat.lower (format : BodyFormat) (profile : HostProfile) (imports : List Name)
     (declaring : Std.HashMap Name Nat) (origin : Nat) (providerSite : Option (String × Nat)) (j : ESTree.Stmt) (exported : Bool) :
@@ -519,13 +532,8 @@ private partial def BodyFormat.lower (format : BodyFormat) (profile : HostProfil
       | _ => false
     if located.isNone && !exported && compound then
       return ← format.retainUnit origin j exported none
-    if located.isNone && constCallInitializer j then
-      -- Lowered concretely, like a `var`; retained only where that fails, e.g.
-      -- an initializer that needs its original method or module context.
-      return ← (do
-        checkOperationsDeclarationContext (.stmt j) ((checkedDeclarationSyntax j).getD (ESTree.Node.stmt j).type)
-          none format.shared
-        lowerConcrete).tryCatch fun _ => format.retainUnit origin j exported none
+    if let some lowered ← format.lowerCallInitializer origin j exported located lowerConcrete then
+      return lowered
     -- Concrete lowering resolves names statically, so it never sees the cells a
     -- direct `eval` reaches.
     checkOperationsDeclarationContext (.stmt j) ((checkedDeclarationSyntax j).getD (ESTree.Node.stmt j).type)
