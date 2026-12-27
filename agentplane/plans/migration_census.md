@@ -30,6 +30,35 @@ exposed the same HarnessStore UID in the mounted `launch.pb`, no UID sidecar and
 Runtime database on the separate `/runtime` mount. Guest coverage here is limited to the
 published revisions and saved template checks above.
 
+## Retired Environment bootstrap
+
+Before [Goose 37](../controlplane/environments/README.md#upgrading-environments-with-legacy-launch-scripts),
+check the `session_dispatcher` database at version 36. The three inventory counts should
+match and all three legacy counts should be zero. A byte match is a candidate for
+inspection with the record decoder. Never rewrite a protobuf by substring.
+
+```sql
+BEGIN READ ONLY;
+SET LOCAL statement_timeout = '8s';
+SET LOCAL search_path = environment_records, pg_catalog;
+SELECT (SELECT max(version_id) FROM environments_goose_version WHERE is_applied) AS version,
+       (SELECT count(*) FROM sandbox_record) AS records,
+       (SELECT count(*) FROM environment_spec) AS specs,
+       (SELECT count(*) FROM environment_record_details) AS details,
+       (SELECT count(*) FROM environment_spec WHERE octet_length(bootstrap_utf8) > 0) AS nonempty_scripts,
+       (SELECT count(*) FROM environment_idle_blocker WHERE reason = 'Bootstrap') AS blockers,
+       (SELECT count(*) FROM environment_record_details
+        WHERE position(convert_to('Bootstrapped', 'UTF8') in details_proto) > 0) AS condition_candidates;
+ROLLBACK;
+```
+
+At 06:18 UTC on 2026-12-27 the staging replica was at Goose 34 with three records,
+three specs, three details and zero matches in each legacy count. The spec table occupied
+64 KiB including indexes. Both Sessions replicas ran `4b20fa6`, which still names the
+column on writes. Two running Pods used runner disk `a2527f6`, which can still emit the
+blocker, and one used `74e5b17`, which includes the retirement. Check live versions again
+at cutover, including VM and restart paths.
+
 ## Environments and Dispatcher (session_dispatcher)
 
 Check schema versions first. Expect [typed records](../controlplane/environments/README.md#typed-environment-fields)
