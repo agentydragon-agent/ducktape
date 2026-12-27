@@ -77,7 +77,7 @@ private def walk? (s : Probe) (test : Test α)
             have here := (agree.object (a := a) (by simp)).trans ((s.state_objAt a).trans found)
             cases n with
             | zero => simp at enough
-            | succ n => simp only [Option.bind_some, findOnPrototype, here, same t a o plain, step]⟩
+            | succ n => simp only [Option.bind_some, findOnPrototype_succ, here, same t a o plain, step]⟩
         | none => do
           let tail ← walk? s test same fuel o.proto
           if fresh : a ∉ tail.path then
@@ -90,7 +90,7 @@ private def walk? (s : Probe) (test : Test α)
                 cases n with
                 | zero => simp at enough
                 | succ n =>
-                  simp only [Option.bind_some, findOnPrototype, here, same t a o plain, step]
+                  simp only [Option.bind_some, findOnPrototype_succ, here, same t a o plain, step]
                   exact tail.correct t (agree.mono fun _ mem => List.mem_cons_of_mem _ mem) n
                     (Nat.le_of_succ_le_succ enough)⟩
           else failure
