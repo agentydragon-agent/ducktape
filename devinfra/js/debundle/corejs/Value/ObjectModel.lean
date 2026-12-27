@@ -113,8 +113,16 @@ def Property.configurable : Property → Bool
   | .data _ _ _ c | .accessor _ _ _ c | .named _ _ _ c => c
   | .unobserved => false
 
-/-- Whether strict deletion may remove a known own descriptor. -/
-def Property.deleteIsAllowed (property : Property) : Bool := property.configurable
+/-- The own-property outcome of strict deletion. `.unobserved` also covers
+exotic property behavior the footprint checker cannot inspect. -/
+inductive OwnDeleteDecision where
+  | absent | unobserved | remove | reject
+  deriving DecidableEq, Repr
+
+def Property.ownDeleteDecision : Option Property → OwnDeleteDecision
+  | none => .absent
+  | some .unobserved => .unobserved
+  | some property => if property.configurable then .remove else .reject
 
 /-- A presentation: the display name of each renamed module-scope binding. Every other binding displays its
 original spelling. A list, so that states stay comparable. -/
@@ -563,11 +571,6 @@ abbrev Obj.promise (o : Obj) : Option PromiseSlot := o.kind.promise?
 /-- ECMAScript's [[Call]]-based callable test for an allocated object. A
 proxy's callability is fixed by its slots; ordinary callable objects carry code. -/
 def Obj.isCallable (o : Obj) : Bool := o.proxy.map (·.callable) |>.getD o.code.isSome
-
-/-- The configurable decision for a known own property, preserving absence
-separately so `delete` can return success without a write. -/
-def Obj.ownDeleteAllowed? (o : Obj) (key : PropertyKey) : Option Bool :=
-  (o.props.lookup key).map Property.deleteIsAllowed
 
 inductive IntegrityLevel where
   | sealed
