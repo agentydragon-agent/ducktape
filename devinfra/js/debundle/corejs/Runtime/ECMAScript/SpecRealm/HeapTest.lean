@@ -133,6 +133,6 @@ def main : IO Unit := do
     require (global.props.lookup (.str kind.name) ==
         some (Property.data (.obj (integerViewConstructor kind)) true false true))
       s!"the global {kind.name} binding must use its realm constructor"
-  let species := builtins[(SpecRealm.addrFixed IntrinsicId.«%Symbol%").index]!.props.lookup (.str "species")
+  let species := builtins[(SpecRealm.addrFixed IntrinsicId.«%Symbol%»).index]!.props.lookup (.str "species")
   require (species == some (Property.data (.symbol (.wellKnown .species)) false false false))
     "Symbol.species must be present though no program can use it as a key"
