@@ -1,7 +1,6 @@
 module
 
-public import Checker.Footprint.Run
-import CoreJS.Runtime.OwnDataRead
+public import Checker.Footprint.Prototype
 
 public section
 
@@ -14,99 +13,20 @@ open CoreJS CoreJS.Machine HostFree
 
 variable {s : Probe}
 
-/-- The three walks underlying [[Get]] agree on this ordinary path.
-The evaluator bounds them by the size of the *whole* heap. We need not
-read that size: a hit at depth d on an object with index ≥ d implies
-enough fuel in every agreeing heap. A miss is a miss even with less fuel. -/
-private structure Path (s : Probe) (a : Addr) (key : PropertyKey) (depth : Nat) where
-  reads : List Point
-  result : Option Property
-  enough : ∀ {w} (t : State w), Alike reads s.state t → result.isSome → depth < t.objectCount
-  walk : ∀ {w} (t : State w), Alike reads s.state t → ∀ steps, depth + steps = t.objectCount →
-    (findOnPrototype t (proxyLookupStep t key) steps a).join = none ∧
-    (findOnPrototype t (hostConstructorLookupStep t key) steps a).getD false = false ∧
-    findProp t steps a key = .known result
-
-private def path? (s : Probe) (key : PropertyKey) : Nat → (depth : Nat) → (a : Addr) → Search (Path s a key depth)
-  | 0, _, _ => failure
-  | fuel+1, depth, a => do
-    match found : s.objAt a with
-    | none => failure
-    | some o =>
-      if plain : o.proxy = none ∧ o.integerView = none ∧ (o.proto == some functionProto) = false then
-        match own : o.props.lookup key with
-        | some (.data v b e c) =>
-          if large : depth ≤ a.index then
-            return ⟨[.object a], some (.data v b e c), fun t agree _ => by
-              have here := agree.object (a := a) (by simp)
-              rw [s.state_objAt, found] at here
-              exact Nat.lt_of_le_of_lt large (index_lt_objectCount here), by
-                intro w t agree steps count
-                have here := agree.object (a := a) (by simp)
-                rw [s.state_objAt, found] at here
-                have := index_lt_objectCount here
-                cases steps with
-                | zero => omega
-                | succ n =>
-                  simp [findProp, findOnPrototype, here, proxyLookupStep, hostConstructorLookupStep, propertyAt,
-                    plain.1, own]⟩
-          else failure
-        | none =>
-          match parent : o.proto with
-          | none =>
-            return ⟨[.object a], none, (fun _ _ h => by cases h), by
-                intro w t agree steps _
-                have here := agree.object (a := a) (by simp)
-                rw [s.state_objAt, found] at here
-                cases steps <;> simp [findProp, findOnPrototype, here, proxyLookupStep, hostConstructorLookupStep,
-                  propertyAt, plain.1, plain.2.1, own, parent]⟩
-          | some p => do
-            let tail ← path? s key fuel (depth+1) p
-            return ⟨.object a :: tail.reads, tail.result, fun t agree hit =>
-              Nat.lt_trans (Nat.lt_succ_self _) (tail.enough t (agree.mono fun _ h => List.mem_cons_of_mem _ h) hit), by
-                intro w t agree steps count
-                have here := agree.object (a := a) (by simp)
-                rw [s.state_objAt, found] at here
-                have rest : Alike tail.reads s.state t := agree.mono fun _ h => List.mem_cons_of_mem _ h
-                cases steps with
-                | zero =>
-                  have miss : tail.result = none := by
-                    cases h : tail.result with
-                    | none => rfl
-                    | some v =>
-                      have := tail.enough t rest (by simp [h])
-                      omega
-                  simp [findProp, findOnPrototype, miss]
-                | succ n =>
-                  have noHost := plain.2.2
-                  rw [parent] at noHost
-                  simpa [findProp, findOnPrototype, here, proxyLookupStep, hostConstructorLookupStep, propertyAt,
-                    plain.1, plain.2.1, own, parent, noHost] using tail.walk t rest n (by omega)⟩
-        | _ => failure
-      else failure
-
-private theorem Path.lookup {a key} (path : Path s a key 0) {w} {t : State w}
-    (agree : Alike path.reads s.state t) :
-    proxyLookup t a key = none ∧ lookupProp a key t = .ok path.result t := by
-  obtain ⟨proxy, host, prop⟩ := path.walk t agree t.objectCount (Nat.zero_add _)
-  change proxyLookup t a key = none at proxy
-  change hostConstructorLookup t a key = false at host
-  exact ⟨proxy, by simp [lookupProp, proxy, host, prop]⟩
-
 private def readData? (n : Nat) (a : Addr) (key : String) :
     Search (Run s (fun w => (getProp (Machine.call n) (.obj a) (.str key) : M w Val))) := do
-  let path ← path? s (.str key) n 0 a
-  match found : path.result with
+  let path ← lookup? s a (.str key)
+  match found : path.descriptor with
   | some (.data v ..) =>
     return ⟨path.reads, [], .ok v, fun w t _ agree => ⟨trivial, fun _ => by
-      obtain ⟨proxy, prop⟩ := path.lookup agree
+      obtain ⟨proxy, prop⟩ := path.correct t agree
       change getFrom (Machine.call n) a (.obj a) (.str key) t = _
       rw [getFrom_of_noProxy _ _ proxy]
       simp only [getOrdinaryFromWith, M.bind_apply, prop, found]
       rfl⟩⟩
   | none =>
     return ⟨path.reads, [], .ok .undef, fun w t _ agree => ⟨trivial, fun _ => by
-      obtain ⟨proxy, prop⟩ := path.lookup agree
+      obtain ⟨proxy, prop⟩ := path.correct t agree
       change getFrom (Machine.call n) a (.obj a) (.str key) t = _
       rw [getFrom_of_noProxy _ _ proxy]
       simp only [getOrdinaryFromWith, M.bind_apply, prop, found]
@@ -117,8 +37,8 @@ private def acquire? (n : Nat) (source : Val) :
     Search (Run s (fun w => (getIterator (Machine.call n) source : M w IteratorCursor))) := do
   match src : source with
   | .obj a =>
-    let path ← path? s (.symbol (.wellKnown .iterator)) n 0 a
-    match method : path.result, next : s.objAt arrayIteratorProto with
+    let path ← lookup? s a (.symbol (.wellKnown .iterator))
+    match method : path.descriptor, next : s.objAt arrayIteratorProto with
     | some (.data (.host "%Array.prototype.values%") ..), some o =>
       match own : o.props.lookup (.str "next") with
       | some (.data (.obj addr) ..) =>
@@ -127,7 +47,7 @@ private def acquire? (n : Nat) (source : Val) :
             ⟨trivial, fun _ => by
               have here := agree.object (a := arrayIteratorProto) (by simp)
               rw [s.state_objAt, next] at here
-              obtain ⟨proxy, prop⟩ := path.lookup (t := t) (agree.mono fun _ h => List.mem_cons_of_mem _ h)
+              obtain ⟨proxy, prop⟩ := path.correct t (agree.mono fun _ h => List.mem_cons_of_mem _ h)
               have get : getProp (Machine.call n) (.obj a) (.symbol (.wellKnown .iterator)) t =
                   .ok (.host "%Array.prototype.values%") t := by
                 change getFrom _ a _ (.symbol (.wellKnown .iterator)) t = _
@@ -184,13 +104,13 @@ private def close? {α : Type} (n : Nat) (cursor : IteratorCursor) (completion :
   match cursor with
   | .object .. => failure
   | .array a i => do
-    let path ← path? s (.str "return") n 0 arrayIteratorProto
-    if absent : (path.result matches none | some (.data .undef ..) | some (.data .null ..)) then
+    let path ← lookup? s arrayIteratorProto (.str "return")
+    if absent : (path.descriptor matches none | some (.data .undef ..) | some (.data .null ..)) then
       return ⟨path.reads, [], (match completion with | .ok v => .ok v | .error v => .throw v),
         fun w t _ agree => ⟨trivial, fun _ => by
           have ret : callIteratorReturn (Machine.call n) (.array a i) t = .ok none t := by
-            simp only [callIteratorReturn, M.bind_apply, (path.lookup agree).2]
-            generalize path.result = result at absent ⊢
+            simp only [callIteratorReturn, M.bind_apply, (path.correct t agree).2]
+            generalize path.descriptor = result at absent ⊢
             cases result with
             | none => rfl
             | some desc =>

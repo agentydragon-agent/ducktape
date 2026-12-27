@@ -652,8 +652,7 @@ lean_library(
     srcs = ["Footprint/Arrays.lean"],
     import_prefix = "Checker",
     module_system = True,
-    private_deps = ["//devinfra/js/debundle/corejs:runtime_own_data_read"],
-    deps = [":footprint_run"],
+    deps = [":footprint_prototype"],
 )
 
 lean_library(
