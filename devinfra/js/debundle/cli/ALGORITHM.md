@@ -73,6 +73,9 @@ The model holds built-in objects such as `Object.prototype` in memory with their
 leads a program to one of them, and it promises that content too. An unknown statement can change them, so the checker
 forgets them there. If a promise was given, the verdict [warns](README.md#host-promises) which statement that is.
 
+For a declared `root_url`, literal `import()` requests using a local `file:` URL also reserve their physical path.
+Query strings and fragments distinguish module instances but cannot make a file available as a split target.
+
 ## Refusals
 
 A refusal means that the checker cannot prove the orders equal. They may still be equal.
