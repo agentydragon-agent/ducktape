@@ -194,6 +194,11 @@ inductive AuthoredMode : Bool → Type where
   | trial (cache : IO.Ref (Option TrialInput)) : AuthoredMode true
   | selectors (cache : IO.Ref (Option SelectionInput)) : AuthoredMode true
 
+/-- Only publication carries filesystem destinations. -/
+inductive AuthoredDestination : Bool → Type where
+  | publish (out work : System.FilePath) : AuthoredDestination false
+  | check : AuthoredDestination true
+
 inductive SelectionKind where
   | member
   | sourceMatch
@@ -213,11 +218,13 @@ inductive AuthoredResult (context : CheckContext) : Bool → Type where
   | provisional : AuthoredResult context true
   | published (receipt : Completion context) : AuthoredResult context false
 
-private def finishLayout {context : CheckContext} (trial : Bool) (publish : IO (Completion context)) :
+private def finishLayout {context : CheckContext} {trial : Bool}
+    (destination : AuthoredDestination trial)
+    (publish : System.FilePath → System.FilePath → IO (Completion context)) :
     IO (AuthoredResult context trial) :=
-  match trial with
-  | true => pure .provisional
-  | false => AuthoredResult.published <$> publish
+  match destination with
+  | .check => pure .provisional
+  | .publish out work => AuthoredResult.published <$> publish out work
 
 /-- Retain the layout outcome even if a later stage refuses the proposal. -/
 structure RunProgress where
@@ -240,13 +247,14 @@ def SelectionInput.startLink (input : SelectionInput) : IO TrialInput :=
 
 /-- Apply each placement to the same original graph, retaining the initialization
 equation for publication. Candidate links and proofs belong to this row. -/
-private def applyResolved (input : TrialInput) (root out work : System.FilePath)
+private def applyResolved {trial : Bool} (input : TrialInput) (root : System.FilePath)
+    (destination : AuthoredDestination trial)
     (loaded : AuthoredSpec.Tree)
     (sources : List (CertifiedChunk loaded input.files))
     (chunkModules : List Resolved.ChunkModule)
     (maxImportDepth : Option Nat) (renameMembers : Bool)
     (progress : IO.Ref RunProgress)
-    (guarantees : ReportSink) (trial : Bool) : IO (AuthoredResult guarantees.toCheckContext trial) := do
+    (guarantees : ReportSink) : IO (AuthoredResult guarantees.toCheckContext trial) := do
   let files := input.files
   progress.modify fun p => { p with layoutDecisions := some (layoutDecisions sources) }
   let record (outcome : Receipt.Outcome) := progress.modify fun p => { p with outcome }
@@ -279,7 +287,7 @@ private def applyResolved (input : TrialInput) (root out work : System.FilePath)
       return (chunk.file, match if chunk.file == input.name then input.parsed.resolvedWithSpans else none with
         | some resolved => .pure (.ok resolved)
         | none => Task.spawn fun _ => ESTree.OutputCheck.parseOriginal item.file.source)
-  let publish
+  let publish (out work : System.FilePath)
       (run : SelectorReadback.Selection init existing)
       (plan : SelectorRealization.Plan run facts renameMembers) := do
     let names := plan.names
@@ -309,7 +317,7 @@ private def applyResolved (input : TrialInput) (root out work : System.FilePath)
   let plan ← ofCheck (RunProgress.refuse progress) guarantees.finding ((SelectorRealization.planEdits run facts renameMembers).mapError
     fun (i, why) => { operation := batch.count + i, refusal := Refusal.ofReason why.reason })
   record (.accepted batch plan.names.kept.toList)
-  finishLayout trial (publish run plan)
+  finishLayout destination (fun out work => publish out work run plan)
 
 /-- Prepare the input graph independently of any one layout. A REPL can load
 the entry and its dependencies before it receives the first proposal. -/
@@ -393,7 +401,8 @@ private def selectionRows {tree files} (certified : List (CertifiedChunk tree fi
 
 /-- Resolve authored selectors against the graph’s original ASTs.
 The resulting placements stay in memory throughout the matching and move path. -/
-def runAuthored (host : AuthoredSpec.HostSpec) (source : EntryFile) (out work : System.FilePath)
+def runAuthored (host : AuthoredSpec.HostSpec) (source : EntryFile)
+    (destination : AuthoredDestination trial)
     (tree : AuthoredSpec.Tree) (chunkModules : List Resolved.ChunkModule)
     (standIns : Bool) (maxImportDepth : Option Nat) (renameMembers : Bool)
     (progress : IO.Ref RunProgress)
@@ -436,20 +445,22 @@ def runAuthored (host : AuthoredSpec.HostSpec) (source : EntryFile) (out work : 
     cache.set (some input)
     return input
   let select (input : SelectionInput) := selectChunks input tree sources bindings progress guarantees
-  let layout (input : TrialInput) (checking : Bool) : IO (AuthoredResult guarantees.toCheckContext checking) := do
+  let layout {checking : Bool} (input : TrialInput) (destination : AuthoredDestination checking) :
+      IO (AuthoredResult guarantees.toCheckContext checking) := do
     let certified ← select input.toSelectionInput
     -- The process ends soon after publication, so freeing the original graph is wasted time.
     unless checking do Runtime.forget input
-    applyResolved input root out work tree certified chunkModules
-      maxImportDepth renameMembers progress guarantees checking
-  let dispatch {b : Bool} (action : AuthoredMode b) : IO (AuthoredResult guarantees.toCheckContext b) :=
+    applyResolved input root destination tree certified chunkModules
+      maxImportDepth renameMembers progress guarantees
+  let dispatch {b : Bool} (action : AuthoredMode b) (destination : AuthoredDestination b) :
+      IO (AuthoredResult guarantees.toCheckContext b) :=
     match action with
-    | .publish => do layout (← (← load).startLink) false
-    | .trial cache => do layout (← cached cache TrialInput.toSelectionInput SelectionInput.startLink) true
+    | .publish => do layout (← (← load).startLink) destination
+    | .trial cache => do layout (← cached cache TrialInput.toSelectionInput SelectionInput.startLink) destination
     | .selectors cache => do
       let input ← cached cache id pure
       return .selected (selectionRows (← select input))
-  dispatch mode
+  dispatch mode destination
 
 end Debundle.Cli
 
