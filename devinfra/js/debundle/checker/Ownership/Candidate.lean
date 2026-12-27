@@ -172,6 +172,7 @@ private structure SettledChunk where
   sourceSha256 : String
   sourceEntities : Array Selector.Resolution.Entity
   sourceResults : Array Selector.Resolution.Result
+  replayMisses : Std.HashMap Nat UnmatchedWindow
   resolved : settleWithEntities candidates = .ok (sourceEntities, sourceResults)
   infos : Array Selector.Export.EntityInfo
   table : Selector.Resolution.DecisionTable
@@ -319,9 +320,9 @@ private def settlePrepared (p : Prepared) (extra : ExtraPins) : Except String Se
   let sourceSha256 ← match candidates.sourceSha256 with
     | some digest => pure digest
     | none => throw s!"chunk {candidates.chunk} has no source fingerprint"
-  let ⟨(sourceEntities, sourceResults), resolved⟩ ←
-    (show Except String { pair // settleWithEntities candidates = .ok pair } from
-      match settleWithEntities candidates with
+  let ⟨((sourceEntities, sourceResults), replayMisses), saved⟩ ←
+    (show Except String { pair // settleWithEvidence candidates = .ok pair } from
+      match settleWithEvidence candidates with
       | .ok pair => .ok ⟨pair, rfl⟩
       | .error why => .error why)
   let sourceInfos ← candidates.entities.mapM (sourceEntityInfo candidates)
@@ -341,7 +342,8 @@ private def settlePrepared (p : Prepared) (extra : ExtraPins) : Except String Se
     sourceSha256
     sourceEntities
     sourceResults
-    resolved
+    replayMisses
+    resolved := by unfold settleWithEntities; rw [saved]; rfl
     infos := sourceInfos ++ pinInfos
     table
     sourceChoices := ⟨sourceChoices, rfl⟩
@@ -418,20 +420,23 @@ private def firstConflictingCapture? (settled : SettledChunk)
 unsupported comparison suppresses the hint, never the original refusal. -/
 private def firstMismatch? (settled : SettledChunk) : Option Json := do
   for (candidate, i) in settled.candidates.entities.zipIdx do
-    let some window := candidate.unmatched | continue
+    let some window := candidate.unmatched <|> settled.replayMisses[i]? | continue
     let .error .noMatch := settled.sourceResults[i]! | continue
     let some miss ← ((window.locate settled.candidates.context).run' 4096).toOption | none
-    let bodyIndex := miss.start + miss.offset
-    let templateSpan ← window.spans[miss.offset]?.join
+    let bodyIndex := miss.bodyIndex
+    let templateSpan ← window.spans[miss.templateIndex]?.join
     let sourceSpan ← (← settled.candidates.program.body[bodyIndex]?).span
     let range (span : ESTree.Span) := Json.mkObj [
       ("start", Lean.toJson span.start), ("end", Lean.toJson span.stop)]
-    return Json.mkObj [
+    return Json.mkObj <| [
       ("chunk", .str candidate.identity.chunk), ("logical_module", .str candidate.identity.modulePath),
       ("selector_index", Lean.toJson candidate.identity.selectorIndex),
-      ("window_start", Lean.toJson miss.start), ("template_index", Lean.toJson miss.offset),
+      ("window_start", Lean.toJson miss.start), ("template_index", Lean.toJson miss.templateIndex),
       ("body_index", Lean.toJson bodyIndex), ("template_span", range templateSpan),
-      ("source_span", range sourceSpan)]
+      ("source_span", range sourceSpan)] ++
+      window.gap.toList.map fun index => ("gap", Json.mkObj [
+        ("template_index", Lean.toJson index), ("body_start", Lean.toJson (miss.start + index)),
+        ("body_end", Lean.toJson (miss.start + index + miss.gapWidth))])
   none
 
 private def withDiagnostics (settled : SettledChunk) (refusal : SelectorRefusal) : SelectorRefusal :=

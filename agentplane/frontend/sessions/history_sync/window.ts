@@ -151,6 +151,8 @@ export class HistoryWindow extends Listeners {
   #start: bigint;
   #through: bigint;
   #olderAvailable: boolean;
+  // The initial page must be complete before following from the listing's cursor.
+  #openingTail = false;
   #shown = false;
   #caughtUp = false;
   // Whether a stream of this window has caught up. From then on the window holds what History's
@@ -170,6 +172,7 @@ export class HistoryWindow extends Listeners {
   // Items followed whole, whatever their budgets: running items whose cut bodies a view wants.
   readonly #followed = new Set<string>();
   readonly #commands = new Set<string>();
+  readonly #interruptedCommands: string[][] = [];
   // Body reads by cut key: queued, reading, and failed with how many failures in a row.
   readonly #bodyQueue = new Map<string, BodyCut>();
   readonly #bodyReading = new Set<string>();
@@ -197,10 +200,8 @@ export class HistoryWindow extends Listeners {
         this.#start = start.through + 1n;
         this.#through = start.through;
         this.#olderAvailable = false;
-        void this.#attempt(async () => {
-          await this.#page(this.#start);
-          this.#follow();
-        });
+        this.#openingTail = true;
+        void this.#attempt(this.#openTail);
         break;
       case "resume": {
         const { saved } = start;
@@ -220,6 +221,14 @@ export class HistoryWindow extends Listeners {
   }
 
   getState = (): WindowState => this.#state;
+
+  readonly #openTail = async (): Promise<void> => {
+    const { signal } = this.#aborts;
+    await this.#page(this.#through + 1n);
+    if (signal.aborted) return;
+    this.#openingTail = false;
+    this.#follow();
+  };
 
   loadOlder = (): void => {
     // A stopped window loads nothing more, or a view asking whenever the reader is at the top
@@ -255,11 +264,24 @@ export class HistoryWindow extends Listeners {
     const unseen = [...new Set(ids)].filter((id) => !this.#commands.has(id) && !held.has(id));
     for (const id of unseen) this.#commands.add(id);
     for (let i = 0; i < unseen.length; i += READ_IDS) {
-      const commandIds = unseen.slice(i, i + READ_IDS);
-      void this.#attempt(() =>
-        this.#readPages((afterCursor) => ({ case: "commands", value: { commandIds, afterCursor } }))
-      );
+      this.#readCommands(unseen.slice(i, i + READ_IDS));
     }
+  }
+
+  // Selected IDs stay reserved across suspension. Restart an interrupted batch once
+  // the window is live, even if the cancellation reaches us after resume.
+  #readCommands(commandIds: string[]): void {
+    void this.#attempt(async () => {
+      const { signal } = this.#aborts;
+      try {
+        await this.#readPages((afterCursor) => ({ case: "commands", value: { commandIds, afterCursor } }));
+      } catch (error) {
+        if (!signal.aborted) throw error;
+        if (this.#closed) return;
+        if (this.#suspended) this.#interruptedCommands.push(commandIds);
+        else this.#readCommands(commandIds);
+      }
+    });
   }
 
   /** The referenced body as far as it has come, and why reading the rest failed. */
@@ -315,7 +337,10 @@ export class HistoryWindow extends Listeners {
     this.#suspended = false;
     this.#caughtUp = false;
     this.#catchingUp = { phase: "connecting", since: Date.now() };
-    this.#follow();
+    if (!this.#openingTail) this.#follow();
+    else if (!this.#failedReads.includes(this.#openTail)) void this.#attempt(this.#openTail);
+    void this.#readBodies();
+    for (const ids of this.#interruptedCommands.splice(0)) this.#readCommands(ids);
     this.#publish();
   }
 
@@ -404,6 +429,7 @@ export class HistoryWindow extends Listeners {
 
   // Reads the page of entries before `before`, and the earlier entries of items it continues.
   async #page(before: bigint): Promise<void> {
+    const { signal } = this.#aborts;
     const page = await this.#reads.readSessionEvents(
       {
         sessionId: this.#sessionId,
@@ -412,8 +438,9 @@ export class HistoryWindow extends Listeners {
         kinds: [...VIEW_KINDS],
         view: viewFilter(),
       },
-      this.#aborts.signal
+      signal
     );
+    signal.throwIfAborted();
     this.#hold(page);
     const [first] = page.entries;
     if (first !== undefined) this.#start = first.cursor;
@@ -433,6 +460,7 @@ export class HistoryWindow extends Listeners {
     );
     const items = [...continued];
     for (let i = 0; i < items.length; i += READ_IDS) {
+      signal.throwIfAborted();
       const itemIds = items.slice(i, i + READ_IDS);
       await this.#readPages((afterCursor) => ({ case: "items", value: { itemIds, afterCursor } }));
     }
@@ -443,6 +471,7 @@ export class HistoryWindow extends Listeners {
   async #readPages(
     select: (afterCursor: bigint) => MessageInitShape<typeof ReadSessionEventsRequestSchema>["select"]
   ): Promise<void> {
+    const { signal } = this.#aborts;
     let afterCursor = 0n;
     for (;;) {
       const page = await this.#reads.readSessionEvents(
@@ -453,8 +482,9 @@ export class HistoryWindow extends Listeners {
           kinds: [...VIEW_KINDS],
           view: viewFilter(),
         },
-        this.#aborts.signal
+        signal
       );
+      signal.throwIfAborted();
       this.#hold(page);
       this.#changed();
       const last = page.entries.at(-1);
@@ -476,13 +506,14 @@ export class HistoryWindow extends Listeners {
   }
 
   async #readBodies(): Promise<void> {
-    if (this.#closed || this.#bodyReading.size > 0) return;
+    if (this.#closed || this.#suspended || this.#bodyReading.size > 0) return;
     const cuts = [...this.#bodyQueue.values()].slice(0, BODY_READS);
     if (cuts.length === 0) return;
     for (const cut of cuts) {
       this.#bodyQueue.delete(cutKey(cut));
       this.#bodyReading.add(cutKey(cut));
     }
+    const { signal } = this.#aborts;
     try {
       const response = await this.#reads.readEventBodies(
         {
@@ -494,8 +525,9 @@ export class HistoryWindow extends Listeners {
           })),
           maxBytes: BODY_BYTES,
         },
-        this.#aborts.signal
+        signal
       );
+      signal.throwIfAborted();
       const whole: EventEntry[] = [];
       const short: BodyCut[] = [];
       for (const body of response.bodies) {
@@ -521,6 +553,11 @@ export class HistoryWindow extends Listeners {
     } catch (error) {
       for (const cut of cuts) this.#bodyReading.delete(cutKey(cut));
       if (this.#closed) return;
+      if (signal.aborted) {
+        for (const cut of cuts) this.#queueBody(cut);
+        void this.#readBodies();
+        return;
+      }
       for (const cut of cuts) {
         const key = cutKey(cut);
         const delay = this.#bodyFailures.get(key)?.delay.next(undefined) ?? RETRY_BACKOFF.next();
@@ -537,10 +574,11 @@ export class HistoryWindow extends Listeners {
 
   // Command batches and older pages can fail independently before the user retries.
   async #attempt(read: () => Promise<void>): Promise<void> {
+    const { signal } = this.#aborts;
     try {
       await read();
     } catch (error) {
-      if (this.#closed || this.#suspended) return;
+      if (signal.aborted || this.#closed || this.#suspended) return;
       this.#error = displayableError(error);
       this.#failedReads.push(read);
       this.#publish();

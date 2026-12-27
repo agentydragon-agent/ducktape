@@ -718,9 +718,15 @@ async def test_authored_unread_and_title(view: VisualPage, app: AgentplaneFixtur
     )
     assert len(starts) == 3
     assert len(set(starts)) == 1
+    counts = page.locator(".agentplane-thread-status-indicator .agentplane-thread-list-row-notices")
+    await expect(counts).to_have_text(["5", "5"])
+    await expect(counts.first).to_have_attribute("aria-label", re.compile("2 notifications queued"))
     await view.capture(name="unread-thread", target=sidebar)
     await sidebar.get_by_role("link", name=re.compile("public-coder")).click()
     await expect(unread).to_have_count(0)
+    await expect(counts).to_have_text(["5", "5"])
+    await app.publish(Flag.NOTIFICATION_EXTRA_ENTRY)
+    await expect(counts).to_have_text(["6", "6"])
     title = page.get_by_role("textbox", name="Thread name", exact=True)
     await title.fill("WAL investigation")
     await title.press("Enter")
@@ -732,26 +738,70 @@ async def test_authored_unread_and_title(view: VisualPage, app: AgentplaneFixtur
     await view.capture(name="named-thread")
 
 
-async def test_authored_search(view: VisualPage, app: AgentplaneFixture) -> None:
+@pytest.mark.parametrize("attached", [False, True], ids=["standalone", "closed-session"])
+async def test_authored_close_without_open_session(view: VisualPage, app: AgentplaneFixture, attached: bool) -> None:
+    await app.set_flag(Flag.AUTHORED_THREADS)
+    await app.set_flag(Flag.CLOSED_THREAD_SESSION)
+    await app.mount_app(f"/threads/demo?session={IDLE_THREAD}" if attached else "/threads/standalone")
+    page = view.page
+    if attached:
+        await expect(page.get_by_role("link", name="Inspect Session")).to_be_visible()
+    await page.get_by_role("button", name="Thread actions").click()
+    await page.get_by_role("menuitem", name="Close Thread").click()
+    await expect(page.get_by_role("button", name="Reopen Thread", exact=True)).to_be_visible()
+    await expect(page.get_by_role("dialog")).to_have_count(0)
+
+
+async def test_authored_close(view: VisualPage, app: AgentplaneFixture) -> None:
+    await app.set_flag(Flag.AUTHORED_THREADS)
+    await app.mount_app(f"/threads/demo?session={IDLE_THREAD}")
+    page = view.page
+    sidebar = page.get_by_role("navigation")
+    row = sidebar.get_by_role("link", name=re.compile("public-coder"))
+    editor = page.get_by_role("textbox", name="Message", exact=True)
+    await expect(row).to_be_visible()
+    await editor.fill("Still drafting")
+    close = sidebar.get_by_role("button", name=re.compile("Close Thread: public-coder"))
+    await expect(close).to_have_css("opacity", "0")
+    await view.capture(name="thread-row-rest")
+    await row.hover()
+    await expect(close).to_have_css("opacity", "1")
+    await view.capture(name="thread-row-hover")
+    await close.click()
+    await page.get_by_role("button", name="Cancel", exact=True).click()
+    await page.get_by_role("button", name="Thread actions").click()
+    await expect(page.get_by_role("menuitem", name="Close Thread")).to_be_visible()
+    await view.capture(name="thread-title-menu")
+    await page.get_by_role("menuitem", name="Close Thread").click()
+    dialog = page.get_by_role("dialog", name="Close Thread?")
+    await expect(dialog).to_be_visible()
+    await view.capture(name="close-thread")
+    await dialog.get_by_role("button", name="Close Thread").click()
+    await expect(row).to_have_count(0)
+    await expect(editor).to_have_count(0)
+    await expect(page.get_by_role("button", name="Edit", exact=True)).to_have_count(0)
+    await expect(page.get_by_role("button", name="Edited · v2")).to_be_visible()
+    await sidebar.get_by_role("switch", name="Show closed").check()
+    await expect(row).to_contain_text("Closed")
+    await view.capture(name="closed-thread")
+    await row.hover()
+    await sidebar.get_by_role("button", name="Reopen Thread").click()
+    await expect(editor).to_have_value("Still drafting")
+    await expect(row).not_to_contain_text("Closed")
+
+
+async def test_authored_scroll_older(view: VisualPage, app: AgentplaneFixture) -> None:
     await app.set_flag(Flag.AUTHORED_THREADS)
     await app.set_flag(Flag.MANY_THREADS)
     await app.mount_app("/threads")
     page = view.page
-    search = page.get_by_role("textbox", name="Search loaded threads")
-    await expect(search).to_have_count(2)
-    await expect(page.get_by_role("navigation").locator("time").first).to_be_visible()
-    await search.last.fill("discussion-42")
-    await expect(page.get_by_text("No matches in loaded Threads.")).to_be_visible()
-    older = page.get_by_role("button", name="Search older Threads")
-    await expect(older).to_be_visible()
-    await view.capture(name="thread-search")
     times = page.get_by_role("navigation").locator("time")
+    await expect(times.first).to_be_visible()
     while (loaded := await times.count()) < 45:
-        await older.click()
+        await times.last.scroll_into_view_if_needed()
         await expect(times.nth(loaded)).to_be_attached()
     await expect(page.get_by_role("link", name=re.compile("discussion-42"))).to_have_count(2)
-    await expect(older).to_have_count(0)
-    await view.capture(name="thread-search-result")
+    await view.capture(name="thread-scroll-older")
 
 
 async def test_authored_read_retry(view: VisualPage, app: AgentplaneFixture) -> None:
@@ -839,6 +889,7 @@ async def test_authored_direct_thread_inspect(view: VisualPage, app: AgentplaneF
     page = view.page
     inspect = page.get_by_role("link", name="Inspect Session")
     await expect(inspect).to_have_attribute("href", re.compile(f"/sessions/{IDLE_THREAD}$"))
+    await expect(page.locator(".agentplane-topbar .agentplane-thread-list-row-notices")).to_have_text("5")
     await view.capture(target=page.locator(".agentplane-topbar"))
     await inspect.click()
     await expect(page.get_by_role("link", name="Back to Thread")).to_be_visible()

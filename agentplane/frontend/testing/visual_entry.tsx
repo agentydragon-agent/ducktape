@@ -302,6 +302,7 @@ type Flag =
   | "readPositionOutage"
   | "readPositionDenied"
   | "authoredThreads"
+  | "closedThreadSession"
   | "routeGroups"
   | "centralSamplerEnabled"
   | "claudePaused"
@@ -901,7 +902,10 @@ const postKeys: string[] = [];
 let otherReply: string | undefined;
 let threadTitle = "";
 let seenChange = 0n;
+const lifecycleVersions = new Map<string, bigint>();
 const authoredMetadata = (threadId: string) => ({
+  lifecycleVersion: lifecycleVersions.get(threadId) ?? 0n,
+  closedAt: (lifecycleVersions.get(threadId) ?? 0n) % 2n ? { seconds: 1738368004n } : undefined,
   threadId,
   agent: { name: "public-coder", uid: "demo-coder" },
   lastChange: 3n + BigInt(postedMessages.length),
@@ -944,7 +948,16 @@ registerRoutes(
     publishStreams(AppService.method.watchOperatorThreadStates);
     return {};
   }),
-  rpcRoute(ThreadService.method.watchThreads, ({ limit }, signal) => {
+  rpcRoute(ThreadService.method.setThreadClosed, ({ threadId, closed, expectedLifecycleVersion }) => {
+    const version = lifecycleVersions.get(threadId) ?? 0n;
+    if (version !== expectedLifecycleVersion || closed === !!authoredMetadata(threadId).closedAt)
+      return fail(Code.Aborted, "Thread state changed");
+    lifecycleVersions.set(threadId, version + 1n);
+    publishStreams(ThreadService.method.watchThread);
+    publishStreams(ThreadService.method.watchThreads);
+    return {};
+  }),
+  rpcRoute(ThreadService.method.watchThreads, ({ limit, includeClosed }, signal) => {
     if (flags.has("manyThreads")) {
       const frames = () => [
         ...Array.from({ length: Math.min(45, limit) }, (_, i) => ({
@@ -963,7 +976,9 @@ registerRoutes(
       return liveRpcWatch(ThreadService.method.watchThreads, frames(), frames, signal);
     }
     const frames = () => [
-      { frame: { case: "upsert" as const, value: authoredMetadata("demo") } },
+      !includeClosed && authoredMetadata("demo").closedAt
+        ? { frame: { case: "removed" as const, value: "demo" } }
+        : { frame: { case: "upsert" as const, value: authoredMetadata("demo") } },
       ...(otherReply === undefined
         ? [
             {
@@ -1009,11 +1024,11 @@ registerRoutes(
           ],
   })),
   rpcRoute(ThreadService.method.watchThread, ({ threadId }, signal) => {
-    const checkpoint = { thread: authoredMetadata(threadId) };
+    const checkpoint = () => ({ thread: authoredMetadata(threadId) });
     return liveRpcWatch(
       ThreadService.method.watchThread,
-      [checkpoint],
-      () => [{ message: postedMessages[0]! }, checkpoint],
+      [checkpoint()],
+      () => (postedMessages[0] ? [{ message: postedMessages[0] }, checkpoint()] : [checkpoint()]),
       signal
     );
   }),
