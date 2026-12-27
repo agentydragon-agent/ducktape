@@ -12,7 +12,6 @@ import {
   Paper,
   Stack,
   Text,
-  Textarea,
   Title,
   Tooltip,
   VisuallyHidden,
@@ -45,10 +44,10 @@ import { InlineName } from "../ui/inline_name";
 import { PendingMark } from "../ui/pending_mark";
 import { ChangeFailure } from "../ui/change_failure";
 import { IconWithBadges } from "../ui/icon_with_badges";
-import { IconDotsVertical, IconMessageCircle, IconPencil, IconX } from "../ui/icons";
+import { IconArchive, IconArchiveOff, IconDotsVertical, IconMessageCircle, IconPencil } from "../ui/icons";
 import { LastSeen } from "../ui/last_seen";
 import { Placeholder, SkeletonText } from "../ui/placeholder";
-import { COMPOSER_MIN_ROWS, ComposerActions, DraftPicker } from "./composer";
+import { Composer } from "./composer";
 import { useComposerDrafts, type ComposerDraftState } from "./composer_drafts";
 import { useThreadInventory } from "./thread_inventory";
 import { useOperatorThreadStates } from "./operator_thread_states";
@@ -321,7 +320,7 @@ function ThreadActions({
             loading={pending}
             onClick={activate}
           >
-            {closed ? <IconMessageCircle /> : <IconX />}
+            {closed ? <IconArchiveOff /> : <IconArchive />}
           </ActionIcon>
         </Tooltip>
       ) : (
@@ -497,21 +496,22 @@ export function ThreadIndex({ onNavigate, active = true }: { onNavigate?: () => 
         );
         return compact ? (
           <div key={thread.threadId}>
-            <Group className="authored-thread-row" wrap="nowrap" gap={0}>
-              <Anchor
-                flex={1}
-                miw={0}
-                component={Link}
-                className={
-                  "agentplane-thread-list-row" + (location.pathname === "/threads/" + thread.threadId ? " current" : "")
-                }
-                to={"/threads/" + encodeURIComponent(thread.threadId)}
-                onClick={onNavigate}
-                size="xs"
-                underline="never"
-              >
+            <div
+              className={
+                "agentplane-thread-list-row" + (location.pathname === "/threads/" + thread.threadId ? " current" : "")
+              }
+            >
+              <div className="authored-thread-link" style={{ flex: 1, minWidth: 0 }}>
                 {leading}
-                <div className="agentplane-thread-list-row-text">
+                <Anchor
+                  component={Link}
+                  className="agentplane-thread-list-row-text"
+                  to={"/threads/" + encodeURIComponent(thread.threadId)}
+                  onClick={onNavigate}
+                  c="inherit"
+                  size="xs"
+                  underline="never"
+                >
                   <Group wrap="nowrap" gap="xs" w="100%">
                     <span className="agentplane-thread-list-row-name">{rowName}</span>
                     {closed}
@@ -522,11 +522,11 @@ export function ThreadIndex({ onNavigate, active = true }: { onNavigate?: () => 
                   <Text component="div" c="dimmed" w="100%">
                     <Markdown singleLine size="xs" source={preview} />
                   </Text>
-                </div>
+                </Anchor>
                 {more}
-              </Anchor>
+              </div>
               {actions}
-            </Group>
+            </div>
             <LifecycleFailure id={thread.threadId} />
           </div>
         ) : (
@@ -1099,11 +1099,8 @@ function Messenger({ id, session, drafts }: { id: string; session: string; draft
                 </>
               )}
 
-              <Textarea
-                autosize
-                minRows={COMPOSER_MIN_ROWS}
-                maxRows={8}
-                aria-label="Message"
+              <Composer
+                drafts={edit ? undefined : drafts}
                 placeholder={
                   edit
                     ? "Enter saves, Shift+Enter for a new line"
@@ -1111,42 +1108,23 @@ function Messenger({ id, session, drafts }: { id: string; session: string; draft
                 }
                 value={body}
                 readOnly={edit ? sending : !drafts.verified}
-                onChange={(event) => {
-                  if (edit) updateEdit(event.currentTarget.value, edit);
+                onChange={(text) => {
+                  if (edit) updateEdit(text, edit);
                   else {
                     setError("");
-                    drafts.change(event.currentTarget.value);
+                    drafts.change(text);
                   }
                 }}
-                onKeyDown={(event) => {
-                  if (
-                    event.key !== "Enter" ||
-                    event.shiftKey ||
-                    event.altKey ||
-                    event.ctrlKey ||
-                    event.metaKey ||
-                    event.nativeEvent.isComposing ||
-                    event.nativeEvent.keyCode === 229
-                  )
-                    return;
-                  event.preventDefault();
-                  if (!event.repeat && canSend) void send();
-                }}
+                activeTurn={activeTurn}
+                onInterrupt={(turn) =>
+                  void interruptTurn(session, crypto.randomUUID(), turn).catch((e) => setError(displayableError(e)))
+                }
+                canSend={canSend}
+                sending={sending}
+                sendRef={editProgress.shownBy}
+                label={edit ? "Save edit" : "Send"}
+                onSend={() => void send()}
               />
-              <Group justify="flex-end" gap="xs" wrap="nowrap">
-                {!edit && <DraftPicker drafts={drafts} />}
-                <ComposerActions
-                  activeTurn={activeTurn}
-                  onInterrupt={(turn) =>
-                    void interruptTurn(session, crypto.randomUUID(), turn).catch((e) => setError(displayableError(e)))
-                  }
-                  canSend={canSend}
-                  sending={sending}
-                  sendRef={editProgress.shownBy}
-                  label={edit ? "Save edit" : "Send"}
-                  onSend={() => void send()}
-                />
-              </Group>
               <VisuallyHidden role="status">{sending ? "Sending…" : null}</VisuallyHidden>
               {error && <Text role="alert">{error}</Text>}
             </Stack>

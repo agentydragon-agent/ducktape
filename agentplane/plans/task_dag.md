@@ -301,7 +301,19 @@ Verify receipt reconciliation and explicit acknowledgement without the app.
 ### `NOTIFICATION_PRESENTATION` — compact notification rendering
 
 **Blocked on producer and read integration.** Compact only verified notices. Preserve mixed inputs
-and ordinary text fallback. Run [visual and real-notice checks](notification_presentation.md#implementation-sequence-and-acceptance).
+and ordinary text fallback. Use the typed Dispatcher marker, never inbox text matching. Fold
+notices into adjacent reasoning and tool runs (e.g. “4 tool calls, 2 reasoning steps, 3 Agentplane
+inbox notices”). Expand to the original entries in order. Test identical human-authored text,
+historical entries without metadata and replay after inbox expiry. Run [visual and real-notice checks](notification_presentation.md#implementation-sequence-and-acceptance).
+
+### `CI_WAKE_PACING` — reduce routine CI wakeups
+
+**Open design, independent of presentation.** Replay a busy PR and compare wakes and latency for
+failures, review requests and completion. Can a Session author a background poller and wake itself
+on a meaningful change? Evaluate process completion or an explicit signal (including Code Mode's
+`notify()` and its turn lifetime) across the central sampler and Codex and Claude running inside
+an Environment. Compare bounded coalescing or filtering without growing a subscription language.
+Check restart, cancellation, missed or duplicate signals and durable inbox acknowledgement separately.
 
 ### Subscription authorization before broader sources
 
@@ -844,6 +856,7 @@ flowchart LR
     PLATFORM_SERVICE_NAMES_DESIGN -. related naming and transport choices .-> PLATFORM_SERVICE_ROUTING_DESIGN
     SESSION_RUNTIME_MODEL_DESIGN[Decision, unscheduled: Sessions, harness placement and execution attachments]
     AGENT_AUTHORED_CONVERSATIONS_DESIGN[Decision, unscheduled: conversations agents act on through tools]
+    AUTHORED_THREAD_SEARCH[Low priority: search all accessible Threads]
     AUTHORED_THREAD_WINDOWED_STREAM[Unscheduled: stream an authored Thread's window like History]
     STRUCTURED_TOOL_OUTPUT[Unscheduled: tool results as ordered text and image parts]
     STRUCTURED_TOOL_OUTPUT -. multi-block output .-> CODEX_CODE_MODE_CELLS[Unscheduled: Codex code-mode cells as runner items]
@@ -975,6 +988,13 @@ and public UUIDs. Review independently of execution and delegation work.
 **Exit** — reviewed vocabulary, lifecycle and API examples for native CLI use,
 shared hosts, restarts and zero, one or multiple central targets. Specify a
 data-preserving transition. Implementation and live migration need separate review.
+
+### `AUTHORED_THREAD_SEARCH` — search beyond loaded Threads
+
+**Low priority, unscheduled.** Find a message in an older Thread without paging through
+the list. Start with text search; consider embeddings only if matching by meaning adds
+value. Verify that a result opens the matching message and that snippets and titles
+respect Thread access, revocation and operator-private titles.
 
 ### `AUTHORED_THREAD_WINDOWED_STREAM` — stream an authored Thread's window like History
 
