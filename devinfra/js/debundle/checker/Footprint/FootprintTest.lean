@@ -152,6 +152,12 @@ public def main : IO Unit := do
   unless (← lastSummary [box, .ite (.binary .strictEq (.get changed (.str "v")) (.num 7))
       (.block []) (.throw .undef)]) matches some (some false) do
     throw (IO.userError "inherited getter must change the receiver before the value field is read")
+  let lateChange := Expr.prim .defineProperty [.var "box", .str "v", .obj [
+    .init (.str "value") (.num 3), .getter (.str "writable") (.mk (.fixed "") .method false []
+      [.expr (.assign (.member .this (.str "value")) (.num 7)), .ret (.bool true)] none)]]
+  unless (← lastSummary [box, .ite (.binary .strictEq (.get lateChange (.str "v")) (.num 3))
+      (.block []) (.throw .undef)]) matches some (some false) do
+    throw (IO.userError "the writable getter must not change the value already read")
   check "descriptor getter throws after a write" .keep
     [counter, box, .tryCatch (.expr (define [assign 1, .throw .undef])) none (.block []), seen]
   check "descriptor getter reaching the host" .opaque [box, .expr (define [.ret (host)]), label]
@@ -187,9 +193,11 @@ public def main : IO Unit := do
     [counter, box, saved, .tryCatch late none (.block []), seen] (ps := [.ecmascript])
   check "late conversion reaches host" .opaque [box, saved, defineMany [data,
     .getter (.str "later") (.mk (.fixed "") .method false [] [.ret (host)] none)], label] (ps := [.ecmascript])
-  check "redefinition needs realm error" .opaque [const "box" (.obj []), saved, defineMany [data],
-    defineMany [.init (.str "first") (.obj []), .init (.str "v") (.obj [.init (.str "value") (.num 4)])], label]
-    (ps := [.ecmascript])
+  let twoWrites := defineMany [.init (.str "first") (.obj []),
+    .init (.str "v") (.obj [.init (.str "value") (.num 4)])]
+  check "two definitions on a configurable target" .swap [box, saved, twoWrites, label] (ps := [.ecmascript])
+  check "second definition rejects after the first write" .opaque
+    [const "box" (.obj []), saved, defineMany [data], twoWrites, label] (ps := [.ecmascript])
   let makeInstance (name : Name) := const "instance" (.new (.var name) [])
   check "static block" .swap [counter, base [block [assign 1]], label]
   check "static block writes a captured binding" .keep [counter, base [block [assign 1]], seen]

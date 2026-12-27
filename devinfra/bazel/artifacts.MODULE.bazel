@@ -1147,12 +1147,30 @@ http_archive(
     urls = ["https://codeload.github.com/tc39/test262/tar.gz/a0d14da652463c0e3f2c8503d0f164a39ba6787d"],
 )
 
-# ECMAScript 2025 (tag es2025): the Lean CoreJS realm is generated from its built-in object clauses.
-http_file(
+# ECMAScript 2025 (tag es2025): realm objects and the tables imported by UnicodeMatchProperty.
+ecma262_commit = "84b38ad852ff426795fa29cebc06949027336c64"
+
+http_archive(
     name = "ecma262_spec",
-    downloaded_file_path = "spec.html",
-    sha256 = "525626fffc5737ad2eab8898f36e2a29189ada2d31316cc5beffeea1b4122321",
-    urls = ["https://raw.githubusercontent.com/tc39/ecma262/84b38ad852ff426795fa29cebc06949027336c64/spec.html"],
+    build_file_content = """
+exports_files([
+    "spec.html",
+    "table-binary-unicode-properties.html",
+    "table-binary-unicode-properties-of-strings.html",
+])
+""",
+    sha256 = "605387e4376ade738a3dbe53b21ab674fee4dbe8b734860fa720474760dc8930",
+    strip_prefix = "ecma262-" + ecma262_commit,
+    type = "tar.gz",
+    urls = ["https://codeload.github.com/tc39/ecma262/tar.gz/" + ecma262_commit],
+)
+
+# Unicode 18.0.0 identifier ranges and property value aliases for the Lean JS parser.
+http_archive(
+    name = "unicode_ucd",
+    build_file_content = 'exports_files(["DerivedCoreProperties.txt", "PropertyValueAliases.txt"])',
+    sha256 = "7b3e555514060b92290d154f53655c5eb0fa62b16eb04c03434ff72d1a66a0d8",
+    urls = ["https://www.unicode.org/Public/18.0.0/ucd/UCD.zip"],
 )
 
 # Supplement Liberation's missing symbols without changing the RBE image or primary families.
