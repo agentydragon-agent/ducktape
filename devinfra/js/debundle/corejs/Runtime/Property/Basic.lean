@@ -731,7 +731,7 @@ def deleteProp (base key : Val) : M W Val := do
       pure (.bool true)
     | some .unobserved => unknown "deleting an unobserved own property"
     | some p =>
-      if p.configurable then
+      if p.deleteIsAllowed then
         writeObj a fun o => { o with props := o.props.filter (·.1 != k) }
         pure (.bool true)
       else

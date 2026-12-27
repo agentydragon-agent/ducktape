@@ -157,7 +157,7 @@ private def checkSymbolIdentity : IO Unit := do
   unless Footprint.closedVal (.host (.embedder hostName)) && !Footprint.closedVal (.checkerSymbol id.step id.binding) do
     throw (IO.userError "host and checker symbol closedness was conflated")
 
-private def checkCallableKinds : IO Unit := do
+private def checkSharedOperatorDecisions : IO Unit := do
   let initial := { initialState World.probe 1 [] with region := 1 }
   let .ok target s := alloc { proto := none, props := [] } initial
     | throw (IO.userError "cannot allocate proxy target")
@@ -171,6 +171,10 @@ private def checkCallableKinds : IO Unit := do
   let .ok ordinaryFunction s := alloc
       { proto := none, props := [], code := some (.host (.embedder "callable test function")) } s
     | throw (IO.userError "cannot allocate ordinary function")
+  let fixedKey := PropertyKey.str "fixed"
+  let .ok lockedObject s := alloc
+      { proto := none, props := [(fixedKey, .data (.num 1) true true false)] } s
+    | throw (IO.userError "cannot allocate non-configurable property owner")
   let probe := Footprint.Probe.of s
   for (address, expected) in [(callableProxy, true), (ordinaryProxy, false), (ordinaryFunction, true)] do
     unless isCallable s (.obj address) == expected do
@@ -184,10 +188,18 @@ private def checkCallableKinds : IO Unit := do
     have _agrees := Footprint.isCallable_object_agrees (s := probe) (a := address)
       (t := probe.state) same
     pure ()
+  let same := Footprint.Alike.refl [.object lockedObject] probe.state
+  have _decisionAgrees := Footprint.ownDeleteAllowed_object_agrees (s := probe)
+    (a := lockedObject) (k := fixedKey) (t := probe.state) same
+  unless (probe.state.objAt lockedObject).map (·.ownDeleteAllowed? fixedKey) == some (some false) do
+    throw (IO.userError "strict delete decision did not follow its object read")
+  match CoreJS.deleteProp (.obj lockedObject) (.str "fixed") s with
+  | .throw (.error .type _) _ => pure ()
+  | _ => throw (IO.userError "strict deletion did not throw for a non-configurable property")
 
 public def main : IO Unit := do
   checkSymbolIdentity
-  checkCallableKinds
+  checkSharedOperatorDecisions
   checkFinally
   checkIntegerViewWrites
   checkDescriptorBudget

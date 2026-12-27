@@ -22,6 +22,15 @@ theorem isCallable_object_agrees {w : World} {a : Addr} {t : State w}
   have same := agree.object (a := a) (by simp)
   simp only [isCallable, same]
 
+/-- Strict deletion's configurable decision is determined by the own
+descriptor of the single object it reads. -/
+theorem ownDeleteAllowed_object_agrees {w : World} {a : Addr} {k : PropertyKey} {t : State w}
+    (agree : Alike [.object a] s.state t) :
+    (t.objAt a).map (·.ownDeleteAllowed? k) =
+      (s.state.objAt a).map (·.ownDeleteAllowed? k) := by
+  have same := agree.object (a := a) (by simp)
+  simp only [same]
+
 /-- Strict delete inspects the own descriptor without invoking an accessor.
 The realm's own objects may be sealed by a host promise. -/
 def deleteProp? (base key : Val) : Search (Run s (fun w => (deleteProp base key : M w Val))) :=
