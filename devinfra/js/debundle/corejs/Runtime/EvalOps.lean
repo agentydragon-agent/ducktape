@@ -75,7 +75,7 @@ def liftBinaryResult (op : BinOp) (left right : Val) (result : Except Abort Val)
         | some .node => Error.raiseNative .range "undefined must be positive"
         | _ => Error.raiseNative .range (.unobserved message)
       else lift result
-    | _ => lift result
+    | _, _, _, _ => lift result
   else lift result
 
 /-- ApplyStringOrNumericBinaryOperator converts both values, left first,
