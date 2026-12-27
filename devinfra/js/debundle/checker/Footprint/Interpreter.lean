@@ -1,6 +1,7 @@
 module
 
 public import Checker.Footprint.Classes
+public import Checker.Footprint.Construct
 public import Checker.Footprint.HostRead
 public import Checker.Footprint.Intrinsic
 import CoreJS.Machine.Call
@@ -32,7 +33,7 @@ def quietEnter : Control → Bool
     | .assignOp .. | .call .. | .callMethod .. | .new .. | .binary .. | .logical .. | .cond .. | .seq .. | .prim .. | .update .. => true
     | .unary op a => !(op matches .typeof) || !(a matches .var _)
     | _ => false
-  | .args .. | .target .. | .props .. | .members .. | .stmts .. => true
+  | .args .. | .target .. | .props .. | .members .. | .fields .. | .stmts .. => true
   | .chain _ (.guard :: _) _ _ false => false
   | .chain .. => true
   | .stmt _ s =>
@@ -59,6 +60,7 @@ theorem blind_enter {w : World} {c : Control} (ok : quietEnter c = true) (h₀ :
     cases ms with
     | nil => exact blind_pure _
     | cons m ms => cases m <;> exact blind_pure _
+  | fields _ _ fs => cases fs <;> exact blind_pure _
   | stmts _ ss => cases ss <;> exact blind_pure _
   | chain env steps v r short =>
     cases steps with
@@ -361,6 +363,15 @@ private def resumeLiteral? (answers : Answers) (n : Nat) (eval : Evals n) (r : R
   if ok : quietResume r f then Run.ofBlind fun w => blind_resume ok _ (Machine.hooks w n)
   else
     match f, r with
+    | .fieldValue env a key init rest, .val v =>
+      if own : a.region ≠ 0 then do
+        let install : Run s (fun w => (if !init.installsPrivate then createData a key v else pure () : M w Unit)) ←
+          Run.branch (fun _ => createData? a key v own) (fun _ => return .ret ())
+        return (← install.then_ (g := fun w _ => (pure (.fields env a rest, []) : M w Next))
+          fun _ _ => blind_pure _).cast fun _ _ _ _ => by
+            simp only [resume, Ret.val?, pure_bind]
+            cases init.installsPrivate <;> rfl
+      else failure
     | .baseClassMembers env name self ctor members c closed, .keys keys => do
       return (← give? (← baseClassFinish? n eval env name self ctor members c closed keys)).cast fun _ _ _ _ => rfl
     | .derivedParent env name self members ctor, .val base => do
@@ -454,7 +465,8 @@ private def storeOpen? (env : Env) (kind : DeclKind) (x : Name) (v : Val) : Sear
 
 /-- Resume with literal data. Bindings, fields and the results of calls may
 still be symbols. -/
-private def resumeClosed? (answers : Answers) (n : Nat) (call : Calls n) (eval : Evals n) (r : Ret) (f : Frame) (s : Probe) :
+private def resumeClosed? (answers : Answers) (n : Nat) (call : Calls n) (construct : Constructs n)
+    (eval : Evals n) (r : Ret) (f : Frame) (s : Probe) :
     Search (Symbolic s (fun w _ => resume (Machine.hooks w n) r f)) :=
   match f, r with
   | .callArgs callee this, .vals vs => do
@@ -464,13 +476,14 @@ private def resumeClosed? (answers : Answers) (n : Nat) (call : Calls n) (eval :
       (g := fun w v => (pure (.chain env tail v .undef false, []) : M w Next)) fun _ _ => blind_pure _).cast
       fun _ _ _ _ _ => rfl
   | .newArgs callee, .vals vs => do
-    return (giveOpen (← (← construct? n callee vs).lift?)).cast fun _ _ _ _ _ => rfl
+    return (giveOpen (← (← construct s callee callee vs).lift?)).cast fun _ _ _ _ _ => rfl
   | .getKey base, .val key => do
     return (giveOpen (← get? answers n base key)).cast fun _ _ _ _ _ => rfl
   | f, r => do (← resumeLiteral? answers n eval r f s).lift?
 
 /-- The resumptions that pass a symbol on. Every other one takes literal data. -/
-private def resume? (answers : Answers) (n : Nat) (call : Calls n) (eval : Evals n) (r : Ret) (f : Frame) (s : Probe) :
+private def resume? (answers : Answers) (n : Nat) (call : Calls n) (construct : Constructs n)
+    (eval : Evals n) (r : Ret) (f : Frame) (s : Probe) :
     Search (Symbolic s (fun w σ => resume (Machine.hooks w n) (fill σ r) (fill σ f))) :=
   match f, r with
   | .exprStmt, .val _ => return (Symbolic.ret (.ret (.flow .normal), [])).cast fun _ _ _ _ _ => rfl
@@ -503,7 +516,7 @@ private def resume? (answers : Answers) (n : Nat) (call : Calls n) (eval : Evals
     else failure
   | f, r =>
     if plain : closed f = true ∧ closed r = true then do
-      let ran ← resumeClosed? answers n call eval r f s
+      let ran ← resumeClosed? answers n call construct eval r f s
       return ran.cast fun _ σ _ _ _ => by rw [Fill.fixed plain.1 σ, Fill.fixed plain.2 σ]
     else failure
 
@@ -532,9 +545,10 @@ private def finish {m : ∀ w, Valuation → M w Next} (k : List Frame) (a : Sym
 private theorem fill_evaluates {c : Control} (h : evaluates c = true) (σ : Valuation) : fill σ c = c := by
   cases c <;> first | rfl | cases h
 
-private def step? (answers : Answers) (n : Nat) (call : Calls n) (eval : Evals n) (s : Probe) :
+private def step? (answers : Answers) (n : Nat) (call : Calls n) (construct : Constructs n)
+    (eval : Evals n) (s : Probe) :
     (c : Config) → Search (Symbolic s (fun w σ => Machine.step (Machine.hooks w n) (fill σ c)))
-  | (.ret r, f :: k) => do return (finish k (← resume? answers n call eval r f s)).cast fun _ _ _ _ _ => rfl
+  | (.ret r, f :: k) => do return (finish k (← resume? answers n call construct eval r f s)).cast fun _ _ _ _ _ => rfl
   | (.raise v, f :: k) =>
     if plain : closed f = true then do
       return (finish k (← (← unwind? n v f s).lift?)).cast fun _ σ _ _ _ => by
@@ -606,6 +620,20 @@ private def call? (answers : Answers) : (n : Nat) → Calls n
     (← callIntrinsic? n name this args).lift?
   | _+1, _, _, _, _ => failure
 
+private def construct? (answers : Answers) : (n : Nat) → Constructs n
+  | 0, _, _, _, _ => return ⟨[], [], .fuel, fun _ _ _ _ => ⟨trivial, fun _ => rfl⟩⟩
+  | n+1, _, target, .host name, args =>
+    if direct : target = .host name then do
+      return (← constructIntrinsic? n name args).cast fun _ _ _ _ => by rw [direct]
+    else failure
+  | n+1, _, target, .obj a, args => do
+    tick
+    constructLocal? n (construct? answers n) (fun s c ok => do
+      return ((← run? answers n (c, []) s).cast (m' := fun w _ => Machine.run n (c, [])) fun _ σ _ _ _ => by
+        change Machine.run _ (c, []) _ = Machine.run _ (fill σ c, []) _
+        rw [fill_evaluates ok σ]).run) target a args
+  | _+1, _, _, _, _ => failure
+
 private def run? (answers : Answers) : (n : Nat) → (c : Config) → (s : Probe) →
     Search (Symbolic s (fun w σ => (Machine.run n (fill σ c) : M w Ret)))
   | 0, _, _ => return ⟨[], [], .fuel, fun _ _ _ _ _ => ⟨trivial, fun _ => rfl⟩⟩
@@ -614,7 +642,7 @@ private def run? (answers : Answers) : (n : Nat) → (c : Config) → (s : Probe
   | n+1, c, s => do
     tick
     if go : (c.stop? (W := World.probe)).isNone then
-      let next ← (← step? answers n (call? answers n) (fun s env e => do
+      let next ← (← step? answers n (call? answers n) (construct? answers n) (fun s env e => do
         return (← (← run? answers n (.expr env e, []) s).then_ fun r _ => blind_val r).run) s c).bind
           (g := fun w _ c => (Machine.run n c : M w Ret)) fun c => run? answers n c _
       return next.cast fun w σ _ _ _ => by rw [run_step (finished_none (stop_fill go σ))]
