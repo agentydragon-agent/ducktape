@@ -78,11 +78,20 @@ private def checkFixedIds : IO Unit := do
       require (address == integerViewProto .uint8)
         "the computed typed-array prototype path resolved to the wrong address"
   | .error reason => throw (IO.userError s!"the computed typed-array path failed: {reason}")
+  require (SpecRealm.propertiesPathChecked computedPath ==
+      .ok (SpecRealm.propertiesFixed IntrinsicId.«%Uint8Array.prototype%»))
+    "the computed typed-array property path did not resolve to its generated row"
+  require (SpecRealm.materializePathChecked computedPath ==
+      .ok (SpecRealm.materializeFixed IntrinsicId.«%Uint8Array.prototype%»))
+    "the computed typed-array materialization path did not resolve to its generated row"
   match SpecRealm.addrPathChecked "MissingIntrinsic" with
   | .error reason =>
       require (reason == "unknown intrinsic path %MissingIntrinsic% in the generated catalog")
         "an unknown computed intrinsic path did not return a useful error"
   | .ok _ => throw (IO.userError "an unknown computed intrinsic path resolved successfully")
+  require (SpecRealm.propertiesPathChecked "MissingIntrinsic" matches .error _) &&
+      (SpecRealm.materializePathChecked "MissingIntrinsic" matches .error _)
+    "an unknown computed intrinsic path did not fail for property/materialization lookup"
 
 def main : IO Unit := do
   checkAddresses
