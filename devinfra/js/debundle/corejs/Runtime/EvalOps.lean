@@ -59,7 +59,9 @@ def liftBinaryResult (op : BinOp) (left right : Val) (result : Except Abort Val)
   match op, left, right, result with
   | .div, .bigint _, .bigint 0, .error (.error .range message)
   | .mod, .bigint _, .bigint 0, .error (.error .range message) =>
-    Error.raiseNative .range (.unobserved message)
+    match W.errorRealm with
+    | some .node => Error.raiseNative .range "Division by zero"
+    | _ => Error.raiseNative .range (.unobserved message)
   | _, _, _, result => lift result
 
 /-- ApplyStringOrNumericBinaryOperator converts both values, left first,
