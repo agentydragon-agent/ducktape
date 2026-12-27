@@ -58,12 +58,23 @@ existing lift behavior, including the opaque fallback without realm evidence. -/
 def binaryUsesRealm (op : BinOp) (left right : Val) : Bool :=
   match op, left, right with
   | .div, .bigint _, .bigint 0 | .mod, .bigint _, .bigint 0 => true
+  | .exp, .bigint _, .bigint exponent => exponent < 0
   | _, _, _ => false
 
 def liftBinaryResult (op : BinOp) (left right : Val) (result : Except Abort Val) : M W Val :=
   if binaryUsesRealm op left right then
-    match result with
-    | .error (.error .range message) => Error.raiseNative .range (.unobserved message)
+    match op, left, right, result with
+    | .div, .bigint _, .bigint 0, .error (.error .range message)
+    | .mod, .bigint _, .bigint 0, .error (.error .range message) =>
+      match W.errorRealm with
+      | some .node => Error.raiseNative .range "Division by zero"
+      | _ => Error.raiseNative .range (.unobserved message)
+    | .exp, .bigint _, .bigint exponent, .error (.error .range message) =>
+      if exponent < 0 then
+        match W.errorRealm with
+        | some .node => Error.raiseNative .range "undefined must be positive"
+        | _ => Error.raiseNative .range (.unobserved message)
+      else lift result
     | _ => lift result
   else lift result
 
