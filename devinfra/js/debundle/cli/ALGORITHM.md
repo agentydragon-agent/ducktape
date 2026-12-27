@@ -75,6 +75,9 @@ forgets them there. If a promise was given, the verdict [warns](README.md#host-p
 
 ## Refusals
 
+After checking the moves, both file and annotated AST mode enforce the optional
+[import depth limit](README.md#import-depth) on the final graph. This host stack limit is outside the proof.
+
 Before publication, the [rename check](../checker/Graph/Rename.lean) rejects a module `var` whose declaration
 writes a catch parameter. In `catch (x) { var x = 5; }`, the declaration belongs to the module but
 `ResolveBinding` finds the catch parameter for the write. Renaming only the declaration redirects that write.
