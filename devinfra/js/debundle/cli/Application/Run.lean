@@ -163,10 +163,12 @@ private def runOne (flagged : Flags) (request : Except String (TrialRequest × O
     -- A chunk binding names its module for authored `chunk:` import entries.
     let outDir ← out.mapM fun dir => IO.ofExcept (outputDirectory dir)
     let renameMembers := flagged.renames.getD false
-    let done ← IO.FS.withTempDir fun work => do
-      let source ← if session then EntryFile.locate entry flagged.graphRoot else authoredInput.locate chunkModules
-      runAuthored host source (outDir.getD work) work tree chunkModules standIns
+    let source ← if session then EntryFile.locate entry flagged.graphRoot else authoredInput.locate chunkModules
+    let run (out work : System.FilePath) :=
+      runAuthored host source out work tree chunkModules standIns
         flagged.maxImportDepth renameMembers progress guarantees mode
+    let done ← if trial then run source.root source.root else
+      IO.FS.withTempDir fun work => run (outDir.getD work) work
     return ← completed done
   catch e =>
     if (← progress.get).refusal.isNone then
