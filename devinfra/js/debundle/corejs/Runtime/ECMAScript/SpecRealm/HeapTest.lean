@@ -111,13 +111,14 @@ def main : IO Unit := do
   require (match object.code with | some (.host name) => name == IntrinsicName.object | _ => false) "%Object% must dispatch on its intrinsic name"
   require (object.props.lookup (.str "prototype") == some (Property.data (.obj objectProto) false false false))
     "%Object%.prototype must be the hand-written %Object.prototype%"
-  let string := builtins[(SpecRealm.addrFixed IntrinsicId.«%String%").index]!
+  let string := builtins[(SpecRealm.addrFixed IntrinsicId.«%String%»).index]!
   require (string.props.lookup (.str "prototype") ==
       some (Property.data (.obj SpecRealm.stringPrototype) false false false))
     "string primitives and %String%.prototype must share the same object"
   let global := builtins[globalObject.index]!
+  let objectConstructor := SpecRealm.addrFixed IntrinsicId.«%Object%»
   require (global.props.lookup (.str "Object") ==
-      some (Property.data (.obj (SpecRealm.addrFixed IntrinsicId.«%Object%»)) true false true))
+      some (Property.data (.obj objectConstructor) true false true))
     "the global Object binding must hold %Object%"
   require (global.props.lookup (.str "globalThis") == some (Property.data (.obj globalObject) true false true))
     "globalThis must be the global object"
