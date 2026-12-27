@@ -372,6 +372,7 @@ ts_library(
         ":thread_evidence",
         ":thread_sync",
         ":thread_view_recorder",
+        "//:node_modules/@mantine/core",
         "//:node_modules/@types/react",
         "//:node_modules/react",
         "//agentplane/frontend/ui:placeholder",
@@ -854,6 +855,7 @@ ts_library(
         "//:node_modules/react",
         "//agentplane/frontend/transport:stream_reader",
         "//agentplane/history_service/api:history_service_pb",
+        "//util/frontend/transcript:history_viewport",
     ],
 )
 

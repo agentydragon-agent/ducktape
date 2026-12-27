@@ -68,7 +68,20 @@ iteration's value. A loop that exceeds the checker's work bound gets no summary.
 
 Top-level `for-in` loops with a simple `let` or `const` head and no hoisted body declarations can
 use the same lowering as function bodies. The head shadows the outer name while evaluating the
-source and supplies a fresh binding for each iteration.
+source and supplies a fresh binding for each iteration. A simple `var` head instead writes the
+hoisted module binding once per key, so closures share that binding and an empty enumeration
+leaves its value alone. An identifier assignment head (`for (k in obj)`) can target an existing
+module declaration. The source is evaluated once before
+any assignment, so an empty enumeration makes no write even if `k` is a constant.
+For a member target (`for (obj[key] in src)`), each iteration evaluates the receiver and then the
+property expression before assigning the enumerated name and entering the body. Empty enumeration
+skips both expressions.
+
+With a `var` or assignment head, a direct `var` declaration in the body block can share a module
+binding across iterations. The binding exists even when there are no keys. As in standalone
+blocks, nested `var` declarations, destructuring and initializers that infer a function or class
+name stay on the opaque path.
+
 A modeled `for-in` loop snapshots ordered enumerable names along the prototype chain, including shadowing
 by non-enumerable keys. The checker tracks the runtime's revision watches on every visited object.
 A changed revision before the next key prevents a summary, even if the original keys were restored.
@@ -157,7 +170,7 @@ make an ambiguous selector appear unique.
 An anonymous statement claim occupies one place in each match. The checker identifies it by chunk, module,
 selector position and its ordinal among the module's claims. Only named targets can resolve a binding reference.
 
-After checking the moves, both file and annotated AST mode enforce the optional
+After checking the resolved layout, the CLI enforces the optional
 [import depth limit](README.md#import-depth) on the final graph. This host stack limit is outside the proof.
 
 Before publication, the [rename check](../checker/Graph/Rename.lean) rejects a module `var` whose declaration
