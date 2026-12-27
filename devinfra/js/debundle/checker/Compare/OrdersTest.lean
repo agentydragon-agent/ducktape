@@ -103,6 +103,17 @@ public def main : IO Unit := do
   let inherited := const "seen" (.hasProp (.str "v") (.var "child"))
   check "in follows the prototype" .equal [box, child, inherited, moved] [0, 1, 3, 2]
   check "delete an inherited key at its owner" .memory [box, child, inherited, remove] [0, 1, 3, 2]
+  -- An own undefined shadows the prototype. A hole requires the whole
+  -- search, even when the key is below length.
+  let sparse := Stmt.decl .let_ "items" (.prim (.sparseArray [0]) [.undef])
+  let occupied := const "seen" (.hasProp (.str "0") (.var "items"))
+  check "array hole beside an allocation" .equal [sparse, occupied, moved] [0, 2, 1]
+  check "hole replaced by explicit undefined" .memory [sparse, occupied, set "items" (.arr [.undef])] [0, 2, 1]
+  let parent := const "parent" (.obj [.init (.str "0") .undef])
+  let nested := const "items" (.obj [.proto (.obj [.proto (.var "parent")])])
+  let erase := run (.delete (.var "parent") (.str "0"))
+  check "numeric key on a grandparent" .equal [parent, nested, occupied, moved] [0, 1, 3, 2]
+  check "in depends on the grandparent" .memory [parent, nested, occupied, erase] [0, 1, 3, 2]
   let isC := const "seen" (.prim .instanceOf [.var "box", .var "C"])
   check "instanceof beside an array" .equal [cls, box, isC, moved] [0, 1, 3, 2]
   let derived := Expr.obj [.proto (.get (.var "C") (.str "prototype"))]
