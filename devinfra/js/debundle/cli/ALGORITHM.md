@@ -74,6 +74,11 @@ getter or a call it cannot follow. Object patterns read each property in order, 
 `undefined`. Logical assignment reads its reference once and follows the right-hand side and write only if
 the operator requires them.
 
+Array bindings, array destructuring assignments and spreads share the machine's iterator operations. The checker
+follows native array iteration when it can verify the methods and data reads. In `[box[key()]] = items`, it
+evaluates the target before advancing the iterator. A throw from the target or the write closes a live iterator;
+a throw from the step itself does not. The assignment returns `items`.
+
 ### Allocation
 
 Each statement allocates in its own region, so an object has the same address in both orders. No renaming of addresses
