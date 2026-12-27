@@ -3,6 +3,7 @@ package coordinator
 import (
 	"context"
 
+	"github.com/agentydragon/ducktape/agentplane/env/configuration"
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/internal/lifecycle"
 
 	"github.com/agentydragon/ducktape/agentplane/env/api/environmentruntimepb"
@@ -28,7 +29,7 @@ func (r *Runtime) admitExecutionCall(ctx context.Context, scope *executorpb.Exec
 	err := r.control.Admit(ctx, func(authorization *runtimecontrol.Authorization) error {
 		r.mu.Lock()
 		defer r.mu.Unlock()
-		if r.closing || r.failureErr != nil || r.suspension.prepared() || r.executionOwner.recovering() ||
+		if r.closing || r.failureErr != nil || r.executionOwner.recovering() ||
 			(r.desired.Mode != lifecycle.Running && r.desired.Mode != lifecycle.Quiescing) ||
 			(r.desired.Mode == lifecycle.Running && !r.admissionOpen) {
 			return status.Error(codes.Unavailable, "execution admission is closed")
@@ -86,13 +87,13 @@ func (r *Runtime) registerExecutionCallLocked(cancel context.CancelFunc, release
 }
 
 func validateExecutionScope(scope *executorpb.ExecutionScope, environment *envconfig.Sandbox, environmentUID, incarnationUID string) error {
-	if scope == nil || scope.Destination == nil || scope.Destination.Target == nil || scope.Destination.Owner == nil || scope.SessionId == "" || scope.ExpectedIncarnationUid == "" {
+	if scope == nil || scope.Destination == nil || scope.Destination.Target == nil || scope.SessionId == "" || scope.ExpectedIncarnationUid == "" {
 		return status.Error(codes.InvalidArgument, "execution scope is incomplete")
 	}
 	if environmentUID != environment.GetUid() {
 		return status.Error(codes.PermissionDenied, "execution destination names another Sandbox")
 	}
-	err := service.ValidateScopeBinding(scope, environment.GetNamespace(), environment.GetName(), environment.GetUid(), incarnationUID)
+	err := service.ValidateScopeBinding(scope, configuration.LegacyExecutionNamespace(environment), environment.GetName(), environment.GetUid(), incarnationUID)
 	if status.Code(err) != codes.FailedPrecondition || incarnationUID == "" {
 		return err
 	}

@@ -45,7 +45,7 @@ message SessionPlacement {
   }
 }
 
-// Exact environment identity within the configured Agentplane environment namespace. The UID
+// Exact Environment identity. The UID
 // distinguishes a recreated Sandbox; a Runtime incarnation within that Sandbox is separate.
 message ExactEnvironment {
   string name = 1;
@@ -171,7 +171,7 @@ message Sealed {
 // Live introspection only. Process identifiers never become command destinations.
 message GetStatusRequest {}
 
-message EnvironmentRuntimeStatus {
+message GetStatusResponse {
   repeated HarnessProcessStatus processes = 1;
   reserved 2;
   reserved "sessions";

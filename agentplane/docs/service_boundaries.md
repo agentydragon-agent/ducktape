@@ -39,7 +39,7 @@ For backend operations, this forbids:
 A shared helper belongs in an independently owned package. Backend records belong to their backend
 owner; a shared database server does not make private tables a supported API. The app can retain
 presentation state and projections, but those must not become hidden sources of backend authority.
-The Sandbox and SandboxTemplate Go API types and scheme live in [`environments/sandboxapi`](../controlplane/environments/sandboxapi/types.go),
+The Sandbox and SandboxTemplate Go API types and scheme live in [`environments/environmentapi`](../controlplane/environments/environmentapi/types.go),
 while [Environments](../controlplane/environments/README.md) stores Sandbox records in PostgreSQL.
 
 ## HTTP and gRPC boundaries
@@ -76,8 +76,7 @@ remain HTTP at their owning components. They are protocol endpoints, not alterna
   retained events and projections.
 - **[Environments](../controlplane/environments/README.md):** owns Sandbox records, reconciles workloads and
   volumes, observes the current Runtime, and serves the [Runtime proxy](../controlplane/environments/runtimeproxy/SPEC.md).
-  The controller owns suspension and deletion; the [Firecracker backend](../controlplane/environments/docs/firecracker_sandboxes.md)
-  preserves live processes during RAM suspension.
+  The controller owns suspension and deletion.
 - **[Session Dispatcher](../controlplane/session_dispatcher/README.md):** owns Session records, command admission,
   delivery leases and automatic wake budgets. It requests wake through EnvironmentService and calls
   HarnessHost through Environments for native delivery or on the sampler for central delivery.
@@ -126,7 +125,7 @@ The app neither reconciles Sandboxes nor connects directly to runners.
 Dispatcher can accept a command and deliver it without a browser session or app process.
 Providers can append to its mailbox while the Session is offline. An append, a wake request,
 command admission and harness execution are separate outcomes. Keep one owner for each.
-Runtime journals reach History independently of the app; the archive outlives the Runtime volume.
+Runtime journals reach History independently of the app; the archive outlives the Sandbox.
 
 ## Existing staging data
 

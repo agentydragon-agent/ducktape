@@ -70,6 +70,15 @@ func TestPolicyServiceResolvesLiveRegistration(t *testing.T) {
 		if got := proof.GetIdentity(); got.GetNamespace() != policyNamespace || got.GetName() != subjectIdentity || got.GetUid() != uid {
 			t.Fatalf("resolved Identity = %v, want %s/%s UID %s", got, policyNamespace, subjectIdentity, uid)
 		}
+		exact := request(cert)
+		exact.ExactProof = true
+		current, err := reader.ResolveWorkloadCredential(t.Context(), exact)
+		if err != nil || current.GetIdentity() != nil || current.GetOwner() != nil ||
+			current.GetSubject().GetName() != subjectIdentity || current.GetSubject().GetUid() != uid ||
+			current.GetEnvironment().GetUid() != proof.GetOwner().GetUid() || current.GetEnvironment().GetName() != proof.GetOwner().GetName() ||
+			current.GetPodUid() != proof.GetPodUid() || current.GetVmiUid() != proof.GetVmiUid() {
+			t.Fatalf("exact proof of %s = %v, %v, legacy = %v", cert.record.Name, current, err, proof)
+		}
 		return proof
 	}
 	refuse := func(cert issued) {
@@ -86,7 +95,7 @@ func TestPolicyServiceResolvesLiveRegistration(t *testing.T) {
 	managed := register(t, fixture, ca, servedNamespace, "resolve-managed", environmentHolder("owner-managed"), subject, podBinding(pod), credentialIDs[0])
 	proof := resolve(managed, identity.UID)
 	owner := proof.GetOwner()
-	if holder := environmentHolder("owner-managed").(registration.Environment); owner.GetApiVersion() != reference.SandboxAPIVersion || owner.GetKind() != reference.SandboxKind ||
+	if holder := environmentHolder("owner-managed").(registration.Environment); owner.GetApiVersion() != reference.EnvironmentAPIVersion || owner.GetKind() != reference.SandboxKind ||
 		owner.GetName() != holder.Name || owner.GetUid() != string(holder.UID) || !owner.GetController() {
 		t.Fatalf("managed owner proof = %v, want %+v", owner, holder)
 	}

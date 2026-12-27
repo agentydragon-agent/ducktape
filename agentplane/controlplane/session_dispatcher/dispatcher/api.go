@@ -86,7 +86,7 @@ type SessionCommandDelivery interface {
 }
 
 type Service struct {
-	dispatcherpb.UnimplementedSessionDispatcherServer
+	dispatcherpb.UnimplementedSessionDispatcherServiceServer
 	Store              *store.Store
 	Host               *HarnessHostClient
 	History            NativeHistory
@@ -134,35 +134,36 @@ const maxFilterCommands = 1000
 // serve an IdentityAdmission as an IdentityCaller, so the rule may admit Identity callers.
 func Methods(rule auth.Rule) auth.Methods {
 	return auth.Methods{
-		dispatcherpb.SessionDispatcher_CreateSubscription_FullMethodName:    rule,
-		dispatcherpb.SessionDispatcher_GetSubscription_FullMethodName:       rule,
-		dispatcherpb.SessionDispatcher_ListSubscriptions_FullMethodName:     rule,
-		dispatcherpb.SessionDispatcher_RenewSubscription_FullMethodName:     rule,
-		dispatcherpb.SessionDispatcher_CancelSubscription_FullMethodName:    rule,
-		dispatcherpb.SessionDispatcher_WatchSubscriptions_FullMethodName:    rule,
-		dispatcherpb.SessionDispatcher_SubmitInput_FullMethodName:           rule,
-		dispatcherpb.SessionDispatcher_ChangeModel_FullMethodName:           rule,
-		dispatcherpb.SessionDispatcher_ChangeReasoningEffort_FullMethodName: rule,
-		dispatcherpb.SessionDispatcher_InterruptTurn_FullMethodName:         rule,
-		dispatcherpb.SessionDispatcher_AttachSession_FullMethodName:         rule,
-		dispatcherpb.SessionDispatcher_CreateSession_FullMethodName:         rule,
-		dispatcherpb.SessionDispatcher_GetSession_FullMethodName:            rule,
-		dispatcherpb.SessionDispatcher_ListSessions_FullMethodName:          rule,
-		dispatcherpb.SessionDispatcher_WatchSessions_FullMethodName:         rule,
-		dispatcherpb.SessionDispatcher_GetDispatch_FullMethodName:           rule,
-		dispatcherpb.SessionDispatcher_WatchDispatches_FullMethodName:       rule,
-		dispatcherpb.SessionDispatcher_ListDispatches_FullMethodName:        rule,
-		dispatcherpb.SessionDispatcher_BatchGetDispatches_FullMethodName:    rule,
-		dispatcherpb.SessionDispatcher_ListSessionDispatches_FullMethodName: rule,
-		dispatcherpb.SessionDispatcher_CancelDispatch_FullMethodName:        rule,
-		dispatcherpb.SessionDispatcher_ReadMailbox_FullMethodName:           rule,
-		dispatcherpb.SessionDispatcher_FollowMailbox_FullMethodName:         rule,
-		dispatcherpb.SessionDispatcher_AcknowledgeMailbox_FullMethodName:    rule,
-		dispatcherpb.SessionDispatcher_WatchMailboxStatus_FullMethodName:    rule,
-		dispatcherpb.SessionDispatcher_GetMailboxStatus_FullMethodName:      rule,
-		dispatcherpb.SessionDispatcher_GetMailboxMessage_FullMethodName:     rule,
-		dispatcherpb.SessionDispatcher_AppendMailboxEvent_FullMethodName:    rule,
-		dispatcherpb.SessionDispatcher_AppendMailboxMessage_FullMethodName:  rule,
+		dispatcherpb.SessionDispatcherService_CreateSubscription_FullMethodName:    rule,
+		dispatcherpb.SessionDispatcherService_GetSubscription_FullMethodName:       rule,
+		dispatcherpb.SessionDispatcherService_ListSubscriptions_FullMethodName:     rule,
+		dispatcherpb.SessionDispatcherService_RenewSubscription_FullMethodName:     rule,
+		dispatcherpb.SessionDispatcherService_CancelSubscription_FullMethodName:    rule,
+		dispatcherpb.SessionDispatcherService_WatchSubscriptions_FullMethodName:    rule,
+		dispatcherpb.SessionDispatcherService_SubmitInput_FullMethodName:           rule,
+		dispatcherpb.SessionDispatcherService_ChangeModel_FullMethodName:           rule,
+		dispatcherpb.SessionDispatcherService_ChangeReasoningEffort_FullMethodName: rule,
+		dispatcherpb.SessionDispatcherService_InterruptTurn_FullMethodName:         rule,
+		dispatcherpb.SessionDispatcherService_AttachSession_FullMethodName:         rule,
+		dispatcherpb.SessionDispatcherService_CreateSession_FullMethodName:         rule,
+		dispatcherpb.SessionDispatcherService_GetSession_FullMethodName:            rule,
+		dispatcherpb.SessionDispatcherService_ListSessions_FullMethodName:          rule,
+		dispatcherpb.SessionDispatcherService_WatchSessions_FullMethodName:         rule,
+		dispatcherpb.SessionDispatcherService_GetDispatch_FullMethodName:           rule,
+		dispatcherpb.SessionDispatcherService_WatchDispatches_FullMethodName:       rule,
+		dispatcherpb.SessionDispatcherService_ListDispatches_FullMethodName:        rule,
+		dispatcherpb.SessionDispatcherService_BatchGetDispatches_FullMethodName:    rule,
+		dispatcherpb.SessionDispatcherService_ListSessionDispatches_FullMethodName: rule,
+		dispatcherpb.SessionDispatcherService_CancelInput_FullMethodName:           rule,
+		dispatcherpb.SessionDispatcherService_CancelDispatch_FullMethodName:        rule,
+		dispatcherpb.SessionDispatcherService_ReadMailbox_FullMethodName:           rule,
+		dispatcherpb.SessionDispatcherService_FollowMailbox_FullMethodName:         rule,
+		dispatcherpb.SessionDispatcherService_AcknowledgeMailbox_FullMethodName:    rule,
+		dispatcherpb.SessionDispatcherService_WatchMailboxStatus_FullMethodName:    rule,
+		dispatcherpb.SessionDispatcherService_GetMailboxStatus_FullMethodName:      rule,
+		dispatcherpb.SessionDispatcherService_GetMailboxMessage_FullMethodName:     rule,
+		dispatcherpb.SessionDispatcherService_AppendMailboxEvent_FullMethodName:    rule,
+		dispatcherpb.SessionDispatcherService_AppendMailboxMessage_FullMethodName:  rule,
 	}
 }
 
@@ -394,6 +395,23 @@ func required(values ...string) error {
 	return nil
 }
 
+func (s *Service) environmentName(ctx context.Context, uid string) (string, error) {
+	catalog, ok := s.Environments.(EnvironmentCatalog)
+	if !ok {
+		return "", status.Error(codes.Unavailable, "sandbox catalog unavailable")
+	}
+	items, err := catalog.ListEnvironments(ctx)
+	if err != nil {
+		return "", rpcerror.Fail(ctx, codes.Unavailable, "sandbox inventory unavailable", err)
+	}
+	for _, item := range items {
+		if item.UID == uid && item.Name != "" {
+			return item.Name, nil
+		}
+	}
+	return "", status.Error(codes.NotFound, "sandbox not found")
+}
+
 func (s *Service) environment(ctx context.Context, name string) (EnvironmentSnapshot, error) {
 	current, found, err := s.Environments.GetEnvironmentSnapshot(ctx, name)
 	if err != nil {
@@ -543,22 +561,9 @@ func (s *Service) CreateSession(ctx context.Context, request *dispatcherpb.Creat
 		return nil, apiError(err)
 	}
 	if target.GetName() == "" && target.GetUid() != "" {
-		catalog, ok := s.Environments.(EnvironmentCatalog)
-		if !ok {
-			return nil, status.Error(codes.Unavailable, "sandbox catalog unavailable")
-		}
-		items, err := catalog.ListEnvironments(ctx)
+		target.Name, err = s.environmentName(ctx, target.Uid)
 		if err != nil {
-			return nil, rpcerror.Fail(ctx, codes.Unavailable, "sandbox inventory unavailable", err)
-		}
-		for _, item := range items {
-			if item.UID == target.Uid {
-				target.Name = item.Name
-				break
-			}
-		}
-		if target.Name == "" {
-			return nil, status.Error(codes.NotFound, "sandbox not found")
+			return nil, err
 		}
 	}
 	sessionPlacement, err := placement.PlacementFromRequest(request)
@@ -751,24 +756,43 @@ func (s *Service) GetDispatch(ctx context.Context, request *dispatcherpb.GetDisp
 	return &dispatcherpb.GetDispatchResponse{Dispatch: dispatch}, nil
 }
 
+func (s *Service) CancelInput(ctx context.Context, request *dispatcherpb.CancelInputRequest) (*dispatcherpb.CancelInputResponse, error) {
+	if !canonicaluuid.Valid(request.GetSessionId()) || !canonicaluuid.Valid(request.GetCommandId()) {
+		return nil, status.Error(codes.InvalidArgument, "Session and command UUIDs required")
+	}
+	response, err := s.cancelDispatch(ctx, request.CommandId, request.SessionId)
+	if err != nil {
+		return nil, err
+	}
+	return &dispatcherpb.CancelInputResponse{Dispatch: response.Dispatch}, nil
+}
+
 func (s *Service) CancelDispatch(ctx context.Context, request *dispatcherpb.CancelDispatchRequest) (*dispatcherpb.CancelDispatchResponse, error) {
-	if err := required(request.GetCommandId()); err != nil {
+	return s.cancelDispatch(ctx, request.GetCommandId(), "")
+}
+
+// A nonempty inputSession restricts cancellation to a submitted input for that Session.
+func (s *Service) cancelDispatch(ctx context.Context, commandID, inputSession string) (*dispatcherpb.CancelDispatchResponse, error) {
+	if err := required(commandID); err != nil {
 		return nil, err
 	}
 	caller, err := s.controlCaller(ctx)
 	if err != nil {
 		return nil, err
 	}
-	queued, err := s.Store.GetDispatchForCaller(ctx, request.GetCommandId(), caller)
+	queued, err := s.Store.GetDispatchForCaller(ctx, commandID, caller)
 	if err != nil {
 		return nil, apiError(err)
+	}
+	if inputSession != "" && (queued.SessionID != inputSession || queued.Command.GetSubmitInput() == nil) {
+		return nil, status.Error(codes.NotFound, "submitted input not found")
 	}
 	if !store.Privileged(caller) {
 		if _, err := s.commandTarget(ctx, queued.SessionID, caller, queued.Command.GetSubmitInput() != nil); err != nil {
 			return nil, err
 		}
 	}
-	row, err := s.Store.CancelForCaller(ctx, request.GetCommandId(), caller)
+	row, err := s.Store.CancelForCaller(ctx, commandID, caller)
 	if err != nil {
 		return nil, apiError(err)
 	}

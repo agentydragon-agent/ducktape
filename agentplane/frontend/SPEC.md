@@ -13,10 +13,18 @@ When enabled, a central sampler launch offers an authored Thread option checked 
 pairs independent Session and Thread IDs, creates the Session once and retries only the Thread
 and subscription setup. A tab remembers navigation IDs, never the setup script or instructions.
 
+The sidebar and full Thread list load older pages on scroll. The most recently updated Threads come first,
+using the latest post or edit, or creation time for an empty Thread.
+Message previews render single-line Markdown. Attached Sessions show their activity and archive markers
+when their subscriptions are available.
+
+TODO: Support archiving Threads like Sessions. Let users set Thread titles manually or generate
+a title with an LLM from the Thread’s messages.
+
 The Thread list, messenger and composer use the full pane width, like Sessions.
 The messenger at `/threads/:id` reads authored messages directly. The topbar title links to `/threads` and shows
-the attached Session’s name, status icon and Inspect Session link. User messages use the Session’s
-verbatim bubbles; agent replies render Markdown. The composer shares the Session’s Interrupt and Send
+the attached Session’s name, status icon and Inspect Session link. Both authors’ messages and earlier revisions render
+Markdown. Editing uses the original source. The composer shares the Session’s Interrupt and Send
 icons. Scrolling up loads older messages automatically. Only the author
 can edit a message; earlier revisions remain readable. A failed send keeps the draft and retry key
 until the draft changes. Session activity and Interrupt require a matching subscription.
@@ -76,6 +84,8 @@ source. Diagrams shrink to the message width and viewport height, never below 60
 
 ## Notification diagnostics
 
+Session subscriptions show the watched Session ID and Dispatcher decision. The Dispatcher handles
+them internally, so the drawer skips the external provider pickup indicator.
 Subscription details show shared GitHub refresh state by category. Pull requests include separate rows for conversation comments and inline review comments, so an error or retry in one read does not hide the state of the other.
 
 ## Service responses
@@ -191,7 +201,7 @@ a complete history. The new-environment identity picker awaits the open creation
 
 List membership, creation order, materialization and required Environment state come from the
 Dispatcher Session watch, including Sessions not yet recorded in History. The browser uses the
-operator-authenticated `SessionDispatcher.WatchSessions` Connect stream and the generated
+operator-authenticated `SessionDispatcherService.WatchSessions` Connect stream and the generated
 SessionDispatcher protobuf-es messages. Each browser stream has its own upstream watch. An empty
 token supplies the snapshot and `CaughtUp`; there is no ListSessions bootstrap. The browser retains
 its inventory and in-memory resume token across reconnects, advancing the token only after applying

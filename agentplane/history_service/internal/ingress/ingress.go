@@ -13,9 +13,9 @@ import (
 	"time"
 
 	dispatcherpb "github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/api/session_dispatcherpb"
+	"github.com/agentydragon/ducktape/agentplane/proto/sessionplacement"
 
 	"github.com/agentydragon/ducktape/agentplane/canonicaluuid"
-	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/client/reference"
 	historypb "github.com/agentydragon/ducktape/agentplane/history_service/api/history_servicepb"
 	session_ingresspb "github.com/agentydragon/ducktape/agentplane/history_service/api/session_ingresspb"
 	"github.com/agentydragon/ducktape/agentplane/history_service/internal/storage"
@@ -34,7 +34,7 @@ import (
 type Service struct {
 	session_ingresspb.UnimplementedSessionJournalIngressServer
 	History          *storage.Store
-	Placement        dispatcherpb.JournalAuthorizationClient
+	Placement        dispatcherpb.JournalAuthorizationServiceClient
 	CommitEntryLimit int
 	CommitByteLimit  int
 	FrameQueueLimit  int
@@ -44,7 +44,7 @@ type Service struct {
 	SamplerServiceActor string
 }
 
-type pushStream = grpc.BidiStreamingServer[session_ingresspb.PushRequest, session_ingresspb.Acknowledgement]
+type pushStream = grpc.BidiStreamingServer[session_ingresspb.PushRequest, session_ingresspb.PushResponse]
 
 // pusher is a Push caller: a Sandbox Identity or an exact service actor.
 type pusher interface{ isPusher() }
@@ -112,11 +112,10 @@ func samplerServiceWriter(caller pusher) (storage.ServiceWriter, bool) {
 	}
 }
 
-// newIdentityPusher pins an Identity runner to the Sandbox that controls its workload credential, as
-// the Sandbox controller's ownerReference names it. A record no Sandbox controls writes no history.
+// newIdentityPusher requires the exact Environment proven by the live registration.
 func newIdentityPusher(caller auth.IdentityPrincipal) (identityPusher, error) {
-	owner, ok := caller.Workload.Owner.(auth.ControllerOwner)
-	if !ok || owner.APIVersion != reference.SandboxAPIVersion || owner.Kind != reference.SandboxKind || owner.UID == "" {
+	owner := caller.Workload.Environment
+	if owner.Name == "" || owner.UID == "" {
 		return identityPusher{}, status.Error(codes.PermissionDenied, "the workload credential is not a Sandbox's")
 	}
 	return identityPusher{
@@ -175,10 +174,9 @@ func (c *pushCall) run(ctx context.Context, caller pusher) error {
 		announce = sampler.GetSession()
 		executor := sampler.GetExecutor()
 		if announce == nil || announce.GetSpec().GetPlacement().GetCentralSamplerV1() == nil ||
-			executor.GetTarget().GetNamespace() == "" || executor.GetTarget().GetName() == "" ||
+			!sessionplacement.ValidExecutor(executor) ||
 			announce.GetSpec().GetPlacement().GetCentralSamplerV1().GetExecutorEnvironment().GetName() != executor.GetTarget().GetName() ||
-			announce.GetSpec().GetPlacement().GetCentralSamplerV1().GetExecutorEnvironment().GetUid() != executor.GetTarget().GetUid() ||
-			executor.GetOwner().GetNamespace() == "" || executor.GetOwner().GetName() == "" || executor.GetTarget().GetNamespace() != executor.GetOwner().GetNamespace() {
+			announce.GetSpec().GetPlacement().GetCentralSamplerV1().GetExecutorEnvironment().GetUid() != executor.GetTarget().GetUid() {
 			return status.Error(codes.InvalidArgument, "central sampler announcement is incomplete")
 		}
 		if _, err := uuid.Parse(executor.GetTarget().GetUid()); err != nil {
@@ -281,7 +279,7 @@ func (c *pushCall) run(ctx context.Context, caller pusher) error {
 		}
 	}
 	isSampler := sampler != nil
-	initial := &session_ingresspb.Acknowledgement{
+	initial := &session_ingresspb.PushResponse{
 		Cursor: checkpoint.Cursor, Sealed: checkpoint.Seal != nil,
 	}
 	if isSampler {
@@ -401,7 +399,7 @@ func (c *pushCall) commitAndAcknowledge(ctx context.Context, j *journal, trigger
 }
 
 func (c *pushCall) acknowledge(cursor uint64, sealed bool) error {
-	return c.stream.Send(&session_ingresspb.Acknowledgement{Cursor: cursor, Sealed: sealed})
+	return c.stream.Send(&session_ingresspb.PushResponse{Cursor: cursor, Sealed: sealed})
 }
 
 // failure answers a failed call. Refusals are already status errors; the message of any other error can carry

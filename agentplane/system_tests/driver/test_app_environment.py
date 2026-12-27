@@ -30,9 +30,6 @@ def _environment(
     view = environment_service_pb2.EnvironmentDescriptor(
         name=name,
         uid=uid,
-        execution_account=identity_pb2.ServiceAccountIdentity(
-            account=identity_pb2.ServiceAccount(namespace="test", name="runner")
-        ),
         observed_state=environment_service_pb2.EnvironmentObservedState(
             operating_mode=operating_mode,
             readiness=environment_service_pb2.Readiness(
@@ -49,6 +46,23 @@ def _environment(
     return view
 
 
+def test_launch_transitions_preserve_controller_nanoseconds_and_pod_events() -> None:
+    view = _environment("worker", "uid", ready=True, pod_uid="pod-uid")
+    ready = view.observed_state.conditions.add(type="Ready", status="True")
+    ready.last_transition_time.FromNanoseconds(1_800_000_000_000_000_001)
+    view.observed_state.conditions.add(type="NoTimestamp", status="True")
+    view.observed_state.conditions.add(type="Pending", status="False").last_transition_time.FromSeconds(1)
+    view.kubernetes_diagnostics.pod.status.update(
+        {"conditions": [{"type": "Scheduled", "status": "True", "lastTransitionTime": "1970-01-01T00:00:02Z"}]}
+    )
+    span = create_autospec(trace.Span, instance=True)
+    app_environment.record_launch_transitions(span, view)
+    assert span.add_event.call_args_list == [
+        call("sandbox.Ready", timestamp=1_800_000_000_000_000_001),
+        call("pod.Scheduled", timestamp=2_000_000_000),
+    ]
+
+
 async def _inventory(
     *snapshots: list[environment_service_pb2.EnvironmentDescriptor],
 ) -> AsyncIterator[list[environment_service_pb2.EnvironmentDescriptor]]:
@@ -57,7 +71,7 @@ async def _inventory(
 
 
 def _bind_runner_kind(view: environment_service_pb2.EnvironmentDescriptor, kind: RunnerCredentialKind) -> None:
-    view.kubernetes_diagnostics.record_status.update({"runnerCredential": {"kind": str(kind)}})
+    view.observed_state.runner_credential_kind = str(kind)
 
 
 def _target(name: str, uid: str) -> identity_pb2.EnvironmentTarget:
@@ -590,11 +604,11 @@ async def test_scope_rejects_malformed_ready_runner_binding(cluster: Cluster, mo
     client = create_autospec(Client, instance=True)
     [created] = _create_targets(client, "malformed-ready")
     view = _environment(created.name, created.uid, ready=True)
-    view.kubernetes_diagnostics.record_status.update({"runnerCredential": {"kind": 42}})
+    view.observed_state.runner_credential_kind = "unsupported"
     monkeypatch.setattr(app_environment, "wait_until_running", AsyncMock(return_value=view))
     monkeypatch.setattr(app_environment, "suspend_and_delete", AsyncMock())
 
-    with pytest.raises(ValueError, match=r"runnerCredential\.kind must be a string"):
+    with pytest.raises(ValueError, match="unknown runner credential kind"):
         async with app_environment.environment_scope(cluster, client, trace.NoOpTracer()) as create:
             await create("malformed-ready")
 
@@ -609,7 +623,10 @@ async def test_scope_captures_failed_vm_before_suspend_and_preserves_readiness_e
     readiness_error = EnvironmentNotReadyError("VM did not reach Ready", last_view=view)
     events: list[str] = []
 
-    def capture(failed_view: environment_service_pb2.EnvironmentDescriptor, artifact_root: object) -> object:
+    def capture(
+        failed_view: environment_service_pb2.EnvironmentDescriptor, artifact_root: object, *, namespace: str
+    ) -> object:
+        assert namespace == cluster.namespace == "test"
         assert failed_view is view
         events.append("capture")
         raise RuntimeError("/proc snapshot unavailable")
@@ -643,7 +660,7 @@ async def test_scope_skips_capture_when_readiness_view_has_a_replacement_uid(
     readiness_error = EnvironmentNotReadyError("VM was replaced", last_view=replacement)
     captures: list[str] = []
 
-    def capture(view: environment_service_pb2.EnvironmentDescriptor, _artifact_root: object) -> None:
+    def capture(view: environment_service_pb2.EnvironmentDescriptor, _artifact_root: object, *, namespace: str) -> None:
         captures.append(view.uid)
 
     async def delete(_cluster: Cluster, _client: Client, _name: str, _uid: str) -> None:
@@ -683,7 +700,7 @@ async def test_scope_skips_capture_for_pod_failure_and_ready_vm(
             raise pod_error
         return ready_vm
 
-    def capture(view: environment_service_pb2.EnvironmentDescriptor, _artifact_root: object) -> None:
+    def capture(view: environment_service_pb2.EnvironmentDescriptor, _artifact_root: object, *, namespace: str) -> None:
         captures.append(view.name)
 
     async def delete(_cluster: Cluster, _client: Client, _name: str, _uid: str) -> None:
@@ -728,7 +745,9 @@ async def test_scope_keeps_generic_diagnostics_when_failed_readiness_has_no_bind
         diagnostic_views.extend(views or [])
         return "generic-diagnostics.json"
 
-    def capture(failed_view: environment_service_pb2.EnvironmentDescriptor, _artifact_root: object) -> None:
+    def capture(
+        failed_view: environment_service_pb2.EnvironmentDescriptor, _artifact_root: object, *, namespace: str
+    ) -> None:
         captures.append(failed_view)
 
     readiness = AsyncMock(side_effect=readiness_error)

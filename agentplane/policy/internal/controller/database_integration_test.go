@@ -65,11 +65,11 @@ type testEnvironments map[types.UID]error
 
 func (e testEnvironments) GetEnvironment(
 	_ context.Context, request *environmentpb.GetEnvironmentRequest, _ ...grpc.CallOption,
-) (*environmentpb.EnvironmentDescriptor, error) {
+) (*environmentpb.GetEnvironmentResponse, error) {
 	if err := e[types.UID(request.GetEnvironmentUid())]; err != nil {
 		return nil, err
 	}
-	return &environmentpb.EnvironmentDescriptor{}, nil
+	return &environmentpb.GetEnvironmentResponse{Environment: &environmentpb.EnvironmentDescriptor{}}, nil
 }
 
 func TestPolicyRecordsGoWithTheirEnvironment(t *testing.T) {
@@ -79,7 +79,7 @@ func TestPolicyRecordsGoWithTheirEnvironment(t *testing.T) {
 		insertPolicy(t, store, identitystore.Binding, name, &recordspb.PolicyBinding{
 			Generation: 1,
 			OwnerReferences: []*kubernetespb.OwnerReference{{
-				ApiVersion: reference.SandboxAPIVersion, Kind: reference.SandboxKind, Name: "test-sandbox-" + name, Uid: string(environment),
+				ApiVersion: reference.EnvironmentAPIVersion, Kind: reference.SandboxKind, Name: "test-sandbox-" + name, Uid: string(environment),
 			}},
 			Spec: &resourcepb.PolicyBindingSpec{
 				Subject: &resourcepb.Subject{Namespace: namespace, Name: "bound"}, PolicySetRefs: []*resourcepb.SetReference{{Uid: uuid.NewString()}},

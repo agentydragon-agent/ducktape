@@ -2,6 +2,7 @@
 import {
   EnvironmentService,
   EnvironmentDescriptorSchema,
+  EnvironmentConditionSchema,
   EnvironmentPhase,
   OperatingMode,
   ReadinessState,
@@ -38,9 +39,9 @@ import type { ThreadView } from "../sessions/client";
 import { TEST_REASONING_EFFORTS, testModelCatalog } from "../sessions/testing/model_catalog";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { ActionService, type WatchActionPolicyRequest } from "../../action_service/api/action_service_pb";
-import { EgressAdmin, type WatchDecisionsRequest } from "../../egress/api/egress_admin_pb";
+import { EgressAdminService, type WatchDecisionsRequest } from "../../egress/api/egress_admin_pb";
 import {
-  SessionDispatcher,
+  SessionDispatcherService,
   SessionStatus_Materialization,
 } from "../../controlplane/session_dispatcher/api/session_dispatcher_pb";
 import { rpcWatchRoute, type ServedRpcWatch } from "../testing/rpc_watch";
@@ -57,7 +58,6 @@ import { mountWithTopbar } from "../testing/topbar";
 import { createAppQueryClient } from "../transport/query";
 
 import * as sandboxClient from "./client";
-import { ServiceAccountIdentitySchema } from "../../proto/identity_pb";
 import { LANGFUSE_SEARCH_SETTINGS } from "../observability/langfuse_search_fixture";
 import { acknowledgedQuiescingLifecycleFixture, runtimeDiagnosticsFixture } from "../testing/runtime_diagnostics";
 import type { Live } from "../transport/live";
@@ -157,7 +157,6 @@ vi.mock("../sessions/live", () => ({
 }));
 
 const readySandbox = makeReadySandbox("startup-test", "00000000-0000-4000-8000-000000000001");
-readySandbox.executionAccount = undefined;
 readySandbox.configuration!.preset = "test-preset";
 readySandbox.identityName = "test-identity";
 readySandbox.identityUid = "test-identity-uid";
@@ -182,7 +181,7 @@ vi.mock("./live", async (importOriginal) => ({
 }));
 const mutableSnapshot = live.snapshot;
 const readyPod = readySandbox.kubernetesDiagnostics!.pod;
-const readyStatus = readySandbox.kubernetesDiagnostics!.recordStatus;
+const readyConditions = readySandbox.observedState!.conditions;
 
 let container: HTMLDivElement;
 let rerender: () => Promise<void> = async () => {};
@@ -250,11 +249,10 @@ afterEach(async () => {
   readySandbox.observedState!.operatingMode = OperatingMode.RUNNING;
   readySandbox.observedState!.phase = EnvironmentPhase.RUNNING;
   readySandbox.kubernetesDiagnostics!.pod = readyPod;
-  readySandbox.kubernetesDiagnostics!.recordStatus = readyStatus;
+  readySandbox.observedState!.conditions = readyConditions;
   readySandbox.observedState!.readiness!.state = ReadinessState.READY;
   readySandbox.identityName = "test-identity";
   readySandbox.identityUid = "test-identity-uid";
-  readySandbox.executionAccount = undefined;
   readySandbox.uid = "00000000-0000-4000-8000-000000000001";
   mutableSnapshot.sandbox_uid = readySandbox.uid;
   inventory.snapshot = [readySandbox];
@@ -307,7 +305,7 @@ async function render({
   if (routeNavigation) inventory.snapshot.push(makeReadySandbox("other-test", "00000000-0000-4000-8000-000000000002"));
   const appMethods = AppService.method;
   const environments = EnvironmentService.method;
-  const dispatcher = SessionDispatcher.method;
+  const dispatcher = SessionDispatcherService.method;
   vi.stubGlobal(
     "fetch",
     rpcFetch([
@@ -315,7 +313,7 @@ async function render({
         actionPolicies.push(request);
         return rpcWatch([], signal);
       }),
-      rpcRoute(EgressAdmin.method.watchDecisions, (request, signal) => {
+      rpcRoute(EgressAdminService.method.watchDecisions, (request, signal) => {
         egressWatches.push({ request, signal });
         return rpcWatch([{ frame: { case: "caughtUp" as const, value: {} } }], signal);
       }),
@@ -359,7 +357,7 @@ async function render({
         const uid = watch.request.environmentUid;
         readRuntime(uid);
         void runtimeDiagnostics(uid).then(
-          (frame) => watch.send(frame),
+          (frame) => watch.send({ diagnostics: frame }),
           (error: ConnectError) => watch.refuse(error.code, error.rawMessage)
         );
       }).route,
@@ -537,18 +535,13 @@ it("shows all Identity grants without Sandbox revocation controls", async () => 
   expect(container.textContent).toContain("resolves for egress");
 });
 
-it("does not fall back to a ServiceAccount when the bound Identity is missing", async () => {
+it("hides policy bindings when the bound Identity is missing", async () => {
   policyWatch.identities = [];
-  readySandbox.executionAccount = create(ServiceAccountIdentitySchema, {
-    account: { namespace: "agentplane", name: "stale-fallback" },
-    uid: "stale-fallback-uid",
-  });
   await render();
   await act(async () => tab("Identity").click());
 
   expect(policyWatch.selector).toBeUndefined();
   expect(container.textContent).toContain("Identity test-identity is unavailable; policy bindings are not shown.");
-  expect(container.textContent).not.toContain("stale-fallback");
   expect(container.textContent).not.toContain("Grant policy sets");
 });
 
@@ -585,12 +578,8 @@ it("uses the Sandbox's exact Identity UID for egress, even if its name has been 
   expect(egressWatches[1]?.request.filter?.scope).toEqual({ case: "identityUid", value: replacedUid });
 });
 
-it("skips both policy watches even with a legacy execution account when no Identity is bound", async () => {
+it("skips both policy watches when no Identity is bound", async () => {
   readySandbox.identityName = undefined;
-  readySandbox.executionAccount = create(ServiceAccountIdentitySchema, {
-    account: { namespace: "agentplane", name: "legacy-sandbox" },
-    uid: "legacy-account-uid",
-  });
   await render();
   await act(async () => tab("Identity").click());
 
@@ -599,9 +588,8 @@ it("skips both policy watches even with a legacy execution account when no Ident
   expect(container.textContent).toContain("This Sandbox has no Identity for policy bindings.");
 });
 
-it("explains when the Sandbox has neither an Identity nor a legacy execution account", async () => {
+it("explains when the Sandbox has no Identity", async () => {
   readySandbox.identityName = undefined;
-  readySandbox.executionAccount = undefined;
   policyWatch.identities = [];
   await render();
   await act(async () => tab("Identity").click());
@@ -738,9 +726,14 @@ it("shows no Headlamp links on the Status tab when Headlamp is unconfigured", as
 });
 
 it("opens the Kubernetes status items that have an unmet condition and no others", async () => {
-  readySandbox.kubernetesDiagnostics!.recordStatus = {
-    conditions: [{ type: "Ready", status: "False", reason: "TestNotReady" }],
-  };
+  readySandbox.observedState!.conditions = [
+    create(EnvironmentConditionSchema, {
+      type: "Ready",
+      status: "False",
+      reason: "TestNotReady",
+      observedGeneration: 9007199254740993n,
+    }),
+  ];
   readySandbox.observedState!.readiness!.state = ReadinessState.NOT_READY;
   readySandbox.kubernetesDiagnostics!.pod = {
     ...readyPod!,
@@ -750,6 +743,7 @@ it("opens the Kubernetes status items that have an unmet condition and no others
   await act(async () => tab("Status").click());
 
   expect(kubernetesItem("Sandbox conditions").getAttribute("aria-expanded")).toBe("true");
+  expect(container.textContent).toContain("9007199254740993");
   expect(kubernetesItem("Pod conditions").getAttribute("aria-expanded")).toBe("false");
   await act(async () => kubernetesItem("Pod conditions").click());
   expect(kubernetesItem("Pod conditions").getAttribute("aria-expanded")).toBe("true");
@@ -802,7 +796,7 @@ it("follows the runner watch and replaces old process and Session details", asyn
       },
     ],
   });
-  await act(async () => diagnostics.send(status));
+  await act(async () => diagnostics.send({ diagnostics: status }));
   await vi.waitFor(() => expect(container.textContent).toContain("boot-after-refresh"));
   expect(container.textContent).toContain("Progress · Closed");
   expect(container.textContent).not.toContain("Blocked at History acknowledgement");
@@ -951,9 +945,9 @@ it("reads the identity record once per incarnation, not on every status update",
   expect(readIdentity).toHaveBeenCalledTimes(1);
 
   const updated = clone(EnvironmentDescriptorSchema, readySandbox);
-  updated.kubernetesDiagnostics!.recordStatus = {
-    conditions: [{ type: "Ready", status: "True", reason: "StatusUpdateTest" }],
-  };
+  updated.observedState!.conditions = [
+    create(EnvironmentConditionSchema, { type: "Ready", status: "True", reason: "StatusUpdateTest" }),
+  ];
   inventory.snapshot = [updated];
   await rerender();
   expect(readIdentity).toHaveBeenCalledTimes(1);

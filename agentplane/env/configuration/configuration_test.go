@@ -41,7 +41,7 @@ func configurationFixture(t *testing.T) (map[string]any, string, string) {
 	})
 	value := map[string]any{
 		"environment": map[string]any{"supervision": "pid1"},
-		"version":     3, "state_dir": filepath.Join(directory, "state"), "runtime_dir": filepath.Join(directory, "runtime"),
+		"version":     3, "state_dir": filepath.Join(directory, "state"),
 		"control": map[string]any{"listen_address": "127.0.0.1:8090", "security": map[string]any{"mtls": map[string]string{
 			"cert_file": "/run/test/tls.crt", "key_file": "/run/test/tls.key", "ca_file": "/run/test/ca.crt",
 		}}},
@@ -425,10 +425,8 @@ func TestConfigurationComposesBothIsolationModesWithoutSessionState(t *testing.T
 			if config.SessionReconcileConcurrency != DefaultSessionReconcileConcurrency {
 				t.Fatalf("session reconcile concurrency = %d, want default %d", config.SessionReconcileConcurrency, DefaultSessionReconcileConcurrency)
 			}
-			for _, dir := range []string{config.StateDir, config.RuntimeDir} {
-				if _, err := os.Stat(dir); !os.IsNotExist(err) {
-					t.Fatalf("configuration opened %s: %v", dir, err)
-				}
+			if _, err := os.Stat(config.StateDir); !os.IsNotExist(err) {
+				t.Fatalf("configuration opened %s: %v", config.StateDir, err)
 			}
 			if (config.ExecutionBackend == nil) != (kind == "pod-local" || kind == "vm-local") || (config.SystemdLauncher != nil) != (kind == "vm-local" || kind == "vm-executor") {
 				t.Fatalf("incorrect isolation for %s", kind)
@@ -447,8 +445,6 @@ func TestConfigurationRejectsInvalidPolicyBeforeEnvironmentChanges(t *testing.T)
 		{"negative session reconcile concurrency", func(v map[string]any) { v["session_reconcile_concurrency"] = -1 }},
 		{"old version", func(v map[string]any) { v["version"] = 2 }},
 		{"relative state", func(v map[string]any) { v["state_dir"] = "relative" }},
-		{"missing Runtime directory", func(v map[string]any) { delete(v, "runtime_dir") }},
-		{"Runtime directory on the state volume", func(v map[string]any) { v["runtime_dir"] = v["state_dir"] }},
 		{"empty workspace root", func(v map[string]any) { v["workspace_root"] = "" }},
 		{"missing listen address", func(v map[string]any) { delete(v["control"].(map[string]any), "listen_address") }},
 		{"bad listen address", func(v map[string]any) { v["control"].(map[string]any)["listen_address"] = "host:notaport" }},
@@ -757,6 +753,8 @@ func TestConfigurationToleratesUnknownFields(t *testing.T) {
 	t.Setenv("RUNNER_TEST_PROVIDER_TOKEN", "provider-secret")
 	value, path, launchPath := configurationFixture(t)
 	value["unexpected"] = true
+	// A replacement Runtime may still receive the previous template's settings.
+	value["runtime_dir"] = "/runtime"
 	writeJSONFixture(t, path, value)
 	config, _, _, err := load(path, launchPath)
 	if err != nil {
@@ -936,5 +934,40 @@ func TestLaunchRequiresBinaryPayload(t *testing.T) {
 	}
 	if err := loadLaunch(binary, launch); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("missing binary should fail: %v", err)
+	}
+}
+
+func TestLaunchPinsControlCredential(t *testing.T) {
+	const uri = "spiffe://agentplane/backend/runner/current"
+	for _, tc := range []struct {
+		name, legacy, pin, actual string
+		want                      bool
+	}{
+		{"exact", "", uri, uri, true},
+		{"legacy", "backend", "", uri, true},
+		{"both agree", "backend", uri, uri, true},
+		{"missing pin", "", "", uri, false},
+		{"conflicting legacy", "other", uri, uri, false},
+		{"different registration", "", uri, "spiffe://agentplane/other/runner/current", false},
+		{"rotated credential", "", uri, "spiffe://agentplane/backend/runner/replaced", false},
+		{"wrong launch name", "", "spiffe://agentplane/backend/another/current", "spiffe://agentplane/backend/another/current", false},
+		{"non-workload", "", "spiffe://agentplane/sessions", "spiffe://agentplane/sessions", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			launch := &envconfig.Sandbox{Name: proto.String("runner"), Uid: proto.String("uid")}
+			if tc.pin != "" {
+				launch.ControlUri = proto.String(tc.pin)
+			}
+			if tc.legacy != "" {
+				launch.Namespace = proto.String(tc.legacy)
+			}
+			err := ValidateControlURI(launch, tc.actual)
+			if (err == nil) != tc.want {
+				t.Fatalf("ValidateControlURI() = %v, want success %t", err, tc.want)
+			}
+			if tc.want && LegacyExecutionNamespace(launch) != "backend" {
+				t.Fatal("legacy scope lost")
+			}
+		})
 	}
 }

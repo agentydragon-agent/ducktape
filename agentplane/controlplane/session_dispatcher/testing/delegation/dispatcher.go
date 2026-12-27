@@ -6,7 +6,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/grpc/actionstatus"
+
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/api/environmentpb"
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/client/access"
 	dispatcherpb "github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/api/session_dispatcherpb"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/dispatcher"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/migrations"
@@ -32,16 +35,18 @@ func Start(t *testing.T, databaseURL string, identities auth.IdentityUIDReader, 
 	handler := dispatcher.NewIsolatedServiceForTest(postgres.Open(t, databaseURL), 10)
 	handler.DispatcherServices = sets.New(peertls.AppURI)
 	handler.Environments = environments
+	handler.EnvironmentRules = access.NewIndex()
+	handler.PolicyReady = func() error { return nil }
 	rule, err := auth.Services([]string{peertls.AppURI})
 	if err != nil {
 		t.Fatal(err)
 	}
 	methods := auth.Methods{
-		dispatcherpb.SessionDispatcher_CreateSession_FullMethodName: rule,
-		dispatcherpb.SessionDispatcher_GetSession_FullMethodName:    rule,
+		dispatcherpb.SessionDispatcherService_CreateSession_FullMethodName: rule,
+		dispatcherpb.SessionDispatcherService_GetSession_FullMethodName:    rule,
 	}
 	methods, err = methods.WithServiceDelegation(
-		[]string{dispatcherpb.SessionDispatcher_CreateSession_FullMethodName},
+		[]string{dispatcherpb.SessionDispatcherService_CreateSession_FullMethodName},
 		[]auth.ServiceDelegator{{SPIFFEID: peertls.ActionsURI}}, identities,
 	)
 	if err != nil {
@@ -52,8 +57,8 @@ func Start(t *testing.T, databaseURL string, identities auth.IdentityUIDReader, 
 	if err != nil {
 		t.Fatal(err)
 	}
-	server := grpc.NewServer(append(methods.ServerOptions(5*time.Second), grpc.Creds(credentials.NewTLS(tlsConfig)))...)
-	dispatcherpb.RegisterSessionDispatcherServer(server, handler)
+	server := grpc.NewServer(append(methods.ServerOptions(5*time.Second), grpc.Creds(credentials.NewTLS(tlsConfig)), grpc.ChainUnaryInterceptor(actionstatus.Mark))...)
+	dispatcherpb.RegisterSessionDispatcherServiceServer(server, handler)
 	return grpcserver.Serve(t, server)
 }
 
@@ -68,19 +73,28 @@ func (i Inventory) GetEnvironmentSnapshot(ctx context.Context, name string) (dis
 	if name != i.Target.Name {
 		return dispatcher.EnvironmentSnapshot{}, false, nil
 	}
-	record, err := i.Client.GetEnvironment(ctx, &environmentpb.GetEnvironmentRequest{EnvironmentUid: i.Target.GetUid()})
+	response, err := i.Client.GetEnvironment(ctx, &environmentpb.GetEnvironmentRequest{EnvironmentUid: i.Target.GetUid()})
 	if err != nil {
 		return dispatcher.EnvironmentSnapshot{}, false, err
 	}
+	record := response.GetEnvironment()
 	return dispatcher.EnvironmentSnapshot{Name: record.GetName(), Namespace: i.Target.GetNamespace(), UID: record.GetUid()}, true, nil
 }
 
-func (i Inventory) GetExecutionIdentity(ctx context.Context, environment dispatcher.EnvironmentSnapshot) (*identitypb.Identity, bool, error) {
+func (i Inventory) GetEnvironment(ctx context.Context, environment dispatcher.EnvironmentSnapshot) (*environmentpb.EnvironmentDescriptor, bool, error) {
 	if environment.UID != i.Target.Uid || environment.Name != i.Target.Name || environment.Namespace != i.Target.Namespace {
 		return nil, false, nil
 	}
-	record, err := i.Client.GetEnvironment(ctx, &environmentpb.GetEnvironmentRequest{EnvironmentUid: i.Target.GetUid()})
+	response, err := i.Client.GetEnvironment(ctx, &environmentpb.GetEnvironmentRequest{EnvironmentUid: i.Target.GetUid()})
 	if err != nil {
+		return nil, false, err
+	}
+	return response.GetEnvironment(), true, nil
+}
+
+func (i Inventory) GetExecutionIdentity(ctx context.Context, environment dispatcher.EnvironmentSnapshot) (*identitypb.Identity, bool, error) {
+	record, found, err := i.GetEnvironment(ctx, environment)
+	if err != nil || !found {
 		return nil, false, err
 	}
 	return i.Identity, record.GetIdentityName() == i.Identity.GetName() && record.GetIdentityUid() == i.Identity.GetUid(), nil

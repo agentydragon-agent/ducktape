@@ -29,24 +29,24 @@ func (a *commands) dispatcherCommand() *cobra.Command {
 		a.cancelInputCommand(), a.interruptTurnCommand())
 }
 
-func (a *commands) sessionCommand(run func(context.Context, dispatcherpb.SessionDispatcherClient, []string) error) func(*cobra.Command, []string) error {
-	return invocation.GRPCCommand(a.Invocation, "SESSIONS", dispatcherpb.NewSessionDispatcherClient, run)
+func (a *commands) sessionCommand(run func(context.Context, dispatcherpb.SessionDispatcherServiceClient, []string) error) func(*cobra.Command, []string) error {
+	return invocation.GRPCCommand(a.Invocation, "SESSIONS", dispatcherpb.NewSessionDispatcherServiceClient, run)
 }
 
 func (a *commands) attachSessionCommand() *cobra.Command {
 	return &cobra.Command{
-		Use:   "attach SESSION_ID GENERATION ENVIRONMENT_NAME ENVIRONMENT_UID",
+		Use:   "attach SESSION_ID GENERATION ENVIRONMENT_UID",
 		Short: "Resume a detached native Session on an exact Environment with its retained storage",
 		Long:  "Use the placement generation from list. After a timeout repeat the same arguments. Queued input resumes on success.",
-		Args:  cobra.ExactArgs(4),
-		RunE: a.sessionCommand(func(ctx context.Context, client dispatcherpb.SessionDispatcherClient, args []string) error {
+		Args:  cobra.ExactArgs(3),
+		RunE: a.sessionCommand(func(ctx context.Context, client dispatcherpb.SessionDispatcherServiceClient, args []string) error {
 			generation, err := strconv.ParseInt(args[1], 10, 64)
-			if err != nil || generation < 1 || !canonicaluuid.Valid(args[0]) || args[2] == "" || !canonicaluuid.Valid(args[3]) {
-				return invocation.UsageFailure("expected a Session UUID, positive generation, Environment name and Environment UUID")
+			if err != nil || generation < 1 || !canonicaluuid.Valid(args[0]) || !canonicaluuid.Valid(args[2]) {
+				return invocation.UsageFailure("expected a Session UUID, positive generation and Environment UUID")
 			}
 			response, err := client.AttachSession(ctx, &dispatcherpb.AttachSessionRequest{
 				SessionId: args[0], ExpectedGeneration: generation,
-				Destination: &sessionpb.ExactEnvironment{Name: args[2], Uid: args[3]},
+				EnvironmentUid: args[2],
 			})
 			if err != nil {
 				return invocation.GRPCFailure(ctx, err)
@@ -60,12 +60,12 @@ func (a *commands) createSessionCommand() *cobra.Command {
 	var environment, environmentUID, identity, identityUID, specSource, additionalInstructions, setupScript string
 	var setupScriptSet bool
 	command := &cobra.Command{
-		Use:   "create SESSION_ID --sandbox NAME --spec JSON|@FILE|- [--sandbox-uid UID] [--identity NAME [--identity-uid UID]] [--setup-script TEXT|@FILE|-] [--additional-instructions TEXT]",
+		Use:   "create SESSION_ID --sandbox NAME --spec JSON|@FILE|- [--sandbox-uid UID] --identity-uid UID [--identity NAME] [--setup-script TEXT|@FILE|-] [--additional-instructions TEXT]",
 		Short: "Create a Session in an existing Sandbox",
-		Long: `Calls SessionDispatcher.CreateSession. SESSION_ID is a caller-supplied canonical UUID and is the idempotency key.
+		Long: `Calls SessionDispatcherService.CreateSession. SESSION_ID is a caller-supplied canonical UUID and is the idempotency key.
 --spec is a SessionSpec in ProtoJSON and chooses the placement kind. The CLI fills in missing
-placement and acting Identity values from EnvironmentService. An existing placement UID or
---sandbox-uid pins the Sandbox. Pass --identity-uid UID to pin the acting Identity.
+placement values from EnvironmentService. An existing placement UID or
+--sandbox-uid pins the Sandbox. Always pass --identity-uid UID, even for your own Identity.
 The Dispatcher checks both UIDs under the current caller's authority.
 --additional-instructions appends standing context to spec.instructions, separated by a blank line.
 Send model input separately with submit-input. A setup script may execute during materialization.
@@ -86,7 +86,7 @@ The command prints the Session resource and materialization status reported by D
 			}
 			return nil
 		},
-		RunE: a.sessionCommand(func(ctx context.Context, client dispatcherpb.SessionDispatcherClient, args []string) error {
+		RunE: a.sessionCommand(func(ctx context.Context, client dispatcherpb.SessionDispatcherServiceClient, args []string) error {
 			if specSource == "" {
 				return invocation.UsageFailure("--spec is required")
 			}
@@ -127,7 +127,7 @@ The command prints the Session resource and materialization status reported by D
 				}
 				request.SetupScript = new(string(contents))
 			}
-			discovered := target.GetUid() == "" || request.GetIdentity().GetUid() == ""
+			discovered := target.GetUid() == ""
 			if discovered {
 				if err := a.resolveCreateTarget(ctx, target, request.Identity); err != nil {
 					return err
@@ -160,6 +160,7 @@ The command prints the Session resource and materialization status reported by D
 	command.Flags().StringVar(&setupScript, "setup-script", "", "setup script text, @FILE or - for stdin; may execute during materialization")
 	command.Flags().StringVar(&additionalInstructions, "additional-instructions", "", "append standing context to spec.instructions")
 	_ = command.MarkFlagRequired("spec")
+	_ = command.MarkFlagRequired("identity-uid")
 	return command
 }
 
@@ -186,12 +187,7 @@ func (a *commands) resolveCreateTarget(ctx context.Context, target *sessionpb.Ex
 	}
 	defer connection.Close()
 	client := environmentpb.NewEnvironmentServiceClient(connection)
-	var descriptor *environmentpb.EnvironmentDescriptor
-	if target.GetUid() == "" {
-		descriptor, err = environments.LookupByName(ctx, client, target.GetName())
-	} else {
-		descriptor, err = environments.ReadExact(ctx, client, &identitypb.EnvironmentTarget{Name: target.GetName(), Uid: target.GetUid()})
-	}
+	descriptor, err := environments.LookupByName(ctx, client, target.GetName())
 	if err != nil {
 		return err
 	}
@@ -202,18 +198,13 @@ func (a *commands) resolveCreateTarget(ctx context.Context, target *sessionpb.Ex
 		return invocation.ClientFailure(invocation.ExitRefused, "FAILED_PRECONDITION",
 			"Sandbox %s UID %s acts as Identity %s, expected %s", target.GetName(), target.GetUid(), name, identity.GetName())
 	}
-	if identity.GetUid() != "" {
-		if uid != "" && identity.GetUid() != uid {
-			return invocation.ClientFailure(invocation.ExitRefused, "FAILED_PRECONDITION",
-				"Sandbox %s UID %s acts as Identity UID %s, expected %s", target.GetName(), target.GetUid(), uid, identity.GetUid())
-		}
-		return nil
-	}
-	if name == "" || uid == "" {
+	if uid != "" && identity.GetUid() != uid {
 		return invocation.ClientFailure(invocation.ExitRefused, "FAILED_PRECONDITION",
-			"Sandbox %s UID %s did not report an exact acting Identity", target.GetName(), target.GetUid())
+			"Sandbox %s UID %s acts as Identity UID %s, expected %s", target.GetName(), target.GetUid(), uid, identity.GetUid())
 	}
-	identity.Name, identity.Uid = name, uid
+	if identity.Name == "" && uid == identity.Uid {
+		identity.Name = name
+	}
 	return nil
 }
 
@@ -225,11 +216,11 @@ func (a *commands) submitInputCommand() *cobra.Command {
 		Long: `For follow-ups with an existing worker, prefer agentplane notifications send when authorized.
 It uses inbox access without Action approval. See agentplane guide /notifications/messages.md.
 
-Calls SessionDispatcher.SubmitInput. The caller supplies COMMAND_ID; it is an idempotency key and is
+Calls SessionDispatcherService.SubmitInput. The caller supplies COMMAND_ID; it is an idempotency key and is
 never generated or replaced by this CLI. The response is the Dispatcher record, not proof that the
 runner received the input. After an unknown outcome, use get-dispatch with the same command ID.`,
 		Args: cobra.ExactArgs(1),
-		RunE: a.sessionCommand(func(ctx context.Context, client dispatcherpb.SessionDispatcherClient, args []string) error {
+		RunE: a.sessionCommand(func(ctx context.Context, client dispatcherpb.SessionDispatcherServiceClient, args []string) error {
 			if args[0] == "" || commandID == "" {
 				return invocation.UsageFailure("SESSION_ID and --command-id must be non-empty")
 			}
@@ -264,7 +255,7 @@ This reads the Dispatcher only: the environment and History may be unavailable o
 The caller sees only records authorized by its retained owner identity or configured backend authority.
 This is not retained History or environment-free central Session discovery.`,
 		Args: cobra.NoArgs,
-		RunE: a.sessionCommand(func(ctx context.Context, client dispatcherpb.SessionDispatcherClient, _ []string) error {
+		RunE: a.sessionCommand(func(ctx context.Context, client dispatcherpb.SessionDispatcherServiceClient, _ []string) error {
 			if limit < 1 || limit > 100 {
 				return invocation.UsageFailure("--limit must be between 1 and 100")
 			}
@@ -293,9 +284,9 @@ func (a *commands) getDispatchCommand() *cobra.Command {
 	return &cobra.Command{
 		Use:   "get-dispatch COMMAND_ID",
 		Short: "Read a Dispatcher command record",
-		Long:  "Calls SessionDispatcher.GetDispatch. Use the caller-held COMMAND_ID to inspect an input's authoritative Dispatcher receipt after an unknown outcome.",
+		Long:  "Calls SessionDispatcherService.GetDispatch. Use the caller-held COMMAND_ID to inspect an input's authoritative Dispatcher receipt after an unknown outcome.",
 		Args:  cobra.ExactArgs(1),
-		RunE: a.sessionCommand(func(ctx context.Context, client dispatcherpb.SessionDispatcherClient, args []string) error {
+		RunE: a.sessionCommand(func(ctx context.Context, client dispatcherpb.SessionDispatcherServiceClient, args []string) error {
 			if args[0] == "" {
 				return invocation.UsageFailure("COMMAND_ID must not be empty")
 			}
@@ -311,15 +302,18 @@ func (a *commands) getDispatchCommand() *cobra.Command {
 	}
 }
 
+// TODO: Align cancel-input with the CancelInput Action: require the Session ID and
+// command ID so the Dispatcher checks both ownership and command kind. Reserve the
+// broader CancelDispatch RPC for explicitly cancelling arbitrary dispatches.
 func (a *commands) cancelInputCommand() *cobra.Command {
 	return &cobra.Command{
 		Use:   "cancel-input COMMAND_ID",
 		Short: "Cancel an input before delivery begins",
-		Long: `Calls SessionDispatcher.CancelDispatch for the caller-held input COMMAND_ID. It only cancels while the
+		Long: `Calls SessionDispatcherService.CancelDispatch for the caller-held input COMMAND_ID. It only cancels while the
 Dispatcher has not begun forwarding the input. QUEUED alone does not prove cancellability after a
 lost reply. After an unknown outcome, use get-dispatch with the same COMMAND_ID.`,
 		Args: cobra.ExactArgs(1),
-		RunE: a.sessionCommand(func(ctx context.Context, client dispatcherpb.SessionDispatcherClient, args []string) error {
+		RunE: a.sessionCommand(func(ctx context.Context, client dispatcherpb.SessionDispatcherServiceClient, args []string) error {
 			if args[0] == "" {
 				return invocation.UsageFailure("COMMAND_ID must not be empty")
 			}
@@ -343,7 +337,7 @@ func (a *commands) interruptTurnCommand() *cobra.Command {
 		Long: `Queues an interrupt for the exact turn. COMMAND_ID is caller-held and is
 the idempotency key; it is not generated or replaced by this CLI.`,
 		Args: cobra.ExactArgs(1),
-		RunE: a.sessionCommand(func(ctx context.Context, client dispatcherpb.SessionDispatcherClient, args []string) error {
+		RunE: a.sessionCommand(func(ctx context.Context, client dispatcherpb.SessionDispatcherServiceClient, args []string) error {
 			if args[0] == "" || commandID == "" || turnID == "" {
 				return invocation.UsageFailure("SESSION_ID, --command-id and --turn-id must be non-empty")
 			}

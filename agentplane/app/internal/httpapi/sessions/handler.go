@@ -34,7 +34,7 @@ type Dispatcher interface {
 }
 
 type EnvironmentReader interface {
-	GetEnvironment(context.Context, *environmentpb.GetEnvironmentRequest, ...grpc.CallOption) (*environmentpb.EnvironmentDescriptor, error)
+	GetEnvironment(context.Context, *environmentpb.GetEnvironmentRequest, ...grpc.CallOption) (*environmentpb.GetEnvironmentResponse, error)
 }
 
 // IdentityReader resolves an Identity name to its current incarnation.
@@ -101,11 +101,12 @@ func (h *Handler) CreateSession(ctx context.Context, request *apppb.CreateSessio
 			return nil, status.Error(codes.InvalidArgument, "setup_script must be a string or null")
 		}
 	}
-	environment, err := h.environments.GetEnvironment(ctx, &environmentpb.GetEnvironmentRequest{EnvironmentUid: request.GetEnvironmentUid()})
+	read, err := h.environments.GetEnvironment(ctx, &environmentpb.GetEnvironmentRequest{EnvironmentUid: request.GetEnvironmentUid()})
 	if err != nil {
 		return nil, sessionRPCError(err, "Environment service could not look up the Sandbox")
 	}
-	if !reference.IsValidSandboxName(environment.GetName()) || environment.GetUid() != request.GetEnvironmentUid() {
+	environment := read.GetEnvironment()
+	if !reference.IsValidEnvironmentName(environment.GetName()) || environment.GetUid() != request.GetEnvironmentUid() {
 		return nil, status.Error(codes.NotFound, "Sandbox not found")
 	}
 	if environment.GetIdentityName() == "" || request.GetIdentityUid() == "" || request.GetIdentityUid() != environment.GetIdentityUid() {

@@ -173,8 +173,8 @@
       "sha256": "31UXzMIF10mV2g9UxqSoXk+DlbM+BoFDGbddgiNp5oM="
     },
     "skill-ci_latency": {
-      "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fskill-ci_latency%2Fsha256-d0b1cf053b85/ci_latency.skill",
-      "sha256": "0LHPBTuFi+uwsRzv3E7d7o+9IzN7FFX941DSWX1rYms="
+      "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fskill-ci_latency%2Fsha256-ca6b86311a08/ci_latency.skill",
+      "sha256": "ymuGMRoIuVvYDRIbL6E+4x7gl8dVzrsAGWSL2V/bSvg="
     },
     "skill-seaweed_operator": {
       "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fskill-seaweed_operator%2Fsha256-8792a0da1657/seaweed_operator.skill",
@@ -205,8 +205,8 @@
       "sha256": "pD+ZEH5YY4LZIrTtfmZNZUuqvd3ZkwRFIX/7fZ/rOU4="
     },
     "agentplane-cli": {
-      "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fagentplane-cli%2Fsha256-f5d47578e017/agentplane-cli",
-      "sha256": "9dR1eOAXhCqbIGqb+M628jfXbf0DRJCaEaJv3ebpn6c="
+      "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fagentplane-cli%2Fsha256-bda2f6edef5b/agentplane-cli",
+      "sha256": "vaL27e9b/W8kx4zSu0c7RC8CzZzgBfoZ44qqu9Z74iI="
     },
     "ducktape-network-monitor": {
       "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fducktape-network-monitor%2Fsha256-49ef9fa7ee6b/ducktape_network_monitor-0.1.0-py3-none-any.whl",

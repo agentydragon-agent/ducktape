@@ -15,6 +15,7 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/env/api/environmentruntimepb"
 	"github.com/agentydragon/ducktape/agentplane/env/api/executorpb"
+	"github.com/agentydragon/ducktape/agentplane/env/configuration"
 	"github.com/agentydragon/ducktape/agentplane/env/envconfig"
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/codexappserver"
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/control"
@@ -26,7 +27,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/internal/scripts"
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/session"
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/supervision"
-	"github.com/agentydragon/ducktape/agentplane/identity/credentials/workloadid"
 	"github.com/agentydragon/ducktape/agentplane/llm_ingress/api/modelconfigpb"
 	environmentruntimetransport "github.com/agentydragon/ducktape/agentplane/net/peertls"
 	environmentlifecyclepb "github.com/agentydragon/ducktape/agentplane/proto/environmentlifecyclepb"
@@ -50,7 +50,7 @@ type Config struct {
 	// ControlInterceptor is an in-process control transport interceptor.
 	ControlInterceptor          grpc.UnaryServerInterceptor
 	Control                     *envconfig.EnvironmentRuntimeControl
-	StateDir, RuntimeDir        string
+	StateDir                    string
 	Launch                      *envconfig.Launch
 	HarnessStoreUID             string
 	PlatformInstructions        string
@@ -122,7 +122,6 @@ type Runtime struct {
 	bootID                 string
 	supervisor             *supervision.Supervisor
 	admissionOpen          bool
-	suspension             suspensionAdmission
 	executorProxy          executorpb.ExecutorServer
 	executionOwner         *executionLifetime
 	activeAdmissions       uint64
@@ -175,11 +174,11 @@ func sessionStore(dir string) cosistate.Store {
 // selects the production Runtime lifecycle store; a nonnil one lets focused tests inject controller
 // state without changing the production process topology.
 func newRuntime(config Config, injectedState state.State, deps runtimeDeps) (*Runtime, error) {
-	if !filepath.IsAbs(config.StateDir) || !filepath.IsAbs(config.RuntimeDir) {
-		return nil, errors.New("environment state and Runtime directories must be absolute")
+	if !filepath.IsAbs(config.StateDir) {
+		return nil, errors.New("environment state directory must be absolute")
 	}
-	if config.Launch.GetSandbox().GetNamespace() == "" || config.Launch.GetSandbox().GetName() == "" || config.Launch.GetSandbox().GetUid() == "" {
-		return nil, errors.New("environment Runtime requires Sandbox namespace, name and UID")
+	if config.Launch.GetSandbox().GetName() == "" || config.Launch.GetSandbox().GetUid() == "" {
+		return nil, errors.New("environment Runtime requires Sandbox name and UID")
 	}
 	controlSecurity := environmentruntimetransport.SecurityFromConfig(config.Control.GetSecurity())
 	if err := controlSecurity.Validate(); err != nil {
@@ -200,10 +199,8 @@ func newRuntime(config Config, injectedState state.State, deps runtimeDeps) (*Ru
 	if config.ExecutionBackend != nil && (config.HarnessEnvironment == nil) {
 		return nil, errors.New("execution service requires a resolved harness environment")
 	}
-	for _, dir := range []string{config.StateDir, config.RuntimeDir} {
-		if err := retained.EnsureDirectory(dir); err != nil {
-			return nil, err
-		}
+	if err := retained.EnsureDirectory(config.StateDir); err != nil {
+		return nil, err
 	}
 	security, err := controlSecurity.Open(context.Background())
 	if err != nil {
@@ -220,13 +217,8 @@ func newRuntime(config Config, injectedState state.State, deps runtimeDeps) (*Ru
 		if err != nil {
 			return nil, fmt.Errorf("Environment Runtime control certificate: %w", err)
 		}
-		workload, err := workloadid.Parse(identity)
-		if err != nil {
-			return nil, fmt.Errorf("Environment Runtime control certificate: %w", err)
-		}
-		// The Sandbox's WorkloadCredential takes its name; the credential ID tells incarnations apart.
-		if workload.Namespace != config.Launch.GetSandbox().GetNamespace() || workload.Name != config.Launch.GetSandbox().GetName() {
-			return nil, errors.New("Environment Runtime control certificate does not name the configured Sandbox namespace and name")
+		if err := configuration.ValidateControlURI(config.Launch.GetSandbox(), identity); err != nil {
+			return nil, err
 		}
 	}
 	// Acquire the Session store before preparing any native supervision. The

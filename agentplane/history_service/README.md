@@ -19,7 +19,7 @@ service reader scope.
 The receiver never looks up Actions or stores its credentials. Watch and follow leases still require a new
 admission when the client reconnects.
 
-Managed Pod, VM and Firecracker CLI environments set `AGENTPLANE_HISTORY_URL` to the shared local
+Managed Pod and VM CLI environments set `AGENTPLANE_HISTORY_URL` to the shared local
 platform gRPC listener, `http://<local gateway>:3130`. The listener routes History RPCs through an
 mTLS CONNECT to the History Service; the sidecar presents the Sandbox workload SVID, and this
 service scopes the read to the Identity name and UID in that credential. No projected History token
@@ -121,7 +121,7 @@ incarnation UID, receives the existing seal. Runtime-generated seals carry the i
 
 ### Protect original Sampler journal entries
 
-[SamplerJournalRetention](api/session_ingress.proto) admits only the configured
+[SamplerJournalRetentionService](api/session_ingress.proto) admits only the configured
 Sampler service SVID directly. History matches the existing Session, writer, source ID,
 execution Identity name and UID, and executor namespace, name and UID. A retired Identity
 still qualifies. These calls cannot bind a writer, authorize a push or reopen a seal.
@@ -308,7 +308,7 @@ Another writer or an unauthorized Sandbox UID gets `PERMISSION_DENIED`. The `his
 keeps legacy ServiceAccount, Identity, and service writer bindings mutually exclusive.
 
 For new placement-aware Runtime streams, History calls Dispatcher's
-`JournalAuthorization.CheckJournalExporter` over service mTLS before binding and at each
+`JournalAuthorizationService.CheckJournalExporter` over service mTLS before binding and at each
 write boundary. The authenticated Sandbox, execution Identity, Session, HarnessStore and
 generation must match committed placement. The journal lock serializes a newer binding
 with writes from older streams. A legacy stream cannot reclaim a converted binding.

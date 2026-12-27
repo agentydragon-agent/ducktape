@@ -30,7 +30,7 @@ lean_library(
     module_system = True,
     deps = [
         ":syntax",
-        "//devinfra/js/debundle/estree:syntax",
+        "//devinfra/js/debundle/estree:module_request",
     ],
 )
 
@@ -876,6 +876,7 @@ lean_proof_test(
         "CoreJS.Runtime.GuardedPropertyWrite",
     ],
     required_theorems = [
+        "CoreJS.setProp_fresh",
         "CoreJS.setProp_ownWritable",
     ],
     deps = [":runtime_guarded_property_write"],
