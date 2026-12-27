@@ -137,6 +137,13 @@ private def checkFinally : IO Unit := do
 
 public def main : IO Unit := do
   checkFinally
+  -- Even an exact match for the old wire spelling is literal under every valuation.
+  let opaqueName := Val.host "\x00.5.2.3"
+  let symbol := Val.probe ⟨5, ⟨2, 3⟩⟩
+  let valuation : Footprint.Valuation := fun x => .obj x.binding
+  unless Footprint.closed opaqueName && !Footprint.closed symbol &&
+      Footprint.fill valuation [opaqueName, symbol] == [opaqueName, .obj ⟨2, 3⟩] do
+    throw (IO.userError "host and checker identities collided")
   checkIntegerViewWrites
   checkDescriptorBudget
   checkRegExpSource
