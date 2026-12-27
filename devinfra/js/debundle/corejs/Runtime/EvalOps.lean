@@ -52,9 +52,9 @@ def defaultPrimitive (call : Call W) (v : Val) : M W Val :=
 def objectAddition (op : BinOp) (x y : Val) : Bool :=
   ((x matches .obj _) || (y matches .obj _)) && op == .add
 
-/-- BigInt division or remainder by zero allocates the realm's RangeError at
-the operation site when that realm is known. Other operator outcomes keep the
-existing lift behavior, including the opaque fallback without realm evidence. -/
+/-- BigInt division or remainder by zero, and a negative exponent, allocate
+the realm's RangeError at the operation site. Only the Node snapshot carries
+verified message text; other snapshots keep it unobserved. -/
 def binaryUsesRealm (op : BinOp) (left right : Val) : Bool :=
   match op, left, right with
   | .div, .bigint _, .bigint 0 | .mod, .bigint _, .bigint 0 => true
