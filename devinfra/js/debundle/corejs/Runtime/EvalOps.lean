@@ -52,9 +52,9 @@ def defaultPrimitive (call : Call W) (v : Val) : M W Val :=
 def objectAddition (op : BinOp) (x y : Val) : Bool :=
   ((x matches .obj _) || (y matches .obj _)) && op == .add
 
-/-- BigInt division or remainder by zero allocates the realm's RangeError at
-the operation site when that realm is known. Other operator outcomes keep the
-existing lift behavior, including the opaque fallback without realm evidence. -/
+/-- BigInt division or remainder by zero, and a negative exponent, allocate
+the realm's RangeError at the operation site. Only the Node snapshot carries
+verified message text; other snapshots keep it unobserved. -/
 def liftBinaryResult (op : BinOp) (left right : Val) (result : Except Abort Val) : M W Val :=
   match op, left, right, result with
   | .div, .bigint _, .bigint 0, .error (.error .range message)
@@ -62,6 +62,12 @@ def liftBinaryResult (op : BinOp) (left right : Val) (result : Except Abort Val)
     match W.errorRealm with
     | some .node => Error.raiseNative .range "Division by zero"
     | _ => Error.raiseNative .range (.unobserved message)
+  | .exp, .bigint _, .bigint exponent, .error (.error .range message) =>
+    if exponent < 0 then
+      match W.errorRealm with
+      | some .node => Error.raiseNative .range "undefined must be positive"
+      | _ => Error.raiseNative .range (.unobserved message)
+    else lift result
   | _, _, _, result => lift result
 
 /-- ApplyStringOrNumericBinaryOperator converts both values, left first,
