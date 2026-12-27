@@ -45,6 +45,24 @@ structure ChunkPlan where
   moves : List Move
   imports : String × List String
 
+/-- The resolved proposal is the single source for move metadata and graph
+layout. Receipts and execution consume projections of this value. -/
+structure Proposal where
+  chunks : List ChunkPlan
+
+def Proposal.moves (proposal : Proposal) : List Move :=
+  proposal.chunks.flatMap (·.moves)
+
+/-- One batched move of an owner's units. `members` maps each moved unit to the
+authored readable names for bindings it declares, `(source, readable)`. -/
+def Proposal.layout (proposal : Proposal) : Layout :=
+  ⟨proposal.moves.map (·.operation), proposal.chunks.map (·.imports)⟩
+
+theorem Proposal.selections (proposal : Proposal) :
+    (proposal.moves.map (·.operation)).map Debundle.Checker.PlacementIntent.selection =
+      proposal.layout.moves.map Debundle.Checker.PlacementIntent.selection := by
+  rfl
+
 /-- A rename of a moved binding to the authored readable name. -/
 structure Rename where
   chunk : String
@@ -145,7 +163,7 @@ def complete (chunks : List ChunkPlacement) (bindings : List ChunkModule) : Exce
     return { chunk := c.chunk, file := c.file, ownership := c.placement.ownership,
              members := c.placement.members, requests, owners }
 
-def planSteps (input : GraphInput) (layout : CompleteLayout) : Except String (List ChunkPlan) := do
+def planSteps (input : GraphInput) (layout : CompleteLayout) : Except String Proposal := do
   let mut result := #[]
   let sources := input.sourceIndex
   for placement in layout do
@@ -196,10 +214,10 @@ def planSteps (input : GraphInput) (layout : CompleteLayout) : Except String (Li
         members := claims
       } : Move)
     result := result.push ({ moves := moves.toList, imports := (file, placement.requests) } : ChunkPlan)
-  return result.toList
+  return ⟨result.toList⟩
 
 def steps (input : GraphInput) (chunks : List ChunkPlacement) (bindings : List ChunkModule) :
-    Except String (List ChunkPlan) := do
+    Except String Proposal := do
   planSteps input (← complete chunks bindings)
 
 /-- Explain each back edge of a refusal (`Graph.BackEdge`) with the resolver's
@@ -250,10 +268,6 @@ def explainRefusal (chunks : List ChunkPlacement) (moves : List Move)
   return { refusal with
     reason := s!"{". ".intercalate sentences} (checker: {refusal.reason})"
     missingDependencies := some rows }
-
-/-- Chunk rows and target rows have distinct authors. Never override either. -/
-@[expose] def ChunkPlan.layout (plans : List ChunkPlan) : Layout :=
-  ⟨plans.flatMap fun plan => plan.moves.map (·.operation), plans.map (·.imports)⟩
 
 end Debundle.Checker.Resolved
 

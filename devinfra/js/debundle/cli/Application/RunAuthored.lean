@@ -146,8 +146,7 @@ private def verifyAuthored {ps entry}
   let names := plan.names
   let ⟨resolved⟩ ← IO.ofExcept (SelectorRealization.checkDeclarations inputs bindings layout)
   let ⟨covered⟩ ← IO.ofExcept (SelectorCoverage.check authored run)
-  let ⟨agree⟩ ← IO.ofExcept (SelectorReadback.checkExecution covered.rows
-    (Resolved.ChunkPlan.layout run.steps.toList).moves names.state)
+  let agree := (SelectorReadback.checkExecution covered.rows).down
   let .isTrue kept := (inferInstance : Decidable (SelectorResolution.retained authored run.moves = true)) |
     throw (IO.userError "accepted move differs from the authored binding or alias")
   return fun tree actual read fullDecode report => do
@@ -255,7 +254,7 @@ private def applyResolved (input : TrialInput) (root out work : System.FilePath)
   let layout ← IO.ofExcept (Resolved.complete chunks chunkModules)
   let steps ← timedStage "plan" fun _ => IO.ofExcept (Resolved.planSteps files layout)
   let batch := Receipt.batch steps
-  let resolved := batch.moves.map Prod.snd
+  let resolved := steps.moves
   -- Targets do not depend on which earlier moves were applied.
   let existing ← (resolved.map (·.operation.target)).filterM fun (target : String) => (root / target).pathExists
   let initResult ← timedStage "link" fun _ => IO.ofExcept input.initial.get
@@ -288,7 +287,7 @@ private def applyResolved (input : TrialInput) (root out work : System.FilePath)
     let comments ← IO.ofExcept commenting.get
     publishGraph (comments := comments) guarantees ⟨names.state, report, source⟩ files out work maxImportDepth
       spanned
-      init (Resolved.ChunkPlan.layout run.steps.toList).moves
+      init run.proposal.layout.moves
       (AuthoredPublication loaded sources chunkModules plan) verify
       (fun _ _ publication full => by
         obtain ⟨_, evidence, _⟩ := publication.staged.decoded full

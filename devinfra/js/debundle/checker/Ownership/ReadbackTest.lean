@@ -136,11 +136,11 @@ private def refusedAfterImports : IO Unit := do
   let input ← IO.ofExcept (input.push (← IO.ofExcept (GraphModule.fromAST "dep.mjs" dep.program)))
   let initial ← IO.ofExcept (LinkedGraph.init [] entry input)
   let steps ← IO.ofExcept (Resolved.steps input [chunk] [])
-  let steps := { moves := [], imports := ("dep.mjs", []) : ChunkPlan } :: steps
-  let .error why := execute initial [] steps | throw (IO.userError "moved a dynamic import onto its own target")
+  let proposal := ⟨{ moves := [], imports := ("dep.mjs", []) : ChunkPlan } :: steps.chunks⟩
+  let .error why := execute initial [] proposal | throw (IO.userError "moved a dynamic import onto its own target")
   unless why.refusal.implicated == some [1] && why.refusal.reason.contains "requested by import()" do
     throw (IO.userError why.refusal.reason)
-  let fields := (Receipt.Outcome.refused (Receipt.batch steps)).fields
+  let fields := (Receipt.Outcome.refused (Receipt.batch proposal)).fields
   let some moves := fields.lookup "batchMoves" | throw (IO.userError "missing refused moves")
   let id ← IO.ofExcept (do (← moves.getArrVal? 0).getObjValAs? Nat "id")
   unless id == 2 && (fields.lookup "checks").isNone do
@@ -157,8 +157,8 @@ private def controls : IO Unit := do
   let steps ← IO.ofExcept (Resolved.steps input [chunk] [])
   let initial ← IO.ofExcept (LinkedGraph.init [] entry input)
   let run ← IO.ofExcept ((execute initial [] steps).mapError (·.refusal.reason))
-  let moves := (Resolved.ChunkPlan.layout steps).moves
-  let _ ← IO.ofExcept (check [chunk] run.moves moves run.state)
+  let edits := unchanged run.state (fun file => RenameFacts.ofNodes file.nodes) (renameClaims [])
+  let _ ← IO.ofExcept (check (run := run) (names := edits) [chunk])
   unless run.moves.map (·.operation.units) == [[0], [1]] do
     throw (IO.userError "expected two singleton owners")
   -- Alter only the original owner rows. The accepted moves and the graph
@@ -166,12 +166,8 @@ private def controls : IO Unit := do
   let ownership := chunk.placement.ownership
   let stale := { ownership with units := #[⟨0, some "right"⟩, ⟨1, some "left"⟩, ⟨2, none⟩] }
   let swapped := { chunk with placement := { chunk.placement with ownership := stale } }
-  if (check [swapped] run.moves moves run.state).isOk then
+  if (check (run := run) (names := edits) [swapped]).isOk then
     throw (IO.userError "swapped resolver ordinals passed with an unchanged graph")
-  if (check [chunk] run.moves
-      (Resolved.ChunkPlan.layout (steps.map fun step => { step with moves := step.moves.reverse })).moves
-      run.state).isOk then
-    throw (IO.userError "layout assembly reordered the accepted owners")
 
 open CoreJS CoreJS.LinkedBehavior
 
@@ -189,7 +185,7 @@ private def physical (root : System.FilePath) (expected chosen : ChunkPlacement)
     (·.reason))
   let state := names.state
   let [part] := state.checked.parts | throw (IO.userError "expected one source")
-  unless names.kept.size == 2 && steps.length == 1 do
+  unless names.kept.size == 2 && steps.chunks.length == 1 do
     throw (IO.userError "expected two renamed exports from one chunk")
   let programs ← IO.ofExcept (Debundle.Checker.GraphEmit.corePrograms ⟨entry, part.modules⟩ state.checked.nodes
     part.file.source (some entry) part.renames.display)
@@ -207,9 +203,8 @@ private def physical (root : System.FilePath) (expected chosen : ChunkPlacement)
     have matched := completed.transfer
       fun r => (state.layout.certified.before _ completed.1 state.startupDisplay r).mp
     have _startup := state.readback (placementOnly := false) read installed (fun _ => ⟨_, _, matched⟩)
-    let moves := (Resolved.ChunkPlan.layout steps).moves
-    let _ ← IO.ofExcept (check [chosen] run.moves moves state)
-    return (check [expected] run.moves moves state).map fun _ => ()
+    let _ ← IO.ofExcept (check (names := names) [chosen] (run := run))
+    return (check (names := names) [expected] (run := run)).map fun _ => ()
   match verdict with
   | .ok () => unless shouldPass do throw (IO.userError "swapped owners were published")
   | .error reason =>
@@ -233,7 +228,7 @@ private def renamedOwners : IO Unit := do
       throw (IO.userError "a different resolution passed against fixed authored pins")
     unless reason == "main::left: binding a has stale resolved ownership or alias at source ordinal 0" do
       throw (IO.userError reason)
-  let moves := (← IO.ofExcept (Resolved.steps input [alias] [])).flatMap (·.moves)
+  let moves := (← IO.ofExcept (Resolved.steps input [alias] [])).moves
   if SelectorResolution.retained [checked] moves then
     throw (IO.userError "accepted an alias swap after conversion")
   physical root expected expected input "requested" true
@@ -313,7 +308,7 @@ private def explicitOrInferred : IO Unit := do
       chunkImports := some #[.module "owner", .module "other"] }
     let result ← IO.ofExcept (SelectorResolution.certifyWithOrigins files entry spec)
     let chunks := [result.checked.chunk]
-    let moves := (← IO.ofExcept (Resolved.steps files chunks [])).flatMap (·.moves)
+    let moves := (← IO.ofExcept (Resolved.steps files chunks [])).moves
     return (chunks, moves)
   let (c1, m1) ← one inferH
   let (c2, m2) ← one pinH

@@ -32,8 +32,7 @@ private def gate {ps input initial existing}
     (run : Selection initial existing)
     (plan : Plan run facts true) (tree : Readback) : Except String Unit := do
   let ⟨covered⟩ ← SelectorCoverage.check [chosen] run
-  let ⟨agree⟩ ← SelectorReadback.check [chosen.chunk] run.moves
-    (Resolved.ChunkPlan.layout run.steps.toList).moves plan.names.state
+  let agree := (SelectorReadback.checkExecution covered.rows).down
   if kept : SelectorResolution.retained [chosen] run.moves = true then
     let ⟨proof⟩ ← SelectorRealization.stage initialized plan covered agree kept tree _ rfl
       (fun _ => GraphRealization.check input initial plan.names.state tree)
