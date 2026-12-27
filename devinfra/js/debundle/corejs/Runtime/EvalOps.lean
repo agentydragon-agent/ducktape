@@ -60,6 +60,7 @@ def binaryUsesRealm (op : BinOp) (left right : Val) : Bool :=
   | .div, .bigint _, .bigint 0 | .mod, .bigint _, .bigint 0 => true
   | .exp, .bigint _, .bigint exponent => exponent < 0
   | .ushr, .bigint _, .bigint _ => true
+  | op, .bigint _, .num _ | op, .num _, .bigint _ => !op.comparison
   | _, _, _ => false
 
 def liftBinaryResult (op : BinOp) (left right : Val) (result : Except Abort Val) : M W Val :=
@@ -73,9 +74,17 @@ def liftBinaryResult (op : BinOp) (left right : Val) (result : Except Abort Val)
         else Error.raiseNative .range "Division by zero"
       | _ => Error.raiseNative .range (.unobserved message)
     | .error (.error .type message) =>
-      match W.errorRealm with
-      | some .node => Error.raiseNative .type "BigInts have no unsigned right shift, use >> instead"
-      | _ => Error.raiseNative .type (.unobserved message)
+      match op, left, right with
+      | .ushr, .bigint _, .bigint _ =>
+        match W.errorRealm with
+        | some .node => Error.raiseNative .type "BigInts have no unsigned right shift, use >> instead"
+        | _ => Error.raiseNative .type (.unobserved message)
+      | op, .bigint _, .num _ | op, .num _, .bigint _ =>
+        if op.comparison then lift result else
+          match W.errorRealm with
+          | some .node => Error.raiseNative .type "Cannot mix BigInt and other types, use explicit conversions"
+          | _ => Error.raiseNative .type (.unobserved message)
+      | _, _, _ => lift result
     | _ => lift result
   else lift result
 
