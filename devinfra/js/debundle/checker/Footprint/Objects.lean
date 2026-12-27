@@ -106,42 +106,53 @@ private def createOnReceiver (n : Nat) {a : Addr} {o : Obj} (name : String) (v :
     rw [M.bind_apply, writeObj_of_region own, modifyObj_at here]
     rfl⟩
 
-/-- Only a complete miss can create a property. Refuse every inherited
-descriptor, including a setter, before examining the receiver write. -/
-private def freshOutcome? (n : Nat) {a : Addr} (name : String) (v : Val) (info : Lookup s a (.str name))
-    (nonIndex : (integerIndex (.str name)).isCanonical = false)
-    (create : Run s (fun w => (setOnReceiverWithOutcome (Machine.call n) (.obj a) (.str name) v : M w SetOutcome))) :
+/-- Own and inherited setters both get the original receiver and RHS.
+Only a complete miss can create a property on the receiver. -/
+private def setterOrFresh? (n : Nat) (call : Invoke n) {a : Addr} (name : String) (v : Val) (info : Lookup s a (.str name))
+    (create : Search (Run s (fun w =>
+      (setOnReceiverWithOutcome (Machine.call n) (.obj a) (.str name) v : M w SetOutcome)))) :
     AfterLookup info (fun w => (ordinarySetOutcome (Machine.call n) a (.obj a) (.str name) v
       (setOnReceiverWithOutcome (Machine.call n) (.obj a) (.str name) v) : M w SetOutcome)) := by
   unfold ordinarySetOutcome
   refine composeLookup info (fun p => ?_)
   cases p with
-  | some => exact failure
+  | some descriptor =>
+    exact match descriptor with
+    | .accessor _ (.obj setter) .. => by
+      refine compose (do return (← call s (.obj setter) (.obj a) [v]).run) (fun _ {_} => ?_)
+      exact pure (.ret SetOutcome.applied)
+    | _ => failure
   | none =>
+    -- A typed array on the path can absorb a canonical numeric miss.
+    by_cases nonIndex : (integerIndex (.str name)).isCanonical = false
+    case neg => exact failure
     let missing : Run s (fun w => (inspectMissingIntegerIndex a (.str name) : M w (Option Addr))) :=
       ⟨[], [], .ok none, fun _ _ _ _ => ⟨trivial, fun _ => by
         simp [inspectMissingIntegerIndex, missingIntegerIndexOwner, nonIndex]; rfl⟩⟩
     refine missing.bind (fun owner => ?_)
     cases owner with
-    | none => exact pure create
+    | none => exact create
     | some => exact failure
 
-/-- Keep the own-data fast path. On a miss, use the same chain evidence for
-proxy exclusion and OrdinarySet so the search only pays for one walk. -/
-def setProperty? (n : Nat) (base key v : Val) :
+/-- Keep the own-data fast path. For accessors and misses, share the lookup
+evidence between proxy exclusion and OrdinarySet. -/
+def setProperty? (n : Nat) (call : Invoke n) (base key v : Val) :
     Search (Run s (fun w => (setProp (Machine.call n) base key v : M w Unit))) :=
   match base, key with
   | .obj a, .str text =>
     match text.toString?, found : s.objAt a with
     | some name, some o =>
       match field : o.props.lookup (.str name) with
-      | none =>
+      | some (.data ..) => setOwn? n (.obj a) (.str text) v
+      | prop =>
         if ok : text = (name : JSString) ∧ a.region ≠ 0 ∧ o.proxy = none ∧ o.array = false ∧
-            o.integerView = none ∧ o.extensible = true ∧ (integerIndex (.str name)).isCanonical = false then do
+            o.integerView = none then do
           let result ← lookup? s a (.str name)
-          let ⟨_, own, plain, ordinary, view, extensible, nonIndex⟩ := ok
-          let step := freshOutcome? n name v result nonIndex
-            (createOnReceiver n name v found field own plain ordinary view extensible)
+          let ⟨_, own, plain, ordinary, view⟩ := ok
+          let step := setterOrFresh? n call name v result <|
+            if fresh : prop = none ∧ o.extensible = true then
+              pure (createOnReceiver n name v found (field.trans fresh.1) own plain ordinary view fresh.2)
+            else failure
           let write ← compose step.run
             (g := fun w outcome => (outcome.requireSuccess : M w Unit)) fun outcome {_} =>
               match outcome with
@@ -158,7 +169,6 @@ def setProperty? (n : Nat) (base key v : Val) :
               rw [← M.bind_apply]
               exact body.2 (host.mono fun _ mem => mem_merge.mpr (.inr mem))⟩
         else failure
-      | some _ => setOwn? n (.obj a) (.str text) v
     | _, _ => failure
   | _, _ => failure
 

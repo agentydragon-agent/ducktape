@@ -79,6 +79,8 @@ in ProtoJSON. `agentplane rpc sessions | jq -r '.method[].name'` lists methods f
 and `output` (both `DescriptorProto`). For example,
 `agentplane rpc sessions GetDispatch | jq '.input.field[].jsonName'` shows request keys.
 
+Follow a field's `typeName` with `agentplane rpc SERVICE --type FULL_NAME` to print the referenced
+message or enum descriptor, e.g. `agentplane rpc sessions --type .agentplane.proto.SessionSpec`.
 Supply a ProtoJSON request (inline, `@FILE` or `-` for stdin) to invoke a unary method.
 Use `{}` for an empty request. Calls return the full ProtoJSON response.
 For example, `agentplane rpc sessions GetDispatch '{"commandId":"ID"}'` returns a receipt
@@ -100,9 +102,10 @@ With both UIDs the CLI calls only the Dispatcher. For discovery, use `--sandbox 
 Sandbox UID. The CLI checks the returned name and any reported acting Identity UID before
 submitting just the UIDs. It reports the discovered UID even on a Dispatcher refusal.
 
-Use a Dispatcher that resolves names from live records for creation and the original receipt
-for retries before rolling out this CLI. The Dispatcher checks caller authority and verifies
-any legacy name in a pinned placement. JSON output preserves the returned placement and labels.
+Use a Dispatcher that accepts scalar placement UIDs before rolling out this CLI. The CLI writes
+`environmentUid` for hosted Sessions and `executorEnvironmentUid` for central Sessions. The
+Dispatcher checks both UIDs under the caller's authority. JSON output preserves the returned
+placement and Identity labels.
 After reconciling an uncertain reply, retry with the original UIDs and Session ID. Repeating
 discovery by name could select a replacement Sandbox.
 Send model input separately. For Session reads and turn waits, use
@@ -172,7 +175,8 @@ Left out on purpose:
 - `rpc sessions ReadMailbox` returns `mailbox` and up to 100 `entries` after the exclusive `afterCursor`.
   Use `rpc sessions AcknowledgeMailbox` with `throughCursor` only after processing the entire prefix.
 - **`rpc actions ListActionGroups '{}'` is large:** the service returns every Action's full description and input
-  schema inline. `actions list` prints the same Actions one per line.
+  schema inline. `actions list` prints the same Actions one per line. With an explicit group,
+  an unavailable group exits 3, an unknown group exits 5 and an available empty group exits 0.
 - **Without `--json`** (except RPC calls) prints concise text, one line per item. Text is not a stable interface; a script
   uses `--json`.
 - **Never TTY-dependent.** An agent's shell may or may not allocate a terminal, so output mode, color,

@@ -39,10 +39,10 @@ private def decide (n : Nat) (body : List Stmt) (ps : List HostPromise := []) : 
   return if window.all fun u => (Footprint.summary? k.answers k.state u).isSome then .keep else .opaque
 
 /-- The summary of the last statement from the exactly known state. -/
-private def lastSummary (body : List Stmt) : IO (Option (Option Bool)) := do
+private def lastSummary (body : List Stmt) (ps : List HostPromise := []) : IO (Option (Option Bool)) := do
   let (ready, units) ← linkUnits body
   let some u := units.getLast? | throw (IO.userError "empty program")
-  let k := (Footprint.Known.start [] ready).extend units.dropLast
+  let k := (Footprint.Known.start ps ready).extend units.dropLast
   return some ((Footprint.summary? k.answers k.state u).map fun x => x.throws)
 
 /-- A native cursor requires the live iteration methods. Unlike a spread,
@@ -101,7 +101,19 @@ private def checkDescriptorBudget : IO Unit := do
     | throw (IO.userError "missing descriptor write")
   unless value == 7 do throw (IO.userError "wrong descriptor value")
 
+private def checkIntegerViewWrites : IO Unit := do
+  let initial := { initialState World.probe 1 [] with region := 1 }
+  let .ok view s := alloc { proto := none, props := [], kind := .integerView ⟨"bytes", 0, .uint8⟩ } initial
+    | throw (IO.userError "cannot allocate typed array")
+  let .ok child t := alloc { proto := some view, props := [] } s
+    | throw (IO.userError "cannot allocate receiver")
+  for receiver in [view, child] do
+    let search := Footprint.setProperty? (s := Footprint.Probe.of t) 10 (fun _ _ _ _ => failure)
+      (.obj receiver) (.str "0") (.num 2)
+    if (search.run' 100).isSome then throw (IO.userError "typed array index must not become a fresh write")
+
 public def main : IO Unit := do
+  checkIntegerViewWrites
   checkDescriptorBudget
   checkRegExpSource
   checkIteratorGuards
@@ -181,7 +193,7 @@ public def main : IO Unit := do
   check "unresolved defineProperties" .opaque [counter, box, saved, accessors, label]
   check "installed getter writes a captured cell" .keep
     [counter, box, saved, accessors, .expr (read "box"), seen] (ps := [.ecmascript])
-  check "assignment invokes a setter" .opaque [counter, box, saved, accessors, put 2, seen] (ps := [.ecmascript])
+  check "installed own setter writes a captured cell" .keep [counter, box, saved, accessors, put 2, seen] (ps := [.ecmascript])
   let inheritedRead := const "box" (.obj [.proto (.obj [.getter (.str "v")
     (.mk (.fixed "get v") .method false [] [assign 1, .ret (.get .this (.str "own"))] none)]),
     .init (.str "own") (.num 7)])
@@ -189,9 +201,66 @@ public def main : IO Unit := do
       (.block []) (.throw .undef)]) matches some (some false) do
     throw (IO.userError "inherited getter must see the receiver's own property")
   check "inherited getter writes a captured cell" .keep [counter, inheritedRead, .expr (read "box"), seen]
-  let localSetter := const "box" (.obj [.proto (.obj [.setter (.str "v")
-    (.mk (.fixed "set v") .method false ["x"] [assign 1] none)])])
-  check "inherited local setter blocks creation" .opaque [counter, localSetter, put 2, seen]
+  let setV (body : List Stmt) := PropDef.setter (.str "v") (.mk (.fixed "set v") .method false ["x"] body none)
+  let setter (body : List Stmt) := const "box" (.obj [.proto (.obj [setV body]), .init (.str "own") (.num 0)])
+  let capture := Stmt.expr (.assign (.var "calls") (.var "x"))
+  let store := [capture, Stmt.expr (.assign (.member .this (.str "own")) (.var "x")), Stmt.ret (.num 99)]
+  let localSetter := setter store
+  check "inherited setter beside a literal" .swap [counter, localSetter, put 2, label]
+  check "inherited setter writes a captured cell" .keep [counter, localSetter, put 2, seen]
+  check "inherited setter writes its receiver" .keep
+    [counter, localSetter, put 2, const "seen" (.get (.var "box") (.str "own"))]
+  let expect (e v : Expr) := Stmt.ite (.binary .strictEq e v) (.block []) (.throw .undef)
+  unless (← lastSummary [counter, localSetter, .block [
+      expect (.assign (.member (.var "box") (.str "v")) (.num 2)) (.num 2),
+      expect (.get (.var "box") (.str "own")) (.num 2), expect (.var "calls") (.num 2),
+      expect (read "box") .undef, put 3, expect (.var "calls") (.num 3)]]) matches some (some false) do
+    throw (IO.userError "assignment must return the RHS and leave the inherited setter visible")
+  check "inherited setter writes before throwing" .keep
+    [counter, setter [capture, .throw (.num 7)], .tryCatch (put 2) none (.block []), seen]
+  check "inherited getter without setter" .opaque [counter, inheritedRead, put 2, label]
+  let getV := PropDef.getter (.str "v") (.mk (.fixed "get v") .method false [] [.throw .undef] none)
+  let ownSetter := const "box" (.obj [getV, setV store, .init (.str "own") (.num 0)])
+  check "own setter beside a literal" .swap [counter, ownSetter, put 2, label]
+  check "own setter writes its receiver" .keep
+    [counter, ownSetter, put 2, const "seen" (.get (.var "box") (.str "own"))]
+  unless (← lastSummary [counter, ownSetter, .block [
+      expect (.assign (.member (.var "box") (.str "v")) (.num 2)) (.num 2),
+      expect (.get (.var "box") (.str "own")) (.num 2), put 3, expect (.var "calls") (.num 3)]])
+      matches some (some false) do
+    throw (IO.userError "own assignment must skip the getter, return the RHS and preserve the setter")
+  let throwingSetter := const "box" (.obj [setV [capture, .throw (.num 7)]])
+  unless (← lastSummary [counter, throwingSetter, put 2]) matches some (some true) do
+    throw (IO.userError "own setter throw must propagate")
+  check "own setter writes before throwing" .keep
+    [counter, throwingSetter, .tryCatch (put 2) none (.block []), seen]
+  check "own getter blocks inherited setter" .opaque
+    [counter, const "box" (.obj [.proto (.obj [setV store]), getV]), put 2, label]
+  check "own setter reaching the host" .opaque [const "box" (.obj [setV [.expr (host)]]), put 2, label]
+  let numeric := PropDef.setter (.str "0") (.mk (.fixed "set 0") .method false ["x"] store none)
+  let writeIndex := Expr.assign (.member (.var "box") (.str "0")) (.num 2)
+  for (kind, prop) in [("own", numeric), ("inherited", PropDef.proto (.obj [numeric]))] do
+    let receiver := const "box" (.obj [prop, .init (.str "own") (.num 0)])
+    check s!"{kind} numeric setter writes a captured cell" .keep [counter, receiver, .expr writeIndex, seen]
+    unless (← lastSummary [counter, receiver, .block [expect writeIndex (.num 2),
+        expect (.get (.var "box") (.str "own")) (.num 2), expect (.var "calls") (.num 2)]])
+        matches some (some false) do
+      throw (IO.userError s!"{kind} numeric setter must receive the original receiver and RHS")
+  check "fresh numeric property remains unsupported" .opaque [box, .expr writeIndex, label]
+  let prevent := Stmt.expr (.callMethod (.prim (.globalRef "Object") []) (.str "preventExtensions") [.var "box"])
+  for (kind, receiver) in [("own", ownSetter), ("inherited", localSetter)] do
+    check s!"non-extensible receiver: {kind} setter writes a captured cell" .keep
+      [counter, receiver, prevent, put 2, seen] (ps := [.ecmascript])
+    unless (← lastSummary [counter, receiver, prevent, .block [put 2,
+        expect (.get (.var "box") (.str "own")) (.num 2), expect (.var "calls") (.num 2)]] [.ecmascript])
+        matches some (some false) do
+      throw (IO.userError s!"{kind} setter must update the non-extensible receiver")
+  check "inherited setter writes before throwing on a non-extensible receiver" .keep
+    [counter, setter [capture, .throw (.num 7)], prevent, .tryCatch (put 2) none (.block []), seen] (ps := [.ecmascript])
+  check "non-extensible receiver blocks creation" .opaque
+    [const "box" (.obj [.proto (.obj [])]), prevent, put 2, label] (ps := [.ecmascript])
+  check "non-extensible receiver with a getter only" .opaque
+    [counter, inheritedRead, prevent, put 2, label] (ps := [.ecmascript])
   check "fresh write after prototype miss" .swap [const "box" (.obj [.proto (.obj [])]), put 2, label]
   let inherited := const "box" (.obj [.proto (.obj [.setter (.str "v")
     (.mk (.fixed "set v") .method false ["x"] [.expr (host)] none)])])

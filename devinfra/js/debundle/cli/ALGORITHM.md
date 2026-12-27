@@ -109,6 +109,13 @@ leave earlier writes in place; the checker declines the summary when the error d
 Strict `delete` inspects the own descriptor without calling a getter. Logical assignment reads its reference
 once and follows the right-hand side and write only if the operator requires them. Creating a property by
 assignment requires a proven miss on the whole chain and an extensible ordinary receiver with a non-index key.
+For an ordinary receiver, an own or inherited local setter can also handle a numeric string key
+such as `"0"`, even when the receiver is non-extensible. The checker declines canonical numeric
+misses and lookups through typed arrays. The setter receives the original receiver as `this` and the
+assigned value as its argument. The checker tracks its effects, including writes before a throw.
+On success the assignment yields the assigned value without replacing the accessor or creating a
+data property. A getter-only descriptor blocks assignment even if a setter exists farther up the
+chain. The checker declines these assignments and calls it cannot summarize.
 
 Object patterns read each property in order, evaluating defaults only for `undefined`. Object spread checks
 enumerability again before reading each key: a previous getter can have changed it. Array patterns and
@@ -163,7 +170,7 @@ make an ambiguous selector appear unique.
 An anonymous statement claim occupies one place in each match. The checker identifies it by chunk, module,
 selector position and its ordinal among the module's claims. Only named targets can resolve a binding reference.
 
-After checking the moves, both file and annotated AST mode enforce the optional
+After checking the resolved layout, the CLI enforces the optional
 [import depth limit](README.md#import-depth) on the final graph. This host stack limit is outside the proof.
 
 Before publication, the [rename check](../checker/Graph/Rename.lean) rejects a module `var` whose declaration
