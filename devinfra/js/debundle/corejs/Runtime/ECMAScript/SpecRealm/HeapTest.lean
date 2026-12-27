@@ -72,6 +72,14 @@ private def checkFixedIds : IO Unit := do
       s!"the fixed intrinsic lookup did not round-trip {id.handle}"
     require (SpecRealm.addresses.get? id.handle).isSome
       s!"the fixed intrinsic ID has no heap address: {id.handle}"
+  let computedPath := s!"{IntegerViewKind.uint8.name}.prototype"
+  match SpecRealm.addrPathChecked computedPath with
+  | .ok address => require (address == integerViewProto .uint8)
+      "the computed typed-array prototype path resolved to the wrong address"
+  | .error reason => throw (IO.userError s!"the computed typed-array path failed: {reason}")
+  require (SpecRealm.addrPathChecked "MissingIntrinsic" ==
+      .error "unknown intrinsic path %MissingIntrinsic% in the generated catalog")
+    "an unknown computed intrinsic path did not return a useful error"
 
 def main : IO Unit := do
   checkAddresses
