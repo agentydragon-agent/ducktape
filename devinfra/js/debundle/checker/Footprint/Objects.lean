@@ -126,11 +126,15 @@ private def copySpreadKeys? (n : Nat) (call : Invoke n) (target source : Addr) (
   | [], _ => return .ret ()
   | k :: keys, _ => do
     tick
-    (← readOwnProperty? source k).bind fun _ => do
-      Run.branch (fun _ => do
-        (← getFrom? n call source k).bind fun v => do
-          (← createData? target k v own).bind fun _ => copySpreadKeys? n call target source own keys)
-        fun _ => copySpreadKeys? n call target source own keys
+    -- Read the next own property from the state left by this getter and write.
+    by
+      refine compose (readOwnProperty? source k) (fun _ {_} => ?_)
+      repeat' first
+        | exact copySpreadKeys? n call target source own keys
+        | exact getFrom? n call source k
+        | exact createData? target k _ own
+        | refine Run.branch (fun _ => ?_) (fun _ => ?_)
+        | refine compose ?_ (fun _ {_} => ?_)
 
 private def keyOrder? (source : Addr) (loop : Bool) :
     Search (Run s (fun w => (getForKeyOrder source loop : M w Obj))) := do
@@ -149,42 +153,35 @@ private def levels? (watch : Bool) : (n : Nat) → (a : Addr) → {s : Probe} �
   | 0, _, _ => failure
   | n+1, a, _ => do
     tick
-    by
-      simp only [forInLevels]
-      refine compose (keyOrder? _ _) (fun o {_} => ?_)
-      refine Run.branch (fun _ => failure) (fun _ => ?_)
-      refine compose (startWatch? _ _ _) (fun _ {_} => ?_)
-      cases o.proto <;> repeat' first
-        | exact levels? watch n _
-        | exact pure (.ret _)
-        | refine compose ?_ (fun _ {_} => ?_)
+    (← keyOrder? a true).bind fun o =>
+      Run.branch (fun _ => failure) fun _ => do
+        (← startWatch? watch a o).bind fun _ => by
+          cases h : o.proto with
+          | none => exact pure (.ret _)
+          | some b => exact do (← levels? watch n b).then_ fun _ _ => blind_pure _
 
-def forInKeys? (a : Addr) : Search (Run s (fun w => (forInKeys (.obj a) : M w Val))) := by
-  simp only [forInKeys, forInBaseLevels, map_eq_pure_bind]
-  repeat' first
-    | exact levels? _ _ _
-    | exact alloc? _
-    | exact pure (.ret _)
-    | refine compose ?_ (fun _ {_} => ?_)
+def forInKeys? (a : Addr) : Search (Run s (fun w => (forInKeys (.obj a) : M w Val))) := do
+  (← levels? true 32 a).bind fun levels => do
+    (← alloc? (forInKeyTable levels)).then_ fun _ _ => blind_pure _
 
 def checkForInKeys? (a table : Addr) :
-    Search (Run s (fun w => (checkForInKeys (.obj a) (.obj table) : M w Val))) := by
-  simp only [checkForInKeys, requireObj, pure_bind, forInBaseLevels]
-  repeat' first
-    | exact object? _
-    | exact levels? _ _ _
-    | refine Run.branch (fun _ => pure (.ret _)) (fun _ => failure)
-    | refine compose ?_ (fun _ {_} => ?_)
+    Search (Run s (fun w => (checkForInKeys (.obj a) (.obj table) : M w Val))) := do
+  (← object? table).bind fun _ => do
+    (← levels? false 32 a).bind fun _ => Run.branch (fun _ => return .ret Val.undef) fun _ => failure
 
 def copySpread? (n : Nat) (call : Invoke n) (target : Addr) (excluded : List Name) (v : Val) :
     Search (Run s (fun w => (copySpread (Machine.call n) target excluded v : M w Unit))) :=
   match v with
   | .obj source => do
     if own : target.region ≠ 0 then
-      let order ← keyOrder? source false
-      let keys : Run s (fun w => (ownKeys (.obj source) : M w (List PropertyKey))) ←
-        order.bind fun o => return .ret (Obj.orderedOwnKeys o)
-      keys.bind fun ks => copySpreadKeys? n call target source own (ks.filter fun k => !k.string?.any excluded.contains)
+      -- Let CoreJS filter the snapshot before any property reads.
+      by
+        simp only [copySpread, ownKeys]
+        repeat' first
+          | exact keyOrder? source false
+          | exact copySpreadKeys? n call target source own _
+          | exact pure (.ret _)
+          | refine compose ?_ (fun _ {_} => ?_)
     else failure
   | .undef | .null | .bigint _ | .num _ | .bool _ | .symbol _ => return .ret ()
   | _ => failure
@@ -365,43 +362,43 @@ def defineProperties? (n : Nat) (call : Invoke n) (args : List Val) :
 private def ordinaryInstance? (n : Nat) (call : Invoke n) (v : Val) (ctor : Addr) :
     Search (Run s (fun w => (ordinaryInstance (Machine.call n) v (.obj ctor) : M w Val))) :=
   match v with
-  | .obj _ => by
-    simp only [ordinaryInstance, chainContains]
-    refine compose (readProperty? n call _ _) (fun proto {_} => ?_)
-    cases proto with
-    | obj _ =>
-      simp only [requireObj, pure_bind]
-      repeat' first
-        | exact object? _
-        | exact walkPrototype? _ _
-        | exact pure (.ret _)
-        | refine compose ?_ (fun _ {_} => ?_)
-    | _ => exact failure
+  | .obj a => do
+    let proto : Run s (fun w => (getProp (Machine.call n) (.obj ctor) (.str "prototype") : M w Val)) :=
+      (← getFrom? n call ctor (.str "prototype")).cast fun _ _ _ _ => rfl
+    proto.bind fun
+      | .obj target => do
+        let object ← object? a
+        return (← object.bind (g := fun w o => (do return Val.bool (← chainContains target o.proto) : M w Val))
+          fun o => do
+            let chain : Run _ (fun w => (chainContains target o.proto : M w Bool)) ←
+              (← object? target).bind fun _ => walkPrototype? target o.proto
+            chain.then_ (g := fun w b => (pure (Val.bool b) : M w Val)) fun b _ => blind_pure (Val.bool b)).cast fun _ _ _ _ => rfl
+      | _ => failure
   | .error .. | .host _ => failure
-  | .undef | .null | .bool _ | .num _ | .str _ | .bigint _ | .symbol _ => return .ret _
+  | .undef | .null | .bool _ | .num _ | .str _ | .bigint _ | .symbol _ => return .ret (Val.bool false)
 
-private def hookTruth? (v : Val) : Search (Run s (fun w => (lift (toBoolean v w.hostObject) : M w Bool))) :=
-  if plain : Val.isHost v = false then
-    Run.ofBlind fun w => by rw [toBoolean_local plain w.hostObject World.probe.hostObject]; exact blind_lift _
-  else failure
-
-/-- Follow InstanceofOperator's binds: even a non-callable RHS can supply a
-custom method. Lookup, callability and invocation each see the preceding edits. -/
+/-- InstanceofOperator resolves @@hasInstance before testing callability. -/
 def instanceOf? (n : Nat) (call : Invoke n) (v ctor : Val) :
     Search (Run s (fun w => (instanceOf (Machine.call n) v ctor : M w Val))) :=
   match ctor with
-  | .obj _ => by
-    simp only [instanceOf, requireObj, pure_bind]
-    repeat' first
-      | exact readProperty? n call _ _
-      | exact callable? _
-      | exact ordinaryInstance? n call _ _
-      | exact (do return (← call _ _ _ _).run)
-      | exact hookTruth? _
-      | exact pure (.ret _)
-      | exact Run.ofBlind fun _ => blind_throw _
-      | refine Run.branch (fun _ => ?_) (fun _ => ?_)
-      | refine compose ?_ (fun _ {_} => ?_)
+  | .obj a => do
+    let method : Run s (fun w => (getProp (Machine.call n) (.obj a) (.symbol (.wellKnown .hasInstance)) : M w Val)) :=
+      (← getFrom? n call a (.symbol (.wellKnown .hasInstance))).cast fun _ _ _ _ => rfl
+    method.bind fun hook =>
+      Run.branch (fun _ => do
+        (← callable? a).bind fun _ =>
+          Run.branch (fun _ => ordinaryInstance? n call v a) fun _ => return .ret (Val.bool false))
+      fun _ =>
+        Run.branch (fun _ => do
+          (← callable? a).bind fun _ =>
+            Run.branch (fun _ => ordinaryInstance? n call v a) fun _ => Run.ofBlind fun _ => blind_throw _)
+        fun _ => do
+          (← call _ hook (.obj a) [v]).run.bind fun result => do
+            if plain : Val.isHost result = false then
+              Run.ofBlind fun w => by
+                rw [toBoolean_local plain w.hostObject World.probe.hostObject]
+                exact (blind_lift _).bind fun _ => blind_pure _
+            else failure
   | _ => failure
 
 end Debundle.Checker.Footprint
