@@ -307,7 +307,7 @@ private def applyResolved (input : TrialInput) (root out work : System.FilePath)
   record (.accepted batch [])
   -- Renames are numbered after all owners and import-only requests.
   let plan ← ofCheck (RunProgress.refuse progress) guarantees.finding ((SelectorRealization.planEdits run facts renameMembers).mapError
-    fun (i, why) => { operation := batch.count + i, refusal := Refusal.ofReason why.reason })
+    fun (i, why) => { position := .rename i, preceding := batch.count, refusal := Refusal.ofReason why.reason })
   record (.accepted batch plan.names.kept.toList)
   finishLayout trial (publish run plan)
 

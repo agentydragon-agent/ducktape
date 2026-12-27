@@ -24,6 +24,14 @@ open Lean (Json)
 
 namespace Debundle.Cli
 
+/-- Preserve the command-line refusal text while keeping operation IDs out of
+the checker result itself. -/
+instance : ToString IndexedRefusal := ⟨fun r =>
+  let operation := match r.position with
+    | .layout => 1
+    | .rename position => r.preceding + position
+  s!"operation {operation}: {r.refusal.reason}"⟩
+
 /-- Record a refused layout check in `refusal` before failing. -/
 def ofCheck (refusal : IndexedRefusal → IO Unit) (finding : String → Json → IO Unit := fun _ _ => pure ()) :
     Except IndexedRefusal α → IO α
