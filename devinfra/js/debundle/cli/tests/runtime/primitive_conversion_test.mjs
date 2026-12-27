@@ -1,17 +1,36 @@
 import assert from "node:assert/strict";
+import { existsSync } from "node:fs";
+import path from "node:path";
 import { test } from "node:test";
-import { checkMovedResult, providerResultMove } from "../../moved_result.mjs";
+import { pathToFileURL } from "node:url";
+import { debundle } from "../../check_move.mjs";
+import { binding, specArgs, stageSpec } from "./selector_spec.mjs";
 
 function check(body, expected, reason) {
-  return checkMovedResult({
-    move: providerResultMove,
-    provider: `export const result = (() => { ${body} })();`,
-    entry: `import { result } from "./provider.mjs";
-      if (result !== ${JSON.stringify(expected)}) throw "wrong conversion";
-      export { result };`,
-    observe: async (url) => assert.equal((await import(url)).result, expected),
-    failure: reason && { end: "stopped", reason },
-  });
+  return (async () => {
+    const entry = `export const result = (() => { ${body} })();
+      if (result !== ${JSON.stringify(expected)}) throw "wrong conversion";`;
+    const staged = stageSpec(entry, [binding("result")], {
+      owner: "result",
+      host: { builtins: ["ecmascript"] },
+    });
+    const verdict = debundle(specArgs(staged), reason ? 1 : 0);
+    assert.equal(verdict.mode, "certified_startup");
+    assert.equal(verdict.guarantee, "all_outcomes", verdict.reason);
+    assert.equal((await import(pathToFileURL(staged.entry))).result, expected);
+    if (reason) {
+      assert.equal(verdict.status, "rejected");
+      assert.equal(verdict.certificateStartup, undefined);
+      assert.equal(verdict.reference.end, "stopped");
+      assert.equal(verdict.reference.reason, reason);
+      assert.equal(existsSync(staged.out), false);
+      return;
+    }
+    assert.equal(verdict.status, "accepted");
+    assert.equal(verdict.reference.end, "normal");
+    assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+    assert.equal((await import(pathToFileURL(path.join(staged.out, "entry.mjs")))).result, expected);
+  })();
 }
 
 test("function addition observes the default hint and the original receiver", () =>

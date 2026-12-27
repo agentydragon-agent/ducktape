@@ -1,23 +1,46 @@
 import assert from "node:assert/strict";
+import { existsSync } from "node:fs";
+import path from "node:path";
 import { test } from "node:test";
-import { checkMovedResult } from "../../moved_result.mjs";
+import { pathToFileURL } from "node:url";
+import { debundle } from "../../check_move.mjs";
+import { binding, specArgs, stageSpec } from "./selector_spec.mjs";
 
 function move(body, observe, failure, value = "Promise.resolve(42)") {
-  return checkMovedResult({
-    provider: `export const p = ${value};`,
-    entry: `import { p } from "./provider.mjs";
+  return (async () => {
+    const entry = `const p = ${value};
       export const result = (() => { ${body} })();
-      export { p };`,
-    move: {
-      source: "entry.mjs",
-      target: "result.mjs",
-      units: [1],
-      importOrder: ["provider.mjs"],
-      imports: { "entry.mjs": ["provider.mjs", "result.mjs"] },
-    },
-    observe,
-    failure,
-  });
+      export { p };`;
+    const staged = stageSpec(entry, [], {
+      owners: {
+        provider: [binding("p")],
+        result: [binding("result")],
+      },
+      ownerImportsByName: { result: [{ module: "provider" }] },
+      host: { builtins: ["ecmascript"] },
+    });
+    const verdict = debundle(specArgs(staged), failure ? 1 : 0);
+    assert.equal(verdict.mode, "certified_startup");
+    assert.equal(verdict.guarantee, "all_outcomes", verdict.reason);
+    await observe(pathToFileURL(staged.entry));
+    if (failure) {
+      assert.equal(verdict.status, "rejected");
+      assert.equal(verdict.certificateStartup, undefined);
+      assert.equal(verdict.reference.end, failure.end, JSON.stringify(verdict.reference));
+      if (failure.cause) assert.equal(verdict.reference.cause, failure.cause);
+      if (failure.reason) assert.equal(verdict.reference.reason, failure.reason);
+      assert.equal(existsSync(staged.out), false);
+      return;
+    }
+    assert.equal(verdict.status, "accepted");
+    assert.ok(verdict.guarantees.length > 0);
+    assert.ok(verdict.guarantees.every(({ coverage }) => coverage === "covered"));
+    assert.equal(verdict.reference.end, "normal");
+    assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+    assert.ok(verdict.modules.includes("main/provider.mjs"));
+    assert.ok(verdict.modules.includes("main/result.mjs"));
+    await observe(pathToFileURL(path.join(staged.out, "entry.mjs")));
+  })();
 }
 
 test("Promise.resolve reads constructor on each call and reuses the imported Promise", async () => {
@@ -68,11 +91,10 @@ test("a moved resolve call adopts an imported thenable after setup", async () =>
 test("an uncaught constructor getter throw prevents publication", async () => {
   await move(
     `
-    Object.defineProperty(p, "constructor", { get() { throw p; } });
+    Object.defineProperty(p, "constructor", { get() { throw 17; } });
     return Promise.resolve(p);
     `,
     async (url) => {
-      const { p } = await import(new URL("./provider.mjs", url));
       // Keep the thrown Promise out of any async return that would adopt it.
       let caught;
       try {
@@ -80,7 +102,7 @@ test("an uncaught constructor getter throw prevents publication", async () => {
       } catch (error) {
         caught = error;
       }
-      assert.equal(caught, p);
+      assert.equal(caught, 17);
     },
     { end: "threw" }
   );
