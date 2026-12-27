@@ -113,6 +113,16 @@ private def checkIntegerViewWrites : IO Unit := do
     if (search.run' 100).isSome then throw (IO.userError "typed array index must not become a fresh write")
 
 public def main : IO Unit := do
+  let id : Footprint.SymbolId := ⟨4, ⟨2, 7⟩⟩
+  let hostName := "\x00.4.2.7"
+  let replacement := Val.obj ⟨9, 3⟩
+  let valuation : Footprint.Valuation := fun _ => replacement
+  unless Footprint.fillVal valuation (.host hostName) == .host hostName do
+    throw (IO.userError "a host identity was mistaken for a checker symbol")
+  unless Footprint.fillVal valuation (.checkerSymbol id.step id.binding) == replacement do
+    throw (IO.userError "a checker symbol did not use its typed valuation")
+  unless Footprint.closedVal (.host hostName) && !Footprint.closedVal (.checkerSymbol id.step id.binding) do
+    throw (IO.userError "host and checker symbol closedness was conflated")
   checkIntegerViewWrites
   checkDescriptorBudget
   checkRegExpSource
