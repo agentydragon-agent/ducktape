@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
 
-from agentplane.controlplane.environments.testing.sandboxcluster.identity import SandboxIdentity
+from agentplane.controlplane.environments.testing.environmentcluster.identity import EnvironmentIdentity
 from agentplane.env import config_pb2
 
 # The generated protocol stubs' own stub chain, which the mypy aspect resolves for direct deps only.
@@ -12,11 +12,10 @@ from agentplane.env import config_pb2
 
 
 @dataclass(frozen=True)
-class SandboxLaunch:
+class EnvironmentLaunch:
     """Launch values used by runner integration tests."""
 
-    sandbox: SandboxIdentity
-    bootstrap: str | None
+    sandbox: EnvironmentIdentity
     platform_instructions: str
 
 
@@ -30,7 +29,7 @@ class NativeLaunch:
 @dataclass(frozen=True)
 class RunnerTestConfig:
     state_dir: Path
-    launch: SandboxLaunch
+    launch: EnvironmentLaunch
     harness_environment: dict[str, str]
     claude: NativeLaunch | None = None
     codex: NativeLaunch | None = None

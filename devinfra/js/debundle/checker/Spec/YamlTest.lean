@@ -23,7 +23,7 @@ private def testMultilineFlow : IO Unit := do
     "  {label: \"gamma, # nested quoted data\", nested: [one,",
     "    two]},",
     "  final",
-    "]"]
+    "  ]"]
   let values ← IO.ofExcept <| Yaml.find parsed "values"
   check (values == .sequence #[
     .scalar "alpha",
@@ -62,6 +62,16 @@ private def testMatchColon : IO Unit := do
 def main : IO Unit := do
   testMatchColon
   testMultilineFlow
+  let plain ← IO.ofExcept <| Yaml.parse <| String.intercalate "\n" [
+    "team's: /team's/app/ # docs/",
+    "width: 2\" # inches",
+    "flow: [team's, # comment",
+    "  'quoted # value', {key: another's}]"]
+  check (plain == .mapping #[
+    ("team's", .scalar "/team's/app/"), ("width", .scalar "2\""),
+    ("flow", .sequence #[.scalar "team's", .scalar "quoted # value",
+      .mapping #[("key", .scalar "another's")]])])
+    "a quote inside plain text hid a comment or a delimiter"
   let quoted ← IO.ofExcept <| Yaml.parse <| String.intercalate "\n" [
     "'it''s: # a key': [\"a\\\" ] # b\",",
     "  'c'' ] # d'] # outside"]
@@ -79,5 +89,10 @@ def main : IO Unit := do
   match Yaml.parse "value: 1\nvalue: 2\n" with
   | .error _ => pure ()
   | .ok _ => throw (IO.userError "accepted a duplicate YAML mapping key")
+  for source in [
+      "key: &label text", "key: [!!str text]", "!local key: text",
+      "key: &label [one]", "key: !local {nested: two}", "key: !!seq [one]",
+      "? [key]\n: value", "key: first\n---\nkey: second", "# no document"] do
+    if (Yaml.parse source).isOk then throw (IO.userError s!"accepted unsupported YAML: {source}")
 
 end

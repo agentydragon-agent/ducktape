@@ -277,15 +277,13 @@ so a time budget has to hold on slow workers.
 
 ## Sandbox lifecycle coverage
 
-The model-free storage scenario in `test_pod` creates a Sandbox and waits for its own `Ready=True` and
-`Bootstrapped` conditions, reads the markers its bootstrap wrote, suspends it until the Pod is gone,
-resumes it with its state and workspace volumes unchanged, and deletes it until it and its claims are gone.
-The controller gates Ready on workload readiness, runner connection and bootstrap success.
+The model-free storage scenario in `test_pod_storage` waits for `Ready=True`, then writes
+state and workspace markers in Session setup. After suspension removes the Pod, a new Session
+verifies the markers and the test checks that volume identities survived. It then verifies deletion.
+The controller gates Ready on workload readiness and the Runtime connection.
 
-Exact bootstrap and seal-before-stop ordering belongs in deterministic
-[controller tests](../../controlplane/environments/internal/controller/controller_test.go), including
-`TestReadyWaitsForTheBootstrapAndStopsOnItsFailure` and
-`TestSuspensionWaitsForRuntimeToQuiesce`.
+[Controller tests](../../controlplane/environments/internal/controller/controller_test.go) cover setup
+and seal ordering in `TestSuspensionWaitsForARunningSetup` and `TestSuspensionWaitsForRuntimeToQuiesce`.
 
 ## VM Sandboxes
 
@@ -293,7 +291,7 @@ The required `test_vm` creates Claude and Codex sessions through the native Envi
 Dispatcher and History services. It shares `vm_native_manifests.json` with the manual TCG
 comparison. The manual storage and OOM suites use `vm_manifests.json` for their App calls.
 Both fixtures install production's KubeVirt release and Kyverno's admission controller through
-[`sandboxes.py`](../vm/sandboxes.py). The required suite
+[`environments.py`](../vm/environments.py). The required suite
 uses nested KVM on the hosted workers. The manual `test_vm_tcg` comparison and managed diagnostics
 use QEMU software emulation. Kyverno adds the egress relay to each launcher Pod as in
 production. The fixture applies once KubeVirt's VirtualMachine API is served: the Sandbox Controller
