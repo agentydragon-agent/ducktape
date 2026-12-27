@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"errors"
 
+	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/postgres"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	pb "github.com/agentydragon/ducktape/agentplane/thread_service/api/threadspb"
@@ -19,12 +20,17 @@ import (
 // ChangesChannel carries a Thread ID after each commit that changes what its watchers read.
 const ChangesChannel = "agentplane_authored_thread_changes"
 
+type LookupUID func(string) (auth.Identity, bool, error)
+
 type Store struct {
-	db      *sql.DB
-	queries *sqlcdb.Queries
+	lookupUID LookupUID
+	db        *sql.DB
+	queries   *sqlcdb.Queries
 }
 
-func New(db *sql.DB) Store { return Store{db: db, queries: sqlcdb.New(db)} }
+func New(db *sql.DB, lookupUID LookupUID) Store {
+	return Store{db: db, queries: sqlcdb.New(db), lookupUID: lookupUID}
+}
 
 // Participant represents either the operator or one exact Identity.
 type Participant struct {
@@ -41,7 +47,34 @@ func thread(row sqlcdb.Thread) *pb.Thread {
 }
 
 func (s Store) Create(ctx context.Context, r *pb.CreateThreadRequest) (*pb.Thread, error) {
-	row, err := s.queries.CreateThread(ctx, r.ThreadId, r.Agent.GetName(), r.Agent.GetUid())
+	// The participant is immutable. Recover a committed creation even if the
+	// Identity has since disappeared or the policy watch is unavailable.
+	row, err := s.queries.GetThread(ctx, sqlcdb.GetThreadParams{ThreadID: r.ThreadId, IsOperator: true})
+	if err == nil {
+		t := thread(row)
+		if t.Agent.GetUid() != r.Agent.GetUid() || (r.Agent.GetName() != "" && t.Agent.GetName() != r.Agent.GetName()) {
+			return nil, status.Error(codes.AlreadyExists, "thread ID already bound")
+		}
+		return t, nil
+	}
+	if !errors.Is(err, sql.ErrNoRows) {
+		return nil, err
+	}
+
+	var name string
+	if r.Agent != nil {
+		id, found, err := s.lookupUID(r.Agent.Uid)
+		if err != nil {
+			return nil, status.Error(codes.Unavailable, "Identity view unavailable")
+		}
+		if !found || id.UID != r.Agent.Uid || id.Name == "" || (r.Agent.Name != "" && r.Agent.Name != id.Name) {
+			return nil, status.Error(codes.FailedPrecondition, "agent does not match a live Identity")
+		}
+		name = id.Name
+	}
+	// A concurrent creator can win after the read. The upsert still checks
+	// the complete binding and never changes membership or revocation.
+	row, err = s.queries.CreateThread(ctx, r.ThreadId, name, r.Agent.GetUid())
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, status.Error(codes.AlreadyExists, "thread ID already bound")
 	}
@@ -57,7 +90,7 @@ func (s Store) Revoke(ctx context.Context, r *pb.RevokeParticipantRequest) error
 		return err
 	}
 	defer tx.Rollback()
-	if _, err := s.queries.WithTx(tx).RevokeParticipant(ctx, r.ThreadId, r.Agent.GetName(), r.Agent.GetUid()); err != nil {
+	if _, err := s.queries.WithTx(tx).RevokeParticipant(ctx, r.ThreadId, r.Agent.GetUid(), r.Agent.GetName()); err != nil {
 		return err
 	}
 	if err := postgres.Notify(ctx, tx, ChangesChannel, r.ThreadId); err != nil {
