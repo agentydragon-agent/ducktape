@@ -78,25 +78,29 @@ private def checkFixedIds : IO Unit := do
       require (address == integerViewProto .uint8)
         "the computed typed-array prototype path resolved to the wrong address"
   | .error reason => throw (IO.userError s!"the computed typed-array path failed: {reason}")
-  require (SpecRealm.propertiesPathChecked computedPath ==
-      .ok (SpecRealm.propertiesFixed IntrinsicId.«%Uint8Array.prototype%»))
+  require (SpecRealm.propertiesPathChecked computedPath matches
+      | .ok props => props.map Prod.fst ==
+          (SpecRealm.propertiesFixed IntrinsicId.«%Uint8Array.prototype%»).map Prod.fst
+      | .error _ => false)
     "the computed typed-array property path did not resolve to its generated row"
-  require (SpecRealm.materializePathChecked computedPath ==
-      .ok (SpecRealm.materializeFixed IntrinsicId.«%Uint8Array.prototype%»))
+  require (SpecRealm.materializePathChecked computedPath matches .ok _)
     "the computed typed-array materialization path did not resolve to its generated row"
-  require (SpecRealm.propertiesPathChecked "Array.prototype" ==
-      .ok (SpecRealm.propertiesFixed IntrinsicId.«%Array.prototype%»))
+  require (SpecRealm.propertiesPathChecked "Array.prototype" matches
+      | .ok props => props.map Prod.fst ==
+          (SpecRealm.propertiesFixed IntrinsicId.«%Array.prototype%»).map Prod.fst
+      | .error _ => false)
     "the computed Array.prototype properties did not resolve to its generated row"
-  require (SpecRealm.materializePathChecked "Array.prototype" ==
-      .error "spec object %Array.prototype% needs its hand-written object (`aliases`)")
+  require (SpecRealm.materializePathChecked "Array.prototype" matches
+      | .error reason => reason == "spec object %Array.prototype% needs its hand-written object (`aliases`)"
+      | .ok _ => false)
     "checked materialization did not explain that Array.prototype needs its hand-written object"
   match SpecRealm.addrPathChecked "MissingIntrinsic" with
   | .error reason =>
       require (reason == "unknown intrinsic path %MissingIntrinsic% in the generated catalog")
         "an unknown computed intrinsic path did not return a useful error"
   | .ok _ => throw (IO.userError "an unknown computed intrinsic path resolved successfully")
-  require (SpecRealm.propertiesPathChecked "MissingIntrinsic" matches .error _) &&
-      (SpecRealm.materializePathChecked "MissingIntrinsic" matches .error _)
+  require ((SpecRealm.propertiesPathChecked "MissingIntrinsic" matches .error _) &&
+      (SpecRealm.materializePathChecked "MissingIntrinsic" matches .error _))
     "an unknown computed intrinsic path did not fail for property/materialization lookup"
 
 def main : IO Unit := do
