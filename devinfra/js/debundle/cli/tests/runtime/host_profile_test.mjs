@@ -312,8 +312,11 @@ test("installing an inherited value or getter invalidates the global observation
       source,
       owner: "root",
     });
-    assert.equal(verdict.reference.cause, "promise_violated");
-    assert.equal(verdict.reference.reason, property);
+    assert.equal(verdict.reference.cause, "model");
+    assert.equal(
+      verdict.reference.reason,
+      `unsupported inherited global lookup after Object.prototype write: ${property}`
+    );
     assert.equal(verdict.certificateStartup, undefined);
     assert.equal(existsSync(out), false);
   }
@@ -357,8 +360,11 @@ test("an inherited getter installed inside a call invalidates even a temporary o
     source,
     owner: "root",
   });
-  assert.equal(verdict.reference.cause, "promise_violated");
-  assert.equal(verdict.reference.reason, property);
+  assert.equal(verdict.reference.cause, "model");
+  assert.equal(
+    verdict.reference.reason,
+    `unsupported inherited global lookup after Object.prototype write: ${property}`
+  );
   assert.equal(verdict.certificateStartup, undefined);
   assert.equal(existsSync(out), false);
 });
