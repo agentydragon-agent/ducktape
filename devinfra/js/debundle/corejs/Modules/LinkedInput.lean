@@ -370,6 +370,70 @@ private def simpleBlockVars : ESTree.Stmt → Bool
     | stmt => (ESTree.Scan.varNames stmt).isEmpty
   | stmt => (ESTree.Scan.varNames stmt).isEmpty
 
+private def BodyFormat.retainUnit (format : BodyFormat) (origin : Nat) (j : ESTree.Stmt)
+    (exported : Bool) (loaderNames : Option (List Name)) : Except StructuralRefusal LoweredUnit := do
+  let s ←
+    match format with
+    | .structural _ _ _ => OpaqueInput.unitStructural origin j loaderNames
+    | _ => (OpaqueInput.unit origin j loaderNames format.shared).mapError StructuralRefusal.unclassified
+  return ⟨s, (if exported then (ESTree.Scan.topDefs (.statement j)).eraseDups else []), [],
+    .deliberatelyRetained "opaque retention selected by the lowering policy"⟩
+
+private def simpleControlFlow (declaring : Std.HashMap Name Nat) (j : ESTree.Stmt) : Bool :=
+  match j with
+  | .block _ => simpleBlockVars j
+  | .if_ _ yes no => simpleBlockVars yes && no.all simpleBlockVars
+  -- The head and body use separate binders. A lexical head gets a
+  -- fresh cell even when a direct body var belongs to the module.
+  | .for_ _ _ _ body
+  | .forIn (.variable _) _ body
+  | .forOf false (.variable _) _ body => simpleBlockVars body
+  -- An assignment head declares nothing. Require a local module binding
+  -- before lowering its per-key assignment, even if no keys are visited.
+  | .forIn (.pattern (.identifier id)) _ body
+  | .forOf false (.pattern (.identifier id)) _ body =>
+      id.binding == some .module && declaring.contains id.name && simpleBlockVars body
+  -- Lowering validates each destination of a destructuring assignment.
+  | .forIn (.pattern _) _ body
+  | .forOf false (.pattern _) _ body => simpleBlockVars body
+  -- Module vars declared directly in the protected block have the same
+  -- binder as in a standalone block. In particular do not admit a var
+  -- initializer inside a catch: its parameter can shadow the hoisted name.
+  | .try_ stmts handler cleanup => simpleBlockVars (.block stmts) &&
+      handler.all (fun h => (ESTree.Scan.varNames (.block h.body)).isEmpty) &&
+      cleanup.all (fun block => (ESTree.Scan.varNames (.block block)).isEmpty)
+  | _ => false
+
+private def BodyFormat.lowerControlFlow (format : BodyFormat) (profile : HostProfile)
+    (imports : List Name) (declaring : Std.HashMap Name Nat) (origin : Nat)
+    (j : ESTree.Stmt) (exported : Bool) (located : Option ModuleInput.Location) :
+    Except StructuralRefusal (Option LoweredUnit) := do
+  let simpleControl := located.isNone && simpleControlFlow declaring j
+  unless !exported && (simpleControl || (j matches .switch .. | .labeled .. | .throw _)) do
+    return none
+  let contextCheck := checkOperationsDeclarationContext (.stmt j) (ESTree.Node.stmt j).type located format.shared
+  if let .error refusal := contextCheck then
+    if simpleControl then
+      return some (← format.retainUnit origin j false none)
+    throw refusal
+  -- Concrete lowering gives the planner a precise footprint. A statement it
+  -- cannot express runs as a world request with every name it can mean.
+  let (ast, sites) := numberSites origin format.scripts j
+  let concrete : Except String Stmt :=
+    if sites.templates.isEmpty then
+      (FromESTree.linkedUnit origin imports declaring ast profile located format.shared).mapError
+        LoweringError.reason
+    else .error "template sites"
+  match concrete with
+  | .ok stmt => return some ⟨stmt, [], [], .concrete⟩
+  | .error concreteWhy =>
+    if simpleControl then
+      let retained ← format.retainUnit origin j false none
+      return some { retained with disposition := .unsupportedSyntax concreteWhy }
+    let retained ← (format.retainUnit origin j false none).mapError
+      (StructuralRefusal.mapReason fun why => s!"{concreteWhy}; as an opaque unit: {why}")
+    return some { retained with disposition := .unsupportedSyntax concreteWhy }
+
 /-- `declaring` is as for `FromESTree.linkedUnit`. -/
 private partial def BodyFormat.lower (format : BodyFormat) (profile : HostProfile) (imports : List Name)
     (declaring : Std.HashMap Name Nat) (origin : Nat) (providerSite : Option (String × Nat)) (j : ESTree.Stmt) (exported : Bool) :
@@ -385,15 +449,6 @@ private partial def BodyFormat.lower (format : BodyFormat) (profile : HostProfil
     return ⟨(← (FromESTree.linkedUnit origin imports declaring ast profile located format.shared).mapError loweringRefusal), [],
         sites.templates.toList, .concrete⟩
   let lowerConcrete := lowerConcrete' none
-  let retain (loaderNames : Option (List Name)) := do
-    let s ←
-      match format with
-      | .structural _ _ _ =>
-        OpaqueInput.unitStructural origin j loaderNames
-      | _ =>
-        (OpaqueInput.unit origin j loaderNames format.shared).mapError StructuralRefusal.unclassified
-    return ⟨s, (if exported then (ESTree.Scan.topDefs (.statement j)).eraseDups else []), [],
-      .deliberatelyRetained "opaque retention selected by the lowering policy"⟩
   -- The pinned module path, once this unit's location reads lower concretely there.
   let mut located : Option ModuleInput.Location := none
   match format with
@@ -410,10 +465,10 @@ private partial def BodyFormat.lower (format : BodyFormat) (profile : HostProfil
           match providerSite with
           | none => location.entryAccess.unitNames[origin]?
           | some (name, ordinal) => (location.forModule name).unitNames[ordinal]?
-        return ← retain names
+        return ← format.retainUnit origin j exported names
   | .recorded scripts =>
     if scripts.contains (origin, 0) then
-      return ← retain none
+      return ← format.retainUnit origin j exported none
   | .operations location pinned shared =>
     if ModuleLocation.relocatable shared location (.stmt j) ||
         (!pinned && location.staticResolve && ModuleLocation.dependent shared (.stmt j) &&
@@ -435,7 +490,7 @@ private partial def BodyFormat.lower (format : BodyFormat) (profile : HostProfil
           lowerConcrete' (some location)
         if let .ok lowered := concrete then return lowered
       -- The world runs top-level reads of the module's location in a retained unit.
-      match retain (some []) with
+      match format.retainUnit origin j exported (some []) with
       | .ok retained => return retained
       | .error refusal =>
         if ModuleLocation.unresolved shared location (.stmt j) then throw refusal
@@ -455,65 +510,22 @@ private partial def BodyFormat.lower (format : BodyFormat) (profile : HostProfil
           (checkOperationsDeclarationContext (.stmt j) "expression statement" none format.shared).toBool then
         if let .ok stmt := FromESTree.linkedUnit origin imports declaring ast profile none format.shared then
           return ⟨stmt, [], [], .concrete⟩
-      return ← retain none
-    let simpleControl := located.isNone && (match j with
-      | .block _ => simpleBlockVars j
-      | .if_ _ yes no => simpleBlockVars yes && no.all simpleBlockVars
-      -- The head and body use separate binders. A lexical head gets a
-      -- fresh cell even when a direct body var belongs to the module.
-      | .for_ _ _ _ body
-      | .forIn (.variable _) _ body
-      | .forOf false (.variable _) _ body => simpleBlockVars body
-      -- An assignment head declares nothing. Require a local module binding
-      -- before lowering its per-key assignment, even if no keys are visited.
-      | .forIn (.pattern (.identifier id)) _ body
-      | .forOf false (.pattern (.identifier id)) _ body =>
-          id.binding == some .module && declaring.contains id.name && simpleBlockVars body
-      -- Lowering validates each destination of a destructuring assignment.
-      | .forIn (.pattern _) _ body
-      | .forOf false (.pattern _) _ body => simpleBlockVars body
-      -- Module vars declared directly in the protected block have the same
-      -- binder as in a standalone block. In particular do not admit a var
-      -- initializer inside a catch: its parameter can shadow the hoisted name.
-      | .try_ stmts handler cleanup => simpleBlockVars (.block stmts) &&
-          handler.all (fun h => (ESTree.Scan.varNames (.block h.body)).isEmpty) &&
-          cleanup.all (fun block => (ESTree.Scan.varNames (.block block)).isEmpty)
-      | _ => false)
-    if !exported && (simpleControl || (j matches .switch .. | .labeled .. | .throw _)) then
-      let contextCheck := checkOperationsDeclarationContext (.stmt j) (ESTree.Node.stmt j).type located format.shared
-      if let .error refusal := contextCheck then
-        if simpleControl then return ← retain none
-        else throw refusal
-      -- Concrete lowering gives the planner a precise footprint. A statement it
-      -- cannot express runs as a world request with every name it can mean.
-      let (ast, sites) := numberSites origin format.scripts j
-      let concrete : Except String Stmt :=
-        if sites.templates.isEmpty then
-          (FromESTree.linkedUnit origin imports declaring ast profile located format.shared).mapError
-            LoweringError.reason
-        else .error "template sites"
-      match concrete with
-      | .ok stmt => return ⟨stmt, [], [], .concrete⟩
-      | .error concreteWhy =>
-        if simpleControl then
-          let retained ← retain none
-          return { retained with disposition := .unsupportedSyntax concreteWhy }
-        let retained ← (retain none).mapError
-          (StructuralRefusal.mapReason fun why => s!"{concreteWhy}; as an opaque unit: {why}")
-        return { retained with disposition := .unsupportedSyntax concreteWhy }
+      return ← format.retainUnit origin j exported none
+    if let some lowered ← format.lowerControlFlow profile imports declaring origin j exported located then
+      return lowered
     let compound :=
       match j with
       | .if_ .. | .block _ | .try_ .. | .for_ .. | .forIn .. | .forOf .. | .while_ .. | .doWhile .. => true
       | _ => false
     if located.isNone && !exported && compound then
-      return ← retain none
+      return ← format.retainUnit origin j exported none
     if located.isNone && constCallInitializer j then
       -- Lowered concretely, like a `var`; retained only where that fails, e.g.
       -- an initializer that needs its original method or module context.
       return ← (do
         checkOperationsDeclarationContext (.stmt j) ((checkedDeclarationSyntax j).getD (ESTree.Node.stmt j).type)
           none format.shared
-        lowerConcrete).tryCatch fun _ => retain none
+        lowerConcrete).tryCatch fun _ => format.retainUnit origin j exported none
     -- Concrete lowering resolves names statically, so it never sees the cells a
     -- direct `eval` reaches.
     checkOperationsDeclarationContext (.stmt j) ((checkedDeclarationSyntax j).getD (ESTree.Node.stmt j).type)
