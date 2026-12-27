@@ -81,14 +81,6 @@ def objectRowPathChecked (path : String) : Except String Object := do
     | throw s!"unknown intrinsic path {handle} in the generated catalog"
   objectRowChecked id.handle
 
-/-- Resolve the own-property descriptors stored in a generated row. -/
-def Object.propertiesToEntries (row : Object) : List (PropertyKey × CoreJS.Property) :=
-  let ref := fun id => match aliases.lookup id with | some a => Val.obj a | none => .host (.intrinsic (.ofHandle id))
-  row.properties.map fun
-    | .data key (.intrinsic f) w e c => (key.toPropertyKey, .data (ref f) w e c)
-    | .accessor key get set e c => (key.toPropertyKey, .accessor (get.elim .undef ref) (set.elim .undef ref) e c)
-    | other => other.toEntry
-
 /-- Primitive strings inherit from this realm slot even if the global String
 binding changes. Make region zero explicit for the reachability frame.
 `HeapMap.stringPrototype_addr` checks the link to the generated address. -/
@@ -164,6 +156,14 @@ def Object.toObj (o : Object) : Obj :=
   | .boolean b => { base with kind := .primitiveWrapper (.bool b) }
   | .number bits => { base with kind := .primitiveWrapper (.num (Float.ofBits bits)) }
   | .array | .immutablePrototype => panic! s!"{o.id} needs its hand-written object (`aliases`)"
+
+/-- Resolve the own-property descriptors stored in a generated row. -/
+def Object.propertiesToEntries (row : Object) : List (PropertyKey × CoreJS.Property) :=
+  let ref := fun id => match aliases.lookup id with | some a => Val.obj a | none => .host (.intrinsic (.ofHandle id))
+  row.properties.map fun
+    | .data key (.intrinsic f) w e c => (key.toPropertyKey, .data (ref f) w e c)
+    | .accessor key get set e c => (key.toPropertyKey, .accessor (get.elim .undef ref) (set.elim .undef ref) e c)
+    | other => other.toEntry
 
 /-- Materialize an aliased object from its spec row. Its address is still the
 reserved alias address, and references in the row resolve through `addr`. -/
