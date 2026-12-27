@@ -294,12 +294,12 @@ private def applyResolved (input : TrialInput) (root out work : System.FilePath)
         obtain ⟨_, evidence, _⟩ := publication.staged.decoded full
         exact ⟨evidence.physical, evidence.exports⟩)
   -- Diagnostics only: explain a refusal's back edges with the resolver's ownership.
-  let explainLayout {σ : Type} (result : Except IndexedRefusal σ) : Except String (Except IndexedRefusal σ) :=
+  let explainLayout {σ : Type} (result : Except Refusal σ) : Except String (Except IndexedRefusal σ) :=
     match result with
     | .ok state => pure (.ok state)
-    | .error r => do
-      let why ← Resolved.explainRefusal chunks resolved r.refusal
-      return .error { r with refusal := why }
+    | .error refusal => do
+      let why ← Resolved.explainRefusal chunks resolved refusal
+      return .error { position := .layout, refusal := why }
   let result ← timedStage "execute" fun _ => IO.ofExcept (explainLayout (SelectorReadback.execute init existing steps))
   if let .error _ := result then
     record (.refused batch)
@@ -307,7 +307,7 @@ private def applyResolved (input : TrialInput) (root out work : System.FilePath)
   record (.accepted batch [])
   -- Renames are numbered after all owners and import-only requests.
   let plan ← ofCheck (RunProgress.refuse progress) guarantees.finding ((SelectorRealization.planEdits run facts renameMembers).mapError
-    fun (i, why) => { position := .rename i, preceding := batch.count, refusal := Refusal.ofReason why.reason })
+    fun (i, why) => { position := .rename batch.count i, refusal := Refusal.ofReason why.reason })
   record (.accepted batch plan.names.kept.toList)
   finishLayout trial (publish run plan)
 

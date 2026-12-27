@@ -104,7 +104,7 @@ private def omissions : IO Unit := do
   for subset in [#[direct], #[structural]] do
     let (_, other, _) ← IO.ofExcept (resolve source subset)
     let steps ← IO.ofExcept (Resolved.steps input [other] [])
-    let run ← IO.ofExcept ((execute initial [] steps).mapError (·.refusal.reason))
+    let run ← IO.ofExcept ((execute initial [] steps).mapError (·.reason))
     if (SelectorCoverage.check [checked] run).isOk then
       throw (IO.userError "accepted a partial selector layout")
   let (_, partialChunk, emptyReceipt) ← IO.ofExcept (resolve source #[direct])
@@ -138,8 +138,8 @@ private def refusedAfterImports : IO Unit := do
   let steps ← IO.ofExcept (Resolved.steps input [chunk] [])
   let steps := { moves := [], imports := ("dep.mjs", []) : ChunkPlan } :: steps
   let .error why := execute initial [] steps | throw (IO.userError "moved a dynamic import onto its own target")
-  unless why.refusal.implicated == some [1] && why.refusal.reason.contains "requested by import()" do
-    throw (IO.userError why.refusal.reason)
+  unless why.implicated == some [1] && why.reason.contains "requested by import()" do
+    throw (IO.userError why.reason)
   let fields := (Receipt.Outcome.refused (Receipt.batch steps)).fields
   let some moves := fields.lookup "batchMoves" | throw (IO.userError "missing refused moves")
   let id ← IO.ofExcept (do (← moves.getArrVal? 0).getObjValAs? Nat "id")
@@ -156,7 +156,7 @@ private def controls : IO Unit := do
     | .ok _ => throw (IO.userError "planner accepted a misaligned member table")
   let steps ← IO.ofExcept (Resolved.steps input [chunk] [])
   let initial ← IO.ofExcept (LinkedGraph.init [] entry input)
-  let run ← IO.ofExcept ((execute initial [] steps).mapError (·.refusal.reason))
+  let run ← IO.ofExcept ((execute initial [] steps).mapError (·.reason))
   let moves := (Resolved.ChunkPlan.layout steps).moves
   let _ ← IO.ofExcept (check [chunk] run.moves moves run.state)
   unless run.moves.map (·.operation.units) == [[0], [1]] do
@@ -182,7 +182,7 @@ private def physical (root : System.FilePath) (expected chosen : ChunkPlacement)
     (input : GraphInput) (label : String) (shouldPass : Bool) : IO Unit := do
   let steps ← IO.ofExcept (Resolved.steps input [chosen] [])
   let initial ← IO.ofExcept (LinkedGraph.init [] entry input)
-  let run ← IO.ofExcept ((execute initial [] steps).mapError (·.refusal.reason))
+  let run ← IO.ofExcept ((execute initial [] steps).mapError (·.reason))
   let edits := renames run.moves
   let facts (file : GraphModule) := RenameFacts.ofNodes file.nodes
   let names ← IO.ofExcept ((edits.foldlM Names.push (unchanged run.state facts (renameClaims edits))).mapError

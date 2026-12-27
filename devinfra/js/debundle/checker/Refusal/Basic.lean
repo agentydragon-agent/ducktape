@@ -90,19 +90,6 @@ def Refusal.primaryCause (refusal : Refusal) : PrimaryCause :=
 
 def Refusal.ofReason (reason : String) : Refusal := { reason }
 
-/-- The checker stage that refused, without assigning a report operation ID. -/
-inductive RefusalPosition where
-  | layout
-  | rename (position : Nat)
-  deriving Inhabited, Repr, DecidableEq
-
-/-- A refusal's position in its stage and the number of earlier authored
-requests. Reporting combines these to preserve the public operation IDs. -/
-structure IndexedRefusal where
-  position : RefusalPosition
-  preceding : Nat := 0
-  refusal : Refusal
-
 end Debundle.Checker
 
 end
