@@ -11,7 +11,9 @@ Sessions starts with the authored option unchecked.
 
 When enabled, a central sampler launch offers an authored Thread option checked by default. The app
 pairs independent Session and Thread IDs, creates the Session once and retries only the Thread
-and subscription setup. A tab remembers navigation IDs, never the setup script or instructions.
+and subscription setup. Both calls pin the Session Identity by UID. Thread Service supplies
+the agent name for attribution. Every Thread server must accept UID-only creation before this
+client rolls out. A tab remembers navigation IDs, never the setup script or instructions.
 
 The sidebar and full Thread list share a `WatchThreads` stream. Scrolling expands the window of
 recent Threads. A post or edit can bring an older Thread to the top even if it wasn't loaded.
@@ -44,7 +46,7 @@ The topbar uses the same inline editor as a Session: Enter or blur saves, Escape
 clears. Renaming never marks messages unread, changes list order or renames the attached Session.
 
 The Thread list, messenger and composer use the full pane width, like Sessions.
-The messenger at `/threads/:id` reads authored messages directly. The topbar links to `/threads` and shows
+The messenger at `/threads/:id` reads authored messages directly. The topbar shows
 the editable title, Session status icon and Inspect Session link. Both authors’ messages and earlier revisions render
 Markdown. Editing uses the original source. The composer shares the Session’s Interrupt and Send
 icons. Scrolling up loads older messages automatically. Only the author
@@ -64,6 +66,8 @@ from new-message drafts.
 
 Session rows on Home, the sidebar and Sandbox pages open the inspector at `/sessions/:sessionId`.
 A Thread row opens the messenger. Inspect Session and Back to Thread switch between the linked views.
+Opening a Thread URL in a fresh tab also shows Inspect Session for each current subscription
+to that Thread, even if the Thread is outside the loaded list.
 The inspector hides direct message input while checking subscriptions. With a current or pending
 Thread attachment, only checking **Send directly to Session** reveals the input. If lookup fails,
 the inspector uses the link from Inspect Session or pending setup, leaving standalone input available.
