@@ -238,13 +238,15 @@ private def requireDesc? (d : Option Desc) : Search (Run s (fun w => (requireDes
   | none => failure
 
 private def toDesc? (n : Nat) (call : Invoke n) (a : Addr) :
-    Search (Run s (fun w => (toDesc (Machine.call n) (.obj a) : M w Desc))) := do
-  (← flag? n call a "enumerable").bind fun _ => do
-    (← flag? n call a "configurable").bind fun _ => do
-      (← field? n call a "value").bind fun _ => do
-        (← flag? n call a "writable").bind fun _ => do
-          (← accessor? n call a "get").bind fun _ => do
-            (← accessor? n call a "set").bind fun _ => requireDesc? _
+    Search (Run s (fun w => (toDesc (Machine.call n) (.obj a) : M w Desc))) := by
+  -- The evaluator supplies the field names, order and final classification.
+  simp only [toDesc, descriptorInput, requireObj, pure_bind]
+  repeat' first
+    | exact flag? n call a _
+    | exact accessor? n call a _
+    | exact field? n call a _
+    | exact requireDesc? _
+    | refine compose ?_ (fun _ {_} => ?_)
 
 /-- Both Object APIs reject failed definitions with a realm-dependent
 TypeError. Only their success continuations differ. -/
@@ -271,11 +273,22 @@ def defineProperty? (n : Nat) (call : Invoke n) (args : List Val) :
   match args with
   | [.obj a, key, .obj desc] => do
     if own : a.region ≠ 0 then
-      (← Run.ofBlind (m := fun w => (toKey key : M w PropertyKey)) fun _ => blind_lift _).bind fun k => do
-        (← toDesc? n call desc).bind fun d => do
-          defineOne? a k d (fun w update => (do writeObj a update; pure (.obj a) : M w Val))
-            fun update => do (← writeDefinition? a own update).then_ fun _ _ => blind_pure _
+      by
+        simp only [defineProperty, List.getD, List.getElem?_cons_zero, List.getElem?_cons_succ,
+          Option.getD_some, definitionTarget, requireObj, pure_bind, Bool.false_eq_true, ↓reduceIte]
+        repeat' first
+          | exact Run.ofBlind (m := fun w => (toKey key : M w PropertyKey)) fun _ => blind_lift _
+          | exact toDesc? n call desc
+          | exact defineOne? a _ _ (fun w update => (do writeObj a update; pure (.obj a) : M w Val))
+              fun update => do (← writeDefinition? a own update).then_ fun _ _ => blind_pure _
+          | refine compose ?_ (fun _ {_} => ?_)
     else failure
+  | _ => failure
+
+private def descriptor? (n : Nat) (call : Invoke n) (v : Val) :
+    Search (Run s (fun w => (toDesc (Machine.call n) v : M w Desc))) :=
+  match v with
+  | .obj a => toDesc? n call a
   | _ => failure
 
 /-- The keys are fixed, but each own descriptor is read after all effects
@@ -287,15 +300,18 @@ private def collectDefinitions? (n : Nat) (call : Invoke n) (source : Addr) :
   | [], _ => return .ret []
   | k :: keys, _ => do
     tick
-    (← readOwnProperty? source k).bind fun
-      | none => collectDefinitions? n call source keys
-      | some _ =>
-        Run.branch (fun _ => do
-          (← readProperty? n call source (propertyKeyValue k)).bind fun
-            | .obj a => do
-              (← toDesc? n call a).bind fun _ => do
-                (← collectDefinitions? n call source keys).then_ fun _ _ => blind_pure _
-            | _ => failure) fun _ => collectDefinitions? n call source keys
+    -- Unfold just this iteration. Each recursive leaf uses the smaller
+    -- snapshot tail, from the state left by this branch.
+    by
+      simp only [collectDefineProperties]
+      refine compose (readOwnProperty? source k) (fun own {_} => ?_)
+      cases own <;> repeat' first
+        | exact collectDefinitions? n call source keys
+        | exact readProperty? n call source _
+        | exact descriptor? n call _
+        | exact pure (.ret _)
+        | refine Run.branch (fun _ => ?_) (fun _ => ?_)
+        | refine compose ?_ (fun _ {_} => ?_)
 
 private def applyDefinitions? (target : Addr) (own : target.region ≠ 0) :
     (ds : List (PropertyKey × Desc)) → {s : Probe} →
@@ -303,8 +319,13 @@ private def applyDefinitions? (target : Addr) (own : target.region ≠ 0) :
   | [], _ => return .ret ()
   | (k, d) :: ds, _ => do
     tick
-    (← defineOne? target k d (fun _ => writeObj target) (fun update => writeDefinition? target own update)).bind
-      fun _ => applyDefinitions? target own ds
+    -- Follow the runtime binds so each write sees the preceding edits.
+    by
+      simp only [defineCollectedProperties]
+      repeat' first
+        | exact applyDefinitions? target own ds
+        | exact defineOne? target k d (fun _ => writeObj target) (fun update => writeDefinition? target own update)
+        | refine compose ?_ (fun _ {_} => ?_)
 
 private def definitionKeys? (source : Addr) :
     Search (Run s (fun w => (definePropertiesKeys (.obj source) : M w (List PropertyKey)))) := do
