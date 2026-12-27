@@ -21,6 +21,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/history_service/internal/storage"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	eventlogpb "github.com/agentydragon/ducktape/agentplane/proto/event_log"
+	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
 	"github.com/google/uuid"
 	"google.golang.org/grpc"
@@ -173,10 +174,11 @@ func (c *pushCall) run(ctx context.Context, caller pusher) error {
 		}
 		announce = sampler.GetSession()
 		executor := sampler.GetExecutor()
-		if announce == nil || announce.GetSpec().GetPlacement().GetCentralSamplerV1() == nil ||
-			!sessionplacement.ValidExecutor(executor) ||
-			announce.GetSpec().GetPlacement().GetCentralSamplerV1().GetExecutorEnvironment().GetName() != executor.GetTarget().GetName() ||
-			announce.GetSpec().GetPlacement().GetCentralSamplerV1().GetExecutorEnvironment().GetUid() != executor.GetTarget().GetUid() {
+		placement := announce.GetSpec().GetPlacement()
+		legacy := sessionplacement.Target(placement)
+		if placement.GetCentralSamplerV1() == nil || !sessionplacement.ValidExecutor(executor) ||
+			sessionplacement.TargetUID(placement) != executor.GetTarget().GetUid() ||
+			(legacy != nil && (legacy.GetName() == "" || legacy.GetName() != executor.GetTarget().GetName())) {
 			return status.Error(codes.InvalidArgument, "central sampler announcement is incomplete")
 		}
 		if _, err := uuid.Parse(executor.GetTarget().GetUid()); err != nil {
@@ -195,6 +197,12 @@ func (c *pushCall) run(ctx context.Context, caller pusher) error {
 			return status.Error(codes.PermissionDenied, "a delegating sampler announces a central Session")
 		case identityPusher:
 			environmentUID = caller.environment.UID
+			if host := announce.GetSpec().GetPlacement().GetEnvironmentHosted(); host != nil {
+				if sessionplacement.DestinationUID(host.GetEnvironment(), host.GetEnvironmentUid()) != environmentUID ||
+					(host.GetEnvironment() != nil && host.GetEnvironment().GetName() != caller.environment.Name) {
+					return status.Error(codes.InvalidArgument, "native placement does not match the authenticated host")
+				}
+			}
 		}
 	}
 	// The Dispatcher records the Identity a Session executes as; only a writer that can vouch for it
@@ -235,14 +243,14 @@ func (c *pushCall) run(ctx context.Context, caller pusher) error {
 	}
 	c.log = c.log.With("session_id", sessionID)
 	if announce.GetExporterGeneration() != 0 || announce.GetHarnessStoreUid() != "" {
-		host := announce.GetSpec().GetPlacement().GetEnvironmentHosted().GetEnvironment()
-		if sampler != nil || executionIdentity == nil || announce.GetExporterGeneration() < 1 || announce.GetHarnessStoreUid() == "" || host.GetUid() != environmentUID {
+		host := announce.GetSpec().GetPlacement().GetEnvironmentHosted()
+		if sampler != nil || executionIdentity == nil || announce.GetExporterGeneration() < 1 || announce.GetHarnessStoreUid() == "" || host == nil || environmentUID == "" {
 			return status.Error(codes.InvalidArgument, "incomplete native exporter")
 		}
 		if c.service == nil || c.service.Placement == nil {
 			return status.Error(codes.Unavailable, "native placement authorization unavailable")
 		}
-		c.exporter = &dispatcherpb.CheckJournalExporterRequest{SessionId: announce.SessionId, ExecutionIdentity: announce.ExecutionIdentity, EnvironmentUid: environmentUID, HarnessStoreUid: announce.HarnessStoreUid, PlacementGeneration: announce.ExporterGeneration}
+		c.exporter = &dispatcherpb.CheckJournalExporterRequest{SessionId: announce.SessionId, ExecutionIdentity: &identitypb.Identity{Uid: announce.GetExecutionIdentity().GetUid()}, EnvironmentUid: environmentUID, HarnessStoreUid: announce.HarnessStoreUid, PlacementGeneration: announce.ExporterGeneration}
 	}
 	var checkpoint storage.Checkpoint
 	if err := c.revalidateStream(ctx); err != nil {

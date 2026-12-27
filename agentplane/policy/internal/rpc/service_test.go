@@ -560,11 +560,16 @@ func TestBindingChangesReachEveryOpenStream(t *testing.T) {
 }
 
 func TestListPolicySetNamesReturnsOneSortedCallerVisibleSnapshot(t *testing.T) {
-	api, _ := fixture(t, binding("one", "alice", "base"), policySet("z-private"), policySet("base"), policySet("alpha"))
+	private := policySet("z-private")
+	private.Proto.(*recordspb.PolicySet).EnvironmentOwner = &policypb.PolicyEnvironmentOwner{Uid: uuid.NewString()}
+	api, _ := fixture(t, binding("one", "alice", "base"), private, policySet("base"), policySet("alpha"))
 
 	response, err := api["app"].ListPolicySetNames(testContext(t), &policypb.ListPolicySetNamesRequest{})
 	if err != nil {
 		t.Fatal(err)
+	}
+	if !slices.Equal(response.GetLauncherNames(), []string{"z-private"}) {
+		t.Errorf("launcher names = %v", response.GetLauncherNames())
 	}
 	if want := []string{"alpha", "base", "z-private"}; !slices.Equal(response.GetNames(), want) {
 		t.Errorf("names = %v, want %v", response.GetNames(), want)
@@ -973,6 +978,12 @@ func TestWorkloadWritersUseLiveOwnerAndFenceActionRevocation(t *testing.T) {
 	_, err = provisioner.EnsureWorkloadRegistration(ctx, spec)
 	wantCode(t, "replaced Sandbox cannot register", err, codes.NotFound)
 	spec.Owner.EnvironmentUid = environmentUID
+	environment.identityUID = oldUID
+	state.environments.record(environment)
+	_, err = provisioner.EnsureWorkloadRegistration(ctx, spec)
+	wantCode(t, "replaced acting Identity with same name", err, codes.FailedPrecondition)
+	environment.identityUID = subject.UID
+	state.environments.record(environment)
 	_, err = boxes.EnsureWorkloadRegistration(ctx, spec)
 	wantCode(t, "Actions cannot write Sandbox namespace", err, codes.PermissionDenied)
 	_, err = proxy.EnsureWorkloadRegistration(ctx, spec)
@@ -1010,6 +1021,17 @@ func TestWorkloadWritersUseLiveOwnerAndFenceActionRevocation(t *testing.T) {
 		t.Fatalf("register deleting Sandbox = %v, %v", response, err)
 	}
 
+	fresh := &policypb.WorkloadRegistrationOwner{Namespace: box.Namespace, Name: "fresh-box", Subject: &identitypb.Identity{Uid: subject.UID}}
+	if _, err := boxes.EnsureWorkloadRegistration(ctx, &policypb.EnsureWorkloadRegistrationRequest{Owner: fresh}); err != nil {
+		t.Fatal(err)
+	}
+	createdBox, err := state.policies.WorkloadRegistration(ctx, fresh.Namespace, fresh.Name)
+	if err != nil || createdBox.Subject != subjectIdentity || createdBox.Holder != (registration.ActionBox{Caller: subjectIdentity}) {
+		t.Fatalf("UID-only box lost authenticated subject: %+v, %v", createdBox, err)
+	}
+	fresh.Subject.Name = "foreign"
+	_, err = boxes.EnsureWorkloadRegistration(ctx, &policypb.EnsureWorkloadRegistrationRequest{Owner: fresh})
+	wantCode(t, "mismatched box subject", err, codes.FailedPrecondition)
 	boxOwner := &policypb.WorkloadRegistrationOwner{Namespace: box.Namespace, Name: box.Name, Subject: identity}
 	revoke := &policypb.RevokeActionBoxWorkloadRegistrationRequest{Owner: boxOwner, RecordUid: oldUID, PodUid: "box-pod", CredentialId: boxCredential}
 	if _, err := boxes.RevokeActionBoxWorkloadRegistration(ctx, revoke); status.Code(err) != codes.Aborted {
@@ -1019,6 +1041,14 @@ func TestWorkloadWritersUseLiveOwnerAndFenceActionRevocation(t *testing.T) {
 		t.Fatal("old revoke revoked the successor")
 	}
 	revoke.RecordUid = box.UID.String()
+	revoke.Owner.Subject = &identitypb.Identity{Uid: subject.UID}
+	wrongCaller := proto.CloneOf(revoke)
+	wrongCaller.Owner.Subject.Uid = oldUID
+	_, err = boxes.RevokeActionBoxWorkloadRegistration(ctx, wrongCaller)
+	wantCode(t, "wrong box caller", err, codes.Aborted)
+	wrongCaller.Owner.Subject = &identitypb.Identity{Uid: subject.UID, Name: "foreign"}
+	_, err = boxes.RevokeActionBoxWorkloadRegistration(ctx, wrongCaller)
+	wantCode(t, "wrong box caller name", err, codes.Aborted)
 	wrongPod := proto.CloneOf(revoke)
 	wrongPod.PodUid = "different-pod"
 	if _, err := boxes.RevokeActionBoxWorkloadRegistration(ctx, wrongPod); status.Code(err) != codes.Aborted {
@@ -1055,6 +1085,10 @@ func TestWorkloadWritersUseLiveOwnerAndFenceActionRevocation(t *testing.T) {
 	_, err = standingWriter.EnsureStandingWorkloadRegistration(ctx, standingRequest)
 	wantCode(t, "standing writer cannot pin a replaced Identity", err, codes.FailedPrecondition)
 	standingRequest.IdentityUid = subject.UID
+	standingRequest.IdentityName = "foreign"
+	_, err = standingWriter.EnsureStandingWorkloadRegistration(ctx, standingRequest)
+	wantCode(t, "mismatched standing Identity name", err, codes.FailedPrecondition)
+	standingRequest.IdentityName = ""
 	if _, err := standingWriter.EnsureStandingWorkloadRegistration(ctx, standingRequest); err != nil {
 		t.Fatal(err)
 	}
@@ -1064,6 +1098,11 @@ func TestWorkloadWritersUseLiveOwnerAndFenceActionRevocation(t *testing.T) {
 	}
 	if newStanding.Subject != subjectIdentity || newStanding.Binding != nil || newStanding.Holder != (registration.Standing{DeclarationUID: environmentUID}) {
 		t.Fatalf("standing registration missing pin or provenance: %+v", newStanding)
+	}
+	standingRequest.IdentityName = subject.Name
+	standingRequest.RecordUid = newStanding.UID.String()
+	if _, err := standingWriter.EnsureStandingWorkloadRegistration(ctx, standingRequest); err != nil {
+		t.Fatalf("named retry of UID-only standing registration: %v", err)
 	}
 	standingRequest.RecordUid = newUID
 	_, err = standingWriter.EnsureStandingWorkloadRegistration(ctx, standingRequest)
@@ -1204,6 +1243,13 @@ func TestIssuerMintsAndCollectsRegistrations(t *testing.T) {
 	}
 	_, err = proxy.InspectWorkloadRegistration(ctx, inspect)
 	wantCode(t, "receiver cannot inspect lifecycle state", err, codes.PermissionDenied)
+	inspect.Owner.Subject.Name = "foreign"
+	_, err = actions.InspectWorkloadRegistration(ctx, inspect)
+	wantCode(t, "wrong box caller name", err, codes.NotFound)
+	inspect.Owner.Subject.Name = ""
+	if got, err := actions.InspectWorkloadRegistration(ctx, inspect); err != nil || !proto.Equal(view, got) {
+		t.Fatalf("UID-only inspection: %v, %v", got, err)
+	}
 	inspect.Owner.Subject.Uid = "00000000-0000-0000-0000-000000000025"
 	_, err = actions.InspectWorkloadRegistration(ctx, inspect)
 	wantCode(t, "different delegated Identity cannot inspect registration", err, codes.NotFound)
@@ -1304,4 +1350,46 @@ func TestWatchEnvironmentCredentialReadiness(t *testing.T) {
 		t.Fatal(err)
 	}
 	check(stream, subject.UID, false)
+}
+
+func TestRevokeTypedEnvironmentGrant(t *testing.T) {
+	ctx := testContext(t)
+	env := testEnvironment("worker", uuid.NewString())
+	identity := testIdentity("agent-worker")
+	api, state := fixture(t, identity)
+	seed := operatorBinding(env.uid)
+	stored := storedBinding(seed)
+	stored.OwnerReferences = nil
+	stored.EnvironmentOwner = &policypb.PolicyEnvironmentOwner{Uid: env.uid}
+	stored.Labels = map[string]string{resolution.IdentityUIDLabel: identity.UID}
+	seedPolicy(t, state.policies, seed)
+	client := api["app"]
+	req := &policypb.RevokeSandboxPolicyBindingRequest{EnvironmentUid: env.uid, BindingUid: seed.UID.String()}
+	_, err := client.RevokeIdentityPolicyBinding(ctx, &policypb.RevokeIdentityPolicyBindingRequest{IdentityUid: identity.UID, BindingUid: req.BindingUid})
+	wantCode(t, "Identity cannot revoke an Environment grant", err, codes.Aborted)
+	env.identityUID = uuid.NewString()
+	state.environments.record(env)
+	_, err = client.RevokeSandboxPolicyBinding(ctx, req)
+	wantCode(t, "stale Identity UID despite matching name", err, codes.NotFound)
+	env.identity, env.identityUID = "", identity.UID
+	state.environments.record(env)
+	req.EnvironmentUid = uuid.NewString()
+	_, err = client.RevokeSandboxPolicyBinding(ctx, req)
+	wantCode(t, "another Environment", err, codes.Aborted)
+	req.EnvironmentUid = env.uid
+	if _, err = client.RevokeSandboxPolicyBinding(ctx, req); err != nil {
+		t.Fatal(err)
+	}
+	_, err = client.RevokeSandboxPolicyBinding(ctx, req)
+	wantCode(t, "already revoked", err, codes.NotFound)
+}
+
+func TestControllerGrantCannotBeRevoked(t *testing.T) {
+	env := testEnvironment("worker", uuid.NewString())
+	seed := operatorBinding(env.uid)
+	storedBinding(seed).OwnerReferences = nil
+	storedBinding(seed).EnvironmentOwner = &policypb.PolicyEnvironmentOwner{Uid: env.uid, ControllerManaged: true}
+	api, _ := fixture(t, env, testIdentity("agent-worker"), seed)
+	_, err := api["app"].RevokeSandboxPolicyBinding(testContext(t), &policypb.RevokeSandboxPolicyBindingRequest{EnvironmentUid: env.uid, BindingUid: seed.UID.String()})
+	wantCode(t, "controller grant", err, codes.Aborted)
 }

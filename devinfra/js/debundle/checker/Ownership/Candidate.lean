@@ -27,11 +27,6 @@ structure SelectorRefusal where
 
 instance : ToString SelectorRefusal := ⟨SelectorRefusal.reason⟩
 
-private def selectorKind : SelectorCandidates.SelectorKind → Selector.Export.SelectorKind
-  | .memberBinding => .binding
-  | .sourceMatch => .sourceMatches
-  | .claimStatement => .anonymousStatement
-
 private def sourceMatchPreview (source : String) : String := Id.run do
   let mut words : Array String := #[]
   let mut current := ""
@@ -64,7 +59,7 @@ private def referenceEntity (chunk : ChunkCandidates) (sourceIndex position : Na
   let candidate ← match chunk.entities[sourceIndex]? with
     | some candidate => pure candidate
     | none => throw s!"projected selector reference points to missing entity {sourceIndex}"
-  let target ← match candidate.identity.targets[position]? with
+  let target ← match candidate.identity.selection.named[position]? with
     | some target => pure target
     | none => throw s!"projected selector reference points to missing target {position} of entity {sourceIndex}"
   return {
@@ -100,17 +95,16 @@ private def referenceInfo (chunk : ChunkCandidates) (candidate : Candidate)
 private def sourceEntityInfo (chunk : ChunkCandidates) (candidate : Candidate) :
     Except String Selector.Export.EntityInfo := do
   let references ← candidate.entity.references.filterMapM (referenceInfo chunk candidate)
-  let targets := candidate.identity.targets.map fun target => {
-    entity := if candidate.identity.kind == .claimStatement then
-      .anonymousStatement (candidate.identity.anonymousStatementIndex.getD 0)
-    else .export target.exportName
-    targetBinding := target.binding
-  }
+  let (kind, targets) : Selector.Export.SelectorKind × Array Selector.Export.Target :=
+    match candidate.identity.selection with
+    | .anonymous ordinal => (.anonymousStatement, #[{ entity := .anonymousStatement ordinal }])
+    | .bindings bindings => (.sourceMatches, bindings.map fun target =>
+        { entity := .export target.exportName, targetBinding := some target.binding })
   return {
     chunk := chunk.chunk
     logicalModule := candidate.identity.modulePath
     placementModule := candidate.identity.canonicalModulePath
-    selectorKind := selectorKind candidate.identity.kind
+    selectorKind := kind
     selectorIndex := candidate.identity.selectorIndex
     targets
     selectorPreview := some (sourceMatchPreview candidate.identity.selectorPreview)
@@ -127,7 +121,7 @@ private def pinEntity (chunk : ChunkCandidates) (pin : PinnedMember) :
         | _ => "Check selector.binding.name and kind. If the name changes between builds, use source_matches."
       throw s!"{chunk.chunk}::{pin.modulePath}: members[{pin.memberIndex}] found no match for exact binding `{pin.binding}`. {hint}"
   return (
-    { exports := #[pin.exportName], rows := #[{ places := #[place] }], distinct := false },
+    { columns := #[.named pin.exportName], rows := #[{ places := #[place] }], distinct := false },
     {
       chunk := chunk.chunk
       logicalModule := pin.modulePath
@@ -203,7 +197,7 @@ private def bindingClaims (settled : SettledChunk) : Array BindingClaim := Id.ru
     -- A conflicting distinct group has no successful claim to register.
     if settled.table.conflicts.contains entityIndex then continue
     let decisions := settled.table.choices[entityIndex]!
-    for (target, targetIndex) in candidate.identity.targets.zipIdx do
+    for (target, targetIndex) in candidate.identity.selection.named.zipIdx do
       if let some binding := decisions[targetIndex]?.bind resolvedBinding then
         claims := claims.push {
           priority := 2
@@ -212,9 +206,9 @@ private def bindingClaims (settled : SettledChunk) : Array BindingClaim := Id.ru
           targetIndex
           exportName := target.exportName
           binding
-          selectorKind := selectorKind candidate.identity.kind
+          selectorKind := .sourceMatches
           entity := .export target.exportName
-          targetBinding := target.binding
+          targetBinding := some target.binding
           selectorPreview := some (sourceMatchPreview candidate.identity.selectorPreview)
         }
   for (pin, pinIndex) in chunk.pins.zipIdx do
@@ -380,6 +374,55 @@ private def conflictingClaims (settled : SettledChunk) : Array (Array Selector.E
   return (groups.push group).filter fun claims =>
     claims.any fun claim => claim.owner != claims[0]!.owner
 
+/-- Split declarations share a statement span, but each declarator has its own range. -/
+private def captureSpan (context : SourceContext) (unit : Selector.Source.SourceUnitOrdinal) :
+    Option ESTree.Span := do
+  let statement := (← context.index.units[unit.toNat]?).statement.toNat
+  let siblings ← context.unitsByStatement[statement]?
+  let position ← siblings.findIdx? (· == unit)
+  let node ← (← context.index.byStatement[statement]?)[position]?
+  match ESTree.Units.declarators node with
+  | #[declaration] => declaration.span <|> node.span
+  | _ => node.span
+
+/-- Follow template and binding order, not the order of the captured declarations.
+Only resolved columns in a cross-owner group are evidence. Context statements
+and approximate matches never participate. -/
+private def firstConflictingCapture? (settled : SettledChunk)
+    (groups : Array (Array Selector.Export.PlacementClaim)) : Option Json := do
+  guard (!groups.isEmpty)
+  let mut byUnit := ({} : Std.HashMap Nat (Array Selector.Export.PlacementClaim))
+  for group in groups do
+    if let some claim := group[0]? then byUnit := byUnit.insert claim.unit group
+  for (candidate, i) in settled.candidates.entities.zipIdx do
+    let id := candidate.identity
+    unless id.multiStatement do continue
+    let info := settled.infos[i]!
+    for (decision, position) in settled.table.choices[i]!.zipIdx do
+      let .resolved place _ := decision | continue
+      let some claims := byUnit[place.unit.toNat]? | continue
+      let target := info.targets[position]!
+      let span := captureSpan settled.candidates.context place.unit
+      return Json.mkObj <| [
+        ("chunk", .str id.chunk), ("logical_module", .str id.modulePath),
+        ("selector_index", Lean.toJson id.selectorIndex), ("target_position", Lean.toJson position),
+        ("entity", Selector.Export.entityJson target.entity), ("source_unit", Lean.toJson place.unit.toNat),
+        ("owners", Lean.toJson (Selector.Resolution.unique (claims.map (·.owner))))] ++
+        target.targetBinding.toList.map (fun name => ("target_binding", .str name)) ++
+        place.binding.toList.map (fun name => ("binding", .str name)) ++
+        span.toList.map fun s => ("source_span", Json.mkObj [
+          ("start", Lean.toJson s.start), ("end", Lean.toJson s.stop)])
+  none
+
+private def withConflicts (settled : SettledChunk) (refusal : SelectorRefusal) : SelectorRefusal :=
+  let conflicts := conflictingClaims settled
+  let selectorFailure := match firstConflictingCapture? settled conflicts with
+    | none => refusal.selectorFailure
+    | some capture =>
+      let report := refusal.selectorFailure.getD (Json.mkObj [("counts", Json.mkObj []), ("outcomes", .arr #[])])
+      some (report.setObjVal! "first_conflicting_capture" capture)
+  { refusal with conflicts, selectorFailure }
+
 /-- Build selector diagnostics independently from canonical placement. A
 duplicate binding claim is included as an outcome row here; callers
 that need executable placement must use `resolveOutput` or `resolveChunk`,
@@ -443,8 +486,10 @@ def chosen (entity : Entity) (result : Result) : Option (List Place) :=
   chosenFrom (decisions entity result)
 
 def project (id : Identity) (places : List Place) : List Matched :=
-  id.targets.toList.zipWith (fun target place =>
-    let names := target.binding.map (·, target.exportName)
+  let targets : List (Option (String × String)) := match id.selection with
+    | .bindings bindings => bindings.toList.map fun (t : SelectorCandidates.Target) => some (t.binding, t.exportName)
+    | .anonymous _ => [none]
+  targets.zipWith (fun names place =>
     ⟨⟨id.canonicalModulePath, id.selectorIndex, id.selectorPreview, names⟩,
       place.unit.toNat, place.binding⟩) places
 
@@ -455,9 +500,9 @@ def coordinates (places : List Place) :=
 
 structure Backed (candidate : Candidate) (entity : Entity) (result : Result)
     (hits : List Matched) : Prop where
-  exports : candidate.identity.targets.toList.map (·.exportName) = entity.exports.toList
+  columns : candidate.identity.columns = entity.columns
   row : ∃ narrowed places r, result = .ok narrowed ∧ chosen entity result = some places ∧
-    places.length = candidate.identity.targets.size ∧ r ∈ narrowed.rows.toList ∧
+    places.length = candidate.identity.columns.size ∧ r ∈ narrowed.rows.toList ∧
     entity.rows.contains r = true ∧ (candidate.deferred.isSome || candidate.entity.rows.contains r) = true ∧
     coordinates r.places.toList = coordinates places ∧
     hits = project candidate.identity places
@@ -470,20 +515,19 @@ def projectGroup (candidate : Candidate) (entity : Entity) (result : Result)
   match accepted : result with
   | .error _ => throw s!"{where_}: rejected decision group"
   | .ok narrowed =>
-  let .isTrue exports := (inferInstance : Decidable
-    (id.targets.toList.map (·.exportName) = entity.exports.toList)) |
-    throw s!"{where_}: candidate export names differ"
+  let .isTrue columns := (inferInstance : Decidable (id.columns = entity.columns)) |
+    throw s!"{where_}: candidate columns differ"
   match resolved : chosenFrom ds with
   | none => throw s!"{where_}: unresolved decision group"
   | some places =>
-  if count : places.length = id.targets.size then
+  if count : places.length = id.columns.size then
     match first : narrowed.rows.toList with
     | [] => throw s!"{where_}: empty settled rows"
     | r :: rs =>
       if member : entity.rows.contains r = true then
         if original : (candidate.deferred.isSome || candidate.entity.rows.contains r) = true then
           if same : coordinates r.places.toList = coordinates places then
-            return ⟨project id places, exports, narrowed, places, r, accepted,
+            return ⟨project id places, columns, narrowed, places, r, accepted,
               by rw [chosen, ← saved]; exact resolved, count,
               by rw [first]; simp, member, original, same, rfl⟩
       throw s!"{where_}: decisions have no joint candidate row"
@@ -539,8 +583,8 @@ existing reason string. -/
 def resolvePrepared (p : Prepared) (extra : ExtraPins := {}) :
     Except SelectorRefusal (Debundle.Checker.Resolved.Placement × Receipt) := do
   let settled ← (settlePrepared p extra).mapError fun reason => { reason }
-  (rejectDuplicateBindingClaims settled).mapError fun refusal => { refusal with conflicts := conflictingClaims settled }
-  let placement ← (exportPlacementWithDiagnostics settled).mapError fun refusal => { refusal with conflicts := conflictingClaims settled }
+  (rejectDuplicateBindingClaims settled).mapError (withConflicts settled)
+  let placement ← (exportPlacementWithDiagnostics settled).mapError (withConflicts settled)
   let ⟨hits, projected⟩ ← (projectSaved settled.candidates.entities.toList settled.sourceEntities.toList
     settled.sourceResults.toList settled.sourceChoices.val settled.sourceChoices.property).mapError fun reason => { reason }
   return (Debundle.Checker.Resolved.Placement.fromSelector placement,

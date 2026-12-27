@@ -711,6 +711,13 @@ async def test_authored_unread_and_title(view: VisualPage, app: AgentplaneFixtur
     sidebar = page.get_by_role("navigation")
     unread = sidebar.get_by_role("img", name="Unread changes")
     await expect(unread).to_be_visible()
+    await expect(sidebar.get_by_role("img", name="Previous session archived")).to_be_visible()
+    await expect(sidebar.get_by_role("img", name="No confirmed session link")).to_have_count(1)
+    starts = await sidebar.locator(".agentplane-thread-list-row-name:visible").evaluate_all(
+        "rows => rows.map(row => row.getBoundingClientRect().left)"
+    )
+    assert len(starts) == 3
+    assert len(set(starts)) == 1
     await view.capture(name="unread-thread", target=sidebar)
     await sidebar.get_by_role("link", name=re.compile("public-coder")).click()
     await expect(unread).to_have_count(0)
@@ -723,6 +730,50 @@ async def test_authored_unread_and_title(view: VisualPage, app: AgentplaneFixtur
     await title.press("Escape")
     await expect(title).to_have_value("WAL investigation")
     await view.capture(name="named-thread")
+
+
+async def test_authored_search(view: VisualPage, app: AgentplaneFixture) -> None:
+    await app.set_flag(Flag.AUTHORED_THREADS)
+    await app.set_flag(Flag.MANY_THREADS)
+    await app.mount_app("/threads")
+    page = view.page
+    search = page.get_by_role("textbox", name="Search loaded threads")
+    await expect(search).to_have_count(2)
+    await expect(page.get_by_role("navigation").locator("time").first).to_be_visible()
+    await search.last.fill("discussion-42")
+    await expect(page.get_by_text("No matches in loaded Threads.")).to_be_visible()
+    older = page.get_by_role("button", name="Search older Threads")
+    await expect(older).to_be_visible()
+    await view.capture(name="thread-search")
+    times = page.get_by_role("navigation").locator("time")
+    while (loaded := await times.count()) < 45:
+        await older.click()
+        await expect(times.nth(loaded)).to_be_attached()
+    await expect(page.get_by_role("link", name=re.compile("discussion-42"))).to_have_count(2)
+    await expect(older).to_have_count(0)
+    await view.capture(name="thread-search-result")
+
+
+async def test_authored_read_retry(view: VisualPage, app: AgentplaneFixture) -> None:
+    await app.set_flag(Flag.AUTHORED_THREADS)
+    await app.set_flag(Flag.READ_POSITION_OUTAGE)
+    await app.mount_app(f"/threads/demo?session={IDLE_THREAD}")
+    await app.age_outage(500)  # Advance the shared progress clock past the spinner grace period.
+    pending = view.page.get_by_role("status", name=re.compile("Mark Thread demo read"))
+    await expect(pending.first).to_be_visible()
+    await view.capture(name="thread-read-pending")
+    await app.set_flag(Flag.READ_POSITION_OUTAGE, False)
+    await expect(view.page.get_by_role("img", name="Unread changes")).to_have_count(0)
+    await expect(pending).to_have_count(0)
+
+
+async def test_authored_read_refusal(view: VisualPage, app: AgentplaneFixture) -> None:
+    await app.set_flag(Flag.AUTHORED_THREADS)
+    await app.set_flag(Flag.READ_POSITION_DENIED)
+    await app.mount_app(f"/threads/demo?session={IDLE_THREAD}")
+    await expect(view.page.get_by_text(re.compile("Could not mark read:.*denied")).first).to_be_visible()
+    await expect(view.page.get_by_role("img", name="Unread changes")).to_be_visible()
+    await view.capture(name="thread-read-refused")
 
 
 async def test_authored_live_reorder(view: VisualPage, app: AgentplaneFixture) -> None:
@@ -782,6 +833,17 @@ async def test_authored_launch(view: VisualPage, app: AgentplaneFixture) -> None
     await expect(checkbox).not_to_be_checked()
 
 
+async def test_authored_direct_thread_inspect(view: VisualPage, app: AgentplaneFixture) -> None:
+    await app.set_flag(Flag.AUTHORED_THREADS)
+    await app.mount_app("/threads/demo")
+    page = view.page
+    inspect = page.get_by_role("link", name="Inspect Session")
+    await expect(inspect).to_have_attribute("href", re.compile(f"/sessions/{IDLE_THREAD}$"))
+    await view.capture(target=page.locator(".agentplane-topbar"))
+    await inspect.click()
+    await expect(page.get_by_role("link", name="Back to Thread")).to_be_visible()
+
+
 async def test_authored_inspector(view: VisualPage, app: AgentplaneFixture) -> None:
     await app.set_flag(Flag.AUTHORED_THREADS)
     await app.mount_thread(IDLE_THREAD)
@@ -830,7 +892,7 @@ async def test_authored_messenger(view: VisualPage, app: AgentplaneFixture) -> N
     await page.get_by_role("button", name="Edit", exact=True).click()
     await expect(page.get_by_label("Message", exact=True)).to_have_value("Compare the last **two days** of WAL growth.")
     await view.capture(name="authored-edit")
-    await page.get_by_role("link", name="Authored Threads").click()
+    await page.evaluate("location.hash = '/threads'")
     await expect(page.locator(".agentplane-shell-main-content").get_by_text("public-coder · demo")).to_be_visible()
     await view.capture(name="authored-index")
 
@@ -867,9 +929,12 @@ async def test_authored_drafts(view: VisualPage, app: AgentplaneFixture) -> None
     await app.mount_app(f"/threads/demo?session={IDLE_THREAD}")
     editor = page.get_by_role("textbox", name="Message", exact=True)
     drafts = page.get_by_role("button", name=re.compile("^Drafts"))
+    pencil = page.get_by_role("img", name="Unsent draft").first
     await editor.fill("Which writers were active during the restart?")
+    await expect(pencil).to_have_count(0)
     await drafts.click()
     await page.get_by_role("menuitem", name="+ New draft").click()
+    await expect(pencil).to_be_visible()
     await editor.fill("Check the checkpoint times too.")
     await expect(drafts).to_have_accessible_name("Drafts (1)")
     await drafts.click()
@@ -879,6 +944,8 @@ async def test_authored_drafts(view: VisualPage, app: AgentplaneFixture) -> None
     await saved.click()
     await app.mount_app(f"/threads/another?session={IDLE_THREAD}")
     await expect(editor).to_have_value("")
+    if await page.get_by_role("navigation").is_visible():
+        await expect(page.get_by_role("navigation").get_by_role("img", name="Unsent draft")).to_be_visible()
     await editor.fill("A separate investigation")
     await app.mount_app(f"/threads/demo?session={RUNNING_THREAD}")
     await expect(editor).to_have_value("Which writers were active during the restart?")
@@ -913,7 +980,7 @@ async def test_authored_retry(view: VisualPage, app: AgentplaneFixture) -> None:
     pending = await send.bounding_box()
     assert pending is not None
     assert pending["y"] == ready["y"]
-    await page.get_by_role("link", name="Authored Threads").click()
+    await page.evaluate("location.hash = '/threads'")
     await page.locator(".agentplane-shell-main-content").get_by_role("link", name="public-coder · demo").click()
     await expect(editor).to_have_value("Check the checkpoint times.")
     await expect(send).to_be_disabled()
@@ -924,7 +991,7 @@ async def test_authored_retry(view: VisualPage, app: AgentplaneFixture) -> None:
     assert first
     assert retry == first
     await expect(editor).to_have_value("Compare them to last week.")
-    await page.get_by_role("link", name="Authored Threads").click()
+    await page.evaluate("location.hash = '/threads'")
     await page.locator(".agentplane-shell-main-content").get_by_role("link", name="public-coder · demo").click()
     await expect(editor).to_have_value("Compare them to last week.")
     await expect(page.get_by_role("button", name=re.compile("^Drafts"))).to_have_accessible_name("Drafts")
