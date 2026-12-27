@@ -81,6 +81,14 @@ def objectRowPathChecked (path : String) : Except String Object := do
     | throw s!"unknown intrinsic path {handle} in the generated catalog"
   objectRowChecked id.handle
 
+/-- Resolve the own-property descriptors stored in a generated row. -/
+def Object.propertiesToEntries (row : Object) : List (PropertyKey × CoreJS.Property) :=
+  let ref := fun id => match aliases.lookup id with | some a => Val.obj a | none => .host (.intrinsic (.ofHandle id))
+  row.properties.map fun
+    | .data key (.intrinsic f) w e c => (key.toPropertyKey, .data (ref f) w e c)
+    | .accessor key get set e c => (key.toPropertyKey, .accessor (get.elim .undef ref) (set.elim .undef ref) e c)
+    | other => other.toEntry
+
 /-- Primitive strings inherit from this realm slot even if the global String
 binding changes. Make region zero explicit for the reachability frame.
 `HeapMap.stringPrototype_addr` checks the link to the generated address. -/
@@ -160,7 +168,10 @@ def Object.toObj (o : Object) : Obj :=
 /-- Materialize an aliased object from its spec row. Its address is still the
 reserved alias address, and references in the row resolve through `addr`. -/
 def materializeChecked (id : Id) : Except String Obj := do
-  return (← objectRowChecked id).toObj
+  let row ← objectRowChecked id
+  match row.kind with
+  | .array | .immutablePrototype => throw s!"spec object {id} needs its hand-written object (`aliases`)"
+  | _ => return row.toObj
 
 /-- Materialize a computed intrinsic path when it is present in the generated catalog. -/
 def materializePathChecked (path : String) : Except String Obj := do
@@ -182,17 +193,13 @@ def materialize (id : Id) : Obj :=
 hand-written object too is a reference to it. Any other function or constructor is its opaque host identity, which
 calls dispatch on. -/
 def propertiesChecked (id : Id) : Except String (List (PropertyKey × CoreJS.Property)) := do
-  let ref := fun id => match aliases.lookup id with | some a => Val.obj a | none => .host (.intrinsic (.ofHandle id))
   let row ← objectRowChecked id
-  return row.properties.map fun
-    | .data key (.intrinsic f) w e c => (key.toPropertyKey, .data (ref f) w e c)
-    | .accessor key get set e c => (key.toPropertyKey, .accessor (get.elim .undef ref) (set.elim .undef ref) e c)
-    | other => other.toEntry
+  return row.propertiesToEntries
 
 /-- Resolve own properties for a computed intrinsic path with an explicit error on a missing row. -/
 def propertiesPathChecked (path : String) : Except String (List (PropertyKey × CoreJS.Property)) := do
   let row ← objectRowPathChecked path
-  propertiesChecked row.id
+  return row.propertiesToEntries
 
 /-- Resolve own properties for a closed generated intrinsic ID. -/
 def propertiesFixed (id : IntrinsicId) : List (PropertyKey × CoreJS.Property) :=

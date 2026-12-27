@@ -84,6 +84,12 @@ private def checkFixedIds : IO Unit := do
   require (SpecRealm.materializePathChecked computedPath ==
       .ok (SpecRealm.materializeFixed IntrinsicId.«%Uint8Array.prototype%»))
     "the computed typed-array materialization path did not resolve to its generated row"
+  require (SpecRealm.propertiesPathChecked "Array.prototype" ==
+      .ok (SpecRealm.propertiesFixed IntrinsicId.«%Array.prototype%»))
+    "the computed Array.prototype properties did not resolve to its generated row"
+  require (SpecRealm.materializePathChecked "Array.prototype" ==
+      .error "spec object %Array.prototype% needs its hand-written object (`aliases`)")
+    "checked materialization did not explain that Array.prototype needs its hand-written object"
   match SpecRealm.addrPathChecked "MissingIntrinsic" with
   | .error reason =>
       require (reason == "unknown intrinsic path %MissingIntrinsic% in the generated catalog")
