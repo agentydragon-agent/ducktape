@@ -19,13 +19,13 @@ from agentplane.testing.tls import CertificateAuthority, make_ca
 
 
 @dataclass(frozen=True)
-class SandboxSite:
+class EnvironmentSite:
     server: KubernetesApiServer
     namespace: str
 
 
 @dataclass(frozen=True)
-class ControllerSite(SandboxSite):
+class ControllerSite(EnvironmentSite):
     """A namespace of Environments, reconciled by the Sandbox Controller."""
 
     policy: PolicyController
@@ -35,11 +35,12 @@ class ControllerSite(SandboxSite):
 
     async def find(self, name: str) -> pb.EnvironmentDescriptor | None:
         try:
-            return await self.service.GetEnvironmentByName(pb.GetEnvironmentByNameRequest(name=name), timeout=10)
+            response = await self.service.GetEnvironmentByName(pb.GetEnvironmentByNameRequest(name=name), timeout=10)
         except grpc.aio.AioRpcError as exc:
             if exc.code() != grpc.StatusCode.NOT_FOUND:
                 raise
             return None
+        return response.environment
 
     async def create(self, name: str, identity_uid: str) -> pb.CreateEnvironmentResponse:
         return await self.service.CreateEnvironment(
@@ -168,11 +169,6 @@ async def controller_site(
             "pod": {"spec": {"containers": [{"name": "environment-runtime", "image": "example.invalid/runner:v1"}]}},
             "stateVolume": {
                 "name": "state",
-                "layout": {"type": "DirectoryTree"},
-                "claim": {"accessModes": ["ReadWriteOnce"], "resources": {"requests": {"storage": "1Gi"}}},
-            },
-            "runtimeVolume": {
-                "name": "runtime",
                 "layout": {"type": "DirectoryTree"},
                 "claim": {"accessModes": ["ReadWriteOnce"], "resources": {"requests": {"storage": "1Gi"}}},
             },

@@ -14,7 +14,7 @@ from python.runfiles import Runfiles
 from agentplane.controlplane.environments.runtimeconfig.model_catalog import WORKSPACE_ROOT
 from agentplane.env import config_pb2
 from cluster.cdk8s import piraeus_storage
-from cluster.cdk8s.agentplane import environment_guest, environment_vm, guest_contract, launcher_relay, staging
+from cluster.cdk8s.agentplane import environment_guest, environment_vm, guest_contract, staging
 from cluster.cdk8s.agentplane.codex_config import PRODUCTION_CONFIG
 from cluster.cdk8s.testing.manifests import find_resource
 
@@ -82,8 +82,6 @@ def test_runtime_overrides_reach_the_vm_guest() -> None:
     )
     data = environment_guest.guest_config_data(
         replace(staging.ENV, vm_console_autologin=True),
-        gateway=launcher_relay.GUEST_GATEWAY,
-        guest_contract=guest_contract.KUBEVIRT,
         session_reconcile_concurrency=2048,
         codex_readiness=readiness,
         codex_config_values=PRODUCTION_CONFIG,
@@ -129,15 +127,11 @@ def test_staging_puts_both_vm_claims_on_the_single_copy_local_class_and_keeps_po
     vm_template = find_resource(staging_manifests, "EnvironmentTemplate", environment_vm.NAME)["spec"]["forProvider"]
     vm_state = vm_template["stateVolume"]
     vm_workspace = vm_template["workspaceVolume"]
-    assert vm_state["layout"] == vm_template["runtimeVolume"]["layout"] == {"type": "DirectoryTree"}
+    assert vm_state["layout"] == {"type": "DirectoryTree"}
     assert vm_state["claim"]["volumeMode"] == "Filesystem"
     assert vm_workspace["claim"]["volumeMode"] == "Block"
     assert vm_workspace["layout"] == {"type": "BlockFilesystem", "filesystem": "ext4"}
-    assert (
-        vm_state["claim"]["storageClassName"]
-        == vm_template["runtimeVolume"]["claim"]["storageClassName"]
-        == vm_workspace["claim"]["storageClassName"]
-    )
+    assert vm_state["claim"]["storageClassName"] == vm_workspace["claim"]["storageClassName"]
     assert vm_state["claim"]["storageClassName"] == piraeus_storage.SSD_LOCAL
     assert vm_state["claim"]["storageClassName"] == staging.ENV.vm_storage_class
 
@@ -178,8 +172,8 @@ def test_vm_template_matches_the_guest_disk_and_runtime_file_contract(
     )
 
     assert runtime["state_dir"] == contract["state"]["mount"]
-    assert runtime["runtime_dir"] == contract["runtime_volume"]["mount"]
-    assert vm_spec["runtimeVolume"]["name"] == contract["runtime_volume"]["volume_name"]
+    assert "runtime_dir" not in runtime
+    assert "runtimeVolume" not in vm_spec
     assert runtime["workspace_root"] == WORKSPACE_ROOT
     assert contract["disks"]["workspace"]["mount"] == WORKSPACE_ROOT
     assert runtime["control"]["security"]["mtls"]["cert_file"] == (
@@ -213,9 +207,9 @@ def test_vm_template_matches_the_guest_disk_and_runtime_file_contract(
         f" --config {config_mount}/{contract['files']['runtime_config']}"
         f" --launch-file {launch_mount}/launch.pb"
     )
+    assert "/runtime" not in runtime_service_unit["ReadWritePaths"].split()
     assert set(runtime_service_unit["RequiresMountsFor"].split()) == {
         contract["state"]["mount"],
-        contract["runtime_volume"]["mount"],
         contract["disks"]["workspace"]["mount"],
         runtime_mount,
         config_mount,

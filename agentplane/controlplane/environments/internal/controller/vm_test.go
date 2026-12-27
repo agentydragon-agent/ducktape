@@ -11,9 +11,9 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/client/observedstate"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/client/reference"
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/environmentapi"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/recordstore"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/runtimecredentials"
-	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/sandboxapi"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/templatespec"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/requester"
 	"github.com/bazelbuild/rules_go/go/runfiles"
@@ -43,9 +43,6 @@ type vmGuestContract struct {
 	State struct {
 		VolumeName string `json:"volume_name"`
 	} `json:"state"`
-	RuntimeVolume struct {
-		VolumeName string `json:"volume_name"`
-	} `json:"runtime_volume"`
 	Files struct {
 		Launch string `json:"launch"`
 	} `json:"files"`
@@ -127,7 +124,7 @@ func getWorkspacePVC(t *testing.T, c client.Client) *corev1.PersistentVolumeClai
 
 func getVM(t *testing.T, c client.Client) *kubevirtv1.VirtualMachine {
 	t.Helper()
-	return getOrNil[kubevirtv1.VirtualMachine](t, c, sandboxKey)
+	return getOrNil[kubevirtv1.VirtualMachine](t, c, environmentKey)
 }
 
 func volume(vm *kubevirtv1.VirtualMachine, name string) *kubevirtv1.Volume {
@@ -188,7 +185,7 @@ func TestVMTemplateGetsARunningVMWithStateOverVirtiofs(t *testing.T) {
 	if vm == nil {
 		t.Fatal("no VM")
 	}
-	if !ownedBy(vm, getSandbox(t, r)) {
+	if !ownedBy(vm, getEnvironment(t, r)) {
 		t.Errorf("VM owner references = %v", vm.OwnerReferences)
 	}
 	if !runtimecredentials.VMRunning(vm) {
@@ -201,9 +198,6 @@ func TestVMTemplateGetsARunningVMWithStateOverVirtiofs(t *testing.T) {
 	if state == nil || state.PersistentVolumeClaim == nil || state.PersistentVolumeClaim.ClaimName != StateVolumeName(sandboxName) {
 		t.Fatalf("VM state volume = %v, want the state PVC", state)
 	}
-	if runtime := volume(vm, contract.RuntimeVolume.VolumeName); runtime == nil || runtime.PersistentVolumeClaim == nil || runtime.PersistentVolumeClaim.ClaimName != RuntimeVolumeName(sandboxName) {
-		t.Fatalf("VM Runtime volume = %v, want the Runtime PVC", runtime)
-	}
 	filesystems := vm.Spec.Template.Spec.Domain.Devices.Filesystems
 	filesystemNames := make(map[string]bool, len(filesystems))
 	for _, filesystem := range filesystems {
@@ -211,7 +205,6 @@ func TestVMTemplateGetsARunningVMWithStateOverVirtiofs(t *testing.T) {
 	}
 	for _, tag := range []string{
 		contract.State.VolumeName,
-		contract.RuntimeVolume.VolumeName,
 		contract.EnvironmentRuntimeTLS.VolumeName,
 		contract.EnvironmentRuntimeTrust.VolumeName,
 		contract.EnvironmentRuntimeWorkloadTrust.VolumeName,
@@ -225,8 +218,8 @@ func TestVMTemplateGetsARunningVMWithStateOverVirtiofs(t *testing.T) {
 			t.Errorf("emitted virtiofs tag %q is %d bytes, QEMU allows at most %d", filesystem.Name, got, maxVirtiofsTagBytes)
 		}
 	}
-	if len(filesystems) != 5 || !filesystemNames[contract.State.VolumeName] || !filesystemNames[contract.RuntimeVolume.VolumeName] || !filesystemNames[contract.EnvironmentRuntimeTLS.VolumeName] || !filesystemNames[contract.EnvironmentRuntimeTrust.VolumeName] || !filesystemNames[contract.EnvironmentRuntimeWorkloadTrust.VolumeName] {
-		t.Errorf("VM filesystems = %v, want state, Runtime and Environment Runtime TLS/trust/workload trust volumes over virtiofs", filesystems)
+	if len(filesystems) != 4 || !filesystemNames[contract.State.VolumeName] || !filesystemNames[contract.EnvironmentRuntimeTLS.VolumeName] || !filesystemNames[contract.EnvironmentRuntimeTrust.VolumeName] || !filesystemNames[contract.EnvironmentRuntimeWorkloadTrust.VolumeName] {
+		t.Errorf("VM filesystems = %v, want state and Environment Runtime TLS/trust/workload trust volumes over virtiofs", filesystems)
 	}
 	if trust := volume(vm, contract.EnvironmentRuntimeTrust.VolumeName); trust == nil || trust.ConfigMap == nil || trust.ConfigMap.Name != EnvironmentRuntimeTrustBundleName {
 		t.Errorf("VM trust volume = %v, want the cluster bundle", trust)
@@ -267,9 +260,9 @@ func TestRenderVMRejectsVirtiofsTagsOverQEMULimit(t *testing.T) {
 	t.Parallel()
 	template := testVMTemplate("test-guest:v1")
 	template.Spec.StateVolume.Name = strings.Repeat("s", maxVirtiofsTagBytes-1) + "é"
-	sandbox := &sandboxapi.Sandbox{ObjectMeta: metav1.ObjectMeta{Namespace: namespace, Name: sandboxName}}
+	environment := &environmentapi.Environment{Namespace: namespace, Name: sandboxName}
 
-	vm, blocked := renderVM(sandbox, template, requester.Issued{ID: "0123456789abcdef0123456789abcdef", SecretName: runtimeCredentialTestSecret})
+	vm, blocked := renderVM(environment, template, requester.Issued{ID: "0123456789abcdef0123456789abcdef", SecretName: runtimeCredentialTestSecret})
 	if vm != nil {
 		t.Fatal("rendered a VM with an overlength virtiofs tag")
 	}
@@ -287,12 +280,12 @@ func TestRunningVMReportsItsLauncherPodAsTheIncarnation(t *testing.T) {
 	if reason := runningReason(t, r); reason != "VMRunning" {
 		t.Errorf("Running reason = %s, want VMRunning", reason)
 	}
-	if incarnation := getSandbox(t, r).Status.Incarnation; incarnation == nil || incarnation.Name != launcher.Name || incarnation.UID != string(launcher.UID) {
+	if incarnation := getEnvironment(t, r).Status.Incarnation; incarnation == nil || incarnation.Name != launcher.Name || incarnation.UID != string(launcher.UID) {
 		t.Errorf("status incarnation = %v, want the virt-launcher Pod", incarnation)
 	}
 }
 
-func TestVMSandboxIsReadyWhenItsLauncherPodIsReady(t *testing.T) {
+func TestVMEnvironmentIsReadyWhenItsLauncherPodIsReady(t *testing.T) {
 	t.Parallel()
 	r, c := newReconciler(t, true, testVMTemplate("test-guest:v1"))
 	reconcileOnce(t, r)
@@ -303,7 +296,7 @@ func TestVMSandboxIsReadyWhenItsLauncherPodIsReady(t *testing.T) {
 	}
 	setPodReady(t, c, launcher, corev1.ConditionTrue)
 	reconcileOnce(t, r)
-	if got := getCondition(t, r, sandboxapi.ConditionWorkloadReady); got.Status != metav1.ConditionTrue {
+	if got := getCondition(t, r, environmentapi.ConditionWorkloadReady); got.Status != metav1.ConditionTrue {
 		t.Errorf("WorkloadReady = %s/%s with a Ready launcher, want True", got.Status, got.Reason)
 	}
 	if got := getReadyCondition(t, r); got.Status != metav1.ConditionFalse || got.Reason != "NeverConnected" {
@@ -334,7 +327,7 @@ func TestStopHaltsTheVMAndKeepsIt(t *testing.T) {
 		t.Fatal(err)
 	}
 	reconcileOnce(t, r)
-	if stage := getSandbox(t, r).Status.StopStage; stage != observedstate.StopStageStopped {
+	if stage := getEnvironment(t, r).Status.StopStage; stage != observedstate.StopStageStopped {
 		t.Errorf("stopStage = %q, want Stopped", stage)
 	}
 	if getPVC(t, c) == nil {
@@ -361,19 +354,19 @@ func TestSuspendVMWithUnscheduledLauncher(t *testing.T) {
 			reconcileOnce(t, r)
 			vmi, launcher := startVMI(t, c, kubevirtv1.Scheduling)
 			reconcileOnce(t, r)
-			sandbox := getSandbox(t, r)
-			if sandbox.Status.Incarnation != nil {
-				t.Errorf("published the unscheduled launcher: %+v", sandbox.Status.Incarnation)
+			environment := getEnvironment(t, r)
+			if environment.Status.Incarnation != nil {
+				t.Errorf("published the unscheduled launcher: %+v", environment.Status.Incarnation)
 			}
 			if tc.legacyPublished {
-				sandbox.Status.Incarnation = &sandboxapi.Incarnation{Name: launcher.Name, UID: string(launcher.UID)}
+				environment.Status.Incarnation = &environmentapi.Incarnation{Name: launcher.Name, UID: string(launcher.UID)}
 				if !tc.scheduleOnDelete {
-					sandbox.Status.StopStage = observedstate.StopStageQuiescing
-					sandbox.Status.QuiesceAttempt = &sandboxapi.QuiesceAttempt{
+					environment.Status.StopStage = observedstate.StopStageQuiescing
+					environment.Status.QuiesceAttempt = &environmentapi.QuiesceAttempt{
 						RunnerPodUID: string(launcher.UID), AttemptedAt: metav1.NewTime(testNow),
 					}
 				}
-				if err := r.Rows.WriteStatus(ctx, sandbox); err != nil {
+				if err := r.Rows.WriteStatus(ctx, environment); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -425,7 +418,7 @@ func TestSuspendVMWithUnscheduledLauncher(t *testing.T) {
 				t.Fatal(err)
 			}
 			reconcileOnce(t, r)
-			status := getSandbox(t, r).Status
+			status := getEnvironment(t, r).Status
 			if status.StopStage != observedstate.StopStageStopped || status.QuiesceAttempt != nil || status.QuiescedIncarnation != nil {
 				t.Fatalf("stage=%q, attempt=%v, sealed=%v, want Stopped without a seal", status.StopStage, status.QuiesceAttempt, status.QuiescedIncarnation)
 			}
@@ -499,7 +492,7 @@ func TestVMDeletionWaitsForTheVMIBeforeTheStateVolume(t *testing.T) {
 	reconcileOnce(t, r) // Accept the VMI and publish its launcher as the Environment Runtime incarnation.
 	connect(t, r, string(launcher.UID))
 	r.Quiescer.(*fakeQuiescer).err = errors.New("Environment Runtime unreachable")
-	deleteSandbox(t, r)
+	deleteEnvironment(t, r)
 	reconcileOnce(t, r)
 	if getVM(t, c) == nil {
 		t.Fatal("deletion removed the VM before the Sessions were sealed")
@@ -527,12 +520,12 @@ func TestVMDeletionWaitsForTheVMIBeforeTheStateVolume(t *testing.T) {
 		t.Fatal("the state PVC outlived the VMI")
 	}
 	reconcileOnce(t, r)
-	if _, err := r.Rows.Get(context.Background(), sandboxKey); !apierrors.IsNotFound(err) {
+	if _, err := r.Rows.Get(context.Background(), environmentKey); !errors.Is(err, recordstore.ErrNotFound) {
 		t.Fatalf("Sandbox still present once the VMI was gone: %v", err)
 	}
 }
 
-func TestWorkspaceVolumeIsAPVCOfTheSandboxAttachedToTheVM(t *testing.T) {
+func TestWorkspaceVolumeIsAPVCOfTheEnvironmentAttachedToTheVM(t *testing.T) {
 	t.Parallel()
 	template := testWorkspaceVMTemplate("test-guest:v1")
 	r, c := newReconciler(t, true, template)
@@ -542,7 +535,7 @@ func TestWorkspaceVolumeIsAPVCOfTheSandboxAttachedToTheVM(t *testing.T) {
 	if pvc == nil {
 		t.Fatal("no workspace PVC")
 	}
-	if !ownedBy(pvc, getSandbox(t, r)) || pvc.Labels[reference.SandboxLabel] != sandboxName || len(pvc.OwnerReferences) != 0 {
+	if !ownedBy(pvc, getEnvironment(t, r)) || pvc.Labels[reference.SandboxLabel] != sandboxName || len(pvc.OwnerReferences) != 0 {
 		t.Errorf("workspace PVC owners %v, labels %v; the Sandbox's labels alone must make it the Sandbox's and the cache select it", pvc.OwnerReferences, pvc.Labels)
 	}
 	if !apiequality.Semantic.DeepEqual(pvc.Spec, template.Spec.WorkspaceVolume.Claim) {

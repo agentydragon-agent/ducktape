@@ -82,46 +82,13 @@ or prove Runtime readiness. Add production-guest coverage that waits for Runtime
 verifies the serial console shows a login prompt when `console_autologin` is disabled and a root
 shell when it is enabled.
 
-## Reduce Firecracker checkpoint and restore disk I/O
-
-The production-guest acceptance captured RAM in seconds but spent minutes copying and hashing
-the backing disks, including the 8.5 GiB root image. Sparse copies already preserve holes; bulk
-content hashes have since been removed from local checkpoints. Restore now copies every backing
-disk from the committed generation, without hashing or reusing live contents. The
-[storage probe](../debug/2026_11_04_firecracker_storage_probe.md) measured the worker's I/O and
-built and booted a variant without the pre-commit bundle, reducing closure bytes by 67.2%, with
-reduced tool availability. The separate Bazel-built CI guest now passes RAM-resume acceptance
-with a 733 MB root disk; production remains unchanged. Measure remaining populated-disk copy/sync
-latency, including the writes from unconditional restore. Establish required tools before selecting a smaller production guest;
-consider keeping heavy tools in an immutable disk. In every case,
-preserve the paused disk/RAM boundary, durable manifest commit and identity fencing. The
-[system-test scenario](../system_tests/scenarios/firecracker.py) exercises the current CI guest.
-
-Measure whether a Firecracker writer using bounded, aligned direct I/O to a fresh memory
-file lowers the second checkpoint's cgroup memory peak. The pinned Firecracker API uses
-buffered capture. Verify direct I/O support on the staging state filesystem, checkpoint
-latency, successful repeated restore and the existing durable generation commit before
-reducing the launcher limit.
-
-## Explore keeping control services outside Firecracker guests
-
-Consider keeping the runner/Environment Runtime, Codex exec-server and other control services
-outside Firecracker, with the guest limited to workload execution and its filesystem environment.
-Map process ownership and choose a minimal guest agent and gRPC/vsock boundary; determine which
-parts of Codex exec-server can move given its current ownership of native sessions and processes.
-Preserve RAM-resumable guest processes, host/guest state coordination, identity fencing and no
-replay, with explicit session parking, reattachment and terminal cleanup.
-Probe thaw without reattachment for longer than Codex's 30-second detached-session grace;
-define parking and durable terminal release before promising indefinite process retention.
-
 ## Simplify Environment Runtime reconciliation and coordination
 
-- Map lifecycle transitions and mutation ownership across Sandbox Controller, Gateway, launcher,
-  Runtime and native executor: admission, checkpoint/thaw, connection replacement and terminal
-  cleanup. Include `PrepareSuspend`/`ResumeAdmission` generations, lost replies, controller restart,
-  concurrent wake and deletion. Then simplify one coordination path under the race tests,
-  preserving identity fencing, cleanup ownership and no replay. Use this map to evaluate the
-  control-services-outside-Firecracker proposal above.
+- Map lifecycle transitions and mutation ownership across Sandbox Controller, Gateway,
+  Runtime and native executor. Include admission, connection replacement, terminal cleanup,
+  lost replies, controller restart, concurrent wake and deletion. Then simplify one
+  coordination path under the race tests, preserving identity fencing, cleanup ownership
+  and no replay.
 - Systemd observations are typed; process start, exit and stop still use a revision wakeup and
   process-owned result slots. A start-fact prototype retained the live worker slot and required
   additional reads to reconcile COSI observations with completion and teardown. Revisit when a
@@ -153,13 +120,6 @@ durable user data and uncertain-effect handling in any accepted change.
   related pattern. Keep durable journal authority, admission guards, completion ordering and no replay.
   The setup snapshot no longer duplicates whether the retained script is present. Prototype one
   operation before deciding whether a broader ownership change actually saves code.
-- **Bootstrap output:** COSI retains every output chunk and loads it on restart, although no production
-  reader of the output bytes was found. `OpenLog` validates the sequence without cloning each payload
-  again. Decide whether full retained output is needed before changing the contract. A bounded/indexed
-  store preserves output but needs data-preserving migration and rollback; bounded diagnostics would
-  discard future output.
-  The [storage comparison](runtime/debug/2026_11_04_bootstrap_event_storage_comparison.md) has synthetic
-  measurements, not production output distributions. Preserve existing evidence and one-shot outcomes.
 
 Moving native protocol translation out of Runtime is a cross-service tradeoff, not established net
 savings; see the existing [native interface proposal](../plans/native_harness_interfaces.md).
@@ -221,7 +181,7 @@ or failure without assuming all harnesses support the same placement.
 COSI runtime is pinned in `third_party/go.mod`; evaluate its APIs against the actual ownership and
 teardown contracts rather than treating every controller as a simple resource transform.
 
-- `runtime/internal/cosi.Write` also serves Bootstrap, Session, Codex app-server and Execution status writes,
+- `runtime/internal/cosi.Write` also serves Session, Codex app-server and Execution status writes,
   where `changed` wakes Runtime or app-server waiters. The Session aggregate's `WriteStatus`
   delegates to `cosi.Write` and queues another reconcile on change because it does
   not watch its own output. A pre-read is not an atomic change detector: a competing writer

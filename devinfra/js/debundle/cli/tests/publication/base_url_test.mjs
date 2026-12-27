@@ -3,7 +3,7 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { pathToFileURL } from "node:url";
-import { certifyEquivalence, hostFlags, stageMove, strictRefusal } from "../../check_move.mjs";
+import { certifyEquivalence, debundle, hostFlags, stageMove, strictRefusal } from "../../check_move.mjs";
 
 const base = hostFlags({ root_url: "/$app/root/" });
 
@@ -90,6 +90,27 @@ for (const [name, flags, request] of [
   });
 }
 
+for (const [request, status] of [
+  ["file:///$app/root/lazy.mjs", 1],
+  ["FILE://localhost/$app/root/%6Cazy.mjs?q#f", 1],
+  ["file:/$app/root/lazy.mjs", 1],
+  ["file://%6Cocalhost/$app/root/lazy.mjs", 1],
+  ["file:$app/root/lazy.mjs", 1],
+  ["file:lazy.mjs", 0],
+  ["file:./lazy.mjs", 0],
+  ["file:///$app/other/lazy.mjs", 0],
+]) {
+  test('reserve the path of import("' + request + '") under the served root', () => {
+    const { entry, operation, out } = stage(
+      "function load() { return import(" + JSON.stringify(request) + "); } const a = 1; export { load, a };",
+      [1],
+      { target: "lazy.mjs", imports: { "entry.mjs": ["lazy.mjs"] } }
+    );
+    const verdict = certifyEquivalence([...base, entry, operation, out], status);
+    if (status === 1) assert.match(verdict.reason, /is requested by import\(\)/);
+  });
+}
+
 test("refuse a new module at a path that an absolute import() requests", () => {
   for (const [target, status] of [
     ["lazy.mjs", 1],
@@ -105,6 +126,43 @@ test("refuse a new module at a path that an absolute import() requests", () => {
   }
 });
 
+const app = hostFlags({ root_url: "/app/" });
+
+for (const [request, status] of [
+  ['import("file:///app/part.mjs")', 1],
+  ['import("FILE://%6Cocalhost/app/p%61rt.mjs?q#f")', 1],
+  ['import("file:app/part.mjs")', 1],
+  ['import("file:///app2/part.mjs")', 0],
+  ['import("file:///app/other.mjs")', 0],
+  ['import.meta.require("/app/part.mjs")', 1],
+  ['import.meta.require("/app2/part.mjs")', 0],
+  ['import.meta.require("/app/other.mjs")', 0],
+]) {
+  test(`preview and startup agree on an untouched dependency's ${request}`, () => {
+    const target = "part.mjs";
+    const { entry, operation, out } = stage(
+      'import "./provider.mjs"; export const a = 1;',
+      [1],
+      { target, imports: { "entry.mjs": ["provider.mjs", target] } },
+      { "provider.mjs": `export function load() { return ${request}; }` }
+    );
+    for (const [mode, flags] of [
+      ["certified_startup", []],
+      ["placement_only", ["--placement-only"]],
+    ]) {
+      const dir = out + "-" + mode;
+      const verdict = debundle([...app, ...flags, entry, operation, dir], status);
+      assert.equal(verdict.mode, mode);
+      if (status === 1) {
+        assert.match(verdict.reason, /`part\.mjs` is requested by import\(\)/);
+      } else {
+        assert.equal(verdict.guarantee, "all_outcomes");
+        assert.ok(existsSync(path.join(dir, target)));
+      }
+    }
+  });
+}
+
 test("a YAML comment cannot hide a requested target after an apostrophe in the root URL", () => {
   const { entry, operation, out } = stage(
     `function load() { return import("/team's/app/new.mjs"); } const a = 1; export { load, a };`,
@@ -117,3 +175,28 @@ test("a YAML comment cannot hide a requested target after an apostrophe in the r
   assert.equal(verdict.rootUrl, "/team's/app/");
   assert.match(verdict.reason, /`new\.mjs` is requested by import\(\)/);
 });
+
+for (const [request, flags, status] of [
+  ["../app/new.mjs", app, 1],
+  ["/app/../app/new.mjs", app, 1],
+  ["/other/../app/new.mjs", app, 1],
+  ["../../../app/n%65w.mjs?x#y", app, 1],
+  ["../other/new.mjs", app, 0],
+  ["/app/../other/new.mjs", app, 0],
+  ["//app/new.mjs", app, 0],
+  ["../app/new.mjs", [], 0],
+  ["/app/../app/new.mjs", [], 0],
+]) {
+  test(`check new.mjs against import("${request}") ${flags.length ? "under /app/" : "without a root URL"}`, () => {
+    const { entry, operation, out } = stage(
+      `function load() { return import("${request}"); } const a = 1; export { load, a };`,
+      [1],
+      { target: "new.mjs", imports: { "entry.mjs": ["new.mjs"] } }
+    );
+    const verdict = certifyEquivalence([...flags, entry, operation, out], status);
+    if (status === 1) {
+      assert.match(verdict.reason, /`new\.mjs` is requested by import\(\)/);
+      assert.equal(existsSync(out), false);
+    }
+  });
+}

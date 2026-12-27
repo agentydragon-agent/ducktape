@@ -22,26 +22,26 @@ type Resolved struct {
 	LogLevel                    zapcore.Level
 	Control                     *envconfig.EnvironmentRuntimeControl
 	ModelConfigTarget           *string
-	StateDir, RuntimeDir        string
+	StateDir                    string
 	SessionReconcileConcurrency int
 	Launch                      *envconfig.Launch
 	// HarnessStoreUID is the optional HarnessStore Volume UID in the binary launch file.
 	HarnessStoreUID string
 	// PlatformInstructions are the configured instructions, trimmed.
-	PlatformInstructions             string
-	HarnessEnvironment               map[string]string
-	Claude, Codex                    *harness.LaunchConfig
-	SystemdLauncher                  *supervision.SystemdLauncher
-	Supervision                      string
-	ExecutionBackend                 *backend.Config
-	CodexAppServerReadiness          codexappserver.Readiness
-	CodexTurnDiffNotifications       bool
-	CodexConfig                      map[string]any
-	WorkspaceRoot, InitializationCwd string
-	DebugCheckpoint                  *session.DebugCheckpointConfig
+	PlatformInstructions       string
+	HarnessEnvironment         map[string]string
+	Claude, Codex              *harness.LaunchConfig
+	SystemdLauncher            *supervision.SystemdLauncher
+	Supervision                string
+	ExecutionBackend           *backend.Config
+	CodexAppServerReadiness    codexappserver.Readiness
+	CodexTurnDiffNotifications bool
+	CodexConfig                map[string]any
+	WorkspaceRoot              string
+	DebugCheckpoint            *session.DebugCheckpointConfig
 }
 
-func ValidateControlIdentity(control *envconfig.EnvironmentRuntimeControl, sandbox *envconfig.Sandbox) error {
+func ValidateControlIdentity(control *envconfig.EnvironmentRuntimeControl, environment *envconfig.Sandbox) error {
 	security := environmentruntimetransport.SecurityFromConfig(control.GetSecurity())
 	if err := security.Validate(); err != nil {
 		return fmt.Errorf("Environment Runtime control security: %w", err)
@@ -58,13 +58,33 @@ func ValidateControlIdentity(control *envconfig.EnvironmentRuntimeControl, sandb
 	if err != nil {
 		return fmt.Errorf("Environment Runtime control certificate: %w", err)
 	}
+	return ValidateControlURI(environment, identity)
+}
+
+// ValidateControlURI binds both file-based and Workload API identities to the
+// launch. Old launch files pinned only the registration's namespace and name.
+func ValidateControlURI(environment *envconfig.Sandbox, identity string) error {
 	workload, err := workloadid.Parse(identity)
 	if err != nil {
 		return fmt.Errorf("Environment Runtime control certificate: %w", err)
 	}
-	// The Sandbox's WorkloadCredential takes its name; the credential ID tells incarnations apart.
-	if workload.Namespace != sandbox.GetNamespace() || workload.Name != sandbox.GetName() {
-		return errors.New("Environment Runtime control certificate does not name the configured Sandbox namespace and name")
+	pin, legacy := environment.GetControlUri(), environment.GetNamespace()
+	if workload.Name != environment.GetName() || (pin == "" && legacy == "") ||
+		(pin != "" && pin != identity) || (legacy != "" && legacy != workload.Namespace) {
+		return errors.New("Environment Runtime control certificate does not match the launch")
 	}
 	return nil
+}
+
+// LegacyExecutionNamespace checks destinations from pre-upgrade samplers
+// against the launch credential, never against a caller-selected scope.
+func LegacyExecutionNamespace(environment *envconfig.Sandbox) string {
+	if pin := environment.GetControlUri(); pin != "" {
+		id, err := workloadid.Parse(pin)
+		if err != nil {
+			return ""
+		}
+		return id.Namespace
+	}
+	return environment.GetNamespace()
 }

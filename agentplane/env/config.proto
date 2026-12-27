@@ -23,11 +23,6 @@ message Configuration {
     expression: "!has(this.environment.executor) || has(this.codex)"
   };
   option (buf.validate.message).cel = {
-    id: "configuration.separate_volumes"
-    message: "runtime_dir and state_dir must be different volumes"
-    expression: "this.runtime_dir != this.state_dir"
-  };
-  option (buf.validate.message).cel = {
     id: "configuration.svid_ingress_mtls"
     message: "SVID ingress requires Runtime mTLS credentials"
     expression: "!has(this.ingress.svid) || has(this.control.security.mtls)"
@@ -51,16 +46,13 @@ message Configuration {
     (buf.validate.field).required = true,
     (buf.validate.field).string.prefix = "/"
   ];
-  // The Runtime volume's mount: the Runtime's own retained records, which never move to another Environment.
-  string runtime_dir = 19 [
-    (buf.validate.field).required = true,
-    (buf.validate.field).string.prefix = "/"
-  ];
+  // Accepted during rollout while old renderers still set this field.
+  // New Runtimes keep no data at this path.
+  string runtime_dir = 19;
   string workspace_root = 5 [(buf.validate.field).string.prefix = "/"];
-  string initialization_cwd = 6 [
-    (buf.validate.field).required = true,
-    (buf.validate.field).string.prefix = "/"
-  ];
+  // CLEANUP(added 2026-12-26): Stop rendering this field once no Pod or VM
+  // can restart a Runtime that requires it. New Runtimes ignore it.
+  string initialization_cwd = 6 [(buf.validate.field).string.prefix = "/"];
   EnvironmentRuntimeControl control = 7 [(buf.validate.field).required = true];
   Endpoint ingress = 8 [(buf.validate.field).required = true];
   // Local sidecar gRPC target (host:port) for Claude model configuration.
@@ -472,17 +464,18 @@ message Launch {
   Sandbox sandbox = 1 [(buf.validate.field).required = true];
   // Scope the Session records on the state volume to this Sandbox's UID.
   bool scope_runtime_state = 2;
-  // Runs once before the Sandbox's first Session.
-  string bootstrap = 3 [(buf.validate.field).string.min_len = 1];
+  reserved 3;
+  reserved bootstrap;
   // Pin the independent HarnessStore volume across Runtime restarts.
   string harness_store_uid = 4;
 }
 
 message Sandbox {
-  string namespace = 1 [
-    (buf.validate.field).required = true,
-    (buf.validate.field).string.min_len = 1
-  ];
+  // Read only for launch files from controllers predating control_uri.
+  string namespace = 1 [(buf.validate.field).string.min_len = 1];
+  // Exact SVID expected on this Runtime. Required for authenticated launches
+  // once the controller stops writing the legacy namespace.
+  string control_uri = 4 [(buf.validate.field).string.min_len = 1];
   string name = 2 [
     (buf.validate.field).required = true,
     (buf.validate.field).string.min_len = 1

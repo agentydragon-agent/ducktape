@@ -36,9 +36,10 @@ func TestSVIDResolvesTheRecordsSubjectAndPod(t *testing.T) {
 				workload.Record.Binding = registration.VMI{UID: types.UID(uuid.NewString()), Launcher: &launcher}
 				workload.Update(t)
 				leaf.URIs[0] = mustURL(t, workload.Issue(t, "cccccccccccccccccccccccccccccccc"))
+				want.Workload.CredentialURI = leaf.URIs[0].String()
 				want.PodName, want.PodUID = launcher.Name, string(launcher.UID)
 			}
-			resolver := workload.SVIDResolver(t, []string{workload.Sandbox.Namespace}, policy.View())
+			resolver := workload.SVIDResolver(t, []string{workload.Environment.Namespace}, policy.View())
 			got, err := resolver.ResolveVerifiedLeaf(t.Context(), leaf)
 			if err != nil {
 				t.Fatal(err)
@@ -57,10 +58,10 @@ func TestSVIDResolvesAStandingWorkloadWithoutAPod(t *testing.T) {
 	workload.Record.Holder, workload.Record.Binding = nil, nil
 	workload.Reregister(t)
 	leaf.URIs[0] = mustURL(t, workload.Issue(t, "dddddddddddddddddddddddddddddddd"))
-	svids := workload.SVIDResolver(t, []string{workload.Sandbox.Namespace}, policy.View())
+	svids := workload.SVIDResolver(t, []string{workload.Environment.Namespace}, policy.View())
 	want := workload.Subject
 	want.PodName, want.PodUID = "", ""
-	want.Workload.Owner = auth.NoController{}
+	want.Workload = auth.Workload{CredentialURI: leaf.URIs[0].String()}
 	if got, err := svids.ResolveVerifiedLeaf(t.Context(), leaf); err != nil || got != want {
 		t.Fatalf("principal = %#v, %v; want %#v", got, err, want)
 	}
@@ -83,7 +84,7 @@ func TestSVIDResolvesAnIdentitySubject(t *testing.T) {
 	policy := policyservice.New(t, testPolicyNamespace, peertls.SessionsURI)
 	workload := workloadauthtesting.NewWorkload(t, api, policy, "svid-"+uuid.NewString(), "sandbox-"+uuid.NewString())
 	leaf := &x509.Certificate{URIs: []*url.URL{mustURL(t, workload.URI)}, NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().Add(time.Hour), ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth}}
-	svids := workload.SVIDResolver(t, []string{workload.Sandbox.Namespace}, policy.View())
+	svids := workload.SVIDResolver(t, []string{workload.Environment.Namespace}, policy.View())
 	if got, err := svids.ResolveVerifiedLeaf(t.Context(), leaf); err != nil || got != workload.Subject {
 		t.Fatalf("subject = %#v, %v; want %#v", got, err, workload.Subject)
 	}
@@ -92,7 +93,7 @@ func TestSVIDResolvesAnIdentitySubject(t *testing.T) {
 	workload.Reregister(t)
 	leaf.URIs[0] = mustURL(t, workload.Issue(t, "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"))
 	standing := auth.IdentityPrincipal{Identity: workload.Subject.Identity, Workload: workload.Subject.Workload}
-	standing.Workload.Owner = auth.NoController{}
+	standing.Workload = auth.Workload{CredentialURI: leaf.URIs[0].String()}
 	if got, err := svids.ResolveVerifiedLeaf(t.Context(), leaf); err != nil || got != standing {
 		t.Fatalf("standing subject = %#v, %v; want %#v", got, err, standing)
 	}
@@ -114,7 +115,7 @@ func TestSVIDRefusesRevokedOrIncompleteWorkloads(t *testing.T) {
 			w.Issue(t, "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb")
 		}},
 		{"Sandbox URI form", func(_ *testing.T, _ *policyservice.Fixture, w workloadauthtesting.Workload, c *x509.Certificate) {
-			c.URIs[0].Path = "/environment-runtime/" + w.Record.Namespace + "/" + string(w.Sandbox.UID) + "/" + w.Record.Status.CredentialID
+			c.URIs[0].Path = "/environment-runtime/" + w.Record.Namespace + "/" + string(w.Environment.UID) + "/" + w.Record.Status.CredentialID
 		}},
 		{"cleared binding", func(t *testing.T, _ *policyservice.Fixture, w workloadauthtesting.Workload, _ *x509.Certificate) {
 			w.Record.Binding = nil
@@ -142,7 +143,7 @@ func TestSVIDRefusesRevokedOrIncompleteWorkloads(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			policy, workload, leaf := svidWorkload(t)
 			test.change(t, policy, workload, leaf)
-			resolver := workload.SVIDResolver(t, []string{workload.Sandbox.Namespace}, policy.View())
+			resolver := workload.SVIDResolver(t, []string{workload.Environment.Namespace}, policy.View())
 			if _, err := resolver.ResolveVerifiedLeaf(t.Context(), leaf); !errors.Is(err, auth.ErrInvalidBearer) {
 				t.Fatalf("authentication = %v, want invalid credential", err)
 			}
@@ -170,7 +171,7 @@ func svidWorkload(t *testing.T) (*policyservice.Fixture, workloadauthtesting.Wor
 // Direct SVID users must retain the same ambiguity rejection as configured listeners.
 func TestDirectSVIDRejectsCredentialMetadataAndRevalidates(t *testing.T) {
 	policy, workload, leaf := svidWorkload(t)
-	svids := workload.SVIDResolver(t, []string{workload.Sandbox.Namespace}, policy.View())
+	svids := workload.SVIDResolver(t, []string{workload.Environment.Namespace}, policy.View())
 	ctx := peer.NewContext(t.Context(), &peer.Peer{AuthInfo: credentials.TLSInfo{
 		State: tls.ConnectionState{PeerCertificates: []*x509.Certificate{leaf}},
 	}})

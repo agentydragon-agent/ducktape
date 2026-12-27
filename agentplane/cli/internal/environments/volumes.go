@@ -44,7 +44,7 @@ func (a *commands) volumesCommand() *cobra.Command {
 		if err != nil {
 			return invocation.GRPCFailure(ctx, err)
 		}
-		return a.showVolume(v)
+		return a.showVolume(v.GetVolume())
 	})}
 	var r pb.CreateVolumeRequest
 	create := &cobra.Command{Use: "create UID", Short: "Create a retained Volume; retry with the same UUID and flags", Args: cobra.ExactArgs(1), RunE: a.environmentCommand(func(ctx context.Context, client pb.EnvironmentServiceClient, args []string) error {
@@ -53,7 +53,7 @@ func (a *commands) volumesCommand() *cobra.Command {
 		if err != nil {
 			return invocation.GRPCFailure(ctx, err)
 		}
-		return a.showVolume(v)
+		return a.showVolume(v.GetVolume())
 	})}
 	create.Flags().StringVar(&r.Purpose, "purpose", "", "Workspace or HarnessStore")
 	create.Flags().StringVar(&r.Layout, "layout", "DirectoryTree", "DirectoryTree, RawDiskImage or BlockFilesystem")
@@ -80,7 +80,6 @@ func (a *commands) createEnvironmentCommand() *cobra.Command {
 		return err
 	})}
 	cmd.Flags().StringVar(&r.Template, "template", "", "runtime template")
-	cmd.Flags().StringVar(&r.Bootstrap, "bootstrap", "", "one-time bootstrap script for this Environment")
 	cmd.Flags().StringVar(&r.ActingIdentityUid, "identity-uid", "", "exact acting Identity UID")
 	cmd.Flags().StringVar(&r.HarnessStoreUid, "harness-store-uid", "", "attach an independent HarnessStore")
 	cmd.Flags().StringVar(&r.WorkspaceVolumeUid, "workspace-volume-uid", "", "attach an independent Workspace")

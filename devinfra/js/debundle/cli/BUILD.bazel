@@ -907,6 +907,11 @@ cli_test(
 )
 
 cli_test(
+    name = "move_differential_test",
+    src = "tests/scheduling/move_differential_test.mjs",
+)
+
+cli_test(
     name = "opaque_initializer_test",
     src = "tests/scheduling/opaque_initializer_test.mjs",
     fixtures = ["opaque_initializer"],
@@ -1277,6 +1282,7 @@ lean_library(
     import_prefix = "Cli",
     module_system = True,
     private_deps = [
+        ":application_publish",
         ":application_run_authored",
         ":application_run_log",
         ":args",

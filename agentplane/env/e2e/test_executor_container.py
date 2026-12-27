@@ -18,7 +18,7 @@ import pytest_bazel
 from python.runfiles import Runfiles
 from tenacity import AsyncRetrying, Retrying, retry, retry_if_exception_type, stop_after_delay, wait_fixed
 
-from agentplane.controlplane.environments.testing.sandboxcluster.kubernetes import SandboxCluster
+from agentplane.controlplane.environments.testing.environmentcluster.kubernetes import EnvironmentCluster
 from agentplane.env import config_pb2
 from agentplane.env.api import executor_pb2, executor_pb2_grpc
 from agentplane.env.e2e.testing import events, launches
@@ -59,7 +59,7 @@ def config(
     endpoint: ModelEndpoint,
     tmp_path: Path,
     executor_companion: ExecutorCompanion,
-    sandbox: SandboxCluster,
+    sandbox: EnvironmentCluster,
     executor_implementation: Literal["native", "codex"],
     executor_limits: config_pb2.ExecutionLimits | None,
 ) -> RunnerTestConfig:
@@ -335,7 +335,9 @@ async def test_executor_exit_does_not_join_escaped_output_readers(harness: sessi
         async with grpc.aio.insecure_channel(
             f"unix://{socket_path}", options=(("grpc.enable_retries", 0), ("grpc.use_local_subchannel_pool", 1))
         ) as channel:
-            stub: control_pb2_grpc.CompanionControlAsyncStub = control_pb2_grpc.CompanionControlStub(channel)
+            stub: control_pb2_grpc.CompanionControlServiceAsyncStub = control_pb2_grpc.CompanionControlServiceStub(
+                channel
+            )
             claim = stub.Claim(control_pb2.ClaimRequest(environment={"PATH": "/usr/bin:/bin"}))
             response = await asyncio.wait_for(claim.read(), timeout=5)
             assert isinstance(response, control_pb2.ClaimResponse)

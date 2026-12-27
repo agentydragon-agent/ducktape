@@ -188,10 +188,10 @@ func ReadExact(ctx context.Context, client environmentpb.EnvironmentServiceClien
 	if err != nil {
 		return nil, invocation.GRPCFailure(ctx, err)
 	}
-	if !matchesExactTarget(response, target) {
+	if !matchesExactTarget(response.GetEnvironment(), target) {
 		return nil, invocation.InvalidResponse("GetEnvironment returned an incomplete or different target")
 	}
-	return response, nil
+	return response.GetEnvironment(), nil
 }
 
 func LookupByName(ctx context.Context, client environmentpb.EnvironmentServiceClient, name string) (*environmentpb.EnvironmentDescriptor, error) {
@@ -199,10 +199,11 @@ func LookupByName(ctx context.Context, client environmentpb.EnvironmentServiceCl
 	if err != nil {
 		return nil, invocation.GRPCFailure(ctx, err)
 	}
-	if response.GetName() != name || response.GetUid() == "" {
+	environment := response.GetEnvironment()
+	if environment.GetName() != name || environment.GetUid() == "" {
 		return nil, invocation.InvalidResponse("GetEnvironmentByName returned an incomplete or different target")
 	}
-	return response, nil
+	return environment, nil
 }
 
 func (a *commands) showEnvironmentPage(response *environmentpb.ListEnvironmentsResponse) error {
@@ -242,8 +243,6 @@ func environmentText(environment *environmentpb.EnvironmentDescriptor) string {
 	fmt.Fprintf(&output, "%s uid=%s readiness=%s", environment.GetName(), environment.GetUid(), state.GetReadiness().GetState())
 	if environment.GetIdentityName() != "" {
 		fmt.Fprintf(&output, " identity=%s", environment.GetIdentityName())
-	} else if account := environment.GetExecutionAccount(); account != nil && account.GetAccount() != nil {
-		fmt.Fprintf(&output, " account=%s/%s uid=%s", account.GetAccount().GetNamespace(), account.GetAccount().GetName(), account.GetUid())
 	}
 	fmt.Fprintf(&output, " mode=%s automatic_wake=%s wake_on_send=%t", state.GetOperatingMode(), actions.GetAutomaticWake(), configuration.GetWakeOnSend())
 	eligibility := actions.GetResumeEligibility()

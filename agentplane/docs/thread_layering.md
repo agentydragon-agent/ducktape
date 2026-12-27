@@ -103,7 +103,7 @@ Raw evidence; the fold does not change runner Events or command admission.
 | Runner session / harness incarnation | Attachment and execution provenance within an Event log                                                                                                            | Does not create a new conversation or a new Event counter                                      |
 | Runner command journal               | Exact immutable `Command`, identified by `command_id` within its execution scope                                                                                   | Serialized admission; operation-specific execution                                             |
 | Runner Event log and history copy    | Runner appends and pushes; the History Service keys the copy by the public Session ID and records the authenticated Identity and writer provenance                 | One sequence per log across supported harness incarnations; history and browser track prefixes |
-| Sandbox and bootstrap state          | Environments database record and Kubernetes workload observations; bootstrap's own log                                                                             | Separate operational state, with its own provenance                                            |
+| Sandbox state                        | Environments database record and Kubernetes workload observations                                                                                                  | Separate operational state, with its own provenance                                            |
 | Conversation view                    | Pure projection of runner Events                                                                                                                                   | Cards anchored to their causal Event; streaming may compact several Events                     |
 
 One Sandbox can host multiple Threads. A Session can span native process restarts.
@@ -376,11 +376,11 @@ sequenceDiagram
     participant C as Direct archive reader
     R->>HS: Push {announce:Attached}, E1..E80
     HS->>DB: INSERT E1..E80 and checkpoint=80, COMMIT
-    HS-->>R: Acknowledgement {cursor:80}
+    HS-->>R: PushResponse {cursor:80}
     Note over R,HS: Push call breaks
     R->>R: Keep running, persist E81 through E90
     R->>HS: Push {announce:Attached{last_cursor:90}}, any replica
-    HS-->>R: Acknowledgement {cursor:80}
+    HS-->>R: PushResponse {cursor:80}
     R->>HS: E81..E90
     HS->>DB: INSERT E81..E90 and checkpoint=90, COMMIT
     C->>A: Connect ReadSessionEvents for T<br/>after_cursor=75, limit=100
@@ -452,7 +452,7 @@ sequenceDiagram
     R2->>S: Obtain exclusive ownership, recover journal and Event prefix
     R2->>S: Append observed loss/recovery Events after N
     R2->>HS: Push {announce:Attached{last_cursor:N+loss-events}}
-    HS-->>R2: Acknowledgement {cursor:K}
+    HS-->>R2: PushResponse {cursor:K}
     R2->>HS: E(K+1) onward
     A->>SD: SubmitInput {session_id:T, command_id:C}
     SD->>G: Deliver admitted command C
@@ -480,7 +480,7 @@ The Thread page combines three views with different meanings:
 - **Pending commands:** Dispatcher states before a terminal result, plus runner admissions without
   terminal outcomes. Local unconfirmed submissions are visibly local until matched with a durable
   Dispatcher receipt.
-- **Operational state:** Sandbox desired/observed state, bootstrap output, and runner
+- **Operational state:** Sandbox desired/observed state and runner
   connection health, including staleness. These can explain blocked work.
 
 The normal conversation approximates what the harness exposes. A native acknowledgement

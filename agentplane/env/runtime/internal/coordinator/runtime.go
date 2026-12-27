@@ -1,4 +1,4 @@
-// Package coordinator owns one Sandbox environment's identity, bootstrap and component lifecycles.
+// Package coordinator owns one Sandbox environment's identity and component lifecycles.
 package coordinator
 
 import (
@@ -15,19 +15,18 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/env/api/environmentruntimepb"
 	"github.com/agentydragon/ducktape/agentplane/env/api/executorpb"
+	"github.com/agentydragon/ducktape/agentplane/env/configuration"
 	"github.com/agentydragon/ducktape/agentplane/env/envconfig"
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/codexappserver"
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/control"
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/execution/backend"
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/harness"
-	"github.com/agentydragon/ducktape/agentplane/env/runtime/internal/bootstrap"
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/internal/cosistate"
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/internal/lifecycle"
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/internal/retained"
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/internal/scripts"
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/session"
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/supervision"
-	"github.com/agentydragon/ducktape/agentplane/identity/credentials/workloadid"
 	"github.com/agentydragon/ducktape/agentplane/llm_ingress/api/modelconfigpb"
 	environmentruntimetransport "github.com/agentydragon/ducktape/agentplane/net/peertls"
 	environmentlifecyclepb "github.com/agentydragon/ducktape/agentplane/proto/environmentlifecyclepb"
@@ -51,7 +50,7 @@ type Config struct {
 	// ControlInterceptor is an in-process control transport interceptor.
 	ControlInterceptor          grpc.UnaryServerInterceptor
 	Control                     *envconfig.EnvironmentRuntimeControl
-	StateDir, RuntimeDir        string
+	StateDir                    string
 	Launch                      *envconfig.Launch
 	HarnessStoreUID             string
 	PlatformInstructions        string
@@ -59,7 +58,6 @@ type Config struct {
 	SystemdLauncher             *supervision.SystemdLauncher
 	ExecutionBackend            *backend.Config
 	HarnessEnvironment          map[string]string
-	InitializationCwd           string
 	SessionReconcileConcurrency int
 	Claude, Codex               *harness.LaunchConfig
 	CodexAppServerReadiness     codexappserver.Readiness
@@ -79,7 +77,6 @@ type childExit struct {
 
 type runtimeDeps struct {
 	prepareSupervisor         func(Config) (*supervision.Supervisor, error)
-	waitBootstrap             func(context.Context) error
 	startExecution            func(context.Context, Config, string) (executionHandle, error)
 	beforeSessionConstruction func()
 	afterInitialWaitSnapshot  func()
@@ -120,14 +117,11 @@ type Runtime struct {
 	operationCoordinator   *runtimeOperationCoordinator
 	lifecycleControllerErr error
 	processes              *supervision.Host
-	scripts                *scripts.Runner
-	bootstrapHost          *bootstrap.Host
 	executionLifecycle     *executionLifecycle
 	desired                lifecycle.EnvironmentDesired
 	bootID                 string
 	supervisor             *supervision.Supervisor
 	admissionOpen          bool
-	suspension             suspensionAdmission
 	executorProxy          executorpb.ExecutorServer
 	executionOwner         *executionLifetime
 	activeAdmissions       uint64
@@ -139,7 +133,6 @@ type Runtime struct {
 	fatal                  chan error
 	failureErr             error
 	control                *control.Server
-	bootstrapWait          func(context.Context) error
 	sessions               *session.Manager
 	store                  *retained.Store
 	codexAppServer         *codexappserver.Host
@@ -168,15 +161,6 @@ func New(config Config) (*Runtime, error) {
 	return newRuntime(config, nil, runtimeDeps{})
 }
 
-// runtimeStore holds the Runtime's own records on the Runtime volume: the run-once bootstrap's
-// selection and output. They belong to this Environment and never move with the state volume.
-func runtimeStore(runtimeDir string) cosistate.Store {
-	return cosistate.Store{
-		Path:          filepath.Join(runtimeDir, cosistate.RuntimeStoreFile),
-		Registrations: []cosistate.Registration{bootstrap.SelectionRegistration(), bootstrap.EventRegistration()},
-	}
-}
-
 // sessionStore holds what a successor on the same state volume needs to continue its Sessions:
 // their admission records, History acknowledgements and the incarnation seal.
 func sessionStore(dir string) cosistate.Store {
@@ -190,11 +174,11 @@ func sessionStore(dir string) cosistate.Store {
 // selects the production Runtime lifecycle store; a nonnil one lets focused tests inject controller
 // state without changing the production process topology.
 func newRuntime(config Config, injectedState state.State, deps runtimeDeps) (*Runtime, error) {
-	if !filepath.IsAbs(config.StateDir) || !filepath.IsAbs(config.RuntimeDir) {
-		return nil, errors.New("environment state and Runtime directories must be absolute")
+	if !filepath.IsAbs(config.StateDir) {
+		return nil, errors.New("environment state directory must be absolute")
 	}
-	if config.Launch.GetSandbox().GetNamespace() == "" || config.Launch.GetSandbox().GetName() == "" || config.Launch.GetSandbox().GetUid() == "" {
-		return nil, errors.New("environment Runtime requires Sandbox namespace, name and UID")
+	if config.Launch.GetSandbox().GetName() == "" || config.Launch.GetSandbox().GetUid() == "" {
+		return nil, errors.New("environment Runtime requires Sandbox name and UID")
 	}
 	controlSecurity := environmentruntimetransport.SecurityFromConfig(config.Control.GetSecurity())
 	if err := controlSecurity.Validate(); err != nil {
@@ -215,10 +199,8 @@ func newRuntime(config Config, injectedState state.State, deps runtimeDeps) (*Ru
 	if config.ExecutionBackend != nil && (config.HarnessEnvironment == nil) {
 		return nil, errors.New("execution service requires a resolved harness environment")
 	}
-	for _, dir := range []string{config.StateDir, config.RuntimeDir} {
-		if err := retained.EnsureDirectory(dir); err != nil {
-			return nil, err
-		}
+	if err := retained.EnsureDirectory(config.StateDir); err != nil {
+		return nil, err
 	}
 	security, err := controlSecurity.Open(context.Background())
 	if err != nil {
@@ -235,17 +217,12 @@ func newRuntime(config Config, injectedState state.State, deps runtimeDeps) (*Ru
 		if err != nil {
 			return nil, fmt.Errorf("Environment Runtime control certificate: %w", err)
 		}
-		workload, err := workloadid.Parse(identity)
-		if err != nil {
-			return nil, fmt.Errorf("Environment Runtime control certificate: %w", err)
-		}
-		// The Sandbox's WorkloadCredential takes its name; the credential ID tells incarnations apart.
-		if workload.Namespace != config.Launch.GetSandbox().GetNamespace() || workload.Name != config.Launch.GetSandbox().GetName() {
-			return nil, errors.New("Environment Runtime control certificate does not name the configured Sandbox namespace and name")
+		if err := configuration.ValidateControlURI(config.Launch.GetSandbox(), identity); err != nil {
+			return nil, err
 		}
 	}
-	// Acquire the backing stores before preparing any native supervision. The
-	// BoltDB locks exclude another Runtime for the lifetime of this state.
+	// Acquire the Session store before preparing any native supervision. The
+	// BoltDB lock excludes another Runtime for the lifetime of this state.
 	lifecycleState := injectedState
 	var lifecycleStore io.Closer
 	if lifecycleState == nil {
@@ -262,7 +239,7 @@ func newRuntime(config Config, injectedState state.State, deps runtimeDeps) (*Ru
 				return nil, err
 			}
 		}
-		lifecycleState, lifecycleStore, err = cosistate.Open(lifecycle.Namespace, runtimeStore(config.RuntimeDir), sessionStore(sessionDir))
+		lifecycleState, lifecycleStore, err = cosistate.Open(lifecycle.Namespace, sessionStore(sessionDir))
 		if err != nil {
 			return nil, fmt.Errorf("open Runtime COSI state: %w", err)
 		}
@@ -291,7 +268,7 @@ func newRuntime(config Config, injectedState state.State, deps runtimeDeps) (*Ru
 		config: config, deps: deps, state: environmentState, supervisor: supervisor,
 		security:       security,
 		lifecycleState: lifecycleState, lifecycleStore: lifecycleStore, lifecycleCancel: cancelRuntime, lifecycleDone: make(chan struct{}), lifecycleContext: runtimeCtx,
-		bootID: uuid.NewString(), changes: make(chan struct{}), fatal: make(chan error, 1), bootstrapWait: deps.waitBootstrap,
+		bootID: uuid.NewString(), changes: make(chan struct{}), fatal: make(chan error, 1),
 		desired: lifecycle.EnvironmentDesired{Mode: lifecycle.Inactive, Generation: 1}, closeDone: make(chan struct{}),
 		execCalls: make(map[uint64]context.CancelFunc),
 	}
@@ -306,7 +283,7 @@ func newRuntime(config Config, injectedState state.State, deps runtimeDeps) (*Ru
 		return nil, err
 	}
 	r.control = control.New(control.Config{
-		SandboxUID: config.Launch.GetSandbox().GetUid(), BootID: r.bootID,
+		EnvironmentUID: config.Launch.GetSandbox().GetUid(), BootID: r.bootID,
 		ListenAddress: config.Control.GetListenAddress(), Security: security,
 		IsClosing: r.isClosing, AdoptIncarnation: r.adoptIncarnation,
 		Facts: r.facts, Changes: r.changesSince,
@@ -352,31 +329,6 @@ func (r *Runtime) initializeLifecycle(ctx context.Context) error {
 		return err
 	}
 
-	r.scripts, err = scripts.New(scripts.Config{
-		HarnessEnvironment: r.config.HarnessEnvironment,
-		LaunchProcess: func(processCtx context.Context, owner string, processConfig supervision.ProcessConfig) (*supervision.ManagedProcess, error) {
-			r.mu.Lock()
-			generation := r.desired.Generation
-			r.mu.Unlock()
-			return r.processes.Launch(processCtx, owner, generation, r.supervisor, processConfig)
-		},
-	})
-	if err != nil {
-		return err
-	}
-	r.bootstrapHost, err = bootstrap.NewHost(bootstrap.Config{
-		Script: r.config.Launch.Bootstrap, StateDir: r.config.StateDir,
-		WorkingDirectory: r.config.InitializationCwd,
-	}, bootstrap.Dependencies{
-		Context: ctx, State: r.lifecycleState, Workers: &r.lifecycleWorkers, Scripts: r.scripts,
-		Admission: r.admitLifecycleEffect, OnError: r.fail, OnRuntimeChange: r.changed,
-	})
-	if err != nil {
-		return err
-	}
-	if err := r.bootstrapHost.Initialize(ctx); err != nil {
-		return err
-	}
 	if r.config.ExecutionBackend != nil {
 		r.executionLifecycle = &executionLifecycle{parent: r, ctx: ctx, state: r.lifecycleState}
 		if err := r.executionLifecycle.initialize(ctx); err != nil {
@@ -387,9 +339,6 @@ func (r *Runtime) initializeLifecycle(ctx context.Context) error {
 		return err
 	}
 	if err := engine.RegisterQController(r.processes.Controller()); err != nil {
-		return err
-	}
-	if err := engine.RegisterQController(r.bootstrapHost.Controller()); err != nil {
 		return err
 	}
 	r.operationCoordinator = &runtimeOperationCoordinator{r: r, requests: make(chan *runtimeTransitionRequest), stopped: make(chan struct{}), done: make(chan struct{})}
@@ -457,16 +406,6 @@ func (r *Runtime) startExecutionForUID(ctx context.Context, uid string) error {
 	return r.executionLifecycle.wait(ctx, uid, demand)
 }
 
-func (r *Runtime) requestBootstrap(ctx context.Context) error {
-	if r.bootstrapHost != nil && r.bootstrapHost.Configured() {
-		if err := r.bootstrapHost.Request(ctx); err != nil {
-			return fmt.Errorf("admit environment bootstrap: %w", err)
-		}
-	}
-	r.changed()
-	return nil
-}
-
 func (r *Runtime) stopExecution(ctx context.Context) error {
 	if r.executionLifecycle == nil {
 		r.mu.Lock()
@@ -499,35 +438,6 @@ func (r *Runtime) facts() (*environmentruntimestatepb.EnvironmentRuntimeFacts, e
 	if facts == nil {
 		facts = &environmentruntimestatepb.EnvironmentRuntimeFacts{}
 	}
-	bootstrapActive := false
-	if r.bootstrapHost != nil && r.bootstrapHost.Configured() {
-		request, requestFound, err := bootstrap.ReadRequest(context.Background(), r.lifecycleState)
-		if err != nil {
-			return nil, err
-		}
-		bootstrapStatus, statusFound, err := bootstrap.ReadStatus(context.Background(), r.lifecycleState)
-		if err != nil {
-			return nil, err
-		}
-		bootstrapActive = bootstrapIsActive(request, requestFound, bootstrapStatus, statusFound)
-		if bootstrapActive {
-			// An accepted request is busy even before the lifecycle controller has
-			// published Running. Do not expose its idle Session facts in that gap.
-			facts.Bootstrap = environmentruntimestatepb.EnvironmentRuntimeFacts_BOOTSTRAP_RUNNING
-			if !hasAutosuspendReason(facts.AutosuspendBlockers, "Bootstrap") {
-				facts.AutosuspendBlockers = append(facts.AutosuspendBlockers, &environmentlifecyclepb.AutosuspendBlocker{Reason: "Bootstrap"})
-			}
-		} else if statusFound {
-			switch bootstrapStatus.Phase {
-			case bootstrap.Succeeded:
-				facts.Bootstrap = environmentruntimestatepb.EnvironmentRuntimeFacts_BOOTSTRAP_SUCCEEDED
-			case bootstrap.Failed:
-				facts.Bootstrap = environmentruntimestatepb.EnvironmentRuntimeFacts_BOOTSTRAP_FAILED
-			case bootstrap.Interrupted:
-				facts.Bootstrap = environmentruntimestatepb.EnvironmentRuntimeFacts_BOOTSTRAP_INTERRUPTED
-			}
-		}
-	}
 	if (closing || desired.Mode == lifecycle.Closing || desired.Mode == lifecycle.Quiescing) && !ready {
 		facts.QuiesceStage = sessionpb.QuiesceStage_QUIESCE_STAGE_DRAINING
 	}
@@ -541,7 +451,7 @@ func (r *Runtime) facts() (*environmentruntimestatepb.EnvironmentRuntimeFacts, e
 	if executionRecovering && !hasAutosuspendReason(facts.AutosuspendBlockers, "ExecutorRelay") {
 		facts.AutosuspendBlockers = append(facts.AutosuspendBlockers, &environmentlifecyclepb.AutosuspendBlocker{Reason: "ExecutorRelay"})
 	}
-	if activeAdmissions > 0 || activeExecution > 0 || executionRecovering || bootstrapActive || r.state.Lameduck() || desired.Mode != lifecycle.Running {
+	if activeAdmissions > 0 || activeExecution > 0 || executionRecovering || r.state.Lameduck() || desired.Mode != lifecycle.Running {
 		facts.IdleSince = nil
 	} else if desired.Mode == lifecycle.Running {
 		// Idle observations are valid only after Session recovery.
@@ -559,11 +469,6 @@ func hasAutosuspendReason(blockers []*environmentlifecyclepb.AutosuspendBlocker,
 	return slices.ContainsFunc(blockers, func(blocker *environmentlifecyclepb.AutosuspendBlocker) bool {
 		return blocker.GetReason() == reason
 	})
-}
-
-func bootstrapIsActive(request bootstrap.Request, requestFound bool, status bootstrap.Status, statusFound bool) bool {
-	terminal := statusFound && status.Phase.IsTerminal()
-	return (statusFound && status.Phase == bootstrap.Running) || (requestFound && request.Requested && !terminal)
 }
 
 func (r *Runtime) isClosing() bool {

@@ -9,8 +9,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/environmentapi"
 	sandboxcontroller "github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/controller"
-	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/sandboxapi"
 	"github.com/agentydragon/ducktape/agentplane/env/api/environmentruntimepb"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/workloadid"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
@@ -39,16 +39,16 @@ func (r *passiveRuntime) WatchState(
 }
 
 type observationGateway struct {
-	environmentruntimepb.UnimplementedGatewayLifecycleServer
-	binding chan *environmentruntimepb.ObserveBoundRuntimeRequest
+	environmentruntimepb.UnimplementedGatewayLifecycleServiceServer
+	binding chan *environmentruntimepb.GatewayLifecycleServiceObserveRequest
 }
 
-func (g *observationGateway) Observe(req *environmentruntimepb.ObserveBoundRuntimeRequest, stream grpc.ServerStreamingServer[environmentruntimepb.WatchStateResponse]) error {
+func (g *observationGateway) Observe(req *environmentruntimepb.GatewayLifecycleServiceObserveRequest, stream grpc.ServerStreamingServer[environmentruntimepb.GatewayLifecycleServiceObserveResponse]) error {
 	g.binding <- req
-	if err := stream.Send(&environmentruntimepb.WatchStateResponse{
+	if err := stream.Send(&environmentruntimepb.GatewayLifecycleServiceObserveResponse{State: &environmentruntimepb.WatchStateResponse{
 		EnvironmentUid: req.EnvironmentUid, IncarnationUid: req.IncarnationUid, EnvironmentRuntimeBootId: req.BootId,
 		Facts: &environmentruntimestatepb.EnvironmentRuntimeFacts{}, Resources: &environmentruntimepb.RuntimeResources{},
-	}); err != nil {
+	}}); err != nil {
 		return err
 	}
 	<-stream.Context().Done()
@@ -68,7 +68,7 @@ func TestRuntimeWatcherBindsDirectlyAndForwardsOnlyGatewayFacts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	listener, err := net.Listen("tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(sandboxapi.EnvironmentRuntimeServicePort)))
+	listener, err := net.Listen("tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(environmentapi.EnvironmentRuntimeServicePort)))
 	if err != nil {
 		t.Fatalf("listen on Runtime test port: %v", err)
 	}
@@ -96,9 +96,9 @@ func TestRuntimeWatcherBindsDirectlyAndForwardsOnlyGatewayFacts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	gateway := &observationGateway{binding: make(chan *environmentruntimepb.ObserveBoundRuntimeRequest, 1)}
+	gateway := &observationGateway{binding: make(chan *environmentruntimepb.GatewayLifecycleServiceObserveRequest, 1)}
 	proxy := grpc.NewServer(grpc.Creds(gatewayCredentials))
-	environmentruntimepb.RegisterGatewayLifecycleServer(proxy, gateway)
+	environmentruntimepb.RegisterGatewayLifecycleServiceServer(proxy, gateway)
 	client, err := NewLifecycleGateway(grpcserver.Serve(t, proxy), ca.IssueClientTLS(t, peertls.SandboxControllerURI, peertls.SandboxControllerURI), "owner")
 	if err != nil {
 		t.Fatal(err)
