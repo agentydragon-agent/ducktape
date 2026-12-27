@@ -678,6 +678,27 @@ lean_library(
 )
 
 lean_library(
+    name = "footprint_prototype",
+    testonly = False,
+    srcs = ["Footprint/Prototype.lean"],
+    import_prefix = "Checker",
+    module_system = True,
+    deps = [":footprint_run"],
+)
+
+lean_library(
+    name = "footprint_objects",
+    testonly = False,
+    srcs = ["Footprint/Objects.lean"],
+    import_prefix = "Checker",
+    module_system = True,
+    deps = [
+        ":footprint_prototype",
+        ":footprint_symbolic",
+    ],
+)
+
+lean_library(
     name = "footprint_interpreter",
     testonly = False,
     srcs = ["Footprint/Interpreter.lean"],
@@ -688,6 +709,7 @@ lean_library(
         ":footprint_classes",
         ":footprint_host_read",
         ":footprint_intrinsic",
+        ":footprint_objects",
     ],
 )
 
