@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { existsSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { observeModule } from "../../../testing/observe_module.mjs";
@@ -24,6 +24,8 @@ test("move a factory call and a getter, preserving order, receiver, and object i
       { name: "seed", bindings: ["seed"] },
       { name: "token", bindings: ["token", "current"], imports: ["seed"] },
     ],
+    entryImports: ["token"],
+    importOrder: ["seed", "token"],
     host: {},
     mode: "placement_only",
   });
