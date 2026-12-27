@@ -77,8 +77,7 @@ def stringPrototype : Addr := ⟨0, (addrFixed IntrinsicId.«%String.prototype%�
 matching spec intrinsic name. -/
 theorem integerViewConstructorAlias (kind : IntegerViewKind) :
     aliases.lookup kind.intrinsicId.handle = some (integerViewConstructor kind) := by
-  cases kind <;> simp [aliases, regexpGetters, IntegerViewKind.all, IntegerViewKind.intrinsicId,
-    IntrinsicId.handle, List.lookup]
+  cases kind <;> simp [aliases, regexpGetters, IntegerViewKind.all, IntegerViewKind.intrinsicId, List.lookup]
 
 /-- The generated objects excluded from `fresh` cannot overwrite any reserved
 integer-view constructor alias when the address table is built. -/
