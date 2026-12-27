@@ -1,9 +1,8 @@
 # Sandbox Controller
 
-Reconciles each Sandbox, a row of the Environments database, into Pods,
-a KubeVirt VirtualMachine, or a Firecracker launcher Pod, and its state and Runtime PVCs. A Sandbox is its state,
+Reconciles each Sandbox, a row of the Environments database, into a Pod or KubeVirt VirtualMachine, and its state and optional workspace PVCs. A Sandbox is its state,
 running or not; an **incarnation** is one Pod, or one run of the VM. The template UID it pins, a record in the
-Environments database, sets exactly one of `pod`, `vm`, or `firecracker`.
+Environments database, sets exactly one of `pod` or `vm`.
 
 ## Deployment settings
 
@@ -36,7 +35,7 @@ before and after the Runtime call; same-name replacement is `NOT_FOUND`, and a c
 incarnation is `ABORTED`.
 
 The response includes that target, the workload Pod UID, completion observation time and the live
-`EnvironmentRuntimeStatus` process/lifecycle snapshot, including its boot ID and excluding per-Session
+`GetStatusResponse` process/lifecycle snapshot, including its boot ID and excluding per-Session
 rows even when an older Runtime still supplies them. The replica uses its existing fenced
 Runtime connection and requires the snapshot's boot ID to match the authenticated watch. Watch
 loss, an offline/unready/suspended Runtime or an absent transport returns `UNAVAILABLE`, never an
@@ -80,7 +79,7 @@ plus kubelet statistics for Sandbox-owned filesystem PVCs. The cAdvisor cgroup p
 the current Pod UID. Kubelet volume series identify claims by name; Environments verifies the
 recorded PVC UID against Kubernetes and ignores samples older than the current claim. It does
 not present a filesystem claim request as capacity, or show host-side metrics as guest usage.
-Guest readings come separately through the Runtime proxy. For KubeVirt and Firecracker it retains
+Guest readings come separately through the Runtime proxy. For KubeVirt it retains
 only the latest authenticated guest RAM and writable mount sample for root, state and workspace. Environments
 uses current-incarnation samples no older than 30 seconds. A raw image's backing PVC is shown
 separately from its guest filesystem; block workspaces only have an in-guest reading.
@@ -115,12 +114,10 @@ use the separate [Runtime Gateway](../../runtime_gateway/SPEC.md).
 - By default a Sandbox gets `<sandbox>-state`, created from its template's `stateVolume` claim when
   the Sandbox is created, whether or not it is running. A HarnessStore Volume can fill this slot
   instead.
-- Every Sandbox also gets `<sandbox>-runtime` from `runtimeVolume`, always a claim of its own. It holds
-  the Runtime's bootstrap records and, for Firecracker, the launcher's staged images and checkpoints.
-- `stateVolume.layout` and `runtimeVolume.layout` are required and accept `DirectoryTree` for Pod and
-  VM templates, or `RawDiskImage` with `ext4` for Firecracker; both use a `Filesystem` claim.
+- The state volume requires a layout and a `Filesystem` claim. Pods and KubeVirt
+  use `DirectoryTree`.
   The controller records the layout on each PVC and pins the claim's name, UID and layout in
-  `status.volumes.state` and `status.volumes.runtime` before attaching it. An existing PVC without a creation record is rejected, including a controller-owned claim.
+  `status.volumes.state` before attaching it. An existing PVC without a creation record is rejected, including a controller-owned claim.
   A missing or changed claim, foreign PVC, lost or unsupported record, changed layout, or changed UID blocks workload
   start without replacing the retained PVC.
 - The PVC carries the Sandbox's UID label and no owner reference, so the Pod going away or stopping
@@ -135,17 +132,15 @@ use the separate [Runtime Gateway](../../runtime_gateway/SPEC.md).
 - `status.operatingMode` (`Running` or `Suspended`) is whether the controller runs the Sandbox, and what
   the rest of this section calls running: `spec.running`, unless the controller suspended the Sandbox
   for idleness (`status.suspendedBy: Idle`) and `spec.wakeGeneration` still equals
-  `status.suspendedAtWakeGeneration`. A pending `status.firecrackerSuspension` also keeps the mode
-  Suspended through admission preparation, checkpoint and thaw, even if a wake arrives. Readers of
+  `status.suspendedAtWakeGeneration`. Readers of
   `spec.running` read the mode instead.
 - `status.suspendedBy` says why a Sandbox is suspended and is absent while it runs: `Requested` when
   `spec.running` is clear, `Idle` when the controller suspended it for idleness. A requester that
   clears `spec.running` of an idle-suspended Sandbox replaces `Idle` with `Requested`.
   `status.suspendedAtWakeGeneration` is set exactly with `Idle`.
-- While `spec.running` is set, a Pod or Firecracker Sandbox has one Pod, named after it and controlled
-  by it, with the template's state and Runtime volumes backed by their PVCs. A plain Pod that goes away or ends while
-  running is replaced by a new incarnation on the same PVC. A Firecracker launcher is held for
-  recovery if it disappears or ends, because its retained state may contain a RAM checkpoint.
+- While `spec.running` is set, a Pod Sandbox has one Pod, named after it and controlled
+  by it, with the template's declared volumes backed by their PVCs. A plain Pod that goes away or ends while
+  running is replaced by a new incarnation on the same PVC.
 - Clearing `spec.running` deletes a plain Pod, once its published runner incarnation has sealed every
   Session (`status.quiescedIncarnation` names the sealed Pod). After ownership takeover, absent observation history does not prove that a published
   incarnation has nothing to seal. The Sandbox stays held, with `status.stopStage: Quiescing`, while the quiesce fails or
@@ -163,15 +158,7 @@ use the separate [Runtime Gateway](../../runtime_gateway/SPEC.md).
   (one minute on staging), suspends an idle Sandbox. Unset,
   the controller never suspends it for idleness. Once the runner has been idle that long, timed on
   the controller's clock from when it first saw that idle period, the controller asks the runner to
-  quiesce only if it is still idle since then for Pod and VM templates. A Firecracker Sandbox first
-  persists a `Preparing` attempt with a monotonically increasing generation and the observed idle
-  timestamp. This fences proxy dispatch before `PrepareSuspend` atomically checks Runtime idleness
-  and closes new admission without sealing Sessions. A busy Runtime refuses; `ResumeAdmission`
-  invalidates the attempt before dispatch reopens. An acknowledged attempt progresses through
-  `Checkpointing` and `Resuming`, retaining its identity across lost replies and controller restarts.
-  Even a concurrent wake waits for an actual checkpoint before thaw. Only after the launcher reports
-  running does `ResumeAdmission` release the Runtime gate and the controller mark the attempt
-  `Released`; the generation remains to distinguish delayed calls from the next attempt.
+  quiesce only if it is still idle since then for Pod and VM templates.
   A runner that is busy again, or idle since another instant, refuses, and the wait
   starts over; a controller restart also restarts it. Terminals and background processes do not
   count as work. Idleness never deletes a Sandbox.
@@ -182,12 +169,12 @@ use the separate [Runtime Gateway](../../runtime_gateway/SPEC.md).
   absent, or the Sandbox is stopping, stopped, deleting or blocked. A controller restart restarts
   the idle timer and reports its recomputed deadline.
 - `status.idleSuspendBlockers` reports the current reasons the connected runner is busy: `ActiveTurn`,
-  `PendingCommand`, `Setup` or `Activation`, each with its `sessionId`; `Bootstrap` and `Admission` have
+  `PendingCommand`, `Setup` or `Activation`, each with its `sessionId`; `ExecutorRelay` and `Admission` have
   no Session. It is empty when autosuspend is off or no current reason is reported. The controller publishes these only from
   a fresh direct Runtime snapshot for the current incarnation, and clears them when that connection is
   absent, stale or belongs to another incarnation.
 - A wake that lands while a Pod or VM idle suspension is being recorded replaces the incarnation:
-  that runner is already sealed to new work. A Firecracker wake resumes the same incarnation.
+  that runner is already sealed to new work.
 - Each incarnation reads `spec.template` and the template as they are when it starts. Editing
   either never changes a running Pod or VM, its kind included.
 - Runtime control uses the Environment Runtime as an mTLS server. The Environments Runtime proxy is its command client;
@@ -239,15 +226,12 @@ use the separate [Runtime Gateway](../../runtime_gateway/SPEC.md).
   the final reconciliation status. VM annotations retain the active credential and accepted/last
   VMI UIDs; after a status conflict or controller restart, reconciliation recovers the binding from
   those annotations without rotating the credential or accepting a replacement incarnation.
-  Firecracker launcher creation additionally persists its Pod UID before requesting incarnation
-  credentials. The launcher-lost guards use this early fence to retain the checkpoint and its PVCs
-  if the launcher disappears before the final status update can publish it.
 - An older running Pod or VM without a runner credential follows the normal quiesce and stop path;
   the controller does not halt an active VM just to install credentials.
 - Each Pod and VM carries the spec rendered from the template when it started
   (`agentplane.allegedly.works/rendered-spec`), for diffing against what the template renders now.
 - A template that does not exist, sets none or multiple kinds, has an incompatible workspace layout, or
-  defines its state, Runtime or workspace volume itself, starts nothing.
+  defines its state or workspace volume itself, starts nothing.
 
 ## VMs
 
@@ -257,8 +241,7 @@ use the separate [Runtime Gateway](../../runtime_gateway/SPEC.md).
   is set its run strategy is `Always`, so KubeVirt replaces a VMI that ends; clearing it sets
   `Halted`. Stopping keeps the VM and its disks.
 - Each start of a halted VM sets its spec from the template as it is then; its disks stay.
-- The guest gets the state and Runtime PVCs as virtiofs filesystems named after the template's
-  state and Runtime volumes.
+- The guest gets the state PVC via virtiofs under the template's state volume name.
 - The runner TLS Secret is a separate virtiofs config volume under a root-only guest directory.
   The runner reads its certificate and private key there; the guest's unprivileged native-agent
   account cannot traverse that directory. The KubeVirt launcher relay receives a projection of this
@@ -278,9 +261,8 @@ use the separate [Runtime Gateway](../../runtime_gateway/SPEC.md).
   volumes naming it follow. Those disks belong to the VM: they outlive stops and go with the VM.
 - Optional `workspaceVolume` declares a retained workspace's name, claim and required layout:
   `DirectoryTree`, `RawDiskImage` or `BlockFilesystem`. Directory trees mount in Pods or reach VMs
-  through virtiofs; disk layouts attach to VMs or Firecracker launchers and require explicit `ext4`.
-  The layout and claim mode must agree. Pod and VM state and Runtime PVCs remain `DirectoryTree`;
-  Firecracker's use an ext4 `RawDiskImage`.
+  through virtiofs; disk layouts attach to VMs and require explicit `ext4`.
+  The layout and claim mode must agree. Pod and VM state PVCs remain `DirectoryTree`.
 - The Sandbox owns `<sandbox>-workspace`, which survives suspension and compatible kind changes.
   The PVC's creation record persists its layout and claim declaration, and `status.volumes.workspace`
   pins its name, UID and layout. A restart recovers a recorded claim, never adopts unrecorded contents.
@@ -292,35 +274,6 @@ use the separate [Runtime Gateway](../../runtime_gateway/SPEC.md).
 - The VM, its VMI and its virt-launcher Pod carry the Sandbox name and UID labels. The controller does not set
   the launcher's ServiceAccount: KubeVirt sets one only from a volume the guest could read, so the
   namespace's launcher admission sets the default account with token automount disabled.
-
-## Firecracker
-
-- The `firecracker` arm carries a launcher Pod template, immutable boot and runner image references,
-  vCPU count, and memory size. It requires ext4 `RawDiskImage` state and Runtime PVCs and a retained workspace
-  using either ext4 `RawDiskImage` on a Filesystem claim or ext4 `BlockFilesystem` on a Block claim.
-  An existing PVC with another layout is refused; the controller never reformats or converts it.
-- The controller mounts the boot image at `/images/boot`, the runner image at `/images/runner`, and
-  the state PVC at `/var/lib/agentplane/state` and the Runtime PVC at `/var/lib/agentplane/runtime`
-  in only the `environment-runtime` launcher container.
-  It mounts a raw workspace at `/var/lib/agentplane/workspace`, or exposes a block workspace at
-  `/dev/agentplane-workspace`. The template supplies the other containers and network mounts.
-- The Pod annotation `agentplane.allegedly.works/firecracker-running` is projected as
-  `/run/agentplane/firecracker-intent/running`. The launcher alone owns guest freeze, checkpoint,
-  kill, restore, and resume. The controller changes this intent through the Kubernetes API and
-  reads the launcher's `GET :9092/state` through the read-only `pods/proxy` API. A status response
-  is accepted only when its `pod_uid` matches the current launcher Pod UID. Unknown, failed, stale,
-  or unavailable status never marks a suspend complete or a resume ready.
-- Suspension keeps the same Pod, Pod UID, ServiceAccount, and runner credential. It does not quiesce
-  the runner or seal Sessions. `status.stopStage` becomes `Stopped` only after the supervisor reports
-  `suspended`; resuming waits for `running`. Suspension cancels the Controller's observation before
-  checkpoint. Its old idle fact cannot trigger another autosuspend after wake: a fresh stream
-  and a full idle timer are required. A missing or ended launcher is held for recovery rather
-  than cold booted on top of a possible checkpoint. Final deletion wakes a suspended launcher,
-  quiesces the runner normally, and then deletes the Pod and retained claims.
-- The new template arm is an API addition. Existing staging templates remain Pod/VM until changed;
-  rollback before enabling Firecracker templates leaves them untouched. Once a Firecracker Sandbox
-  has checkpointed state, rollback must preserve its launcher and PVCs until a controller that
-  understands the Firecracker arm can resume or delete it safely.
 
 ## Identity
 
@@ -350,9 +303,6 @@ use the separate [Runtime Gateway](../../runtime_gateway/SPEC.md).
   identity than `spec.identity` now does, which admission lets through only when a status report
   lags a start, is replaced (`RunnerCredentialMismatch`); an unbound record naming another identity
   is revoked first (`IdentityChanged`), so the next start has a fresh credential ID.
-- A suspended Firecracker launcher whose identity changed is held with its checkpoint
-  (`RunnerCredentialMismatch`), never resumed as the new identity; discarding the checkpoint for a
-  cold start is not implemented yet.
 - A deleted Sandbox that must run once more to seal waits for a live Identity.
 - With `identity_claims.enabled`, a Sandbox claims the Identity incarnation `spec.identity` names
   (claim key `namespace/name/uid`), for as long as it names it, whether or not it runs. PolicyService
@@ -369,19 +319,17 @@ use the separate [Runtime Gateway](../../runtime_gateway/SPEC.md).
 
 ## Runtime lifecycle calls
 
-The controller uses `lifecycle_gateway_target` for Runtime observation, quiescence and checkpoint
-operations. The Runtime Gateway checks lifecycle requests against the Sandbox owner, revision,
+The controller uses `lifecycle_gateway_target` for Runtime observation and quiescence. The Runtime Gateway checks lifecycle requests against the Sandbox owner, revision,
 assignment generation, incarnation and boot ID. The controller does not replay a lost reply on
 another transport. No per-Sandbox control Service is created.
 
 ## Launch
 
 - Every Sandbox owns a ConfigMap `<sandbox>-launch`. Its binary `launch.pb` carries the Sandbox
-  namespace, name and UID, bootstrap script, Session storage scope and optional HarnessStore
+  namespace, name and UID, Session storage scope and optional HarnessStore
   Volume UID. A Pod mounts it read-only in the `environment-runtime` container. A KubeVirt VM
   gets a virtio disk with serial `agentplane-launch`. A Pod template missing that container or
   defining the launch volume itself cannot start.
-- A changed `spec.bootstrap` reaches the Sandbox's next incarnation only.
 - A ConfigMap of that name that the Sandbox does not own starts nothing.
 
 ## Deletion
@@ -399,7 +347,7 @@ another transport. No per-Sandbox control Service is created.
   are gone, the PVCs and the launch ConfigMap carrying that label are deleted, and once they are gone
   the controller revokes the Sandbox's WorkloadCredential, whose Certificates and Secrets go with it,
   and removes the Sandbox's row. An object another controller owns, such as a virt-launcher Pod, is waited for,
-  not deleted. A PVC with the name of a pinned state, Runtime or workspace claim but a different UID
+  not deleted. A PVC with the name of a pinned claim (including a retired Runtime claim) but a different UID
   is a replacement, even if it copied the Sandbox UID label. Teardown neither deletes it nor waits for it.
 - A Sandbox without a state PVC of its own never had a runner, so nothing is sealed.
 - Nothing forces a seal: a Sandbox whose seal cannot complete stays recorded.
@@ -420,19 +368,15 @@ runs (`PodRunning`) or the VMI runs (`VMRunning`). Otherwise it is False, with r
 reason such as `CertificatePending`),
 `VMIStopping`, `IncarnationUnpublished`,
 `IdentityMissing`, `IdentityChanged`, `IdentityClaimUnavailable`,
-`FirecrackerPending`, `FirecrackerLauncherLost`, `FirecrackerStatusUnavailable`,
-`FirecrackerStatusMismatch`, `FirecrackerFailed`,
 `PodConflict` or `VMConflict`
 (a Pod or VM of the Sandbox's name that it does not control). Reasons are display only; readers
 dispatch on typed status fields.
 
 `status.stopStage` is how far the controller has taken stopping the workload, absent while it runs or
 starts: `Quiescing` while it seals the current incarnation's Sessions before stopping or deleting it,
-`Deleting` while a deleted Sandbox with nothing left to seal has its workload removed, and `Stopped` once no plain Pod or VM runs, or a Firecracker launcher has checkpointed RAM
-while keeping its Pod, and the state volume is kept. Credential pending reasons requeue
+`Deleting` while a deleted Sandbox with nothing left to seal has its workload removed, and `Stopped` once no plain Pod or VM runs, and the state volume is kept. Credential pending reasons requeue
 while the Policy Controller issues the Sandbox's credential; conflicts
-keep the workload from starting until resolved. `SuspendPending` holds a suspend while the runner's bootstrap
-or a Session's setup is still running, so the suspend never interrupts it; a delete does not wait.
+keep the workload from starting until resolved. `SuspendPending` holds a suspend while a Session's setup is still running, so the suspend never interrupts it; a delete does not wait.
 This hold has `status.operatingMode: Suspended` with no stop stage. When the hold ends, the controller
 publishes `Quiescing` with the attempt before its Quiesce RPC. The Runtime proxy admits that RPC from the
 controller through an informer snapshot that still shows the held suspend, but denies other Runtime
@@ -461,11 +405,6 @@ deadlines survive takeover; only a fresh matching quiesced snapshot or an acknow
 completes the seal. Pod UID and local watch generation fence replaced streams; a new boot ID or
 reopened stream restarts the full idle timer.
 
-`Bootstrapped` is True once the Sandbox's bootstrap has run to success, and when the Sandbox has
-none (`NoBootstrap`). It is Unknown with `BootstrapNotReported` while the incarnation's runner has
-reported nothing, False with `BootstrapRunning` while the script runs, and False with
-`BootstrapFailed` when it failed or was interrupted, which is terminal: the controller never
-retries it. The persisted failed condition remains terminal for the same incarnation after takeover.
-
-`Ready` is True while `WorkloadReady` and `EnvironmentRuntimeConnected` are True and `Bootstrapped` is True, and otherwise carries the status, reason and message of the first
-condition that does not. A missing bootstrap report keeps readiness Unknown. It means the Sandbox can take work; the lifecycle phase is separate.
+`Ready` is True when both `WorkloadReady` and `EnvironmentRuntimeConnected` are True.
+Otherwise it carries the status, reason and message of the first unmet condition.
+A ready Sandbox can take work. Its lifecycle phase is reported separately.

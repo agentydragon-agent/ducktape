@@ -29,35 +29,37 @@ import (
 	"k8s.io/apimachinery/pkg/util/sets"
 )
 
-type queueCatalog struct{ sandbox dispatcher.SandboxSnapshot }
+type queueCatalog struct {
+	environment dispatcher.EnvironmentSnapshot
+}
 
 const (
 	queueIdentityName = "queue-identity"
 	queueIdentityUID  = "be36780a-b018-4d42-96a3-e8cc68bbe76a"
 )
 
-func (queueCatalog) GetExecutionIdentity(context.Context, dispatcher.SandboxSnapshot) (*identitypb.Identity, bool, error) {
+func (queueCatalog) GetExecutionIdentity(context.Context, dispatcher.EnvironmentSnapshot) (*identitypb.Identity, bool, error) {
 	return &identitypb.Identity{Name: queueIdentityName, Uid: queueIdentityUID}, true, nil
 }
 
-func (c queueCatalog) GetSandbox(_ context.Context, name string) (dispatcher.SandboxSnapshot, bool, error) {
-	return c.sandbox, name == c.sandbox.Name, nil
+func (c queueCatalog) GetEnvironmentSnapshot(_ context.Context, name string) (dispatcher.EnvironmentSnapshot, bool, error) {
+	return c.environment, name == c.environment.Name, nil
 }
 
-func (c queueCatalog) ListSandboxes(context.Context) ([]dispatcher.SandboxSnapshot, error) {
-	return []dispatcher.SandboxSnapshot{c.sandbox}, nil
+func (c queueCatalog) ListEnvironments(context.Context) ([]dispatcher.EnvironmentSnapshot, error) {
+	return []dispatcher.EnvironmentSnapshot{c.environment}, nil
 }
 
-func (c queueCatalog) CurrentSandboxUIDs(context.Context) (map[string]struct{}, error) {
-	return map[string]struct{}{c.sandbox.UID: {}}, nil
+func (c queueCatalog) CurrentEnvironmentUIDs(context.Context) (map[string]struct{}, error) {
+	return map[string]struct{}{c.environment.UID: {}}, nil
 }
 
-func (queueCatalog) WatchSandboxes(func(dispatcher.SandboxKey)) (func(), error) {
+func (queueCatalog) WatchEnvironments(func(dispatcher.EnvironmentKey)) (func(), error) {
 	return func() {}, nil
 }
 
-func (c queueCatalog) SandboxExists(_ context.Context, key dispatcher.SandboxKey) (bool, error) {
-	return c.sandbox.UID == key.UID, nil
+func (c queueCatalog) EnvironmentExists(_ context.Context, key dispatcher.EnvironmentKey) (bool, error) {
+	return c.environment.UID == key.UID, nil
 }
 func (queueCatalog) WaitSynced(context.Context) bool { return true }
 
@@ -131,13 +133,13 @@ func TestQueuedDeliveryThroughRuntimeProxy(t *testing.T) {
 	db := postgres.Open(t, integrationDatabase.URL)
 	const sessionID = "c31d2498-a1bf-40cd-8262-c54fcf3289ce"
 	const commandID = "queue-runner-command"
-	f := newSandboxFixture(t)
-	sandboxUID := string(f.sandbox.UID)
-	catalog := queueCatalog{dispatcher.SandboxSnapshot{
-		Name: testSandbox, Namespace: f.namespace, UID: sandboxUID, Incarnation: string(f.pod.UID),
+	f := newEnvironmentFixture(t)
+	environmentUID := string(f.environment.UID)
+	catalog := queueCatalog{dispatcher.EnvironmentSnapshot{
+		Name: testSandbox, Namespace: f.namespace, UID: environmentUID, Incarnation: string(f.pod.UID),
 	}}
 	service := dispatcher.NewIsolatedServiceForTest(db, 4)
-	service.Sandboxes = catalog
+	service.Environments = catalog
 	service.DispatcherServices = sets.New(peertls.AppURI)
 	rule, err := auth.Services([]string{peertls.AppURI})
 	if err != nil {
@@ -148,7 +150,7 @@ func TestQueuedDeliveryThroughRuntimeProxy(t *testing.T) {
 	}, peertls.AppURI)
 	client := dispatcherpb.NewSessionDispatcherClient(grpcmethods.AsCaller(connection, peertls.AppURI))
 	spec := &sessionpb.SessionSpec{Placement: &sessionpb.SessionPlacement{Kind: &sessionpb.SessionPlacement_EnvironmentHosted{EnvironmentHosted: &sessionpb.EnvironmentHostedPlacement{
-		Environment: &sessionpb.ExactEnvironment{Name: testSandbox, Uid: sandboxUID}, Harness: sessionpb.Harness_HARNESS_CODEX,
+		Environment: &sessionpb.ExactEnvironment{Name: testSandbox, Uid: environmentUID}, Harness: sessionpb.Harness_HARNESS_CODEX,
 	}}}}
 	if _, err := client.CreateSession(ctx, &dispatcherpb.CreateSessionRequest{SessionId: sessionID, Spec: spec, Identity: &identitypb.Identity{Name: queueIdentityName, Uid: queueIdentityUID}}); err != nil {
 		t.Fatal(err)
@@ -159,7 +161,7 @@ func TestQueuedDeliveryThroughRuntimeProxy(t *testing.T) {
 	}
 
 	server := f.newServer(t)
-	runtimeDestination, err := server.runtimeDestination(ctx, f.sandbox)
+	runtimeDestination, err := server.runtimeDestination(ctx, f.environment)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -177,7 +179,7 @@ func TestQueuedDeliveryThroughRuntimeProxy(t *testing.T) {
 	runtimeDestination.target = runtimeListener.Addr().String()
 
 	_, observerDone, _ := runObserver(t, server, runtimeDestination)
-	gateway := assignedGateway(t, awaitConnection(t, server, sandboxUID, runtime.bootID, observerDone))
+	gateway := assignedGateway(t, awaitConnection(t, server, environmentUID, runtime.bootID, observerDone))
 	proxy := serveServer(t, server, func(s *grpc.Server) { server.RegisterProxy(s); gateway.RegisterGateway(s) })
 	worker, err := service.NewDeliveryWorker(ctx, integrationDatabase.URL)
 	if err != nil {
@@ -203,7 +205,7 @@ func TestQueuedDeliveryThroughRuntimeProxy(t *testing.T) {
 			t.Fatalf("materialized Session lost its execution Identity: %v", created.request)
 		}
 		for key, value := range map[string]string{
-			"agentplane-sandbox-uid":                 sandboxUID,
+			"agentplane-sandbox-uid":                 environmentUID,
 			"agentplane-incarnation-uid":             string(f.pod.UID),
 			"agentplane-environment-runtime-boot-id": runtime.bootID,
 		} {
@@ -221,7 +223,7 @@ func TestQueuedDeliveryThroughRuntimeProxy(t *testing.T) {
 		if request.GetCommandId() != commandID || request.GetSessionId() != sessionID || request.GetText() != "persisted input" {
 			t.Fatalf("queued request changed before Runtime admission: %v", request)
 		}
-		if got := received.metadata.Get("agentplane-sandbox-uid"); len(got) != 1 || got[0] != sandboxUID {
+		if got := received.metadata.Get("agentplane-sandbox-uid"); len(got) != 1 || got[0] != environmentUID {
 			t.Fatalf("Server omitted the Sandbox UID fence: %v", received.metadata)
 		}
 		if got := received.metadata.Get("agentplane-incarnation-uid"); len(got) != 1 || got[0] != string(f.pod.UID) {

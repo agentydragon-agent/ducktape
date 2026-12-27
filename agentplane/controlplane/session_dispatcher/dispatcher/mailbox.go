@@ -111,6 +111,9 @@ func (s *Service) AppendMailboxEvent(ctx context.Context, request *dispatcherpb.
 	if err != nil {
 		return nil, err
 	}
+	if event.GetProvider() == "sessions" {
+		return nil, status.Error(codes.PermissionDenied, "only the Dispatcher can publish Session snapshots")
+	}
 	entry, err := s.Store.AppendMailboxEvent(ctx, request.GetSessionId(), store.MailboxEvent{
 		Provider: event.GetProvider(), SourceEventKey: event.GetSourceEventKey(),
 		SubscriptionIDs: event.GetSubscriptionIds(), Payload: event.GetPayload(),
@@ -194,7 +197,7 @@ func (s *Service) appendIdentityMessage(ctx context.Context, sender auth.Identit
 		return nil, status.Error(codes.InvalidArgument, "an Identity caller does not name its sender")
 	}
 	owner, ok := sender.Workload.Owner.(auth.ControllerOwner)
-	if !ok || owner.APIVersion != reference.SandboxAPIVersion || owner.Kind != reference.SandboxKind || owner.Name == "" {
+	if !ok || owner.APIVersion != reference.EnvironmentAPIVersion || owner.Kind != reference.SandboxKind || owner.Name == "" {
 		return nil, status.Error(codes.PermissionDenied, "sender is not a Sandbox workload")
 	}
 	session, err := s.Store.GetSession(ctx, request.GetSessionId())
@@ -222,11 +225,11 @@ func (s *Service) authorizeSend(ctx context.Context, sender *identitypb.Identity
 	if err := s.PolicyReady(); err != nil {
 		return rpcerror.Fail(ctx, codes.Unavailable, "message grants are unavailable", err)
 	}
-	environmentReader, ok := s.Sandboxes.(EnvironmentReader)
+	environmentReader, ok := s.Environments.(EnvironmentReader)
 	if !ok {
 		return status.Error(codes.Unavailable, "sandbox environment reader unavailable")
 	}
-	snapshot, err := s.sandbox(ctx, session.SandboxName)
+	snapshot, err := s.environment(ctx, session.EnvironmentName)
 	if err != nil {
 		return err
 	}
@@ -234,7 +237,7 @@ func (s *Service) authorizeSend(ctx context.Context, sender *identitypb.Identity
 	if err != nil {
 		return rpcerror.Fail(ctx, codes.Unavailable, "sandbox environment unavailable", err)
 	}
-	if !found || snapshot.UID != session.SandboxUID || environment.GetUid() != session.SandboxUID {
+	if !found || snapshot.UID != session.EnvironmentUID || environment.GetUid() != session.EnvironmentUID {
 		return store.ErrNotFound
 	}
 	grantee := identityKey(sender)

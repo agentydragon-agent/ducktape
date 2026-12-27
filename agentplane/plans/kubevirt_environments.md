@@ -15,7 +15,7 @@ for the fresh VM trial. Keep the remaining qualification work separate from that
   crash-recover a journal commit by killing the guest mid-write, and show a second runner on the same
   state exits on the lock.
 - **Node loss.** The [staging template](../../cluster/cdk8s/agentplane/staging.py) selects
-  node-local SSD for state, Runtime and workspace. Check retained claims individually. Decide whether to support
+  node-local SSD for state and workspace. Check retained claims individually. Decide whether to support
   failover. Fence an unreachable node before a second VMI opens the volumes. Require proof
   that the old instance has stopped. No automatic failover pending that decision.
 - **Migration and eviction.** Nothing in the template stops KubeVirt from live-migrating a VM or
@@ -50,11 +50,6 @@ guest under a large Bazel build. Check host pressure including helpers and guest
 - **Pod equivalent.** Compare image volumes with copying into `emptyDir` at each start.
   [#10744](https://github.com/agentydragon/ducktape/pull/10744) hit `failed to mkdir ""` on
   containerd 2.0.5 with k3s 1.33.4. Check the target nodes before relying on harness mounts.
-- **Firecracker.** Compare [guest mounts](../env/images/README.md#vm-guest-mount-contracts)
-  with the [Claude Web disks](../../devinfra/claude/web_env/docs/container_spec.md).
-  Keep cross-Pod recovery, native execution parking with durable terminal release,
-  [checkpoint and network acceptance](../controlplane/environments/docs/firecracker_sandboxes.md#validation-boundaries)
-  and [KVM on wyrm2](https://github.com/agentydragon/ducktape/issues/14034) separate.
 
 Keep tools read-only, workspace and homes writable, and `/tmp` on tmpfs in the proposed child
 root. Recheck tool calls and resume with child procfs, `/dev/null` and a working directory

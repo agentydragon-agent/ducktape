@@ -64,7 +64,7 @@ func (e *executor) dispatch(ctx context.Context, request store.ExecutionRequest,
 		if !strings.HasPrefix(args.Spec.Cwd, "/") {
 			return nil, serviceexec.Refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_INVALID_ARGUMENTS, "spec.cwd must be an absolute path")
 		}
-		identity, err := sandboxIdentity(ctx, peers, request, args.Target, args.ExecutionIdentity)
+		identity, err := environmentIdentity(ctx, peers, request, args.Target, args.ExecutionIdentity)
 		if err != nil {
 			return nil, err
 		}
@@ -209,9 +209,9 @@ func (e *executor) dispatch(ctx context.Context, request store.ExecutionRequest,
 	}
 }
 
-// sandboxIdentity names the Identity the exact target Environment runs as. The Dispatcher rechecks
+// environmentIdentity names the Identity the exact target Environment runs as. The Dispatcher rechecks
 // the binding and incarnation when committing a new Session.
-func sandboxIdentity(ctx context.Context, p serviceexec.SelectedPeers, request store.ExecutionRequest, target envcontract.TargetRef, named *contract.ExecutionIdentity) (*identitypb.Identity, error) {
+func environmentIdentity(ctx context.Context, p serviceexec.SelectedPeers, request store.ExecutionRequest, target envcontract.TargetRef, named *contract.ExecutionIdentity) (*identitypb.Identity, error) {
 	// Dispatcher validates the exact placement and execution Identity at commit.
 	// No additional Environment read grant is needed for an explicit pair.
 	if named != nil && !p.Service {
@@ -269,21 +269,22 @@ func githubWatch(ctx context.Context, peers serviceexec.SelectedPeers, args cont
 	}
 	source := sub.GetSource().GetGithub()
 	subject := source.GetSubject()
-	watch := &readspb.Watch{SubscriptionId: id}
 	switch {
 	case subject.GetPullRequest() != nil:
-		pr, err := peers.Observations.GetPullRequest(ctx, watch)
+		observed, err := peers.Observations.GetPullRequest(ctx, &readspb.GetPullRequestRequest{SubscriptionId: id})
 		if err != nil {
 			return serviceexec.RPCReadResult("GitHub Observer", nil, err)
 		}
+		pr := observed.GetPullRequest()
 		if strings.EqualFold(pr.GetRepository(), source.GetRepository()) && pr.GetNumber() == int64(subject.GetPullRequest().GetNumber()) {
 			return serviceexec.ProtoEnvelope("pull_request", pr)
 		}
 	case subject.GetBranch() != nil:
-		branch, err := peers.Observations.GetBranch(ctx, watch)
+		observed, err := peers.Observations.GetBranch(ctx, &readspb.GetBranchRequest{SubscriptionId: id})
 		if err != nil {
 			return serviceexec.RPCReadResult("GitHub Observer", nil, err)
 		}
+		branch := observed.GetBranch()
 		if strings.EqualFold(branch.GetRepository(), source.GetRepository()) && branch.GetBranch() == subject.GetBranch().GetName() {
 			return serviceexec.ProtoEnvelope("branch", branch)
 		}

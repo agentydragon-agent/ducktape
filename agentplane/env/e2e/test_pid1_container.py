@@ -83,19 +83,19 @@ def _container_control(gateway: Gateway, mount_root: Path) -> config_pb2.Environ
 @pytest.fixture
 async def acknowledging_history() -> AsyncIterator[str]:
     """Acknowledge the actual Host journal protocol without starting History's database."""
-    acknowledgements: dict[tuple[str, str], session_ingress_pb2.Acknowledgement] = {}
+    acknowledgements: dict[tuple[str, str], session_ingress_pb2.PushResponse] = {}
 
     class Ingress(session_ingress_pb2_grpc.SessionJournalIngressServicer):
         @override
         async def Push(
             self, frames: AsyncIterator[session_ingress_pb2.PushRequest], context: grpc.aio.ServicerContext
-        ) -> AsyncIterator[session_ingress_pb2.Acknowledgement]:
+        ) -> AsyncIterator[session_ingress_pb2.PushResponse]:
             first = await anext(frames)
             assert first.HasField("announce")
             assert first.announce.session_id
             key = (first.announce.session_id, first.announce.incarnation_uid)
-            acknowledgement = acknowledgements.setdefault(key, session_ingress_pb2.Acknowledgement())
-            yield session_ingress_pb2.Acknowledgement(cursor=acknowledgement.cursor, sealed=acknowledgement.sealed)
+            acknowledgement = acknowledgements.setdefault(key, session_ingress_pb2.PushResponse())
+            yield session_ingress_pb2.PushResponse(cursor=acknowledgement.cursor, sealed=acknowledgement.sealed)
             async for frame in frames:
                 if frame.HasField("entry"):
                     assert not acknowledgement.sealed
@@ -107,7 +107,7 @@ async def acknowledging_history() -> AsyncIterator[str]:
                     acknowledgement.sealed = True
                 else:
                     assert frame.HasField("heartbeat")
-                yield session_ingress_pb2.Acknowledgement(cursor=acknowledgement.cursor, sealed=acknowledgement.sealed)
+                yield session_ingress_pb2.PushResponse(cursor=acknowledgement.cursor, sealed=acknowledgement.sealed)
 
     server = grpc.aio.server()
     session_ingress_pb2_grpc.add_SessionJournalIngressServicer_to_server(Ingress(), server)
@@ -158,9 +158,33 @@ async def test_pid1_container_fence_and_replacement(runfiles: Runfiles, tmp_path
         (undeclared_outputs_dir() / f"runner-pid1-{mode}.json").write_text(json.dumps(generations, indent=2))
 
 
+async def _start_setup(gateway: Gateway, mode: str) -> None:
+    sandbox = gateway.sandbox.identity
+    stub = await gateway.control.host()
+    await stub.CreateSession(
+        harness_host_pb2.CreateSessionRequest(
+            guard=harness_host_pb2.DeliveryGuard(environment_uid=sandbox.uid, placement_generation=1),
+            session_id=str(uuid.uuid4()),
+            execution_identity=gateway.execution_identity,
+            spec=session_pb2.SessionSpec(
+                placement=session_pb2.SessionPlacement(
+                    environment_hosted=session_pb2.EnvironmentHostedPlacement(
+                        environment=session_pb2.ExactEnvironment(name=sandbox.name, uid=sandbox.uid),
+                        harness=session_pb2.HARNESS_CODEX,
+                    )
+                ),
+                cwd="/proof/state/workspaces/project",
+                model="pid1-proof-model",
+                reasoning_effort="low",
+            ),
+            setup_script=f"exec /pid1-proof --pid1-proof-native {mode}",
+        )
+    )
+
+
 @pytest.mark.parametrize("abrupt", [False, True], ids=["term", "crash"])
 async def test_production_runner_selects_pid1(
-    runfiles: Runfiles, tmp_path: Path, gateway: Gateway, abrupt: bool
+    runfiles: Runfiles, tmp_path: Path, gateway: Gateway, acknowledging_history: str, abrupt: bool
 ) -> None:
     debian_image = _load_images()
     runfiles_root = runfiles.root()
@@ -173,20 +197,18 @@ async def test_production_runner_selects_pid1(
     config = config_pb2.Configuration(
         version=3,
         state_dir="/proof/state",
-        runtime_dir="/proof/runtime",
-        initialization_cwd="/proof/state",
+        workspace_root="/proof/state/workspaces",
         control=host_control,
-        ingress=config_pb2.Endpoint(target="127.0.0.1:8081", bearer="unused-ingress-token"),
+        ingress=config_pb2.Endpoint(target=acknowledging_history, bearer="unused-ingress-token"),
         platform_instructions="PID1 proof",
-        harness_environment=config_pb2.EnvironmentVariables(values={"PATH": "/bin:/usr/bin"}),
+        harness_environment=config_pb2.EnvironmentVariables(
+            values={"PATH": "/bin:/usr/bin", "HOME": "/proof/state", "OPENAI_API_KEY": "test-key"}
+        ),
+        codex=config_pb2.Codex(binary="/bin/false", base_url="http://127.0.0.1:8082/v1", token_env="OPENAI_API_KEY"),
         environment=config_pb2.Environment(supervision="pid1"),
     )
     launches.write_configuration(tmp_path / "environment-runtime.json", config)
-    launches.write_launch(
-        tmp_path / "launch.pb",
-        sandbox,
-        "exec /pid1-proof --pid1-proof-native crash" if abrupt else "printf ready > /proof/ready",
-    )
+    launches.write_launch(tmp_path / "launch.pb", sandbox)
     container = (
         LoggedContainer(debian_image, test_name=f"production-runner-pid1-{abrupt}")
         .with_kwargs(network_mode="host", user=f"{os.getuid()}:{os.getgid()}", pids_limit=128, mem_limit="256m")
@@ -194,15 +216,18 @@ async def test_production_runner_selects_pid1(
         .with_volume_mapping(str(runner), "/environment-runtime", mode="ro")
         .with_volume_mapping(str(fixture), "/pid1-proof", mode="ro")
         .with_env("OTEL_SDK_DISABLED", "true")
+        .with_env("OPENAI_API_KEY", "test-key")
         .with_command("/environment-runtime --config /proof/environment-runtime.json --launch-file /proof/launch.pb")
     )
     state = tmp_path / "state"
     state.mkdir()
+    (state / "workspaces").mkdir()
     # The COSI database excludes a competing store while Runtime is alive.
     with container:
         wrapped = container.get_wrapped_container()
         await gateway.control.connect(host_control, sandbox.uid)
         if abrupt:
+            await _start_setup(gateway, "crash")
             await asyncio.to_thread(_wait_for_markers, tmp_path, "native.pid", "group.pid", "escaped.pid")
             descendants = await asyncio.to_thread(_descendant_pids, container)
             assert len(descendants) == 2
@@ -240,8 +265,6 @@ async def test_production_pid1_embedded_host_reaps_setup(
     config = config_pb2.Configuration(
         version=3,
         state_dir="/proof/state",
-        runtime_dir="/proof/runtime",
-        initialization_cwd="/proof/state",
         workspace_root="/proof/state/workspaces",
         control=control,
         ingress=config_pb2.Endpoint(target=acknowledging_history, bearer="unused-ingress-token"),
@@ -253,7 +276,7 @@ async def test_production_pid1_embedded_host_reaps_setup(
         environment=config_pb2.Environment(supervision="pid1"),
     )
     launches.write_configuration(tmp_path / "environment-runtime.json", config)
-    launches.write_launch(tmp_path / "launch.pb", sandbox, None)
+    launches.write_launch(tmp_path / "launch.pb", sandbox)
     container = (
         LoggedContainer(debian_image, test_name="production-pid1-embedded-host")
         .with_kwargs(network_mode="host", user=f"{os.getuid()}:{os.getgid()}", pids_limit=128, mem_limit="256m")
@@ -270,27 +293,8 @@ async def test_production_pid1_embedded_host_reaps_setup(
         pid1_evidence.waiting("Runtime WatchState boot ID", "Runtime control listener", container_id=wrapped.id)
         await gateway.control.connect(control, sandbox.uid)
         pid1_evidence.waiting("Gateway ready connection", "ControlListener.connect")
-        stub = await gateway.control.host()
         pid1_evidence.waiting("CreateSession response", "HarnessHost session admission")
-        await stub.CreateSession(
-            harness_host_pb2.CreateSessionRequest(
-                guard=harness_host_pb2.DeliveryGuard(environment_uid=sandbox.uid, placement_generation=1),
-                session_id=str(uuid.uuid4()),
-                execution_identity=gateway.execution_identity,
-                spec=session_pb2.SessionSpec(
-                    placement=session_pb2.SessionPlacement(
-                        environment_hosted=session_pb2.EnvironmentHostedPlacement(
-                            environment=session_pb2.ExactEnvironment(name=sandbox.name, uid=sandbox.uid),
-                            harness=session_pb2.HARNESS_CODEX,
-                        )
-                    ),
-                    cwd="/proof/state/workspaces/project",
-                    model="pid1-proof-model",
-                    reasoning_effort="low",
-                ),
-                setup_script="exec /pid1-proof --pid1-proof-native host-setup",
-            )
-        )
+        await _start_setup(gateway, "host-setup")
         pid1_evidence.waiting("native.pid and group.pid", "setup leader and its group descendant")
         await asyncio.to_thread(_wait_for_markers, tmp_path, "native.pid", "group.pid")
         pid1_evidence.waiting("descendant host PIDs", "Docker process table")

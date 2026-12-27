@@ -10,7 +10,9 @@ INSERT INTO environment_spec (
     $4, $5, $6,
     $7, $8, $9,
     $10, $11, $12,
-    $13, $14
+    -- CLEANUP(added 2026-12-26): Drop bootstrap_utf8 in a new migration after
+    -- the last old reader retires. Historical backfills also require a non-null value.
+    $13, ''::bytea
 );
 
 -- name: ProjectCreateReceipt :exec
@@ -48,15 +50,6 @@ INSERT INTO environment_lifecycle (
 INSERT INTO environment_runner_credential (
     environment_uid, pod_uid, last_vmi_uid,
     is_vm
-) VALUES (
-    $1, $2, $3,
-    $4
-);
-
--- name: ProjectFirecrackerSuspend :exec
-INSERT INTO environment_firecracker_suspend (
-    environment_uid, generation, idle_since,
-    step
 ) VALUES (
     $1, $2, $3,
     $4

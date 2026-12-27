@@ -33,7 +33,7 @@ func providerFixtureFor(t *testing.T, principal string) (*store.Store, dispatche
 	t.Helper()
 	queue, url := testStoreWithURL(t, 5)
 	for _, id := range []string{"a", "b", "closed"} {
-		if _, err := createSession(queue, t.Context(), id, "sandbox-api", sandboxUID, &sessionpb.SessionSpec{}, nil); err != nil {
+		if _, err := createSession(queue, t.Context(), id, "sandbox-api", environmentUID, &sessionpb.SessionSpec{}, nil); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -329,10 +329,10 @@ func TestActionsProviderIsolation(t *testing.T) {
 		t.Fatalf("wrong owner: %v", err)
 	}
 	providerAccept(t, actions, own)
-	if _, err := actions.ReportProviderStatus(ctx, &notificationspb.Subscription{Id: other}); status.Code(err) != codes.NotFound {
+	if _, err := actions.ReportProviderStatus(ctx, &dispatcherpb.ReportProviderStatusRequest{Subscription: &notificationspb.Subscription{Id: other}}); status.Code(err) != codes.NotFound {
 		t.Fatalf("cross-owner status: %v", err)
 	}
-	if _, err := actions.ReportProviderStatus(ctx, &notificationspb.Subscription{Id: own}); err != nil {
+	if _, err := actions.ReportProviderStatus(ctx, &dispatcherpb.ReportProviderStatusRequest{Subscription: &notificationspb.Subscription{Id: own}}); err != nil {
 		t.Fatal(err)
 	}
 	data, err := queue.ProviderStatuses(ctx, "b", testStoreCaller())

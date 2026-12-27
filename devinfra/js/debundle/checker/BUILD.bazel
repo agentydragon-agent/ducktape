@@ -1,3 +1,4 @@
+load("@aspect_rules_js//js:defs.bzl", "js_test")
 load("@bazel_skylib//rules:build_test.bzl", "build_test")
 load("@rules_lean//lean:defs.bzl", "lean_library", "lean_proof_test")
 load("//devinfra/deps:check.bzl", "assert_no_deps")
@@ -272,6 +273,7 @@ lean_library(
         "//devinfra/js/debundle/estree:class_self",
         "//devinfra/js/debundle/estree:map",
         "//devinfra/js/debundle/estree:node",
+        "//devinfra/js/debundle/estree:pattern_bindings",
         "//devinfra/js/debundle/operation_log:operation",
         "//devinfra/js/debundle/split_plan:emit",
     ],
@@ -647,6 +649,15 @@ lean_library(
 )
 
 lean_library(
+    name = "footprint_arrays",
+    testonly = False,
+    srcs = ["Footprint/Arrays.lean"],
+    import_prefix = "Checker",
+    module_system = True,
+    deps = [":footprint_prototype"],
+)
+
+lean_library(
     name = "footprint_classes",
     testonly = False,
     srcs = ["Footprint/Classes.lean"],
@@ -656,6 +667,15 @@ lean_library(
         ":footprint_symbolic",
         "//devinfra/js/debundle/corejs:machine",
     ],
+)
+
+lean_library(
+    name = "footprint_construct",
+    testonly = False,
+    srcs = ["Footprint/Construct.lean"],
+    import_prefix = "Checker",
+    module_system = True,
+    deps = [":footprint_classes"],
 )
 
 lean_library(
@@ -692,6 +712,7 @@ lean_library(
     srcs = ["Footprint/Objects.lean"],
     import_prefix = "Checker",
     module_system = True,
+    private_deps = ["//devinfra/js/debundle/corejs:runtime_guarded_property_write"],
     deps = [
         ":footprint_prototype",
         ":footprint_symbolic",
@@ -704,9 +725,13 @@ lean_library(
     srcs = ["Footprint/Interpreter.lean"],
     import_prefix = "Checker",
     module_system = True,
-    private_deps = ["//devinfra/js/debundle/corejs:machine_call"],
+    private_deps = [
+        ":footprint_arrays",
+        "//devinfra/js/debundle/corejs:machine_call",
+    ],
     deps = [
         ":footprint_classes",
+        ":footprint_construct",
         ":footprint_host_read",
         ":footprint_intrinsic",
         ":footprint_objects",
@@ -1195,6 +1220,7 @@ lean_library(
     srcs = ["Spec/Yaml.lean"],
     import_prefix = "Checker",
     module_system = True,
+    private_deps = ["@lean_yaml//:parser"],
 )
 
 executable_test(
@@ -1203,6 +1229,25 @@ executable_test(
     import_prefix = "Checker",
     module_system = True,
     deps = [":spec_yaml"],
+)
+
+test_runner(
+    name = "spec_yaml_probe",
+    src = "Spec/YamlProbe.lean",
+    import_prefix = "Checker",
+    module_system = True,
+    deps = [":spec_yaml"],
+)
+
+js_test(
+    name = "spec_yaml_differential_test",
+    size = "small",
+    data = [
+        ":spec_yaml_probe",
+        "//:node_modules/yaml",
+    ],
+    entry_point = "Spec/yaml_differential_test.mjs",
+    env = {"YAML_PROBE": "$(rootpath :spec_yaml_probe)"},
 )
 
 lean_library(

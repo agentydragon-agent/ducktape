@@ -44,7 +44,7 @@ type Service struct {
 	SamplerServiceActor string
 }
 
-type pushStream = grpc.BidiStreamingServer[session_ingresspb.PushRequest, session_ingresspb.Acknowledgement]
+type pushStream = grpc.BidiStreamingServer[session_ingresspb.PushRequest, session_ingresspb.PushResponse]
 
 // pusher is a Push caller: a Sandbox Identity or an exact service actor.
 type pusher interface{ isPusher() }
@@ -116,7 +116,7 @@ func samplerServiceWriter(caller pusher) (storage.ServiceWriter, bool) {
 // the Sandbox controller's ownerReference names it. A record no Sandbox controls writes no history.
 func newIdentityPusher(caller auth.IdentityPrincipal) (identityPusher, error) {
 	owner, ok := caller.Workload.Owner.(auth.ControllerOwner)
-	if !ok || owner.APIVersion != reference.SandboxAPIVersion || owner.Kind != reference.SandboxKind || owner.UID == "" {
+	if !ok || owner.APIVersion != reference.EnvironmentAPIVersion || owner.Kind != reference.SandboxKind || owner.UID == "" {
 		return identityPusher{}, status.Error(codes.PermissionDenied, "the workload credential is not a Sandbox's")
 	}
 	return identityPusher{
@@ -165,7 +165,7 @@ func (c *pushCall) run(ctx context.Context, caller pusher) error {
 	}
 	announce := first.GetAnnounce()
 	sampler := first.GetSamplerAnnounce()
-	var sandboxUID string
+	var environmentUID string
 	var executionIdentity *storage.Identity
 	if sampler != nil {
 		serviceActor, ok := samplerServiceWriter(caller)
@@ -184,7 +184,7 @@ func (c *pushCall) run(ctx context.Context, caller pusher) error {
 		if _, err := uuid.Parse(executor.GetTarget().GetUid()); err != nil {
 			return status.Error(codes.InvalidArgument, "executor UID is not a UUID")
 		}
-		sandboxUID = executor.GetTarget().GetUid()
+		environmentUID = executor.GetTarget().GetUid()
 	} else {
 		if announce == nil {
 			return status.Error(codes.InvalidArgument, "the first frame is not an announcement")
@@ -196,7 +196,7 @@ func (c *pushCall) run(ctx context.Context, caller pusher) error {
 		case delegatingServiceSamplerPusher, serviceSamplerPusher:
 			return status.Error(codes.PermissionDenied, "a delegating sampler announces a central Session")
 		case identityPusher:
-			sandboxUID = caller.environment.UID
+			environmentUID = caller.environment.UID
 		}
 	}
 	// The Dispatcher records the Identity a Session executes as; only a writer that can vouch for it
@@ -238,13 +238,13 @@ func (c *pushCall) run(ctx context.Context, caller pusher) error {
 	c.log = c.log.With("session_id", sessionID)
 	if announce.GetExporterGeneration() != 0 || announce.GetHarnessStoreUid() != "" {
 		host := announce.GetSpec().GetPlacement().GetEnvironmentHosted().GetEnvironment()
-		if sampler != nil || executionIdentity == nil || announce.GetExporterGeneration() < 1 || announce.GetHarnessStoreUid() == "" || host.GetUid() != sandboxUID {
+		if sampler != nil || executionIdentity == nil || announce.GetExporterGeneration() < 1 || announce.GetHarnessStoreUid() == "" || host.GetUid() != environmentUID {
 			return status.Error(codes.InvalidArgument, "incomplete native exporter")
 		}
 		if c.service == nil || c.service.Placement == nil {
 			return status.Error(codes.Unavailable, "native placement authorization unavailable")
 		}
-		c.exporter = &dispatcherpb.CheckJournalExporterRequest{SessionId: announce.SessionId, ExecutionIdentity: announce.ExecutionIdentity, EnvironmentUid: sandboxUID, HarnessStoreUid: announce.HarnessStoreUid, PlacementGeneration: announce.ExporterGeneration}
+		c.exporter = &dispatcherpb.CheckJournalExporterRequest{SessionId: announce.SessionId, ExecutionIdentity: announce.ExecutionIdentity, EnvironmentUid: environmentUID, HarnessStoreUid: announce.HarnessStoreUid, PlacementGeneration: announce.ExporterGeneration}
 	}
 	var checkpoint storage.Checkpoint
 	if err := c.revalidateStream(ctx); err != nil {
@@ -257,12 +257,12 @@ func (c *pushCall) run(ctx context.Context, caller pusher) error {
 	case serviceSamplerPusher:
 		executor := sampler.GetExecutor()
 		checkpoint, err = c.history.BindServiceWriter(ctx, sessionID, caller.actor, storage.Environment{
-			Name: executor.GetTarget().GetName(), UID: sandboxUID,
+			Name: executor.GetTarget().GetName(), UID: environmentUID,
 		}, executionIdentity)
 	case delegatingServiceSamplerPusher:
 		executor := sampler.GetExecutor()
 		checkpoint, err = c.history.BindServiceWriter(ctx, sessionID, caller.actor, storage.Environment{
-			Name: executor.GetTarget().GetName(), UID: sandboxUID,
+			Name: executor.GetTarget().GetName(), UID: environmentUID,
 		}, executionIdentity)
 	}
 	if err != nil {
@@ -281,7 +281,7 @@ func (c *pushCall) run(ctx context.Context, caller pusher) error {
 		}
 	}
 	isSampler := sampler != nil
-	initial := &session_ingresspb.Acknowledgement{
+	initial := &session_ingresspb.PushResponse{
 		Cursor: checkpoint.Cursor, Sealed: checkpoint.Seal != nil,
 	}
 	if isSampler {
@@ -401,7 +401,7 @@ func (c *pushCall) commitAndAcknowledge(ctx context.Context, j *journal, trigger
 }
 
 func (c *pushCall) acknowledge(cursor uint64, sealed bool) error {
-	return c.stream.Send(&session_ingresspb.Acknowledgement{Cursor: cursor, Sealed: sealed})
+	return c.stream.Send(&session_ingresspb.PushResponse{Cursor: cursor, Sealed: sealed})
 }
 
 // failure answers a failed call. Refusals are already status errors; the message of any other error can carry

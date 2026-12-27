@@ -82,7 +82,7 @@ credentials, or accept the weaker guarantee everywhere.
 
 Deferred design question from the workload identity cutover (2026-11-12); revisit if credential
 lookup latency is measured as a cost. Each accepted binding gets a fresh `WorkloadCredential` ID, so
-a replacement cannot reuse credentials left on a terminating Pod, VM disk or Firecracker snapshot
+a replacement cannot reuse credentials left on a terminating Pod or VM disk
 ([credential IDs](../docs/workload_authentication.md#workload-registrations)). Decide whether the
 binding checks alone make that redundant, or whether a stable ID with a Pod-binding check is
 preferable.
@@ -460,7 +460,7 @@ Only if the thin-adapter/central-authority design is selected, after its per-har
 
 ### `NEWTHREAD_DURABLE` — server-owned sandbox+thread provisioning
 
-When promising submit-and-close-browser provisioning. Review server-owned create/open/submit orchestration after idempotent creation and bootstrap receipts; reuse Dispatcher command admission rather than adding a second command queue.
+When promising submit-and-close-browser provisioning. Review server-owned create/open/submit orchestration after idempotent creation receipts; reuse Dispatcher command admission rather than adding a second command queue.
 
 ### `UISHELL_NEWTHREAD_SANDBOX` — pre-scoped "+ New thread" on a Sandbox's page
 

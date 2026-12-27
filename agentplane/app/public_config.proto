@@ -9,8 +9,6 @@ import "agentplane/proto/session.proto";
 import "buf/validate/validate.proto";
 import "google/protobuf/duration.proto";
 
-option go_package = "github.com/agentydragon/ducktape/agentplane/app/publicconfig";
-
 message ThreadPreset {
   string title = 1 [(buf.validate.field).required = true];
   // Go checks it against models.harnesses.
@@ -42,7 +40,8 @@ message SandboxPreset {
     max_len: 63
   }];
   string thread_preset = 6 [(buf.validate.field).required = true];
-  string bootstrap = 7 [(buf.validate.field).string.max_len = 65536];
+  reserved 7;
+  reserved bootstrap;
 }
 
 // Initial lifecycle policies the operator may change on the Sandbox creation form.

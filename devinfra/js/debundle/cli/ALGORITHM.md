@@ -21,6 +21,9 @@ steps each program takes is not part of it, and neither is what a program did be
 cells. This is [`Certified`](../checker/Compare/Certify.lean). [SPEC](SPEC.md#acceptance) says what else must
 hold before files are published.
 
+The [graph check](../checker/Graph/Module.lean) refuses to create a file that a literal `import()` may load. With
+`root_url`, it resolves the request against the importer's served URL before checking whether it falls under that root.
+
 ## The comparison
 
 1. **Line up.** [`certify`](../checker/Compare/Certify.lean) checks that both programs link to the same
@@ -57,6 +60,48 @@ Both `b, a, start(a), c` and the original order reach `start(a)` with the same t
 though nobody knows what `start` does. Moving `c` ahead of `start(a)` is refused. If `start` throws, `c` is set in one
 program and not in the other.
 
+### Loops
+
+The checker follows the loop's test, body and update in execution order. It copies the initializer's `let`
+bindings into fresh cells before the first test and before each update. Closures can therefore keep a previous
+iteration's value. A loop that exceeds the checker's work bound gets no summary.
+
+A modeled `for-in` loop snapshots ordered enumerable names along the prototype chain, including shadowing
+by non-enumerable keys. The checker tracks the runtime's revision watches on every visited object.
+A changed revision before the next key prevents a summary, even if the original keys were restored.
+
+### Property reads and binding
+
+An own data property supplies its value. Otherwise the checker follows the prototype chain, recording each
+object it visits. A getter runs with the original receiver as `this`. Its reads, writes and possible throw
+count toward the summary. This includes the built-in `RegExp.prototype.source` getter: its body reads
+the receiver's matcher data with the runtime's slot operation. An own property or replacement accessor
+still wins at lookup. The same lookup tracks property presence for `in` and method lookup for `instanceof`.
+A call of the built-in `Object.defineProperty` checks descriptor fields in order through the same lookup,
+including inherited getters. Accessor functions are checked for callability without calling them. The
+checker tracks successful writes to local objects with boolean flags and declines unsupported conversions
+and realm-dependent errors.
+Strict `delete` inspects the own descriptor without calling a getter. Logical assignment reads its reference
+once and follows the right-hand side and write only if the operator requires them. Creating a property by
+assignment requires a proven miss on the whole chain and an extensible ordinary receiver with a non-index key.
+
+Object patterns read each property in order, evaluating defaults only for `undefined`. Object spread checks
+enumerability again before reading each key: a previous getter can have changed it. Array patterns and
+spread follow the native iterator, checking its method and cached `next`, reading the live length and elements,
+and checking `return` on early close. Custom iterators, proxies and calls the checker cannot follow still stop it.
+
+### Classes
+
+A local `new` follows the constructor and instance fields, passing the original `new.target` through
+`super` calls. A parent can return a different receiver for the derived fields. Static fields and blocks
+run at class definition time. All these operations contribute their reads and writes to the enclosing
+statement, including writes to captured bindings.
+
+Array bindings, array destructuring assignments and spreads share the machine's iterator operations. The checker
+follows native array iteration when it can verify the methods and data reads. In `[box[key()]] = items`, it
+evaluates the target before advancing the iterator. A throw from the target or the write closes a live iterator;
+a throw from the step itself does not. The assignment returns `items`.
+
 ### Allocation
 
 Each statement allocates in its own region, so an object has the same address in both orders. No renaming of addresses
@@ -79,6 +124,11 @@ This includes percent-escaped spellings of the localhost authority. Node resolve
 Query strings and fragments distinguish module instances but cannot make a file available as a split target.
 
 ## Refusals
+
+Before publication, the [rename check](../checker/Graph/Rename.lean) rejects a module `var` whose declaration
+writes a catch parameter. In `catch (x) { var x = 5; }`, the declaration belongs to the module but
+`ResolveBinding` finds the catch parameter for the write. Renaming only the declaration redirects that write.
+This also applies to destructuring and `for-in`/`for-of` heads. A bare `var x;` performs no write.
 
 A refusal means that the checker cannot prove the orders equal. They may still be equal.
 [`Refusal`](../checker/Compare/Refusal.lean) says how the programs could differ:

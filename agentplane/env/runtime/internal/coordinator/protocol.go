@@ -24,7 +24,7 @@ func (r *Runtime) admitLifecycleEffect(ctx context.Context, expected lifecycle.E
 		r.mu.Unlock()
 		return err
 	}
-	if r.closing || r.failureErr != nil || !r.admissionOpen || r.suspension.prepared() || r.desired != expected || expected.Mode != lifecycle.Running {
+	if r.closing || r.failureErr != nil || !r.admissionOpen || r.desired != expected || expected.Mode != lifecycle.Running {
 		r.mu.Unlock()
 		return nil
 	}
@@ -45,11 +45,7 @@ func (r *Runtime) admitLifecycleEffect(ctx context.Context, expected lifecycle.E
 func (r *Runtime) admitCodexRequest(ctx context.Context, effect func(context.Context) error) (resultErr error) {
 	r.mu.Lock()
 	if !r.acceptingLocked() {
-		suspending := r.suspension.prepared()
 		r.mu.Unlock()
-		if suspending {
-			return status.Error(codes.Unavailable, "environment Runtime is preparing to suspend")
-		}
 		return status.Error(codes.Aborted, "this Sandbox is quiesced")
 	}
 	err := r.changeAdmissionsLocked(1)
@@ -124,18 +120,6 @@ func (r *Runtime) environment() session.Environment {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	return session.Environment{IncarnationUID: r.desired.IncarnationUID, Quiesced: r.desired.Mode != lifecycle.Running || r.failureErr != nil || r.closing}
-}
-
-func (r *Runtime) waitBootstrapForSession(ctx context.Context) error {
-	// Session operations reach this dependency only after admission. Draining
-	// closes new work while accepted setup still joins its retained bootstrap.
-	if r.bootstrapWait != nil {
-		return r.bootstrapWait(ctx)
-	}
-	if r.bootstrapHost != nil {
-		return r.bootstrapHost.Wait(ctx)
-	}
-	return nil
 }
 
 func (r *Runtime) executionReady(ctx context.Context) (bool, error) {

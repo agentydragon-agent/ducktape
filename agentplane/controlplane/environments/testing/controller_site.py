@@ -19,13 +19,13 @@ from agentplane.testing.tls import CertificateAuthority, make_ca
 
 
 @dataclass(frozen=True)
-class SandboxSite:
+class EnvironmentSite:
     server: KubernetesApiServer
     namespace: str
 
 
 @dataclass(frozen=True)
-class ControllerSite(SandboxSite):
+class ControllerSite(EnvironmentSite):
     """A namespace of Environments, reconciled by the Sandbox Controller."""
 
     policy: PolicyController
@@ -168,11 +168,6 @@ async def controller_site(
             "pod": {"spec": {"containers": [{"name": "environment-runtime", "image": "example.invalid/runner:v1"}]}},
             "stateVolume": {
                 "name": "state",
-                "layout": {"type": "DirectoryTree"},
-                "claim": {"accessModes": ["ReadWriteOnce"], "resources": {"requests": {"storage": "1Gi"}}},
-            },
-            "runtimeVolume": {
-                "name": "runtime",
                 "layout": {"type": "DirectoryTree"},
                 "claim": {"accessModes": ["ReadWriteOnce"], "resources": {"requests": {"storage": "1Gi"}}},
             },

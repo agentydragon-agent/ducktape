@@ -9,7 +9,7 @@ Pods and VMs start the same executable with the same configuration contract:
 ```
 
 Both arguments are required. Unknown flags, positional arguments and unsupported versions fail before
-Runtime opens state; unknown fields in either file are logged and ignored, so a Runtime can read files
+Runtime opens state; unknown settings are logged and ignored, and the binary launch reader skips unknown fields. Runtime can read files
 written for the next release. The executable name does not select a mode. Both file schemas, with their
 protovalidate rules, are in [`config.proto`](../../config.proto);
 [`configuration.go`](../../configuration/configuration.go) adds the address, URL and budget-headroom checks and
@@ -23,7 +23,7 @@ composes them into the runtime configuration. The [protocol contract](../SPEC.md
 2. The image supplies only explicitly inherited environment names. Provider `token_env` fields
    name Environment Runtime variables containing credential placeholders; tokens are not serialized in the file.
 3. The Sandbox Controller supplies `launch.pb`, a binary Launch protobuf containing the
-   namespace, name, UID, optional bootstrap source, and optional HarnessStore Volume UID.
+   namespace, name, UID, Session storage scope, and optional HarnessStore Volume UID.
    Pod and guest commands pass that file directly. A missing or invalid binary fails startup.
    Runtime validates the optional HarnessStore UID from this file. Deployment policy and
    platform instructions cannot be supplied by it.
@@ -50,8 +50,7 @@ Environment Runtime environment changes or state ownership begins.
 | --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `session_reconcile_concurrency`   | Optional positive count of concurrent Session COSI reconciliations; defaults to `16` and does not limit Session admission.                                                                                                                  |
 | `state_dir`                       | Required absolute path of the state volume: Session journals, harness homes and Session records; deployed as `/state`.                                                                                                                      |
-| `runtime_dir`                     | Required absolute path of the Runtime volume, distinct from `state_dir`: bootstrap records, which stay with the Environment; deployed as `/runtime`.                                                                                        |
-| `initialization_cwd`              | Required absolute bootstrap working directory.                                                                                                                                                                                              |
+| `initialization_cwd`              | Ignored. Templates still supply the absolute path for older Runtimes that require it on restart.                                                                                                                                            |
 | `workspace_root`                  | Optional absolute directory constraining Session working directories. Omission permits requested absolute paths directly.                                                                                                                   |
 | `control`                         | Required Environment Runtime listener with `listen_address` (`host:port`) and explicit `security` (`mtls` or `insecure`).                                                                                                                   |
 | `ingress`                         | Required History ingress endpoint: `target` (`host:port`) plus exactly one credential, `bearer` or `svid` (`server_uri` and sidecar `proxy_address`). Deployed Sandboxes use `svid`; it remains independent of Environment Runtime control. |
@@ -145,7 +144,7 @@ Both supervision modes support an optional `executor` with required loopback `ur
 where that executor runs native commands. The native implementation also requires `shell` with
 `name` (`bash`, `sh` or `zsh`) and `path` (an absolute executable path in that environment).
 Staging sets `bash` at `/bin/bash` in the Pod companion and at `/run/current-system/sw/bin/bash`
-in KubeVirt and Firecracker guests. The upstream `codex` implementation discovers its own shell
+in KubeVirt guests. The upstream `codex` implementation discovers its own shell
 and rejects this setting.
 
 | Owner                                 | Required settings                                                                          | Allowed placement                                    |
@@ -175,12 +174,12 @@ the harness environment. Lifecycle, recovery and scope are documented in
 Version 3 replaces `environment.kind` with explicit `environment.supervision`, moves
 the companion socket under `executor.owner`, and requires `owner` and `placement` for
 every configured executor. Version 2 and version 3 readers reject the other wire version.
-Deploy the matching runner disk, KubeVirt root, Firecracker boot image, and ConfigMaps in one cutover.
-The guest roots consume `environment.supervision` in their boot settings and supply
+Deploy the matching runner disk, KubeVirt root and ConfigMaps in one cutover.
+The guest root consumes `environment.supervision` in its boot settings and supplies
 `agentplane-commands.slice`.
 
-For the native executor shell rollout, first deploy compatible reader images for the runner disk,
-KubeVirt and Firecracker while the ConfigMaps still omit `executor.shell`. Verify their pins before
+For the native executor shell rollout, first deploy compatible reader images for the runner disk
+and KubeVirt while the ConfigMaps still omit `executor.shell`. Verify their pins before
 applying ConfigMaps with the field. The images that require the field can roll out once the ConfigMaps
 supply it. To roll back, restore the compatible reader images before removing `executor.shell`, then
 verify fresh Pod and guest executor sessions can open before rolling farther back.
@@ -193,13 +192,12 @@ The paths consumed by Runtime and tools are identical.
 | Path                                                             | Owner and contents                                   |
 | ---------------------------------------------------------------- | ---------------------------------------------------- |
 | `/run/agentplane/config/environment-runtime.json`                | Template-owned environment configuration.            |
-| `/run/agentplane/sandbox/launch.pb`                              | Controller-owned Sandbox identity and bootstrap.     |
+| `/run/agentplane/sandbox/launch.pb`                              | Controller-owned Sandbox identity and storage scope. |
 | `/run/agentplane/trust/ca-certificates.crt`                      | Egress proxy CA bundle.                              |
 | `/run/agentplane/trust/ca-certificates.p12`                      | Java proxy trust store.                              |
 | `/run/agentplane/environment/bin/agentplane-environment-runtime` | Environment, Session and Execution owner; Pod PID 1. |
 | `/run/agentplane/environment/bin/agentplane-execution-service`   | Pod execution companion entrypoint.                  |
 | `/state`                                                         | Durable Session journals and native persistence.     |
-| `/runtime`                                                       | Runtime volume: the Environment's bootstrap records. |
 | `/state/workspaces`                                              | Sandbox-owned workspace storage.                     |
 
 The Pod also mounts the CA at the system trust location for clients which do not read CA environment
@@ -249,8 +247,7 @@ uses its server-held provider key. Claude uses the ingress origin; Codex uses it
 Claude retains its resolved context budget for resume; Codex obtains metadata from the ingress catalog.
 
 Environment Runtime composes platform instructions, the Session ID and caller task in
-that order. They are persisted and must match when reopened. Sandbox bootstrap and Session setup
-remain distinct one-time operations. Claude has one process per Session; Codex Sessions are threads
+that order. They are persisted and must match when reopened. Claude has one process per Session; Codex Sessions are threads
 in one shared app-server, with model/effort/cwd/instructions selected per thread.
 
 OpenTelemetry uses the standard `OTEL_*` environment contract, including SDK disable and sampler

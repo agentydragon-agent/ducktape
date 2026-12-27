@@ -7,13 +7,13 @@ import (
 	"sync"
 	"time"
 
-	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/sandboxapi"
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/environmentapi"
 	"github.com/agentydragon/ducktape/agentplane/env/api/environmentruntimepb"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
+	"k8s.io/client-go/util/workqueue"
 	ctrl "sigs.k8s.io/controller-runtime"
-	"sigs.k8s.io/controller-runtime/pkg/client"
-	"sigs.k8s.io/controller-runtime/pkg/event"
+	"sigs.k8s.io/controller-runtime/pkg/reconcile"
+	"sigs.k8s.io/controller-runtime/pkg/source"
 )
 
 const runtimeStateTimeout = 30 * time.Second
@@ -33,14 +33,14 @@ type RuntimeWatcher interface {
 
 // RuntimeSnapshot is immutable after publication. LastSeen uses the controller's clock.
 type RuntimeSnapshot struct {
-	Target     RuntimeTarget
-	SandboxUID types.UID
-	PodUID     string
-	BootID     string
-	LastSeen   time.Time
-	Connected  bool
-	Generation uint64
-	Facts      EnvironmentRuntimeFacts
+	Target         RuntimeTarget
+	EnvironmentUID types.UID
+	PodUID         string
+	BootID         string
+	LastSeen       time.Time
+	Connected      bool
+	Generation     uint64
+	Facts          EnvironmentRuntimeFacts
 }
 
 func (s RuntimeSnapshot) fresh(now time.Time) bool {
@@ -59,7 +59,7 @@ type runtimeObservation struct {
 type RuntimeStates struct {
 	Watcher        RuntimeWatcher
 	Now            func() time.Time
-	Events         chan event.GenericEvent
+	requests       chan reconcile.Request
 	mu             sync.Mutex
 	ctx            context.Context
 	active         map[types.NamespacedName]*runtimeObservation
@@ -68,7 +68,7 @@ type RuntimeStates struct {
 }
 
 func NewRuntimeStates(watcher RuntimeWatcher, now func() time.Time) *RuntimeStates {
-	return &RuntimeStates{Watcher: watcher, Now: now, Events: make(chan event.GenericEvent, 1024), active: make(map[types.NamespacedName]*runtimeObservation)}
+	return &RuntimeStates{Watcher: watcher, Now: now, requests: make(chan reconcile.Request, 1024), active: make(map[types.NamespacedName]*runtimeObservation)}
 }
 
 func (*RuntimeStates) NeedLeaderElection() bool { return false }
@@ -115,12 +115,6 @@ func (s *RuntimeStates) Track(target RuntimeTarget) {
 		return
 	}
 	observation := &runtimeObservation{target: target, cancel: func() {}}
-	// Address and credential changes reset connection/idle evidence, but cannot
-	// undo a terminal bootstrap result for the same Sandbox incarnation.
-	if current != nil && current.target.EnvironmentUID == target.EnvironmentUID && current.target.IncarnationUID == target.IncarnationUID &&
-		(current.snapshot.Facts.Bootstrap == BootstrapFailed || current.snapshot.Facts.Bootstrap == BootstrapInterrupted) {
-		observation.snapshot.Facts.Bootstrap = current.snapshot.Facts.Bootstrap
-	}
 	s.active[key] = observation
 	if s.ctx == nil {
 		return
@@ -143,20 +137,36 @@ func (s *RuntimeStates) Forget(key types.NamespacedName) {
 	}
 }
 
-func (s *RuntimeStates) Snapshot(sandbox *sandboxapi.Sandbox, podUID string) RuntimeSnapshot {
+func (s *RuntimeStates) Snapshot(environment *environmentapi.Environment, podUID string) RuntimeSnapshot {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	current := s.active[client.ObjectKeyFromObject(sandbox)]
-	if current == nil || current.snapshot.SandboxUID != sandbox.UID || current.snapshot.PodUID != podUID {
+	current := s.active[environment.Key()]
+	if current == nil || current.snapshot.EnvironmentUID != environment.UID || current.snapshot.PodUID != podUID {
 		return RuntimeSnapshot{}
 	}
 	return current.snapshot
 }
 
-func (s *RuntimeStates) notify(ctx context.Context, target RuntimeTarget) {
-	sandbox := &sandboxapi.Sandbox{ObjectMeta: metav1.ObjectMeta{Namespace: target.Namespace, Name: target.Name, UID: types.UID(target.EnvironmentUID)}}
+// changes drains the keys buffered while the manager starts the controller.
+func (s *RuntimeStates) changes() source.Source {
+	return source.Func(func(ctx context.Context, queue workqueue.TypedRateLimitingInterface[reconcile.Request]) error {
+		go func() {
+			for {
+				select {
+				case req := <-s.requests:
+					queue.Add(req)
+				case <-ctx.Done():
+					return
+				}
+			}
+		}()
+		return nil
+	})
+}
+
+func (s *RuntimeStates) notify(ctx context.Context, key types.NamespacedName) {
 	select {
-	case s.Events <- event.GenericEvent{Object: sandbox}:
+	case s.requests <- reconcile.Request{NamespacedName: key}:
 	case <-ctx.Done():
 	}
 }
@@ -184,19 +194,15 @@ func (s *RuntimeStates) observe(ctx context.Context, key types.NamespacedName, o
 				return context.Canceled
 			}
 			previous := observation.snapshot
-			// Bootstrap failure is terminal for an incarnation, including across a Runtime restart.
-			if previous.Facts.Bootstrap == BootstrapFailed || previous.Facts.Bootstrap == BootstrapInterrupted {
-				facts.Bootstrap = previous.Facts.Bootstrap
-			}
 			observation.snapshot = RuntimeSnapshot{
-				Target:     observation.target,
-				SandboxUID: types.UID(observation.target.EnvironmentUID), PodUID: observation.target.IncarnationUID,
+				Target:         observation.target,
+				EnvironmentUID: types.UID(observation.target.EnvironmentUID), PodUID: observation.target.IncarnationUID,
 				BootID: response.EnvironmentRuntimeBootId, LastSeen: s.Now(), Connected: true, Facts: facts, Generation: generation,
 			}
 			changed := !previous.Connected || previous.BootID != response.EnvironmentRuntimeBootId || !reflect.DeepEqual(previous.Facts, facts)
 			s.mu.Unlock()
 			if changed {
-				s.notify(ctx, observation.target)
+				s.notify(ctx, key)
 			}
 			return nil
 		})
@@ -211,7 +217,7 @@ func (s *RuntimeStates) observe(ctx context.Context, key types.NamespacedName, o
 			return
 		}
 		ctrl.LoggerFrom(ctx).Error(err, "Runtime state watch lost", "sandbox", key)
-		s.notify(ctx, observation.target)
+		s.notify(ctx, key)
 		timer := time.NewTimer(time.Second)
 		select {
 		case <-ctx.Done():

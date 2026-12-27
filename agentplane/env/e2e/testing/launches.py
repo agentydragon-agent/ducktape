@@ -9,9 +9,9 @@ from pathlib import Path
 from google.protobuf import json_format, struct_pb2
 from python.runfiles import Runfiles
 
-from agentplane.controlplane.environments.testing.sandboxcluster.identity import SandboxIdentity
+from agentplane.controlplane.environments.testing.environmentcluster.identity import EnvironmentIdentity
 from agentplane.env import config_pb2
-from agentplane.env.e2e.testing.config import NativeLaunch, RunnerTestConfig, SandboxLaunch
+from agentplane.env.e2e.testing.config import EnvironmentLaunch, NativeLaunch, RunnerTestConfig
 from agentplane.env.native.claude.testing import model as claude_model
 from agentplane.env.native.codex.testing import model as codex_model
 from agentplane.proto import session_pb2
@@ -35,10 +35,10 @@ CODEX_RETRY_CONFIG = {
 PLATFORM_INSTRUCTIONS = "Test platform guidance."
 
 
-def write_launch(path: Path, sandbox: SandboxIdentity, bootstrap: str | None) -> None:
+def write_launch(path: Path, sandbox: EnvironmentIdentity) -> None:
     """Write the Sandbox launch file the Sandbox controller would."""
     launch = config_pb2.Launch(
-        sandbox=config_pb2.Sandbox(namespace=sandbox.namespace, name=sandbox.name, uid=sandbox.uid), bootstrap=bootstrap
+        sandbox=config_pb2.Sandbox(namespace=sandbox.namespace, name=sandbox.name, uid=sandbox.uid)
     )
     path.write_bytes(launch.SerializeToString())
 
@@ -53,7 +53,7 @@ def _codex_retry_config() -> struct_pb2.Struct:
     return values
 
 
-def spec(harness: session_pb2.Harness, cwd: Path, sandbox: SandboxIdentity) -> session_pb2.SessionSpec:
+def spec(harness: session_pb2.Harness, cwd: Path, sandbox: EnvironmentIdentity) -> session_pb2.SessionSpec:
     if harness == session_pb2.HARNESS_CLAUDE:
         model = claude_model.MODEL
     elif harness == session_pb2.HARNESS_CODEX:
@@ -87,7 +87,7 @@ def config(
     harness: session_pb2.Harness,
     endpoint: str,
     *,
-    sandbox: SandboxIdentity,
+    sandbox: EnvironmentIdentity,
     state_dir: Path,
     home: Path,
     executor_url: str | None = None,
@@ -95,7 +95,7 @@ def config(
 ) -> RunnerTestConfig:
     return RunnerTestConfig(
         state_dir=state_dir,
-        launch=SandboxLaunch(sandbox=sandbox, bootstrap=None, platform_instructions=PLATFORM_INSTRUCTIONS),
+        launch=EnvironmentLaunch(sandbox=sandbox, platform_instructions=PLATFORM_INSTRUCTIONS),
         harness_environment=environment(home),
         claude=claude_launch(endpoint) if harness == session_pb2.HARNESS_CLAUDE else None,
         codex=codex_launch(endpoint) if harness == session_pb2.HARNESS_CODEX else None,
@@ -116,25 +116,24 @@ def runner_command(
     harness: session_pb2.Harness,
     endpoint: str,
     *,
-    sandbox: SandboxIdentity,
+    sandbox: EnvironmentIdentity,
     state_dir: Path,
     control: config_pb2.EnvironmentRuntimeControl,
     ingress: config_pb2.Endpoint,
     model_config_target: str,
     test_debug_checkpoint: tuple[str, str] | None = None,
-    bootstrap: str | None = None,
     codex_binary: Path | None = None,
     harness_env: Sequence[str] = (),
     runner_binary: Path | None = None,
 ) -> list[str]:
     """The runner as its own process with a scripted control peer and real History ingress.
 
-    The Sandbox's files and Runtime volume go beside `state_dir`.
+    The Sandbox's launch and configuration files go beside `state_dir`.
     """
     if harness not in (session_pb2.HARNESS_CLAUDE, session_pb2.HARNESS_CODEX):
         raise ValueError(f"unsupported {harness=}")
     launch_file = state_dir.parent / "launch.pb"
-    write_launch(launch_file, sandbox, bootstrap)
+    write_launch(launch_file, sandbox)
     inherited: list[str] = ["HOME", "PATH", "NO_PROXY"]
     values: dict[str, str] = {}
     for entry in harness_env:
@@ -149,8 +148,6 @@ def runner_command(
         version=3,
         environment=config_pb2.Environment(supervision="pid1"),
         state_dir=str(state_dir),
-        runtime_dir=str(state_dir.parent / "runtime"),
-        initialization_cwd=str(state_dir),
         control=control,
         ingress=ingress,
         model_config_target=model_config_target,
@@ -193,12 +190,10 @@ def command(
     """Serialize test launch values into a Runtime executable's CLI."""
     config.state_dir.parent.mkdir(parents=True, exist_ok=True)
     launch_file = config.state_dir.parent / f"{config.state_dir.name}-launch.pb"
-    write_launch(launch_file, config.launch.sandbox, config.launch.bootstrap)
+    write_launch(launch_file, config.launch.sandbox)
     file = config_pb2.Configuration(
         version=3,
         state_dir=str(config.state_dir),
-        runtime_dir=str(config.state_dir.parent / f"{config.state_dir.name}-runtime"),
-        initialization_cwd=str(config.state_dir),
         control=control,
         ingress=ingress,
         model_config_target=model_config_target,
