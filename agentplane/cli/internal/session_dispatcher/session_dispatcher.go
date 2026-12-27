@@ -385,15 +385,17 @@ func sessionLine(session *dispatcherpb.Session) (string, error) {
 		return "", invocation.InvalidResponse("no materialization status in the Session")
 	}
 	target := sessionplacement.Target(session.GetPlacement())
-	if target.GetName() == "" || target.GetUid() == "" {
+	if target.GetUid() == "" {
 		return "", invocation.InvalidResponse("no exact environment target in the Session")
 	}
 	line := invocation.Fields(
 		session.GetSessionId(),
 		invocation.EnumSuffix(session.GetStatus().GetMaterialization().String(), "MATERIALIZATION_"),
-		target.GetName(),
-		"Kubernetes Sandbox UID "+target.GetUid(),
 	)
+	if name := target.GetName(); name != "" {
+		line = invocation.Fields(line, name)
+	}
+	line = invocation.Fields(line, "Kubernetes Sandbox UID "+target.GetUid())
 	if session.GetStatus().GetDetached() {
 		line += invocation.Fields("detached", "previous Environment")
 	}
@@ -412,10 +414,13 @@ func createdSessionLine(session *dispatcherpb.Session) (string, error) {
 		return "", err
 	}
 	identity := session.GetIdentity()
-	if identity.GetName() == "" || identity.GetUid() == "" {
+	if identity.GetUid() == "" {
 		return "", invocation.InvalidResponse("no exact acting Identity in the Session")
 	}
-	return line + invocation.Fields("Identity "+identity.GetName(), "Identity UID "+identity.GetUid()), nil
+	if name := identity.GetName(); name != "" {
+		line = invocation.Fields(line, "Identity "+name)
+	}
+	return invocation.Fields(line, "Identity UID "+identity.GetUid()), nil
 }
 
 func dispatchLine(dispatch *dispatcherpb.Dispatch) (string, error) {
