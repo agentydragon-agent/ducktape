@@ -14,10 +14,10 @@ const library = path.basename(input, ".min.mjs");
 const spec = path.join(import.meta.dirname, library);
 const temp = process.env.TEST_TMPDIR;
 const out = path.join(temp, "split");
-const run = promisify(execFile);
+const runFile = promisify(execFile);
 
 async function smoke(entry) {
-  const { stdout } = await run(process.execPath, [path.join(import.meta.dirname, "smoke.mjs"), library, entry]);
+  const { stdout } = await runFile(process.execPath, [path.join(import.meta.dirname, "smoke.mjs"), library, entry]);
   return JSON.parse(stdout);
 }
 
@@ -117,7 +117,7 @@ const unchanged = [];
 async function worker() {
   for (const i of pending) {
     const output = path.join(temp, "swap-" + i);
-    const { stdout } = await run(process.env.DEBUNDLE, [...flags, ...batch[i], input, output]);
+    const { stdout } = await runFile(process.env.DEBUNDLE, [...flags, ...batch[i], input, output]);
     const verdict = JSON.parse(stdout);
     assert.equal(verdict.status, "accepted", verdict.reason);
     assert.equal(verdict.guarantee, "all_outcomes");
