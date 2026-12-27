@@ -130,23 +130,23 @@ def listHole (mode : Mode) (runHole : String) (id : Identifier) :
   | some keyword => throw s!"selector hole {keyword} is invalid in this list"
 
 def literalValue (literal : ESTree.Literal) : Except String Selector.Match.Literal := do
-  if let some regexp := literal.regex then return .regex regexp.pattern regexp.flags
-  if let some bigint := literal.bigint then return .bigint (literal.raw.getD bigint)
-  match literal.value with
-  | some .null => return .null
-  | some (.bool value) => return .bool value
-  | some (.number value) => return .number (literal.raw.getD s!"{value}")
+  match literal.key with
+  | some (.illFormed _) => throw "unsupported ill-formed UTF-16 string literal"
   | some (.string value) => return .string value
-  | none => pure ()
-  if let some value := literal.string? then return .string value
-  let key := literal.key.getD "<missing>"
-  if key.startsWith "s16:" then throw "unsupported ill-formed UTF-16 string literal"
-  if key.startsWith "n:" then return .number (key.drop 2 |>.toString)
-  if key.startsWith "bi:" then return .bigint (key.drop 3 |>.toString)
-  if key == "b:true" then return .bool true
-  if key == "b:false" then return .bool false
-  if key == "null" then return .null
-  throw s!"unsupported ESTree literal with key {key}"
+  | some (.number decimal) => return .number (literal.raw.getD decimal)
+  | some (.bigint n) => return .bigint (literal.raw.getD (toString n))
+  | some (.regex r) => return .regex r.pattern r.flags
+  | some (.bool b) => return .bool b
+  | some .null => return .null
+  | none =>
+    if let some regexp := literal.regex then return .regex regexp.pattern regexp.flags
+    if let some bigint := literal.bigint then return .bigint (literal.raw.getD bigint)
+    match literal.value with
+    | some .null => return .null
+    | some (.bool value) => return .bool value
+    | some (.number value) => return .number (literal.raw.getD s!"{value}")
+    | some (.string value) => return .string value
+    | none => throw "missing ESTree literal"
 
 def literalTree (literal : ESTree.Literal) : Except String Tree := do
   return .literal (← literalValue literal)
@@ -724,29 +724,32 @@ def subjectWindow (topLevels : Array TopLevel) : Except String Subject := do
     children := children.push (item tree)
   treeToSubject (node .other "StatementWindow" #[item (listNode "body" children)])
 
-/-- Project an ordered source-match window. A top-level `STMT_LIST` is a gap
-over the remaining statements in this window. -/
-def patternWindow (topLevels : Array TopLevel) : Except String Selector.Match.Pattern := do
-  let mut children := #[]
-  for (topLevel, index) in topLevels.zipIdx do
-    match topLevel.item with
-    | .statement statement =>
-      if (stmtListHole .pattern statement).isSome then
-        children := children.push TreePart.gap
-      else
-        let tree ← (stmtTree .pattern statement).mapError fun error =>
-          s!"window item {index}: {error}"
-        children := children.push (item tree)
-    | _ =>
-      let tree ← (topLevelTree .pattern topLevel).mapError fun error =>
-        s!"window item {index}: {error}"
-      children := children.push (item tree)
-  let tree := node .other "StatementWindow" #[item (listNode "body" children)]
-  treeToPattern tree
-
 /-- Project one source-match template statement, interpreting supported holes. -/
 def pattern (topLevel : TopLevel) : Except String Selector.Match.Pattern := do
   topLevelTree .pattern topLevel >>= treeToPattern
+
+/-- One alignment part per authored top-level item, including run holes. -/
+structure PatternWindow where
+  parts : Array (Align.Part Selector.Match.Pattern)
+  deriving Inhabited
+
+/-- Wrap the parts for structural matching against a whole `subjectWindow`. -/
+def PatternWindow.toPattern (window : PatternWindow) : Selector.Match.Pattern :=
+  .node .other "StatementWindow" [] none none false #[
+    .item (.node .other "List" ["body"] none none false window.parts)]
+
+/-- Project an ordered source-match window. A top-level `STMT_LIST` is a gap
+over the remaining statements in this window. -/
+def patternWindow (topLevels : Array TopLevel) : Except String PatternWindow := do
+  let mut parts := #[]
+  for (topLevel, index) in topLevels.zipIdx do
+    if let .statement statement := topLevel.item then
+      if (stmtListHole .pattern statement).isSome then
+        parts := parts.push Align.Part.gap
+        continue
+    let projected ← (pattern topLevel).mapError fun error => s!"window item {index}: {error}"
+    parts := parts.push (.item projected)
+  return { parts }
 
 /-- Named entities whose bindings must settle before this pattern is matched. -/
 def bindingAnchors (pattern : Selector.Match.Pattern) : Array String :=

@@ -7,7 +7,7 @@ import { historyServiceClient } from "../transport/history_service_client";
 import { required } from "../transport/response_fields";
 import { sessionDispatcherClient } from "../transport/session_dispatcher_client";
 import { TurnStatusSchema } from "../../proto/event_pb";
-import { type ExactEnvironment, Harness, HarnessSchema } from "../../proto/session_pb";
+import { Harness, HarnessSchema } from "../../proto/session_pb";
 import { ThreadMetadataSchema, type ThreadMetadata } from "../../app/api/app_service_pb";
 import {
   SessionSummarySchema,
@@ -352,7 +352,7 @@ export async function findThread(threadId: string, signal?: AbortSignal): Promis
       required((await historyServiceClient.getSessionSummary({ sessionId: threadId }, { signal })).summary, "summary")
     ),
   ]);
-  if (!metadata || !summary || !summary.environmentName) return null;
+  if (!metadata || !summary || (!summary.environmentUid && !summary.environmentName)) return null;
   validateThread(metadata, summary);
   return { metadata: { ...metadata, archived: false }, summary };
 }
@@ -392,16 +392,9 @@ export function selectThreadWindow(
 ): ThreadWindow {
   const search = listing.search?.toLowerCase() ?? null;
   const sessionIds = new Set(sessions.map((session) => session.sessionId));
-  const liveCandidates: ThreadView[] = sessions.map((session) => {
-    const row = {
-      ...(metadata.get(session.sessionId) ??
-        create(ThreadMetadataSchema, { threadId: session.sessionId, createdAt: session.createdAt })),
-      archived: session.status?.archived ?? false,
-    };
-    const summary = summaries.get(session.sessionId) ?? create(SessionSummarySchema, { sessionId: session.sessionId });
-    validateThread(row, summary);
-    return { metadata: row, summary, session } satisfies ThreadView;
-  });
+  const liveCandidates = sessions.map((session) =>
+    sessionThreadView(session, metadata.get(session.sessionId), summaries.get(session.sessionId))
+  );
   const historicalCandidates: ThreadView[] = [...historical.values()]
     .filter((record) => !sessionIds.has(record.sessionId))
     .map((record) => {
@@ -472,12 +465,18 @@ export function summaryEnvironment(
     : { name: summary.environmentName, uid: summary.environmentUid };
 }
 
-export function sessionEnvironment(session: Session | undefined): ExactEnvironment | undefined {
+export function sessionEnvironment(session: Session | undefined): { name: string; uid: string } | undefined {
   const placement = session?.placement?.kind;
   switch (placement?.case) {
     case "environmentHosted":
+      if (placement.value.environmentUid)
+        return placement.value.environment ? undefined : { uid: placement.value.environmentUid, name: "" };
       return placement.value.environment;
     case "centralSamplerV1":
+      if (placement.value.executorEnvironmentUid)
+        return placement.value.executorEnvironment
+          ? undefined
+          : { uid: placement.value.executorEnvironmentUid, name: "" };
       return placement.value.executorEnvironment;
     default:
       return undefined;
@@ -508,4 +507,14 @@ export async function archiveThread(
     throw new Error(`Dispatcher returned an invalid historical Thread after ${action}`);
   }
   return thread;
+}
+
+export function sessionThreadView(session: Session, metadata?: ThreadMetadata, summary?: ThreadSummary): ThreadView {
+  const row = {
+    ...(metadata ?? create(ThreadMetadataSchema, { threadId: session.sessionId, createdAt: session.createdAt })),
+    archived: session.status?.archived ?? false,
+  };
+  const resolved = summary ?? create(SessionSummarySchema, { sessionId: session.sessionId });
+  validateThread(row, resolved);
+  return { metadata: row, summary: resolved, session };
 }

@@ -19,13 +19,22 @@ The lists sort by last activity (creation time for an empty Thread), then Thread
 They retain the last complete window through reconnects and expansion until `caught_up`.
 Each preview is cached by Thread ID and change number.
 Message previews render single-line Markdown. Attached Sessions show their activity and archive markers
-when their subscriptions are available.
+when their subscriptions are available. Session links follow Dispatcher subscription updates
+and expire at the subscription deadline.
+
+Every row has a fixed-width leading icon: Session status, an archive box when all known previous
+Sessions are archived, or a speech bubble when there is no confirmed link. The unread dot sits
+at its upper left. The upper-right pencil indicates a nonblank Thread draft outside the editor.
 
 Unread dots in both lists compare the last message change (including edits) with a private
 per-operator read position stored in the app. Only the end of the conversation visible in a focused
 tab for 400 ms advances that position. Older tabs cannot move it backwards. The sidebar, list and messenger share one
 `WatchOperatorThreadStates` stream. A reconnect retains the last complete snapshot until the next
 `caught_up`, including for an empty set.
+
+TODO: When an operator returns to a Thread, mark where they left off and highlight messages
+posted or edited since then, including edits above the marker. Keep those cues visible even
+if opening the Thread advances the read position.
 
 TODO: Consider letting the agent see how far an operator has read. Would this require moving
 read positions into Thread Service and treating each operator’s OIDC identity as a separate
