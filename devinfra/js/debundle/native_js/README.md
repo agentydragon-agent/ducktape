@@ -34,15 +34,13 @@ summaries and staged output. Resolved placements check the SHA-256 of the
 bytes being parsed. The parser targets the project's module inputs and has
 partial coverage of ECMAScript early errors.
 
-The Unicode identifier ranges and regular-expression property aliases are
-generated from the pinned Acorn. Regenerate and check both after changing the pin.
-
-```sh
-bb run //devinfra/js/debundle/native_js:update_unicode_tables -- --write \
-  "$PWD/devinfra/js/debundle/native_js/Unicode.lean" \
-  "$PWD/devinfra/js/debundle/native_js/RegExp.lean"
-bbr test //devinfra/js/debundle/native_js:unicode_tables_test
-```
+Bazel [generates](../intrinsics/unicode_tables.mjs) `NativeJS.UnicodeTables`
+from [pinned inputs](../../../bazel/artifacts.MODULE.bazel). Unicode 18 supplies
+identifier ranges (`DerivedCoreProperties.txt`) and general category and script
+aliases (`PropertyValueAliases.txt`). ECMA-262 supplies the allowed binary
+properties of code points and strings. Run `native_js:syntax_test` and
+`native_js:differential_test` after updating the pins. Node and Acorn may
+support different Unicode versions.
 
 `native_js constructor-sites FILE` reports the syntax positions of all constructor
 expressions in a physical module. Each row has the file-local Debundle unit
