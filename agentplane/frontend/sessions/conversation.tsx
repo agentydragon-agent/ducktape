@@ -23,7 +23,7 @@ import { HarnessAttachment_State } from "../../harness_host/harness_host_pb";
 import { Harness, SetupState } from "../../proto/session_pb";
 import { GrafanaIcon, LangfuseIcon } from "../ui/brand_icons";
 import { IconChevronDown, IconDotsVertical, IconHistory, SessionBox } from "../ui/icons";
-import { type JSX, useCallback, useEffect, useMemo, useState } from "react";
+import { type JSX, useCallback, useEffect, useState } from "react";
 import { Link } from "react-router";
 
 import { displayableError } from "../transport/client";
@@ -44,7 +44,7 @@ import {
   PendingInputMessages,
   LocalControlCommands,
   OutstandingDispatchCommands,
-  executionFailureProgress,
+  executionNoticeProgress,
   inlineDispatches,
   receiptProgress,
   selectedHistoryCommands,
@@ -269,13 +269,7 @@ function ConversationBody({
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [admissionError, setAdmissionError] = useState<string | null>(null);
   const sessionClosed = thread.session?.status?.admission === SessionStatus_Admission.CLOSED;
-  const confirmedIds = useMemo(
-    () =>
-      new Set(
-        history.held.flatMap((row) => (row.entity.case === "confirmedInput" ? row.entity.value.originCommandIds : []))
-      ),
-    [history.held]
-  );
+  const { confirmedIds } = history;
   const commands = useThreadCommands(thread, confirmedIds, delivery);
   const onInputEchoLoaded = useCallback(
     (commandId: string) => void commands.store.acknowledgeEcho(commandId),
@@ -449,10 +443,10 @@ function ConversationBody({
   const projectedCommands = new Map(
     [...localSendRows, ...entities].filter((row) => row.entity.case === "command").map((row) => [row.entityId, row])
   );
-  const executionFailures = Array.from(projectedCommands.values()).flatMap((row) => executionNotice(row) ?? []);
-  const executionAttention = useNoticeAcknowledgements(threadId, executionFailures);
+  const executionNotices = Array.from(projectedCommands.values()).flatMap((row) => executionNotice(row) ?? []);
+  const executionAttention = useNoticeAcknowledgements(threadId, executionNotices);
   const dismissedExecutionIds = new Set(
-    executionFailures.filter((notice) => executionAttention.acknowledged(notice)).map((notice) => notice.commandId)
+    executionNotices.filter((notice) => executionAttention.acknowledged(notice)).map((notice) => notice.commandId)
   );
   const rows = historyRows(
     entities
@@ -485,7 +479,7 @@ function ConversationBody({
   );
   const executionProgress = new Map(
     Array.from(projectedCommands.values()).flatMap((row) => {
-      const progress = executionFailureProgress(row, executionAttention);
+      const progress = executionNoticeProgress(row, executionAttention);
       return progress ? [[row.entityId, progress] as const] : [];
     })
   );

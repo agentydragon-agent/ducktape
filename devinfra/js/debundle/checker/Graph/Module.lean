@@ -78,8 +78,10 @@ module cache key alone. A nonlocal authority is not a local path. -/
 private def localFilePath? (request : String) : Option String := do
   let text := String.ofList (((request.toList.dropWhile (·.toNat ≤ 32)).filter
     fun c => c != '\t' && c != '\n' && c != '\r').map fun c => if c == '\\' then '/' else c)
-  guard ((text.take 5).toString.toLower == "file:")
-  let path := (text.drop 5).toString
+  -- A request beginning with // inherits the file: scheme from a file importer.
+  let explicitFile := (text.take 5).toString.toLower == "file:"
+  guard (explicitFile || text.startsWith "//")
+  let path := if explicitFile then (text.drop 5).toString else text
   -- Node parses an explicit scheme as a URL without an importer:
   -- file:lazy.mjs and file:./lazy.mjs both resolve to file:///lazy.mjs.
   unless path.startsWith "/" do return "/" ++ path
@@ -112,20 +114,26 @@ def dynamicResource (importer request : String) : Except String String := do
   let path := "/".intercalate (dir.reverse.filter (!·.isEmpty))
   return if rooted then "/" ++ path else path
 
+structure ReservedResource where
+  target : String
+  usedBaseUrl : Bool
+
 /-- Resolve against the served importer before testing graph membership: `..` can
 leave the graph and a later segment can enter it again. -/
-def reservedResource? (baseUrl : Option String) (importer request : String) : Except String (Option String) := do
+def reservedResource? (baseUrl : Option String) (importer request : String) : Except String (Option ReservedResource) := do
   let request := (localFilePath? request).getD request
   let relative := request.startsWith "./" || request.startsWith "../"
   let some root := baseUrl |
-    if relative then return some (← dynamicResource importer request) else return none
+    if relative then return some ⟨← dynamicResource importer request, false⟩ else return none
   unless relative || (request.startsWith "/" && !request.startsWith "//") do return none
-  return underBaseUrl? baseUrl (← dynamicResource (root ++ importer) request)
+  let some target := underBaseUrl? baseUrl (← dynamicResource (root ++ importer) request) | return none
+  -- Ordinary relative imports reserve the same file even without the served root.
+  return some ⟨target, !relative || (dynamicResource importer request).toOption != some target⟩
 
 /-- Reserve literal resources even for pinned requests the
 static linker cannot resolve. -/
 private partial def literalDynamicTargets (baseUrl : Option String) (importer : String) (n : ESTree.Node) :
-    Except String (List String) := do
+    Except String (List ReservedResource) := do
   let request ← match n with
     | .expr (.importCall (.literal l) _) => some <$> ESTreeName.stringLiteral l
     | .expr e => pure (ModuleInput.absoluteRequire? e)
@@ -137,7 +145,7 @@ private partial def literalDynamicTargets (baseUrl : Option String) (importer : 
 its string-literal `import()` requests (`reservedResource?`). -/
 structure LocationUses where
   dependent : Bool := false
-  targets : List String := []
+  targets : List ReservedResource := []
 
 /-- `files` pairs each original module path with its units. -/
 def LocationUses.scan (baseUrl : Option String) (files : List (String × Array ESTree.TopLevel)) : Except String LocationUses := do
@@ -159,7 +167,7 @@ def LocationUses.checkTarget (uses : LocationUses) (existing : List String) (tar
     Except String Unit := do
   if uses.dependent && existing.contains target then
     throw s!"the operation target `{target}` already exists beside the input, and a dynamic request may load it"
-  if uses.targets.contains target then
+  if uses.targets.any (·.target == target) then
     throw s!"the operation target `{target}` is requested by import()"
 
 end Debundle.Checker

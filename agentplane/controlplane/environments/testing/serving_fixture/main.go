@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/rand"
 	"database/sql"
+	"errors"
 	"log"
 	"os"
 	"os/signal"
@@ -17,6 +18,7 @@ import (
 	metricsserver "sigs.k8s.io/controller-runtime/pkg/metrics/server"
 
 	"github.com/agentydragon/ducktape/agentplane/controlplane"
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/api/environmentpb"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/environmentapi"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/environmentsconfig"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/environmentclaims"
@@ -25,6 +27,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/serving"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/component"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/migrations"
+	"github.com/agentydragon/ducktape/agentplane/grpc/discovery"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth/delegationconfig"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/requester"
@@ -176,11 +179,12 @@ func run(ctx context.Context, _ *sql.DB, _ *component.Policy, ready chan<- servi
 	}
 	owner := rand.Text()
 	states := sandboxcontroller.NewRuntimeStates(nil, time.Now)
+	var gateway *runtimecontrol.LifecycleGateway
 	if target := os.Getenv("ENVIRONMENTS_TEST_LIFECYCLE_GATEWAY"); target != "" {
 		tls := peertls.Config{
 			CAFile: os.Getenv("ENVIRONMENTS_TEST_CA"), CertFile: os.Getenv("ENVIRONMENTS_TEST_CERT"), KeyFile: os.Getenv("ENVIRONMENTS_TEST_KEY"),
 		}
-		gateway, err := runtimecontrol.NewLifecycleGateway(target, &peertls.ClientTLS{
+		gateway, err = runtimecontrol.NewLifecycleGateway(target, &peertls.ClientTLS{
 			ServerURI: peertls.RuntimeProxyURI, ClientURI: peertls.SandboxControllerURI,
 			CAFile: tls.CAFile, CertFile: tls.CertFile, KeyFile: tls.KeyFile,
 		}, owner)
@@ -201,6 +205,14 @@ func run(ctx context.Context, _ *sql.DB, _ *component.Policy, ready chan<- servi
 		Ownership: sandboxcontroller.Ownership{Holder: owner, Duration: settings.GetSandboxOwnershipDuration().AsDuration()},
 		Claims:    environmentclaims.Disabled(), Identities: identities, Credentials: registrations,
 		RepairInterval: 2 * time.Second, States: states, Quiescer: observedQuiescer{states: states},
+	}
+	// A real Runtime can use the production Quiesce RPC, fenced by the
+	// controller's assignment, incarnation and accepted boot ID.
+	if os.Getenv("ENVIRONMENTS_TEST_QUIESCE_VIA_GATEWAY") == "1" {
+		if gateway == nil {
+			return errors.New("controller-driven Quiesce requires a lifecycle gateway")
+		}
+		r.Quiescer = gateway
 	}
 	if err := r.SetupWithManager(mgr); err != nil {
 		return err
@@ -226,11 +238,18 @@ func hostAPI(api serving.API) (*grpc.Server, error) {
 		return nil, err
 	}
 	methods := auth.HealthMethods()
+	methods[discovery.Method], err = auth.Services([]string{peertls.ActionsURI})
+	if err != nil {
+		return nil, err
+	}
 	if err := api.AddMethods(methods); err != nil {
 		return nil, err
 	}
 	server := grpc.NewServer(append(methods.ServerOptions(0), api.WatchOption(), grpc.Creds(transport))...)
 	api.Register(server)
+	if err := discovery.Register(server, &environmentpb.EnvironmentService_ServiceDesc); err != nil {
+		return nil, err
+	}
 	health, dispatcherReady := api.SharedHealth()
 	healthpb.RegisterHealthServer(server, health)
 	dispatcherReady()
@@ -250,10 +269,8 @@ func split(value string) []string {
 	return values
 }
 
-// The envtest API server has no kubelet to start a Runtime, and tests serve fakes that can't seal, so
-// the fixture never asks a Runtime to quiesce. A connected Runtime that a test is already quiescing
-// still answers as it would deployed: quiescing until it reports QUIESCED. Replacing it sooner revokes
-// its credential before History acknowledges every seal.
+// Fixtures without a real Runtime cannot initiate quiescence. If the test
+// has already started draining or flushing, wait for that work to finish.
 type observedQuiescer struct {
 	states *sandboxcontroller.RuntimeStates
 }

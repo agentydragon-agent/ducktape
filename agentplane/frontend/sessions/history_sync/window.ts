@@ -159,7 +159,7 @@ export class HistoryWindow extends Listeners {
   #loadingOlderSince: number | null = null;
   // A failed read, and what tries it again.
   #error: string | null = null;
-  #failed: (() => void) | null = null;
+  readonly #failedReads: (() => Promise<void>)[] = [];
   #connection: StreamConnection = { phase: "connecting", since: Date.now() };
   // What a live stream stands as until it catches up: rows read before then (saved, or held while the window was
   // suspended) are not current.
@@ -170,6 +170,7 @@ export class HistoryWindow extends Listeners {
   // Items followed whole, whatever their budgets: running items whose cut bodies a view wants.
   readonly #followed = new Set<string>();
   readonly #commands = new Set<string>();
+  readonly #interruptedCommands: string[][] = [];
   // Body reads by cut key: queued, reading, and failed with how many failures in a row.
   readonly #bodyQueue = new Map<string, BodyCut>();
   readonly #bodyReading = new Set<string>();
@@ -240,14 +241,13 @@ export class HistoryWindow extends Listeners {
     });
   };
 
-  /** Tries the failed read again at once. */
+  /** Retry all failed reads. Any that fail again belong to the next retry. */
   retry = (): void => {
-    const failed = this.#failed;
-    if (failed === null || this.#closed) return;
+    if (!this.#failedReads.length || this.#closed) return;
+    const failed = this.#failedReads.splice(0);
     this.#error = null;
-    this.#failed = null;
     this.#publish();
-    failed();
+    for (const read of failed) void this.#attempt(read);
   };
 
   /** Reads the commands among `ids` the window does not hold, however old. */
@@ -256,11 +256,24 @@ export class HistoryWindow extends Listeners {
     const unseen = [...new Set(ids)].filter((id) => !this.#commands.has(id) && !held.has(id));
     for (const id of unseen) this.#commands.add(id);
     for (let i = 0; i < unseen.length; i += READ_IDS) {
-      const commandIds = unseen.slice(i, i + READ_IDS);
-      void this.#attempt(() =>
-        this.#readPages((afterCursor) => ({ case: "commands", value: { commandIds, afterCursor } }))
-      );
+      this.#readCommands(unseen.slice(i, i + READ_IDS));
     }
+  }
+
+  // Selected IDs stay reserved across suspension. Restart an interrupted batch once
+  // the window is live, even if the cancellation reaches us after resume.
+  #readCommands(commandIds: string[]): void {
+    void this.#attempt(async () => {
+      const { signal } = this.#aborts;
+      try {
+        await this.#readPages((afterCursor) => ({ case: "commands", value: { commandIds, afterCursor } }));
+      } catch (error) {
+        if (!signal.aborted) throw error;
+        if (this.#closed) return;
+        if (this.#suspended) this.#interruptedCommands.push(commandIds);
+        else this.#readCommands(commandIds);
+      }
+    });
   }
 
   /** The referenced body as far as it has come, and why reading the rest failed. */
@@ -317,6 +330,7 @@ export class HistoryWindow extends Listeners {
     this.#caughtUp = false;
     this.#catchingUp = { phase: "connecting", since: Date.now() };
     this.#follow();
+    for (const ids of this.#interruptedCommands.splice(0)) this.#readCommands(ids);
     this.#publish();
   }
 
@@ -444,6 +458,7 @@ export class HistoryWindow extends Listeners {
   async #readPages(
     select: (afterCursor: bigint) => MessageInitShape<typeof ReadSessionEventsRequestSchema>["select"]
   ): Promise<void> {
+    const { signal } = this.#aborts;
     let afterCursor = 0n;
     for (;;) {
       const page = await this.#reads.readSessionEvents(
@@ -454,8 +469,9 @@ export class HistoryWindow extends Listeners {
           kinds: [...VIEW_KINDS],
           view: viewFilter(),
         },
-        this.#aborts.signal
+        signal
       );
+      signal.throwIfAborted();
       this.#hold(page);
       this.#changed();
       const last = page.entries.at(-1);
@@ -536,14 +552,14 @@ export class HistoryWindow extends Listeners {
     void this.#readBodies();
   }
 
-  // Runs a read; a failure stops the window's reads until `retry` runs it again.
+  // Command batches and older pages can fail independently before the user retries.
   async #attempt(read: () => Promise<void>): Promise<void> {
     try {
       await read();
     } catch (error) {
       if (this.#closed || this.#suspended) return;
       this.#error = displayableError(error);
-      this.#failed = () => void this.#attempt(read);
+      this.#failedReads.push(read);
       this.#publish();
     }
   }

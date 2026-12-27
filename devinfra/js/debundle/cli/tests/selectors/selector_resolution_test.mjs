@@ -665,6 +665,7 @@ test("a grouped template points to its first conflicting capture in binding orde
   const conflict = await attempt("group-conflict", 5);
   rejected(conflict, /duplicate_claim/);
   const capture = conflict.verdict.selectorFailure.first_conflicting_capture;
+  assert.equal(conflict.verdict.selectorFailure.first_mismatch, undefined);
   assert.equal(capture.logical_module, "group");
   assert.equal(capture.selector_index, 0);
   assert.equal(capture.target_position, 1);
@@ -676,6 +677,72 @@ test("a grouped template points to its first conflicting capture in binding orde
   rejected(mismatch, /noMatch/);
   assert.equal(mismatch.verdict.selectorFailure.counts.no_match, 3);
   assert.equal(mismatch.verdict.selectorFailure.first_conflicting_capture, undefined);
+  const hint = mismatch.verdict.selectorFailure.first_mismatch;
+  assert.equal(hint.logical_module, "group");
+  assert.equal(hint.selector_index, 0);
+  assert.equal(hint.window_start, 1);
+  assert.equal(hint.template_index, 1);
+  assert.equal(hint.body_index, 2);
+  assert.equal(source.slice(hint.source_span.start, hint.source_span.end), "const b = 2, c = 5;");
+  const template = "const start = 7; const left = 2, right = 6;";
+  assert.equal(template.slice(hint.template_span.start, hint.template_span.end), "const left = 2, right = 6;");
+});
+
+test("nearby windows preserve alpha bindings and favor the longest matching prefix", async () => {
+  const source = "const a = 7; void 0; const b = 7; void 1; void a; export const result = a + b;";
+  const attempt = (label, pattern) =>
+    runSpec(
+      label,
+      source,
+      [["group", `imports: []\nsource_matches:\n  - match: '${pattern}'\n    bindings: [start]\n`]],
+      [],
+      { chunkImports: modulesOf("group") }
+    );
+  const later = await attempt("later-mismatch", "const start = 7; void 1; void start;");
+  rejected(later, /noMatch/);
+  const hint = later.verdict.selectorFailure.first_mismatch;
+  assert.equal(hint.window_start, 2);
+  assert.equal(hint.template_index, 2);
+  assert.equal(hint.body_index, 4);
+  assert.equal(source.slice(hint.source_span.start, hint.source_span.end), "void a;");
+  const first = await attempt("first-mismatch", "const start = 42; void 1;");
+  rejected(first, /noMatch/);
+  assert.equal(first.verdict.selectorFailure.first_mismatch.template_index, 0);
+  assert.equal(first.verdict.selectorFailure.first_mismatch.body_index, 2);
+  const unrelated = await attempt("no-near-window", "const start = 42; void 55;");
+  rejected(unrelated, /noMatch/);
+  assert.equal(unrelated.verdict.selectorFailure.first_mismatch, undefined);
+});
+
+test("a gap skips statements without losing the prefix binding or either mismatch range", async () => {
+  const template = "const start = 14; STMT_LIST_between; void 1; void start;";
+  for (const skipped of [[], ['void "🦆";', "void 9;"]]) {
+    const source = ["const b = 0;", "const a = 14;", ...skipped, "void 1;", "void b;", "export { a as result };"].join(
+      " "
+    );
+    const attempt = (name, pattern) =>
+      runSpec(
+        `gap-${name}-${skipped.length}`,
+        source,
+        [["group", `imports: []\nsource_matches:\n  - match: '${pattern}'\n    bindings: [start]\n`]],
+        [],
+        { chunkImports: modulesOf("group") }
+      );
+    const mismatch = await attempt("miss", template);
+    rejected(mismatch, /noMatch/);
+    const failure = mismatch.verdict.selectorFailure;
+    assert.equal(failure.first_conflicting_capture, undefined);
+    const hint = failure.first_mismatch;
+    assert.equal(hint.window_start, 1);
+    assert.equal(hint.template_index, 3);
+    assert.equal(hint.body_index, 3 + skipped.length);
+    assert.deepEqual(hint.gap, { template_index: 1, body_start: 2, body_end: 2 + skipped.length });
+    assert.equal(template.slice(hint.template_span.start, hint.template_span.end), "void start;");
+    assert.equal(source.slice(hint.source_span.start, hint.source_span.end), "void b;");
+    const two = await attempt("two", template.replace("void 1;", "void 1; STMT_LIST_more;"));
+    rejected(two, /noMatch/);
+    assert.equal(two.verdict.selectorFailure.first_mismatch, undefined);
+  }
 });
 
 test("duplicate pin ownership retains unrelated selector failures", async () => {

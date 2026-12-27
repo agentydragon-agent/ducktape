@@ -278,6 +278,12 @@ def defineProperty? (n : Nat) (call : Invoke n) (args : List Val) :
     else failure
   | _ => failure
 
+private def descriptor? (n : Nat) (call : Invoke n) (v : Val) :
+    Search (Run s (fun w => (toDesc (Machine.call n) v : M w Desc))) :=
+  match v with
+  | .obj a => toDesc? n call a
+  | _ => failure
+
 /-- The keys are fixed, but each own descriptor is read after all effects
 of converting earlier entries. No target definitions occur in this phase. -/
 private def collectDefinitions? (n : Nat) (call : Invoke n) (source : Addr) :
@@ -287,15 +293,18 @@ private def collectDefinitions? (n : Nat) (call : Invoke n) (source : Addr) :
   | [], _ => return .ret []
   | k :: keys, _ => do
     tick
-    (← readOwnProperty? source k).bind fun
-      | none => collectDefinitions? n call source keys
-      | some _ =>
-        Run.branch (fun _ => do
-          (← readProperty? n call source (propertyKeyValue k)).bind fun
-            | .obj a => do
-              (← toDesc? n call a).bind fun _ => do
-                (← collectDefinitions? n call source keys).then_ fun _ _ => blind_pure _
-            | _ => failure) fun _ => collectDefinitions? n call source keys
+    -- Unfold just this iteration. Each recursive leaf uses the smaller
+    -- snapshot tail, from the state left by this branch.
+    by
+      simp only [collectDefineProperties]
+      refine compose (readOwnProperty? source k) (fun own {_} => ?_)
+      cases own <;> repeat' first
+        | exact collectDefinitions? n call source keys
+        | exact readProperty? n call source _
+        | exact descriptor? n call _
+        | exact pure (.ret _)
+        | refine Run.branch (fun _ => ?_) (fun _ => ?_)
+        | refine compose ?_ (fun _ {_} => ?_)
 
 private def applyDefinitions? (target : Addr) (own : target.region ≠ 0) :
     (ds : List (PropertyKey × Desc)) → {s : Probe} →
@@ -306,16 +315,27 @@ private def applyDefinitions? (target : Addr) (own : target.region ≠ 0) :
     (← defineOne? target k d (fun _ => writeObj target) (fun update => writeDefinition? target own update)).bind
       fun _ => applyDefinitions? target own ds
 
+private def definitionKeys? (source : Addr) :
+    Search (Run s (fun w => (definePropertiesKeys (.obj source) : M w (List PropertyKey)))) := do
+  (← keyOrder? source false).bind fun o => return .ret (Obj.orderedOwnKeys o)
+
+/-- Follow the evaluator's binds, solving each operation with its own
+footprint rule. An unrecognized effect leaves an unsolved goal here. -/
 def defineProperties? (n : Nat) (call : Invoke n) (args : List Val) :
     Search (Run s (fun w => (objectDefineProperties (Machine.call n) args : M w Val))) :=
   match args with
   | .obj target :: .obj source :: _ => do
     if own : target.region ≠ 0 then
-      let keys : Run s (fun w => (ownKeys (.obj source) : M w (List PropertyKey))) ←
-        (← keyOrder? source false).bind fun o => return .ret (Obj.orderedOwnKeys o)
-      keys.bind fun ks => do
-        (← collectDefinitions? n call source ks).bind fun ds => do
-          (← applyDefinitions? target own ds).then_ fun _ _ => blind_pure _
+      by
+        unfold objectDefineProperties
+        simp only [List.getD, List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some,
+          definitionTarget, requireObj, pure_bind]
+        repeat' first
+          | exact definitionKeys? source
+          | exact collectDefinitions? n call source _
+          | exact applyDefinitions? target own _
+          | exact pure (.ret _)
+          | refine compose ?_ (fun _ {_} => ?_)
     else failure
   | _ => failure
 
