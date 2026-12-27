@@ -14,6 +14,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/journal/eventblock"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"github.com/agentydragon/ducktape/agentplane/postgres"
+	"github.com/agentydragon/ducktape/agentplane/proto/sessionplacement"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/eventcodec"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sqlcdb"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
@@ -70,7 +71,7 @@ type journalProofPage struct {
 // ProtectJournalPrefix attempts one bounded page after the last locally verified
 // cursor. No database lock is held across an RPC. A lost reply leaves the pin
 // in place so the same destination must re-verify the page on retry.
-func (s *Store) ProtectJournalPrefix(ctx context.Context, client ingresspb.SamplerJournalRetentionClient, sessionID, destination string, options JournalProtectionOptions) (JournalProtectionResult, error) {
+func (s *Store) ProtectJournalPrefix(ctx context.Context, client ingresspb.SamplerJournalRetentionServiceClient, sessionID, destination string, options JournalProtectionOptions) (JournalProtectionResult, error) {
 	var result JournalProtectionResult
 	id, err := uuid.Parse(sessionID)
 	if err != nil || id == uuid.Nil || id.String() != sessionID || destination == "" || client == nil {
@@ -90,7 +91,7 @@ func (s *Store) ProtectJournalPrefix(ctx context.Context, client ingresspb.Sampl
 
 // The bulk runner supplies the exact state from its eligibility check. A
 // concurrent advance cannot shift a bounded request past the reviewed end.
-func (s *Store) protectJournalPage(ctx context.Context, client ingresspb.SamplerJournalRetentionClient, state journalProtectionState, destination string, options JournalProtectionOptions) (JournalProtectionResult, error) {
+func (s *Store) protectJournalPage(ctx context.Context, client ingresspb.SamplerJournalRetentionServiceClient, state journalProtectionState, destination string, options JournalProtectionOptions) (JournalProtectionResult, error) {
 	var result JournalProtectionResult
 	result.After, result.VerifiedThrough, result.Checkpoint = state.verified, state.verified, state.checkpoint
 	result.StoreID = state.storeID.UUID
@@ -183,7 +184,7 @@ func readJournalProtectionState(ctx context.Context, db sqlcdb.DBTX, sessionID, 
 		return state, err
 	}
 	executor := config.GetExecutor().GetTarget()
-	if session.SourceID == "" || executor.GetNamespace() == "" || executor.GetName() == "" || executor.GetUid() == "" {
+	if session.SourceID == "" || !sessionplacement.ValidExecutor(config.GetExecutor()) {
 		return state, errors.New("incomplete Sampler journal binding")
 	}
 	state.binding = &ingresspb.SamplerJournalBinding{

@@ -59,7 +59,7 @@ import {
   payloadKey,
   viewState,
 } from "./thread_rows";
-import { SessionDispatcher } from "../../controlplane/session_dispatcher/api/session_dispatcher_pb";
+import { SessionDispatcherService } from "../../controlplane/session_dispatcher/api/session_dispatcher_pb";
 /**
  * Visual-test harness: Python configures canned data and explicitly mounts the app. No scene registry.
  * `fetch` (stubbed by fetch_mock.ts, imported first) answers API, event stream and watch routes; the
@@ -81,7 +81,7 @@ import {
   WatchPolicyBindingsResponseSchema,
   WatchPolicySetsResponseSchema,
 } from "../../policy/api/policy_service_pb";
-import { EgressAdmin, WatchDecisionsResponseSchema } from "../../egress/api/egress_admin_pb";
+import { EgressAdminService, WatchDecisionsResponseSchema } from "../../egress/api/egress_admin_pb";
 import { SubjectSchema } from "../../policy/api/policy_types_pb";
 import { ConnectionService } from "../../mcp_edge/api/connection_service_pb";
 import {
@@ -111,6 +111,7 @@ import {
   SystemComponentState,
   ListModelsResponseSchema,
   WatchThreadMetadataResponseSchema,
+  WatchOperatorThreadStatesResponseSchema,
 } from "../../app/api/app_service_pb";
 import { HeadlampSchema } from "../../app/public_config_pb";
 import { ItemKind, TurnStatus } from "../../proto/event_pb";
@@ -290,7 +291,10 @@ const publications = {
   mcpLinkageChanged: [OperatorActionService.method.watchMcpServers],
   mcpHealthChanged: [ActionService.method.watchActionGroups],
   pushBrowserAdded: [WebPushService.method.watchPushSubscriptions],
-  notificationExtraEntry: [SessionDispatcher.method.watchMailboxStatus, SessionDispatcher.method.followMailbox],
+  notificationExtraEntry: [
+    SessionDispatcherService.method.watchMailboxStatus,
+    SessionDispatcherService.method.followMailbox,
+  ],
 };
 
 type Flag =
@@ -625,7 +629,7 @@ registerRoutes(
     const volume = create(VolumeSchema, { request, claimUid: "created-claim", backingState: "Pending" });
     retainedVolumes.push(volume);
     publishStreams(EnvironmentService.method.watchVolumes);
-    return volume;
+    return { volume };
   }),
   rpcRoute(EnvironmentService.method.deleteVolume, ({ uid }) => {
     const index = retainedVolumes.findIndex((v) => v.request?.uid === uid);
@@ -847,7 +851,7 @@ registerRoutes(
   rpcRoute(HistoryService.method.getSessionSummary, (input) => {
     const thread = threadById(input.sessionId);
     if (thread === undefined) return fail(Code.NotFound, "session not found");
-    return create(SessionSummarySchema, threadState.mapThread(thread).summary);
+    return { summary: create(SessionSummarySchema, threadState.mapThread(thread).summary) };
   }),
   ...archive.routes
 );
@@ -891,27 +895,53 @@ registerRoutes(
 let postGate: Promise<void> | undefined;
 let releasePost: (() => void) | undefined;
 const postKeys: string[] = [];
+let threadTitle = "";
+let seenChange = 0n;
+const authoredMetadata = (threadId: string) => ({
+  threadId,
+  agent: { name: "public-coder", uid: "demo-coder" },
+  lastChange: 3n,
+});
 const postedMessages: { messageId: string; position: bigint; revision: bigint; body: string }[] = [];
 registerRoutes(
   ...notificationRoutes((flag) => flags.has(flag)),
-  rpcRoute(SessionDispatcher.method.getSession, (input) => ({
+  rpcRoute(SessionDispatcherService.method.getSession, (input) => ({
     session: {
       sessionId: input.sessionId,
       status: { activity: { kind: { case: "observed" as const, value: { sessionId: input.sessionId } } } },
     },
   })),
   // An archive stays in flight, so a scene can show a change that nothing on screen holds any more.
-  rpcRoute(SessionDispatcher.method.archiveSession, () => UNANSWERED),
-  rpcRoute(SessionDispatcher.method.listSubscriptions, () => ({
+  rpcRoute(SessionDispatcherService.method.archiveSession, () => UNANSWERED),
+  rpcRoute(SessionDispatcherService.method.listSubscriptions, () => ({
     subscriptions: flags.has("authoredThreads")
       ? [{ source: { provider: { case: "threads" as const, value: { threadId: "demo" } } }, accepted: true }]
       : [],
   })),
+  rpcRoute(AppService.method.watchOperatorThreadStates, (_, signal) => {
+    const frames = () => [
+      create(WatchOperatorThreadStatesResponseSchema, {
+        frame: { case: "upsert", value: { threadId: "demo", seenChange, title: threadTitle } },
+      }),
+      create(WatchOperatorThreadStatesResponseSchema, { frame: { case: "caughtUp", value: {} } }),
+    ];
+    return liveRpcWatch(AppService.method.watchOperatorThreadStates, frames(), frames, signal);
+  }),
+  rpcRoute(AppService.method.markThreadSeen, ({ seenChange: change }) => {
+    if (change > seenChange) seenChange = change;
+    publishStreams(AppService.method.watchOperatorThreadStates);
+    return {};
+  }),
+  rpcRoute(AppService.method.setThreadTitle, ({ title }) => {
+    threadTitle = title;
+    publishStreams(AppService.method.watchOperatorThreadStates);
+    return {};
+  }),
   rpcRoute(ThreadService.method.listThreads, () => ({
-    threads: [{ threadId: "demo", agent: { name: "public-coder", uid: "demo-coder" } }],
+    threads: [authoredMetadata("demo")],
   })),
   rpcRoute(ThreadService.method.readThread, ({ threadId }) => ({
-    thread: { threadId, agent: { name: "public-coder" } },
+    thread: authoredMetadata(threadId),
     messages: [
       ...postedMessages,
       {
@@ -925,7 +955,7 @@ registerRoutes(
     ],
   })),
   rpcRoute(ThreadService.method.watchThread, ({ threadId }, signal) => {
-    const checkpoint = { thread: { threadId, agent: { name: "public-coder" } } };
+    const checkpoint = { thread: authoredMetadata(threadId) };
     return liveRpcWatch(
       ThreadService.method.watchThread,
       [checkpoint],
@@ -991,7 +1021,7 @@ registerRoutes(
     // The controller removes a Sandbox asynchronously; keep it in the watch until the test advances it.
     return {};
   }),
-  rpcRoute(EgressAdmin.method.watchDecisions, (input, signal) => {
+  rpcRoute(EgressAdminService.method.watchDecisions, (input, signal) => {
     const uid = input.filter?.scope.case === "identityUid" ? input.filter.scope.value : undefined;
     const identity = identities.find((item) => item.identity?.uid === uid)?.identity;
     if (!identity?.uid) {
@@ -1184,7 +1214,7 @@ const visualHarness = {
   setThreadArchived(threadId: string, archived: boolean): void {
     const thread = requiredThread(threadId);
     thread.metadata.archived = archived;
-    publishStreams(SessionDispatcher.method.watchSessions);
+    publishStreams(SessionDispatcherService.method.watchSessions);
   },
   setHistoricalThread,
   setRequiredEnvironment,

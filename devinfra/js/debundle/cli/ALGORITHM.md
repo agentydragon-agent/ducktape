@@ -116,6 +116,11 @@ A read that the host answers, such as the global `Object` or `typeof window`, st
 verdict lists the promises given in `hostPromises`. `hostPromisesUsed` says whether the proof needed any.
 [Promise list](README.md#host-promises)
 
+With `builtins: [ecmascript]`, the checker can resolve `Object.hasOwn` and `Array.isArray` to standard functions.
+When the left operand of `||` or `&&` resolves to a known intrinsic function, it is truthy: `||` skips the fallback
+and `&&` evaluates the right operand. This uses the value that the read returned. A matching property name alone
+proves nothing after a write or a lost promise. Opaque host values, including `document.all`, still stop this check.
+
 The model holds built-in objects such as `Object.prototype` in memory with their standard content. Only `ecmascript`
 leads a program to one of them, and it promises that content too. An unknown statement can change them, so the checker
 forgets them there. If a promise was given, the verdict [warns](README.md#host-promises) which statement that is.
@@ -126,6 +131,9 @@ This includes percent-escaped spellings of the localhost authority. Node resolve
 Query strings and fragments distinguish module instances but cannot make a file available as a split target.
 
 ## Refusals
+
+After checking the moves, both file and annotated AST mode enforce the optional
+[import depth limit](README.md#import-depth) on the final graph. This host stack limit is outside the proof.
 
 Before publication, the [rename check](../checker/Graph/Rename.lean) rejects a module `var` whose declaration
 writes a catch parameter. In `catch (x) { var x = 5; }`, the declaration belongs to the module but
