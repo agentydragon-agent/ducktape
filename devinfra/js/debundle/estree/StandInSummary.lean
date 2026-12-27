@@ -1,6 +1,8 @@
 module
 
+public import ESTree.ModuleRequest
 public import ESTree.Node
+public import ESTree.PatternBindings
 
 @[expose] public section
 
@@ -27,22 +29,16 @@ structure Summary where
   free : List String
   writtenImports : List String
   dependent : Bool
+  /-- Keep every literal request. The graph resolves local paths against its root URL. -/
   dynamicImports : List String
+  absoluteRequires : List String
   sourceText : String
   /-- Resolved declaration units for a possible esbuild field-helper provider. -/
   helperProgram : Option Program := none
 
-partial def bindingNames (p : Pattern) : Array String :=
-  match p with
-  | .identifier id => if id.declares then #[id.name] else #[]
-  | .rest p | .assign p _ => bindingNames p
-  | .object ps => ps.flatMap fun
-    | .property _ p _ | .rest p => bindingNames p
-  | .array ps => ps.flatMap fun p => p.elim #[] bindingNames
-  | .member _ => #[]
-
 def variableNames (d : VariableDeclaration) : Array String :=
-  d.declarations.flatMap (bindingNames ∘ (·.id))
+  d.declarations.flatMap fun v =>
+    v.id.bindingIds.filterMap fun id => if id.declares then some id.name else none
 
 def addName (names : Array String) (id : Option Identifier) : Array String :=
   if let some id := id then
@@ -74,6 +70,7 @@ structure Scan where
   usedImports : Std.HashSet String := {}
   dependent : Bool := false
   dynamicImports : Array (Nat × String) := #[]
+  absoluteRequires : Array String := #[]
 
 def Scan.addDecl (s : Scan) (kind : VariableKind) (name : String) : Scan :=
   if s.declared.contains name then s
@@ -114,10 +111,12 @@ partial def scan (s : Scan) (n : Node) : Except String Scan := do
       let mut s := { s with dependent := true }
       if let .literal lit := source then
         let some request := lit.string? | throw "expected a string literal"
-        if ["./", "../", "/"].any (request.startsWith ·) then
-          let some span := lit.span | throw "missing dynamic import span"
-          s := { s with dynamicImports := s.dynamicImports.push (span.start, request) }
+        let some span := lit.span | throw "missing dynamic import span"
+        s := { s with dynamicImports := s.dynamicImports.push (span.start, request) }
       pure s
+    | .expr e => do
+      let some path := e.absoluteRequire? | pure s
+      pure { s with dependent := true, absoluteRequires := s.absoluteRequires.push path }
     | _ => pure s
   (children n).foldlM scan s
 
@@ -174,6 +173,7 @@ def summarize (program : Program) (writtenImports : List String) : Except String
     writtenImports := writtenImports
     dependent := scanned.dependent
     dynamicImports := dynamicImports
+    absoluteRequires := scanned.absoluteRequires.toList
     sourceText := sourceText
     helperProgram := if helperCandidate program then some program else none
   }

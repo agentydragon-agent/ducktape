@@ -39,23 +39,23 @@ import (
 	"k8s.io/apimachinery/pkg/util/sets"
 )
 
-// SandboxReader is the shared, UID-fenced live Sandbox view supplied by the
+// EnvironmentSnapshotReader is the shared, UID-fenced live Sandbox view supplied by the
 // unified process. A missing Sandbox is distinct from a suspended one.
-type SandboxReader interface {
-	GetSandbox(context.Context, string) (SandboxSnapshot, bool, error)
+type EnvironmentSnapshotReader interface {
+	GetEnvironmentSnapshot(context.Context, string) (EnvironmentSnapshot, bool, error)
 }
 
 // ExecutionIdentityReader resolves the exact Identity the live Sandbox names. Its UID is live
 // delivery/write authority; retained reads use the UID recorded in the Session.
 type ExecutionIdentityReader interface {
-	GetExecutionIdentity(context.Context, SandboxSnapshot) (*identitypb.Identity, bool, error)
+	GetExecutionIdentity(context.Context, EnvironmentSnapshot) (*identitypb.Identity, bool, error)
 }
 
 // EnvironmentReader reads the exact live Environment selected by a native CreateSession placement
 // from EnvironmentService, uncached. Identity grants are evaluated against its current
 // configuration after Dispatcher has taken the shared Sandbox admission lock.
 type EnvironmentReader interface {
-	GetEnvironment(context.Context, SandboxSnapshot) (*environmentpb.EnvironmentDescriptor, bool, error)
+	GetEnvironment(context.Context, EnvironmentSnapshot) (*environmentpb.EnvironmentDescriptor, bool, error)
 }
 
 // stopRequested reports whether the Environment is being deleted or an operator asked it to stop,
@@ -66,7 +66,7 @@ func stopRequested(environment *environmentpb.EnvironmentDescriptor) bool {
 		state.GetSuspendedBy() == string(observedstate.SuspendedByRequested)
 }
 
-type SandboxSnapshot struct {
+type EnvironmentSnapshot struct {
 	// PlacementGeneration is set by the delivery worker for its leased Session.
 	PlacementGeneration  int64
 	Name, Namespace, UID string
@@ -82,16 +82,16 @@ type SandboxSnapshot struct {
 
 // SessionCommandDelivery delivers durable Session commands to the Runtime proxy or central sampler.
 type SessionCommandDelivery interface {
-	Deliver(context.Context, SandboxSnapshot, string, *commandpb.Command) (*eventlogpb.EventEntry, error)
+	Deliver(context.Context, EnvironmentSnapshot, string, *commandpb.Command) (*eventlogpb.EventEntry, error)
 }
 
 type Service struct {
-	dispatcherpb.UnimplementedSessionDispatcherServer
+	dispatcherpb.UnimplementedSessionDispatcherServiceServer
 	Store              *store.Store
 	Host               *HarnessHostClient
 	History            NativeHistory
 	DispatcherServices sets.Set[string]
-	Sandboxes          SandboxReader
+	Environments       EnvironmentSnapshotReader
 	EnvironmentRules   *reader.Index[access.Rule]
 	SessionRules       *reader.Index[sessionaccess.Rule]
 	PolicyReady        func() error
@@ -134,35 +134,36 @@ const maxFilterCommands = 1000
 // serve an IdentityAdmission as an IdentityCaller, so the rule may admit Identity callers.
 func Methods(rule auth.Rule) auth.Methods {
 	return auth.Methods{
-		dispatcherpb.SessionDispatcher_CreateSubscription_FullMethodName:    rule,
-		dispatcherpb.SessionDispatcher_GetSubscription_FullMethodName:       rule,
-		dispatcherpb.SessionDispatcher_ListSubscriptions_FullMethodName:     rule,
-		dispatcherpb.SessionDispatcher_RenewSubscription_FullMethodName:     rule,
-		dispatcherpb.SessionDispatcher_CancelSubscription_FullMethodName:    rule,
-		dispatcherpb.SessionDispatcher_WatchSubscriptions_FullMethodName:    rule,
-		dispatcherpb.SessionDispatcher_SubmitInput_FullMethodName:           rule,
-		dispatcherpb.SessionDispatcher_ChangeModel_FullMethodName:           rule,
-		dispatcherpb.SessionDispatcher_ChangeReasoningEffort_FullMethodName: rule,
-		dispatcherpb.SessionDispatcher_InterruptTurn_FullMethodName:         rule,
-		dispatcherpb.SessionDispatcher_AttachSession_FullMethodName:         rule,
-		dispatcherpb.SessionDispatcher_CreateSession_FullMethodName:         rule,
-		dispatcherpb.SessionDispatcher_GetSession_FullMethodName:            rule,
-		dispatcherpb.SessionDispatcher_ListSessions_FullMethodName:          rule,
-		dispatcherpb.SessionDispatcher_WatchSessions_FullMethodName:         rule,
-		dispatcherpb.SessionDispatcher_GetDispatch_FullMethodName:           rule,
-		dispatcherpb.SessionDispatcher_WatchDispatches_FullMethodName:       rule,
-		dispatcherpb.SessionDispatcher_ListDispatches_FullMethodName:        rule,
-		dispatcherpb.SessionDispatcher_BatchGetDispatches_FullMethodName:    rule,
-		dispatcherpb.SessionDispatcher_ListSessionDispatches_FullMethodName: rule,
-		dispatcherpb.SessionDispatcher_CancelDispatch_FullMethodName:        rule,
-		dispatcherpb.SessionDispatcher_ReadMailbox_FullMethodName:           rule,
-		dispatcherpb.SessionDispatcher_FollowMailbox_FullMethodName:         rule,
-		dispatcherpb.SessionDispatcher_AcknowledgeMailbox_FullMethodName:    rule,
-		dispatcherpb.SessionDispatcher_WatchMailboxStatus_FullMethodName:    rule,
-		dispatcherpb.SessionDispatcher_GetMailboxStatus_FullMethodName:      rule,
-		dispatcherpb.SessionDispatcher_GetMailboxMessage_FullMethodName:     rule,
-		dispatcherpb.SessionDispatcher_AppendMailboxEvent_FullMethodName:    rule,
-		dispatcherpb.SessionDispatcher_AppendMailboxMessage_FullMethodName:  rule,
+		dispatcherpb.SessionDispatcherService_CreateSubscription_FullMethodName:    rule,
+		dispatcherpb.SessionDispatcherService_GetSubscription_FullMethodName:       rule,
+		dispatcherpb.SessionDispatcherService_ListSubscriptions_FullMethodName:     rule,
+		dispatcherpb.SessionDispatcherService_RenewSubscription_FullMethodName:     rule,
+		dispatcherpb.SessionDispatcherService_CancelSubscription_FullMethodName:    rule,
+		dispatcherpb.SessionDispatcherService_WatchSubscriptions_FullMethodName:    rule,
+		dispatcherpb.SessionDispatcherService_SubmitInput_FullMethodName:           rule,
+		dispatcherpb.SessionDispatcherService_ChangeModel_FullMethodName:           rule,
+		dispatcherpb.SessionDispatcherService_ChangeReasoningEffort_FullMethodName: rule,
+		dispatcherpb.SessionDispatcherService_InterruptTurn_FullMethodName:         rule,
+		dispatcherpb.SessionDispatcherService_AttachSession_FullMethodName:         rule,
+		dispatcherpb.SessionDispatcherService_CreateSession_FullMethodName:         rule,
+		dispatcherpb.SessionDispatcherService_GetSession_FullMethodName:            rule,
+		dispatcherpb.SessionDispatcherService_ListSessions_FullMethodName:          rule,
+		dispatcherpb.SessionDispatcherService_WatchSessions_FullMethodName:         rule,
+		dispatcherpb.SessionDispatcherService_GetDispatch_FullMethodName:           rule,
+		dispatcherpb.SessionDispatcherService_WatchDispatches_FullMethodName:       rule,
+		dispatcherpb.SessionDispatcherService_ListDispatches_FullMethodName:        rule,
+		dispatcherpb.SessionDispatcherService_BatchGetDispatches_FullMethodName:    rule,
+		dispatcherpb.SessionDispatcherService_ListSessionDispatches_FullMethodName: rule,
+		dispatcherpb.SessionDispatcherService_CancelInput_FullMethodName:           rule,
+		dispatcherpb.SessionDispatcherService_CancelDispatch_FullMethodName:        rule,
+		dispatcherpb.SessionDispatcherService_ReadMailbox_FullMethodName:           rule,
+		dispatcherpb.SessionDispatcherService_FollowMailbox_FullMethodName:         rule,
+		dispatcherpb.SessionDispatcherService_AcknowledgeMailbox_FullMethodName:    rule,
+		dispatcherpb.SessionDispatcherService_WatchMailboxStatus_FullMethodName:    rule,
+		dispatcherpb.SessionDispatcherService_GetMailboxStatus_FullMethodName:      rule,
+		dispatcherpb.SessionDispatcherService_GetMailboxMessage_FullMethodName:     rule,
+		dispatcherpb.SessionDispatcherService_AppendMailboxEvent_FullMethodName:    rule,
+		dispatcherpb.SessionDispatcherService_AppendMailboxMessage_FullMethodName:  rule,
 	}
 }
 
@@ -237,18 +238,18 @@ func identityCaller(principal auth.IdentityPrincipal) (store.IdentityCaller, err
 	return store.IdentityCaller{Identity: &identitypb.Identity{Name: principal.Identity.Name, Uid: principal.Identity.UID}, Proof: proof}, nil
 }
 
-func (s *Service) executionIdentity(ctx context.Context, sandbox SandboxSnapshot) (*identitypb.Identity, bool, error) {
-	reader, ok := s.Sandboxes.(ExecutionIdentityReader)
+func (s *Service) executionIdentity(ctx context.Context, environment EnvironmentSnapshot) (*identitypb.Identity, bool, error) {
+	reader, ok := s.Environments.(ExecutionIdentityReader)
 	if !ok {
 		return nil, false, errors.New("Sandbox execution Identity reader unavailable")
 	}
-	return reader.GetExecutionIdentity(ctx, sandbox)
+	return reader.GetExecutionIdentity(ctx, environment)
 }
 
 func (s *Service) authorizeIdentityPlacement(
 	ctx context.Context,
 	caller store.IdentityCaller,
-	sandbox SandboxSnapshot,
+	snapshot EnvironmentSnapshot,
 ) (*identitypb.Identity, error) {
 	if s.EnvironmentRules == nil || s.PolicyReady == nil {
 		return nil, status.Error(codes.Unavailable, "environment policy is unavailable")
@@ -256,18 +257,18 @@ func (s *Service) authorizeIdentityPlacement(
 	if err := s.PolicyReady(); err != nil {
 		return nil, rpcerror.Fail(ctx, codes.Unavailable, "environment policy is unavailable", err)
 	}
-	environmentReader, ok := s.Sandboxes.(EnvironmentReader)
+	environmentReader, ok := s.Environments.(EnvironmentReader)
 	if !ok {
 		return nil, status.Error(codes.Unavailable, "sandbox environment reader unavailable")
 	}
-	environment, found, err := environmentReader.GetEnvironment(ctx, sandbox)
+	environment, found, err := environmentReader.GetEnvironment(ctx, snapshot)
 	if err != nil {
 		return nil, rpcerror.Fail(ctx, codes.Unavailable, "sandbox environment unavailable", err)
 	}
-	if !found || environment.GetName() != sandbox.Name || environment.GetUid() != sandbox.UID {
+	if !found || environment.GetName() != snapshot.Name || environment.GetUid() != snapshot.UID {
 		return nil, status.Error(codes.NotFound, "sandbox not found")
 	}
-	identity, identityFound, err := s.executionIdentity(ctx, sandbox)
+	identity, identityFound, err := s.executionIdentity(ctx, snapshot)
 	if err != nil {
 		return nil, rpcerror.Fail(ctx, codes.Unavailable, "sandbox execution identity unavailable", err)
 	}
@@ -294,10 +295,10 @@ func (s *Service) authorizeIdentityPlacement(
 func (s *Service) checkIdentityPlacement(
 	ctx context.Context,
 	caller store.IdentityCaller,
-	sandbox SandboxSnapshot,
+	environment EnvironmentSnapshot,
 	execution *identitypb.Identity,
 ) error {
-	identity, err := s.authorizeIdentityPlacement(ctx, caller, sandbox)
+	identity, err := s.authorizeIdentityPlacement(ctx, caller, environment)
 	if err != nil {
 		return err
 	}
@@ -309,15 +310,15 @@ func (s *Service) checkIdentityPlacement(
 
 // requireLiveExecution checks the recorded target before applying scoped backend trust or proving
 // that an Identity caller still matches its current and retained execution Identity.
-func (s *Service) requireLiveExecution(ctx context.Context, session *store.Session, sandbox SandboxSnapshot, caller store.Caller) error {
-	if session == nil || session.SandboxName != sandbox.Name || session.SandboxUID != sandbox.UID {
+func (s *Service) requireLiveExecution(ctx context.Context, session *store.Session, environment EnvironmentSnapshot, caller store.Caller) error {
+	if session == nil || session.EnvironmentName != environment.Name || session.EnvironmentUID != environment.UID {
 		return status.Error(codes.PermissionDenied, "Session target does not match")
 	}
 	switch c := caller.(type) {
 	case store.ServiceCaller:
 		return nil
 	case store.IdentityCaller:
-		return s.requireLiveIdentity(ctx, session, sandbox, c)
+		return s.requireLiveIdentity(ctx, session, environment, c)
 	default:
 		return status.Error(codes.PermissionDenied, "caller does not own the Session")
 	}
@@ -325,11 +326,11 @@ func (s *Service) requireLiveExecution(ctx context.Context, session *store.Sessi
 
 // requireLiveIdentity proves an Identity caller controls the Session and its Sandbox still names that
 // exact Identity incarnation.
-func (s *Service) requireLiveIdentity(ctx context.Context, session *store.Session, sandbox SandboxSnapshot, caller store.IdentityCaller) error {
+func (s *Service) requireLiveIdentity(ctx context.Context, session *store.Session, environment EnvironmentSnapshot, caller store.IdentityCaller) error {
 	if !store.SameIdentity(session.ExecutionIdentity, caller.Identity) && !slices.ContainsFunc(caller.AdditionalOwners, func(owner *identitypb.Identity) bool { return store.SameIdentity(owner, session.ExecutionIdentity) }) {
 		return status.Error(codes.PermissionDenied, "caller does not own the Session")
 	}
-	identity, found, err := s.executionIdentity(ctx, sandbox)
+	identity, found, err := s.executionIdentity(ctx, environment)
 	if err != nil {
 		return rpcerror.Fail(ctx, codes.Unavailable, "sandbox execution identity unavailable", err)
 	}
@@ -351,7 +352,7 @@ func apiError(err error) error {
 		return status.Error(codes.FailedPrecondition, err.Error())
 	case errors.Is(err, store.ErrSessionConflict):
 		return status.Error(codes.AlreadyExists, "session_id was opened with another request")
-	case errors.Is(err, store.ErrSandboxDeleted):
+	case errors.Is(err, store.ErrEnvironmentDeleted):
 		return status.Error(codes.FailedPrecondition, "sandbox was deleted")
 	case errors.Is(err, store.ErrSessionUnconfirmed):
 		return status.Error(codes.FailedPrecondition, "Session is not confirmed")
@@ -394,13 +395,30 @@ func required(values ...string) error {
 	return nil
 }
 
-func (s *Service) sandbox(ctx context.Context, name string) (SandboxSnapshot, error) {
-	current, found, err := s.Sandboxes.GetSandbox(ctx, name)
+func (s *Service) environmentName(ctx context.Context, uid string) (string, error) {
+	catalog, ok := s.Environments.(EnvironmentCatalog)
+	if !ok {
+		return "", status.Error(codes.Unavailable, "sandbox catalog unavailable")
+	}
+	items, err := catalog.ListEnvironments(ctx)
 	if err != nil {
-		return SandboxSnapshot{}, rpcerror.Fail(ctx, codes.Unavailable, "sandbox inventory unavailable", err)
+		return "", rpcerror.Fail(ctx, codes.Unavailable, "sandbox inventory unavailable", err)
+	}
+	for _, item := range items {
+		if item.UID == uid && item.Name != "" {
+			return item.Name, nil
+		}
+	}
+	return "", status.Error(codes.NotFound, "sandbox not found")
+}
+
+func (s *Service) environment(ctx context.Context, name string) (EnvironmentSnapshot, error) {
+	current, found, err := s.Environments.GetEnvironmentSnapshot(ctx, name)
+	if err != nil {
+		return EnvironmentSnapshot{}, rpcerror.Fail(ctx, codes.Unavailable, "sandbox inventory unavailable", err)
 	}
 	if !found {
-		return SandboxSnapshot{}, status.Error(codes.NotFound, "sandbox not found")
+		return EnvironmentSnapshot{}, status.Error(codes.NotFound, "sandbox not found")
 	}
 	return current, nil
 }
@@ -415,7 +433,7 @@ func (s *Service) commandTarget(ctx context.Context, sessionID string, caller st
 	if session.RetainDetachedInput && input {
 		return session, nil
 	}
-	current, err := s.sandbox(ctx, session.SandboxName)
+	current, err := s.environment(ctx, session.EnvironmentName)
 	if err != nil {
 		return nil, err
 	}
@@ -442,7 +460,7 @@ func (s *Service) enqueue(ctx context.Context, commandID, sessionID string, comm
 	if err != nil {
 		return nil, err
 	}
-	row, err := s.Store.Enqueue(ctx, sessionID, session.SandboxName, session.SandboxUID, command, caller)
+	row, err := s.Store.Enqueue(ctx, sessionID, session.EnvironmentName, session.EnvironmentUID, command, caller)
 	if err != nil {
 		return nil, apiError(err)
 	}
@@ -543,22 +561,9 @@ func (s *Service) CreateSession(ctx context.Context, request *dispatcherpb.Creat
 		return nil, apiError(err)
 	}
 	if target.GetName() == "" && target.GetUid() != "" {
-		catalog, ok := s.Sandboxes.(SandboxCatalog)
-		if !ok {
-			return nil, status.Error(codes.Unavailable, "sandbox catalog unavailable")
-		}
-		items, err := catalog.ListSandboxes(ctx)
+		target.Name, err = s.environmentName(ctx, target.Uid)
 		if err != nil {
-			return nil, rpcerror.Fail(ctx, codes.Unavailable, "sandbox inventory unavailable", err)
-		}
-		for _, item := range items {
-			if item.UID == target.Uid {
-				target.Name = item.Name
-				break
-			}
-		}
-		if target.Name == "" {
-			return nil, status.Error(codes.NotFound, "sandbox not found")
+			return nil, err
 		}
 	}
 	sessionPlacement, err := placement.PlacementFromRequest(request)
@@ -566,7 +571,7 @@ func (s *Service) CreateSession(ctx context.Context, request *dispatcherpb.Creat
 		return nil, err
 	}
 	identityCaller, isIdentityCaller := caller.(store.IdentityCaller)
-	current, err := s.sandbox(ctx, target.GetName())
+	current, err := s.environment(ctx, target.GetName())
 	if err != nil {
 		return nil, err
 	}
@@ -614,7 +619,7 @@ func (s *Service) CreateSession(ctx context.Context, request *dispatcherpb.Creat
 				if isIdentityCaller {
 					return s.checkIdentityPlacement(ctx, identityCaller, current, execution.Identity)
 				}
-				latest, err := s.sandbox(ctx, target.GetName())
+				latest, err := s.environment(ctx, target.GetName())
 				if err != nil {
 					return err
 				}
@@ -640,7 +645,7 @@ func (s *Service) CreateSession(ctx context.Context, request *dispatcherpb.Creat
 		if errors.Is(err, store.ErrThreadIDInUse) && !isAppCaller(caller) {
 			return nil, status.Error(codes.NotFound, "session not found")
 		}
-		if isIdentityCaller && errors.Is(err, store.ErrSandboxDeleted) {
+		if isIdentityCaller && errors.Is(err, store.ErrEnvironmentDeleted) {
 			return nil, status.Error(codes.NotFound, "sandbox not found")
 		}
 		return nil, apiError(err)
@@ -751,24 +756,43 @@ func (s *Service) GetDispatch(ctx context.Context, request *dispatcherpb.GetDisp
 	return &dispatcherpb.GetDispatchResponse{Dispatch: dispatch}, nil
 }
 
+func (s *Service) CancelInput(ctx context.Context, request *dispatcherpb.CancelInputRequest) (*dispatcherpb.CancelInputResponse, error) {
+	if !canonicaluuid.Valid(request.GetSessionId()) || !canonicaluuid.Valid(request.GetCommandId()) {
+		return nil, status.Error(codes.InvalidArgument, "Session and command UUIDs required")
+	}
+	response, err := s.cancelDispatch(ctx, request.CommandId, request.SessionId)
+	if err != nil {
+		return nil, err
+	}
+	return &dispatcherpb.CancelInputResponse{Dispatch: response.Dispatch}, nil
+}
+
 func (s *Service) CancelDispatch(ctx context.Context, request *dispatcherpb.CancelDispatchRequest) (*dispatcherpb.CancelDispatchResponse, error) {
-	if err := required(request.GetCommandId()); err != nil {
+	return s.cancelDispatch(ctx, request.GetCommandId(), "")
+}
+
+// A nonempty inputSession restricts cancellation to a submitted input for that Session.
+func (s *Service) cancelDispatch(ctx context.Context, commandID, inputSession string) (*dispatcherpb.CancelDispatchResponse, error) {
+	if err := required(commandID); err != nil {
 		return nil, err
 	}
 	caller, err := s.controlCaller(ctx)
 	if err != nil {
 		return nil, err
 	}
-	queued, err := s.Store.GetDispatchForCaller(ctx, request.GetCommandId(), caller)
+	queued, err := s.Store.GetDispatchForCaller(ctx, commandID, caller)
 	if err != nil {
 		return nil, apiError(err)
+	}
+	if inputSession != "" && (queued.SessionID != inputSession || queued.Command.GetSubmitInput() == nil) {
+		return nil, status.Error(codes.NotFound, "submitted input not found")
 	}
 	if !store.Privileged(caller) {
 		if _, err := s.commandTarget(ctx, queued.SessionID, caller, queued.Command.GetSubmitInput() != nil); err != nil {
 			return nil, err
 		}
 	}
-	row, err := s.Store.CancelForCaller(ctx, request.GetCommandId(), caller)
+	row, err := s.Store.CancelForCaller(ctx, commandID, caller)
 	if err != nil {
 		return nil, apiError(err)
 	}

@@ -6,13 +6,14 @@ import pytest
 
 # gazelle:include_dep @pypi//protobuf
 from agentplane.proto import session_pb2
+from agentplane.system_tests.driver.environment import POD_TEMPLATE
 from agentplane.system_tests.driver.executor import Executor
 from agentplane.system_tests.driver.harness_pair import run_harness_pair
-from agentplane.system_tests.driver.native_platform import sandbox_harness_host
+from agentplane.system_tests.driver.native_platform import environment_harness_host
 from agentplane.system_tests.driver.offered_models import models_offered_for
 from agentplane.system_tests.driver.policy_objects import PolicyObjects
-from agentplane.system_tests.driver.sandbox import POD_TEMPLATE
 from agentplane.system_tests.scenarios import (
+    codex_websockets,
     dispatcher_roll,
     egress,
     idle_resume,
@@ -84,7 +85,7 @@ async def a_preset_launches_an_initialized_editable_codex_thread(worker: Worker)
 
 
 async def two_harness_threads_keep_their_context_after_sandbox_suspend_resume(worker: Worker) -> None:
-    async with worker.fresh_sandboxes() as case, sandbox_harness_host(worker.cluster) as control:
+    async with worker.fresh_sandboxes() as case, environment_harness_host(worker.cluster) as control:
         await suspend_resume.two_harness_threads_keep_their_context_after_sandbox_suspend_resume(
             worker.cluster,
             case.client,
@@ -100,6 +101,13 @@ async def operator_resumes_an_idle_pod_without_granting_its_identity_lifecycle_c
     async with worker.fresh_sandboxes() as case:
         await idle_resume.operator_resumes_an_idle_pod_without_granting_its_identity_lifecycle_control(
             worker.cluster, case.client, worker.dispatcher, case.sandboxes, worker.scripted
+        )
+
+
+async def codex_continues_both_turns_on_one_attributed_socket(worker: Worker) -> None:
+    async with worker.fresh_sandboxes() as case:
+        await codex_websockets.codex_continues_both_turns_on_one_attributed_socket(
+            case.client, worker.dispatcher, case.sandboxes, worker.scripted
         )
 
 
@@ -119,4 +127,5 @@ SCENARIOS = (
     pytest.param(a_preset_launches_an_initialized_editable_codex_thread, marks=pytest.mark.scripted_model),
     pytest.param(a_launcher_drives_only_the_sandbox_it_launched, marks=pytest.mark.scripted_model),
     pytest.param(two_harness_threads_keep_their_context_after_sandbox_suspend_resume, marks=pytest.mark.scripted_model),
+    pytest.param(codex_continues_both_turns_on_one_attributed_socket, marks=pytest.mark.scripted_model),
 )

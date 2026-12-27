@@ -16,22 +16,22 @@ import (
 	"k8s.io/apimachinery/pkg/util/sets"
 )
 
-func appDispatcherClient(t *testing.T, service *Service) dispatcherpb.SessionDispatcherClient {
+func appDispatcherClient(t *testing.T, service *Service) dispatcherpb.SessionDispatcherServiceClient {
 	t.Helper()
 	rule, err := auth.Services([]string{peertls.AppURI})
 	if err != nil {
 		t.Fatal(err)
 	}
 	connection := grpcmethods.ServeTLSWithTimeout(t, 0, peertls.SessionDispatcherURI, Methods(rule), func(server *grpc.Server) {
-		dispatcherpb.RegisterSessionDispatcherServer(server, service)
+		dispatcherpb.RegisterSessionDispatcherServiceServer(server, service)
 	}, peertls.AppURI)
-	return dispatcherpb.NewSessionDispatcherClient(grpcmethods.AsCaller(connection, peertls.AppURI))
+	return dispatcherpb.NewSessionDispatcherServiceClient(grpcmethods.AsCaller(connection, peertls.AppURI))
 }
 
 func TestSessionWatchAsApp(t *testing.T) {
 	queueStore, databaseURL := testStoreWithURL(t, 5)
 	hub := testwakeups.NewHub(t, databaseURL, store.SessionNotifyChannel)
-	if _, err := createSession(queueStore, admitted(t), "test-app-unrecorded-session", "test-app-environment", sandboxUID, &sessionpb.SessionSpec{}, nil); err != nil {
+	if _, err := createSession(queueStore, admitted(t), "test-app-unrecorded-session", "test-app-environment", environmentUID, &sessionpb.SessionSpec{}, nil); err != nil {
 		t.Fatal(err)
 	}
 	service := &Service{Store: queueStore, Hub: hub, WatchLease: time.Minute, DispatcherServices: sets.New(peertls.AppURI)}

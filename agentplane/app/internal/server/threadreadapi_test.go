@@ -28,6 +28,7 @@ import (
 type threadReadStoreFake struct {
 	threadhttp.NoticeStore
 	threadhttp.DraftStore
+	threadhttp.OperatorThreadStateStore
 	mu sync.Mutex
 	// rows are in listing order, newest first.
 	rows []threads.Thread
@@ -214,7 +215,7 @@ func TestThreadRenameWithoutHistorySession(t *testing.T) {
 		t.Fatal(err)
 	}
 	metadata, err := handler.GetThreadMetadata(t.Context(), &apppb.GetThreadMetadataRequest{ThreadId: id.String()})
-	if err != nil || metadata.GetName() != "test-renamed" {
+	if err != nil || metadata.GetMetadata().GetName() != "test-renamed" {
 		t.Fatalf("metadata %v, %v", metadata, err)
 	}
 }
@@ -252,8 +253,8 @@ func TestThreadMutationConnect(t *testing.T) {
 	if response.Code != http.StatusOK {
 		t.Fatalf("rename: %d %s", response.Code, response.Body.String())
 	}
-	var metadata apppb.ThreadMetadata
-	if err := proto.Unmarshal(response.Body.Bytes(), &metadata); err != nil || metadata.GetThreadId() != id.String() || metadata.GetName() != "title" {
+	var renamed apppb.RenameThreadResponse
+	if err := proto.Unmarshal(response.Body.Bytes(), &renamed); err != nil || renamed.GetMetadata().GetThreadId() != id.String() || renamed.GetMetadata().GetName() != "title" {
 		t.Fatalf("renamed metadata = %s: %v", response.Body.String(), err)
 	}
 	response = call(nil, true)
@@ -317,6 +318,7 @@ func TestOperatorPreferencesRequireBrowserLogin(t *testing.T) {
 	handler := server.Handler(fixture.Auth)
 	for _, procedure := range []string{
 		apppb.AppService_AcknowledgeCommandNotice_FullMethodName, apppb.AppService_ListCommandNoticeAcknowledgements_FullMethodName, apppb.AppService_BatchGetCommandNoticeAcknowledgements_FullMethodName,
+		apppb.AppService_WatchOperatorThreadStates_FullMethodName, apppb.AppService_MarkThreadSeen_FullMethodName, apppb.AppService_SetThreadTitle_FullMethodName,
 		apppb.AppService_ListDraftThreads_FullMethodName, apppb.AppService_ListThreadDrafts_FullMethodName, apppb.AppService_WriteThreadDraft_FullMethodName,
 	} {
 		for _, authorized := range []bool{false, true} {

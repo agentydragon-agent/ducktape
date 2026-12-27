@@ -5,7 +5,7 @@ import (
 	"testing"
 
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/api/environmentpb"
-	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/sandboxclaims"
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/environmentclaims"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/runtimeconfig"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"google.golang.org/grpc"
@@ -23,7 +23,7 @@ func serveTemplates(t *testing.T) environmentpb.EnvironmentServiceClient {
 	t.Helper()
 	objects := baseReader(t)
 	service := newService(t, newPolicy(t), objects, runtimeconfig.Catalog{}, Options{
-		Claims: sandboxclaims.Disabled(), TemplateWriters: sets.New(templateWriter),
+		Claims: environmentclaims.Disabled(), TemplateWriters: sets.New(templateWriter),
 		ServiceManagers: sets.New(peertls.ActionsURI),
 	})
 	callers := fixtureCallers()
@@ -38,9 +38,8 @@ func serveTemplates(t *testing.T) environmentpb.EnvironmentServiceClient {
 func podTemplateSpec(t *testing.T, image string, extra map[string]any) *structpb.Struct {
 	t.Helper()
 	fields := map[string]any{
-		"pod":           map[string]any{"spec": map[string]any{"containers": []any{map[string]any{"name": "test-runtime", "image": image}}}},
-		"stateVolume":   map[string]any{"name": "test-state", "claim": map[string]any{}, "layout": map[string]any{"type": "DirectoryTree"}},
-		"runtimeVolume": map[string]any{"name": "test-runtime", "claim": map[string]any{}, "layout": map[string]any{"type": "DirectoryTree"}},
+		"pod":         map[string]any{"spec": map[string]any{"containers": []any{map[string]any{"name": "test-runtime", "image": image}}}},
+		"stateVolume": map[string]any{"name": "test-state", "claim": map[string]any{}, "layout": map[string]any{"type": "DirectoryTree"}},
 	}
 	for key, value := range extra {
 		fields[key] = value
@@ -140,7 +139,7 @@ func TestTemplateCreateRetryRecoversAnnotationsWithNUL(t *testing.T) {
 	}
 }
 
-func TestTemplateWritesRefuseSpecsThatCannotStartASandbox(t *testing.T) {
+func TestTemplateWritesRefuseSpecsThatCannotStartAnEnvironment(t *testing.T) {
 	rpc := serveTemplates(t)
 	ctx := serviceContext(t, templateWriter)
 	for name, spec := range map[string]*structpb.Struct{

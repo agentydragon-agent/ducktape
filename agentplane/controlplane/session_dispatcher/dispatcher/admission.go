@@ -15,15 +15,15 @@ import (
 // to the app, except that an Identity with control access can also close a Session.
 func AdmissionMethods(appOnly, closeRule auth.Rule) auth.Methods {
 	return auth.Methods{
-		dispatcherpb.SessionDispatcher_SetupThreadSubscription_FullMethodName:   appOnly,
-		dispatcherpb.SessionDispatcher_ArchiveHistoricalThread_FullMethodName:   appOnly,
-		dispatcherpb.SessionDispatcher_UnarchiveHistoricalThread_FullMethodName: appOnly,
-		dispatcherpb.SessionDispatcher_ListHistoricalThreads_FullMethodName:     appOnly,
-		dispatcherpb.SessionDispatcher_WatchHistoricalThreads_FullMethodName:    appOnly,
-		dispatcherpb.SessionDispatcher_CloseSession_FullMethodName:              closeRule,
-		dispatcherpb.SessionDispatcher_ReopenSession_FullMethodName:             appOnly,
-		dispatcherpb.SessionDispatcher_ArchiveSession_FullMethodName:            appOnly,
-		dispatcherpb.SessionDispatcher_UnarchiveSession_FullMethodName:          appOnly,
+		dispatcherpb.SessionDispatcherService_SetupThreadSubscription_FullMethodName:   appOnly,
+		dispatcherpb.SessionDispatcherService_ArchiveHistoricalThread_FullMethodName:   appOnly,
+		dispatcherpb.SessionDispatcherService_UnarchiveHistoricalThread_FullMethodName: appOnly,
+		dispatcherpb.SessionDispatcherService_ListHistoricalThreads_FullMethodName:     appOnly,
+		dispatcherpb.SessionDispatcherService_WatchHistoricalThreads_FullMethodName:    appOnly,
+		dispatcherpb.SessionDispatcherService_CloseSession_FullMethodName:              closeRule,
+		dispatcherpb.SessionDispatcherService_ReopenSession_FullMethodName:             appOnly,
+		dispatcherpb.SessionDispatcherService_ArchiveSession_FullMethodName:            appOnly,
+		dispatcherpb.SessionDispatcherService_UnarchiveSession_FullMethodName:          appOnly,
 	}
 }
 
@@ -92,15 +92,15 @@ func (s *Service) setAdmission(ctx context.Context, sessionID string, change fun
 // delivery an `InterruptTurn` command takes but without a queue slot: the queue is held. It never wakes
 // a Sandbox, since a Sandbox that is not Ready runs no turn. The command ID names the turn, so a repeat
 // is the same command.
-func (w *DeliveryWorker) abortClosedTurn(ctx context.Context, session *store.Session, sandbox SandboxSnapshot) error {
+func (w *DeliveryWorker) abortClosedTurn(ctx context.Context, session *store.Session, environment EnvironmentSnapshot) error {
 	turn := describeActivity(session).GetObserved().GetActiveTurnId()
-	if turn == "" || sandbox.Blocker != "" {
+	if turn == "" || environment.Blocker != "" {
 		return nil
 	}
 	command := &commandpb.Command{CommandId: "close-abort:" + session.SessionID + ":" + turn, Operation: &commandpb.Command_InterruptTurn{
 		InterruptTurn: &commandpb.InterruptTurn{TurnId: turn},
 	}}
-	if _, err := w.Delivery.Deliver(ctx, sandbox, session.SessionID, command); err != nil {
+	if _, err := w.Delivery.Deliver(ctx, environment, session.SessionID, command); err != nil {
 		w.Logger.Warn("cannot interrupt the turn of a closed Session", "session_id", session.SessionID, "turn_id", turn, "error", err)
 		w.backoff(session.SessionID, command.GetCommandId())
 		return nil

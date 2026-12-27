@@ -9,8 +9,7 @@ state and the workspace, or refuse the change before starting an incompatible wo
 
 `stateVolume` holds runner journals, native harness persistence and the Session records a
 successor Environment needs; a HarnessStore Volume can fill it and move between Environments.
-`runtimeVolume` holds the Runtime's own records and, for Firecracker, the launcher's checkpoints; it
-is always the Sandbox's own claim. `workspaceVolume` holds the agent's working files independently
+`workspaceVolume` holds the agent's working files independently
 of that state. The Sandbox owns each of these PVCs that it created; stopping or replacing an
 incarnation never deletes them. Deleting the Sandbox removes its owned PVCs after quiesce.
 
@@ -32,10 +31,9 @@ controller adds a virtiofs filesystem. The guest must mount the corresponding di
 the checked-in runner guest currently expects a disk workspace, so a VM directory-tree workspace
 also needs suitable guest configuration before activation.
 
-The state and Runtime volumes require an explicit `layout: {type: DirectoryTree}` on a
-`Filesystem` claim, or an ext4 `RawDiskImage` for Firecracker: a Pod mounts each PVC and a VM
-mounts them through virtiofs at `/state` and `/runtime`. The controller records the layout on each
-PVC and pins its name, UID and layout in `Sandbox.status.volumes.{state,runtime}` before attaching
+The state volume requires an explicit `layout: {type: DirectoryTree}` on a
+`Filesystem` claim: a Pod mounts the PVC directly and a VM mounts it through virtiofs at `/state`. The controller records the layout on each
+PVC and pins its name, UID and layout in `Sandbox.status.volumes.state` before attaching
 it.
 
 A foreign or deleting PVC, a non-filesystem claim, a missing or invalid creation record, or a
@@ -54,13 +52,12 @@ and [KubeVirt PVC disks](https://kubevirt.io/user-guide/storage/disks_and_volume
 
 All three backends mount the workspace inside `/state` at `/state/workspaces`.
 The [isolated Pod executor](../../../../cluster/cdk8s/agentplane/environment_sandbox.py)
-mounts the workspace there without mounting the state or Runtime claim.
+mounts the workspace there without mounting the state claim.
 
 | Backend                                                            | Harness `HOME`                   | `/tmp`                        |
 | ------------------------------------------------------------------ | -------------------------------- | ----------------------------- |
 | [Pod](../../../../cluster/cdk8s/agentplane/environment_sandbox.py) | `/home/runner`, 5 GiB `emptyDir` | 20 GiB `emptyDir` on the node |
 | [KubeVirt](../../../env/images/vm.nix)                             | `/state/home`                    | 1 GiB tmpfs                   |
-| [Firecracker](../../../env/images/firecracker-image.nix)           | `/state/home`                    | Guest root filesystem         |
 
 See [guest mounts](../../../env/images/README.md#vm-guest-mount-contracts) and
 [guest harness settings](../../../../cluster/cdk8s/agentplane/environment_guest.py).
@@ -69,9 +66,6 @@ directory under the workspace. [Runtime](../../../env/runtime/internal/workspace
 rejects working directories outside the configured root, including retained paths after a move.
 
 ## Template examples
-
-These are workspace excerpts; the surrounding template still declares its Pod or VM, state
-volume and Runtime volume. They do not change deployed templates or existing PVCs.
 
 After the accepting CRD schema and controller images are pinned, a state volume can declare its
 currently supported layout explicitly:
@@ -194,3 +188,16 @@ the controller never deletes mismatched retained data automatically. A future co
 
 Conversion is separate from first-use formatting and from runner-internal journal schema changes.
 Using the same ext4 filesystem type in two layouts does not remove the need for conversion.
+
+## Retiring the Runtime claim
+
+Use the [guest rollout order](../../../env/images/README.md) before replacing templates.
+Inventory both active and suspended Environments. Upgrade runner and VM images while
+their old mounts are still present. Stop the old controller before writing VM templates
+without the retired slot. Replace the old templates, including any Pod volume mounts
+for `/runtime`, before restarting workloads or requesting final quiescence.
+
+The controller does not detach storage from an existing Pod or running VM. On the next
+start it uses the current template. It never allocates another Runtime PVC. Existing
+bindings stay in the record for teardown: deletion can remove the original owned claim,
+but skips a replacement with a different UID. Never bulk-delete PVCs by name suffix.

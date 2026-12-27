@@ -46,20 +46,21 @@ private def lastSummary (body : List Stmt) : IO (Option (Option Bool)) := do
   return some ((Footprint.summary? k.answers k.state u).map fun x => x.throws)
 
 /-- A native cursor requires the live iteration methods. Unlike a spread,
-a short binding also observes return, including an inherited method. -/
+a short binding or assignment also observes return, including an inherited method. -/
 private def checkIteratorGuards : IO Unit := do
   let array := Expr.arr [.num 1]
   let spread := const "copy" (.arr [.spreadArg array])
   let short := Stmt.bind .const (.array [some (.name "x")] none) array
-  let (ready, units) ← linkUnits [spread, short]
-  let [copy, bind] := units | throw (IO.userError "expected two iterator users")
+  let (ready, units) ← linkUnits [spread, short, .expr (.assignArray [] array)]
+  let [copy, bind, assign] := units | throw (IO.userError "expected three iterator users")
   let check (name : String) (owner : Addr) (key : PropertyKey) (expectCopy : Bool) := do
     let .ok () state := modifyObj owner (fun o =>
       { o with props := setOwn o.props key (.data (.num 0) true false true) }) ready
       | throw (IO.userError "cannot patch iterator method")
     let k := Footprint.Known.start [] state
     unless (Footprint.summary? k.answers k.state copy).isSome == expectCopy &&
-        (Footprint.summary? k.answers k.state bind).isNone do
+        (Footprint.summary? k.answers k.state bind).isNone &&
+        (Footprint.summary? k.answers k.state assign).isNone do
       throw (IO.userError s!"incorrect iterator guard for {name}")
   check "Symbol.iterator" arrayProto (.symbol (.wellKnown .iterator)) false
   check "next" arrayIteratorProto (.str "next") false
@@ -83,7 +84,25 @@ private def checkRegExpSource : IO Unit := do
     | throw (IO.userError "cannot replace RegExp source")
   check replaced true
 
+/-- With no prototypes, six descriptor fields need one set of three guarded
+walks each. Repeating the search for the present fields exceeds this budget. -/
+private def checkDescriptorBudget : IO Unit := do
+  let initial := { initialState World.probe 1 [] with region := 1 }
+  let .ok target s := alloc { proto := none, props := [] } initial
+    | throw (IO.userError "cannot allocate target")
+  let .ok desc t := alloc { proto := none, props := [
+      ("value", .data (.num 7) true true true), ("writable", .data (.bool true) true true true)] } s
+    | throw (IO.userError "cannot allocate descriptor")
+  let search := Footprint.defineProperty? (s := Footprint.Probe.of t) 10 (fun _ _ _ _ => failure)
+    [.obj target, .str "v", .obj desc]
+  let some result := search.run' 18 | throw (IO.userError "repeated descriptor lookup")
+  let after := (Footprint.Probe.of t).runAll result.edits
+  let some (.data (.num value) true false false) := (after.objAt target).bind (fun o => o.props.lookup (.str "v"))
+    | throw (IO.userError "missing descriptor write")
+  unless value == 7 do throw (IO.userError "wrong descriptor value")
+
 public def main : IO Unit := do
+  checkDescriptorBudget
   checkRegExpSource
   checkIteratorGuards
   let check (name : String) (expected : Verdict) (body : List Stmt) (window := 2) (ps : List HostPromise := []) := do
@@ -126,6 +145,16 @@ public def main : IO Unit := do
   check "read after a caught getter throw" .keep
     [counter, getter (.throw (.num 2)), .tryCatch getV none (.block []), seen]
   check "getter reaching the host" .opaque [counter, getter (.ret (host)), getV, seen]
+  let define (body : List Stmt) := Expr.prim .defineProperty [.var "box", .str "v",
+    .obj [.proto (.obj [.getter (.str "enumerable") (.mk (.fixed "get enumerable") .method false [] body none)]),
+      .init (.str "value") (.num 0)]]
+  let changed := define [.expr (.assign (.member .this (.str "value")) (.num 7)), .ret (.bool true)]
+  unless (← lastSummary [box, .ite (.binary .strictEq (.get changed (.str "v")) (.num 7))
+      (.block []) (.throw .undef)]) matches some (some false) do
+    throw (IO.userError "inherited getter must change the receiver before the value field is read")
+  check "descriptor getter throws after a write" .keep
+    [counter, box, .tryCatch (.expr (define [assign 1, .throw .undef])) none (.block []), seen]
+  check "descriptor getter reaching the host" .opaque [box, .expr (define [.ret (host)]), label]
   let makeInstance (name : Name) := const "instance" (.new (.var name) [])
   check "static block" .swap [counter, base [block [assign 1]], label]
   check "static block writes a captured binding" .keep [counter, base [block [assign 1]], seen]
@@ -230,6 +259,14 @@ public def main : IO Unit := do
   -- A throw stops the second statement of either order.
   check "throwing neighbor" .keep [start, .throw (.num 1), label]
   let fail := const "fail" (arrow [] [.throw (.num 1)])
+  let writeArray := const "result" (.assignArray [none, some (.var "calls")] (.arr [.num 1, .num 2]))
+  check "array assignment" .swap [counter, writeArray, label]
+  check "array assignment changes a following read" .keep [counter, writeArray, const "picked" (.var "calls")]
+  check "empty assignment closes" .swap [.expr (.assignArray [] (.arr [])), label]
+  check "array assignment after exhaustion" .swap [box, .expr (.assignArray [some field_] (.arr [])), label]
+  let badKey := Target.member (.var "box") (call "fail")
+  unless (← lastSummary [box, fail, .expr (.assignArray [some badKey] (.arr [.num 1]))]) matches some (some true) do
+    throw (IO.userError "expected a target throw to propagate through iterator close")
   let abrupt := BindingPattern.defaultValue (.name "value") (call "fail")
   let interrupted := Stmt.bind .const (.array [some abrupt] none) (.arr [.undef, .num 2])
   unless (← lastSummary [fail, interrupted]) matches some (some true) do
@@ -331,6 +368,18 @@ public def main : IO Unit := do
     check s!"typeof {name}" (if answered then .swap else .opaque) [const "kind" (.prim (.globalTypeof name) []), label]
       (ps := ps)
   check "typeof of an absent global after a host call" .opaque [start, kind, label] (ps := absent)
+  let fallback (x : Expr) := const "chosen" (.logical .or x (host []))
+  for (owner, key) in [("Object", "hasOwn"), ("Array", "isArray")] do
+    let choose := fallback (member owner key)
+    check s!"{owner}.{key} skips fallback" .swap [choose, label] (ps := [.ecmascript])
+    check s!"{owner}.{key} without a promise" .opaque [choose, label]
+    check s!"{owner}.{key} after host effects" .opaque [start, choose, label] (ps := [.ecmascript])
+    let write := Stmt.expr (.assign (.member (global owner) (.str key)) (.bool false))
+    check s!"{owner}.{key} after overwrite" .opaque [write, choose, label] (ps := [.ecmascript])
+    let both := const "both" (.logical .and (member owner key) (host []))
+    check s!"{owner}.{key} evaluates right operand of &&" .opaque [both, label] (ps := [.ecmascript])
+  check "opaque host function" .opaque [fallback (.host "external"), label]
+  check "HTMLDDA" .opaque [fallback (.host "document.all"), label]
   let realm := const "realm" (global "Math")
   check "promised read through an alias" .swap [realm, const "seen" (.get (.var "realm") (.str "min")), label]
     (ps := promises)
@@ -384,6 +433,11 @@ public def main : IO Unit := do
   check "two maps" .swap [const "a" (make "Map"), const "b" (make "Map")] (ps := members)
   check "argument writes" .keep [counter, const "seen" (make "Array" [.assign (.var "calls") (.num 1)]),
     const "read" (.var "calls")] (ps := members)
+  for (name, arg, expected) in [("negative zero", Expr.num (-0.0), Verdict.swap),
+      ("maximum length", .num 4294967295, .swap), ("string element", .str "2", .swap),
+      ("fractional length", .num 2.5, .opaque), ("length overflow", .num 4294967296, .opaque)] do
+    check s!"Array: {name}" expected [const "seen" (.call (global "Array") [arg]), label] (ps := members)
+    check s!"new Array: {name}" expected [const "seen" (make "Array" [arg]), label] (ps := members)
   -- A collection reads its iterable, and the host makes a date.
   for (name, look) in [("set of an array", make "Set" [.arr [.num 1]]), ("map of an array", make "Map" [.arr []]),
       ("invalid length", make "Array" [.num (-1)]), ("date", make "Date"), ("object", make "Object"),

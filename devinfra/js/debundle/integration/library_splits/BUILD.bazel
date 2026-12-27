@@ -92,6 +92,7 @@ _LIBRARY_SOURCES = [":real_bundles/" + variant + ".mjs" for variant in _LIBRARY_
             library + "/js-files.txt",
             "entry_graph.mjs",
             "operations_ladder/replay.mjs",
+            "public_surface.mjs",
             "smoke.mjs",
             ":real_bundles/" + library + ".min.mjs",
             "//devinfra/js/debundle",
@@ -111,14 +112,35 @@ _LIBRARY_SOURCES = [":real_bundles/" + variant + ".mjs" for variant in _LIBRARY_
             "refusals.mjs",
             ["manual"],
             [
-                ":node_modules/acorn",
+                ":refusal_constructs",
                 "//:node_modules/yaml",
             ],
         ),
     ]
 ]
 
-# The setup prefix runs before the location constructors and prototype write.
+js_library(
+    name = "refusal_constructs",
+    testonly = True,
+    srcs = ["refusal_constructs.mjs"],
+    deps = [":node_modules/acorn"],
+)
+
+js_test(
+    name = "refusal_constructs_test",
+    size = "small",
+    data = [":refusal_constructs"],
+    entry_point = "refusal_constructs_test.mjs",
+)
+
+js_test(
+    name = "public_surface_test",
+    size = "small",
+    data = ["public_surface.mjs"],
+    entry_point = "public_surface_test.mjs",
+)
+
+# Check the location block both before and after the setup prefix.
 js_test(
     name = "acorn_location_setup_test",
     size = "medium",

@@ -623,12 +623,12 @@ multi-target UI need not block initial zero-Environment support.
   coordinate writer authorization, optional and multiple target provenance,
   legacy records and [filters](../history_service/internal/reads/summaries.go).
   Keep [reads](../history_service/api/history_service.proto) available
-  by Session ID without live placement. Preserve [Action authority](../action_service/history/contract/inputs.go).
+  by Session ID without live placement. Preserve [Action authority](../action_service/history/executor.go).
 - [App listings](../app/TODO.md#session-and-environment-listings) —
   adapt [Thread views](../frontend/sessions/client.ts),
   [grouping](../frontend/sessions/thread_groups.ts), pagination and
   [History presentation](task_dag.md#session_history_presentation--represent-sessions-without-a-required-sandbox).
-- [Gateway](../controlplane/environments/runtimeproxy/sandboxes.go),
+- [Gateway](../controlplane/environments/runtimeproxy/environments.go),
   [Runtime](../env/api/environment_runtime.proto) and
   [system tests](../system_tests/driver/agent.py) — retain exact Environment
   and workload fences on lifecycle, quiesce and execution. Reject unauthorized

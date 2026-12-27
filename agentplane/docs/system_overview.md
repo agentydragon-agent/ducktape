@@ -60,7 +60,7 @@ flowchart LR
         docsserver[Static docs server: HTTP 8080 and TLS 8443]
         edge["MCP edge<br/>mTLS gRPC 8443 + HTTP 8081"]
         egress[Egress proxy]
-        egressRules[Rules and EgressAdmin TLS gRPC :8081]
+        egressRules[Rules and EgressAdminService TLS gRPC :8081]
         llm[LLM inference HTTP and ModelConfig RPC over TLS :8080]
         sampler[Central sampler TLS gRPC :8083]
         samplerdb[(Sampler PostgreSQL)]
@@ -256,13 +256,6 @@ and sampler. Environments uses `spiffe://agentplane/runtime-proxy` for outbound 
 independent of the Controller's binding observer. The Sessions-to-Environments hop has its own
 network and method grants.
 
-Firecracker Sandboxes use a controller-owned launcher Pod, a separate SVID-authenticated relay and a
-NixOS guest. Their supervisor checkpoints RAM and all disks, then restores the same Runtime and
-processes in the same Pod. Its launcher serves SPIFFE Workload API credentials over vsock to the
-root guest agent, which serves a restricted Unix endpoint consumed by Runtime. Guest management
-uses a separate gRPC connection for boot/thaw readiness. See [Firecracker Sandboxes](../controlplane/environments/docs/firecracker_sandboxes.md) for the control,
-credential and network boundaries.
-
 A VM guest runs Environment Runtime with Session components and Execution; its relay is in the separate KubeVirt launcher Pod. The Git index is
 standalone, with no dependency on the backend services or the app: it polls a configured Git remote,
 embeds files through an embedding endpoint and owns its own PostgreSQL database
@@ -396,7 +389,7 @@ The opt-in Session tools also forward the effective caller to Dispatcher command
 History reads. Those receivers enforce their own same-principal checks; the existing
 `orchestration_v1` broker path retains its separate authority.
 
-Managed Pod, VM and Firecracker CLIs also receive `AGENTPLANE_HISTORY_URL`, set to the shared local
+Managed Pod and VM CLIs also receive `AGENTPLANE_HISTORY_URL`, set to the shared local
 platform gRPC listener at `http://<local gateway>:3130`. Its History method route connects to
 `history-service.<namespace>.svc.cluster.local:8080` with TLS. The sidecar presents the Sandbox
 Workload SVID and verifies `HISTORY_SERVICE_URI`; the central proxy carries that TLS connection
@@ -518,7 +511,7 @@ ServiceAccount UIDs. Before changing the caller for retained Sessions, follow th
 [ownership Job procedure](../sampler/README.md#service-certificate-admission).
 Rolling back to a bearer-only caller requires the reviewed reverse ownership Job.
 
-The TLS listener trusts the workload bundle. HarnessHost and SamplerAdmin have independent
+The TLS listener trusts the workload bundle. HarnessHost and SamplerAdminService have independent
 service grants. Only the App SVID can [measure journal storage](../journal/stats/service.go).
 Bearer tokens grant no access and the sampler performs no TokenReview. Port 8081 serves
 health checks only.
@@ -561,9 +554,8 @@ flowchart LR
       runtime[Runtime admission and lifecycle]
       sessions[Session manager, adapters and journals]
       execution[Execution API]
-      bootstrap[Bootstrap]
       delivery[History delivery worker]
-      runtime -->|construct and own| sessions & execution & bootstrap & delivery
+      runtime -->|construct and own| sessions & execution & delivery
       sessions -->|journal inventory| delivery
     end
     history[History ingress]
@@ -800,13 +792,13 @@ flowchart LR
     egress -.->|staging reader grant, verified TLS and substituted login| apReplica[(Agentplane PostgreSQL replica)]
     nonSandbox[Action boxes] -->|mTLS box SVID :8888| egress
     standing[Haku UI and Anki sidecars] -->|mTLS standing SVID :8888| egress
-    app -->|EgressAdmin mTLS gRPC :8081; App SVID| egress
+    app -->|EgressAdminService mTLS gRPC :8081; App SVID| egress
     actions -->|policy watches, launcher grants, workload credential resolution: Actions SVID mTLS| policy[PolicyService]
     egress -->|policy watches and workload credential resolution: Egress Proxy SVID mTLS| policy
     policy -->|issue workload Certificates and reconcile native grants| k8s
     egress -->|credential Secret watches and impersonated API requests| k8s
     egress -->|policy-approved requests| other
-    egress -.->|opaque TLS; Rules verifies SVID :8081| rules[Rules and EgressAdmin TLS gRPC :8081]
+    egress -.->|opaque TLS; Rules verifies SVID :8081| rules[Rules and EgressAdminService TLS gRPC :8081]
     egress -.->|opaque TLS to shared SVID RPC listener :8080| llm
     sampler -->|HTTPS or WebSocket mTLS :8080; sampler SVID + typed Identity/Session delegation| llm
     llm -->|model API or WebSocket relay + server-held key| litellm
@@ -830,7 +822,7 @@ for Kubernetes API requests; runners do not project a destination-scoped token.
 Rules, ModelConfig, History, Environments and telemetry share the local gRPC listener on port 3130; exact
 service prefixes select independent upstream connections and authentication.
 
-EgressAdmin admits only the exact configured service identities over mTLS. The App presents
+EgressAdminService admits only the exact configured service identities over mTLS. The App presents
 `spiffe://agentplane/app`; bearer credentials cannot authenticate its admin reads.
 
 Action command/build boxes present their own registration's SVID, subject their caller's

@@ -21,6 +21,9 @@ steps each program takes is not part of it, and neither is what a program did be
 cells. This is [`Certified`](../checker/Compare/Certify.lean). [SPEC](SPEC.md#acceptance) says what else must
 hold before files are published.
 
+The [graph check](../checker/Graph/Module.lean) refuses to create a file that a literal `import()` may load. With
+`root_url`, it resolves the request against the importer's served URL before checking whether it falls under that root.
+
 ## The comparison
 
 1. **Line up.** [`certify`](../checker/Compare/Certify.lean) checks that both programs link to the same
@@ -74,8 +77,10 @@ object it visits. A getter runs with the original receiver as `this`. Its reads,
 count toward the summary. This includes the built-in `RegExp.prototype.source` getter: its body reads
 the receiver's matcher data with the runtime's slot operation. An own property or replacement accessor
 still wins at lookup. The same lookup tracks property presence for `in` and method lookup for `instanceof`.
-A call of the built-in `Object.defineProperty` checks descriptor fields in order through the same lookup,
-including inherited getters. Accessor functions are checked for callability without calling them. The
+A call of the built-in `Object.defineProperty` checks descriptor fields in order. For each field the
+checker uses one verified lookup for both presence and value. It runs inherited getters with the
+descriptor as receiver and looks up the next field after any getter effects.
+Accessor functions are checked for callability without calling them. The
 checker tracks successful writes to local objects with boolean flags and declines unsupported conversions
 and realm-dependent errors.
 Strict `delete` inspects the own descriptor without calling a getter. Logical assignment reads its reference
@@ -94,6 +99,11 @@ A local `new` follows the constructor and instance fields, passing the original 
 run at class definition time. All these operations contribute their reads and writes to the enclosing
 statement, including writes to captured bindings.
 
+Array bindings, array destructuring assignments and spreads share the machine's iterator operations. The checker
+follows native array iteration when it can verify the methods and data reads. In `[box[key()]] = items`, it
+evaluates the target before advancing the iterator. A throw from the target or the write closes a live iterator;
+a throw from the step itself does not. The assignment returns `items`.
+
 ### Allocation
 
 Each statement allocates in its own region, so an object has the same address in both orders. No renaming of addresses
@@ -106,11 +116,29 @@ A read that the host answers, such as the global `Object` or `typeof window`, st
 verdict lists the promises given in `hostPromises`. `hostPromisesUsed` says whether the proof needed any.
 [Promise list](README.md#host-promises)
 
+With `builtins: [ecmascript]`, the checker can resolve `Object.hasOwn` and `Array.isArray` to standard functions.
+When the left operand of `||` or `&&` resolves to a known intrinsic function, it is truthy: `||` skips the fallback
+and `&&` evaluates the right operand. This uses the value that the read returned. A matching property name alone
+proves nothing after a write or a lost promise. Opaque host values, including `document.all`, still stop this check.
+
 The model holds built-in objects such as `Object.prototype` in memory with their standard content. Only `ecmascript`
 leads a program to one of them, and it promises that content too. An unknown statement can change them, so the checker
 forgets them there. If a promise was given, the verdict [warns](README.md#host-promises) which statement that is.
 
+For a declared `root_url`, literal `import()` requests using a local `file:` URL also reserve their physical path.
+This includes percent-escaped spellings of the localhost authority. Node resolves a slashless path such as
+`file:lazy.mjs` from the filesystem root.
+Query strings and fragments distinguish module instances but cannot make a file available as a split target.
+
 ## Refusals
+
+After checking the moves, both file and annotated AST mode enforce the optional
+[import depth limit](README.md#import-depth) on the final graph. This host stack limit is outside the proof.
+
+Before publication, the [rename check](../checker/Graph/Rename.lean) rejects a module `var` whose declaration
+writes a catch parameter. In `catch (x) { var x = 5; }`, the declaration belongs to the module but
+`ResolveBinding` finds the catch parameter for the write. Renaming only the declaration redirects that write.
+This also applies to destructuring and `for-in`/`for-of` heads. A bare `var x;` performs no write.
 
 A refusal means that the checker cannot prove the orders equal. They may still be equal.
 [`Refusal`](../checker/Compare/Refusal.lean) says how the programs could differ:

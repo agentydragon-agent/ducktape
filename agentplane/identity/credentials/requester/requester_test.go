@@ -20,7 +20,7 @@ const testNamespace = "test-requests"
 var stored = memoryrecords.New()
 
 // The owner is data to the requester: no Sandbox exists here.
-func owner(name string, uid types.UID) Owner { return ForSandbox(testNamespace, name, uid) }
+func owner(name string, uid types.UID) Owner { return ForEnvironment(testNamespace, name, uid) }
 
 func newRequester() Requester { return ForRecords(stored) }
 
@@ -312,9 +312,9 @@ type revokeRPCClient struct {
 	boundError   error
 }
 
-func (c *revokeRPCClient) RevokeActionBoxWorkloadRegistration(_ context.Context, request *policypb.RevokeActionBoxWorkloadRegistrationRequest, _ ...grpc.CallOption) (*policypb.RevokeWorkloadRegistrationResponse, error) {
+func (c *revokeRPCClient) RevokeActionBoxWorkloadRegistration(_ context.Context, request *policypb.RevokeActionBoxWorkloadRegistrationRequest, _ ...grpc.CallOption) (*policypb.RevokeActionBoxWorkloadRegistrationResponse, error) {
 	c.boundRequest = request
-	return &policypb.RevokeWorkloadRegistrationResponse{}, c.boundError
+	return &policypb.RevokeActionBoxWorkloadRegistrationResponse{}, c.boundError
 }
 
 func (c *revokeRPCClient) RevokeWorkloadRegistration(_ context.Context, _ *policypb.RevokeWorkloadRegistrationRequest, _ ...grpc.CallOption) (*policypb.RevokeWorkloadRegistrationResponse, error) {

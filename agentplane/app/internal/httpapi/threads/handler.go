@@ -22,10 +22,17 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
+type OperatorThreadStateStore interface {
+	AdvanceThreadSeen(context.Context, threadstore.OperatorScope, int64) error
+	OperatorThreadStates(context.Context, threadstore.Operator) (map[string]threadstore.OperatorThreadState, error)
+	SetThreadTitle(context.Context, threadstore.OperatorScope, string) error
+}
+
 // Store is the app-owned Thread metadata store.
 type Store interface {
 	NoticeStore
 	DraftStore
+	OperatorThreadStateStore
 	GetThread(context.Context, uuid.UUID) (*threadstore.Thread, error)
 	ListPage(context.Context, int, *threadstore.PageCursor) (threadstore.Page, error)
 	Rename(context.Context, uuid.UUID, *string) (threadstore.Thread, error)
@@ -116,7 +123,7 @@ func (h *Handler) operatorScope(ctx context.Context, threadID string) (threadsto
 	return threadstore.OperatorScope{ThreadID: id, Operator: operator}, nil
 }
 
-func (h *Handler) RenameThread(ctx context.Context, request *apppb.RenameThreadRequest) (*apppb.ThreadMetadata, error) {
+func (h *Handler) RenameThread(ctx context.Context, request *apppb.RenameThreadRequest) (*apppb.RenameThreadResponse, error) {
 	id, err := threadTargetID(request.GetThreadId())
 	if err != nil {
 		return nil, err
@@ -137,10 +144,10 @@ func (h *Handler) RenameThread(ctx context.Context, request *apppb.RenameThreadR
 	if err != nil {
 		return nil, threadMutationRPCError(err)
 	}
-	return threadMetadataProto(thread), nil
+	return &apppb.RenameThreadResponse{Metadata: threadMetadataProto(thread)}, nil
 }
 
-func (h *Handler) GetThreadMetadata(ctx context.Context, request *apppb.GetThreadMetadataRequest) (*apppb.ThreadMetadata, error) {
+func (h *Handler) GetThreadMetadata(ctx context.Context, request *apppb.GetThreadMetadataRequest) (*apppb.GetThreadMetadataResponse, error) {
 	id, err := threadTargetID(request.GetThreadId())
 	if err != nil {
 		return nil, err
@@ -152,7 +159,7 @@ func (h *Handler) GetThreadMetadata(ctx context.Context, request *apppb.GetThrea
 	if thread == nil {
 		return nil, status.Error(codes.NotFound, "Thread metadata not found")
 	}
-	return threadMetadataProto(*thread), nil
+	return &apppb.GetThreadMetadataResponse{Metadata: threadMetadataProto(*thread)}, nil
 }
 
 // readThreadMetadata reads every Thread, newest first.
