@@ -40,15 +40,15 @@ theorem getProp_ownData {s : State W} {a : Addr} {o : Obj} {key : String} {v : V
     getProp call (.obj a) (.str key) s = .ok v s := by
   have noProxy : proxyLookup s a key = none := by
     cases count : s.objectCount with
-    | zero => simp [proxyLookup, count, findOnPrototype]
-    | succ n => simp [proxyLookup, count, findOnPrototype, hObj, proxyLookupStep, ordinary, propertyAt, hp]
+    | zero => simp [proxyLookup, count, findOnPrototype_zero]
+    | succ n => simp [proxyLookup, count, findOnPrototype_succ, hObj, proxyLookupStep, ordinary, propertyAt, hp]
   have hLookup : lookupProp a key s = .ok (some (.data v w e c)) s := by
     simp only [lookupProp, noProxy]
     have hCount := State.objectCount_pos_of_objAt hObj
     cases hFuel : s.objectCount with
     | zero => simp [hFuel] at hCount
     | succ n => simp [findProp, propertyAt, hObj, hp, hostConstructorLookup, hostConstructorLookupStep,
-        hFuel, findOnPrototype]
+        hFuel, findOnPrototype_succ]
   change getFrom call a (.obj a) key s = _
   rw [getFrom_of_noProxy call _ noProxy]
   simp only [getOrdinaryFromWith, M.bind_apply, hLookup]
