@@ -15,8 +15,8 @@ namespace CoreJS.SpecRealm
 
 /-- Intrinsics whose hand-written objects stand for them. -/
 def aliases : List (Id × Addr) :=
-  (IntegerViewKind.all.map fun k => (k.intrinsicId.handle, integerViewConstructor k)) ++
-  (IntegerViewKind.all.map fun k => (k.prototypeIntrinsicId.handle, integerViewProto k)) ++
+  (IntegerViewKind.all.map fun k => (IntrinsicIdentity.pathHandle k.name, integerViewConstructor k)) ++
+  (IntegerViewKind.all.map fun k => (IntrinsicIdentity.pathHandle s!"{k.name}.prototype", integerViewProto k)) ++
   [("%Object.prototype%", objectProto), ("%Function.prototype%", functionProto), ("%Array.prototype%", arrayProto),
     ("%AsyncFunction.prototype%", asyncFunctionProto), ("%Iterator.prototype%", iteratorProto),
     ("%GeneratorFunction.prototype.prototype%", generatorProto),
@@ -76,13 +76,18 @@ def stringPrototype : Addr := ⟨0, (addrFixed IntrinsicId.«%String.prototype%�
 /-- The handwritten table reserves each integer-view constructor under the
 matching spec intrinsic name. -/
 theorem integerViewConstructorAlias (kind : IntegerViewKind) :
-    aliases.lookup kind.intrinsicId.handle = some (integerViewConstructor kind) := by
-  cases kind <;> simp [aliases, regexpGetters, IntegerViewKind.all, IntegerViewKind.intrinsicId, List.lookup]
+    aliases.lookup (IntrinsicIdentity.pathHandle kind.name) = some (integerViewConstructor kind) := by
+  cases kind <;> simp [aliases, regexpGetters, IntegerViewKind.all, IntegerViewKind.name,
+    IntrinsicIdentity.pathHandle, List.lookup]
+
+theorem integerViewConstructorHandle (kind : IntegerViewKind) :
+    kind.intrinsicId.handle = IntrinsicIdentity.pathHandle kind.name := by
+  cases kind <;> rfl
 
 /-- The generated objects excluded from `fresh` cannot overwrite any reserved
 integer-view constructor alias when the address table is built. -/
 theorem freshExcludesIntegerViewConstructor (kind : IntegerViewKind) (o : Object)
-    (h : o ∈ fresh) : o.id ≠ kind.intrinsicId.handle := by
+    (h : o ∈ fresh) : o.id ≠ IntrinsicIdentity.pathHandle kind.name := by
   intro heq
   have hnone : (aliases.lookup o.id).isNone := by
     have hfilter : o ∈ objects ∧ (aliases.lookup o.id).isNone := by
@@ -95,7 +100,8 @@ theorem freshExcludesIntegerViewConstructor (kind : IntegerViewKind) (o : Object
 independent table check lives in `SpecRealm/HeapTest.lean`. -/
 theorem addr_integerViewConstructor (kind : IntegerViewKind) :
     addrFixed kind.intrinsicId = integerViewConstructor kind := by
-  simp only [addrFixed, addr, integerViewConstructorAlias]
+  rw [addrFixed, integerViewConstructorHandle]
+  simp only [addr, integerViewConstructorAlias]
 
 def wellKnown (member : String) : WellKnownSymbol :=
   match WellKnownSymbol.ofSpecMember? member with

@@ -140,7 +140,7 @@ def all : List IntrinsicId := [
 ${all.join(",\n")}
 ]
 
-@[simp] def handle : IntrinsicId → String
+def handle : IntrinsicId → String
 ${handles.join("\n")}
 
 def ofHandle? (name : String) : Option IntrinsicId :=
