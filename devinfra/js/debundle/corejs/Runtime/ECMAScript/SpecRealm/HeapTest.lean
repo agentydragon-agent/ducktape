@@ -78,9 +78,11 @@ private def checkFixedIds : IO Unit := do
       require (address == integerViewProto .uint8)
         "the computed typed-array prototype path resolved to the wrong address"
   | .error reason => throw (IO.userError s!"the computed typed-array path failed: {reason}")
-  require (SpecRealm.addrPathChecked "MissingIntrinsic" ==
-      .error "unknown intrinsic path %MissingIntrinsic% in the generated catalog")
-    "an unknown computed intrinsic path did not return a useful error"
+  match SpecRealm.addrPathChecked "MissingIntrinsic" with
+  | .error reason =>
+      require (reason == "unknown intrinsic path %MissingIntrinsic% in the generated catalog")
+        "an unknown computed intrinsic path did not return a useful error"
+  | .ok _ => throw (IO.userError "an unknown computed intrinsic path resolved successfully")
 
 def main : IO Unit := do
   checkAddresses
