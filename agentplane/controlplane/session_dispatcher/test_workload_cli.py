@@ -53,7 +53,6 @@ async def test_workload_session_binding(
         proc = await asyncio.create_subprocess_exec(
             binary,
             "--json",
-            "session-dispatcher",
             *args,
             env={"AGENTPLANE_SESSIONS_URL": sessions_url},
             stdout=asyncio.subprocess.PIPE,
@@ -68,10 +67,7 @@ async def test_workload_session_binding(
     identity = sandbox.execution_identity
     spec = session_pb2.SessionSpec(
         placement=session_pb2.SessionPlacement(
-            environment_hosted=session_pb2.EnvironmentHostedPlacement(
-                environment=session_pb2.ExactEnvironment(name=sandbox.name, uid=sandbox.uid),
-                harness=session_pb2.HARNESS_CODEX,
-            )
+            environment_hosted=session_pb2.EnvironmentHostedPlacement(harness=session_pb2.HARNESS_CODEX)
         ),
         model="test-model",
         cwd=str(tmp_path),
@@ -79,14 +75,11 @@ async def test_workload_session_binding(
     )
     session_id = str(uuid4())
     create = (
+        "session-dispatcher",
         "create",
         session_id,
-        "--sandbox",
-        sandbox.name,
         "--sandbox-uid",
         sandbox.uid,
-        "--identity",
-        identity.name,
         "--identity-uid",
         identity.uid,
         "--spec",
@@ -110,7 +103,7 @@ async def test_workload_session_binding(
                 ]
             },
         )
-        await manager.create_policy_binding(
+        binding = await manager.create_policy_binding(
             "bind", {"subject": {"identity": {"name": identity.name}}, "policySetRefs": [{"name": "bind"}]}
         )
         await manager.wait_for_binding("bind", "EnvironmentReady", timeout_s=15, poll_s=0.1)
@@ -118,18 +111,28 @@ async def test_workload_session_binding(
         assert created["sessionId"] == session_id
         retained = await dispatcher.get_session(session_id)
         assert retained.identity == identity
+        # The Dispatcher resolves labels and retains the original placement for older readers.
+        spec.placement.environment_hosted.environment.CopyFrom(
+            session_pb2.ExactEnvironment(name=sandbox.name, uid=sandbox.uid)
+        )
         assert retained.placement == spec.placement
+        assert created["placement"] == MessageToDict(spec.placement)
         assert created["identity"] == MessageToDict(identity)
-        await manager.delete_policy_binding("bind")
+        await manager.delete_policy_binding(record_uid=binding.identity.uid)
 
     # A fresh creation is denied again, but replay returns the original receipt.
     other_id = str(uuid4())
-    denied = await cli("create", other_id, *create[2:], denied=True)
+    denied = await cli("session-dispatcher", "create", other_id, *create[3:], denied=True)
     assert denied["error"]["code"] == "PERMISSION_DENIED", denied
     recovered = await cli(*create)
-    for field in ("sessionId", "identity", "createdAt"):
-        assert recovered[field] == created[field]
-    listed = await cli("list")
+    # An older spec with the resolved name matches the same receipt. A different name must still conflict.
+    named = await cli(*create[:-1], MessageToJson(spec))
+    for field in ("sessionId", "identity", "placement", "createdAt"):
+        assert recovered[field] == named[field] == created[field]
+    spec.placement.environment_hosted.environment.name = "wrong-name"
+    conflict = await cli(*create[:-1], MessageToJson(spec), denied=True)
+    assert conflict["error"]["code"] == "ALREADY_EXISTS", conflict
+    listed = await cli("rpc", "sessions", "ListSessions", '{"limit":50}')
     assert not any(row["sessionId"] == other_id for row in listed["sessions"])
     (existing,) = [row for row in listed["sessions"] if row["sessionId"] == session_id]
     assert existing["identity"] == created["identity"]

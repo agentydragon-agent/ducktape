@@ -11,35 +11,42 @@ Sessions starts with the authored option unchecked.
 
 When enabled, a central sampler launch offers an authored Thread option checked by default. The app
 pairs independent Session and Thread IDs, creates the Session once and retries only the Thread
-and subscription setup. A tab remembers navigation IDs, never the setup script or instructions.
+and subscription setup. Both calls pin the Session Identity by UID. Thread Service supplies
+the agent name for attribution. Every Thread server must accept UID-only creation before this
+client rolls out. A tab remembers navigation IDs, never the setup script or instructions.
 
 The sidebar and full Thread list share a `WatchThreads` stream. Scrolling expands the window of
 recent Threads. A post or edit can bring an older Thread to the top even if it wasn't loaded.
 The lists sort by last activity (creation time for an empty Thread), then Thread ID, newest first.
 They retain the last complete window through reconnects and expansion until `caught_up`.
-Each preview is cached by Thread ID and change number.
+Rows show relative last activity, with the exact time on hover. Each list searches the loaded
+window (title, agent, Thread ID and preview). While filtering, that list offers Search older
+Threads instead of expanding automatically. An empty search result refers only to loaded Threads.
+The lists share attachment watches and up to four concurrent preview reads. Each preview is cached
+by Thread ID and change number.
 Message previews render single-line Markdown. Attached Sessions show their activity and archive markers
-when their subscriptions are available.
+when their subscriptions are available. Session links follow Dispatcher subscription updates
+and expire at the subscription deadline.
+
+Every row has a fixed-width leading icon: Session status, an archive box when all known previous
+Sessions are archived, or a speech bubble when there is no confirmed link. The unread dot sits
+at its upper left. The upper-right pencil indicates a nonblank Thread draft outside the editor.
 
 Unread dots in both lists compare the last message change (including edits) with a private
 per-operator read position stored in the app. Only the end of the conversation visible in a focused
-tab for 400 ms advances that position. Older tabs cannot move it backwards. The sidebar, list and messenger share one
+tab for 400 ms advances that position. Older tabs cannot move it backwards. Saving retries transient failures
+up to three times for the same observed position. The Thread row and messenger show progress
+and any final failure; only confirmed read positions clear unread dots. The sidebar, list and messenger share one
 `WatchOperatorThreadStates` stream. A reconnect retains the last complete snapshot until the next
 `caught_up`, including for an empty set.
-
-TODO: Consider letting the agent see how far an operator has read. Would this require moving
-read positions into Thread Service and treating each operator’s OIDC identity as a separate
-participant? Keep read positions distinct from notification delivery cursors.
 
 The app stores each operator’s title and title history privately, keyed by verified OIDC issuer,
 subject and Thread ID. Lists and search use that operator’s title.
 The topbar uses the same inline editor as a Session: Enter or blur saves, Escape cancels, and blank
 clears. Renaming never marks messages unread, changes list order or renames the attached Session.
 
-TODO: Consider generated titles and archiving Threads.
-
 The Thread list, messenger and composer use the full pane width, like Sessions.
-The messenger at `/threads/:id` reads authored messages directly. The topbar links to `/threads` and shows
+The messenger at `/threads/:id` reads authored messages directly. The topbar shows
 the editable title, Session status icon and Inspect Session link. Both authors’ messages and earlier revisions render
 Markdown. Editing uses the original source. The composer shares the Session’s Interrupt and Send
 icons. Scrolling up loads older messages automatically. Only the author
@@ -59,6 +66,8 @@ from new-message drafts.
 
 Session rows on Home, the sidebar and Sandbox pages open the inspector at `/sessions/:sessionId`.
 A Thread row opens the messenger. Inspect Session and Back to Thread switch between the linked views.
+Opening a Thread URL in a fresh tab also shows Inspect Session for each current subscription
+to that Thread, even if the Thread is outside the loaded list.
 The inspector hides direct message input while checking subscriptions. With a current or pending
 Thread attachment, only checking **Send directly to Session** reveals the input. If lookup fails,
 the inspector uses the link from Inspect Session or pending setup, leaving standalone input available.
