@@ -17,7 +17,11 @@ The sidebar and full Thread list share a `WatchThreads` stream. Scrolling expand
 recent Threads. A post or edit can bring an older Thread to the top even if it wasn't loaded.
 The lists sort by last activity (creation time for an empty Thread), then Thread ID, newest first.
 They retain the last complete window through reconnects and expansion until `caught_up`.
-Each preview is cached by Thread ID and change number.
+Rows show relative last activity, with the exact time on hover. Each list searches the loaded
+window (title, agent, Thread ID and preview). While filtering, that list offers Search older
+Threads instead of expanding automatically. An empty search result refers only to loaded Threads.
+The lists share attachment watches and up to four concurrent preview reads. Each preview is cached
+by Thread ID and change number.
 Message previews render single-line Markdown. Attached Sessions show their activity and archive markers
 when their subscriptions are available. Session links follow Dispatcher subscription updates
 and expire at the subscription deadline.
@@ -28,24 +32,16 @@ at its upper left. The upper-right pencil indicates a nonblank Thread draft outs
 
 Unread dots in both lists compare the last message change (including edits) with a private
 per-operator read position stored in the app. Only the end of the conversation visible in a focused
-tab for 400 ms advances that position. Older tabs cannot move it backwards. The sidebar, list and messenger share one
+tab for 400 ms advances that position. Older tabs cannot move it backwards. Saving retries transient failures
+up to three times for the same observed position. The Thread row and messenger show progress
+and any final failure; only confirmed read positions clear unread dots. The sidebar, list and messenger share one
 `WatchOperatorThreadStates` stream. A reconnect retains the last complete snapshot until the next
 `caught_up`, including for an empty set.
-
-TODO: When an operator returns to a Thread, mark where they left off and highlight messages
-posted or edited since then, including edits above the marker. Keep those cues visible even
-if opening the Thread advances the read position.
-
-TODO: Consider letting the agent see how far an operator has read. Would this require moving
-read positions into Thread Service and treating each operator’s OIDC identity as a separate
-participant? Keep read positions distinct from notification delivery cursors.
 
 The app stores each operator’s title and title history privately, keyed by verified OIDC issuer,
 subject and Thread ID. Lists and search use that operator’s title.
 The topbar uses the same inline editor as a Session: Enter or blur saves, Escape cancels, and blank
 clears. Renaming never marks messages unread, changes list order or renames the attached Session.
-
-TODO: Consider generated titles and archiving Threads.
 
 The Thread list, messenger and composer use the full pane width, like Sessions.
 The messenger at `/threads/:id` reads authored messages directly. The topbar links to `/threads` and shows
