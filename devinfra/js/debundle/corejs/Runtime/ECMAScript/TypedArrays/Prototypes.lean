@@ -21,7 +21,7 @@ def integerViewBaseObject : Obj :=
 
 def integerViewBaseConstructorObject : Obj :=
   { proto := some functionProto, code := some (.host (.intrinsic .«%TypedArray%»)),
-    props := nativeFunctionProperties "TypedArray" 0 ++ SpecRealm.propertiesFixed .«%TypedArray%" }
+    props := nativeFunctionProperties "TypedArray" 0 ++ SpecRealm.propertiesFixed .«%TypedArray%» }
 
 /-- [TypedArray constructors](https://tc39.es/ecma262/#sec-typedarray-constructors)
 and [their prototypes](https://tc39.es/ecma262/#sec-properties-of-the-typedarray-prototype-objects)

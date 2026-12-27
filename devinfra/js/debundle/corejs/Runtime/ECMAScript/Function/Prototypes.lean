@@ -38,25 +38,25 @@ def functionToStringObject : Obj :=
     props := nativeFunctionProperties "toString" 0 }
 
 def asyncFunctionPrototype : Obj :=
-  { proto := some functionProto, props := SpecRealm.propertiesFixed .«%AsyncFunction.prototype%" }
+  { proto := some functionProto, props := SpecRealm.propertiesFixed .«%AsyncFunction.prototype%» }
 
 def iteratorPrototype : Obj :=
-  { proto := some objectProto, props := SpecRealm.propertiesFixed .«%Iterator.prototype%" }
+  { proto := some objectProto, props := SpecRealm.propertiesFixed .«%Iterator.prototype%» }
 
 def generatorPrototype : Obj :=
-  { proto := some iteratorProto, props := SpecRealm.propertiesFixed .«%GeneratorFunction.prototype.prototype%" }
+  { proto := some iteratorProto, props := SpecRealm.propertiesFixed .«%GeneratorFunction.prototype.prototype%» }
 
 def generatorFunctionPrototype : Obj :=
-  { proto := some functionProto, props := SpecRealm.propertiesFixed .«%GeneratorFunction.prototype%" }
+  { proto := some functionProto, props := SpecRealm.propertiesFixed .«%GeneratorFunction.prototype%» }
 
 def asyncIteratorPrototype : Obj :=
-  { proto := some objectProto, props := SpecRealm.propertiesFixed .«%AsyncIteratorPrototype%" }
+  { proto := some objectProto, props := SpecRealm.propertiesFixed .«%AsyncIteratorPrototype%» }
 
 def asyncGeneratorPrototype : Obj :=
-  { proto := some asyncIteratorProto, props := SpecRealm.propertiesFixed .«%AsyncGeneratorFunction.prototype.prototype%" }
+  { proto := some asyncIteratorProto, props := SpecRealm.propertiesFixed .«%AsyncGeneratorFunction.prototype.prototype%» }
 
 def asyncGeneratorFunctionPrototype : Obj :=
-  { proto := some functionProto, props := SpecRealm.propertiesFixed .«%AsyncGeneratorFunction.prototype%" }
+  { proto := some functionProto, props := SpecRealm.propertiesFixed .«%AsyncGeneratorFunction.prototype%» }
 
 end CoreJS
 

@@ -23,7 +23,7 @@ def arrayIteratorNextAddr : Addr := SpecRealm.addrFixed IntrinsicId.«%ArrayIter
 
 @[match_pattern] abbrev arrayIteratorNextValue : Val := .obj arrayIteratorNextAddr
 
-def arrayIteratorPrototype : Obj := SpecRealm.materializeFixed .«%ArrayIteratorPrototype%"
+def arrayIteratorPrototype : Obj := SpecRealm.materializeFixed .«%ArrayIteratorPrototype%»
 
 end CoreJS
 
