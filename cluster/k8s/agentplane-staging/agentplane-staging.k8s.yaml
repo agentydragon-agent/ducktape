@@ -13261,6 +13261,13 @@ data:
       max_retained_wal_bytes: "1073741824"
       status_interval: 5s
     policy_recovery_wait: 5s
+    worker_timing:
+      lease: 30s
+      sweep: 5s
+      executor_heartbeat: 10s
+      executor_health_timeout: 45s
+      drain: 20s
+      stop: 5s
 immutable: false
 ---
 apiVersion: rbac.authorization.k8s.io/v1
