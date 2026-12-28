@@ -33,6 +33,7 @@ import (
 	policyservicetesting "github.com/agentydragon/ducktape/agentplane/policy/testing/policyservice"
 	environmentlifecyclepb "github.com/agentydragon/ducktape/agentplane/proto/environmentlifecyclepb"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
+	"github.com/agentydragon/ducktape/agentplane/proto/volumepb"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcmethods"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcstream"
 	"github.com/google/uuid"
@@ -296,7 +297,7 @@ func TestDeleteOwnPooledLaunch(t *testing.T) {
 		t.Fatal(err)
 	}
 	pool := uuid.MustParse(createVolumePool(t, rpc, "fast"))
-	volume := func(purpose recordstore.VolumePurpose) string {
+	volume := func(purpose volumepb.VolumePurpose) string {
 		t.Helper()
 		v, err := objects.rows.CreatePoolVolume(ctx, recordstore.Volume{UID: uuid.New(), Purpose: purpose, PoolUID: pool, Layout: layout, CapacityBytes: 1 << 30})
 		if err != nil {
@@ -309,7 +310,7 @@ func TestDeleteOwnPooledLaunch(t *testing.T) {
 	}
 	env := &environmentapi.Environment{Namespace: discoveryNamespace, Name: "paired", Spec: environmentapi.EnvironmentSpec{
 		Template: "pod", Running: true, Identity: &environmentapi.IdentityRef{Name: "acting", UID: uuid.NewString()},
-		WorkspaceVolumeUID: volume(recordstore.Workspace), HarnessStoreUID: volume(recordstore.HarnessStore),
+		WorkspaceVolumeUID: volume(volumepb.VolumePurpose_VOLUME_PURPOSE_WORKSPACE), HarnessStoreUID: volume(volumepb.VolumePurpose_VOLUME_PURPOSE_HARNESS_STORE),
 	}}
 	req := &environmentpb.CreateEnvironmentRequest{
 		Name: env.Name, Template: env.Spec.Template, ActingIdentityUid: env.Spec.Identity.UID,

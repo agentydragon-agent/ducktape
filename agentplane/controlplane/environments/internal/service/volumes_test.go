@@ -135,7 +135,7 @@ func TestPooledVolumeLauncher(t *testing.T) {
 	}
 	rpc := pb.NewEnvironmentServiceClient(serveFixture(t, methods, func(server *grpc.Server) { pb.RegisterEnvironmentServiceServer(server, s) }))
 	pool := uuid.MustParse(createVolumePool(t, rpc, "ssd-retain"))
-	volume := func(purpose recordstore.VolumePurpose, poolUID uuid.UUID) string {
+	volume := func(purpose volumepb.VolumePurpose, poolUID uuid.UUID) string {
 		t.Helper()
 		v, err := objects.rows.CreateVolume(ctx, recordstore.Volume{
 			UID: uuid.New(), Purpose: purpose, PoolUID: poolUID, Layout: layout,
@@ -154,7 +154,7 @@ func TestPooledVolumeLauncher(t *testing.T) {
 	req := &pb.CreateEnvironmentRequest{
 		Name: "paired", Template: "pod", ActingIdentityUid: actor.UID,
 		LaunchOrigin:    &pb.EnvironmentLaunchOrigin{CallerIdentity: &identitypb.Identity{Uid: caller.UID}, ActionGroup: "orchestration_v1"},
-		HarnessStoreUid: volume(recordstore.HarnessStore, pool), WorkspaceVolumeUid: volume(recordstore.Workspace, pool),
+		HarnessStoreUid: volume(volumepb.VolumePurpose_VOLUME_PURPOSE_HARNESS_STORE, pool), WorkspaceVolumeUid: volume(volumepb.VolumePurpose_VOLUME_PURPOSE_WORKSPACE, pool),
 	}
 	if _, err := rpc.CreateEnvironment(serviceContext(t, peertls.AppURI), req); status.Code(err) != codes.PermissionDenied {
 		t.Fatalf("ordinary launcher: %v", err)
@@ -179,8 +179,8 @@ func TestPooledVolumeLauncher(t *testing.T) {
 	}
 	// State is reserved first. Each failed workspace must roll back the
 	// Environment and that reservation, so the next create can still succeed.
-	legacy := volume(recordstore.Workspace, uuid.Nil)
-	for _, uid := range []string{legacy, uuid.NewString(), volume(recordstore.HarnessStore, pool)} {
+	legacy := volume(volumepb.VolumePurpose_VOLUME_PURPOSE_WORKSPACE, uuid.Nil)
+	for _, uid := range []string{legacy, uuid.NewString(), volume(volumepb.VolumePurpose_VOLUME_PURPOSE_HARNESS_STORE, pool)} {
 		bad := proto.CloneOf(req)
 		bad.WorkspaceVolumeUid = uid
 		reject(bad, codes.FailedPrecondition)
@@ -686,7 +686,7 @@ func TestUnpooledVolumeKeepsItsUID(t *testing.T) {
 	}
 	// Simulate a Volume created before the pool API was available.
 	v, err := objects.rows.CreateVolume(ctx, recordstore.Volume{
-		UID: uuid.MustParse(legacy.Uid), Purpose: recordstore.Workspace,
+		UID: uuid.MustParse(legacy.Uid), Purpose: volumepb.VolumePurpose_VOLUME_PURPOSE_WORKSPACE,
 		Layout:     templatespec.VolumeLayout{Type: templatespec.DirectoryTree},
 		Kubernetes: recordstore.KubernetesVolume{StorageClass: class}, CapacityBytes: legacy.CapacityBytes,
 	})

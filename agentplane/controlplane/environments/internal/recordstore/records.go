@@ -8,6 +8,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/api/environmentpb"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/environmentapi"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/sqlcdb"
+	"github.com/agentydragon/ducktape/agentplane/proto/volumepb"
 	"github.com/google/uuid"
 	"google.golang.org/protobuf/proto"
 	"k8s.io/apimachinery/pkg/types"
@@ -121,7 +122,7 @@ func (r Records) MatchesPooledLaunch(ctx context.Context, env *environmentapi.En
 		spec.WorkspaceVolumeUID == spec.HarnessStoreUID {
 		return false, nil
 	}
-	for raw, purpose := range map[string]VolumePurpose{spec.WorkspaceVolumeUID: Workspace, spec.HarnessStoreUID: HarnessStore} {
+	for raw, purpose := range map[string]volumepb.VolumePurpose{spec.WorkspaceVolumeUID: volumepb.VolumePurpose_VOLUME_PURPOSE_WORKSPACE, spec.HarnessStoreUID: volumepb.VolumePurpose_VOLUME_PURPOSE_HARNESS_STORE} {
 		id, err := uuid.Parse(raw)
 		if err != nil || id == uuid.Nil || id.String() != raw {
 			return false, nil
