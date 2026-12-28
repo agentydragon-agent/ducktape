@@ -3,7 +3,7 @@
 import hashlib
 import json
 
-from cdk8s import ApiObjectMetadata, JsonPatch
+from cdk8s import ApiObject, ApiObjectMetadata, JsonPatch
 from cdk8s_plus_34 import ConfigMap, k8s
 from constructs import Construct
 from prometheus_operator_podmonitor_crds.com.coreos.monitoring import (
@@ -206,7 +206,9 @@ def add_basalt(scope: Construct) -> None:
     # The conversation-cache RAM tier page-locks parked conversations (mlock); the default 8 MiB
     # memlock cap locks nothing, so raise RLIMIT_MEMLOCK for the pod. PodSecurityContext in this
     # cdk8s_plus version has no limits field, so patch it in after synthesis.
-    deployment.add_json_patch(JsonPatch.add("/spec/template/spec/securityContext/limits", {"lockMemory": True}))
+    ApiObject.of(deployment).add_json_patch(
+        JsonPatch.add("/spec/template/spec/securityContext/limits", {"lockMemory": True})
+    )
     k8s.KubeService(
         scope,
         "basalt-service",
