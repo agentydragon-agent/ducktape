@@ -179,7 +179,10 @@ def add_basalt(scope: Construct) -> None:
                     image_pull_secrets=[k8s.LocalObjectReference(name=image_automation.GITLAB_PULL_SECRET)],
                     runtime_class_name="nvidia",
                     node_selector={gpu.HOSTNAME_LABEL: gpu.NODE},
-                    security_context=k8s.PodSecurityContext(seccomp_profile=k8s.SeccompProfile(type="RuntimeDefault")),
+                    # The conversation-cache RAM tier page-locks parked conversations (mlock); the default
+                    # 8 MiB memlock cap locks nothing, so raise RLIMIT_MEMLOCK for the pod.
+                    # PodSecurityContext in this cdk8s_plus version has no limits field, so pass a raw dict.
+                    security_context={"seccompProfile": {"type": "RuntimeDefault"}, "limits": {"lockMemory": True}},
                     containers=[server],
                     volumes=[
                         *(
