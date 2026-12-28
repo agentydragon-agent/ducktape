@@ -42,11 +42,15 @@ func (r Records) CreateWithReceipt(ctx context.Context, environment *environment
 	receipt := &sqlcdb.ProjectCreateReceiptParams{
 		CreatorSpiffeID: caller, InitialIdentityUID: request.GetActingIdentityUid(), RequestProto: wire,
 	}
-	return r.Store.create(ctx, environment, r.IndependentVolumeDefaults, receipt)
+	volumes := volumePolicy{
+		defaults:   r.IndependentVolumeDefaults,
+		pooledPair: request.GetLaunchOrigin() != nil && (request.GetWorkspaceVolumeUid() != "" || request.GetHarnessStoreUid() != ""),
+	}
+	return r.Store.create(ctx, environment, volumes, receipt)
 }
 
 func (r Records) Create(ctx context.Context, environment *environmentapi.Environment) error {
-	return r.Store.create(ctx, environment, r.IndependentVolumeDefaults, nil)
+	return r.Store.create(ctx, environment, volumePolicy{defaults: r.IndependentVolumeDefaults}, nil)
 }
 
 // WriteSpec applies change to the spec of sandbox as read, writes the spec over that record, and sets sandbox to the

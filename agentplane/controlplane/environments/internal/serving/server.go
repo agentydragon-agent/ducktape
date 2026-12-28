@@ -190,6 +190,7 @@ func New(
 		VolumeManagers:            sets.New(settings.GetVolumeManagers()...),
 		PooledLaunchDeleters:      sets.New(settings.GetPooledLaunchDeleters()...),
 		ServiceLaunchers:          sets.New(settings.GetServiceLaunchers()...),
+		PooledVolumeLaunchers:     sets.New(settings.GetPooledVolumeLaunchers()...),
 		WakeExecutors:             sets.New(settings.GetWakeExecutors()...),
 		IndependentVolumeDefaults: settings.GetIndependentVolumeDefaults(),
 		TemplateWriters:           sets.New(settings.GetTemplateWriters()...),
