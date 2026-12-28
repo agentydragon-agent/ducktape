@@ -467,6 +467,7 @@ py_library(
         "//agentplane:crd_group",
         "//agentplane:subjects",
         "//agentplane/action_service:catalog",
+        "//agentplane/action_service/api:execution_profile_mode_pb2",
         "//agentplane/controlplane/environments:config_pb2",
         "//agentplane/identity/auth:delegation_pb2",
         "//agentplane/net/peertls:config",

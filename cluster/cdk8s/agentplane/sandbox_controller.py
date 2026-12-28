@@ -12,7 +12,8 @@ from constructs import Construct
 from google.protobuf.duration_pb2 import Duration
 from prometheus_operator_crds.com.coreos.monitoring import ServiceMonitor
 
-from agentplane.action_service.catalog import SERVICE_PROFILE_PEERS_BY_GROUP, VOLUME_ACTIONS
+from agentplane.action_service.api import execution_profile_mode_pb2
+from agentplane.action_service.catalog import POOL_READ_ACTIONS, SERVICE_PROFILE_PEERS_BY_GROUP, VOLUME_ACTIONS
 from agentplane.controlplane.environments import config_pb2
 from agentplane.identity.auth import delegation_pb2
 from agentplane.net.peertls import config_pb2 as peertls_config_pb2  # collides with this service's config_pb2
@@ -96,18 +97,20 @@ def environment_service_authority(
         else frozenset()
     )
     service_actions = actions.service_profile_actions(env)
-    volume_actions = {(actions.ENVIRONMENTS_GROUP, name) for name in VOLUME_ACTIONS}
-    # volume_managers authorizes the four unary methods together, without Environment read access.
-    if service_actions & volume_actions and not volume_actions <= service_actions:
-        raise ValueError("Volume manager authority requires all four unary Volume Actions")
+    storage_actions = {(actions.ENVIRONMENTS_GROUP, name) for name in (*VOLUME_ACTIONS, *POOL_READ_ACTIONS)}
+    # Storage Actions use the same endpoint but need no Environment inventory grant.
     needs_reader = any(
         "environment_service" in SERVICE_PROFILE_PEERS_BY_GROUP[group][name]
-        for group, name in service_actions - volume_actions
+        for group, name in service_actions - storage_actions
     )
     delegated_methods = list(_ENVIRONMENT_SERVICE_DELEGATED_METHODS)
     if env.actions.environments is not None:
         for action, method in (("get_storage_pool", "GetStoragePool"), ("list_storage_pools", "ListStoragePools")):
-            if env.actions.environments.action_profiles.get(action):
+            if any(
+                env.actions.execution_profiles[profile].execution_mode
+                == execution_profile_mode_pb2.EXECUTION_PROFILE_MODE_CALLER_IDENTITY
+                for profile in env.actions.environments.action_profiles.get(action, ())
+            ):
                 delegated_methods.append(f"{_ENVIRONMENT_SERVICE}{method}")
     return EnvironmentServiceAuthority(
         # The Session Dispatcher reads its Sandbox inventory, bindings and inbox tags here; the Policy Controller reads
@@ -116,7 +119,7 @@ def environment_service_authority(
         | orchestration
         | (frozenset({ACTIONS_URI}) if needs_reader else frozenset()),
         service_managers=frozenset({APP_URI}),
-        volume_managers=frozenset({ACTIONS_URI}) if volume_actions <= service_actions else frozenset(),
+        volume_managers=env.volume_managers,
         service_launchers=orchestration,
         service_operators=operator_service_callers
         | (frozenset({ACTIONS_URI}) if (actions.ENVIRONMENTS_GROUP, "resume") in service_actions else frozenset()),
