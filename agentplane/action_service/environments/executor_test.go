@@ -17,6 +17,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/api/environmentpb"
 	"github.com/agentydragon/ducktape/agentplane/grpc/actionstatus"
 	"github.com/agentydragon/ducktape/agentplane/proto/environmentlifecyclepb"
+	"github.com/agentydragon/ducktape/agentplane/proto/volumepb"
 	"google.golang.org/genproto/googleapis/rpc/code"
 	statuspb "google.golang.org/genproto/googleapis/rpc/status"
 	"google.golang.org/grpc"
@@ -184,7 +185,7 @@ func requestFor(action string, args any) store.ExecutionRequest {
 func volumeArguments() map[string]any {
 	return map[string]any{
 		"uid": serviceexectest.CommandID, "pool_uid": serviceexectest.SessionID,
-		"purpose": "Workspace", "layout": "DirectoryTree", "capacity_bytes": "9007199254740993",
+		"purpose": "VOLUME_PURPOSE_WORKSPACE", "layout": "VOLUME_LAYOUT_DIRECTORY_TREE", "capacity_bytes": "9007199254740993",
 	}
 }
 
@@ -211,7 +212,9 @@ func TestServiceProfileForwardsPoolReadsAndExactVolumeRetries(t *testing.T) {
 	}
 	want := &environmentpb.CreateVolumeRequest{
 		Uid: serviceexectest.CommandID, PoolUid: serviceexectest.SessionID,
-		Purpose: "Workspace", Layout: "DirectoryTree", CapacityBytes: 9007199254740993,
+		Purpose:       volumepb.VolumePurpose_VOLUME_PURPOSE_WORKSPACE,
+		Layout:        volumepb.VolumeLayout_VOLUME_LAYOUT_DIRECTORY_TREE,
+		CapacityBytes: 9007199254740993,
 	}
 	for range 2 {
 		backend.CreatedVolume = nil
@@ -219,8 +222,24 @@ func TestServiceProfileForwardsPoolReadsAndExactVolumeRetries(t *testing.T) {
 		if err != nil || outcome.State != store.ExecutionSucceeded || !proto.Equal(backend.CreatedVolume, want) {
 			t.Fatalf("outcome=%+v error=%v CreateVolume request=%v", outcome, err, backend.CreatedVolume)
 		}
-		if !strings.Contains(string(outcome.Result), `"9007199254740993"`) {
-			t.Fatalf("inexact volume response %s", outcome.Result)
+		var result struct {
+			Volume struct {
+				Purpose    string `json:"purpose"`
+				Layout     string `json:"layout"`
+				Capacity   string `json:"capacity_bytes"`
+				Kubernetes struct {
+					State    string `json:"state"`
+					ClaimUID string `json:"claim_uid"`
+				} `json:"kubernetes"`
+			} `json:"volume"`
+		}
+		if err := json.Unmarshal(outcome.Result, &result); err != nil {
+			t.Fatal(err)
+		}
+		v := result.Volume
+		if v.Purpose != want.Purpose.String() || v.Layout != want.Layout.String() || v.Capacity != "9007199254740993" ||
+			v.Kubernetes.State != "KUBERNETES_VOLUME_STATE_PENDING" || v.Kubernetes.ClaimUID != "pinned" {
+			t.Fatalf("unexpected volume response %s", outcome.Result)
 		}
 	}
 }
@@ -269,6 +288,34 @@ func TestExecutorOffersOnlyEnvironmentActions(t *testing.T) {
 	create := actions["create_volume"]
 	fields = slices.Sorted(maps.Keys(volumeArguments()))
 	executortest.AssertProperties(t, create.InputSchema, fields, fields)
+	var schema struct {
+		Properties map[string]struct {
+			Enum []string `json:"enum"`
+		} `json:"properties"`
+	}
+	if err := json.Unmarshal(create.InputSchema, &schema); err != nil {
+		t.Fatal(err)
+	}
+	for field, values := range map[string][]string{
+		"purpose": {"VOLUME_PURPOSE_WORKSPACE", "VOLUME_PURPOSE_HARNESS_STORE"},
+		"layout":  {"VOLUME_LAYOUT_DIRECTORY_TREE", "VOLUME_LAYOUT_RAW_DISK_IMAGE", "VOLUME_LAYOUT_BLOCK_FILESYSTEM"},
+	} {
+		if got := schema.Properties[field].Enum; !slices.Equal(got, values) {
+			t.Errorf("create_volume %s enum = %q, want %q", field, got, values)
+		}
+	}
+	for field, invalid := range map[string][]any{
+		"purpose": {"Workspace", "VOLUME_PURPOSE_UNSPECIFIED", 1},
+		"layout":  {"DirectoryTree", "VOLUME_LAYOUT_UNSPECIFIED", 1},
+	} {
+		for _, value := range invalid {
+			args := volumeArguments()
+			args[field] = value
+			if create.CheckArguments(t.Context(), args) == nil {
+				t.Errorf("create_volume admitted %v", args)
+			}
+		}
+	}
 	if err := create.CheckArguments(t.Context(), volumeArguments()); err != nil {
 		t.Fatal(err)
 	}
