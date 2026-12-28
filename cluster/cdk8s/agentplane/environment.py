@@ -31,6 +31,7 @@ from agentplane.history_service import config_pb2 as history_config
 from agentplane.identity.operator import config_pb2 as operator_config_pb2  # collides with the service config_pb2
 from agentplane.llm_ingress import config_pb2
 from agentplane.llm_ingress.models import default_attribution
+from agentplane.policy.api import policy_types_pb2
 
 # Aliased: the LLM ingress schema module is also `config_pb2`.
 from agentplane.sampler import config_pb2 as sampler_config
@@ -293,6 +294,7 @@ class Environment:
     minimum_idle_suspend_after: duration_pb2.Duration = field(default_factory=lambda: duration_pb2.Duration(seconds=60))
     independent_volume_defaults: bool = False
     storage_pool_writers: frozenset[str] = frozenset()
+    all_identities_policy: policy_types_pb2.PolicySetSpec | None = None
     native_session_handoff: bool = False
     # Static services that should retain replicas across hosts.
     hostname_spread_services: frozenset[str] = frozenset()

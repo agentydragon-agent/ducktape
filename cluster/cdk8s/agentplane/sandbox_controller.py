@@ -329,6 +329,7 @@ def mount_settings(
         independent_volume_defaults=env.independent_volume_defaults or None,
         template_writers=sorted(template_writers),
         storage_pool_writers=sorted(env.storage_pool_writers),
+        all_identities_policy=env.all_identities_policy,
     )
     environments_settings = config_pb2.Settings(
         environment_service=serving,
