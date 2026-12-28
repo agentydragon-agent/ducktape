@@ -40,7 +40,6 @@ from source_watcher_crds.io.fluxcd.extensions.source import ArtifactGeneratorSpe
 # Aliased: the LLM ingress's config_pb2 is also imported.
 from agentplane.action_service import config_pb2 as action_config_pb2
 from agentplane.action_service.api import execution_profile_mode_pb2, executor_kind_pb2
-from agentplane.action_service.catalog import POOL_READ_ACTIONS, VOLUME_ACTIONS
 from agentplane.action_service.sandbox.contract.actions import Action
 
 # Aliased: several packages name their schema module `config_pb2`; the unaliased one is the LLM ingress's.
@@ -181,9 +180,8 @@ _ACTIONS_HOSTNAME = "agentplane-actions-staging.allegedly.works"
 _CALLER_IDENTITY_PROFILE = "caller_identity"
 _ACTION_SERVICE_PROFILE = "action_service"
 # Service-backed Actions approved for caller-Identity execution and exposed as direct tools pinned to that Identity.
-_ENVIRONMENT_ACTIONS = ("get", "list", "resume")
 _CALLER_ACTIONS = {
-    "environments": [*_ENVIRONMENT_ACTIONS, *POOL_READ_ACTIONS],
+    "environments": ["get", "list", "resume"],
     "sessions": [
         "cancel_dispatch",
         "change_model",
@@ -830,7 +828,6 @@ def environment() -> Environment:
         resource_metrics_enabled=True,
         independent_volume_defaults=True,
         storage_pool_writers=frozenset({CROSSPLANE_PROVIDER_AGENTPLANE_URI}),
-        volume_managers=frozenset({ACTIONS_URI}),
         native_session_handoff=True,
         hostname_spread_services=frozenset(
             {
@@ -1059,11 +1056,7 @@ def environment() -> Environment:
             ),
             environments=ServiceActionGroupProps(
                 direct_tools=frozenset(_CALLER_ACTIONS["environments"]),
-                action_profiles={
-                    **dict.fromkeys(_ENVIRONMENT_ACTIONS, _SESSION_PROFILE_IDS),
-                    **dict.fromkeys(POOL_READ_ACTIONS, frozenset({_CALLER_IDENTITY_PROFILE})),
-                    **dict.fromkeys(VOLUME_ACTIONS, frozenset({_ACTION_SERVICE_PROFILE})),
-                },
+                action_profiles=dict.fromkeys(_CALLER_ACTIONS["environments"], _SESSION_PROFILE_IDS),
                 direct_tool_profiles=dict.fromkeys(_CALLER_ACTIONS["environments"], _CALLER_IDENTITY_PROFILE),
             ),
             sessions=ServiceActionGroupProps(
@@ -1189,7 +1182,7 @@ def chart(app: App, env: Environment = ENV) -> Chart:
         chart,
         "policy-set-storage-pool-read",
         metadata=ApiObjectMetadata(name="storage-pool-read", namespace=env.namespace),
-        spec=PolicySetSpec(for_provider=PolicySetSpecForProvider(rules=[Rule.storage_pool_read()])),
+        spec=PolicySetSpec(for_provider=PolicySetSpecForProvider(grants=[Rule.storage_pool_read()])),
     )
     PolicyBinding(
         chart,
@@ -1280,7 +1273,7 @@ def chart(app: App, env: Environment = ENV) -> Chart:
                 chart,
                 f"policy-set-{name}",
                 metadata=ApiObjectMetadata(name=name, namespace=env.namespace),
-                spec=PolicySetSpec(for_provider=PolicySetSpecForProvider(rules=ASSIGNABLE_EGRESS_RULES[name])),
+                spec=PolicySetSpec(for_provider=PolicySetSpecForProvider(grants=ASSIGNABLE_EGRESS_RULES[name])),
             )
     profiles = {
         **_ASSIGNABLE_ROLE_SETS,
@@ -1306,7 +1299,7 @@ def chart(app: App, env: Environment = ENV) -> Chart:
             chart,
             f"policy-set-{staging_config.send_to(group)}",
             metadata=ApiObjectMetadata(name=staging_config.send_to(group), namespace=env.namespace),
-            spec=PolicySetSpec(for_provider=PolicySetSpecForProvider(rules=[Rule.send_message(inbox_tags=[group])])),
+            spec=PolicySetSpec(for_provider=PolicySetSpecForProvider(grants=[Rule.send_message(inbox_tags=[group])])),
         )
     # The issuer serves Sandboxes' own namespace and every namespace holding standing registrations.
     workload_namespaces = {env.namespace, *env.egress.standing_workload_namespaces}
