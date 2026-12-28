@@ -28,6 +28,9 @@
 
   programs.gnome-shell.extensions = [
     { package = pkgs.gnomeExtensions.battery-time-3; }
+    # Move only the aggregate (quick settings) menu to the left panel
+    # box, after Activities; dashboard and tray indicators stay right.
+    { package = ducktapePackages.aggregate-menu-left; }
   ];
 
   ducktape.sessionBackup = {

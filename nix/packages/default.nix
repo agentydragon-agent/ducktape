@@ -532,6 +532,8 @@ rec {
     inherit artifacts lib python314Packages;
     networkMonitor = ducktape-network-monitor;
   };
+
+  aggregate-menu-left = pkgs.callPackage ./aggregate-menu-left.nix { };
 }
 // lib.optionalAttrs (artifacts ? aw-importer) {
   inherit aw-importer;

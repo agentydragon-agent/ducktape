@@ -1,0 +1,8 @@
+{
+  "uuid": "aggregate-menu-left@allegedly.works",
+  "name": "Aggregate Menu Left",
+  "description": "Move GNOME Shell's aggregate (quick settings) menu to the left panel box, after Activities",
+  "version": 1,
+  "shell-version": ["45", "46", "47", "48", "49", "50", "51"],
+  "url": "https://github.com/agentydragon/ducktape"
+}

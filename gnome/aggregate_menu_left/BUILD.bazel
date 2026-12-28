@@ -1,0 +1,18 @@
+load("@rules_pkg//pkg:mappings.bzl", "pkg_files", "strip_prefix")
+load("@rules_pkg//pkg:zip.bzl", "pkg_zip")
+
+pkg_files(
+    name = "extension_files",
+    srcs = [
+        "extension.js",
+        "metadata.json",
+    ],
+    strip_prefix = strip_prefix.from_pkg(),
+)
+
+pkg_zip(
+    name = "aggregate_menu_left_zip",
+    srcs = [":extension_files"],
+    out = "aggregate-menu-left.zip",
+    visibility = ["//visibility:public"],
+)
