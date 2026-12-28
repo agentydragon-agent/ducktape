@@ -245,10 +245,10 @@ func offer(key string, group *catalog.Group, executor declaredExecutor, groups *
 	if err != nil {
 		return fmt.Errorf("ActionGroup %s: %w", key, err)
 	}
-	if binding, ok := group.Executor.(catalog.ServiceBinding); ok && binding.Kind == catalog.Policy {
+	if rpc, ok := executor.(*serviceexec.Executor); ok && !rpc.CanDelegate() {
 		for name, action := range offered {
 			if len(action.AllowedProfiles) == 0 {
-				return fmt.Errorf("ActionGroup %s Action %s requires an action_service profile", key, name)
+				return fmt.Errorf("ActionGroup %s Action %s requires an execution profile because it has no delegated connection", key, name)
 			}
 		}
 	}

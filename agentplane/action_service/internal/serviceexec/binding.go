@@ -164,5 +164,8 @@ func NewBound(delegated, service Peers, budget time.Duration, requirements func(
 		}
 		return b.Invoke(ctx, c, r.Arguments)
 	}
-	return &Executor{delegated: delegated, service: service, requirements: requirements, actions: defs, dispatch: dispatch}, nil
+	return &Executor{
+		delegated: delegated, service: service, canDelegate: client(delegated) != nil,
+		requirements: requirements, actions: defs, dispatch: dispatch,
+	}, nil
 }

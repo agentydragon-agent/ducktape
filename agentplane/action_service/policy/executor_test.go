@@ -55,6 +55,9 @@ func TestIdentityActions(t *testing.T) {
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			if exec.SupportsExecutionProfile(tc.name, executionprofile.CallerIdentity) {
+				t.Fatal("offered caller authority with only a service connection")
+			}
 			conn.method = ""
 			req := serviceexectest.RequestForGroup("policy", tc.name, tc.args)
 			for _, profile := range []*executionprofile.Profile{nil, {Mode: executionprofile.CallerIdentity}} {

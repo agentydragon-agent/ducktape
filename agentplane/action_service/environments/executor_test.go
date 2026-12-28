@@ -224,7 +224,9 @@ func TestUnprofiledStorageDelegatesToRecordedCaller(t *testing.T) {
 }
 
 func TestEnvironmentExecutionProfiles(t *testing.T) {
-	executor, err := environments.NewExecutor(serviceexectest.Peers{}, serviceexectest.Peers{
+	executor, err := environments.NewExecutor(serviceexectest.Peers{
+		Environment: new(grpc.ClientConn),
+	}, serviceexectest.Peers{
 		Environment: new(grpc.ClientConn),
 	}, time.Second)
 	if err != nil {

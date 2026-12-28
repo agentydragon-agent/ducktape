@@ -39,12 +39,16 @@ type ServicePeerRequirements struct {
 
 type Executor struct {
 	delegated, service Peers
+	canDelegate        bool
 	requirements       func(string) ServicePeerRequirements
 	actions            map[string]catalog.ActionDefinition
 	dispatch           func(context.Context, store.ExecutionRequest, Peers) (any, error)
 }
 
 func (e *Executor) Actions() map[string]catalog.ActionDefinition { return e.actions }
+
+// CanDelegate reports whether unprofiled and caller_identity requests have a caller connection.
+func (e *Executor) CanDelegate() bool { return e.canDelegate }
 
 // SupportsExecutionProfile reports the profile modes this executor can apply to the Action.
 func (e *Executor) SupportsExecutionProfile(action string, mode executionprofile.Mode) bool {
@@ -54,7 +58,7 @@ func (e *Executor) SupportsExecutionProfile(action string, mode executionprofile
 	}
 	switch mode {
 	case executionprofile.CallerIdentity:
-		return !needs.Policy
+		return e.CanDelegate()
 	case executionprofile.ActionService:
 		return !needs.Threads && (!needs.Environment || e.service.Environment != nil) &&
 			(!needs.Dispatcher || e.service.Dispatcher != nil) &&
@@ -125,8 +129,8 @@ func (e *Executor) selectExecution(ctx context.Context, request store.ExecutionR
 			return nil, Peers{}, Refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_REJECTED, "the stored execution profile mode is not supported")
 		}
 	}
-	if e.requirements(request.Action.Name).Policy {
-		return nil, Peers{}, Refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_REJECTED, "Policy Actions require an action_service profile")
+	if !e.CanDelegate() {
+		return nil, Peers{}, Refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_REJECTED, "this Action has no delegated connection")
 	}
 	delegated, err := e.delegatedContext(ctx, request)
 	return delegated, e.delegated, err

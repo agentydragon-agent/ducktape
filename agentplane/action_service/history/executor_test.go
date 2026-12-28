@@ -293,7 +293,9 @@ func requestFor(action string, args any) store.ExecutionRequest {
 }
 
 func TestHistoryExecutionProfiles(t *testing.T) {
-	executor, err := history.NewExecutor(serviceexectest.Peers{}, serviceexectest.Peers{
+	executor, err := history.NewExecutor(serviceexectest.Peers{
+		History: new(grpc.ClientConn),
+	}, serviceexectest.Peers{
 		History: new(grpc.ClientConn),
 	}, time.Second)
 	if err != nil {

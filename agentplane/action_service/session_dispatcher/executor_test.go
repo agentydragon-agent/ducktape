@@ -237,7 +237,9 @@ func requestFor(action string, args any) store.ExecutionRequest {
 }
 
 func TestSessionExecutionProfiles(t *testing.T) {
-	executor, err := sessiondispatcher.NewExecutor(serviceexectest.Peers{}, serviceexectest.Peers{
+	executor, err := sessiondispatcher.NewExecutor(serviceexectest.Peers{
+		Dispatcher: new(grpc.ClientConn),
+	}, serviceexectest.Peers{
 		Dispatcher: new(grpc.ClientConn),
 	}, time.Second)
 	if err != nil {
