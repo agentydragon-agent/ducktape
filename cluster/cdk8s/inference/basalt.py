@@ -182,7 +182,7 @@ def add_basalt(scope: Construct) -> None:
                     # The conversation-cache RAM tier page-locks parked conversations (mlock); the default
                     # 8 MiB memlock cap locks nothing, so raise RLIMIT_MEMLOCK for the pod.
                     # PodSecurityContext in this cdk8s_plus version has no limits field, so pass a raw dict.
-                    security_context={"seccompProfile": {"type": "RuntimeDefault"}, "limits": {"lockMemory": True}},
+                    security_context={"seccomp_profile": {"type": "RuntimeDefault"}, "limits": {"lock_memory": True}},
                     containers=[server],
                     volumes=[
                         *(
