@@ -68,7 +68,7 @@ export let identityBindings: PolicyBinding[] = [
             ? { [IDENTITY_UID_LABEL]: `identity-${identity}` }
             : {},
       spec: {
-        subject: { selector: { case: "identity", value: { uid: subjectUid } } },
+        subject: { identity: { uid: subjectUid } },
         policySetRefs: refs,
         ...(expires ? { expiresAt: timestampFromDate(new Date(expires)) } : {}),
       },

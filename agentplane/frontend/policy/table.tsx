@@ -19,18 +19,6 @@ import { bindingState, matchesPolicySetVersion } from "./state";
 export const BINDING_GRANT_HELP =
   "Valid sets can still grant access when another set is missing or invalid. Egress diagnostics describe catalog rules; check your proxy for actual access.";
 
-function subjectLabel(binding: PolicyBinding): string {
-  const subject = binding.spec?.subject;
-  switch (subject?.selector.case) {
-    case "identity":
-      return `identity ${subject.selector.value.uid}`;
-    case "allIdentities":
-      return subject.selector.value ? "all identities" : "invalid subject";
-    default:
-      return subject?.namespace && subject.name ? `${subject.namespace}/${subject.name}` : "invalid subject";
-  }
-}
-
 function provenance(binding: PolicyBinding): keyof typeof PROVENANCE {
   if (unsupportedEnvironmentOwner(binding)) return "unsupported";
   if ("kustomize.toolkit.fluxcd.io/name" in binding.labels) return "git";
@@ -202,6 +190,7 @@ export function BindingsTable({
               })}
             </Group>
           );
+          const subject = binding.spec?.subject;
           return (
             <Table.Tr
               key={name}
@@ -233,7 +222,12 @@ export function BindingsTable({
                 </Tooltip>
               </Table.Td>
               <Table.Td>
-                <Tooltip label={subjectLabel(binding)} withArrow>
+                <Tooltip
+                  label={
+                    subject?.identity ? `identity ${subject.identity.uid}` : `${subject?.namespace}/${subject?.name}`
+                  }
+                  withArrow
+                >
                   <Text size="sm" fw={600}>
                     {name}
                   </Text>
