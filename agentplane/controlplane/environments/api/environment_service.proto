@@ -112,12 +112,14 @@ service EnvironmentService {
   }
   // Only pool inventory is also available to operators through the browser.
   rpc CreateStoragePool(CreateStoragePoolRequest) returns (CreateStoragePoolResponse);
+  // Identities with storage_pool read can get a pool by name. Keyed recovery requires a service writer.
   rpc GetStoragePool(GetStoragePoolRequest) returns (GetStoragePoolResponse) {
     option (agentplane.proto.action) = {
       effect: EFFECT_READ
       description: "Read a storage pool by name as the caller Identity. Use its UID for volume allocation."
     };
   }
+  // Lists all pools for a manager or an Identity with storage_pool read.
   rpc ListStoragePools(ListStoragePoolsRequest) returns (ListStoragePoolsResponse) {
     option (agentplane.proto.action) = {
       effect: EFFECT_READ
