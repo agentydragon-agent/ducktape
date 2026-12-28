@@ -113,7 +113,7 @@ import {
   WatchThreadMetadataResponseSchema,
   WatchOperatorThreadStatesResponseSchema,
 } from "../../app/api/app_service_pb";
-import { HeadlampSchema } from "../../app/public_config_pb";
+import { HeadlampSchema, VolumeLayout } from "../../app/public_config_pb";
 import { ItemKind, TurnStatus } from "../../proto/event_pb";
 import { MigrationService } from "../../postgres/migrationstatus/migrations_pb";
 import { Harness, HarnessState, ProcessState, SetupState } from "../../proto/session_pb";
@@ -612,6 +612,8 @@ registerRoutes(
         policySets: [...TEST_CODER_POLICY_SETS],
         inboxTags: [],
         threadPreset: "test-coder-thread",
+        workspace: { poolName: "builds", layout: VolumeLayout.DIRECTORY_TREE, capacityBytes: 20n << 30n },
+        harnessStore: { poolName: "builds", layout: VolumeLayout.DIRECTORY_TREE, capacityBytes: 8_000_000_000n },
       },
     ],
     threadPresets: {
@@ -647,6 +649,7 @@ registerRoutes(
   }),
   rpcRoute(EnvironmentService.method.listStoragePools, () => ({ pools: [{ uid: "test-pool-uid", name: "builds" }] })),
   rpcRoute(EnvironmentService.method.createVolume, (request) => {
+    if (request.capacityBytes > 64n << 30n) return fail(Code.ResourceExhausted, "Pool capacity exceeded");
     const volume = create(VolumeSchema, {
       request,
       backing: { case: "kubernetes", value: { storageClass: "test-storage" } },
