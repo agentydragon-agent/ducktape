@@ -371,6 +371,14 @@ evaluated independently.
 `REQUESTED` means the desired running state was accepted, not that the environment is ready. The
 Sandbox Controller remains responsible for startup and readiness.
 
+The `environments/delete` Action names one suspended Environment by UID.
+An operator-approved broker needs a direct `pooled_launch_deleters` grant
+to remove its own launches without manager rights. On each deletion attempt,
+Environments checks the broker SVID against the launch receipt, the Identity
+origin, original acting Identity UID, name, template and both explicit pooled
+Volume UIDs. The broker cannot suspend the Environment with this grant.
+Wait for idle suspension before deletion and teardown before reattachment.
+
 Direct service SVIDs have independent, exact-SPIFFE-ID grants through
 `service_readers`, `service_managers`,
 `service_launchers`, and `service_operators`. Managers may create directly;

@@ -194,12 +194,12 @@ func TestUnprofiledEnvironmentGroupDoesNotOfferStorage(t *testing.T) {
 	if err := offer("environments", group, executor, groups); err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{"get", "list", "resume"} {
+	for _, name := range []string{"get", "list", "resume", "delete"} {
 		if _, found := group.Actions[name]; !found {
 			t.Errorf("missing unprofiled Action %s", name)
 		}
 	}
-	if len(group.Actions) != 3 {
+	if len(group.Actions) != 4 {
 		t.Fatalf("offered %d Actions without storage profiles", len(group.Actions))
 	}
 }
