@@ -188,6 +188,7 @@ def test_environment_receiver_owns_authority_on_shared_listener(
     assert controller_settings.lifecycle_gateway_target
     assert set(receiver.service_readers) == {ACTIONS_URI, APP_URI, SESSIONS_URI, POLICY_CONTROLLER_URI}
     assert set(receiver.service_managers) == {APP_URI}
+    assert list(receiver.volume_managers) == [ACTIONS_URI]
     assert list(receiver.storage_pool_writers) == [CROSSPLANE_PROVIDER_AGENTPLANE_URI]
     assert set(receiver.service_launchers) == {ACTIONS_URI}
     # The direct operator role admits only ResumeEnvironment; service managers own other lifecycle writes.
@@ -199,6 +200,8 @@ def test_environment_receiver_owns_authority_on_shared_listener(
         "/agentplane.environments.v1.EnvironmentService/GetEnvironment",
         "/agentplane.environments.v1.EnvironmentService/WatchEnvironment",
         "/agentplane.environments.v1.EnvironmentService/ResumeEnvironment",
+        "/agentplane.environments.v1.EnvironmentService/GetStoragePool",
+        "/agentplane.environments.v1.EnvironmentService/ListStoragePools",
     }
     assert controller_settings.runner_security.HasField("mtls")
     assert not any(
@@ -259,7 +262,32 @@ def test_actions_service_launcher_and_reader_require_its_existing_namespaced_lau
     assert authority.service_launchers == (frozenset({ACTIONS_URI}) if allowed else frozenset())
     assert (ACTIONS_URI in authority.service_readers) == allowed
     assert ACTIONS_URI not in authority.service_managers
+    assert ACTIONS_URI not in authority.volume_managers
     assert ACTIONS_URI not in authority.service_operators
+
+
+def test_volume_actions_do_not_confer_environment_access() -> None:
+    env = staging.ENV
+    assert env.actions.environments is not None
+    profiles = {
+        name: allowed
+        for name, allowed in env.actions.environments.action_profiles.items()
+        if name.endswith(("_volume", "_volumes"))
+    }
+    configured = replace(
+        env.actions, environments=ServiceActionGroupProps(action_profiles=profiles), sessions=None, history=None
+    )
+    authority = sandbox_controller.environment_service_authority(
+        replace(env, actions=configured),
+        launchers=(),
+        operator_service_callers=frozenset(),
+        wake_service_callers=frozenset(),
+        delegate_to_actions=True,
+    )
+    assert ACTIONS_URI in authority.volume_managers
+    assert ACTIONS_URI not in authority.service_managers | authority.service_readers | authority.service_operators
+    assert authority.service_delegation is not None
+    assert not any(method.endswith(("StoragePool", "StoragePools")) for method in authority.service_delegation.methods)
 
 
 @pytest.mark.parametrize(("action", "needs_reader"), [("create", True), ("change_model", False)])

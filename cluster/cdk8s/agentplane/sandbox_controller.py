@@ -12,6 +12,7 @@ from constructs import Construct
 from google.protobuf.duration_pb2 import Duration
 from prometheus_operator_crds.com.coreos.monitoring import ServiceMonitor
 
+from agentplane.action_service.catalog import SERVICE_PROFILE_PEERS_BY_GROUP, VOLUME_ACTIONS
 from agentplane.controlplane.environments import config_pb2
 from agentplane.identity.auth import delegation_pb2
 from agentplane.net.peertls import config_pb2 as peertls_config_pb2  # collides with this service's config_pb2
@@ -71,6 +72,7 @@ class EnvironmentServiceAuthority:
 
     service_readers: frozenset[str]
     service_managers: frozenset[str]
+    volume_managers: frozenset[str]
     service_launchers: frozenset[str]
     service_operators: frozenset[str]
     wake_service_callers: frozenset[str]
@@ -93,30 +95,37 @@ def environment_service_authority(
         if ServiceAccountRef(namespace=env.namespace, name=actions.NAME) in launchers
         else frozenset()
     )
-    action_service_profiles = (
-        frozenset({ACTIONS_URI}) if "environment_service" in actions.service_profile_peers(env) else frozenset()
+    service_actions = actions.service_profile_actions(env)
+    volume_actions = {(actions.ENVIRONMENTS_GROUP, name) for name in VOLUME_ACTIONS}
+    # volume_managers authorizes the four unary methods together, without Environment read access.
+    if service_actions & volume_actions and not volume_actions <= service_actions:
+        raise ValueError("Volume manager authority requires all four unary Volume Actions")
+    needs_reader = any(
+        "environment_service" in SERVICE_PROFILE_PEERS_BY_GROUP[group][name]
+        for group, name in service_actions - volume_actions
     )
+    delegated_methods = list(_ENVIRONMENT_SERVICE_DELEGATED_METHODS)
+    if env.actions.environments is not None:
+        for action, method in (("get_storage_pool", "GetStoragePool"), ("list_storage_pools", "ListStoragePools")):
+            if env.actions.environments.action_profiles.get(action):
+                delegated_methods.append(f"{_ENVIRONMENT_SERVICE}{method}")
     return EnvironmentServiceAuthority(
         # The Session Dispatcher reads its Sandbox inventory, bindings and inbox tags here; the Policy Controller reads
         # the Environments its launcher grants, Sandbox grants and registrations name.
         service_readers=frozenset({APP_URI, SESSIONS_URI, POLICY_CONTROLLER_URI})
         | orchestration
-        | action_service_profiles,
+        | (frozenset({ACTIONS_URI}) if needs_reader else frozenset()),
         service_managers=frozenset({APP_URI}),
+        volume_managers=frozenset({ACTIONS_URI}) if volume_actions <= service_actions else frozenset(),
         service_launchers=orchestration,
         service_operators=operator_service_callers
-        | (
-            frozenset({ACTIONS_URI})
-            if (actions.ENVIRONMENTS_GROUP, "resume") in actions.service_profile_actions(env)
-            else frozenset()
-        ),
+        | (frozenset({ACTIONS_URI}) if (actions.ENVIRONMENTS_GROUP, "resume") in service_actions else frozenset()),
         wake_service_callers=wake_service_callers,
         # The Session Dispatcher reserves its wake budget, then asks WakeEnvironment to wake.
         wake_executors=frozenset({SESSIONS_URI}),
         service_delegation=(
             delegation_pb2.ServiceDelegation(
-                actors=(delegation_pb2.ServiceDelegator(spiffe_id=ACTIONS_URI),),
-                methods=_ENVIRONMENT_SERVICE_DELEGATED_METHODS,
+                actors=(delegation_pb2.ServiceDelegator(spiffe_id=ACTIONS_URI),), methods=delegated_methods
             )
             if delegate_to_actions
             else None
@@ -302,6 +311,7 @@ def mount_settings(
         policy_namespace=namespace,
         service_readers=sorted(authority.service_readers),
         service_managers=sorted(authority.service_managers),
+        volume_managers=sorted(authority.volume_managers),
         service_launchers=sorted(authority.service_launchers),
         service_operators=sorted(authority.service_operators),
         wake_service_callers=sorted(authority.wake_service_callers),
