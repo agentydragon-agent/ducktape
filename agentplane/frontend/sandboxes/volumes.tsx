@@ -133,12 +133,12 @@ function VolumeTableHead({ picking }: { picking: boolean }): JSX.Element {
         {picking ? <Table.Th>Choose</Table.Th> : <Table.Th>Purpose</Table.Th>}
         <Table.Th>Volume ID</Table.Th>
         {!picking && <Table.Th>Pool</Table.Th>}
-        {!picking && <Table.Th>Actions</Table.Th>}
+        {!picking && <Table.Th>Sessions</Table.Th>}
         <Table.Th ta="right">Capacity</Table.Th>
         {!picking && <Table.Th>Attachment</Table.Th>}
-        <Table.Th>Storage class</Table.Th>
         <Table.Th>Layout</Table.Th>
         <Table.Th>Claim state</Table.Th>
+        {!picking && <Table.Th>Actions</Table.Th>}
       </Table.Tr>
     </Table.Thead>
   );
@@ -287,6 +287,20 @@ function VolumeTable({
                             {sessionNames.get(id) ?? id.slice(0, 8)}
                           </Anchor>
                         ))}
+                      </Table.Td>
+                    )}
+                    <Table.Td ta="right" style={{ whiteSpace: "nowrap" }}>
+                      {formatBytes(r.capacityBytes)}
+                    </Table.Td>
+                    {!onPick && (
+                      <Table.Td>
+                        <Attachment volume={v} />
+                      </Table.Td>
+                    )}
+                    <Table.Td>{r.layout}</Table.Td>
+                    <Table.Td>{v.backingState || "Unknown"}</Table.Td>
+                    {onDelete && (
+                      <Table.Td>
                         {deletable(v, references) && (
                           <ActionIcon
                             variant="subtle"
@@ -301,17 +315,6 @@ function VolumeTable({
                         )}
                       </Table.Td>
                     )}
-                    <Table.Td ta="right" style={{ whiteSpace: "nowrap" }}>
-                      {formatBytes(r.capacityBytes)}
-                    </Table.Td>
-                    {!onPick && (
-                      <Table.Td>
-                        <Attachment volume={v} />
-                      </Table.Td>
-                    )}
-                    <Table.Td>{storageClass(v)}</Table.Td>
-                    <Table.Td>{r.layout}</Table.Td>
-                    <Table.Td>{v.backingState || "Unknown"}</Table.Td>
                   </Table.Tr>
                 );
               })}
