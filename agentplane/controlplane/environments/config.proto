@@ -186,6 +186,15 @@ message EnvironmentService {
     }
   }];
 
+  // Direct brokers that may delete their own suspended, Identity-originated
+  // launches with the original acting Identity and explicit pooled Volume pair.
+  repeated string pooled_launch_deleters = 24 [(buf.validate.field).repeated = {
+    unique: true
+    items: {
+      string: {[agentplane.net.peertls.service_spiffe_id]: true}
+    }
+  }];
+
   // Exact service SPIFFE IDs allowed to call CreateStoragePool, GetStoragePool,
   // UpdateStoragePool and DeleteStoragePool. This role grants neither ListStoragePools
   // nor any Volume RPC. Managers already have these permissions.

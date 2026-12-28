@@ -150,9 +150,36 @@ func (s *Service) SuspendEnvironment(ctx context.Context, request *environmentpb
 }
 
 func (s *Service) DeleteEnvironment(ctx context.Context, request *environmentpb.DeleteEnvironmentRequest) (*environmentpb.DeleteEnvironmentResponse, error) {
-	return mutated(&environmentpb.DeleteEnvironmentResponse{}, s.mutateEnvironment(ctx, request, func(access *management.Access, name, uid string) error {
-		return access.Delete(ctx, name, uid)
-	}))
+	admission, err := auth.Admitted(ctx)
+	if err != nil {
+		return nil, err
+	}
+	service, ok := admission.(auth.ServiceAdmission)
+	if !ok {
+		return nil, status.Error(codes.PermissionDenied, "environment deletion requires a direct service")
+	}
+	caller := service.Caller.SPIFFEID
+	manager := s.serviceManagers.Has(caller)
+	if !manager && !s.pooledLaunchDeleters.Has(caller) {
+		return nil, status.Error(codes.PermissionDenied, "service caller cannot delete environments")
+	}
+	access, err := management.New(s.namespace, s.writes, s.identities, s.claims, management.Actor{ServiceSPIFFEID: caller}, s.minimumIdleSuspend)
+	if err != nil {
+		return nil, err
+	}
+	target, err := s.requestTarget(ctx, request)
+	if err != nil {
+		return nil, err
+	}
+	if manager {
+		err = access.Delete(ctx, target.Name, target.Uid)
+	} else {
+		err = access.DeletePooledLaunch(ctx, target.Name, target.Uid)
+	}
+	if err != nil {
+		return nil, managementError(ctx, err)
+	}
+	return &environmentpb.DeleteEnvironmentResponse{}, nil
 }
 
 func (s *Service) SetEnvironmentWakeOnSend(ctx context.Context, request *environmentpb.SetEnvironmentWakeOnSendRequest) (*environmentpb.SetEnvironmentWakeOnSendResponse, error) {
@@ -204,7 +231,7 @@ func managementError(ctx context.Context, err error) error {
 	var teardown *management.EnvironmentTearingDownError
 	var notStopped *management.EnvironmentNotStoppedError
 	switch {
-	case status.Code(err) == codes.Unavailable || status.Code(err) == codes.InvalidArgument:
+	case status.Code(err) == codes.Unavailable || status.Code(err) == codes.InvalidArgument || status.Code(err) == codes.PermissionDenied:
 		return err
 	case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
 		return status.FromContextError(err).Err()

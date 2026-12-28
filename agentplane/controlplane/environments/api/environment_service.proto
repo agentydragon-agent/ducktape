@@ -99,6 +99,11 @@ service EnvironmentService {
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_CALLER;
   }
   rpc DeleteEnvironment(DeleteEnvironmentRequest) returns (DeleteEnvironmentResponse) {
+    option (agentplane.proto.action) = {
+      effect: EFFECT_WRITE
+      name: "delete"
+      description: "Begin teardown of a suspended Environment by exact UID. Its retained Volumes become available after teardown."
+    };
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_CALLER;
   }
   rpc SetEnvironmentWakeOnSend(SetEnvironmentWakeOnSendRequest) returns (SetEnvironmentWakeOnSendResponse) {
@@ -219,7 +224,7 @@ message SuspendEnvironmentRequest {
 }
 message SuspendEnvironmentResponse {}
 message DeleteEnvironmentRequest {
-  string environment_uid = 3;
+  string environment_uid = 3 [(buf.validate.field).string.min_len = 1];
 }
 
 message DeleteEnvironmentResponse {}
