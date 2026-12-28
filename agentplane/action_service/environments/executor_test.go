@@ -17,6 +17,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/api/environmentpb"
 	"github.com/agentydragon/ducktape/agentplane/grpc/actionstatus"
 	"github.com/agentydragon/ducktape/agentplane/proto/environmentlifecyclepb"
+	"github.com/agentydragon/ducktape/agentplane/proto/volumepb"
 	"google.golang.org/genproto/googleapis/rpc/code"
 	statuspb "google.golang.org/genproto/googleapis/rpc/status"
 	"google.golang.org/grpc"
@@ -181,6 +182,72 @@ func requestFor(action string, args any) store.ExecutionRequest {
 	return serviceexectest.RequestForGroup("environments", action, args)
 }
 
+func volumeArguments() map[string]any {
+	return map[string]any{
+		"uid": serviceexectest.CommandID, "pool_uid": serviceexectest.SessionID,
+		"purpose": "VOLUME_PURPOSE_WORKSPACE", "layout": "VOLUME_LAYOUT_DIRECTORY_TREE", "capacity_bytes": "9007199254740993",
+	}
+}
+
+func TestServiceProfileForwardsPoolReadsAndExactVolumeRetries(t *testing.T) {
+	backend := &serviceexectest.RecordingBackend{T: t}
+	executor := serviceexectest.NewServiceProfileExecutor(t, backend, environments.NewExecutor, false)
+	request := requestFor("create_volume", volumeArguments())
+	request.ExecutionProfile = &executionprofile.Profile{Mode: executionprofile.ActionService}
+	pool := requestFor("get_storage_pool", map[string]any{"name": "builds"})
+	pool.ExecutionProfile = request.ExecutionProfile
+	if outcome, err := executor.Attempt(t.Context(), pool); err != nil || outcome.State != store.ExecutionSucceeded || backend.GotPool.GetName() != "builds" {
+		t.Fatalf("outcome=%+v error=%v GetStoragePool request=%v", outcome, err, backend.GotPool)
+	}
+	want := &environmentpb.CreateVolumeRequest{
+		Uid: serviceexectest.CommandID, PoolUid: serviceexectest.SessionID,
+		Purpose:       volumepb.VolumePurpose_VOLUME_PURPOSE_WORKSPACE,
+		Layout:        volumepb.VolumeLayout_VOLUME_LAYOUT_DIRECTORY_TREE,
+		CapacityBytes: 9007199254740993,
+	}
+	for range 2 {
+		backend.CreatedVolume = nil
+		outcome, err := executor.Attempt(t.Context(), request)
+		if err != nil || outcome.State != store.ExecutionSucceeded || !proto.Equal(backend.CreatedVolume, want) {
+			t.Fatalf("outcome=%+v error=%v CreateVolume request=%v", outcome, err, backend.CreatedVolume)
+		}
+		var result struct {
+			Volume struct {
+				Purpose    string `json:"purpose"`
+				Layout     string `json:"layout"`
+				Capacity   string `json:"capacity_bytes"`
+				Kubernetes struct {
+					State    string `json:"state"`
+					ClaimUID string `json:"claim_uid"`
+				} `json:"kubernetes"`
+			} `json:"volume"`
+		}
+		if err := json.Unmarshal(outcome.Result, &result); err != nil {
+			t.Fatal(err)
+		}
+		v := result.Volume
+		if v.Purpose != want.Purpose.String() || v.Layout != want.Layout.String() || v.Capacity != "9007199254740993" ||
+			v.Kubernetes.State != "KUBERNETES_VOLUME_STATE_PENDING" || v.Kubernetes.ClaimUID != "pinned" {
+			t.Fatalf("unexpected volume response %s", outcome.Result)
+		}
+	}
+}
+
+func TestUnprofiledStorageDelegatesToRecordedCaller(t *testing.T) {
+	backend := &serviceexectest.RecordingBackend{T: t}
+	executor := serviceexectest.NewDelegatedExecutor(t, backend, environments.NewExecutor, false)
+	request := requestFor("get_storage_pool", map[string]any{"name": "builds"})
+	create := requestFor("create_volume", volumeArguments())
+	outcome, err := executor.Attempt(t.Context(), request)
+	if err != nil || outcome.State != store.ExecutionSucceeded || backend.GotPool.GetName() != "builds" {
+		t.Fatalf("outcome=%+v error=%v GetStoragePool request=%v", outcome, err, backend.GotPool)
+	}
+	outcome, err = executor.Attempt(t.Context(), create)
+	if err != nil || outcome.State != store.ExecutionSucceeded || backend.CreatedVolume.GetUid() != serviceexectest.CommandID {
+		t.Fatalf("outcome=%+v error=%v CreateVolume request=%v", outcome, err, backend.CreatedVolume)
+	}
+}
+
 func TestExecutorOffersOnlyEnvironmentActions(t *testing.T) {
 	executor, err := environments.NewExecutor(serviceexectest.Peers{}, serviceexectest.Peers{
 		Environment: new(grpc.ClientConn),
@@ -207,8 +274,59 @@ func TestExecutorOffersOnlyEnvironmentActions(t *testing.T) {
 			t.Errorf("list admitted %v", args)
 		}
 	}
+	create := actions["create_volume"]
+	fields = slices.Sorted(maps.Keys(volumeArguments()))
+	executortest.AssertProperties(t, create.InputSchema, fields, fields)
+	var schema struct {
+		Properties map[string]struct {
+			Enum []string `json:"enum"`
+		} `json:"properties"`
+	}
+	if err := json.Unmarshal(create.InputSchema, &schema); err != nil {
+		t.Fatal(err)
+	}
+	for field, values := range map[string][]string{
+		"purpose": {"VOLUME_PURPOSE_WORKSPACE", "VOLUME_PURPOSE_HARNESS_STORE"},
+		"layout":  {"VOLUME_LAYOUT_DIRECTORY_TREE", "VOLUME_LAYOUT_RAW_DISK_IMAGE", "VOLUME_LAYOUT_BLOCK_FILESYSTEM"},
+	} {
+		if got := schema.Properties[field].Enum; !slices.Equal(got, values) {
+			t.Errorf("create_volume %s enum = %q, want %q", field, got, values)
+		}
+	}
+	for field, invalid := range map[string][]any{
+		"purpose": {"Workspace", "VOLUME_PURPOSE_UNSPECIFIED", 1},
+		"layout":  {"DirectoryTree", "VOLUME_LAYOUT_UNSPECIFIED", 1},
+	} {
+		for _, value := range invalid {
+			args := volumeArguments()
+			args[field] = value
+			if create.CheckArguments(t.Context(), args) == nil {
+				t.Errorf("create_volume admitted %v", args)
+			}
+		}
+	}
+	if err := create.CheckArguments(t.Context(), volumeArguments()); err != nil {
+		t.Fatal(err)
+	}
+	for key, bad := range map[string]any{
+		"uid": "", "pool_uid": "name", "capacity_bytes": 123, "purpose": "Other", "layout": "Other", "storage_class": "hdd",
+	} {
+		args := volumeArguments()
+		args[key] = bad
+		if create.CheckArguments(t.Context(), args) == nil {
+			t.Errorf("create_volume admitted %v", args)
+		}
+	}
+	executortest.AssertProperties(t, actions["get_storage_pool"].InputSchema, []string{"name"}, []string{"name"})
+	for _, bytes := range []string{"0", "-1", "1.5", "9223372036854775808"} {
+		args := volumeArguments()
+		args["capacity_bytes"] = bytes
+		if create.CheckArguments(t.Context(), args) == nil {
+			t.Errorf("create_volume admitted capacity_bytes=%q", bytes)
+		}
+	}
 	got := slices.Sorted(maps.Keys(actions))
-	if want := []string{"get", "list", "resume"}; !slices.Equal(got, want) {
+	if want := []string{"create_volume", "delete_volume", "get", "get_storage_pool", "get_volume", "list", "list_storage_pools", "list_volumes", "resume"}; !slices.Equal(got, want) {
 		t.Fatalf("offered actions = %v, want %v", got, want)
 	}
 	for _, action := range got {
