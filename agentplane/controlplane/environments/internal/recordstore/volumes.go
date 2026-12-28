@@ -230,18 +230,10 @@ func (s *Store) VolumeIDs(ctx context.Context, after uuid.UUID, limit int) ([]uu
 	return s.queries.ActiveVolumes(ctx, after, int32(limit))
 }
 
-type volumePolicy struct {
-	defaults   bool
-	pooledPair bool
-}
-
 // attachVolumes runs in the Sandbox insert transaction. Its row owns both
 // reservations until teardown removes it, including while suspended.
-func attachVolumes(ctx context.Context, q *sqlcdb.Queries, sb *environmentapi.Environment, policy volumePolicy) error {
-	if policy.pooledPair && (sb.Spec.HarnessStoreUID == "" || sb.Spec.WorkspaceVolumeUID == "") {
-		return ErrVolumeConflict
-	}
-	if !policy.defaults && !sb.Spec.ExecutionOnly && sb.Spec.HarnessStoreUID == "" && sb.Spec.WorkspaceVolumeUID == "" {
+func attachVolumes(ctx context.Context, q *sqlcdb.Queries, sb *environmentapi.Environment, defaults bool) error {
+	if !defaults && sb.Spec.HarnessStoreUID == "" && sb.Spec.WorkspaceVolumeUID == "" {
 		return nil
 	}
 	tmpl, err := scanTemplate(q.VolumeTemplate(ctx, sb.Spec.Template))
@@ -251,10 +243,7 @@ func attachVolumes(ctx context.Context, q *sqlcdb.Queries, sb *environmentapi.En
 	if err != nil {
 		return err
 	}
-	if err := templatespec.ValidateTemplateSpec(&tmpl.Spec); err != nil || (policy.pooledPair && tmpl.Spec.Pod == nil) {
-		return ErrVolumeConflict
-	}
-	if sb.Spec.ExecutionOnly && (tmpl.Spec.Pod == nil || tmpl.Spec.WorkspaceVolume == nil || sb.Spec.HarnessStoreUID != "") {
+	if err := templatespec.ValidateTemplateSpec(&tmpl.Spec); err != nil {
 		return ErrVolumeConflict
 	}
 	reserve := func(raw string, purpose volumepb.VolumePurpose, layout templatespec.VolumeLayout) (ClaimPin, error) {
@@ -268,13 +257,12 @@ func attachVolumes(ctx context.Context, q *sqlcdb.Queries, sb *environmentapi.En
 		}
 		var p ClaimPin
 		bindVolumeRow, err := q.BindVolume(ctx, sqlcdb.BindVolumeParams{
-			SandboxUID:  new(string(sb.UID)),
-			UID:         id,
-			Namespace:   sb.Namespace,
-			Purpose:     value,
-			Layout:      string(layout.Type),
-			Filesystem:  layout.Filesystem,
-			RequirePool: policy.pooledPair,
+			SandboxUID: new(string(sb.UID)),
+			UID:        id,
+			Namespace:  sb.Namespace,
+			Purpose:    value,
+			Layout:     string(layout.Type),
+			Filesystem: layout.Filesystem,
 		})
 		p.Namespace, p.Name, p.UID = bindVolumeRow.Namespace, bindVolumeRow.Name, bindVolumeRow.ClaimUID
 		if errors.Is(err, sql.ErrNoRows) {
@@ -317,7 +305,7 @@ func attachVolumes(ctx context.Context, q *sqlcdb.Queries, sb *environmentapi.En
 			return err
 		}
 		bindings.State = &environmentapi.StateBinding{Name: pin.Name, UID: pin.UID, Layout: layout}
-	} else if policy.defaults && !sb.Spec.ExecutionOnly {
+	} else if defaults {
 		state := tmpl.Spec.StateVolume
 		if err := allocate(&sb.Spec.HarnessStoreUID, volumepb.VolumePurpose_VOLUME_PURPOSE_HARNESS_STORE, state.Layout, state.Claim); err != nil {
 			return err
@@ -333,7 +321,7 @@ func attachVolumes(ctx context.Context, q *sqlcdb.Queries, sb *environmentapi.En
 			return err
 		}
 		bindings.Workspace = &environmentapi.WorkspaceBinding{Name: pin.Name, UID: pin.UID, Layout: w.Layout}
-	} else if w := tmpl.Spec.WorkspaceVolume; policy.defaults && w != nil {
+	} else if w := tmpl.Spec.WorkspaceVolume; defaults && w != nil {
 		if err := allocate(&sb.Spec.WorkspaceVolumeUID, volumepb.VolumePurpose_VOLUME_PURPOSE_WORKSPACE, w.Layout, w.Claim); err != nil {
 			return err
 		}

@@ -6303,6 +6303,12 @@ data:
         "code_mode_journal_queue_events": 256,
         "content_working_set_bytes": 1048576,
         "content_working_set_entries": 1024
+      },
+      "tool_budgets": {
+        "foreground_yield_ms": 30000,
+        "background_yield_ms": 300000,
+        "view_image_bytes": 33554432,
+        "prompt_image_input_bytes": 1073741824
       }
     }
 immutable: false
@@ -7658,6 +7664,8 @@ data:
     database_pool:
       max_open: 16
       max_idle: 8
+    thread_page_size: 200
+    notice_page_size: 100
 immutable: false
 ---
 apiVersion: v1
@@ -11893,9 +11901,6 @@ data:
         available: true
         actions:
           create_volume:
-            allowed_profiles:
-              - action_service
-          delete:
             allowed_profiles:
               - action_service
           delete_volume:

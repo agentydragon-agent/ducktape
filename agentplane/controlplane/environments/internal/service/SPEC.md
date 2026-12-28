@@ -111,18 +111,6 @@ For example, `agentplane rpc environments ListVolumes '{}'` lists one page (cont
 `poolUid` and `capacityBytes`. For `CreateEnvironment` supply `name`, `actingIdentityUid`,
 `template` and optional `workspaceVolumeUid` or `harnessStoreUid`.
 
-A direct manager can set `executionOnly: true` on `CreateEnvironment` with a Pod
-template that provides an Executor and a workspace. The workspace follows the
-usual attachment and allocation rules. Leave `harnessStoreUid` unset: the controller
-uses an emptyDir for the template's state mount and allocates no state claim.
-Dispatcher rejects native creation and reattachment. A central Session may still
-use the Executor. The mode is fixed at creation; an omitted HarnessStore UID alone
-does not select it.
-
-Before requesting this mode, roll out support in Environments, Dispatcher and the
-template's Runtime image. Older readers can ignore the mode. Before reverting,
-stop creating execution-only Environments and remove those already created.
-
 A HarnessStore supplies the state volume at `/state`. The controller passes its Volume UID
 in `launch.pb`. Suspension preserves the claim.
 A replacement can attach the retained HarnessStore and continue its Sessions.
@@ -212,14 +200,8 @@ HarnessStore even after the Environment is deleted or the Session is archived.
 HarnessStore deletion returns `Unavailable` until the Dispatcher migration verifies
 the continuation index and enforces it on writes.
 
-Direct managers may set either or both of `workspace_volume_uid` and
-`harness_store_uid` on `CreateEnvironment`. Launchers normally omit both.
-For an Identity launch on a Pod template, a service listed in both
-`service_launchers` and `pooled_volume_launchers` may supply two distinct
-canonical Volume UIDs. Both Volumes must belong to storage pools. Only list
-brokers trusted to authorize the caller's use of **both** Volumes. This opt-in
-grants no Volume RPCs. The creation receipt pins both UIDs for retries.
-
+Direct managers may set `workspace_volume_uid` and/or `harness_store_uid` on
+`CreateEnvironment`.
 Each supplied Volume must have a pinned claim in the managed namespace and match
 the purpose and layout of its template slot. Its own storage class and size apply.
 With `environment_service.independent_volume_defaults` enabled, each omitted
@@ -389,14 +371,6 @@ and unknown outcome handling. List/get/watch remain read-only; resume permission
 evaluated independently.
 `REQUESTED` means the desired running state was accepted, not that the environment is ready. The
 Sandbox Controller remains responsible for startup and readiness.
-
-The `environments/delete` Action names one suspended Environment by UID.
-An operator-approved broker needs a direct `pooled_launch_deleters` grant
-to remove its own launches without manager rights. On each deletion attempt,
-Environments checks the broker SVID against the launch receipt, the Identity
-origin, original acting Identity UID, name, template and both explicit pooled
-Volume UIDs. The broker cannot suspend the Environment with this grant.
-Wait for idle suspension before deletion and teardown before reattachment.
 
 Direct service SVIDs have independent, exact-SPIFFE-ID grants through
 `service_readers`, `service_managers`,

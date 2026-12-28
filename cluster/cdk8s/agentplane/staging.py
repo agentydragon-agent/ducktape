@@ -831,8 +831,6 @@ def environment() -> Environment:
         independent_volume_defaults=True,
         storage_pool_writers=frozenset({CROSSPLANE_PROVIDER_AGENTPLANE_URI}),
         volume_managers=frozenset({ACTIONS_URI}),
-        pooled_volume_launchers=frozenset({ACTIONS_URI}),
-        pooled_launch_deleters=frozenset({ACTIONS_URI}),
         native_session_handoff=True,
         hostname_spread_services=frozenset(
             {
@@ -942,6 +940,12 @@ def environment() -> Environment:
                 )
             },
             max_live_sessions=32,
+            tool_budgets=sampler_config.ToolBudgets(
+                foreground_yield_ms=30_000,
+                background_yield_ms=300_000,
+                view_image_bytes=32 << 20,
+                prompt_image_input_bytes=1 << 30,
+            ),
             # Off by operator decision (2026-12-19): each exec frame repeats the ~0.8 MiB tool catalog,
             # which had grown to ~69 GiB across the Sampler and History journals.
             journal_code_mode_frames=False,
@@ -1064,7 +1068,6 @@ def environment() -> Environment:
                     **dict.fromkeys(_ENVIRONMENT_ACTIONS, _SESSION_PROFILE_IDS),
                     **dict.fromkeys(POOL_READ_ACTIONS, frozenset({_CALLER_IDENTITY_PROFILE})),
                     **dict.fromkeys(VOLUME_ACTIONS, frozenset({_ACTION_SERVICE_PROFILE})),
-                    "delete": frozenset({_ACTION_SERVICE_PROFILE}),
                 },
                 direct_tool_profiles=dict.fromkeys(_CALLER_ACTIONS["environments"], _CALLER_IDENTITY_PROFILE),
             ),

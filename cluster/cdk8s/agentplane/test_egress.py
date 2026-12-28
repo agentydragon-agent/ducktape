@@ -204,9 +204,7 @@ def test_caller_identity_approval_and_static_preset_listing(staging_manifests: l
                     continue
                 approved = policy["actions"]
                 assert "*" not in approved
-                assert {"*", "launch_sandbox"}.isdisjoint(approved.get("orchestration_v1", []))
                 if "environments" in approved:
-                    assert {"*", "delete"}.isdisjoint(approved["environments"])
                     assert policy["executionProfileId"] == caller_profile
                     assert set(approved["environments"]) <= set(
                         settings["action_groups"]["environments"]["direct_tools"]

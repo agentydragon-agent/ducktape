@@ -68,9 +68,6 @@ func (s *Service) attachTarget(ctx context.Context, caller store.Caller, row *st
 			return zero, status.Error(codes.FailedPrecondition, "destination execution Identity changed")
 		}
 	}
-	if current.ExecutionOnly {
-		return zero, status.Error(codes.FailedPrecondition, "execution-only Environments cannot host native Sessions")
-	}
 	if current.Deleting || current.Blocker != "" {
 		return zero, status.Error(codes.FailedPrecondition, "destination is not ready")
 	}

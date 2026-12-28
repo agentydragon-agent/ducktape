@@ -47,7 +47,6 @@ type Access struct {
 type Records interface {
 	environmentreader.Records
 	MatchesCreation(ctx context.Context, uid, caller string, request *environmentpb.CreateEnvironmentRequest) (bool, error)
-	MatchesPooledLaunch(context.Context, *environmentapi.Environment, string) (bool, error)
 	WriteBinding(context.Context, *environmentapi.Environment, func(context.Context) error) error
 	CreateWithReceipt(ctx context.Context, environment *environmentapi.Environment, caller string, request *environmentpb.CreateEnvironmentRequest) error
 	WriteSpec(ctx context.Context, environment *environmentapi.Environment, change func(*environmentapi.EnvironmentSpec)) error
@@ -355,15 +354,6 @@ func (a *Access) deleteUnclaimed(ctx context.Context, resource *environmentapi.E
 // Delete begins teardown of the exact current Sandbox. Running Sandboxes are refused; repeated
 // requests against a Sandbox already deleting are idempotent.
 func (a *Access) Delete(ctx context.Context, name, uid string) error {
-	return a.deleteEnvironment(ctx, name, uid, false)
-}
-
-// DeletePooledLaunch limits a broker to its own explicit pair, even after a write conflict.
-func (a *Access) DeletePooledLaunch(ctx context.Context, name, uid string) error {
-	return a.deleteEnvironment(ctx, name, uid, true)
-}
-
-func (a *Access) deleteEnvironment(ctx context.Context, name, uid string, pooledOnly bool) error {
 	if uid == "" {
 		return &InvalidEnvironmentError{Reason: "Sandbox UID is required"}
 	}
@@ -371,15 +361,6 @@ func (a *Access) deleteEnvironment(ctx context.Context, name, uid string, pooled
 		resource, err := a.incarnation(ctx, name, uid)
 		if err != nil {
 			return err
-		}
-		if pooledOnly {
-			ok, err := a.records.MatchesPooledLaunch(ctx, resource, a.actor.ServiceSPIFFEID)
-			if err != nil {
-				return err
-			}
-			if !ok {
-				return status.Error(codes.PermissionDenied, "not this service's original pooled launch")
-			}
 		}
 		return a.beginTeardown(ctx, resource, name, uid)
 	})
@@ -485,7 +466,6 @@ func environmentForCreate(
 	resource := &environmentapi.Environment{
 		Namespace: namespace, Name: request.GetName(), Preset: request.Preset,
 		Spec: environmentapi.EnvironmentSpec{
-			ExecutionOnly:      request.GetExecutionOnly(),
 			WorkspaceVolumeUID: request.GetWorkspaceVolumeUid(), HarnessStoreUID: request.GetHarnessStoreUid(),
 			Template: request.GetTemplate(), Running: true, Identity: &environmentapi.IdentityRef{Name: identity.Name, UID: identity.UID},
 			WakeOnSend: request.GetWakeOnSend(), InboxTags: inboxTags,
@@ -500,9 +480,6 @@ func environmentForCreate(
 func validateCreate(request *environmentpb.CreateEnvironmentRequest, minimumIdleSuspend time.Duration) error {
 	if request == nil {
 		return &InvalidEnvironmentError{Reason: "valid name and template are required"}
-	}
-	if request.GetExecutionOnly() && request.GetHarnessStoreUid() != "" {
-		return &InvalidEnvironmentError{Reason: "execution-only Environments cannot attach a HarnessStore"}
 	}
 	name := request.GetName()
 	if !reference.IsValidEnvironmentName(name) || len(validation.IsDNS1123Subdomain(request.GetTemplate())) != 0 {
