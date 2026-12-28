@@ -71,7 +71,7 @@ afterEach(async () => {
  * Mounts a probe of `useSessionsLive` over mocked watches, once the inventory, App metadata and selected
  * summaries watches have delivered one Thread. The probe shows what `read` makes of the live Threads.
  */
-async function liveThread(
+async function liveSession(
   read: (live: ReturnType<typeof useSessionsLive>) => string,
   options: {
     open?: boolean;
@@ -153,7 +153,7 @@ async function liveThread(
 }
 
 it("updates watched summaries without reopening the metadata watch", async () => {
-  const { probe, sendSummary, value } = await liveThread(
+  const { probe, sendSummary, value } = await liveSession(
     (live) => live.snapshot?.threads[0]?.summary.projectionEpoch ?? "missing"
   );
   await sendSummary({ case: "upsert", value: { ...value.summary, projectionEpoch: "epoch-2" } });
@@ -162,7 +162,7 @@ it("updates watched summaries without reopening the metadata watch", async () =>
 });
 
 it("keeps a summary group's rows until its reconnect catches up", async () => {
-  const { probe, selected, sendSummary, value } = await liveThread(
+  const { probe, selected, sendSummary, value } = await liveSession(
     (live) => live.snapshot?.threads[0]?.summary.projectionEpoch ?? "missing"
   );
   await sendSummary({ case: "upsert", value: { ...value.summary, projectionEpoch: "epoch-2" } });
@@ -178,7 +178,7 @@ it("keeps a summary group's rows until its reconnect catches up", async () => {
 });
 
 it("keeps the last Session names through a reconnect's replay until its caughtUp", async () => {
-  const { probe, metadata, value } = await liveThread((live) => live.snapshot?.threads[0]?.metadata.name ?? "unnamed");
+  const { probe, metadata, value } = await liveSession((live) => live.snapshot?.threads[0]?.metadata.name ?? "unnamed");
   const upsert = (name: string) =>
     metadata.onFrame(
       create(WatchSessionMetadataResponseSchema, {
@@ -208,7 +208,7 @@ it("keeps the last Session names through a reconnect's replay until its caughtUp
 
 it("joins historical catalog rows without requiring a Dispatcher Session", async () => {
   const id = "10000000-0000-4000-8000-000000000012";
-  const { probe } = await liveThread(
+  const { probe } = await liveSession(
     (live) =>
       live.snapshot?.threads
         .map(
@@ -224,7 +224,7 @@ it("joins historical catalog rows without requiring a Dispatcher Session", async
 
 it("keeps the previous historical snapshot until a reconnect snapshot catches up", async () => {
   const id = "10000000-0000-4000-8000-000000000013";
-  const { probe, historical } = await liveThread(
+  const { probe, historical } = await liveSession(
     (live) =>
       String(live.snapshot?.archived_count ?? "loading") + ":" + String(live.snapshot?.threads.length ?? "loading"),
     { historical: [{ sessionId: id, archived: false }], includeArchived: true }
@@ -260,7 +260,7 @@ it.each([
   { options: { detailed: true }, lastEvent: true, model: false },
   { options: { open: true }, lastEvent: false, model: true },
 ])("requests activity fields only for the view that displays them: $options", async ({ options, lastEvent, model }) => {
-  const { request } = await liveThread(() => "", options);
+  const { request } = await liveSession(() => "", options);
   const fields = request.selected!.fieldMask!.paths!;
   expect(fields).toContain("last_turn_status");
   expect(fields.includes("last_event_at")).toBe(lastEvent);
@@ -364,7 +364,7 @@ it("watches activity only for the open Thread and switches it when navigation ch
 });
 
 it("marks Dispatcher activity stale when the inventory watch reconnects", async () => {
-  const { probe, inventory, value } = await liveThread((live) =>
+  const { probe, inventory, value } = await liveSession((live) =>
     [
       live.snapshot?.activity_current,
       live.snapshot?.threads[0]?.session?.identity?.name ??

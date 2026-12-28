@@ -239,11 +239,11 @@ export function SandboxPage({
     }
   }, [requestedTab, sandbox, setSearchParams, vmConsoleAvailable]);
   // History's retained Thread projection, keyed by its ID.
-  const threadById: Record<string, SessionListItem> = Object.fromEntries(
+  const sessionById: Record<string, SessionListItem> = Object.fromEntries(
     threads.map((thread) => [thread.metadata.sessionId, thread])
   );
   const pendingThreadId = pendingCreate?.threadId;
-  const projectedPendingThread = pendingThreadId ? threadById[pendingThreadId] : undefined;
+  const projectedPendingThread = pendingThreadId ? sessionById[pendingThreadId] : undefined;
   const visibleThreads = threads.filter((thread) => includeArchived || !thread.metadata.archived);
   const openProjectedPending = useEffectEvent((threadId: string) => {
     void openThread(threadId, threadId);
@@ -305,7 +305,7 @@ export function SandboxPage({
         finishSessionCreate(threadId, "failed");
       if (
         session.status?.materialization === SessionStatus_Materialization.ACCEPTED &&
-        (threadById[threadId] || (await withinSessionCreate(threadId, () => findThread(threadId))))
+        (sessionById[threadId] || (await withinSessionCreate(threadId, () => findThread(threadId))))
       ) {
         await openThread(threadId, threadId);
       }
@@ -324,7 +324,7 @@ export function SandboxPage({
     setError(null);
     try {
       const { threadId } = pendingCreate;
-      if (threadById[threadId] || (await withinSessionCreate(threadId, () => findThread(threadId)))) {
+      if (sessionById[threadId] || (await withinSessionCreate(threadId, () => findThread(threadId)))) {
         await openThread(threadId, threadId);
       } else {
         try {
@@ -358,8 +358,8 @@ export function SandboxPage({
     }
     try {
       const thread = attempt
-        ? await withinSessionCreate(attempt, async () => threadById[threadId] ?? (await getThread(threadId)))
-        : (threadById[threadId] ?? (await getThread(threadId)));
+        ? await withinSessionCreate(attempt, async () => sessionById[threadId] ?? (await getThread(threadId)))
+        : (sessionById[threadId] ?? (await getThread(threadId)));
       if (attempt) {
         if (sessionStorage.getItem(pendingCreateKey(name)) !== attempt) {
           resolvingCreateAttempt.current = null;
