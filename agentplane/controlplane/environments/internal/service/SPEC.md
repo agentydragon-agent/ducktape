@@ -199,8 +199,14 @@ HarnessStore even after the Environment is deleted or the Session is archived.
 HarnessStore deletion returns `Unavailable` until the Dispatcher migration verifies
 the continuation index and enforces it on writes.
 
-Direct managers may set `workspace_volume_uid` and/or `harness_store_uid` on
-`CreateEnvironment`.
+Direct managers may set either or both of `workspace_volume_uid` and
+`harness_store_uid` on `CreateEnvironment`. Launchers normally omit both.
+For an Identity launch on a Pod template, a service listed in both
+`service_launchers` and `pooled_volume_launchers` may supply two distinct
+canonical Volume UIDs. Both Volumes must belong to storage pools. Only list
+brokers trusted to authorize the caller's use of **both** Volumes. This opt-in
+grants no Volume RPCs. The creation receipt pins both UIDs for retries.
+
 Each supplied Volume must have a pinned claim in the managed namespace and match
 the purpose and layout of its template slot. Its own storage class and size apply.
 With `environment_service.independent_volume_defaults` enabled, each omitted

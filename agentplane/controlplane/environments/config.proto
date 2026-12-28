@@ -135,6 +135,14 @@ message EnvironmentService {
       string: {[agentplane.net.peertls.service_spiffe_id]: true}
     }
   }];
+  // Only effective for service_launchers. Trust these exact service SVIDs to
+  // authorize an Identity's explicit pair of pooled Volumes on a Pod launch.
+  repeated string pooled_volume_launchers = 23 [(buf.validate.field).repeated = {
+    unique: true
+    items: {
+      string: {[agentplane.net.peertls.service_spiffe_id]: true}
+    }
+  }];
   repeated string service_operators = 6 [(buf.validate.field).repeated = {
     unique: true
     items: {
