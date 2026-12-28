@@ -59,7 +59,6 @@ from agentplane.net.peertls.config import (
 
 # Aliased: these packages name their schema module `config_pb2`; the unaliased one is the LLM ingress's.
 from agentplane.policy import config_pb2 as policy_controller_config
-from agentplane.policy.api import policy_types_pb2
 from agentplane.sampler import config_pb2 as sampler_config
 from agentplane.subjects import ServiceAccountRef
 from cluster.cdk8s import (
@@ -834,9 +833,6 @@ def environment() -> Environment:
         resource_metrics_enabled=True,
         independent_volume_defaults=True,
         storage_pool_writers=frozenset({CROSSPLANE_PROVIDER_AGENTPLANE_URI}),
-        all_identities_policy=policy_types_pb2.PolicySetSpec(
-            rules=[policy_types_pb2.Rule(type="storage_pool", operations=["read"])]
-        ),
         native_session_handoff=True,
         hostname_spread_services=frozenset(
             {

@@ -664,11 +664,6 @@ data:
       minimum_idle_suspend_after: 60s
       storage_pool_writers:
         - spiffe://agentplane/crossplane-provider-agentplane
-      all_identities_policy:
-        rules:
-          - type: storage_pool
-            operations:
-              - read
     policy_service:
       target: policy-controller.agentplane-staging.svc.cluster.local:8083
       tls:
