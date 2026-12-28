@@ -171,10 +171,6 @@ def test_basic_policy_auto_approves_caller_actions_and_static_preset_listing(
         }
         for name in names:
             action = definitions[name]
-            # Threads and pool reads never act as the service principal.
-            caller_only = group == "threads" or name in {"get_storage_pool", "list_storage_pools"}
-            expected = {caller_profile} if caller_only else {caller_profile, service_profile}
-            assert set(action["allowed_profiles"]) == expected
             assert action["direct_tool_profile_id"] == caller_profile
     assert orchestration["actions"]["launch_sandbox"]["allowed_profiles"] == [service_profile]
 

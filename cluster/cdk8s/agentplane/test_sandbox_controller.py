@@ -251,6 +251,7 @@ def test_actions_service_launcher_and_reader_require_its_existing_namespaced_lau
         replace(
             staging.ENV,
             namespace="receiver-test",
+            volume_managers=frozenset(),
             actions=replace(staging.ENV.actions, environments=None, sessions=None, history=None),
         ),
         launchers=() if launcher is None else (launcher,),
@@ -266,28 +267,43 @@ def test_actions_service_launcher_and_reader_require_its_existing_namespaced_lau
     assert ACTIONS_URI not in authority.service_operators
 
 
-def test_volume_actions_do_not_confer_environment_access() -> None:
+@pytest.mark.parametrize(
+    ("action", "profiles", "delegated"),
+    [
+        ("get_volume", {"action_service"}, set()),
+        ("create_volume", {"caller_identity"}, set()),
+        ("get_storage_pool", {"action_service"}, set()),
+        ("get_storage_pool", {"caller_identity", "action_service"}, {"GetStoragePool"}),
+        ("list_storage_pools", {"caller_identity"}, {"ListStoragePools"}),
+    ],
+)
+def test_storage_profiles_do_not_grant_service_authority(action: str, profiles: set[str], delegated: set[str]) -> None:
     env = staging.ENV
-    assert env.actions.environments is not None
-    profiles = {
-        name: allowed
-        for name, allowed in env.actions.environments.action_profiles.items()
-        if name.endswith(("_volume", "_volumes"))
-    }
     configured = replace(
-        env.actions, environments=ServiceActionGroupProps(action_profiles=profiles), sessions=None, history=None
+        env.actions,
+        environments=ServiceActionGroupProps(action_profiles={action: frozenset(profiles)}),
+        sessions=None,
+        history=None,
+    )
+    isolated = replace(env, actions=configured, volume_managers=frozenset())
+    assert actions.service_profile_peers(isolated) == (
+        {"environment_service"} if "action_service" in profiles else set()
     )
     authority = sandbox_controller.environment_service_authority(
-        replace(env, actions=configured),
+        isolated,
         launchers=(),
         operator_service_callers=frozenset(),
         wake_service_callers=frozenset(),
         delegate_to_actions=True,
     )
-    assert ACTIONS_URI in authority.volume_managers
+    assert ACTIONS_URI not in authority.volume_managers
     assert ACTIONS_URI not in authority.service_managers | authority.service_readers | authority.service_operators
     assert authority.service_delegation is not None
-    assert not any(method.endswith(("StoragePool", "StoragePools")) for method in authority.service_delegation.methods)
+    assert {
+        method.rsplit("/", 1)[-1]
+        for method in authority.service_delegation.methods
+        if method.endswith(("StoragePool", "StoragePools", "Volume", "Volumes"))
+    } == delegated
 
 
 @pytest.mark.parametrize(("action", "needs_reader"), [("create", True), ("change_model", False)])
