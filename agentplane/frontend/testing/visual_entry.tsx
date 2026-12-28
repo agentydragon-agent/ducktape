@@ -113,7 +113,7 @@ import {
   WatchThreadMetadataResponseSchema,
   WatchOperatorThreadStatesResponseSchema,
 } from "../../app/api/app_service_pb";
-import { HeadlampSchema } from "../../app/public_config_pb";
+import { HeadlampSchema, VolumeLayout } from "../../app/public_config_pb";
 import { ItemKind, TurnStatus } from "../../proto/event_pb";
 import { MigrationService } from "../../postgres/migrationstatus/migrations_pb";
 import { Harness, HarnessState, ProcessState, SetupState } from "../../proto/session_pb";
@@ -343,10 +343,10 @@ type Flag =
   | "actionsWaiting";
 const retainedVolumes = [
   {
+    backing: { case: "kubernetes" as const, value: { storageClass: "hdd" } },
     request: {
       uid: "98f6fba0-f271-4533-a721-b15667023ab1",
       purpose: "Workspace",
-      storageClass: "hdd",
       capacityBytes: 107374182400n,
       layout: "DirectoryTree",
     },
@@ -354,10 +354,10 @@ const retainedVolumes = [
     backingState: "Bound",
   },
   {
+    backing: { case: "kubernetes" as const, value: { storageClass: "ssd" } },
     request: {
       uid: "de124a9d-f271-4533-a721-b15667023ab2",
       purpose: "HarnessStore",
-      storageClass: "ssd",
       capacityBytes: 10737418240n,
       layout: "DirectoryTree",
     },
@@ -367,10 +367,10 @@ const retainedVolumes = [
     environmentUid: "ready-sandbox-uid",
   },
   {
+    backing: { case: "kubernetes" as const, value: { storageClass: "ssd" } },
     request: {
       uid: "fc25c091-bb49-4553-8bed-f4d704ed26c5",
       purpose: "HarnessStore",
-      storageClass: "ssd",
       capacityBytes: 10737418240n,
       layout: "RawDiskImage",
     },
@@ -612,6 +612,8 @@ registerRoutes(
         policySets: [...TEST_CODER_POLICY_SETS],
         inboxTags: [],
         threadPreset: "test-coder-thread",
+        workspace: { poolName: "builds", layout: VolumeLayout.DIRECTORY_TREE, capacityBytes: 20n << 30n },
+        harnessStore: { poolName: "builds", layout: VolumeLayout.DIRECTORY_TREE, capacityBytes: 8_000_000_000n },
       },
     ],
     threadPresets: {
@@ -645,8 +647,15 @@ registerRoutes(
       flags.has("volumeStreamDropped")
     );
   }),
+  rpcRoute(EnvironmentService.method.listStoragePools, () => ({ pools: [{ uid: "test-pool-uid", name: "builds" }] })),
   rpcRoute(EnvironmentService.method.createVolume, (request) => {
-    const volume = create(VolumeSchema, { request, claimUid: "created-claim", backingState: "Pending" });
+    if (request.capacityBytes > 64n << 30n) return fail(Code.ResourceExhausted, "Pool capacity exceeded");
+    const volume = create(VolumeSchema, {
+      request,
+      backing: { case: "kubernetes", value: { storageClass: "test-storage" } },
+      claimUid: "created-claim",
+      backingState: "Pending",
+    });
     retainedVolumes.push(volume);
     publishStreams(EnvironmentService.method.watchVolumes);
     return { volume };

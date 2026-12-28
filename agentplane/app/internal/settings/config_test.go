@@ -448,11 +448,45 @@ func TestEnvironmentPresetsKeepTheListOrder(t *testing.T) {
 			func(s map[string]any) { s["sandbox_preset_list"] = []any{preset("alpha"), preset("alpha")} },
 			"settings.sandbox_preset_names",
 		},
+		"disk layout for harness store": {
+			func(s map[string]any) {
+				entry := preset("disk")
+				entry["harness_store"] = map[string]any{"pool_name": "builds", "layout": "VOLUME_LAYOUT_RAW_DISK_IMAGE", "capacity_bytes": 8 << 30}
+				s["sandbox_preset_list"] = []any{entry}
+			},
+			"sandbox_preset.harness_store_layout",
+		},
 		"unnamed entry": {
 			func(s map[string]any) { s["sandbox_preset_list"] = []any{preset("")} },
 			"settings.sandbox_preset_names",
 		},
 	} {
 		t.Run(name, func(t *testing.T) { refused(t, test.change, test.want) })
+	}
+}
+
+func TestVolumeDefaults(t *testing.T) {
+	configure := func(settings map[string]any, layout any, capacity int64) {
+		settings["sandbox_preset_list"] = []any{map[string]any{
+			"name": "pooled", "title": "Pooled", "template": "linux", "thread_preset": "default-thread",
+			"workspace": map[string]any{"pool_name": "builds", "layout": layout, "capacity_bytes": capacity},
+		}}
+	}
+	const bytes = 1<<53 + 1
+	settings := requiredSettings()
+	configure(settings, "VOLUME_LAYOUT_DIRECTORY_TREE", bytes)
+	writeSettings(t, settings)
+	c, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := c.Settings.GetSandboxPresetList()[0].GetWorkspace().GetCapacityBytes(); got != bytes {
+		t.Fatalf("capacity_bytes = %d, want %d", got, bytes)
+	}
+	for _, layout := range []any{"VOLUME_LAYOUT_UNSPECIFIED", 99} {
+		refused(t, func(s map[string]any) { configure(s, layout, bytes) }, "layout")
+	}
+	for _, capacity := range []int64{-1, 0} {
+		refused(t, func(s map[string]any) { configure(s, "VOLUME_LAYOUT_DIRECTORY_TREE", capacity) }, "capacity_bytes")
 	}
 }

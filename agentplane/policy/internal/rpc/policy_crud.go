@@ -323,6 +323,14 @@ func pinReferences(tx *identitystore.PolicyTx, desired, previous proto.Message) 
 func pinEnvironmentIdentities(tx *identitystore.PolicyTx, spec *resourcepb.PolicySetSpec, editing bool) error {
 	for _, rule := range spec.GetRules() {
 		for _, selector := range rule.GetEnvironments() {
+			// A Sandbox target is pinned by UID alone; its name is authoring
+			// residue, as with bound identities below.
+			if sandbox := selector.GetSandbox(); sandbox != nil {
+				if sandbox.GetUid() == "" {
+					return status.Error(codes.FailedPrecondition, "supply the Sandbox UID explicitly")
+				}
+				sandbox.Name = ""
+			}
 			b := selector.GetBoundIdentity()
 			if b == nil || b.GetSelf() {
 				continue
@@ -457,20 +465,37 @@ func parseRecordUID(raw string) (uuid.UUID, error) {
 	return uid, nil
 }
 
-// recordName resolves omitted names by kind and UID. The transaction then
-// rechecks the UID before changing the record, just as for a named request.
+// recordName resolves a record by UID. A supplied name only confirms the
+// incarnation the UID names; the transaction then rechecks the UID before
+// changing the record.
 func (s *Service) recordName(ctx context.Context, kind identitystore.PolicyKind, name, raw string) (string, error) {
-	if name != "" {
-		return name, nil
-	}
 	if s.policies == nil {
 		return "", errPolicyDatabaseRequired
 	}
 	if _, err := parseRecordUID(raw); err != nil {
+		// An unparsable UID with a name is a stale incarnation: return
+		// the name and let the transaction's UID check refuse it.
+		if name != "" {
+			return name, nil
+		}
 		return "", err
 	}
 	record, err := s.policies.ReferencedSet(ctx, kind, raw)
-	return record.Name, policyError(ctx, err)
+	if err != nil {
+		// A UID that names no record but a name that does is a stale
+		// incarnation, not a missing record: return the name and let the
+		// transaction's UID check refuse with ErrPolicyChanged.
+		if name != "" && errors.Is(err, identitystore.ErrPolicyNotFound) {
+			if _, nameErr := s.policies.Policy(ctx, kind, name); nameErr == nil {
+				return name, nil
+			}
+		}
+		return "", policyError(ctx, err)
+	}
+	if name != "" && record.Name != name {
+		return "", identitystore.ErrPolicyChanged
+	}
+	return record.Name, nil
 }
 
 func (s *Service) deletePolicy(ctx context.Context, kind identitystore.PolicyKind, name, recordUID string) error {
