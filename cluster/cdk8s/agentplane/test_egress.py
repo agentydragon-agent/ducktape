@@ -184,6 +184,7 @@ def test_basic_policy_auto_approves_caller_actions_and_static_preset_listing(
                 assert "*" not in policy["actions"]
                 assert {"*", "launch_sandbox"}.isdisjoint(policy["actions"].get("orchestration_v1", []))
                 if "environments" in policy["actions"]:
+                    assert {"*", "delete"}.isdisjoint(policy["actions"]["environments"])
                     assert policy["executionProfileId"] == caller_profile
                     assert set(policy["actions"]["environments"]) <= set(grant["actions"]["environments"])
                 if policy.get("executionProfileId") == service_profile:

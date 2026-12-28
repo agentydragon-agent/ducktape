@@ -670,6 +670,8 @@ data:
         - spiffe://agentplane/actions
       pooled_volume_launchers:
         - spiffe://agentplane/actions
+      pooled_launch_deleters:
+        - spiffe://agentplane/actions
     policy_service:
       target: policy-controller.agentplane-staging.svc.cluster.local:8083
       tls:
