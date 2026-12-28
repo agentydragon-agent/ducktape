@@ -35,8 +35,8 @@ import { Fragment, type JSX, useCallback, useEffect, useState } from "react";
 import { Link, useSearchParams } from "react-router";
 
 import { displayableError } from "../transport/client";
-import { getSandboxForm, listSandboxPresets } from "../app_config/client";
-import { type NewSandboxDefaults, type SandboxPreset } from "../../app/public_config_pb";
+import { getEnvironmentForm, listEnvironmentPresets } from "../app_config/client";
+import { type NewEnvironmentDefaults, type EnvironmentPreset } from "../../app/public_config_pb";
 import { IdleSuspendField, IdleSuspendInput } from "./idle_suspend";
 import { ConfirmDelete, deletable, deleting, lifecycleKey, SuspendResume } from "./lifecycle";
 import { sandboxInventoryFresh, useRequiredSandboxesLive } from "./live";
@@ -95,7 +95,7 @@ async function runLaunch({ request, launchIdentity, allocations, confirmed }: La
   }
 }
 
-type NewSandboxForm = {
+type NewEnvironmentForm = {
   name: string;
   template: string;
   policy_sets: string[];
@@ -103,7 +103,7 @@ type NewSandboxForm = {
   wake_on_send: boolean;
   idle_suspend_after_seconds?: number | null;
 };
-const EMPTY_FORM: NewSandboxForm = {
+const EMPTY_FORM: NewEnvironmentForm = {
   name: "",
   template: "",
   policy_sets: [],
@@ -111,12 +111,12 @@ const EMPTY_FORM: NewSandboxForm = {
   wake_on_send: false,
 };
 /** The form fields the app's starting wake and idle suspension values fill; a preset leaves them alone. */
-type DefaultFields = Pick<NewSandboxForm, "wake_on_send" | "idle_suspend_after_seconds">;
-function defaultFields(defaults: NewSandboxDefaults): DefaultFields {
+type DefaultFields = Pick<NewEnvironmentForm, "wake_on_send" | "idle_suspend_after_seconds">;
+function defaultFields(defaults: NewEnvironmentDefaults): DefaultFields {
   return { wake_on_send: defaults.wakeOnSend, idle_suspend_after_seconds: idleSuspendAfterSeconds(defaults) };
 }
 /** The app's starting idle suspension, in whole seconds; null starts it at never. */
-function idleSuspendAfterSeconds(defaults: NewSandboxDefaults): number | null {
+function idleSuspendAfterSeconds(defaults: NewEnvironmentDefaults): number | null {
   return defaults.idleSuspendAfter ? Number(defaults.idleSuspendAfter.seconds) : null;
 }
 // The picked preset, in the URL like the sandbox page's tab, so a launch form can be linked to.
@@ -126,14 +126,14 @@ export function SandboxList({ onOpen }: { onOpen: (name: string) => void }): JSX
   // The list is pushed, and each row's changes and the creates report at their own controls: this holds the form's
   // failed reads.
   const [error, setError] = useState<string | null>(null);
-  const [form, setForm] = useState<NewSandboxForm>(EMPTY_FORM);
+  const [form, setForm] = useState<NewEnvironmentForm>(EMPTY_FORM);
   const { identities, current: identitiesCurrent, status: identitiesStatus } = useIdentities();
   const [identityOverride, setIdentityOverride] = useState<{ name: string; uid?: string } | null>(null);
   const [defaults, setDefaults] = useState<DefaultFields>({
     wake_on_send: false,
     idle_suspend_after_seconds: null,
   });
-  const [presets, setPresets] = useState<SandboxPreset[]>([]);
+  const [presets, setPresets] = useState<EnvironmentPreset[]>([]);
   const [selectedPreset, setSelectedPreset] = useState<string | null>(null);
   const storage = useLaunchStorage();
   const { reset: resetStorage } = storage;
@@ -181,7 +181,7 @@ export function SandboxList({ onOpen }: { onOpen: (name: string) => void }): JSX
 
   /** Fill the Environment creation fields from a preset; session defaults remain app configuration. */
   const pickPreset = useCallback(
-    (preset: SandboxPreset | null) => {
+    (preset: EnvironmentPreset | null) => {
       setSelectedPreset(preset?.name ?? null);
       resetStorage(preset?.workspace, preset?.harnessStore);
       setForm((current) => ({
@@ -204,16 +204,16 @@ export function SandboxList({ onOpen }: { onOpen: (name: string) => void }): JSX
   useEffect(() => {
     void (async () => {
       try {
-        const sandboxForm = await getSandboxForm();
-        const fields = defaultFields(sandboxForm.newSandboxDefaults);
-        setPolicySets(sandboxForm.policySets);
+        const environmentForm = await getEnvironmentForm();
+        const fields = defaultFields(environmentForm.newEnvironmentDefaults);
+        setPolicySets(environmentForm.policySets);
         setDefaults(fields);
         setForm((current) => ({ ...current, ...fields }));
       } catch (failure) {
         setError(displayableError(failure));
       }
       try {
-        setPresets((await listSandboxPresets()).presets);
+        setPresets((await listEnvironmentPresets()).presets);
       } catch (failure) {
         setError(displayableError(failure));
       }

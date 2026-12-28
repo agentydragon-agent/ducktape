@@ -11,8 +11,8 @@ function metadataFilter(key: string, value: string): string {
 /** Build a Langfuse v4 trace-list URL filtered to the Environment's bound Identity incarnation. */
 export function langfuseSandboxTraceUrl(settings: LangfuseSearch, identity: LangfuseSandboxIdentity): string | null {
   if (
-    !settings.sandboxIdentityMetadataKey ||
-    !settings.sandboxIdentityUidMetadataKey ||
+    !settings.environmentIdentityMetadataKey ||
+    !settings.environmentIdentityUidMetadataKey ||
     !identity.name ||
     !identity.uid
   ) {
@@ -25,8 +25,8 @@ export function langfuseSandboxTraceUrl(settings: LangfuseSearch, identity: Lang
   url.searchParams.set(
     "filter",
     [
-      metadataFilter(settings.sandboxIdentityMetadataKey, identity.name),
-      metadataFilter(settings.sandboxIdentityUidMetadataKey, identity.uid),
+      metadataFilter(settings.environmentIdentityMetadataKey, identity.name),
+      metadataFilter(settings.environmentIdentityUidMetadataKey, identity.uid),
     ].join(",")
   );
   return url.toString();
