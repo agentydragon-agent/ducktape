@@ -4027,6 +4027,10 @@ data:
     github_api:
       author_timeout: 5s
       stack_pr_lookup_parallelism: 4
+    decision_watch_queues:
+      listener: 2048
+      subscriber: 16
+      window_subscriber: 16
 immutable: false
 ---
 apiVersion: v1
