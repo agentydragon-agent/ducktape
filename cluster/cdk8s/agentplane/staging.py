@@ -831,6 +831,8 @@ def environment() -> Environment:
         independent_volume_defaults=True,
         storage_pool_writers=frozenset({CROSSPLANE_PROVIDER_AGENTPLANE_URI}),
         volume_managers=frozenset({ACTIONS_URI}),
+        pooled_volume_launchers=frozenset({ACTIONS_URI}),
+        pooled_launch_deleters=frozenset({ACTIONS_URI}),
         native_session_handoff=True,
         hostname_spread_services=frozenset(
             {
@@ -1063,6 +1065,7 @@ def environment() -> Environment:
                     **dict.fromkeys(_ENVIRONMENT_ACTIONS, _SESSION_PROFILE_IDS),
                     **dict.fromkeys(POOL_READ_ACTIONS, frozenset({_CALLER_IDENTITY_PROFILE})),
                     **dict.fromkeys(VOLUME_ACTIONS, frozenset({_ACTION_SERVICE_PROFILE})),
+                    "delete": frozenset({_ACTION_SERVICE_PROFILE}),
                 },
                 direct_tool_profiles=dict.fromkeys(_CALLER_ACTIONS["environments"], _CALLER_IDENTITY_PROFILE),
             ),

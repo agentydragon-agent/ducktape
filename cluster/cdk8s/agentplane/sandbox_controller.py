@@ -75,6 +75,8 @@ class EnvironmentServiceAuthority:
     service_managers: frozenset[str]
     volume_managers: frozenset[str]
     service_launchers: frozenset[str]
+    pooled_volume_launchers: frozenset[str]
+    pooled_launch_deleters: frozenset[str]
     service_operators: frozenset[str]
     wake_service_callers: frozenset[str]
     wake_executors: frozenset[str]
@@ -97,11 +99,11 @@ def environment_service_authority(
         else frozenset()
     )
     service_actions = actions.service_profile_actions(env)
-    storage_actions = {(actions.ENVIRONMENTS_GROUP, name) for name in (*VOLUME_ACTIONS, *POOL_READ_ACTIONS)}
-    # Storage Actions use the same endpoint but need no Environment inventory grant.
+    # Storage and cleanup use the same endpoint but need no Environment inventory grant.
+    scoped_actions = {(actions.ENVIRONMENTS_GROUP, name) for name in (*VOLUME_ACTIONS, *POOL_READ_ACTIONS, "delete")}
     needs_reader = any(
         "environment_service" in SERVICE_PROFILE_PEERS_BY_GROUP[group][name]
-        for group, name in service_actions - storage_actions
+        for group, name in service_actions - scoped_actions
     )
     delegated_methods = list(_ENVIRONMENT_SERVICE_DELEGATED_METHODS)
     if env.actions.environments is not None:
@@ -121,6 +123,8 @@ def environment_service_authority(
         service_managers=frozenset({APP_URI}),
         volume_managers=env.volume_managers,
         service_launchers=orchestration,
+        pooled_volume_launchers=orchestration & env.pooled_volume_launchers,
+        pooled_launch_deleters=env.pooled_launch_deleters,
         service_operators=operator_service_callers
         | (frozenset({ACTIONS_URI}) if (actions.ENVIRONMENTS_GROUP, "resume") in service_actions else frozenset()),
         wake_service_callers=wake_service_callers,
@@ -316,6 +320,8 @@ def mount_settings(
         service_managers=sorted(authority.service_managers),
         volume_managers=sorted(authority.volume_managers),
         service_launchers=sorted(authority.service_launchers),
+        pooled_volume_launchers=sorted(authority.pooled_volume_launchers),
+        pooled_launch_deleters=sorted(authority.pooled_launch_deleters),
         service_operators=sorted(authority.service_operators),
         wake_service_callers=sorted(authority.wake_service_callers),
         wake_executors=sorted(authority.wake_executors),
