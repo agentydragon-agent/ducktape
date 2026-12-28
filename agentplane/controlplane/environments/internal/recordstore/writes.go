@@ -40,10 +40,10 @@ var (
 // the creation time and no status, and sets sandbox to the record. It resolves the template name once in the insert
 // transaction; a name with no current template stays unresolved.
 func (s *Store) Create(ctx context.Context, environment *environmentapi.Environment) error {
-	return s.create(ctx, environment, volumePolicy{}, nil)
+	return s.create(ctx, environment, false, nil)
 }
 
-func (s *Store) create(ctx context.Context, environment *environmentapi.Environment, volumes volumePolicy, receipt *sqlcdb.ProjectCreateReceiptParams) error {
+func (s *Store) create(ctx context.Context, environment *environmentapi.Environment, defaults bool, receipt *sqlcdb.ProjectCreateReceiptParams) error {
 	if err := validateIdentityPin(environment); err != nil {
 		return err
 	}
@@ -76,7 +76,7 @@ func (s *Store) create(ctx context.Context, environment *environmentapi.Environm
 			return err
 		}
 		created.Spec.TemplateUID = templateUID
-		if err := attachVolumes(ctx, q, created, volumes); err != nil {
+		if err := attachVolumes(ctx, q, created, defaults); err != nil {
 			return err
 		}
 		if err := projectCurrent(ctx, q, created); err != nil {
@@ -165,7 +165,7 @@ func (s *Store) write(
 			a.Admission = environmentapi.RuntimeDraining
 			a.Generation++
 		}
-		if next.Spec.ScopeRuntimeState != current.Spec.ScopeRuntimeState || next.Spec.HarnessStoreUID != current.Spec.HarnessStoreUID || next.Spec.WorkspaceVolumeUID != current.Spec.WorkspaceVolumeUID {
+		if next.Spec.ExecutionOnly != current.Spec.ExecutionOnly || next.Spec.ScopeRuntimeState != current.Spec.ScopeRuntimeState || next.Spec.HarnessStoreUID != current.Spec.HarnessStoreUID || next.Spec.WorkspaceVolumeUID != current.Spec.WorkspaceVolumeUID {
 			return ErrVolumeConflict
 		}
 		if next.Spec.Template != current.Spec.Template || next.Spec.TemplateUID != current.Spec.TemplateUID {

@@ -102,6 +102,11 @@ message RuntimeDeadlines {
       lte: {seconds: 2147483647}
     }
   ];
+  // Bounds each WatchSessions response write. Defaults to 10s.
+  google.protobuf.Duration session_watch_write_timeout = 5 [(buf.validate.field).duration = {
+    gt: {}
+    lte: {seconds: 2147483647}
+  }];
 }
 
 // The Environment Runtime gRPC server the Gateway dials.
@@ -546,6 +551,8 @@ message Launch {
   reserved bootstrap;
   // Pin the independent HarnessStore volume across Runtime restarts.
   string harness_store_uid = 4;
+  // Pod with an Executor and no native Session store or HarnessHost.
+  bool execution_only = 5;
 }
 
 message Sandbox {

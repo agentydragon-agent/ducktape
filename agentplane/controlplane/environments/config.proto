@@ -141,14 +141,6 @@ message EnvironmentService {
       string: {[agentplane.net.peertls.service_spiffe_id]: true}
     }
   }];
-  // Only effective for service_launchers. Trust these exact service SVIDs to
-  // authorize an Identity's explicit pair of pooled Volumes on a Pod launch.
-  repeated string pooled_volume_launchers = 24 [(buf.validate.field).repeated = {
-    unique: true
-    items: {
-      string: {[agentplane.net.peertls.service_spiffe_id]: true}
-    }
-  }];
   repeated string service_operators = 6 [(buf.validate.field).repeated = {
     unique: true
     items: {
@@ -192,15 +184,6 @@ message EnvironmentService {
     }
   }];
 
-  // Direct brokers that may delete their own suspended, Identity-originated
-  // launches with the original acting Identity and explicit pooled Volume pair.
-  repeated string pooled_launch_deleters = 25 [(buf.validate.field).repeated = {
-    unique: true
-    items: {
-      string: {[agentplane.net.peertls.service_spiffe_id]: true}
-    }
-  }];
-
   // Exact service SPIFFE IDs allowed to call CreateStoragePool, GetStoragePool,
   // UpdateStoragePool and DeleteStoragePool. This role grants neither ListStoragePools
   // nor any Volume RPC. Managers already have these permissions.
@@ -230,6 +213,9 @@ message EnvironmentService {
   // Retired; a file still carrying it gets the unknown-key warning.
   reserved 15;
   reserved resolve_workloads_via_policy_service;
+
+  // Bounds each watch response write to a slow reader. Defaults to 5s.
+  google.protobuf.Duration watch_write_timeout = 23 [(buf.validate.field).duration.gt = {}];
 }
 
 // The optional Runtime proxy receiver.
