@@ -12,15 +12,13 @@ import (
 // Callers grants direct service access at the RPC boundary. Handlers independently
 // check the matching role before returning inventory or making a mutation.
 type Callers struct {
-	Readers              []string
-	Managers             []string
-	VolumeManagers       []string
-	PooledLaunchDeleters []string
-	Launchers            []string
-	Operators            []string
-	WakeExecutors        []string
-	TemplateWriters      []string
-	StoragePoolWriters   []string
+	Readers            []string
+	Managers           []string
+	Launchers          []string
+	Operators          []string
+	WakeExecutors      []string
+	TemplateWriters    []string
+	StoragePoolWriters []string
 }
 
 // Methods admits workload Identities only for inventory and resume. Reading the
@@ -33,12 +31,6 @@ func (c Callers) Methods(resolver *auth.SVIDResolver) (auth.Methods, error) {
 	managers, err := auth.Services(c.Managers)
 	if err != nil {
 		return nil, fmt.Errorf("environment managers: %w", err)
-	}
-	volumeServices := slices.Concat(c.Managers, c.VolumeManagers)
-	slices.Sort(volumeServices)
-	volumeManagers, err := auth.Services(slices.Compact(volumeServices))
-	if err != nil {
-		return nil, fmt.Errorf("volume managers: %w", err)
 	}
 	launchers := slices.Concat(c.Managers, c.Launchers)
 	slices.Sort(launchers)
@@ -57,12 +49,6 @@ func (c Callers) Methods(resolver *auth.SVIDResolver) (auth.Methods, error) {
 	resume, err := allowWorkload(c.Operators)
 	if err != nil {
 		return nil, fmt.Errorf("environment operators: %w", err)
-	}
-	deleteServices := slices.Concat(c.Managers, c.PooledLaunchDeleters)
-	slices.Sort(deleteServices)
-	deleters, err := auth.Services(slices.Compact(deleteServices))
-	if err != nil {
-		return nil, fmt.Errorf("environment deleters: %w", err)
 	}
 	poolServices := slices.Concat(c.Managers, c.StoragePoolWriters)
 	slices.Sort(poolServices)
@@ -111,7 +97,7 @@ func (c Callers) Methods(resolver *auth.SVIDResolver) (auth.Methods, error) {
 		environmentpb.EnvironmentService_ResumeEnvironment_FullMethodName:                 resume,
 		environmentpb.EnvironmentService_WakeEnvironment_FullMethodName:                   wake,
 		environmentpb.EnvironmentService_SuspendEnvironment_FullMethodName:                managers,
-		environmentpb.EnvironmentService_DeleteEnvironment_FullMethodName:                 deleters,
+		environmentpb.EnvironmentService_DeleteEnvironment_FullMethodName:                 managers,
 		environmentpb.EnvironmentService_SetEnvironmentWakeOnSend_FullMethodName:          managers,
 		environmentpb.EnvironmentService_SetEnvironmentIdleSuspend_FullMethodName:         managers,
 		environmentpb.EnvironmentService_SetEnvironmentIdentity_FullMethodName:            managers,
@@ -122,11 +108,11 @@ func (c Callers) Methods(resolver *auth.SVIDResolver) (auth.Methods, error) {
 		environmentpb.EnvironmentService_ListStoragePools_FullMethodName:                  poolListers,
 		environmentpb.EnvironmentService_UpdateStoragePool_FullMethodName:                 poolManagers,
 		environmentpb.EnvironmentService_DeleteStoragePool_FullMethodName:                 poolManagers,
-		environmentpb.EnvironmentService_CreateVolume_FullMethodName:                      volumeManagers,
-		environmentpb.EnvironmentService_GetVolume_FullMethodName:                         volumeManagers,
-		environmentpb.EnvironmentService_ListVolumes_FullMethodName:                       volumeManagers,
+		environmentpb.EnvironmentService_CreateVolume_FullMethodName:                      managers,
+		environmentpb.EnvironmentService_GetVolume_FullMethodName:                         managers,
+		environmentpb.EnvironmentService_ListVolumes_FullMethodName:                       managers,
 		environmentpb.EnvironmentService_WatchVolumes_FullMethodName:                      managers,
-		environmentpb.EnvironmentService_DeleteVolume_FullMethodName:                      volumeManagers,
+		environmentpb.EnvironmentService_DeleteVolume_FullMethodName:                      managers,
 		environmentpb.EnvironmentService_GetEnvironmentTemplate_FullMethodName:            writers,
 		environmentpb.EnvironmentService_CreateEnvironmentTemplate_FullMethodName:         writers,
 		environmentpb.EnvironmentService_UpdateEnvironmentTemplate_FullMethodName:         writers,

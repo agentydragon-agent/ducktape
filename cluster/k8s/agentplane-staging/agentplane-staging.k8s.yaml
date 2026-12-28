@@ -3876,6 +3876,16 @@ data:
         ca_file: /run/agentplane/workload-trust/ca-certificates.crt
     websockets:
       max_connections: 200
+    forwarding:
+      http_slots: 100
+      slot_wait_timeout: 5s
+      dial_timeout: 5s
+      tls_handshake_timeout: 5s
+      tcp_keep_alive: 30s
+      write_timeout: 60s
+      idle_conn_timeout: 90s
+      max_idle_conns: 100
+      max_idle_conns_per_host: 20
 immutable: false
 ---
 apiVersion: cilium.io/v2
@@ -4017,6 +4027,13 @@ data:
     github_api:
       author_timeout: 5s
       stack_pr_lookup_parallelism: 4
+    database_pool:
+      max_open: 2
+      max_idle: 2
+    decision_watch_queues:
+      listener: 2048
+      subscriber: 16
+      window_subscriber: 16
 immutable: false
 ---
 apiVersion: v1
@@ -4486,8 +4503,6 @@ spec:
               - get
               - list
               - resume
-              - get_storage_pool
-              - list_storage_pools
             history:
               - get_session_summary
               - list_session_turns
@@ -5572,6 +5587,15 @@ data:
       poll: 30s
       max_retained_wal_bytes: "1073741824"
       status_interval: 5s
+    read_database_pool:
+      max_open: 6
+      max_idle: 3
+    fold_database_pool:
+      max_open: 4
+      max_idle: 2
+    ingress_database_pool:
+      max_open: 12
+      max_idle: 6
 immutable: false
 ---
 apiVersion: cilium.io/v2
@@ -6288,6 +6312,10 @@ data:
         "poll": "30s",
         "max_retained_wal_bytes": 1073741824,
         "status_interval": "5s"
+      },
+      "database_pool": {
+        "max_open": 88,
+        "max_idle": 16
       }
     }
 immutable: false
@@ -7483,14 +7511,6 @@ data:
         inbox_tags:
           - public-coder
         thread_preset: public-coder-codex
-        workspace:
-          pool_name: hdd-local
-          layout: VOLUME_LAYOUT_DIRECTORY_TREE
-          capacity_bytes: "53687091200"
-        harness_store:
-          pool_name: hdd-local
-          layout: VOLUME_LAYOUT_DIRECTORY_TREE
-          capacity_bytes: "5368709120"
       - name: haku
         title: Haku
         template: environment-tools
@@ -7529,14 +7549,6 @@ data:
         inbox_tags:
           - haku
         thread_preset: haku-codex
-        workspace:
-          pool_name: hdd-local
-          layout: VOLUME_LAYOUT_DIRECTORY_TREE
-          capacity_bytes: "53687091200"
-        harness_store:
-          pool_name: hdd-local
-          layout: VOLUME_LAYOUT_DIRECTORY_TREE
-          capacity_bytes: "5368709120"
       - name: finance-agent
         title: Finance agent
         template: environment-tools
@@ -7566,14 +7578,6 @@ data:
         inbox_tags:
           - finance-agent
         thread_preset: finance-agent-codex
-        workspace:
-          pool_name: hdd-local
-          layout: VOLUME_LAYOUT_DIRECTORY_TREE
-          capacity_bytes: "53687091200"
-        harness_store:
-          pool_name: hdd-local
-          layout: VOLUME_LAYOUT_DIRECTORY_TREE
-          capacity_bytes: "5368709120"
       - name: public-coder-ducktape
         title: Public coder / ducktape
         template: environment-tools
@@ -7600,14 +7604,6 @@ data:
         inbox_tags:
           - public-coder
         thread_preset: public-coder-ducktape-codex
-        workspace:
-          pool_name: hdd-local
-          layout: VOLUME_LAYOUT_DIRECTORY_TREE
-          capacity_bytes: "53687091200"
-        harness_store:
-          pool_name: hdd-local
-          layout: VOLUME_LAYOUT_DIRECTORY_TREE
-          capacity_bytes: "5368709120"
       - name: public-coder-ducktape-ssd
         title: Public coder / ducktape / SSD
         template: environment-tools-ssd
@@ -7634,14 +7630,6 @@ data:
         inbox_tags:
           - public-coder
         thread_preset: public-coder-ducktape-codex
-        workspace:
-          pool_name: ssd-local
-          layout: VOLUME_LAYOUT_DIRECTORY_TREE
-          capacity_bytes: "53687091200"
-        harness_store:
-          pool_name: ssd-local
-          layout: VOLUME_LAYOUT_DIRECTORY_TREE
-          capacity_bytes: "5368709120"
       - name: public-coder-threads
         title: Public coder / Threads
         template: environment-tools
@@ -7668,14 +7656,6 @@ data:
         inbox_tags:
           - public-coder
         thread_preset: public-coder-threads
-        workspace:
-          pool_name: hdd-local
-          layout: VOLUME_LAYOUT_DIRECTORY_TREE
-          capacity_bytes: "53687091200"
-        harness_store:
-          pool_name: hdd-local
-          layout: VOLUME_LAYOUT_DIRECTORY_TREE
-          capacity_bytes: "5368709120"
     session_dispatcher_request_timeout: 20s
     history_service_request_timeout: 20s
     egress_admin_request_timeout: 5s
@@ -7688,6 +7668,9 @@ data:
         cert_file: /run/agentplane/workload-tls/tls.crt
         key_file: /run/agentplane/workload-tls/tls.key
         client_uri: spiffe://agentplane/app
+    database_pool:
+      max_open: 16
+      max_idle: 8
 immutable: false
 ---
 apiVersion: v1
@@ -11933,36 +11916,16 @@ data:
           executor_kind: EXECUTOR_KIND_ENVIRONMENTS
         available: true
         actions:
-          create_volume:
-            allowed_profiles:
-              - action_service
-          delete_volume:
-            allowed_profiles:
-              - action_service
           get:
             allowed_profiles:
               - action_service
               - caller_identity
             direct_tool_profile_id: caller_identity
-          get_storage_pool:
-            allowed_profiles:
-              - caller_identity
-            direct_tool_profile_id: caller_identity
-          get_volume:
-            allowed_profiles:
-              - action_service
           list:
             allowed_profiles:
               - action_service
               - caller_identity
             direct_tool_profile_id: caller_identity
-          list_storage_pools:
-            allowed_profiles:
-              - caller_identity
-            direct_tool_profile_id: caller_identity
-          list_volumes:
-            allowed_profiles:
-              - action_service
           resume:
             allowed_profiles:
               - action_service
@@ -11970,9 +11933,7 @@ data:
             direct_tool_profile_id: caller_identity
         direct_tools:
           - get
-          - get_storage_pool
           - list
-          - list_storage_pools
           - resume
       github:
         title: GitHub MCP
@@ -13323,6 +13284,16 @@ data:
       max_retained_wal_bytes: "1073741824"
       status_interval: 5s
     policy_recovery_wait: 5s
+    database_pool:
+      max_open: 6
+      max_idle: 4
+    worker_timing:
+      lease: 30s
+      sweep: 5s
+      executor_heartbeat: 10s
+      executor_health_timeout: 45s
+      drain: 20s
+      stop: 5s
 immutable: false
 ---
 apiVersion: rbac.authorization.k8s.io/v1
@@ -13930,6 +13901,9 @@ data:
         key_file: /run/agentplane/workload-tls/tls.key
       spiffe:
         ca_file: /run/agentplane/workload-trust/ca-certificates.crt
+    database_pool:
+      max_open: 6
+      max_idle: 4
 immutable: false
 ---
 apiVersion: gateway.networking.k8s.io/v1

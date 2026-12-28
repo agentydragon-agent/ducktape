@@ -55,6 +55,7 @@ def test_egress_proxy_settings_and_credentials(staging_manifests: list[dict[str,
         m["kind"] == "ConfigMap" and m["metadata"]["name"] == "egress-go-settings" for m in staging_manifests
     )
     config = mounted_settings.egress(staging_manifests)
+    assert config["decision_watch_queues"] == {"listener": 2048, "subscriber": 16, "window_subscriber": 16}
     assert config["postgres"] == {
         "cancel_capacity": 2000,
         "cancel_workers": 8,
@@ -171,6 +172,9 @@ def test_basic_policy_auto_approves_caller_actions_and_static_preset_listing(
         }
         for name in names:
             action = definitions[name]
+            # Threads never acts as the service principal, even with operator approval.
+            expected = {caller_profile} if group == "threads" else {caller_profile, service_profile}
+            assert set(action["allowed_profiles"]) == expected
             assert action["direct_tool_profile_id"] == caller_profile
     assert orchestration["actions"]["launch_sandbox"]["allowed_profiles"] == [service_profile]
 
@@ -178,15 +182,11 @@ def test_basic_policy_auto_approves_caller_actions_and_static_preset_listing(
     for obj in staging_manifests:
         if obj["kind"] == "PolicySet":
             for rule in obj["spec"]["forProvider"]["rules"]:
-                if rule["type"] != "action_auto_approve":
-                    continue
-                policy = rule["policy"]
-                assert "*" not in policy["actions"]
-                if "environments" in policy["actions"]:
-                    assert policy["executionProfileId"] == caller_profile
-                    assert set(policy["actions"]["environments"]) <= set(grant["actions"]["environments"])
-                if policy.get("executionProfileId") == service_profile:
-                    assert grant["actions"].keys().isdisjoint(policy["actions"])
+                if (
+                    rule["type"] == "action_auto_approve"
+                    and rule["policy"].get("executionProfileId") == service_profile
+                ):
+                    assert grant["actions"].keys().isdisjoint(rule["policy"]["actions"])
 
     # Standing Identity callers use the same reviewed Action approval policy in either catalog mode.
     for account in ("claude-ai", "haku-agent"):

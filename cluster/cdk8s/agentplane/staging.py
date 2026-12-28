@@ -40,11 +40,10 @@ from source_watcher_crds.io.fluxcd.extensions.source import ArtifactGeneratorSpe
 # Aliased: the LLM ingress's config_pb2 is also imported.
 from agentplane.action_service import config_pb2 as action_config_pb2
 from agentplane.action_service.api import execution_profile_mode_pb2, executor_kind_pb2
-from agentplane.action_service.catalog import POOL_READ_ACTIONS, VOLUME_ACTIONS
 from agentplane.action_service.sandbox.contract.actions import Action
 
 # Aliased: several packages name their schema module `config_pb2`; the unaliased one is the LLM ingress's.
-from agentplane.app import config_pb2 as app_config, public_config_pb2
+from agentplane.app import config_pb2 as app_config
 from agentplane.egress.config_pb2 import FeatureGates, GitHubAPI
 from agentplane.env import config_pb2 as env_config
 from agentplane.identity.operator import config_pb2 as operator_config_pb2  # collides with the service config_pb2
@@ -95,7 +94,6 @@ from cluster.cdk8s.agentplane import (
     policy_controller,
     policy_controller_rbac,
     staging_config,
-    template_storage,
     workload_certificate_admission,
     workload_tls,
 )
@@ -182,9 +180,8 @@ _ACTIONS_HOSTNAME = "agentplane-actions-staging.allegedly.works"
 _CALLER_IDENTITY_PROFILE = "caller_identity"
 _ACTION_SERVICE_PROFILE = "action_service"
 # Service-backed Actions approved for caller-Identity execution and exposed as direct tools pinned to that Identity.
-_ENVIRONMENT_ACTIONS = ("get", "list", "resume")
 _CALLER_ACTIONS = {
-    "environments": [*_ENVIRONMENT_ACTIONS, *POOL_READ_ACTIONS],
+    "environments": ["get", "list", "resume"],
     "sessions": [
         "cancel_dispatch",
         "change_model",
@@ -326,9 +323,6 @@ _CONNECTION_SERVICE = mcp_edge.tls_service(STAGING_NAMESPACE)
 # select the SSD template in the launch form.
 POD_TEMPLATE = "environment-tools"
 SSD_POD_TEMPLATE = "environment-tools-ssd"
-_HDD_POOL = "hdd-local"
-_SSD_POOL = "ssd-local"
-_WORKSPACE_SIZE_GIB = 50
 _RUNTIME_CATALOG = runtime_catalog(
     STAGING_APP_MODELS, templates=(POD_TEMPLATE, SSD_POD_TEMPLATE, environment_vm.NAME), central_sampler_enabled=True
 )
@@ -813,16 +807,6 @@ def environment() -> Environment:
         app_origin=app_origin,
         oidc_issuer=oidc_issuer,
     )
-    # Only the operator app allocates Volumes. Orchestration still launches by template.
-    pod_pools = {POD_TEMPLATE: _HDD_POOL, SSD_POD_TEMPLATE: _SSD_POOL}
-    for preset in config.sandbox_preset_list:
-        for slot, size_gib in (
-            (preset.workspace, _WORKSPACE_SIZE_GIB),
-            (preset.harness_store, template_storage.STATE_SIZE_GIB),
-        ):
-            slot.pool_name = pod_pools[preset.template]
-            slot.layout = public_config_pb2.VOLUME_LAYOUT_DIRECTORY_TREE
-            slot.capacity_bytes = size_gib * 1024**3
     return Environment(
         namespace=STAGING_NAMESPACE,
         description=(
@@ -840,7 +824,6 @@ def environment() -> Environment:
         resource_metrics_enabled=True,
         independent_volume_defaults=True,
         storage_pool_writers=frozenset({CROSSPLANE_PROVIDER_AGENTPLANE_URI}),
-        volume_managers=frozenset({ACTIONS_URI}),
         native_session_handoff=True,
         hostname_spread_services=frozenset(
             {
@@ -1069,11 +1052,7 @@ def environment() -> Environment:
             ),
             environments=ServiceActionGroupProps(
                 direct_tools=frozenset(_CALLER_ACTIONS["environments"]),
-                action_profiles={
-                    **dict.fromkeys(_ENVIRONMENT_ACTIONS, _SESSION_PROFILE_IDS),
-                    **dict.fromkeys(POOL_READ_ACTIONS, frozenset({_CALLER_IDENTITY_PROFILE})),
-                    **dict.fromkeys(VOLUME_ACTIONS, frozenset({_ACTION_SERVICE_PROFILE})),
-                },
+                action_profiles=dict.fromkeys(_CALLER_ACTIONS["environments"], _SESSION_PROFILE_IDS),
                 direct_tool_profiles=dict.fromkeys(_CALLER_ACTIONS["environments"], _CALLER_IDENTITY_PROFILE),
             ),
             sessions=ServiceActionGroupProps(
@@ -1099,7 +1078,7 @@ def environment() -> Environment:
             extra_egress=(cilium.egress_via_gateway("auth.allegedly.works"), EgressRule.to_fqdns("claude.ai")),
         ),
         vm_sandboxes=True,
-        workspace_claim_size=f"{_WORKSPACE_SIZE_GIB}Gi",
+        workspace_claim_size="50Gi",
         # The replicated class pins its copies and its diskless attachments to
         # topology.kubernetes.io/zone=hil-ovh, which kept VM guests off wyrm2 and
         # optiplex. The single-copy local class admits them, so these Sandboxes stay on the node that
@@ -1209,7 +1188,7 @@ def chart(app: App, env: Environment = ENV) -> Chart:
             subject=PolicyBindingSpecForProviderSubject(all_identities=True), policy_sets=[pool_read.name]
         ),
     )
-    for name, storage_class in ((_HDD_POOL, piraeus_storage.HDD_LOCAL), (_SSD_POOL, piraeus_storage.SSD_LOCAL)):
+    for name, storage_class in (("hdd-local", piraeus_storage.HDD_LOCAL), ("ssd-local", piraeus_storage.SSD_LOCAL)):
         StoragePool(
             chart,
             f"storage-pool-{name}",

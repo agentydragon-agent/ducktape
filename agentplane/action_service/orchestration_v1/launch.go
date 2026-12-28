@@ -65,11 +65,9 @@ func (e *Executor) launch(ctx context.Context, caller store.Caller, args contrac
 	}
 	request := &environmentpb.CreateEnvironmentRequest{
 		Name: args.Name, Template: args.Template, InboxTags: args.InboxTags,
-		ActingIdentityUid:  identity.GetIdentity().GetUid(),
-		WakeOnSend:         args.WakeOnSend,
-		LaunchOrigin:       origin,
-		WorkspaceVolumeUid: args.WorkspaceVolumeUID,
-		HarnessStoreUid:    args.HarnessStoreUID,
+		ActingIdentityUid: identity.GetIdentity().GetUid(),
+		WakeOnSend:        args.WakeOnSend,
+		LaunchOrigin:      origin,
 	}
 	if args.IdleSuspendAfterSeconds != nil {
 		request.IdleSuspendAfter = durationpb.New(time.Duration(*args.IdleSuspendAfterSeconds) * time.Second)

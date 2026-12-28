@@ -55,6 +55,19 @@ class LlmIngressProps:
     models: Sequence[config_pb2.Model]
     # The routes the Codex harness offers; the ingress serves Codex a catalog entry for those that need one.
     codex_routes: Sequence[Route]
+    forwarding: config_pb2.Forwarding = field(
+        default_factory=lambda: config_pb2.Forwarding(
+            http_slots=100,
+            slot_wait_timeout=duration_pb2.Duration(seconds=5),
+            dial_timeout=duration_pb2.Duration(seconds=5),
+            tls_handshake_timeout=duration_pb2.Duration(seconds=5),
+            tcp_keep_alive=duration_pb2.Duration(seconds=30),
+            write_timeout=duration_pb2.Duration(seconds=60),
+            idle_conn_timeout=duration_pb2.Duration(seconds=90),
+            max_idle_conns=100,
+            max_idle_conns_per_host=20,
+        )
+    )
     attribution: config_pb2.Attribution = field(default_factory=default_attribution)
     log_llm_requests: bool = False
 
@@ -293,8 +306,6 @@ class Environment:
     minimum_idle_suspend_after: duration_pb2.Duration = field(default_factory=lambda: duration_pb2.Duration(seconds=60))
     independent_volume_defaults: bool = False
     storage_pool_writers: frozenset[str] = frozenset()
-    # This grants all four unary Volume RPCs, independently of any Action profile.
-    volume_managers: frozenset[str] = frozenset()
     native_session_handoff: bool = False
     # Static services that should retain replicas across hosts.
     hostname_spread_services: frozenset[str] = frozenset()
