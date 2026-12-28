@@ -13,6 +13,10 @@ import (
 // Config is immutable for a service lifetime. The environment owner supplies it;
 // a different incarnation requires stopping and fencing this service first.
 type Config struct {
+	CommandTimeouts                  supervision.CommandTimeouts
+	MaxOpenConnections               int
+	MaxOutstandingCallsPerConnection int
+
 	Shell             *backend.Shell
 	LegacyNamespace   string // Only used to reject conflicting legacy execution scopes.
 	EnvironmentName   string

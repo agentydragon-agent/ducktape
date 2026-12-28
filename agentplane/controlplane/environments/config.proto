@@ -54,6 +54,12 @@ message Settings {
     (buf.validate.field).string.min_len = 1
   ];
 
+  // Bounds the initial Runtime binding and silence between gateway observations.
+  // Omitted in pre-rollout settings files: 30s.
+  google.protobuf.Duration runtime_watch_heartbeat_timeout = 13 [(buf.validate.field).duration.gt = {}];
+  // Bounds each gateway Quiesce call. Omitted in pre-rollout settings files: 30s.
+  google.protobuf.Duration quiesce_timeout = 14 [(buf.validate.field).duration.gt = {}];
+
   reserved 9, 10;
   reserved runner_gateway_target, runner_gateway_token_file;
 }
@@ -130,14 +136,6 @@ message EnvironmentService {
     }
   }];
   repeated string service_launchers = 5 [(buf.validate.field).repeated = {
-    unique: true
-    items: {
-      string: {[agentplane.net.peertls.service_spiffe_id]: true}
-    }
-  }];
-  // Only effective for service_launchers. Trust these exact service SVIDs to
-  // authorize an Identity's explicit pair of pooled Volumes on a Pod launch.
-  repeated string pooled_volume_launchers = 23 [(buf.validate.field).repeated = {
     unique: true
     items: {
       string: {[agentplane.net.peertls.service_spiffe_id]: true}

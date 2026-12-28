@@ -59,13 +59,10 @@ type RecordingBackend struct {
 	InterruptCalls int
 	GotList        *environmentpb.ListEnvironmentsRequest
 	GotGet         *environmentpb.GetEnvironmentRequest
-	GotPool        *environmentpb.GetStoragePoolRequest
-	CreatedVolume  *environmentpb.CreateVolumeRequest
 	GotResume      *environmentpb.ResumeEnvironmentRequest
 	ResumeResponse *environmentpb.ResumeEnvironmentResponse
 	ResumeErr      error
 	ResumeCalls    int
-	Subscription   *dispatcherpb.MailboxSubscription
 	Lookup         *dispatcherpb.Dispatch
 	LookupErr      error
 	Cancels        int
@@ -104,18 +101,6 @@ func (b *RecordingBackend) GetEnvironment(ctx context.Context, request *environm
 		}
 	}
 	return &environmentpb.GetEnvironmentResponse{Environment: descriptor}, nil
-}
-
-func (b *RecordingBackend) GetStoragePool(ctx context.Context, request *environmentpb.GetStoragePoolRequest) (*environmentpb.GetStoragePoolResponse, error) {
-	b.assertCaller(ctx)
-	b.GotPool = proto.CloneOf(request)
-	return &environmentpb.GetStoragePoolResponse{Pool: &environmentpb.StoragePool{Name: request.Name}}, nil
-}
-
-func (b *RecordingBackend) CreateVolume(ctx context.Context, request *environmentpb.CreateVolumeRequest) (*environmentpb.CreateVolumeResponse, error) {
-	b.assertCaller(ctx)
-	b.CreatedVolume = proto.CloneOf(request)
-	return &environmentpb.CreateVolumeResponse{Volume: &environmentpb.Volume{Request: request}}, nil
 }
 
 func (b *RecordingBackend) recordedIdentity() *identitypb.Identity {
@@ -352,12 +337,4 @@ func RequestForGroup(group, action string, args any) store.ExecutionRequest {
 		Action: store.ActionIdentity{Group: group, Name: action}, Arguments: encoded,
 		Caller: store.IdentityCaller{Identity: store.Identity{Name: "test-identity", UID: "test-identity-uid"}},
 	}
-}
-
-func (b *RecordingBackend) GetSubscription(ctx context.Context, r *dispatcherpb.GetSubscriptionRequest) (*dispatcherpb.GetSubscriptionResponse, error) {
-	b.assertCaller(ctx)
-	if b.Subscription == nil || r.GetSessionId() != b.Subscription.SessionId || r.GetSubscriptionId() != b.Subscription.SubscriptionId {
-		return nil, status.Error(codes.NotFound, "not owned")
-	}
-	return &dispatcherpb.GetSubscriptionResponse{Subscription: b.Subscription}, nil
 }

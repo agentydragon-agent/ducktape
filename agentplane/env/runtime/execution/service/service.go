@@ -64,7 +64,8 @@ func runOwned(ctx context.Context, config Config, ready func(executorpb.Executor
 	}
 	return runWithReady(ctx, config, backend.StartOwned(backend.StartConfig{
 		Config: backend.Config{
-			URL: config.ExecutorURL, Owner: config.Owner, ContainerSocket: config.ContainerSocket, Shell: config.Shell,
+			CommandTimeouts: config.CommandTimeouts,
+			URL:             config.ExecutorURL, Owner: config.Owner, ContainerSocket: config.ContainerSocket, Shell: config.Shell,
 			Implementation: config.Implementation, LimitsJSON: config.LimitsJSON, Placement: config.Placement,
 		},
 		Binary: config.binary(), StateDir: config.WorkingDirectory, Environment: config.Environment, Supervisor: supervisor, CommandSupervisor: config.CommandSupervisor, LaunchProcess: launchProcess,
@@ -185,10 +186,15 @@ func runWithReady(ctx context.Context, config Config, start backend.Start, ready
 	if config.Implementation == backend.ImplementationCodex {
 		executionAdapter, err = adapter.New(adapter.Config{
 			Context: lifetime, Admit: config.admit,
-			Acquire: func(context.Context) (string, error) { return config.ExecutorURL, nil },
+			MaxOpenConnections:               config.MaxOpenConnections,
+			MaxOutstandingCallsPerConnection: config.MaxOutstandingCallsPerConnection,
+			Acquire:                          func(context.Context) (string, error) { return config.ExecutorURL, nil },
 		})
 	} else {
-		executionAdapter, err = typedproxy.New(lifetime, executorpb.NewExecutorClient(backendConn), config.admit)
+		executionAdapter, err = typedproxy.New(lifetime, executorpb.NewExecutorClient(backendConn), typedproxy.Limits{
+			MaxOpenConnections:               config.MaxOpenConnections,
+			MaxOutstandingCallsPerConnection: config.MaxOutstandingCallsPerConnection,
+		}, config.admit)
 	}
 	if err != nil {
 		return err

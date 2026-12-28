@@ -59,7 +59,6 @@ type Service struct {
 	serviceManagers        sets.Set[string]
 	volumeManagers         sets.Set[string]
 	serviceLaunchers       sets.Set[string]
-	pooledVolumeLaunchers  sets.Set[string]
 	wakeExecutors          sets.Set[string]
 	templateWriters        sets.Set[string]
 	storagePoolWriters     sets.Set[string]
@@ -104,7 +103,6 @@ func New(
 		serviceManagers:        options.ServiceManagers,
 		volumeManagers:         options.VolumeManagers,
 		serviceLaunchers:       options.ServiceLaunchers,
-		pooledVolumeLaunchers:  options.PooledVolumeLaunchers,
 		wakeExecutors:          options.WakeExecutors,
 		templateWriters:        options.TemplateWriters,
 		storagePoolWriters:     options.StoragePoolWriters,
@@ -124,13 +122,12 @@ type Options struct {
 	GuestResources     GuestResources
 	// WorkloadInspector reads Sandbox registrations from PolicyService; nil answers GetEnvironmentIdentityRecord
 	// with Unavailable.
-	WorkloadInspector     requester.Inspector
-	RegistrationWatch     policypb.PolicyServiceClient
-	ServiceReaders        sets.Set[string]
-	ServiceManagers       sets.Set[string]
-	VolumeManagers        sets.Set[string]
-	ServiceLaunchers      sets.Set[string]
-	PooledVolumeLaunchers sets.Set[string]
+	WorkloadInspector requester.Inspector
+	RegistrationWatch policypb.PolicyServiceClient
+	ServiceReaders    sets.Set[string]
+	ServiceManagers   sets.Set[string]
+	VolumeManagers    sets.Set[string]
+	ServiceLaunchers  sets.Set[string]
 	// WakeExecutors may call WakeEnvironment for the requester a waiting delivery names.
 	WakeExecutors             sets.Set[string]
 	IndependentVolumeDefaults bool

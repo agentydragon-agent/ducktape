@@ -562,6 +562,37 @@ func TestConfigurationRejectsInvalidPolicyBeforeEnvironmentChanges(t *testing.T)
 	}
 }
 
+func TestRuntimeDeadlines(t *testing.T) {
+	t.Setenv("RUNNER_TEST_PROVIDER_TOKEN", "provider-secret")
+	value, path, launch := configurationFixture(t)
+	value["environment"] = map[string]any{"supervision": "pid1", "executor": configurationPodExecutor()}
+	check := func(session time.Duration, commands supervision.CommandTimeouts) {
+		t.Helper()
+		writeJSONFixture(t, path, value)
+		got, _, _, err := load(path, launch)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got.SessionStartupTimeout != session || got.ExecutionBackend.CommandTimeouts != commands {
+			t.Fatalf("session startup %v, commands %+v", got.SessionStartupTimeout, got.ExecutionBackend.CommandTimeouts)
+		}
+	}
+	check(90*time.Second, supervision.CommandTimeouts{Startup: 30 * time.Second, Message: 5 * time.Second, Fence: 90 * time.Second})
+	deadlines := map[string]any{"session_startup": "110s", "command_startup": "40s", "command_message": "250ms", "command_fence": "150s"}
+	value["deadlines"] = deadlines
+	check(110*time.Second, supervision.CommandTimeouts{Startup: 40 * time.Second, Message: 250 * time.Millisecond, Fence: 150 * time.Second})
+	for key, original := range deadlines {
+		for _, invalid := range []any{"0s", "-1s", "9223372037s", "invalid", nil} {
+			deadlines[key] = invalid
+			writeJSONFixture(t, path, value)
+			if _, _, _, err := load(path, launch); err == nil {
+				t.Errorf("accepted %s=%v", key, invalid)
+			}
+		}
+		deadlines[key] = original
+	}
+}
+
 func TestConfigurationUsesExplicitSessionReconcileConcurrency(t *testing.T) {
 	t.Setenv("RUNNER_TEST_PROVIDER_TOKEN", "provider-secret")
 	value, path, launchPath := configurationFixture(t)
@@ -797,6 +828,55 @@ func TestConfigurationLogLevel(t *testing.T) {
 		_, _, _, err := load(path, launch)
 		if rules := settingstest.RuleIDs(t, err); !slices.Equal(rules, []string{rule}) {
 			t.Errorf("runtime_log_level %v violated %v, want [%s]", configured, rules, rule)
+		}
+	}
+}
+
+func TestExecutorConnectionLimit(t *testing.T) {
+	t.Setenv("RUNNER_TEST_PROVIDER_TOKEN", "provider-secret")
+	value, path, launch := configurationFixture(t)
+	executor := configurationPodExecutor()
+	value["environment"] = map[string]any{"supervision": "pid1", "executor": executor}
+	for _, tc := range []struct {
+		limit any
+		want  int
+	}{{nil, 32}, {5, 5}, {0, 0}, {-1, 0}} {
+		if tc.limit != nil {
+			executor["max_open_connections"] = tc.limit
+		}
+		writeJSONFixture(t, path, value)
+		config, _, _, err := load(path, launch)
+		if tc.want == 0 {
+			if err == nil {
+				t.Errorf("accepted invalid limit %v", tc.limit)
+			}
+		} else if err != nil || config.ExecutionBackend.MaxOpenConnections != tc.want {
+			t.Errorf("limit %v: got %+v, %v; want %d", tc.limit, config.ExecutionBackend, err, tc.want)
+		}
+	}
+}
+
+func TestExecutorOutstandingCallLimit(t *testing.T) {
+	t.Setenv("RUNNER_TEST_PROVIDER_TOKEN", "provider-secret")
+	value, path, launch := configurationFixture(t)
+	executor := configurationPodExecutor()
+	executor["max_open_connections"] = 5
+	value["environment"] = map[string]any{"supervision": "pid1", "executor": executor}
+	for _, tc := range []struct {
+		limit any
+		want  int
+	}{{nil, 64}, {2, 2}, {0, 0}, {-1, 0}} {
+		if tc.limit != nil {
+			executor["max_outstanding_calls_per_connection"] = tc.limit
+		}
+		writeJSONFixture(t, path, value)
+		config, _, _, err := load(path, launch)
+		if tc.want == 0 {
+			if rules := settingstest.RuleIDs(t, err); !slices.Equal(rules, []string{"int32.gt"}) {
+				t.Errorf("limit %v violated %v, want int32.gt", tc.limit, rules)
+			}
+		} else if err != nil || config.ExecutionBackend.MaxOutstandingCallsPerConnection != tc.want || config.ExecutionBackend.MaxOpenConnections != 5 {
+			t.Errorf("limit %v: got %+v, %v; want %d calls and 5 connections", tc.limit, config.ExecutionBackend, err, tc.want)
 		}
 	}
 }
