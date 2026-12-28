@@ -172,7 +172,7 @@ func TestExecutionOnlyDefaultsAllocateOnlyWorkspace(t *testing.T) {
 	}
 	box := testEnvironment("workspace-only", "", testTemplate, "")
 	box.Spec.ExecutionOnly = true
-	if err := s.create(ctx, box, true, nil); err != nil {
+	if err := s.create(ctx, box, volumePolicy{defaults: true}, nil); err != nil {
 		t.Fatal(err)
 	}
 	got := get(t, s, box)
@@ -196,7 +196,7 @@ func TestDefaultVolumesReservedWithEnvironment(t *testing.T) {
 		t.Fatal(err)
 	}
 	box := testEnvironment("defaults", "", testTemplate, "")
-	if err := s.create(ctx, box, true, nil); err != nil {
+	if err := s.create(ctx, box, volumePolicy{defaults: true}, nil); err != nil {
 		t.Fatal(err)
 	}
 	got := get(t, s, box)
