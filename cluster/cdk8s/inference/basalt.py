@@ -29,6 +29,13 @@ _NANO_ABLITERATED = "basalt-nano-abliterated"
 _QWEN_ABLITERATED = "basalt-qwen4-abliterated"
 
 
+def _pod_security_context() -> k8s.PodSecurityContext:
+    context = k8s.PodSecurityContext(seccomp_profile=k8s.SeccompProfile(type="RuntimeDefault"))
+    # limits.lockMemory raises RLIMIT_MEMLOCK; the generated type has no limits field.
+    context.__dict__["_values"]["limits"] = {"lock_memory": True}
+    return context
+
+
 def _router_config() -> str:
     # Basalt preloads the first entry and waits for active turns before swapping.
     return json.dumps(
@@ -181,8 +188,8 @@ def add_basalt(scope: Construct) -> None:
                     node_selector={gpu.HOSTNAME_LABEL: gpu.NODE},
                     # The conversation-cache RAM tier page-locks parked conversations (mlock); the default
                     # 8 MiB memlock cap locks nothing, so raise RLIMIT_MEMLOCK for the pod.
-                    # PodSecurityContext in this cdk8s_plus version has no limits field, so pass a raw dict.
-                    security_context={"seccomp_profile": {"type": "RuntimeDefault"}, "limits": {"lock_memory": True}},
+                    # PodSecurityContext in this cdk8s_plus version has no limits field, so set it in _values.
+                    security_context=_pod_security_context(),
                     containers=[server],
                     volumes=[
                         *(
