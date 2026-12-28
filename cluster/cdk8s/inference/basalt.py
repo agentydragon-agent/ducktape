@@ -3,7 +3,7 @@
 import hashlib
 import json
 
-from cdk8s import ApiObjectMetadata
+from cdk8s import ApiObjectMetadata, JsonPatch
 from cdk8s_plus_34 import ConfigMap, k8s
 from constructs import Construct
 from prometheus_operator_podmonitor_crds.com.coreos.monitoring import (
@@ -27,13 +27,6 @@ _MUSE = "basalt-muse"
 _NANO = "basalt-nano"
 _NANO_ABLITERATED = "basalt-nano-abliterated"
 _QWEN_ABLITERATED = "basalt-qwen4-abliterated"
-
-
-def _pod_security_context() -> k8s.PodSecurityContext:
-    context = k8s.PodSecurityContext(seccomp_profile=k8s.SeccompProfile(type="RuntimeDefault"))
-    # limits.lockMemory raises RLIMIT_MEMLOCK; the generated type has no limits field.
-    context.__dict__["_values"]["limits"] = {"lock_memory": True}
-    return context
 
 
 def _router_config() -> str:
@@ -169,7 +162,7 @@ def add_basalt(scope: Construct) -> None:
             k8s.VolumeMount(name="shm", mount_path="/dev/shm"),
         ],
     )
-    k8s.KubeDeployment(
+    deployment = k8s.KubeDeployment(
         scope,
         "basalt-deployment",
         metadata=k8s.ObjectMeta(name=SERVICE.name, namespace=NAMESPACE, labels=labels),
@@ -186,10 +179,7 @@ def add_basalt(scope: Construct) -> None:
                     image_pull_secrets=[k8s.LocalObjectReference(name=image_automation.GITLAB_PULL_SECRET)],
                     runtime_class_name="nvidia",
                     node_selector={gpu.HOSTNAME_LABEL: gpu.NODE},
-                    # The conversation-cache RAM tier page-locks parked conversations (mlock); the default
-                    # 8 MiB memlock cap locks nothing, so raise RLIMIT_MEMLOCK for the pod.
-                    # PodSecurityContext in this cdk8s_plus version has no limits field, so set it in _values.
-                    security_context=_pod_security_context(),
+                    security_context=k8s.PodSecurityContext(seccomp_profile=k8s.SeccompProfile(type="RuntimeDefault")),
                     containers=[server],
                     volumes=[
                         *(
@@ -213,6 +203,10 @@ def add_basalt(scope: Construct) -> None:
             ),
         ),
     )
+    # The conversation-cache RAM tier page-locks parked conversations (mlock); the default 8 MiB
+    # memlock cap locks nothing, so raise RLIMIT_MEMLOCK for the pod. PodSecurityContext in this
+    # cdk8s_plus version has no limits field, so patch it in after synthesis.
+    deployment.add_json_patch(JsonPatch.add("/spec/template/spec/securityContext/limits", {"lockMemory": True}))
     k8s.KubeService(
         scope,
         "basalt-service",
