@@ -143,7 +143,7 @@ message EnvironmentService {
   }];
   // Only effective for service_launchers. Trust these exact service SVIDs to
   // authorize an Identity's explicit pair of pooled Volumes on a Pod launch.
-  repeated string pooled_volume_launchers = 23 [(buf.validate.field).repeated = {
+  repeated string pooled_volume_launchers = 24 [(buf.validate.field).repeated = {
     unique: true
     items: {
       string: {[agentplane.net.peertls.service_spiffe_id]: true}
@@ -194,7 +194,7 @@ message EnvironmentService {
 
   // Direct brokers that may delete their own suspended, Identity-originated
   // launches with the original acting Identity and explicit pooled Volume pair.
-  repeated string pooled_launch_deleters = 24 [(buf.validate.field).repeated = {
+  repeated string pooled_launch_deleters = 25 [(buf.validate.field).repeated = {
     unique: true
     items: {
       string: {[agentplane.net.peertls.service_spiffe_id]: true}
