@@ -293,10 +293,18 @@ class Environment:
     workspace_claim_size: str
     # Deploy compatible readers before enabling providers, then switch clients.
     history_event_block_writes: bool = False
+    # Leave absent until all Pod and guest images (including rollback) support deadlines.
+    runtime_deadlines: env_config.RuntimeDeadlines | None = None
+    # VM templates supply the equivalent policy on vm_executor.transport.
+    pod_executor_transport: env_config.ExecutorTransport | None = None
     # Deployment-published runtime facts shared with the co-hosted discovery service.
     runtime_catalog: catalog_pb2.Catalog | None = None
     # Query the cluster Mimir gateway for Sandbox resource readings.
     resource_metrics_enabled: bool = False
+    runtime_watch_heartbeat_timeout: duration_pb2.Duration = field(
+        default_factory=lambda: duration_pb2.Duration(seconds=30)
+    )
+    quiesce_timeout: duration_pb2.Duration = field(default_factory=lambda: duration_pb2.Duration(seconds=30))
     sandbox_ownership: SandboxOwnership = field(
         default_factory=lambda: SandboxOwnership(
             writer_timeout=duration_pb2.Duration(seconds=45), duration=duration_pb2.Duration(seconds=120)
@@ -306,12 +314,6 @@ class Environment:
     minimum_idle_suspend_after: duration_pb2.Duration = field(default_factory=lambda: duration_pb2.Duration(seconds=60))
     independent_volume_defaults: bool = False
     storage_pool_writers: frozenset[str] = frozenset()
-    # This grants all four unary Volume RPCs, independently of any Action profile.
-    volume_managers: frozenset[str] = frozenset()
-    # Existing service launchers trusted to authorize an explicit pair of pooled Volumes.
-    pooled_volume_launchers: frozenset[str] = frozenset()
-    # Services trusted to remove their own suspended pooled launches after review.
-    pooled_launch_deleters: frozenset[str] = frozenset()
     native_session_handoff: bool = False
     # Static services that should retain replicas across hosts.
     hostname_spread_services: frozenset[str] = frozenset()

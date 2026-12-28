@@ -188,9 +188,7 @@ func New(
 		ServiceReaders:            sets.New(settings.GetServiceReaders()...),
 		ServiceManagers:           sets.New(settings.GetServiceManagers()...),
 		VolumeManagers:            sets.New(settings.GetVolumeManagers()...),
-		PooledLaunchDeleters:      sets.New(settings.GetPooledLaunchDeleters()...),
 		ServiceLaunchers:          sets.New(settings.GetServiceLaunchers()...),
-		PooledVolumeLaunchers:     sets.New(settings.GetPooledVolumeLaunchers()...),
 		WakeExecutors:             sets.New(settings.GetWakeExecutors()...),
 		IndependentVolumeDefaults: settings.GetIndependentVolumeDefaults(),
 		TemplateWriters:           sets.New(settings.GetTemplateWriters()...),
@@ -209,15 +207,14 @@ func New(
 		return nil, err
 	}
 	methods, err := environmentservice.Callers{
-		Readers:              settings.GetServiceReaders(),
-		Managers:             settings.GetServiceManagers(),
-		VolumeManagers:       settings.GetVolumeManagers(),
-		PooledLaunchDeleters: settings.GetPooledLaunchDeleters(),
-		Launchers:            settings.GetServiceLaunchers(),
-		Operators:            settings.GetServiceOperators(),
-		WakeExecutors:        settings.GetWakeExecutors(),
-		TemplateWriters:      settings.GetTemplateWriters(),
-		StoragePoolWriters:   settings.GetStoragePoolWriters(),
+		Readers:            settings.GetServiceReaders(),
+		Managers:           settings.GetServiceManagers(),
+		VolumeManagers:     settings.GetVolumeManagers(),
+		Launchers:          settings.GetServiceLaunchers(),
+		Operators:          settings.GetServiceOperators(),
+		WakeExecutors:      settings.GetWakeExecutors(),
+		TemplateWriters:    settings.GetTemplateWriters(),
+		StoragePoolWriters: settings.GetStoragePoolWriters(),
 	}.Methods(svids)
 	if err != nil {
 		return nil, err

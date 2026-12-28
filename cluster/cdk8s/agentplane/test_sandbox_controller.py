@@ -186,13 +186,12 @@ def test_environment_receiver_owns_authority_on_shared_listener(
     assert controller_settings.HasField("environment_service")
     receiver = controller_settings.environment_service
     assert controller_settings.lifecycle_gateway_target
+    assert controller_settings.runtime_watch_heartbeat_timeout.ToJsonString() == "30s"
+    assert controller_settings.quiesce_timeout.ToJsonString() == "30s"
     assert set(receiver.service_readers) == {ACTIONS_URI, APP_URI, SESSIONS_URI, POLICY_CONTROLLER_URI}
     assert set(receiver.service_managers) == {APP_URI}
-    assert list(receiver.volume_managers) == [ACTIONS_URI]
     assert list(receiver.storage_pool_writers) == [CROSSPLANE_PROVIDER_AGENTPLANE_URI]
     assert set(receiver.service_launchers) == {ACTIONS_URI}
-    assert list(receiver.pooled_volume_launchers) == [ACTIONS_URI]
-    assert list(receiver.pooled_launch_deleters) == [ACTIONS_URI]
     # The direct operator role admits only ResumeEnvironment; service managers own other lifecycle writes.
     assert set(receiver.service_operators) == {APP_URI, ACTIONS_URI}
     assert receiver.HasField("service_delegation")
@@ -202,8 +201,6 @@ def test_environment_receiver_owns_authority_on_shared_listener(
         "/agentplane.environments.v1.EnvironmentService/GetEnvironment",
         "/agentplane.environments.v1.EnvironmentService/WatchEnvironment",
         "/agentplane.environments.v1.EnvironmentService/ResumeEnvironment",
-        "/agentplane.environments.v1.EnvironmentService/GetStoragePool",
-        "/agentplane.environments.v1.EnvironmentService/ListStoragePools",
     }
     assert controller_settings.runner_security.HasField("mtls")
     assert not any(
@@ -253,7 +250,6 @@ def test_actions_service_launcher_and_reader_require_its_existing_namespaced_lau
         replace(
             staging.ENV,
             namespace="receiver-test",
-            volume_managers=frozenset(),
             actions=replace(staging.ENV.actions, environments=None, sessions=None, history=None),
         ),
         launchers=() if launcher is None else (launcher,),
@@ -263,54 +259,9 @@ def test_actions_service_launcher_and_reader_require_its_existing_namespaced_lau
     )
     assert authority.service_delegation is None
     assert authority.service_launchers == (frozenset({ACTIONS_URI}) if allowed else frozenset())
-    assert authority.pooled_volume_launchers == authority.service_launchers
     assert (ACTIONS_URI in authority.service_readers) == allowed
     assert ACTIONS_URI not in authority.service_managers
-    assert ACTIONS_URI not in authority.volume_managers
     assert ACTIONS_URI not in authority.service_operators
-
-
-@pytest.mark.parametrize(
-    ("action", "profiles", "delegated"),
-    [
-        ("get_volume", {"action_service"}, set()),
-        ("delete", {"action_service"}, set()),
-        ("create_volume", {"caller_identity"}, set()),
-        ("get_storage_pool", {"action_service"}, set()),
-        ("get_storage_pool", {"caller_identity", "action_service"}, {"GetStoragePool"}),
-        ("list_storage_pools", {"caller_identity"}, {"ListStoragePools"}),
-    ],
-)
-def test_storage_and_cleanup_profiles_do_not_grant_service_authority(
-    action: str, profiles: set[str], delegated: set[str]
-) -> None:
-    env = staging.ENV
-    configured = replace(
-        env.actions,
-        environments=ServiceActionGroupProps(action_profiles={action: frozenset(profiles)}),
-        sessions=None,
-        history=None,
-    )
-    isolated = replace(env, actions=configured, volume_managers=frozenset(), pooled_launch_deleters=frozenset())
-    assert actions.service_profile_peers(isolated) == (
-        {"environment_service"} if "action_service" in profiles else set()
-    )
-    authority = sandbox_controller.environment_service_authority(
-        isolated,
-        launchers=(),
-        operator_service_callers=frozenset(),
-        wake_service_callers=frozenset(),
-        delegate_to_actions=True,
-    )
-    assert ACTIONS_URI not in authority.volume_managers
-    assert ACTIONS_URI not in authority.pooled_launch_deleters
-    assert ACTIONS_URI not in authority.service_managers | authority.service_readers | authority.service_operators
-    assert authority.service_delegation is not None
-    assert {
-        method.rsplit("/", 1)[-1]
-        for method in authority.service_delegation.methods
-        if method.endswith(("StoragePool", "StoragePools", "Volume", "Volumes"))
-    } == delegated
 
 
 @pytest.mark.parametrize(("action", "needs_reader"), [("create", True), ("change_model", False)])
@@ -488,6 +439,9 @@ def test_runtime_gateway_allows_runtime_clients_without_controller_authority(
         mounted_config_yaml(staging_manifests, name, name, runtime_gateway.CONFIG_FILE_ENV), RuntimeGatewaySettings()
     )
     assert settings.environments_target == session_dispatcher.sessions_service(staging.ENV.namespace).authority
+    assert settings.environments_min_connect_timeout.ToSeconds() == 20
+    assert settings.http_read_header_timeout.ToSeconds() == 10
+    assert settings.shutdown_timeout.ToSeconds() == 5
     assert settings.environments_tls.client_uri == RUNTIME_PROXY_URI
     assert settings.environments_tls.server_uri == SESSION_DISPATCHER_URI
     assert settings.runner_security.mtls.cert_file == settings.environments_tls.cert_file

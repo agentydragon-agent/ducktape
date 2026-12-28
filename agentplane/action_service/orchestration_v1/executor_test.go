@@ -91,19 +91,20 @@ func TestALaunchCreatesItsEnvironmentAndGrantsTheCallerWhatItNames(t *testing.T)
 	checkLauncherOwner(t, "launcher binding", uid, binding.GetEnvironmentOwner(), binding.GetOwnerReferences())
 	checkLauncherOwner(t, "launcher set", uid, set.EnvironmentOwner, set.OwnerReferences)
 
-	var inbox, actions *resourcepb.Rule
-	for _, rule := range set.Spec.GetRules() {
-		switch rule.GetType() {
-		case "session_inbox_access":
-			inbox = rule
-		case "session_access":
-			actions = rule
+	var inbox *resourcepb.SandboxTargets
+	var actions *resourcepb.SessionAccess
+	for _, grant := range set.Spec.GetGrants() {
+		if grant.GetSendMessage() != nil {
+			inbox = grant.GetSendMessage()
+		}
+		if grant.GetSession() != nil {
+			actions = grant.GetSession()
 		}
 	}
-	if environments := inbox.GetTargets().GetSandboxes(); len(environments) != 1 || environments[0].GetName() != "" || environments[0].GetUid() != string(uid) {
+	if environments := inbox.GetSandboxes(); len(environments) != 1 || environments[0].GetName() != "" || environments[0].GetUid() != string(uid) {
 		t.Errorf("the inbox rule is %v, want send_message to this Sandbox alone", inbox)
 	}
-	if actions.GetTargetIdentity().GetUid() != identity.UID || !slices.Equal(actions.GetOperations(), []string{"read"}) {
+	if actions.GetTargetIdentity().GetUid() != identity.UID || !slices.Equal(actions.GetOperations(), []resourcepb.SessionAccess_Operation{resourcepb.SessionAccess_OPERATION_READ}) {
 		t.Fatalf("expected read access to the launched Identity, got %v", actions)
 	}
 }
@@ -127,15 +128,15 @@ func TestLauncherGrantsFollowTheEnvironmentThroughDatabasePolicies(t *testing.T)
 			launcher = set
 		}
 	}
-	rules := launcher.GetSpec().GetRules()
-	if len(rules) != 2 || rules[0].GetType() != "session_inbox_access" || rules[1].GetType() != "session_access" {
+	rules := launcher.GetSpec().GetGrants()
+	if len(rules) != 2 || rules[0].GetSendMessage() == nil || rules[1].GetSession() == nil {
 		t.Fatalf("launcher PolicySet rules = %v, want inbox and Session rules", rules)
 	}
-	targets := rules[0].GetTargets().GetSandboxes()
+	targets := rules[0].GetSendMessage().GetSandboxes()
 	if len(targets) != 1 || targets[0].GetName() != "" || targets[0].GetUid() != string(first.UID) {
 		t.Fatalf("launcher grant targets = %v, want only %+v", targets, first)
 	}
-	if rules[1].GetTargetIdentity().GetName() != "" || rules[1].GetTargetIdentity().GetUid() != f.environmentIdentity(t, first).GetUid() {
+	if rules[1].GetSession().GetTargetIdentity().GetName() != "" || rules[1].GetSession().GetTargetIdentity().GetUid() != f.environmentIdentity(t, first).GetUid() {
 		t.Fatalf("Session grant targets the wrong Identity: %v", rules[1])
 	}
 
@@ -260,42 +261,6 @@ func TestRefusedNewLaunchRollsBackItsNewIdentity(t *testing.T) {
 	}
 	if preserved := f.environment(t, environment.Name); preserved.GetUid() != environment.GetUid() {
 		t.Fatalf("refused new launch replaced the existing Sandbox with %s", preserved.GetUid())
-	}
-}
-
-type recordingLaunchEnvironment struct {
-	environmentpb.EnvironmentServiceClient
-	requests []*environmentpb.CreateEnvironmentRequest
-}
-
-func (e *recordingLaunchEnvironment) CreateEnvironment(_ context.Context, request *environmentpb.CreateEnvironmentRequest, _ ...grpc.CallOption) (*environmentpb.CreateEnvironmentResponse, error) {
-	e.requests = append(e.requests, proto.CloneOf(request))
-	return &environmentpb.CreateEnvironmentResponse{Name: request.Name, Uid: "worker-uid"}, nil
-}
-
-func (e *recordingLaunchEnvironment) GetEnvironment(_ context.Context, request *environmentpb.GetEnvironmentRequest, _ ...grpc.CallOption) (*environmentpb.GetEnvironmentResponse, error) {
-	return &environmentpb.GetEnvironmentResponse{Environment: &environmentpb.EnvironmentDescriptor{Name: "test-worker", Uid: request.EnvironmentUid}}, nil
-}
-
-func TestLaunchReplaysReviewedVolumePairWithIdentityOrigin(t *testing.T) {
-	f := newFixture(t)
-	recorder := &recordingLaunchEnvironment{EnvironmentServiceClient: f.executor.environment}
-	f.executor.environment = recorder
-	const workspace = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
-	const harness = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"
-	args := fmt.Sprintf(`{"name":"test-worker","template":"test-template","workspace_volume_uid":%q,"harness_store_uid":%q}`, workspace, harness)
-	for range 2 {
-		executortest.Result[Launched](f.attempt(t, f.caller, contract.ActionLaunchSandbox, args))
-	}
-	if len(recorder.requests) != 2 || !proto.Equal(recorder.requests[0], recorder.requests[1]) {
-		t.Fatalf("launch replay changed: %v", recorder.requests)
-	}
-	r := recorder.requests[0]
-	origin := r.GetLaunchOrigin()
-	if r.GetWorkspaceVolumeUid() != workspace || r.GetHarnessStoreUid() != harness || r.GetTemplate() != "test-template" ||
-		r.GetActingIdentityUid() != f.getIdentity(t, "test-worker").UID || origin.GetActionGroup() != testGroup ||
-		!proto.Equal(origin.GetCallerIdentity(), &identitypb.Identity{Uid: f.caller.Identity.UID}) {
-		t.Fatalf("launch intent = %v", r)
 	}
 }
 

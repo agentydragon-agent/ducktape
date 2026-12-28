@@ -4034,6 +4034,13 @@ data:
       listener: 2048
       subscriber: 16
       window_subscriber: 16
+    upstream_pools:
+      max_cached_upstreams: 256
+      max_idle_per_upstream: 4
+      idle_timeout: 90s
+      tls_handshake_timeout: 10s
+    database_operation_timeout: 2s
+    pgcancel_worker_limit: 32
 immutable: false
 ---
 apiVersion: v1
@@ -4503,8 +4510,6 @@ spec:
               - get
               - list
               - resume
-              - get_storage_pool
-              - list_storage_pools
             history:
               - get_session_summary
               - list_session_turns
@@ -6318,6 +6323,11 @@ data:
       "database_pool": {
         "max_open": 88,
         "max_idle": 16
+      },
+      "buffer_limits": {
+        "code_mode_journal_queue_events": 256,
+        "content_working_set_bytes": 1048576,
+        "content_working_set_entries": 1024
       }
     }
 immutable: false
@@ -9096,21 +9106,6 @@ data:
     These operations require Action access and follow its approval policy. For direct Dispatcher operations,
     see `agentplane session-dispatcher --help`.
 
-    ## Read a watched GitHub branch or pull request
-
-    Use the Session and subscription IDs returned by `agentplane notifications subscribe github`.
-    The caller Identity must own the Session and the watch must be accepted and active.
-
-    ```sh
-    agentplane actions submit sessions/get_github_watch --title 'Check watched PR' \
-      --arguments '{"session_id":"11111111-1111-4111-8111-111111111111","subscription_id":"22222222-2222-4222-8222-222222222222"}'
-    ```
-
-    The result wraps a `branch` or `pull_request` snapshot. Check `freshness` and, for PRs,
-    `check_runs`, `commit_statuses` and `review_list` separately. Only `fresh: true` indicates
-    fresh data. An absent timestamp means no successful check is known. A missing branch
-    head can mean deletion. This read does not contact GitHub or establish mutation preconditions.
-
     ## Stop or reconcile safely
 
     - `sessions__cancel_dispatch` takes only `command_id`. It requires control of the command’s Session
@@ -11454,6 +11449,9 @@ data:
         ca_file: /run/agentplane/workload-trust/ca-certificates.crt
     metrics_bind_address: :8080
     health_probe_bind_address: :8081
+    environments_min_connect_timeout: 20s
+    http_read_header_timeout: 10s
+    shutdown_timeout: 5s
 immutable: false
 ---
 apiVersion: cilium.io/v2
@@ -11909,6 +11907,7 @@ data:
       audience: agentplane-staging-actions
       jwks_uri: https://auth.allegedly.works/application/o/agentplane-staging-actions/jwks/
       profile: TOKEN_PROFILE_AUTHENTIK
+      jwks_timeout: 10s
     action_groups:
       environments:
         title: Environments
@@ -11918,39 +11917,16 @@ data:
           executor_kind: EXECUTOR_KIND_ENVIRONMENTS
         available: true
         actions:
-          create_volume:
-            allowed_profiles:
-              - action_service
-          delete:
-            allowed_profiles:
-              - action_service
-          delete_volume:
-            allowed_profiles:
-              - action_service
           get:
             allowed_profiles:
               - action_service
               - caller_identity
             direct_tool_profile_id: caller_identity
-          get_storage_pool:
-            allowed_profiles:
-              - caller_identity
-            direct_tool_profile_id: caller_identity
-          get_volume:
-            allowed_profiles:
-              - action_service
           list:
             allowed_profiles:
               - action_service
               - caller_identity
             direct_tool_profile_id: caller_identity
-          list_storage_pools:
-            allowed_profiles:
-              - caller_identity
-            direct_tool_profile_id: caller_identity
-          list_volumes:
-            allowed_profiles:
-              - action_service
           resume:
             allowed_profiles:
               - action_service
@@ -11958,9 +11934,7 @@ data:
             direct_tool_profile_id: caller_identity
         direct_tools:
           - get
-          - get_storage_pool
           - list
-          - list_storage_pools
           - resume
       github:
         title: GitHub MCP
@@ -13321,6 +13295,13 @@ data:
       executor_health_timeout: 45s
       drain: 20s
       stop: 5s
+    linkage_timing:
+      claim_ttl: 30s
+      sweep_interval: 30s
+      first_retry_delay: 30s
+      max_retry_delay: 900s
+      discovery_timeout: 10s
+      token_timeout: 15s
 immutable: false
 ---
 apiVersion: rbac.authorization.k8s.io/v1
@@ -13914,6 +13895,7 @@ data:
       audience: agentplane-staging-actions
       jwks_uri: https://auth.allegedly.works/application/o/agentplane-staging-actions/jwks/
       profile: TOKEN_PROFILE_AUTHENTIK
+      jwks_timeout: 10s
     identity_claims:
       mode: "on"
       call_timeout: 5s
@@ -13931,6 +13913,8 @@ data:
     database_pool:
       max_open: 6
       max_idle: 4
+    client_metadata_timeout: 10s
+    upstream_timeout: 10s
 immutable: false
 ---
 apiVersion: gateway.networking.k8s.io/v1

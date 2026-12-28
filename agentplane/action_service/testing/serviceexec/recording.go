@@ -49,36 +49,34 @@ type RecordingBackend struct {
 	Direct bool
 	// identity, when set, is the Identity every call must be delegated for instead of the
 	// test ServiceAccount.
-	Identity           *identitypb.Identity
-	GotOpen            *dispatcherpb.CreateSessionRequest
-	GotAttach          *dispatcherpb.AttachSessionRequest
-	OpenErr            error
-	OpenCalls          int
-	GotSubmit          *dispatcherpb.SubmitInputRequest
-	SubmitCalls        int
-	InterruptCalls     int
-	GotList            *environmentpb.ListEnvironmentsRequest
-	GotGet             *environmentpb.GetEnvironmentRequest
-	GotPool            *environmentpb.GetStoragePoolRequest
-	DeletedEnvironment *environmentpb.DeleteEnvironmentRequest
-	CreatedVolume      *environmentpb.CreateVolumeRequest
-	GotResume          *environmentpb.ResumeEnvironmentRequest
-	ResumeResponse     *environmentpb.ResumeEnvironmentResponse
-	ResumeErr          error
-	ResumeCalls        int
-	Subscription       *dispatcherpb.MailboxSubscription
-	Lookup             *dispatcherpb.Dispatch
-	LookupErr          error
-	Cancels            int
-	Opening            *dispatcherpb.Session
-	Summary            *historypb.SessionSummary
-	SummaryErr         error
-	ReadEvents         func(*historypb.ReadSessionEventsRequest) (*historypb.ReadSessionEventsResponse, error)
-	GotSummary         *historypb.GetSessionSummaryRequest
-	GotReadEvents      *historypb.ReadSessionEventsRequest
-	Turns              *historypb.ListSessionTurnsResponse
-	GotListTurns       *historypb.ListSessionTurnsRequest
-	Follow             func(*historypb.FollowSessionRequest, historypb.HistoryService_FollowSessionServer) error
+	Identity       *identitypb.Identity
+	GotOpen        *dispatcherpb.CreateSessionRequest
+	GotAttach      *dispatcherpb.AttachSessionRequest
+	OpenErr        error
+	OpenCalls      int
+	GotSubmit      *dispatcherpb.SubmitInputRequest
+	SubmitCalls    int
+	InterruptCalls int
+	GotList        *environmentpb.ListEnvironmentsRequest
+	GotGet         *environmentpb.GetEnvironmentRequest
+	GotPool        *environmentpb.GetStoragePoolRequest
+	CreatedVolume  *environmentpb.CreateVolumeRequest
+	GotResume      *environmentpb.ResumeEnvironmentRequest
+	ResumeResponse *environmentpb.ResumeEnvironmentResponse
+	ResumeErr      error
+	ResumeCalls    int
+	Lookup         *dispatcherpb.Dispatch
+	LookupErr      error
+	Cancels        int
+	Opening        *dispatcherpb.Session
+	Summary        *historypb.SessionSummary
+	SummaryErr     error
+	ReadEvents     func(*historypb.ReadSessionEventsRequest) (*historypb.ReadSessionEventsResponse, error)
+	GotSummary     *historypb.GetSessionSummaryRequest
+	GotReadEvents  *historypb.ReadSessionEventsRequest
+	Turns          *historypb.ListSessionTurnsResponse
+	GotListTurns   *historypb.ListSessionTurnsRequest
+	Follow         func(*historypb.FollowSessionRequest, historypb.HistoryService_FollowSessionServer) error
 }
 
 func (b *RecordingBackend) ListEnvironments(ctx context.Context, request *environmentpb.ListEnvironmentsRequest) (*environmentpb.ListEnvironmentsResponse, error) {
@@ -105,12 +103,6 @@ func (b *RecordingBackend) GetEnvironment(ctx context.Context, request *environm
 		}
 	}
 	return &environmentpb.GetEnvironmentResponse{Environment: descriptor}, nil
-}
-
-func (b *RecordingBackend) DeleteEnvironment(ctx context.Context, request *environmentpb.DeleteEnvironmentRequest) (*environmentpb.DeleteEnvironmentResponse, error) {
-	b.assertCaller(ctx)
-	b.DeletedEnvironment = proto.CloneOf(request)
-	return &environmentpb.DeleteEnvironmentResponse{}, nil
 }
 
 func (b *RecordingBackend) GetStoragePool(ctx context.Context, request *environmentpb.GetStoragePoolRequest) (*environmentpb.GetStoragePoolResponse, error) {
@@ -365,12 +357,4 @@ func RequestForGroup(group, action string, args any) store.ExecutionRequest {
 		Action: store.ActionIdentity{Group: group, Name: action}, Arguments: encoded,
 		Caller: store.IdentityCaller{Identity: store.Identity{Name: "test-identity", UID: "test-identity-uid"}},
 	}
-}
-
-func (b *RecordingBackend) GetSubscription(ctx context.Context, r *dispatcherpb.GetSubscriptionRequest) (*dispatcherpb.GetSubscriptionResponse, error) {
-	b.assertCaller(ctx)
-	if b.Subscription == nil || r.GetSessionId() != b.Subscription.SessionId || r.GetSubscriptionId() != b.Subscription.SubscriptionId {
-		return nil, status.Error(codes.NotFound, "not owned")
-	}
-	return &dispatcherpb.GetSubscriptionResponse{Subscription: b.Subscription}, nil
 }

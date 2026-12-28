@@ -40,7 +40,6 @@ from source_watcher_crds.io.fluxcd.extensions.source import ArtifactGeneratorSpe
 # Aliased: the LLM ingress's config_pb2 is also imported.
 from agentplane.action_service import config_pb2 as action_config_pb2
 from agentplane.action_service.api import execution_profile_mode_pb2, executor_kind_pb2
-from agentplane.action_service.catalog import POOL_READ_ACTIONS, VOLUME_ACTIONS
 from agentplane.action_service.sandbox.contract.actions import Action
 
 # Aliased: several packages name their schema module `config_pb2`; the unaliased one is the LLM ingress's.
@@ -181,9 +180,8 @@ _ACTIONS_HOSTNAME = "agentplane-actions-staging.allegedly.works"
 _CALLER_IDENTITY_PROFILE = "caller_identity"
 _ACTION_SERVICE_PROFILE = "action_service"
 # Service-backed Actions approved for caller-Identity execution and exposed as direct tools pinned to that Identity.
-_ENVIRONMENT_ACTIONS = ("get", "list", "resume")
 _CALLER_ACTIONS = {
-    "environments": [*_ENVIRONMENT_ACTIONS, *POOL_READ_ACTIONS],
+    "environments": ["get", "list", "resume"],
     "sessions": [
         "cancel_dispatch",
         "change_model",
@@ -347,6 +345,10 @@ _FEDERATION_TARGET = operator_config_pb2.OperatorOidc(
     jwks_uri=f"{_ACTIONS_OIDC_APP}/jwks/",
     profile=operator_config_pb2.TOKEN_PROFILE_AUTHENTIK,
 )
+# Only the operator verifiers use this timeout; the app has its own federation HTTP client.
+_OPERATOR_OIDC = operator_config_pb2.OperatorOidc()
+_OPERATOR_OIDC.CopyFrom(_FEDERATION_TARGET)
+_OPERATOR_OIDC.jwks_timeout.CopyFrom(duration_pb2.Duration(seconds=10))
 _ACTION_FEDERATION = app_config.ActionFederation(
     exchange=app_config.ActionFederation.Exchange(token_endpoint=f"{_AUTHENTIK}/application/o/token/"),
     service_url=str(AnyHttpUrl(actions.service(STAGING_NAMESPACE).url)),
@@ -826,9 +828,6 @@ def environment() -> Environment:
         resource_metrics_enabled=True,
         independent_volume_defaults=True,
         storage_pool_writers=frozenset({CROSSPLANE_PROVIDER_AGENTPLANE_URI}),
-        volume_managers=frozenset({ACTIONS_URI}),
-        pooled_volume_launchers=frozenset({ACTIONS_URI}),
-        pooled_launch_deleters=frozenset({ACTIONS_URI}),
         native_session_handoff=True,
         hostname_spread_services=frozenset(
             {
@@ -1009,7 +1008,7 @@ def environment() -> Environment:
         actions=ActionsProps(
             central_sampler_session_delegation=True,
             hostname=_ACTIONS_HOSTNAME,
-            operator_oidc=_FEDERATION_TARGET,
+            operator_oidc=_OPERATOR_OIDC,
             caller_service_account_namespaces=frozenset({STAGING_NAMESPACE, haku_namespace.NAMESPACE}),
             mcp_servers=_MCP_SERVERS,
             action_groups=_ACTION_GROUPS,
@@ -1057,12 +1056,7 @@ def environment() -> Environment:
             ),
             environments=ServiceActionGroupProps(
                 direct_tools=frozenset(_CALLER_ACTIONS["environments"]),
-                action_profiles={
-                    **dict.fromkeys(_ENVIRONMENT_ACTIONS, _SESSION_PROFILE_IDS),
-                    **dict.fromkeys(POOL_READ_ACTIONS, frozenset({_CALLER_IDENTITY_PROFILE})),
-                    **dict.fromkeys(VOLUME_ACTIONS, frozenset({_ACTION_SERVICE_PROFILE})),
-                    "delete": frozenset({_ACTION_SERVICE_PROFILE}),
-                },
+                action_profiles=dict.fromkeys(_CALLER_ACTIONS["environments"], _SESSION_PROFILE_IDS),
                 direct_tool_profiles=dict.fromkeys(_CALLER_ACTIONS["environments"], _CALLER_IDENTITY_PROFILE),
             ),
             sessions=ServiceActionGroupProps(
@@ -1082,7 +1076,7 @@ def environment() -> Environment:
             ),
         ),
         mcp_edge=McpEdgeProps(
-            operator_oidc=_FEDERATION_TARGET,
+            operator_oidc=_OPERATOR_OIDC,
             oauth_secret_name="agentplane-mcp-oauth",
             hostname=_ACTIONS_HOSTNAME,
             extra_egress=(cilium.egress_via_gateway("auth.allegedly.works"), EgressRule.to_fqdns("claude.ai")),

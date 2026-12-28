@@ -403,8 +403,6 @@ data:
           - /agentplane.environments.v1.EnvironmentService/GetEnvironment
           - /agentplane.environments.v1.EnvironmentService/WatchEnvironment
           - /agentplane.environments.v1.EnvironmentService/ResumeEnvironment
-          - /agentplane.environments.v1.EnvironmentService/GetStoragePool
-          - /agentplane.environments.v1.EnvironmentService/ListStoragePools
       runtime_proxy:
         runner_security:
           mtls:
@@ -666,12 +664,6 @@ data:
       minimum_idle_suspend_after: 60s
       storage_pool_writers:
         - spiffe://agentplane/crossplane-provider-agentplane
-      volume_managers:
-        - spiffe://agentplane/actions
-      pooled_volume_launchers:
-        - spiffe://agentplane/actions
-      pooled_launch_deleters:
-        - spiffe://agentplane/actions
     policy_service:
       target: policy-controller.agentplane-staging.svc.cluster.local:8083
       tls:
@@ -690,6 +682,8 @@ data:
     record_store:
       database_max_connections: 4
     lifecycle_gateway_target: runtime-gateway.agentplane-staging.svc.cluster.local:8082
+    runtime_watch_heartbeat_timeout: 30s
+    quiesce_timeout: 30s
 immutable: false
 ---
 apiVersion: v1
