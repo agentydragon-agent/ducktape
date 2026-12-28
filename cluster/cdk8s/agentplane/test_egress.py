@@ -182,6 +182,7 @@ def test_basic_policy_auto_approves_caller_actions_and_static_preset_listing(
                     continue
                 policy = rule["policy"]
                 assert "*" not in policy["actions"]
+                assert {"*", "launch_sandbox"}.isdisjoint(policy["actions"].get("orchestration_v1", []))
                 if "environments" in policy["actions"]:
                     assert policy["executionProfileId"] == caller_profile
                     assert set(policy["actions"]["environments"]) <= set(grant["actions"]["environments"])

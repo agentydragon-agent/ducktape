@@ -191,6 +191,7 @@ def test_environment_receiver_owns_authority_on_shared_listener(
     assert list(receiver.volume_managers) == [ACTIONS_URI]
     assert list(receiver.storage_pool_writers) == [CROSSPLANE_PROVIDER_AGENTPLANE_URI]
     assert set(receiver.service_launchers) == {ACTIONS_URI}
+    assert list(receiver.pooled_volume_launchers) == [ACTIONS_URI]
     # The direct operator role admits only ResumeEnvironment; service managers own other lifecycle writes.
     assert set(receiver.service_operators) == {APP_URI, ACTIONS_URI}
     assert receiver.HasField("service_delegation")
@@ -261,6 +262,7 @@ def test_actions_service_launcher_and_reader_require_its_existing_namespaced_lau
     )
     assert authority.service_delegation is None
     assert authority.service_launchers == (frozenset({ACTIONS_URI}) if allowed else frozenset())
+    assert authority.pooled_volume_launchers == authority.service_launchers
     assert (ACTIONS_URI in authority.service_readers) == allowed
     assert ACTIONS_URI not in authority.service_managers
     assert ACTIONS_URI not in authority.volume_managers

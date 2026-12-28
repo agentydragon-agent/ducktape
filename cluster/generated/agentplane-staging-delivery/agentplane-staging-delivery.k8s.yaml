@@ -668,6 +668,8 @@ data:
         - spiffe://agentplane/crossplane-provider-agentplane
       volume_managers:
         - spiffe://agentplane/actions
+      pooled_volume_launchers:
+        - spiffe://agentplane/actions
     policy_service:
       target: policy-controller.agentplane-staging.svc.cluster.local:8083
       tls:
