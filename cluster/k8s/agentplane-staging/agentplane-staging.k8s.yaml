@@ -11895,6 +11895,9 @@ data:
           create_volume:
             allowed_profiles:
               - action_service
+          delete:
+            allowed_profiles:
+              - action_service
           delete_volume:
             allowed_profiles:
               - action_service

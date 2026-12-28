@@ -316,6 +316,10 @@ class Environment:
     storage_pool_writers: frozenset[str] = frozenset()
     # This grants all four unary Volume RPCs, independently of any Action profile.
     volume_managers: frozenset[str] = frozenset()
+    # Existing service launchers trusted to authorize an explicit pair of pooled Volumes.
+    pooled_volume_launchers: frozenset[str] = frozenset()
+    # Services trusted to remove their own suspended pooled launches after review.
+    pooled_launch_deleters: frozenset[str] = frozenset()
     native_session_handoff: bool = False
     # Static services that should retain replicas across hosts.
     hostname_spread_services: frozenset[str] = frozenset()
