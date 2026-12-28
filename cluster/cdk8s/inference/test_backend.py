@@ -19,6 +19,7 @@ def test_basalt(scratch_app: App) -> None:
     assert set(resources) == {("Deployment", "basalt"), ("Service", "basalt")}
     deployment = resources["Deployment", "basalt"]
     assert deployment["replicas"] == 1
+    assert deployment["template"]["spec"]["securityContext"]["limits"] == {"lockMemory": True}
     assert resources["Service", "basalt"]["selector"].items() <= deployment["template"]["metadata"]["labels"].items()
     [server] = deployment["template"]["spec"]["containers"]
     assert int(server["resources"]["limits"]["nvidia.com/gpu"]) == 2
