@@ -50,6 +50,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/worker"
 	"github.com/agentydragon/ducktape/agentplane/action_service/migrations"
 	orchestrationv1 "github.com/agentydragon/ducktape/agentplane/action_service/orchestration_v1"
+	policyactions "github.com/agentydragon/ducktape/agentplane/action_service/policy"
 	"github.com/agentydragon/ducktape/agentplane/action_service/sandbox"
 	sessiondispatcher "github.com/agentydragon/ducktape/agentplane/action_service/session_dispatcher"
 	threadactions "github.com/agentydragon/ducktape/agentplane/action_service/threads"
@@ -244,6 +245,13 @@ func offer(key string, group *catalog.Group, executor declaredExecutor, groups *
 	if err != nil {
 		return fmt.Errorf("ActionGroup %s: %w", key, err)
 	}
+	if binding, ok := group.Executor.(catalog.ServiceBinding); ok && binding.Kind == catalog.Policy {
+		for name, action := range offered {
+			if len(action.AllowedProfiles) == 0 {
+				return fmt.Errorf("ActionGroup %s Action %s requires an action_service profile", key, name)
+			}
+		}
+	}
 	if len(group.ActionProfileOverrides) > 0 {
 		profiled, supportsProfiles := executor.(executionProfileSupport)
 		if !supportsProfiles {
@@ -286,6 +294,7 @@ var serviceFactories = map[string]struct {
 	newExecutor  func(serviceexec.Peers, serviceexec.Peers, time.Duration) (*serviceexec.Executor, error)
 	requirements func(string) serviceexec.ServicePeerRequirements
 }{
+	catalog.Policy:            {policyactions.NewExecutor, policyactions.RequiredServicePeers},
 	catalog.Environments:      {environments.NewExecutor, environments.RequiredServicePeers},
 	catalog.SessionDispatcher: {sessiondispatcher.NewExecutor, sessiondispatcher.RequiredServicePeers},
 	catalog.Threads:           {threadactions.NewExecutor, threadactions.RequiredServicePeers},
@@ -294,6 +303,9 @@ var serviceFactories = map[string]struct {
 
 func (c config) reflectionPeer(kind string) (*grpc.ServiceDesc, *actionconfig.ServicePeer) {
 	switch kind {
+	case catalog.Policy:
+		p := c.settings.GetPolicyService()
+		return &policypb.PolicyService_ServiceDesc, &actionconfig.ServicePeer{Target: new(p.GetTarget()), Tls: p.GetTls(), RequestTimeout: c.settings.GetPolicyActionTimeout()}
 	case catalog.Environments:
 		peer := c.settings.GetEnvironmentService()
 		if peer == nil {
@@ -312,6 +324,10 @@ func (c config) reflectionPeer(kind string) (*grpc.ServiceDesc, *actionconfig.Se
 }
 
 func newSchemaCache(c config, key string, group *catalog.Group, binding catalog.ServiceBinding, delegated, service serviceexec.Peers, cc grpc.ClientConnInterface, api *grpc.ServiceDesc, peer *actionconfig.ServicePeer) *schemaCache {
+	if binding.Kind == catalog.Policy {
+		// Policy Actions use the same service SVID as reflection; they never delegate.
+		service.Policy = cc
+	}
 	name := protoreflect.FullName(api.ServiceName)
 	return &schemaCache{
 		group:  key,

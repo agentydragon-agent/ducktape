@@ -510,6 +510,34 @@ func TestEnvironmentServicePeerIsOptionalAndPinsControllerSVID(t *testing.T) {
 	}
 }
 
+func TestPolicyActionsUseTheExistingPolicyPeer(t *testing.T) {
+	const settings = requiredFile + `execution_profiles:
+  selected:
+    execution_mode: EXECUTION_PROFILE_MODE_ACTION_SERVICE
+    description: Use service authority.
+action_groups:
+  policy:
+    title: Identity lifecycle
+    description: Manage Identities.
+    executor: {executor_kind: EXECUTOR_KIND_POLICY, description: PolicyService}
+    actions:
+      create_identity: {allowed_profiles: [selected]}
+      delete_identity: {allowed_profiles: [selected]}
+`
+	if _, err := loadTestConfig(t, settings); err == nil {
+		t.Fatal("accepted Policy Actions without a deadline")
+	}
+	c, err := loadTestConfig(t, settings+"policy_action_timeout: 10s\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, peer := c.reflectionPeer("policy")
+	p := c.settings.GetPolicyService()
+	if peer.GetTarget() != p.GetTarget() || peer.GetTls() != p.GetTls() || requestTimeout(peer) != 10*time.Second {
+		t.Fatal("expected the PolicyService peer and configured Action deadline")
+	}
+}
+
 func TestServiceProfileRequiresOnlyTheDirectPeersItsActionCalls(t *testing.T) {
 	const profile = `execution_profiles:
   selected:

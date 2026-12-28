@@ -25,6 +25,7 @@ type Peers struct {
 	Dispatcher  grpc.ClientConnInterface
 	Threads     grpc.ClientConnInterface
 	History     grpc.ClientConnInterface
+	Policy      grpc.ClientConnInterface
 }
 
 // ServicePeerRequirements names which direct clients an Action uses with a service profile.
@@ -33,6 +34,7 @@ type ServicePeerRequirements struct {
 	Dispatcher  bool
 	Threads     bool
 	History     bool
+	Policy      bool
 }
 
 type Executor struct {
@@ -52,11 +54,12 @@ func (e *Executor) SupportsExecutionProfile(action string, mode executionprofile
 	}
 	switch mode {
 	case executionprofile.CallerIdentity:
-		return true
+		return !needs.Policy
 	case executionprofile.ActionService:
 		return !needs.Threads && (!needs.Environment || e.service.Environment != nil) &&
 			(!needs.Dispatcher || e.service.Dispatcher != nil) &&
-			(!needs.History || e.service.History != nil)
+			(!needs.History || e.service.History != nil) &&
+			(!needs.Policy || e.service.Policy != nil)
 	default:
 		return false
 	}
@@ -121,6 +124,9 @@ func (e *Executor) selectExecution(ctx context.Context, request store.ExecutionR
 		default:
 			return nil, Peers{}, Refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_REJECTED, "the stored execution profile mode is not supported")
 		}
+	}
+	if e.requirements(request.Action.Name).Policy {
+		return nil, Peers{}, Refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_REJECTED, "Policy Actions require an action_service profile")
 	}
 	delegated, err := e.delegatedContext(ctx, request)
 	return delegated, e.delegated, err

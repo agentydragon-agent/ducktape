@@ -13,6 +13,7 @@ POOL_READ_ACTIONS = ("get_storage_pool", "list_storage_pools")
 
 # The service peers each Action of a service-backed group calls under an action_service profile.
 SERVICE_PROFILE_PEERS_BY_GROUP: dict[str, dict[str, set[str]]] = {
+    "policy": {name: {"policy_service"} for name in ("create_identity", "delete_identity")},
     "environments": {
         name: {"environment_service"} for name in ("list", "get", "resume", *VOLUME_ACTIONS, *POOL_READ_ACTIONS)
     },
@@ -42,6 +43,7 @@ SERVICE_PROFILE_PEERS_BY_GROUP: dict[str, dict[str, set[str]]] = {
 
 # config.proto's settings.service_group rule pins each service-backed group to its executor kind.
 EXECUTOR_KIND_BY_GROUP = {
+    "policy": executor_kind_pb2.EXECUTOR_KIND_POLICY,
     "environments": executor_kind_pb2.EXECUTOR_KIND_ENVIRONMENTS,
     "sessions": executor_kind_pb2.EXECUTOR_KIND_SESSION_DISPATCHER,
     "threads": executor_kind_pb2.EXECUTOR_KIND_THREADS,

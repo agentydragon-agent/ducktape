@@ -10,6 +10,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/grpc/discovery"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/resolver"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
@@ -283,6 +284,7 @@ func (s *Service) Methods() (auth.Methods, error) {
 	}
 	methods[policypb.PolicyService_WatchEgressCredentials_FullMethodName] = credentialReader
 	methods[policypb.PolicyService_GetEgressCredential_FullMethodName] = manager
+	methods[discovery.Method] = launcher
 	methods[policypb.PolicyService_PutSandboxLauncherGrant_FullMethodName] = launcher
 	methods[policypb.PolicyService_ReportPolicyBindingCondition_FullMethodName] = reporter
 	return methods, nil

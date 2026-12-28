@@ -115,6 +115,7 @@ const (
 	SessionDispatcher = "session_dispatcher"
 	History           = "history"
 	Threads           = "threads"
+	Policy            = "policy"
 )
 
 func (MCPBinding) isBinding()           {}
@@ -397,6 +398,8 @@ func binding(key string, s *actionconfig.Executor) (Binding, error) {
 			return nil, fmt.Errorf("presets %w", err)
 		}
 		return OrchestrationBinding{Description: s.GetDescription(), Namespace: s.GetNamespace(), Presets: presets}, nil
+	case action_servicepb.ExecutorKind_EXECUTOR_KIND_POLICY:
+		return ServiceBinding{Kind: Policy, Description: s.GetDescription()}, nil
 	case action_servicepb.ExecutorKind_EXECUTOR_KIND_ENVIRONMENTS:
 		return ServiceBinding{Kind: Environments, Description: s.GetDescription()}, nil
 	case action_servicepb.ExecutorKind_EXECUTOR_KIND_SESSION_DISPATCHER:

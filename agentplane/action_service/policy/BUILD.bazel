@@ -1,0 +1,31 @@
+load("@io_bazel_rules_go//go:def.bzl", "go_library", "go_test")
+
+package(default_visibility = ["//agentplane/action_service:__subpackages__"])
+
+go_library(
+    name = "policy",
+    srcs = [
+        "executor.go",
+    ],
+    importpath = "github.com/agentydragon/ducktape/agentplane/action_service/policy",
+    deps = [
+        "//agentplane/action_service/internal/serviceexec",
+        "//agentplane/policy/api:policy_service_go_proto",
+        "@org_golang_google_grpc//:grpc",
+    ],
+)
+
+go_test(
+    name = "executor_test",
+    srcs = ["executor_test.go"],
+    embed = [":policy"],
+    deps = [
+        "//agentplane/action_service/client/executionprofile",
+        "//agentplane/action_service/internal/serviceexec",
+        "//agentplane/action_service/internal/store",
+        "//agentplane/action_service/testing/serviceexec",
+        "//agentplane/policy/api:policy_service_go_proto",
+        "@org_golang_google_grpc//:grpc",
+        "@org_golang_google_protobuf//proto",
+    ],
+)

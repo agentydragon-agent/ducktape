@@ -19,6 +19,7 @@ var executorKindNames = map[action_servicepb.ExecutorKind]string{
 	action_servicepb.ExecutorKind_EXECUTOR_KIND_MCP:                "mcp",
 	action_servicepb.ExecutorKind_EXECUTOR_KIND_POD:                "pod",
 	action_servicepb.ExecutorKind_EXECUTOR_KIND_ORCHESTRATION_V1:   "orchestration_v1",
+	action_servicepb.ExecutorKind_EXECUTOR_KIND_POLICY:             "policy",
 	action_servicepb.ExecutorKind_EXECUTOR_KIND_ENVIRONMENTS:       "environments",
 	action_servicepb.ExecutorKind_EXECUTOR_KIND_SESSION_DISPATCHER: "session_dispatcher",
 	action_servicepb.ExecutorKind_EXECUTOR_KIND_HISTORY:            "history",
@@ -103,6 +104,7 @@ func viewContract(view *action_servicepb.ActionGroup) map[string]any {
 
 func TestServiceDiscoveryFollowsConfiguredKind(t *testing.T) {
 	for key, want := range map[string]action_servicepb.ExecutorKind{
+		"policy":       action_servicepb.ExecutorKind_EXECUTOR_KIND_POLICY,
 		"environments": action_servicepb.ExecutorKind_EXECUTOR_KIND_ENVIRONMENTS,
 		"sessions":     action_servicepb.ExecutorKind_EXECUTOR_KIND_SESSION_DISPATCHER,
 		"history":      action_servicepb.ExecutorKind_EXECUTOR_KIND_HISTORY,

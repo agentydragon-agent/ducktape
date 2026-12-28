@@ -28,6 +28,8 @@ import (
 	metricsserver "sigs.k8s.io/controller-runtime/pkg/metrics/server"
 
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/api/environmentpb"
+	"github.com/agentydragon/ducktape/agentplane/grpc/actionstatus"
+	"github.com/agentydragon/ducktape/agentplane/grpc/discovery"
 	"github.com/agentydragon/ducktape/agentplane/grpc/graceful"
 	"github.com/agentydragon/ducktape/agentplane/grpc/svidclient"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/issuer"
@@ -139,8 +141,11 @@ func run(c config) error {
 	if err != nil {
 		return err
 	}
-	server := grpc.NewServer(append(slices.Clone(serverOptions), grpc.Creds(credentials), observability.GRPCServerOption())...)
+	server := grpc.NewServer(append(slices.Clone(serverOptions), grpc.Creds(credentials), observability.GRPCServerOption(), grpc.ChainUnaryInterceptor(actionstatus.Mark))...)
 	policypb.RegisterPolicyServiceServer(server, api)
+	if err := discovery.Register(server, &policypb.PolicyService_ServiceDesc); err != nil {
+		return err
+	}
 	rpcListener, err := listener.Open(s.GetRpc().GetListenAddress())
 	if err != nil {
 		server.Stop()
