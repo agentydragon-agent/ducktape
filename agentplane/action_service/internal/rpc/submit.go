@@ -79,8 +79,7 @@ func (s *Service) SubmitActionRequest(ctx context.Context, request *action_servi
 		RequestID: uuid.New(), Attribution: grpcgate.Admitted(ctx).Attribution,
 		PresentationContract: definition.PresentationContract, PresentationBindingID: definition.PresentationBindingID,
 	}
-	actionNames := append([]string{definition.CanonicalName}, definition.Aliases...)
-	switch decision := s.decide(ctx, caller, input.Action, input.ExecutionProfile, arguments, actionNames...).(type) {
+	switch decision := s.decide(ctx, caller, input.Action, input.ExecutionProfile, arguments).(type) {
 	case policies.Allow:
 		admission.Vote = &decision.Vote
 	case policies.NoOpinion:
@@ -160,12 +159,12 @@ func (s *Service) runnable(ctx context.Context, action store.ActionIdentity) (ca
 // decide asks the decision provider about the request, against the caller's bindings as the policy index holds them
 // now. Nothing is decided while the index is unavailable. Bindings name only Identities, so a ServiceAccount caller has
 // none.
-func (s *Service) decide(ctx context.Context, caller store.Owner, action store.ActionIdentity, profile *action_servicepb.ExecutionProfile, arguments map[string]any, aliases ...string) policies.Decision {
+func (s *Service) decide(ctx context.Context, caller store.Owner, action store.ActionIdentity, profile *action_servicepb.ExecutionProfile, arguments map[string]any) policies.Decision {
 	ctx, cancel := context.WithTimeout(ctx, providerTimeout)
 	defer cancel()
 	var bindings []policies.Binding
 	if identity, ok := caller.(store.IdentityPrincipal); ok {
 		bindings = s.policy.ResolveBindings(reader.Identity{UID: identity.Identity.UID})
 	}
-	return s.submissions.Provider.Decide(ctx, bindings, action, profile, arguments, aliases...)
+	return s.submissions.Provider.Decide(ctx, bindings, action, profile, arguments)
 }
