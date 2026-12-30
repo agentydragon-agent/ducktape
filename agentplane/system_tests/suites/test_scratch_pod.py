@@ -75,7 +75,7 @@ async def _run_marked_command(
         opened = executor.OpenSession(
             executor_pb2.OpenSessionRequest(scope=scope, request_id=uuid4().hex), metadata=metadata
         )
-        first = await asyncio.wait_for(opened.read(), timeout=15)
+        first = cast(executor_pb2.OpenSessionResponse, await asyncio.wait_for(opened.read(), timeout=15))
         assert first.status.outcome == executor_pb2.ExecutionStatus.OUTCOME_COMPLETED, first.status
         assert first.execution_session_id
         process_id = uuid4().hex
