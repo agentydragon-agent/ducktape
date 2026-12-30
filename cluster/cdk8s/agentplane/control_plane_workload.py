@@ -154,6 +154,7 @@ class ControlPlane(Construct):
         sessions_image: str,
         session_claim_sync_interval: duration_pb2.Duration,
         runtime_proxy_readers: tuple[str, ...] = (),
+        identity_executor: bool = False,
         dispatcher_callers: Mapping[ServiceAccountRef, Pods],
         orchestration_callers: Mapping[ServiceAccountRef, Pods],
         delegation_actor: ServiceAccountRef | None,
@@ -225,6 +226,7 @@ class ControlPlane(Construct):
             sandbox_controller.platform_authority(env),
             runtime_proxy_readers,
             sandbox_controller.PLATFORM_TEMPLATE_WRITERS,
+            identity_executor=identity_executor,
         )
         serving_tls = workload_tls.mount_service_certificate(
             sessions, container=sessions_workload.container, name="sessions"

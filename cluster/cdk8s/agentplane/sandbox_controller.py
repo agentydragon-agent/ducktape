@@ -304,6 +304,8 @@ def mount_settings(
     authority: EnvironmentServiceAuthority,
     runtime_proxy_readers: Iterable[str],
     template_writers: Set[str],
+    *,
+    identity_executor: bool = False,
 ) -> None:
     namespace = env.namespace
     client = workload_tls.mount_client_certificate(scope, container=workload.container, name="environments")
@@ -323,6 +325,7 @@ def mount_settings(
         runtime_proxy=config_pb2.RuntimeProxy(
             runner_security=proxy_client.mtls(),
             readers=sorted(runtime_proxy_readers),
+            identity_executor=config_pb2.RuntimeProxy.IdentityExecutor() if identity_executor else None,
             controller_callers=[SANDBOX_CONTROLLER_URI],
         ),
         runtime_catalog=env.runtime_catalog,
