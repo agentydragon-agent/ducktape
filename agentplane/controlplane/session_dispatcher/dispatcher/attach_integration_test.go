@@ -2,10 +2,12 @@ package dispatcher
 
 import (
 	"context"
+	"errors"
 	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/api/environmentpb"
 	dispatcherpb "github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/api/session_dispatcherpb"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/internal/store"
 	harnesshostpb "github.com/agentydragon/ducktape/agentplane/harness_host/harnesshostpb"
@@ -91,6 +93,21 @@ func TestJournalExporterIdentityPin(t *testing.T) {
 	}
 }
 
+func TestScratchRejectsNativeSession(t *testing.T) {
+	ctx := admitted(t)
+	service, queue, environment, runsAs := createSessionIdentityFixture(t)
+	environment.Attachments = &environmentpb.VolumeAttachments{}
+	service.Environments = &authorityInventory{snapshot: environment, identity: runsAs}
+	id := uuid.NewString()
+	_, err := service.CreateSession(ctx, nativeCreateRequest(id, environment.UID, runsAs))
+	if status.Code(err) != codes.FailedPrecondition || status.Convert(err).Message() != "native Sessions require a HarnessStore" {
+		t.Fatalf("native create on scratch: %v", err)
+	}
+	if _, err := queue.GetSession(ctx, id); !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("rejected create left a Session: %v", err)
+	}
+}
+
 func TestAttachRetryKeepsDestinationAndGeneration(t *testing.T) {
 	ctx := admitted(t)
 	queue := testStore(t, 3)
@@ -131,6 +148,14 @@ func attachWithRestoreRetry(t *testing.T, ctx context.Context, queue *store.Stor
 		Host: &HarnessHostClient{TargetTemplate: grpcserver.Serve(t, server), GatewayTLS: ca.IssueClientTLS(t, peertls.SessionsURI, peertls.RuntimeProxyURI), Timeout: 5 * time.Second},
 	}
 	req := &dispatcherpb.AttachSessionRequest{SessionId: id, ExpectedGeneration: 1, EnvironmentUid: destination.UID}
+	scratch := EnvironmentSnapshot{Name: "scratch", UID: uuid.NewString(), Attachments: &environmentpb.VolumeAttachments{}}
+	scratchReq := proto.CloneOf(req)
+	scratchReq.EnvironmentUid = scratch.UID
+	service.Environments = &authorityInventory{snapshot: scratch, identity: testExecutionIdentity()}
+	if _, err := service.AttachSession(ctx, scratchReq); status.Code(err) != codes.FailedPrecondition || status.Convert(err).Message() != "destination must attach the Session HarnessStore" {
+		t.Fatalf("native attach on scratch: %v", err)
+	}
+	service.Environments = &authorityInventory{snapshot: destination, identity: testExecutionIdentity()}
 	if _, err := service.AttachSession(ctx, req); status.Code(err) != codes.Unavailable {
 		t.Fatalf("first restore: %v", err)
 	}

@@ -4,6 +4,7 @@ import asyncio
 import base64
 import copy
 import json
+from pathlib import Path
 from typing import Any, cast
 from uuid import uuid4
 
@@ -181,9 +182,17 @@ async def test_scratch_only_pod_runs_executor_with_bounded_emptydir(cluster: Clu
                     assert stdout == f"stdout-marker:{8 * 1024 * 1024}".encode()
                     assert stderr == b"stderr-marker"
                     assert exit_code == 7
+                    # K3s runs in the test VM. Confirm the actual backing file before checking its removal.
+                    scratch = Path(f"/var/lib/kubelet/pods/{incarnation_uid}/volumes/kubernetes.io~empty-dir/workspace")
+                    assert (await asyncio.to_thread((scratch / "probe.bin").stat)).st_size == 8 * 1024 * 1024
                 finally:
                     await platform.environment.delete_environment(target)
                     await platform.environment.wait_for_environment_removal(target, timeout_s=120)
+                async with asyncio.timeout(45):
+                    while True:
+                        if not await asyncio.to_thread(scratch.exists):
+                            break
+                        await asyncio.sleep(0.25)
                 pods = json.loads(await cluster.kubectl("get", "pods", "-o", "json"))["items"]
                 assert all(pod["metadata"]["name"] != target.name for pod in pods)
                 claims = json.loads(await cluster.kubectl("get", "pvc", "-o", "json"))["items"]
@@ -193,6 +202,57 @@ async def test_scratch_only_pod_runs_executor_with_bounded_emptydir(cluster: Clu
                 )
         finally:
             await templates.delete_template(created_template)
+
+
+@pytest.mark.parametrize(
+    ("path", "size_mib", "cause"), [("/scratch", 80, "workspace"), ("/tmp", 272, "ephemeral-storage")]
+)
+@pytest.mark.asyncio
+@pytest.mark.timeout(240)
+async def test_kubelet_disk_limits(cluster: Cluster, path: str, size_mib: int, cause: str) -> None:
+    """Use a standalone Pod so the controller can't replace it before we observe eviction."""
+    async with template_writer_client(cluster) as templates:
+        base = MessageToDict(await templates.get_template(POD_TEMPLATE))
+    spec = _scratch_template_spec(base)
+    runtime = next(c for c in spec["pod"]["spec"]["containers"] if c["name"] == ENVIRONMENT_RUNTIME_CONTAINER)
+    name = f"disk-probe-{uuid4().hex[:8]}"
+    pod = {
+        "apiVersion": "v1",
+        "kind": "Pod",
+        "metadata": {"name": name},
+        "spec": {
+            "restartPolicy": "Never",
+            "automountServiceAccountToken": False,
+            "containers": [
+                {
+                    "name": "writer",
+                    "image": runtime["image"],
+                    "imagePullPolicy": "Never",
+                    "resources": runtime["resources"],
+                    "command": ["/bin/bash", "-ec", "sleep 210"],
+                    "volumeMounts": [{"name": "workspace", "mountPath": "/scratch"}],
+                }
+            ],
+            "volumes": [spec["workspaceScratch"]],
+        },
+    }
+    await cluster.kubectl("create", "-f", "-", body=pod)
+    try:
+        await cluster.kubectl("wait", "--for=condition=Ready", f"pod/{name}", "--timeout=45s")
+        filename = f"{path}/over-limit"
+        written = await cluster.exec(
+            name,
+            "/bin/bash",
+            "-ec",
+            f"dd if=/dev/zero of={filename} bs=1M count={size_mib} status=none; stat -c %s {filename}",
+        )
+        assert int(written) == size_mib * 1024 * 1024
+        await cluster.kubectl("wait", "--for=jsonpath={.status.phase}=Failed", f"pod/{name}", "--timeout=150s")
+        status = (await cluster.get_object("pod", name))["status"]
+        assert status["reason"] == "Evicted", status
+        assert cause in status["message"], status
+    finally:
+        await cluster.kubectl("delete", "pod", name, "--timeout=30s")
 
 
 if __name__ == "__main__":
