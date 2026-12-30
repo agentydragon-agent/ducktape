@@ -204,9 +204,7 @@ async def test_scratch_only_pod_runs_executor_with_bounded_emptydir(cluster: Clu
             await templates.delete_template(created_template)
 
 
-@pytest.mark.parametrize(
-    ("path", "size_mib", "cause"), [("/scratch", 80, "workspace"), ("/tmp", 272, "ephemeral-storage")]
-)
+@pytest.mark.parametrize(("path", "size_mib", "cause"), [("/scratch", 80, "workspace"), ("/tmp", 272, EPHEMERAL_LIMIT)])
 @pytest.mark.asyncio
 @pytest.mark.timeout(240)
 async def test_kubelet_disk_limits(cluster: Cluster, path: str, size_mib: int, cause: str) -> None:
