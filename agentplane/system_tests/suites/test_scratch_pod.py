@@ -168,8 +168,8 @@ async def test_scratch_only_pod_runs_executor_with_bounded_emptydir(cluster: Clu
                     )
                     launch = config_pb2.Launch.FromString(base64.b64decode(launch_b64))
                     assert not launch.harness_store_uid
-                    assert launch.workspace.sandbox.uid == target.uid
-                    assert not launch.workspace.volume_uid
+                    assert launch.sandbox.uid == target.uid
+                    assert not launch.workspace.sandbox.uid
 
                     stdout, stderr, exit_code = await _run_marked_command(
                         platform=platform,

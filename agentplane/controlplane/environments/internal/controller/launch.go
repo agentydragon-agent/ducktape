@@ -44,7 +44,7 @@ func (r *KubernetesBackend) ensureLaunch(ctx context.Context, environment *envir
 	file := &envconfig.Launch{
 		Sandbox: &envconfig.Sandbox{ControlUri: proto.String(issued.URI), Name: proto.String(environment.Name), Uid: proto.String(string(environment.UID))},
 	}
-	if a := environment.Spec.Attachments; a != nil {
+	if a := environment.Spec.Attachments; a != nil && a.WorkspaceVolumeUID != "" {
 		file.Workspace = &envconfig.WorkspaceLaunch{Sandbox: file.Sandbox, VolumeUid: proto.String(a.WorkspaceVolumeUID)}
 		file.Sandbox = nil
 	}
