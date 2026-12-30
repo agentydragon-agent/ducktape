@@ -30,6 +30,7 @@ import (
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/durationpb"
 	corev1 "k8s.io/api/core/v1"
+	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 )
@@ -618,6 +619,48 @@ func TestCreateRetryPreservesStorageReservations(t *testing.T) {
 		if err := rows.store.BeginVolumeDeletion(ctx, uid); !errors.Is(err, recordstore.ErrVolumeConflict) {
 			t.Fatalf("deleting reserved Volume %s: got %v, want conflict", uid, err)
 		}
+	}
+}
+
+func TestCreateAcceptsExplicitScratchOnlyAttachments(t *testing.T) {
+	ctx := t.Context()
+	access, rows := newAccess(t)
+	sizeLimit := resource.MustParse("64Mi")
+	spec := &templatespec.EnvironmentTemplateSpec{
+		Pod: &corev1.PodTemplateSpec{Spec: corev1.PodSpec{Containers: []corev1.Container{{
+			Name:         "runner",
+			VolumeMounts: []corev1.VolumeMount{{Name: "workspace", MountPath: "/workspace"}},
+			Resources: corev1.ResourceRequirements{
+				Requests: corev1.ResourceList{corev1.ResourceEphemeralStorage: resource.MustParse("128Mi")},
+				Limits:   corev1.ResourceList{corev1.ResourceEphemeralStorage: resource.MustParse("256Mi")},
+			},
+		}}}},
+		StateVolume: templatespec.StateVolume{Name: "state", Layout: templatespec.VolumeLayout{Type: templatespec.DirectoryTree}},
+		WorkspaceScratch: &corev1.Volume{
+			Name:         "workspace",
+			VolumeSource: corev1.VolumeSource{EmptyDir: &corev1.EmptyDirVolumeSource{SizeLimit: &sizeLimit}},
+		},
+	}
+	if _, err := rows.store.CreateTemplate(ctx, "scratch", spec, nil); err != nil {
+		t.Fatal(err)
+	}
+	request := &environmentpb.CreateEnvironmentRequest{
+		Name: "scratch-only", Template: "scratch", Attachments: &environmentpb.VolumeAttachments{},
+	}
+	setCreateIdentityUID(t, access, request)
+	created, err := access.Create(ctx, request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resource, err := access.read(ctx, request.Name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resource.Spec.HasHarnessStore() || resource.Spec.Volumes() != (environmentapi.VolumeAttachments{}) {
+		t.Fatalf("scratch-only attachments = %+v", resource.Spec)
+	}
+	if retry, err := access.Create(ctx, proto.CloneOf(request)); err != nil || !proto.Equal(retry, created) {
+		t.Fatalf("exact scratch-only retry = %v, %v", retry, err)
 	}
 }
 

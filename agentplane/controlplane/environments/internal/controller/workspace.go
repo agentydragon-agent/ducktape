@@ -27,6 +27,12 @@ func layoutMismatch(message string) *unready {
 }
 
 func (r *Reconciler) ensureWorkspaceVolume(ctx context.Context, environment *environmentapi.Environment, template *recordstore.Template) (*unready, error) {
+	if scratch := template.Spec.WorkspaceScratch; scratch != nil {
+		if environment.Spec.Volumes().WorkspaceVolumeUID != "" || environment.Status.Volumes != nil && environment.Status.Volumes.Workspace != nil {
+			return layoutMismatch("scratch workspace cannot have a retained workspace attachment"), nil
+		}
+		return nil, nil
+	}
 	workspace := template.Spec.WorkspaceVolume
 	pvc, err := r.Kube.claim(ctx, environment, workspaceClaimName(environment))
 	if err != nil {

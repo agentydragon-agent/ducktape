@@ -573,6 +573,9 @@ func render(environment *environmentapi.Environment, template *recordstore.Templ
 	if workspace := template.Spec.WorkspaceVolume; workspace != nil {
 		managed = append(managed, managedVolume{workspace.Name, workspaceClaimName(environment)})
 	}
+	if scratch := template.Spec.WorkspaceScratch; scratch != nil {
+		managed = append(managed, managedVolume{scratch.Name, ""})
+	}
 	for _, volume := range managed {
 		if slices.ContainsFunc(spec.Volumes, func(v corev1.Volume) bool { return v.Name == volume.name }) {
 			return nil, &unready{reason: "TemplateInvalid", message: fmt.Sprintf("template %s defines the managed volume %s itself", template.Name, volume.name)}
@@ -587,6 +590,10 @@ func render(environment *environmentapi.Environment, template *recordstore.Templ
 		return nil, blocked
 	}
 	for _, volume := range managed {
+		if scratch := template.Spec.WorkspaceScratch; scratch != nil && volume.name == scratch.Name {
+			spec.Volumes = append(spec.Volumes, *scratch.DeepCopy())
+			continue
+		}
 		source := corev1.VolumeSource{PersistentVolumeClaim: &corev1.PersistentVolumeClaimVolumeSource{ClaimName: volume.claim}}
 		if !environment.Spec.HasHarnessStore() && volume.name == template.Spec.StateVolume.Name {
 			// Keep the template's working directory and nested workspace mount.

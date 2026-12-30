@@ -47,7 +47,7 @@ func (r *Reconciler) ensureStateVolume(ctx context.Context, environment *environ
 		if binding != nil || environment.Spec.ScopeRuntimeState {
 			return layoutMismatch("unexpected state for a workspace without a HarnessStore"), nil
 		}
-		if w.template.Spec.Pod == nil || w.template.Spec.WorkspaceVolume == nil {
+		if w.template.Spec.Pod == nil || (w.template.Spec.WorkspaceVolume == nil && w.template.Spec.WorkspaceScratch == nil) {
 			return layoutMismatch("a workspace without a HarnessStore requires a Pod template with a workspace"), nil
 		}
 		return nil, nil

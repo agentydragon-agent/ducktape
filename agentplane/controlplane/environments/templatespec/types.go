@@ -66,4 +66,7 @@ type EnvironmentTemplateSpec struct {
 	// independent HarnessStore Volume here, which can move to another Environment.
 	StateVolume     StateVolume      `json:"stateVolume"`
 	WorkspaceVolume *WorkspaceVolume `json:"workspaceVolume,omitempty"`
+	// WorkspaceScratch declares a disk-backed Pod emptyDir workspace instead of a PVC.
+	// Every container must declare ephemeral-storage requests and limits.
+	WorkspaceScratch *corev1.Volume `json:"workspaceScratch,omitempty"`
 }

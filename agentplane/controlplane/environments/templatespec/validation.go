@@ -56,6 +56,12 @@ func validateStateVolume(volume StateVolume) error {
 
 func validateWorkspace(spec *EnvironmentTemplateSpec) error {
 	w := spec.WorkspaceVolume
+	if spec.WorkspaceScratch != nil {
+		if w != nil {
+			return &TemplateInvalidError{Message: "workspace PVC and scratch workspace are mutually exclusive"}
+		}
+		return validateScratchWorkspace(spec, spec.WorkspaceScratch)
+	}
 	if w == nil {
 		return nil
 	}
@@ -113,6 +119,37 @@ func validateWorkspace(spec *EnvironmentTemplateSpec) error {
 		}
 	} else if !disk {
 		return layoutMismatch("disk workspace needs a disk device of its declared name")
+	}
+	return nil
+}
+
+func validateScratchWorkspace(spec *EnvironmentTemplateSpec, scratch *corev1.Volume) error {
+	if spec.Pod == nil {
+		return &TemplateInvalidError{Message: "scratch workspace requires a Pod template"}
+	}
+	if scratch.Name == "" || scratch.EmptyDir == nil || scratch.VolumeSource != (corev1.VolumeSource{EmptyDir: scratch.EmptyDir}) {
+		return &TemplateInvalidError{Message: "scratch workspace must be a named emptyDir volume"}
+	}
+	if scratch.EmptyDir.SizeLimit == nil || scratch.EmptyDir.SizeLimit.Sign() <= 0 {
+		return &TemplateInvalidError{Message: "scratch workspace emptyDir needs a positive sizeLimit"}
+	}
+	if slices.ContainsFunc(spec.Pod.Spec.Volumes, func(v corev1.Volume) bool { return v.Name == scratch.Name }) {
+		return &TemplateInvalidError{Message: "template defines the scratch workspace volume itself"}
+	}
+	mounted := false
+	containers := append(slices.Clone(spec.Pod.Spec.Containers), spec.Pod.Spec.InitContainers...)
+	for _, container := range containers {
+		mounted = mounted || slices.ContainsFunc(container.VolumeMounts, func(mount corev1.VolumeMount) bool {
+			return mount.Name == scratch.Name && mount.MountPath != ""
+		})
+		request, requestSet := container.Resources.Requests[corev1.ResourceEphemeralStorage]
+		limit, limitSet := container.Resources.Limits[corev1.ResourceEphemeralStorage]
+		if !requestSet || request.Sign() <= 0 || !limitSet || limit.Sign() <= 0 {
+			return &TemplateInvalidError{Message: "scratch workspace requires positive ephemeral-storage requests and limits on every container"}
+		}
+	}
+	if !mounted {
+		return &TemplateInvalidError{Message: "Pod scratch workspace has no volume mount of its declared name"}
 	}
 	return nil
 }

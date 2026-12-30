@@ -507,8 +507,8 @@ func validateCreate(request *environmentpb.CreateEnvironmentRequest, minimumIdle
 		if request.GetWorkspaceVolumeUid() != "" || request.GetHarnessStoreUid() != "" {
 			return &InvalidEnvironmentError{Reason: "attachments cannot be combined with flat volume UIDs"}
 		}
-		if a.WorkspaceVolumeUid == "" || len(a.ProtoReflect().GetUnknown()) != 0 {
-			return &InvalidEnvironmentError{Reason: "attachments require a workspace and supported volume fields"}
+		if a.HarnessStoreUid != "" && a.WorkspaceVolumeUid == "" || len(a.ProtoReflect().GetUnknown()) != 0 {
+			return &InvalidEnvironmentError{Reason: "a HarnessStore attachment requires a workspace; only supported volume fields are accepted"}
 		}
 	}
 	name := request.GetName()

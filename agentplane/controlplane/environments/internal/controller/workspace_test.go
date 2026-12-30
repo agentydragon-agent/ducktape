@@ -81,6 +81,48 @@ func TestPodWithoutHarnessStoreMountsOnlyWorkspace(t *testing.T) {
 	}
 }
 
+func TestPodWithoutHarnessStoreUsesBoundedScratchWorkspace(t *testing.T) {
+	t.Parallel()
+	template := testTemplate("runner:v1")
+	sizeLimit := resource.MustParse("64Mi")
+	template.Spec.WorkspaceScratch = &corev1.Volume{
+		Name: "workspace",
+		VolumeSource: corev1.VolumeSource{EmptyDir: &corev1.EmptyDirVolumeSource{
+			SizeLimit: &sizeLimit,
+		}},
+	}
+	template.Spec.Pod.Spec.Containers[0].VolumeMounts = append(template.Spec.Pod.Spec.Containers[0].VolumeMounts,
+		corev1.VolumeMount{Name: "workspace", MountPath: "/state/workspaces"})
+	template.Spec.Pod.Spec.Containers[0].Resources = corev1.ResourceRequirements{
+		Requests: corev1.ResourceList{corev1.ResourceEphemeralStorage: resource.MustParse("128Mi")},
+		Limits:   corev1.ResourceList{corev1.ResourceEphemeralStorage: resource.MustParse("256Mi")},
+	}
+	r, c := newReconciler(t, true, template)
+	box := getEnvironment(t, r)
+	box.Spec.Attachments = &environmentapi.VolumeAttachments{}
+	recordLegacyEnvironment(t, r, box)
+	reconcileOnce(t, r)
+	if getPVC(t, c) != nil || getWorkspacePVC(t, c) != nil {
+		t.Fatal("scratch-only Sandbox created a PVC")
+	}
+	pod := getPod(t, c)
+	if pod == nil {
+		t.Fatal("scratch-only Sandbox did not launch a Pod")
+	}
+	index := slices.IndexFunc(pod.Spec.Volumes, func(volume corev1.Volume) bool { return volume.Name == "workspace" })
+	if index < 0 {
+		t.Fatal("Pod has no workspace volume")
+	}
+	workspace := pod.Spec.Volumes[index]
+	if workspace.EmptyDir == nil || workspace.EmptyDir.SizeLimit == nil || workspace.EmptyDir.SizeLimit.Cmp(resource.MustParse("64Mi")) != 0 {
+		t.Fatalf("workspace volume = %v, want 64Mi emptyDir", workspace)
+	}
+	_, launch := getLaunch(t, c)
+	if launch.GetHarnessStoreUid() != "" || launch.GetWorkspace().GetVolumeUid() != "" {
+		t.Fatalf("scratch-only launch retained a durable volume: %v", launch)
+	}
+}
+
 func TestWorkspaceCreationRecordsLayoutAndRendersSupportedAttachments(t *testing.T) {
 	t.Parallel()
 	for _, scenario := range []struct {

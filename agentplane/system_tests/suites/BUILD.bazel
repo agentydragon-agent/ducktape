@@ -672,6 +672,36 @@ py_test(
     ],
 )
 
+# Exercise the no-HarnessStore Runtime and Executor against a fixture-only bounded emptyDir workspace.
+py_test(
+    name = "test_scratch_pod",
+    size = "enormous",
+    srcs = ["test_scratch_pod.py"],
+    data = POD_NATIVE_FIXTURE.data,
+    env = POD_NATIVE_FIXTURE.env,
+    exec_properties = POD_EXEC_PROPERTIES,
+    tags = K3S_TAGS,
+    deps = [
+        "//:conftest",
+        "//agentplane/controlplane/environments/api:environment_service_pb2",
+        "//agentplane/controlplane/session_dispatcher:runtime_proxy_metadata",
+        "//agentplane/env:config_pb2",
+        "//agentplane/env/api:executor_pb2",
+        "//agentplane/env/api:executor_pb2_grpc",
+        "//agentplane/grpc:calls",
+        "//agentplane/proto:identity_pb2",
+        "//agentplane/system_tests:conftest",
+        "//agentplane/system_tests/deployment:pytest_plugin",
+        "//agentplane/system_tests/driver:cluster",
+        "//agentplane/system_tests/driver:environment",
+        "//agentplane/system_tests/driver:identity",
+        "//agentplane/system_tests/driver:native_platform",
+        "@pypi//protobuf",
+        "@pypi//pytest",
+        "@pypi//pytest_bazel",
+    ],
+)
+
 py_library(
     name = "suite_recipe",
     srcs = ["suite_recipe.py"],
