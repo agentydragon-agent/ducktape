@@ -401,7 +401,8 @@ func loadLaunch(path string, launch *envconfig.Launch) error {
 	// Normalize the identity only after validating the wire contract. Legacy
 	// binaries require the top-level identity and reject explicit attachments.
 	if w := launch.GetWorkspace(); w != nil {
-		if launch.Sandbox != nil || !canonicaluuid.Valid(w.GetVolumeUid()) {
+		if launch.Sandbox != nil || (w.GetScratch() && (w.VolumeUid != nil || launch.HarnessStoreUid != nil)) ||
+			(!w.GetScratch() && !canonicaluuid.Valid(w.GetVolumeUid())) {
 			return errors.New("invalid workspace launch")
 		}
 		launch.Sandbox = w.Sandbox

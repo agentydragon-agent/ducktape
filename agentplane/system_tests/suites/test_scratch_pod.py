@@ -20,6 +20,7 @@ from agentplane.grpc.calls import dial
 from agentplane.proto import identity_pb2
 from agentplane.system_tests.driver.cluster import Cluster
 from agentplane.system_tests.driver.environment import ENVIRONMENT_RUNTIME_CONTAINER, POD_TEMPLATE
+from agentplane.system_tests.driver.environment_cleanup import delete_environment
 from agentplane.system_tests.driver.identity import LAUNCH_DEFAULT_POLICY_SETS, scenario_identity
 from agentplane.system_tests.driver.native_platform import (
     NativePlatformClients,
@@ -170,6 +171,7 @@ async def test_scratch_only_pod_runs_executor_with_bounded_emptydir(cluster: Clu
                     launch = config_pb2.Launch.FromString(base64.b64decode(launch_b64))
                     assert not launch.harness_store_uid
                     assert launch.workspace.sandbox.uid == target.uid
+                    assert launch.workspace.scratch
                     assert not launch.workspace.volume_uid
 
                     stdout, stderr, exit_code = await _run_marked_command(
@@ -186,8 +188,7 @@ async def test_scratch_only_pod_runs_executor_with_bounded_emptydir(cluster: Clu
                     scratch = Path(f"/var/lib/kubelet/pods/{incarnation_uid}/volumes/kubernetes.io~empty-dir/workspace")
                     assert (await asyncio.to_thread((scratch / "probe.bin").stat)).st_size == 8 * 1024 * 1024
                 finally:
-                    await platform.environment.delete_environment(target)
-                    await platform.environment.wait_for_environment_removal(target, timeout_s=120)
+                    await delete_environment(platform.environment, target)
                 async with asyncio.timeout(45):
                     while True:
                         if not await asyncio.to_thread(scratch.exists):

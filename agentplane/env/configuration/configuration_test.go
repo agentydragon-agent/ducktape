@@ -995,6 +995,22 @@ func TestWorkspaceLaunchRequiresOneIdentity(t *testing.T) {
 	if err := loadLaunch(path, &parsed); err != nil || !proto.Equal(parsed.Sandbox, original.Sandbox) || parsed.GetWorkspace() == nil {
 		t.Fatalf("workspace launch: %v, %v", &parsed, err)
 	}
+	workspace.Scratch = proto.Bool(true)
+	writeLaunchFixture(t, path, wire)
+	if err := loadLaunch(path, &parsed); err == nil {
+		t.Fatal("scratch with a retained volume accepted")
+	}
+	workspace.VolumeUid = nil
+	writeLaunchFixture(t, path, wire)
+	if err := loadLaunch(path, &parsed); err != nil || !parsed.GetWorkspace().GetScratch() {
+		t.Fatalf("scratch launch: %v", err)
+	}
+	workspace.Scratch = nil
+	writeLaunchFixture(t, path, wire)
+	if err := loadLaunch(path, &parsed); err == nil {
+		t.Fatal("missing workspace storage accepted")
+	}
+	workspace.Scratch = proto.Bool(true)
 	wire.Sandbox = original.Sandbox
 	writeLaunchFixture(t, path, wire)
 	if err := loadLaunch(path, &parsed); err == nil {

@@ -558,7 +558,9 @@ message Launch {
 
 message WorkspaceLaunch {
   Sandbox sandbox = 1 [(buf.validate.field).required = true];
-  string volume_uid = 2 [(buf.validate.field).required = true];
+  // Select exactly one: a retained Volume UID or a disk-backed scratch workspace.
+  string volume_uid = 2;
+  bool scratch = 3;
 }
 
 message Sandbox {
