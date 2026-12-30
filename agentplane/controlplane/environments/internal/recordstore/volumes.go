@@ -234,13 +234,13 @@ func (s *Store) VolumeIDs(ctx context.Context, after uuid.UUID, limit int) ([]uu
 // reservations until teardown removes it, including while suspended.
 func attachVolumes(ctx context.Context, q *sqlcdb.Queries, sb *environmentapi.Environment, defaults bool) error {
 	if a := sb.Spec.Attachments; a != nil {
-		if a.WorkspaceVolumeUID == "" || sb.Spec.HarnessStoreUID != "" || sb.Spec.WorkspaceVolumeUID != "" {
+		if a.HarnessStoreUID != "" && a.WorkspaceVolumeUID == "" || sb.Spec.HarnessStoreUID != "" || sb.Spec.WorkspaceVolumeUID != "" {
 			return ErrVolumeConflict
 		}
 		defaults = false
 	}
 	volumes := sb.Spec.Volumes()
-	if !defaults && volumes.HarnessStoreUID == "" && volumes.WorkspaceVolumeUID == "" {
+	if !defaults && sb.Spec.Attachments == nil && volumes.HarnessStoreUID == "" && volumes.WorkspaceVolumeUID == "" {
 		return nil
 	}
 	tmpl, err := scanTemplate(q.VolumeTemplate(ctx, sb.Spec.Template))
@@ -253,8 +253,11 @@ func attachVolumes(ctx context.Context, q *sqlcdb.Queries, sb *environmentapi.En
 	if err := templatespec.ValidateTemplateSpec(&tmpl.Spec); err != nil {
 		return ErrVolumeConflict
 	}
-	if !sb.Spec.HasHarnessStore() && (tmpl.Spec.Pod == nil || tmpl.Spec.WorkspaceVolume == nil) {
+	if !sb.Spec.HasHarnessStore() && (tmpl.Spec.Pod == nil || (tmpl.Spec.WorkspaceVolume == nil && tmpl.Spec.WorkspaceScratch == nil)) {
 		return ErrVolumeConflict
+	}
+	if !defaults && volumes.HarnessStoreUID == "" && volumes.WorkspaceVolumeUID == "" {
+		return nil
 	}
 	reserve := func(raw string, purpose volumepb.VolumePurpose, layout templatespec.VolumeLayout) (ClaimPin, error) {
 		id, err := uuid.Parse(raw)

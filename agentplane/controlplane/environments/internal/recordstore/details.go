@@ -132,7 +132,7 @@ func typedEnvironment(row sqlcdb.ReadEnvironmentsRow) (*environmentapi.Environme
 		HarnessStoreUID: d.HarnessStoreUid, WorkspaceVolumeUID: d.WorkspaceVolumeUid,
 	}
 	if a := d.Attachments; a != nil {
-		if a.WorkspaceVolumeUid == "" || d.WorkspaceVolumeUid != "" || d.HarnessStoreUid != "" {
+		if d.WorkspaceVolumeUid != "" || d.HarnessStoreUid != "" {
 			return nil, fmt.Errorf("invalid volume attachments for Environment %s", row.UID)
 		}
 		s.Spec.Attachments = &environmentapi.VolumeAttachments{WorkspaceVolumeUID: a.WorkspaceVolumeUid, HarnessStoreUID: a.HarnessStoreUid}

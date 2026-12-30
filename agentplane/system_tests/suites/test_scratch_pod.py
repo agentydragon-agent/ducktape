@@ -4,6 +4,7 @@ import asyncio
 import base64
 import copy
 import json
+from typing import Any, cast
 from uuid import uuid4
 
 import pytest
@@ -24,6 +25,8 @@ from agentplane.system_tests.driver.native_platform import (
     native_platform_clients,
     template_writer_client,
 )
+from agentplane.system_tests.driver.tls import service_svid_credentials
+from agentplane.system_tests.driver.workload_registrations import live_registration
 
 pytest_plugins = ("agentplane.system_tests.deployment.pytest_plugin",)
 
@@ -35,7 +38,7 @@ EPHEMERAL_LIMIT = "256Mi"
 WORKSPACE = "/state/workspaces"
 
 
-def _scratch_template_spec(base: dict) -> dict:
+def _scratch_template_spec(base: dict[str, Any]) -> dict[str, Any]:
     spec = copy.deepcopy(base["spec"])
     spec.pop("workspaceVolume", None)
     spec["workspaceScratch"] = {"name": "workspace", "emptyDir": {"sizeLimit": SCRATCH_SIZE}}
@@ -44,20 +47,26 @@ def _scratch_template_spec(base: dict) -> dict:
         resources = container.setdefault("resources", {})
         resources.setdefault("requests", {})["ephemeral-storage"] = EPHEMERAL_REQUEST
         resources.setdefault("limits", {})["ephemeral-storage"] = EPHEMERAL_LIMIT
-    return spec
+    return cast(dict[str, Any], spec)
 
 
 async def _run_marked_command(
-    *, platform: NativePlatformClients, target: identity_pb2.EnvironmentTarget, identity_uid: str, incarnation_uid: str
+    *,
+    platform: NativePlatformClients,
+    cluster: Cluster,
+    target: identity_pb2.EnvironmentTarget,
+    expected_identity_uid: str,
+    incarnation_uid: str,
 ) -> tuple[bytes, bytes, int]:
+    registration = await live_registration(cluster, target.name)
+    assert registration.subject_identity_uid == expected_identity_uid
+    assert registration.secret_name
     destination = identity_pb2.SandboxDestination(target=identity_pb2.EnvironmentTarget(uid=target.uid))
-    scope = executor_pb2.ExecutionScope(
-        destination=destination, expected_incarnation_uid=incarnation_uid, identity_uid=identity_uid
-    )
+    scope = executor_pb2.ExecutionScope(destination=destination, expected_incarnation_uid=incarnation_uid)
     metadata = ((ENVIRONMENT_UID_HEADER, target.uid), ("x-agentplane-incarnation-uid", incarnation_uid))
     channel = dial(
         platform.control.control_target,
-        channel_credentials=platform.control.channel_credentials,
+        channel_credentials=await service_svid_credentials(cluster, registration.secret_name),
         server_name=platform.control.server_name,
     )
     try:
@@ -163,7 +172,11 @@ async def test_scratch_only_pod_runs_executor_with_bounded_emptydir(cluster: Clu
                     assert not launch.workspace.volume_uid
 
                     stdout, stderr, exit_code = await _run_marked_command(
-                        platform=platform, target=target, identity_uid=identity["uid"], incarnation_uid=incarnation_uid
+                        platform=platform,
+                        cluster=cluster,
+                        target=target,
+                        expected_identity_uid=identity["uid"],
+                        incarnation_uid=incarnation_uid,
                     )
                     assert stdout == f"stdout-marker:{8 * 1024 * 1024}".encode()
                     assert stderr == b"stderr-marker"

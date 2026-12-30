@@ -696,9 +696,12 @@ py_test(
         "//agentplane/system_tests/driver:environment",
         "//agentplane/system_tests/driver:identity",
         "//agentplane/system_tests/driver:native_platform",
+        "//agentplane/system_tests/driver:tls",
+        "//agentplane/system_tests/driver:workload_registrations",
         "@pypi//protobuf",
         "@pypi//pytest",
         "@pypi//pytest_bazel",
+        "@pypi//types_grpcio",  # keep: mypy follows generated gRPC interfaces
     ],
 )
 

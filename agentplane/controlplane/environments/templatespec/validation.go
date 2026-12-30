@@ -127,11 +127,15 @@ func validateScratchWorkspace(spec *EnvironmentTemplateSpec, scratch *corev1.Vol
 	if spec.Pod == nil {
 		return &TemplateInvalidError{Message: "scratch workspace requires a Pod template"}
 	}
-	if scratch.Name == "" || scratch.EmptyDir == nil || scratch.VolumeSource != (corev1.VolumeSource{EmptyDir: scratch.EmptyDir}) {
+	if scratch.Name == "" || scratch.Name == spec.StateVolume.Name || scratch.EmptyDir == nil ||
+		scratch.VolumeSource != (corev1.VolumeSource{EmptyDir: scratch.EmptyDir}) {
 		return &TemplateInvalidError{Message: "scratch workspace must be a named emptyDir volume"}
 	}
+	if scratch.EmptyDir.Medium != corev1.StorageMediumDefault {
+		return &TemplateInvalidError{Message: "scratch workspace must use disk-backed emptyDir storage"}
+	}
 	if scratch.EmptyDir.SizeLimit == nil || scratch.EmptyDir.SizeLimit.Sign() <= 0 {
-		return &TemplateInvalidError{Message: "scratch workspace emptyDir needs a positive sizeLimit"}
+		return &TemplateInvalidError{Message: "scratch workspace disk emptyDir needs a positive sizeLimit"}
 	}
 	if slices.ContainsFunc(spec.Pod.Spec.Volumes, func(v corev1.Volume) bool { return v.Name == scratch.Name }) {
 		return &TemplateInvalidError{Message: "template defines the scratch workspace volume itself"}
