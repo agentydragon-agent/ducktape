@@ -16,8 +16,8 @@ WHERE k.name = $1 AND k.caller = $2 AND (k.key = $3 OR k.key_bytes = $4);
 INSERT INTO environment_template (
     name, uid, backend, pod, vm,
     state_name, state_claim, state_layout, state_filesystem,
-    workspace_name, workspace_claim, workspace_layout, workspace_filesystem
-) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
+    workspace_name, workspace_claim, workspace_layout, workspace_filesystem, workspace_scratch
+) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
 ON CONFLICT (name) DO UPDATE SET
     backend = EXCLUDED.backend,
     pod = EXCLUDED.pod,
@@ -30,6 +30,7 @@ ON CONFLICT (name) DO UPDATE SET
     workspace_claim = EXCLUDED.workspace_claim,
     workspace_layout = EXCLUDED.workspace_layout,
     workspace_filesystem = EXCLUDED.workspace_filesystem,
+    workspace_scratch = EXCLUDED.workspace_scratch,
     runtime_name = NULL, runtime_claim = NULL, runtime_layout = NULL, runtime_filesystem = NULL
 WHERE sqlc.arg(replace_existing)::boolean AND environment_template.uid = EXCLUDED.uid;
 

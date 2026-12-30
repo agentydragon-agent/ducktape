@@ -15,6 +15,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/templatespec"
 	"github.com/agentydragon/ducktape/agentplane/postgres"
 	"github.com/google/uuid"
+	corev1 "k8s.io/api/core/v1"
 )
 
 // TemplateChannel is notified, in the committing transaction, with the name of every template created, updated or
@@ -73,6 +74,13 @@ func scanTemplate(row sqlcdb.TemplateField, err error) (Template, error) {
 			return t, err
 		}
 		t.Spec.WorkspaceVolume = w
+	}
+	if row.WorkspaceScratch != nil {
+		var scratch corev1.Volume
+		if err := json.Unmarshal(row.WorkspaceScratch, &scratch); err != nil {
+			return t, err
+		}
+		t.Spec.WorkspaceScratch = &scratch
 	}
 	switch row.Backend {
 	case "pod":
@@ -146,6 +154,11 @@ func templateFields(name string, uid uuid.UUID, spec *templatespec.EnvironmentTe
 			row.WorkspaceFilesystem = &w.Layout.Filesystem
 		}
 		if row.WorkspaceClaim, err = json.Marshal(w.Claim); err != nil {
+			return row, err
+		}
+	}
+	if spec.WorkspaceScratch != nil {
+		if row.WorkspaceScratch, err = json.Marshal(spec.WorkspaceScratch); err != nil {
 			return row, err
 		}
 	}

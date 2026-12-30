@@ -70,6 +70,24 @@ func TestTemplateWritesApplyOnlyToTheTemplateTheCallerNames(t *testing.T) {
 	}
 }
 
+func TestScratchWorkspaceTemplateSurvivesTypedStorage(t *testing.T) {
+	store := openMigrated(t)
+	ctx := t.Context()
+	spec := templateSpec("test-state")
+	spec.WorkspaceScratch = &corev1.Volume{
+		Name:         "workspace",
+		VolumeSource: corev1.VolumeSource{EmptyDir: &corev1.EmptyDirVolumeSource{}},
+	}
+	created, err := store.CreateTemplate(ctx, testTemplate, spec, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := store.Template(ctx, created.Name)
+	if err != nil || !equality.Semantic.DeepEqual(got.Spec, *spec) {
+		t.Fatalf("scratch template round trip = %+v, %v", got.Spec, err)
+	}
+}
+
 func TestKeyedTemplateCreateReturnsWhatItMadeAndNeverItsSuccessor(t *testing.T) {
 	store := openMigrated(t)
 	ctx := t.Context()
