@@ -11,17 +11,15 @@ import {
   useEffect,
 } from "react";
 import { type SessionNotices, useSessionNotices } from "../notifications/session_notices";
-import { followDispatcherSubscriptions } from "../notifications/dispatcher_subscriptions";
 import {
   type Session,
   type MailboxSubscription,
   SessionStatus_Admission as Admission,
 } from "../../controlplane/session_dispatcher/api/session_dispatcher_pb";
-import { useOptionalStreamStatus } from "../transport/stream_status";
-import type { StreamConnection } from "../transport/stream_reader";
 import { useThreadInventory } from "./inventory";
 import { useSessionInventory } from "../sessions/live";
 import { attachedID, deliveryStopped } from "../thread_sessions/attachments";
+import { useSessionAttachments } from "../thread_sessions/watch";
 import { readThread } from "./client";
 
 // One watch per candidate Session, independent of how many loaded Threads share its Identity.
@@ -32,39 +30,9 @@ function SessionLinks({
   session: string;
   report: (session: string, items: MailboxSubscription[] | null) => void;
 }): null {
-  const [connection, setConnection] = useState<StreamConnection | null>(null);
-  useEffect(() => {
-    const subscriptions = new Map<string, MailboxSubscription>();
-    let timer: number | undefined;
-    function publishLinks() {
-      window.clearTimeout(timer);
-      let next = Infinity;
-      for (const sub of subscriptions.values()) {
-        if (sub.expiresAt && !deliveryStopped(sub)) next = Math.min(next, Number(sub.expiresAt.seconds) * 1000);
-      }
-      report(session, [...subscriptions.values()]);
-      if (Number.isFinite(next)) timer = window.setTimeout(publishLinks, Math.min(2147483647, next - Date.now()));
-    }
-    const stop = followDispatcherSubscriptions(
-      session,
-      (sub) => {
-        if (!attachedID(sub)) return;
-        subscriptions.set(sub.subscriptionId, sub);
-        publishLinks();
-      },
-      () => {
-        subscriptions.clear();
-        publishLinks();
-      },
-      setConnection
-    );
-    return () => {
-      stop();
-      window.clearTimeout(timer);
-      report(session, null);
-    };
-  }, [session, report]);
-  useOptionalStreamStatus("Thread attachments", connection);
+  const { items } = useSessionAttachments(session);
+  useEffect(() => report(session, items), [session, items, report]);
+  useEffect(() => () => report(session, null), [session, report]);
   return null;
 }
 
