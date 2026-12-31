@@ -731,8 +731,8 @@ reconciliation, covering every change since its last one, under one push `Topic`
 holding messages for an offline device keeps only the newest. The service worker answers each push
 by listing the Actions waiting now and showing one notification under one tag: the Action itself
 with Approve/Deny when one waits, a count and first titles when several do, nothing when none do
-(shown and closed at once, since Chrome requires a visible notification per push). Push payloads
-contain Action identity/version, not arguments, credentials, or results. Notification buttons use
+(shown and closed at once, since Chrome requires a visible notification per push). A binary
+`ApprovalPush` carries a `show` or `retract` invalidation. Notification buttons use
 the integration app's ordinary operator session and canonical Decision contract.
 
 ## Shutdown budgets

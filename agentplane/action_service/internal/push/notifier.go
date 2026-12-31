@@ -4,22 +4,22 @@ import (
 	"context"
 	"database/sql"
 	"database/sql/driver"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
-	"strings"
 	"time"
 
 	"github.com/SherClockHolmes/webpush-go"
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/action_servicepb"
+	"github.com/agentydragon/ducktape/agentplane/action_service/api/web_push_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/sqlcdb"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/store"
 	"github.com/agentydragon/ducktape/agentplane/observability"
 
 	"github.com/google/uuid"
+	"google.golang.org/protobuf/proto"
 )
 
 const (
@@ -49,8 +49,8 @@ func DefaultTiming() Timing {
 	return Timing{Sweep: 30 * time.Second, Retry: 5 * time.Second, Send: 10 * time.Second}
 }
 
-// Notifier sends at most one push per subscription per pass. It shows the newest request that came to await
-// a Decision or retracts the newest that left if others still wait. The browser rebuilds its one notification
+// Notifier sends at most one push per subscription per pass, when a request starts waiting for
+// a Decision or stops waiting while others still wait. The browser rebuilds its one notification
 // from current requests, so a push per request would only make a browser that was offline replay a burst.
 //
 // The rows are the authority. Any replica's Notifier delivers to any subscription, under the subscription's advisory
@@ -63,20 +63,20 @@ type Notifier struct {
 	requests *store.Store
 	identity *Identity
 	client   *http.Client
-	// baseURL is the integration app's address, without a trailing slash.
-	baseURL string
-	timing  Timing
+	timing   Timing
 }
 
 // NewNotifier delivers over transport, which reaches the push services.
-func NewNotifier(db *sql.DB, requests *store.Store, identity *Identity, baseURL string, transport http.RoundTripper, timing Timing) (*Notifier, error) {
+// CLEANUP(added 2026-12-31): Drop the unused public base URL argument with the legacy setting after all staging
+// senders and rollback images use binary pushes. The worker builds its own links.
+func NewNotifier(db *sql.DB, requests *store.Store, identity *Identity, _ string, transport http.RoundTripper, timing Timing) (*Notifier, error) {
 	for _, positive := range []time.Duration{timing.Sweep, timing.Retry, timing.Send} {
 		if positive <= 0 {
 			return nil, fmt.Errorf("push intervals and bounds must be positive: %+v", timing)
 		}
 	}
 	return &Notifier{
-		db: db, requests: requests, identity: identity, baseURL: strings.TrimRight(baseURL, "/"), timing: timing,
+		db: db, requests: requests, identity: identity, timing: timing,
 		// A push service's redirect is not followed: the endpoint is the only destination a subscription names.
 		client: &http.Client{
 			Transport:     observability.HTTPTransport(transport),
@@ -177,14 +177,14 @@ func (n *Notifier) deliver(ctx context.Context, endpoint string) (err error) {
 	if err != nil {
 		return err
 	}
-	message, ledger := n.message(requests, shown)
+	message, ledger := approvalPush(requests, shown)
 	if message == nil {
 		if len(ledger) > 0 {
 			return record(ctx, conn, subscription, ledger)
 		}
 		return nil
 	}
-	payload, err := json.Marshal(message)
+	payload, err := proto.Marshal(message)
 	if err != nil {
 		return err
 	}
@@ -217,58 +217,33 @@ const (
 	kindRetract = "retract"
 )
 
-// show and retract are the payloads the integration app's service worker reads
-// (agentplane/frontend/actions/push/service_worker/sw.ts). They invalidate its view; the worker fetches current requests
-// before presenting them because pushes can arrive late or out of order.
-type show struct {
-	Kind        string `json:"kind"`
-	ActionID    string `json:"action_id"`
-	ActionGroup string `json:"action_group"`
-	ActionName  string `json:"action_name"`
-	Version     int64  `json:"version"`
-	URL         string `json:"url"`
-}
-
-type retract struct {
-	Kind     string `json:"kind"`
-	ActionID string `json:"action_id"`
-}
-
-// message is the push that tells a browser, which was shown the requests of shown, what changed among requests (oldest
-// first), with the ledger entry of each request it covers; it is nil when nothing changed. A request that came to
-// await a Decision is new; one shown that no longer awaits it is retracted.
-func (n *Notifier) message(requests []store.ActionRequest, shown map[uuid.UUID]bool) (any, map[uuid.UUID]string) {
-	var arrived, left []store.ActionRequest
+// approvalPush groups changes into one invalidation and records each affected request in the delivery ledger.
+func approvalPush(requests []store.ActionRequest, shown map[uuid.UUID]bool) (*web_push_servicepb.ApprovalPush, map[uuid.UUID]string) {
+	ledger := make(map[uuid.UUID]string)
+	var arrived bool
+	var left int
 	for _, request := range requests {
 		switch pending := request.State == action_servicepb.ActionState_ACTION_STATE_DECISION_PENDING; {
 		case pending && !shown[request.ID]:
-			arrived = append(arrived, request)
+			ledger[request.ID] = kindShow
+			arrived = true
 		case !pending && shown[request.ID]:
-			left = append(left, request)
+			ledger[request.ID] = kindRetract
+			left++
 		}
 	}
-	ledger := make(map[uuid.UUID]string, len(arrived)+len(left))
-	for _, request := range arrived {
-		ledger[request.ID] = kindShow
-	}
-	for _, request := range left {
-		ledger[request.ID] = kindRetract
-	}
 	switch {
-	case len(arrived) > 0:
-		newest := arrived[len(arrived)-1]
-		return show{
-			Kind: kindShow, ActionID: newest.ID.String(), ActionGroup: newest.Action.Group, ActionName: newest.Action.Name,
-			Version: newest.Version, URL: n.baseURL + "/#/actions/" + newest.ID.String(),
+	case arrived:
+		return &web_push_servicepb.ApprovalPush{
+			Change: &web_push_servicepb.ApprovalPush_Show_{Show: &web_push_servicepb.ApprovalPush_Show{}},
 		}, ledger
-	case len(left) > 0 && len(left) == len(shown):
+	case left > 0 && left == len(shown):
 		// Web Push requires a visible notification. Let open clients dismiss the last
 		// notification from their live watch, but retire these requests from the ledger.
 		return nil, ledger
-	case len(left) > 0:
-		newest := left[len(left)-1]
-		return retract{
-			Kind: kindRetract, ActionID: newest.ID.String(),
+	case left > 0:
+		return &web_push_servicepb.ApprovalPush{
+			Change: &web_push_servicepb.ApprovalPush_Retract_{Retract: &web_push_servicepb.ApprovalPush_Retract{}},
 		}, ledger
 	default:
 		return nil, nil

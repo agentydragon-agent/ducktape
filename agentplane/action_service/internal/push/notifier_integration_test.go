@@ -110,7 +110,7 @@ func reconcile(t *testing.T, n *Notifier) {
 }
 
 // one reads the one push the browser received since the last take.
-func (d *delivery) one(t *testing.T, b browser) message {
+func (d *delivery) one(t *testing.T, b browser) string {
 	t.Helper()
 	pushes := d.pushes.take(b)
 	if len(pushes) != 1 {
@@ -126,21 +126,30 @@ func (d *delivery) none(t *testing.T, b browser) {
 	}
 }
 
-func TestEachPassPushesTheNewestChangeOnceRatherThanOnePushPerRequest(t *testing.T) {
+func TestEachPassGroupsPendingRequestsInOnePush(t *testing.T) {
 	d := newDelivery(t)
 	b := newBrowser(t, "test-browser")
 	d.subscribe(t, b)
 	requests := []store.ActionRequest{d.submit(t, "test-first", false), d.submit(t, "test-second", false), d.submit(t, "test-third", false)}
-	newest := requests[2]
 	notifier := d.notifier(t, DefaultTiming())
 
 	reconcile(t, notifier)
-	want := message{
-		Kind: "show", ActionID: newest.ID.String(), ActionGroup: "test-group", ActionName: "test-action", Version: newest.Version,
-		URL: "https://app.test/#/actions/" + newest.ID.String(),
+	if got := d.one(t, b); got != "show" {
+		t.Errorf("push %q, want show", got)
 	}
-	if got := d.one(t, b); got != want {
-		t.Errorf("push %+v, want %+v", got, want)
+	conn, err := d.db.Conn(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	shown, err := notifier.shown(t.Context(), conn, b.endpoint)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, request := range requests {
+		if !shown[request.ID] {
+			t.Errorf("the grouped push didn't record delivery for %s", request.IdempotencyKey)
+		}
 	}
 	reconcile(t, notifier)
 	d.none(t, b)
@@ -150,11 +159,6 @@ func TestEachPassPushesTheNewestChangeOnceRatherThanOnePushPerRequest(t *testing
 	}
 	reconcile(t, notifier)
 	d.none(t, b)
-	conn, err := d.db.Conn(t.Context())
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer conn.Close()
 	if shown, err := notifier.shown(t.Context(), conn, b.endpoint); err != nil || len(shown) != 0 {
 		t.Fatalf("shown after the last decision: %v, %v", shown, err)
 	}
@@ -171,14 +175,14 @@ func TestARequestThatArrivesWhileAnotherIsShownIsShownAndOneThatLeavesIsRetracte
 	reconcile(t, notifier)
 	d.one(t, b)
 
-	second := d.submit(t, "test-second", false)
+	d.submit(t, "test-second", false)
 	reconcile(t, notifier)
-	if got := d.one(t, b); got.Kind != "show" || got.ActionID != second.ID.String() {
+	if got := d.one(t, b); got != "show" {
 		t.Errorf("push %+v, want the second request shown", got)
 	}
 	d.deny(t, first)
 	reconcile(t, notifier)
-	if got := d.one(t, b); got.Kind != "retract" || got.ActionID != first.ID.String() {
+	if got := d.one(t, b); got != "retract" {
 		t.Errorf("push %+v, want the first request retracted", got)
 	}
 }
@@ -196,7 +200,7 @@ func TestAPushTheServiceRefusedIsSentAgainOnTheNextPass(t *testing.T) {
 	d := newDelivery(t)
 	b := newBrowser(t, "test-browser")
 	d.subscribe(t, b)
-	request := d.submit(t, "test-pending", false)
+	d.submit(t, "test-pending", false)
 	notifier := d.notifier(t, DefaultTiming())
 
 	d.pushes.answering(func(string) int { return http.StatusInternalServerError })
@@ -204,7 +208,7 @@ func TestAPushTheServiceRefusedIsSentAgainOnTheNextPass(t *testing.T) {
 	d.one(t, b)
 	d.pushes.answering(func(string) int { return http.StatusCreated })
 	reconcile(t, notifier)
-	if got := d.one(t, b); got.Kind != "show" || got.ActionID != request.ID.String() {
+	if got := d.one(t, b); got != "show" {
 		t.Errorf("push %+v, want the request shown again", got)
 	}
 	reconcile(t, notifier)
@@ -308,8 +312,8 @@ func TestRunningDeliveryPushesOnACommitWithoutWaitingForTheSweep(t *testing.T) {
 	b := newBrowser(t, "test-browser")
 	d.subscribe(t, b)
 	d.run(t, d.notifier(t, Timing{Sweep: time.Hour, Retry: time.Hour, Send: 10 * time.Second}))
-	request := d.submit(t, "test-pending", false)
-	if got := b.read(t, d.pushes.await(t, b, 1)[0], d.applicationServerKey); got.Kind != "show" || got.ActionID != request.ID.String() {
+	d.submit(t, "test-pending", false)
+	if got := b.read(t, d.pushes.await(t, b, 1)[0], d.applicationServerKey); got != "show" {
 		t.Errorf("push %+v, want the request shown", got)
 	}
 }
@@ -318,7 +322,7 @@ func TestRunningDeliveryRetriesARefusedPushOnTheSweep(t *testing.T) {
 	d := newDelivery(t)
 	b := newBrowser(t, "test-browser")
 	d.subscribe(t, b)
-	request := d.submit(t, "test-pending", false)
+	d.submit(t, "test-pending", false)
 	var refused sync.Once
 	d.pushes.answering(func(string) int {
 		status := http.StatusCreated
@@ -328,7 +332,7 @@ func TestRunningDeliveryRetriesARefusedPushOnTheSweep(t *testing.T) {
 	// No commit follows the request, so only the sweep sends the refused push again.
 	d.run(t, d.notifier(t, Timing{Sweep: 50 * time.Millisecond, Retry: time.Hour, Send: 10 * time.Second}))
 	for _, push := range d.pushes.await(t, b, 2)[:2] {
-		if got := b.read(t, push, d.applicationServerKey); got.Kind != "show" || got.ActionID != request.ID.String() {
+		if got := b.read(t, push, d.applicationServerKey); got != "show" {
 			t.Errorf("push %+v, want the request shown", got)
 		}
 	}
