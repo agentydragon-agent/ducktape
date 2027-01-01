@@ -30,6 +30,10 @@ func TestFreshBaseline(t *testing.T) {
 		t.Fatal(err)
 	}
 	seed(t, db)
+	if got := postgres.Count(t, db, `SELECT count(*) FROM information_schema.columns
+		WHERE table_schema='public' AND table_name='action_request' AND column_name='acting_identity_uid'`); got != 0 {
+		t.Fatalf("retired Action principal columns = %d, want 0", got)
+	}
 	if got := postgres.Count(t, db, `SELECT count(*) FROM action_service_goose_version WHERE version_id=39 AND is_applied`); got != 1 {
 		t.Fatalf("baseline rows = %d", got)
 	}
