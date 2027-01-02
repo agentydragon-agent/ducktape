@@ -52,14 +52,18 @@ func newExportQueue(config workqueue.TypedRateLimitingQueueConfig[string], expor
 // hint runs on the listener. Empty legacy hints and a full queue fall back
 // to a database scan, so a burst cannot block the listener or lose work.
 func (q *exportQueue) hint(id string) {
-	if id != "" {
-		select {
-		case q.hints <- id:
-			return
-		default:
-		}
+	// CLEANUP(added 2027-01-02): Remove the empty-hint fallback after the
+	// keyed writer from #30497 is live everywhere and rollback to c098426
+	// (the last staging reader that still wrote empty hints) is unsupported.
+	if id == "" {
+		q.requestScan()
+		return
 	}
-	q.requestScan()
+	select {
+	case q.hints <- id:
+	default:
+		q.requestScan()
+	}
 }
 
 // scanPending processes keyed changes and reconciles globally on gaps and the fallback tick.

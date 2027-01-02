@@ -735,6 +735,9 @@ func (r *Driver) reconcileCodeHostLoss(ctx context.Context, owner sessionstore.O
 		}
 	}
 	instance := sessionstore.RetiredCodeHostInstanceID
+	// CLEANUP(added 2027-01-02): Remove the stdio fallback once #30532 moves
+	// the remaining full-driver tests to the pool and no Driver.Drive caller
+	// constructs a driver without a pool reader.
 	if r.poolRead == nil {
 		instance = r.codeHost.InstanceID()
 	}
