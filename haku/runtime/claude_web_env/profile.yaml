@@ -63,5 +63,3 @@ background_commands:
   - name: pre-commit setup
     command: pre-commit install --install-hooks
     timeout: 300
-
-context_template: devinfra/claude/claude_hook/profiles/web/context.mako

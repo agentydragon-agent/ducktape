@@ -35,4 +35,3 @@ background_commands:
       wait "${bazelisk_pid}"
     timeout: 300
     after_env: true
-context_template: devinfra/claude/claude_hook/profiles/cli/context.mako

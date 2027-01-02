@@ -7,7 +7,7 @@
 # wiring (the only intended divergence):
 #   - this file (profile mode):    prepend /usr/local/bin (the symlink bridge)
 #   - home-manager.yaml (HM mode): source hm-session-vars.sh (full HM session env)
-# Change startup_env_script, background_commands, context_template, and git_shim
+# Change startup_env_script, background_commands, and git_shim
 # in both files together.
 startup_env_script: devinfra/secrets/web_env.sh
 
@@ -82,4 +82,3 @@ background_commands:
       wait "${bazelisk_pid}"
     timeout: 300
     after_env: true
-context_template: devinfra/claude/claude_hook/profiles/web/context.mako

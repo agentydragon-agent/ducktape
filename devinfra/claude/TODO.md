@@ -24,10 +24,6 @@
   once. Both YAML paths are selected in the web UI. Preserve each mode’s shell setup,
   including the full Home Manager session environment.
 
-- `context_template` is present in the profiles and parsed by Rust, but Rust
-  does not render it. Implement rendering or remove the unused setting and
-  templates.
-
 ## Integration coverage
 
 The container E2E test exercises the Rust hook in a hand-assembled image with

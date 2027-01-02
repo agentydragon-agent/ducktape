@@ -29,10 +29,6 @@ pub struct ProfileConfig {
     #[serde(default)]
     pub idle_watchdog: bool,
 
-    /// Repo-relative path to a Tera template for the session context banner.
-    #[serde(default)]
-    pub context_template: Option<String>,
-
     /// Git shim behavior toggles (block dangerous git commands).
     #[serde(default)]
     pub git_shim: GitShimConfig,
