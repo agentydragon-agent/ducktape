@@ -17,6 +17,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/lifecycle"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/runtimeconfig"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/testing/testscheme"
+	"github.com/agentydragon/ducktape/agentplane/grpc/actionstatus"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	workloadgrpc "github.com/agentydragon/ducktape/agentplane/identity/auth/grpc"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
@@ -94,7 +95,8 @@ func New(t *testing.T, policy *policyservice.Fixture, operator auth.Identity, ow
 	if err != nil {
 		t.Fatal(err)
 	}
-	tls := grpcmethods.ServeTLS(t, peertls.EnvironmentControllerURI, methods, func(rpc *grpc.Server) {
+	options := []grpc.ServerOption{grpc.ChainUnaryInterceptor(actionstatus.Mark)}
+	tls := grpcmethods.ServeTLSWithOptions(t, 5*time.Second, peertls.EnvironmentControllerURI, methods, options, func(rpc *grpc.Server) {
 		environmentpb.RegisterEnvironmentServiceServer(rpc, server)
 	})
 	credentials := tls.CA.IssueClientTLS(t, peertls.ActionsURI, peertls.EnvironmentControllerURI)

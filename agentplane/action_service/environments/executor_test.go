@@ -120,7 +120,7 @@ func TestResumePreservesRPCStatusAndLifecycleDetails(t *testing.T) {
 				"environment_uid": "environment-uid-1",
 				"resume_token":    "opaque-generation-bound-token",
 			}))
-			if err != nil || outcome.State != store.ExecutionSucceeded || backend.ResumeCalls != 1 {
+			if err != nil || outcome.State != store.ExecutionFailed || backend.ResumeCalls != 1 {
 				t.Fatalf("resume outcome=%+v error=%v calls=%d", outcome, err, backend.ResumeCalls)
 			}
 			var reply actionstatus.Result

@@ -4,7 +4,7 @@ import (
 	"fmt"
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/action_servicepb"
-	"google.golang.org/grpc/codes"
+	"google.golang.org/genproto/googleapis/rpc/code"
 	"google.golang.org/grpc/status"
 )
 
@@ -26,16 +26,20 @@ func ReadFailure(source string, err error) error {
 
 // rpcReadFailure classifies read failures without exposing backend error detail.
 func rpcReadFailure(source string, err error) error {
-	var kind action_servicepb.ExecutionErrorKind
-	switch status.Code(err) {
-	case codes.NotFound:
-		kind = action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_TARGET_NOT_FOUND
-	case codes.Unauthenticated, codes.PermissionDenied:
-		kind = action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_BACKEND_REFUSED
-	case codes.InvalidArgument, codes.OutOfRange:
-		kind = action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_INVALID_ARGUMENTS
+	rpcCode := status.Code(err)
+	kind := rpcErrorKind(code.Code(rpcCode), action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_SOURCE_UNAVAILABLE)
+	return Refuse(kind, "%s read failed: %s", source, rpcCode)
+}
+
+func rpcErrorKind(rpcCode code.Code, fallback action_servicepb.ExecutionErrorKind) action_servicepb.ExecutionErrorKind {
+	switch rpcCode {
+	case code.Code_NOT_FOUND:
+		return action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_TARGET_NOT_FOUND
+	case code.Code_UNAUTHENTICATED, code.Code_PERMISSION_DENIED:
+		return action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_BACKEND_REFUSED
+	case code.Code_INVALID_ARGUMENT, code.Code_OUT_OF_RANGE:
+		return action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_INVALID_ARGUMENTS
 	default:
-		return ReadFailure(source, err)
+		return fallback
 	}
-	return Refuse(kind, "%s read failed: %s", source, status.Code(err))
 }

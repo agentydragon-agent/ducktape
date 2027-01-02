@@ -21,6 +21,7 @@ import (
 	resourcepb "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1"
 	"github.com/agentydragon/ducktape/agentplane/policy/testing/policyservice"
 	"github.com/agentydragon/ducktape/agentplane/testing/eventually"
+	"github.com/google/uuid"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/protobuf/reflect/protoreflect"
@@ -144,9 +145,9 @@ grpc_endpoints:
 	s.runWorker(t)
 
 	other := s.issuer.Token(t, map[string]any{"sub": "test-other-approver"})
-	submit := func(group, method string, args map[string]any) *action_servicepb.ActionRequest {
+	submit := func(key, group, method string, args map[string]any) *action_servicepb.ActionRequest {
 		t.Helper()
-		request := envelope(t, "test-workflow-"+group, group, method, args)
+		request := envelope(t, "test-workflow-"+key, group, method, args)
 		request.RunAsIdentityUid = &operatorIdentity.UID
 		request.ExecutionProfileId = new("operator")
 		request.DecidedOnly = true
@@ -162,7 +163,7 @@ grpc_endpoints:
 	}
 	decide := func(token string, receipt *action_servicepb.ActionRequest) (*action_servicepb.ActionRequest, error) {
 		return s.decideAs(t, token, &operator_action_servicepb.DecideActionRequestRequest{
-			RequestId: receipt.GetId(), Verdict: allow, ExpectedVersion: receipt.GetVersion(), IdempotencyKey: "test-workflow-approval-" + receipt.GetAction().GetGroup(),
+			RequestId: receipt.GetId(), Verdict: allow, ExpectedVersion: receipt.GetVersion(), IdempotencyKey: "test-workflow-approval-" + receipt.GetId(),
 		})
 	}
 	waitSuccess := func(receipt *action_servicepb.ActionRequest) {
@@ -187,12 +188,12 @@ grpc_endpoints:
 		})
 	}
 	const createdName = "test-approved-policy"
-	create := submit("test-policy", "CreatePolicySet", map[string]any{
+	create := submit("create", "test-policy", "CreatePolicySet", map[string]any{
 		"name": createdName, "spec": map[string]any{"grants": []any{
 			map[string]any{"http": map[string]any{"hosts": []any{"test-approved.example"}}},
 		}},
 	})
-	suspend := submit("test-environments", "SuspendEnvironment", map[string]any{"environment_uid": env.UID})
+	suspend := submit("suspend", "test-environments", "SuspendEnvironment", map[string]any{"environment_uid": env.UID})
 	for _, receipt := range []*action_servicepb.ActionRequest{create, suspend} {
 		_, err := decide(other, receipt)
 		wantCode(t, "different operator cannot approve", err, codes.PermissionDenied)
@@ -214,6 +215,41 @@ grpc_endpoints:
 	}
 	if env.Running() {
 		t.Fatal("Environments never committed the approved suspend")
+	}
+
+	rejected := submit("missing-env", "test-environments", "SuspendEnvironment", map[string]any{"environment_uid": uuid.NewString()})
+	if _, err := decide(s.operatorToken, rejected); err != nil {
+		t.Fatal(err)
+	}
+	callerCtx := as(t, callerCertificate)
+	eventually.Eventually(t, "Action reports the backend error", func() bool {
+		reply, err := s.client.GetActionRequest(callerCtx, &action_servicepb.GetActionRequestRequest{RequestId: rejected.GetId()})
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := reply.GetActionRequest()
+		switch got.GetState() {
+		case action_servicepb.ActionState_ACTION_STATE_SUCCEEDED, action_servicepb.ActionState_ACTION_STATE_EXECUTION_UNKNOWN:
+			t.Fatalf("rejected RPC ended in %s: %v", got.GetState(), got.GetExecution())
+		case action_servicepb.ActionState_ACTION_STATE_FAILED:
+			execution := got.GetExecution()
+			rpcError := execution.GetResult().GetStructValue().GetFields()["rpc_error"].GetStructValue()
+			if execution.GetState() != action_servicepb.ExecutionState_EXECUTION_STATE_FAILED ||
+				execution.GetError().GetKind() != action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_TARGET_NOT_FOUND ||
+				rpcError.GetFields()["code"].GetStringValue() != "NOT_FOUND" {
+				t.Fatalf("failed execution did not retain the backend rejection: %v", execution)
+			}
+			return true
+		}
+		return false
+	})
+	page, err := s.client.ListActionRequestEvents(callerCtx, &action_servicepb.ListActionRequestEventsRequest{RequestId: rejected.GetId()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	events := page.GetEvents()
+	if len(events) == 0 || events[len(events)-1].GetState() != action_servicepb.ActionState_ACTION_STATE_FAILED {
+		t.Fatalf("Action did not record a failed terminal event: %v", events)
 	}
 }
 

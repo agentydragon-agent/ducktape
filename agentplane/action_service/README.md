@@ -255,6 +255,8 @@ It relays an MCP group's stored `CallToolResult` with all content blocks. For ot
 it returns the stored JSON object as structured content and repeats that JSON in one text block.
 A request still waiting on its decision or execution says so as an ordinary result. A denied, cancelled, failed
 or unknown one is an error result carrying the decision's note or reason, or the executor's error.
+A failed Action with a confirmed backend RPC error returns the backend's structured `rpc_error`
+as its error result, with the status code, message and details.
 `request_action` answers the same way once its wait ends unless asked for its receipt, so an Action a
 policy approves comes back as its tool's own answer from the one call. A receipt's `execution` has
 its state, error and timing but no result.
@@ -391,7 +393,8 @@ description. [`serviceexec`](internal/serviceexec/binding.go) derives the input 
 message and its protovalidate rules, using the endpoint's reflected descriptor. Use `agent_field_description` for guidance the type and rules
 do not convey and `action_omit` for fields that have no meaning in the Action. A write that fails
 without a definite backend refusal ends with an unknown outcome. A refusal from the backend's
-admission, or an error its handler returned, is definite.
+admission, or an error its handler returned, is definite: the Action ends in `FAILED` and retains
+the backend's `rpc_error` in the execution result.
 
 An `EXECUTOR_KIND_GRPC` group names a `grpc_endpoints` key and a service's full name; its key, title
 and description are the group's own, so one service can be mounted as several groups, on one endpoint

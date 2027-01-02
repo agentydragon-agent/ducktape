@@ -11,10 +11,12 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/admission/catalog"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/store"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/worker"
+	"github.com/agentydragon/ducktape/agentplane/grpc/actionstatus"
 	workloadgrpc "github.com/agentydragon/ducktape/agentplane/identity/auth/grpc"
 	delegationpb "github.com/agentydragon/ducktape/agentplane/proto/delegation"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	"github.com/google/uuid"
+	"google.golang.org/genproto/googleapis/rpc/code"
 	"google.golang.org/grpc"
 )
 
@@ -96,6 +98,13 @@ func (g *Group) Attempt(ctx context.Context, request store.ExecutionRequest) (st
 	case err != nil:
 		return store.ExecutionOutcome{}, err
 	default:
+		if reply, ok := result.(actionstatus.Result); ok {
+			backend := reply.RPCError
+			kind := rpcErrorKind(code.Code(code.Code_value[backend.Code]), action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_BACKEND_REFUSED)
+			outcome := worker.Failed(kind, fmt.Sprintf("backend RPC failed: %s: %s", backend.Code, backend.Message))
+			outcome.Result, err = json.Marshal(reply)
+			return outcome, err
+		}
 		return worker.Succeeded(result, nil)
 	}
 }

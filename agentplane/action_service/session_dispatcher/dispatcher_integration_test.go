@@ -240,7 +240,7 @@ func TestAnIdentitysSessionActionsSucceedAgainstTheDispatcher(t *testing.T) {
 	}
 	notFound := func(out store.ExecutionOutcome) bool {
 		var result actionstatus.Result
-		return out.State == store.ExecutionSucceeded && json.Unmarshal(out.Result, &result) == nil && result.RPCError.Code == "NOT_FOUND"
+		return out.State == store.ExecutionFailed && json.Unmarshal(out.Result, &result) == nil && result.RPCError.Code == "NOT_FOUND"
 	}
 	if hidden, _ := run("GetSession", map[string]any{"session_id": foreign}); !notFound(hidden) {
 		t.Fatalf("foreign Session lookup = %+v", hidden)
@@ -331,7 +331,7 @@ func TestAnIdentitysSessionActionsSucceedAgainstTheDispatcher(t *testing.T) {
 	}
 	stale, _ := run("RenewSubscription", renew(nextWatch))
 	var failure actionstatus.Result
-	if stale.State != store.ExecutionSucceeded || json.Unmarshal(stale.Result, &failure) != nil || failure.RPCError.Code != "ABORTED" {
+	if stale.State != store.ExecutionFailed || json.Unmarshal(stale.Result, &failure) != nil || failure.RPCError.Code != "ABORTED" {
 		t.Fatalf("renewal with stale version = %+v", stale)
 	}
 	stopped := &dispatcherpb.CancelSubscriptionResponse{}

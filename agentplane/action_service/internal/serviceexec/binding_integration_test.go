@@ -2,6 +2,7 @@ package serviceexec_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"slices"
 	"strings"
@@ -44,8 +45,11 @@ func (inventory) ReadItem(_ context.Context, req *catalogpb.ReadItemRequest) (*c
 }
 
 func (inventory) PutItem(_ context.Context, req *catalogpb.PutItemRequest) (*catalogpb.PutItemResponse, error) {
-	if req.DisplayName == "reserved" {
-		return nil, status.Error(codes.PermissionDenied, "reserved name")
+	switch req.DisplayName {
+	case "reserved":
+		return nil, status.Error(codes.FailedPrecondition, "reserved name")
+	case "invalid":
+		return nil, status.Error(codes.InvalidArgument, "invalid item")
 	}
 	return &catalogpb.PutItemResponse{Item: &catalogpb.Item{DisplayName: req.DisplayName, Quantity: req.Quantity, SpareLabels: req.SpareLabels, Attributes: req.Attributes}}, nil
 }
@@ -282,7 +286,6 @@ func TestReflectedActions(t *testing.T) {
 			map[string]any{"display_name": "plum", "quantity": 2, "spare_labels": map[string]any{"a": map[string]any{"batch_uid": "0b9f2d4e-6a1c-4e8b-9f3d-2c5a7e1b4d60", "code": "AB1", "shelf": "SHELF_TOP", "overflow_shelf": "SHELF_MIDDLE", "aisle": "north"}}, "attributes": map[string]any{"color": "green"}},
 			`{"item":{"display_name":"plum","quantity":2,"spare_labels":{"a":{"batch_uid":"0b9f2d4e-6a1c-4e8b-9f3d-2c5a7e1b4d60","code":"AB1","shelf":"SHELF_TOP","overflow_shelf":"SHELF_MIDDLE","aisle":"north"}},"attributes":{"color":"green"}}}`,
 		},
-		{"confirmed rejection", "PutItem", map[string]any{"display_name": "reserved", "quantity": 1}, `{"rpc_error":{"code":"PERMISSION_DENIED","message":"reserved name"}}`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			definition, found := actions[tc.action]
@@ -297,6 +300,32 @@ func TestReflectedActions(t *testing.T) {
 				t.Fatalf("execution: %+v, %v", out, err)
 			}
 			jsonassert.RequireEqual(t, out.Result, []byte(tc.want))
+		})
+	}
+
+	for _, tc := range []struct {
+		action  string
+		args    map[string]any
+		code    string
+		message string
+		kind    action_servicepb.ExecutionErrorKind
+	}{
+		{"PutItem", map[string]any{"display_name": "reserved", "quantity": 1}, "FAILED_PRECONDITION", "reserved name", action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_BACKEND_REFUSED},
+		{"PutItem", map[string]any{"display_name": "invalid", "quantity": 1}, "INVALID_ARGUMENT", "invalid item", action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_INVALID_ARGUMENTS},
+		{"ReadItem", map[string]any{"item_id": "1"}, "NOT_FOUND", "unknown item", action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_TARGET_NOT_FOUND},
+	} {
+		t.Run(tc.code, func(t *testing.T) {
+			out, err := ex.Attempt(t.Context(), test.RequestForGroup("inventory", tc.action, tc.args))
+			if err != nil || out.State != store.ExecutionFailed || out.Error.GetKind() != tc.kind {
+				t.Fatalf("execution: %+v, %v", out, err)
+			}
+			var result actionstatus.Result
+			if err := json.Unmarshal(out.Result, &result); err != nil || result.RPCError.Code != tc.code || result.RPCError.Message != tc.message {
+				t.Fatalf("stored reply: %s, %v", out.Result, err)
+			}
+			if message := out.Error.GetMessage(); !strings.Contains(message, tc.code) || !strings.Contains(message, tc.message) {
+				t.Fatalf("execution error lost the backend status: %q", message)
+			}
 		})
 	}
 }

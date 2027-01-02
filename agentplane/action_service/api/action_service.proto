@@ -690,7 +690,7 @@ message Execution {
 // Why an Execution failed or has an unknown outcome.
 message ExecutionError {
   ExecutionErrorKind kind = 1;
-  // Says the kind to the caller; never backend or request material.
+  // Caller-facing explanation. A confirmed RPC error includes the backend's caller-facing status message.
   string message = 2;
   oneof detail {
     ResumeFailure resume = 3;
