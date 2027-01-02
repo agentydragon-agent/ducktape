@@ -14,11 +14,22 @@ import dataclasses
 import enum
 import logging
 import os
+import re
 import shutil
 import subprocess
 from pathlib import Path
 
 logger = logging.getLogger(__name__)
+_ANSI_ESCAPE = re.compile(r"\x1b\[[0-9;]*m")
+
+
+def query_label(line: str) -> str | None:
+    """Extract a Bazel label from one plain or label-kind query output line."""
+    value = _ANSI_ESCAPE.sub("", line)
+    if " rule " in value:
+        value = value.rsplit(" rule ", 1)[1]
+    value = value.strip()
+    return value if BazelLabel.try_parse(value) is not None else None
 
 
 def get_build_workspace_directory() -> Path:
@@ -202,5 +213,4 @@ class BazelWorkspace:
         # approach would be to use `bb execute --input_root . --output stdio`
         # which gives clean separated stdout/stderr, but it uploads the whole
         # repo each time and doesn't benefit from bbr's runner recycling.
-        labels = (BazelLabel.try_parse(line) for line in result.stdout.splitlines())
-        return [label for label in labels if label is not None]
+        return [BazelLabel.parse(label) for line in result.stdout.splitlines() if (label := query_label(line))]

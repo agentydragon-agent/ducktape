@@ -18,7 +18,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from devinfra.bazel.workspace import get_build_workspace_directory
+from devinfra.bazel.workspace import get_build_workspace_directory, query_label
 from devinfra.pr_visuals.artifacts import Runner
 from devinfra.pr_visuals.collection import (
     CollectedOutputs,
@@ -36,10 +36,6 @@ REPOSITORY = "agentydragon/ducktape"
 
 # Screenshot producers carry this tag, so Bazel owns the fleet roster.
 VISUAL_FLEET = "attr(tags, visual, //...)"
-
-_TEST_QUERY_LINE = re.compile(
-    r"(?:^|\x1b\[[0-9;]*m)\w+_test rule ((?:@@?[^/\s]+)?//[^:\s]*:[^\s\x1b]+)(?:\x1b\[[0-9;]*m)*$", re.MULTILINE
-)
 
 
 @dataclass(frozen=True)
@@ -110,7 +106,7 @@ def _query_test_labels(expression: str, *, bbr: Path, run: Runner) -> set[str]:
     if result.returncode != 0:
         details = (result.stdout + result.stderr)[-4000:]
         raise SystemExit(f"`bbr query` for `{expression}` exited {result.returncode}:\n{details}")
-    return set(_TEST_QUERY_LINE.findall(result.stdout))
+    return {label for line in result.stdout.splitlines() if (label := query_label(line))}
 
 
 def visual_fleet(*, bbr: Path, run: Runner) -> list[str]:
