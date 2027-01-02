@@ -21,14 +21,16 @@ from testing.asgi import serve_app_in_loop
     ("model_name", "key"),
     [
         ("openai/oai-responses/gpt-6-luna", "OPENAI_API_KEY"),
-        ("chatgpt-sub/oai-responses/gpt-6-luna", "CLIPROXY_CLIENT_KEY"),
+        ("chatgpt-sub/oai-responses/gpt-6.3-astra", "CLIPROXY_CLIENT_KEY"),
     ],
 )
 async def test_openai_responses_preserves_tool_continuation(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, model_name: str, key: str
 ) -> None:
     entry = copy.deepcopy(next(e for e in main_proxy_config()["model_list"] if e["model_name"] == model_name))
-    assert entry["litellm_params"]["model"] == "openai/gpt-6-luna"
+    expected_model = model_name.rsplit("/", 1)[-1]
+    effort = "disabled" if key == "CLIPROXY_CLIENT_KEY" else "low"
+    assert entry["litellm_params"]["model"] == "openai/" + expected_model
     assert entry["model_info"]["mode"] == "responses"
     assert entry["litellm_params"]["api_key"] == f"os.environ/{key}"
 
@@ -48,7 +50,7 @@ async def test_openai_responses_preserves_tool_continuation(
                 "object": "response",
                 "created_at": 1,
                 "status": "completed",
-                "model": "gpt-6-luna",
+                "model": expected_model,
                 "output": [compacted],
                 "usage": {"input_tokens": 5, "output_tokens": 4, "total_tokens": 9},
             }
@@ -90,7 +92,7 @@ async def test_openai_responses_preserves_tool_continuation(
             "object": "response",
             "created_at": 1,
             "status": "completed",
-            "model": "gpt-6-luna",
+            "model": expected_model,
             "output": output,
             "usage": {"input_tokens": 5, "output_tokens": 4, "total_tokens": 9},
         }
@@ -128,7 +130,7 @@ async def test_openai_responses_preserves_tool_continuation(
                     "input": "Find the maple fact",
                     "store": False,
                     "prompt_cache_key": "session-test",
-                    "reasoning": {"effort": "low", "summary": "auto"},
+                    "reasoning": {"effort": effort, "summary": "auto"},
                     "include": ["reasoning.encrypted_content"],
                     "tools": [
                         {
@@ -191,7 +193,7 @@ async def test_openai_responses_preserves_tool_continuation(
                     "store": False,
                     "prompt_cache_key": "session-test",
                     "parallel_tool_calls": False,
-                    "reasoning": {"effort": "low", "summary": "auto", "context": "all_turns"},
+                    "reasoning": {"effort": effort, "summary": "auto", "context": "all_turns"},
                     "include": ["reasoning.encrypted_content"],
                     # The pinned proxy currently drops this field. Include it so the
                     # test sends the sampler's full request shape.
@@ -218,10 +220,10 @@ async def test_openai_responses_preserves_tool_continuation(
     assert [path for path, _, _ in requests] == ["/v1/responses"] * 3
     assert all(auth == "Bearer sk-upstream-test" for _, auth, _ in requests)
     first_body = requests[0][2]
-    assert first_body["model"] == "gpt-6-luna"
+    assert first_body["model"] == expected_model
     assert first_body["store"] is False
     assert first_body["prompt_cache_key"] == "session-test"
-    assert first_body["reasoning"] == {"effort": "low", "summary": "auto"}
+    assert first_body["reasoning"] == {"effort": effort, "summary": "auto"}
     assert first_body["include"] == ["reasoning.encrypted_content"]
     assert first_body["tools"][0]["name"] == "lookup_fact"
     second_input = requests[1][2]["input"]
@@ -232,10 +234,10 @@ async def test_openai_responses_preserves_tool_continuation(
     assert "x-codex-exclude" not in request_headers[0]
     assert request_headers[2]["x-codex-exclude"] == "tools,usage.attribution"
     compact_body = requests[2][2]
-    assert compact_body["model"] == "gpt-6-luna"
+    assert compact_body["model"] == expected_model
     assert compact_body["input"] == compaction_input
     assert compact_body["prompt_cache_key"] == "session-test"
-    assert compact_body["reasoning"] == {"effort": "low", "summary": "auto", "context": "all_turns"}
+    assert compact_body["reasoning"] == {"effort": effort, "summary": "auto", "context": "all_turns"}
     assert compact_body["include"] == ["reasoning.encrypted_content"]
     assert compact_body["stream"] is True
     assert compact_body["store"] is False
