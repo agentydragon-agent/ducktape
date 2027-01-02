@@ -96,21 +96,21 @@ The staging read-only Action `82ab48a7-9b50-4bbe-a7fb-3b6996edf915` ran with bot
 
 [#30468](https://github.com/agentydragon/ducktape/pull/30468) was marked ready after the no-Executor guide check, then merged. Head `92a979a1ad2f6780e76c0cb039bf41926a9dee5c`; [Bazel CI passed](https://app.buildbuddy.io/invocation/b29f9c78-1711-5dfd-897a-0a205433765e). #30497, #30503, #30511, #30518, #30519, and #30524 also merged. [#30521](https://github.com/agentydragon/ducktape/pull/30521) head `ff305bca565dd0831ad10553e54a97e82453db88` corrected the Action wait fixture to use a renamed Dispatcher peer and mutual TLS. [#30527](https://github.com/agentydragon/ducktape/pull/30527) head `e29a8d92b45804d8aaaee2e0591cdeede26c2ee8` passed the supervisor and recovery targets. [#30528](https://github.com/agentydragon/ducktape/pull/30528) head `3877a55507b5a0926e05a7e4ecfed8916ab50b0a` adds the regression test after the one live rejection. The PR check table below records the latest CI state.
 
-| PR     | Head                                       | CI                                                        |
-| ------ | ------------------------------------------ | --------------------------------------------------------- |
-| #30481 | `2778128152c1d1f4cbc074d5aec16204ebef077f` | Passed; merged                                            |
-| #30483 | `a0bdb5cfd5b99adf844f44c631cca223da399de1` | Passed; merged                                            |
-| #30485 | `fbb05224b64224647a618e3d8b2c9f428d753a25` | Passed; merged                                            |
-| #30489 | `448601c2f6f1945ace6b362153126c5d0ca22ebe` | Passed; merged                                            |
-| #30491 | `092786ba70e7f139864ba6a8d3cc12ab536718d3` | Passed; merged                                            |
-| #30492 | `13cfe397cc7f42e9fbb057356ed4b087150f85c6` | Passed; merged                                            |
-| #30496 | `5d00ba382f9313b118f786fa8ff0dcd7d56b9199` | Passed; merged                                            |
-| #30497 | `b34036f03f939f1561d05759c90892caec62b5b6` | Passed; merged                                            |
-| #30503 | `6da6a649a4ccd2bb821546619de57f22bf243c2a` | Passed; merged                                            |
-| #30511 | `fbd0768b409842d1150dfaf53d5baf4990283630` | Passed; merged                                            |
-| #30518 | `b80c3df60c2a5c2b78e614b98a202cf73121d7c4` | Passed; merged                                            |
-| #30519 | `35fc0c9dab64503851393a371a99ddb167532ac4` | Passed; merged                                            |
-| #30524 | `c19222c07e55d94db6a4aa93eb1925e1e4dda468` | Passed; merged                                            |
-| #30521 | `ff305bca565dd0831ad10553e54a97e82453db88` | Action unit and Action wait tests passed; full CI pending |
-| #30527 | `e29a8d92b45804d8aaaee2e0591cdeede26c2ee8` | Passed; merged                                            |
-| #30528 | `3877a55507b5a0926e05a7e4ecfed8916ab50b0a` | Anthropic provider test passed; full CI pending           |
+| PR     | Head                                       | CI             |
+| ------ | ------------------------------------------ | -------------- |
+| #30481 | `2778128152c1d1f4cbc074d5aec16204ebef077f` | Passed; merged |
+| #30483 | `a0bdb5cfd5b99adf844f44c631cca223da399de1` | Passed; merged |
+| #30485 | `fbb05224b64224647a618e3d8b2c9f428d753a25` | Passed; merged |
+| #30489 | `448601c2f6f1945ace6b362153126c5d0ca22ebe` | Passed; merged |
+| #30491 | `092786ba70e7f139864ba6a8d3cc12ab536718d3` | Passed; merged |
+| #30492 | `13cfe397cc7f42e9fbb057356ed4b087150f85c6` | Passed; merged |
+| #30496 | `5d00ba382f9313b118f786fa8ff0dcd7d56b9199` | Passed; merged |
+| #30497 | `b34036f03f939f1561d05759c90892caec62b5b6` | Passed; merged |
+| #30503 | `6da6a649a4ccd2bb821546619de57f22bf243c2a` | Passed; merged |
+| #30511 | `fbd0768b409842d1150dfaf53d5baf4990283630` | Passed; merged |
+| #30518 | `b80c3df60c2a5c2b78e614b98a202cf73121d7c4` | Passed; merged |
+| #30519 | `35fc0c9dab64503851393a371a99ddb167532ac4` | Passed; merged |
+| #30524 | `c19222c07e55d94db6a4aa93eb1925e1e4dda468` | Passed; merged |
+| #30521 | `ff305bca565dd0831ad10553e54a97e82453db88` | Passed; open   |
+| #30527 | `e29a8d92b45804d8aaaee2e0591cdeede26c2ee8` | Passed; merged |
+| #30528 | `3877a55507b5a0926e05a7e4ecfed8916ab50b0a` | Passed; open   |
