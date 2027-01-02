@@ -128,8 +128,6 @@ strategic-merge patch files are not checked. Their
 when both objects explicitly name the same namespace, including controller-created
 targets. Unknown references and namespaces remain outside its proof. It does not
 establish reference existence.
-Whole-tree validation work is tracked in <../cdk8s/TODO.md>.
-
 A `configMapGenerator` input (`cluster/cdk8s/haku/mailbox/nginx.conf`)
 sits beside its generator module, which copies it into the output directory
 (`generation.copy_source_file`). The generated `kustomization.yaml` carries the

@@ -44,9 +44,10 @@ ConfigMap rollout behavior; serialization changes can change hashes and restart 
 the other kind in the same explicit namespace in that App. Unknown names pass.
 It does not establish that every Secret or ConfigMap reference resolves.
 
-ESO store/consumer checks use the rendered-tree boundary; close the remaining gaps in
-[TODO.md](TODO.md). Assess other reference resolution by namespace, including optional
-references and controller-created outputs.
+ESO store/consumer checks use the rendered-tree boundary. The validation scope and its
+limits are documented in [the cdk8s guide](../docs/cdk8s.md#sops-secrets-in-a-converted-directory).
+Assess other reference resolution by namespace, including optional references and
+controller-created outputs.
 Keep authorization grants explicit; observing a consumer must not automatically grant it
 access to a store.
 
