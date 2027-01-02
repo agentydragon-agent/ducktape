@@ -8,21 +8,22 @@ vi.setConfig({ testTimeout: 60000 });
 const mount = appMount((route) => window.dispatcher.mountApp(route));
 
 visual("test_session_options", "both", async (page, capture) => {
-  const id = await page.evaluate(() => {
-    const id = window.dispatcher.IDLE_SESSION;
-    window.dispatcher.seedSession(id, "ACCEPTED", undefined, true);
-    return id;
-  });
+  const id = await page.evaluate(() => window.dispatcher.seedClosedSessionWithoutOptions());
   await mount(page, `/sessions/${id}`);
   const toggle = page.getByRole("button", { name: "Session options", exact: true });
   const editor = page.getByRole("textbox", { name: "Options (protobuf JSON)" });
   await expect(toggle).toHaveAttribute("aria-expanded", "false");
   await expect(page.getByText("none set", { exact: true })).toBeVisible();
-  await capture({ target: toggle, checkpoint: "collapsed" });
+  await expect(page.getByRole("textbox", { name: "Session name" })).toHaveValue("Closed Session without options");
+  await capture({
+    target: page.locator(".agentplane-topbar"),
+    include: toggle,
+    checkpoint: "session-header",
+  });
   await toggle.click();
   await expect(editor).toHaveValue("{}");
   await expect(editor).toBeEditable();
-  await capture({ target: toggle.locator("../.."), checkpoint: "expanded" });
+  await capture({ target: toggle.locator("../.."), checkpoint: "session-options-open" });
   await editor.fill('{"unknownOption":true}');
   await expect(editor).toHaveAttribute("aria-invalid", "true");
   await expect(page.getByText(/^Invalid Session options:/)).toBeVisible();
