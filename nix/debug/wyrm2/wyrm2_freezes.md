@@ -186,30 +186,18 @@ no longer adds `modeset=0`.
 - **PCIe link speed** — Gen 1 at idle is normal NVIDIA power management
 - **Host kernel cmdline** — `iommu=pt` and `pcie_aspm=off` present and active
 
-## Action Items
+## Follow-up checks
 
-### Primary fix
+The QXL-to-VirtIO change is recorded above. The original guest dump also showed
+conflicting `nvidia-drm.modeset` values and a repeated
+`NVreg_OpenRmEnableUnsupportedGpus` parameter. The current NixOS source has one
+declaration of that NVIDIA parameter and enables modesetting through
+`hardware.nvidia.modesetting.enable`; the historical dump is retained as
+incident evidence. This source review did not verify the current guest boot.
 
-1. **Switch `vga: qxl` to `vga: virtio`** in VM 110 config. This eliminates
-   the QXL TTM bug entirely.
-
-### Guest NixOS config cleanup
-
-2. **Fix contradictory kernel params** — `nvidia-drm.modeset=0` and
-   `nvidia-drm.modeset=1` are both present. Also `NVreg_OpenRmEnableUnsupportedGpus=1`
-   is duplicated. Find the NixOS config sources and deduplicate.
-
-### After restart
-
-3. **Monitor `dmesg -w`** for TTM errors — should be gone with VirtIO-GPU
-4. **Verify virtiofs `cache=never`** took effect
-
-### Longer-term
-
-5. **Reduce VM memory** to 48-64 GiB — 96 GiB is overkill (guest uses ~28 GiB)
-6. **Verify PCIe ramps under load** — run a quick CUDA benchmark and check
-   `nvidia-smi --query-gpu=pcie.link.gen.current --format=csv` to confirm
-   Gen 5 x8 under load
+Still useful if the VM is revisited: check the VirtIO display and `virtiofs`
+settings against the running VM, review the memory allocation against current
+use, and verify PCIe link speed under GPU load.
 
 ## Hardware
 
